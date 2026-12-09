@@ -1,0 +1,88 @@
+import java.util.Calendar
+
+fun generateVersionCode(): Int {
+    val cal = Calendar.getInstance()
+    val yy  = cal.get(Calendar.YEAR) % 100
+    val mm  = cal.get(Calendar.MONTH) + 1
+    val dd  = cal.get(Calendar.DAY_OF_MONTH)
+    val minutesSinceMidnight =
+        cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+    val ccc = minutesSinceMidnight / 2
+    return "%02d%02d%02d%03d".format(yy, mm, dd, ccc).toInt()
+}
+
+plugins {
+    alias(libs.plugins.android.application)
+}
+
+android {
+    namespace = "net.notaglitch.SolarSim"
+    compileSdk = 36
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    defaultConfig {
+        applicationId = "net.notaglitch.SolarSim"
+        minSdk = 21
+        targetSdk = 34
+        versionCode = generateVersionCode()
+        versionName = "8.6"
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    androidResources {
+        noCompress += "ogg"
+    }
+
+    sourceSets {
+        getByName("test") {
+            java.directories.add("../relay")
+        }
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            all {
+                it.jvmArgs("-Xmx3g")
+                it.doFirst {
+                    file("build/test-output/shots").mkdirs()
+                    file("build/test-output/arms").mkdirs()
+                    file("build/test-output/lanes").mkdirs()
+                }
+            }
+        }
+    }
+}
+
+dependencies {
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+}
+
+afterEvaluate {
+    tasks.withType<JavaCompile>().configureEach {
+        if (name.endsWith("UnitTestJavaWithJavac")) {
+            options.compilerArgumentProviders.removeIf { provider ->
+                provider.javaClass.name.contains("JdkImage", ignoreCase = true) ||
+                    runCatching { provider.asArguments().any { it == "--system" } }.getOrDefault(false)
+            }
+        }
+    }
+}

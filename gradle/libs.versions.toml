@@ -1,0 +1,11 @@
+[versions]
+agp = "9.2.1"
+junit = "4.13.2"
+robolectric = "4.18.1"
+
+[libraries]
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }

@@ -1,2 +1,41 @@
 # SolarSimCiv
 
+Android application, relay servers, and simulation test suite for **SolarSim Civ**.
+
+## Project Structure
+
+- `app/` — Android Gradle application module (`net.notaglitch.SolarSim`)
+  - `app/src/main/java/` — Game and Android activity sources
+  - `app/src/main/assets/` — Audio assets (`.ogg`, stored uncompressed) and `trader_lines.txt`
+  - `app/src/main/res/` — App resources (`strings.xml`, launcher icon)
+  - `app/src/test/java/` — JUnit + Robolectric unit and simulation tests (outputs written to `app/build/test-output/`)
+- `docs/` — Design notes, plans, ideas, and notable systems list (`NOTES.md`, `PLAN.md`, `IDEAS.md`, `notable_systems.txt`)
+- `relay/` — Standalone Java co-op relay server (`SolarSimRelay.java`) and launcher scripts
+- `relay-go/` — Standalone Go co-op relay server module
+
+## Opening in Android Studio
+
+1. Open the root `SolarSimCiv` folder in **Android Studio** (**File > Open...**).
+2. Ensure `local.properties` points `sdk.dir` to your Android SDK (or let Android Studio populate it).
+3. Wait for Gradle Sync to finish, then select the `app` run configuration to build/run on a device or emulator.
+
+## Command Line (Gradle)
+
+Build debug and release APKs:
+
+```powershell
+.\gradlew.bat :app:assembleDebug
+.\gradlew.bat :app:assembleRelease
+```
+
+Compile and run unit tests:
+
+```powershell
+.\gradlew.bat :app:compileDebugUnitTestJavaWithJavac
+.\gradlew.bat :app:testDebugUnitTest --tests net.notaglitch.SolarSim.ArrCheck --tests net.notaglitch.SolarSim.ShotTest --tests net.notaglitch.SolarSim.RelayTest
+```
+
+## Co-op Relay Servers
+
+- Java relay: see [relay/README.md](relay/README.md)
+- Go relay: see [relay-go/HOME_COMPUTER.md](relay-go/HOME_COMPUTER.md) and [relay-go/GOOGLE_CLOUD_SETUP.md](relay-go/GOOGLE_CLOUD_SETUP.md)
