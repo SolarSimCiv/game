@@ -890,8 +890,11 @@ final class CivView {
         b.updateRadius();
         v.bodies.add(b);
         v.sceneDirty = true;
-        if (v.coop != null) v.coop.shared("visitor\t" + v.currentSystem.index + "\t" + Net.clean(b.name) + "\t" + kind + "\t" + m + "\t" + (b.debris ? 1 : 0)
-                + "\t" + back[0] + "\t" + back[1] + "\t" + back[2] + "\t" + back[3]);
+        if (v.coop != null) {
+            v.coop.shared("visitor\t" + v.currentSystem.index + "\t" + Net.clean(b.name) + "\t" + kind + "\t" + m + "\t" + (b.debris ? 1 : 0)
+                    + "\t" + back[0] + "\t" + back[1] + "\t" + back[2] + "\t" + back[3]);
+            v.coop.markSysDirty();
+        }
         String where = v.currentSystem.name;
         civ.events.add(kind == 1 ? b.name + " is falling in toward " + where + "'s inner worlds" + (hit ? " · it could strike " + tgt.name + "!" : "")
                 : b.name + " streaks into " + where + " from beyond the galaxy" + (hit ? " · on course for " + tgt.name + "!" : ""));
@@ -965,6 +968,7 @@ final class CivView {
         double rel = Math.hypot(imp.vx - tgt.vx, imp.vy - tgt.vy);
         double f = impactShare(imp.m, rel / Math.max(1e-6, vref));
         strike(v.currentSystem, tgt.name, f, imp.name, kind);
+        if (v.coop != null) v.coop.markSysDirty();
     }
 
     /** a visitor in a system you are not watching: it passes, or it strikes a world */
@@ -1149,6 +1153,7 @@ final class CivView {
         Civ.Rival owner = ownerOf(g.sys, tgt.name);
         civ.events.add(String.format(Locale.US, "%s fired at %s · it lands in about %.0f days", name, tgt.name, Math.max(1, g.eta - civ.day)));
         if (owner != null) Arms.atrocity(civ, Arms.SEV_BOMB, owner, "you bombarded " + tgt.name + " of the " + owner.name + " from space");
+        if (v.coop != null) v.coop.markSysDirty();
         return null;
     }
 
@@ -1237,6 +1242,7 @@ final class CivView {
             t.shamed = true;
             Arms.atrocity(civ, sev, owner, "you began to move " + b.name + ", a world of the " + owner.name + ", with its people on it");
         }
+        if (v.coop != null) v.coop.markSysDirty();
         return null;
     }
 
@@ -1245,6 +1251,7 @@ final class CivView {
         if (t == null) return "No engines on " + b.name;
         civ.tugs.remove(t);
         civ.events.add("The engines on " + b.name + " fall silent");
+        if (v.coop != null) v.coop.markSysDirty();
         return null;
     }
 
@@ -1380,6 +1387,7 @@ final class CivView {
         }
         if (tug != null && tug.mode == Arms.TUG_LOWER && (peopleBelow || mineLost + theirsLost > 0))
             Arms.atrocity(civ, Arms.SEV_MOON, victim, "you dropped the moon " + small.name + " on " + big.name);
+        if (v.coop != null) v.coop.markSysDirty();
     }
 
     // ---- the stellar destabiliser ----
@@ -1419,6 +1427,7 @@ final class CivView {
         }
         // too light to explode: forced into a superflare that scorches every world it lights
         v.nova(star);
+        if (v.coop != null) v.coop.shared("sflare\t" + sys);
         double mine = 0, theirs = 0;
         for (Civ.Colony c : civ.colonies) if (c.sys == sys && c.settled && !War.isHome(civ, c)) {
             mine += c.pop * Arms.FLARE_KILL;
@@ -1596,7 +1605,11 @@ final class CivView {
 
     void news(String title, String body) {
         long nowU = android.os.SystemClock.uptimeMillis();
-        hub.news(title, body, nowU - lastGlowAt < 200 ? lastGlowSys : -1);
+        int nsys = nowU - lastGlowAt < 200 ? lastGlowSys : -1;
+        if (v.coop != null && v.coop.host() && v.coop.muted == 0) {
+            v.coop.shared("news\t" + nsys + "\t\t" + Net.clean(title) + "\t" + Net.clean(body));
+        }
+        hub.news(title, body, nsys);
         newsQ.add(new String[]{title, body});
         Sfx.play(Sfx.NEWS);
         alarm(true);
@@ -1610,47 +1623,53 @@ final class CivView {
         Galaxy.Pocket p = g.revealPocket(id);
         if (p == null) return null;
         v.routeGalaxy = null;
-        if (v.coop != null) v.coop.pocket(id);
+        Coop co = v.coop;
+        if (co != null) co.pocket(id);
         if (!announce) return p;
-        int life = 0;
-        for (int i = p.first; i < p.first + p.count; i++) if (g.systems.get(i).habitable) life++;
-        String lifeTxt = life > 0 ? " Early readings hint at life around " + (life == 1 ? "one of them." : life + " of them.") : "";
-        if (p.kind == Galaxy.PK_BIRTH) {
-            Galaxy.StarSys born = g.systems.get(p.first), par = born.bornOf >= 0 ? g.systems.get(born.bornOf) : null;
-            boolean second = (p.id - Galaxy.BIRTH0) % 4 == 1;
-            galGlow(born.index, 0xFFFFB0D0, 16, 14f, false);
-            news("GALAXY NEWS · A STAR IS BORN", "In the cooling cloud left by " + (par != null ? par.name + "'s" : "an old") + " supernova, a knot of gas and dust has collapsed into a young "
-                    + Galaxy.KIND_NAMES[born.kind].toLowerCase(Locale.US) + ", " + born.name + ". It is still wrapped in the dusty disc its planets will grow from. "
-                    + (second ? "Only a few percent of a nebula's gas ever becomes stars: this is likely the last one this cloud will make."
-                    : "Only a few percent of a nebula's gas ever becomes stars, so the cloud has room for perhaps one more."));
-            return p;
-        }
-        if (p.id >= Galaxy.HIDDEN0) {
-            String gate = g.systems.get(p.gate).name;
-            newsAt(p.gate);
-            galGlow(p.gate, 0xFFB07CFF, 14, 12f, false);
-            String who = hiddenFinder == null ? "Something has changed at " + gate + ": a wormhole mouth has opened there, folded into its space until now"
-                    : hiddenFinder.isEmpty() ? "Your people at " + gate + " have found what the gravitational anomaly was: a wormhole mouth, folded into the system's space"
-                    : "The " + hiddenFinder + " have found a hidden wormhole mouth at " + gate;
-            news("GALAXY NEWS · A HIDDEN WORMHOLE", who + ". It leads to " + p.count + " stars far past the galaxy's edge: the " + p.name + ", "
-                    + Galaxy.POCKET_EFFECT[p.kind] + "." + lifeTxt + " Whoever holds " + gate + " holds the door.");
-            return p;
-        }
-        if (p.kind == Galaxy.PK_WORMHOLE) {
-            String gate = p.gate >= 0 ? g.systems.get(p.gate).name : "a far star";
-            newsAt(p.gate >= 0 ? p.gate : p.first);
-            news("GALAXY NEWS · A NEW WORMHOLE OPENS", "Space has torn open near " + gate + ". The new wormhole leads to " + p.count + " stars far beyond the galaxy's edge, never seen before: the " + p.name + "." + lifeTxt + " Fly a ship into its mouth to cross.");
-        } else {
-            StringBuilder via = new StringBuilder();
-            for (int[] l : g.pocketLanes) {
-                int a = l[0], b = l[1];
-                if (a < g.base() && b >= p.first && b < p.first + p.count) via.append(via.length() == 0 ? "" : " and ").append(g.systems.get(a).name);
+        if (co != null) co.muted++;
+        try {
+            int life = 0;
+            for (int i = p.first; i < p.first + p.count; i++) if (g.systems.get(i).habitable) life++;
+            String lifeTxt = life > 0 ? " Early readings hint at life around " + (life == 1 ? "one of them." : life + " of them.") : "";
+            if (p.kind == Galaxy.PK_BIRTH) {
+                Galaxy.StarSys born = g.systems.get(p.first), par = born.bornOf >= 0 ? g.systems.get(born.bornOf) : null;
+                boolean second = (p.id - Galaxy.BIRTH0) % 4 == 1;
+                galGlow(born.index, 0xFFFFB0D0, 16, 14f, false);
+                news("GALAXY NEWS · A STAR IS BORN", "In the cooling cloud left by " + (par != null ? par.name + "'s" : "an old") + " supernova, a knot of gas and dust has collapsed into a young "
+                        + Galaxy.KIND_NAMES[born.kind].toLowerCase(Locale.US) + ", " + born.name + ". It is still wrapped in the dusty disc its planets will grow from. "
+                        + (second ? "Only a few percent of a nebula's gas ever becomes stars: this is likely the last one this cloud will make."
+                        : "Only a few percent of a nebula's gas ever becomes stars, so the cloud has room for perhaps one more."));
+                return p;
             }
-            news(p.kind == Galaxy.PK_NEBULA ? "GALAXY NEWS · A NEBULA CLEARS" : "GALAXY NEWS · HIDDEN CLUSTER SPOTTED",
-                    (p.kind == Galaxy.PK_NEBULA ? "The dust of the " + p.name + " has thinned at last, unveiling " : "Astronomers have found a cluster hiding in the glare at the galaxy's edge: the " + p.name + ", ")
-                            + p.count + " stars nobody knew were there." + lifeTxt + (via.length() > 0 ? " Hyperlanes reach them from " + via + "." : ""));
+            if (p.id >= Galaxy.HIDDEN0) {
+                String gate = g.systems.get(p.gate).name;
+                newsAt(p.gate);
+                galGlow(p.gate, 0xFFB07CFF, 14, 12f, false);
+                String who = hiddenFinder == null ? "Something has changed at " + gate + ": a wormhole mouth has opened there, folded into its space until now"
+                        : hiddenFinder.isEmpty() ? "Your people at " + gate + " have found what the gravitational anomaly was: a wormhole mouth, folded into the system's space"
+                        : "The " + hiddenFinder + " have found a hidden wormhole mouth at " + gate;
+                news("GALAXY NEWS · A HIDDEN WORMHOLE", who + ". It leads to " + p.count + " stars far past the galaxy's edge: the " + p.name + ", "
+                        + Galaxy.POCKET_EFFECT[p.kind] + "." + lifeTxt + " Whoever holds " + gate + " holds the door.");
+                return p;
+            }
+            if (p.kind == Galaxy.PK_WORMHOLE) {
+                String gate = p.gate >= 0 ? g.systems.get(p.gate).name : "a far star";
+                newsAt(p.gate >= 0 ? p.gate : p.first);
+                news("GALAXY NEWS · A NEW WORMHOLE OPENS", "Space has torn open near " + gate + ". The new wormhole leads to " + p.count + " stars far beyond the galaxy's edge, never seen before: the " + p.name + "." + lifeTxt + " Fly a ship into its mouth to cross.");
+            } else {
+                StringBuilder via = new StringBuilder();
+                for (int[] l : g.pocketLanes) {
+                    int a = l[0], b = l[1];
+                    if (a < g.base() && b >= p.first && b < p.first + p.count) via.append(via.length() == 0 ? "" : " and ").append(g.systems.get(a).name);
+                }
+                news(p.kind == Galaxy.PK_NEBULA ? "GALAXY NEWS · A NEBULA CLEARS" : "GALAXY NEWS · HIDDEN CLUSTER SPOTTED",
+                        (p.kind == Galaxy.PK_NEBULA ? "The dust of the " + p.name + " has thinned at last, unveiling " : "Astronomers have found a cluster hiding in the glare at the galaxy's edge: the " + p.name + ", ")
+                                + p.count + " stars nobody knew were there." + lifeTxt + (via.length() > 0 ? " Hyperlanes reach them from " + via + "." : ""));
+            }
+            return p;
+        } finally {
+            if (co != null) co.muted--;
         }
-        return p;
     }
 
     ArrayList<Galaxy.StarSys> starsOfKind(int... kinds) {
@@ -1799,7 +1818,8 @@ final class CivView {
      * "b,color,color2,peak,seconds,reach,cloud"). In co-op the host sends it, so every phone sees the same event.
      */
     void announce(int sys, String glow, String title, String body) {
-        if (v.coop != null) v.coop.shared("news\t" + sys + "\t" + glow + "\t" + Net.clean(title) + "\t" + Net.clean(body));
+        Coop co = v.coop;
+        if (co != null) co.shared("news\t" + sys + "\t" + glow + "\t" + Net.clean(title) + "\t" + Net.clean(body));
         String[] g = glow.split(",");
         try {
             if (g[0].equals("g")) galGlow(sys, Integer.parseInt(g[1]), Float.parseFloat(g[2]), Float.parseFloat(g[3]), "1".equals(g[4]));
@@ -1807,7 +1827,12 @@ final class CivView {
             else newsAt(sys);
         } catch (RuntimeException ignored) {
         }
-        news(title, body);
+        if (co != null) co.muted++;
+        try {
+            news(title, body);
+        } finally {
+            if (co != null) co.muted--;
+        }
     }
 
     /** co-op joiner: an event the host rolled. Its effects on the empire come with the next snapshot; this shows it */
@@ -1825,6 +1850,11 @@ final class CivView {
                 case "nova":
                     supernovaNow(Integer.parseInt(f[1]));
                     break;
+                case "sflare": {
+                    int sys = Integer.parseInt(f[1]);
+                    if (v.currentSystem != null && v.currentSystem.index == sys && v.anchorBody() != null) v.nova(v.anchorBody());
+                    break;
+                }
                 case "news":
                     announce(Integer.parseInt(f[1]), f[2], f[3], f[4]);
                     break;
@@ -2218,6 +2248,9 @@ final class CivView {
     void syncCollisions() {
         Galaxy g = v.galaxy;
         if (civ == null || g == null) return;
+        Coop co = v.coop;
+        if (co != null && co.host()) co.muted++;
+        try {
         boolean fresh = collGalaxy != g;
         if (fresh) { // a loaded galaxy is regenerated from its seed: apply what already happened, quietly
             collGalaxy = g;
@@ -2295,6 +2328,9 @@ final class CivView {
             Galaxy.StarSys to = collMove;
             collMove = null;
             v.enterSystem(to);
+        }
+        } finally {
+            if (co != null && co.host()) co.muted--;
         }
     }
 

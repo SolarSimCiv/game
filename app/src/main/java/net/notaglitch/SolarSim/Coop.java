@@ -22,12 +22,22 @@ final class Coop {
     boolean started;          // joiner: the shared galaxy is loaded
     String welcome;           // joiner: galaxy line from the host, waiting for the first copy
     long nextSendAt;
+    long nextSysSendAt;
     int seq;
     final ArrayList<Diff> pending = new ArrayList<>();
     LinkedHashMap<String, String> base;           // joiner: host state plus what was already sent
     final HashMap<Integer, Integer> viewers = new HashMap<>(); // player id -> star system on screen
     int lastHostSpeed = -1;
     boolean lastHostPaused;
+    boolean lastHostAiming, hostAiming;
+    int timeSeq, lastTimeSeq;
+    long localTimeGraceUntil;
+    boolean sysDirty;
+    String lastSentSysKey = "";
+    String lastGalBody = "";
+    final HashMap<Integer, String> pendingSys = new HashMap<>();
+    final HashMap<Integer, String> pendingSaved = new HashMap<>();
+    final HashMap<Body, double[]> bodyCorr = new HashMap<>();
     String status = "";
 
     static final class Diff {
@@ -104,6 +114,19 @@ final class Coop {
             if (net.closed) return;
         }
         long now = System.currentTimeMillis();
+        if (net.host && v.civ != null && net.players() > 1) {
+            if (lastHostSpeed < 0) {
+                lastHostSpeed = v.speedIdx;
+                lastHostPaused = v.paused;
+                lastHostAiming = v.isAiming();
+            } else if (v.speedIdx != lastHostSpeed || v.paused != lastHostPaused || v.isAiming() != lastHostAiming) {
+                timeChanged();
+            }
+        }
+        if (now >= nextSysSendAt || (sysDirty && now >= nextSysSendAt - 300)) {
+            nextSysSendAt = now + 400;
+            sendSystemState();
+        }
         if (now < nextSendAt) return;
         if (net.host) {
             nextSendAt = now + 1000;
@@ -145,11 +168,77 @@ final class Coop {
                     return;
                 }
                 p.send("WELCOME", p.id + "\t" + Net.PROTO + "\n" + galaxyLine() + "\n" + v.galState());
+                sendInitialSystems(p);
                 sendSnapshot(p, snapshotText());
                 v.toast(p.name + " joined your game");
                 v.civView.hub.event(p.name + " joined the game");
                 Sfx.play(Sfx.ORBIT);
                 net.broadcast("EV", p.name + " joined the game", p);
+                break;
+            }
+            case "TIME": {
+                String[] f = m.body.trim().split("\t", -1);
+                if (f.length >= 2) {
+                    try {
+                        int maxSp = Math.max(0, v.speeds().length - 1);
+                        int reqSpeed = Math.max(0, Math.min(maxSp, Integer.parseInt(f[0].trim())));
+                        boolean reqPaused = "1".equals(f[1].trim());
+                        boolean pauseChanged = reqPaused != v.paused;
+                        boolean speedChanged = reqSpeed != v.speedIdx;
+                        v.speedIdx = reqSpeed;
+                        v.paused = reqPaused;
+                        lastHostSpeed = v.speedIdx;
+                        lastHostPaused = v.paused;
+                        lastHostAiming = v.isAiming();
+                        timeSeq++;
+                        net.broadcast("TIME", v.speedIdx + "\t" + (v.paused ? 1 : 0) + "\t" + timeSeq + "\t" + p.id + "\t" + (lastHostAiming ? 1 : 0), null);
+                        if (pauseChanged) v.toast(p.name + (reqPaused ? " paused the game" : " resumed the game"));
+                        else if (speedChanged) v.toast(p.name + " set speed to " + v.speedLabel() + "/s");
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                break;
+            }
+            case "VIEW": {
+                try {
+                    int sys = Integer.parseInt(m.body.trim());
+                    p.sys = sys;
+                    if (v.galaxy != null && sys >= 0 && sys < v.galaxy.systems.size()) {
+                        if (sys == mySys()) {
+                            p.send("SYS", sys + "\t" + v.simTime + "\t1\n" + v.liveBodiesText());
+                        } else {
+                            Galaxy.StarSys st = v.galaxy.systems.get(sys);
+                            if (st.saved != null) {
+                                p.send("SYS", sys + "\t" + savedSimTime(st.saved) + "\t1\n" + savedBodyLines(st.saved));
+                            }
+                        }
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+                break;
+            }
+            case "SYS": {
+                int nl = m.body.indexOf('\n');
+                if (nl > 0 && v.galaxy != null) {
+                    String[] h = m.body.substring(0, nl).split("\t", -1);
+                    String bodyLines = m.body.substring(nl + 1);
+                    try {
+                        int sysIdx = Integer.parseInt(h[0].trim());
+                        double simT = Double.parseDouble(h[1].trim());
+                        int initial = h.length > 2 ? Integer.parseInt(h[2].trim()) : 0;
+                        if (sysIdx >= 0 && sysIdx < v.galaxy.systems.size() && sysIdx != mySys() && isPeerDriver(p, sysIdx)) {
+                            Galaxy.StarSys st = v.galaxy.systems.get(sysIdx);
+                            st.saved = v.wrapSavedSystem(st, simT, bodyLines);
+                            v.summarize(st);
+                            for (Net.Peer o : net.peers) {
+                                if (o != p && o.alive && o.id > 0 && o.sys == sysIdx) {
+                                    o.send("SYS", sysIdx + "\t" + simT + "\t" + initial + "\n" + bodyLines);
+                                }
+                            }
+                        }
+                    } catch (RuntimeException ignored) {
+                    }
+                }
                 break;
             }
             case "DIFF": {
@@ -235,12 +324,19 @@ final class Coop {
         if (net.players() <= 1) return;
         String text = snapshotText();
         for (Net.Peer p : net.peers) if (p.alive && p.id > 0) sendSnapshot(p, text);
+        String gs = v.galState();
+        int nl = gs.indexOf('\n');
+        String gBody = nl >= 0 ? gs.substring(nl + 1) : "";
+        if (!gBody.equals(lastGalBody) || !v.rogues.isEmpty()) {
+            lastGalBody = gBody;
+            net.broadcast("GAL", gs, null);
+        }
     }
 
     void sendSnapshot(Net.Peer p, String text) {
         StringBuilder vw = new StringBuilder("0:").append(mySys());
         for (Net.Peer o : net.peers) if (o.alive && o.id > 0) vw.append(',').append(o.id).append(':').append(o.sys);
-        p.send("SNAP", p.ack + "\t" + vw + "\t" + v.speedIdx + "\t" + (v.paused ? 1 : 0) + "\n" + text);
+        p.send("SNAP", p.ack + "\t" + vw + "\t" + v.speedIdx + "\t" + (v.paused ? 1 : 0) + "\t" + timeSeq + "\t" + (v.isAiming() ? 1 : 0) + "\t" + v.galTime + "\n" + text);
     }
 
     /** a player's changes go into the shared civilisation */
@@ -281,6 +377,51 @@ final class Coop {
             }
             case "SNAP":
                 snapshot(m.body);
+                break;
+            case "TIME": {
+                String[] f = m.body.trim().split("\t", -1);
+                if (f.length >= 3) {
+                    try {
+                        int hs = Integer.parseInt(f[0].trim());
+                        boolean hp = "1".equals(f[1].trim());
+                        int tseq = Integer.parseInt(f[2].trim());
+                        int who = f.length > 3 ? Integer.parseInt(f[3].trim()) : 0;
+                        boolean hAim = f.length > 4 && "1".equals(f[4].trim());
+                        if (tseq < lastTimeSeq) break;
+                        int prevSpeed = v.speedIdx;
+                        boolean prevPaused = v.paused;
+                        int clamped = Math.max(0, Math.min(v.speeds().length - 1, hs));
+                        boolean pauseChanged = hp != prevPaused;
+                        boolean speedChanged = clamped != prevSpeed;
+                        lastTimeSeq = tseq;
+                        localTimeGraceUntil = 0;
+                        lastHostSpeed = hs;
+                        lastHostPaused = hp;
+                        hostAiming = hAim;
+                        v.speedIdx = clamped;
+                        v.paused = hp;
+                        if (pauseChanged || speedChanged) {
+                            paceDay = Double.NaN;
+                            ranDays = 0;
+                        }
+                        if (started && who != net.myId) {
+                            String actor = who == 0 ? net.hostName : "Player " + (who + 1);
+                            if (pauseChanged) v.toast(actor + (hp ? " paused the game" : " resumed the game"));
+                            else if (speedChanged) v.toast(actor + " set speed to " + v.speedLabel() + "/s");
+                        }
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                break;
+            }
+            case "SAVED":
+                receiveSaved(m.body);
+                break;
+            case "SYS":
+                receiveSys(m.body);
+                break;
+            case "GAL":
+                if (started && v.galaxy != null) v.applyGalStateLive(m.body);
                 break;
             case "EV":
                 v.toast(m.body);
@@ -344,6 +485,9 @@ final class Coop {
         }
         int hs = Integer.parseInt(h[2]);
         boolean hp = "1".equals(h[3]);
+        int tseq = h.length > 4 ? Integer.parseInt(h[4]) : lastTimeSeq;
+        boolean hAim = h.length > 5 && "1".equals(h[5]);
+        double hGalTime = h.length > 6 ? Double.parseDouble(h[6]) : Double.NaN;
         if (!started) {
             if (welcome == null) return;
             if (!v.startCoop(welcome, text)) {
@@ -353,18 +497,32 @@ final class Coop {
             }
             started = true;
             base = parse(v.civ.save(), null);
+            lastTimeSeq = tseq;
             lastHostSpeed = hs;
             lastHostPaused = hp;
-            v.speedIdx = hs;
+            hostAiming = hAim;
+            v.speedIdx = Math.max(0, Math.min(v.speeds().length - 1, hs));
             v.paused = hp;
+            if (!Double.isNaN(hGalTime)) v.galTime = hGalTime;
+            if (mySys() >= 0) net.send("VIEW", String.valueOf(mySys()));
             applyDerived(text);
             return;
         }
-        // shared clock: follow the host when it changes speed or pauses
-        if (hs != lastHostSpeed) v.speedIdx = hs;
-        if (hp != lastHostPaused) v.paused = hp;
+        // shared clock: follow the host when it changes speed or pauses (respecting local grace window after sending TIME)
+        boolean inGrace = System.currentTimeMillis() < localTimeGraceUntil;
+        if (tseq > lastTimeSeq || (!inGrace && (v.speedIdx != hs || v.paused != hp))) {
+            int clamped = Math.max(0, Math.min(v.speeds().length - 1, hs));
+            if (v.speedIdx != clamped || v.paused != hp) {
+                v.speedIdx = clamped;
+                v.paused = hp;
+                paceDay = Double.NaN;
+                ranDays = 0;
+            }
+            lastTimeSeq = Math.max(lastTimeSeq, tseq);
+        }
         lastHostSpeed = hs;
         lastHostPaused = hp;
+        hostAiming = hAim;
         if (v.civ == null) return;
         // a burn made since the last diff goes out first, so this snapshot can't undo it before the host hears of it
         if (steeredSinceBase()) sendDiff();
@@ -393,7 +551,7 @@ final class Coop {
         Civ tmp = Civ.load(join(s));
         if (tmp == null) return;
         tmp.craftCounter = Math.max(tmp.craftCounter, ctr);
-        keepPace(tmp.day, hs, hp);
+        keepPace(tmp.day, hs, hp, hAim);
         int my = mySys();
         absorb(v.civ, tmp, my, flies(my), protect, new HashSet<String>());
         base = parse(tmp.save(), null);
@@ -819,10 +977,10 @@ final class Coop {
      * everything in orbit falls behind, then snaps forward at the next snapshot (stations rubber-banding). Compare
      * how far the host's calendar moved between snapshots with how far ours did, and scale our step to match.
      */
-    void keepPace(double hostDay, int hs, boolean hp) {
+    void keepPace(double hostDay, int hs, boolean hp, boolean hAim) {
         double md = ranDays;
         ranDays = 0;
-        if (hp || v.paused || v.isAiming() || hs != paceSpeed || Double.isNaN(paceDay)) { // aiming slows only this phone: no reading
+        if (hp || v.paused || v.isAiming() || hAim || hs != paceSpeed || Double.isNaN(paceDay)) { // aiming slows only one phone: no reading
             paceDay = hostDay;
             paceSpeed = hs;
             return;
@@ -923,5 +1081,388 @@ final class Coop {
 
     static String fmtCode(String s) {
         return String.format(Locale.US, "%s", s);
+    }
+
+    // =========================================================== time & system sync
+
+    void timeChanged() {
+        if (net.closed) return;
+        if (net.host) {
+            lastHostSpeed = v.speedIdx;
+            lastHostPaused = v.paused;
+            lastHostAiming = v.isAiming();
+            timeSeq++;
+            net.broadcast("TIME", v.speedIdx + "\t" + (v.paused ? 1 : 0) + "\t" + timeSeq + "\t0\t" + (lastHostAiming ? 1 : 0), null);
+        } else if (started) {
+            localTimeGraceUntil = System.currentTimeMillis() + 2000;
+            paceDay = Double.NaN;
+            ranDays = 0;
+            net.send("TIME", v.speedIdx + "\t" + (v.paused ? 1 : 0));
+        }
+    }
+
+    void markSysDirty() {
+        sysDirty = true;
+    }
+
+    void onEnterSystem(int sys) {
+        bodyCorr.clear();
+        lastSentSysKey = "";
+        if (net.closed) return;
+        if (net.host) {
+            if (sys >= 0 && net.players() > 1) {
+                String payload = sys + "\t" + v.simTime + "\t1\n" + v.liveBodiesText();
+                for (Net.Peer p : net.peers) {
+                    if (p.alive && p.id > 0 && p.sys == sys) p.send("SYS", payload);
+                }
+            }
+        } else if (started) {
+            net.send("VIEW", String.valueOf(sys));
+        }
+    }
+
+    void onSystemStored(Galaxy.StarSys st) {
+        if (st == null || st.saved == null || net.closed) return;
+        double simT = savedSimTime(st.saved);
+        String bodyLines = savedBodyLines(st.saved);
+        if (net.host) {
+            if (net.players() <= 1) return;
+            for (Net.Peer p : net.peers) {
+                if (p.alive && p.id > 0 && p.sys == st.index) return; // a peer currently drives this system
+            }
+            net.broadcast("SAVED", st.index + "\t" + simT + "\n" + bodyLines, null);
+        } else if (started && flies(st.index)) {
+            net.send("SYS", st.index + "\t" + simT + "\t0\n" + bodyLines);
+        }
+    }
+
+    boolean isPeerDriver(Net.Peer p, int sys) {
+        int best = Integer.MAX_VALUE;
+        for (Net.Peer o : net.peers) if (o.alive && o.id > 0 && o.sys == sys && o.id < best) best = o.id;
+        return best == p.id;
+    }
+
+    static double savedSimTime(String saved) {
+        if (saved == null) return 0.0d;
+        int nl = saved.indexOf('\n');
+        if (nl <= 0) return 0.0d;
+        String[] h = saved.substring(0, nl).split("\t", -1);
+        if (h.length > 1) {
+            try {
+                return Double.parseDouble(h[1]);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return 0.0d;
+    }
+
+    static String savedBodyLines(String saved) {
+        if (saved == null) return "";
+        int nl = saved.indexOf('\n');
+        return nl < 0 ? "" : saved.substring(nl + 1);
+    }
+
+    void sendInitialSystems(Net.Peer p) {
+        if (v.galaxy == null) return;
+        int cur = mySys();
+        StringBuilder sb = new StringBuilder();
+        for (Galaxy.StarSys st : v.galaxy.systems) {
+            if (st.saved == null || st.index == cur) continue;
+            if (sb.length() > 0) sb.append("===\n");
+            sb.append(st.index).append('\t').append(savedSimTime(st.saved)).append('\n').append(savedBodyLines(st.saved));
+            if (sb.charAt(sb.length() - 1) != '\n') sb.append('\n');
+        }
+        if (sb.length() > 0) p.send("SAVED", sb.toString());
+        if (cur >= 0) p.send("SYS", cur + "\t" + v.simTime + "\t1\n" + v.liveBodiesText());
+        if (v.civ != null && v.civ.homeSys >= 0 && v.civ.homeSys != cur && v.civ.homeSys < v.galaxy.systems.size()) {
+            Galaxy.StarSys home = v.galaxy.systems.get(v.civ.homeSys);
+            if (home.saved != null) p.send("SYS", home.index + "\t" + savedSimTime(home.saved) + "\t1\n" + savedBodyLines(home.saved));
+        }
+    }
+
+    void sendSystemState() {
+        if (net.closed || v.civ == null) return;
+        int cur = mySys();
+        if (cur < 0) {
+            sysDirty = false;
+            return;
+        }
+        if (net.host) {
+            if (net.players() <= 1) return;
+            boolean any = false;
+            for (Net.Peer p : net.peers) if (p.alive && p.id > 0 && p.sys == cur) { any = true; break; }
+            if (!any) {
+                sysDirty = false;
+                return;
+            }
+            String bodies = v.liveBodiesText();
+            if (v.paused && !sysDirty && bodies.equals(lastSentSysKey)) return;
+            lastSentSysKey = bodies;
+            sysDirty = false;
+            String payload = cur + "\t" + v.simTime + "\t0\n" + bodies;
+            for (Net.Peer p : net.peers) if (p.alive && p.id > 0 && p.sys == cur) p.send("SYS", payload);
+        } else if (started && flies(cur)) {
+            String bodies = v.liveBodiesText();
+            if (v.paused && !sysDirty && bodies.equals(lastSentSysKey)) return;
+            lastSentSysKey = bodies;
+            sysDirty = false;
+            net.send("SYS", cur + "\t" + v.simTime + "\t0\n" + bodies);
+        }
+    }
+
+    void receiveSaved(String body) {
+        if (body == null || body.length() == 0) return;
+        for (String block : body.split("===\n")) {
+            int nl = block.indexOf('\n');
+            if (nl <= 0) continue;
+            String[] h = block.substring(0, nl).split("\t", -1);
+            String lines = block.substring(nl + 1);
+            try {
+                int sysIdx = Integer.parseInt(h[0].trim());
+                double simT = Double.parseDouble(h[1].trim());
+                if (!started) {
+                    pendingSaved.put(sysIdx, simT + "\n" + lines);
+                } else if (v.galaxy != null && sysIdx >= 0 && sysIdx < v.galaxy.systems.size() && sysIdx != mySys()) {
+                    Galaxy.StarSys st = v.galaxy.systems.get(sysIdx);
+                    st.saved = v.wrapSavedSystem(st, simT, lines);
+                    v.summarize(st);
+                }
+            } catch (RuntimeException ignored) {
+            }
+        }
+    }
+
+    void receiveSys(String body) {
+        int nl = body.indexOf('\n');
+        if (nl <= 0) return;
+        String[] h = body.substring(0, nl).split("\t", -1);
+        String bodyLines = body.substring(nl + 1);
+        try {
+            int sysIdx = Integer.parseInt(h[0].trim());
+            double simT = Double.parseDouble(h[1].trim());
+            boolean initial = h.length > 2 && "1".equals(h[2].trim());
+            if (!started) {
+                pendingSys.put(sysIdx, simT + "\n" + bodyLines);
+            } else {
+                applySystemBodies(sysIdx, simT, initial, bodyLines);
+            }
+        } catch (RuntimeException ignored) {
+        }
+    }
+
+    void applyPendingSaved() {
+        if (v.galaxy == null || pendingSaved.isEmpty()) return;
+        for (Map.Entry<Integer, String> e : pendingSaved.entrySet()) {
+            int sysIdx = e.getKey();
+            if (sysIdx < 0 || sysIdx >= v.galaxy.systems.size()) continue;
+            String val = e.getValue();
+            int nl = val.indexOf('\n');
+            if (nl <= 0) continue;
+            try {
+                double simT = Double.parseDouble(val.substring(0, nl));
+                String lines = val.substring(nl + 1);
+                Galaxy.StarSys st = v.galaxy.systems.get(sysIdx);
+                st.saved = v.wrapSavedSystem(st, simT, lines);
+                v.summarize(st);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        pendingSaved.clear();
+    }
+
+    void applyPendingSys(int homeSysIdx) {
+        if (v.galaxy == null || pendingSys.isEmpty()) return;
+        for (Map.Entry<Integer, String> e : pendingSys.entrySet()) {
+            int sysIdx = e.getKey();
+            if (sysIdx < 0 || sysIdx >= v.galaxy.systems.size()) continue;
+            String val = e.getValue();
+            int nl = val.indexOf('\n');
+            if (nl <= 0) continue;
+            try {
+                double simT = Double.parseDouble(val.substring(0, nl));
+                String lines = val.substring(nl + 1);
+                if (sysIdx == homeSysIdx) {
+                    reconcileLiveBodies(simT, true, lines);
+                } else {
+                    Galaxy.StarSys st = v.galaxy.systems.get(sysIdx);
+                    st.saved = v.wrapSavedSystem(st, simT, lines);
+                    v.summarize(st);
+                }
+            } catch (RuntimeException ignored) {
+            }
+        }
+        pendingSys.clear();
+    }
+
+    void applySystemBodies(int sysIdx, double srcSimTime, boolean initial, String bodyLines) {
+        if (v.galaxy == null || sysIdx < 0 || sysIdx >= v.galaxy.systems.size()) return;
+        if (sysIdx != mySys()) {
+            Galaxy.StarSys st = v.galaxy.systems.get(sysIdx);
+            st.saved = v.wrapSavedSystem(st, srcSimTime, bodyLines);
+            v.summarize(st);
+            return;
+        }
+        if (net.host) return;
+        reconcileLiveBodies(srcSimTime, initial, bodyLines);
+    }
+
+    void reconcileLiveBodies(double srcSimTime, boolean initial, String bodyLines) {
+        ArrayList<Body> srcBodies = new ArrayList<>();
+        for (String line : bodyLines.split("\n")) {
+            if (line.length() == 0) continue;
+            Body b = SimView.parseBodyLine(line);
+            if (b != null) srcBodies.add(b);
+        }
+        if (srcBodies.isEmpty()) return;
+
+        ArrayList<Body> dstNatural = new ArrayList<>();
+        for (Body b : v.bodies) {
+            if (b.craft == 0 && b.alive) dstNatural.add(b);
+        }
+        boolean[] usedDst = new boolean[dstNatural.size()];
+        Body[] matchedDst = new Body[srcBodies.size()];
+
+        // Pass 1: exact match by name and seed
+        for (int si = 0; si < srcBodies.size(); si++) {
+            Body src = srcBodies.get(si);
+            for (int di = 0; di < dstNatural.size(); di++) {
+                if (usedDst[di]) continue;
+                Body dst = dstNatural.get(di);
+                if (dst.seed == src.seed && same(dst.name, src.name)) {
+                    usedDst[di] = true;
+                    matchedDst[si] = dst;
+                    break;
+                }
+            }
+        }
+        // Pass 2: non-debris match by name
+        for (int si = 0; si < srcBodies.size(); si++) {
+            if (matchedDst[si] != null) continue;
+            Body src = srcBodies.get(si);
+            if (src.debris) continue;
+            for (int di = 0; di < dstNatural.size(); di++) {
+                if (usedDst[di]) continue;
+                Body dst = dstNatural.get(di);
+                if (!dst.debris && same(dst.name, src.name)) {
+                    usedDst[di] = true;
+                    matchedDst[si] = dst;
+                    break;
+                }
+            }
+        }
+        // Pass 3: remaining debris match nearest with same name and ptype
+        for (int si = 0; si < srcBodies.size(); si++) {
+            if (matchedDst[si] != null) continue;
+            Body src = srcBodies.get(si);
+            if (!src.debris) continue;
+            int bestIdx = -1;
+            double bestD = Double.MAX_VALUE;
+            for (int di = 0; di < dstNatural.size(); di++) {
+                if (usedDst[di]) continue;
+                Body dst = dstNatural.get(di);
+                if (dst.debris && dst.ptype == src.ptype && same(dst.name, src.name)) {
+                    double d = Math.hypot(dst.x - src.x, dst.y - src.y);
+                    if (d < bestD) {
+                        bestD = d;
+                        bestIdx = di;
+                    }
+                }
+            }
+            if (bestIdx >= 0) {
+                usedDst[bestIdx] = true;
+                matchedDst[si] = dstNatural.get(bestIdx);
+            }
+        }
+
+        Body refStar = null;
+        for (Body b : srcBodies) {
+            if (b.star && (refStar == null || b.m > refStar.m)) refStar = b;
+        }
+
+        for (int si = 0; si < srcBodies.size(); si++) {
+            Body src = srcBodies.get(si);
+            Body dst = matchedDst[si];
+            if (dst == null) {
+                v.bodies.add(src);
+                continue;
+            }
+            boolean lookChanged = dst.color != src.color || dst.ptype != src.ptype || dst.stype != src.stype
+                    || dst.rings != src.rings || dst.magnetar != src.magnetar || dst.surf != src.surf
+                    || dst.star != src.star || dst.blackHole != src.blackHole;
+            boolean radChanged = lookChanged || dst.m != src.m || dst.k != src.k || dst.debris != src.debris || dst.moon != src.moon;
+            dst.m = src.m;
+            dst.color = src.color;
+            dst.star = src.star;
+            dst.moon = src.moon;
+            dst.debris = src.debris;
+            dst.rings = src.rings;
+            dst.accretes = src.accretes;
+            dst.magnetar = src.magnetar;
+            dst.ptype = src.ptype;
+            dst.stype = src.stype;
+            dst.k = src.k;
+            dst.seed = src.seed;
+            dst.impactor = src.impactor;
+            dst.surf = src.surf;
+            if (src.comp != null) dst.comp = src.comp;
+            dst.flare = Math.max(dst.flare, src.flare);
+            dst.feed = Math.max(dst.feed, src.feed);
+            if (lookChanged) dst.look = null;
+            if (radChanged) {
+                dst.updateRadius();
+                dst.event = null;
+            }
+
+            double ex = src.x - dst.x, ey = src.y - dst.y;
+            double err = Math.hypot(ex, ey);
+            double refR = refStar != null ? Math.max(20.0, Math.hypot(src.x - refStar.x, src.y - refStar.y)) : 50.0;
+            double verr = Math.hypot(src.vx - dst.vx, src.vy - dst.vy);
+            double vMag = Math.max(0.1, Math.hypot(src.vx, src.vy));
+            if (initial || v.paused || err > Math.max(4.0 * Math.max(1.0, dst.r), 0.12 * refR)) {
+                dst.x = src.x;
+                dst.y = src.y;
+                dst.vx = src.vx;
+                dst.vy = src.vy;
+                bodyCorr.remove(dst);
+                if (initial) dst.clearTrail();
+            } else {
+                if (err > 1e-4) bodyCorr.put(dst, new double[]{ex, ey});
+                else bodyCorr.remove(dst);
+                double va = verr > 0.25 * vMag ? 0.8 : 0.35;
+                dst.vx += (src.vx - dst.vx) * va;
+                dst.vy += (src.vy - dst.vy) * va;
+            }
+        }
+
+        for (int di = 0; di < dstNatural.size(); di++) {
+            if (!usedDst[di]) {
+                Body gone = dstNatural.get(di);
+                bodyCorr.remove(gone);
+                int idx = v.bodies.indexOf(gone);
+                if (idx >= 0) v.removeBody(idx);
+            }
+        }
+        v.simTime = srcSimTime;
+        v.civView.computeHill();
+    }
+
+    void smoothBodies() {
+        if (bodyCorr.isEmpty() || v.paused) return;
+        java.util.Iterator<Map.Entry<Body, double[]>> it = bodyCorr.entrySet().iterator();
+        while (it.hasNext()) {
+            Map.Entry<Body, double[]> e = it.next();
+            Body b = e.getKey();
+            if (!b.alive) {
+                it.remove();
+                continue;
+            }
+            double[] c = e.getValue();
+            double dx = c[0] * 0.18, dy = c[1] * 0.18;
+            b.x += dx;
+            b.y += dy;
+            c[0] -= dx;
+            c[1] -= dy;
+            if (Math.hypot(c[0], c[1]) < 1e-4) it.remove();
+        }
     }
 }

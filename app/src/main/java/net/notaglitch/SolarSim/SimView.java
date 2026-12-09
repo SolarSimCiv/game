@@ -286,7 +286,7 @@ public class SimView extends View {
     }
 
     // ---- relay server setting ----
-    static final String DEFAULT_RELAY = "35.238.238.217"; // Google Cloud relay; players can still change it
+    static final String DEFAULT_RELAY = "solarsim.notaglitch.net"; // Google Cloud relay; players can still change it
 
     String relaySetting() {
         try {
@@ -411,6 +411,8 @@ public class SimView extends View {
     }
 
     /** joiner: open the host's galaxy with the shared civilisation */
+    boolean startingCoop;
+
     boolean startCoop(String welcome, String civText) {
         try {
             String[] parts = welcome.split("\n", 2);
@@ -424,6 +426,7 @@ public class SimView extends View {
             this.rogues.clear();
             this.laneSys = null;
             loadGalState(parts.length > 1 ? parts[1] : null);
+            if (this.coop != null) this.coop.applyPendingSaved();
             int i = prefs().getInt("nextSlot", 1);
             prefs().edit().putInt("nextSlot", i + 1).apply();
             this.currentSlot = i;
@@ -438,7 +441,13 @@ public class SimView extends View {
             Galaxy.StarSys homeSys = c.homeSys >= 0 && c.homeSys < this.galaxy.systems.size() ? this.galaxy.systems.get(c.homeSys) : homeSystem();
             CivView.ensureHome(homeSys, c.homeBody, c.species);
             this.speedIdx = CIV_SPEED_DEFAULT;
-            loadSystem(homeSys);
+            this.startingCoop = true;
+            try {
+                loadSystem(homeSys);
+                if (this.coop != null) this.coop.applyPendingSys(homeSys.index);
+            } finally {
+                this.startingCoop = false;
+            }
             this.screen = 0;
             this.follow = false;
             this.paused = false;
@@ -1201,7 +1210,8 @@ public class SimView extends View {
         if (this.paused) {
             d = 0.0d;
         } else {
-            d = speed() * 0.16d * (isAiming() ? AIM_SLOWMO : G);
+            boolean slow = isAiming() || (this.coop != null && !this.coop.net.host && this.coop.started && this.coop.hostAiming);
+            d = speed() * 0.16d * (slow ? AIM_SLOWMO : G);
             if (this.coop != null && !this.coop.net.host && this.coop.started) d *= this.coop.pace; // keep up with the host's clock
         }
         // civ mode: planets move slower than the calendar/economy
@@ -1228,6 +1238,7 @@ public class SimView extends View {
                 d2 -= dMax;
                 i++;
             }
+            if (this.coop != null) this.coop.smoothBodies();
             this.lastSteps = i;
             updateParticles(d);
             this.galTime += d;
@@ -2434,6 +2445,7 @@ public class SimView extends View {
                 String str = body.event;
                 body.event = null;
                 toast(str);
+                if (this.coop != null && this.coop.host()) this.coop.share(str);
                 if (str.startsWith("SUPERNOVA")) {
                     supernovaBlast(body, 500.0d, 5.0d, false);
                 } else if (str.contains("black hole")) {
@@ -4461,12 +4473,15 @@ public class SimView extends View {
                     switch (i) {
                         case 1:
                             this.paused = !this.paused;
+                            if (this.coop != null) this.coop.timeChanged();
                             break;
                         case 2:
                             this.speedIdx = Math.max(0, Math.min(speeds().length - 1, this.speedIdx) - 1);
+                            if (this.coop != null) this.coop.timeChanged();
                             break;
                         case 3:
-                            this.speedIdx = Math.min(speeds().length - 1, this.speedIdx + 1);
+                            this.speedIdx = Math.max(0, Math.min(speeds().length - 1, this.speedIdx + 1));
+                            if (this.coop != null) this.coop.timeChanged();
                             break;
                         case Body.P_ICE /* 4 */:
                         case 17:
@@ -6297,6 +6312,7 @@ public class SimView extends View {
         if (starSys.mag >= 0) toast(Magnetars.TEXT[starSys.mag][0] + ": " + Magnetars.TEXT[starSys.mag][1]);
         civView.civ = this.civ;
         civView.onSystemLoaded();
+        if (this.coop != null && !this.startingCoop) this.coop.onEnterSystem(starSys.index);
     }
 
     Body populateSystem(Galaxy.StarSys starSys) {
@@ -7492,6 +7508,7 @@ public class SimView extends View {
 
     void galaxyTick(double d) {
         if (this.galaxy != null) {
+            boolean coJoiner = this.coop != null && !this.coop.host();
             Galaxy.StarSys starSys = (this.currentSystem == null || this.currentSystem.owner != this.galaxy || this.currentSystem.merged) ? null : this.currentSystem;
             Body bodyAnchorBody = starSys != null ? anchorBody() : null;
             if (starSys != null && bodyAnchorBody != null) {
@@ -7525,6 +7542,7 @@ public class SimView extends View {
                                     removeBody(size);
                                     continue;
                                 }
+                                if (coJoiner) continue; // host owns escaping natural bodies / rogues
                                 if (body.impactor != 0) { // a visitor on its way back out: gone for good
                                     removeBody(size);
                                     this.sceneDirty = true;
@@ -7553,12 +7571,14 @@ public class SimView extends View {
                         }
                     }
                 }
-                for (Galaxy.StarSys starSys2 : this.galaxy.systems) {
-                    if (starSys2 != starSys && !starSys2.merged && !civView.inEncounter(starSys2.index)) {
-                        double dSysRadius2 = sysRadius(starSys2) / SYS_SCALE;
-                        if (Math.abs(starSys2.x - starSys.x) <= dSysRadius2 && Math.abs(starSys2.y - starSys.y) <= dSysRadius2 && Math.hypot(starSys2.x - starSys.x, starSys2.y - starSys.y) < dSysRadius2 && Math.hypot(starSys2.x - starSys.hx, starSys2.y - starSys.hy) >= dSysRadius2) {
-                            mergeSystem(starSys, starSys2);
-                            break;
+                if (!coJoiner) {
+                    for (Galaxy.StarSys starSys2 : this.galaxy.systems) {
+                        if (starSys2 != starSys && !starSys2.merged && !civView.inEncounter(starSys2.index)) {
+                            double dSysRadius2 = sysRadius(starSys2) / SYS_SCALE;
+                            if (Math.abs(starSys2.x - starSys.x) <= dSysRadius2 && Math.abs(starSys2.y - starSys.y) <= dSysRadius2 && Math.hypot(starSys2.x - starSys.x, starSys2.y - starSys.y) < dSysRadius2 && Math.hypot(starSys2.x - starSys.hx, starSys2.y - starSys.hy) >= dSysRadius2) {
+                                mergeSystem(starSys, starSys2);
+                                break;
+                            }
                         }
                     }
                 }
@@ -7567,6 +7587,7 @@ public class SimView extends View {
                 Rogue rogue2 = this.rogues.get(size2);
                 rogue2.gx += rogue2.gvx * d;
                 rogue2.gy += rogue2.gvy * d;
+                if (coJoiner) continue; // host resolves rogue exits and arrivals, synced via GAL
                 if (Math.hypot(rogue2.gx, rogue2.gy) > 1600.0d) {
                     this.rogues.remove(size2);
                     if (!rogue2.minor) {
@@ -7793,6 +7814,62 @@ public class SimView extends View {
         }
     }
 
+    void applyGalStateLive(String str) {
+        if (str == null || !str.startsWith("g1") || this.galaxy == null) return;
+        revealSavedPockets(str);
+        for (Galaxy.StarSys st : this.galaxy.systems) st.arrivals.clear();
+        ArrayList<Rogue> newRogues = new ArrayList<>();
+        boolean lanesChanged = false;
+        for (String line : str.split("\n")) {
+            try {
+                if (line.startsWith("g1\t")) {
+                    this.galTime = Double.parseDouble(line.split("\t")[1]);
+                } else if (line.startsWith("o\t")) {
+                    String[] f = line.split("\t");
+                    Galaxy.StarSys starSys = this.galaxy.systems.get(Integer.parseInt(f[1]));
+                    float nx = (float) (((double) starSys.hx) + Double.parseDouble(f[2]));
+                    float ny = (float) (((double) starSys.hy) + Double.parseDouble(f[3]));
+                    boolean m = "1".equals(f[4]);
+                    int mi = Integer.parseInt(f[5]);
+                    if (Math.abs(starSys.x - nx) > 1e-4 || Math.abs(starSys.y - ny) > 1e-4 || starSys.merged != m || starSys.mergedInto != mi) {
+                        starSys.x = nx;
+                        starSys.y = ny;
+                        starSys.merged = m;
+                        starSys.mergedInto = mi;
+                        lanesChanged = true;
+                    }
+                } else if (line.startsWith("a\t")) {
+                    String[] f = line.split("\t", 3);
+                    this.galaxy.systems.get(Integer.parseInt(f[1])).arrivals.add(f[2]);
+                } else if (line.startsWith("r\t")) {
+                    String[] f = line.split("\t", 7);
+                    Rogue rogue = new Rogue();
+                    rogue.gx = Double.parseDouble(f[1]);
+                    rogue.gy = Double.parseDouble(f[2]);
+                    rogue.gvx = Double.parseDouble(f[3]);
+                    rogue.gvy = Double.parseDouble(f[4]);
+                    rogue.minor = "1".equals(f[5]);
+                    rogue.line = f[6];
+                    Body bodyLine = parseBodyLine(rogue.line);
+                    if (bodyLine != null) {
+                        rogue.name = bodyLine.name;
+                        rogue.color = bodyLine.blackHole ? -5213953 : bodyLine.color;
+                        rogue.star = bodyLine.star;
+                        rogue.hole = bodyLine.blackHole;
+                        newRogues.add(rogue);
+                    }
+                }
+            } catch (RuntimeException ignored) {
+            }
+        }
+        this.rogues.clear();
+        this.rogues.addAll(newRogues);
+        if (lanesChanged) {
+            this.galaxy.rebuildLanes();
+            this.routeGalaxy = null;
+        }
+    }
+
     void storeCurrentSystem() {
         if (civActive()) {
             civView.syncCrafts();
@@ -7802,6 +7879,7 @@ public class SimView extends View {
             if (this.sceneDirty || starSys.saved != null || !matchesOriginal(starSys)) {
                 starSys.saved = snapshot();
                 summarize(starSys);
+                if (this.coop != null) this.coop.onSystemStored(starSys);
                 if (this.currentSlot >= 0) {
                     String str = "syslist." + this.currentSlot;
                     String string = prefs().getString(str, "");
@@ -7911,7 +7989,9 @@ public class SimView extends View {
     }
 
     void enterSystem(Galaxy.StarSys starSys) {
+        int keepSpeed = this.speedIdx;
         if (starSys.saved != null && restore(starSys.saved)) {
+            this.speedIdx = keepSpeed;
             this.currentSystem = starSys;
             starSys.visited = true;
             this.sceneName = starSys.name;
@@ -7920,6 +8000,7 @@ public class SimView extends View {
             toast("Back at " + starSys.name + " · just as you left it");
             civView.civ = this.civ;
             civView.onSystemLoaded();
+            if (this.coop != null && !this.startingCoop) this.coop.onEnterSystem(starSys.index);
         } else {
             starSys.saved = null;
             loadSystem(starSys);
@@ -7968,13 +8049,27 @@ public class SimView extends View {
         }
     }
 
+    String liveBodiesText() {
+        StringBuilder sb = new StringBuilder();
+        for (Body b : this.bodies) {
+            if (b.craft == 0 && b.alive) sb.append(bodyLine(b)).append('\n');
+        }
+        return sb.toString();
+    }
+
+    String wrapSavedSystem(Galaxy.StarSys st, double simT, String bodyLines) {
+        int sp = this.civ != null ? CIV_SPEED_DEFAULT : 6;
+        double spd = this.civ != null ? CIV_SPEEDS[CIV_SPEED_DEFAULT] : SPEEDS[6];
+        return "v1\t" + simT + "\t0\t0\t1\t" + esc(st.name) + "\t" + sp + "\t" + spd + "\n" + bodyLines;
+    }
+
     String snapshot() {
         StringBuilder sb = new StringBuilder();
         sb.append("v1\t").append(this.simTime).append('\t').append(this.camX).append('\t').append(this.camY).append('\t').append(this.zoom).append('\t').append(esc(this.sceneName)).append('\t').append(this.speedIdx).append('\t').append(speed()).append('\n');
         Iterator<Body> it = this.bodies.iterator();
         while (it.hasNext()) {
             Body sbody = it.next();
-            if (sbody.craft == 0) {
+            if (sbody.craft == 0 && sbody.alive) {
                 sb.append(bodyLine(sbody)).append('\n');
             }
         }
@@ -7982,7 +8077,8 @@ public class SimView extends View {
     }
 
     static String bodyLine(Body body) {
-        return esc(body.name) + "\t" + body.x + "\t" + body.y + "\t" + body.vx + "\t" + body.vy + "\t" + body.m + "\t" + body.color + "\t" + ((body.debris ? 4 : 0) | (body.moon ? 2 : 0) | (body.star ? 1 : 0) | (body.rings ? 8 : 0) | (body.accretes ? 16 : 0) | (body.magnetar ? 32 : 0)) + "\t" + body.ptype + "\t" + body.stype + "\t" + body.k + "\t" + body.seed + "\t" + Materials.save(body);
+        return esc(body.name) + "\t" + body.x + "\t" + body.y + "\t" + body.vx + "\t" + body.vy + "\t" + body.m + "\t" + body.color + "\t" + ((body.debris ? 4 : 0) | (body.moon ? 2 : 0) | (body.star ? 1 : 0) | (body.rings ? 8 : 0) | (body.accretes ? 16 : 0) | (body.magnetar ? 32 : 0)) + "\t" + body.ptype + "\t" + body.stype + "\t" + body.k + "\t" + body.seed + "\t" + Materials.save(body)
+                + "\t" + body.impactor + "\t" + body.surf + "\t" + body.flare + "\t" + body.feed;
     }
 
     static Body parseBodyLine(String str) {
@@ -8003,6 +8099,10 @@ public class SimView extends View {
             body.k = Double.parseDouble(strArrSplit[10]);
             body.seed = Long.parseLong(strArrSplit[11]);
             if (strArrSplit.length > 12) body.comp = Materials.load(strArrSplit[12]);
+            if (strArrSplit.length > 13 && strArrSplit[13].length() > 0) body.impactor = Integer.parseInt(strArrSplit[13]);
+            if (strArrSplit.length > 14 && strArrSplit[14].length() > 0) body.surf = Integer.parseInt(strArrSplit[14]);
+            if (strArrSplit.length > 15 && strArrSplit[15].length() > 0) body.flare = Float.parseFloat(strArrSplit[15]);
+            if (strArrSplit.length > 16 && strArrSplit[16].length() > 0) body.feed = Float.parseFloat(strArrSplit[16]);
             body.updateRadius();
             body.event = null;
             body.look = null;
