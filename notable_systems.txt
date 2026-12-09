@@ -1,0 +1,279 @@
+SolarSimCiv: 200 notable star systems
+Each galaxy gets about 8% of its systems from this list (no repeats). Marked ★ = holds a one-of-a-kind world or space object.
+Also playable any time in Sandbox → Presets → Unique System.
+
+  1. ★ The Anvil: A dense orange dwarf whose second world is mostly iron, its crust split by old impacts
+       → Iron-heart world (Mines and settlers dig 60% more metal)
+  2. ★ Opaline: A calm sun with an ocean world that shimmers like opal. Merchants pay well for anything settled there
+       → Opal ocean (Settled: +40% credits)
+  3. ★ Forgefall: A hot young star with a lava world whose molten seams pour out metal
+       → Ember forge (Mines here produce double)
+  4. ★ Amberlight: A gas giant with an amber sky rich in rare isotopes
+       → Amber-sky giant (Gas harvesters here collect triple exotics)
+  5. ★ Sapphire Deep: A deep-blue ice giant with exotic ices in its upper clouds
+       → Sapphire giant (Gas harvesters here collect triple exotics)
+  6. ★ Temple Moon: A giant whose largest moon carries a vast terraced structure no one remembers building
+       → Sky-temple moon (First colony or mine: +500 science, +50 exotics, then +4 science/day)
+  7. ★ Orchard: A gentle star with a living world covered in fruiting forests
+       → Orchard world (Rich soil, settlers feed themselves)
+  8. ★ Sunscatter: An orange dwarf with an ocean world of a million islands
+       → Archipelago world (Farms grow 40% more food)
+  9. ★ Glittercrown: A blue-white star with a world of towering quartz spires
+       → Crystal-spire world (Mines produce credits · can't be settled)
+ 10. ★ Rimefuel: A cold system whose outer ice world is soaked in fuel ices
+       → Frozen fuel world (Double fuel from mines and settlers)
+ 11. ★ Elysium: A sun-like star with a world so fertile it is almost a garden
+       → Paradise world (+50% population cap, extra fertility)
+ 12. ★ The Lens: A heavy white dwarf bends light around its only world. Time runs oddly here
+       → Lensed world (Each settlement here: +30% research speed)
+ 13. ★ Voidfire: A pulsar forge whose inner world vents exotic matter
+       → Antimatter vents (Mines yield exotics without the tech · can't be settled)
+ 14. ★ Chorus: A giant whose icy moon hums as it flexes in the tides; astronomers love listening
+       → Singing moon (+3 science/day once settled)
+ 15. ★ Platina: A giant whose moon gleams with platinum ore
+       → Platinum moon (Mines and settlers dig 60% more metal)
+ 16. ★ Tradewind: A busy-looking terran world swept by steady winds, perfect for ports
+       → Trade-wind world (Settled: +40% credits)
+ 17. ★ The Hive: A living world where colonies of tiny creatures build cities taller than trees
+       → Hive world (+40% population cap)
+ 18. ★ Doublet: A world with a captured companion almost as big as itself
+       → Captured twin (Settled: +30% credits, full population cap)
+ 19. ★ Highsky: A dry world with the clearest skies in the sector
+       → Clear-sky world (+3 science/day once settled)
+ 20. ★ Arkhaven: A dead world with an enormous derelict ship parked as its moon
+       → Derelict ark (First colony or mine: +500 science, +50 exotics, then +4 science/day)
+ 21. ★ Lanternsea: An ocean world whose plankton glow at night
+       → Glowing sea (Farms grow 40% more food)
+ 22. Helion: A giant ringed by moons, one of them rich in helium-3
+ 23. ★ Vaultstar: A quiet world hiding a vault of seeds from a lost people
+       → Seed-vault world (First colony or mine: +500 science, +50 exotics, then +4 science/day)
+ 24. ★ Rustrain: A toxic world where it rains iron, and the rain is worth mining
+       → Iron-rain world (Mines: +50% metal, double fuel)
+ 25. ★ The Great Belt: A wide, rich asteroid belt circles this star between its rocky and giant worlds
+       → asteroid belt
+ 26. ★ Cometfall: A storm of comets dives through this system every few years
+       → comets
+ 27. ★ Moonlet Crown: A giant wrapped in a ring of thousands of tiny moonlets
+       → ring of moonlets
+ 28. ★ Trojan Gate: Two swarms of asteroids share a giant's orbit, leading and trailing it
+       → Trojan swarms
+ 29. ★ Ashveil: A young star still wrapped in a warm disk of dust
+       → dust disk
+ 30. ★ Shattered Reach: What is left of a planet torn apart long ago: a dense core and a field of fragments
+       → Iron-heart world (Mines and settlers dig 60% more metal)
+       → asteroid belt
+ 31. ★ The Lattice: A giant ringed by a lattice of ancient orbital panels, still catching sunlight
+       → asteroid swarm
+ 32. ★ Wanderhome: A captured rogue world swings through this system on a long, looping orbit
+       → rogue world
+ 33. ★ Greatcomet: A single enormous comet returns here on a long ellipse, its tail visible across the system
+       → great comet
+ 34. Hotfoot: A giant planet hugs its star closer than most rocky worlds dare
+ 35. Seven Sisters: Seven rocky worlds in a tight, orderly chain around a red dwarf
+ 36. Twin Giants: Two gas giants of almost equal size share this system
+ 37. Iceborn: A cold star whose planets are all frozen
+ 38. Dust Bowl: A system of dry desert worlds
+ 39. Lonely Giant: A single gas giant and its moons are all that orbit this star
+ 40. Super Trio: Three super-earths, each heavier than any rocky world nearby
+ 41. Wide Pair: A sun-like star with a distant orange companion that has worlds of its own
+ 42. Close Binary: Two stars orbit each other closely while their planets circle both
+ 43. Bluefire: A blue giant scorches its inner worlds to lava
+ 44. Ember Ring: A ring of lava worlds around a fierce white star
+ 45. Cinder: A white dwarf, all that remains of an old star, with the scorched worlds that survived
+ 46. Pulsar Choir: A pulsar with three small worlds that tick in time with its beam
+ 47. Waterworld Pair: Two ocean planets, one warm and one cold, share an orange dwarf
+ 48. Moonbound: A giant with an unusually big family of moons
+ 49. The Ladder: Six worlds spaced evenly outward like the rungs of a ladder
+ 50. Redcap: A red dwarf with a single living world close in
+ 51. Two Suns: Two sunlike stars dance close together, lighting a terran world beyond them
+ 52. Gas Row: A row of four giants marching outward
+ 53. Inferno: Every planet here is hot; the coolest is a toxic greenhouse
+ 54. Frostline: The habitable zone is empty; its worlds sit either too hot or frozen
+ 55. Garden Twins: Two living worlds side by side around a gentle star
+ 56. Long Night: A dim red dwarf with only cold, distant worlds
+ 57. Bright Pair: A blue giant with a smaller companion star of its own
+ 58. Clockwork: Three worlds locked in a neat orbital rhythm
+ 59. Deep Moons: An ice giant with four large moons
+ 60. Oasis: One ocean world shines in a system of deserts
+ 61. Mirage: A desert world that looks like water from orbit, beside a real ocean
+ 62. The Fortress: A giant shields the inner worlds from comets
+ 63. Little Kingdom: A red dwarf with a crowd of small worlds
+ 64. Ironhold: A metal-rich system: dense rocky worlds and little gas
+ 65. Tidelock: A red dwarf whose living world always shows it the same face
+ 66. Saltflats: Two salt-crusted desert worlds and a frozen outer world
+ 67. Old Light: An ancient white dwarf with a ring of cold, quiet worlds
+ 68. Thundergiant: A massive gas giant crackles with storms bigger than worlds
+ 69. Hearthstone: An orange dwarf with a warm terran world and a cold moonlit neighbour
+ 70. Starhaven: A binary pair with a living world circling both stars
+ 71. Bluewater: A blue giant with an ocean world far enough out to stay wet
+ 72. Silent Ring: Four icy worlds circle a dim red dwarf in near silence
+ 73. Grand Tack: Its giants swept the inner system clean on their way out; one lonely terran world remains
+ 74. Pebble Path: Many small rocky worlds, none bigger than a moon of a giant
+ 75. Fire and Ice: A lava world and an ice world on either side of an empty habitable zone
+ 76. Seafarer: Three ocean worlds share an orange dwarf
+ 77. Ringworld Rise: Three ringed giants in one system
+ 78. Sentinel: A white dwarf watched over by one heavy giant
+ 79. Neutron Garden: A pulsar circled by a giant and its moons
+ 80. Old Twins: Two old red dwarfs in a close pair with cold worlds around them
+ 81. Far Companion: An orange dwarf with a red dwarf companion far out
+ 82. Venusian: Two greenhouse worlds choke under thick toxic air
+ 83. Steppe: A dry, windy world with a single big moon
+ 84. Twinkle: A small sun with tiny bright worlds
+ 85. Abyssal: A black hole with cold rocky worlds far outside its reach
+ 86. Heavyweights: Two super-giant planets nearly massive enough to become stars
+ 87. Quiet Harbor: A simple, calm system with a good terran world and a giant guardian
+ 88. Frozen Giants: Only ice giants orbit this dim star
+ 89. Glasshouse: A hot, toxic inner world and a temperate ocean world beyond
+ 90. Redstone: A red dwarf with three desert worlds
+ 91. Highland: A terran world with high mountains and thin air, and a big ice giant
+ 92. Broken Chain: A chain of worlds with a gap where one is missing
+ 93. Lighthouse: A blue giant with a single far-out terran world
+ 94. Ember Pair: A binary of two orange stars with lava worlds
+ 95. Mossworld: A red dwarf with a damp world covered in simple life
+ 96. Crystal Cold: An ice world so cold its air freezes and falls as snow
+ 97. Patchwork: A system where every planet is a different kind
+ 98. Long Year: Its only habitable world takes many years to circle its bright star
+ 99. Driftwood: An orange dwarf with an ocean world and a family of small icy moons
+100. Last Light: A dying red star with one warm world left and a cold giant
+
+--- 100 new systems added in this update ---
+
+101. ★ Silverglass: A world so bright with reflective salt it shines like a mirror; perfect for observatories
+       → Mirror world (+3 science/day once settled)
+102. ★ Reefholm: An ocean world whose shallow seas are carpeted with coral
+       → Coral world (Farms grow 40% more food)
+103. ★ Moltenheart: A young world whose whole surface is a glowing magma ocean
+       → Magma ocean (Mines here produce double)
+104. ★ Mycelia: A living world where giant fungi grow in forests of spores
+       → Spore world (+40% population cap)
+105. ★ Blackglass: A world of black volcanic glass, sharp and gleaming
+       → Obsidian world (Mines produce credits · can't be settled)
+106. ★ Fountain: A giant whose icy moon sprays geysers of water into space
+       → Geyser moon (Double fuel from mines and settlers)
+107. ★ Tempest: A violet gas giant churning with storms full of rare gases
+       → Storm giant (Gas harvesters here collect triple exotics)
+108. ★ Nacre: A giant with a pale, pearly moon that traders prize
+       → Pearl moon (Settled: +40% credits)
+109. ★ Rift: A red desert world cut by canyons that expose its metal veins
+       → Canyon world (Mines and settlers dig 60% more metal)
+110. ★ Eldergrove: A living world covered in trees older than any civilization
+       → Ancient forest (Rich soil, settlers feed themselves)
+111. ★ The Monolith: A moon with a single black slab standing on its surface. No one knows who put it there
+       → Monolith moon (First colony or mine: +500 science, +50 exotics, then +4 science/day)
+112. ★ Lighthouse Signal: A world that has broadcast the same signal into space for a million years
+       → Beacon world (First colony or mine: +500 science, +50 exotics, then +4 science/day)
+113. ★ Shadowmoon: A giant whose dark moon is laced with strange matter
+       → Dark-matter moon (Mines yield exotics without the tech · can't be settled)
+114. ★ Saltmarch: A dry world of salt flats rich in metals and fuel salts
+       → Salt-flat world (Mines: +50% metal, double fuel)
+115. ★ Hanging Gardens: A gentle world shaped into terraces by its own rivers
+       → Terraced world (+50% population cap, extra fertility)
+116. ★ Northlight: An icy world lit every night by brilliant auroras
+       → Aurora world (+3 science/day once settled)
+117. ★ Timeslip: A world close to a pulsar where clocks drift strangely
+       → Chrono world (Each settlement here: +30% research speed)
+118. ★ Silkveil: A pale giant wrapped in thin, silky clouds of rare gases
+       → Silk-cloud giant (Gas harvesters here collect triple exotics)
+119. ★ Bloomwater: A living ocean that blooms green every spring
+       → Bloom sea (Farms grow 40% more food)
+120. ★ Ironbound: A giant whose largest moon is a lump of nearly pure iron
+       → Iron moon (Mines and settlers dig 60% more metal)
+121. ★ The Cloud: A star wrapped in a far, cold cloud of sleeping comets
+       → far comet cloud
+122. ★ Wreckfield: The debris of two worlds that collided, spread along their old orbit
+       → debris arc
+123. ★ Vulcan Belt: A belt of scorched little rocks circles close to this bright star
+       → asteroid belt
+124. ★ Twin Belts: Two separate asteroid belts, one inside and one outside the giant
+       → asteroid belt
+       → asteroid belt
+125. ★ Hungry Dark: A small black hole wrapped in a glowing disk of infalling dust, with cold worlds far out
+       → dust disk
+126. ★ Herald: A giant with a ring of moonlets and swarms of asteroids sharing its orbit
+       → ring of moonlets
+       → Trojan swarms
+127. ★ Twin Comets: Two great comets chase each other on long loops through the system
+       → great comet
+       → great comet
+128. ★ Gapped Disk: A young star whose dust disk has a clean gap where a planet is forming
+       → dust disk
+       → dust disk
+129. ★ Rogue's Rest: A captured rogue world shares this cold system with a storm of comets
+       → rogue world
+       → comets
+130. ★ Glacier Crown: An ice giant circled by a ring of icy moonlets
+       → ring of moonlets
+131. ★ Sunfarm: Ancient panels still circle this star in a wide band, harvesting its light
+       → ancient solar swarm
+132. ★ Kuiper's Edge: A system with a broad belt of icy bodies beyond its last giant
+       → far comet cloud
+133. ★ Splinter: A giant's moon was shattered; its fragments now trail the giant around the star
+       → debris arc
+134. Brasshold: Two warm desert worlds under a bright star
+135. Slow Waltz: A wide binary whose second star takes centuries to go around
+136. Northstar: A blue giant with a single brave terran world and two giants
+137. Cold Harbor: A cold, quiet system with an ocean world frozen at its edges
+138. Five Jewels: Five small worlds each a different colour
+139. Duskfall: A dim orange star with a twilight world and a big cold giant
+140. Copperline: Rust-red rocky worlds circle a red dwarf
+141. Brightwater: A sun-like star with two ocean worlds
+142. Giant's Rest: A system dominated by one enormous gas giant and its eight hangers-on
+143. Scattered Light: A white dwarf with planets thrown into wide orbits when its star died
+144. Lantern Trio: Three ice giants glow faintly blue around a red star
+145. Hearthfire: An orange dwarf with a toasty desert world and a temperate twin
+146. Dawnreach: A young sun with rocky worlds still glowing from their formation
+147. Tidepool: A red dwarf with a living ocean world close in
+148. Glimmer: A binary of two small stars with an icy world circling both
+149. Overlook: A terran world with a huge ringed giant in its sky
+150. Ember Road: Lava, desert, then rock: a road of worlds from hot to cold
+151. Stillwater: A calm orange star with one ocean world and nothing else nearby
+152. Thornfield: A system crowded with small icy worlds
+153. Ringmaster: Every giant here wears rings
+154. Lonely Sun: A sun-like star with only one small world, far out
+155. Ironwood: A living world with rich metal veins under its forests
+156. Westwind: A windswept terran world beside a toxic neighbour
+157. Polaris Minor: A small, cold blue-white star system
+158. Bellwether: A giant guards three rocky worlds
+159. Glass Sea: An ocean world beside a glassy lava world
+160. Farstar: A red dwarf with one distant companion star far out in the dark
+161. Driftmoor: Damp, misty worlds around a dim orange star
+162. Triad: Three terran worlds close together
+163. Deep Cold: An old white dwarf with a single frozen giant
+164. Gemini Path: Two stars in a close pair with two giants beyond them
+165. Morning Star: A bright toxic world shines close to its sun
+166. Embers of Old: A dying red star with cooling, rocky worlds
+167. Highwater: A water world drowned so deep no land remains
+168. Cradle: A gentle sun with a terran world and two protective giants
+169. Nightfall: A cold system with no warm worlds at all
+170. The Wheel: Worlds spaced like spokes on a wheel, with a giant at the rim
+171. Harrow: A pulsar with a giant that shields a small rocky world
+172. ★ Greenreach: A living world with a small living moon of its own
+       → Spore world (+40% population cap)
+173. Sandglass: Desert worlds on either side of a lush one
+174. Crimson Pair: Two red dwarfs in a close pair with a rocky world around both
+175. Old Sentinel: A giant planet orbits alone at the edge of a quiet system
+176. Starfall: A blue giant with lava worlds and one far terran world
+177. Silver Sea: An ocean world under a silver-white star
+178. Bramble: A tangle of small worlds and one big ice giant
+179. Heartwood: A living world with a large twin moon
+180. Fogbank: A toxic, foggy world and a cold ocean world
+181. Kingsroad: A line of three giants with a terran world inside them
+182. Starward: A red dwarf with one warm world and a ringed ice giant
+183. Hollowmoon: A giant with many small icy moons
+184. Calmwind: A sun-like star with a mild terran world and nothing threatening nearby
+185. Embersea: An ocean world kept warm by its nearby orange star
+186. Frostfire: A blue giant whose only worlds are far out and frozen
+187. Watchtower: A white dwarf with one rocky world and a ringed giant
+188. Lowland: A heavy terran world with thick air and deep valleys
+189. Sunspire: A bright star with a tall-mountained desert world
+190. Tangle: An ice giant and gas giant locked close together
+191. Pebblemoon: A small rocky world with a single, oversized moon
+192. Bluefield: A blue giant with an ocean world and a lava world
+193. Twilight Belt: A dim red dwarf whose worlds sit in perpetual twilight
+194. Fieldstone: A plain rocky world with three small moons
+195. Quietude: A calm sun with an ocean world and an ice world
+196. Redwater: A rust-coloured ocean world circling a red dwarf
+197. Thunderhead: Two massive storm giants share the outer system
+198. Long Shadow: A red dwarf with a giant far closer than giants usually live
+199. Starhold: A binary pair with two worlds in a safe wide orbit
+200. Whisperwind: A quiet orange dwarf system with a thin-aired terran world

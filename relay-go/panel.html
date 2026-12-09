@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SolarSim Relay</title>
+<style>
+:root{--bg:#070b16;--card:#0e1526;--line:#1f2a44;--text:#e8eef8;--dim:#8a97b3;--blue:#5aa8ff;--green:#6fdc8c;--amber:#ffc857;--red:#ff6b6b}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 70% -10%,#16244a 0,transparent 60%),var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 48px}
+header{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+h1{font-size:22px;margin:0;letter-spacing:.5px}
+h2{font-size:13px;text-transform:uppercase;letter-spacing:1.2px;color:var(--dim);margin:0 0 10px;font-weight:600}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:#12203a;color:var(--dim);font-size:13px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}
+.grid{display:grid;grid-template-columns:1.3fr 1fr;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.addr{font:600 28px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all;margin:4px 0 8px}
+.sub{color:var(--dim);font-size:13px}
+button{background:#1b2c52;color:var(--text);border:1px solid #2b3f6e;border-radius:10px;padding:7px 12px;font:inherit;font-size:13px;cursor:pointer}
+button:hover{background:#24396a}
+button.danger{background:#3a1820;border-color:#5a2632}
+button.danger:hover{background:#4d1f2a}
+.status{display:flex;gap:10px;align-items:flex-start}
+.status .icon{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:13px;color:#071022}
+.ok{background:var(--green)}.warn{background:var(--amber)}.bad{background:var(--red)}.wait{background:var(--dim)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:14px 0}
+.stat b{display:block;font-size:26px;font-weight:650}
+.stat span{color:var(--dim);font-size:12px;text-transform:uppercase;letter-spacing:1px}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;color:var(--dim);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:1px;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:10px 8px;border-bottom:1px solid var(--line)}
+td.code{font:600 16px ui-monospace,Menlo,Consolas,monospace;color:var(--blue)}
+.empty{color:var(--dim);padding:18px 4px}
+.log{font:12.5px/1.6 ui-monospace,Menlo,Consolas,monospace;color:#b9c4dc;max-height:260px;overflow:auto;white-space:pre-wrap}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.scroll{overflow-x:auto}
+@media (max-width:720px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}.addr{font-size:22px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>SolarSim Relay</h1>
+  <span class="pill" id="run"><span class="dot"></span><span id="runText">Running</span></span>
+</header>
+
+<div class="grid">
+  <section class="card">
+    <h2>Tell your friends</h2>
+    <div class="sub">In SolarSim: Multi-player &rsaquo; Relay server, type</div>
+    <div class="addr" id="addr">…</div>
+    <div class="row"><button id="copy">Copy</button><span class="sub" id="lan"></span></div>
+  </section>
+  <section class="card">
+    <h2>Can phones reach the relay?</h2>
+    <div class="status"><div class="icon wait" id="netIcon">…</div><div id="netText" class="sub">Checking your router…</div></div>
+    <div class="row" style="margin-top:12px"><button id="recheck">Check again</button></div>
+  </section>
+</div>
+
+<div class="stats">
+  <div class="card stat"><b id="sGames">0</b><span>Games now</span></div>
+  <div class="card stat"><b id="sPlayers">0</b><span>Players now</span></div>
+  <div class="card stat"><b id="sData">0 KB</b><span>Data relayed</span></div>
+  <div class="card stat"><b id="sTotal">0</b><span>Games since start</span></div>
+</div>
+
+<section class="card">
+  <h2>Games running</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th>Code</th><th>Host from</th><th>Players</th><th>Running</th><th>Data</th><th>Last activity</th><th></th></tr></thead>
+    <tbody id="games"></tbody>
+  </table>
+  </div>
+  <div class="empty" id="empty">No games right now. When someone hosts with this relay, their game shows up here.</div>
+</section>
+
+<section class="card" style="margin-top:14px">
+  <h2>Log</h2>
+  <div class="log" id="log"></div>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+function dur(s){ if(s<60) return s+'s'; const m=Math.floor(s/60); if(m<60) return m+'m'; const h=Math.floor(m/60); if(h<48) return h+'h '+(m%60)+'m'; return Math.floor(h/24)+'d '+(h%24)+'h'; }
+function size(b){ if(b<1024) return b+' B'; if(b<1048576) return (b/1024).toFixed(1)+' KB'; if(b<1073741824) return (b/1048576).toFixed(1)+' MB'; return (b/1073741824).toFixed(2)+' GB'; }
+function cell(tr,text,cls){ const td=document.createElement('td'); td.textContent=text; if(cls) td.className=cls; tr.appendChild(td); return td; }
+async function post(path){ return fetch(path,{method:'POST',headers:{'X-Relay-Panel':'1'}}); }
+let addrText='';
+async function tick(){
+  let s;
+  try { s = await (await fetch('/api/status',{cache:'no-store'})).json(); }
+  catch(e){ $('runText').textContent='Relay stopped'; $('run').querySelector('.dot').style.background='var(--red)'; return; }
+  $('run').querySelector('.dot').style.background='';
+  $('runText').textContent='Running · '+dur(s.uptime)+' · port '+s.port;
+  addrText = s.publicIp ? s.publicIp + (s.port!==47620 ? ':'+s.port : '') : (s.checking ? '…' : 'not found');
+  $('addr').textContent = addrText;
+  $('lan').textContent = s.lanIp ? 'Phones on your own Wi-Fi can also use '+s.lanIp+(s.port!==47620?':'+s.port:'') : '';
+  const icon=$('netIcon');
+  icon.className='icon '+(s.checking?'wait':s.cgnat?'bad':s.forwarded?'ok':'warn');
+  icon.textContent=s.checking?'…':s.cgnat?'!':s.forwarded?'✓':'!';
+  $('netText').textContent=s.status;
+  $('sGames').textContent=s.games.length; $('sPlayers').textContent=s.games.reduce((a,g)=>a+g.players,0);
+  $('sData').textContent=size(s.bytes); $('sTotal').textContent=s.gamesTotal;
+  const tb=$('games'); tb.replaceChildren();
+  for(const g of s.games){
+    const tr=document.createElement('tr');
+    cell(tr,g.code,'code'); cell(tr,g.host); cell(tr,g.players+(g.players===1?' (host)':''));
+    cell(tr,dur(g.age)); cell(tr,size(g.bytes)); cell(tr,g.idle<5?'now':dur(g.idle)+' ago');
+    const td=cell(tr,''); const b=document.createElement('button'); b.className='danger'; b.textContent='Close';
+    b.onclick=async()=>{ if(confirm('Close game '+g.code+'? Everyone in it is disconnected.')){ await post('/api/close?code='+encodeURIComponent(g.code)); tick(); } };
+    td.appendChild(b); tb.appendChild(tr);
+  }
+  $('empty').style.display=s.games.length?'none':'block';
+  $('log').textContent=s.log.join('\n');
+}
+$('copy').onclick=()=>{ navigator.clipboard && navigator.clipboard.writeText(addrText); $('copy').textContent='Copied'; setTimeout(()=>$('copy').textContent='Copy',1200); };
+$('recheck').onclick=async()=>{ await post('/api/recheck'); tick(); };
+tick(); setInterval(tick,2000);
+</script>
+</body>
+</html>

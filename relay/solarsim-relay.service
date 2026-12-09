@@ -1,0 +1,12 @@
+[Unit]
+Description=SolarSim co-op relay
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/java /opt/solarsim/SolarSimRelay.java 47620 --no-browser
+Restart=always
+RestartSec=5
+DynamicUser=yes
+
+[Install]
+WantedBy=multi-user.target

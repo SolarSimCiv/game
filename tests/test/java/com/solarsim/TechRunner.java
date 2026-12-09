@@ -1,0 +1,78 @@
+package com.solarsim;
+public class TechRunner {
+  static int fails=0;
+  static void check(TechTest p, boolean ok, String what){ p.log((ok?"OK   ":"FAIL ")+what); if(!ok) fails++; }
+  static void run(TechTest p) throws Exception {
+    SimView v=p.v; CivView.tradersOn=false; CivView.flaresOn=false; CivView.starEventsOn=false;
+    v.cSeed=7919*4; v.cDirty=true; p.tap(519); p.frames(5); p.tap(CivView.C_TUT_SKIP); v.selected=null; p.frames(1);
+    CivView c=v.civView; Civ civ=v.civ;
+    Civ.Deposits dep=new Civ.Deposits(){ public double[] of(Civ.Colony cc){ return c.deposits(cc.sys,cc.body,cc.ptype);} };
+    // ---- families
+    p.log("FAMILIES "+Civ.FAM_RANKS.length);
+    int inFam=0; for (int f: Civ.FAM_OF) if (f>=0) inFam++;
+    check(p, Civ.FAM_RANKS.length>=80 && inFam>=240, "families found: "+Civ.FAM_RANKS.length+" with "+inFam+" ranks");
+    int f0=Civ.FAM_OF[Civ.FAM_RANKS[0][0]];
+    int shownBefore=0; for (Civ.Tech t: Civ.TECHS) if (civ.techShown(t)) shownBefore++;
+    check(p, shownBefore < Civ.TECHS.length-150, "cards shown "+shownBefore+" of "+Civ.TECHS.length);
+    int r0=Civ.FAM_RANKS[f0][0], r1=Civ.FAM_RANKS[f0][1];
+    check(p, civ.famShown(f0)==r0 && civ.techShown(Civ.TECHS[r0]) && !civ.techShown(Civ.TECHS[r1]), "family "+Civ.FAM_NAME[f0]+" shows level 1 first");
+    int tierBefore=civ.techsInTier(Civ.TECHS[r0].tier);
+    civ.tech[r0]=true;
+    check(p, civ.famShown(f0)==r1 && civ.famLevel(f0)==1, "after level 1 the card moves to level 2 ("+civ.techLabel(Civ.TECHS[r1])+")");
+    check(p, civ.techsInTier(Civ.TECHS[r0].tier)==tierBefore+(Civ.isAge(r0)?0:1), "a level counts toward the age");
+    civ.tech[r0]=false;
+    // ---- impact lines never throw, and say something for most
+    int n=0, bad=0, none=0;
+    for (Civ.Tech t: Civ.TECHS) { String s=civ.techImpact(t); if (s==null) none++; else if (s.startsWith("!")) bad++; else n++; }
+    p.log("IMPACT lines="+n+" noEffectNow="+bad+" none="+none);
+    for (int id: new int[]{Civ.T_COMMERCE, Civ.T_HYDRO, Civ.T_AUTOMATION}) p.log("IMPACT "+Civ.TECHS[id].name+": "+civ.techImpact(Civ.TECHS[id]));
+    for (Civ.Tech t: Civ.TECHS) if (t.eff==Civ.E_RSPEED) { p.log("IMPACT "+t.name+": "+civ.techImpact(t)); break; }
+    for (Civ.Tech t: Civ.TECHS) if (t.eff==Civ.E_LAB) { p.log("IMPACT "+t.name+": "+civ.techImpact(t)); break; }
+    check(p, n>100, "most techs give a 'for you now' line");
+    // ---- species
+    int sp0=civ.species;
+    for (int sp=0; sp<Civ.NSPECIES; sp++) {
+      civ.species=sp; int mine=0, other=0;
+      for (int id: Civ.SPECIES_TECHS[sp]) if (civ.forMe(Civ.TECHS[id])) mine++;
+      for (int s2=0;s2<Civ.NSPECIES;s2++) if (s2!=sp) for (int id: Civ.SPECIES_TECHS[s2]) if (civ.forMe(Civ.TECHS[id])) other++;
+      check(p, mine==3 && other==0, Civ.SPECIES_NAMES[sp]+": own discoveries 3, others hidden");
+      p.log("SPECIES "+Civ.SPECIES_NAMES[sp]+" Domes as '"+civ.techName(Civ.TECHS[Civ.T_DOMES])+"' bio cost x"+civ.branchCost(Civ.TECHS[Civ.T_HYDRO]));
+    }
+    civ.species=sp0;
+    // ---- doctrines
+    for (int i=0;i<30;i++) civ.tick(1, dep);
+    double cr0=civ.prod[Civ.CR];
+    check(p, Doctrine.open(civ, Doctrine.D_GROWTH) && !Doctrine.open(civ, Doctrine.D_DESTINY), "growth open at start, destiny locked");
+    check(p, Doctrine.choose(civ, Doctrine.D_GROWTH, Doctrine.GREAT_WORLDS)==null, "first choice is free");
+    double cap0=civ.homeColony().cap; civ.tick(1, dep);
+    p.log("CAP before "+Civ.fmtPop(cap0)+" after "+Civ.fmtPop(civ.homeColony().cap));
+    check(p, civ.homeColony().cap > cap0*1.1, "Great Worlds raises capacity");
+    civ.res[Civ.CR]=10000;
+    String rb=Doctrine.choose(civ, Doctrine.D_GROWTH, Doctrine.HARMONY);
+    p.log("REFORM result "+rb);
+    double rep=civ.reputation;
+    check(p, rb==null && civ.reformIn>0 && civ.reputation<rep+1e-9 && civ.res[Civ.CR]<10000, "reform costs credits and time");
+    check(p, Doctrine.choose(civ, Doctrine.D_GROWTH, Doctrine.MANY_WORLDS)!=null, "second reform waits");
+    // economy doctrine (force the age for testing)
+    civ.doctrine[Doctrine.D_ECONOMY]=Doctrine.FREE_MARKET; civ.tick(1, dep);
+    p.log("CR prod before "+Civ.fmt(cr0)+" with Free Market "+Civ.fmt(civ.prod[Civ.CR]));
+    civ.doctrine[Doctrine.D_FOREIGN]=Doctrine.ISOLATION;
+    if (!civ.rivals.isEmpty()) { Civ.Rival r=civ.rivals.get(0); r.mood=80; check(p, Diplomacy.tradeBlock(civ, r)!=null, "isolation blocks trade: "+Diplomacy.tradeBlock(civ, r)); }
+    civ.doctrine[Doctrine.D_FOREIGN]=-1;
+    civ.doctrine[Doctrine.D_MILITARY]=Doctrine.PACIFISM; civ.tech[Civ.T_WARSHIP]=true;
+    check(p, War.buildBlock(civ)!=null && War.buildBlock(civ).contains("Pacifism"), "pacifism: no warships");
+    civ.doctrine[Doctrine.D_MILITARY]=Doctrine.MILITARISM;
+    p.log("SHIP cost militarism "+War.shipCr(civ)+" vs "+War.SHIP_CR);
+    // save round trip
+    Civ re=Civ.load(civ.save());
+    check(p, java.util.Arrays.equals(re.doctrine, civ.doctrine) && Math.abs(re.reformIn-civ.reformIn)<0.01, "doctrines survive a save");
+    // ---- UI shots
+    civ.res[Civ.SCI]=3000;
+    p.tap(CivView.C_RESEARCH); p.frames(2); p.shot("tech_craft");
+    p.tap(CivView.C_TAB+Civ.BR_BIO); p.frames(2); p.shot("tech_bio"); c.scroll=700*v.dp; p.frames(2); p.shot("tech_bio2"); p.tap(CivView.C_TAB+Civ.BR_IMPROVE); c.scroll=1400*v.dp; p.frames(2); p.shot("tech_ind2");
+    p.tap(CivView.C_TAB+Civ.NBRANCH); p.frames(2); p.shot("tech_doctrines");
+    c.scroll=900*v.dp; p.frames(2); p.shot("tech_doctrines2");
+    p.tap(CivView.C_CLOSE);
+    p.log("TECHTEST fails="+fails);
+  }
+}

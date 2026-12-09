@@ -1,0 +1,9630 @@
+package com.solarsim;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.DashPathEffect;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.SweepGradient;
+import android.graphics.Matrix;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
+import android.view.View;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Locale;
+import java.util.Random;
+
+/* JADX INFO: loaded from: /tmp/claude-0/s/898699046461/scratchpad/tools/jadxproj/../../apk/x/classes.dex */
+public class SimView extends View {
+    static final double AIM_SLOWMO = 0.12d;
+    static final int A_DETONATE = 8;
+    static final int A_FEED = 12;
+    static final int A_FLING = 1;
+    static final int A_FOLLOW = 0;
+    static final int A_GROW = 6;
+    static final int A_MOON = 2;
+    static final int A_NOVA = 9;
+    static final int A_PLANET = 3;
+    static final int A_SHRINK = 7;
+    static final int A_STABILIZE = 5;
+    static final int A_STAR = 4;
+    static final int A_SUPERNOVA = 10;
+    static final int A_WIND = 11;
+    static final int BASE_SUBSTEPS = 8;
+    static final int BG_STARS = 450;
+    static final double DAY = 9.6d;
+    static final double DT = 0.02d;
+    static final double DT_MIN = 1.0E-4d;
+    static final double EPS2 = 0.010000000000000002d;
+    static final double ETA = 0.02d;
+    static final double ETA_CROSS = 0.1d;
+    static final int MAX_BODIES = 260;
+    static final int MAX_PARTICLES = 2500;
+    static final int MAX_SLOTS = 12;
+    static final int MODE_COMET = 5;
+    static final int MODE_DETONATE = 8;
+    static final int MODE_FLING = 1;
+    static final int MODE_MOON = 3;
+    static final int MODE_NONE = 0;
+    static final int MODE_NOVA = 11;
+    static final int MODE_PLANET = 2;
+    static final int MODE_SHOCK = 7;
+    static final int MODE_STABILIZE = 9;
+    static final int MODE_STAR = 4;
+    static final int MODE_SUPERNOVA = 10;
+    static final int MODE_WELL = 6;
+    static final int MODE_WIND = 12;
+    static final int NEBULAE = 6;
+    static final double ROT_YEARS = 20.0d;
+    static final int SCR_CREATE = 2;
+    static final int SCR_GAME = 0;
+    static final int SCR_OPTIONS = 4;
+    static final int SCR_SAVES = 3;
+    static final int SCR_TITLE = 1;
+    static final double SOFTENING = 0.1d;
+    static final int ST_BLOCK = 4;
+    static final int ST_CAP = 14;
+    static final int ST_CARD = 9;
+    static final int ST_CHIP = 8;
+    static final int ST_FIELD = 13;
+    static final int ST_HEAD = 10;
+    static final int ST_HINT = 6;
+    static final int ST_ICON = 1;
+    static final int ST_MENU = 11;
+    static final int ST_PILL = 2;
+    static final int ST_RES = 17;
+    static final int ST_SLIDER = 12;
+    /** a plain rounded card behind other controls (no label, not tappable) */
+    static final int ST_PANEL = 18;
+    static final int ST_SLOT = 16;
+    static final int ST_SPEED = 7;
+    static final int ST_STACK = 5;
+    static final int ST_TEXT = 3;
+    static final int ST_TILE = 0;
+    static final int ST_TOGGLE = 15;
+    static final double SYS_SCALE = 400.0d;
+    static final int U_ACT = 900;
+    static final int U_BLOCK = 0;
+    static final int U_CARD_CLOSE = 18;
+    static final int U_CARD_FOLLOW = 17;
+    static final int U_CHIP = 23;
+    static final int U_C_CREATE = 519;
+    static final int U_C_HAB = 515;
+    static final int U_C_LANE_NEXT = 517;
+    static final int U_C_HAZ_PREV = 545, U_C_HAZ_NEXT = 546;
+    static final int U_C_LANE_PREV = 516;
+    static final int U_C_NAME = 510;
+    static final int U_C_NAME_DICE = 511;
+    static final int U_C_SEED_DICE = 518;
+    static final int U_C_SHAPE_NEXT = 513;
+    static final int U_C_SHAPE_PREV = 512;
+    static final int U_C_STARS = 514;
+    static final int U_FASTER = 3;
+    static final int U_FOLLOW = 4;
+    static final int U_GALAXY = 24;
+    static final int U_GAL_BACK = 25;
+    static final int U_GEN_DONE = 31;
+    static final int U_GEN_REROLL = 36;
+    static final int U_GEN_SHAPE_NEXT = 33;
+    static final int U_GEN_SHAPE_PREV = 32;
+    static final int U_GEN_SIZE_NEXT = 35;
+    static final int U_GEN_SIZE_PREV = 34;
+    static final int U_GROW = 15;
+    static final int U_HELP = 8;
+    static final int U_HIDE = 9;
+    static final int U_MASS_MINUS = 13;
+    static final int U_MASS_PLUS = 14;
+    static final int U_MENU = 19;
+    static final int U_MENU_BG = 22;
+    static final int U_MENU_CLOSE = 21;
+    static final int U_MENU_GAME = 40;
+    static final int U_O_LABELS = 531;
+    static final int U_O_Q_NEXT = 534;
+    static final int U_O_Q_PREV = 533;
+    static final int U_O_TRAILS = 530;
+    static final int U_O_WIND = 532;
+    static final int U_O_WIPE = 535;
+    static final int U_O_MUSIC = 536;
+    static final int U_O_SFX = 537;
+    static final int U_O_THANKS = 538;
+    static final int U_O_KEYS = 539;
+    static final int U_O_VOL_MASTER = 547, U_O_VOL_MUSIC = 548, U_O_VOL_SFX = 549;
+    /** the planetary guidebook (screen 5) */
+    static final int U_GUIDE = 41, SCREEN_GUIDE = 5;
+    Guide guide = new Guide();
+    long guideScanAt;
+    final java.util.ArrayList<Object[]> guideRows = new java.util.ArrayList<>();
+    final RectF rf = new RectF();
+    boolean musicOn = true, sfxOn = true, showCredits, showKeys;
+    /** volumes from the options sliders, 0..1 (0: off) */
+    float volMaster = 1f, volMusic = 0.8f, volSfx = 0.8f;
+    /** master volume to restore when the in-game menu's sound button unmutes */
+    float volUnmute = 1f;
+    static final int U_MENU_SOUND = 49;
+
+    /** pushes the sliders' volumes to the music and the sound effects */
+    void applyVolumes() {
+        this.musicOn = this.volMaster * this.volMusic > 0.001f;
+        this.sfxOn = this.volMaster * this.volSfx > 0.001f;
+        if (this.music != null) this.music.setLevel(this.volMaster * this.volMusic);
+        Sfx.level = this.volMaster * this.volSfx;
+        Sfx.enabled = this.sfxOn;
+    }
+
+    /** the music in the game, where it plays, and thanks to its composers */
+    static final String[][] CREDITS = {
+            {"Across the Galaxy", "Menus, star systems, and the alert theme for big events"},
+            {"Relaxing Space Music – Cosmos", "Galaxy map"},
+            {"Space Cinematic Ambient", "Black holes"},
+    };
+    static final int U_PAUSE = 1;
+    static final int U_PICK = 300;
+    static final int U_POWER = 100;
+    static final int U_POWER_OFF = 20;
+    static final int U_PRESET = 400;
+    static final int U_RESET = 5;
+    static final int U_SCENE = 6;
+    static final int U_SHOW = 10;
+    static final int U_SHRINK = 16;
+    static final int U_SLOT = 600;
+    static final int U_SLOT_DEL = 800;
+    static final int U_SLOWER = 2;
+    static final int U_S_BACK = 506;
+    static final int U_TRAILS = 7;
+    static final int U_TYPE_NEXT = 12;
+    static final int U_TYPE_PREV = 11;
+    static final int U_T_CONTINUE = 501;
+    static final int U_T_NEW = 500;
+    static final int U_T_OPTIONS = 503;
+    static final int U_T_QUIT = 504;
+    static final int U_T_SANDBOX = 505;
+    static final int U_T_SAVES = 502;
+    static final int U_T_SINGLE = 590;
+    static final int U_T_MULTI = 591;
+    static final int U_T_NEW_BACK = 592;
+    static final int U_T_HOST = 593;
+    static final int U_T_JOIN = 594;
+    static final int U_T_SERVERS = 595, U_T_RELAY = 599;
+    /** title screen is showing the Multi-player menu (Host / Join / Servers) */
+    boolean multiMenu;
+    static final int U_T_HOST_NEW = 596;
+    static final int U_T_HOST_LOAD = 597;
+    static final int U_T_SRV_REFRESH = 598;
+    static final int U_T_SRV = 570; // 570..573: a game found on the Wi-Fi
+    boolean hostMenu, serverMenu, hostNext, searching;
+    java.util.List<Net.Found> servers = new java.util.ArrayList<>();
+    static final int U_C_MAP_PREV = 580, U_C_MAP_NEXT = 581;
+    static final int U_C_SPEC_PREV = 582, U_C_SPEC_NEXT = 583;
+    /** the species of a new civilisation (Civ.SP_*) */
+    int cSpecies = Civ.SP_TERRESTRIAL;
+    /** create screen: a civilisation galaxy with no fog of war */
+    boolean cReveal;
+
+    /** fog of war: whether this system's details (planets, life, notable features, wormholes) are known */
+    boolean charted(Galaxy.StarSys st) {
+        if (st == null) return false;
+        Civ c = this.civ;
+        if (c == null || !c.fog || st.owner != this.galaxy) return true;
+        return st.visited || c.seen.contains(st.index);
+    }
+
+    boolean fogOn() {
+        return this.civ != null && this.civ.fog;
+    }
+
+    /** the co-op session (hosting or joined), or null */
+    Coop coop;
+
+    void netLock(boolean on) {
+        if (this.host != null) this.host.netLock(on);
+    }
+
+    /** a civilisation save to host from the Multi-player menu: the last one played */
+    SlotInfo lastCivSlot() {
+        int last = prefs().getInt("lastSlot", -1);
+        SlotInfo best = null;
+        for (SlotInfo si : this.slots) {
+            if (si.creative || si.old) continue;
+            if (si.id == last) return si;
+            if (best == null || si.savedAt > best.savedAt) best = si;
+        }
+        return best;
+    }
+
+    void startHosting() {
+        if (this.civ == null || this.galaxy == null) return;
+        loadRelay();
+        try {
+            Net n = Net.startHost("Player 1", this.galaxy.name);
+            this.coop = new Coop(this, n);
+            this.civ.craftTag = "";
+            netLock(true);
+            toast("Hosting co-op · code " + n.code + " · friends on the same Wi-Fi tap Multi-player, Join a host");
+        } catch (java.io.IOException e) {
+            toast("Couldn't start hosting on this network");
+        }
+    }
+
+    void askJoinCode() {
+        if (this.host == null) return;
+        loadRelay();
+        this.host.editText("Host's code (like ABC-DEF), or 4 digits on the same Wi-Fi", "", new TextCallback() {
+            public void done(String str) {
+                String code = str.trim();
+                if (code.matches("[0-9]{4}")) {
+                    joinCode(code);
+                    return;
+                }
+                if (Net.isRelayCode(code)) {
+                    joinRelay(Net.relayCodeOf(code));
+                    return;
+                }
+                java.net.InetSocketAddress a = Online.decode(code);
+                if (a == null) {
+                    toast("That isn't a code. The host sees theirs by tapping the co-op bar at the top of their screen");
+                    return;
+                }
+                Net.Found g = new Net.Found();
+                g.addr = a.getAddress();
+                g.port = a.getPort();
+                g.code = code.toUpperCase(java.util.Locale.US);
+                g.name = "the host's galaxy";
+                g.hostName = "the host";
+                joinFound(g);
+            }
+        });
+    }
+
+    // ---- relay server setting ----
+    static final String DEFAULT_RELAY = "35.238.238.217"; // Google Cloud relay; players can still change it
+
+    String relaySetting() {
+        try {
+            return prefs().getString("relay", DEFAULT_RELAY);
+        } catch (RuntimeException e) {
+            return DEFAULT_RELAY;
+        }
+    }
+
+    void loadRelay() {
+        Net.relayAddr = relaySetting();
+    }
+
+    void askRelay() {
+        if (this.host == null) return;
+        this.host.editText("Relay server address (like relay.example.com or 203.0.113.5:47620). Leave empty to turn it off", relaySetting(), new TextCallback() {
+            public void done(String str) {
+                String a = str.trim().replace("http://", "").replace("https://", "");
+                if (a.endsWith("/")) a = a.substring(0, a.length() - 1);
+                prefs().edit().putString("relay", a).apply();
+                Net.relayAddr = a;
+                toast(a.length() == 0 ? "Relay server off · online play uses your router (works on most home Wi-Fi)" : "Relay server set to " + a + " · host and join codes now work on any network");
+            }
+        });
+    }
+
+    void joinRelay(final String code) {
+        if (Net.relayAddr == null || Net.relayAddr.trim().length() == 0) {
+            toast("Set the relay server first (Multi-player > Relay server), the same one the host uses");
+            return;
+        }
+        toast("Joining game " + Net.showRelay(code) + "...");
+        netLock(true);
+        Net.thread("net-join", new Runnable() {
+            public void run() {
+                try {
+                    final Net n = Net.joinRelay(code, "");
+                    n.hostName = "Player 1";
+                    post(new Runnable() {
+                        public void run() {
+                            SimView.this.coop = new Coop(SimView.this, n);
+                        }
+                    });
+                } catch (final java.io.IOException e) {
+                    post(new Runnable() {
+                        public void run() {
+                            netLock(false);
+                            toast(e.getMessage() != null ? e.getMessage() : "Couldn't reach the relay server");
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    void joinCode(final String code) {
+        if (this.searching) return;
+        this.searching = true;
+        netLock(true);
+        toast("Looking for game " + code + " on this Wi-Fi...");
+        Net.thread("net-find", new Runnable() {
+            public void run() {
+                final java.util.List<Net.Found> got = Net.find(code, 5000);
+                post(new Runnable() {
+                    public void run() {
+                        SimView.this.searching = false;
+                        if (got.isEmpty()) {
+                            netLock(false);
+                            toast("No game with code " + code + " found. Both phones need to be on the same Wi-Fi");
+                        } else {
+                            joinFound(got.get(0));
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    void findServers() {
+        if (this.searching) return;
+        this.searching = true;
+        netLock(true);
+        this.servers = new java.util.ArrayList<>();
+        Net.thread("net-list", new Runnable() {
+            public void run() {
+                final java.util.List<Net.Found> got = Net.find("*", 2500);
+                post(new Runnable() {
+                    public void run() {
+                        SimView.this.searching = false;
+                        SimView.this.servers = got;
+                        if (got.isEmpty()) toast("No games hosted on this Wi-Fi right now");
+                        invalidate();
+                    }
+                });
+            }
+        });
+    }
+
+    void joinFound(final Net.Found g) {
+        toast("Joining " + g.name + "...");
+        netLock(true);
+        Net.thread("net-join", new Runnable() {
+            public void run() {
+                try {
+                    final Net n = Net.join(g, "");
+                    if (g.hostName.equals("the host")) n.hostName = "Player 1";
+                    post(new Runnable() {
+                        public void run() {
+                            SimView.this.coop = new Coop(SimView.this, n);
+                        }
+                    });
+                } catch (final java.io.IOException e) {
+                    post(new Runnable() {
+                        public void run() {
+                            netLock(false);
+                            toast("Couldn't connect to " + g.name + ". Check you're on the same Wi-Fi");
+                        }
+                    });
+                }
+            }
+        });
+    }
+
+    /** joiner: open the host's galaxy with the shared civilisation */
+    boolean startCoop(String welcome, String civText) {
+        try {
+            String[] parts = welcome.split("\n", 2);
+            String[] g = parts[0].split("\t", -1);
+            Civ c = Civ.load(civText);
+            if (c == null) return false;
+            saveGame();
+            this.galaxy = new Galaxy(g[0], Long.parseLong(g[1]), Integer.parseInt(g[2]), Integer.parseInt(g[3]), Integer.parseInt(g[4]), Integer.parseInt(g[5]),
+                    Math.max(3, Math.min(Integer.parseInt(g[6]), Galaxy.GEN)));
+            this.galTime = 0.0d;
+            this.rogues.clear();
+            this.laneSys = null;
+            loadGalState(parts.length > 1 ? parts[1] : null);
+            int i = prefs().getInt("nextSlot", 1);
+            prefs().edit().putInt("nextSlot", i + 1).apply();
+            this.currentSlot = i;
+            this.lifeOnly = false;
+            this.guide = new Guide();
+            this.civ = c;
+            civView.civ = c;
+            civView.wonShown = c.won;
+            civView.overlay = 0;
+            int myId = this.coop != null ? this.coop.net.myId : 1;
+            c.craftTag = String.valueOf((char) ('a' + Math.max(1, Math.min(3, myId))));
+            Galaxy.StarSys homeSys = c.homeSys >= 0 && c.homeSys < this.galaxy.systems.size() ? this.galaxy.systems.get(c.homeSys) : homeSystem();
+            CivView.ensureHome(homeSys, c.homeBody, c.species);
+            this.speedIdx = CIV_SPEED_DEFAULT;
+            loadSystem(homeSys);
+            this.screen = 0;
+            this.follow = false;
+            this.paused = false;
+            this.newChoice = this.multiMenu = this.hostMenu = this.serverMenu = false;
+            Body hb = civView.find(c.homeBody);
+            if (hb != null) {
+                this.selected = hb;
+                this.follow = true;
+                this.zoom = clamp((0.42d * Math.min(getWidth(), getHeight())) / Math.max(2.5d, civView.focusRadius(hb)), 0.02d, 300.0d);
+            }
+            saveGame();
+            toast("Joined " + this.galaxy.name + " · resources and research are shared");
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+    /** title screen is showing the Single-player / Multi-player choice after New Galaxy */
+    boolean newChoice;
+    static final double WIND_A = 3.0d;
+    int activeButton;
+    int activeSlider;
+    Body aimBody;
+    boolean ambientWind;
+    int[] bgStarCol;
+    float[] bgStars;
+    final ArrayList<Body> bodies;
+    boolean bodyPanelShown;
+    final ArrayList<String> bpDesc;
+    float bpDescY;
+    float bpHeadY;
+    Lore.Info bpInfo;
+    float bpInfoR;
+    float bpResY;
+    final ArrayList<String> bpStats;
+    float bpStatsY;
+    final Paint btnPaint;
+    boolean cDirty;
+    /** the galaxy-size slider's top: 300 notables last to 3000 stars at 10% each */
+    static final int MAX_STARS = 2000;
+    int cHab;
+    int cLanes;
+    /** index into Galaxy.HAZ_STEPS: the share of hazard stars */
+    int cHaz;
+    String cName;
+    Galaxy cPreview;
+    long cSeed;
+    int cStars;
+    int cType;
+    double camX;
+    double camY;
+    final RectF cardRect;
+    final Path clipPath;
+    int createBack;
+    int currentSlot;
+    Galaxy.StarSys currentSystem;
+    final Paint dashPaint;
+    int deleteArmed;
+    long deleteArmedAt;
+    float downX;
+    float downY;
+    final float dp;
+    final ArrayList<Fx> effects;
+    boolean follow;
+    int frame;
+    final RectF freeRect;
+    float gRotC;
+    float gRotS;
+    Galaxy.StarSys gSel;
+    final RectF galCard;
+    double galTime;
+    Galaxy galaxy;
+    Body followTarget;
+    Civ civ;
+    final CivView civView = new CivView(this);
+
+    boolean civActive() {
+        return civ != null && galaxy != null && currentSystem != null && currentSystem.owner == galaxy;
+    }
+    boolean galaxyOpen;
+    double gcx;
+    double gcy;
+    double gzoom;
+    boolean helpOpen;
+    final RectF holeOval;
+    final ArrayList<Body> holes;
+    Host host;
+    final Icons icons;
+    Galaxy.StarSys laneSys;
+    float laneX;
+    float laneY;
+    int lastSteps;
+    long lastTapTime;
+    float lastX;
+    float lastY;
+    boolean lifeOnly;
+    final float[] lineBuf;
+    boolean listDragging;
+    float listMax;
+    final RectF listRect;
+    float listScroll;
+    final RectF menuContent;
+    boolean menuDragging;
+    int menuFirst;
+    float menuMaxScroll;
+    boolean menuOpen;
+    float menuScroll;
+    final RectF menuSheet;
+    double minStep2;
+    int mode;
+    boolean modeFromPanel;
+    boolean moved;
+    float[] nebR;
+    RadialGradient[] nebShader;
+    float[] nebX;
+    float[] nebY;
+    double newMoonMass;
+    double newPlanetMass;
+    double newStarMass;
+    int nextGroup;
+    int pCount;
+    int pCursor;
+    final Paint paint;
+    int panFrames;
+    Body panSel;
+    final RectF panelRect;
+    boolean paused;
+    final int[] pcol;
+    final ArrayList<Body> pending;
+    Body placeHost;
+    double placeOffX;
+    double placeOffY;
+    boolean placeOnBody;
+    int planetChoice;
+    final float[] plife;
+    final float[] pmax;
+    final float[] predict;
+    int predictCount;
+    int preset;
+    final RectF previewRect;
+    final float[] pvx;
+    final float[] pvy;
+    final float[] px;
+    final float[] py;
+    int quality;
+    final ArrayList<Integer> recent;
+    final ArrayList<Remnant> remnants;
+    BodyRenderer renderer;
+    final Random rnd;
+    final ArrayList<Rogue> rogues;
+    int[] route;
+    Galaxy.StarSys routeFrom;
+    Galaxy routeGalaxy;
+    final Paint routePaint;
+    Galaxy.StarSys routeTo;
+    boolean running;
+    final ScaleGestureDetector scaleDetector;
+    boolean scaling;
+    boolean sceneDirty;
+    String sceneName;
+    int screen;
+    Body selected;
+    final ArrayList<Shock> shocks;
+    boolean showLabels;
+    double simTime;
+    /** how far the worlds have turned: runs with the game clock (stops when paused), capped so fast-forward doesn't blur them */
+    double spinClock;
+    final ArrayList<SlotInfo> slots;
+    boolean spawnAim;
+    Body spawnHost;
+    double spawnX;
+    double spawnY;
+    int speedIdx;
+    int starChoice;
+    final ArrayList<Body> stars;
+    Body statBody;
+    String[] statCache;
+    int statFrame;
+    final Paint text;
+    Galaxy titleGalaxy;
+    TitleGalaxy titleArt;
+    final Path tmpPath;
+    final RectF tmpRect;
+    final ArrayList<String> toastText;
+    final ArrayList<Long> toastTime;
+    float topBarH;
+    LinearGradient topGrad;
+    float topGradH;
+    double trailClock;
+    final Paint trailPaint;
+    boolean trails;
+    final ArrayList<Btn> ui;
+    boolean uiHidden;
+    int uiN;
+    float viewOffX;
+    float viewOffY;
+    RadialGradient vignette;
+    boolean wellActive;
+    double wellMass;
+    double wellX;
+    double wellY;
+    Body windStar;
+    long wipeArmed;
+    double zoom;
+    static final double G = 1.0d;
+    static final double[] SPEEDS = {0.01d, 0.02d, 0.05d, 0.1d, 0.25d, 0.5d, G, 2.0d, 4.0d, 8.0d, 16.0d};
+    /** galaxy (civilisation) game: days per second */
+    static final double[] CIV_SPEEDS = {0.25d, 0.5d, 0.75d, 1.0d, 1.5d, 2.0d, 4.0d};
+    static final int CIV_SPEED_DEFAULT = 3;
+
+    double[] speeds() {
+        return civActive() ? CIV_SPEEDS : SPEEDS;
+    }
+
+    /** current speed in days per second (the index is clamped to the active table) */
+    double speed() {
+        double[] t = speeds();
+        return t[Math.max(0, Math.min(t.length - 1, this.speedIdx))];
+    }
+    static final String[] PRESETS = {"Solar System", "Binary Stars", "Protoplanetary Disk", "Lone Star", "Unique System"};
+    /** the sandbox's unique-system preset: which of the hand-designed systems is loaded, and its data */
+    int uniquePreset = -1;
+    Galaxy.StarSys presetSys;
+    static final String[] MODE_NAMES = {"None", "Fling", "Planet", "Moon", "Star", "Comets", "Grav Well", "Shockwave", "Detonate", "Stabilize", "Supernova", "Nova", "Solar Wind"};
+    static final int U_GAL_TRAVEL = 28;
+    static final int U_GAL_CLOSE = 29;
+    static final int U_GEN_OPEN = 30;
+    static final int[] MODE_ICONS = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, U_GAL_TRAVEL, U_GAL_CLOSE, U_GEN_OPEN};
+    static final String[] MODE_DESC = {"Just watch and inspect", "Slingshot any body", "Place a planet in orbit", "Give a planet a moon", "Place a star or black hole", "Launch a comet swarm", "Pull everything to your finger", "Blast things outward", "Blow a planet apart", "Make an orbit perfectly circular", "Make a star explode", "A star flares and puffs off gas", "Hold to blow light things away"};
+    static final String[] MODE_HINTS = {"Just watch: drag to pan, pinch to zoom, tap a body for info", "Press a body, drag back like a slingshot, release to fling", "Hold and slide to where it should orbit, then let go. Start on a body (or select one) to orbit it", "Hold and slide out from a planet, then let go: the moon orbits at that distance", "Hold and slide to where it should orbit, then let go. Start on a body (or select one) to orbit it", "Drag back and release to launch a swarm of comets", "Hold and drag: everything is pulled toward your finger", "Tap to blast everything nearby outward", "Tap a planet to blow it apart", "Tap a body to put it on a perfect circular orbit", "Tap a star: it explodes, blasts its neighbours and leaves a remnant", "Tap a star: it flares up and throws off a shell of gas", "Hold near a star: its wind blows dust, comets and small moons away"};
+    static final String[] STAR_CHOICES = {"Red dwarf", "Orange dwarf", "Sun-like star", "Blue giant", "White dwarf", "Neutron star", "Black hole"};
+    static final double[] STAR_MASS = {2500.0d, 7000.0d, 20000.0d, 45000.0d, 12000.0d, 25000.0d, 65000.0d};
+    static final double[] STAR_MIN = {500.0d, 3500.0d, 9000.0d, 40000.0d, 2000.0d, 5000.0d, 60000.0d};
+    static final double[] STAR_MAX = {3499.0d, 8999.0d, 39999.0d, 59999.0d, 27999.0d, 59999.0d, 300000.0d};
+    static final double[] PLANET_MASS = {G, 2.0d, 5.0d, 6.0d, 5.0d, 1.5d, 2.0d, 5.0d, 60.0d, 12.0d};
+    static final String[] SYL = {"ka", "ze", "lo", "ri", "tha", "mun", "vor", "el", "is", "dra", "no", "qua", "sil", "ter", "bo", "xa", "ny", "or", "phe", "gan", "lu", "ve", "ast", "rin"};
+    static final String[] ACT_NAMES = {"Follow", "Fling", "Add moon", "Add planet", "Add star", "Stabilize", "Grow", "Shrink", "Detonate", "Nova", "Supernova", "Solar wind", "Feed"};
+    static final int U_GAL_LIFE = 26;
+    static final int U_GAL_RANDOM = 27;
+    static final int[] ACT_ICONS = {14, 1, 3, 2, 4, 9, U_GAL_LIFE, U_GAL_RANDOM, 8, U_GAL_CLOSE, U_GAL_TRAVEL, U_GEN_OPEN, 6};
+    static final int[] ACT_MODE = {-1, 1, 3, 2, 4, -1, -1, -1, -1, -1, -1, 12, -1};
+    static final String[][] CATEGORY_NAMES = {new String[]{"Observe"}, new String[]{"Create"}, new String[]{"Move"}, new String[]{"Destroy"}, new String[]{"Star Powers"}};
+    static final int[][] CATEGORIES = {new int[]{0}, new int[]{2, 3, 4, 5}, new int[]{1, 9, 6}, new int[]{7, 8}, new int[]{10, 11, 12}};
+    static final int ACCENT = -10832641;
+    static final int[] CATEGORY_COLORS = {-6641464, ACCENT, -8585296, -30118, -12192};
+    static final String[] QUALITY_NAMES = {"Fast", "Balanced", "Precise"};
+    static final double[] QUALITY_BUDGET = {0.45d, G, 2.2d};
+
+    public interface Host {
+        void editText(String str, String str2, TextCallback textCallback);
+
+        void editNumber(String str, String str2, TextCallback textCallback);
+
+        void netLock(boolean on);
+
+        void quit();
+    }
+
+    public interface TextCallback {
+        void done(String str);
+    }
+
+    static /* synthetic */ double access$1226(SimView simView, double d) {
+        double d2 = simView.camX - d;
+        simView.camX = d2;
+        return d2;
+    }
+
+    static /* synthetic */ double access$1326(SimView simView, double d) {
+        double d2 = simView.camY - d;
+        simView.camY = d2;
+        return d2;
+    }
+
+    static class Fx {
+        float age;
+        int color;
+        boolean flash;
+        float life;
+        double maxR;
+        double x;
+        double y;
+
+        private Fx() {
+        }
+    }
+
+    static final class Btn {
+        int icon;
+        int id;
+        String label;
+        boolean off;
+        boolean on;
+        final RectF r;
+        int style;
+        String sub;
+        float val;
+
+        private Btn() {
+            this.r = new RectF();
+        }
+    }
+
+    public SimView(Context context) {
+        super(context);
+        this.minStep2 = 4.0E-4d;
+        this.lastSteps = 0;
+        this.bodies = new ArrayList<>();
+        this.pending = new ArrayList<>();
+        this.rnd = new Random();
+        this.paused = false;
+        this.running = true;
+        this.speedIdx = 6;
+        this.simTime = 0.0d;
+        this.frame = 0;
+        this.nextGroup = 1;
+        this.px = new float[MAX_PARTICLES];
+        this.py = new float[MAX_PARTICLES];
+        this.pvx = new float[MAX_PARTICLES];
+        this.pvy = new float[MAX_PARTICLES];
+        this.plife = new float[MAX_PARTICLES];
+        this.pmax = new float[MAX_PARTICLES];
+        this.pcol = new int[MAX_PARTICLES];
+        this.pCount = 0;
+        this.pCursor = 0;
+        this.effects = new ArrayList<>();
+        this.camX = 0.0d;
+        this.camY = 0.0d;
+        this.zoom = G;
+        this.follow = false;
+        this.trails = true;
+        this.preset = 0;
+        this.mode = 0;
+        this.newPlanetMass = 6.0d;
+        this.newMoonMass = 0.05d;
+        this.newStarMass = 20000.0d;
+        this.planetChoice = 0;
+        this.starChoice = 2;
+        this.selected = null;
+        this.scaling = false;
+        this.moved = false;
+        this.activeButton = -1;
+        this.lastTapTime = 0L;
+        this.aimBody = null;
+        this.spawnAim = false;
+        this.spawnHost = null;
+        this.placeHost = null;
+        this.placeOnBody = false;
+        this.predict = new float[U_PRESET];
+        this.predictCount = 0;
+        this.wellActive = false;
+        this.paint = new Paint(1);
+        this.text = new Paint(1);
+        this.btnPaint = new Paint(1);
+        this.trailPaint = new Paint(1);
+        this.dashPaint = new Paint(1);
+        this.tmpRect = new RectF();
+        this.clipPath = new Path();
+        this.stars = new ArrayList<>();
+        this.trailClock = 0.0d;
+        this.lineBuf = new float[720];
+        this.icons = new Icons();
+        this.ui = new ArrayList<>();
+        this.uiN = 0;
+        this.panelRect = new RectF();
+        this.cardRect = new RectF();
+        this.uiHidden = false;
+        this.helpOpen = false;
+        this.topGradH = -1.0f;
+        this.toastText = new ArrayList<>();
+        this.toastTime = new ArrayList<>();
+        this.holes = new ArrayList<>();
+        this.modeFromPanel = false;
+        this.bodyPanelShown = false;
+        this.freeRect = new RectF();
+        this.bpDesc = new ArrayList<>();
+        this.bpStats = new ArrayList<>();
+        this.statFrame = -1000;
+        this.shocks = new ArrayList<>();
+        this.remnants = new ArrayList<>();
+        this.windStar = null;
+        this.recent = new ArrayList<>();
+        this.menuOpen = false;
+        this.menuScroll = 0.0f;
+        this.menuMaxScroll = 0.0f;
+        this.menuSheet = new RectF();
+        this.menuContent = new RectF();
+        this.menuDragging = false;
+        this.menuFirst = 0;
+        this.route = new int[0];
+        this.routePaint = new Paint(1);
+        this.galaxyOpen = false;
+        this.lifeOnly = false;
+        this.gcx = 0.0d;
+        this.gcy = 0.0d;
+        this.gzoom = 0.0d;
+        this.gSel = null;
+        this.currentSystem = null;
+        this.sceneName = PRESETS[0];
+        this.galCard = new RectF();
+        this.holeOval = new RectF();
+        this.tmpPath = new Path();
+        this.screen = 1;
+        this.createBack = 1;
+        this.cType = 0;
+        this.cStars = 330;
+        this.cHab = U_GEN_SHAPE_NEXT;
+        this.cLanes = 1;
+        this.cHaz = 3; // 30%
+        this.cSeed = 1L;
+        this.cDirty = true;
+        this.activeSlider = -1;
+        this.previewRect = new RectF();
+        this.listRect = new RectF();
+        this.showLabels = true;
+        this.ambientWind = true;
+        this.quality = 1;
+        this.wipeArmed = 0L;
+        this.deleteArmedAt = 0L;
+        this.deleteArmed = -1;
+        this.slots = new ArrayList<>();
+        this.currentSlot = -1;
+        this.listScroll = 0.0f;
+        this.listMax = 0.0f;
+        this.listDragging = false;
+        this.galTime = 0.0d;
+        this.gRotC = 1.0f;
+        this.gRotS = 0.0f;
+        this.rogues = new ArrayList<>();
+        this.dp = context.getResources().getDisplayMetrics().density;
+        this.text.setColor(-1);
+        this.text.setTextSize(13.0f * this.dp);
+        this.trailPaint.setStrokeWidth(1.5f * this.dp);
+        this.trailPaint.setStyle(Paint.Style.STROKE);
+        this.dashPaint.setStyle(Paint.Style.STROKE);
+        this.dashPaint.setStrokeWidth(1.5f * this.dp);
+        this.dashPaint.setPathEffect(new DashPathEffect(new float[]{6.0f * this.dp, 5.0f * this.dp}, 0.0f));
+        this.renderer = new BodyRenderer(this.dp);
+        Sfx.init(getContext());
+        loadOptions();
+        for (int i : new int[]{2, 4, 1, 10, 5, 11}) {
+            this.recent.add(Integer.valueOf(i));
+        }
+        this.scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() { // from class: com.solarsim.SimView.1
+            float fx;
+            float fy;
+
+            @Override // android.view.ScaleGestureDetector.SimpleOnScaleGestureListener, android.view.ScaleGestureDetector.OnScaleGestureListener
+            public boolean onScaleBegin(ScaleGestureDetector scaleGestureDetector) {
+                SimView.this.scaling = true;
+                SimView.this.cancelAim();
+                SimView.this.wellActive = false;
+                this.fx = scaleGestureDetector.getFocusX();
+                this.fy = scaleGestureDetector.getFocusY();
+                return true;
+            }
+
+            @Override // android.view.ScaleGestureDetector.SimpleOnScaleGestureListener, android.view.ScaleGestureDetector.OnScaleGestureListener
+            public boolean onScale(ScaleGestureDetector scaleGestureDetector) {
+                if (SimView.this.galaxyOpen) {
+                    double focusX = ((((double) scaleGestureDetector.getFocusX()) - (((double) SimView.this.getWidth()) / 2.0d)) / SimView.this.gzoom) + SimView.this.gcx;
+                    double focusY = ((((double) scaleGestureDetector.getFocusY()) - (((double) SimView.this.getHeight()) / 2.0d)) / SimView.this.gzoom) + SimView.this.gcy;
+                    SimView.this.gzoom = SimView.clamp(SimView.this.gzoom * ((double) scaleGestureDetector.getScaleFactor()), (0.1d * ((double) SimView.this.dp)) / (SimView.this.galaxy != null ? SimView.this.galaxy.scale : 1.0d), 12.0f * SimView.this.dp);
+                    SimView.this.gcx = (focusX - ((((double) scaleGestureDetector.getFocusX()) - (((double) SimView.this.getWidth()) / 2.0d)) / SimView.this.gzoom)) - (((double) (scaleGestureDetector.getFocusX() - this.fx)) / SimView.this.gzoom);
+                    SimView.this.gcy = (focusY - ((((double) scaleGestureDetector.getFocusY()) - (((double) SimView.this.getHeight()) / 2.0d)) / SimView.this.gzoom)) - (((double) (scaleGestureDetector.getFocusY() - this.fy)) / SimView.this.gzoom);
+                    this.fx = scaleGestureDetector.getFocusX();
+                    this.fy = scaleGestureDetector.getFocusY();
+                } else {
+                    double dSxToWorld = SimView.this.sxToWorld(scaleGestureDetector.getFocusX());
+                    double dSyToWorld = SimView.this.syToWorld(scaleGestureDetector.getFocusY());
+                    SimView.this.zoom = SimView.clamp(SimView.this.zoom * ((double) scaleGestureDetector.getScaleFactor()), 0.02d, 300.0d);
+                    SimView.this.camX = dSxToWorld - ((((double) scaleGestureDetector.getFocusX()) - (((double) SimView.this.getWidth()) / 2.0d)) / SimView.this.zoom);
+                    SimView.this.camY = dSyToWorld - ((((double) scaleGestureDetector.getFocusY()) - (((double) SimView.this.getHeight()) / 2.0d)) / SimView.this.zoom);
+                    if (!SimView.this.follow) {
+                        SimView.access$1226(SimView.this, ((double) (scaleGestureDetector.getFocusX() - this.fx)) / SimView.this.zoom);
+                        SimView.access$1326(SimView.this, ((double) (scaleGestureDetector.getFocusY() - this.fy)) / SimView.this.zoom);
+                    }
+                    this.fx = scaleGestureDetector.getFocusX();
+                    this.fy = scaleGestureDetector.getFocusY();
+                }
+                return true;
+            }
+        });
+        loadPreset(0);
+    }
+
+    public void setRunning(boolean z) {
+        this.running = z;
+        if (!z) {
+            music.pauseNow();
+            saveGame();
+        }
+        if (z) {
+            postInvalidateOnAnimation();
+        }
+    }
+
+    void loadPreset(int i) {
+        storeCurrentSystem();
+        clearScene();
+        this.currentSystem = null;
+        this.presetSys = null;
+        this.sceneName = PRESETS[i];
+        switch (i) {
+            case 4: {
+                // one of the hand-designed unique systems (a new one each time the button is pressed)
+                if (this.uniquePreset < 0) this.uniquePreset = this.rnd.nextInt(Notables.count());
+                int k = this.uniquePreset;
+                Galaxy.StarSys st = new Galaxy.StarSys();
+                st.name = Notables.NAMES[k];
+                st.seed = k * 7919L + 11;
+                st.index = -1;
+                st.special = Galaxy.S_NOTABLE0 + k;
+                Notables.build(st, k, new Random(st.seed));
+                this.presetSys = st;
+                this.sceneName = st.name;
+                populateSystem(st);
+                zeroMomentum();
+                this.zoom = clamp((0.44d * Math.min(getWidth(), getHeight())) / Math.max(60.0d, st.outerOrbit()), 0.02d, 300.0d);
+                toast(st.name + ": " + Notables.DESCS[k]);
+                break;
+            }
+            case 0:
+                solarSystem();
+                this.zoom = 0.9d;
+                break;
+            case 1:
+                binary();
+                this.zoom = 0.8d;
+                break;
+            case 2:
+                disk();
+                this.zoom = 0.9d;
+                break;
+            default:
+                this.bodies.add(new Body("Star", 0.0d, 0.0d, 0.0d, 0.0d, 20000.0d, -11654, true));
+                this.zoom = G;
+                break;
+        }
+    }
+
+    void solarSystem() {
+        Body body = new Body("Sun", 0.0d, 0.0d, 0.0d, 0.0d, 20000.0d, 0, true);
+        this.bodies.add(body);
+        orbiter(body, "Mercury", 70.0d, 0.3d, -6252400, false).type(0);
+        orbiter(body, "Venus", 105.0d, 5.0d, -1521800, false).type(6);
+        moon(orbiter(body, "Earth", 150.0d, 6.0d, -13671224, false).type(3), "Moon", 2.1d, 0.07d, -4672340, false).type(0);
+        moon(orbiter(body, "Mars", 210.0d, 0.8d, -3647430, false).type(1), "Phobos", 1.3d, 0.002d, -7570324, false).type(0);
+        Body bodyType = orbiter(body, "Jupiter", 330.0d, 60.0d, -2514842, false).type(7);
+        moon(bodyType, "Io", 4.0d, 0.01d, -1519520, false).type(5);
+        moon(bodyType, "Europa", 6.0d, 0.008d, -1515312, false).type(4);
+        moon(bodyType, "Ganymede", 8.0d, 0.015d, -6516604, false).type(0);
+        moon(bodyType, "Callisto", 11.5d, 0.012d, -9674664, false).type(0);
+        Body bodyType2 = orbiter(body, "Saturn", 500.0d, 25.0d, -1848178, false).type(7);
+        bodyType2.rings = true;
+        moon(bodyType2, "Rhea", 5.0d, 0.005d, -2565928, false).type(4);
+        moon(bodyType2, "Titan", 9.0d, 0.03d, -2580408, false).type(6);
+        Body bodyType3 = orbiter(body, "Uranus", 700.0d, 8.0d, -7348768, false).type(8);
+        bodyType3.rings = true;
+        moon(bodyType3, "Titania", 3.5d, 0.003d, -3620680, false).type(4);
+        moon(bodyType3, "Oberon", 5.0d, 0.003d, -5726056, false).type(0);
+        moon(orbiter(body, "Neptune", 900.0d, 10.0d, -12952360, false).type(8), "Triton", 4.0d, 0.006d, -1517344, true).type(4);
+        zeroMomentum();
+    }
+
+    void binary() {
+        double d = 10000.0d + 6000.0d;
+        double dSqrt = Math.sqrt((G * d) / 140.0d);
+        this.bodies.add(new Body("Alpha", ((-140.0d) * 6000.0d) / d, 0.0d, 0.0d, ((-dSqrt) * 6000.0d) / d, 10000.0d, 0, true));
+        this.bodies.add(new Body("Beta", (140.0d * 10000.0d) / d, 0.0d, 0.0d, (dSqrt * 10000.0d) / d, 6000.0d, 0, true));
+        String[] strArr = {"Tatoo", "Eden", "Vesper", "Orin"};
+        int[] iArr = {-2578328, -12607408, -7714256, -8398640};
+        int[] iArr2 = {1, 10, 5, 8};
+        double[] dArr = {340.0d, 440.0d, 590.0d, 770.0d};
+        double[] dArr2 = {6.0d, 12.0d, 4.0d, 15.0d};
+        int i = 0;
+        while (true) {
+            int i2 = i;
+            if (i2 < dArr.length) {
+                double dNextDouble = this.rnd.nextDouble() * 3.141592653589793d * 2.0d;
+                double dSqrt2 = Math.sqrt((G * d) / dArr[i2]);
+                Body bodyType = new Body(strArr[i2], dArr[i2] * Math.cos(dNextDouble), dArr[i2] * Math.sin(dNextDouble), (-dSqrt2) * Math.sin(dNextDouble), Math.cos(dNextDouble) * dSqrt2, dArr2[i2], iArr[i2], false).type(iArr2[i2]);
+                this.bodies.add(bodyType);
+                if (i2 == 1) {
+                    moon(bodyType, strArr[i2] + " I", 4.0d, 0.03d, -3355444, false).type(0);
+                    moon(bodyType, strArr[i2] + " II", 6.5d, 0.02d, -2561808, false).type(4);
+                }
+                if (i2 == 3) {
+                    bodyType.rings = true;
+                    moon(bodyType, strArr[i2] + " I", 6.0d, 0.04d, -2568000, false).type(4);
+                }
+                i = i2 + 1;
+            } else {
+                return;
+            }
+        }
+    }
+
+    void disk() {
+        Body body = new Body("Protostar", 0.0d, 0.0d, 0.0d, 0.0d, 15000.0d, 0, true);
+        this.bodies.add(body);
+        int i = 0;
+        while (true) {
+            int i2 = i;
+            if (i2 < 140) {
+                double dPow = 90.0d + (Math.pow(this.rnd.nextDouble(), 0.8d) * 600.0d);
+                double dNextDouble = this.rnd.nextDouble() * 3.141592653589793d * 2.0d;
+                double dSqrt = Math.sqrt((G * body.m) / dPow) * (0.97d + (this.rnd.nextDouble() * 0.06d));
+                double dNextDouble2 = 0.3d + (this.rnd.nextDouble() * WIND_A);
+                int i3 = dPow > 330.0d ? 4 : 0;
+                Body bodyType = new Body("Planetesimal", Math.cos(dNextDouble) * dPow, dPow * Math.sin(dNextDouble), (-dSqrt) * Math.sin(dNextDouble), Math.cos(dNextDouble) * dSqrt, dNextDouble2, planetColor(i3), false).type(i3);
+                bodyType.debris = true;
+                bodyType.accretes = true;
+                bodyType.k = 1.6d;
+                bodyType.updateRadius();
+                this.bodies.add(bodyType);
+                i = i2 + 1;
+            } else {
+                zeroMomentum();
+                return;
+            }
+        }
+    }
+
+    static double circularSpeed(double d, double d2) {
+        double d3 = (d2 * d2) + EPS2;
+        return Math.sqrt((((G * d) * d2) * d2) / (d3 * Math.sqrt(d3)));
+    }
+
+    Body orbiter(Body body, String str, double d, double d2, int i, boolean z) {
+        double dNextDouble = this.rnd.nextDouble() * 3.141592653589793d * 2.0d;
+        double dCircularSpeed = circularSpeed(body.m + d2, d) * ((double) (z ? -1 : 1));
+        Body body2 = new Body(str, body.x + (Math.cos(dNextDouble) * d), body.y + (Math.sin(dNextDouble) * d), body.vx - (Math.sin(dNextDouble) * dCircularSpeed), (Math.cos(dNextDouble) * dCircularSpeed) + body.vy, d2, i, false);
+        this.bodies.add(body2);
+        return body2;
+    }
+
+    Body moon(Body body, String str, double d, double d2, int i, boolean z) {
+        Body bodyOrbiter = orbiter(body, str, d, d2, i, z);
+        bodyOrbiter.moon = true;
+        return bodyOrbiter;
+    }
+
+    void zeroMomentum() {
+        double d = 0.0d;
+        double d2 = 0.0d;
+        double d3 = 0.0d;
+        for (Body body : this.bodies) {
+            d3 += body.m * body.vx;
+            d2 += body.m * body.vy;
+            d = body.m + d;
+        }
+        for (Body body2 : this.bodies) {
+            body2.vx -= d3 / d;
+            body2.vy -= d2 / d;
+        }
+    }
+
+    /* JADX WARN: Code duplicated, block: B:46:0x01d5  */
+    void computeAccelerations() {
+        double d;
+        int size = this.bodies.size();
+        this.minStep2 = 4.0E-4d;
+        for (int i = 0; i < size; i++) {
+            Body body = this.bodies.get(i);
+            body.ax = 0.0d;
+            body.ay = 0.0d;
+        }
+        for (int i2 = 0; i2 < size; i2++) {
+            Body body2 = this.bodies.get(i2);
+            if (body2.eater == null) {
+                for (int i3 = i2 + 1; i3 < size; i3++) {
+                    Body body3 = this.bodies.get(i3);
+                    if (body3.eater == null && !Body.inert(body2, body3)) {
+                        double d2 = body3.x - body2.x;
+                        double d3 = body3.y - body2.y;
+                        double d4 = (d2 * d2) + (d3 * d3) + EPS2;
+                        double dSqrt = Math.sqrt(d4);
+                        double d5 = d4 * dSqrt;
+                        double d6 = G / d5;
+                        double d7 = body3.m * d6;
+                        double d8 = d6 * body2.m;
+                        body2.ax += d2 * d7;
+                        body2.ay = (d7 * d3) + body2.ay;
+                        body3.ax -= d2 * d8;
+                        body3.ay -= d3 * d8;
+                        if (body2.group == 0 || body2.group != body3.group || Math.min(body2.age, body3.age) >= 1.5d) {
+                            double d9 = (4.0E-4d * d5) / (G * (body2.m + body3.m));
+                            double d10 = body3.vx - body2.vx;
+                            double d11 = body3.vy - body2.vy;
+                            double d12 = (d10 * d10) + (d11 * d11);
+                            if (d12 > 1.0E-12d) {
+                                double dMax = Math.max((dSqrt - body2.r) - body3.r, 0.5d * (body2.r + body3.r));
+                                d = (dMax * (EPS2 * dMax)) / d12;
+                                if (d >= d9) {
+                                    d = d9;
+                                }
+                            } else {
+                                d = d9;
+                            }
+                            if (d < this.minStep2) {
+                                this.minStep2 = d;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (this.windStar != null && this.windStar.alive) {
+            Body body4 = this.windStar;
+            for (int i4 = 0; i4 < size; i4++) {
+                Body body5 = this.bodies.get(i4);
+                if (body5 != body4 && !body5.star) {
+                    double d13 = body5.x - body4.x;
+                    double d14 = body5.y - body4.y;
+                    double d15 = (body4.r * body4.r) + (d13 * d13) + (d14 * d14);
+                    double dSqrt2 = Math.sqrt(d15);
+                    double dWindAccel = windAccel(body4, body5.m, d15);
+                    body5.ax += (d13 / dSqrt2) * dWindAccel;
+                    body5.ay = (dWindAccel * (d14 / dSqrt2)) + body5.ay;
+                }
+            }
+        }
+        if (this.wellActive) {
+            for (int i5 = 0; i5 < size; i5++) {
+                Body body6 = this.bodies.get(i5);
+                double d16 = this.wellX - body6.x;
+                double d17 = this.wellY - body6.y;
+                double d18 = (d16 * d16) + (d17 * d17) + 225.0d;
+                double dSqrt3 = (G * this.wellMass) / (d18 * Math.sqrt(d18));
+                body6.ax = (d16 * dSqrt3) + body6.ax;
+                body6.ay += d17 * dSqrt3;
+            }
+        }
+    }
+
+    void step(double d) {
+        int size = this.bodies.size();
+        for (int i = 0; i < size; i++) {
+            Body body = this.bodies.get(i);
+            body.vx += 0.5d * d * body.ax;
+            body.vy += 0.5d * d * body.ay;
+            body.x += body.vx * d;
+            body.y += body.vy * d;
+            body.age += d;
+        }
+        computeAccelerations();
+        for (int i2 = 0; i2 < size; i2++) {
+            Body body2 = this.bodies.get(i2);
+            body2.vx += 0.5d * d * body2.ax;
+            body2.vy += 0.5d * d * body2.ay;
+        }
+        handleCollisions();
+        blackHoles(d);
+        this.simTime += d;
+    }
+
+    void advance() {
+        double d;
+        if (this.paused) {
+            d = 0.0d;
+        } else {
+            d = speed() * 0.16d * (isAiming() ? AIM_SLOWMO : G);
+            if (this.coop != null && !this.coop.net.host && this.coop.started) d *= this.coop.pace; // keep up with the host's clock
+        }
+        // civ mode: planets move slower than the calendar/economy
+        double eco = d;
+        this.spinClock += Math.min(eco, 0.32d);
+        if (civActive()) d *= physMul();
+        if (d > 0.0d) {
+            int iMax = Math.max(1, this.bodies.size());
+            int iMax2 = Math.max(8, ((int) (700000.0d * QUALITY_BUDGET[this.quality])) / (iMax * iMax));
+            computeAccelerations();
+            int i = 0;
+            double d2 = d;
+            while (d2 > 1.0E-12d) {
+                int i2 = iMax2 - i;
+                double dMax = Math.max(i2 <= 1 ? d2 : Math.max(Math.min(0.02d, Math.sqrt(this.minStep2)), d2 / ((double) i2)), DT_MIN);
+                if (dMax >= 0.8d * d2) {
+                    dMax = d2;
+                }
+                step(dMax);
+                if (civActive()) {
+                    civView.substep();
+                    civView.tugStep(dMax);
+                }
+                d2 -= dMax;
+                i++;
+            }
+            this.lastSteps = i;
+            updateParticles(d);
+            this.galTime += d;
+            galaxyTick(d);
+            if (civActive()) {
+                civView.tick(eco);
+            }
+            for (int size = this.bodies.size() - 1; size >= 0; size--) {
+                Body body = this.bodies.get(size);
+                if (Math.abs(body.x) > 1000000.0d || Math.abs(body.y) > 1000000.0d) {
+                    removeBody(size);
+                }
+            }
+            this.trailClock += d;
+            if (this.trailClock >= 0.3d) {
+                this.trailClock = 0.0d;
+                Iterator<Body> it = this.bodies.iterator();
+                while (it.hasNext()) {
+                    it.next().recordTrail();
+                }
+            }
+        }
+        for (Body body2 : this.bodies) {
+            if (body2.feed > 0.0f) {
+                body2.feed = Math.max(0.0f, body2.feed - (0.006f * (1.0f + body2.feed)));
+            }
+        }
+        for (int size2 = this.effects.size() - 1; size2 >= 0; size2--) {
+            Fx fx = this.effects.get(size2);
+            fx.age += 0.016666668f;
+            if (fx.age > fx.life) {
+                this.effects.remove(size2);
+            }
+        }
+    }
+
+    void removeBody(int i) {
+        Body bodyRemove = this.bodies.remove(i);
+        bodyRemove.alive = false;
+        if (this.selected == bodyRemove) {
+            this.selected = null;
+        }
+        if (this.aimBody == bodyRemove) {
+            cancelAim();
+        }
+    }
+
+    Body heaviest() {
+        Body body = null;
+        for (Body body2 : this.bodies) {
+            if (body != null && body2.m <= body.m) {
+                body2 = body;
+            }
+            body = body2;
+        }
+        return body;
+    }
+
+    /* JADX WARN: Code duplicated, block: B:45:0x00c0  */
+    void handleCollisions() {
+        int size = this.bodies.size();
+        boolean z = false;
+        for (int i = 0; i < size; i++) {
+            Body body = this.bodies.get(i);
+            if (body.alive && body.eater == null) {
+                int i2 = i + 1;
+                boolean z2 = z;
+                while (true) {
+                    if (i2 >= size) {
+                        z = z2;
+                        break;
+                    }
+                    Body body2 = this.bodies.get(i2);
+                    if (!body2.alive) {
+                        z = z2;
+                    } else if (body2.eater != null) {
+                        z = z2;
+                    } else if (body.craft != 0 || body2.craft != 0) {
+                        z = z2;
+                        if (body.craft == 0 || body2.craft == 0) {
+                            Body cb = body.craft != 0 ? body : body2;
+                            Body nb = cb == body ? body2 : body;
+                            double cdx = cb.x - nb.x;
+                            double cdy = cb.y - nb.y;
+                            if ((cdx * cdx) + (cdy * cdy) < nb.r * nb.r && !civView.railed(cb)) {
+                                civView.crash(cb, nb);
+                                z = true;
+                                if (!body.alive) {
+                                    break;
+                                }
+                            }
+                        }
+                    } else if (Body.inert(body, body2)) {
+                        z = z2;
+                    } else {
+                        double d = body2.x - body.x;
+                        double d2 = body2.y - body.y;
+                        double d3 = (body.r + body2.r) * 0.9d;
+                        double d4 = (d * d) + (d2 * d2);
+                        if (d4 >= d3 * d3) {
+                            if (tidalCheck(body, body2, d4)) {
+                                z = true;
+                                if (!body.alive) {
+                                    break;
+                                }
+                            } else {
+                                z = z2;
+                            }
+                        } else if (body.group == 0 || body.group != body2.group || Math.min(body.age, body2.age) >= 1.5d
+                                || (d * (body2.vx - body.vx)) + (d2 * (body2.vy - body.vy)) < 0.0d) { // fresh fragments may pass through only while flying apart; one falling back hits
+                            collide(body, body2);
+                            z = true;
+                            if (!body.alive) {
+                                break;
+                            }
+                        } else {
+                            z = z2;
+                        }
+                    }
+                    i2++;
+                    z2 = z;
+                }
+            }
+        }
+        if (z || !this.pending.isEmpty()) {
+            for (int size2 = this.bodies.size() - 1; size2 >= 0; size2--) {
+                if (!this.bodies.get(size2).alive) {
+                    this.bodies.remove(size2);
+                }
+            }
+            this.bodies.addAll(this.pending);
+            this.pending.clear();
+            computeAccelerations();
+        }
+    }
+
+    /** the open card's materials: real shares and tonnes (Materials) */
+    ArrayList<Lore.Res> bpRes = new ArrayList<>();
+
+    void collide(Body body, Body body2) {
+        double d;
+        double d2;
+        double d3;
+        double d4;
+        double d5;
+        double d6;
+        double d7;
+        if ((body.impactor != 0 || body2.impactor != 0) && civActive()) civView.impact(body.impactor != 0 ? body : body2, body.impactor != 0 ? body2 : body);
+        Body body3 = body.m >= body2.m ? body : body2;
+        Body body4 = body3 == body ? body2 : body;
+        double d8 = body.m + body2.m;
+        double d9 = ((body.x * body.m) + (body2.x * body2.m)) / d8;
+        double d10 = ((body.y * body.m) + (body2.y * body2.m)) / d8;
+        double d11 = ((body.vx * body.m) + (body2.vx * body2.m)) / d8;
+        double d12 = ((body.vy * body.m) + (body2.vy * body2.m)) / d8;
+        double d13 = body4.vx - body3.vx;
+        double d14 = body4.vy - body3.vy;
+        double dHypot = Math.hypot(d13, d14);
+        double dSqrt = Math.sqrt((2.0d * d8) / (body.r + body2.r));
+        double dMax = dHypot / Math.max(1.0E-6d, dSqrt);
+        double d15 = body4.x - body3.x;
+        double d16 = body4.y - body3.y;
+        double dHypot2 = Math.hypot(d15, d16);
+        if (dHypot2 < 1.0E-9d) {
+            d = G;
+            d2 = 0.0d;
+        } else {
+            d = d15 / dHypot2;
+            d2 = d16 / dHypot2;
+        }
+        double d17 = body3.x + (body3.r * d);
+        double d18 = body3.y + (body3.r * d2);
+        boolean z = body3.star || body4.star;
+        boolean z2 = !z && dMax > 1.3d && body4.m > body3.m * 0.002d && body4.m > 0.02d;
+        double d19 = -((d13 * d) + (d14 * d2));
+        double dAbs = dHypot > 1.0E-9d ? Math.abs((d13 * d2) - (d14 * d)) / dHypot : 0.0d;
+        if (body3.blackHole) {
+            swallow(body3, body4, d9, d10, d11, d12, d8, d, d2);
+        } else if (body3.star && body4.star) {
+            starMerger(body3, body4, d9, d10, d11, d12, d8);
+        } else {
+            if (!z && d19 > 0.0d && dAbs > 0.65d && dMax > 0.7d && body4.m > 0.01d) {
+                hitAndRun(body3, body4, d, d2, d13, d14, dHypot, dMax);
+                return;
+            }
+            if (civActive()) civView.worldsCollide(body3, body4, dHypot);
+            if (!z2) {
+                body3.x = d9;
+                body3.y = d10;
+                body3.vx = d11;
+                body3.vy = d12;
+                Materials.absorb(body3, body4); // the two worlds' matter mixes, by mass
+                body3.m = d8;
+                body3.updateRadius();
+                body3.accreted();
+                body4.alive = false;
+                if (this.selected == body4) {
+                    this.selected = body3;
+                }
+                if (this.aimBody == body4) {
+                    cancelAim();
+                }
+                // a big glancing blow throws a disc of molten rock into orbit, which gathers into a moon (as Earth's did)
+                if (!z && !body3.moon && body3.craft == 0 && dAbs > 0.3d && body4.m >= 0.08d * (d8 - body4.m) && d8 >= 0.5d && this.rnd.nextDouble() < 0.6d) {
+                    startMoonDisc(body3, d8, (d15 * d14) - (d16 * d13) < 0.0d ? -1 : 1, body4.color);
+                }
+                double d20 = body3.x + (((body3.r * 1.15d) + 0.3d) * d);
+                double d21 = (((body3.r * 1.15d) + 0.3d) * d2) + body3.y;
+                spray(d20, d21, d11, d12, d, d2, dSqrt * 0.25d, dSqrt * (z ? 0.5d : 0.9d), (int) clamp(4.0d + (10.0d * dMax) + (Math.cbrt(body4.m) * 4.0d), 4.0d, z ? 60.0d : 40.0d), z ? -16288 : body4.color, 1.4d);
+                addFx(d20, d21, Math.max(body3.r * 1.5d, body4.r * 4.0d), z ? -12160 : body4.color, 0.6f, true);
+                return;
+            }
+            double dMin = Math.min(((body4.m > 0.1d * body3.m ? G : 0.3d) * clamp(0.05d * (dMax - 2.0d), 0.0d, 0.3d) * body3.m) + (body4.m * clamp(0.2d + (0.3d * (dMax - 1.3d)), 0.2d, G)), 0.6d * d8);
+            double d22 = d8 - dMin;
+            double d23 = dMin * 0.85d;
+            double d24 = dMin - d23;
+            int iClamp = (int) clamp(Math.round(WIND_A + (1.5d * dMax)), WIND_A, 10.0d);
+            if (this.bodies.size() + this.pending.size() + iClamp > MAX_BODIES) {
+                iClamp = 0;
+                d3 = dMin;
+                d4 = 0.0d;
+            } else {
+                d3 = d24;
+                d4 = d23;
+            }
+            Materials.Comp mixed = Materials.mix(Materials.of(body3), body3.m, Materials.of(body4), body4.m); // shattered together: core and debris alike
+            body3.comp = mixed;
+            body3.m = d22;
+            body3.x = d9;
+            body3.y = d10;
+            body3.updateRadius();
+            body4.alive = false;
+            if (this.selected == body4) {
+                this.selected = body3;
+            }
+            if (this.aimBody == body4 || this.aimBody == body3) {
+                cancelAim();
+            }
+            int i = this.nextGroup;
+            this.nextGroup = i + 1;
+            body3.group = i;
+            body3.age = 0.0d;
+            double dSqrt2 = Math.sqrt((2.0d * d22) / body3.r);
+            double d25 = body3.x + (((body3.r * 1.2d) + 0.3d) * d);
+            double d26 = body3.y + (((body3.r * 1.2d) + 0.3d) * d2);
+            double d27 = dHypot > 1.0E-9d ? d13 / dHypot : d;
+            double d28 = dHypot > 1.0E-9d ? d14 / dHypot : d2;
+            ArrayList<Body> arrayList = new ArrayList();
+            if (iClamp > 0) {
+                double[] dArr = new double[iClamp];
+                int i2 = 0;
+                double d29 = 0.0d;
+                while (i2 < iClamp) {
+                    dArr[i2] = 0.05d + (this.rnd.nextDouble() * this.rnd.nextDouble());
+                    double d30 = dArr[i2] + d29;
+                    i2++;
+                    d29 = d30;
+                }
+                int i3 = 0;
+                d5 = d3;
+                while (i3 < iClamp) {
+                    double d31 = (dArr[i3] * d4) / d29;
+                    if (d31 < 0.01d) {
+                        d7 = d5 + d31;
+                    } else {
+                        double dNextGaussian = (0.8d * d) + (0.7d * d27) + (this.rnd.nextGaussian() * 0.6d);
+                        double dNextGaussian2 = (this.rnd.nextGaussian() * 0.6d) + (0.8d * d2) + (0.7d * d28);
+                        double dHypot3 = Math.hypot(dNextGaussian, dNextGaussian2);
+                        if (dHypot3 < 1.0E-9d) {
+                            dHypot3 = G;
+                            dNextGaussian2 = d2;
+                            dNextGaussian = d;
+                        }
+                        double d32 = dNextGaussian / dHypot3;
+                        double d33 = dNextGaussian2 / dHypot3;
+                        Body body5 = new Body("Debris", 0.0d, 0.0d, 0.0d, 0.0d, d31, vary(this.rnd.nextBoolean() ? body4.color : body3.color), false);
+                        body5.x = body3.x + ((body3.r + (body5.r * 1.5d) + 0.5d) * d32);
+                        body5.y = body3.y + ((body3.r + (body5.r * 1.5d) + 0.5d) * d33);
+                        double dNextDouble = (0.6d + (this.rnd.nextDouble() * 1.1d)) * dSqrt2;
+                        body5.vx = d32 * dNextDouble;
+                        body5.vy = d33 * dNextDouble;
+                        body5.debris = true;
+                        body5.group = i;
+                        Materials.inherit(body5, mixed);
+                        arrayList.add(body5);
+                        d7 = d5;
+                    }
+                    i3++;
+                    d5 = d7;
+                }
+                double d34 = 0.0d;
+                double d35 = 0.0d;
+                double d36 = 0.0d;
+                Iterator it = arrayList.iterator();
+                while (true) {
+                    d6 = d36;
+                    if (!it.hasNext()) {
+                        break;
+                    }
+                    Body body6 = (Body) it.next();
+                    d34 += body6.m * body6.vx;
+                    d35 += body6.m * body6.vy;
+                    d36 = body6.m + d6;
+                }
+                if (d6 > 0.0d) {
+                    d34 /= d6;
+                    d35 /= d6;
+                }
+                for (Body body7 : arrayList) {
+                    body7.vx += d11 - (0.7d * d34);
+                    body7.vy += d12 - (0.7d * d35);
+                }
+            } else {
+                d5 = d3;
+            }
+            double d37 = (d8 * d11) - (d5 * d11);
+            double d38 = (d8 * d12) - (d5 * d12);
+            Iterator it2 = arrayList.iterator();
+            while (true) {
+                double d39 = d38;
+                if (!it2.hasNext()) {
+                    body3.vx = d37 / d22;
+                    body3.vy = d39 / d22;
+                    this.pending.addAll(arrayList);
+                    int iClamp2 = (int) clamp(40.0d + (ROT_YEARS * dMax), 40.0d, 180.0d);
+                    spray(d25, d26, d11, d12, (0.7d * d) + (0.5d * d27), (0.7d * d2) + (0.5d * d28), dSqrt2 * 0.8d, dSqrt2 * 2.0d, iClamp2 / 2, body4.color, 2.5d);
+                    spray(d25, d26, d11, d12, d, d2, dSqrt2 * 0.7d, dSqrt2 * 1.6d, iClamp2 / 2, body3.color, 2.5d);
+                    spray(d25, d26, d11, d12, d, d2, dSqrt2 * 0.5d, dSqrt2 * 2.2d, iClamp2 / 4, -20400, 0.8d);
+                    addFx(d25, d26, 10.0d + (body3.r * 6.0d), -8016, 0.9f, true);
+                    addFx(d25, d26, (body3.r * 12.0d) + 30.0d, -24480, 1.2f, false);
+                    return;
+                }
+                Body body8 = (Body) it2.next();
+                d37 -= body8.m * body8.vx;
+                d38 = d39 - (body8.vy * body8.m);
+            }
+        }
+    }
+
+    void hitAndRun(Body body, Body body2, double d, double d2, double d3, double d4, double d5, double d6) {
+        double d7;
+        double d8;
+        double d9 = body.m + body2.m;
+        double d10 = (body.m * body2.m) / d9;
+        double d11 = -d2;
+        double d12 = (d3 * d11) + (d4 * d);
+        double d13 = (-((d3 * d) + (d4 * d2))) * 1.25d * d10;
+        double d14 = d10 * (-0.15d) * d12;
+        double d15 = (d13 * d) + (d14 * d11);
+        double d16 = (d14 * d) + (d13 * d2);
+        body2.vx += d15 / body2.m;
+        body2.vy += d16 / body2.m;
+        body.vx -= d15 / body.m;
+        body.vy -= d16 / body.m;
+        double dMax = Math.max(0.0d, ((body.r + body2.r) * 0.97d) - Math.hypot(body2.x - body.x, body2.y - body.y));
+        body2.x += ((d * dMax) * body.m) / d9;
+        body2.y += ((d2 * dMax) * body.m) / d9;
+        body.x -= ((d * dMax) * body2.m) / d9;
+        body.y -= ((dMax * d2) * body2.m) / d9;
+        int i = this.nextGroup;
+        this.nextGroup = i + 1;
+        body.group = i;
+        body2.group = i;
+        body.age = 0.0d;
+        body2.age = 0.0d;
+        double dClamp = body2.m * clamp(0.08d + (AIM_SLOWMO * (d6 - 0.7d)), 0.05d, 0.4d);
+        double dSignum = Math.signum(d12);
+        double d17 = body.x + (body.r * d);
+        double d18 = body.y + (body.r * d2);
+        int iClamp = (int) clamp(2.0d + d6, 2.0d, 5.0d);
+        int i2 = ((this.bodies.size() + this.pending.size()) + iClamp > MAX_BODIES || dClamp < 0.02d) ? 0 : iClamp;
+        double d19 = i2 > 0 ? 0.8d * dClamp : 0.0d;
+        double d20 = dClamp - d19;
+        double d21 = body2.m * body2.vx;
+        double d22 = body2.vy * body2.m;
+        body2.m -= dClamp;
+        double d23 = body2.vx;
+        double d24 = body2.vy;
+        int i3 = 0;
+        while (true) {
+            int i4 = i3;
+            d7 = d22;
+            d8 = d21;
+            if (i4 >= i2) {
+                break;
+            }
+            Body body3 = new Body("Debris", 0.0d, 0.0d, 0.0d, 0.0d, d19 / ((double) i2), vary(body2.color), false);
+            double dNextDouble = (this.rnd.nextDouble() - 0.5d) * 0.8d;
+            double d25 = (d11 * dSignum) + ((0.4d + dNextDouble) * d);
+            double d26 = ((dNextDouble + 0.4d) * d2) + (d * dSignum);
+            double dHypot = Math.hypot(d25, d26);
+            double d27 = d25 / dHypot;
+            double d28 = d26 / dHypot;
+            body3.x = (((body3.r * 2.0d) + 0.3d + (((double) i4) * body3.r)) * d27) + d17;
+            body3.y = (((body3.r * 2.0d) + 0.3d + (((double) i4) * body3.r)) * d28) + d18;
+            double dNextDouble2 = (0.1d + (this.rnd.nextDouble() * 0.25d)) * d5;
+            body3.vx = (d27 * dNextDouble2) + d23;
+            body3.vy = (d28 * dNextDouble2) + d24;
+            body3.debris = true;
+            body3.group = i;
+            Materials.inherit(body3, body2); // torn off the smaller world
+            d21 = d8 - (body3.m * body3.vx);
+            d22 = d7 - (body3.m * body3.vy);
+            this.pending.add(body3);
+            i3 = i4 + 1;
+        }
+        body2.vx = (d8 - (d20 * d23)) / body2.m;
+        body2.vy = (d7 - (d20 * d24)) / body2.m;
+        body2.updateRadius();
+        if (body2.m < 0.005d) {
+            body2.alive = false;
+            if (this.selected == body2) {
+                this.selected = body;
+            }
+        }
+        if (this.aimBody == body2 || this.aimBody == body) {
+            cancelAim();
+        }
+        int iClamp2 = (int) clamp(ROT_YEARS + (15.0d * d6), ROT_YEARS, 90.0d);
+        spray(d17, d18, ((body.vx * body.m) + (body2.vx * body2.m)) / (body.m + body2.m), ((body.vy * body.m) + (body2.vy * body2.m)) / (body.m + body2.m), d11 * dSignum, d * dSignum, d5 * 0.2d, d5 * 0.7d, iClamp2, body2.color, 2.0d);
+        spray(d17, d18, body.vx, body.vy, d, d2, d5 * 0.1d, d5 * 0.4d, iClamp2 / 3, -20400, 0.8d);
+        addFx(d17, d18, Math.max(body2.r * 5.0d, body.r * 1.5d), -8016, 0.6f, true);
+    }
+
+    boolean tidalCheck(Body body, Body body2, double d) {
+        double dCbrt;
+        Body body3 = body.m >= body2.m ? body : body2;
+        if (body3 != body) {
+            body2 = body;
+        }
+        if (body2.star || body2.debris || body2.m < 0.05d || body3.m < 30.0d * body2.m) {
+            return false;
+        }
+        if (body3.blackHole) {
+            dCbrt = 8.0d * body3.r;
+        } else {
+            dCbrt = (body3.star ? 2.6d : 1.3d) * body3.r * ((Math.cbrt(body3.m) / body3.r) / (Math.cbrt(body2.m) / body2.r));
+        }
+        if (d >= dCbrt * dCbrt) {
+            return false;
+        }
+        if (body3.blackHole && !body2.moon) {
+            toast(body2.name + " was shredded by " + body3.name);
+        }
+        tidalDisrupt(body2, body3);
+        return true;
+    }
+
+    void tidalDisrupt(Body body, Body body2) {
+        double d = body.x - body2.x;
+        double d2 = body.y - body2.y;
+        double dHypot = Math.hypot(d, d2);
+        double d3 = d / dHypot;
+        double d4 = d2 / dHypot;
+        double d5 = body.vx - body2.vx;
+        double d6 = body.vy - body2.vy;
+        double dHypot2 = Math.hypot(d5, d6);
+        double d7 = dHypot2 > 1.0E-9d ? d5 / dHypot2 : -d4;
+        double d8 = dHypot2 > 1.0E-9d ? d6 / dHypot2 : d3;
+        int iClamp = (int) clamp(4.0d + (Math.cbrt(body.m) * 2.0d), 4.0d, 9.0d);
+        int i = (this.bodies.size() + this.pending.size()) + iClamp > MAX_BODIES ? 0 : iClamp;
+        double d9 = i > 0 ? (body.m * 0.9d) / ((double) i) : 0.0d;
+        int i2 = this.nextGroup;
+        this.nextGroup = i2 + 1;
+        int i3 = 0;
+        while (true) {
+            int i4 = i3;
+            if (i4 >= i) {
+                break;
+            }
+            double d10 = (-1.0d) + ((2.0d * ((double) i4)) / ((double) (i - 1)));
+            Body body3 = new Body("Shard", 0.0d, 0.0d, 0.0d, 0.0d, d9, vary(body.color), false);
+            body3.x = body.x + (((0.8d * d3) + (1.2d * d7)) * d10 * body.r * 1.6d);
+            body3.y = body.y + (((0.8d * d4) + (1.2d * d8)) * d10 * body.r * 1.6d);
+            double dMax = Math.max(dHypot2, 0.5d) * AIM_SLOWMO * d10;
+            body3.vx = body.vx + (((0.7d * d7) + (0.3d * d3)) * dMax);
+            body3.vy = (dMax * ((0.7d * d8) + (0.3d * d4))) + body.vy;
+            body3.debris = true;
+            body3.group = i2;
+            Materials.inherit(body3, body);
+            this.pending.add(body3);
+            i3 = i4 + 1;
+        }
+        body.alive = false;
+        if (this.selected == body) {
+            this.selected = null;
+        }
+        if (this.aimBody == body) {
+            cancelAim();
+        }
+        spray(body.x, body.y, body.vx, body.vy, d7, d8, (0.05d * dHypot2) + 0.2d, (0.25d * dHypot2) + 0.5d, U_MENU_GAME, body.color, 2.5d);
+        spray(body.x, body.y, body.vx, body.vy, -d7, -d8, 0.2d + (0.05d * dHypot2), 0.5d + (0.25d * dHypot2), U_MENU_GAME, body.color, 2.5d);
+        addFx(body.x, body.y, 4.0d + (body.r * 6.0d), body2.blackHole ? -5213953 : -14192, 0.8f, false);
+    }
+
+    void starMerger(Body body, Body body2, double d, double d2, double d3, double d4, double d5) {
+        int i;
+        // what kind of bang: two neutron stars make a kilonova, a white dwarf pair can set off a Type Ia,
+        // two ordinary stars swell into a luminous red nova
+        boolean kilo = body.stype == 2 && body2.stype == 2;
+        boolean dwarfs = body.stype == 1 && body2.stype == 1;
+        String n1 = body.name, n2 = body2.name;
+        Materials.absorb(body, body2);
+        body.x = d;
+        body.y = d2;
+        body.vx = d3;
+        body.vy = d4;
+        body.m = d5;
+        body.updateRadius();
+        body2.alive = false;
+        if (this.selected == body2) {
+            this.selected = body;
+        }
+        if (this.aimBody == body2) {
+            cancelAim();
+        }
+        double dSqrt = Math.sqrt((2.0d * d5) / body.r);
+        int i2 = 0;
+        while (i2 < 3) {
+            double dCos = Math.cos(((double) i2) * 2.1d);
+            double dSin = Math.sin(((double) i2) * 2.1d);
+            double d6 = dSqrt * 0.3d;
+            double d7 = dSqrt * 0.9d;
+            if (i2 == 0) {
+                i = -1;
+            } else {
+                i = i2 == 1 ? body.color : -20384;
+            }
+            spray(d, d2, d3, d4, dCos, dSin, d6, d7, 60, i, WIND_A);
+            i2++;
+        }
+        blastParticles(d, d2, body.r * 15.0d, dSqrt * 0.4d);
+        // the big one: a long white flash, a shock front that rolls across the system, and a glowing cloud left behind
+        double reach = Math.max(SYS_SCALE * 0.9, 600.0d * Math.sqrt(d5 / 20000.0d)) * (kilo ? 1.3 : 1.0);
+        float slow = civActive() ? 3.5f : 1f;
+        if (!(dwarfs && d5 >= 4000.0d)) { // (a Type Ia brings its own blast)
+            addShock(d, d2, reach, kilo ? 3.0d : 1.6d, kilo ? 0xFFFFD27A : 0xFFFF8A5A, kilo);
+            if (civActive()) lastShock().seconds = 12f;
+            addRemnant(d, d2, reach * 0.4, kilo ? REM_KILO : REM_MERGE);
+        }
+        addFx(d, d2, 40.0d + body.r * 20.0d, -1, 2.2f * slow, true);
+        addFx(d, d2, reach * 0.6, kilo ? 0xFFFFD27A : 0xFFFFA060, 3.0f * slow, true);
+        addFx(d, d2, reach * 0.35, -1, 1.4f * slow, false);
+        addFx(d, d2, body.r * 10.0d, body.color, 1.6f, false);
+        addFx(d, d2, body.r * 18.0d, -6305537, 2.2f, false);
+        body.flare = 1.0f;
+        if (civActive()) body.flareFade = 0.997f;
+        body.look = null;
+        if (kilo) {
+            toast("KILONOVA! " + n1 + " and " + n2 + " collided, forging gold and platinum");
+            if (d5 >= 12000.0d) { body.stype = 3; body.updateRadius(); toast("The wreck was too heavy to stand: it collapsed into a black hole"); }
+        } else if (dwarfs && d5 >= 4000.0d) {
+            toast("Type Ia SUPERNOVA! " + n1 + " and " + n2 + " merged past the limit a white dwarf can bear");
+            supernovaBlast(body, Math.max(SYS_SCALE, 600.0d * Math.sqrt(d5 / 20000.0d)), 2.0d + 6.0d * Math.sqrt(d5 / 20000.0d), true);
+            body.alive = false; // blown completely apart
+            if (this.selected == body) this.selected = null;
+        } else {
+            toast("Stellar collision! " + n1 + " and " + n2 + " merged in a luminous red nova");
+        }
+    }
+
+    void swallow(Body body, Body body2, double d, double d2, double d3, double d4, double d5, double d6, double d7) {
+        body.vx = d3;
+        body.vy = d4;
+        body.m = d5;
+        body.updateRadius();
+        body2.alive = false;
+        if (this.selected == body2) {
+            this.selected = body;
+        }
+        if (this.aimBody == body2) {
+            cancelAim();
+        }
+        double dSqrt = Math.sqrt((G * body.m) / (body.r * WIND_A));
+        double d8 = (body.r * d6 * 2.5d) + body.x;
+        double d9 = (body.r * d7 * 2.5d) + body.y;
+        spray(d8, d9, body.vx, body.vy, -d7, d6, dSqrt * 0.6d, dSqrt * 1.1d, 50, -24512, 2.0d);
+        spray(d8, d9, body.vx, body.vy, -d7, d6, dSqrt * 0.6d, dSqrt * 1.1d, U_GAL_BACK, -5213953, 2.0d);
+        addFx(body.x, body.y, 6.0d * body.r, -20384, 0.7f, true);
+    }
+
+    static double pullZone(Body body) {
+        return 10.0d * body.r;
+    }
+
+    void blackHoles(double d) {
+        this.holes.clear();
+        for (Body body : this.bodies) {
+            if (body.blackHole && body.alive && body.eater == null) {
+                this.holes.add(body);
+            }
+        }
+        boolean zFall = false;
+        for (Body body2 : this.bodies) {
+            if (body2.alive) {
+                if (body2.eater != null) {
+                    zFall |= fall(body2, d);
+                } else if (!this.holes.isEmpty() && !body2.blackHole) {
+                    for (Body body3 : this.holes) {
+                        if (body2.m <= body3.m * 0.5d) {
+                            double d2 = body2.x - body3.x;
+                            double d3 = body2.y - body3.y;
+                            double dHypot = Math.hypot(d2, d3);
+                            double dPullZone = pullZone(body3);
+                            if (dHypot < dPullZone && dHypot >= 1.0E-9d) {
+                                if (dHypot >= (body2.star ? body2.r * 1.2d : body2.r) + (body3.r * WIND_A)) {
+                                    double d4 = G - (dHypot / dPullZone);
+                                    double dMin = Math.min(0.5d, d4 * 0.16d * d4 * Math.sqrt((G * body3.m) / ((dHypot * dHypot) * dHypot)) * d);
+                                    double d5 = d2 / dHypot;
+                                    double d6 = d3 / dHypot;
+                                    double d7 = body2.vx - body3.vx;
+                                    double d8 = body2.vy - body3.vy;
+                                    double d9 = (d7 * d5) + (d8 * d6);
+                                    double d10 = d7 - (d5 * d9);
+                                    double d11 = d8 - (d6 * d9);
+                                    body2.vx -= dMin * d10;
+                                    body2.vy -= dMin * d11;
+                                    body3.vx = (((d10 * dMin) * body2.m) / body3.m) + body3.vx;
+                                    body3.vy += ((d11 * dMin) * body2.m) / body3.m;
+                                    break;
+                                }
+                                startFall(body2, body3, d2, d3, dHypot);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (zFall) {
+            for (int size = this.bodies.size() - 1; size >= 0; size--) {
+                if (!this.bodies.get(size).alive) {
+                    removeBody(size);
+                }
+            }
+        }
+    }
+
+    void startFall(Body body, Body body2, double d, double d2, double d3) {
+        int i;
+        double d4 = body.vx - body2.vx;
+        double d5 = body.vy - body2.vy;
+        body.eater = body2;
+        body.fallT = 0.0d;
+        body.fallR0 = d3;
+        body.fallA = Math.atan2(d2, d);
+        body.fallDir = (d5 * d) - (d4 * d2) >= 0.0d ? G : -1.0d;
+        body.fallSize = body.r;
+        double dSqrt = 3.2d / Math.sqrt((G * body2.m) / ((d3 * d3) * d3));
+        if (body.star) {
+            i = 90;
+        } else {
+            i = body.debris ? U_GEN_OPEN : 60;
+        }
+        body.fallDur = Math.max(dSqrt, ((double) i) * 0.16d);
+        body.fallEmit = 0.0d;
+        double d6 = body2.m + body.m;
+        body2.vx = ((body2.m * body2.vx) + (body.m * body.vx)) / d6;
+        body2.vy = ((body2.m * body2.vy) + (body.m * body.vy)) / d6;
+        if (this.aimBody == body) {
+            cancelAim();
+        }
+        if (body.star) {
+            toast(body.name + " is being torn apart by " + body2.name + "!");
+            addFx(body.x, body.y, 4.0d * body.r, -8016, 0.8f, true);
+        } else {
+            if (body.debris || body.moon) {
+                return;
+            }
+            toast(body2.name + " is pulling in " + body.name);
+        }
+    }
+
+    boolean fall(Body body, double d) {
+        int i;
+        float f;
+        int i2;
+        Body body2 = body.eater;
+        if (!body2.alive) {
+            body.eater = null;
+            body.r = body.fallSize;
+            return false;
+        }
+        body.fallT += d;
+        double d2 = body.fallT / body.fallDur;
+        if (d2 >= G) {
+            body2.m += body.m;
+            body2.updateRadius();
+            float f2 = body2.feed;
+            if (body.star) {
+                f = 1.6f;
+            } else {
+                f = body.debris ? 0.12f : 0.6f;
+            }
+            body2.feed = Math.min(2.5f, f + f2);
+            body.alive = false;
+            if (this.selected == body) {
+                this.selected = body2;
+            }
+            double dSqrt = Math.sqrt((G * body2.m) / (body2.r * WIND_A));
+            if (body.star) {
+                i2 = 70;
+            } else {
+                i2 = body.debris ? 6 : U_GAL_BACK;
+            }
+            spray(body2.x, body2.y, body2.vx, body2.vy, 0.0d, G, 0.2d * dSqrt, 0.6d * dSqrt, i2, -16272, 1.2d);
+            addFx(body2.x, body2.y, body2.r * ((double) (body.star ? 14 : 5)), body.star ? -8016 : -20384, body.star ? 1.2f : 0.5f, body.star);
+            if (body.star) {
+                blastParticles(body2.x, body2.y, 30.0d * body2.r, 0.3d * Math.sqrt((G * body2.m) / (body2.r * 10.0d)));
+            }
+            if (!body.debris && !body.moon) {
+                toast(body2.name + " swallowed " + body.name);
+            }
+            return true;
+        }
+        double dPow = (body2.r * 0.9d) + ((body.fallR0 - (body2.r * 0.9d)) * Math.pow(G - d2, 1.4d));
+        double dSqrt2 = Math.sqrt((G * body2.m) / ((dPow * dPow) * dPow));
+        body.fallA += body.fallDir * dSqrt2 * d;
+        double dCos = Math.cos(body.fallA);
+        double dSin = Math.sin(body.fallA);
+        double d3 = dSqrt2 * dPow;
+        body.x = body2.x + (dCos * dPow);
+        body.y = (dPow * dSin) + body2.y;
+        body.vx = body2.vx - ((dSin * d3) * body.fallDir);
+        body.vy = body2.vy + (dCos * d3 * body.fallDir);
+        body.r = (G - (d2 * 0.8d)) * body.fallSize;
+        double d4 = body.fallEmit;
+        double d5 = d / body.fallDur;
+        if (body.star) {
+            i = MAX_BODIES;
+        } else {
+            i = body.debris ? 8 : 70;
+        }
+        body.fallEmit = (((double) i) * d5) + d4;
+        while (body.fallEmit >= G) {
+            body.fallEmit -= G;
+            double dNextDouble = (this.rnd.nextDouble() - 0.5d) * body.fallSize;
+            addParticle(body.x + (dCos * dNextDouble), body.y + (dNextDouble * dSin), (body2.vx + ((body.vx - body2.vx) * (0.75d + (this.rnd.nextDouble() * 0.2d)))) - ((dCos * d3) * 0.15d), (body2.vy + ((body.vy - body2.vy) * (0.75d + (this.rnd.nextDouble() * 0.2d)))) - ((dSin * d3) * 0.15d), (float) (0.6d + (this.rnd.nextDouble() * 0.6d)), this.rnd.nextInt(3) == 0 ? -16272 : lighten(body.color));
+        }
+        return false;
+    }
+
+    void drawFallStream(Canvas canvas, Body body) {
+        Body body2 = body.eater;
+        double d = body.fallT / body.fallDur;
+        float fScreenRadius = screenRadius(body);
+        this.paint.setStyle(Paint.Style.FILL);
+        int iLighten = body.star ? -10080 : lighten(body.color);
+        int i = 14;
+        while (true) {
+            int i2 = i;
+            if (i2 >= 1) {
+                double dMin = Math.min(G, (((double) i2) * 0.025d) + d);
+                double dMax = Math.max(0.0d, d - (((double) i2) * 0.012d));
+                int i3 = 0;
+                while (true) {
+                    int i4 = i3;
+                    if (i4 < 2) {
+                        double d2 = i4 == 0 ? dMin : dMax;
+                        double dPow = (body2.r * 0.9d) + ((body.fallR0 - (body2.r * 0.9d)) * Math.pow(G - d2, 1.4d));
+                        double dSqrt = ((d2 - d) * body.fallDur * 0.5d * (Math.sqrt((G * body2.m) / Math.pow(Math.max(1.0E-6d, Math.hypot(body.x - body2.x, body.y - body2.y)), WIND_A)) + Math.sqrt((G * body2.m) / ((dPow * dPow) * dPow))) * body.fallDir) + body.fallA;
+                        float fWx = wx(body2.x + (Math.cos(dSqrt) * dPow));
+                        float fWy = wy((Math.sin(dSqrt) * dPow) + body2.y);
+                        float f = 1.0f - (i2 / 15.0f);
+                        this.paint.setColor((((int) ((i4 == 0 ? 150 : 90) * f)) << U_GALAXY) | (16777215 & iLighten));
+                        canvas.drawCircle(fWx, fWy, Math.max(this.dp * 0.8f, (i4 == 0 ? 0.8f : 0.6f) * f * fScreenRadius), this.paint);
+                        i3 = i4 + 1;
+                    } else { break; }
+                }
+                i = i2 - 1;
+            } else {
+                return;
+            }
+        }
+    }
+
+    void blastParticles(double d, double d2, double d3, double d4) {
+        for (int i = 0; i < this.pCount; i++) {
+            double d5 = ((double) this.px[i]) - d;
+            double d6 = ((double) this.py[i]) - d2;
+            double dHypot = Math.hypot(d5, d6);
+            if (dHypot <= d3 && dHypot >= 1.0E-6d) {
+                double d7 = (G - (dHypot / d3)) * d4;
+                float[] fArr = this.pvx;
+                fArr[i] = ((float) ((d5 / dHypot) * d7)) + fArr[i];
+                float[] fArr2 = this.pvy;
+                fArr2[i] = fArr2[i] + ((float) ((d6 / dHypot) * d7));
+            }
+        }
+    }
+
+    void spray(double d, double d2, double d3, double d4, double d5, double d6, double d7, double d8, int i, int i2, double d9) {
+        double dAtan2 = Math.atan2(d6, d5);
+        for (int i3 = 0; i3 < i; i3++) {
+            double dNextGaussian = (this.rnd.nextGaussian() * 0.9d) + dAtan2;
+            double dNextDouble = (this.rnd.nextDouble() * (d8 - d7)) + d7;
+            addParticle(d, d2, (Math.cos(dNextGaussian) * dNextDouble) + d3, d4 + (Math.sin(dNextGaussian) * dNextDouble), (float) ((0.5d + this.rnd.nextDouble()) * d9), this.rnd.nextInt(4) == 0 ? lighten(i2) : i2 | (-16777216));
+        }
+    }
+
+    void addParticle(double d, double d2, double d3, double d4, float f, int i) {
+        int i2;
+        if (this.pCount < MAX_PARTICLES) {
+            i2 = this.pCount;
+            this.pCount = i2 + 1;
+        } else {
+            i2 = this.pCursor;
+            this.pCursor = (this.pCursor + 1) % MAX_PARTICLES;
+        }
+        this.px[i2] = (float) d;
+        this.py[i2] = (float) d2;
+        this.pvx[i2] = (float) d3;
+        this.pvy[i2] = (float) d4;
+        this.plife[i2] = 60.0f * f * 1.5f;
+        this.pmax[i2] = this.plife[i2];
+        this.pcol[i2] = i;
+    }
+
+    void updateParticles(double d) {
+        double d2;
+        double d3;
+        if (this.pCount != 0) {
+            Body bodyHeaviest = heaviest();
+            double d4 = bodyHeaviest == null ? 0.0d : bodyHeaviest.m * 0.002d;
+            ArrayList arrayList = new ArrayList();
+            for (Body body : this.bodies) {
+                if (body.m >= d4) {
+                    arrayList.add(body);
+                }
+            }
+            int size = arrayList.size();
+            double[] dArr = new double[size];
+            double[] dArr2 = new double[size];
+            double[] dArr3 = new double[size];
+            double[] dArr4 = new double[size];
+            for (int i = 0; i < size; i++) {
+                Body body2 = (Body) arrayList.get(i);
+                dArr[i] = body2.x;
+                dArr2[i] = body2.y;
+                dArr3[i] = body2.m;
+                dArr4[i] = body2.r;
+            }
+            int iClamp = (int) clamp(Math.ceil(d / 0.05d), 2.0d, 8.0d);
+            float f = (float) (d / ((double) iClamp));
+            int i2 = 0;
+            while (true) {
+                int i3 = i2;
+                if (i3 >= this.pCount) {
+                    break;
+                }
+                if (this.plife[i3] > 0.0f) {
+                    int i4 = 0;
+                    while (true) {
+                        int i5 = i4;
+                        if (i5 >= iClamp || this.plife[i3] <= 0.0f) {
+                            break;
+                        }
+                        double d5 = 0.0d;
+                        double d6 = 0.0d;
+                        for (int i6 = 0; i6 < size; i6++) {
+                            double d7 = dArr[i6] - ((double) this.px[i3]);
+                            double d8 = dArr2[i6] - ((double) this.py[i3]);
+                            double d9 = (d7 * d7) + (d8 * d8) + G;
+                            if (d9 < dArr4[i6] * dArr4[i6]) {
+                                this.plife[i3] = 0.0f;
+                                break;
+                            }
+                            double dSqrt = (G * dArr3[i6]) / (d9 * Math.sqrt(d9));
+                            d5 += d7 * dSqrt;
+                            d6 += d8 * dSqrt;
+                        }
+                        if (this.wellActive) {
+                            double d10 = this.wellX - ((double) this.px[i3]);
+                            double d11 = this.wellY - ((double) this.py[i3]);
+                            double d12 = (d10 * d10) + (d11 * d11) + 225.0d;
+                            double dSqrt2 = (G * this.wellMass) / (d12 * Math.sqrt(d12));
+                            d2 = d6 + (d11 * dSqrt2);
+                            d3 = d5 + (d10 * dSqrt2);
+                        } else {
+                            d2 = d6;
+                            d3 = d5;
+                        }
+                        if (this.windStar != null && this.windStar.alive) {
+                            double d13 = ((double) this.px[i3]) - this.windStar.x;
+                            double d14 = ((double) this.py[i3]) - this.windStar.y;
+                            double d15 = (d13 * d13) + (d14 * d14) + G;
+                            double dSqrt3 = Math.sqrt(d15);
+                            double dWindAccel = windAccel(this.windStar, 0.002d, d15) * WIND_A;
+                            d3 += (d13 / dSqrt3) * dWindAccel;
+                            d2 += dWindAccel * (d14 / dSqrt3);
+                        }
+                        float[] fArr = this.pvx;
+                        fArr[i3] = (float) (((double) fArr[i3]) + (((double) f) * d3));
+                        float[] fArr2 = this.pvy;
+                        fArr2[i3] = (float) (((double) fArr2[i3]) + (((double) f) * d2));
+                        float[] fArr3 = this.px;
+                        fArr3[i3] = fArr3[i3] + (this.pvx[i3] * f);
+                        float[] fArr4 = this.py;
+                        fArr4[i3] = fArr4[i3] + (this.pvy[i3] * f);
+                        i4 = i5 + 1;
+                    }
+                    float[] fArr5 = this.plife;
+                    fArr5[i3] = fArr5[i3] - 1.0f;
+                }
+                i2 = i3 + 1;
+            }
+            int i7 = 0;
+            for (int i8 = 0; i8 < this.pCount; i8++) {
+                if (this.plife[i8] > 0.0f) {
+                    if (i7 != i8) {
+                        this.px[i7] = this.px[i8];
+                        this.py[i7] = this.py[i8];
+                        this.pvx[i7] = this.pvx[i8];
+                        this.pvy[i7] = this.pvy[i8];
+                        this.plife[i7] = this.plife[i8];
+                        this.pmax[i7] = this.pmax[i8];
+                        this.pcol[i7] = this.pcol[i8];
+                    }
+                    i7++;
+                }
+            }
+            this.pCount = i7;
+            if (this.pCursor >= this.pCount) {
+                this.pCursor = 0;
+            }
+        }
+    }
+
+    void addFx(double d, double d2, double d3, int i, float f, boolean z) {
+        Fx fx = new Fx();
+        fx.x = d;
+        fx.y = d2;
+        fx.maxR = d3;
+        fx.color = i;
+        fx.life = f;
+        fx.flash = z;
+        this.effects.add(fx);
+    }
+
+    boolean isAiming() {
+        return ((this.aimBody != null || this.spawnAim) && this.moved) || civView.aiming();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void cancelAim() {
+        this.aimBody = null;
+        this.spawnAim = false;
+        this.spawnHost = null;
+        this.placeHost = null;
+        this.placeOnBody = false;
+        this.predictCount = 0;
+    }
+
+    Body dominantAttractor(double d, double d2, Body body) {
+        Body body2 = null;
+        double d3 = 0.0d;
+        for (Body body3 : this.bodies) {
+            if (body3 != body) {
+                double d4 = body3.m / ((((body3.x - d) * (body3.x - d)) + ((body3.y - d2) * (body3.y - d2))) + G);
+                if (d4 <= d3) {
+                    d4 = d3;
+                    body3 = body2;
+                }
+                d3 = d4;
+                body2 = body3;
+            }
+        }
+        return body2;
+    }
+
+    double maxLaunchSpeed(double d, double d2, Body body) {
+        Body bodyDominantAttractor = dominantAttractor(d, d2, body);
+        if (bodyDominantAttractor == null) {
+            return 6.0d;
+        }
+        double dMax = Math.max(4.0d, circularSpeed(bodyDominantAttractor.m, Math.max(G, Math.hypot(d - bodyDominantAttractor.x, d2 - bodyDominantAttractor.y))) * 2.2d);
+        return (body == null || !body.star || bodyDominantAttractor.m >= body.m) ? dMax : Math.max(dMax, 24.0d);
+    }
+
+    float maxDrag() {
+        return 150.0f * this.dp;
+    }
+
+    double aimPower() {
+        return Math.min(G, Math.hypot(this.lastX - this.downX, this.lastY - this.downY) / ((double) maxDrag()));
+    }
+
+    double[] aimDeltaV(double d, double d2, Body body) {
+        double d3 = this.lastX - this.downX;
+        double d4 = this.lastY - this.downY;
+        double dHypot = Math.hypot(d3, d4);
+        if (dHypot < 0.001d) {
+            return new double[]{0.0d, 0.0d};
+        }
+        double dMaxLaunchSpeed = maxLaunchSpeed(d, d2, body) * Math.pow(aimPower(), 1.3d);
+        return new double[]{((-d3) / dHypot) * dMaxLaunchSpeed, ((-d4) / dHypot) * dMaxLaunchSpeed};
+    }
+
+    double[] spawnVelocity() {
+        if (placing()) {
+            if (this.spawnHost == null) {
+                return new double[]{0.0d, 0.0d};
+            }
+            double[] dArrOrbitVelocity = orbitVelocity(this.spawnHost, currentNewMass());
+            return new double[]{dArrOrbitVelocity[0], dArrOrbitVelocity[1]};
+        }
+        Body bodyDominantAttractor = this.mode == 3 ? this.spawnHost : dominantAttractor(this.spawnX, this.spawnY, null);
+        double d = 0.0d;
+        double d2 = 0.0d;
+        if (bodyDominantAttractor != null) {
+            d = bodyDominantAttractor.vx;
+            d2 = bodyDominantAttractor.vy;
+            if (Math.hypot(this.lastX - this.downX, this.lastY - this.downY) < 14.0f * this.dp) {
+                double d3 = this.spawnX - bodyDominantAttractor.x;
+                double d4 = this.spawnY - bodyDominantAttractor.y;
+                double dMax = Math.max(G, Math.hypot(d3, d4));
+                double dCircularSpeed = circularSpeed(bodyDominantAttractor.m, dMax);
+                return new double[]{d - ((d4 * dCircularSpeed) / dMax), d2 + ((d3 * dCircularSpeed) / dMax)};
+            }
+        }
+        double d5 = d;
+        double[] dArrAimDeltaV = aimDeltaV(this.spawnX, this.spawnY, null);
+        return new double[]{dArrAimDeltaV[0] + d5, dArrAimDeltaV[1] + d2};
+    }
+
+    void spawnBody() {
+        Body bodyType;
+        int i;
+        double[] dArrSpawnVelocity = spawnVelocity();
+        if (this.mode != 5) {
+            if (this.mode == 4) {
+                bodyType = new Body(newName(), this.spawnX, this.spawnY, dArrSpawnVelocity[0], dArrSpawnVelocity[1], this.newStarMass, 0, true);
+                if (this.starChoice == 4) {
+                    bodyType.stype = 1;
+                } else if (this.starChoice == 5) {
+                    bodyType.stype = 2;
+                }
+                bodyType.updateRadius();
+                bodyType.event = null;
+            } else if (this.mode == 3) {
+                int iNextInt = this.rnd.nextInt(10);
+                if (iNextInt < 5) {
+                    i = 0;
+                } else {
+                    i = iNextInt < 9 ? 4 : 5;
+                }
+                bodyType = new Body((this.spawnHost != null ? this.spawnHost.name + " " : "") + "moon " + newName(), this.spawnX, this.spawnY, dArrSpawnVelocity[0], dArrSpawnVelocity[1], this.newMoonMass, planetColor(i), false);
+                bodyType.moon = true;
+                bodyType.type(i);
+            } else {
+                int iRandomPlanetType = this.planetChoice == 0 ? randomPlanetType(this.newPlanetMass) : Body.PICK_TYPES[this.planetChoice - 1];
+                bodyType = new Body(newName(), this.spawnX, this.spawnY, dArrSpawnVelocity[0], dArrSpawnVelocity[1], this.newPlanetMass, planetColor(iRandomPlanetType), false).type(iRandomPlanetType);
+                if ((iRandomPlanetType == 7 || iRandomPlanetType == 8) && this.rnd.nextInt(3) == 0) {
+                    bodyType.rings = true;
+                }
+            }
+            if (this.spawnHost != null && this.spawnHost.alive) {
+                double[] dArrOrbitVelocity = orbitVelocity(this.spawnHost, bodyType.m);
+                this.spawnHost.vx -= dArrOrbitVelocity[2];
+                this.spawnHost.vy -= dArrOrbitVelocity[3];
+            }
+            this.bodies.add(bodyType);
+            addFx(bodyType.x, bodyType.y, 6.0d + (bodyType.r * 4.0d), -5580545, 0.5f, false);
+            return;
+        }
+        spawnComets(dArrSpawnVelocity);
+    }
+
+    void spawnComets(double[] dArr) {
+        int iMin = Math.min(5, 260 - this.bodies.size());
+        if (iMin > 0) {
+            double d = ((double) (14.0f * this.dp)) / this.zoom;
+            double dHypot = Math.hypot(dArr[0], dArr[1]);
+            int i = 0;
+            while (true) {
+                int i2 = i;
+                if (i2 < iMin) {
+                    double dNextGaussian = this.rnd.nextGaussian() * d;
+                    double dNextGaussian2 = this.rnd.nextGaussian() * d;
+                    double dNextDouble = 0.96d + (this.rnd.nextDouble() * 0.08d);
+                    Body bodyType = new Body("Comet " + newName(), dNextGaussian + this.spawnX, dNextGaussian2 + this.spawnY, (dArr[0] * dNextDouble) + (this.rnd.nextGaussian() * dHypot * 0.02d), (dNextDouble * dArr[1]) + (this.rnd.nextGaussian() * dHypot * 0.02d), 0.02d + (this.rnd.nextDouble() * 0.03d), planetColor(9), false).type(9);
+                    bodyType.debris = true;
+                    this.bodies.add(bodyType);
+                    i = i2 + 1;
+                } else {
+                    addFx(this.spawnX, this.spawnY, d * WIND_A, -6301441, 0.6f, false);
+                    return;
+                }
+            }
+        } else {
+            toast("Too many bodies — try Reset");
+        }
+    }
+
+    void detonate(Body body) {
+        double d;
+        double d2;
+        double d3;
+        double d4;
+        if (!body.blackHole) {
+            int iIndexOf = this.bodies.indexOf(body);
+            if (iIndexOf >= 0) {
+                if (!body.star) {
+                    double dSqrt = Math.sqrt((2.0d * body.m) / Math.max(body.r, 0.05d)) + G;
+                    int iMin = Math.min((int) clamp(6.0d + (Math.cbrt(body.m) * 2.0d), 6.0d, 14.0d), 260 - this.bodies.size());
+                    double d5 = iMin > 0 ? body.m * 0.8d : 0.0d;
+                    int i = this.nextGroup;
+                    this.nextGroup = i + 1;
+                    ArrayList<Body> arrayList = new ArrayList();
+                    double[] dArr = new double[Math.max(iMin, 1)];
+                    double d6 = 0.0d;
+                    int i2 = 0;
+                    while (true) {
+                        d = d6;
+                        if (i2 >= iMin) {
+                            break;
+                        }
+                        dArr[i2] = 0.1d + this.rnd.nextDouble();
+                        d6 = dArr[i2] + d;
+                        i2++;
+                    }
+                    double d7 = 0.0d;
+                    double d8 = 0.0d;
+                    int i3 = 0;
+                    while (true) {
+                        int i4 = i3;
+                        d2 = d8;
+                        d3 = d7;
+                        if (i4 >= iMin) {
+                            break;
+                        }
+                        double dNextDouble = this.rnd.nextDouble() * 3.141592653589793d * 2.0d;
+                        double dNextDouble2 = dSqrt * (0.9d + (this.rnd.nextDouble() * 1.3d));
+                        Body body2 = new Body("Debris", 0.0d, 0.0d, 0.0d, 0.0d, (dArr[i4] * d5) / d, vary(body.color), false);
+                        body2.ptype = body.ptype == 5 ? 5 : 0;
+                        body2.x = body.x + (Math.cos(dNextDouble) * (body.r + body2.r + 0.3d));
+                        body2.y = body.y + (Math.sin(dNextDouble) * (body.r + body2.r + 0.3d));
+                        body2.vx = Math.cos(dNextDouble) * dNextDouble2;
+                        body2.vy = Math.sin(dNextDouble) * dNextDouble2;
+                        body2.debris = true;
+                        body2.group = i;
+                        Materials.inherit(body2, body); // the fragments are the world, in pieces
+                        d7 = d3 + (body2.m * body2.vx);
+                        d8 = (body2.m * body2.vy) + d2;
+                        arrayList.add(body2);
+                        i3 = i4 + 1;
+                    }
+                    double d9 = 0.0d;
+                    Iterator it = arrayList.iterator();
+                    while (true) {
+                        d4 = d9;
+                        if (!it.hasNext()) {
+                            break;
+                        } else {
+                            d9 = ((Body) it.next()).m + d4;
+                        }
+                    }
+                    for (Body body3 : arrayList) {
+                        body3.vx += body.vx - (d3 / d4);
+                        body3.vy += body.vy - (d2 / d4);
+                    }
+                    int i5 = 0;
+                    while (i5 < 3) {
+                        spray(body.x, body.y, body.vx, body.vy, Math.cos(((double) i5) * 2.1d), Math.sin(((double) i5) * 2.1d), 0.5d * dSqrt, 2.2d * dSqrt, 50, i5 == 2 ? -20400 : body.color, 2.5d);
+                        i5++;
+                    }
+                    addFx(body.x, body.y, 8.0d + (body.r * 6.0d), -8016, 0.9f, true);
+                    addFx(body.x, body.y, 30.0d + (body.r * 14.0d), -24480, 1.3f, false);
+                    String str = body.name;
+                    removeBody(iIndexOf);
+                    this.bodies.addAll(arrayList);
+                    toast(str + " was blown apart!");
+                    return;
+                }
+                supernova(body);
+                return;
+            }
+            return;
+        }
+        toast("Nothing escapes a black hole — not even an explosion.");
+    }
+
+    void stabilize(Body body) {
+        Body bodyDominantAttractor = dominantAttractor(body.x, body.y, body);
+        if (bodyDominantAttractor != null) {
+            double d = body.x - bodyDominantAttractor.x;
+            double d2 = body.y - bodyDominantAttractor.y;
+            double dMax = Math.max(1.0E-6d, Math.hypot(d, d2));
+            double d3 = ((body.vy - bodyDominantAttractor.vy) * d) - ((body.vx - bodyDominantAttractor.vx) * d2) >= 0.0d ? G : -1.0d;
+            double dCircularSpeed = circularSpeed(bodyDominantAttractor.m + body.m, dMax);
+            body.vx = bodyDominantAttractor.vx - ((d2 * (d3 * dCircularSpeed)) / dMax);
+            body.vy = (((d3 * dCircularSpeed) * d) / dMax) + bodyDominantAttractor.vy;
+            addFx(body.x, body.y, 6.0d + (body.r * 4.0d), -8585296, 0.6f, false);
+            addFx(bodyDominantAttractor.x, bodyDominantAttractor.y, dMax, -2005074000, 0.9f, false);
+            toast(body.name + " now circles " + bodyDominantAttractor.name);
+            return;
+        }
+        toast("There's nothing for " + body.name + " to orbit.");
+    }
+
+    void announceEvents() {
+        for (Body body : this.bodies) {
+            if (body.event != null) {
+                String str = body.event;
+                body.event = null;
+                toast(str);
+                if (str.startsWith("SUPERNOVA")) {
+                    supernovaBlast(body, 500.0d, 5.0d, false);
+                } else if (str.contains("black hole")) {
+                    addFx(body.x, body.y, ROT_YEARS + (body.r * 10.0d), -5213953, 1.4f, false);
+                    addFx(body.x, body.y, 6.0d + (body.r * 4.0d), -1, 0.8f, true);
+                    blastParticles(body.x, body.y, 60.0d + (body.r * 30.0d), 6.0d);
+                } else if (str.contains("ignited")) {
+                    addFx(body.x, body.y, 6.0d * body.r, -8032, 1.0f, true);
+                    addFx(body.x, body.y, body.r * 14.0d, body.color, 1.4f, false);
+                } else {
+                    addFx(body.x, body.y, 4.0d + (body.r * 5.0d), -5580545, 0.8f, false);
+                }
+            }
+        }
+    }
+
+    void toast(String str) {
+        this.toastText.add(str);
+        this.toastTime.add(Long.valueOf(System.currentTimeMillis()));
+        while (this.toastText.size() > 3) {
+            this.toastText.remove(0);
+            this.toastTime.remove(0);
+        }
+    }
+
+    String newName() {
+        int iNextInt = this.rnd.nextInt(2) + 2;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < iNextInt; i++) {
+            sb.append(SYL[this.rnd.nextInt(SYL.length)]);
+        }
+        sb.setCharAt(0, Character.toUpperCase(sb.charAt(0)));
+        if (this.rnd.nextInt(3) == 0) {
+            sb.append(' ').append((char) (this.rnd.nextInt(6) + 98));
+        }
+        return sb.toString();
+    }
+
+    int randomPlanetType(double d) {
+        if (d < 0.5d) {
+            int[] iArr = {0, 4, 5, 1};
+            return iArr[this.rnd.nextInt(iArr.length)];
+        }
+        if (d < ROT_YEARS) {
+            int[] iArr2 = {0, 1, 2, 3, 10, 10, 4, 5, 6};
+            return iArr2[this.rnd.nextInt(iArr2.length)];
+        }
+        if (d < 40.0d) {
+            return !this.rnd.nextBoolean() ? 7 : 8;
+        }
+        return this.rnd.nextInt(4) != 0 ? 7 : 8;
+    }
+
+    int planetColor(int i) {
+        return Body.planetColor(i, this.rnd);
+    }
+
+    double ghostRadius() {
+        if (this.mode == 4) {
+            double dCbrt = Math.cbrt(this.newStarMass);
+            if (this.newStarMass >= 60000.0d) {
+                return AIM_SLOWMO * dCbrt;
+            }
+            if (this.starChoice == 4) {
+                return 0.09d * dCbrt;
+            }
+            if (this.starChoice == 5) {
+                return 0.035d * dCbrt;
+            }
+            return (this.newStarMass >= 40000.0d ? 1.2d : 0.9d) * dCbrt;
+        }
+        if (this.mode == 3) {
+            return Math.cbrt(this.newMoonMass) * 0.5d;
+        }
+        if (this.mode == 5) {
+            return 0.2d;
+        }
+        return Math.cbrt(this.newPlanetMass) * 0.5d;
+    }
+
+    int ghostColor() {
+        if (this.mode != 4) {
+            return this.mode == 5 ? -1429214977 : -1433879553;
+        }
+        if (this.newStarMass >= 60000.0d) {
+            return -1426087872;
+        }
+        if (this.starChoice == 4) {
+            return -1427574529;
+        }
+        if (this.starChoice == 5) {
+            return -1432295169;
+        }
+        return (Body.starColor(this.newStarMass) & 16777215) | (-1442840576);
+    }
+
+    double currentNewMass() {
+        if (this.mode == 4) {
+            return this.newStarMass;
+        }
+        return this.mode == 3 ? this.newMoonMass : this.newPlanetMass;
+    }
+
+    static String fmtMass(double d) {
+        if (d >= 100.0d) {
+            return String.format(Locale.US, "%,.0f", Double.valueOf(d));
+        }
+        if (d >= 10.0d) {
+            return String.format(Locale.US, "%.1f", Double.valueOf(d));
+        }
+        return d >= G ? String.format(Locale.US, "%.2f", Double.valueOf(d)) : trimZeros3(d);
+    }
+
+    static String trimZeros3(double d) {
+        String strSubstring = String.format(Locale.US, "%.3f", Double.valueOf(d));
+        while (strSubstring.endsWith("0") && strSubstring.indexOf(46) >= 0 && !strSubstring.endsWith(".0")) {
+            strSubstring = strSubstring.substring(0, strSubstring.length() - 1);
+        }
+        return strSubstring;
+    }
+
+    boolean placing() {
+        return this.mode == 2 || this.mode == 3 || this.mode == 4;
+    }
+
+    Body orbitHost(double d, double d2) {
+        if (this.placeHost != null && this.placeHost.alive) {
+            return this.placeHost;
+        }
+        if (this.selected != null && this.selected.alive) {
+            return this.selected;
+        }
+        if (this.mode == 3) {
+            Body body = null;
+            double d3 = 1.0E18d;
+            float fWx = wx(d);
+            float fWy = wy(d2);
+            for (Body body2 : this.bodies) {
+                if (!body2.star && !body2.moon && !body2.debris && body2.m >= 0.05d) {
+                    double dHypot = Math.hypot(wx(body2.x) - fWx, wy(body2.y) - fWy) - ((double) screenRadius(body2));
+                    if (dHypot >= d3) {
+                        dHypot = d3;
+                        body2 = body;
+                    }
+                    d3 = dHypot;
+                    body = body2;
+                }
+            }
+            if (body != null) {
+                return body;
+            }
+        }
+        return dominantAttractor(d, d2, null);
+    }
+
+    void updatePlacement(boolean z) {
+        Body body;
+        if (!z && this.spawnHost != null && this.spawnHost.alive) {
+            body = this.spawnHost;
+            this.spawnX = body.x + this.placeOffX;
+            this.spawnY = body.y + this.placeOffY;
+        } else {
+            this.spawnX = sxToWorld(this.lastX);
+            this.spawnY = syToWorld(this.lastY);
+            if (!z || this.spawnHost == null || !this.spawnHost.alive || this.placeHost == null) {
+                this.spawnHost = orbitHost(this.spawnX, this.spawnY);
+            }
+            body = this.spawnHost;
+            if (body != null) {
+                this.placeOffX = this.spawnX - body.x;
+                this.placeOffY = this.spawnY - body.y;
+            } else {
+                return;
+            }
+        }
+        double d = this.spawnX - body.x;
+        double d2 = this.spawnY - body.y;
+        double dHypot = Math.hypot(d, d2);
+        double dGhostRadius = (body.r * 1.4d) + ghostRadius() + 0.3d;
+        if (dHypot < dGhostRadius) {
+            if (dHypot < 1.0E-9d) {
+                d2 = 0.0d;
+                dHypot = 1.0d;
+                d = 1.0d;
+            }
+            this.spawnX = body.x + ((d / dHypot) * dGhostRadius);
+            this.spawnY = body.y + ((d2 / dHypot) * dGhostRadius);
+        }
+    }
+
+    double orbitSense(Body body) {
+        Body bodyDominantAttractor = dominantAttractor(body.x, body.y, body);
+        if (bodyDominantAttractor == null) {
+            return G;
+        }
+        return ((body.x - bodyDominantAttractor.x) * (body.vy - bodyDominantAttractor.vy)) - ((body.vx - bodyDominantAttractor.vx) * (body.y - bodyDominantAttractor.y)) < 0.0d ? -1.0d : 1.0d;
+    }
+
+    double[] orbitVelocity(Body body, double d) {
+        double d2 = this.spawnX - body.x;
+        double d3 = this.spawnY - body.y;
+        double dMax = Math.max(1.0E-6d, Math.hypot(d2, d3));
+        double dCircularSpeed = circularSpeed(body.m + d, dMax) * orbitSense(body);
+        double d4 = body.m / (body.m + d);
+        return new double[]{body.vx - (((dCircularSpeed * d3) / dMax) * d4), body.vy + (((dCircularSpeed * d2) / dMax) * d4), ((d3 * (-dCircularSpeed)) / dMax) * (G - d4), ((d2 * dCircularSpeed) / dMax) * (G - d4)};
+    }
+
+    double placementRisk(Body body) {
+        Body bodyDominantAttractor = dominantAttractor(body.x, body.y, body);
+        if (bodyDominantAttractor == null || bodyDominantAttractor.m < body.m) {
+            return 0.0d;
+        }
+        return clamp(((Math.hypot(this.spawnX - body.x, this.spawnY - body.y) / (Math.cbrt(body.m / (bodyDominantAttractor.m * WIND_A)) * Math.hypot(body.x - bodyDominantAttractor.x, body.y - bodyDominantAttractor.y))) - 0.35d) / 0.4d, 0.0d, G);
+    }
+
+    void shockwave(float f, float f2) {
+        double dSxToWorld = sxToWorld(f);
+        double dSyToWorld = syToWorld(f2);
+        double d = ((double) (170.0f * this.dp)) / this.zoom;
+        Body bodyHeaviest = heaviest();
+        double dSqrt = 2.2d * Math.sqrt(((bodyHeaviest != null ? bodyHeaviest.m : 1000.0d) * G) / d);
+        for (Body body : this.bodies) {
+            double d2 = body.x - dSxToWorld;
+            double d3 = body.y - dSyToWorld;
+            double dHypot = Math.hypot(d2, d3);
+            if (dHypot <= d && dHypot >= 1.0E-6d) {
+                double d4 = ((G - (dHypot / d)) * dSqrt) / (G + (body.m / 2000.0d));
+                body.vx = ((d2 / dHypot) * d4) + body.vx;
+                body.vy += (d3 / dHypot) * d4;
+            }
+        }
+        for (int i = 0; i < this.pCount; i++) {
+            double d5 = ((double) this.px[i]) - dSxToWorld;
+            double d6 = ((double) this.py[i]) - dSyToWorld;
+            double dHypot2 = Math.hypot(d5, d6);
+            if (dHypot2 <= d && dHypot2 >= 1.0E-6d) {
+                double d7 = (G - (dHypot2 / d)) * dSqrt;
+                float[] fArr = this.pvx;
+                fArr[i] = ((float) ((d5 / dHypot2) * d7)) + fArr[i];
+                float[] fArr2 = this.pvy;
+                fArr2[i] = fArr2[i] + ((float) ((d6 / dHypot2) * d7));
+            }
+        }
+        addFx(dSxToWorld, dSyToWorld, d, -8335105, 0.8f, false);
+        addFx(dSxToWorld, dSyToWorld, d * 0.6d, -1, 0.5f, false);
+    }
+
+    void computePrediction(double d, double d2, double d3, double d4, Body body) {
+        ArrayList arrayList = new ArrayList(this.bodies);
+        arrayList.remove(body);
+        Collections.sort(arrayList, new Comparator<Body>() { // from class: com.solarsim.SimView.2
+            @Override // java.util.Comparator
+            public int compare(Body body2, Body body3) {
+                return Double.compare(body3.m, body2.m);
+            }
+        });
+        int iMin = Math.min(12, arrayList.size());
+        double[] dArr = new double[iMin];
+        double[] dArr2 = new double[iMin];
+        double[] dArr3 = new double[iMin];
+        double[] dArr4 = new double[iMin];
+        double[] dArr5 = new double[iMin];
+        double[] dArr6 = new double[iMin];
+        double[] dArr7 = new double[iMin];
+        double[] dArr8 = new double[iMin];
+        for (int i = 0; i < iMin; i++) {
+            Body body2 = (Body) arrayList.get(i);
+            dArr[i] = body2.x;
+            dArr2[i] = body2.y;
+            dArr3[i] = body2.vx;
+            dArr4[i] = body2.vy;
+            dArr5[i] = body2.m;
+            dArr6[i] = body2.r;
+        }
+        this.predictCount = 0;
+        double[] dArr9 = new double[2];
+        predAcc(d, d2, dArr, dArr2, dArr5, iMin, dArr9);
+        double d5 = dArr9[0];
+        double d6 = dArr9[1];
+        predBodyAcc(dArr, dArr2, dArr5, iMin, dArr7, dArr8);
+        int i2 = 0;
+        double d7 = d6;
+        double d8 = d5;
+        while (i2 < 700) {
+            double d9 = d3 + (0.5d * 0.04d * d8);
+            double d10 = d4 + (0.5d * 0.04d * d7);
+            double d11 = (0.04d * d9) + d;
+            double d12 = (0.04d * d10) + d2;
+            for (int i3 = 0; i3 < iMin; i3++) {
+                dArr3[i3] = dArr3[i3] + (0.5d * 0.04d * dArr7[i3]);
+                dArr4[i3] = dArr4[i3] + (0.5d * 0.04d * dArr8[i3]);
+                dArr[i3] = dArr[i3] + (dArr3[i3] * 0.04d);
+                dArr2[i3] = dArr2[i3] + (dArr4[i3] * 0.04d);
+            }
+            predBodyAcc(dArr, dArr2, dArr5, iMin, dArr7, dArr8);
+            predAcc(d11, d12, dArr, dArr2, dArr5, iMin, dArr9);
+            d8 = dArr9[0];
+            double d13 = dArr9[1];
+            d3 = d9 + (0.5d * 0.04d * d8);
+            d4 = d10 + (0.5d * 0.04d * d13);
+            for (int i4 = 0; i4 < iMin; i4++) {
+                dArr3[i4] = dArr3[i4] + (0.5d * 0.04d * dArr7[i4]);
+                dArr4[i4] = dArr4[i4] + (0.5d * 0.04d * dArr8[i4]);
+            }
+            if (i2 % 4 == 0 && (this.predictCount * 2) + 1 < this.predict.length) {
+                this.predict[this.predictCount * 2] = (float) d11;
+                this.predict[(this.predictCount * 2) + 1] = (float) d12;
+                this.predictCount++;
+            }
+            boolean z = false;
+            for (int i5 = 0; i5 < iMin; i5++) {
+                double d14 = dArr[i5] - d11;
+                double d15 = dArr2[i5] - d12;
+                if ((d14 * d14) + (d15 * d15) < dArr6[i5] * dArr6[i5]) {
+                    z = true;
+                    break;
+                }
+            }
+            if (!z) {
+                i2++;
+                d7 = d13;
+                d2 = d12;
+                d = d11;
+            } else {
+                return;
+            }
+        }
+    }
+
+    static void predAcc(double d, double d2, double[] dArr, double[] dArr2, double[] dArr3, int i, double[] dArr4) {
+        double d3 = 0.0d;
+        double d4 = 0.0d;
+        for (int i2 = 0; i2 < i; i2++) {
+            double d5 = dArr[i2] - d;
+            double d6 = dArr2[i2] - d2;
+            double d7 = (d5 * d5) + (d6 * d6) + EPS2;
+            double dSqrt = (G * dArr3[i2]) / (d7 * Math.sqrt(d7));
+            d3 += d5 * dSqrt;
+            d4 += d6 * dSqrt;
+        }
+        dArr4[0] = d3;
+        dArr4[1] = d4;
+    }
+
+    static void predBodyAcc(double[] dArr, double[] dArr2, double[] dArr3, int i, double[] dArr4, double[] dArr5) {
+        for (int i2 = 0; i2 < i; i2++) {
+            dArr4[i2] = 0.0d;
+            dArr5[i2] = 0.0d;
+        }
+        for (int i3 = 0; i3 < i; i3++) {
+            for (int i4 = i3 + 1; i4 < i; i4++) {
+                double d = dArr[i4] - dArr[i3];
+                double d2 = dArr2[i4] - dArr2[i3];
+                double d3 = (d * d) + (d2 * d2) + EPS2;
+                double dSqrt = G / (d3 * Math.sqrt(d3));
+                dArr4[i3] = dArr4[i3] + (dArr3[i4] * d * dSqrt);
+                dArr5[i3] = dArr5[i3] + (dArr3[i4] * d2 * dSqrt);
+                dArr4[i4] = dArr4[i4] - ((d * dArr3[i3]) * dSqrt);
+                dArr5[i4] = dArr5[i4] - ((d2 * dArr3[i3]) * dSqrt);
+            }
+        }
+    }
+
+    float screenRadius(Body body) {
+        float fClamp;
+        double dCbrt = Math.cbrt(body.m);
+        if (body.star) {
+            fClamp = 3.0f * this.dp;
+        } else {
+            fClamp = (body.moon || body.debris) ? ((float) clamp((dCbrt * 2.0d) + 0.8d, G, WIND_A)) * this.dp : ((float) clamp((dCbrt * 1.3d) + 1.2d, 1.5d, 9.0d)) * this.dp;
+        }
+        return (float) Math.max(body.r * this.zoom, fClamp);
+    }
+
+    float wx(double d) {
+        return (float) (((d - this.camX) * this.zoom) + (((double) getWidth()) / 2.0d));
+    }
+
+    float wy(double d) {
+        return (float) (((d - this.camY) * this.zoom) + (((double) getHeight()) / 2.0d));
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public double sxToWorld(float f) {
+        return ((((double) f) - (((double) getWidth()) / 2.0d)) / this.zoom) + this.camX;
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public double syToWorld(float f) {
+        return ((((double) f) - (((double) getHeight()) / 2.0d)) / this.zoom) + this.camY;
+    }
+
+    @Override // android.view.View
+    protected void onSizeChanged(int i, int i2, int i3, int i4) {
+        int i5;
+        Random random = new Random(42L);
+        this.bgStars = new float[1800];
+        this.bgStarCol = new int[BG_STARS];
+        int i6 = 0;
+        while (true) {
+            int i7 = i6;
+            if (i7 >= BG_STARS) {
+                break;
+            }
+            this.bgStars[i7 * 4] = random.nextFloat() * i * 2.0f;
+            this.bgStars[(i7 * 4) + 1] = random.nextFloat() * i2 * 2.0f;
+            float fNextFloat = random.nextFloat();
+            this.bgStars[(i7 * 4) + 2] = (fNextFloat * fNextFloat * 1.6f) + 0.35f;
+            this.bgStars[(i7 * 4) + 3] = random.nextFloat() * 6.28f;
+            float fNextFloat2 = random.nextFloat();
+            int[] iArr = this.bgStarCol;
+            if (fNextFloat2 < 0.15f) {
+                i5 = 11060479;
+            } else if (fNextFloat2 < 0.75f) {
+                i5 = 15790847;
+            } else {
+                i5 = fNextFloat2 < 0.92f ? 16773320 : 16763040;
+            }
+            iArr[i7] = i5;
+            i6 = i7 + 1;
+        }
+        int[] iArr2 = {8011007, 2780159, 1358024, 12729502, 3952840, 9055202};
+        this.nebX = new float[6];
+        this.nebY = new float[6];
+        this.nebShader = new RadialGradient[6];
+        this.nebR = new float[6];
+        int i8 = 0;
+        while (true) {
+            int i9 = i8;
+            if (i9 < 6) {
+                this.nebX[i9] = random.nextFloat() * nebPeriod(i, i2);
+                this.nebY[i9] = random.nextFloat() * nebPeriod(i, i2);
+                this.nebR[i9] = (0.35f + (random.nextFloat() * 0.5f)) * Math.max(i, i2);
+                int i10 = iArr2[i9 % iArr2.length];
+                int iNextInt = random.nextInt(U_CARD_CLOSE) + U_MENU_BG;
+                this.nebShader[i9] = new RadialGradient(0.0f, 0.0f, this.nebR[i9], new int[]{(iNextInt << U_GALAXY) | i10, i10 | ((iNextInt / 3) << U_GALAXY), 0}, new float[]{0.0f, 0.5f, 1.0f}, Shader.TileMode.CLAMP);
+                i8 = i9 + 1;
+            } else {
+                this.vignette = new RadialGradient(i / 2.0f, i2 / 2.0f, ((float) Math.hypot(i, i2)) * 0.6f, new int[]{0, 0, -1728053248}, new float[]{0.0f, 0.6f, 1.0f}, Shader.TileMode.CLAMP);
+                return;
+            }
+        }
+    }
+
+    final AmbientMusic music = new AmbientMusic(getContext());
+    final PcInput pc = new PcInput(this);
+
+    @Override // android.view.View: mouse wheel
+    public boolean onGenericMotionEvent(MotionEvent e) {
+        if (pc.generic(e)) {
+            invalidate();
+            return true;
+        }
+        return super.onGenericMotionEvent(e);
+    }
+
+    /** which song belongs to what's on screen: the galaxy map has its own; black hole systems have theirs */
+    AmbientMusic.Song musicHere() {
+        if (this.screen != 0) return AmbientMusic.DEFAULT; // title, saves, create, options
+        if (civActive() && this.civView.alarmOn()) return AmbientMusic.ALERT; // world event / trouble in this system
+        if (this.galaxyOpen) return AmbientMusic.GALAXY;
+        return atBlackHole() ? AmbientMusic.BLACK_HOLE : AmbientMusic.DEFAULT;
+    }
+
+    /** you're in a black hole system */
+    boolean atBlackHole() {
+        return this.screen == 0 && this.currentSystem != null && this.galaxy != null && this.currentSystem.owner == this.galaxy
+                && (this.currentSystem.kind == 7 || this.currentSystem.kind == 8);
+    }
+
+    @Override // android.view.View
+    protected void onDraw(Canvas canvas) {
+        this.frame++;
+        if (this.coop != null) this.coop.poll();
+        if (this.running) {
+            music.update(musicHere());
+            pc.tick();
+            if (this.screen == 0 && System.currentTimeMillis() >= this.guideScanAt) {
+                this.guideScanAt = System.currentTimeMillis() + 1000;
+                guideScan();
+            }
+        }
+        if (this.screen != 0) {
+            drawScreen(canvas);
+            if (this.running) {
+                postInvalidateOnAnimation();
+                return;
+            }
+            return;
+        }
+        if (this.galaxyOpen) {
+            if (this.aimBody != null && !this.aimBody.alive) {
+                cancelAim();
+            }
+            advance();
+            if (this.selected != null && !this.selected.alive) {
+                this.selected = null;
+            }
+            announceEvents();
+            drawGalaxy(canvas);
+            if (this.running) {
+                postInvalidateOnAnimation();
+                return;
+            }
+            return;
+        }
+        if (this.aimBody != null && !this.aimBody.alive) {
+            cancelAim();
+        }
+        advance();
+        if (civActive()) {
+            civView.civ = this.civ;
+            civView.frame();
+        }
+        if (this.selected != null && !this.selected.alive) {
+            this.selected = null;
+        }
+        announceEvents();
+        updateShocks();
+        updateMoonDiscs();
+        updateStorms();
+        emitWind();
+        if (this.windStar != null && !this.windStar.alive) {
+            this.windStar = null;
+        }
+        if (!this.follow) {
+            this.followTarget = null;
+        } else if (this.selected != null) {
+            this.followTarget = this.selected;
+        } else if (this.followTarget != null && (!this.followTarget.alive || !this.bodies.contains(this.followTarget))) {
+            this.followTarget = null;
+        }
+        if (this.follow && civView.mode != 0 && civView.trackOn && civActive()) {
+            this.panFrames = 0;
+        } else if (this.follow) {
+            Body bodyHeaviest = this.selected != null ? this.selected : this.followTarget != null ? this.followTarget : heaviest();
+            if (bodyHeaviest != null) {
+                double d = bodyHeaviest == this.selected ? ((double) this.viewOffX) / this.zoom : 0.0d;
+                double d2 = bodyHeaviest == this.selected ? ((double) this.viewOffY) / this.zoom : 0.0d;
+                this.camX = bodyHeaviest.x - d;
+                this.camY = bodyHeaviest.y - d2;
+            }
+            this.panFrames = 0;
+        } else if (this.panFrames > 0 && this.selected != null) {
+            this.camX += ((this.selected.x - (((double) this.viewOffX) / this.zoom)) - this.camX) * 0.2d;
+            this.camY += ((this.selected.y - (((double) this.viewOffY) / this.zoom)) - this.camY) * 0.2d;
+            this.panFrames--;
+        }
+        if (this.spawnAim && placing()) {
+            updatePlacement(false);
+        }
+        canvas.drawColor(-16579573);
+        drawBackground(canvas);
+        if (civActive()) civView.drawNebulaTint(canvas); // inside a nebula: its glow behind everything
+        drawRemnants(canvas);
+        drawLocalWormhole(canvas);
+        drawMoonDiscs(canvas);
+        if (civActive()) {
+            civView.drawNebulaLocal(canvas);
+        }
+        if (this.trails) {
+            drawTrails(canvas);
+        }
+        drawParticles(canvas);
+        drawStormsBack(canvas);
+        if (civActive()) {
+            civView.drawBehindBodies(canvas);
+        }
+        drawBodies(canvas);
+        drawStormsFront(canvas);
+        if (civActive()) {
+            civView.drawWorld(canvas);
+        }
+        drawShocks(canvas);
+        drawEffects(canvas);
+        drawWell(canvas);
+        drawAim(canvas);
+        if (this.vignette != null) {
+            this.paint.setStyle(Paint.Style.FILL);
+            this.paint.setShader(this.vignette);
+            canvas.drawRect(0.0f, 0.0f, getWidth(), getHeight(), this.paint);
+            this.paint.setShader(null);
+        }
+        if (civActive() && !this.menuOpen) {
+            civView.drawUi(canvas);
+        } else {
+            drawUi(canvas);
+        }
+        if (this.running) {
+            postInvalidateOnAnimation();
+        }
+    }
+
+    void drawBackground(Canvas canvas) {
+        if (this.bgStars != null) {
+            int width = getWidth();
+            int height = getHeight();
+            this.paint.setStyle(Paint.Style.FILL);
+            float f = (float) (this.camX * this.zoom * 0.015d);
+            float f2 = (float) (this.camY * this.zoom * 0.015d);
+            float fNebPeriod = nebPeriod(width, height);
+            int i = 0;
+            while (true) {
+                int i2 = i;
+                if (i2 >= 6) {
+                    break;
+                }
+                float fMod = mod(this.nebX[i2] - f, fNebPeriod);
+                float fMod2 = mod(this.nebY[i2] - f2, fNebPeriod);
+                int i3 = -1;
+                while (true) {
+                    int i4 = i3;
+                    if (i4 <= 1) {
+                        for (int i5 = -1; i5 <= 1; i5++) {
+                            float f3 = (i4 * fNebPeriod) + fMod;
+                            float f4 = (i5 * fNebPeriod) + fMod2;
+                            float f5 = this.nebR[i2];
+                            if (f3 + f5 >= 0.0f && f4 + f5 >= 0.0f && f3 - f5 <= width && f4 - f5 <= height) {
+                                canvas.save();
+                                canvas.translate(f3, f4);
+                                this.paint.setShader(this.nebShader[i2]);
+                                canvas.drawCircle(0.0f, 0.0f, f5, this.paint);
+                                canvas.restore();
+                            }
+                        }
+                        i3 = i4 + 1;
+                    } else { break; }
+                }
+                i = i2 + 1;
+            }
+            this.paint.setShader(null);
+            float f6 = (float) (this.camX * this.zoom * 0.05d);
+            float f7 = (float) (this.camY * this.zoom * 0.05d);
+            float f8 = 0.03f * this.frame;
+            for (int i6 = 0; i6 < BG_STARS; i6++) {
+                float fMod3 = mod(this.bgStars[i6 * 4] - f6, width * 2) - (width / 2.0f);
+                float fMod4 = mod(this.bgStars[(i6 * 4) + 1] - f7, height * 2) - (height / 2.0f);
+                if (fMod3 >= 0.0f && fMod4 >= 0.0f && fMod3 <= width && fMod4 <= height) {
+                    float f9 = this.bgStars[(i6 * 4) + 2];
+                    float fSin = 0.88f + (0.12f * ((float) Math.sin((0.35f * f8) + this.bgStars[(i6 * 4) + 3])));
+                    int i7 = this.bgStarCol[i6];
+                    if (f9 > 1.4f) {
+                        this.paint.setColor((((int) (40.0f * fSin)) << U_GALAXY) | i7);
+                        canvas.drawCircle(fMod3, fMod4, this.dp * f9 * 2.2f, this.paint);
+                    }
+                    float f10 = f9 * this.dp * 0.65f;
+                    this.paint.setColor((((int) ((fSin * 210.0f) * Math.min(1.0f, f10 / 1.2f))) << U_GALAXY) | i7);
+                    canvas.drawCircle(fMod3, fMod4, Math.max(f10, 1.2f), this.paint);
+                }
+            }
+        }
+    }
+
+    final android.graphics.Path trailPath = new android.graphics.Path();
+    float[] trailPts = new float[2 * (Body.TRAIL + 1)];
+
+    /** trails as smooth curves (Catmull-Rom through the samples, ending at the body), fading and thinning toward the tail */
+    void drawTrails(Canvas canvas) {
+        this.trailPaint.setStrokeCap(Paint.Cap.ROUND);
+        this.trailPaint.setStrokeJoin(Paint.Join.ROUND);
+        this.trailPaint.setStyle(Paint.Style.STROKE);
+        float[] P = trailPts;
+        for (Body body : this.bodies) {
+            int cnt = body.trailCount;
+            if (cnt < 2 || (body.debris && body.m < 0.3d && body.ptype != 9)) continue;
+            if (body.moon && this.zoom < WIND_A) continue;
+            int start = ((body.trailHead - cnt) + Body.TRAIL) % Body.TRAIL;
+            int n = 0;
+            for (int k = 0; k < cnt; k++) {
+                int q = (start + k) % Body.TRAIL;
+                P[2 * n] = wx(body.trail[q * 2]);
+                P[2 * n + 1] = wy(body.trail[q * 2 + 1]);
+                n++;
+            }
+            P[2 * n] = wx(body.x);
+            P[2 * n + 1] = wy(body.y);
+            n++;
+            boolean faint = body.moon || body.debris;
+            // fades in from the tail in many short bands of one width: butt ends, so the joins don't bead up
+            int bands = Math.max(2, Math.min(14, n / 2));
+            float w0 = (faint ? 0.8f : 1.15f) * this.dp;
+            int col = body.color & 16777215;
+            this.trailPaint.setStrokeCap(Paint.Cap.BUTT);
+            for (int band = 0; band < bands; band++) {
+                int s0 = (n - 1) * band / bands, s1 = (n - 1) * (band + 1) / bands;
+                if (s1 <= s0) continue;
+                trailPath.reset();
+                trailPath.moveTo(P[2 * s0], P[2 * s0 + 1]);
+                for (int j = s0; j < s1; j++) {
+                    int a = Math.max(0, j - 1), d = Math.min(n - 1, j + 2);
+                    float x1 = P[2 * j], y1 = P[2 * j + 1], x2 = P[2 * j + 2], y2 = P[2 * j + 3];
+                    trailPath.cubicTo(x1 + (x2 - P[2 * a]) / 6f, y1 + (y2 - P[2 * a + 1]) / 6f,
+                            x2 - (P[2 * d] - x1) / 6f, y2 - (P[2 * d + 1] - y1) / 6f, x2, y2);
+                }
+                float f = (band + 0.5f) / bands;
+                float fa = f * f * (3 - 2 * f); // smooth in, no step at the tail
+                if (!faint && f > 0.6f) { // a soft glow along the newest part
+                    float g = (f - 0.6f) / 0.4f;
+                    this.trailPaint.setStrokeWidth(w0 * 3.2f);
+                    this.trailPaint.setColor(col | (((int) (26 * g * g)) << 24));
+                    canvas.drawPath(trailPath, this.trailPaint);
+                }
+                this.trailPaint.setStrokeWidth(w0 * (0.55f + 0.45f * f));
+                this.trailPaint.setColor(col | (((int) ((faint ? 95 : 175) * fa)) << 24));
+                canvas.drawPath(trailPath, this.trailPaint);
+            }
+        }
+        this.trailPaint.setStrokeCap(Paint.Cap.ROUND);
+    }
+
+    void drawParticles(Canvas canvas) {
+        this.paint.setStyle(Paint.Style.FILL);
+        int width = getWidth();
+        int height = getHeight();
+        float fMin = this.dp * Math.min(Math.max(1.0f, (float) (0.35d * this.zoom)), 3.0f);
+        for (int i = 0; i < this.pCount; i++) {
+            float fWx = wx(this.px[i]);
+            float fWy = wy(this.py[i]);
+            if (fWx >= -10.0f && fWy >= -10.0f && fWx <= width + 10 && fWy <= height + 10) {
+                float f = this.plife[i] / this.pmax[i];
+                int i2 = this.pcol[i] & 16777215;
+                int i3 = this.pcol[i] >>> U_GALAXY;
+                if (i3 < 255) {
+                    this.paint.setColor((((int) (Math.min(1.0f, f * 2.0f) * i3)) << U_GALAXY) | i2);
+                    canvas.drawCircle(fWx, fWy, 0.8f * fMin, this.paint);
+                } else {
+                    if (f > 0.55f) {
+                        this.paint.setColor((((int) (((f - 0.55f) / 0.45f) * 70.0f)) << U_GALAXY) | 16756832);
+                        canvas.drawCircle(fWx, fWy, 3.0f * fMin, this.paint);
+                    }
+                    this.paint.setColor(i2 | (((int) (235.0f * Math.min(1.0f, 1.5f * f))) << U_GALAXY));
+                    canvas.drawCircle(fWx, fWy, ((f * 0.4f) + 0.6f) * fMin, this.paint);
+                }
+            }
+        }
+    }
+
+    Body lightSource(Body body) {
+        Body body2 = null;
+        double d = 0.0d;
+        for (Body body3 : this.stars) {
+            if (body3 != body) {
+                double d2 = body3.m / ((((body3.x - body.x) * (body3.x - body.x)) + ((body3.y - body.y) * (body3.y - body.y))) + G);
+                if (d2 <= d) {
+                    d2 = d;
+                    body3 = body2;
+                }
+                d = d2;
+                body2 = body3;
+            }
+        }
+        return body2;
+    }
+
+    final ArrayList<Body> drawOrder = new ArrayList<>();
+    static int drawLayer(Body b) {
+        if (b.star) return 0;
+        if (b.debris || b.ptype == 9) return 1;
+        if (b.craft != 0) return 4;
+        return b.moon ? 3 : 2;
+    }
+    static final java.util.Comparator<Body> DRAW_ORDER = new java.util.Comparator<Body>() {
+        public int compare(Body a, Body b) {
+            int la = drawLayer(a), lb = drawLayer(b);
+            if (la != lb) return la - lb;
+            return la == 2 ? Double.compare(b.m, a.m) : 0;
+        }
+    };
+
+    void drawBodies(Canvas canvas) {
+        float fMax;
+        Body bodyLightSource;
+        int width = getWidth();
+        int height = getHeight();
+        this.stars.clear();
+        for (Body body : this.bodies) {
+            if (body.star && !body.blackHole) {
+                this.stars.add(body);
+            }
+        }
+        for (Body body2 : this.bodies) {
+            if (body2.ptype == 9 && !body2.star) {
+                float fWx = wx(body2.x);
+                float fWy = wy(body2.y);
+                if (fWx >= (-200.0f) * this.dp && fWy >= (-200.0f) * this.dp && fWx <= width + (200.0f * this.dp) && fWy <= height + (200.0f * this.dp) && (bodyLightSource = lightSource(body2)) != null) {
+                    double d = bodyLightSource.x - body2.x;
+                    double d2 = bodyLightSource.y - body2.y;
+                    double d3 = (d * d) + (d2 * d2) + G;
+                    double dSqrt = Math.sqrt(d3);
+                    this.renderer.drawCometTail(canvas, body2, fWx, fWy, screenRadius(body2), (float) (d / dSqrt), (float) (d2 / dSqrt), bodyLightSource.m / d3, (float) (body2.vx - bodyLightSource.vx), (float) (body2.vy - bodyLightSource.vy));
+                }
+            }
+        }
+        // visitors (comets and interstellar objects): a marker ring and their name, so they can be followed
+        for (Body vb : this.bodies) {
+            if (vb.impactor == 0 || !vb.alive) continue;
+            float vx0 = wx(vb.x), vy0 = wy(vb.y);
+            if (vx0 < -50 || vy0 < -50 || vx0 > width + 50 || vy0 > height + 50) continue;
+            float rr = Math.max(screenRadius(vb) + 7 * this.dp, 11 * this.dp);
+            this.paint.setStyle(Paint.Style.STROKE);
+            this.paint.setStrokeWidth(1.3f * this.dp);
+            this.paint.setColor(vb.impactor == 1 ? 0xAA9FE6FF : 0xAAFFC27A);
+            for (int q = 0; q < 4; q++) canvas.drawArc(vx0 - rr, vy0 - rr, vx0 + rr, vy0 + rr, q * 90 + 15 + (float) (this.spinClock * 20 % 90), 60, false, this.paint);
+            this.paint.setStyle(Paint.Style.FILL);
+            this.text.setTextAlign(Paint.Align.LEFT);
+            this.text.setTextSize(10 * this.dp);
+            this.text.setColor(vb.impactor == 1 ? 0xCC9FE6FF : 0xCCFFC27A);
+            canvas.drawText(vb.name, vx0 + rr + 4 * this.dp, vy0 + 3 * this.dp, this.text);
+        }
+        // back to front: stars and their glow, then dust and rubble, then planets (biggest first), then moons
+        drawOrder.clear();
+        drawOrder.addAll(this.bodies);
+        java.util.Collections.sort(drawOrder, DRAW_ORDER);
+        for (Body body3 : drawOrder) {
+            float fWx2 = wx(body3.x);
+            float fWy2 = wy(body3.y);
+            float fScreenRadius = screenRadius(body3);
+            if (body3.blackHole) {
+                fMax = 8.0f * fScreenRadius;
+            } else if (!body3.star) {
+                fMax = 2.4f * fScreenRadius;
+            } else if (body3.stype == 2) {
+                fMax = Math.max(80.0f * fScreenRadius, 170.0f * this.dp);
+            } else {
+                fMax = body3.stype == 1 ? Math.max(14.0f * fScreenRadius, 26.0f * this.dp) : 8.0f * fScreenRadius;
+            }
+            if (body3.blackHole && body3.feed > 0.02f) {
+                fMax = Math.max(fMax, 20.0f * fScreenRadius);
+            }
+            if (fWx2 + fMax >= 0.0f && fWy2 + fMax >= 0.0f && fWx2 - fMax <= width && fWy2 - fMax <= height) {
+                if (body3.eater != null) {
+                    drawFallStream(canvas, body3);
+                }
+                if (body3.blackHole && body3.feed > 0.02f) {
+                    float fMin = fScreenRadius * (8.0f + (8.0f * Math.min(1.0f, body3.feed)));
+                    float fMin2 = Math.min(1.0f, body3.feed);
+                    this.paint.setStyle(Paint.Style.FILL);
+                    this.paint.setShader(new RadialGradient(fWx2, fWy2, fMin, new int[]{0, (((int) (170.0f * fMin2)) << U_GALAXY) | 16760944, (((int) (fMin2 * 60.0f)) << U_GALAXY) | 11563263, 0}, new float[]{0.08f, 0.16f, 0.45f, 1.0f}, Shader.TileMode.CLAMP));
+                    canvas.drawCircle(fWx2, fWy2, fMin, this.paint);
+                    this.paint.setShader(null);
+                }
+                if (body3.star) {
+                    this.renderer.drawStar(canvas, body3, fWx2, fWy2, fScreenRadius, this.frame);
+                    if (body3.flare > 0.02f) {
+                        float fMax2 = (1.0f + (3.0f * body3.flare)) * Math.max(10.0f * fScreenRadius, 50.0f * this.dp);
+                        this.paint.setStyle(Paint.Style.FILL);
+                        this.paint.setShader(new RadialGradient(fWx2, fWy2, fMax2, new int[]{(((int) (230.0f * body3.flare)) << U_GALAXY) | 16777215, (((int) (90.0f * body3.flare)) << U_GALAXY) | (body3.color & 16777215), 0}, new float[]{0.0f, 0.25f, 1.0f}, Shader.TileMode.CLAMP));
+                        canvas.drawCircle(fWx2, fWy2, fMax2, this.paint);
+                        this.paint.setShader(null);
+                    }
+                } else {
+                    Body bodyLightSource2 = lightSource(body3);
+                    float f = -0.6f;
+                    float f2 = -0.6f;
+                    if (bodyLightSource2 != null) {
+                        float f3 = (float) (bodyLightSource2.x - body3.x);
+                        float f4 = (float) (bodyLightSource2.y - body3.y);
+                        float fHypot = (float) Math.hypot(f3, f4);
+                        if (fHypot > 0.001d) {
+                            f = f3 / fHypot;
+                            f2 = f4 / fHypot;
+                        }
+                    }
+                    this.renderer.spinT = this.spinClock * 6.25d;
+                    this.renderer.drawPlanet(canvas, body3, fWx2, fWy2, fScreenRadius, f, f2, this.frame);
+                }
+                if (body3 == this.selected) {
+                    this.paint.setStyle(Paint.Style.STROKE);
+                    this.paint.setStrokeWidth(1.5f * this.dp);
+                    this.paint.setColor(-865665076);
+                    float fSin = (6.0f * this.dp) + fScreenRadius + (((float) Math.sin(((double) this.frame) * 0.1d)) * 1.5f * this.dp);
+                    this.tmpRect.set(fWx2 - fSin, fWy2 - fSin, fWx2 + fSin, fSin + fWy2);
+                    for (int i = 0; i < 4; i++) {
+                        canvas.drawArc(this.tmpRect, (this.frame * 1.5f) + (i * 90), 55.0f, false, this.paint);
+                    }
+                    this.paint.setStyle(Paint.Style.FILL);
+                }
+                if (this.showLabels && !body3.debris && (!body3.moon ? this.zoom <= 0.35d : this.zoom <= 8.0d)) {
+                    this.text.setTextAlign(Paint.Align.LEFT);
+                    this.text.setTextSize((body3.moon ? 9 : 10) * this.dp);
+                    this.text.setColor(-1442840576);
+                    canvas.drawText(body3.name, fWx2 + fScreenRadius + (4.0f * this.dp) + 1.0f, ((fWy2 - fScreenRadius) - (2.0f * this.dp)) + 1.0f, this.text);
+                    this.text.setColor(body3.moon ? -1996488705 : -1140850689);
+                    canvas.drawText(body3.name, fWx2 + fScreenRadius + (4.0f * this.dp), (fWy2 - fScreenRadius) - (2.0f * this.dp), this.text);
+                }
+            }
+        }
+    }
+
+    void drawEffects(Canvas canvas) {
+        for (Fx fx : this.effects) {
+            float f = fx.age / fx.life;
+            float fWx = wx(fx.x);
+            float fWy = wy(fx.y);
+            float fMax = (float) Math.max(fx.maxR * this.zoom, 8.0f * this.dp);
+            int i = (int) (220.0f * (1.0f - f));
+            if (fx.flash) {
+                this.paint.setStyle(Paint.Style.FILL);
+                float fMax2 = Math.max(1.0f, ((f * 0.7f) + 0.3f) * fMax);
+                this.paint.setShader(new RadialGradient(fWx, fWy, fMax2, new int[]{(fx.color & 16777215) | (i << U_GALAXY), 0}, (float[]) null, Shader.TileMode.CLAMP));
+                canvas.drawCircle(fWx, fWy, fMax2, this.paint);
+                this.paint.setShader(null);
+            } else {
+                this.paint.setStyle(Paint.Style.STROKE);
+                this.paint.setStrokeWidth((2.5f * this.dp * (1.0f - f)) + 0.5f);
+                this.paint.setColor((fx.color & 16777215) | (i << U_GALAXY));
+                canvas.drawCircle(fWx, fWy, ((float) Math.sqrt(f)) * fMax, this.paint);
+            }
+        }
+        this.paint.setStyle(Paint.Style.FILL);
+    }
+
+    void drawWell(Canvas canvas) {
+        if (this.wellActive) {
+            float fWx = wx(this.wellX);
+            float fWy = wy(this.wellY);
+            float f = this.frame * 0.08f;
+            this.paint.setStyle(Paint.Style.FILL);
+            this.paint.setShader(new RadialGradient(fWx, fWy, this.dp * 60.0f, new int[]{-872415232, 1719291391, 0}, new float[]{0.15f, 0.5f, 1.0f}, Shader.TileMode.CLAMP));
+            canvas.drawCircle(fWx, fWy, this.dp * 60.0f, this.paint);
+            this.paint.setShader(null);
+            this.paint.setStyle(Paint.Style.STROKE);
+            this.paint.setStrokeWidth(2.0f * this.dp);
+            for (int i = 0; i < 3; i++) {
+                float f2 = ((0.4f * f) + (i / 3.0f)) % 1.0f;
+                float f3 = (70.0f * this.dp * (1.0f - f2)) + (4.0f * this.dp);
+                this.paint.setColor(Color.argb((int) (f2 * 160.0f), 170, 140, 255));
+                this.tmpRect.set(fWx - f3, fWy - f3, fWx + f3, f3 + fWy);
+                canvas.drawArc(this.tmpRect, ((f * 60.0f) + (i * 120)) % 360.0f, 220.0f, false, this.paint);
+            }
+            this.paint.setStyle(Paint.Style.FILL);
+        }
+    }
+
+    void drawPlacement(Canvas canvas) {
+        float fWx = wx(this.spawnX);
+        float fWy = wy(this.spawnY);
+        float fMax = (float) Math.max(ghostRadius() * this.zoom, 3.0f * this.dp);
+        Body body = this.spawnHost;
+        if (body != null) {
+            double[] dArrSpawnVelocity = spawnVelocity();
+            computePrediction(this.spawnX, this.spawnY, dArrSpawnVelocity[0], dArrSpawnVelocity[1], null);
+            double dPlacementRisk = placementRisk(body);
+            int iHSVToColor = Color.HSVToColor(new float[]{(float) (130.0d * (G - dPlacementRisk)), 0.7f, 1.0f});
+            float fWx2 = wx(body.x);
+            float fWy2 = wy(body.y);
+            float fHypot = (float) Math.hypot(fWx - fWx2, fWy - fWy2);
+            this.dashPaint.setColor((16777215 & iHSVToColor) | 1996488704);
+            canvas.drawCircle(fWx2, fWy2, fHypot, this.dashPaint);
+            this.dashPaint.setColor(1442840575);
+            canvas.drawLine(fWx2, fWy2, fWx, fWy, this.dashPaint);
+            this.paint.setStyle(Paint.Style.STROKE);
+            this.paint.setStrokeWidth(1.5f * this.dp);
+            this.paint.setColor((16777215 & iHSVToColor) | (-1442840576));
+            canvas.drawCircle(fWx2, fWy2, screenRadius(body) + (5.0f * this.dp), this.paint);
+            this.paint.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < this.predictCount; i++) {
+                float f = 1.0f - (i / this.predictCount);
+                this.paint.setColor((16777215 & iHSVToColor) | (((int) (30.0f + (150.0f * f))) << U_GALAXY));
+                canvas.drawCircle(wx(this.predict[i * 2]), wy(this.predict[(i * 2) + 1]), (f + 0.8f) * this.dp, this.paint);
+            }
+            String string = new StringBuilder().append("Orbit ").append(body.name).append("  ·  r ").append(trimZeros3(Math.hypot(this.spawnX - body.x, this.spawnY - body.y))).append(dPlacementRisk > 0.6d ? "  ·  too far, may escape" : dPlacementRisk > 0.05d ? "  ·  loosely held" : "").toString();
+            this.text.setTextAlign(Paint.Align.CENTER);
+            fitText(string, getWidth() - (24.0f * this.dp), 12.0f * this.dp);
+            float f2 = (fWy - fMax) - (46.0f * this.dp);
+            if (f2 < this.topBarH + (20.0f * this.dp)) {
+                f2 = fWy + fMax + (60.0f * this.dp);
+            }
+            float fMeasureText = this.text.measureText(string);
+            this.tmpRect.set((fWx - (fMeasureText / 2.0f)) - (10.0f * this.dp), (f2 - this.text.getTextSize()) - (6.0f * this.dp), (fMeasureText / 2.0f) + fWx + (10.0f * this.dp), (8.0f * this.dp) + f2);
+            float width = this.tmpRect.left < 4.0f * this.dp ? (4.0f * this.dp) - this.tmpRect.left : 0.0f;
+            if (this.tmpRect.right + width > getWidth() - (4.0f * this.dp)) {
+                width = (getWidth() - (4.0f * this.dp)) - this.tmpRect.right;
+            }
+            this.tmpRect.offset(width, 0.0f);
+            this.paint.setColor(-871690206);
+            canvas.drawRoundRect(this.tmpRect, 10.0f * this.dp, 10.0f * this.dp, this.paint);
+            this.text.setColor(iHSVToColor);
+            canvas.drawText(string, width + fWx, f2, this.text);
+        }
+        this.paint.setStyle(Paint.Style.FILL);
+        this.paint.setColor(ghostColor());
+        canvas.drawCircle(fWx, fWy, fMax, this.paint);
+        this.paint.setStyle(Paint.Style.STROKE);
+        this.paint.setStrokeWidth(1.5f * this.dp);
+        this.paint.setColor(-1426063361);
+        canvas.drawCircle(fWx, fWy, (4.0f * this.dp) + fMax, this.paint);
+        this.paint.setStyle(Paint.Style.FILL);
+    }
+
+    void drawAim(Canvas canvas) {
+        double d;
+        double d2;
+        Body body;
+        double d3;
+        double d4;
+        double d5;
+        boolean z = this.aimBody != null && this.moved;
+        if (z || this.spawnAim) {
+            if (!this.spawnAim || !placing()) {
+                if (z) {
+                    d = this.aimBody.x;
+                    d2 = this.aimBody.y;
+                    d5 = this.aimBody.r;
+                    body = this.aimBody;
+                    double[] dArrAimDeltaV = aimDeltaV(d, d2, this.aimBody);
+                    d3 = this.aimBody.vx + dArrAimDeltaV[0];
+                    d4 = this.aimBody.vy + dArrAimDeltaV[1];
+                } else {
+                    d = this.spawnX;
+                    d2 = this.spawnY;
+                    body = null;
+                    double dGhostRadius = ghostRadius();
+                    double[] dArrSpawnVelocity = spawnVelocity();
+                    d3 = dArrSpawnVelocity[0];
+                    d4 = dArrSpawnVelocity[1];
+                    d5 = dGhostRadius;
+                }
+                computePrediction(d, d2, d3, d4, body);
+                float fWx = wx(d);
+                float fWy = wy(d2);
+                float fScreenRadius = z ? screenRadius(this.aimBody) : (float) Math.max(this.zoom * d5, 3.0f * this.dp);
+                double dAimPower = aimPower();
+                boolean z2 = Math.hypot((double) (this.lastX - this.downX), (double) (this.lastY - this.downY)) < ((double) (14.0f * this.dp));
+                int iHSVToColor = (z || !z2) ? Color.HSVToColor(new float[]{(float) (130.0d * (G - dAimPower)), 0.8f, 1.0f}) : -7352065;
+                this.paint.setStyle(Paint.Style.FILL);
+                for (int i = 0; i < this.predictCount; i++) {
+                    float f = 1.0f - (i / this.predictCount);
+                    this.paint.setColor((16777215 & iHSVToColor) | (((int) (40.0f + (180.0f * f))) << U_GALAXY));
+                    canvas.drawCircle(wx(this.predict[i * 2]), wy(this.predict[(i * 2) + 1]), (f + 1.0f) * this.dp, this.paint);
+                }
+                if (!z) {
+                    this.paint.setColor(ghostColor());
+                    canvas.drawCircle(fWx, fWy, fScreenRadius, this.paint);
+                    if (this.mode == 3 && this.spawnHost != null) {
+                        this.dashPaint.setColor(1442840575);
+                        canvas.drawLine(wx(this.spawnHost.x), wy(this.spawnHost.y), fWx, fWy, this.dashPaint);
+                    }
+                }
+                if (!z2) {
+                    double d6 = this.lastX - this.downX;
+                    double d7 = this.lastY - this.downY;
+                    double dHypot = Math.hypot(d6, d7);
+                    float f2 = (float) ((-d6) / dHypot);
+                    float f3 = (float) ((-d7) / dHypot);
+                    float fMin = (float) Math.min(dHypot, maxDrag());
+                    this.dashPaint.setColor(-1996488705);
+                    canvas.drawLine(fWx, fWy, fWx - (f2 * fMin), fWy - (f3 * fMin), this.dashPaint);
+                    this.paint.setStyle(Paint.Style.FILL);
+                    this.paint.setColor(-1996488705);
+                    canvas.drawCircle(fWx - (f2 * fMin), fWy - (f3 * fMin), 5.0f * this.dp, this.paint);
+                    float fMax = Math.max(fScreenRadius + (14.0f * this.dp), 24.0f * this.dp);
+                    this.tmpRect.set(fWx - fMax, fWy - fMax, fWx + fMax, fWy + fMax);
+                    this.paint.setStyle(Paint.Style.STROKE);
+                    this.paint.setStrokeCap(Paint.Cap.ROUND);
+                    this.paint.setStrokeWidth(5.0f * this.dp);
+                    this.paint.setColor(1157627903);
+                    canvas.drawCircle(fWx, fWy, fMax, this.paint);
+                    this.paint.setColor(iHSVToColor);
+                    canvas.drawArc(this.tmpRect, -90.0f, (float) (360.0d * dAimPower), false, this.paint);
+                    this.paint.setStrokeCap(Paint.Cap.BUTT);
+                    this.paint.setStyle(Paint.Style.FILL);
+                    double dMaxLaunchSpeed = maxLaunchSpeed(d, d2, body) * Math.pow(dAimPower, 1.3d);
+                    this.text.setTextSize(12.0f * this.dp);
+                    this.text.setColor(iHSVToColor);
+                    canvas.drawText(String.format(Locale.US, "%d%%  Δv %.1f", Integer.valueOf((int) Math.round(dAimPower * 100.0d)), Double.valueOf(dMaxLaunchSpeed)), (0.75f * fMax) + fWx, fMax + fWy + (16.0f * this.dp), this.text);
+                    return;
+                }
+                return;
+            }
+            drawPlacement(canvas);
+        }
+    }
+
+    Body bodyAt(float f, float f2) {
+        Body body = null;
+        float f3 = 30.0f * this.dp;
+        for (Body body2 : this.bodies) {
+            float fHypot = ((float) Math.hypot(wx(body2.x) - f, wy(body2.y) - f2)) - screenRadius(body2);
+            if ((body2.debris && body2.m < 0.3d) || body2.moon) {
+                fHypot += 8.0f * this.dp;
+            }
+            if (fHypot >= f3) {
+                fHypot = f3;
+                body2 = body;
+            }
+            f3 = fHypot;
+            body = body2;
+        }
+        return body;
+    }
+
+    @Override // android.view.View
+    public boolean onTouchEvent(MotionEvent motionEvent) {
+        String str;
+        Btn btnHitUi;
+        if (this.screen != 0) {
+            return screenTouch(motionEvent);
+        }
+        if (this.galaxyOpen) {
+            return galaxyTouch(motionEvent);
+        }
+        if (this.menuOpen) {
+            return menuTouch(motionEvent);
+        }
+        if (civActive()) {
+            return civView.touch(motionEvent);
+        }
+        float x = motionEvent.getX();
+        float y = motionEvent.getY();
+        int actionMasked = motionEvent.getActionMasked();
+        if (actionMasked != 0 && this.activeButton != -1) {
+            if (actionMasked == 1) {
+                if (this.activeButton >= 0 && this.activeButton != 0 && (btnHitUi = hitUi(x, y)) != null && btnHitUi.id == this.activeButton) {
+                    onUi(btnHitUi.id);
+                }
+                this.activeButton = -1;
+                return true;
+            }
+            if (actionMasked != 3) {
+                return true;
+            }
+            this.activeButton = -1;
+            return true;
+        }
+        this.scaleDetector.onTouchEvent(motionEvent);
+        switch (actionMasked) {
+            case 0:
+                this.scaling = false;
+                this.moved = false;
+                cancelAim();
+                this.lastX = x;
+                this.downX = x;
+                this.lastY = y;
+                this.downY = y;
+                if (this.helpOpen) {
+                    this.helpOpen = false;
+                    this.activeButton = -2;
+                    return true;
+                }
+                Btn btnHitUi2 = hitUi(x, y);
+                if (btnHitUi2 != null) {
+                    this.activeButton = btnHitUi2.id;
+                    return true;
+                }
+                this.activeButton = -1;
+                switch (this.mode) {
+                    case 1:
+                        this.aimBody = bodyAt(x, y);
+                        if (this.aimBody != null || !this.modeFromPanel || this.selected == null || !this.selected.alive) {
+                            return true;
+                        }
+                        this.aimBody = this.selected;
+                        return true;
+                    case 2:
+                    case 3:
+                    case Body.P_ICE /* 4 */:
+                        Body bodyBodyAt = bodyAt(x, y);
+                        this.placeHost = bodyBodyAt;
+                        this.placeOnBody = bodyBodyAt != null;
+                        if (bodyBodyAt != null) {
+                            this.selected = bodyBodyAt;
+                        }
+                        this.spawnAim = true;
+                        updatePlacement(true);
+                        if (this.spawnHost != null || this.mode != 3) {
+                            return true;
+                        }
+                        toast("There is no planet to give a moon");
+                        cancelAim();
+                        return true;
+                    case Body.P_LAVA /* 5 */:
+                        this.spawnX = sxToWorld(x);
+                        this.spawnY = syToWorld(y);
+                        this.spawnAim = true;
+                        return true;
+                    case Body.P_TOXIC /* 6 */:
+                        Body bodyHeaviest = heaviest();
+                        this.wellMass = Math.max(2000.0d, (bodyHeaviest != null ? bodyHeaviest.m : 0.0d) * 0.5d);
+                        this.wellX = sxToWorld(x);
+                        this.wellY = syToWorld(y);
+                        this.wellActive = true;
+                        return true;
+                    case Body.P_GAS /* 7 */:
+                    case Body.P_ICEGIANT /* 8 */:
+                    case Body.P_COMET /* 9 */:
+                    case Body.P_BIO /* 10 */:
+                    case 11:
+                    default:
+                        return true;
+                    case 12:
+                        this.windStar = (!this.modeFromPanel || this.selected == null || !this.selected.star || this.selected.blackHole) ? starNear(x, y) : this.selected;
+                        if (this.windStar != null) {
+                            return true;
+                        }
+                        toast("There's no star to blow a wind");
+                        return true;
+                }
+            case 1:
+                if (this.mode != 0 && !this.scaling) {
+                    this.sceneDirty = true;
+                }
+                this.lastX = x;
+                this.lastY = y;
+                this.wellActive = false;
+                this.windStar = null;
+                if (this.scaling) {
+                    this.scaling = false;
+                    cancelAim();
+                    return true;
+                }
+                if (this.spawnAim && placing() && this.placeOnBody && !this.moved) {
+                    StringBuilder sbAppend = new StringBuilder().append("Selected ").append(this.selected.name).append(": hold and slide out from it to place an orbiting ");
+                    if (this.mode == 4) {
+                        str = "star";
+                    } else {
+                        str = this.mode == 3 ? "moon" : "planet";
+                    }
+                    toast(sbAppend.append(str).toString());
+                } else if (this.spawnAim) {
+                    if (placing() && this.spawnHost == null && this.bodies.size() > 0) {
+                        cancelAim();
+                        return true;
+                    }
+                    spawnBody();
+                } else if (this.aimBody != null && this.moved && this.aimBody.alive) {
+                    double[] dArrAimDeltaV = aimDeltaV(this.aimBody.x, this.aimBody.y, this.aimBody);
+                    this.aimBody.vx += dArrAimDeltaV[0];
+                    this.aimBody.vy += dArrAimDeltaV[1];
+                    addFx(this.aimBody.x, this.aimBody.y, (this.aimBody.r * WIND_A) + 8.0d, -1, 0.4f, false);
+                } else if (!this.moved) {
+                    Body bodyBodyAt2 = bodyAt(x, y);
+                    if (this.mode == 7) {
+                        shockwave(x, y);
+                    } else if (this.mode == 8) {
+                        if (bodyBodyAt2 != null) {
+                            detonate(bodyBodyAt2);
+                        } else {
+                            toast("Tap right on a planet to detonate it");
+                        }
+                    } else if (this.mode == 10 || this.mode == 11) {
+                        Body bodyStarNear = (bodyBodyAt2 == null || !bodyBodyAt2.star) ? starNear(x, y) : bodyBodyAt2;
+                        if (bodyStarNear == null) {
+                            toast("There's no star here");
+                        } else if (bodyBodyAt2 != null && !bodyBodyAt2.star) {
+                            toast("Tap a star — " + bodyBodyAt2.name + " is a planet");
+                        } else if (this.mode == 10) {
+                            supernova(bodyStarNear);
+                        } else {
+                            nova(bodyStarNear);
+                        }
+                    } else if (this.mode == 9) {
+                        if (bodyBodyAt2 != null) {
+                            stabilize(bodyBodyAt2);
+                            this.selected = bodyBodyAt2;
+                        } else {
+                            toast("Tap a planet, moon or star to stabilize it");
+                        }
+                    } else if (this.mode == 0 || this.mode == 1) {
+                        long jCurrentTimeMillis = System.currentTimeMillis();
+                        if (bodyBodyAt2 == null && jCurrentTimeMillis - this.lastTapTime < 300) {
+                            Body bodyHeaviest2 = heaviest();
+                            this.camX = bodyHeaviest2 != null ? bodyHeaviest2.x : 0.0d;
+                            this.camY = bodyHeaviest2 != null ? bodyHeaviest2.y : 0.0d;
+                        }
+                        this.lastTapTime = jCurrentTimeMillis;
+                        this.selected = bodyBodyAt2;
+                    }
+                }
+                cancelAim();
+                return true;
+            case 2:
+                if (this.scaling || motionEvent.getPointerCount() > 1) {
+                    this.lastX = x;
+                    this.lastY = y;
+                    return true;
+                }
+                if (Math.hypot(x - this.downX, y - this.downY) > 10.0f * this.dp) {
+                    this.moved = true;
+                }
+                if (this.mode == 6 && this.wellActive) {
+                    this.wellX = sxToWorld(x);
+                    this.wellY = syToWorld(y);
+                } else if (this.spawnAim && placing()) {
+                    if (this.placeHost != null && this.placeHost.alive && this.spawnHost == this.placeHost) {
+                        this.placeOffX += ((double) (x - this.lastX)) / this.zoom;
+                        this.placeOffY += ((double) (y - this.lastY)) / this.zoom;
+                        this.lastX = x;
+                        this.lastY = y;
+                        updatePlacement(false);
+                    } else {
+                        this.lastX = x;
+                        this.lastY = y;
+                        updatePlacement(true);
+                    }
+                } else if ((this.mode != 12 || this.windStar == null) && this.aimBody == null && !this.spawnAim && this.moved) {
+                    this.camX -= ((double) (x - this.lastX)) / this.zoom;
+                    this.camY -= ((double) (y - this.lastY)) / this.zoom;
+                    this.follow = false;
+                }
+                if (this.aimBody != null && this.moved) {
+                    this.selected = this.aimBody;
+                }
+                this.lastX = x;
+                this.lastY = y;
+                return true;
+            case 3:
+                cancelAim();
+                this.activeButton = -1;
+                this.scaling = false;
+                this.wellActive = false;
+                this.windStar = null;
+                return true;
+            case Body.P_ICE /* 4 */:
+            default:
+                return true;
+            case Body.P_LAVA /* 5 */:
+                cancelAim();
+                return true;
+        }
+    }
+
+    Btn btn(int i, int i2, int i3, String str, boolean z, float f, float f2, float f3, float f4) {
+        Btn btn;
+        if (this.uiN < this.ui.size()) {
+            btn = this.ui.get(this.uiN);
+        } else {
+            btn = new Btn();
+            this.ui.add(btn);
+        }
+        this.uiN++;
+        btn.id = i;
+        btn.style = i2;
+        btn.icon = i3;
+        btn.label = str;
+        btn.on = z;
+        btn.sub = null;
+        btn.val = 0.0f;
+        btn.off = false;
+        btn.r.set(f, f2, f3, f4);
+        return btn;
+    }
+
+    String speedLabel() {
+        double d = speed();
+        return fmtNum(d) + (d == 1.0d ? " day" : " days");
+    }
+
+    static String fmtNum(double d) {
+        String s = String.format(Locale.US, "%.2f", d);
+        while (s.endsWith("0")) s = s.substring(0, s.length() - 1);
+        if (s.endsWith(".")) s = s.substring(0, s.length() - 1);
+        return s;
+    }
+
+    /** calendar text: 30-day months, 12 months a year */
+    static String ymd(long days) {
+        return "Year " + (days / 360 + 1) + ", Month " + ((days % 360) / 30 + 1) + ", Day " + (days % 30 + 1);
+    }
+
+    void buildUi() {
+        float f;
+        this.uiN = 0;
+        float width = getWidth();
+        float height = getHeight();
+        float f2 = 8.0f * this.dp;
+        float f3 = 6.0f * this.dp;
+        this.topBarH = 0.0f;
+        this.bodyPanelShown = false;
+        this.viewOffY = 0.0f;
+        this.viewOffX = 0.0f;
+        if (this.selected == null) {
+            this.panSel = null;
+        }
+        this.panelRect.setEmpty();
+        this.cardRect.setEmpty();
+        if (this.uiHidden) {
+            float f4 = 44.0f * this.dp;
+            btn(10, 1, U_POWER_OFF, "Show", false, (width - f2) - f4, f2, width - f2, f2 + f4);
+            return;
+        }
+        this.topBarH = 54.0f * this.dp;
+        btn(0, 4, 0, null, false, 0.0f, 0.0f, width, this.topBarH);
+        float f5 = (width < 430.0f * this.dp ? 44.0f : 50.0f) * this.dp;
+        float f6 = width - f2;
+        btn(9, 5, U_MENU, "Hide", false, f6 - f5, 4.0f * this.dp, f6, this.topBarH - (4.0f * this.dp));
+        float f7 = f6 - f5;
+        btn(8, 5, U_CARD_CLOSE, "Help", this.helpOpen, f7 - f5, 4.0f * this.dp, f7, this.topBarH - (4.0f * this.dp));
+        float f8 = f7 - f5;
+        btn(U_GALAXY, 5, U_GEN_SHAPE_NEXT, "Galaxy", false, f8 - f5, 4.0f * this.dp, f8, this.topBarH - (4.0f * this.dp));
+        float f9 = f8 - f5;
+        btn(U_MENU_GAME, 5, U_GEN_DONE, "Menu", false, f9 - f5, 4.0f * this.dp, f9, this.topBarH - (4.0f * this.dp));
+        float fGuide = f9 - f5;
+        btn(U_GUIDE, 5, Icons.BOOK, "Guide", false, fGuide - f5, 4.0f * this.dp, fGuide, this.topBarH - (4.0f * this.dp));
+        if (this.selected == null && this.modeFromPanel) {
+            this.mode = 0;
+            this.modeFromPanel = false;
+            cancelAim();
+        }
+        if (this.selected == null) {
+            boolean z = width >= 600.0f * this.dp;
+            float fMin = Math.min(width - (2.0f * f2), 980.0f * this.dp);
+            float f10 = (width - fMin) / 2.0f;
+            float f11 = 58.0f * this.dp;
+            float f12 = this.dp * 50.0f;
+            this.panelRect.set(f10, (height - f2) - (((((z ? f12 : (2.0f * f12) + f3) + f2) + f3) + f11) + f2), f10 + fMin, height - f2);
+            btn(0, 4, 0, null, false, this.panelRect.left, this.panelRect.top, this.panelRect.right, this.panelRect.bottom);
+            float f13 = f10 + f2;
+            float f14 = (f10 + fMin) - f2;
+            float f15 = this.panelRect.top + f2;
+            if (z) {
+                float f16 = ((f14 - f13) * 0.56f) + f13;
+                contextRow(f13, f15, f16 - f3, f15 + f12);
+                timeRow(f16 + f3, f15, f14, f15 + f12);
+                f = f12 + f3 + f15;
+            } else {
+                contextRow(f13, f15, f14, f15 + f12);
+                float f17 = f12 + f3 + f15;
+                timeRow(f13, f17, f14, f17 + f12);
+                f = f17 + f12 + f3;
+            }
+            powerRow(f13, f, f14, f + f11);
+            return;
+        }
+        buildBodyPanel(width, height, f2, f3);
+    }
+
+    int[] actionsFor(Body body) {
+        if (body.blackHole) {
+            return new int[]{0, 1, 12, 3, 4, 5, 6, 7};
+        }
+        if (!body.star) {
+            return (body.moon || body.debris) ? new int[]{0, 1, 5, 6, 7, 8} : new int[]{0, 1, 2, 5, 6, 7, 8};
+        }
+        if (body.stype == 2) {
+            return new int[]{0, 1, 3, 4, 5, 9, 6, 7};
+        }
+        return new int[]{0, 1, 3, 4, 5, 9, 10, 11, 6, 7};
+    }
+
+    boolean actOn(int i) {
+        if (i == 0) {
+            return this.follow;
+        }
+        return ACT_MODE[i] >= 0 && ACT_MODE[i] == this.mode;
+    }
+
+    void bodyAction(int i) {
+        Body body = this.selected;
+        if (body != null && body.alive) {
+            if (i != 0) {
+                this.sceneDirty = true;
+            }
+            int i2 = ACT_MODE[i];
+            if (i2 >= 0) {
+                if (this.mode != i2) {
+                    setMode(i2);
+                    this.modeFromPanel = true;
+                    return;
+                } else {
+                    setMode(0);
+                    this.modeFromPanel = false;
+                    return;
+                }
+            }
+            switch (i) {
+                case 0:
+                    this.follow = this.follow ? false : true;
+                    break;
+                case Body.P_LAVA /* 5 */:
+                    stabilize(body);
+                    toast(body.name + " is now on a circular orbit");
+                    break;
+                case Body.P_TOXIC /* 6 */:
+                case Body.P_GAS /* 7 */:
+                    body.m = clamp((i == 6 ? 1.5d : 0.6666666666666666d) * body.m, 0.001d, 300000.0d);
+                    body.updateRadius();
+                    body.accreted();
+                    break;
+                case Body.P_ICEGIANT /* 8 */:
+                    detonate(body);
+                    break;
+                case Body.P_COMET /* 9 */:
+                    nova(body);
+                    break;
+                case Body.P_BIO /* 10 */:
+                    supernova(body);
+                    break;
+                case 12:
+                    feed(body);
+                    break;
+            }
+        }
+    }
+
+    void feed(Body body) {
+        Body body2 = null;
+        double d = 1.0E18d;
+        for (Body body3 : this.bodies) {
+            if (body3 != body && !body3.blackHole && body3.eater == null && body3.m <= body.m * 0.5d) {
+                double dHypot = Math.hypot(body3.x - body.x, body3.y - body.y);
+                if (dHypot >= d) {
+                    dHypot = d;
+                    body3 = body2;
+                }
+                d = dHypot;
+                body2 = body3;
+            }
+        }
+        if (body2 != null) {
+            startFall(body2, body, body2.x - body.x, body2.y - body.y, Math.max(d, body.r * 1.5d));
+        } else {
+            toast("There's nothing nearby to feed " + body.name);
+        }
+    }
+
+    void buildBodyPanel(float f, float f2, float f3, float f4) {
+        float fMin;
+        int i;
+        float f5;
+        float size;
+        float size2;
+        int i2;
+        int length;
+        float fMax;
+        float f6;
+        float f7;
+        int i3;
+        Body body = this.selected;
+        this.bodyPanelShown = true;
+        boolean z = f > 1.15f * f2;
+        boolean z2 = z && f >= 620.0f * this.dp;
+        if (z2) {
+            fMin = Math.min(f - (2.0f * f3), 560.0f * this.dp);
+        } else {
+            fMin = z ? Math.min(400.0f * this.dp, 0.46f * f) : Math.min(f - (2.0f * f3), 600.0f * this.dp);
+        }
+        float f8 = z ? f3 : (f - fMin) / 2.0f;
+        float f9 = f8 + fMin;
+        float f10 = f8 + (14.0f * this.dp);
+        float fMin2 = z2 ? Math.min(250.0f * this.dp, fMin * 0.42f) : 0.0f;
+        float f11 = z2 ? ((f9 - (14.0f * this.dp)) - fMin2) - (14.0f * this.dp) : f9 - (14.0f * this.dp);
+        float f12 = f11 - f10;
+        this.bpInfo = Lore.of(body);
+        this.bpRes = Materials.chips(body, 6);
+        boolean z3 = this.mode != 0;
+        if (this.statBody != body || this.frame - this.statFrame > 12 || this.statCache == null) {
+            this.statCache = bodyStats(body);
+            this.statBody = body;
+            this.statFrame = this.frame;
+        }
+        int[] iArrActionsFor = actionsFor(body);
+        float f13 = 46.0f * this.dp;
+        float f14 = 6.0f * this.dp;
+        float f15 = 26.0f * this.dp;
+        float f16 = 6.0f * this.dp;
+        float f17 = z2 ? fMin2 : f12;
+        float f18 = (f2 - f3) - (this.topBarH + f3);
+        float[] fArr = new float[this.bpRes.size()];
+        int i4 = 0;
+        while (true) {
+            if (i4 == 0) {
+                i = z ? 3 : 4;
+            } else {
+                i = i4 == 1 ? 2 : 0;
+            }
+            int i5 = i4 == 0 ? 5 : i4 == 1 ? 3 : 2;
+            int i6 = i4 >= 3 ? 1 : 3;
+            f5 = (i4 >= 2 ? 46 : 54) * this.dp;
+            this.bpDesc.clear();
+            this.text.setTextSize(12.5f * this.dp);
+            if (!z3 && i > 0) {
+                ArrayList<String> arrayListWrap = wrap(this.bpInfo.desc, f12);
+                int i7 = 0;
+                while (true) {
+                    int i8 = i7;
+                    if (i8 >= arrayListWrap.size() || i8 >= i) {
+                        break;
+                    }
+                    this.bpDesc.add(arrayListWrap.get(i8));
+                    i7 = i8 + 1;
+                }
+                if (arrayListWrap.size() > i) {
+                    this.bpDesc.set(i - 1, this.bpDesc.get(i - 1) + "…");
+                }
+            }
+            size = z3 ? 50.0f * this.dp : this.bpDesc.size() * 16 * this.dp;
+            this.bpStats.clear();
+            this.text.setTextSize(11.5f * this.dp);
+            for (String str : this.statCache) {
+                for (String str2 : wrap(str, f12)) {
+                    if (this.bpStats.size() < i5) {
+                        this.bpStats.add(str2);
+                    }
+                }
+            }
+            size2 = this.bpStats.size() * 15 * this.dp;
+            this.text.setTextSize(11.0f * this.dp);
+            float f19 = 0.0f;
+            int i9 = 1;
+            int i10 = 0;
+            int i11 = 0;
+            while (true) {
+                i2 = i10;
+                if (i11 >= fArr.length) {
+                    break;
+                }
+                Lore.Res res = this.bpRes.get(i11);
+                fArr[i11] = Math.min(f12, this.text.measureText(res.name + "  " + res.level()) + (30.0f * this.dp));
+                if (f19 <= 0.0f || fArr[i11] + f19 <= f12) {
+                    i3 = i9;
+                } else {
+                    if (i9 == i6) {
+                        break;
+                    }
+                    i3 = i9 + 1;
+                    f19 = 0.0f;
+                }
+                f19 += fArr[i11] + f16;
+                i10 = i2 + 1;
+                i11++;
+                i9 = i3;
+            }
+            float f20 = (16.0f * this.dp) + (i9 * f15) + ((i9 - 1) * f16);
+            int iMax = Math.max(3, Math.min(iArrActionsFor.length, (int) ((f17 + f14) / ((60.0f * this.dp) + f14))));
+            int length2 = ((iArrActionsFor.length + iMax) - 1) / iMax;
+            length = ((iArrActionsFor.length + length2) - 1) / length2;
+            float f21 = ((length2 - 1) * f14) + (length2 * f5);
+            float f22 = f20 + (10.0f * this.dp) + f13 + size + (8.0f * this.dp) + size2 + (8.0f * this.dp) + (12.0f * this.dp);
+            fMax = z2 ? Math.max(f22, f21 + (10.0f * this.dp) + f13 + (12.0f * this.dp)) : f22 + f21 + (12.0f * this.dp);
+            if (fMax <= f18 || i4 >= 3) {
+                break;
+            } else {
+                i4++;
+            }
+        }
+        float fMax2 = Math.max(this.topBarH + f3, (f2 - f3) - fMax);
+        this.panelRect.set(f8, fMax2, f9, fMax2 + fMax);
+        btn(0, 4, 0, null, false, f8, fMax2, f9, fMax2 + fMax);
+        if ((f - f9) * (f2 - this.topBarH) > Math.max(0.0f, fMax2 - this.topBarH) * f) {
+            this.freeRect.set(f9, this.topBarH, f, f2);
+        } else {
+            this.freeRect.set(0.0f, this.topBarH, f, fMax2);
+        }
+        this.viewOffX = this.freeRect.centerX() - (f / 2.0f);
+        this.viewOffY = this.freeRect.centerY() - (f2 / 2.0f);
+        if (this.panSel != body) {
+            this.panSel = body;
+            float fWx = wx(body.x);
+            float fWy = wy(body.y);
+            float f23 = 30.0f * this.dp;
+            if (!this.follow && (fWx < this.freeRect.left + f23 || fWx > this.freeRect.right - f23 || fWy < this.freeRect.top + f23 || fWy > this.freeRect.bottom - f23)) {
+                this.panFrames = U_GAL_LIFE;
+            }
+        }
+        float f24 = 36.0f * this.dp;
+        float f25 = fMax2 + (10.0f * this.dp);
+        this.bpHeadY = f25;
+        btn(U_CARD_CLOSE, 1, U_GAL_BACK, "Close", false, (f9 - (8.0f * this.dp)) - f24, f25, f9 - (8.0f * this.dp), f25 + f24);
+        btn(1, 1, this.paused ? 11 : 10, this.paused ? "Play" : "Pause", this.paused, (f9 - (14.0f * this.dp)) - (2.0f * f24), f25, (f9 - (14.0f * this.dp)) - f24, f25 + f24);
+        float f26 = f25 + f13;
+        if (z3) {
+            contextRow(f10, f26, f11 - (44.0f * this.dp), (50.0f * this.dp) + f26);
+            btn(U_POWER_OFF, 1, U_GAL_BACK, null, false, f11 - (36.0f * this.dp), f26 + (7.0f * this.dp), f11, f26 + (43.0f * this.dp));
+        }
+        this.bpDescY = f26;
+        this.bpInfoR = f11;
+        float f27 = f26 + (8.0f * this.dp) + size;
+        this.bpStatsY = f27;
+        float f28 = f27 + (8.0f * this.dp) + size2;
+        this.bpResY = f28;
+        float f29 = f28 + (16.0f * this.dp);
+        float f30 = 0.0f;
+        int i12 = 0;
+        while (true) {
+            int i13 = i12;
+            if (i13 >= i2) {
+                break;
+            }
+            if (f30 > 0.0f && fArr[i13] + f30 > f12) {
+                f30 = 0.0f;
+                f29 += f15 + f16;
+            }
+            float f31 = f30;
+            Lore.Res res2 = this.bpRes.get(i13);
+            Btn btn = btn(0, 17, res2.color, res2.name, false, f10 + f31, f29, f10 + f31 + fArr[i13], f29 + f15);
+            btn.sub = res2.level();
+            btn.val = res2.amount;
+            f30 = fArr[i13] + f16 + f31;
+            i12 = i13 + 1;
+        }
+        float f32 = (12.0f * this.dp) + f15 + f29;
+        if (z2) {
+            f6 = (14.0f * this.dp) + f11;
+            f7 = (10.0f * this.dp) + fMax2 + f13;
+        } else {
+            f6 = f10;
+            f7 = f32;
+        }
+        float f33 = (f17 - ((length - 1) * f14)) / length;
+        int i14 = 0;
+        while (true) {
+            int i15 = i14;
+            if (i15 < iArrActionsFor.length) {
+                float f34 = f6 + ((i15 % length) * (f33 + f14));
+                float f35 = f7 + ((i15 / length) * (f5 + f14));
+                int i16 = iArrActionsFor[i15];
+                btn(i16 + U_ACT, 0, ACT_ICONS[i16], ACT_NAMES[i16], actOn(i16), f34, f35, f34 + f33, f35 + f5);
+                i14 = i15 + 1;
+            } else {
+                return;
+            }
+        }
+    }
+
+    void drawBodyPanel(Canvas canvas) {
+        int i;
+        Body body = this.selected;
+        float f = (this.dp * 14.0f) + this.panelRect.left;
+        float fWidth = this.panelRect.width() - (120.0f * this.dp);
+        this.paint.setStyle(Paint.Style.FILL);
+        this.paint.setColor(body.blackHole ? -24512 : body.color | (-16777216));
+        canvas.drawCircle((this.dp * 8.0f) + f, this.bpHeadY + (this.dp * 14.0f), this.dp * 8.0f, this.paint);
+        if (body.blackHole) {
+            this.paint.setColor(-16777216);
+            canvas.drawCircle((this.dp * 8.0f) + f, this.bpHeadY + (this.dp * 14.0f), this.dp * 5.0f, this.paint);
+        }
+        this.text.setTextAlign(Paint.Align.LEFT);
+        this.text.setFakeBoldText(true);
+        fitText(body.name, fWidth - (22.0f * this.dp), 17.0f * this.dp);
+        this.text.setColor(-1);
+        canvas.drawText(body.name, (24.0f * this.dp) + f, this.bpHeadY + (20.0f * this.dp), this.text);
+        this.text.setFakeBoldText(false);
+        String strTypeName = body.typeName();
+        fitText(strTypeName, fWidth, this.dp * 12.0f);
+        Paint paint = this.text;
+        if (body.blackHole) {
+            i = -2576129;
+        } else if (body.star) {
+            i = -11126;
+        } else {
+            i = body.ptype == 10 ? -8585296 : -7352065;
+        }
+        paint.setColor(i);
+        canvas.drawText(strTypeName, (24.0f * this.dp) + f, this.bpHeadY + (37.0f * this.dp), this.text);
+        this.text.setTextSize(12.5f * this.dp);
+        this.text.setColor(-637534209);
+        for (int i2 = 0; i2 < this.bpDesc.size(); i2++) {
+            canvas.drawText(this.bpDesc.get(i2), f, this.bpDescY + (this.dp * 12.0f) + (i2 * 16 * this.dp), this.text);
+        }
+        this.text.setTextSize(11.5f * this.dp);
+        this.text.setColor(-1711276033);
+        for (int i3 = 0; i3 < this.bpStats.size(); i3++) {
+            canvas.drawText(this.bpStats.get(i3), f, this.bpStatsY + (11.0f * this.dp) + (i3 * 15 * this.dp), this.text);
+        }
+        this.paint.setColor(536870911);
+        canvas.drawRect(f, this.bpStatsY - (this.dp * 5.0f), this.bpInfoR, this.bpStatsY - (4.0f * this.dp), this.paint);
+        this.text.setTextSize(9.5f * this.dp);
+        this.text.setFakeBoldText(true);
+        this.text.setColor(-2130706433);
+        canvas.drawText(body.star ? "STELLAR RESOURCES" : "RESOURCES", f, this.bpResY + (10.0f * this.dp), this.text);
+        this.text.setFakeBoldText(false);
+    }
+
+    void drawResChip(Canvas canvas, Btn btn) {
+        int i;
+        RectF rectF = btn.r;
+        float fHeight = rectF.height() / 2.0f;
+        this.paint.setStyle(Paint.Style.FILL);
+        this.paint.setColor(385875967);
+        canvas.drawRoundRect(rectF, fHeight, fHeight, this.paint);
+        this.paint.setColor((btn.icon & 16777215) | 637534208);
+        this.tmpRect.set(rectF.left, rectF.top, rectF.left + Math.max(rectF.height(), rectF.width() * btn.val), rectF.bottom);
+        canvas.drawRoundRect(this.tmpRect, fHeight, fHeight, this.paint);
+        this.paint.setColor(btn.icon | (-16777216));
+        canvas.drawCircle(rectF.left + (13.0f * this.dp), rectF.centerY(), 4.5f * this.dp, this.paint);
+        this.text.setTextAlign(Paint.Align.LEFT);
+        this.text.setTextSize(11.0f * this.dp);
+        this.text.setColor(-251658241);
+        float f = rectF.left + (23.0f * this.dp);
+        float fCenterY = (4.0f * this.dp) + rectF.centerY();
+        canvas.drawText(btn.label, f, fCenterY, this.text);
+        float fMeasureText = this.text.measureText(btn.label + "  ");
+        Paint paint = this.text;
+        if (btn.val >= 0.55f) {
+            i = -6488120;
+        } else {
+            i = btn.val >= 0.3f ? -8054 : -24448;
+        }
+        paint.setColor(i);
+        canvas.drawText(btn.sub, f + fMeasureText, fCenterY, this.text);
+    }
+
+    String[] bodyStats(Body body) {
+        String str;
+        int i;
+        ArrayList arrayList = new ArrayList();
+        String str2 = "Mass " + fmtMass(body.m) + "  ·  Radius " + trimZeros3(body.r);
+        if (!body.star) {
+            str2 = str2 + "  ·  Gravity " + String.format(Locale.US, "%.2f", Double.valueOf(body.m / Math.max(0.01d, body.r * body.r)));
+        }
+        arrayList.add(str2);
+        Body bodyDominantAttractor = dominantAttractor(body.x, body.y, body);
+        if (body.blackHole) {
+            int i2 = 0;
+            Iterator<Body> it = this.bodies.iterator();
+            while (true) {
+                i = i2;
+                if (!it.hasNext()) {
+                    break;
+                }
+                Body next = it.next();
+                if (next != body && Math.hypot(next.x - body.x, next.y - body.y) < pullZone(body)) {
+                    i++;
+                }
+                i2 = i;
+            }
+            arrayList.add("Event horizon " + trimZeros3(body.r) + "  ·  Pull zone " + ((int) pullZone(body)) + "  ·  " + i + (i == 1 ? " body" : " bodies") + " inside");
+        } else if (body.star) {
+            if (body.stype == 1) {
+                arrayList.add("Class D  ·  Surface ~25,000 K  ·  Earth-sized and slowly cooling");
+            } else if (body.stype == 2) {
+                if (body.magnetar) arrayList.add("Spins once every " + (((int) ((body.seed >>> 3) % 9)) + 2) + " seconds  ·  ~20 km across  ·  Field ~10¹¹ tesla");
+                else arrayList.add("Spins " + (((int) ((body.seed >>> 3) % 600)) + 5) + " times a second  ·  ~20 km across  ·  Surface ~600,000 K");
+            } else {
+                int iRound = ((int) Math.round(interp(Math.log10(body.m), new double[]{2.7d, 3.54d, 3.95d, 4.3d, 4.6d, 4.78d}, new double[]{2600.0d, 3900.0d, 5200.0d, 5800.0d, 8500.0d, 20000.0d}) / 100.0d)) * U_POWER;
+                if (body.m < 3500.0d) {
+                    str = "M";
+                } else if (body.m < 9000.0d) {
+                    str = "K";
+                } else if (body.m < 25000.0d) {
+                    str = "G";
+                } else {
+                    str = body.m < 40000.0d ? "F" : "B";
+                }
+                double dPow = Math.pow(body.m / 20000.0d, 3.5d);
+                arrayList.add(new StringBuilder().append("Class ").append(str).append("  ·  Surface ~").append(String.format(Locale.US, "%,d", Integer.valueOf(iRound))).append(" K  ·  Luminosity ").append(dPow < 0.1d ? String.format(Locale.US, "%.3f", Double.valueOf(dPow)) : dPow < 10.0d ? String.format(Locale.US, "%.1f", Double.valueOf(dPow)) : String.format(Locale.US, "%,d", Integer.valueOf((int) dPow))).append("× Sun").toString());
+            }
+            int i3 = 0;
+            for (Body body2 : this.bodies) {
+                if (!body2.star && !body2.moon && !body2.debris && dominantAttractor(body2.x, body2.y, body2) == body) {
+                    i3++;
+                }
+            }
+            if (body.blackHole || body.stype != 0) {
+                arrayList.add(i3 + (i3 == 1 ? " planet" : " planets") + " in orbit");
+            } else {
+                arrayList.add("Habitable zone ~" + ((int) hzOf(body)) + "  ·  " + i3 + (i3 == 1 ? " planet" : " planets"));
+            }
+        }
+        if (bodyDominantAttractor != null && (!body.star || bodyDominantAttractor.m > body.m * 0.25d)) {
+            double d = G * (bodyDominantAttractor.m + body.m);
+            double d2 = body.x - bodyDominantAttractor.x;
+            double d3 = body.y - bodyDominantAttractor.y;
+            double d4 = body.vx - bodyDominantAttractor.vx;
+            double d5 = body.vy - bodyDominantAttractor.vy;
+            double dHypot = Math.hypot(d2, d3);
+            double d6 = (d4 * d4) + (d5 * d5);
+            double d7 = (d6 / 2.0d) - (d / dHypot);
+            if (body.eater != null) {
+                arrayList.add("Falling into " + body.eater.name + "!");
+            } else if (d7 < 0.0d) {
+                double d8 = (-d) / (2.0d * d7);
+                double d9 = (d2 * d5) - (d3 * d4);
+                double dSqrt = Math.sqrt(Math.max(0.0d, ((d9 * ((2.0d * d7) * d9)) / (d * d)) + G));
+                arrayList.add(new StringBuilder().append("Orbits ").append(bodyDominantAttractor.name).append("  ·  dist ").append((int) dHypot).append("  ·  period ").append(fmtPeriod(Math.sqrt(((d8 * d8) * d8) / d) * 6.283185307179586d / (civActive() ? physMul() : G))).append("  ·  ecc ").append(String.format(Locale.US, "%.2f", Double.valueOf(dSqrt))).append(dSqrt > 0.6d ? " (wild)" : dSqrt < 0.05d ? " (circular)" : "").toString());
+            } else {
+                arrayList.add("Escaping " + bodyDominantAttractor.name + " at speed " + String.format(Locale.US, "%.1f", Double.valueOf(Math.sqrt(d6))) + "!");
+            }
+        } else if (body.star) {
+            arrayList.add("Centre of its system  ·  speed " + String.format(Locale.US, "%.1f", Double.valueOf(Math.hypot(body.vx, body.vy))));
+        }
+        if (!body.star) {
+            Body body3 = null;
+            double d10 = 0.0d;
+            for (Body body4 : this.bodies) {
+                if (body4.star && !body4.blackHole && body4.stype == 0) {
+                    double d11 = body4.m / ((((body4.x - body.x) * (body4.x - body.x)) + ((body4.y - body.y) * (body4.y - body.y))) + G);
+                    if (d11 <= d10) {
+                        d11 = d10;
+                        body4 = body3;
+                    }
+                    d10 = d11;
+                    body3 = body4;
+                }
+            }
+            int i4 = 0;
+            if (!body.moon && !body.debris) {
+                for (Body body5 : this.bodies) {
+                    if (body5 != body && !body5.star && body5.m < body.m && dominantAttractor(body5.x, body5.y, body5) == body) {
+                        i4++;
+                    }
+                }
+            }
+            String str3 = "No sunlight  ·  Frozen";
+            if (body3 != null) {
+                double dHypot2 = hzDist(body, body3) / Math.max(G, hzOf(body3));
+                if (dHypot2 < 0.5d) {
+                    str3 = "Climate: Scorching";
+                } else if (dHypot2 < 0.85d) {
+                    str3 = "Climate: Hot";
+                } else if (dHypot2 < 1.35d) {
+                    str3 = "Climate: Temperate (habitable zone)";
+                } else {
+                    str3 = dHypot2 < 2.3d ? "Climate: Cold" : "Climate: Frozen";
+                }
+            }
+            if (body.ptype == Body.P_LAVA && !body.debris && (str3.endsWith("Frozen") || str3.endsWith("Cold"))) {
+                // a lava world far from warmth is heated from inside: say so instead of calling it frozen
+                str3 = (body3 == null ? "No sunlight" : "Far from its star's warmth")
+                        + "  ·  Molten: " + (body.magnetar ? "field-heated" : "tidal heating");
+            }
+            arrayList.add(new StringBuilder().append(str3).append((body.moon || body.debris) ? "" : "  ·  " + i4 + (i4 == 1 ? " moon" : " moons")).toString());
+        }
+        if (!body.blackHole && !body.star) arrayList.add(Materials.classLine(body)); // what mining it gives: the classes that replaced metals and fuel
+        return (String[]) arrayList.toArray(new String[0]);
+    }
+
+    /** this system's habitable-zone distance (a galaxy system knows its dwarfs and binaries; sandbox stars use mass) */
+    double hzOf(Body star) {
+        Galaxy.StarSys csx = this.galaxy != null && this.currentSystem != null && this.currentSystem.owner == this.galaxy ? this.currentSystem
+                : this.currentSystem == null ? this.presetSys : null; // a sandbox unique-system preset knows its zones too
+        if (csx != null) {
+            Galaxy.StarSys cs = csx;
+            for (int i = 0; i < cs.sStars.size(); i++) if (cs.sStars.get(i).name.equals(star.name)) return Galaxy.habitableZone(cs, i);
+            return Galaxy.habitableZone(cs);
+        }
+        return habZone(star.m);
+    }
+
+    /** distance used for climate: from the pair's centre of mass in a binary, else from the star itself */
+    double hzDist(Body b, Body star) {
+        Galaxy.StarSys csx = this.galaxy != null && this.currentSystem != null && this.currentSystem.owner == this.galaxy ? this.currentSystem
+                : this.currentSystem == null ? this.presetSys : null;
+        if (csx != null && csx.kind == 4) {
+            double m = 0, x = 0, y = 0;
+            for (Body s : this.bodies) {
+                if (s.star && s.alive) {
+                    m += s.m;
+                    x += s.x * s.m;
+                    y += s.y * s.m;
+                }
+            }
+            if (m > 0 && Math.hypot(b.x - x / m, b.y - y / m) > Math.hypot(star.x - x / m, star.y - y / m) * 2) {
+                return Math.hypot(b.x - x / m, b.y - y / m); // circles both stars
+            }
+        }
+        return Math.hypot(b.x - star.x, b.y - star.y);
+    }
+
+    static double habZone(double d) {
+        return 150.0d * Math.pow(d / 20000.0d, 0.9d);
+    }
+
+    static double interp(double d, double[] dArr, double[] dArr2) {
+        if (d <= dArr[0]) {
+            return dArr2[0];
+        }
+        for (int i = 1; i < dArr.length; i++) {
+            if (d <= dArr[i]) {
+                return (((dArr2[i] - dArr2[i - 1]) * (d - dArr[i - 1])) / (dArr[i] - dArr[i - 1])) + dArr2[i - 1];
+            }
+        }
+        return dArr2[dArr2.length - 1];
+    }
+
+    void contextRow(float f, float f2, float f3, float f4) {
+        String str;
+        if (this.mode == 2 || this.mode == 4) {
+            float f5 = (f + f3) / 2.0f;
+            float f6 = 6.0f * this.dp;
+            if (this.mode == 4) {
+                str = STAR_CHOICES[this.starChoice];
+            } else {
+                str = this.planetChoice == 0 ? "Random type" : Body.P_NAMES[Body.PICK_TYPES[this.planetChoice - 1]];
+            }
+            selector(11, 12, str, "TYPE", f, f2, f5 - (f6 / 2.0f), f4);
+            selector(13, 14, fmtMass(currentNewMass()), "MASS", f5 + (f6 / 2.0f), f2, f3, f4);
+            return;
+        }
+        if (this.mode == 3) {
+            float f7 = f + ((f3 - f) * 0.55f);
+            btn(0, 6, 0, MODE_HINTS[this.mode], false, f, f2, f7 - (3.0f * this.dp), f4);
+            selector(13, 14, fmtMass(this.newMoonMass), "MOON MASS", f7 + (3.0f * this.dp), f2, f3, f4);
+            return;
+        }
+        btn(0, 6, MODE_ICONS[this.mode], MODE_HINTS[this.mode], false, f, f2, f3, f4);
+    }
+
+    void selector(int i, int i2, String str, String str2, float f, float f2, float f3, float f4) {
+        float fMin = Math.min(40.0f * this.dp, (f3 - f) * 0.25f);
+        boolean z = i != 13;
+        btn(i, 2, z ? U_CHIP : U_MENU_BG, null, false, f, f2 + (4.0f * this.dp), f + fMin, f4 - (4.0f * this.dp));
+        btn(0, 3, 0, str, false, f + fMin, f2, f3 - fMin, f4).sub = str2;
+        btn(i2, 2, z ? U_GALAXY : U_MENU_CLOSE, null, false, f3 - fMin, f2 + (4.0f * this.dp), f3, f4 - (4.0f * this.dp));
+    }
+
+    void timeRow(float f, float f2, float f3, float f4) {
+        float f5 = (f3 - f) / 6.0f;
+        btn(1, 5, this.paused ? 11 : 10, this.paused ? "Play" : "Pause", this.paused, f, f2, f + f5, f4);
+        btn(2, 5, 12, "Slower", false, f + f5, f2, f + (2.0f * f5), f4);
+        btn(0, 7, 0, speedLabel(), false, f + (2.0f * f5), f2, f + (3.0f * f5), f4).sub = "per second";
+        btn(3, 5, 13, "Faster", false, f + (3.0f * f5), f2, f + (4.0f * f5), f4);
+        btn(4, 5, 14, "Follow", this.follow, f + (4.0f * f5), f2, f + (5.0f * f5), f4);
+        btn(5, 5, 15, "Reset", false, f + (5.0f * f5), f2, f3, f4);
+    }
+
+    Btn hitUi(float f, float f2) {
+        for (int i = this.uiN - 1; i >= 0; i--) {
+            Btn btn = this.ui.get(i);
+            if (btn.r.contains(f, f2)) {
+                return btn;
+            }
+        }
+        return null;
+    }
+
+    void onUi(int i) {
+        boolean z;
+        boolean z2 = true;
+        z2 = true;
+        if (i < U_ACT || i >= 950) {
+            if (i < U_PICK) {
+                if (i < U_POWER) {
+                    switch (i) {
+                        case 1:
+                            this.paused = !this.paused;
+                            break;
+                        case 2:
+                            this.speedIdx = Math.max(0, Math.min(speeds().length - 1, this.speedIdx) - 1);
+                            break;
+                        case 3:
+                            this.speedIdx = Math.min(speeds().length - 1, this.speedIdx + 1);
+                            break;
+                        case Body.P_ICE /* 4 */:
+                        case 17:
+                            this.follow = this.follow ? false : true;
+                            break;
+                        case Body.P_LAVA /* 5 */:
+                            if (this.currentSystem != null) {
+                                boolean z3 = this.currentSystem.saved != null || this.sceneDirty;
+                                forgetSystem(this.currentSystem);
+                                boolean z4 = (this.currentSystem.x == this.currentSystem.hx && this.currentSystem.y == this.currentSystem.hy) ? false : true;
+                                Iterator<Galaxy.StarSys> it = this.galaxy.systems.iterator();
+                                boolean z5 = z4;
+                                while (true) {
+                                    boolean z6 = z5;
+                                    if (it.hasNext()) {
+                                        Galaxy.StarSys next = it.next();
+                                        if (next.merged && next.mergedInto == this.currentSystem.index) {
+                                            next.merged = false;
+                                            next.mergedInto = -1;
+                                            z = true;
+                                        } else {
+                                            z = z6;
+                                        }
+                                        z5 = z;
+                                    } else {
+                                        this.currentSystem.x = this.currentSystem.hx;
+                                        this.currentSystem.y = this.currentSystem.hy;
+                                        this.currentSystem.arrivals.clear();
+                                        if (z6) {
+                                            this.galaxy.rebuildLanes();
+                                            this.routeGalaxy = null;
+                                            this.laneSys = null;
+                                        }
+                                        loadSystem(this.currentSystem);
+                                        toast(z3 ? "Reset " + this.sceneName + " to how it was first discovered" : "Reset " + this.sceneName);
+                                        break;
+                                    }
+                                }
+                            } else {
+                                loadPreset(this.preset);
+                                toast("Reset " + this.sceneName);
+                            }
+                            break;
+                        case Body.P_TOXIC /* 6 */:
+                            this.preset = (this.preset + 1) % PRESETS.length;
+                            if (this.preset == 4) this.uniquePreset = this.rnd.nextInt(Notables.count());
+                            loadPreset(this.preset);
+                            if (this.preset != 4) toast(PRESETS[this.preset]);
+                            break;
+                        case Body.P_GAS /* 7 */:
+                            this.trails = this.trails ? false : true;
+                            if (!this.trails) {
+                                Iterator<Body> it2 = this.bodies.iterator();
+                                while (it2.hasNext()) {
+                                    it2.next().clearTrail();
+                                }
+                            }
+                            break;
+                        case Body.P_ICEGIANT /* 8 */:
+                            this.helpOpen = true;
+                            break;
+                        case Body.P_COMET /* 9 */:
+                            this.uiHidden = true;
+                            toast("Tap the eye in the corner to bring the controls back");
+                            break;
+                        case Body.P_BIO /* 10 */:
+                            this.uiHidden = false;
+                            break;
+                        case 11:
+                        case 12:
+                            int i2 = i != 12 ? -1 : 1;
+                            if (this.mode == 4) {
+                                this.starChoice = ((this.starChoice + i2) + STAR_CHOICES.length) % STAR_CHOICES.length;
+                                this.newStarMass = STAR_MASS[this.starChoice];
+                            } else {
+                                int length = Body.PICK_TYPES.length + 1;
+                                this.planetChoice = ((i2 + this.planetChoice) + length) % length;
+                                this.newPlanetMass = this.planetChoice == 0 ? 6.0d : PLANET_MASS[this.planetChoice - 1];
+                            }
+                            break;
+                        case 13:
+                        case 14:
+                            double d = i == 14 ? 1.5d : 0.6666666666666666d;
+                            if (this.mode == 4) {
+                                this.newStarMass = clamp(this.newStarMass * d, STAR_MIN[this.starChoice], STAR_MAX[this.starChoice]);
+                            } else if (this.mode == 3) {
+                                this.newMoonMass = clamp(this.newMoonMass * d, 0.002d, 5.0d);
+                            } else {
+                                int i3 = this.planetChoice != 0 ? Body.PICK_TYPES[this.planetChoice - 1] : -1;
+                                if (i3 != 7 && i3 != 8) {
+                                    z2 = false;
+                                }
+                                this.newPlanetMass = clamp(this.newPlanetMass * d, z2 ? 8.0d : 0.05d, (this.planetChoice == 0 || z2) ? 3000.0d : 19.0d);
+                            }
+                            break;
+                        case 15:
+                        case 16:
+                            if (this.selected != null) {
+                                this.selected.m = clamp(this.selected.m * (i == 15 ? 1.5d : 0.6666666666666666d), 0.001d, 300000.0d);
+                                this.selected.updateRadius();
+                                this.selected.accreted();
+                            }
+                            break;
+                        case U_CARD_CLOSE /* 18 */:
+                            this.selected = null;
+                            break;
+                        case U_MENU /* 19 */:
+                        case U_CHIP /* 23 */:
+                            this.menuOpen = true;
+                            this.menuScroll = 0.0f;
+                            cancelAim();
+                            break;
+                        case U_POWER_OFF /* 20 */:
+                            setMode(0);
+                            this.modeFromPanel = false;
+                            break;
+                        case U_MENU_CLOSE /* 21 */:
+                        case U_MENU_BG /* 22 */:
+                        case U_GAL_BACK /* 25 */:
+                        case U_GAL_LIFE /* 26 */:
+                        case U_GAL_RANDOM /* 27 */:
+                        case U_GAL_TRAVEL /* 28 */:
+                        case U_GAL_CLOSE /* 29 */:
+                        case U_GEN_OPEN /* 30 */:
+                        case U_GEN_DONE /* 31 */:
+                        case U_GEN_SHAPE_PREV /* 32 */:
+                        case U_GEN_SHAPE_NEXT /* 33 */:
+                        case U_GEN_SIZE_PREV /* 34 */:
+                        case U_GEN_SIZE_NEXT /* 35 */:
+                        case U_GEN_REROLL /* 36 */:
+                        case 37:
+                        case 38:
+                        case 39:
+                        default:
+                            if (i >= U_ACT && i < ACT_NAMES.length + U_ACT) {
+                                bodyAction(i - 900);
+                                break;
+                            }
+                            break;
+                        case U_GALAXY /* 24 */:
+                            openGalaxy();
+                            break;
+                        case U_MENU_GAME /* 40 */:
+                            toTitle();
+                            break;
+                        case U_GUIDE:
+                            openGuide();
+                            break;
+                    }
+                    return;
+                }
+                setMode(i - 100);
+                this.modeFromPanel = false;
+                return;
+            }
+            setMode(i - 300);
+            this.menuOpen = false;
+            this.modeFromPanel = false;
+            return;
+        }
+        bodyAction(i - 900);
+    }
+
+    void drawUi(Canvas canvas) {
+        buildUi();
+        if (this.uiHidden) {
+            this.menuOpen = false;
+        }
+        if (this.menuOpen) {
+            buildMenu();
+        }
+        float width = getWidth();
+        if (!this.uiHidden) {
+            if (this.topGradH != this.topBarH) {
+                this.topGradH = this.topBarH;
+                this.topGrad = new LinearGradient(0.0f, 0.0f, 0.0f, this.topBarH * 1.5f, -435812076, 395540, Shader.TileMode.CLAMP);
+            }
+            this.paint.setStyle(Paint.Style.FILL);
+            this.paint.setShader(this.topGrad);
+            canvas.drawRect(0.0f, 0.0f, width, this.topBarH * 1.5f, this.paint);
+            this.paint.setShader(null);
+            float f = this.dp * 14.0f;
+            float f2 = (width - (5.0f * (width < 430.0f * this.dp ? 44.0f : 50.0f) * this.dp)) - (this.dp * 26.0f); // left of the five top-bar buttons
+            this.text.setTextAlign(Paint.Align.LEFT);
+            this.text.setFakeBoldText(true);
+            fitText(this.sceneName, f2, 17.0f * this.dp);
+            this.text.setColor(-1);
+            canvas.drawText(this.sceneName, f, this.dp * 24.0f, this.text);
+            this.text.setFakeBoldText(false);
+            String str = this.bodies.size() + " bodies  ·  " + calendar() + (this.paused ? "  ·  PAUSED" : "");
+            fitText(str, f2, 12.0f * this.dp);
+            this.text.setColor(this.paused ? -14224 : -1711276033);
+            canvas.drawText(str, f, 43.0f * this.dp, this.text);
+            panel(canvas, this.panelRect, 18.0f * this.dp, -536145886);
+            if (this.selected != null && this.bodyPanelShown) {
+                drawBodyPanel(canvas);
+            }
+        }
+        int i = this.menuOpen ? this.menuFirst : this.uiN;
+        for (int i2 = 0; i2 < i; i2++) {
+            drawBtn(canvas, this.ui.get(i2));
+        }
+        if (this.menuOpen) {
+            drawMenu(canvas);
+        }
+        drawToasts(canvas);
+        if (this.helpOpen) {
+            drawHelp(canvas);
+        }
+    }
+
+    void panel(Canvas canvas, RectF rectF, float f, int i) {
+        this.paint.setStyle(Paint.Style.FILL);
+        this.paint.setColor(i);
+        canvas.drawRoundRect(rectF, f, f, this.paint);
+        this.paint.setStyle(Paint.Style.STROKE);
+        this.paint.setStrokeWidth(1.0f * this.dp);
+        this.paint.setColor(822083583);
+        canvas.drawRoundRect(rectF, f, f, this.paint);
+        this.paint.setStyle(Paint.Style.FILL);
+    }
+
+    /** fitText, then cut the line short with an ellipsis if it still does not fit */
+    String fitLine(String str, float f, float f2) {
+        fitText(str, f, f2);
+        if (this.text.measureText(str) <= f) return str;
+        int n = this.text.breakText(str, true, f - this.text.measureText("…"), null);
+        int sp = str.lastIndexOf(' ', n);
+        if (sp > n * 2 / 3) n = sp;
+        return str.substring(0, Math.max(0, n)).trim() + "…";
+    }
+
+    void fitText(String str, float f, float f2) {
+        this.text.setTextSize(f2);
+        float fMeasureText = this.text.measureText(str);
+        if (fMeasureText <= f || fMeasureText <= 0.0f) {
+            return;
+        }
+        this.text.setTextSize(Math.max(8.0f * this.dp, (f2 * f) / fMeasureText));
+    }
+
+    void drawBtn(Canvas canvas, Btn btn) {
+        float f;
+        ArrayList<String> arrayListWrap;
+        int i;
+        int i2;
+        int i3;
+        boolean z = this.activeButton == btn.id && btn.id != 0;
+        RectF rectF = btn.r;
+        float fCenterX = rectF.centerX();
+        float fCenterY = rectF.centerY();
+        int i4 = btn.on ? -1 : -637534209;
+        switch (btn.style) {
+            case 0:
+                float f2 = 12.0f * this.dp;
+                this.paint.setStyle(Paint.Style.FILL);
+                Paint paint = this.paint;
+                if (btn.on) {
+                    i3 = 1429901280;
+                } else {
+                    i3 = z ? 872415231 : 352321535;
+                }
+                paint.setColor(i3);
+                canvas.drawRoundRect(rectF, f2, f2, this.paint);
+                if (btn.on) {
+                    this.paint.setStyle(Paint.Style.STROKE);
+                    this.paint.setStrokeWidth(1.5f * this.dp);
+                    this.paint.setColor(ACCENT);
+                    canvas.drawRoundRect(rectF, f2, f2, this.paint);
+                    this.paint.setStyle(Paint.Style.FILL);
+                }
+                this.icons.draw(canvas, btn.icon, fCenterX, (rectF.height() * 0.38f) + rectF.top, Math.min(11.0f * this.dp, rectF.height() * 0.2f), btn.on ? -1 : -859843329);
+                this.text.setTextAlign(Paint.Align.CENTER);
+                this.text.setFakeBoldText(btn.on);
+                fitText(btn.label, rectF.width() - (this.dp * 6.0f), 10.5f * this.dp);
+                this.text.setColor(btn.on ? -1 : -1275068417);
+                canvas.drawText(btn.label, fCenterX, rectF.bottom - (9.0f * this.dp), this.text);
+                this.text.setFakeBoldText(false);
+                break;
+            case 1:
+                float fMin = Math.min(rectF.width(), rectF.height()) / 2.0f;
+                this.paint.setStyle(Paint.Style.FILL);
+                Paint paint2 = this.paint;
+                if (z) {
+                    i2 = 1442840575;
+                } else if (btn.on) {
+                    i2 = 1429901280;
+                } else {
+                    i2 = this.uiHidden ? -1726998480 : 587202559;
+                }
+                paint2.setColor(i2);
+                canvas.drawCircle(fCenterX, fCenterY, fMin, this.paint);
+                this.icons.draw(canvas, btn.icon, fCenterX, fCenterY, 0.45f * fMin, i4);
+                break;
+            case 2:
+                float fHeight = rectF.height() / 2.0f;
+                this.paint.setStyle(Paint.Style.FILL);
+                Paint paint3 = this.paint;
+                if (z) {
+                    i = 1442840575;
+                } else {
+                    i = btn.on ? 1429901280 : 536870911;
+                }
+                paint3.setColor(i);
+                canvas.drawRoundRect(rectF, fHeight, fHeight, this.paint);
+                if (btn.label == null) {
+                    this.icons.draw(canvas, btn.icon, fCenterX, fCenterY, 0.24f * rectF.height(), i4);
+                } else if (btn.icon < 0) {
+                    this.text.setTextAlign(Paint.Align.CENTER);
+                    fitText(btn.label, rectF.width() - (10.0f * this.dp), 11.0f * this.dp);
+                    this.text.setColor(i4);
+                    canvas.drawText(btn.label, fCenterX, (this.text.getTextSize() * 0.35f) + fCenterY, this.text);
+                } else {
+                    float fHeight2 = rectF.height() * 0.22f;
+                    this.text.setTextAlign(Paint.Align.LEFT);
+                    fitText(btn.label, (rectF.width() - (fHeight2 * 2.0f)) - (22.0f * this.dp), 11.0f * this.dp);
+                    float fMeasureText = (fCenterX - ((this.text.measureText(btn.label) + ((fHeight2 * 2.0f) + (this.dp * 6.0f))) / 2.0f)) + fHeight2;
+                    this.icons.draw(canvas, btn.icon, fMeasureText, fCenterY, fHeight2, i4);
+                    this.text.setColor(i4);
+                    canvas.drawText(btn.label, fMeasureText + fHeight2 + (this.dp * 6.0f), (this.text.getTextSize() * 0.35f) + fCenterY, this.text);
+                }
+                break;
+            case 3:
+                this.text.setTextAlign(Paint.Align.CENTER);
+                this.text.setTextSize(8.5f * this.dp);
+                this.text.setColor(-2130706433);
+                if (btn.sub != null) {
+                    canvas.drawText(btn.sub, fCenterX, rectF.top + (15.0f * this.dp), this.text);
+                }
+                this.text.setFakeBoldText(true);
+                fitText(btn.label, rectF.width() - (this.dp * 4.0f), btn.sub == null ? 14.0f * this.dp : 13.0f * this.dp);
+                this.text.setColor(-1);
+                canvas.drawText(btn.label, fCenterX, btn.sub == null ? (5.0f * this.dp) + fCenterY : rectF.bottom - (14.0f * this.dp), this.text);
+                this.text.setFakeBoldText(false);
+                break;
+            case Body.P_LAVA /* 5 */:
+                float f3 = 10.0f * this.dp;
+                this.paint.setStyle(Paint.Style.FILL);
+                if (z || btn.on) {
+                    this.paint.setColor(z ? 872415231 : 1077579744);
+                    this.tmpRect.set(rectF.left + (this.dp * 2.0f), rectF.top, rectF.right - (this.dp * 2.0f), rectF.bottom);
+                    canvas.drawRoundRect(this.tmpRect, f3, f3, this.paint);
+                }
+                float fMin2 = Math.min(9.0f * this.dp, rectF.height() * 0.2f);
+                Icons icons = this.icons;
+                int i5 = btn.icon;
+                float fHeight3 = (rectF.height() * 0.38f) + rectF.top;
+                if (btn.on) {
+                    i4 = ACCENT;
+                }
+                icons.draw(canvas, i5, fCenterX, fHeight3, fMin2, i4);
+                this.text.setTextAlign(Paint.Align.CENTER);
+                fitText(btn.label, rectF.width() - (this.dp * 4.0f), 9.5f * this.dp);
+                this.text.setColor(btn.on ? -4202241 : -1711276033);
+                canvas.drawText(btn.label, fCenterX, rectF.bottom - (this.dp * 6.0f), this.text);
+                break;
+            case Body.P_TOXIC /* 6 */:
+                float f4 = 12.0f * this.dp;
+                float f5 = rectF.left + (10.0f * this.dp);
+                this.paint.setStyle(Paint.Style.FILL);
+                this.paint.setColor(285212671);
+                canvas.drawRoundRect(rectF, f4, f4, this.paint);
+                if (btn.icon != 0 || this.mode == 0) {
+                    this.icons.draw(canvas, btn.icon, f5 + (9.0f * this.dp), fCenterY, this.dp * 8.0f, -862990081);
+                    f = (26.0f * this.dp) + f5;
+                } else {
+                    f = f5;
+                }
+                this.text.setTextAlign(Paint.Align.LEFT);
+                float f6 = (rectF.right - (8.0f * this.dp)) - f;
+                this.text.setTextSize(11.5f * this.dp);
+                ArrayList<String> arrayListWrap2 = wrap(btn.label, f6);
+                if (arrayListWrap2.size() > 2) {
+                    this.text.setTextSize(10.0f * this.dp);
+                    arrayListWrap = wrap(btn.label, f6);
+                } else {
+                    arrayListWrap = arrayListWrap2;
+                }
+                float textSize = 1.25f * this.text.getTextSize();
+                float textSize2 = (this.text.getTextSize() * 0.35f) + (fCenterY - (((arrayListWrap.size() - 1) * textSize) / 2.0f));
+                this.text.setColor(-855638017);
+                for (int i6 = 0; i6 < arrayListWrap.size() && i6 < 3; i6++) {
+                    canvas.drawText(arrayListWrap.get(i6), f, (i6 * textSize) + textSize2, this.text);
+                }
+                break;
+            case Body.P_GAS /* 7 */:
+                this.text.setTextAlign(Paint.Align.CENTER);
+                this.text.setFakeBoldText(true);
+                fitText(btn.label, rectF.width() - (this.dp * 4.0f), 15.0f * this.dp);
+                this.text.setColor(this.paused ? 1728053247 : -1);
+                canvas.drawText(btn.label, fCenterX, (3.0f * this.dp) + fCenterY, this.text);
+                this.text.setFakeBoldText(false);
+                this.text.setTextSize(9.5f * this.dp);
+                this.text.setColor(-2130706433);
+                canvas.drawText(btn.sub, fCenterX, rectF.bottom - (this.dp * 6.0f), this.text);
+                break;
+            case Body.P_ICEGIANT /* 8 */:
+                drawChip(canvas, btn, z);
+                break;
+            case Body.P_COMET /* 9 */:
+                drawPowerCard(canvas, btn, z);
+                break;
+            case Body.P_BIO /* 10 */:
+                drawHead(canvas, btn);
+                break;
+            case 11:
+            case 12:
+            case 13:
+            case 14:
+            case 15:
+            case 16:
+            case ST_PANEL:
+                drawScreenBtn(canvas, btn, z);
+                break;
+            case 17:
+                drawResChip(canvas, btn);
+                break;
+        }
+    }
+
+    ArrayList<String> wrap(String str, float f) {
+        ArrayList<String> arrayList = new ArrayList<>();
+        String[] strArrSplit = str.split(" ");
+        StringBuilder sb = new StringBuilder();
+        for (String str2 : strArrSplit) {
+            String str3 = sb.length() == 0 ? str2 : ((Object) sb) + " " + str2;
+            if (sb.length() > 0 && this.text.measureText(str3) > f) {
+                arrayList.add(sb.toString());
+                sb.setLength(0);
+                sb.append(str2);
+            } else {
+                sb.setLength(0);
+                sb.append(str3);
+            }
+        }
+        if (sb.length() > 0) {
+            arrayList.add(sb.toString());
+        }
+        return arrayList;
+    }
+
+    void drawToasts(Canvas canvas) {
+        long jCurrentTimeMillis = System.currentTimeMillis();
+        for (int size = this.toastText.size() - 1; size >= 0; size--) {
+            if (jCurrentTimeMillis - this.toastTime.get(size).longValue() > 3800) {
+                this.toastText.remove(size);
+                this.toastTime.remove(size);
+            }
+        }
+        float width = getWidth();
+        float f = this.uiHidden ? 60.0f * this.dp : this.topBarH + (10.0f * this.dp);
+        this.text.setTextAlign(Paint.Align.CENTER);
+        int i = 0;
+        float f2 = f;
+        while (i < this.toastText.size()) {
+            String str = this.toastText.get(i);
+            long jLongValue = jCurrentTimeMillis - this.toastTime.get(i).longValue();
+            float fMax = jLongValue < 200 ? jLongValue / 200.0f : jLongValue > 3200 ? Math.max(0.0f, (3800 - jLongValue) / 600.0f) : 1.0f;
+            fitText(str, width - (64.0f * this.dp), 13.0f * this.dp);
+            float fMeasureText = this.text.measureText(str);
+            float f3 = 32.0f * this.dp;
+            this.tmpRect.set(((width / 2.0f) - (fMeasureText / 2.0f)) - (16.0f * this.dp), f2, (fMeasureText / 2.0f) + (width / 2.0f) + (16.0f * this.dp), f2 + f3);
+            this.paint.setStyle(Paint.Style.FILL);
+            this.paint.setColor((((int) (224.0f * fMax)) << U_GALAXY) | 1055283);
+            canvas.drawRoundRect(this.tmpRect, f3 / 2.0f, f3 / 2.0f, this.paint);
+            this.paint.setStyle(Paint.Style.STROKE);
+            this.paint.setStrokeWidth(1.0f * this.dp);
+            this.paint.setColor((((int) (112.0f * fMax)) << U_GALAXY) | 5944575);
+            canvas.drawRoundRect(this.tmpRect, f3 / 2.0f, f3 / 2.0f, this.paint);
+            this.paint.setStyle(Paint.Style.FILL);
+            this.text.setColor((((int) (fMax * 255.0f)) << U_GALAXY) | 16777215);
+            canvas.drawText(str, width / 2.0f, (f3 / 2.0f) + f2 + (this.text.getTextSize() * 0.35f), this.text);
+            i++;
+            f2 += (6.0f * this.dp) + f3;
+        }
+    }
+
+    void drawHelp(Canvas canvas) {
+        float f;
+        float width = getWidth();
+        float height = getHeight();
+        this.paint.setStyle(Paint.Style.FILL);
+        this.paint.setColor(-872415232);
+        canvas.drawRect(0.0f, 0.0f, width, height, this.paint);
+        float fMin = Math.min(width - (24.0f * this.dp), 460.0f * this.dp);
+        float f2 = (width - fMin) / 2.0f;
+        ArrayList arrayList = new ArrayList();
+        ArrayList arrayList2 = new ArrayList();
+        float f3 = (fMin - (40.0f * this.dp)) - (30.0f * this.dp);
+        this.text.setTextSize(12.0f * this.dp);
+        arrayList.add("How to play");
+        arrayList2.add(-1);
+        for (String str : new String[]{"Drag empty space to pan, pinch to zoom", "Double-tap empty space to re-centre", "Tap a body to select it and see its details", "Pick a power at the bottom; choose None to just watch", "Tap Galaxy (top) to travel to any of hundreds of star systems", "Menu (top) saves your game and returns to the title screen"}) {
+            Iterator<String> it = wrap(str, (30.0f * this.dp) + f3).iterator();
+            while (it.hasNext()) {
+                arrayList.add(it.next());
+                arrayList2.add(-2);
+            }
+        }
+        arrayList.add("Powers");
+        arrayList2.add(-1);
+        int i = 1;
+        while (true) {
+            int i2 = i;
+            if (i2 >= MODE_NAMES.length) {
+                break;
+            }
+            arrayList.add(MODE_NAMES[i2]);
+            arrayList2.add(Integer.valueOf(i2));
+            Iterator<String> it2 = wrap(MODE_HINTS[i2], f3).iterator();
+            while (it2.hasNext()) {
+                arrayList.add(it2.next());
+                arrayList2.add(-3);
+            }
+            i = i2 + 1;
+        }
+        float f4 = 17.0f * this.dp;
+        float f5 = 0.0f;
+        Iterator it3 = arrayList2.iterator();
+        while (true) {
+            f = f5;
+            if (!it3.hasNext()) {
+                break;
+            }
+            int iIntValue = ((Integer) it3.next()).intValue();
+            f5 = (iIntValue == -1 ? 30.0f * this.dp : iIntValue >= 0 ? 20.0f * this.dp : f4) + f;
+        }
+        float fMin2 = Math.min(1.0f, (height - (90.0f * this.dp)) / f);
+        float f6 = (f * fMin2) + (56.0f * this.dp);
+        float f7 = (height - f6) / 2.0f;
+        this.tmpRect.set(f2, f7, f2 + fMin, f7 + f6);
+        panel(canvas, this.tmpRect, 18.0f * this.dp, -267710430);
+        float f8 = f7 + (20.0f * this.dp);
+        this.text.setTextAlign(Paint.Align.LEFT);
+        int i3 = 0;
+        while (true) {
+            int i4 = i3;
+            if (i4 < arrayList.size()) {
+                int iIntValue2 = ((Integer) arrayList2.get(i4)).intValue();
+                if (iIntValue2 == -1) {
+                    float f9 = f8 + (22.0f * this.dp * fMin2);
+                    this.text.setFakeBoldText(true);
+                    this.text.setTextSize(15.0f * this.dp * fMin2);
+                    this.text.setColor(ACCENT);
+                    canvas.drawText((String) arrayList.get(i4), (20.0f * this.dp) + f2, f9, this.text);
+                    this.text.setFakeBoldText(false);
+                    f8 = f9 + (8.0f * this.dp * fMin2);
+                } else if (iIntValue2 >= 0) {
+                    float f10 = f8 + (20.0f * this.dp * fMin2);
+                    this.icons.draw(canvas, MODE_ICONS[iIntValue2], f2 + (29.0f * this.dp), f10 - ((4.0f * this.dp) * fMin2), 7.0f * this.dp * fMin2, -4205313);
+                    this.text.setFakeBoldText(true);
+                    this.text.setTextSize(12.5f * this.dp * fMin2);
+                    this.text.setColor(-1);
+                    canvas.drawText((String) arrayList.get(i4), (50.0f * this.dp) + f2, f10, this.text);
+                    this.text.setFakeBoldText(false);
+                    f8 = f10;
+                } else {
+                    float f11 = f8 + (f4 * fMin2);
+                    this.text.setTextSize(12.0f * this.dp * fMin2);
+                    this.text.setColor(-1275068417);
+                    canvas.drawText((String) arrayList.get(i4), ((iIntValue2 == -2 ? U_POWER_OFF : 50) * this.dp) + f2, f11, this.text);
+                    f8 = f11;
+                }
+                i3 = i4 + 1;
+            } else {
+                this.text.setTextAlign(Paint.Align.CENTER);
+                this.text.setTextSize(11.0f * this.dp);
+                this.text.setColor(-2130706433);
+                canvas.drawText("Tap anywhere to close", width / 2.0f, (f7 + f6) - (14.0f * this.dp), this.text);
+                return;
+            }
+        }
+    }
+
+    static final class Shock {
+        float seconds = 6f; // galaxy game: how long it takes to spread, in real seconds
+        double R;
+        float age;
+        int color;
+        double maxR;
+        boolean sterilize;
+        double strength;
+        double x;
+        double y;
+
+        private Shock() {
+        }
+    }
+
+    static final class Remnant {
+        double R, target; // the cloud billows out from a small knot to its full size
+        float age;
+        float[] ang;
+        int[] col;
+        float[] dist;
+        float life;
+        float[] rad;
+        double x;
+        double y;
+
+        private Remnant() {
+        }
+    }
+
+    // ---- great solar storms: a front of hot wind rolls out from the star across the whole system, then a gale streams after it.
+    //      Everything in its path is pushed outward: worlds and their moons alike by a little (so moons stay with their worlds),
+    //      craft more, rubble and comets a lot. Timed in real seconds, so it plays out the same at any game speed ----
+    static final class Storm {
+        Body star;
+        double reach, power;
+        float age, life;
+        int color;
+    }
+    final ArrayList<Storm> storms = new ArrayList<>();
+
+    void addStorm(Body star, double reach, double power, float seconds, int color) {
+        Storm s = new Storm();
+        s.star = star;
+        s.reach = reach;
+        s.power = power;
+        s.life = seconds;
+        s.color = color;
+        storms.add(s);
+    }
+
+    /** how far the front has got */
+    static double stormFront(Storm s) {
+        return s.reach * Math.pow(Math.min(1.0, s.age / (0.45 * s.life)), 0.75);
+    }
+
+    /** the gale's strength now: a sharp rise as the front passes, then a long fade */
+    static double stormGust(Storm s) {
+        float f = s.age / s.life;
+        return f < 0.06f ? f / 0.06f : Math.max(0, 1 - (f - 0.06f) / 0.94f);
+    }
+
+    /** 0..1: how hard the storm blows at a point (for craft and shuttles) */
+    double stormAt(double x, double y) {
+        double best = 0;
+        for (Storm s : storms) {
+            if (s.star == null || !s.star.alive) continue;
+            double d = Math.hypot(x - s.star.x, y - s.star.y);
+            if (d > stormFront(s)) continue;
+            best = Math.max(best, stormGust(s) * s.power * (0.4 + 0.6 * Math.max(0, 1 - d / s.reach)));
+        }
+        return best;
+    }
+
+    void updateStorms() {
+        if (this.paused) return;
+        // at 1x the storm lasts as long as its alarm music (about 100 s); faster game speeds hurry it along, up to 4x
+        float rate = (float) Math.max(1.0d, Math.min(4.0d, speed()));
+        float dt = 0.016666668f * rate;
+        for (int i = storms.size() - 1; i >= 0; i--) {
+            Storm s = storms.get(i);
+            s.age += dt;
+            if (s.age >= s.life || s.star == null || !s.star.alive) {
+                storms.remove(i);
+                continue;
+            }
+            double R = stormFront(s), gust = stormGust(s) * s.power;
+            double frames = s.life * 60 * 0.5 / rate; // the push over the storm adds up to about this many frames at full strength
+            for (Body b : this.bodies) {
+                if (b == s.star || b.star || b.blackHole || b.eater != null) continue;
+                double dx = b.x - s.star.x, dy = b.y - s.star.y, d = Math.hypot(dx, dy);
+                if (d > R || d < 1e-6) continue;
+                // the share of the local orbital speed this body can lose or gain over a whole storm
+                double share = (b.debris || b.ptype == 9) ? 0.3 : b.craft != 0 ? 0.02 : 0.012;
+                double vc = Math.sqrt(G * s.star.m / d);
+                double front = Math.max(0, 1 - Math.abs(R - d) / (0.08 * s.reach)); // the front itself hits hardest
+                double kick = share * vc * gust * (1 + 2 * front) / frames * Math.max(0.3, 1 - d / s.reach);
+                b.vx += dx / d * kick;
+                b.vy += dy / d * kick;
+            }
+        }
+    }
+
+    /** the wind: streaks streaming out from the star behind the front, and a faint wash over the whole view */
+    void drawStormsBack(Canvas canvas) {
+        for (Storm s : storms) {
+            if (s.star == null || !s.star.alive) continue;
+            double R = stormFront(s);
+            float gust = (float) Math.min(1, stormGust(s) * s.power);
+            float cx = wx(s.star.x), cy = wy(s.star.y), Rs = (float) (R * this.zoom);
+            int col = s.color & 0xFFFFFF;
+            this.paint.setStyle(Paint.Style.FILL);
+            this.paint.setColor(((int) (22 * gust) << 24) | col);
+            canvas.drawRect(0, 0, getWidth(), getHeight(), this.paint);
+            // streaks: each flies outward and comes round again from the star, so the gale keeps coming
+            this.paint.setStyle(Paint.Style.STROKE);
+            this.paint.setStrokeCap(Paint.Cap.ROUND);
+            java.util.Random rnd = new java.util.Random(s.star.seed);
+            int n = 320;
+            for (int i = 0; i < n; i++) {
+                double ang = rnd.nextDouble() * Math.PI * 2, ph = rnd.nextDouble(), sp = 0.18 + 0.22 * rnd.nextDouble();
+                double fr = (ph + s.age * sp) % 1.0;
+                double r = fr * s.reach;
+                if (r > R) continue;
+                double len = s.reach * (0.05 + 0.09 * rnd.nextDouble()) * (0.6 + 0.4 * gust);
+                double r0 = Math.max(0, r - len);
+                float ca = (float) Math.cos(ang + 0.15 * fr), sa = (float) Math.sin(ang + 0.15 * fr);
+                float x1 = cx + ca * (float) (r * this.zoom), y1 = cy + sa * (float) (r * this.zoom);
+                float x0 = cx + ca * (float) (r0 * this.zoom), y0 = cy + sa * (float) (r0 * this.zoom);
+                if (Math.max(x0, x1) < -20 || Math.min(x0, x1) > getWidth() + 20 || Math.max(y0, y1) < -20 || Math.min(y0, y1) > getHeight() + 20) continue;
+                float fade = (float) (1 - fr * 0.6);
+                this.paint.setStrokeWidth(this.dp * (0.8f + 1.1f * (float) rnd.nextDouble()));
+                this.paint.setShader(new LinearGradient(x0, y0, x1, y1, col, ((int) (215 * gust * fade) << 24) | (i % 3 == 0 ? 0xFFF0D0 : col), Shader.TileMode.CLAMP));
+                canvas.drawLine(x0, y0, x1, y1, this.paint);
+                this.paint.setShader(null);
+            }
+            this.paint.setStrokeCap(Paint.Cap.BUTT);
+            // the front: a broad bright band
+            if (Rs > 2 && s.age < 0.6f * s.life) {
+                float fa = 1 - s.age / (0.6f * s.life);
+                float band = Math.max(10 * this.dp, 0.06f * Rs);
+                float in = Math.max(0, (Rs - band) / Rs);
+                this.paint.setStyle(Paint.Style.FILL);
+                this.paint.setShader(new RadialGradient(cx, cy, Rs + band * 0.3f, new int[]{0, 0, ((int) (90 * fa) << 24) | col, ((int) (170 * fa) << 24) | 0xFFFFFF, 0},
+                        new float[]{0, in * Rs / (Rs + band * 0.3f), (Rs - band * 0.3f) / (Rs + band * 0.3f), Rs / (Rs + band * 0.3f), 1}, Shader.TileMode.CLAMP));
+                canvas.drawCircle(cx, cy, Rs + band * 0.3f, this.paint);
+                this.paint.setShader(null);
+            }
+        }
+    }
+
+    /** worlds in the wind light up: a glowing bow on the side facing the star, where their magnetic fields meet it */
+    void drawStormsFront(Canvas canvas) {
+        for (Storm s : storms) {
+            if (s.star == null || !s.star.alive) continue;
+            double R = stormFront(s);
+            float gust = (float) Math.min(1, stormGust(s) * s.power);
+            this.paint.setStyle(Paint.Style.STROKE);
+            this.paint.setStrokeCap(Paint.Cap.ROUND);
+            for (Body b : this.bodies) {
+                if (b.star || b.debris || b.craft != 0 || b.ptype == 9) continue;
+                double dx = b.x - s.star.x, dy = b.y - s.star.y, d = Math.hypot(dx, dy);
+                if (d > R || d < 1e-6) continue;
+                float sr = screenRadius(b), bx = wx(b.x), by = wy(b.y);
+                if (bx < -50 || by < -50 || bx > getWidth() + 50 || by > getHeight() + 50) continue;
+                float rr = sr * (b.moon ? 1.5f : 1.9f) + 3 * this.dp;
+                float deg = (float) Math.toDegrees(Math.atan2(-dy, -dx));
+                float flick = 0.75f + 0.25f * (float) Math.sin(s.age * 9 + b.seed % 17);
+                this.tmpRect.set(bx - rr, by - rr, bx + rr, by + rr);
+                this.paint.setStrokeWidth(Math.max(1.5f * this.dp, 0.18f * sr));
+                this.paint.setColor(((int) (70 * gust * flick) << 24) | 0x7FE3FF);
+                canvas.drawArc(this.tmpRect, deg - 55, 110, false, this.paint);
+                this.paint.setStrokeWidth(Math.max(1f, 0.06f * sr));
+                this.paint.setColor(((int) (170 * gust * flick) << 24) | 0xC8F4FF);
+                canvas.drawArc(this.tmpRect, deg - 45, 90, false, this.paint);
+            }
+            this.paint.setStrokeCap(Paint.Cap.BUTT);
+        }
+    }
+
+    Shock lastShock() {
+        return this.shocks.get(this.shocks.size() - 1);
+    }
+
+    void addShock(double d, double d2, double d3, double d4, int i, boolean z) {
+        Shock shock = new Shock();
+        shock.x = d;
+        shock.y = d2;
+        shock.maxR = d3;
+        shock.strength = d4;
+        shock.color = i;
+        shock.sterilize = z;
+        this.shocks.add(shock);
+    }
+
+    void updateShocks() {
+        if (!this.paused) {
+            double dMin = Math.min(G, speed()) * (isAiming() ? AIM_SLOWMO : G);
+            for (int size = this.shocks.size() - 1; size >= 0; size--) {
+                Shock shock = this.shocks.get(size);
+                double d = shock.R;
+                shock.R = Math.min(shock.maxR, shock.R + (civActive() ? shock.maxR / (60.0d * shock.seconds) : (shock.maxR / 150.0d) * Math.max(0.15d, dMin)));
+                shock.age += 1.0f;
+                for (Body body : this.bodies) {
+                    if (!body.blackHole) {
+                        double d2 = body.x - shock.x;
+                        double d3 = body.y - shock.y;
+                        double dHypot = Math.hypot(d2, d3);
+                        if (dHypot > d && dHypot <= shock.R && dHypot >= 1.0E-6d) {
+                            double d4 = (shock.strength * (G - (dHypot / shock.maxR))) / (G + (body.m / 3000.0d));
+                            body.vx = ((d2 / dHypot) * d4) + body.vx;
+                            body.vy += (d3 / dHypot) * d4;
+                            if (shock.sterilize && !body.star && (body.ptype == 10 || body.ptype == 3)) {
+                                if (dHypot < shock.maxR * 0.7d) {
+                                    body.ptype = 1;
+                                    body.color = planetColor(1);
+                                    body.look = null;
+                                    toast("Life on " + body.name + " was wiped out by the blast");
+                                    addFx(body.x, body.y, (body.r * 4.0d) + WIND_A, -28592, 0.8f, true);
+                                }
+                            }
+                        }
+                    }
+                }
+                if (shock.R >= shock.maxR) {
+                    this.shocks.remove(size);
+                }
+            }
+            for (int size2 = this.remnants.size() - 1; size2 >= 0; size2--) {
+                Remnant remnant = this.remnants.get(size2);
+                remnant.age += 0.016666668f;
+                remnant.R = remnant.R < remnant.target ? remnant.R + (remnant.target - remnant.R) * 0.035d : remnant.R * 1.0006d;
+                if (remnant.age > remnant.life) {
+                    this.remnants.remove(size2);
+                }
+            }
+            for (Body body2 : this.bodies) {
+                if (body2.flare > 0.0f) {
+                    body2.flare = body2.flare < 0.01f ? 0.0f : body2.flare * (civActive() ? body2.flareFade : 0.985f);
+                }
+            }
+        }
+    }
+
+    static final int REM_CC = 0, REM_IA = 1, REM_MERGE = 2, REM_KILO = 3;
+    static final int[][] REM_PAL = {
+            {0xFFFF4060, 0xFF40C0B0, 0xFFFFA040, 0xFF6080FF, 0xFFC060FF}, // core collapse: hydrogen red, oxygen teal, sulphur, iron blue
+            {0xFF7FB0FF, 0xFFB0D0FF, 0xFFFFE0A0, 0xFF80A0FF},             // Type Ia: hot blue-white shell
+            {0xFFFF5A3A, 0xFFFF9A4A, 0xFFFFC27A, 0xFFE0607A},             // luminous red nova: cool red dusty outflow
+            {0xFFFFD27A, 0xFFB57BFF, 0xFFFF9A5A, 0xFF8A7BFF}};            // kilonova: gold and violet
+
+    void addRemnant(double d, double d2, double d3, boolean z) {
+        addRemnant(d, d2, d3, z ? REM_IA : REM_CC);
+    }
+
+    void addRemnant(double d, double d2, double d3, int kind) {
+        Remnant remnant = new Remnant();
+        remnant.x = d;
+        remnant.y = d2;
+        remnant.target = d3;
+        remnant.R = d3 * 0.12;
+        remnant.life = kind >= REM_MERGE ? 60.0f : 45.0f;
+        remnant.ang = new float[9];
+        remnant.dist = new float[9];
+        remnant.rad = new float[9];
+        remnant.col = new int[9];
+        int[] iArr = REM_PAL[kind];
+        for (int i = 0; i < 9; i++) {
+            remnant.ang[i] = this.rnd.nextFloat() * 6.283f;
+            remnant.dist[i] = (this.rnd.nextFloat() * 0.6f) + 0.25f;
+            remnant.rad[i] = (this.rnd.nextFloat() * 0.35f) + 0.25f;
+            remnant.col[i] = iArr[this.rnd.nextInt(iArr.length)];
+        }
+        this.remnants.add(remnant);
+    }
+
+    // ---- moons from impact discs: after a giant glancing impact, a ring of debris circles the world and gathers into a moon ----
+    static final class MoonDisc {
+        Body planet;
+        double a, mass;
+        int dir, color;
+        long seed;
+        float age, life = 6.0f;
+    }
+
+    final ArrayList<MoonDisc> moonDiscs = new ArrayList<>();
+
+    int moonsOf(Body p) {
+        int n = 0;
+        for (Body b : this.bodies) if (b.alive && b.moon && dominantAttractor(b.x, b.y, b) == p) n++;
+        return n;
+    }
+
+    void startMoonDisc(Body p, double total, int dir, int col) {
+        for (MoonDisc md : this.moonDiscs) if (md.planet == p) return;
+        if (moonsOf(p) >= 3) return;
+        double a = p.r * (3.0d + this.rnd.nextDouble() * 1.5d);
+        Body host = dominantAttractor(p.x, p.y, p);
+        if (host != null && host.m > p.m) {
+            double hill = Math.hypot(p.x - host.x, p.y - host.y) * Math.cbrt(p.m / (3.0d * host.m));
+            if (a > 0.35d * hill) return; // too close to its star: the debris can't stay bound, it falls back
+        }
+        MoonDisc md = new MoonDisc();
+        md.planet = p;
+        md.a = a;
+        md.mass = total * (0.01d + this.rnd.nextDouble() * 0.025d);
+        md.dir = dir;
+        md.color = col;
+        md.seed = this.rnd.nextLong();
+        this.moonDiscs.add(md);
+        toast("The impact threw a disc of debris around " + p.name + " · it may gather into a moon");
+    }
+
+    void updateMoonDiscs() {
+        if (this.paused || this.moonDiscs.isEmpty()) return;
+        for (int i = this.moonDiscs.size() - 1; i >= 0; i--) {
+            MoonDisc md = this.moonDiscs.get(i);
+            Body p = md.planet;
+            if (!p.alive || !this.bodies.contains(p)) { this.moonDiscs.remove(i); continue; }
+            md.age += 0.016666668f;
+            if (md.age < md.life) continue;
+            this.moonDiscs.remove(i);
+            if (this.bodies.size() + this.pending.size() >= MAX_BODIES) continue;
+            int n = moonsOf(p);
+            String[] rom = {"I", "II", "III", "IV", "V"};
+            p.m -= md.mass;
+            p.updateRadius();
+            String nm = p.name + " " + rom[Math.min(n, 4)];
+            for (int k = 0; k < rom.length; k++) { // the first numeral no moon here already has
+                boolean used = false;
+                for (Body b : this.bodies) if (b.alive && b.name.equals(p.name + " " + rom[k])) used = true;
+                if (!used) { nm = p.name + " " + rom[k]; break; }
+            }
+            Body moon = orbiter(p, nm, Math.max(md.a, p.r * 2.6d), md.mass, vary(lighten(0xFF9A8E80)), md.dir < 0).type(0);
+            moon.moon = true;
+            moon.seed = md.seed;
+            Materials.inherit(moon, p); // gathered from the planet's own debris
+            moon.color = planetColor(0);
+            addFx(moon.x, moon.y, moon.r * 6.0d + 2.0d, 0xFFFFC890, 0.8f, true);
+            toast("A new moon, " + moon.name + ", gathered from the debris around " + p.name);
+        }
+    }
+
+    void drawMoonDiscs(Canvas canvas) {
+        if (this.moonDiscs.isEmpty()) return;
+        this.paint.setStyle(Paint.Style.FILL);
+        for (MoonDisc md : this.moonDiscs) {
+            Body p = md.planet;
+            float cx = wx(p.x), cy = wy(p.y);
+            float t = Math.min(1.0f, md.age / md.life);
+            float spread = t < 0.2f ? t / 0.2f : 1.0f;              // flung out from the surface...
+            float gather = t < 0.45f ? 0.0f : (t - 0.45f) / 0.55f;  // ...then pulled together into one clump
+            gather = gather * gather * (3 - 2 * gather);
+            float pr = screenRadius(p);
+            float ar = (float) Math.max(md.a * this.zoom, pr * 2.2f);
+            float om = md.dir * (1.6f + 1.2f * t);                    // radians per second, faster as it gathers
+            float clump = md.age * om * 0.85f;
+            // a faint glowing ring of hot dust
+            float ringA = (1 - gather) * Math.min(1, spread * 2);
+            if (ringA > 0.02f) {
+                float rr = pr + (ar - pr) * spread;
+                this.paint.setShader(new RadialGradient(cx, cy, rr * 1.35f, new int[]{0, 0, ((int) (70 * ringA) << 24) | 0xFFB070, ((int) (26 * ringA) << 24) | 0xC08060, 0},
+                        new float[]{0, Math.max(0, pr / (rr * 1.35f)), 0.74f, 0.86f, 1}, Shader.TileMode.CLAMP));
+                canvas.drawCircle(cx, cy, rr * 1.35f, this.paint);
+                this.paint.setShader(null);
+            }
+            java.util.Random r = new java.util.Random(md.seed);
+            for (int k = 0; k < 70; k++) {
+                float base = r.nextFloat() * 6.283f, rad = 0.75f + r.nextFloat() * 0.5f, sz = 0.5f + r.nextFloat();
+                float ang = base + md.age * om * (1.25f / (float) Math.pow(rad, 1.5));
+                float d = (float) Math.IEEEremainder(clump - ang, 6.283185307179586);
+                ang += d * gather;
+                float rk = (pr + (ar * rad - pr) * spread) * (1 - gather) + ar * gather;
+                rk *= 1 + (float) Math.sin(base * 3 + md.age) * 0.03f * (1 - gather);
+                float x = cx + (float) Math.cos(ang) * rk, y = cy + (float) Math.sin(ang) * rk;
+                int hot = t < 0.5f ? 0xFFFFC080 : 0xFFC0A080;
+                this.paint.setColor(((int) (200 * Math.min(1, spread * 1.5f)) << 24) | (hot & 0xFFFFFF));
+                canvas.drawCircle(x, y, Math.max(0.8f, sz * this.dp * (1 + gather)), this.paint);
+            }
+        }
+    }
+
+    final Matrix remM = new Matrix();
+
+    void drawRemnants(Canvas canvas) {
+        if (this.remnants.isEmpty()) return;
+        this.paint.setStyle(Paint.Style.FILL);
+        for (Remnant remnant : this.remnants) {
+            float fade = Math.min(1.0f, remnant.age * 2.0f) * Math.max(0.0f, 1.0f - (remnant.age / remnant.life));
+            float cx = wx(remnant.x), cy = wy(remnant.y);
+            float f = (float) (remnant.R * this.zoom);
+            if (f < 2.0f || cx + 2 * f < 0 || cy + 2 * f < 0 || cx - 2 * f > getWidth() || cy - 2 * f > getHeight()) continue;
+            int c0 = remnant.col[0] & 0xFFFFFF;
+            // the shell: a faint glowing bubble, brightest just inside its edge
+            float sr = f * 1.04f;
+            this.paint.setShader(new RadialGradient(cx, cy, sr, new int[]{0, ((int) (16 * fade) << 24) | c0, ((int) (72 * fade) << 24) | c0, 0},
+                    new float[]{0.0f, 0.6f, 0.93f, 1.0f}, Shader.TileMode.CLAMP));
+            canvas.drawCircle(cx, cy, sr, this.paint);
+            // clouds of glowing gas drifting inside it
+            for (int k = 0; k < remnant.ang.length; k++) {
+                float a = remnant.ang[k] + remnant.age * 0.01f;
+                float bx = cx + (float) Math.cos(a) * remnant.dist[k] * f, by = cy + (float) Math.sin(a) * remnant.dist[k] * f;
+                float br = remnant.rad[k] * f;
+                int al = (int) (80.0f * fade), col = remnant.col[k] & 0xFFFFFF;
+                this.paint.setShader(new RadialGradient(bx, by, br, new int[]{(al << 24) | col, ((al / 3) << 24) | col, 0}, new float[]{0.0f, 0.5f, 1.0f}, Shader.TileMode.CLAMP));
+                canvas.drawCircle(bx, by, br, this.paint);
+            }
+            // wispy filaments along the shock edge, tapering away at both ends
+            this.paint.setStyle(Paint.Style.STROKE);
+            this.paint.setStrokeCap(Paint.Cap.ROUND);
+            for (int k = 0; k < remnant.ang.length; k++) {
+                for (int w = 0; w < 2; w++) {
+                    float rr = f * (0.9f + 0.1f * ((k * 7 + w * 3) % 5) / 4f);
+                    float start = (float) Math.toDegrees(remnant.ang[k]) + w * 23f;
+                    float sweep = (remnant.rad[k] * 70.0f) + 30.0f - w * 12f;
+                    int col = remnant.col[(k + w) % remnant.col.length] & 0xFFFFFF, al = (int) ((w == 0 ? 120 : 70) * fade);
+                    float q = sweep / 360f;
+                    SweepGradient sg = new SweepGradient(cx, cy, new int[]{col, (al << 24) | col, col, col}, new float[]{0, q * 0.5f, q, 1});
+                    remM.setRotate(start, cx, cy);
+                    sg.setLocalMatrix(remM);
+                    this.paint.setShader(sg);
+                    this.paint.setStrokeWidth(Math.max(1.0f, (w == 0 ? 0.018f : 0.01f) * f));
+                    this.tmpRect.set(cx - rr, cy - rr, cx + rr, cy + rr);
+                    canvas.drawArc(this.tmpRect, start, sweep, false, this.paint);
+                }
+            }
+            this.paint.setShader(null);
+            this.paint.setStrokeCap(Paint.Cap.BUTT);
+            this.paint.setStyle(Paint.Style.FILL);
+        }
+    }
+
+    void drawShocks(Canvas canvas) {
+        for (Shock shock : this.shocks) {
+            float fWx = wx(shock.x);
+            float fWy = wy(shock.y);
+            float f = (float) (shock.R * this.zoom);
+            if (f >= 1.0f) {
+                int i = (int) ((1.0f - ((float) (shock.R / shock.maxR))) * 200.0f);
+                this.paint.setStyle(Paint.Style.FILL);
+                float fMax = Math.max(0.0f, (f - Math.max(6.0f * this.dp, 0.12f * f)) / f);
+                this.paint.setShader(new RadialGradient(fWx, fWy, f, new int[]{0, 0, (shock.color & 16777215) | ((i / 2) << U_GALAXY), (i << U_GALAXY) | 16777215, 0}, new float[]{0.0f, fMax, fMax + ((1.0f - fMax) * 0.6f), 0.97f, 1.0f}, Shader.TileMode.CLAMP));
+                canvas.drawCircle(fWx, fWy, f, this.paint);
+                this.paint.setShader(null);
+            }
+        }
+    }
+
+    void supernova(Body body) {
+        String str;
+        if (!body.blackHole) {
+            if (body.stype != 2) {
+                String str2 = body.name;
+                double d = body.m;
+                double dMax = Math.max(SYS_SCALE, 600.0d * Math.sqrt(d / 20000.0d));
+                double dSqrt = 2.0d + (6.0d * Math.sqrt(d / 20000.0d));
+                boolean z = body.stype == 1;
+                supernovaBlast(body, dMax, dSqrt, z);
+                if (z) {
+                    int iIndexOf = this.bodies.indexOf(body);
+                    if (iIndexOf >= 0) {
+                        removeBody(iIndexOf);
+                    }
+                    if (this.selected == body) {
+                        this.selected = null;
+                    }
+                    toast("Type Ia SUPERNOVA! " + str2 + " was blown completely apart.");
+                    return;
+                }
+                if (d >= 40000.0d) {
+                    body.m = 0.5d * d;
+                    body.stype = 3;
+                    str = "a black hole";
+                } else if (d >= 8000.0d) {
+                    body.m = 0.3d * d;
+                    body.stype = 2;
+                    str = "a spinning neutron star";
+                } else {
+                    body.m = 0.5d * d;
+                    body.stype = 1;
+                    str = "a white dwarf";
+                }
+                body.updateRadius();
+                body.event = null;
+                body.look = null;
+                body.flare = 1.0f;
+                toast("SUPERNOVA! " + str2 + " exploded and left " + str + ".");
+                return;
+            }
+            toast(body.name + " is already a supernova remnant. Try Nova for an X-ray burst.");
+            return;
+        }
+        toast("A black hole can't explode — it already collapsed.");
+    }
+
+    void supernovaBlast(Body body, double d, double d2, boolean z) {
+        int i;
+        int i2 = 0;
+        while (i2 < 5) {
+            if (i2 == 0) {
+                i = -1;
+            } else if (i2 == 1) {
+                i = -6305537;
+            } else if (i2 == 2) {
+                i = -28592;
+            } else {
+                i = i2 == 3 ? -49056 : -4161281;
+            }
+            spray(body.x, body.y, body.vx, body.vy, Math.cos(((double) i2) * 1.26d), Math.sin(((double) i2) * 1.26d), 4.0d, 22.0d, 110, i, 4.5d);
+            i2++;
+        }
+        addShock(body.x, body.y, d, d2, z ? -6305537 : -20368, true);
+        if (civActive()) lastShock().seconds = 16f; // the galaxy game: a blast that takes its time crossing the system
+        addRemnant(body.x, body.y, d * 0.35d, z);
+        float slow = civActive() ? 3.5f : 1f;
+        addFx(body.x, body.y, 30.0d + (body.r * 10.0d), -1, 1.6f * slow, true);
+        addFx(body.x, body.y, d * 0.6d, -8016, 1.8f * slow, true);
+    }
+
+    void nova(Body body) {
+        String str;
+        double d;
+        double d2;
+        if (!body.blackHole) {
+            if (body.stype == 1) {
+                str = "Classical nova! " + body.name + " flared to 100,000× its brightness";
+                d = 260.0d;
+                d2 = 1.6d;
+            } else if (body.stype == 2) {
+                str = "X-ray burst on " + body.name + "!";
+                d = 200.0d;
+                d2 = 1.2d;
+            } else {
+                str = "Superflare! " + body.name + " threw off a shell of hot gas";
+                d = 160.0d + (body.r * 4.0d);
+                d2 = G;
+            }
+            body.flare = 1.0f;
+            body.m *= 0.985d;
+            body.updateRadius();
+            body.event = null;
+            addShock(body.x, body.y, d, d2, -12160, false);
+            if (civActive()) {
+                lastShock().seconds = 9f;
+                body.flareFade = 0.997f;
+            }
+            int i = body.stype == 2 ? (body.magnetar ? 0xFFC69CFF : -6231809) : body.color | (-16777216);
+            int i2 = 0;
+            while (i2 < 3) {
+                spray(body.x, body.y, body.vx, body.vy, Math.cos(((double) i2) * 2.1d), Math.sin(((double) i2) * 2.1d), WIND_A, 12.0d, 70, i2 == 1 ? -1 : i, 3.5d);
+                i2++;
+            }
+            float slow = civActive() ? 3f : 1f;
+            addFx(body.x, body.y, (body.r * 6.0d) + 10.0d, -1, 1.0f * slow, true);
+            addFx(body.x, body.y, d * 0.5d, -8032, 1.5f * slow, false);
+            toast(str);
+            return;
+        }
+        toast("Black holes don't flare — try Solar Wind on a star instead.");
+    }
+
+    Body starNear(float f, float f2) {
+        Body body = null;
+        double d = 1.0E18d;
+        for (Body body2 : this.bodies) {
+            if (body2.star && !body2.blackHole) {
+                double dHypot = Math.hypot(wx(body2.x) - f, wy(body2.y) - f2) - ((double) screenRadius(body2));
+                if (dHypot >= d) {
+                    dHypot = d;
+                    body2 = body;
+                }
+                d = dHypot;
+                body = body2;
+            }
+        }
+        return body;
+    }
+
+    void emitWind() {
+        if (!this.paused) {
+            Iterator<Body> it = this.bodies.iterator();
+            while (it.hasNext()) {
+                Body next = it.next();
+                if (next.star && !next.blackHole) {
+                    boolean z = next == this.windStar;
+                    if (z || (this.frame + ((int) (next.seed & 3))) % 3 == 0) {
+                        if (z || (this.ambientWind && this.pCount <= 1500)) {
+                            int i = z ? 14 : 1;
+                            double dSqrt = (45.0d * Math.sqrt(Math.max(0.3d, next.m / 20000.0d))) + 15.0d;
+                            int iLighten = next.stype == 2 ? 10545407 : lighten(next.color) & 16777215;
+                            int i2 = 0;
+                            while (true) {
+                                int i3 = i2;
+                                if (i3 < i) {
+                                    double dNextDouble = this.rnd.nextDouble() * 3.141592653589793d * 2.0d;
+                                    double dNextDouble2 = dSqrt * (z ? 1.6d + this.rnd.nextDouble() : 0.8d + (this.rnd.nextDouble() * 0.5d));
+                                    double d = 1.05d * next.r;
+                                    addParticle(next.x + (Math.cos(dNextDouble) * d), (d * Math.sin(dNextDouble)) + next.y, next.vx + (Math.cos(dNextDouble) * dNextDouble2), (Math.sin(dNextDouble) * dNextDouble2) + next.vy, z ? (this.rnd.nextFloat() * 0.6f) + 0.9f : (this.rnd.nextFloat() * 0.5f) + 0.7f, ((z ? 176 : 80) << U_GALAXY) | iLighten);
+                                    i2 = i3 + 1;
+                                } else { break; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    double windAccel(Body body, double d, double d2) {
+        return (((WIND_A * (body.m / 20000.0d)) * 10000.0d) / d2) / (G + (ROT_YEARS * d));
+    }
+
+    int categoryOf(int i) {
+        for (int i2 = 0; i2 < CATEGORIES.length; i2++) {
+            for (int i3 : CATEGORIES[i2]) {
+                if (i3 == i) {
+                    return i2;
+                }
+            }
+        }
+        return 0;
+    }
+
+    void setMode(int i) {
+        if (i != this.mode) {
+            this.mode = i;
+            cancelAim();
+            this.wellActive = false;
+            this.windStar = null;
+            toast(MODE_NAMES[i] + ": " + MODE_HINTS[i]);
+        }
+        if (i != 0) {
+            this.recent.remove(Integer.valueOf(i));
+            this.recent.add(0, Integer.valueOf(i));
+            while (this.recent.size() > 8) {
+                this.recent.remove(this.recent.size() - 1);
+            }
+        }
+    }
+
+    void powerRow(float f, float f2, float f3, float f4) {
+        int i;
+        float f5 = 6.0f * this.dp;
+        float f6 = f4 - f2;
+        float f7 = 62.0f * this.dp;
+        btn(U_MENU, 0, U_GEN_DONE, "Powers", this.menuOpen, f, f2, f + f7, f4);
+        float f8 = f + f7 + f5;
+        float f9 = 54.0f * this.dp;
+        int iMax = (int) Math.max(0.0d, Math.floor(((((f3 - f8) - Math.max(150.0f * this.dp, Math.min(230.0f * this.dp, (f3 - f8) * 0.5f))) - f5) + f5) / (f9 + f5)));
+        int i2 = 0;
+        Iterator<Integer> it = this.recent.iterator();
+        while (true) {
+            i = i2;
+            if (!it.hasNext()) {
+                break;
+            } else {
+                i2 = it.next().intValue() != this.mode ? i + 1 : i;
+            }
+        }
+        int iMin = Math.min(iMax, i);
+        float f10 = iMin == 0 ? f3 - f8 : (f3 - f8) - (iMin * (f9 + f5));
+        btn(U_CHIP, 8, MODE_ICONS[this.mode], MODE_NAMES[this.mode], true, f8, f2, f8 + f10, f4).sub = CATEGORY_NAMES[categoryOf(this.mode)][0];
+        if (this.mode != 0) {
+            btn(U_POWER_OFF, 1, U_GAL_BACK, null, false, ((f8 + f10) - (0.62f * f6)) - (4.0f * this.dp), f2 + (0.19f * f6), (f8 + f10) - (4.0f * this.dp), f2 + (0.81f * f6));
+        }
+        float f11 = f8 + f10 + f5;
+        Iterator<Integer> it2 = this.recent.iterator();
+        int i3 = iMin;
+        while (it2.hasNext()) {
+            int iIntValue = it2.next().intValue();
+            if (i3 != 0) {
+                if (iIntValue != this.mode) {
+                    btn(iIntValue + U_POWER, 0, MODE_ICONS[iIntValue], MODE_NAMES[iIntValue], false, f11, f2, f11 + f9, f4);
+                    f11 += f9 + f5;
+                    i3--;
+                }
+            } else {
+                return;
+            }
+        }
+    }
+
+    void buildMenu() {
+        this.menuFirst = this.uiN;
+        float width = getWidth();
+        float height = getHeight();
+        btn(U_MENU_BG, 4, 0, null, false, 0.0f, 0.0f, width, height);
+        float fMin = Math.min(width - (16.0f * this.dp), 860.0f * this.dp);
+        this.menuSheet.set((width - fMin) / 2.0f, Math.max(16.0f * this.dp, 0.08f * height), (fMin + width) / 2.0f, height - (8.0f * this.dp));
+        btn(0, 4, 0, null, false, this.menuSheet.left, this.menuSheet.top, this.menuSheet.right, this.menuSheet.bottom);
+        float f = 40.0f * this.dp;
+        btn(U_MENU_CLOSE, 1, U_GAL_BACK, null, false, (this.menuSheet.right - (10.0f * this.dp)) - f, this.menuSheet.top + (10.0f * this.dp), this.menuSheet.right - (10.0f * this.dp), this.menuSheet.top + (10.0f * this.dp) + f);
+        { float sw = 150.0f * this.dp, sr = this.menuSheet.right - (10.0f * this.dp) - f - (8.0f * this.dp);
+          btn(U_MENU_SOUND, 15, 0, "Sound", this.volMaster > 0.001f, sr - sw, this.menuSheet.top + (10.0f * this.dp), sr, this.menuSheet.top + (10.0f * this.dp) + f).sub = this.volMaster > 0.001f ? Math.round(this.volMaster * 100) + "% master" : "Muted"; }
+        this.menuContent.set(this.menuSheet.left + (12.0f * this.dp), this.menuSheet.top + (60.0f * this.dp), this.menuSheet.right - (12.0f * this.dp), this.menuSheet.bottom - (10.0f * this.dp));
+        int iMax = (int) Math.max(2.0d, Math.floor((this.menuContent.width() + (8.0f * this.dp)) / (168.0f * this.dp)));
+        float f2 = 8.0f * this.dp;
+        float fWidth = (this.menuContent.width() - ((iMax - 1) * f2)) / iMax;
+        float f3 = 64.0f * this.dp;
+        float f4 = 30.0f * this.dp;
+        float f5 = this.menuContent.top - this.menuScroll;
+        int i = 0;
+        while (true) {
+            int i2 = i;
+            if (i2 >= CATEGORIES.length) {
+                break;
+            }
+            btn(0, 10, 0, CATEGORY_NAMES[i2][0], false, this.menuContent.left, f5, this.menuContent.right, f5 + f4).icon = i2;
+            float f6 = f5 + f4;
+            int[] iArr = CATEGORIES[i2];
+            int i3 = 0;
+            while (true) {
+                int i4 = i3;
+                if (i4 < iArr.length) {
+                    int i5 = i4 % iMax;
+                    float f7 = this.menuContent.left + (i5 * (fWidth + f2));
+                    if (i5 == 0 && i4 > 0) {
+                        f6 += f3 + f2;
+                    }
+                    if (f6 + f3 > this.menuContent.top && f6 < this.menuContent.bottom) {
+                        btn(iArr[i4] + U_PICK, 9, MODE_ICONS[iArr[i4]], MODE_NAMES[iArr[i4]], this.mode == iArr[i4], f7, f6, f7 + fWidth, f6 + f3).sub = MODE_DESC[iArr[i4]];
+                    }
+                    i3 = i4 + 1;
+                } else { break; }
+            }
+            f5 = f6 + f3 + f2 + (4.0f * this.dp);
+            i = i2 + 1;
+        }
+        this.menuMaxScroll = Math.max(0.0f, ((this.menuScroll + f5) - this.menuContent.top) - this.menuContent.height());
+        if (this.menuScroll > this.menuMaxScroll) {
+            this.menuScroll = this.menuMaxScroll;
+        }
+    }
+
+    /* JADX WARN: Can't fix incorrect switch cases order, some code will duplicate */
+    boolean menuTouch(MotionEvent motionEvent) {
+        Btn btnHitMenu;
+        float x = motionEvent.getX();
+        float y = motionEvent.getY();
+        switch (motionEvent.getActionMasked()) {
+            case 0:
+                this.lastX = x;
+                this.downX = x;
+                this.lastY = y;
+                this.downY = y;
+                this.menuDragging = false;
+                Btn btnHitMenu2 = hitMenu(x, y);
+                this.activeButton = btnHitMenu2 != null ? btnHitMenu2.id : -1;
+                return true;
+            case 1:
+                if (!this.menuDragging && (btnHitMenu = hitMenu(x, y)) != null && btnHitMenu.id == this.activeButton) {
+                    if (btnHitMenu.id >= U_PICK) {
+                        setMode(btnHitMenu.id - 300);
+                        this.menuOpen = false;
+                    } else if (btnHitMenu.id == U_MENU_SOUND) {
+                        if (this.volMaster > 0.001f) { this.volUnmute = this.volMaster; this.volMaster = 0f; }
+                        else this.volMaster = this.volUnmute > 0.001f ? this.volUnmute : 1f;
+                        applyVolumes();
+                        saveOptions();
+                        buildMenu();
+                        toast(this.volMaster > 0.001f ? "Sound on" : "Sound off. Volume sliders are in Options");
+                    } else if (btnHitMenu.id == U_MENU_CLOSE || btnHitMenu.id == U_MENU_BG) {
+                        this.menuOpen = false;
+                    }
+                }
+                this.activeButton = -1;
+                return true;
+            case 2:
+                if (Math.abs(y - this.downY) > 10.0f * this.dp) {
+                    this.menuDragging = true;
+                    this.activeButton = -1;
+                }
+                if (this.menuDragging) {
+                    this.menuScroll = (float) clamp(this.menuScroll - (y - this.lastY), 0.0d, this.menuMaxScroll);
+                }
+                this.lastX = x;
+                this.lastY = y;
+                return true;
+            case 3:
+                this.activeButton = -1;
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    Btn hitMenu(float f, float f2) {
+        Btn btnHitUi = hitUi(f, f2);
+        if (btnHitUi == null || btnHitUi.id < U_PICK || this.menuContent.contains(f, f2)) {
+            return btnHitUi;
+        }
+        return null;
+    }
+
+    void drawMenu(Canvas canvas) {
+        float width = getWidth();
+        float height = getHeight();
+        this.paint.setStyle(Paint.Style.FILL);
+        this.paint.setColor(-1342177280);
+        canvas.drawRect(0.0f, 0.0f, width, height, this.paint);
+        panel(canvas, this.menuSheet, 22.0f * this.dp, -234155998);
+        this.text.setTextAlign(Paint.Align.LEFT);
+        this.text.setFakeBoldText(true);
+        this.text.setTextSize(this.dp * 20.0f);
+        this.text.setColor(-1);
+        canvas.drawText("Powers", this.menuSheet.left + (this.dp * 20.0f), this.menuSheet.top + (37.0f * this.dp), this.text);
+        this.text.setFakeBoldText(false);
+        this.text.setTextSize(11.0f * this.dp);
+        this.text.setColor(-2130706433);
+        canvas.drawText("Pick one, then use it on the sky", this.menuSheet.left + (this.dp * 20.0f), this.menuSheet.top + (53.0f * this.dp), this.text);
+        canvas.save();
+        canvas.clipRect(this.menuContent.left - (this.dp * 4.0f), this.menuContent.top, this.menuContent.right + (this.dp * 4.0f), this.menuContent.bottom);
+        int i = this.menuFirst;
+        while (true) {
+            int i2 = i;
+            if (i2 >= this.uiN) {
+                break;
+            }
+            Btn btn = this.ui.get(i2);
+            if (btn.style == 9 || btn.style == 10) {
+                drawBtn(canvas, btn);
+            }
+            i = i2 + 1;
+        }
+        canvas.restore();
+        int i3 = this.menuFirst;
+        while (true) {
+            int i4 = i3;
+            if (i4 >= this.uiN) {
+                break;
+            }
+            Btn btn2 = this.ui.get(i4);
+            if (btn2.id == U_MENU_CLOSE || btn2.id == U_MENU_SOUND) {
+                drawBtn(canvas, btn2);
+            }
+            i3 = i4 + 1;
+        }
+        if (this.menuMaxScroll > 0.0f) {
+            float fHeight = (this.menuContent.height() / (this.menuContent.height() + this.menuMaxScroll)) * this.menuContent.height();
+            float fHeight2 = this.menuContent.top + ((this.menuContent.height() - fHeight) * (this.menuScroll / this.menuMaxScroll));
+            this.paint.setColor(1090519039);
+            this.tmpRect.set(this.menuSheet.right - (6.0f * this.dp), fHeight2, this.menuSheet.right - (3.0f * this.dp), fHeight + fHeight2);
+            canvas.drawRoundRect(this.tmpRect, this.dp * 2.0f, this.dp * 2.0f, this.paint);
+        }
+    }
+
+    void drawPowerCard(Canvas canvas, Btn btn, boolean z) {
+        int i;
+        RectF rectF = btn.r;
+        int i2 = CATEGORY_COLORS[categoryOf(btn.id - 300)];
+        float f = 14.0f * this.dp;
+        this.paint.setStyle(Paint.Style.FILL);
+        Paint paint = this.paint;
+        if (btn.on) {
+            i = 1076521648;
+        } else {
+            i = z ? 822083583 : 352321535;
+        }
+        paint.setColor(i);
+        canvas.drawRoundRect(rectF, f, f, this.paint);
+        if (btn.on) {
+            this.paint.setStyle(Paint.Style.STROKE);
+            this.paint.setStrokeWidth(1.5f * this.dp);
+            this.paint.setColor(ACCENT);
+            canvas.drawRoundRect(rectF, f, f, this.paint);
+            this.paint.setStyle(Paint.Style.FILL);
+        }
+        float f2 = rectF.left + (30.0f * this.dp);
+        float fCenterY = rectF.centerY();
+        this.paint.setColor((16777215 & i2) | 805306368);
+        canvas.drawCircle(f2, fCenterY, 19.0f * this.dp, this.paint);
+        this.icons.draw(canvas, btn.icon, f2, fCenterY, this.dp * 10.0f, i2);
+        float f3 = rectF.left + (58.0f * this.dp);
+        float f4 = (rectF.right - (8.0f * this.dp)) - f3;
+        this.text.setTextAlign(Paint.Align.LEFT);
+        this.text.setFakeBoldText(true);
+        fitText(btn.label, f4, this.dp * 14.0f);
+        this.text.setColor(-1);
+        canvas.drawText(btn.label, f3, fCenterY - (3.0f * this.dp), this.text);
+        this.text.setFakeBoldText(false);
+        fitText(btn.sub, f4, 11.0f * this.dp);
+        this.text.setColor(-1711276033);
+        canvas.drawText(btn.sub, f3, (this.dp * 14.0f) + fCenterY, this.text);
+    }
+
+    void drawChip(Canvas canvas, Btn btn, boolean z) {
+        RectF rectF = btn.r;
+        int i = CATEGORY_COLORS[categoryOf(this.mode)];
+        float f = this.dp * 14.0f;
+        this.paint.setStyle(Paint.Style.FILL);
+        this.paint.setColor(z ? 1090519039 : 620756991);
+        canvas.drawRoundRect(rectF, f, f, this.paint);
+        this.paint.setStyle(Paint.Style.STROKE);
+        this.paint.setStrokeWidth(1.5f * this.dp);
+        this.paint.setColor((i & 16777215) | (-1610612736));
+        canvas.drawRoundRect(rectF, f, f, this.paint);
+        this.paint.setStyle(Paint.Style.FILL);
+        float f2 = rectF.left + (26.0f * this.dp);
+        float fCenterY = rectF.centerY();
+        this.paint.setColor((i & 16777215) | 889192448);
+        canvas.drawCircle(f2, fCenterY, 17.0f * this.dp, this.paint);
+        this.icons.draw(canvas, btn.icon, f2, fCenterY, this.dp * 9.5f, i);
+        float f3 = (50.0f * this.dp) + rectF.left;
+        float fHeight = (rectF.right - f3) - (this.mode != 0 ? rectF.height() * 0.7f : 8.0f * this.dp);
+        this.text.setTextAlign(Paint.Align.LEFT);
+        this.text.setTextSize(9.0f * this.dp);
+        this.text.setColor((i & 16777215) | (-1073741824));
+        canvas.drawText(btn.sub.toUpperCase(Locale.US), f3, fCenterY - (6.0f * this.dp), this.text);
+        this.text.setFakeBoldText(true);
+        fitText(btn.label, fHeight, 15.0f * this.dp);
+        this.text.setColor(-1);
+        canvas.drawText(btn.label, f3, (12.0f * this.dp) + fCenterY, this.text);
+        this.text.setFakeBoldText(false);
+    }
+
+    void drawHead(Canvas canvas, Btn btn) {
+        int i = CATEGORY_COLORS[btn.icon];
+        this.text.setTextAlign(Paint.Align.LEFT);
+        this.text.setFakeBoldText(true);
+        this.text.setTextSize(this.dp * 12.0f);
+        this.text.setColor(i);
+        canvas.drawText(btn.label.toUpperCase(Locale.US), btn.r.left + (4.0f * this.dp), btn.r.bottom - (9.0f * this.dp), this.text);
+        this.text.setFakeBoldText(false);
+        this.paint.setColor((i & 16777215) | 805306368);
+        canvas.drawRect((14.0f * this.dp) + this.text.measureText(btn.label.toUpperCase(Locale.US)) + btn.r.left, btn.r.bottom - (13.0f * this.dp), btn.r.right, btn.r.bottom - (this.dp * 12.0f), this.paint);
+    }
+
+    void openGalaxy() {
+        if (this.galaxy != null) {
+            if (civActive()) civView.refreshSeen();
+            this.galaxyOpen = true;
+            this.menuOpen = false;
+            this.helpOpen = false;
+            cancelAim();
+            this.wellActive = false;
+            this.windStar = null;
+            float fMin = (float) ((0.46f * Math.min(getWidth(), getHeight())) / (1000.0d * this.galaxy.scale));
+            if (this.currentSystem == null || this.currentSystem.owner != this.galaxy) {
+                this.gcx = 0.0d;
+                this.gcy = 0.0d;
+                this.gzoom = fMin;
+                this.gSel = null;
+                return;
+            }
+            updGalRot();
+            this.gcx = rX(this.currentSystem.x, this.currentSystem.y);
+            this.gcy = rY(this.currentSystem.x, this.currentSystem.y);
+            this.gzoom = ((double) fMin) * 2.5d;
+            this.gSel = this.currentSystem;
+            return;
+        }
+        openCreate();
+    }
+
+    /** how fast each kind of galaxy turns, as a share of a spiral's pace: ellipticals and irregulars have no ordered spin */
+    static final double[] GAL_SPIN = {1.0, 1.0, 0.0, 0.8, 0.0};
+
+    void updGalRot() {
+        int gt = this.galaxy == null ? 0 : this.galaxy.type;
+        double spin = gt >= 0 && gt < GAL_SPIN.length ? GAL_SPIN[gt] : 1.0;
+        // turned against the way the arms wind outward, so the arms trail behind the rotation as real spiral arms do
+        double d = -(this.galTime / 70080.0d) * 3.141592653589793d * 2.0d * spin;
+        this.gRotC = (float) Math.cos(d);
+        this.gRotS = (float) Math.sin(d);
+    }
+
+    double rX(double d, double d2) {
+        return (((double) this.gRotC) * d) - (((double) this.gRotS) * d2);
+    }
+
+    double rY(double d, double d2) {
+        return (((double) this.gRotS) * d) + (((double) this.gRotC) * d2);
+    }
+
+    float sX(Galaxy.StarSys starSys) {
+        return gsx(rX(starSys.x, starSys.y));
+    }
+
+    float sY(Galaxy.StarSys starSys) {
+        return gsy(rY(starSys.x, starSys.y));
+    }
+
+    float gsx(double d) {
+        return (float) (((d - this.gcx) * this.gzoom) + (((double) getWidth()) / 2.0d));
+    }
+
+    float gsy(double d) {
+        return (float) (((d - this.gcy) * this.gzoom) + (((double) getHeight()) / 2.0d));
+    }
+
+    void clearScene() {
+        this.bodies.clear();
+        this.pending.clear();
+        this.effects.clear();
+        this.shocks.clear();
+        this.storms.clear();
+        this.remnants.clear();
+        this.windStar = null;
+        this.pCount = 0;
+        this.pCursor = 0;
+        this.selected = null;
+        cancelAim();
+        this.simTime = 0.0d;
+        this.camY = 0.0d;
+        this.camX = 0.0d;
+        this.follow = false;
+    }
+
+    static final int WORM_COLOR = 0xFFB07CFF;
+    final android.graphics.Path wormPath = new android.graphics.Path();
+
+    /**
+     * galaxy map: each wormhole pair as a faint bowed thread, brightest at the mouths and all but gone in the middle (so
+     * it never scores a line across the map), with a few sparks running along it. Picking either end lights it up.
+     */
+    void drawWormholes(Canvas canvas, float width, float height) {
+        Galaxy g = this.galaxy;
+        if (g == null || g.wormA.length == 0) return;
+        float t = (System.currentTimeMillis() % 100000L) / 1000f;
+        for (int i = 0; i < g.wormA.length; i++) {
+            Galaxy.StarSys a = g.systems.get(g.wormA[i]), b = g.systems.get(g.wormB[i]);
+            if (!charted(a) && !charted(b)) continue; // undiscovered: finding either mouth shows where it leads
+            boolean lit = this.gSel == a || this.gSel == b;
+            float ax = sX(a), ay = sY(a), bx = sX(b), by = sY(b);
+            float mx = (ax + bx) / 2, my = (ay + by) / 2, dx = bx - ax, dy = by - ay;
+            float cx = mx - dy * 0.18f, cy = my + dx * 0.18f; // bowed to one side, clear of the lanes
+            wormPath.reset();
+            wormPath.moveTo(ax, ay);
+            wormPath.quadTo(cx, cy, bx, by);
+            int end = lit ? 0xD0 : 0x70, mid = lit ? 0x60 : 0x0C;
+            this.paint.setStyle(Paint.Style.STROKE);
+            this.paint.setStrokeCap(Paint.Cap.ROUND);
+            this.paint.setStrokeWidth((lit ? 1.8f : 1.2f) * this.dp);
+            this.paint.setShader(new LinearGradient(ax, ay, bx, by, new int[]{(end << 24) | 0xB07CFF, (mid << 24) | 0x8A6CFF, (end << 24) | 0xB07CFF},
+                    new float[]{0, 0.5f, 1}, Shader.TileMode.CLAMP));
+            canvas.drawPath(wormPath, this.paint);
+            this.paint.setShader(null);
+            // sparks drifting through, both ways
+            this.paint.setStyle(Paint.Style.FILL);
+            for (int k = 0; k < (lit ? 6 : 3); k++) {
+                float u = ((t * 0.12f + k / (lit ? 6f : 3f)) % 1f);
+                if ((k & 1) == 1) u = 1 - u;
+                float om = 1 - u, px = om * om * ax + 2 * om * u * cx + u * u * bx, py = om * om * ay + 2 * om * u * cy + u * u * by;
+                float vis = (float) Math.pow(Math.abs(u - 0.5f) * 2, 1.5f); // fade out mid-way, like the thread
+                int al = (int) ((lit ? 230 : 150) * Math.max(lit ? 0.35f : 0f, vis));
+                if (al < 6) continue;
+                this.paint.setShader(new RadialGradient(px, py, 3.2f * this.dp, new int[]{(al << 24) | 0xE8DCFF, 0}, null, Shader.TileMode.CLAMP));
+                canvas.drawCircle(px, py, 3.2f * this.dp, this.paint);
+            }
+            this.paint.setShader(null);
+            float r = Math.max(8.5f * this.dp, (float) Math.min(14 * this.dp, this.gzoom * 12)); // round the star, not over it
+            drawVortex(canvas, ax, ay, r, t, 1, a.seed, false);
+            drawVortex(canvas, bx, by, r, t, -1, b.seed, false);
+        }
+        this.paint.setStrokeCap(Paint.Cap.BUTT);
+        this.paint.setStyle(Paint.Style.FILL);
+    }
+
+    /**
+     * A wormhole mouth: a soft violet glow, spiral arms of light winding in, a bright thin rim where light is bent round
+     * the throat, and (when big enough) a dim window onto the far side's stars.
+     */
+    void drawVortex(Canvas c, float x, float y, float r, float t, int dir, long seed, boolean detailed) {
+        Paint p = this.paint;
+        p.setStyle(Paint.Style.FILL);
+        // outer glow
+        float g = r * 2.4f;
+        p.setShader(new RadialGradient(x, y, g, new int[]{0x00000000, 0x55603CC0, 0x22402890, 0}, new float[]{0, r / g, 0.62f, 1}, Shader.TileMode.CLAMP));
+        c.drawCircle(x, y, g, p);
+        // spiral arms: tapered streaks winding into the throat
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.BUTT); // (round ends would bead where the translucent segments overlap)
+        p.setShader(null);
+        int arms = detailed ? 5 : 3, steps = detailed ? 26 : 12;
+        float spin = dir * t * (detailed ? 0.9f : 1.6f);
+        for (int a = 0; a < arms; a++) {
+            float a0 = spin + a * 6.2831853f / arms;
+            float px = 0, py = 0;
+            for (int k = 0; k <= steps; k++) {
+                float u = k / (float) steps;               // 0 at the outside, 1 at the rim
+                float rr = r * (2.05f - 1.05f * u);
+                float th = a0 + dir * 2.6f * u * u;          // winds tighter toward the throat
+                float qx = x + (float) Math.cos(th) * rr, qy = y + (float) Math.sin(th) * rr;
+                if (k > 0) {
+                    int al = (int) (200 * u * u);
+                    p.setStrokeWidth(Math.max(0.6f, r * (detailed ? 0.045f : 0.09f) * (0.3f + u)));
+                    p.setColor((al << 24) | ((a & 1) == 0 ? 0xC6A2FF : 0x8FD8FF));
+                    c.drawLine(px, py, qx, qy, p);
+                }
+                px = qx;
+                py = qy;
+            }
+        }
+        // the throat: a dim window onto somewhere else (on the map, the star itself sits in it)
+        p.setStyle(Paint.Style.FILL);
+        if (detailed) {
+            p.setShader(new RadialGradient(x, y, r, new int[]{0xFF0A0620, 0xFF120A30, 0xFF2A1660}, new float[]{0, 0.7f, 1}, Shader.TileMode.CLAMP));
+            c.drawCircle(x, y, r, p);
+            p.setShader(null);
+        }
+        if (detailed && r > 14 * this.dp) {
+            java.util.Random rnd = new java.util.Random(seed);
+            float turn = dir * t * 0.05f;
+            for (int k = 0; k < 40; k++) {
+                float th = rnd.nextFloat() * 6.2831853f + turn, d = (float) Math.sqrt(rnd.nextFloat()) * r * 0.92f;
+                float sz = (0.5f + rnd.nextFloat()) * this.dp * 0.9f;
+                int col = rnd.nextInt(3) == 0 ? 0xFFE0C0 : 0xC8D8FF;
+                // squeezed toward the rim, as a lens would
+                float sq = 0.55f + 0.45f * (d / r);
+                p.setColor(((int) (110 + rnd.nextInt(120)) << 24) | col);
+                c.drawCircle(x + (float) Math.cos(th) * d * sq, y + (float) Math.sin(th) * d * sq, sz, p);
+            }
+        }
+        // the bright, thin rim: brightest on the side the light comes round
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1.0f, r * (detailed ? 0.05f : 0.12f)));
+        SweepGradient sg = new SweepGradient(x, y, new int[]{0xFFF2E8FF, 0x99B07CFF, 0x667FD8FF, 0x99B07CFF, 0xFFF2E8FF}, null);
+        remM.setRotate((dir * t * 40) % 360, x, y);
+        sg.setLocalMatrix(remM);
+        p.setShader(sg);
+        c.drawCircle(x, y, r, p);
+        p.setShader(null);
+        p.setStrokeCap(Paint.Cap.BUTT);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    // ---- the wormhole mouth in the system on screen: a stand-in body (not in bodies) that craft can aim at and fly into ----
+    Body wormBody;
+    double wormR, wormW, wormAng0;
+    int wormFor = -1;
+
+    /** keeps wormBody on its circular orbit around the stars' centre of mass (null if this system has no wormhole) */
+    void updateWormBody() {
+        Galaxy.StarSys st = this.currentSystem;
+        if (st == null || this.galaxy == null || st.owner != this.galaxy || this.galaxy.wormTo(st.index) < 0) {
+            this.wormBody = null;
+            this.wormFor = -1;
+            return;
+        }
+        double M = 0, cx = 0, cy = 0, cvx = 0, cvy = 0;
+        for (Body b : this.bodies) {
+            if (!b.alive || !b.star || b.eater != null) continue;
+            M += b.m;
+            cx += b.m * b.x;
+            cy += b.m * b.y;
+            cvx += b.m * b.vx;
+            cvy += b.m * b.vy;
+        }
+        if (M <= 0) {
+            this.wormBody = null;
+            return;
+        }
+        cx /= M;
+        cy /= M;
+        cvx /= M;
+        cvy /= M;
+        if (this.wormBody == null || this.wormFor != st.index) {
+            this.wormFor = st.index;
+            this.wormR = wormSpot(st, cx, cy);
+            this.wormW = wormSize(this.wormR);
+            this.wormAng0 = new java.util.Random(st.seed ^ 0x77AAL).nextDouble() * Math.PI * 2;
+            Galaxy.StarSys to = this.galaxy.systems.get(this.galaxy.wormTo(st.index));
+            this.wormBody = new Body("Wormhole to " + to.name, 0, 0, 0, 0, 1.0E-9, 0xFFB07CFF, false);
+        }
+        // a rip in space, not a body: it doesn't orbit, it stays put beside the system's centre of mass
+        this.wormBody.r = this.wormW;
+        this.wormBody.x = cx + Math.cos(this.wormAng0) * this.wormR;
+        this.wormBody.y = cy + Math.sin(this.wormAng0) * this.wormR;
+        this.wormBody.vx = cvx;
+        this.wormBody.vy = cvy;
+    }
+
+    /**
+     * Where the mouth sits: in the widest gap between the worlds' orbits (planets sweep whole circles, so a fixed point
+     * on one of their paths would be hit sooner or later), well clear of the star; past the outermost world if the gaps
+     * are all narrow.
+     */
+    double wormSpot(Galaxy.StarSys st, double cx, double cy) {
+        java.util.ArrayList<Double> rs = new java.util.ArrayList<>();
+        double starR = 0;
+        for (Body b : this.bodies) {
+            if (!b.alive || b.eater != null) continue;
+            double d = Math.hypot(b.x - cx, b.y - cy);
+            if (b.star) starR = Math.max(starR, d + b.r);
+            else if (b.craft == 0 && !b.debris && !b.moon && b.impactor == 0 && b.m >= 0.02) rs.add(d);
+        }
+        double fallback = wormOrbit(st);
+        if (rs.isEmpty()) return fallback;
+        java.util.Collections.sort(rs);
+        double lo = Math.max(starR * 4, Galaxy.innerOrbit(st) * 2);
+        double best = -1, spot = Math.max(lo, rs.get(rs.size() - 1) * 1.45); // beyond the last world
+        double prev = lo;
+        for (double r : rs) {
+            if (r > prev) {
+                double gap = r / prev; // how roomy, as a ratio: the same in a tight inner system as far out
+                if (gap > 1.9 && gap > best) {
+                    best = gap;
+                    spot = Math.sqrt(r * prev);
+                }
+            }
+            prev = Math.max(prev, r);
+        }
+        return spot;
+    }
+
+    /** how far out a system's wormhole circles: past the habitable zone, inside reach of ordinary launches */
+    static double wormOrbit(Galaxy.StarSys st) {
+        double hz = Galaxy.habitableZone(st);
+        return Math.max(Galaxy.innerOrbit(st) * 3, Math.max(hz * 1.9, Math.min(st.outerOrbit() * 0.75, hz * 3.0)));
+    }
+
+    /** the mouth's radius: big enough to aim a craft into */
+    static double wormSize(double orbit) {
+        return Math.max(4, Math.min(22, orbit * 0.05));
+    }
+
+    /** inside a system: the wormhole mouth, labelled with where it leads */
+    void drawLocalWormhole(Canvas canvas) {
+        updateWormBody();
+        Body w = this.wormBody;
+        if (w == null) return;
+        float x = wx(w.x), y = wy(w.y);
+        float r = (float) Math.max(12 * this.dp, w.r * this.zoom);
+        if (x < -r * 2 || y < -r * 2 || x > getWidth() + r * 2 || y > getHeight() + r * 2) return;
+        float t = (System.currentTimeMillis() % 100000L) / 1000f;
+        Galaxy.StarSys to = this.galaxy.systems.get(this.galaxy.wormTo(this.currentSystem.index));
+        drawVortex(canvas, x, y, r, t, 1, to.seed, true);
+        this.paint.setStyle(Paint.Style.FILL);
+        this.text.setTextAlign(Paint.Align.CENTER);
+        this.text.setTextSize(11 * this.dp);
+        this.text.setFakeBoldText(false);
+        this.text.setColor(0xDDCDB4FF);
+        canvas.drawText(w.name + (civActive() ? " · fly a craft in" : ""), x, y + r * 2.1f + 12 * this.dp, this.text);
+        this.text.setTextAlign(Paint.Align.LEFT);
+    }
+
+    void loadSystem(Galaxy.StarSys starSys) {
+        clearScene();
+        this.sceneDirty = false;
+        this.currentSystem = starSys;
+        starSys.visited = true;
+        this.sceneName = starSys.name;
+        Body bodyPopulateSystem = populateSystem(starSys);
+        this.zoom = clamp((0.44d * ((double) Math.min(getWidth(), getHeight()))) / Math.max(60.0d, starSys.outerOrbit()), 0.02d, 300.0d);
+        if (bodyPopulateSystem != null) {
+            this.selected = bodyPopulateSystem;
+            toast("Life detected! " + bodyPopulateSystem.name + " is a living world");
+        } else {
+            toast("Arrived at " + starSys.name + " · " + (starSys.hz >= 0 ? Hazard.NAMES[starSys.hz] : starSys.special >= 0 ? Galaxy.SPECIAL_NAMES[starSys.special] : Galaxy.KIND_NAMES[starSys.kind]));
+        }
+        if (starSys.special >= 0) {
+            toast(Galaxy.SPECIAL_NAMES[starSys.special] + ": " + Galaxy.SPECIAL_DESC[starSys.special]);
+        }
+        if (starSys.mag >= 0) toast(Magnetars.TEXT[starSys.mag][0] + ": " + Magnetars.TEXT[starSys.mag][1]);
+        civView.civ = this.civ;
+        civView.onSystemLoaded();
+    }
+
+    Body populateSystem(Galaxy.StarSys starSys) {
+        Random random = new Random(starSys.seed ^ 2685821657736338717L);
+        double d = starSys.totalMass();
+        if (starSys.kind == 4) {
+            double dSqrt = Math.sqrt((G * d) / starSys.sep);
+            Body body = new Body(starSys.name + " A", ((-starSys.sep) * starSys.m2) / d, 0.0d, 0.0d, ((-dSqrt) * starSys.m2) / d, starSys.m1, 0, true);
+            Body body2 = new Body(starSys.name + " B", (starSys.sep * starSys.m1) / d, 0.0d, 0.0d, (starSys.m1 * dSqrt) / d, starSys.m2, 0, true);
+            this.bodies.add(body);
+            this.bodies.add(body2);
+        } else {
+            Body body3 = new Body(starSys.name, 0.0d, 0.0d, 0.0d, 0.0d, starSys.m1, 0, true);
+            if (starSys.kind == 5) {
+                body3.stype = 1;
+            } else if (starSys.kind == 6) {
+                body3.stype = 2;
+                body3.magnetar = starSys.hz == Hazard.MAGNETAR;
+            }
+            body3.updateRadius();
+            body3.event = null;
+            this.bodies.add(body3);
+        }
+        ArrayList<Body> sBodies = new ArrayList<>(); // the companion stars, in sStars order (planets name them by index)
+        for (Galaxy.Planet planet : starSys.sStars) {
+            double dNextDouble = random.nextDouble() * 3.141592653589793d * 2.0d;
+            double dCircularSpeed = circularSpeed(planet.m + d, planet.a);
+            Body body4 = new Body(planet.name, planet.a * Math.cos(dNextDouble), planet.a * Math.sin(dNextDouble), (-dCircularSpeed) * Math.sin(dNextDouble), Math.cos(dNextDouble) * dCircularSpeed, planet.m, 0, true);
+            body4.updateRadius();
+            body4.event = null;
+            this.bodies.add(body4);
+            sBodies.add(body4);
+        }
+        Body body5 = null;
+        for (Galaxy.Planet planet2 : starSys.planets) {
+            Body bodyType;
+            if (planet2.host >= 0 && planet2.host < sBodies.size()) {
+                // planet around a companion star (e.g. a star orbiting a black hole)
+                bodyType = orbiter(sBodies.get(planet2.host), planet2.name, planet2.a, planet2.m, planet2.color, false).type(planet2.type);
+            } else {
+                double dNextDouble2 = random.nextDouble() * 3.141592653589793d * 2.0d;
+                double dCircularSpeed2 = circularSpeed(planet2.m + d, planet2.a);
+                bodyType = new Body(planet2.name, planet2.a * Math.cos(dNextDouble2), planet2.a * Math.sin(dNextDouble2), (-dCircularSpeed2) * Math.sin(dNextDouble2), Math.cos(dNextDouble2) * dCircularSpeed2, planet2.m, planet2.color, false).type(planet2.type);
+                this.bodies.add(bodyType);
+            }
+            bodyType.rings = planet2.rings;
+            bodyType.seed = Body.worldSeed(starSys.seed, planet2.name);
+            Body body6 = planet2.type == 10 ? bodyType : body5;
+            for (Galaxy.Moon moon : planet2.moons) {
+                moon(bodyType, moon.name, moon.d, moon.m, moon.color, false).type(moon.type).seed = Body.worldSeed(starSys.seed, moon.name);
+            }
+            body5 = body6;
+        }
+        if (starSys.hz == Hazard.MAGNETAR) for (Body b : this.bodies) if (!b.star) b.magnetar = true; // scarred by the star: each world's card says how
+        specialExtras(starSys, random);
+        if (starSys.newborn) newbornDisk(starSys, random);
+        zeroMomentum();
+        return body5;
+    }
+
+    /** a star newly born from a nebula: still wrapped in the disc of planetesimals its worlds will grow from */
+    void newbornDisk(Galaxy.StarSys st, Random r) {
+        Body c = this.bodies.get(0);
+        double sc = Math.cbrt(c.m / 15000.0d);
+        for (int i = 0; i < 80; i++) {
+            double a = (70 + Math.pow(r.nextDouble(), 0.8) * 480) * sc, an = r.nextDouble() * Math.PI * 2;
+            double v = Math.sqrt(G * c.m / a) * (0.97 + r.nextDouble() * 0.06);
+            int t = a > 260 * sc ? 4 : 0;
+            Body b = new Body("Planetesimal", c.x + Math.cos(an) * a, c.y + Math.sin(an) * a, c.vx - Math.sin(an) * v, c.vy + Math.cos(an) * v,
+                    0.2 + r.nextDouble() * 0.9, planetColor(t), false).type(t);
+            b.debris = true;
+            b.accretes = true;
+            b.k = 1.6d;
+            b.updateRadius();
+            this.bodies.add(b);
+        }
+        // and the warm dust still falling in
+        for (int i = 0; i < 40; i++) {
+            double a = (40 + r.nextDouble() * 300) * sc, an = r.nextDouble() * Math.PI * 2, v = Math.sqrt(G * c.m / a);
+            Body b = new Body("Warm dust", c.x + Math.cos(an) * a, c.y + Math.sin(an) * a, c.vx - Math.sin(an) * v, c.vy + Math.cos(an) * v,
+                    0.002, r.nextInt(2) == 0 ? 0xFFFFB070 : 0xFFE88A50, false).type(5);
+            b.debris = true;
+            b.k = 0.6d;
+            b.updateRadius();
+            this.bodies.add(b);
+        }
+    }
+
+    /** space objects of notable systems: belts, dust disks, comet storms, moonlet rings, trojans, panel swarms, rogues */
+    void notableExtras(Galaxy.StarSys st, Random r) {
+        double M = st.totalMass();
+        for (String e : st.extras.split(";")) {
+            String[] a = e.split("/");
+            try {
+                switch (a[0]) {
+                    case "belt":
+                    case "dust": {
+                        boolean dust = a[0].equals("dust");
+                        double a1 = Double.parseDouble(a[1]), a2 = Double.parseDouble(a[2]);
+                        int n = Integer.parseInt(a[3]);
+                        // keep the rubble out of each planet's feeding zone (about 3.5 Hill radii either side of its orbit):
+                        // rocks there are swept up or flung out within a few orbits, so a real belt never survives there
+                        ArrayList<double[]> zones = new ArrayList<>();
+                        for (Body p : this.bodies) {
+                            if (p.star || p.debris || p.moon || p.m < 0.3) continue;
+                            double pa = Math.hypot(p.x, p.y), h = pa * Math.cbrt(p.m / (3 * M));
+                            zones.add(new double[]{pa - 3.5 * h, pa + 3.5 * h});
+                        }
+                        for (int i = 0; i < n; i++) {
+                            double d = a1 + (a2 - a1) * r.nextDouble();
+                            for (int tries = 0; tries < 24; tries++) {
+                                boolean clear = true;
+                                for (double[] z : zones) if (d > z[0] && d < z[1]) clear = false;
+                                if (clear) break;
+                                d = a1 + (a2 - a1) * r.nextDouble();
+                            }
+                            double an = r.nextDouble() * Math.PI * 2, v = Math.sqrt(G * M / d) * (0.985 + r.nextDouble() * 0.03);
+                            int t = dust ? 5 : (r.nextInt(4) == 0 ? 4 : 0);
+                            Body b = new Body(dust ? "Warm dust" : "Asteroid", Math.cos(an) * d, Math.sin(an) * d, -Math.sin(an) * v, Math.cos(an) * v,
+                                    dust ? 0.002 : 0.02 + r.nextDouble() * 0.15, dust ? (r.nextInt(2) == 0 ? 0xFFFFB070 : 0xFFE88A50) : planetColor(t), false).type(t);
+                            b.debris = true;
+                            b.k = dust ? 0.6d : 1.4d;
+                            b.updateRadius();
+                            this.bodies.add(b);
+                        }
+                        break;
+                    }
+                    case "oort": { // a far, cold cloud of sleeping comets on near-circular orbits
+                        int n = Integer.parseInt(a[1]);
+                        double a1 = Double.parseDouble(a[2]), a2 = Double.parseDouble(a[3]);
+                        for (int i = 0; i < n; i++) {
+                            double d = a1 + (a2 - a1) * r.nextDouble(), an = r.nextDouble() * Math.PI * 2, v = Math.sqrt(G * M / d) * (0.97 + r.nextDouble() * 0.06);
+                            Body b = new Body("Comet", Math.cos(an) * d, Math.sin(an) * d, -Math.sin(an) * v, Math.cos(an) * v, 0.02, planetColor(9), false).type(9);
+                            b.debris = true;
+                            b.updateRadius();
+                            this.bodies.add(b);
+                        }
+                        break;
+                    }
+                    case "starswarm": { // ancient light-catching panels in a band around the star
+                        double d0 = Double.parseDouble(a[1]);
+                        int n = Integer.parseInt(a[2]);
+                        for (int i = 0; i < n; i++) {
+                            double d = d0 * (0.97 + r.nextDouble() * 0.06), an = (i + r.nextDouble() * 0.5) * Math.PI * 2 / n, v = Math.sqrt(G * M / d);
+                            Body b = new Body("Orbital panel", Math.cos(an) * d, Math.sin(an) * d, -Math.sin(an) * v, Math.cos(an) * v, 0.0005, 0xFFFFD58A, false).type(0);
+                            b.debris = true;
+                            b.k = 0.6d;
+                            b.updateRadius();
+                            this.bodies.add(b);
+                        }
+                        break;
+                    }
+                    case "comets":
+                    case "bigcomet": {
+                        boolean big = a[0].equals("bigcomet");
+                        int n = big ? 1 : Integer.parseInt(a[1]);
+                        double q0 = Double.parseDouble(a[big ? 1 : 2]), Q0 = Double.parseDouble(a[big ? 2 : 3]);
+                        for (int i = 0; i < n; i++) {
+                            double q = q0 * (big ? 1 : 0.8 + r.nextDouble() * 0.6), Q = Q0 * (big ? 1 : 0.7 + r.nextDouble() * 0.5);
+                            double sa = (q + Q) / 2, v = Math.sqrt(G * M * (2 / Q - 1 / sa)), an = r.nextDouble() * Math.PI * 2;
+                            double dir = big || r.nextInt(5) != 0 ? 1 : -1; // a few go the wrong way round
+                            Body b = new Body(big ? a[3] : "Comet", Math.cos(an) * Q, Math.sin(an) * Q, -Math.sin(an) * v * dir, Math.cos(an) * v * dir,
+                                    big ? 0.4 : 0.03, planetColor(9), false).type(9);
+                            b.debris = !big;
+                            b.updateRadius();
+                            this.bodies.add(b);
+                        }
+                        break;
+                    }
+                    case "rogue": {
+                        double sa = Double.parseDouble(a[1]), ecc = Double.parseDouble(a[2]), m = Double.parseDouble(a[3]);
+                        int t = Integer.parseInt(a[4]);
+                        double Q = sa * (1 + ecc), v = Math.sqrt(G * M * (2 / Q - 1 / sa)), an = r.nextDouble() * Math.PI * 2;
+                        Body b = new Body(a[5], Math.cos(an) * Q, Math.sin(an) * Q, -Math.sin(an) * v, Math.cos(an) * v, m, planetColor(t), false).type(t);
+                        this.bodies.add(b);
+                        break;
+                    }
+                    default: { // ring / troj / swarm around a planet
+                        Body p = null;
+                        for (Body b : this.bodies) if (a[1].equals(b.name)) p = b;
+                        if (p == null) break;
+                        int n = Integer.parseInt(a[2]);
+                        if (a[0].equals("troj") || a[0].equals("arc")) {
+                            boolean arc = a[0].equals("arc"); // collision debris strung out ahead of and behind the planet
+                            double R = Math.hypot(p.x, p.y), base = Math.atan2(p.y, p.x), v = Math.sqrt(G * M / R);
+                            for (int i = 0; i < n; i++) {
+                                double an = arc ? base + (i % 2 == 0 ? 1 : -1) * (0.25 + r.nextDouble() * 0.6) : base + (i % 2 == 0 ? 1 : -1) * Math.PI / 3 + (r.nextDouble() - 0.5) * 0.35, d = R * (0.97 + r.nextDouble() * 0.06);
+                                double vv = Math.sqrt(G * M / d);
+                                Body b = new Body(arc ? "Debris" : "Trojan", Math.cos(an) * d, Math.sin(an) * d, -Math.sin(an) * vv, Math.cos(an) * vv,
+                                        0.02 + r.nextDouble() * 0.08, planetColor(0), false).type(0);
+                                b.debris = true;
+                                b.k = 1.4d;
+                                b.updateRadius();
+                                this.bodies.add(b);
+                            }
+                        } else {
+                            boolean swarm = a[0].equals("swarm");
+                            double pr = 0.5 * Math.cbrt(p.m);
+                            for (int i = 0; i < n; i++) {
+                                double d = swarm ? pr * (3.0 + (i % 2) * 0.4) : pr * (1.7 + r.nextDouble() * 0.9), an = r.nextDouble() * Math.PI * 2, v = Math.sqrt(G * p.m / d);
+                                Body b = new Body(swarm ? "Orbital panel" : "Moonlet", p.x + Math.cos(an) * d, p.y + Math.sin(an) * d, p.vx - Math.sin(an) * v, p.vy + Math.cos(an) * v,
+                                        0.0005, swarm ? 0xFFFFD58A : 0xFFD8D0C4, false).type(0);
+                                b.debris = true;
+                                b.k = 0.6d;
+                                b.updateRadius();
+                                this.bodies.add(b);
+                            }
+                        }
+                        break;
+                    }
+                }
+            } catch (RuntimeException ex) {
+                // a bad entry never breaks the system
+            }
+        }
+    }
+
+    /** debris fields of unique systems: a nursery disk, a relic Dyson swarm */
+    void specialExtras(Galaxy.StarSys st, Random r) {
+        if (st.extras != null) notableExtras(st, r);
+        if (st.special == Galaxy.S_SHROUD) { // a glowing accretion disk around the black hole
+            Body c = this.bodies.get(0);
+            for (int i = 0; i < 70; i++) {
+                double a = 110 + r.nextDouble() * 60, an = r.nextDouble() * Math.PI * 2, v = Math.sqrt(G * c.m / a);
+                Body b = new Body("Accretion glow", c.x + Math.cos(an) * a, c.y + Math.sin(an) * a, c.vx - Math.sin(an) * v, c.vy + Math.cos(an) * v,
+                        0.003, i % 3 == 0 ? 0xFFFFE2A8 : 0xFFFF9A4A, false).type(0);
+                b.debris = true;
+                b.k = 0.6d;
+                b.updateRadius();
+                this.bodies.add(b);
+            }
+            return;
+        }
+        if (st.special != Galaxy.S_NURSERY && st.special != Galaxy.S_RELIC) return;
+        Body c = this.bodies.get(0);
+        boolean nursery = st.special == Galaxy.S_NURSERY;
+        int n = nursery ? 90 : 36;
+        for (int i = 0; i < n; i++) {
+            double a = nursery ? 330 + Math.pow(r.nextDouble(), 0.8) * 420 : 46 + (i % 3) * 9 + r.nextDouble() * 2;
+            double an = r.nextDouble() * Math.PI * 2;
+            double v = Math.sqrt(G * c.m / a) * (nursery ? 0.97 + r.nextDouble() * 0.06 : 1.0);
+            int t = nursery ? (a > 560 ? 4 : 0) : 0;
+            double m = nursery ? 0.3 + r.nextDouble() * 1.2 : 0.004;
+            Body b = new Body(nursery ? "Planetesimal" : "Swarm panel", c.x + Math.cos(an) * a, c.y + Math.sin(an) * a, c.vx - Math.sin(an) * v, c.vy + Math.cos(an) * v,
+                    m, nursery ? planetColor(t) : 0xFFFFD58A, false).type(t);
+            b.debris = true;
+            b.k = nursery ? 1.6d : 0.6d;
+            b.accretes = nursery;
+            b.updateRadius();
+            this.bodies.add(b);
+        }
+    }
+
+    void buildGalaxyUi() {
+        this.uiN = 0;
+        float width = getWidth();
+        float height = getHeight();
+        float f = 8.0f * this.dp;
+        this.topBarH = 56.0f * this.dp;
+        btn(0, 4, 0, null, false, 0.0f, 0.0f, width, this.topBarH);
+        float f2 = 42.0f * this.dp;
+        btn(U_GAL_BACK, 1, U_CHIP, null, false, f, (this.topBarH - f2) / 2.0f, f + f2, (f2 + this.topBarH) / 2.0f);
+        float f3 = 56.0f * this.dp;
+        float f4 = width - f;
+        btn(U_GAL_RANDOM, 5, 16, "Surprise", false, f4 - f3, 4.0f * this.dp, f4, this.topBarH - (4.0f * this.dp));
+        float f5 = f4 - f3;
+        btn(U_GAL_LIFE, 5, U_GEN_SHAPE_PREV, "Life only", this.lifeOnly, f5 - f3, 4.0f * this.dp, f5, this.topBarH - (4.0f * this.dp));
+        if (this.civ != null) { // map mode: the wild regions in full colour, with what each gives
+            float f6 = f5 - f3;
+            btn(CivView.C_REGIONS, 5, Icons.REGIONS, "Regions", civView.regionLens, f6 - f3, 4.0f * this.dp, f6, this.topBarH - (4.0f * this.dp));
+        }
+        if (this.civ != null) {
+            civView.buildGalaxyCard(width, height);
+            return;
+        }
+        if (this.gSel != null) {
+            float fMin = Math.min(width - (2.0f * f), 420.0f * this.dp);
+            this.galCard.set((width - fMin) / 2.0f, (height - f) - (186.0f * this.dp), (fMin + width) / 2.0f, height - f);
+            btn(0, 4, 0, null, false, this.galCard.left, this.galCard.top, this.galCard.right, this.galCard.bottom);
+            btn(U_GAL_CLOSE, 1, U_GAL_BACK, null, false, (this.galCard.right - (8.0f * this.dp)) - (36.0f * this.dp), (8.0f * this.dp) + this.galCard.top, this.galCard.right - (8.0f * this.dp), (44.0f * this.dp) + this.galCard.top);
+            btn(U_GAL_TRAVEL, 2, U_GALAXY, this.gSel == this.currentSystem ? "Return here" : "Travel here", true, (14.0f * this.dp) + this.galCard.left, this.galCard.bottom - (54.0f * this.dp), this.galCard.right - (14.0f * this.dp), this.galCard.bottom - (12.0f * this.dp));
+            return;
+        }
+        float f6 = 140.0f * this.dp;
+        float fMin2 = Math.min(width - (2.0f * f), 560.0f * this.dp);
+        this.galCard.set((width - fMin2) / 2.0f, (height - f) - f6, (fMin2 + width) / 2.0f, height - f);
+        btn(0, 4, 0, null, false, this.galCard.left, this.galCard.top, this.galCard.right, this.galCard.bottom);
+        float f7 = 6.0f * this.dp;
+        float f8 = this.galCard.left + (10.0f * this.dp);
+        float f9 = this.galCard.right - (10.0f * this.dp);
+        btn(U_GEN_OPEN, 2, U_GEN_SHAPE_NEXT, "Create a new galaxy", false, f8, (10.0f * this.dp) + this.galCard.top, f9, (50.0f * this.dp) + this.galCard.top);
+        float length = ((f9 - f8) - ((PRESETS.length - 1) * f7)) / PRESETS.length;
+        float f10 = (84.0f * this.dp) + this.galCard.top;
+        String[] strArr = {"Solar Sys.", "Binary", "Disk", "Lone Star", "Unique"};
+        int i = 0;
+        while (i < PRESETS.length) {
+            btn(i + U_PRESET, 2, 16, length > 110.0f * this.dp ? PRESETS[i] : strArr[i], this.currentSystem == null && this.preset == i, f8 + (i * (length + f7)), f10 + (4.0f * this.dp), (i * (length + f7)) + f8 + length, this.galCard.bottom - (12.0f * this.dp));
+            i++;
+        }
+    }
+
+    void onGalaxyUi(int i) {
+        if (i >= 2000 && this.civ != null) {
+            civView.onUi(i);
+            return;
+        }
+        if (this.civ != null && i == U_GAL_TRAVEL && this.gSel != null && !civView.canView(this.gSel)) {
+            toast("Out of sensor range. Expand your colonies or research better sensors");
+            return;
+        }
+        if (i >= U_PRESET && i < 2000) {
+            this.preset = i - 400;
+            if (this.preset == 4) this.uniquePreset = this.rnd.nextInt(Notables.count()); // a different unique system each press
+            loadPreset(this.preset);
+            this.galaxyOpen = false;
+            if (this.preset != 4) toast(PRESETS[this.preset]);
+        }
+        switch (i) {
+            case U_GAL_BACK /* 25 */:
+                this.galaxyOpen = false;
+                break;
+            case U_GAL_LIFE /* 26 */:
+                this.lifeOnly = this.lifeOnly ? false : true;
+                if (this.lifeOnly && this.gSel != null && !(this.gSel.habitable && charted(this.gSel))) {
+                    this.gSel = null;
+                    break;
+                }
+                break;
+            case U_GAL_RANDOM /* 27 */:
+                Galaxy.StarSys starSysRandomHabitable = this.galaxy.randomHabitable(this.rnd, this.gSel);
+                if (fogOn()) {
+                    ArrayList<Galaxy.StarSys> kn = new ArrayList<>();
+                    for (Galaxy.StarSys q : this.galaxy.systems) if (q.habitable && q != this.gSel && charted(q)) kn.add(q);
+                    starSysRandomHabitable = kn.isEmpty() ? null : kn.get(this.rnd.nextInt(kn.size()));
+                    if (starSysRandomHabitable == null) toast("No living worlds charted yet. Sensors and telescopes chart the stars around you");
+                }
+                if (starSysRandomHabitable != null) {
+                    this.gSel = starSysRandomHabitable;
+                    updGalRot();
+                    this.gcx = rX(starSysRandomHabitable.x, starSysRandomHabitable.y);
+                    this.gcy = rY(starSysRandomHabitable.x, starSysRandomHabitable.y);
+                    this.gzoom = Math.max(this.gzoom, ((0.46f * Math.min(getWidth(), getHeight())) / (1000.0d * this.galaxy.scale)) * 3.0f);
+                }
+                break;
+            case U_GAL_TRAVEL /* 28 */:
+                if (this.gSel != null) {
+                    Galaxy.StarSys starSys = this.gSel;
+                    this.galaxyOpen = false;
+                    if (starSys != this.currentSystem) {
+                        storeCurrentSystem();
+                        enterSystem(starSys);
+                    }
+                    saveGame();
+                }
+                break;
+            case U_GAL_CLOSE /* 29 */:
+                this.gSel = null;
+                break;
+            case U_GEN_OPEN /* 30 */:
+                this.galaxyOpen = false;
+                openCreate();
+                break;
+        }
+    }
+
+    /* JADX WARN: Can't fix incorrect switch cases order, some code will duplicate */
+    boolean galaxyTouch(MotionEvent motionEvent) {
+        Btn btnHitUi;
+        updGalRot();
+        this.scaleDetector.onTouchEvent(motionEvent);
+        float x = motionEvent.getX();
+        float y = motionEvent.getY();
+        switch (motionEvent.getActionMasked()) {
+            case 0:
+                this.scaling = false;
+                this.moved = false;
+                this.lastX = x;
+                this.downX = x;
+                this.lastY = y;
+                this.downY = y;
+                Btn btnHitUi2 = hitUi(x, y);
+                this.activeButton = btnHitUi2 != null ? btnHitUi2.id : -1;
+                return true;
+            case 1:
+                if (this.activeButton != -1) {
+                    if (this.activeButton >= 0 && this.activeButton != 0 && (btnHitUi = hitUi(x, y)) != null && btnHitUi.id == this.activeButton) {
+                        onGalaxyUi(btnHitUi.id);
+                    }
+                    this.activeButton = -1;
+                } else {
+                    if (!this.moved && !this.scaling) {
+                        Galaxy.StarSys starSys = null;
+                        float f = 26.0f * this.dp;
+                        for (Galaxy.StarSys starSys2 : this.galaxy.systems) {
+                            if (!starSys2.merged && (starSys2.hz < 0 || this.civ == null) && (!this.lifeOnly || (starSys2.habitable && charted(starSys2)))) { // hazard stars: picked from the Galaxy Hub's list
+                                float fHypot = (float) Math.hypot(sX(starSys2) - x, sY(starSys2) - y);
+                                if (fHypot >= f) {
+                                    fHypot = f;
+                                    starSys2 = starSys;
+                                }
+                                f = fHypot;
+                                starSys = starSys2;
+                            }
+                        }
+                        this.gSel = starSys;
+                    }
+                    this.scaling = false;
+                }
+                return true;
+            case 2:
+                if (this.civ != null && civView.hub.open && !this.scaling && motionEvent.getPointerCount() == 1 && civView.hub.content.contains(this.downX, this.downY)) {
+                    if (Math.hypot(x - this.downX, y - this.downY) > 10.0f * this.dp) this.moved = true;
+                    if (this.moved) {
+                        this.activeButton = -1;
+                        civView.hub.drag(this.downX, this.downY, y - this.lastY);
+                    }
+                    this.lastX = x;
+                    this.lastY = y;
+                    return true;
+                }
+                if (this.activeButton != -1 || this.scaling || motionEvent.getPointerCount() > 1) {
+                    this.lastX = x;
+                    this.lastY = y;
+                } else {
+                    if (Math.hypot(x - this.downX, y - this.downY) > 10.0f * this.dp) {
+                        this.moved = true;
+                    }
+                    if (this.moved) {
+                        this.gcx -= ((double) (x - this.lastX)) / this.gzoom;
+                        this.gcy -= ((double) (y - this.lastY)) / this.gzoom;
+                        double ext = Math.max(1200.0d, this.galaxy.extent() + 150); // uncovered pockets can lie past the rim
+                        this.gcx = clamp(this.gcx, -ext, ext);
+                        this.gcy = clamp(this.gcy, -ext, ext);
+                    }
+                    this.lastX = x;
+                    this.lastY = y;
+                }
+                return true;
+            case 3:
+                this.activeButton = -1;
+                this.scaling = false;
+                return true;
+            case Body.P_ICE /* 4 */:
+            default:
+                return true;
+            case Body.P_LAVA /* 5 */:
+                this.activeButton = -1;
+                return true;
+        }
+    }
+
+    void updateRoute() {
+        Galaxy.StarSys starSys = (this.currentSystem == null || this.currentSystem.owner != this.galaxy) ? null : this.currentSystem;
+        if (starSys != this.routeFrom || this.gSel != this.routeTo || this.galaxy != this.routeGalaxy) {
+            this.routeFrom = starSys;
+            this.routeTo = this.gSel;
+            this.routeGalaxy = this.galaxy;
+            this.route = (starSys == null || this.gSel == null || this.gSel == starSys) ? new int[0] : this.galaxy.route(starSys.index, this.gSel.index);
+        }
+    }
+
+    /** a black hole on the galaxy map: the glowing disk, the part behind the hole bent up over its shadow, a thin photon
+     *  ring, the shadow, then the near side of the disk, brighter on the side turning toward us */
+    void drawHole(Canvas canvas, float f, float f2, float f3, boolean z) {
+        int hot = z ? 0xFFF2D6 : 0xDDEBFF, warm = z ? 0xFFA040 : 0x7FA8FF, deep = z ? 0xB0401A : 0x3A4FB0;
+        float R = f3;
+        Paint p = this.paint;
+        p.setStyle(Paint.Style.FILL);
+        p.setShader(new RadialGradient(f, f2, R * 3.4f, new int[]{0x70000000 | warm, 0x26000000 | warm, 0x0A000000 | deep, 0}, new float[]{0f, 0.3f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+        canvas.drawCircle(f, f2, R * 3.4f, p);
+        p.setShader(null);
+        float rx = 2.0f * R, ry = 0.36f * R, dw = Math.max(1.4f * this.dp, 0.2f * R);
+        this.holeOval.set(f - rx, f2 - ry, f + rx, f2 + ry);
+        LinearGradient doppler = new LinearGradient(f - rx, f2, f + rx, f2, new int[]{0xFF000000 | hot, 0xFF000000 | warm, 0xB0000000 | deep}, new float[]{0.1f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        // the far side of the disk
+        p.setStrokeWidth(dw * 0.8f);
+        p.setShader(doppler);
+        p.setAlpha(170);
+        canvas.drawArc(this.holeOval, 180f, 180f, false, p);
+        // lensed light: the far disk seen again, arching over the top of the shadow (and a faint one under it)
+        if (R > 2.5f * this.dp) {
+            float lr = 0.93f * R, lw = Math.max(1f, 0.2f * R);
+            p.setStrokeCap(Paint.Cap.BUTT);
+            p.setStrokeWidth(lw);
+            p.setShader(new LinearGradient(f, f2 - lr - lw, f, f2 + lr + lw, new int[]{0xF0000000 | hot, 0xA0000000 | warm, 0x30000000 | warm, 0x50000000 | warm}, new float[]{0f, 0.35f, 0.62f, 1f}, Shader.TileMode.CLAMP));
+            p.setAlpha(255);
+            canvas.drawCircle(f, f2, lr, p);
+            p.setStrokeCap(Paint.Cap.ROUND);
+        }
+        // shadow, edged by the photon ring
+        p.setShader(null);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF000000);
+        canvas.drawCircle(f, f2, 0.78f * R, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(0.8f, 0.06f * R));
+        p.setColor(0xD0000000 | hot);
+        canvas.drawCircle(f, f2, 0.8f * R, p);
+        // the near side of the disk, in front of the shadow
+        p.setStrokeWidth(dw);
+        p.setShader(doppler);
+        p.setAlpha(255);
+        canvas.drawArc(this.holeOval, 0f, 180f, false, p);
+        p.setStrokeWidth(Math.max(0.8f, dw * 0.28f));
+        p.setShader(null);
+        p.setColor(0x90000000 | hot);
+        canvas.drawArc(this.holeOval, 15f, 150f, false, p);
+        p.setStrokeCap(Paint.Cap.BUTT);
+        if (z) { // a hot spot riding the disk
+            double d = this.frame * 0.035d;
+            float sx = f + (float) Math.cos(d) * rx, sy = f2 + (float) Math.sin(d) * ry;
+            if (Math.sin(d) > 0 || Math.abs(sx - f) > 0.8f * R) {
+                p.setStyle(Paint.Style.FILL);
+                float hr = Math.max(1.2f * this.dp, 0.22f * R);
+                p.setShader(new RadialGradient(sx, sy, hr * 2, new int[]{0xFF000000 | hot, 0x60000000 | warm, 0}, null, Shader.TileMode.CLAMP));
+                canvas.drawCircle(sx, sy, hr * 2, p);
+                p.setShader(null);
+            }
+        }
+        p.setStyle(Paint.Style.FILL);
+        p.setAlpha(255);
+    }
+
+    static int kindColor(Galaxy.StarSys starSys) {
+        return starSys.color | (-16777216);
+    }
+
+    void drawGalaxy(Canvas canvas) {
+        float f;
+        float f2;
+        int i;
+        updGalRot();
+        float width = getWidth();
+        float height = getHeight();
+        canvas.drawColor(-16645366);
+        drawBackground(canvas);
+        float fGsx = gsx(0.0d);
+        float fGsy = gsy(0.0d);
+        float f3 = (float) (1000.0d * this.galaxy.scale * this.gzoom);
+        this.paint.setStyle(Paint.Style.FILL);
+        this.paint.setShader(new RadialGradient(fGsx, fGsy, 1.15f * f3, new int[]{1077561984, 405418080, 0}, new float[]{0.0f, 0.6f, 1.0f}, Shader.TileMode.CLAMP));
+        canvas.drawCircle(fGsx, fGsy, 1.15f * f3, this.paint);
+        this.paint.setShader(new RadialGradient(fGsx, fGsy, 0.32f * f3, new int[]{-1056968496, 1358938240, 0}, new float[]{0.0f, 0.35f, 1.0f}, Shader.TileMode.CLAMP));
+        canvas.drawCircle(fGsx, fGsy, 0.32f * f3, this.paint);
+        this.paint.setShader(null);
+        float[] fArr = this.galaxy.dust;
+        float fMax = (float) Math.max(0.7d, Math.min(2.5d, this.gzoom * 1.5d));
+        for (int i2 = 0; i2 < fArr.length; i2 += 4) {
+            float fGsx2 = gsx(rX(fArr[i2], fArr[i2 + 1]));
+            float fGsy2 = gsy(rY(fArr[i2], fArr[i2 + 1]));
+            if (fGsx2 >= -4.0f && fGsy2 >= -4.0f && fGsx2 <= 4.0f + width && fGsy2 <= 4.0f + height) {
+                this.paint.setColor(Float.floatToRawIntBits(fArr[i2 + 3]) | 1476395008);
+                canvas.drawCircle(fGsx2, fGsy2, fArr[i2 + 2] * fMax * this.dp * 0.8f, this.paint);
+            }
+        }
+        if (this.civ != null) {
+            civView.drawNebulaeGalaxy(canvas);
+        }
+        updateRoute();
+        this.paint.setStyle(Paint.Style.STROKE);
+        this.paint.setStrokeWidth(Math.max(0.8f * this.dp, (float) Math.min(1.6d * ((double) this.dp), this.gzoom * 1.2d)));
+        this.paint.setColor(this.lifeOnly ? 479181055 : 948943103);
+        int i3 = 0;
+        while (true) {
+            int i4 = i3;
+            if (i4 >= this.galaxy.laneCount) {
+                break;
+            }
+            Galaxy.StarSys starSys = this.galaxy.systems.get(this.galaxy.laneA[i4]);
+            Galaxy.StarSys starSys2 = this.galaxy.systems.get(this.galaxy.laneB[i4]);
+            float fSX = sX(starSys);
+            float fSY = sY(starSys);
+            float fSX2 = sX(starSys2);
+            float fSY2 = sY(starSys2);
+            if (Math.max(fSX, fSX2) >= 0.0f && Math.min(fSX, fSX2) <= width && Math.max(fSY, fSY2) >= 0.0f && Math.min(fSY, fSY2) <= height) {
+                canvas.drawLine(fSX, fSY, fSX2, fSY2, this.paint);
+            }
+            i3 = i4 + 1;
+        }
+        drawWormholes(canvas, width, height);
+        this.paint.setStyle(Paint.Style.FILL);
+        if (this.route.length > 1) {
+            this.routePaint.setStyle(Paint.Style.STROKE);
+            this.routePaint.setStrokeCap(Paint.Cap.ROUND);
+            this.routePaint.setStrokeWidth(2.5f * this.dp);
+            this.routePaint.setColor(1079686399);
+            int i5 = 0;
+            while (true) {
+                int i6 = i5;
+                if (i6 + 1 >= this.route.length) {
+                    break;
+                }
+                Galaxy.StarSys starSys3 = this.galaxy.systems.get(this.route[i6]);
+                Galaxy.StarSys starSys4 = this.galaxy.systems.get(this.route[i6 + 1]);
+                if (!this.galaxy.wormHop(starSys3.index, starSys4.index)) canvas.drawLine(sX(starSys3), sY(starSys3), sX(starSys4), sY(starSys4), this.routePaint);
+                i5 = i6 + 1;
+            }
+            this.routePaint.setStrokeWidth(2.0f * this.dp);
+            this.routePaint.setColor(ACCENT);
+            this.routePaint.setPathEffect(new DashPathEffect(new float[]{8.0f * this.dp, 6.0f * this.dp}, (-this.frame) * 0.6f * this.dp));
+            int i7 = 0;
+            while (true) {
+                int i8 = i7;
+                if (i8 + 1 >= this.route.length) {
+                    break;
+                }
+                Galaxy.StarSys starSys5 = this.galaxy.systems.get(this.route[i8]);
+                Galaxy.StarSys starSys6 = this.galaxy.systems.get(this.route[i8 + 1]);
+                if (!this.galaxy.wormHop(starSys5.index, starSys6.index)) canvas.drawLine(sX(starSys5), sY(starSys5), sX(starSys6), sY(starSys6), this.routePaint);
+                i7 = i8 + 1;
+            }
+            this.routePaint.setPathEffect(null);
+        }
+        boolean z = this.gzoom * 22.0d > ((double) (40.0f * this.dp));
+        float fSin = 0.5f + (0.5f * ((float) Math.sin(((double) this.frame) * 0.08d)));
+        Hazard.drawMap(this, canvas, width, height);
+        this.text.setTextAlign(Paint.Align.CENTER);
+        this.text.setTextSize(10.0f * this.dp);
+        for (Galaxy.StarSys starSys7 : this.galaxy.systems) {
+            if (!starSys7.merged && starSys7.hz < 0) {
+                float fSX3 = sX(starSys7);
+                float fSY3 = sY(starSys7);
+                if (starSys7.x != starSys7.hx || starSys7.y != starSys7.hy) {
+                    this.routePaint.setStrokeWidth(1.2f * this.dp);
+                    this.routePaint.setColor(-2130726832);
+                    this.routePaint.setPathEffect(new DashPathEffect(new float[]{4.0f * this.dp, 4.0f * this.dp}, 0.0f));
+                    canvas.drawLine(gsx(rX(starSys7.hx, starSys7.hy)), gsy(rY(starSys7.hx, starSys7.hy)), fSX3, fSY3, this.routePaint);
+                    this.routePaint.setPathEffect(null);
+                }
+                if (fSX3 >= -30.0f && fSY3 >= -30.0f && fSX3 <= 30.0f + width && fSY3 <= 30.0f + height) {
+                    boolean known7 = charted(starSys7);
+                    boolean z2 = this.lifeOnly && !(known7 && starSys7.habitable);
+                    int iKindColor = kindColor(starSys7);
+                    if (starSys7.kind == 3) {
+                        f2 = 3.6f;
+                    } else {
+                        f2 = starSys7.kind == 0 ? 2.2f : 2.8f;
+                    }
+                    float fClamp = f2 * this.dp;
+                    if (starSys7.kind >= 7) {
+                        boolean z3 = starSys7.kind == 8;
+                        fClamp = (z3 ? (float) clamp(this.gzoom * 9.0d, 7.0d, 16.0d) : 3.4f) * this.dp;
+                        if (z2) {
+                            this.paint.setColor(1353740543);
+                            canvas.drawCircle(fSX3, fSY3, 0.6f * fClamp, this.paint);
+                        } else {
+                            drawHole(canvas, fSX3, fSY3, fClamp, z3);
+                        }
+                    } else if (!z2) {
+                        this.paint.setColor((16777215 & iKindColor) | (known7 ? 1073741824 : 0x18000000));
+                        canvas.drawCircle(fSX3, fSY3, 2.6f * fClamp, this.paint);
+                    }
+                    this.paint.setColor(z2 ? (16777215 & iKindColor) | 1342177280 : known7 ? iKindColor : (16777215 & iKindColor) | 0x73000000); // uncharted: a faint point of light
+                    canvas.drawCircle(fSX3, fSY3, fClamp, this.paint);
+                    if (starSys7.kind == 4 && !z2) {
+                        canvas.drawCircle((1.6f * fClamp) + fSX3, fSY3 - (0.6f * fClamp), 0.7f * fClamp, this.paint);
+                    }
+                    if (starSys7.habitable && known7) {
+                        this.paint.setStyle(Paint.Style.STROKE);
+                        // life: a thin, gently breathing ring (bold only when you filter for life)
+                        this.paint.setStrokeWidth((this.lifeOnly ? 1.4f : 0.9f) * this.dp);
+                        this.paint.setColor((((int) (this.lifeOnly ? 230.0f : 70.0f + (50.0f * fSin))) << U_GALAXY) | 8191920);
+                        canvas.drawCircle(fSX3, fSY3, (3.0f * this.dp) + fClamp, this.paint);
+                        this.paint.setStyle(Paint.Style.FILL);
+                    }
+                    if (starSys7.visited) {
+                        this.paint.setColor(-855638017);
+                        canvas.drawCircle(fSX3 + fClamp + (3.0f * this.dp), fSY3 + fClamp + (3.0f * this.dp), 1.6f * this.dp, this.paint);
+                    }
+                    if (starSys7.saved != null && !z2) {
+                        this.paint.setColor(-20400);
+                        float f4 = (fSX3 - fClamp) - (4.0f * this.dp);
+                        float f5 = (fSY3 - fClamp) - (4.0f * this.dp);
+                        float f6 = 2.4f * this.dp;
+                        this.tmpPath.reset();
+                        this.tmpPath.moveTo(f4, f5 - f6);
+                        this.tmpPath.lineTo(f4 + f6, f5);
+                        this.tmpPath.lineTo(f4, f5 + f6);
+                        this.tmpPath.lineTo(f4 - f6, f5);
+                        this.tmpPath.close();
+                        canvas.drawPath(this.tmpPath, this.paint);
+                    }
+                    if (z || (starSys7.kind == 8 && this.gzoom * 22.0d > 18.0f * this.dp)) {
+                        if (!z2) {
+                            Paint paint = this.text;
+                            if (starSys7.kind >= 7) {
+                                i = -858214145;
+                            } else {
+                                i = !known7 ? 0x66FFFFFF : starSys7.habitable ? -862126136 : -1711276033;
+                            }
+                            paint.setColor(i);
+                            canvas.drawText(starSys7.name, fSX3, fSY3 + fClamp + (15.0f * this.dp), this.text);
+                        }
+                    }
+                }
+            }
+        }
+        for (Rogue rogue : this.rogues) {
+            float fGsx3 = gsx(rX(rogue.gx, rogue.gy));
+            float fGsy3 = gsy(rY(rogue.gx, rogue.gy));
+            if (fGsx3 >= -30.0f && fGsy3 >= -30.0f && fGsx3 <= 30.0f + width && fGsy3 <= 30.0f + height) {
+                double dRX = rX(rogue.gvx, rogue.gvy);
+                double dRY = rY(rogue.gvx, rogue.gvy);
+                double dHypot = Math.hypot(dRX, dRY);
+                if (rogue.star) {
+                    f = 2.8f;
+                } else {
+                    f = rogue.minor ? 1.3f : 2.0f;
+                }
+                float f7 = f * this.dp;
+                if (dHypot > 1.0E-9d) {
+                    this.routePaint.setStrokeWidth(0.8f * f7);
+                    this.routePaint.setColor((rogue.color & 16777215) | 1610612736);
+                    canvas.drawLine(fGsx3, fGsy3, fGsx3 - ((((float) (dRX / dHypot)) * 14.0f) * this.dp), fGsy3 - ((((float) (dRY / dHypot)) * 14.0f) * this.dp), this.routePaint);
+                }
+                this.paint.setStyle(Paint.Style.FILL);
+                this.paint.setColor((rogue.color & 16777215) | 1342177280);
+                canvas.drawCircle(fGsx3, fGsy3, 2.4f * f7, this.paint);
+                this.paint.setColor(rogue.hole ? -16777216 : rogue.color | (-16777216));
+                canvas.drawCircle(fGsx3, fGsy3, f7, this.paint);
+                if (z && !rogue.minor) {
+                    this.text.setColor(-855648096);
+                    canvas.drawText(rogue.name, fGsx3, (fGsy3 - f7) - (6.0f * this.dp), this.text);
+                }
+            }
+        }
+        if (this.currentSystem != null && this.currentSystem.owner == this.galaxy) {
+            float fSX4 = sX(this.currentSystem);
+            float fSY4 = sY(this.currentSystem);
+            this.paint.setStyle(Paint.Style.STROKE);
+            this.paint.setStrokeWidth(2.0f * this.dp);
+            this.paint.setColor(ACCENT);
+            this.tmpRect.set(fSX4 - (12.0f * this.dp), fSY4 - (12.0f * this.dp), (12.0f * this.dp) + fSX4, (12.0f * this.dp) + fSY4);
+            int i9 = 0;
+            while (true) {
+                int i10 = i9;
+                if (i10 >= 3) {
+                    break;
+                }
+                canvas.drawArc(this.tmpRect, (i10 * 120) + ((-this.frame) * 2.0f), 60.0f, false, this.paint);
+                i9 = i10 + 1;
+            }
+            this.paint.setStyle(Paint.Style.FILL);
+            this.text.setColor(ACCENT);
+            this.text.setTextSize(10.0f * this.dp);
+            canvas.drawText("YOU ARE HERE", fSX4, fSY4 - (18.0f * this.dp), this.text);
+        }
+        if (this.gSel != null) {
+            float fSX5 = sX(this.gSel);
+            float fSY5 = sY(this.gSel);
+            this.paint.setStyle(Paint.Style.STROKE);
+            this.paint.setStrokeWidth(1.5f * this.dp);
+            this.paint.setColor(-285212673);
+            float f8 = (16.0f * this.dp) + (3.0f * fSin * this.dp);
+            canvas.drawCircle(fSX5, fSY5, f8, this.paint);
+            canvas.drawLine((fSX5 - f8) - (8.0f * this.dp), fSY5, (4.0f * this.dp) + (fSX5 - f8), fSY5, this.paint);
+            canvas.drawLine((fSX5 + f8) - (4.0f * this.dp), fSY5, (8.0f * this.dp) + fSX5 + f8, fSY5, this.paint);
+            canvas.drawLine(fSX5, (fSY5 - f8) - (8.0f * this.dp), fSX5, (fSY5 - f8) + (4.0f * this.dp), this.paint);
+            canvas.drawLine(fSX5, (fSY5 + f8) - (4.0f * this.dp), fSX5, fSY5 + f8 + (8.0f * this.dp), this.paint);
+            this.paint.setStyle(Paint.Style.FILL);
+        }
+        if (this.vignette != null) {
+            this.paint.setShader(this.vignette);
+            canvas.drawRect(0.0f, 0.0f, width, height, this.paint);
+            this.paint.setShader(null);
+        }
+        if (this.civ != null) {
+            civView.drawGalGlows(canvas);
+            civView.hub.drawMap(canvas);
+            civView.drawGalaxyCivInfo(canvas);
+        }
+        buildGalaxyUi();
+        if (this.topGradH != this.topBarH) {
+            this.topGradH = this.topBarH;
+            this.topGrad = new LinearGradient(0.0f, 0.0f, 0.0f, this.topBarH * 1.5f, -435812076, 395540, Shader.TileMode.CLAMP);
+        }
+        this.paint.setShader(this.topGrad);
+        canvas.drawRect(0.0f, 0.0f, width, this.topBarH * 1.5f, this.paint);
+        this.paint.setShader(null);
+        float f9 = 58.0f * this.dp;
+        float f10 = ((width - f9) - ((this.civ != null ? 168.0f : 112.0f) * this.dp)) - (12.0f * this.dp); // with a civilization: three buttons
+        this.text.setTextAlign(Paint.Align.LEFT);
+        this.text.setFakeBoldText(true);
+        String str = Galaxy.TYPE_NAMES[this.galaxy.type] + " galaxy";
+        fitText(str, f10, 18.0f * this.dp);
+        this.text.setColor(-1);
+        canvas.drawText(str, f9, 25.0f * this.dp, this.text);
+        this.text.setFakeBoldText(false);
+        String str2 = this.galaxy.systems.size() + " stars  ·  " + this.galaxy.habitableCount + " with life  ·  " + this.galaxy.laneCount + " hyperlanes";
+        if (fogOn()) {
+            int ch = 0, lf = 0;
+            for (Galaxy.StarSys q : this.galaxy.systems) {
+                if (q.merged || !charted(q)) continue;
+                ch++;
+                if (q.habitable) lf++;
+            }
+            str2 = this.galaxy.systems.size() + " stars  ·  " + ch + " charted  ·  " + lf + (this.civ != null ? " life" : " with life found");
+        }
+        fitText(str2, f10, 11.5f * this.dp);
+        this.text.setColor(-6488120);
+        canvas.drawText(str2, f9, 43.0f * this.dp, this.text);
+        panel(canvas, this.galCard, 18.0f * this.dp, -301264862);
+        this.text.setTextAlign(Paint.Align.LEFT);
+        if (this.civ != null) {
+            if (this.gSel != null) {
+                drawSystemCard(canvas, this.gSel);
+            }
+            civView.drawGalaxyCard(canvas);
+        } else if (this.gSel != null) {
+            drawSystemCard(canvas, this.gSel);
+        } else {
+            this.text.setTextSize(10.0f * this.dp);
+            this.text.setColor(-2130706433);
+            canvas.drawText("TAP A STAR TO SEE ITS PLANETS  ·  OR PLAY A CLASSIC SCENE", this.galCard.left + (14.0f * this.dp), this.galCard.top + (72.0f * this.dp), this.text);
+        }
+        int i11 = 0;
+        while (true) {
+            int i12 = i11;
+            if (i12 >= this.uiN) {
+                drawToasts(canvas);
+                return;
+            } else {
+                if (this.civ == null || i12 < civView.hub.btnFrom) civView.drawButton(canvas, this.ui.get(i12)); // the hub drew its own, clipped
+                i11 = i12 + 1;
+            }
+        }
+    }
+
+    void drawSystemCard(Canvas canvas, Galaxy.StarSys starSys) {
+        String str;
+        Galaxy.Planet planet;
+        String str2;
+        String str3;
+        float f = this.galCard.left + (16.0f * this.dp);
+        float f2 = this.galCard.top + (28.0f * this.dp);
+        float fWidth = this.galCard.width() - (70.0f * this.dp);
+        this.paint.setColor(kindColor(starSys));
+        canvas.drawCircle((6.0f * this.dp) + f, f2 - (6.0f * this.dp), 6.0f * this.dp, this.paint);
+        this.text.setTextAlign(Paint.Align.LEFT);
+        this.text.setFakeBoldText(true);
+        fitText(starSys.name, fWidth - (20.0f * this.dp), 17.0f * this.dp);
+        this.text.setColor(-1);
+        canvas.drawText(starSys.name, (20.0f * this.dp) + f, f2, this.text);
+        this.text.setFakeBoldText(false);
+        boolean z = (starSys.saved == null || starSys.liveKind == null) ? false : true;
+        boolean known = charted(starSys);
+        if (starSys.hz >= 0) {
+            str = "⚠ " + Hazard.NAMES[starSys.hz] + (starSys.mag >= 0 ? ": " + Magnetars.TEXT[starSys.mag][0] : "") + "  ·  danger " + Hazard.dangerText(Hazard.DANGER[starSys.hz]) + (known ? "  ·  " + starSys.planets.size() + " worlds to mine" : "  ·  uncharted");
+        } else if (!known && starSys.kind != 8) {
+            str = Galaxy.KIND_NAMES[starSys.kind] + "  ·  uncharted";
+        } else if (z) {
+            str = starSys.liveKind + "  ·  " + starSys.livePlanets.size() + " planets  ·  " + starSys.liveMoons + " moons  ·  changed by you";
+        } else if (starSys.kind == 8) {
+            str = "Supermassive black hole  ·  " + starSys.sStars.size() + " stars in orbit";
+        } else {
+            str = (starSys.special >= 0 ? "★ " + Galaxy.SPECIAL_NAMES[starSys.special] + "  ·  " : "") + Galaxy.kindLabel(starSys) + "  ·  " + starSys.planets.size() + " planets  ·  " + starSys.moonCount() + " moons" + (starSys.visited ? "  ·  visited" : "");
+        }
+        if (starSys.x != starSys.hx || starSys.y != starSys.hy) {
+            str = str + "  ·  drifting";
+        }
+        if (!starSys.arrivals.isEmpty()) {
+            str = str + "  ·  " + starSys.arrivals.size() + (starSys.arrivals.size() == 1 ? " visitor" : " visitors") + " waiting";
+        }
+        fitText(str, this.galCard.width() - (32.0f * this.dp), 11.5f * this.dp);
+        this.text.setColor(-1275068417);
+        canvas.drawText(str, f, (20.0f * this.dp) + f2, this.text);
+        Galaxy.Planet planetBioWorld = z ? null : starSys.bioWorld();
+        planet = planetBioWorld;
+        if (z && starSys.liveLife) {
+            for (Galaxy.Planet next : starSys.livePlanets) {
+                if (next.type == 10) { planet = next; break; }
+            }
+        }
+        if (planet != null) {
+            str2 = "Life detected on " + planet.name;
+        } else {
+            str2 = (!z || starSys.bioWorld() == null) ? "No life detected" : "Life wiped out";
+        }
+        if (starSys.special >= 0 && planet == null) {
+            str2 = Galaxy.SPECIAL_DESC[starSys.special];
+        }
+        if (!known) {
+            planet = null;
+            str2 = "Details unknown: bring it into sensor or telescope range, or visit";
+        }
+        if (starSys.hz >= 0) {
+            planet = null;
+            str2 = starSys.mag >= 0 ? Magnetars.TEXT[starSys.mag][1] : Hazard.DESCS[starSys.hz];
+        }
+        if (planet != null) {
+            this.icons.draw(canvas, U_GEN_SHAPE_PREV, f + (6.0f * this.dp), f2 + (36.0f * this.dp), this.dp * 6.0f, -8585296);
+        }
+        str2 = fitLine(str2, this.galCard.width() - (50.0f * this.dp), 12.0f * this.dp);
+        this.text.setColor(planet != null ? -6488120 : -2130706433);
+        canvas.drawText(str2, (planet != null ? 18.0f * this.dp : 0.0f) + f, (40.0f * this.dp) + f2, this.text);
+        if (this.currentSystem == null || this.currentSystem.owner != this.galaxy) {
+            str3 = "Travel anywhere to start exploring the lanes";
+        } else if (starSys == this.currentSystem) {
+            str3 = "You are here";
+        } else if (this.route.length > 1) {
+            str3 = (this.route.length - 1) + " jump" + (this.route.length > 2 ? "s" : "") + " from " + this.currentSystem.name + (this.galaxy.viaWorm(this.route) ? " via wormhole" : "");
+            if (civActive()) str3 = str3 + civView.routeNote(this.currentSystem.index, starSys.index, this.route);
+        } else {
+            str3 = "No hyperlane route";
+        }
+        if (starSys.hz >= 0) {
+            str3 = starSys.hz == Hazard.MAGNETAR ? (starSys.mag >= 0 ? "Prize: " + Magnetars.TEXT[starSys.mag][2] + "  ·  " : "")
+                    + (civActive() && this.civ.tech[Civ.T_FARADAY] ? "Faraday rigs can reach it; nothing flies through its field" : "Dead zone: no craft survives its field without Faraday Hulls")
+                    : "Off the hyperlanes · uninhabitable · reach it with hardened satellites from a star base";
+        }
+        if (civActive() && starSys.hz < 0 && civView.habShort(starSys) != null) {
+            str3 = str3 + "  ·  " + civView.habShort(starSys);
+        }
+        if (civActive() && known && civView.anomalyShort(starSys) != null) {
+            str3 = str3 + "  ·  " + civView.anomalyShort(starSys);
+        }
+        if (civActive() && known && civView.pocketShort(starSys) != null) {
+            str3 = str3 + "  ·  " + civView.pocketShort(starSys);
+        }
+        if (civActive() && known && civView.chokeShort(starSys) != null) {
+            str3 = str3 + "  ·  " + civView.chokeShort(starSys);
+        }
+        if (civActive() && known && civView.wildShort(starSys) != null) {
+            str3 = str3 + "  ·  " + civView.wildShort(starSys);
+        }
+        int worm = this.galaxy != null && starSys.owner == this.galaxy ? this.galaxy.wormTo(starSys.index) : -1;
+        if (worm >= 0 && known) str3 = "◎ Wormhole to " + this.galaxy.systems.get(worm).name + " (fly a craft through)  ·  " + str3;
+        str3 = fitLine(str3, this.galCard.width() - (32.0f * this.dp), 11.5f * this.dp);
+        this.text.setColor(-7354113);
+        canvas.drawText(str3, f, (60.0f * this.dp) + f2, this.text);
+        float f3 = f + (4.0f * this.dp);
+        float f4 = f2 + (86.0f * this.dp);
+        float f5 = (this.galCard.right - (16.0f * this.dp)) - f3;
+        ArrayList<Galaxy.Planet> arrayList = !known ? new ArrayList<Galaxy.Planet>() : z ? starSys.livePlanets : starSys.planets;
+        float fMin = Math.min(34.0f * this.dp, f5 / Math.max(1, arrayList.size()));
+        for (Galaxy.Planet planet2 : arrayList) {
+            float fMax = (float) Math.max(2.5d * ((double) this.dp), Math.min(11.0f * this.dp, (2.5d + (2.2d * Math.cbrt(planet2.m))) * ((double) this.dp)));
+            this.paint.setColor(planet2.color | (-16777216));
+            canvas.drawCircle((fMin / 2.0f) + f3, f4, fMax, this.paint);
+            if (planet2.rings) {
+                this.paint.setStyle(Paint.Style.STROKE);
+                this.paint.setStrokeWidth(1.2f * this.dp);
+                this.paint.setColor(-1426063361);
+                this.tmpRect.set(((fMin / 2.0f) + f3) - (1.7f * fMax), f4 - (0.45f * fMax), (fMin / 2.0f) + f3 + (1.7f * fMax), (0.45f * fMax) + f4);
+                canvas.drawOval(this.tmpRect, this.paint);
+                this.paint.setStyle(Paint.Style.FILL);
+            }
+            if (planet2.type == 10) {
+                this.paint.setStyle(Paint.Style.STROKE);
+                this.paint.setStrokeWidth(1.5f * this.dp);
+                this.paint.setColor(-8585296);
+                canvas.drawCircle((fMin / 2.0f) + f3, f4, fMax + (3.0f * this.dp), this.paint);
+                this.paint.setStyle(Paint.Style.FILL);
+            }
+            f3 += fMin;
+        }
+    }
+
+    public void setHost(Host host) {
+        this.host = host;
+    }
+
+    static final class SlotInfo {
+        int current;
+        String currentName;
+        int gen;
+        int hab;
+        int id;
+        int lanes;
+        boolean lifeOnly;
+        int n;
+        String name;
+        long savedAt;
+        long seed;
+        int type;
+        boolean creative; // saved without a civilization: a free-play creative galaxy
+        boolean old;      // a civilization saved by an older version of the game: can't be loaded
+        String visited;
+
+        private SlotInfo() {
+        }
+    }
+
+    SharedPreferences prefs() {
+        return getContext().getSharedPreferences("solarsim", 0);
+    }
+
+    void loadOptions() {
+        try {
+            SharedPreferences sharedPreferencesPrefs = prefs();
+            this.trails = sharedPreferencesPrefs.getInt("opt.trails", 1) == 1;
+            this.showLabels = sharedPreferencesPrefs.getInt("opt.labels", 1) == 1;
+            this.ambientWind = sharedPreferencesPrefs.getInt("opt.wind", 1) == 1;
+            this.quality = (int) clamp(sharedPreferencesPrefs.getInt("opt.quality", 1), 0.0d, 2.0d);
+            boolean oldMusic = sharedPreferencesPrefs.getInt("opt.music", 1) == 1, oldSfx = sharedPreferencesPrefs.getInt("opt.sfx", 1) == 1; // the old on/off switches
+            this.volMaster = sharedPreferencesPrefs.getInt("opt.vol.master", 100) / 100f;
+            this.volMusic = sharedPreferencesPrefs.getInt("opt.vol.music", oldMusic ? 80 : 0) / 100f;
+            this.volSfx = sharedPreferencesPrefs.getInt("opt.vol.sfx", oldSfx ? 80 : 0) / 100f;
+            applyVolumes();
+            refreshSlots();
+        } catch (RuntimeException e) {
+        }
+    }
+
+    void saveOptions() {
+        try {
+            prefs().edit().putInt("opt.trails", this.trails ? 1 : 0).putInt("opt.labels", this.showLabels ? 1 : 0).putInt("opt.wind", this.ambientWind ? 1 : 0).putInt("opt.quality", this.quality).putInt("opt.music", this.musicOn ? 1 : 0).putInt("opt.sfx", this.sfxOn ? 1 : 0)
+                    .putInt("opt.vol.master", Math.round(this.volMaster * 100)).putInt("opt.vol.music", Math.round(this.volMusic * 100)).putInt("opt.vol.sfx", Math.round(this.volSfx * 100)).apply();
+        } catch (RuntimeException e) {
+        }
+    }
+
+    static String esc(String str) {
+        return str == null ? "" : str.replace('\t', ' ').replace('\n', ' ');
+    }
+
+    void refreshSlots() {
+        this.slots.clear();
+        for (String str : prefs().getString("slots", "").split(",")) {
+            if (str.length() != 0) {
+                try {
+                    int i = Integer.parseInt(str);
+                    String[] strArrSplit = prefs().getString("slot." + i, "").split("\t", -1);
+                    if (strArrSplit.length >= 12) {
+                        SlotInfo slotInfo = new SlotInfo();
+                        slotInfo.id = i;
+                        slotInfo.name = strArrSplit[0];
+                        slotInfo.type = Integer.parseInt(strArrSplit[1]);
+                        slotInfo.n = Integer.parseInt(strArrSplit[2]);
+                        slotInfo.hab = Integer.parseInt(strArrSplit[3]);
+                        slotInfo.lanes = Integer.parseInt(strArrSplit[4]);
+                        slotInfo.seed = Long.parseLong(strArrSplit[5]);
+                        slotInfo.current = Integer.parseInt(strArrSplit[6]);
+                        slotInfo.currentName = strArrSplit[7];
+                        slotInfo.savedAt = Long.parseLong(strArrSplit[8]);
+                        slotInfo.visited = strArrSplit[9];
+                        slotInfo.lifeOnly = "1".equals(strArrSplit[10]);
+                        slotInfo.gen = Math.max(1, Integer.parseInt(strArrSplit[11]));
+                        slotInfo.creative = !prefs().contains("civ." + i);
+                        slotInfo.old = !slotInfo.creative && !oldSaveOk(prefs().getString("civ." + i, null));
+                        this.slots.add(slotInfo);
+                    }
+                } catch (RuntimeException e) {
+                }
+            }
+        }
+        Collections.sort(this.slots, new Comparator<SlotInfo>() { // from class: com.solarsim.SimView.3
+            @Override // java.util.Comparator
+            public int compare(SlotInfo slotInfo2, SlotInfo slotInfo3) {
+                return Long.compare(slotInfo3.savedAt, slotInfo2.savedAt);
+            }
+        });
+    }
+
+    void writeSlotList() {
+        StringBuilder sb = new StringBuilder();
+        for (SlotInfo slotInfo : this.slots) {
+            if (sb.length() > 0) {
+                sb.append(',');
+            }
+            sb.append(slotInfo.id);
+        }
+        prefs().edit().putString("slots", sb.toString()).apply();
+    }
+
+    SlotInfo slotById(int i) {
+        for (SlotInfo slotInfo : this.slots) {
+            if (slotInfo.id == i) {
+                return slotInfo;
+            }
+        }
+        return null;
+    }
+
+    void saveGame() {
+        if (this.currentSlot >= 0 && this.galaxy != null) {
+            try {
+                StringBuilder sb = new StringBuilder();
+                for (Galaxy.StarSys starSys : this.galaxy.systems) {
+                    if (starSys.visited) {
+                        if (sb.length() > 0) {
+                            sb.append(',');
+                        }
+                        sb.append(starSys.index);
+                    }
+                }
+                boolean z = this.currentSystem != null && this.currentSystem.owner == this.galaxy;
+                prefs().edit().putString("slot." + this.currentSlot, esc(this.galaxy.name) + "\t" + this.galaxy.type + "\t" + this.galaxy.genStars + "\t" + this.galaxy.habPct + "\t" + this.galaxy.lanesArg + "\t" + this.galaxy.seed + "\t" + (z ? this.currentSystem.index : -1) + "\t" + esc(z ? this.currentSystem.name : this.sceneName) + "\t" + System.currentTimeMillis() + "\t" + ((Object) sb) + "\t" + (this.lifeOnly ? 1 : 0) + "\t" + this.galaxy.gen).putString("state." + this.currentSlot, snapshot()).putString("gstate." + this.currentSlot, galState()).putString("guide." + this.currentSlot, this.guide.save()).putInt("lastSlot", this.currentSlot).apply();
+                if (z) {
+                    storeCurrentSystem();
+                }
+                if (this.civ != null) {
+                    if (z) {
+                        civView.syncCrafts();
+                    }
+                    prefs().edit().putString("civ." + this.currentSlot, this.civ.save()).apply();
+                } else {
+                    prefs().edit().remove("civ." + this.currentSlot).apply();
+                }
+                String string = prefs().getString("slots", "");
+                boolean z2 = false;
+                for (String str : string.split(",")) {
+                    if (str.equals("" + this.currentSlot)) {
+                        z2 = true;
+                    }
+                }
+                if (!z2) {
+                    prefs().edit().putString("slots", string.length() == 0 ? "" + this.currentSlot : this.currentSlot + "," + string).apply();
+                }
+                refreshSlots();
+                while (this.slots.size() > 12) {
+                    SlotInfo slotInfo = this.slots.get(this.slots.size() - 1);
+                    if (slotInfo.id != this.currentSlot) {
+                        deleteSlot(slotInfo.id);
+                    } else {
+                        return;
+                    }
+                }
+            } catch (RuntimeException e) {
+            }
+        }
+    }
+
+    static final class Rogue {
+        int color;
+        double gvx;
+        double gvy;
+        double gx;
+        double gy;
+        boolean hole;
+        String line;
+        boolean minor;
+        String name;
+        boolean star;
+
+        Rogue() {
+        }
+    }
+
+    static final double PHYS_MUL = 0.02d;
+
+    /** civ mode: celestial motion runs slower than the economy clock (1d moves bodies like 0.02d used to) */
+    double physMul() {
+        return PHYS_MUL;
+    }
+
+    String calendar() {
+        if (civActive()) {
+            long jc = (long) civ.day;
+            return ymd(jc);
+        }
+        long j = (long) (this.galTime / DAY);
+        return ymd(j);
+    }
+
+    static String fmtPeriod(double d) {
+        double d2 = d / DAY;
+        if (d2 < G) {
+            return String.format(Locale.US, "%.1f hours", Double.valueOf(d2 * 24.0d));
+        }
+        if (d2 < 30.0d) {
+            return (d2 < 10.0d ? String.format(Locale.US, "%.1f", Double.valueOf(d2)) : String.valueOf(Math.round(d2))) + " days";
+        }
+        if (d2 < 360.0d) {
+            return String.format(Locale.US, "%.1f months", Double.valueOf(d2 / 30.0d));
+        }
+        return String.format(Locale.US, "%.1f years", Double.valueOf(d2 / 360.0d));
+    }
+
+    static double sysRadius(Galaxy.StarSys starSys) {
+        return Math.max(900.0d, starSys.outerOrbit() * 1.6d);
+    }
+
+    Body anchorBody() {
+        Body body = null;
+        for (Body body2 : this.bodies) {
+            if (body2.eater != null || !body2.star || (body != null && body2.m <= body.m)) {
+                body2 = body;
+            }
+            body = body2;
+        }
+        if (body == null) {
+            for (Body body3 : this.bodies) {
+                if (body == null || body3.m > body.m) {
+                    body = body3;
+                }
+            }
+        }
+        return body;
+    }
+
+    void galaxyTick(double d) {
+        if (this.galaxy != null) {
+            Galaxy.StarSys starSys = (this.currentSystem == null || this.currentSystem.owner != this.galaxy || this.currentSystem.merged) ? null : this.currentSystem;
+            Body bodyAnchorBody = starSys != null ? anchorBody() : null;
+            if (starSys != null && bodyAnchorBody != null) {
+                starSys.x = (float) (((double) starSys.hx) + (bodyAnchorBody.x / SYS_SCALE));
+                starSys.y = (float) (((double) starSys.hy) + (bodyAnchorBody.y / SYS_SCALE));
+                if (this.laneSys != starSys) {
+                    this.laneSys = starSys;
+                    this.laneX = starSys.x;
+                    this.laneY = starSys.y;
+                }
+                if (Math.hypot(starSys.x - this.laneX, starSys.y - this.laneY) > 2.5d) {
+                    this.galaxy.rebuildLanes();
+                    this.laneX = starSys.x;
+                    this.laneY = starSys.y;
+                    this.routeGalaxy = null;
+                }
+                double dSysRadius = sysRadius(starSys);
+                for (int size = this.bodies.size() - 1; size >= 0; size--) {
+                    Body body = this.bodies.get(size);
+                    if (body != bodyAnchorBody && body != civView.plunger && !civView.plungeGroup.contains(body) && body.eater == null && body.alive) {
+                        double dHypot = Math.hypot(body.x - bodyAnchorBody.x, body.y - bodyAnchorBody.y);
+                        if (dHypot >= dSysRadius) {
+                            double d2 = body.vx - bodyAnchorBody.vx;
+                            double d3 = body.vy - bodyAnchorBody.vy;
+                            if (((((d2 * d2) + (d3 * d3)) / 2.0d) - ((G * (bodyAnchorBody.m + body.m)) / dHypot) > 0.0d) || dHypot >= WIND_A * dSysRadius) {
+                                if (body.craft != 0 && civView.railed(body)) {
+                                    continue;
+                                }
+                                if (body.craft != 0) {
+                                    civView.lost(body, "drifted out of the system and was lost");
+                                    removeBody(size);
+                                    continue;
+                                }
+                                if (body.impactor != 0) { // a visitor on its way back out: gone for good
+                                    removeBody(size);
+                                    this.sceneDirty = true;
+                                    continue;
+                                }
+                                if ((!body.debris || body.m >= 0.3d) && this.rogues.size() < 60) {
+                                    Rogue rogue = new Rogue();
+                                    rogue.gx = ((double) starSys.hx) + (body.x / SYS_SCALE);
+                                    rogue.gy = ((double) starSys.hy) + (body.y / SYS_SCALE);
+                                    rogue.gvx = body.vx / SYS_SCALE;
+                                    rogue.gvy = body.vy / SYS_SCALE;
+                                    rogue.line = bodyLine(body);
+                                    rogue.name = body.name;
+                                    rogue.color = body.blackHole ? -5213953 : body.color;
+                                    rogue.star = body.star;
+                                    rogue.hole = body.blackHole;
+                                    rogue.minor = body.debris || body.moon;
+                                    this.rogues.add(rogue);
+                                    if (!rogue.minor) {
+                                        toast(body.name + " escaped " + starSys.name + " into interstellar space");
+                                    }
+                                }
+                                removeBody(size);
+                                this.sceneDirty = true;
+                            }
+                        }
+                    }
+                }
+                for (Galaxy.StarSys starSys2 : this.galaxy.systems) {
+                    if (starSys2 != starSys && !starSys2.merged && !civView.inEncounter(starSys2.index)) {
+                        double dSysRadius2 = sysRadius(starSys2) / SYS_SCALE;
+                        if (Math.abs(starSys2.x - starSys.x) <= dSysRadius2 && Math.abs(starSys2.y - starSys.y) <= dSysRadius2 && Math.hypot(starSys2.x - starSys.x, starSys2.y - starSys.y) < dSysRadius2 && Math.hypot(starSys2.x - starSys.hx, starSys2.y - starSys.hy) >= dSysRadius2) {
+                            mergeSystem(starSys, starSys2);
+                            break;
+                        }
+                    }
+                }
+            }
+            for (int size2 = this.rogues.size() - 1; size2 >= 0; size2--) {
+                Rogue rogue2 = this.rogues.get(size2);
+                rogue2.gx += rogue2.gvx * d;
+                rogue2.gy += rogue2.gvy * d;
+                if (Math.hypot(rogue2.gx, rogue2.gy) > 1600.0d) {
+                    this.rogues.remove(size2);
+                    if (!rogue2.minor) {
+                        toast(rogue2.name + " has left the galaxy forever");
+                    }
+                } else {
+                    boolean civ1 = civActive();
+                    for (Galaxy.StarSys starSys3 : this.galaxy.systems) {
+                        if (!starSys3.merged) {
+                            double dSysRadius3 = sysRadius(starSys3) / SYS_SCALE;
+                            double reach = civ1 ? Math.max(dSysRadius3 * 3, 8.0) : dSysRadius3;
+                            if (Math.abs(((double) starSys3.x) - rogue2.gx) <= reach && Math.abs(((double) starSys3.y) - rogue2.gy) <= reach) {
+                                double dd = Math.hypot(((double) starSys3.x) - rogue2.gx, ((double) starSys3.y) - rogue2.gy);
+                                if (dd < dSysRadius3) {
+                                    if (!civ1 || civView.rogueArrive(rogue2, starSys3)) arrive(rogue2, starSys3);
+                                    this.rogues.remove(size2);
+                                    break;
+                                }
+                                if (civ1 && dd < reach) civView.roguePass(rogue2, starSys3);
+                            }
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        this.rogues.clear();
+    }
+
+    void arrive(Rogue rogue, Galaxy.StarSys starSys) {
+        double d = (rogue.gx - ((double) starSys.hx)) * SYS_SCALE;
+        double d2 = (rogue.gy - ((double) starSys.hy)) * SYS_SCALE;
+        double d3 = rogue.gvx * SYS_SCALE;
+        double d4 = rogue.gvy * SYS_SCALE;
+        if (starSys == this.currentSystem && starSys.owner == this.galaxy) {
+            Body bodyLine = parseBodyLine(rogue.line);
+            if (bodyLine != null) {
+                bodyLine.x = d;
+                bodyLine.y = d2;
+                bodyLine.vx = d3;
+                bodyLine.vy = d4;
+                this.bodies.add(bodyLine);
+                this.sceneDirty = true;
+                if (!rogue.minor) {
+                    toast("Interstellar visitor! " + rogue.name + " has entered " + starSys.name);
+                    return;
+                }
+                return;
+            }
+            return;
+        }
+        starSys.arrivals.add(this.galTime + "\t" + d + "\t" + d2 + "\t" + d3 + "\t" + d4 + "\t" + rogue.line);
+        if (!rogue.minor) {
+            toast(rogue.name + " has reached the " + starSys.name + " system");
+        }
+    }
+
+    int insertArrivals(Galaxy.StarSys starSys, double d, double d2) {
+        double d3;
+        Body bodyLine;
+        if (starSys.arrivals.isEmpty()) {
+            return 0;
+        }
+        double dMax = 0.0d;
+        Iterator<String> it = starSys.arrivals.iterator();
+        while (true) {
+            d3 = dMax;
+            if (!it.hasNext()) {
+                break;
+            }
+            String next = it.next();
+            try {
+                dMax = Math.max(d3, Double.parseDouble(next.substring(0, next.indexOf(9))));
+            } catch (RuntimeException e) {
+                dMax = d3;
+            }
+        }
+        Iterator<String> it2 = starSys.arrivals.iterator();
+        int i = 0;
+        while (it2.hasNext()) {
+            String[] strArrSplit = it2.next().split("\t", 6);
+            if (strArrSplit.length >= 6 && (bodyLine = parseBodyLine(strArrSplit[5])) != null) {
+                try {
+                    double d4 = Double.parseDouble(strArrSplit[0]);
+                    double d5 = Double.parseDouble(strArrSplit[3]);
+                    double d6 = Double.parseDouble(strArrSplit[4]);
+                    bodyLine.x = Double.parseDouble(strArrSplit[1]) + ((d3 - d4) * d5) + d;
+                    bodyLine.y = ((d3 - d4) * d6) + Double.parseDouble(strArrSplit[2]) + d2;
+                    bodyLine.vx = d5;
+                    bodyLine.vy = d6;
+                    this.bodies.add(bodyLine);
+                    i++;
+                } catch (RuntimeException e2) {
+                }
+            }
+        }
+        starSys.arrivals.clear();
+        this.sceneDirty = true;
+        return i;
+    }
+
+    ArrayList<Body> systemBodies(Galaxy.StarSys starSys) {
+        ArrayList<Body> bodies;
+        if (starSys.saved == null || (bodies = parseBodies(starSys.saved)) == null) {
+            ArrayList arrayList = new ArrayList(this.bodies);
+            this.bodies.clear();
+            populateSystem(starSys);
+            ArrayList<Body> arrayList2 = new ArrayList<>(this.bodies);
+            this.bodies.clear();
+            this.bodies.addAll(arrayList);
+            return arrayList2;
+        }
+        return bodies;
+    }
+
+    void mergeSystem(Galaxy.StarSys starSys, Galaxy.StarSys starSys2) {
+        double d = ((double) (starSys2.hx - starSys.hx)) * SYS_SCALE;
+        double d2 = SYS_SCALE * ((double) (starSys2.hy - starSys.hy));
+        for (Body body : systemBodies(starSys2)) {
+            body.x += d;
+            body.y += d2;
+            this.bodies.add(body);
+        }
+        insertArrivals(starSys2, d, d2);
+        forgetSystem(starSys2);
+        starSys2.merged = true;
+        starSys2.mergedInto = starSys.index;
+        starSys2.visited = true;
+        this.galaxy.rebuildLanes();
+        this.routeGalaxy = null;
+        this.laneX = starSys.x;
+        this.laneY = starSys.y;
+        if (this.gSel == starSys2) {
+            this.gSel = starSys;
+        }
+        this.sceneDirty = true;
+        toast("Collision! " + starSys.name + " has crashed into the " + starSys2.name + " system");
+    }
+
+    String galState() {
+        StringBuilder sbAppend = new StringBuilder("g1\t").append(this.galTime).append('\n');
+        for (Galaxy.Pocket pk : this.galaxy.pockets) sbAppend.append("p\t").append(pk.id).append('\n'); // first: later lines may name their stars
+        for (Galaxy.StarSys starSys : this.galaxy.systems) {
+            if (starSys.x != starSys.hx || starSys.y != starSys.hy || starSys.merged) {
+                sbAppend.append("o\t").append(starSys.index).append('\t').append(starSys.x - starSys.hx).append('\t').append(starSys.y - starSys.hy).append('\t').append(starSys.merged ? 1 : 0).append('\t').append(starSys.mergedInto).append('\n');
+            }
+            Iterator<String> it = starSys.arrivals.iterator();
+            while (it.hasNext()) {
+                sbAppend.append("a\t").append(starSys.index).append('\t').append(it.next()).append('\n');
+            }
+        }
+        for (Rogue rogue : this.rogues) {
+            sbAppend.append("r\t").append(rogue.gx).append('\t').append(rogue.gy).append('\t').append(rogue.gvx).append('\t').append(rogue.gvy).append('\t').append(rogue.minor ? 1 : 0).append('\t').append(rogue.line).append('\n');
+        }
+        return sbAppend.toString();
+    }
+
+    /** re-creates the pockets a saved galaxy had uncovered, in their order, before anything refers to their stars */
+    void revealSavedPockets(String gstate) {
+        if (gstate == null || this.galaxy == null) return;
+        for (String ln : gstate.split("\n")) {
+            if (!ln.startsWith("p\t")) continue;
+            try {
+                this.galaxy.revealPocket(Integer.parseInt(ln.substring(2).trim()));
+            } catch (RuntimeException ignored) {
+            }
+        }
+        this.routeGalaxy = null;
+    }
+
+    void loadGalState(String str) {
+        boolean z;
+        this.rogues.clear();
+        this.galTime = 0.0d;
+        this.laneSys = null;
+        if (str != null && str.startsWith("g1")) {
+            revealSavedPockets(str);
+            boolean z2 = false;
+            for (String str2 : str.split("\n")) {
+                try {
+                    if (str2.startsWith("g1")) {
+                        this.galTime = Double.parseDouble(str2.split("\t")[1]);
+                        z = z2;
+                    } else if (str2.startsWith("o\t")) {
+                        String[] strArrSplit = str2.split("\t");
+                        Galaxy.StarSys starSys = this.galaxy.systems.get(Integer.parseInt(strArrSplit[1]));
+                        starSys.x = (float) (((double) starSys.hx) + Double.parseDouble(strArrSplit[2]));
+                        starSys.y = (float) (((double) starSys.hy) + Double.parseDouble(strArrSplit[3]));
+                        starSys.merged = "1".equals(strArrSplit[4]);
+                        starSys.mergedInto = Integer.parseInt(strArrSplit[5]);
+                        z = true;
+                    } else if (str2.startsWith("a\t")) {
+                        String[] strArrSplit2 = str2.split("\t", 3);
+                        this.galaxy.systems.get(Integer.parseInt(strArrSplit2[1])).arrivals.add(strArrSplit2[2]);
+                        z = z2;
+                    } else {
+                        if (str2.startsWith("r\t")) {
+                            String[] strArrSplit3 = str2.split("\t", 7);
+                            Rogue rogue = new Rogue();
+                            rogue.gx = Double.parseDouble(strArrSplit3[1]);
+                            rogue.gy = Double.parseDouble(strArrSplit3[2]);
+                            rogue.gvx = Double.parseDouble(strArrSplit3[3]);
+                            rogue.gvy = Double.parseDouble(strArrSplit3[4]);
+                            rogue.minor = "1".equals(strArrSplit3[5]);
+                            rogue.line = strArrSplit3[6];
+                            Body bodyLine = parseBodyLine(rogue.line);
+                            if (bodyLine != null) {
+                                rogue.name = bodyLine.name;
+                                rogue.color = bodyLine.blackHole ? -5213953 : bodyLine.color;
+                                rogue.star = bodyLine.star;
+                                rogue.hole = bodyLine.blackHole;
+                                this.rogues.add(rogue);
+                            }
+                        }
+                        z = z2;
+                    }
+                    z2 = z;
+                } catch (RuntimeException e) {
+                }
+            }
+            if (z2) {
+                this.galaxy.rebuildLanes();
+            }
+        }
+    }
+
+    void storeCurrentSystem() {
+        if (civActive()) {
+            civView.syncCrafts();
+        }
+        if (this.galaxy != null && this.currentSystem != null && this.currentSystem.owner == this.galaxy && !this.bodies.isEmpty()) {
+            Galaxy.StarSys starSys = this.currentSystem;
+            if (this.sceneDirty || starSys.saved != null || !matchesOriginal(starSys)) {
+                starSys.saved = snapshot();
+                summarize(starSys);
+                if (this.currentSlot >= 0) {
+                    String str = "syslist." + this.currentSlot;
+                    String string = prefs().getString(str, "");
+                    boolean z = false;
+                    for (String str2 : string.split(",")) {
+                        if (str2.equals("" + starSys.index)) {
+                            z = true;
+                        }
+                    }
+                    SharedPreferences.Editor editorPutString = prefs().edit().putString("sys." + this.currentSlot + "." + starSys.index, starSys.saved);
+                    if (!z) {
+                        editorPutString.putString(str, string.length() == 0 ? "" + starSys.index : string + "," + starSys.index);
+                    }
+                    editorPutString.apply();
+                }
+            }
+        }
+    }
+
+    boolean matchesOriginal(Galaxy.StarSys starSys) {
+        HashMap map = new HashMap();
+        if (starSys.kind == 4) {
+            map.put(starSys.name + " A", Double.valueOf(starSys.m1));
+            map.put(starSys.name + " B", Double.valueOf(starSys.m2));
+        } else {
+            map.put(starSys.name, Double.valueOf(starSys.m1));
+        }
+        for (Galaxy.Planet planet : starSys.sStars) {
+            map.put(planet.name, Double.valueOf(planet.m));
+        }
+        for (Galaxy.Planet planet2 : starSys.planets) {
+            map.put(planet2.name, Double.valueOf(planet2.m));
+            for (Galaxy.Moon moon : planet2.moons) {
+                map.put(moon.name, Double.valueOf(moon.m));
+            }
+        }
+        int natural = 0;
+        for (Body nbody : this.bodies) {
+            if (nbody.craft == 0) {
+                natural++;
+            }
+        }
+        if (natural != map.size()) {
+            return false;
+        }
+        for (Body body : this.bodies) {
+            if (body.craft != 0) {
+                continue;
+            }
+            Double d = (Double) map.get(body.name);
+            if (d == null || Math.abs(body.m - d.doubleValue()) > Math.max(G, d.doubleValue()) * 1.0E-6d) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void summarize(Galaxy.StarSys starSys) {
+        starSys.livePlanets.clear();
+        starSys.liveMoons = 0;
+        starSys.liveBodies = 0;
+        starSys.liveLife = false;
+        starSys.liveKind = null;
+        ArrayList<Body> bodies = parseBodies(starSys.saved);
+        if (bodies != null) {
+            Body body = null;
+            for (Body body2 : bodies) {
+                starSys.liveBodies++;
+                if (!body2.star) {
+                    if (body2.ptype == 10) {
+                        starSys.liveLife = true;
+                    }
+                    if (body2.moon) {
+                        starSys.liveMoons++;
+                    } else if (!body2.debris) {
+                        Galaxy.Planet planet = new Galaxy.Planet();
+                        planet.name = body2.name;
+                        planet.m = body2.m;
+                        planet.color = body2.color;
+                        planet.rings = body2.rings;
+                        planet.type = body2.ptype;
+                        planet.a = body == null ? Math.hypot(body2.x, body2.y) : Math.hypot(body2.x - body.x, body2.y - body.y);
+                        starSys.livePlanets.add(planet);
+                    }
+                } else if (body == null || body2.m > body.m) {
+                    body = body2;
+                }
+            }
+            if (body != null) {
+                for (Galaxy.Planet planet2 : starSys.livePlanets) {
+                    for (Body body3 : bodies) {
+                        if (body3.name.equals(planet2.name)) {
+                            planet2.a = Math.hypot(body3.x - body.x, body3.y - body.y);
+                            break;
+                        }
+                    }
+                }
+            }
+            Collections.sort(starSys.livePlanets, new Comparator<Galaxy.Planet>() { // from class: com.solarsim.SimView.4
+                @Override // java.util.Comparator
+                public int compare(Galaxy.Planet planet3, Galaxy.Planet planet4) {
+                    return Double.compare(planet3.a, planet4.a);
+                }
+            });
+            starSys.liveKind = body == null ? "No star left" : body.typeName();
+        }
+    }
+
+    void enterSystem(Galaxy.StarSys starSys) {
+        if (starSys.saved != null && restore(starSys.saved)) {
+            this.currentSystem = starSys;
+            starSys.visited = true;
+            this.sceneName = starSys.name;
+            this.sceneDirty = false;
+            this.follow = false;
+            toast("Back at " + starSys.name + " · just as you left it");
+            civView.civ = this.civ;
+            civView.onSystemLoaded();
+        } else {
+            starSys.saved = null;
+            loadSystem(starSys);
+        }
+        int iInsertArrivals = insertArrivals(starSys, 0.0d, 0.0d);
+        if (iInsertArrivals > 0) {
+            toast(iInsertArrivals + (iInsertArrivals == 1 ? " visitor" : " visitors") + " from interstellar space arrived while you were away");
+        }
+    }
+
+    void forgetSystem(Galaxy.StarSys starSys) {
+        starSys.saved = null;
+        starSys.livePlanets.clear();
+        starSys.liveKind = null;
+        if (this.currentSlot >= 0) {
+            String str = "syslist." + this.currentSlot;
+            StringBuilder sb = new StringBuilder();
+            for (String str2 : prefs().getString(str, "").split(",")) {
+                if (str2.length() > 0 && !str2.equals("" + starSys.index)) {
+                    if (sb.length() > 0) {
+                        sb.append(',');
+                    }
+                    sb.append(str2);
+                }
+            }
+            prefs().edit().remove("sys." + this.currentSlot + "." + starSys.index).putString(str, sb.toString()).apply();
+        }
+    }
+
+    void deleteSlot(int i) {
+        for (String str : prefs().getString("syslist." + i, "").split(",")) {
+            if (str.length() > 0) {
+                prefs().edit().remove("sys." + i + "." + str).apply();
+            }
+        }
+        prefs().edit().remove("syslist." + i).apply();
+        prefs().edit().remove("slot." + i).remove("state." + i).remove("gstate." + i).remove("civ." + i).apply();
+        for (int size = this.slots.size() - 1; size >= 0; size--) {
+            if (this.slots.get(size).id == i) {
+                this.slots.remove(size);
+            }
+        }
+        writeSlotList();
+        if (this.currentSlot == i) {
+            this.currentSlot = -1;
+        }
+    }
+
+    String snapshot() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("v1\t").append(this.simTime).append('\t').append(this.camX).append('\t').append(this.camY).append('\t').append(this.zoom).append('\t').append(esc(this.sceneName)).append('\t').append(this.speedIdx).append('\t').append(speed()).append('\n');
+        Iterator<Body> it = this.bodies.iterator();
+        while (it.hasNext()) {
+            Body sbody = it.next();
+            if (sbody.craft == 0) {
+                sb.append(bodyLine(sbody)).append('\n');
+            }
+        }
+        return sb.toString();
+    }
+
+    static String bodyLine(Body body) {
+        return esc(body.name) + "\t" + body.x + "\t" + body.y + "\t" + body.vx + "\t" + body.vy + "\t" + body.m + "\t" + body.color + "\t" + ((body.debris ? 4 : 0) | (body.moon ? 2 : 0) | (body.star ? 1 : 0) | (body.rings ? 8 : 0) | (body.accretes ? 16 : 0) | (body.magnetar ? 32 : 0)) + "\t" + body.ptype + "\t" + body.stype + "\t" + body.k + "\t" + body.seed + "\t" + Materials.save(body);
+    }
+
+    static Body parseBodyLine(String str) {
+        try {
+            String[] strArrSplit = str.split("\t", -1);
+            if (strArrSplit.length < 12) {
+                return null;
+            }
+            int i = Integer.parseInt(strArrSplit[7]);
+            Body body = new Body(strArrSplit[0], Double.parseDouble(strArrSplit[1]), Double.parseDouble(strArrSplit[2]), Double.parseDouble(strArrSplit[3]), Double.parseDouble(strArrSplit[4]), Double.parseDouble(strArrSplit[5]), Integer.parseInt(strArrSplit[6]), (i & 1) != 0);
+            body.moon = (i & 2) != 0;
+            body.debris = (i & 4) != 0;
+            body.rings = (i & 8) != 0;
+            body.accretes = (i & 16) != 0;
+            body.magnetar = (i & 32) != 0;
+            body.ptype = Integer.parseInt(strArrSplit[8]);
+            body.stype = Integer.parseInt(strArrSplit[9]);
+            body.k = Double.parseDouble(strArrSplit[10]);
+            body.seed = Long.parseLong(strArrSplit[11]);
+            if (strArrSplit.length > 12) body.comp = Materials.load(strArrSplit[12]);
+            body.updateRadius();
+            body.event = null;
+            body.look = null;
+            if (Double.isNaN(body.x) || Double.isNaN(body.vx)) {
+                return null;
+            }
+            return body;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    static ArrayList<Body> parseBodies(String str) {
+        if (str == null || !str.startsWith("v1")) {
+            return null;
+        }
+        try {
+            String[] strArrSplit = str.split("\n");
+            ArrayList<Body> arrayList = new ArrayList<>();
+            for (int i = 1; i < strArrSplit.length; i++) {
+                Body bodyLine = parseBodyLine(strArrSplit[i]);
+                if (bodyLine != null) {
+                    arrayList.add(bodyLine);
+                }
+            }
+            return arrayList;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    boolean restore(String str) {
+        ArrayList<Body> bodies = parseBodies(str);
+        if (bodies == null || bodies.isEmpty()) {
+            return false;
+        }
+        try {
+            String[] strArrSplit = str.substring(0, str.indexOf(10)).split("\t", -1);
+            clearScene();
+            this.bodies.addAll(bodies);
+            this.simTime = Double.parseDouble(strArrSplit[1]);
+            this.camX = Double.parseDouble(strArrSplit[2]);
+            this.camY = Double.parseDouble(strArrSplit[3]);
+            this.zoom = clamp(Double.parseDouble(strArrSplit[4]), 0.02d, 300.0d);
+            this.sceneName = strArrSplit[5];
+            double[] tab = this.civ != null ? CIV_SPEEDS : SPEEDS;
+            if (strArrSplit.length > 7) {
+                // saved as days per second: pick the closest entry of the active table
+                double want = Double.parseDouble(strArrSplit[7]);
+                int best = 0;
+                for (int k = 1; k < tab.length; k++) if (Math.abs(tab[k] - want) < Math.abs(tab[best] - want)) best = k;
+                this.speedIdx = best;
+            } else {
+                this.speedIdx = this.civ != null ? CIV_SPEED_DEFAULT : (int) clamp(Integer.parseInt(strArrSplit[6]), 0.0d, SPEEDS.length - 1);
+            }
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    static final String OLD_SAVE = "This save is from an older version and can't be loaded";
+
+    /** a civilization save written by this version of the game */
+    static boolean oldSaveOk(String civText) {
+        return civText != null && civText.startsWith(Civ.SAVE_TAG + "\n");
+    }
+
+    void loadSlot(int i) {
+        SlotInfo slotInfoSlotById = slotById(i);
+        if (slotInfoSlotById != null && slotInfoSlotById.old) {
+            toast(OLD_SAVE);
+            return;
+        }
+        if (slotInfoSlotById != null) {
+            this.galaxy = new Galaxy(slotInfoSlotById.name, slotInfoSlotById.seed, slotInfoSlotById.type, slotInfoSlotById.n, slotInfoSlotById.hab, slotInfoSlotById.lanes, slotInfoSlotById.creative ? Galaxy.GEN : Math.max(3, Math.min(slotInfoSlotById.gen, Galaxy.GEN))); // creative saves regenerate with today's rules; a civilization keeps the galaxy it was founded in
+            revealSavedPockets(prefs().getString("gstate." + i, null)); // uncovered stars exist before their visits and saved states load
+            for (String str : slotInfoSlotById.visited.split(",")) {
+                try {
+                    if (str.length() > 0) {
+                        this.galaxy.systems.get(Integer.parseInt(str)).visited = true;
+                    }
+                } catch (RuntimeException e) {
+                }
+            }
+            this.lifeOnly = slotInfoSlotById.lifeOnly;
+            this.guide = Guide.load(prefs().getString("guide." + i, null));
+            String civStr = prefs().getString("civ." + i, null);
+            this.civ = civStr != null ? Civ.load(civStr) : null;
+            civView.civ = this.civ;
+            civView.wonShown = this.civ != null && this.civ.won;
+            civView.overlay = 0;
+            if (this.civ != null && this.civ.homeSys >= 0 && this.civ.homeSys < this.galaxy.systems.size()) {
+                CivView.ensureHome(this.galaxy.systems.get(this.civ.homeSys), this.civ.homeBody, this.civ.species);
+            } else if (this.civ == null) {
+                CivView.ensureHome(homeSystem(), null, Civ.SP_TERRESTRIAL); // creative galaxies get the same home system as a civilization
+            }
+            for (String str2 : prefs().getString("syslist." + i, "").split(",")) {
+                try {
+                    if (str2.length() != 0) {
+                        Galaxy.StarSys starSys = this.galaxy.systems.get(Integer.parseInt(str2));
+                        starSys.saved = prefs().getString("sys." + i + "." + str2, null);
+                        if (starSys.saved != null) {
+                            summarize(starSys);
+                        }
+                    }
+                } catch (RuntimeException e2) {
+                }
+            }
+            loadGalState(prefs().getString("gstate." + i, null));
+            this.currentSystem = (slotInfoSlotById.current < 0 || slotInfoSlotById.current >= this.galaxy.systems.size()) ? null : this.galaxy.systems.get(slotInfoSlotById.current);
+            this.currentSlot = i;
+            if (!restore(prefs().getString("state." + i, null))) {
+                if (this.currentSystem != null) {
+                    enterSystem(this.currentSystem);
+                } else {
+                    loadSystem(homeSystem());
+                }
+            } else {
+                civView.onSystemLoaded();
+            }
+            this.sceneDirty = (this.currentSystem == null || this.currentSystem.saved == null) ? false : true;
+            if (this.currentSystem != null) {
+                this.currentSystem.visited = true;
+            }
+            this.gSel = null;
+            this.galaxyOpen = false;
+            this.screen = 0;
+            prefs().edit().putInt("lastSlot", i).apply();
+            toast("Welcome back to " + this.galaxy.name);
+        }
+    }
+
+    /* JADX WARN: Code duplicated, block: B:10:0x002d  */
+    /* JADX WARN: Code duplicated, block: B:17:? A[RETURN, SYNTHETIC] */
+    Galaxy.StarSys homeSystem() {
+        Galaxy.StarSys starSysRandomHabitable = this.galaxy.randomHabitable(new Random(this.galaxy.seed), null);
+        if (starSysRandomHabitable != null) {
+            return starSysRandomHabitable;
+        }
+        for (Galaxy.StarSys starSys : this.galaxy.systems) {
+            if (starSys.kind == 2) {
+                if (starSys == null) {
+                    return this.galaxy.systems.get(0);
+                }
+                return starSys;
+            }
+        }
+        return this.galaxy.systems.get(0);
+    }
+
+    void toTitle() {
+        saveGame();
+        if (this.coop != null) {
+            boolean wasHost = this.coop.host();
+            this.coop.end();
+            toast(wasHost ? "Stopped hosting. The game is saved" : "You left the co-op game. Your copy is saved");
+        }
+        cancelAim();
+        this.wellActive = false;
+        this.windStar = null;
+        this.galaxyOpen = false;
+        this.menuOpen = false;
+        this.helpOpen = false;
+        this.screen = 1;
+        refreshSlots();
+    }
+
+    public boolean onBack() {
+        if (this.screen == 0) {
+            if (this.helpOpen) {
+                this.helpOpen = false;
+                return true;
+            }
+            if (this.menuOpen) {
+                this.menuOpen = false;
+                return true;
+            }
+            if (this.galaxyOpen) {
+                this.galaxyOpen = false;
+                return true;
+            }
+            if (civActive() && civView.onBack()) {
+                return true;
+            }
+            toTitle();
+            return true;
+        }
+        if (this.screen == 2) {
+            this.screen = this.createBack;
+            return true;
+        }
+        if (this.screen == 1) {
+            if (this.serverMenu || this.hostMenu) {
+                this.serverMenu = this.hostMenu = false;
+                return true;
+            }
+            if (this.multiMenu) {
+                this.multiMenu = false;
+                return true;
+            }
+            if (this.newChoice) {
+                this.newChoice = false;
+                return true;
+            }
+            return false;
+        }
+        if (this.screen == SCREEN_GUIDE) {
+            this.screen = 0;
+            return true;
+        }
+        if (this.screen == 4 && (this.showCredits || this.showKeys)) {
+            this.showCredits = this.showKeys = false;
+            return true;
+        }
+        this.screen = 1;
+        return true;
+    }
+
+    /** the create screen makes a creative galaxy (all sandbox tools, no civilization) when opened from Sandbox play */
+    boolean createCreative;
+
+    void openCreate() {
+        this.createCreative = this.screen == 0 && this.civ == null;
+        this.createBack = this.screen == 0 ? 0 : 1;
+        if (this.screen == 0) {
+            saveGame();
+        }
+        this.galaxyOpen = false;
+        boolean fromTitle = this.screen == 1;
+        this.screen = 2;
+        Random random = new Random();
+        this.cName = Galaxy.randomName(random);
+        this.cSeed = random.nextInt(999999) + 1;
+        if (fromTitle && TitleGalaxy.seed != 0) { // from the title: start from the galaxy turning behind the menu
+            this.cName = TitleGalaxy.name;
+            this.cSeed = TitleGalaxy.seed;
+            this.cType = TitleGalaxy.type;
+        }
+        this.cDirty = true;
+        regenPreview();
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public void regenPreview() {
+        this.cPreview = new Galaxy(this.cName, this.cSeed, this.cType, this.cStars, this.cHab, Galaxy.lanesArg(this.cLanes, Galaxy.HAZ_STEPS[this.cHaz]));
+        this.cDirty = false;
+    }
+
+    void createGalaxy() {
+        if (this.cDirty || this.cPreview == null) {
+            regenPreview();
+        }
+        saveGame();
+        this.galaxy = this.cPreview;
+        this.cPreview = null;
+        this.galTime = 0.0d;
+        this.rogues.clear();
+        this.laneSys = null;
+        int i = prefs().getInt("nextSlot", 1);
+        prefs().edit().putInt("nextSlot", i + 1).apply();
+        this.currentSlot = i;
+        this.lifeOnly = false;
+        this.guide = new Guide(); // a new run starts a new guidebook
+        Galaxy.StarSys homeSys = homeSystem();
+        if (this.createCreative) { // a separate creative galaxy: every sandbox tool, no civilization
+            CivView.ensureHome(homeSys, null, Civ.SP_TERRESTRIAL); // same generation as a civilization galaxy: living homeworld, moons, sister world
+            this.civ = null;
+            civView.civ = null;
+            this.speedIdx = 6;
+            loadSystem(homeSys);
+            this.screen = 0;
+            this.follow = false;
+            this.paused = false;
+            saveGame();
+            toast("Creative galaxy: every tool is yours, no civilization. Saved separately");
+            return;
+        }
+        Galaxy.Planet homePlanet = CivView.ensureHome(homeSys, null, this.cSpecies);
+        this.civ = Civ.found(homeSys.index, homeSys.name, homePlanet != null ? homePlanet.name : homeSys.name, homePlanet != null ? homePlanet.type : 10, this.cSpecies);
+        this.civ.fog = !this.cReveal;
+        this.civ.seen.add(homeSys.index);
+        civView.civ = this.civ;
+        civView.wonShown = false;
+        this.speedIdx = CIV_SPEED_DEFAULT;
+        civView.overlay = 0;
+        loadSystem(homeSys);
+        this.screen = 0;
+        this.follow = false;
+        this.paused = false;
+        Body hb = civView.find(this.civ.homeBody);
+        if (hb != null) {
+            this.selected = hb;
+            this.follow = true;
+            this.zoom = clamp((0.42d * Math.min(getWidth(), getHeight())) / Math.max(2.5d, civView.focusRadius(hb)), 0.02d, 300.0d);
+        }
+        saveGame();
+        toast("Your people await on " + this.civ.homeBody + ". Launch a station to begin");
+        if (this.hostNext) {
+            this.hostNext = false;
+            startHosting();
+        }
+    }
+
+    void topBack(String str) {
+        float width = getWidth();
+        float f = 42.0f * this.dp;
+        float f2 = 8.0f * this.dp;
+        this.topBarH = 56.0f * this.dp;
+        btn(0, 4, 0, null, false, 0.0f, 0.0f, width, this.topBarH);
+        btn(U_S_BACK, 1, U_CHIP, str, false, f2, (this.topBarH - f) / 2.0f, f2 + f, (this.topBarH + f) / 2.0f);
+    }
+
+    void buildTitleUi() {
+        float f;
+        float f2;
+        float f3;
+        float f4;
+        this.uiN = 0;
+        float width = getWidth();
+        float height = getHeight();
+        boolean z = width > 1.15f * height;
+        float f5 = 10.0f * this.dp;
+        float fMin = Math.min(width - (48.0f * this.dp), 340.0f * this.dp);
+        if (z) {
+            float fMin2 = Math.min(0.46f * width, 360.0f * this.dp);
+            f = (0.52f * width) + (((width * 0.48f) - fMin2) / 2.0f);
+            float fMin3 = Math.min(54.0f * this.dp, ((height - (32.0f * this.dp)) - (5.0f * f5)) / 6.0f);
+            f2 = (height - ((6.0f * fMin3) + (5.0f * f5))) / 2.0f;
+            f3 = fMin3;
+            f4 = fMin2;
+        } else {
+            float fMin4 = Math.min(56.0f * this.dp, (((height - Math.min(0.4f * height, ((height - (276.0f * this.dp)) - (5.0f * f5)) - (24.0f * this.dp))) - (24.0f * this.dp)) - (5.0f * f5)) / 6.0f);
+            f = (width - fMin) / 2.0f;
+            f2 = (height - (24.0f * this.dp)) - ((6.0f * fMin4) + (5.0f * f5));
+            f3 = fMin4;
+            f4 = fMin;
+        }
+        SlotInfo slotInfo = null;
+        int i = prefs().getInt("lastSlot", -1);
+        for (SlotInfo slotInfo2 : this.slots) {
+            if (slotInfo2.id != i) {
+                slotInfo2 = slotInfo;
+            }
+            slotInfo = slotInfo2;
+        }
+        SlotInfo slotInfo3 = (slotInfo != null || this.slots.isEmpty()) ? slotInfo : this.slots.get(0);
+        if (this.serverMenu) {
+            float y = f2;
+            int shown = 0;
+            for (int k = 0; k < this.servers.size() && k < 4; k++) {
+                Net.Found g = this.servers.get(k);
+                btn(U_T_SRV + k, 11, U_GEN_SHAPE_NEXT, g.name, k == 0, f, y, f + f4, y + f3).sub = "Code " + g.code + " · " + g.players + " player" + (g.players == 1 ? "" : "s") + " · tap to join";
+                y += f3 + f5;
+                shown++;
+            }
+            Btn rb = btn(U_T_SRV_REFRESH, 11, 2, this.searching ? "Searching..." : "Search again", this.servers.isEmpty(), f, y, f + f4, y + f3);
+            rb.sub = this.searching ? "Looking for games on this Wi-Fi" : this.servers.isEmpty() ? "No games found on this Wi-Fi yet" : this.servers.size() + " game" + (this.servers.size() == 1 ? "" : "s") + " on this Wi-Fi";
+            rb.off = this.searching;
+            y += f3 + f5;
+            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, y, f + f4, y + f3);
+            return;
+        }
+        if (this.hostMenu) {
+            btn(U_T_HOST_NEW, 11, U_GEN_SHAPE_NEXT, "Host a new galaxy", true, f, f2, f + f4, f2 + f3).sub = "Create a galaxy for everyone to build together";
+            float h1 = f2 + f3 + f5;
+            SlotInfo ls = lastCivSlot();
+            Btn lb = btn(U_T_HOST_LOAD, 11, 16, "Host a saved game", false, f, h1, f + f4, h1 + f3);
+            lb.sub = ls != null ? ls.name + " · " + ls.currentName : "No civilisation saved yet";
+            lb.off = ls == null;
+            float h2 = h1 + f3 + f5;
+            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, h2, f + f4, h2 + f3);
+            return;
+        }
+        if (this.multiMenu) {
+            btn(U_T_HOST, 11, U_GEN_SHAPE_NEXT, "Host a game", true, f, f2, f + f4, f2 + f3).sub = "Friends anywhere join with your online code";
+            float h1 = f2 + f3 + f5;
+            btn(U_T_JOIN, 11, 16, "Join a host", false, f, h1, f + f4, h1 + f3).sub = "Type the host's online code (or Wi-Fi 4-digit code)";
+            float h2 = h1 + f3 + f5;
+            btn(U_T_SERVERS, 11, 2, "Servers", false, f, h2, f + f4, h2 + f3).sub = "Find games on this Wi-Fi";
+            float h3 = h2 + f3 + f5;
+            String ra = relaySetting();
+            btn(U_T_RELAY, 11, U_GEN_SHAPE_NEXT, "Relay server", false, f, h3, f + f4, h3 + f3).sub = ra.length() == 0 ? "Not set · needed for mobile data and strict networks" : ra;
+            float h4 = h3 + f3 + f5;
+            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, h4, f + f4, h4 + f3);
+            return;
+        }
+        if (this.newChoice) {
+            btn(U_T_SINGLE, 11, U_GEN_SHAPE_NEXT, "Single-player", true, f, f2, f + f4, f2 + f3).sub = "Found your own spacefaring civilisation";
+            float m1 = f2 + f3 + f5;
+            Btn mb = btn(U_T_MULTI, 11, 16, "Multi-player", false, f, m1, f + f4, m1 + f3);
+            mb.sub = "Co-op with friends anywhere · shared resources";
+            float m2 = m1 + f3 + f5;
+            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, m2, f + f4, m2 + f3);
+            return;
+        }
+        // the main menu: your last game up front, a new galaxy next, the rest in a compact grid
+        float big = 64.0f * this.dp, row = 54.0f * this.dp, gap = f5;
+        boolean has = slotInfo3 != null;
+        float total = big + gap + (has ? row + gap : 0) + 2 * row + gap;
+        float y = z ? (height - total) / 2.0f : height - (30.0f * this.dp) - total;
+        if (has) {
+            Btn cb = btn(U_T_CONTINUE, 11, 11, "Continue", true, f, y, f + f4, y + big);
+            cb.sub = slotInfo3.name + " · " + slotInfo3.currentName;
+            y += big + gap;
+            btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "New Galaxy", false, f, y, f + f4, y + row).sub = "Found a spacefaring civilisation";
+            y += row + gap;
+        } else {
+            btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "New Galaxy", true, f, y, f + f4, y + big).sub = "Found a spacefaring civilisation";
+            y += big + gap;
+        }
+        float half = (f4 - gap) / 2.0f;
+        Btn sv = btn(U_T_SAVES, 11, 16, "Saved Games", false, f, y, f + half, y + row);
+        sv.sub = this.slots.isEmpty() ? "None yet" : this.slots.size() + " galax" + (this.slots.size() == 1 ? "y" : "ies");
+        btn(U_T_SANDBOX, 11, 2, "Sandbox", false, f + half + gap, y, f + f4, y + row).sub = "Creative play";
+        y += row + gap;
+        btn(U_T_OPTIONS, 11, U_CARD_CLOSE, "Options", false, f, y, f + half, y + row).sub = "Sound, display";
+        btn(U_T_QUIT, 11, U_GAL_BACK, "Quit", false, f + half + gap, y, f + f4, y + row).sub = "Saves first";
+    }
+
+    void buildCreateUi() {
+        float f;
+        float f2;
+        float fMax;
+        this.uiN = 0;
+        topBack(this.hostNext ? "Host a Galaxy" : "Create Galaxy");
+        float width = getWidth();
+        float height = getHeight();
+        float f3 = 12.0f * this.dp;
+        boolean z = width > 1.15f * height;
+        float f4 = this.topBarH + (6.0f * this.dp);
+        float f5 = height - f3;
+        float f6 = this.dp * 56.0f;
+        float f7 = 6.0f * this.dp;
+        boolean z2 = width > height * 1.15f;
+        int rows = this.createCreative ? 7 : 9; // civilisations get SPECIES and MAP rows
+        float fMax2 = Math.max(this.dp * 38.0f, Math.min(this.dp * 54.0f, ((((f5 - f4) - f6) - (2.0f * f7)) - (z2 ? 0.0f : (120.0f * this.dp) + (2.0f * f7))) / rows));
+        float f8 = (z2 || (((rows * fMax2) + f6) + (4.0f * f7)) + (110.0f * this.dp) <= f5 - f4) ? f6 : 50.0f * this.dp;
+        float f9 = (rows * fMax2) + f7 + f8;
+        if (z) {
+            f = (0.5f * width) + (f3 / 2.0f);
+            f2 = width - f3;
+            this.previewRect.set(f3, f4, (0.5f * width) - (f3 / 2.0f), f5);
+            fMax = Math.max(f4, ((f4 + f5) - f9) / 2.0f);
+        } else {
+            float fMin = Math.min(width - f3, (560.0f * this.dp) + f3);
+            float f10 = ((width - f3) - fMin) / 2.0f;
+            f = f3 + f10;
+            f2 = fMin + f10;
+            float f11 = (f5 - f9) - (2.0f * f7);
+            if (f11 - f4 >= 80.0f * this.dp) {
+                this.previewRect.set(f3, f4, width - f3, f11);
+            } else {
+                this.previewRect.setEmpty();
+            }
+            fMax = f5 - f9;
+        }
+        float fMin2 = Math.min(104.0f * this.dp, (f2 - f) * 0.3f);
+        float f12 = f + fMin2 + (6.0f * this.dp);
+        float f13 = 40.0f * this.dp;
+        String[] strArr = {"NAME", "SHAPE", "STARS", "LIFE", "HYPERLANES", "SEED"};
+        String[] strArr2 = {null, null, "" + this.cStars, this.cHab + "%", null, null};
+        float f14 = fMax;
+        for (int i = 0; i < 6; i++) {
+            btn(0, 14, 0, strArr[i], false, f, f14, f + fMin2, f14 + fMax2).sub = strArr2[i];
+            float f15 = f14 + fMax2;
+            switch (i) {
+                case 0:
+                    btn(U_C_NAME, 13, 0, this.cName, false, f12, f14 + (5.0f * this.dp), (f2 - f13) - (6.0f * this.dp), f15 - (5.0f * this.dp));
+                    btn(U_C_NAME_DICE, 1, 16, null, false, f2 - f13, f14 + ((fMax2 - f13) / 2.0f), f2, f14 + ((fMax2 + f13) / 2.0f));
+                    break;
+                case 1:
+                    selector(U_C_SHAPE_PREV, U_C_SHAPE_NEXT, Galaxy.TYPE_NAMES[this.cType], null, f12, f14, f2, f15);
+                    break;
+                case 2:
+                    btn(U_C_STARS, 12, 0, null, false, f12, f14, f2, f15).val = (this.cStars - 50) / (float) (MAX_STARS - 50);
+                    break;
+                case 3:
+                    btn(U_C_HAB, 12, 0, null, false, f12, f14, f2, f15).val = this.cHab / 100.0f;
+                    break;
+                case Body.P_ICE /* 4 */:
+                    selector(U_C_LANE_PREV, U_C_LANE_NEXT, Galaxy.LANE_NAMES[this.cLanes], null, f12, f14, f2, f15);
+                    break;
+                default:
+                    btn(0, 3, 0, "#" + this.cSeed, false, f12, f14, (f2 - f13) - (6.0f * this.dp), f15);
+                    btn(U_C_SEED_DICE, 1, 16, null, false, f2 - f13, f14 + ((fMax2 - f13) / 2.0f), f2, f14 + ((fMax2 + f13) / 2.0f));
+                    break;
+            }
+            f14 += fMax2;
+        }
+        btn(0, 14, 0, "HAZARD STARS", false, f, f14, f + fMin2, f14 + fMax2).sub = this.cHaz == 0 ? "none" : "off the lanes";
+        selector(U_C_HAZ_PREV, U_C_HAZ_NEXT, Galaxy.HAZ_NAMES[this.cHaz] + (this.cHaz == 0 ? "" : " · " + Math.round(this.cStars * Galaxy.HAZ_STEPS[this.cHaz] / 100.0f)), null, f12, f14, f2, f14 + fMax2);
+        f14 += fMax2;
+        if (rows == 9) {
+            btn(0, 14, 0, "SPECIES", false, f, f14, f + fMin2, f14 + fMax2).sub = this.cSpecies == Civ.SP_AQUATIC ? "ocean dwellers" : this.cSpecies == Civ.SP_ROBOTIC ? "rock dwellers" : "land dwellers";
+            selector(U_C_SPEC_PREV, U_C_SPEC_NEXT, Civ.SPECIES_NAMES[this.cSpecies], null, f12, f14, f2, f14 + fMax2);
+            f14 += fMax2;
+            btn(0, 14, 0, "MAP", false, f, f14, f + fMin2, f14 + fMax2).sub = this.cReveal ? "all known" : "fog of war";
+            selector(U_C_MAP_PREV, U_C_MAP_NEXT, this.cReveal ? "Reveal whole map" : "Explore", null, f12, f14, f2, f14 + fMax2);
+            f14 += fMax2;
+        }
+        float f16 = f14 + f7;
+        btn(U_C_CREATE, 11, U_GEN_SHAPE_NEXT, "Create Galaxy", true, f, f16, f2, f16 + f8).sub = previewStats();
+    }
+
+    String previewStats() {
+        if (this.cPreview == null) {
+            return "";
+        }
+        return this.cDirty ? "Release to update the preview" : this.cPreview.systems.size() + " stars · " + this.cPreview.habitableCount + " living worlds · " + this.cPreview.laneCount + " lanes";
+    }
+
+    void openGuide() {
+        guideScan();
+        cancelAim();
+        this.menuOpen = false;
+        this.galaxyOpen = false;
+        this.listScroll = 0.0f;
+        this.screen = SCREEN_GUIDE;
+    }
+
+    void guideScan() {
+        try {
+            java.util.ArrayList<String> fresh = this.guide.scan(this);
+            if (fresh.size() == 1) toast("Guidebook: new entry · " + fresh.get(0));
+            else if (fresh.size() > 1) toast("Guidebook: " + fresh.size() + " new entries");
+        } catch (RuntimeException e) {
+            // never let the journal break the game
+        }
+    }
+
+    /** rows: {kind 0 header / 1 entry / 2 locked / 3 note, icon, title, text, sub} */
+    void guideRowsBuild() {
+        this.guideRows.clear();
+        Guide g = this.guide;
+        guideRows.add(new Object[]{0, 0, "THIS RUN", g.systems.size() + (g.systems.size() == 1 ? " place explored · " : " places explored · ") + g.found.size() + " entries", null});
+        // stars
+        guideRows.add(new Object[]{0, 0, "STARS", g.count("s:") + " of " + Galaxy.KIND_NAMES.length + " found", null});
+        for (int k = 0; k < Galaxy.KIND_NAMES.length; k++) guideEntry("s:" + k, Icons.STAR);
+        guideRows.add(new Object[]{0, 0, "PLANETS", g.count("p:") + " of " + Body.P_NAMES.length + " found", null});
+        for (int k = 0; k < Body.P_NAMES.length; k++) guideEntry("p:" + k, k == 10 ? Icons.BIO : k == 9 ? Icons.COMET : Icons.PLANET);
+        guideRows.add(new Object[]{0, 0, "SPACE OBJECTS", g.count("o:") + " of " + Guide.OBJECTS.length + " found", null});
+        for (String[] o : Guide.OBJECTS) guideEntry("o:" + o[0], o[0].equals("moon") ? Icons.MOON : o[0].contains("comet") ? Icons.COMET : Icons.ORBIT);
+        int tags = Galaxy.TAG_NAMES.length - 1, sysN = Galaxy.SPECIAL_NAMES.length;
+        guideRows.add(new Object[]{0, 0, "UNIQUE WORLDS", g.count("t:") + " of " + tags + " found", null});
+        for (int k = 1; k <= tags; k++) if (g.has("t:" + k)) guideEntry("t:" + k, Icons.FLAG);
+        if (g.count("t:") < tags) guideRows.add(new Object[]{3, 0, (tags - g.count("t:")) + " more unique worlds are out there", null, null});
+        guideRows.add(new Object[]{0, 0, "UNIQUE SYSTEMS", g.count("x:") + " of " + sysN + " found", null});
+        for (int k = 0; k < sysN; k++) if (g.has("x:" + k)) guideEntry("x:" + k, Icons.GALAXY);
+        if (g.count("x:") < sysN) guideRows.add(new Object[]{3, 0, (sysN - g.count("x:")) + " more unique systems are out there", null, null});
+        guideRows.add(new Object[]{0, 0, "RECORDS", null, null});
+        if (g.bigStar != null) guideRows.add(new Object[]{1, Icons.STAR, "Heaviest star", g.bigStar + " · mass " + (int) g.bigStarM, null});
+        if (g.bigPlanet != null) guideRows.add(new Object[]{1, Icons.PLANET, "Biggest planet", g.bigPlanet + " · mass " + String.format(java.util.Locale.US, "%.1f", g.bigPlanetM), null});
+        if (g.mostMoonsName != null) guideRows.add(new Object[]{1, Icons.MOON, "Most moons", g.mostMoonsName + " · " + g.mostMoons + (g.mostMoons == 1 ? " moon" : " moons"), null});
+        if (g.mostBodiesSys != null) guideRows.add(new Object[]{1, Icons.ORBIT, "Busiest place", g.mostBodiesSys + " · " + g.mostBodies + " bodies", null});
+    }
+
+    void guideEntry(String id, int icon) {
+        if (this.guide.has(id)) guideRows.add(new Object[]{1, icon, Guide.name(id), Guide.desc(id), this.guide.foundLine(id)});
+        else guideRows.add(new Object[]{2, icon, "???", "Not found yet", null});
+    }
+
+    void buildGuideUi() {
+        this.uiN = 0;
+        topBack("Guidebook");
+        guideRowsBuild();
+        float width = getWidth();
+        float w = Math.min(width - (12.0f * this.dp * 2.0f), 560.0f * this.dp);
+        float x0 = (width - w) / 2.0f;
+        this.listRect.set(x0, this.topBarH + (6.0f * this.dp), x0 + w, getHeight() - (12.0f * this.dp));
+        float total = 0;
+        for (Object[] r : guideRows) total += guideRowH(r, w) + 6.0f * this.dp;
+        this.listMax = Math.max(0.0f, total - this.listRect.height());
+        if (this.listScroll > this.listMax) this.listScroll = this.listMax;
+    }
+
+    float guideRowH(Object[] r, float w) {
+        int kind = (Integer) r[0];
+        if (kind == 0) return 34.0f * this.dp;
+        if (kind == 3 || kind == 2) return 40.0f * this.dp;
+        this.text.setTextSize(12.0f * this.dp);
+        int lines = r[3] == null ? 0 : wrap((String) r[3], w - 64.0f * this.dp).size();
+        return (30.0f + lines * 16.0f + (r[4] != null ? 18.0f : 0.0f) + 10.0f) * this.dp;
+    }
+
+    void drawGuide(Canvas canvas) {
+        RectF lr = this.listRect;
+        float w = lr.width();
+        canvas.save();
+        canvas.clipRect(lr.left - 4.0f * this.dp, lr.top, lr.right + 4.0f * this.dp, lr.bottom);
+        float y = lr.top - this.listScroll;
+        for (Object[] r : guideRows) {
+            float h = guideRowH(r, w);
+            if (y + h > lr.top && y < lr.bottom) {
+                int kind = (Integer) r[0];
+                this.text.setTextAlign(Paint.Align.LEFT);
+                if (kind == 0) {
+                    this.text.setFakeBoldText(true);
+                    this.text.setTextSize(11.0f * this.dp);
+                    this.text.setColor(ACCENT);
+                    canvas.drawText((String) r[2], lr.left + 4.0f * this.dp, y + 24.0f * this.dp, this.text);
+                    this.text.setFakeBoldText(false);
+                    if (r[3] != null) {
+                        this.text.setTextAlign(Paint.Align.RIGHT);
+                        this.text.setColor(0x99FFFFFF);
+                        canvas.drawText((String) r[3], lr.right - 4.0f * this.dp, y + 24.0f * this.dp, this.text);
+                    }
+                } else if (kind == 3) {
+                    this.text.setTextSize(12.0f * this.dp);
+                    this.text.setColor(0x80FFFFFF);
+                    canvas.drawText((String) r[2], lr.left + 14.0f * this.dp, y + 25.0f * this.dp, this.text);
+                } else {
+                    boolean locked = kind == 2;
+                    this.paint.setStyle(Paint.Style.FILL);
+                    this.paint.setColor(locked ? 0x40141B2E : 0xD9141B2E);
+                    this.rf.set(lr.left, y, lr.right, y + h);
+                    canvas.drawRoundRect(this.rf, 14.0f * this.dp, 14.0f * this.dp, this.paint);
+                    this.paint.setStyle(Paint.Style.STROKE);
+                    this.paint.setStrokeWidth(1.0f * this.dp);
+                    this.paint.setColor(locked ? 0x1FFFFFFF : 0x38FFFFFF);
+                    canvas.drawRoundRect(this.rf, 14.0f * this.dp, 14.0f * this.dp, this.paint);
+                    this.paint.setStyle(Paint.Style.FILL);
+                    this.icons.draw(canvas, (Integer) r[1], lr.left + 26.0f * this.dp, y + (locked ? h / 2.0f : 22.0f * this.dp), 9.0f * this.dp, locked ? 0x40FFFFFF : 0xE6FFFFFF);
+                    float tx = lr.left + 50.0f * this.dp;
+                    this.text.setFakeBoldText(true);
+                    this.text.setTextSize(14.0f * this.dp);
+                    this.text.setColor(locked ? 0x50FFFFFF : 0xFFFFFFFF);
+                    canvas.drawText((String) r[2], tx, y + (locked ? h / 2.0f + 5.0f * this.dp : 26.0f * this.dp), this.text);
+                    this.text.setFakeBoldText(false);
+                    if (locked) {
+                        this.text.setTextAlign(Paint.Align.RIGHT);
+                        this.text.setTextSize(11.0f * this.dp);
+                        this.text.setColor(0x50FFFFFF);
+                        canvas.drawText((String) r[3], lr.right - 14.0f * this.dp, y + h / 2.0f + 4.0f * this.dp, this.text);
+                    } else {
+                        float ly = y + 26.0f * this.dp;
+                        this.text.setTextSize(12.0f * this.dp);
+                        this.text.setColor(0xCCFFFFFF);
+                        if (r[3] != null) {
+                            for (String line : wrap((String) r[3], w - 64.0f * this.dp)) {
+                                ly += 16.0f * this.dp;
+                                canvas.drawText(line, tx, ly, this.text);
+                            }
+                        }
+                        if (r[4] != null) {
+                            ly += 18.0f * this.dp;
+                            this.text.setTextSize(11.0f * this.dp);
+                            this.text.setColor(ACCENT);
+                            fitText((String) r[4], w - 64.0f * this.dp, 11.0f * this.dp);
+                            canvas.drawText((String) r[4], tx, ly, this.text);
+                        }
+                    }
+                }
+            }
+            y += h + 6.0f * this.dp;
+        }
+        canvas.restore();
+    }
+
+    void buildKeysUi() {
+        this.uiN = 0;
+        topBack("Keyboard & mouse");
+        float width = getWidth();
+        float fMin = Math.min(width - ((12.0f * this.dp) * 2.0f), 560.0f * this.dp);
+        float f = (width - fMin) / 2.0f;
+        float f2 = f + fMin;
+        float h = 46.0f * this.dp;
+        float gap = 4.0f * this.dp;
+        int n = PcInput.KEYS.length;
+        this.listRect.set(f, this.topBarH + (6.0f * this.dp), f2, getHeight() - (12.0f * this.dp));
+        this.listMax = Math.max(0.0f, (n * (h + gap)) - this.listRect.height());
+        float y = this.listRect.top - this.listScroll;
+        for (String[] k : PcInput.KEYS) {
+            if (y + h > this.listRect.top && y < this.listRect.bottom) btn(0, 14, 0, k[1], false, f, y, f2, y + h).sub = k[0];
+            y += h + gap;
+        }
+    }
+
+    void buildCreditsUi() {
+        this.uiN = 0;
+        topBack("Special thanks");
+        float width = getWidth();
+        float fMin = Math.min(width - ((12.0f * this.dp) * 2.0f), 480.0f * this.dp);
+        float f = (width - fMin) / 2.0f;
+        float f2 = f + fMin;
+        float y = this.topBarH + (10.0f * this.dp);
+        float h = 60.0f * this.dp;
+        float gap = 8.0f * this.dp;
+        btn(0, 14, 0, "THANK YOU TO THE COMPOSERS", false, f, y, f2, y + h).sub = "whose free space music makes this galaxy feel alive";
+        y += h + gap;
+        for (String[] c : CREDITS) {
+            btn(0, 11, Icons.NOTE, c[0], false, f, y, f2, y + h).sub = c[1];
+            y += h + gap;
+        }
+    }
+
+    void buildOptionsUi() {
+        String str;
+        this.uiN = 0;
+        if (this.showCredits) {
+            buildCreditsUi();
+            return;
+        }
+        if (this.showKeys) {
+            buildKeysUi();
+            return;
+        }
+        topBack("Options");
+        float width = getWidth();
+        float fMin = Math.min(width - ((12.0f * this.dp) * 2.0f), 480.0f * this.dp);
+        float f = (width - fMin) / 2.0f;
+        float f2 = f + fMin;
+        this.listRect.set(f, this.topBarH + (6.0f * this.dp), f2, getHeight() - (34.0f * this.dp));
+        float y = this.listRect.top + (4.0f * this.dp) - this.listScroll;
+        float row = 56.0f * this.dp, gap = 8.0f * this.dp, head = 30.0f * this.dp;
+        // sound: three volume sliders (0 is off)
+        y = optHead("SOUND", f, f2, y, head);
+        y = volRow(U_O_VOL_MASTER, "Master volume", this.volMaster, f, f2, y, row) + gap;
+        y = volRow(U_O_VOL_MUSIC, "Music", this.volMusic, f, f2, y, row) + gap;
+        y = volRow(U_O_VOL_SFX, "Sound effects", this.volSfx, f, f2, y, row) + gap;
+        // display
+        y = optHead("DISPLAY", f, f2, y + 4.0f * this.dp, head);
+        if (vis(y, row)) btn(U_O_TRAILS, 15, 0, "Orbit trails", this.trails, f, y, f2, y + row).sub = "Fading lines behind moving bodies";
+        y += row + gap;
+        if (vis(y, row)) btn(U_O_LABELS, 15, 0, "Body labels", this.showLabels, f, y, f2, y + row).sub = "Names next to planets and stars";
+        y += row + gap;
+        if (vis(y, row)) btn(U_O_WIND, 15, 0, "Ambient solar wind", this.ambientWind, f, y, f2, y + row).sub = "Stars gently shed glowing gas";
+        y += row + gap;
+        // simulation
+        y = optHead("SIMULATION", f, f2, y + 4.0f * this.dp, head);
+        if (vis(y, row)) {
+            Btn btn = btn(0, 14, 0, "PHYSICS", false, f + (4.0f * this.dp), y, f + (110.0f * this.dp), y + row);
+            btn.sub = this.quality == 0 ? "faster" : this.quality == 2 ? "most accurate" : "recommended";
+            selector(U_O_Q_PREV, U_O_Q_NEXT, QUALITY_NAMES[this.quality], null, f + (116.0f * this.dp), y, f2, y + row);
+        }
+        y += row + gap;
+        // more
+        y = optHead("MORE", f, f2, y + 4.0f * this.dp, head);
+        if (vis(y, row)) btn(U_O_KEYS, 11, Icons.HELP, "Keyboard & mouse", false, f, y, f2, y + row).sub = "Controls for playing on a PC";
+        y += row + gap;
+        if (vis(y, row)) btn(U_O_THANKS, 11, Icons.NOTE, "Special thanks", false, f, y, f2, y + row).sub = "The composers of the game's music";
+        y += row + gap + (2.0f * gap);
+        if (vis(y, 54.0f * this.dp)) {
+            Btn btn2 = btn(U_O_WIPE, 11, U_GAL_BACK, System.currentTimeMillis() - this.wipeArmed < 4000L ? "Tap again to confirm" : "Delete all saved games", false, f, y, f2, y + (54.0f * this.dp));
+            btn2.sub = this.slots.size() + " saved galax" + (this.slots.size() == 1 ? "y" : "ies");
+            btn2.off = this.slots.isEmpty();
+        }
+        y += 54.0f * this.dp + gap;
+        this.listMax = Math.max(0.0f, (y + this.listScroll) - this.listRect.bottom);
+        if (this.listScroll > this.listMax) this.listScroll = this.listMax;
+    }
+
+    /** whether a row starting at y is (partly) inside the scrolling list */
+    boolean vis(float y, float h) {
+        return y + h > this.listRect.top && y < this.listRect.bottom;
+    }
+
+    /** a small section heading in the options list */
+    float optHead(String t, float l, float r, float y, float h) {
+        if (vis(y, h)) btn(0, 14, 0, t, false, l + (4.0f * this.dp), y, r, y + h);
+        return y + h;
+    }
+
+    /** a volume row: its name and level on the left, the slider on the right */
+    float volRow(int id, String name, float val, float l, float r, float y, float h) {
+        if (vis(y, h)) {
+            btn(0, ST_PANEL, 0, null, false, l, y, r, y + h);
+            btn(0, 14, 0, name.toUpperCase(java.util.Locale.US), false, l + (14.0f * this.dp), y, l + (150.0f * this.dp), y + h).sub = val <= 0.001f ? "Off" : Math.round(val * 100) + "%";
+            btn(id, 12, 0, null, false, l + (150.0f * this.dp), y, r - (6.0f * this.dp), y + h).val = val;
+        }
+        return y + h;
+    }
+
+    void buildSavesUi() {
+        this.uiN = 0;
+        topBack("Saved Games");
+        float width = getWidth();
+        float height = getHeight();
+        float f = 12.0f * this.dp;
+        float fMin = Math.min(width - (2.0f * f), 560.0f * this.dp);
+        float f2 = (width - fMin) / 2.0f;
+        float f3 = f2 + fMin;
+        this.listRect.set(f2, this.topBarH + (6.0f * this.dp), f3, height - f);
+        if (this.slots.isEmpty()) {
+            btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "Create a galaxy", true, f2, (60.0f * this.dp) + this.listRect.top, f3, (116.0f * this.dp) + this.listRect.top).sub = "Your galaxies are saved automatically";
+            return;
+        }
+        float f4 = 88.0f * this.dp;
+        float f5 = 8.0f * this.dp;
+        float f6 = this.listRect.top - this.listScroll;
+        long jCurrentTimeMillis = System.currentTimeMillis();
+        boolean z = jCurrentTimeMillis - this.deleteArmedAt < 4000;
+        int i = 0;
+        while (true) {
+            int i2 = i;
+            if (i2 >= this.slots.size()) {
+                break;
+            }
+            SlotInfo slotInfo = this.slots.get(i2);
+            if (f6 + f4 > this.listRect.top && f6 < this.listRect.bottom) {
+                btn(slotInfo.id + U_SLOT, 16, 0, slotInfo.name, slotInfo.id == this.currentSlot, f2, f6, f3, f6 + f4).sub = slotInfo.old ? OLD_SAVE : (slotInfo.creative ? "Creative · " : "Civilization · ") + Galaxy.TYPE_NAMES[(int) clamp(slotInfo.type, 0.0d, 4.0d)] + " · " + slotInfo.n + " stars · " + slotInfo.hab + "% life · " + Galaxy.LANE_NAMES[(int) clamp(slotInfo.lanes & 15, 0.0d, WIND_A)] + " lanes" + ((slotInfo.lanes >> 4) > 0 && slotInfo.gen >= 8 ? " · " + (slotInfo.lanes >> 4) + "% hazard" : "") + "\nAt " + slotInfo.currentName + " · " + (slotInfo.visited.length() == 0 ? 0 : slotInfo.visited.split(",").length) + " visited · " + ago(jCurrentTimeMillis - slotInfo.savedAt);
+                float f7 = 36.0f * this.dp;
+                btn(slotInfo.id + U_SLOT_DEL, 1, U_GAL_BACK, null, z && this.deleteArmed == slotInfo.id, (f3 - (8.0f * this.dp)) - f7, f6 + (8.0f * this.dp), f3 - (8.0f * this.dp), (8.0f * this.dp) + f6 + f7).off = false;
+            }
+            f6 += f4 + f5;
+            i = i2 + 1;
+        }
+        this.listMax = Math.max(0.0f, ((this.listScroll + f6) - this.listRect.top) - this.listRect.height());
+        if (this.listScroll > this.listMax) {
+            this.listScroll = this.listMax;
+        }
+    }
+
+    static String ago(long j) {
+        long j2 = j / 60000;
+        if (j2 < 1) {
+            return "just now";
+        }
+        if (j2 < 60) {
+            return j2 + " min ago";
+        }
+        long j3 = j2 / 60;
+        return j3 < 24 ? j3 + " h ago" : (j3 / 24) + " d ago";
+    }
+
+    void onScreenUi(int i) {
+        switch (i) {
+            case U_T_NEW /* 500 */:
+                this.screen = 1;
+                this.multiMenu = this.hostMenu = this.serverMenu = false;
+                this.newChoice = true;
+                break;
+            case U_T_SINGLE:
+                this.newChoice = false;
+                this.hostNext = false;
+                openCreate();
+                break;
+            case U_T_MULTI:
+                this.multiMenu = true;
+                break;
+            case U_T_HOST:
+                refreshSlots();
+                this.hostMenu = true;
+                break;
+            case U_T_HOST_NEW:
+                this.hostNext = true;
+                this.newChoice = this.multiMenu = this.hostMenu = false;
+                openCreate();
+                break;
+            case U_T_HOST_LOAD: {
+                SlotInfo ls = lastCivSlot();
+                if (ls == null) break;
+                this.newChoice = this.multiMenu = this.hostMenu = false;
+                loadSlot(ls.id);
+                startHosting();
+                break;
+            }
+            case U_T_JOIN:
+                askJoinCode();
+                break;
+            case U_T_RELAY:
+                askRelay();
+                break;
+            case U_T_SERVERS:
+                this.serverMenu = true;
+                findServers();
+                break;
+            case U_T_SRV_REFRESH:
+                findServers();
+                break;
+            case U_T_SRV:
+            case U_T_SRV + 1:
+            case U_T_SRV + 2:
+            case U_T_SRV + 3: {
+                int k = i - U_T_SRV;
+                if (k < this.servers.size()) joinFound(this.servers.get(k));
+                break;
+            }
+            case U_T_NEW_BACK:
+                if (this.serverMenu) this.serverMenu = false;
+                else if (this.hostMenu) this.hostMenu = false;
+                else if (this.multiMenu) this.multiMenu = false;
+                else this.newChoice = false;
+                break;
+            case U_T_CONTINUE /* 501 */:
+                int i2 = prefs().getInt("lastSlot", -1);
+                if (slotById(i2) == null && !this.slots.isEmpty()) {
+                    i2 = this.slots.get(0).id;
+                }
+                if (slotById(i2) != null) {
+                    loadSlot(i2);
+                }
+                break;
+            case U_T_SAVES /* 502 */:
+                refreshSlots();
+                this.listScroll = 0.0f;
+                this.screen = 3;
+                break;
+            case U_T_OPTIONS /* 503 */:
+                this.listScroll = 0.0f;
+                this.screen = 4;
+                break;
+            case U_T_QUIT /* 504 */:
+                saveGame();
+                if (this.host != null) {
+                    this.host.quit();
+                }
+                break;
+            case U_T_SANDBOX /* 505 */:
+                saveGame();
+                this.guide = new Guide();
+                this.currentSlot = -1;
+                this.civ = null;
+                civView.civ = null;
+                this.speedIdx = 6;
+                this.galaxy = null;
+                this.currentSystem = null;
+                this.gSel = null;
+                this.preset = 0;
+                loadPreset(0);
+                this.screen = 0;
+                toast("Sandbox: everything goes. Tap Galaxy to create a galaxy.");
+                break;
+            case U_S_BACK /* 506 */:
+                onBack();
+                break;
+            case 507:
+            case 508:
+            case 509:
+            case U_C_STARS /* 514 */:
+            case U_C_HAB /* 515 */:
+            case 520:
+            case 521:
+            case 522:
+            case 523:
+            case 524:
+            case 525:
+            case 526:
+            case 527:
+            case 528:
+            case 529:
+            default:
+                if (i >= U_SLOT_DEL) {
+                    int i3 = i - 800;
+                    long jCurrentTimeMillis = System.currentTimeMillis();
+                    if (this.deleteArmed == i3 && jCurrentTimeMillis - this.deleteArmedAt < 4000) {
+                        SlotInfo slotInfoSlotById = slotById(i3);
+                        deleteSlot(i3);
+                        this.deleteArmed = -1;
+                        if (slotInfoSlotById != null) {
+                            toast("Deleted " + slotInfoSlotById.name);
+                        }
+                    } else {
+                        this.deleteArmed = i3;
+                        this.deleteArmedAt = jCurrentTimeMillis;
+                        toast("Tap ✕ again to delete");
+                    }
+                } else if (i >= U_SLOT) {
+                    loadSlot(i - 600);
+                }
+                break;
+            case U_C_NAME /* 510 */:
+                if (this.host != null) {
+                    this.host.editText("Galaxy name", this.cName, new TextCallback() { // from class: com.solarsim.SimView.5
+                        @Override // com.solarsim.SimView.TextCallback
+                        public void done(String str) {
+                            String strTrim = str.trim();
+                            if (strTrim.length() > 0) {
+                                SimView simView = SimView.this;
+                                if (strTrim.length() > SimView.U_MENU_GAME) {
+                                    strTrim = strTrim.substring(0, SimView.U_MENU_GAME);
+                                }
+                                simView.cName = strTrim;
+                            }
+                            if (SimView.this.cPreview != null) {
+                                SimView.this.regenPreview();
+                            }
+                        }
+                    });
+                }
+                break;
+            case U_C_NAME_DICE /* 511 */:
+                this.cName = Galaxy.randomName(new Random());
+                regenPreview();
+                break;
+            case U_C_SHAPE_PREV /* 512 */:
+            case U_C_SHAPE_NEXT /* 513 */:
+                this.cType = (((i != U_C_SHAPE_NEXT ? -1 : 1) + this.cType) + Galaxy.TYPE_NAMES.length) % Galaxy.TYPE_NAMES.length;
+                regenPreview();
+                break;
+            case U_C_LANE_PREV /* 516 */:
+            case U_C_LANE_NEXT /* 517 */:
+                this.cLanes = (int) clamp((i != U_C_LANE_NEXT ? -1 : 1) + this.cLanes, 0.0d, Galaxy.LANE_NAMES.length - 1);
+                regenPreview();
+                break;
+            case U_C_HAZ_PREV:
+            case U_C_HAZ_NEXT:
+                this.cHaz = (int) clamp((i != U_C_HAZ_NEXT ? -1 : 1) + this.cHaz, 0.0d, Galaxy.HAZ_STEPS.length - 1);
+                if (this.cHaz > 0) toast("Hazard stars: " + Galaxy.HAZ_STEPS[this.cHaz] + "% of the stars are deadly, uninhabitable ones off the hyperlanes. Reach them with hardened satellites from a star base, and mine them for big rewards");
+                regenPreview();
+                break;
+            case U_C_SEED_DICE /* 518 */:
+                this.cSeed = new Random().nextInt(999999) + 1;
+                regenPreview();
+                break;
+            case U_C_MAP_PREV:
+            case U_C_MAP_NEXT:
+                this.cReveal = !this.cReveal;
+                toast(this.cReveal ? "Reveal whole map: every star's worlds and wonders are known from the start"
+                        : "Explore: you see every star, but its worlds stay unknown until sensors, telescopes or a visit chart them");
+                break;
+            case U_C_SPEC_PREV:
+            case U_C_SPEC_NEXT:
+                this.cSpecies = (this.cSpecies + (i == U_C_SPEC_NEXT ? 1 : Civ.NSPECIES - 1)) % Civ.NSPECIES;
+                toast(Civ.SPECIES_NAMES[this.cSpecies] + ": " + Civ.SPECIES_DESC[this.cSpecies]);
+                break;
+            case U_C_CREATE /* 519 */:
+                createGalaxy();
+                break;
+            case U_O_TRAILS /* 530 */:
+                this.trails = this.trails ? false : true;
+                if (!this.trails) {
+                    Iterator<Body> it = this.bodies.iterator();
+                    while (it.hasNext()) {
+                        it.next().clearTrail();
+                    }
+                }
+                saveOptions();
+                break;
+            case U_O_MUSIC:
+                this.musicOn = !this.musicOn;
+                this.music.setEnabled(this.musicOn);
+                saveOptions();
+                break;
+            case U_O_SFX:
+                this.sfxOn = !this.sfxOn;
+                Sfx.enabled = this.sfxOn;
+                saveOptions();
+                if (this.sfxOn) Sfx.play(Sfx.ORBIT);
+                break;
+            case U_O_THANKS:
+                this.showCredits = true;
+                break;
+            case U_O_KEYS:
+                this.showKeys = true;
+                this.listScroll = 0.0f;
+                this.listScroll = 0.0f;
+                break;
+            case U_O_LABELS /* 531 */:
+                this.showLabels = this.showLabels ? false : true;
+                saveOptions();
+                break;
+            case U_O_WIND /* 532 */:
+                this.ambientWind = this.ambientWind ? false : true;
+                saveOptions();
+                break;
+            case U_O_Q_PREV /* 533 */:
+            case U_O_Q_NEXT /* 534 */:
+                this.quality = (int) clamp((i != U_O_Q_NEXT ? -1 : 1) + this.quality, 0.0d, 2.0d);
+                saveOptions();
+                break;
+            case U_O_WIPE /* 535 */:
+                long jCurrentTimeMillis2 = System.currentTimeMillis();
+                if (!this.slots.isEmpty()) {
+                    if (jCurrentTimeMillis2 - this.wipeArmed < 4000) {
+                        while (!this.slots.isEmpty()) {
+                            deleteSlot(this.slots.get(0).id);
+                        }
+                        prefs().edit().remove("lastSlot").apply();
+                        this.currentSlot = -1;
+                        this.wipeArmed = 0L;
+                        toast("All saved games deleted");
+                    } else {
+                        this.wipeArmed = jCurrentTimeMillis2;
+                    }
+                }
+                break;
+        }
+    }
+
+    Btn uiById(int i) {
+        int i2 = 0;
+        while (true) {
+            int i3 = i2;
+            if (i3 >= this.uiN) {
+                return null;
+            }
+            if (this.ui.get(i3).id == i) {
+                return this.ui.get(i3);
+            }
+            i2 = i3 + 1;
+        }
+    }
+
+    void setSlider(int i, float f) {
+        int iRound;
+        Btn btnUiById = uiById(i);
+        if (btnUiById != null) {
+            float f2 = 12.0f * this.dp;
+            float fClamp = (float) clamp(((f - btnUiById.r.left) - f2) / (btnUiById.r.width() - (f2 * 2.0f)), 0.0d, G);
+            if (i == U_O_VOL_MASTER || i == U_O_VOL_MUSIC || i == U_O_VOL_SFX) {
+                float vv = Math.round(fClamp * 20.0f) / 20.0f; // steps of 5%
+                if (i == U_O_VOL_MASTER) this.volMaster = vv;
+                else if (i == U_O_VOL_MUSIC) this.volMusic = vv;
+                else this.volSfx = vv;
+                applyVolumes();
+                return;
+            }
+            if (i == U_C_STARS) {
+                int iRound2 = (Math.round((fClamp * (MAX_STARS - 50)) / 10.0f) * 10) + 50;
+                if (iRound2 != this.cStars) {
+                    this.cStars = iRound2;
+                    this.cDirty = true;
+                    return;
+                }
+                return;
+            }
+            if (i != U_C_HAB || (iRound = Math.round(fClamp * 20.0f) * 5) == this.cHab) {
+                return;
+            }
+            this.cHab = iRound;
+            this.cDirty = true;
+        }
+    }
+
+    /* JADX WARN: Can't fix incorrect switch cases order, some code will duplicate */
+    boolean screenTouch(MotionEvent motionEvent) {
+        Btn btnHitUi;
+        int i = -1;
+        float x = motionEvent.getX();
+        float y = motionEvent.getY();
+        switch (motionEvent.getActionMasked()) {
+            case 0:
+                this.lastX = x;
+                this.downX = x;
+                this.lastY = y;
+                this.downY = y;
+                this.listDragging = false;
+                Btn btnHitUi2 = hitUi(x, y);
+                Btn btn = (btnHitUi2 == null || this.screen != 3 || btnHitUi2.id < U_SLOT || this.listRect.contains(x, y)) ? btnHitUi2 : null;
+                this.activeButton = btn != null ? btn.id : -1;
+                if (btn != null && btn.style == 12) {
+                    i = btn.id;
+                }
+                this.activeSlider = i;
+                if (this.activeSlider >= 0) {
+                    setSlider(this.activeSlider, x);
+                }
+                return true;
+            case 1:
+                if (this.activeSlider >= 0) {
+                    setSlider(this.activeSlider, x);
+                    if (this.activeSlider == U_O_VOL_MASTER || this.activeSlider == U_O_VOL_MUSIC || this.activeSlider == U_O_VOL_SFX) {
+                        saveOptions();
+                        if (this.activeSlider != U_O_VOL_MUSIC) Sfx.play(Sfx.ORBIT); // hear the new level
+                    }
+                    this.activeSlider = -1;
+                    this.activeButton = -1;
+                    if (this.cDirty) {
+                        regenPreview();
+                    }
+                } else {
+                    if (!this.listDragging && this.activeButton >= 0 && this.activeButton != 0 && (btnHitUi = hitUi(x, y)) != null && btnHitUi.id == this.activeButton) {
+                        onScreenUi(btnHitUi.id);
+                    }
+                    this.activeButton = -1;
+                }
+                return true;
+            case 2:
+                if (this.activeSlider >= 0) {
+                    setSlider(this.activeSlider, x);
+                } else {
+                    if ((this.screen == 3 || this.screen == SCREEN_GUIDE || (this.screen == 4 && !this.showCredits)) && Math.abs(y - this.downY) > 10.0f * this.dp) {
+                        this.listDragging = true;
+                        this.activeButton = -1;
+                    }
+                    if (this.listDragging) {
+                        this.listScroll = (float) clamp(this.listScroll - (y - this.lastY), 0.0d, this.listMax);
+                    }
+                    this.lastX = x;
+                    this.lastY = y;
+                }
+                return true;
+            case 3:
+                this.activeButton = -1;
+                this.activeSlider = -1;
+                if (this.cDirty && this.screen == 2) {
+                    regenPreview();
+                }
+                return true;
+            default:
+                return true;
+        }
+    }
+
+    void drawScreen(Canvas canvas) {
+        int i = 0;
+        float width = getWidth();
+        float height = getHeight();
+        canvas.drawColor(-16645366);
+        drawBackground(canvas);
+        switch (this.screen) {
+            case 1:
+                buildTitleUi();
+                drawTitle(canvas);
+                break;
+            case 2:
+                buildCreateUi();
+                drawCreate(canvas);
+                break;
+            case 3:
+            default:
+                buildSavesUi();
+                drawScreenTop(canvas, "Saved Games");
+                break;
+            case SCREEN_GUIDE:
+                buildGuideUi();
+                drawGuide(canvas);
+                drawScreenTop(canvas, "Guidebook");
+                break;
+            case Body.P_ICE /* 4 */:
+                buildOptionsUi();
+                drawScreenTop(canvas, this.showCredits ? "Special thanks" : this.showKeys ? "Keyboard & mouse" : "Options");
+                break;
+        }
+        if (this.screen == 3 || (this.screen == 4 && !this.showCredits)) {
+            canvas.save();
+            canvas.clipRect(this.listRect.left - (this.dp * 4.0f), this.listRect.top, this.listRect.right + (this.dp * 4.0f), this.listRect.bottom);
+            for (int i2 = 0; i2 < this.uiN; i2++) {
+                drawBtn(canvas, this.ui.get(i2));
+            }
+            canvas.restore();
+            while (i < this.uiN) {
+                if (this.ui.get(i).id == U_S_BACK) {
+                    drawBtn(canvas, this.ui.get(i));
+                }
+                i++;
+            }
+            if (this.screen == 3 && this.slots.isEmpty()) {
+                this.text.setTextAlign(Paint.Align.CENTER);
+                this.text.setTextSize(13.0f * this.dp);
+                this.text.setColor(-1711276033);
+                canvas.drawText("No saved galaxies yet", width / 2.0f, this.listRect.top + (36.0f * this.dp), this.text);
+            }
+        } else {
+            while (i < this.uiN) {
+                drawBtn(canvas, this.ui.get(i));
+                i++;
+            }
+        }
+        if (this.screen == 4) {
+            this.text.setTextAlign(Paint.Align.CENTER);
+            this.text.setTextSize(11.0f * this.dp);
+            this.text.setColor(1627389951);
+            canvas.drawText("SolarSim 8.5", width / 2.0f, height - (16.0f * this.dp), this.text);
+        }
+        if (this.screen != SCREEN_GUIDE) drawToasts(canvas); // the book reads better without game messages on top
+    }
+
+    void drawScreenTop(Canvas canvas, String str) {
+        float width = getWidth();
+        if (this.topGradH != this.topBarH) {
+            this.topGradH = this.topBarH;
+            this.topGrad = new LinearGradient(0.0f, 0.0f, 0.0f, this.topBarH * 1.5f, -435812076, 395540, Shader.TileMode.CLAMP);
+        }
+        this.paint.setStyle(Paint.Style.FILL);
+        this.paint.setShader(this.topGrad);
+        canvas.drawRect(0.0f, 0.0f, width, this.topBarH * 1.5f, this.paint);
+        this.paint.setShader(null);
+        this.text.setTextAlign(Paint.Align.LEFT);
+        this.text.setFakeBoldText(true);
+        fitText(str, width - (80.0f * this.dp), 19.0f * this.dp);
+        this.text.setColor(-1);
+        canvas.drawText(str, 60.0f * this.dp, (this.topBarH / 2.0f) + (7.0f * this.dp), this.text);
+        this.text.setFakeBoldText(false);
+    }
+
+    void drawTitle(Canvas canvas) {
+        float f;
+        float width = getWidth();
+        float height = getHeight();
+        boolean z = width > 1.15f * height;
+        Btn btn = this.uiN > 0 ? this.ui.get(0) : null;
+        if (z) {
+            f = height;
+        } else {
+            f = btn != null ? btn.r.top - (8.0f * this.dp) : 0.4f * height;
+        }
+        float f2 = z ? width * 0.26f : width / 2.0f;
+        float topY = z ? 0.2f * height : Math.max(64.0f * this.dp, 0.22f * f);
+        if (this.titleArt == null) this.titleArt = new TitleGalaxy();
+        // the galaxy fills the space under the subtitle: down to the buttons in portrait, to the bottom edge in landscape
+        float gTop = topY + 40.0f * this.dp, gBottom = z ? height - 24.0f * this.dp : f;
+        float gHalf = Math.min(z ? 0.45f * width : width * 0.9f, 1.05f * (gBottom - gTop)) * 0.5f;
+        this.titleArt.draw(this, canvas, f2, (gTop + gBottom) / 2.0f, gHalf, (float) TitleGalaxy.turn(System.nanoTime()));
+        float fMax = z ? 0.2f * height : Math.max(64.0f * this.dp, 0.22f * f);
+        this.text.setTextAlign(Paint.Align.CENTER);
+        this.text.setFakeBoldText(true);
+        fitText("SOLARSIM", (z ? 0.48f * width : width) - (32.0f * this.dp), 44.0f * this.dp);
+        this.text.setColor(1079686399);
+        for (int i = 0; i < 4; i++) {
+            canvas.drawText("SOLARSIM", ((i - 1.5f) * 1.5f * this.dp) + f2, ((i % 2) * 2 * this.dp) + fMax, this.text);
+        }
+        this.text.setColor(-1);
+        canvas.drawText("SOLARSIM", f2, fMax, this.text);
+        this.text.setFakeBoldText(false);
+        if (z) {
+            width *= 0.48f;
+        }
+        fitText("Build worlds. Break stars. Explore the galaxy.", width - (32.0f * this.dp), 13.0f * this.dp);
+        this.text.setColor(-1282420481);
+        canvas.drawText("Build worlds. Break stars. Explore the galaxy.", f2, fMax + (26.0f * this.dp), this.text);
+        this.text.setTextAlign(Paint.Align.CENTER);
+        String foot = "SolarSim 8.5 · " + TitleGalaxy.name + ", " + Galaxy.TYPE_NAMES[TitleGalaxy.type].toLowerCase(Locale.ROOT) + " galaxy · seed " + TitleGalaxy.seed + (this.volMaster * this.volMusic > 0.001f ? "" : " · music off");
+        fitText(foot, getWidth() * (z ? 0.48f : 1f) - 24.0f * this.dp, 10.5f * this.dp);
+        this.text.setColor(1627389951);
+        canvas.drawText(foot, getWidth() * (z ? 0.76f : 0.5f), height - (12.0f * this.dp), this.text);
+    }
+
+    void drawSpinningGalaxy(Canvas canvas, Galaxy galaxy, float f, float f2, float f3, float f4, float f5) {
+        float gs3 = (float) (f3 * galaxy.scale); // glows follow the galaxy's own size
+        float fCos = (float) Math.cos(f4);
+        float fSin = (float) Math.sin(f4);
+        this.paint.setStyle(Paint.Style.FILL);
+        this.paint.setShader(new RadialGradient(f, f2, 1100.0f * gs3, new int[]{1358946480, 406473360, 0}, new float[]{0.0f, 0.35f, 1.0f}, Shader.TileMode.CLAMP));
+        this.tmpRect.set(f - (1100.0f * gs3), f2 - ((1100.0f * gs3) * f5), (1100.0f * gs3) + f, (1100.0f * gs3 * f5) + f2);
+        canvas.drawOval(this.tmpRect, this.paint);
+        this.paint.setShader(null);
+        float[] fArr = galaxy.dust;
+        for (int i = 0; i < fArr.length; i += 4) {
+            float f6 = (fArr[i] * fCos) - (fArr[i + 1] * fSin);
+            float f7 = ((fArr[i] * fSin) + (fArr[i + 1] * fCos)) * f5;
+            this.paint.setColor(1610612736 | Float.floatToRawIntBits(fArr[i + 3]));
+            canvas.drawCircle((f6 * f3) + f, (f7 * f3) + f2, fArr[i + 2] * this.dp * 0.75f, this.paint);
+        }
+        for (Galaxy.StarSys starSys : galaxy.systems) {
+            float f8 = (starSys.x * fCos) - (starSys.y * fSin);
+            float f9 = ((starSys.x * fSin) + (starSys.y * fCos)) * f5;
+            this.paint.setColor(starSys.color | (-16777216));
+            canvas.drawCircle((f8 * f3) + f, (f9 * f3) + f2, 1.4f * this.dp, this.paint);
+        }
+        this.paint.setShader(new RadialGradient(f, f2, 260.0f * gs3, new int[]{-1325402912, 1090502784, 0}, new float[]{0.0f, 0.3f, 1.0f}, Shader.TileMode.CLAMP));
+        canvas.drawCircle(f, f2, 260.0f * gs3, this.paint);
+        this.paint.setShader(null);
+    }
+
+    void drawCreate(Canvas canvas) {
+        drawScreenTop(canvas, this.createCreative ? "Creative Galaxy" : "Create Galaxy");
+        if (!this.previewRect.isEmpty() && this.cPreview != null) {
+            panel(canvas, this.previewRect, 18.0f * this.dp, -872019692);
+            canvas.save();
+            canvas.clipRect(this.previewRect.left, this.previewRect.top, this.previewRect.right, this.previewRect.bottom);
+            Galaxy galaxy = this.cPreview;
+            float fCenterX = this.previewRect.centerX();
+            float fCenterY = this.previewRect.centerY();
+            float fMin = (float) ((Math.min(this.previewRect.width(), this.previewRect.height()) * 0.47f) / (1100.0d * galaxy.scale));
+            this.paint.setStyle(Paint.Style.FILL);
+            float[] fArr = galaxy.dust;
+            for (int i = 0; i < fArr.length; i += 4) {
+                this.paint.setColor(1342177280 | Float.floatToRawIntBits(fArr[i + 3]));
+                canvas.drawCircle((fArr[i] * fMin) + fCenterX, (fArr[i + 1] * fMin) + fCenterY, fArr[i + 2] * this.dp * 0.6f, this.paint);
+            }
+            this.paint.setStyle(Paint.Style.STROKE);
+            this.paint.setStrokeWidth(0.7f * this.dp);
+            this.paint.setColor(1083160831);
+            int i2 = 0;
+            while (true) {
+                int i3 = i2;
+                if (i3 >= galaxy.laneCount) {
+                    break;
+                }
+                Galaxy.StarSys starSys = galaxy.systems.get(galaxy.laneA[i3]);
+                Galaxy.StarSys starSys2 = galaxy.systems.get(galaxy.laneB[i3]);
+                canvas.drawLine((starSys.x * fMin) + fCenterX, fCenterY + (starSys.y * fMin), fCenterX + (starSys2.x * fMin), fCenterY + (starSys2.y * fMin), this.paint);
+                i2 = i3 + 1;
+            }
+            this.paint.setStyle(Paint.Style.FILL);
+            for (Galaxy.StarSys starSys3 : galaxy.systems) {
+                float f = fCenterX + (starSys3.x * fMin);
+                float f2 = fCenterY + (starSys3.y * fMin);
+                if (starSys3.hz >= 0) { // hazard stars: dim red points
+                    this.paint.setColor(starSys3.hz == Hazard.MAGNETAR ? 0xCCB48CFF : 0x99FF6A4A);
+                    canvas.drawCircle(f, f2, 1.1f * this.dp, this.paint);
+                } else if (starSys3.kind >= 7) {
+                    drawHole(canvas, f, f2, this.dp * (starSys3.kind == 8 ? 4.5f : 2.2f), starSys3.kind == 8);
+                } else {
+                    this.paint.setColor(starSys3.color | (-16777216));
+                    canvas.drawCircle(f, f2, 1.6f * this.dp, this.paint);
+                    if (starSys3.habitable) {
+                        this.paint.setStyle(Paint.Style.STROKE);
+                        this.paint.setStrokeWidth(1.0f * this.dp);
+                        this.paint.setColor(-1333985360);
+                        canvas.drawCircle(f, f2, 3.5f * this.dp, this.paint);
+                        this.paint.setStyle(Paint.Style.FILL);
+                    }
+                }
+            }
+            canvas.restore();
+            this.text.setTextAlign(Paint.Align.LEFT);
+            this.text.setFakeBoldText(true);
+            fitText(this.cName, this.previewRect.width() - (28.0f * this.dp), 15.0f * this.dp);
+            this.text.setColor(-1);
+            canvas.drawText(this.cName, this.previewRect.left + (14.0f * this.dp), this.previewRect.top + (24.0f * this.dp), this.text);
+            this.text.setFakeBoldText(false);
+            String strPreviewStats = previewStats();
+            fitText(strPreviewStats, this.previewRect.width() - (28.0f * this.dp), 11.0f * this.dp);
+            this.text.setColor(-6488120);
+            canvas.drawText(strPreviewStats, this.previewRect.left + (14.0f * this.dp), this.previewRect.bottom - (12.0f * this.dp), this.text);
+        }
+    }
+
+    void drawScreenBtn(Canvas canvas, Btn btn, boolean z) {
+        int i;
+        int i2;
+        RectF rectF = btn.r;
+        rectF.centerX();
+        float fCenterY = rectF.centerY();
+        switch (btn.style) {
+            case 11:
+                float f = this.dp * 16.0f;
+                this.paint.setStyle(Paint.Style.FILL);
+                if (btn.off) {
+                    i = 1342902306;
+                } else if (btn.on) {
+                    i = z ? -11886608 : -13862704;
+                } else {
+                    i = z ? -534104480 : -653586398;
+                }
+                this.paint.setColor(i);
+                canvas.drawRoundRect(rectF, f, f, this.paint);
+                if (!btn.on) {
+                    this.paint.setStyle(Paint.Style.STROKE);
+                    this.paint.setStrokeWidth(1.0f * this.dp);
+                    this.paint.setColor(btn.off ? 419430399 : 956301311);
+                    canvas.drawRoundRect(rectF, f, f, this.paint);
+                    this.paint.setStyle(Paint.Style.FILL);
+                }
+                int i3 = btn.off ? 1358954495 : -1;
+                float fMin = Math.min(11.0f * this.dp, rectF.height() * 0.2f);
+                Icons icons = this.icons;
+                int i4 = btn.icon;
+                float f2 = (28.0f * this.dp) + rectF.left;
+                int i5 = (btn.on || btn.off) ? i3 : -4205313;
+                icons.draw(canvas, i4, f2, fCenterY, fMin, i5);
+                float f3 = rectF.left + (54.0f * this.dp);
+                float f4 = (rectF.right - f3) - (12.0f * this.dp);
+                this.text.setTextAlign(Paint.Align.LEFT);
+                this.text.setFakeBoldText(true);
+                fitText(btn.label, f4, 16.0f * this.dp);
+                this.text.setColor(i3);
+                boolean z2 = btn.sub != null && rectF.height() > 40.0f * this.dp;
+                canvas.drawText(btn.label, f3, z2 ? fCenterY - (1.0f * this.dp) : (6.0f * this.dp) + fCenterY, this.text);
+                this.text.setFakeBoldText(false);
+                if (z2) {
+                    fitText(btn.sub, f4, 11.0f * this.dp);
+                    Paint paint = this.text;
+                    if (btn.on) {
+                        i2 = -855638017;
+                    } else {
+                        i2 = btn.off ? 1090519039 : -1711276033;
+                    }
+                    paint.setColor(i2);
+                    canvas.drawText(btn.sub, f3, (15.0f * this.dp) + fCenterY, this.text);
+                }
+                break;
+            case 12:
+                float f5 = 12.0f * this.dp;
+                float f6 = rectF.left + f5;
+                float f7 = rectF.right - f5;
+                float f8 = ((f7 - f6) * btn.val) + f6;
+                this.paint.setStyle(Paint.Style.FILL);
+                this.paint.setColor(822083583);
+                this.tmpRect.set(f6, fCenterY - (3.0f * this.dp), f7, (3.0f * this.dp) + fCenterY);
+                canvas.drawRoundRect(this.tmpRect, 3.0f * this.dp, 3.0f * this.dp, this.paint);
+                this.paint.setColor(ACCENT);
+                this.tmpRect.set(f6, fCenterY - (3.0f * this.dp), f8, (3.0f * this.dp) + fCenterY);
+                canvas.drawRoundRect(this.tmpRect, 3.0f * this.dp, 3.0f * this.dp, this.paint);
+                this.paint.setColor(this.activeSlider == btn.id ? 1079686399 : 0);
+                canvas.drawCircle(f8, fCenterY, 18.0f * this.dp, this.paint);
+                this.paint.setColor(-1);
+                canvas.drawCircle(f8, fCenterY, 10.0f * this.dp, this.paint);
+                this.paint.setStyle(Paint.Style.STROKE);
+                this.paint.setStrokeWidth(2.0f * this.dp);
+                this.paint.setColor(ACCENT);
+                canvas.drawCircle(f8, fCenterY, 10.0f * this.dp, this.paint);
+                this.paint.setStyle(Paint.Style.FILL);
+                break;
+            case 13:
+                float f9 = this.dp * 10.0f;
+                this.paint.setStyle(Paint.Style.FILL);
+                this.paint.setColor(z ? 822083583 : 419430399);
+                canvas.drawRoundRect(rectF, f9, f9, this.paint);
+                this.paint.setStyle(Paint.Style.STROKE);
+                this.paint.setStrokeWidth(1.0f * this.dp);
+                this.paint.setColor(1358954495);
+                canvas.drawRoundRect(rectF, f9, f9, this.paint);
+                this.paint.setStyle(Paint.Style.FILL);
+                this.text.setTextAlign(Paint.Align.LEFT);
+                fitText(btn.label, rectF.width() - (50.0f * this.dp), 14.0f * this.dp);
+                this.text.setColor(-1);
+                canvas.drawText(btn.label, rectF.left + (12.0f * this.dp), (5.0f * this.dp) + fCenterY, this.text);
+                this.text.setTextAlign(Paint.Align.RIGHT);
+                this.text.setTextSize(10.0f * this.dp);
+                this.text.setColor(ACCENT);
+                canvas.drawText("EDIT", rectF.right - (10.0f * this.dp), (4.0f * this.dp) + fCenterY, this.text);
+                break;
+            case ST_PANEL:
+                this.paint.setStyle(Paint.Style.FILL);
+                this.paint.setColor(352321535);
+                canvas.drawRoundRect(rectF, 14.0f * this.dp, 14.0f * this.dp, this.paint);
+                break;
+            case 14:
+                this.text.setTextAlign(Paint.Align.LEFT);
+                this.text.setTextSize(10.0f * this.dp);
+                this.text.setColor(-1711276033);
+                canvas.drawText(btn.label, (2.0f * this.dp) + rectF.left, btn.sub != null ? fCenterY - (4.0f * this.dp) : (4.0f * this.dp) + fCenterY, this.text);
+                if (btn.sub != null) {
+                    this.text.setFakeBoldText(true);
+                    fitText(btn.sub, rectF.width() - (4.0f * this.dp), 15.0f * this.dp);
+                    this.text.setColor(ACCENT);
+                    canvas.drawText(btn.sub, rectF.left + (2.0f * this.dp), (14.0f * this.dp) + fCenterY, this.text);
+                    this.text.setFakeBoldText(false);
+                }
+                break;
+            case 15:
+                float f10 = this.dp * 14.0f;
+                this.paint.setStyle(Paint.Style.FILL);
+                this.paint.setColor(z ? 687865855 : 352321535);
+                canvas.drawRoundRect(rectF, f10, f10, this.paint);
+                this.text.setTextAlign(Paint.Align.LEFT);
+                this.text.setFakeBoldText(true);
+                fitText(btn.label, rectF.width() - (90.0f * this.dp), 15.0f * this.dp);
+                this.text.setColor(-1);
+                canvas.drawText(btn.label, rectF.left + (16.0f * this.dp), fCenterY - (2.0f * this.dp), this.text);
+                this.text.setFakeBoldText(false);
+                fitText(btn.sub, rectF.width() - (90.0f * this.dp), 11.0f * this.dp);
+                this.text.setColor(-2130706433);
+                canvas.drawText(btn.sub, rectF.left + (16.0f * this.dp), (15.0f * this.dp) + fCenterY, this.text);
+                float f11 = this.dp * 44.0f;
+                float f12 = this.dp * 24.0f;
+                float f13 = (rectF.right - (16.0f * this.dp)) - f11;
+                this.tmpRect.set(f13, fCenterY - (f12 / 2.0f), f13 + f11, (f12 / 2.0f) + fCenterY);
+                this.paint.setColor(btn.on ? ACCENT : 1090519039);
+                canvas.drawRoundRect(this.tmpRect, f12 / 2.0f, f12 / 2.0f, this.paint);
+                this.paint.setColor(-1);
+                canvas.drawCircle(btn.on ? (f13 + f11) - (f12 / 2.0f) : (f12 / 2.0f) + f13, fCenterY, (f12 / 2.0f) - (3.0f * this.dp), this.paint);
+                break;
+            case 16:
+                float f14 = this.dp * 14.0f;
+                this.paint.setStyle(Paint.Style.FILL);
+                this.paint.setColor(z ? 822083583 : 385875967);
+                canvas.drawRoundRect(rectF, f14, f14, this.paint);
+                if (btn.on) {
+                    this.paint.setStyle(Paint.Style.STROKE);
+                    this.paint.setStrokeWidth(1.5f * this.dp);
+                    this.paint.setColor(ACCENT);
+                    canvas.drawRoundRect(rectF, f14, f14, this.paint);
+                    this.paint.setStyle(Paint.Style.FILL);
+                }
+                this.icons.draw(canvas, U_GEN_SHAPE_NEXT, (26.0f * this.dp) + rectF.left, (26.0f * this.dp) + rectF.top, this.dp * 10.0f, -4205313);
+                float f15 = rectF.left + (50.0f * this.dp);
+                float f16 = (rectF.right - f15) - (52.0f * this.dp);
+                this.text.setTextAlign(Paint.Align.LEFT);
+                this.text.setFakeBoldText(true);
+                fitText(btn.label, f16, 16.0f * this.dp);
+                this.text.setColor(-1);
+                canvas.drawText(btn.label, f15, rectF.top + (31.0f * this.dp), this.text);
+                this.text.setFakeBoldText(false);
+                String[] strArrSplit = btn.sub.split("\n");
+                int i6 = 0;
+                while (i6 < strArrSplit.length) {
+                    fitText(strArrSplit[i6], (rectF.right - f15) - (14.0f * this.dp), 11.0f * this.dp);
+                    this.text.setColor(i6 == 0 ? -1711276033 : -6488120);
+                    canvas.drawText(strArrSplit[i6], f15, rectF.top + (52.0f * this.dp) + (i6 * 17 * this.dp), this.text);
+                    i6++;
+                }
+                break;
+        }
+    }
+
+    /* JADX INFO: Access modifiers changed from: private */
+    public static double clamp(double d, double d2, double d3) {
+        if (d < d2) {
+            return d2;
+        }
+        return d > d3 ? d3 : d;
+    }
+
+    static float mod(float f, float f2) {
+        float f3 = f % f2;
+        return f3 < 0.0f ? f3 + f2 : f3;
+    }
+
+    static int lighten(int i) {
+        return Color.rgb(Math.min(255, Color.red(i) + 70), Math.min(255, Color.green(i) + 70), Math.min(255, Color.blue(i) + 70));
+    }
+
+    static float nebPeriod(int i, int i2) {
+        return 3.0f * Math.max(i, i2);
+    }
+
+    static String trimZeros(double d) {
+        String strSubstring = String.format(Locale.US, "%.2f", Double.valueOf(d));
+        while (strSubstring.endsWith("0")) {
+            strSubstring = strSubstring.substring(0, strSubstring.length() - 1);
+        }
+        return strSubstring;
+    }
+
+    static int darkenTo(int i, float f) {
+        return Color.rgb((int) (Color.red(i) * f), (int) (Color.green(i) * f), (int) (Color.blue(i) * f));
+    }
+
+    static int darken(int i) {
+        return Color.rgb(Color.red(i) / 4, Color.green(i) / 4, Color.blue(i) / 4);
+    }
+
+    int vary(int i) {
+        float[] fArr = new float[3];
+        Color.colorToHSV(i, fArr);
+        fArr[1] = (float) clamp(((double) fArr[1]) * (0.7d + (this.rnd.nextDouble() * 0.5d)), 0.0d, G);
+        fArr[2] = (float) clamp(((double) fArr[2]) * (0.6d + (this.rnd.nextDouble() * 0.4d)), 0.0d, G);
+        return Color.HSVToColor(fArr);
+    }
+}
