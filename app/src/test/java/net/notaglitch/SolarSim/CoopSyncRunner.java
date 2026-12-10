@@ -19,6 +19,16 @@ public class CoopSyncRunner {
         return null;
     }
 
+    static double moonPhaseErrDeg(Body moonA, Body parA, double tA, Body moonB, Body parB, double tB) {
+        double rx = moonA.x - parA.x, ry = moonA.y - parA.y;
+        double rvx = moonA.vx - parA.vx, rvy = moonA.vy - parA.vy;
+        double r2 = Math.max(1e-6, rx * rx + ry * ry);
+        double omega = (rx * rvy - ry * rvx) / r2;
+        double angA = Math.atan2(ry, rx);
+        double angB = Math.atan2(moonB.y - parB.y, moonB.x - parB.x);
+        return Math.toDegrees(Math.abs(Coop.wrapPi((angA + omega * (tB - tA)) - angB)));
+    }
+
     static void run(CoopSyncTest p) throws Exception {
         SimView a = p.va, b = p.vb;
         CivView.starEventsOn = false;
@@ -42,6 +52,12 @@ public class CoopSyncRunner {
         p.tap(a, SimView.U_T_MULTI);
         p.tap(a, SimView.U_T_HOST);
         p.tap(a, SimView.U_T_HOST_NEW);
+        a.cName = "SyncTest";
+        a.cType = 0;
+        a.cStars = 120;
+        a.cHab = 50;
+        a.cLanes = 1;
+        a.cHaz = 0;
         a.cSeed = 7919 * 7;
         a.cDirty = true;
         p.tap(a, SimView.U_C_CREATE);
@@ -433,11 +449,9 @@ public class CoopSyncRunner {
             if (now >= convMin) {
                 moonA = findNatural(a, moonA.name); parA = findNatural(a, parA.name);
                 moonB = findNatural(b, moonA.name); parB = findNatural(b, parA.name);
-                double angA = Math.atan2(moonA.y - parA.y, moonA.x - parA.x);
-                double angB = Math.atan2(moonB.y - parB.y, moonB.x - parB.x);
                 double radA = Math.hypot(moonA.x - parA.x, moonA.y - parA.y);
                 double radB = Math.hypot(moonB.x - parB.x, moonB.y - parB.y);
-                angErrDeg = Math.toDegrees(Math.abs(Coop.wrapPi(angA - angB)));
+                angErrDeg = moonPhaseErrDeg(moonA, parA, a.simTime, moonB, parB, b.simTime);
                 radErrPct = Math.abs(radB - radA) / Math.max(1e-6, radA);
                 if ((angErrDeg <= 2.2 && radErrPct <= 0.02) || now >= convMax) break;
             }
@@ -445,14 +459,12 @@ public class CoopSyncRunner {
         p.frames(5);
         moonA = findNatural(a, moonA.name); parA = findNatural(a, parA.name);
         moonB = findNatural(b, moonA.name); parB = findNatural(b, parA.name);
-        double angA = Math.atan2(moonA.y - parA.y, moonA.x - parA.x);
-        double angB = Math.atan2(moonB.y - parB.y, moonB.x - parB.x);
         double radA = Math.hypot(moonA.x - parA.x, moonA.y - parA.y);
         double radB = Math.hypot(moonB.x - parB.x, moonB.y - parB.y);
-        angErrDeg = Math.toDegrees(Math.abs(Coop.wrapPi(angA - angB)));
+        angErrDeg = moonPhaseErrDeg(moonA, parA, a.simTime, moonB, parB, b.simTime);
         radErrPct = Math.abs(radB - radA) / Math.max(1e-6, radA);
         p.log(String.format("Moon 22-deg convergence: angErr=%.2f deg radErr=%.3f%%", angErrDeg, radErrPct * 100.0));
-        if (angErrDeg > 4.5 || radErrPct > 0.03) {
+        if (angErrDeg > 3.5 || radErrPct > 0.03 || Math.abs(a.simTime - b.simTime) > 0.25) {
             throw new AssertionError("moon failed to converge cleanly: angErr=" + angErrDeg + " radErr=" + radErrPct);
         }
         double snapPert = 2.1; // ~120 deg -> hard snap
@@ -472,13 +484,12 @@ public class CoopSyncRunner {
             if (now >= snapMin) {
                 moonA = findNatural(a, moonA.name); parA = findNatural(a, parA.name);
                 moonB = findNatural(b, moonA.name); parB = findNatural(b, parA.name);
-                snapErrDeg = Math.toDegrees(Math.abs(Coop.wrapPi(
-                        Math.atan2(moonA.y - parA.y, moonA.x - parA.x) - Math.atan2(moonB.y - parB.y, moonB.x - parB.x))));
-                if (snapErrDeg <= 2.5 || now >= snapMax) break;
+                snapErrDeg = moonPhaseErrDeg(moonA, parA, a.simTime, moonB, parB, b.simTime);
+                if (snapErrDeg <= 2.2 || now >= snapMax) break;
             }
         }
         p.log(String.format("Moon 120-deg snap recovery: angErr=%.2f deg", snapErrDeg));
-        if (snapErrDeg > 4.5) {
+        if (snapErrDeg > 3.5 || Math.abs(a.simTime - b.simTime) > 0.25) {
             throw new AssertionError("moon large-angle snap failed: angErr=" + snapErrDeg);
         }
 
@@ -557,8 +568,7 @@ public class CoopSyncRunner {
                 homeGapAfter = Math.hypot(homeA.x - homeB.x, homeA.y - homeB.y);
                 moonA = findNatural(a, moonA.name); parA = findNatural(a, parA.name);
                 moonB = findNatural(b, moonA.name); parB = findNatural(b, parA.name);
-                moonGapDeg = Math.toDegrees(Math.abs(Coop.wrapPi(
-                        Math.atan2(moonA.y - parA.y, moonA.x - parA.x) - Math.atan2(moonB.y - parB.y, moonB.x - parB.x))));
+                moonGapDeg = moonPhaseErrDeg(moonA, parA, a.simTime, moonB, parB, b.simTime);
                 if ((homeGapAfter <= 0.6 && moonGapDeg <= 5.0 && b.coop.pace >= 0.5 && b.coop.pace <= 2.0) || now >= recMax) {
                     break;
                 }
