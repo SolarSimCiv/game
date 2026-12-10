@@ -151,10 +151,10 @@ public class CoopSyncRunner {
 
         // 4. Galaxy-level rogue & event sync (storm + news without duplicates)
         SimView.Rogue rg = new SimView.Rogue();
-        rg.gx = a.currentSystem.hx + 3.0;
-        rg.gy = a.currentSystem.hy - 2.0;
-        rg.gvx = 0.05;
-        rg.gvy = -0.03;
+        rg.gx = 900.0;
+        rg.gy = -900.0;
+        rg.gvx = 0.001;
+        rg.gvy = -0.001;
         rg.line = SimView.bodyLine(new Body("Wanderer", 0, 0, 0, 0, 4.0, 0xFF88AAFF, false).type(3));
         rg.name = "Wanderer";
         rg.color = 0xFF88AAFF;
