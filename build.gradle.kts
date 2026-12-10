@@ -1,3 +1,1 @@
-plugins {
-    alias(libs.plugins.android.application) apply false
-}
+// Pure desktop build root (Android :app lives on branch `main`).
