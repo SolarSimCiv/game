@@ -105,14 +105,57 @@ final class Coop {
 
     void poll() {
         if (net.closed) return;
+        ArrayList<Net.Msg> batch = new ArrayList<>();
         Net.Msg m;
         int guard = 0;
-        while ((m = net.inbox.poll()) != null && guard++ < 50) {
+        while (guard++ < 50 && (m = net.inbox.poll()) != null) batch.add(m);
+        int lastSnap = -1;
+        HashMap<Integer, Integer> lastLiveSys = null;
+        if (!net.host && started && batch.size() > 1) {
+            for (int i = 0; i < batch.size(); i++) {
+                Net.Msg bm = batch.get(i);
+                if ("SNAP".equals(bm.type)) lastSnap = i;
+                else if ("SYS".equals(bm.type)) {
+                    int nl = bm.body.indexOf('\n');
+                    if (nl > 0) {
+                        String[] h = bm.body.substring(0, nl).split("\t", -1);
+                        boolean initial = h.length > 2 && "1".equals(h[2].trim());
+                        if (!initial) {
+                            try {
+                                int sysIdx = Integer.parseInt(h[0].trim());
+                                if (lastLiveSys == null) lastLiveSys = new HashMap<>();
+                                lastLiveSys.put(sysIdx, i);
+                            } catch (RuntimeException ignored) {
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (int i = 0; i < batch.size(); i++) {
+            Net.Msg bm = batch.get(i);
+            if (!net.host && started) {
+                if ("SNAP".equals(bm.type) && lastSnap >= 0 && i < lastSnap) continue;
+                if ("SYS".equals(bm.type) && lastLiveSys != null) {
+                    int nl = bm.body.indexOf('\n');
+                    if (nl > 0) {
+                        String[] h = bm.body.substring(0, nl).split("\t", -1);
+                        boolean initial = h.length > 2 && "1".equals(h[2].trim());
+                        if (!initial) {
+                            try {
+                                Integer latest = lastLiveSys.get(Integer.parseInt(h[0].trim()));
+                                if (latest != null && i < latest) continue;
+                            } catch (RuntimeException ignored) {
+                            }
+                        }
+                    }
+                }
+            }
             try {
-                if (net.host) hostMsg(m);
-                else joinMsg(m);
+                if (net.host) hostMsg(bm);
+                else joinMsg(bm);
             } catch (RuntimeException e) {
-                android.util.Log.w("SolarSimCoop", "msg " + m.type + " failed", e);
+                android.util.Log.w("SolarSimCoop", "msg " + bm.type + " failed", e);
             }
             if (net.closed) return;
         }
@@ -126,8 +169,8 @@ final class Coop {
                 timeChanged();
             }
         }
-        if (now >= nextSysSendAt || (sysDirty && now >= nextSysSendAt - 300)) {
-            nextSysSendAt = now + 400;
+        if (now >= nextSysSendAt || (sysDirty && now >= nextSysSendAt - 350)) {
+            nextSysSendAt = now + 500;
             sendSystemState();
         }
         if (now < nextSendAt) return;
@@ -425,6 +468,10 @@ final class Coop {
                         if (pauseChanged || speedChanged) {
                             paceDay = Double.NaN;
                             ranDays = 0;
+                            paceAccHost = 0;
+                            paceAccMy = 0;
+                            lastPaceAt = 0;
+                            simClockGap = Double.NaN;
                         }
                         if (started && who != net.myId) {
                             String actor = who == 0 ? net.hostName : "Player " + (who + 1);
@@ -539,6 +586,10 @@ final class Coop {
                 v.paused = hp;
                 paceDay = Double.NaN;
                 ranDays = 0;
+                paceAccHost = 0;
+                paceAccMy = 0;
+                lastPaceAt = 0;
+                simClockGap = Double.NaN;
             }
             lastTimeSeq = Math.max(lastTimeSeq, tseq);
         }
@@ -552,7 +603,8 @@ final class Coop {
         CivView cv = v.civView;
         cv.syncCrafts();
         LinkedHashMap<String, String> local = parse(v.civ.save(), null);
-        LinkedHashMap<String, String> s = parse(text, null);
+        ArrayList<String> der = new ArrayList<>();
+        LinkedHashMap<String, String> s = parse(text, der);
         double[] res = resOf(s);
         HashSet<String> protect = new HashSet<>();
         int ctr = v.civ.craftCounter;
@@ -576,8 +628,8 @@ final class Coop {
         keepPace(tmp.day, hs, hp, hAim);
         int my = mySys();
         absorb(v.civ, tmp, my, flies(my), protect, new HashSet<String>());
-        base = parse(tmp.save(), null);
-        applyDerived(text);
+        base = pending.isEmpty() ? s : parse(tmp.save(), null);
+        applyDerivedLines(der);
     }
 
     void sendDiff() {
@@ -762,6 +814,10 @@ final class Coop {
     void applyDerived(String text) {
         ArrayList<String> der = new ArrayList<>();
         parse(text, der);
+        applyDerivedLines(der);
+    }
+
+    void applyDerivedLines(ArrayList<String> der) {
         Civ c = v.civ;
         HashMap<String, Civ.Colony> cols = new HashMap<>();
         for (Civ.Colony k : c.colonies) cols.put(k.sys + "\t" + k.body, k);
@@ -902,7 +958,24 @@ final class Coop {
             // someone else flies it, and this phone flies its own copy on the same physics: the host's report is only a
             // network delay behind. Keep the local craft while it is on the same path; snapping it back each snapshot
             // is what made it rubber-band
-            if (live && moved && !discrete && !steered && k.sys == liveSys && samePath(cv, b, s)) moved = false;
+            if (live && moved && !discrete && !steered && k.sys == liveSys) {
+                if (samePath(cv, b, s)) {
+                    moved = false;
+                } else if (!cv.railed(b) && !Double.isNaN(s.rx)) {
+                    Body ref = s.ref != null ? cv.find(s.ref) : null;
+                    if (ref == null) ref = cv.v.anchorBody();
+                    if (ref != null) {
+                        double tx = ref.x + s.rx, ty = ref.y + s.ry, tvx = ref.vx + s.rvx, tvy = ref.vy + s.rvy;
+                        double err = Math.hypot(tx - b.x, ty - b.y), hr = Math.max(1.0, Math.hypot(s.rx, s.ry));
+                        if (err < Math.max(6.0, 0.25 * hr)) {
+                            bodyCorr.put(b, new double[]{tx - b.x, ty - b.y});
+                            b.vx += (tvx - b.vx) * 0.2;
+                            b.vy += (tvy - b.vy) * 0.2;
+                            moved = false;
+                        }
+                    }
+                }
+            }
             k.sys = s.sys;
             k.kind = s.kind;
             k.host = s.host;
@@ -993,7 +1066,7 @@ final class Coop {
         dst.traders.addAll(trs);
     }
 
-    /** the live craft b is on the path the host reports for it (radius, speed and heading close, phase within 45°) */
+    /** the live craft b is on the path the host reports for it (radius, speed and heading close, phase within 55°) */
     static boolean samePath(CivView cv, Body b, Civ.CraftRec s) {
         Body ref = s.ref != null ? cv.find(s.ref) : null;
         if (ref == null) ref = cv.v.anchorBody();
@@ -1001,32 +1074,46 @@ final class Coop {
         double lx = b.x - ref.x, ly = b.y - ref.y, lvx = b.vx - ref.vx, lvy = b.vy - ref.vy;
         double lr = Math.hypot(lx, ly), hr = Math.hypot(s.rx, s.ry), lv = Math.hypot(lvx, lvy), hv = Math.hypot(s.rvx, s.rvy);
         if (hr < 1e-9 || lr < 1e-9) return false;
-        if (Math.abs(lr - hr) > 0.06 * hr + 0.05) return false;
-        if (Math.abs(lv - hv) > 0.06 * hv + 0.01) return false;
+        if (Math.abs(lr - hr) > 0.10 * hr + 0.08) return false;
+        if (Math.abs(lv - hv) > 0.10 * hv + 0.02) return false;
         double lh = lx * lvy - ly * lvx, hh = s.rx * s.rvy - s.ry * s.rvx; // turning the same way round
         if (lh * hh < 0) return false;
         double cos = (lx * s.rx + ly * s.ry) / (lr * hr);
-        return cos > Math.cos(Math.toRadians(45));
+        return cos > Math.cos(Math.toRadians(55));
     }
 
     /**
      * The game moves a fixed step per drawn frame, so a phone that draws fewer frames runs slower than the host and
      * everything in orbit falls behind, then snaps forward at the next snapshot (stations rubber-banding). Compare
-     * how far the host's calendar moved between snapshots with how far ours did, and scale our step to match.
+     * how far the host's calendar moved between snapshots with how far ours did, and scale our step smoothly over a window.
      */
     void keepPace(double hostDay, int hs, boolean hp, boolean hAim) {
         double md = ranDays;
         ranDays = 0;
+        long now = System.currentTimeMillis();
         if (hp || v.paused || v.isAiming() || hAim || hs != paceSpeed || Double.isNaN(paceDay)) { // aiming slows only one phone: no reading
             paceDay = hostDay;
             paceSpeed = hs;
+            paceAccHost = 0;
+            paceAccMy = 0;
+            lastPaceAt = now;
             return;
         }
-        double hd = hostDay - paceDay;
+        paceAccHost += Math.max(0, hostDay - paceDay);
+        paceAccMy += md;
         paceDay = hostDay;
-        if (hd <= 1e-6 || md <= 1e-6) return;
-        double ratio = Math.max(0.5, Math.min(2, hd / md));
-        pace = Math.max(0.25, Math.min(4, pace * Math.sqrt(ratio)));
+        if (lastPaceAt == 0) lastPaceAt = now;
+        if (now - lastPaceAt < 900 || paceAccHost <= 1e-6 || paceAccMy <= 1e-6) return;
+        double ratio = Math.max(0.5, Math.min(2.0, paceAccHost / paceAccMy));
+        if (!Double.isNaN(simClockGap)) {
+            if (simClockGap > 0.35) ratio *= 0.97;
+            else if (simClockGap < -0.35) ratio *= 1.03;
+        }
+        double exp = (ratio >= 0.93 && ratio <= 1.07) ? 0.12 : 0.42;
+        pace = Math.max(0.25, Math.min(4.0, pace * Math.pow(ratio, exp)));
+        paceAccHost = 0;
+        paceAccMy = 0;
+        lastPaceAt = now;
     }
 
     /** joiner: how much faster than its own frames this phone runs the game, to keep up with the host */
@@ -1035,6 +1122,9 @@ final class Coop {
     /** game days this phone ran since the last snapshot */
     double ranDays;
     int paceSpeed = -1;
+    double paceAccHost, paceAccMy;
+    long lastPaceAt;
+    double simClockGap = Double.NaN;
 
     /** this player launched, burned, refuelled, or deleted a craft since the last diff */
     boolean hasLocalCraftChanges() {
@@ -1190,6 +1280,10 @@ final class Coop {
     void onEnterSystem(int sys) {
         bodyCorr.clear();
         lastSentSysKey = "";
+        simClockGap = Double.NaN;
+        paceAccHost = 0;
+        paceAccMy = 0;
+        lastPaceAt = 0;
         if (net.closed) return;
         if (net.host) {
             if (sys >= 0 && net.players() > 1) {
@@ -1388,6 +1482,73 @@ final class Coop {
         reconcileLiveBodies(srcSimTime, initial, bodyLines);
     }
 
+    static void extrapolateBodies(ArrayList<Body> list, double dt) {
+        int n = list.size();
+        if (n == 0 || Math.abs(dt) <= 1e-6) return;
+        int steps = Math.max(1, Math.min(48, (int) Math.ceil(Math.abs(dt) / 0.015)));
+        double h = dt / steps;
+        double[] x = new double[n], y = new double[n], vx = new double[n], vy = new double[n];
+        double[] ax = new double[n], ay = new double[n], m = new double[n];
+        boolean[] active = new boolean[n], deb = new boolean[n];
+        for (int i = 0; i < n; i++) {
+            Body b = list.get(i);
+            x[i] = b.x;
+            y[i] = b.y;
+            vx[i] = b.vx;
+            vy[i] = b.vy;
+            m[i] = b.m;
+            active[i] = b.eater == null;
+            deb[i] = b.debris;
+        }
+        for (int i = 0; i < n; i++) {
+            if (!active[i]) continue;
+            for (int j = i + 1; j < n; j++) {
+                if (!active[j] || (deb[i] && deb[j])) continue;
+                double dx = x[j] - x[i], dy = y[j] - y[i];
+                double d2 = dx * dx + dy * dy + SimView.EPS2;
+                double inv = SimView.G / (d2 * Math.sqrt(d2));
+                ax[i] += m[j] * dx * inv;
+                ay[i] += m[j] * dy * inv;
+                ax[j] -= m[i] * dx * inv;
+                ay[j] -= m[i] * dy * inv;
+            }
+        }
+        for (int s = 0; s < steps; s++) {
+            for (int i = 0; i < n; i++) {
+                vx[i] += 0.5 * h * ax[i];
+                vy[i] += 0.5 * h * ay[i];
+                x[i] += vx[i] * h;
+                y[i] += vy[i] * h;
+                ax[i] = 0;
+                ay[i] = 0;
+            }
+            for (int i = 0; i < n; i++) {
+                if (!active[i]) continue;
+                for (int j = i + 1; j < n; j++) {
+                    if (!active[j] || (deb[i] && deb[j])) continue;
+                    double dx = x[j] - x[i], dy = y[j] - y[i];
+                    double d2 = dx * dx + dy * dy + SimView.EPS2;
+                    double inv = SimView.G / (d2 * Math.sqrt(d2));
+                    ax[i] += m[j] * dx * inv;
+                    ay[i] += m[j] * dy * inv;
+                    ax[j] -= m[i] * dx * inv;
+                    ay[j] -= m[i] * dy * inv;
+                }
+            }
+            for (int i = 0; i < n; i++) {
+                vx[i] += 0.5 * h * ax[i];
+                vy[i] += 0.5 * h * ay[i];
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            Body b = list.get(i);
+            b.x = x[i];
+            b.y = y[i];
+            b.vx = vx[i];
+            b.vy = vy[i];
+        }
+    }
+
     void reconcileLiveBodies(double srcSimTime, boolean initial, String bodyLines) {
         ArrayList<Body> srcBodies = new ArrayList<>();
         for (String line : bodyLines.split("\n")) {
@@ -1396,6 +1557,22 @@ final class Coop {
             if (b != null) srcBodies.add(b);
         }
         if (srcBodies.isEmpty()) return;
+
+        boolean hardSync = initial || v.paused;
+        if (!hardSync) {
+            double dt = v.simTime - srcSimTime;
+            simClockGap = Double.isNaN(simClockGap) ? dt : simClockGap * 0.85 + dt * 0.15;
+            if (Math.abs(dt) <= 3.0) {
+                extrapolateBodies(srcBodies, dt);
+            } else {
+                hardSync = true;
+                v.simTime = srcSimTime;
+                simClockGap = 0;
+            }
+        } else {
+            v.simTime = srcSimTime;
+            simClockGap = Double.NaN;
+        }
 
         ArrayList<Body> dstNatural = new ArrayList<>();
         for (Body b : v.bodies) {
@@ -1461,11 +1638,13 @@ final class Coop {
             if (b.star && (refStar == null || b.m > refStar.m)) refStar = b;
         }
 
+        boolean structuralChange = initial;
         for (int si = 0; si < srcBodies.size(); si++) {
             Body src = srcBodies.get(si);
             Body dst = matchedDst[si];
             if (dst == null) {
                 v.bodies.add(src);
+                structuralChange = true;
                 continue;
             }
             boolean lookChanged = dst.color != src.color || dst.ptype != src.ptype || dst.stype != src.stype
@@ -1493,6 +1672,7 @@ final class Coop {
             if (radChanged) {
                 dst.updateRadius();
                 dst.event = null;
+                structuralChange = true;
             }
 
             double ex = src.x - dst.x, ey = src.y - dst.y;
@@ -1500,19 +1680,23 @@ final class Coop {
             double refR = refStar != null ? Math.max(20.0, Math.hypot(src.x - refStar.x, src.y - refStar.y)) : 50.0;
             double verr = Math.hypot(src.vx - dst.vx, src.vy - dst.vy);
             double vMag = Math.max(0.1, Math.hypot(src.vx, src.vy));
-            if (initial || v.paused || err > Math.max(4.0 * Math.max(1.0, dst.r), 0.12 * refR)) {
+            if (hardSync || err > Math.max(8.0 * Math.max(1.0, dst.r), 0.25 * refR)) {
                 dst.x = src.x;
                 dst.y = src.y;
                 dst.vx = src.vx;
                 dst.vy = src.vy;
                 bodyCorr.remove(dst);
                 if (initial) dst.clearTrail();
+            } else if (err < Math.max(0.02, 0.004 * refR) && verr < 0.02 * vMag) {
+                bodyCorr.remove(dst);
             } else {
                 if (err > 1e-4) bodyCorr.put(dst, new double[]{ex, ey});
                 else bodyCorr.remove(dst);
-                double va = verr > 0.25 * vMag ? 0.8 : 0.35;
-                dst.vx += (src.vx - dst.vx) * va;
-                dst.vy += (src.vy - dst.vy) * va;
+                if (verr > 0.02 * vMag) {
+                    double va = verr > 0.25 * vMag ? 0.45 : 0.08;
+                    dst.vx += (src.vx - dst.vx) * va;
+                    dst.vy += (src.vy - dst.vy) * va;
+                }
             }
         }
 
@@ -1522,10 +1706,10 @@ final class Coop {
                 bodyCorr.remove(gone);
                 int idx = v.bodies.indexOf(gone);
                 if (idx >= 0) v.removeBody(idx);
+                structuralChange = true;
             }
         }
-        v.simTime = srcSimTime;
-        v.civView.computeHill();
+        if (structuralChange) v.civView.computeHill();
     }
 
     void smoothBodies() {
@@ -1539,7 +1723,7 @@ final class Coop {
                 continue;
             }
             double[] c = e.getValue();
-            double dx = c[0] * 0.18, dy = c[1] * 0.18;
+            double dx = c[0] * 0.07, dy = c[1] * 0.07;
             b.x += dx;
             b.y += dy;
             c[0] -= dx;

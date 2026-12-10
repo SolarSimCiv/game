@@ -7748,6 +7748,7 @@ public class SimView extends View {
     /** re-creates the pockets a saved galaxy had uncovered, in their order, before anything refers to their stars */
     void revealSavedPockets(String gstate) {
         if (gstate == null || this.galaxy == null) return;
+        int before = this.galaxy.pockets.size();
         for (String ln : gstate.split("\n")) {
             if (!ln.startsWith("p\t")) continue;
             try {
@@ -7755,7 +7756,7 @@ public class SimView extends View {
             } catch (RuntimeException ignored) {
             }
         }
-        this.routeGalaxy = null;
+        if (this.galaxy.pockets.size() != before) this.routeGalaxy = null;
     }
 
     void loadGalState(String str) {

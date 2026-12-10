@@ -137,6 +137,46 @@ public class CoopSyncRunner {
         if (a.paused || b.paused) throw new AssertionError("joiner resume failed: host=" + a.paused + " joiner=" + b.paused);
         p.log("Bidirectional time sync OK: speedIdx=" + a.speedIdx + " pace=" + String.format("%.3f", b.coop.pace));
 
+        // 2b. Live joiner smoothness check across multiple SYS/SNAP updates (no sawtooth pulls, steady pace)
+        String hbName = b.civ.homeBody;
+        java.util.ArrayList<Double> hbSteps = new java.util.ArrayList<>();
+        Body prevHb = findNatural(b, hbName);
+        double prevHx = prevHb.x, prevHy = prevHb.y;
+        double paceMin = b.coop.pace, paceMax = b.coop.pace;
+        long smoothEnd = System.currentTimeMillis() + 2500;
+        while (System.currentTimeMillis() < smoothEnd) {
+            p.frames(1);
+            Thread.sleep(15);
+            Body hb = findNatural(b, hbName);
+            if (hb != null && hb == prevHb) {
+                hbSteps.add(Math.hypot(hb.x - prevHx, hb.y - prevHy));
+            }
+            if (hb != null) {
+                prevHb = hb;
+                prevHx = hb.x;
+                prevHy = hb.y;
+            }
+            paceMin = Math.min(paceMin, b.coop.pace);
+            paceMax = Math.max(paceMax, b.coop.pace);
+        }
+        java.util.ArrayList<Double> sortedSteps = new java.util.ArrayList<>(hbSteps);
+        java.util.Collections.sort(sortedSteps);
+        double medStep = sortedSteps.isEmpty() ? 0 : sortedSteps.get(sortedSteps.size() / 2);
+        int homeJumps = 0;
+        double maxJump = 0;
+        for (double st : hbSteps) {
+            maxJump = Math.max(maxJump, st);
+            if (st > 3.0 * medStep + 1e-5) homeJumps++;
+        }
+        p.log(String.format("Joiner smoothness: samples=%d medStep=%.5f maxStep=%.5f jumps=%d paceRange=%.3f..%.3f",
+                hbSteps.size(), medStep, maxJump, homeJumps, paceMin, paceMax));
+        if (homeJumps > 0) {
+            throw new AssertionError("joiner planet jittered across SYS/SNAP: jumps=" + homeJumps + " max=" + maxJump + " med=" + medStep);
+        }
+        if (paceMax - paceMin >= 0.25) {
+            throw new AssertionError("joiner pace pulsed too widely: " + paceMin + ".." + paceMax);
+        }
+
         // 3. Live bombardment slug / object sync & continuous orbit sync via relay
         Body slug = new Body("Slug Test", homeA0.x + 25.0, homeA0.y - 10.0, homeA0.vx + 0.4, homeA0.vy + 0.2, 0.08, 0xFFB8B0A8, false).type(0);
         slug.impactor = 3;
@@ -197,11 +237,48 @@ public class CoopSyncRunner {
         }
         p.log("Host-launched station synced to joiner: " + hostStation.name);
 
+        // 6b. Co-op shuttle sync under different host/joiner zoom levels (world positions must match & stay bounded)
+        a.zoom = 60.0;
+        b.zoom = 180.0;
+        p.frames(3);
+        if (a.civView.ships.isEmpty()) throw new AssertionError("expected active host co-op shuttles");
+        double maxShuttleGap = 0;
+        for (java.util.Map.Entry<Long, CivView.Ship> e : a.civView.ships.entrySet()) {
+            CivView.Ship sb = b.civView.ships.get(e.getKey());
+            if (sb == null) throw new AssertionError("joiner missing co-op shuttle id=" + e.getKey());
+            CivView.Ship sa = e.getValue();
+            double gap = Math.hypot(sa.x - sb.x, sa.y - sb.y);
+            maxShuttleGap = Math.max(maxShuttleGap, gap);
+            if (gap > 0.5) {
+                throw new AssertionError("co-op shuttle diverged under zoom/lag: gap=" + gap);
+            }
+            if (Math.hypot(sb.x - homeA.x, sb.y - homeA.y) > 40.0) {
+                throw new AssertionError("co-op shuttle flung far from host planet: x=" + sb.x + " y=" + sb.y);
+            }
+        }
+        p.log(String.format("Co-op shuttles synced cleanly under 60x vs 180x zoom: count=%d maxGap=%.4f", a.civView.ships.size(), maxShuttleGap));
+
         // 7. Joiner launches Orbital Station via launchWith even if host immediately broadcasts SNAP -> NOT wiped, syncs to host
         Body homeB = findNatural(b, b.civ.homeBody);
         double orbR = Math.max(homeB.r * 3.0, homeB.r + 0.5);
         double orbV = Math.sqrt(homeB.m / orbR);
-        double[] stJoin = new double[]{homeB.x + orbR, homeB.y, homeB.vx, homeB.vy + orbV, 1.0};
+        double bestAng = 0, bestClear = -1;
+        for (int k = 0; k < 8; k++) {
+            double ang = k * Math.PI / 4.0;
+            double sx = homeB.x + orbR * Math.cos(ang), sy = homeB.y + orbR * Math.sin(ang);
+            double minD = Double.MAX_VALUE;
+            for (Body wb : b.bodies) {
+                if (wb.craft == 0 && wb.alive && wb != homeB) {
+                    minD = Math.min(minD, Math.hypot(sx - wb.x, sy - wb.y) - wb.r);
+                }
+            }
+            if (minD > bestClear) {
+                bestClear = minD;
+                bestAng = ang;
+            }
+        }
+        double cx = Math.cos(bestAng), syA = Math.sin(bestAng);
+        double[] stJoin = new double[]{homeB.x + orbR * cx, homeB.y + orbR * syA, homeB.vx - syA * orbV, homeB.vy + cx * orbV, 1.0};
         // Make launchWith NOT get overwritten if SNAP arrives: test both immediate push and SNAP resilience
         Civ.CraftRec joinStation = b.civView.launchWith(homeB, stJoin, Civ.K_STATION);
         if (joinStation == null) throw new AssertionError("joiner launchWith failed");
@@ -288,7 +365,8 @@ public class CoopSyncRunner {
                 if (a.civView.pods.size() <= hostPods0) {
                     throw new AssertionError("joiner drop pod visual did not sync to host");
                 }
-                p.pump(1200);
+                p.frames(60);
+                p.pump(500);
                 if (a.civ.colony(a.currentSystem.index, dropTarget.name) == null) {
                     throw new AssertionError("landed drop pod colony did not sync to host");
                 }

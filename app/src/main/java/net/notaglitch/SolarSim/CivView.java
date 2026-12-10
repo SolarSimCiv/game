@@ -10211,43 +10211,65 @@ final class CivView {
         Paint p = v.paint;
         for (int i = 0; i < n; i++) {
             long id = key * 16 + i;
-            Shut s = shuts.get(id);
-            if (s == null) {
-                s = new Shut();
-                s.rnd = new java.util.Random(id * 0x9E3779B97F4A7C15L);
-                s.u = s.rnd.nextFloat();
-                s.back = s.rnd.nextBoolean();
-                s.wait = s.rnd.nextFloat() < 0.3f ? s.rnd.nextFloat() * 3 : 0;
-                s.last = now;
-                shuts.put(id, s);
-            }
-            float dt = Math.max(0, Math.min(0.1f, (now - s.last) / 1000f));
-            s.last = now;
-            s.seen = now;
-            if (s.wait > 0) {
-                s.wait -= dt;
+            boolean docked;
+            float f, off;
+            boolean back;
+            if (v.coop != null) {
+                long h = id * 0x9E3779B97F4A7C15L;
+                h ^= (h >>> 30);
+                h *= 0xBF58476D1CE4E5B9L;
+                h ^= (h >>> 27);
+                double legT = 4.5 + ((h & 0xFFL) / 255.0) * 2.5;
+                double waitT = 1.8 + (((h >>> 8) & 0xFFL) / 255.0) * 2.2;
+                double phaseOff = (((h >>> 16) & 0xFFFFL) / 65535.0) * 2.0 * (legT + waitT);
+                double shipClock = v.galTime * 1.2;
+                double half = legT + waitT, full = 2.0 * half, cyc = ((shipClock + phaseOff) % full + full) % full;
+                back = cyc >= half;
+                double leg = back ? cyc - half : cyc;
+                docked = leg >= legT;
+                float u = docked ? 1f : (float) (leg / legT);
+                f = docked ? (back ? 0f : 1f) : (back ? 1f - u : u);
+                off = (docked ? back : !back) ? lane : -lane;
             } else {
-                s.u += SHUTTLE_SPEED * dp * dt / len;
-                if (s.u >= 1) {
-                    s.u = 0;
-                    s.back = !s.back;
-                    s.wait = 1.5f + s.rnd.nextFloat() * 3.5f;
+                Shut s = shuts.get(id);
+                if (s == null) {
+                    s = new Shut();
+                    s.rnd = new java.util.Random(id * 0x9E3779B97F4A7C15L);
+                    s.u = s.rnd.nextFloat();
+                    s.back = s.rnd.nextBoolean();
+                    s.wait = s.rnd.nextFloat() < 0.3f ? s.rnd.nextFloat() * 3 : 0;
+                    s.last = now;
+                    shuts.put(id, s);
                 }
+                float dt = Math.max(0, Math.min(0.1f, (now - s.last) / 1000f));
+                s.last = now;
+                s.seen = now;
+                if (s.wait > 0) {
+                    s.wait -= dt;
+                } else {
+                    s.u += SHUTTLE_SPEED * dp * dt / len;
+                    if (s.u >= 1) {
+                        s.u = 0;
+                        s.back = !s.back;
+                        s.wait = 1.5f + s.rnd.nextFloat() * 3.5f;
+                    }
+                }
+                docked = s.wait > 0;
+                back = s.back;
+                f = docked ? (s.back ? 1 : 0) : (s.back ? 1 - s.u : s.u);
+                off = (docked ? s.back : !s.back) ? lane : -lane;
             }
-            boolean docked = s.wait > 0;
             // docked ships sit at the end they reached: B after an outward run (now set to go back), A after a return
-            if (docked && (s.back ? hideB : hideA)) continue;
-            float f = docked ? (s.back ? 1 : 0) : (s.back ? 1 - s.u : s.u);
+            if (docked && (back ? hideB : hideA)) continue;
             float at = f * len;
             int j = 1;
             while (j < np - 1 && cum[j] < at) j++;
             float sx0 = path[2 * j - 2], sy0 = path[2 * j - 1], sx1 = path[2 * j], sy1 = path[2 * j + 1];
             float sl = Math.max(1e-3f, cum[j] - cum[j - 1]), t = Math.max(0, Math.min(1, (at - cum[j - 1]) / sl));
             float tx = (sx1 - sx0) / sl, ty = (sy1 - sy0) / sl;
-            float off = (docked ? s.back : !s.back) ? lane : -lane;
             float x = sx0 + (sx1 - sx0) * t - ty * off, y = sy0 + (sy1 - sy0) * t + tx * off;
-            float ang = (float) Math.atan2(s.back ? -ty : ty, s.back ? -tx : tx);
-            int cargo = (docked ? s.back : !s.back) ? 0xFFFFC98A : 0xFF8BE38B;
+            float ang = (float) Math.atan2(back ? -ty : ty, back ? -tx : tx);
+            int cargo = (docked ? back : !back) ? 0xFFFFC98A : 0xFF8BE38B;
             if (!docked) {
                 p.setStyle(Paint.Style.FILL);
                 p.setColor((cargo & 0x00FFFFFF) | 0x55000000);
@@ -10476,8 +10498,117 @@ final class CivView {
         return new double[]{e.x + cx * R, e.y + cy * R, cx, cy};
     }
 
+    /** co-op deterministic shuttles: driven purely by shared world geometry + v.simTime so host & joiners match regardless of zoom or lag */
+    void flyRouteCoop(Canvas c, long key, End A, End B, int n, Body pull, float sc, long now) {
+        double dx = B.x - A.x, dy = B.y - A.y, D = Math.hypot(dx, dy);
+        if (D < 1e-9) return;
+        double rA = A.b != null ? (A.b.craft != 0 ? Math.min(0.18 * D, Math.max(0.06, 0.04 * D)) : A.b.r * 1.08) : A.r;
+        double rB = B.away ? 0 : (B.b != null ? (B.b.craft != 0 ? Math.min(0.18 * D, Math.max(0.06, 0.04 * D)) : B.b.r * 1.08) : B.r);
+        double span = D - rA - rB;
+        if (span < 1e-4 || D * v.zoom < 12 * v.dp) return;
+        float dp = v.dp;
+        double ux = dx / D, uy = dy / D;
+        double baseAngA = Math.atan2(uy, ux) + A.turn;
+        double baseAngB = Math.atan2(-uy, -ux) + B.turn;
+        double spread = Math.min(0.35, 0.22);
+        double shipClock = v.simTime * 5.2083333;
+        Paint p = v.paint;
+        for (int i = 0; i < n; i++) {
+            long id = key * 16 + i;
+            long h = id * 0x9E3779B97F4A7C15L;
+            h ^= (h >>> 30);
+            h *= 0xBF58476D1CE4E5B9L;
+            h ^= (h >>> 27);
+            double legT = 4.5 + ((h & 0xFFL) / 255.0) * 2.5;
+            double waitT = 1.8 + (((h >>> 8) & 0xFFL) / 255.0) * 2.2;
+            double phaseOff = (((h >>> 16) & 0xFFFFL) / 65535.0) * 2.0 * (legT + waitT);
+            double arcFrac = 0.22 + (((h >>> 24) & 0xFFL) / 255.0) * 0.14;
+            double half = legT + waitT, full = 2.0 * half, cyc = ((shipClock + phaseOff) % full + full) % full;
+            boolean back = cyc >= half;
+            double leg = back ? cyc - half : cyc;
+            boolean docked = leg >= legT;
+            if (docked && (back ? A.hide : B.hide)) continue;
+            double u = docked ? 1.0 : leg / legT;
+            double angA = baseAngA + (i - (n - 1) * 0.5) * spread;
+            double angB = baseAngB + (i - (n - 1) * 0.5) * spread;
+            double ax = A.x + Math.cos(angA) * rA, ay = A.y + Math.sin(angA) * rA;
+            double bx = B.x + Math.cos(angB) * rB, by = B.y + Math.sin(angB) * rB;
+            double p0x = back ? bx : ax, p0y = back ? by : ay;
+            double p2x = back ? ax : bx, p2y = back ? ay : by;
+            double side = (back ? -1.0 : 1.0) * ((i & 1) == 0 ? 1.0 : -1.0) * arcFrac * D;
+            double p1x = 0.5 * (p0x + p2x) - uy * side;
+            double p1y = 0.5 * (p0y + p2y) + ux * side;
+            if (pull != null && pull.alive && pull != A.b && pull != B.b) {
+                double prx = p1x - pull.x, pry = p1y - pull.y, pd = Math.hypot(prx, pry), minR = pull.r * 1.6;
+                if (pd > 1e-6 && pd < minR) {
+                    p1x = pull.x + prx / pd * minR;
+                    p1y = pull.y + pry / pd * minR;
+                }
+            }
+            double s = u * u * (3.0 - 2.0 * u), om = 1.0 - s;
+            double px = om * om * p0x + 2.0 * om * s * p1x + s * s * p2x;
+            double py = om * om * p0y + 2.0 * om * s * p1y + s * s * p2y;
+            double vx = 2.0 * om * (p1x - p0x) + 2.0 * s * (p2x - p1x);
+            double vy = 2.0 * om * (p1y - p0y) + 2.0 * s * (p2y - p1y);
+            float ang = docked ? (float) (back ? angA : angB) : (float) Math.atan2(vy, vx);
+            int cargo = (docked ? back : !back) ? 0xFFFFC98A : 0xFF8BE38B;
+
+            Ship rec = ships.get(id);
+            if (rec == null) {
+                rec = new Ship();
+                ships.put(id, rec);
+            }
+            rec.x = px;
+            rec.y = py;
+            rec.head = ang;
+            rec.flying = !docked;
+            rec.back = back;
+            rec.seen = now;
+
+            float sx = v.wx(px), sy = v.wy(py);
+            if (!docked) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(1.2f * dp);
+                double prevU = u;
+                for (int k = 1; k <= 10; k++) {
+                    double uk = Math.max(0.0, u - k * 0.025);
+                    if (uk >= prevU) break;
+                    double sk = uk * uk * (3.0 - 2.0 * uk), omk = 1.0 - sk;
+                    double sp = prevU * prevU * (3.0 - 2.0 * prevU), omp = 1.0 - sp;
+                    double x0 = omp * omp * p0x + 2.0 * omp * sp * p1x + sp * sp * p2x;
+                    double y0 = omp * omp * p0y + 2.0 * omp * sp * p1y + sp * sp * p2y;
+                    double x1 = omk * omk * p0x + 2.0 * omk * sk * p1x + sk * sk * p2x;
+                    double y1 = omk * omk * p0y + 2.0 * omk * sk * p1y + sk * sk * p2y;
+                    int al = (int) (70f * (1f - k / 11f));
+                    p.setColor((cargo & 0x00FFFFFF) | (al << 24));
+                    c.drawLine(v.wx(x0), v.wy(y0), v.wx(x1), v.wy(y1), p);
+                    prevU = uk;
+                }
+                p.setStyle(Paint.Style.FILL);
+                if (u < 0.22 || u > 0.78) {
+                    float fl = u < 0.22 ? (float) (1.0 - u / 0.22) : (float) ((u - 0.78) / 0.22);
+                    float hx = (float) Math.cos(ang), hy = (float) Math.sin(ang);
+                    p.setColor(0xCCFFB45A);
+                    c.drawCircle(sx - hx * (3.0f + 1.5f * fl) * dp * sc, sy - hy * (3.0f + 1.5f * fl) * dp * sc, (0.9f + 1.3f * fl) * dp * sc, p);
+                    p.setColor(0xEEFFF2C0);
+                    c.drawCircle(sx - hx * 2.6f * dp * sc, sy - hy * 2.6f * dp * sc, (0.5f + 0.6f * fl) * dp * sc, p);
+                }
+            }
+            drawShuttle(c, sx, sy, ang, docked ? sc * 0.8f : sc, cargo);
+        }
+        if (now - shipsPruned > 3000) {
+            shipsPruned = now;
+            java.util.Iterator<Ship> it = ships.values().iterator();
+            while (it.hasNext()) if (now - it.next().seen > 3000) it.remove();
+        }
+    }
+
     /** flies and draws n ships both ways between A and B. pull: the body whose gravity sets the pace */
     void flyRoute(Canvas c, long key, End A, End B, int n, Body pull, float sc, long now) {
+        if (v.coop != null) {
+            flyRouteCoop(c, key, A, B, n, pull, sc, now);
+            return;
+        }
         float dp = v.dp;
         double z = v.zoom;
         if (now != fleetFrame) {
@@ -10859,8 +10990,10 @@ final class CivView {
             // arrival
             double ex = s.x - dd[0], ey = s.y - dd[1], ed = Math.hypot(ex, ey);
             double rel = Math.hypot(s.vx - dst.vx, s.vy - dst.vy);
-            boolean in = dst.away ? (s.t >= s.T || ed < 3 * gap)
-                    : (ed < Math.max(1.2 * gap, 0.03 * span) && rel < 0.6 * span / s.T) || s.t > s.T + 2.5;
+            boolean escaped = Math.hypot(s.x - org.x, s.y - org.y) > 4.0 * Math.max(span, 1.0)
+                    && Math.hypot(s.x - dst.x, s.y - dst.y) > 4.0 * Math.max(span, 1.0);
+            boolean in = escaped || (dst.away ? (s.t >= s.T || ed < 3 * gap)
+                    : (ed < Math.max(1.2 * gap, 0.03 * span) && rel < 0.6 * span / s.T) || s.t > s.T + 2.5);
             if (in) {
                 s.flying = false;
                 s.dockAng = s.arrAng;
@@ -11819,7 +11952,7 @@ final class CivView {
                 long now = android.os.SystemClock.uptimeMillis();
                 End A = end(mb, 11 * dp / v.zoom, now);
                 End B = new End(); // a point off toward the other base: ships there are out of sight
-                double far = (14 * dp + reach) / v.zoom;
+                double far = v.coop != null ? 90.0 : (14 * dp + reach) / v.zoom;
                 B.x = mb.x + ux * far;
                 B.y = mb.y + uy * far;
                 B.vx = A.vx;
