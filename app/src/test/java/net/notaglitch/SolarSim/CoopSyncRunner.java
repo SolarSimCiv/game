@@ -418,7 +418,7 @@ public class CoopSyncRunner {
         moonB.y = parB.y + mrx * sa0 + mry * ca0;
         moonB.vx = parB.vx + mvx * ca0 - mvy * sa0;
         moonB.vy = parB.vy + mvx * sa0 + mvy * ca0;
-        p.pump(1800);
+        p.pump(2200);
         p.frames(10);
         moonA = findNatural(a, moonA.name); parA = findNatural(a, parA.name);
         moonB = findNatural(b, moonA.name); parB = findNatural(b, parA.name);
