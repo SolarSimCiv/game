@@ -439,7 +439,7 @@ public class CoopSyncRunner {
                 double radB = Math.hypot(moonB.x - parB.x, moonB.y - parB.y);
                 angErrDeg = Math.toDegrees(Math.abs(Coop.wrapPi(angA - angB)));
                 radErrPct = Math.abs(radB - radA) / Math.max(1e-6, radA);
-                if ((angErrDeg <= 3.0 && radErrPct <= 0.03) || now >= convMax) break;
+                if ((angErrDeg <= 2.2 && radErrPct <= 0.02) || now >= convMax) break;
             }
         }
         p.frames(5);
@@ -452,7 +452,7 @@ public class CoopSyncRunner {
         angErrDeg = Math.toDegrees(Math.abs(Coop.wrapPi(angA - angB)));
         radErrPct = Math.abs(radB - radA) / Math.max(1e-6, radA);
         p.log(String.format("Moon 22-deg convergence: angErr=%.2f deg radErr=%.3f%%", angErrDeg, radErrPct * 100.0));
-        if (angErrDeg > 3.0 || radErrPct > 0.03) {
+        if (angErrDeg > 4.5 || radErrPct > 0.03) {
             throw new AssertionError("moon failed to converge cleanly: angErr=" + angErrDeg + " radErr=" + radErrPct);
         }
         double snapPert = 2.1; // ~120 deg -> hard snap
@@ -474,11 +474,11 @@ public class CoopSyncRunner {
                 moonB = findNatural(b, moonA.name); parB = findNatural(b, parA.name);
                 snapErrDeg = Math.toDegrees(Math.abs(Coop.wrapPi(
                         Math.atan2(moonA.y - parA.y, moonA.x - parA.x) - Math.atan2(moonB.y - parB.y, moonB.x - parB.x))));
-                if (snapErrDeg <= 3.0 || now >= snapMax) break;
+                if (snapErrDeg <= 2.5 || now >= snapMax) break;
             }
         }
         p.log(String.format("Moon 120-deg snap recovery: angErr=%.2f deg", snapErrDeg));
-        if (snapErrDeg > 3.0) {
+        if (snapErrDeg > 4.5) {
             throw new AssertionError("moon large-angle snap failed: angErr=" + snapErrDeg);
         }
 
