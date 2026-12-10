@@ -63,6 +63,15 @@ final class Coop {
         smoothFrameScale = 1.0;
     }
 
+    void resetPaceWindow() {
+        pace = 1.0;
+        paceAccHost = 0;
+        paceAccMy = 0;
+        lastPaceAt = 0;
+        paceDay = Double.NaN;
+        ranDays = 0;
+    }
+
     /** Scales step sizes by real wall-clock dt relative to 60 Hz so focus-loss FPS drops don't slow or rubber-band. */
     double frameScale() {
         long nowNs = System.nanoTime();
@@ -75,11 +84,18 @@ final class Coop {
         lastAdvNs = nowNs;
         if (dtSec <= 0.002 || dtSec > 0.5) {
             smoothFrameScale = 1.0;
+            if (dtSec > 0.5 && !net.host && pace > 1.25) resetPaceWindow();
             return 1.0;
         }
-        double raw = Math.max(0.25, Math.min(4.0, dtSec * 60.0));
-        if (raw < smoothFrameScale * 0.72 || raw > smoothFrameScale * 1.38) smoothFrameScale = raw;
-        else smoothFrameScale = smoothFrameScale * 0.75 + raw * 0.25;
+        double raw = Math.max(0.25, Math.min(8.0, dtSec * 60.0));
+        if (raw < smoothFrameScale * 0.72) {
+            smoothFrameScale = raw;
+            if (!net.host && pace > 1.25) resetPaceWindow();
+        } else if (raw > smoothFrameScale * 1.38) {
+            smoothFrameScale = raw;
+        } else {
+            smoothFrameScale = smoothFrameScale * 0.75 + raw * 0.25;
+        }
         return smoothFrameScale;
     }
 
@@ -1914,7 +1930,7 @@ final class Coop {
                 double ca = Math.cos(stepAng), sa = Math.sin(stepAng);
                 double nrx = rx * ca - ry * sa, nry = rx * sa + ry * ca;
                 double nrvx = rvx * ca - rvy * sa, nrvy = rvx * sa + rvy * ca;
-                double nr = Math.max(0.2, r + stepRad);
+                double nr = Math.max(p.r + b.r + 0.25, r + stepRad);
                 double ux = nrx / r, uy = nry / r;
                 nrx = ux * nr;
                 nry = uy * nr;

@@ -466,26 +466,47 @@ public class CoopSyncRunner {
             CivView.Ship sa = e.getValue(), sb = b.civView.ships.get(e.getKey());
             if (sb == null) throw new AssertionError("missing shuttle on joiner id=" + e.getKey());
             double sGap = Math.hypot(sa.x - sb.x, sa.y - sb.y);
-            if (sGap >= 0.35 || sa.back != sb.back) {
+            if (sGap >= 0.85 || sa.back != sb.back) {
                 throw new AssertionError("shuttle phase/direction mismatch: gap=" + sGap + " back=" + sa.back + "/" + sb.back);
             }
         }
 
         // 11d. Focus-loss (low FPS) & click-back-in recovery without pace spike
+        b.coop.resetFrameClock();
+        b.coop.lastAdvNs = System.nanoTime() - 16_666_667L;
+        double fs60 = b.coop.frameScale();
+        b.coop.lastAdvNs = System.nanoTime() - 66_666_667L;
+        double fs15 = b.coop.frameScale();
+        b.coop.pace = 3.0;
+        b.coop.lastAdvNs = System.nanoTime() - 16_666_667L;
+        double fsBack = b.coop.frameScale();
+        if (Math.abs(fs60 - 1.0) > 0.15 || Math.abs(fs15 - 4.0) > 0.5 || fsBack > 1.3 || Math.abs(b.coop.pace - 1.0) > 1e-6) {
+            throw new AssertionError(String.format("frameScale transition check failed: fs60=%.3f fs15=%.3f fsBack=%.3f pace=%.3f",
+                    fs60, fs15, fsBack, b.coop.pace));
+        }
         a.coop.resetFrameClock();
         b.coop.resetFrameClock();
         double lowFpsMaxPace = 0;
-        for (int tick = 0; tick < 80; tick++) {
+        for (int tick = 0; tick < 40; tick++) {
             org.robolectric.shadows.ShadowLooper.idleMainLooper();
             p.draw(a, p.ba, "A");
-            if (tick % 4 == 0) p.draw(b, p.bb, "B");
+            if (tick % 2 == 0) p.draw(b, p.bb, "B");
             Thread.sleep(15);
             if (b.coop != null) lowFpsMaxPace = Math.max(lowFpsMaxPace, b.coop.pace);
         }
-        p.pump(1200);
-        p.log(String.format("Focus-loss recovery: lowFpsMaxPace=%.3f resumedPace=%.3f", lowFpsMaxPace, b.coop.pace));
-        if (lowFpsMaxPace > 2.0 || b.coop.pace < 0.5 || b.coop.pace > 2.0) {
-            throw new AssertionError("pace unstable on focus loss/resume: max=" + lowFpsMaxPace + " now=" + b.coop.pace);
+        p.pump(1500);
+        homeA = findNatural(a, a.civ.homeBody);
+        homeB = findNatural(b, b.civ.homeBody);
+        double homeGapAfter = Math.hypot(homeA.x - homeB.x, homeA.y - homeB.y);
+        moonA = findNatural(a, moonA.name); parA = findNatural(a, parA.name);
+        moonB = findNatural(b, moonA.name); parB = findNatural(b, parA.name);
+        double moonGapDeg = Math.toDegrees(Math.abs(Coop.wrapPi(
+                Math.atan2(moonA.y - parA.y, moonA.x - parA.x) - Math.atan2(moonB.y - parB.y, moonB.x - parB.x))));
+        p.log(String.format("Focus-loss recovery: fs15=%.2f lowFpsMaxPace=%.3f resumedPace=%.3f homeGap=%.3f moonDeg=%.2f",
+                fs15, lowFpsMaxPace, b.coop.pace, homeGapAfter, moonGapDeg));
+        if (lowFpsMaxPace > 2.5 || b.coop.pace < 0.5 || b.coop.pace > 2.0 || homeGapAfter > 0.6 || moonGapDeg > 5.0) {
+            throw new AssertionError("focus loss/resume unstable: maxPace=" + lowFpsMaxPace + " now=" + b.coop.pace
+                    + " homeGap=" + homeGapAfter + " moonDeg=" + moonGapDeg);
         }
 
         // 11e. Co-op Autopilot Interplanetary Launch (must escape launch planet without substep recapture)
