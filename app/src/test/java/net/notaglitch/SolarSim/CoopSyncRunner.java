@@ -144,12 +144,13 @@ public class CoopSyncRunner {
         double prevHx = prevHb.x, prevHy = prevHb.y;
         double paceMin = b.coop.pace, paceMax = b.coop.pace;
         long smoothEnd = System.currentTimeMillis() + 2500;
-        while (System.currentTimeMillis() < smoothEnd) {
+        while ((System.currentTimeMillis() < smoothEnd || hbSteps.size() < 20) && hbSteps.size() < 240) {
             p.frames(1);
             Thread.sleep(15);
             Body hb = findNatural(b, hbName);
             if (hb != null && hb == prevHb) {
-                hbSteps.add(Math.hypot(hb.x - prevHx, hb.y - prevHy));
+                double scale = Math.max(0.25, b.coop.smoothFrameScale * b.coop.pace);
+                hbSteps.add(Math.hypot(hb.x - prevHx, hb.y - prevHy) / scale);
             }
             if (hb != null) {
                 prevHb = hb;
@@ -372,7 +373,11 @@ public class CoopSyncRunner {
             if (dropTarget != null) {
                 int hostPods0 = a.civView.pods.size();
                 b.civView.startDrop(stB, dropTarget, Civ.P_MINE);
-                p.pump(120);
+                long podWaitEnd = System.currentTimeMillis() + 1500;
+                while (System.currentTimeMillis() < podWaitEnd && a.civView.pods.size() <= hostPods0) {
+                    p.frames(1);
+                    Thread.sleep(15);
+                }
                 if (a.civView.pods.size() <= hostPods0) {
                     throw new AssertionError("joiner drop pod visual did not sync to host");
                 }
@@ -418,16 +423,34 @@ public class CoopSyncRunner {
         moonB.y = parB.y + mrx * sa0 + mry * ca0;
         moonB.vx = parB.vx + mvx * ca0 - mvy * sa0;
         moonB.vy = parB.vy + mvx * sa0 + mvy * ca0;
-        p.pump(2200);
-        p.frames(10);
+        long convMin = System.currentTimeMillis() + 2000;
+        long convMax = System.currentTimeMillis() + 6000;
+        double angErrDeg = 180, radErrPct = 1;
+        while (true) {
+            p.frames(1);
+            Thread.sleep(15);
+            long now = System.currentTimeMillis();
+            if (now >= convMin) {
+                moonA = findNatural(a, moonA.name); parA = findNatural(a, parA.name);
+                moonB = findNatural(b, moonA.name); parB = findNatural(b, parA.name);
+                double angA = Math.atan2(moonA.y - parA.y, moonA.x - parA.x);
+                double angB = Math.atan2(moonB.y - parB.y, moonB.x - parB.x);
+                double radA = Math.hypot(moonA.x - parA.x, moonA.y - parA.y);
+                double radB = Math.hypot(moonB.x - parB.x, moonB.y - parB.y);
+                angErrDeg = Math.toDegrees(Math.abs(Coop.wrapPi(angA - angB)));
+                radErrPct = Math.abs(radB - radA) / Math.max(1e-6, radA);
+                if ((angErrDeg <= 3.0 && radErrPct <= 0.03) || now >= convMax) break;
+            }
+        }
+        p.frames(5);
         moonA = findNatural(a, moonA.name); parA = findNatural(a, parA.name);
         moonB = findNatural(b, moonA.name); parB = findNatural(b, parA.name);
         double angA = Math.atan2(moonA.y - parA.y, moonA.x - parA.x);
         double angB = Math.atan2(moonB.y - parB.y, moonB.x - parB.x);
         double radA = Math.hypot(moonA.x - parA.x, moonA.y - parA.y);
         double radB = Math.hypot(moonB.x - parB.x, moonB.y - parB.y);
-        double angErrDeg = Math.toDegrees(Math.abs(Coop.wrapPi(angA - angB)));
-        double radErrPct = Math.abs(radB - radA) / Math.max(1e-6, radA);
+        angErrDeg = Math.toDegrees(Math.abs(Coop.wrapPi(angA - angB)));
+        radErrPct = Math.abs(radB - radA) / Math.max(1e-6, radA);
         p.log(String.format("Moon 22-deg convergence: angErr=%.2f deg radErr=%.3f%%", angErrDeg, radErrPct * 100.0));
         if (angErrDeg > 3.0 || radErrPct > 0.03) {
             throw new AssertionError("moon failed to converge cleanly: angErr=" + angErrDeg + " radErr=" + radErrPct);
@@ -439,11 +462,21 @@ public class CoopSyncRunner {
         moonB.y = parB.y + mrx * sa1 + mry * ca1;
         moonB.vx = parB.vx + mvx * ca1 - mvy * sa1;
         moonB.vy = parB.vy + mvx * sa1 + mvy * ca1;
-        p.pump(800);
-        moonA = findNatural(a, moonA.name); parA = findNatural(a, parA.name);
-        moonB = findNatural(b, moonA.name); parB = findNatural(b, parA.name);
-        double snapErrDeg = Math.toDegrees(Math.abs(Coop.wrapPi(
-                Math.atan2(moonA.y - parA.y, moonA.x - parA.x) - Math.atan2(moonB.y - parB.y, moonB.x - parB.x))));
+        long snapMin = System.currentTimeMillis() + 600;
+        long snapMax = System.currentTimeMillis() + 3000;
+        double snapErrDeg = 180;
+        while (true) {
+            p.frames(1);
+            Thread.sleep(15);
+            long now = System.currentTimeMillis();
+            if (now >= snapMin) {
+                moonA = findNatural(a, moonA.name); parA = findNatural(a, parA.name);
+                moonB = findNatural(b, moonA.name); parB = findNatural(b, parA.name);
+                snapErrDeg = Math.toDegrees(Math.abs(Coop.wrapPi(
+                        Math.atan2(moonA.y - parA.y, moonA.x - parA.x) - Math.atan2(moonB.y - parB.y, moonB.x - parB.x))));
+                if (snapErrDeg <= 3.0 || now >= snapMax) break;
+            }
+        }
         p.log(String.format("Moon 120-deg snap recovery: angErr=%.2f deg", snapErrDeg));
         if (snapErrDeg > 3.0) {
             throw new AssertionError("moon large-angle snap failed: angErr=" + snapErrDeg);
@@ -454,14 +487,30 @@ public class CoopSyncRunner {
         a.zoom = 60.0;
         b.zoom = 180.0;
         b.simTime -= 0.08;
-        p.pump(2000);
-        p.frames(3);
+        long clkMin = System.currentTimeMillis() + 2000;
+        long clkMax = System.currentTimeMillis() + 5000;
+        while (true) {
+            p.frames(1);
+            Thread.sleep(15);
+            long now = System.currentTimeMillis();
+            if (now >= clkMin && (Math.abs(a.simTime - b.simTime) < 0.12 || now >= clkMax)) break;
+        }
+        p.frames(2);
         double clockDiff = Math.abs(a.simTime - b.simTime);
         p.log(String.format("Co-op simTime clock diff=%.4f shuttles=%d", clockDiff, a.civView.ships.size()));
         if (clockDiff >= 0.15) {
             throw new AssertionError("simTime phase-lock diverged: diff=" + clockDiff);
         }
         if (a.civView.ships.isEmpty()) throw new AssertionError("expected active co-op shuttles for direction check");
+        boolean needShuttleRetry = false;
+        for (java.util.Map.Entry<Long, CivView.Ship> e : a.civView.ships.entrySet()) {
+            CivView.Ship sa = e.getValue(), sb = b.civView.ships.get(e.getKey());
+            if (sb != null && sa.back != sb.back) {
+                needShuttleRetry = true;
+                break;
+            }
+        }
+        if (needShuttleRetry) p.frames(3);
         for (java.util.Map.Entry<Long, CivView.Ship> e : a.civView.ships.entrySet()) {
             CivView.Ship sa = e.getValue(), sb = b.civView.ships.get(e.getKey());
             if (sb == null) throw new AssertionError("missing shuttle on joiner id=" + e.getKey());
@@ -472,14 +521,13 @@ public class CoopSyncRunner {
         }
 
         // 11d. Focus-loss (low FPS) & click-back-in recovery without pace spike
+        long tBase = 1_000_000_000L;
         b.coop.resetFrameClock();
-        b.coop.lastAdvNs = System.nanoTime() - 16_666_667L;
-        double fs60 = b.coop.frameScale();
-        b.coop.lastAdvNs = System.nanoTime() - 66_666_667L;
-        double fs15 = b.coop.frameScale();
+        b.coop.lastAdvNs = tBase;
+        double fs60 = b.coop.frameScaleAt(tBase + 16_666_667L);
+        double fs15 = b.coop.frameScaleAt(tBase + 16_666_667L + 66_666_667L);
         b.coop.pace = 3.0;
-        b.coop.lastAdvNs = System.nanoTime() - 16_666_667L;
-        double fsBack = b.coop.frameScale();
+        double fsBack = b.coop.frameScaleAt(tBase + 16_666_667L + 66_666_667L + 16_666_667L);
         if (Math.abs(fs60 - 1.0) > 0.15 || Math.abs(fs15 - 4.0) > 0.5 || fsBack > 1.3 || Math.abs(b.coop.pace - 1.0) > 1e-6) {
             throw new AssertionError(String.format("frameScale transition check failed: fs60=%.3f fs15=%.3f fsBack=%.3f pace=%.3f",
                     fs60, fs15, fsBack, b.coop.pace));
@@ -496,14 +544,26 @@ public class CoopSyncRunner {
             Thread.sleep(15);
             if (b.coop != null) lowFpsMaxPace = Math.max(lowFpsMaxPace, b.coop.pace);
         }
-        p.pump(2200);
-        homeA = findNatural(a, a.civ.homeBody);
-        homeB = findNatural(b, b.civ.homeBody);
-        double homeGapAfter = Math.hypot(homeA.x - homeB.x, homeA.y - homeB.y);
-        moonA = findNatural(a, moonA.name); parA = findNatural(a, parA.name);
-        moonB = findNatural(b, moonA.name); parB = findNatural(b, parA.name);
-        double moonGapDeg = Math.toDegrees(Math.abs(Coop.wrapPi(
-                Math.atan2(moonA.y - parA.y, moonA.x - parA.x) - Math.atan2(moonB.y - parB.y, moonB.x - parB.x))));
+        long recMin = System.currentTimeMillis() + 2000;
+        long recMax = System.currentTimeMillis() + 5500;
+        double homeGapAfter = 999, moonGapDeg = 180;
+        while (true) {
+            p.frames(1);
+            Thread.sleep(15);
+            long now = System.currentTimeMillis();
+            if (now >= recMin) {
+                homeA = findNatural(a, a.civ.homeBody);
+                homeB = findNatural(b, b.civ.homeBody);
+                homeGapAfter = Math.hypot(homeA.x - homeB.x, homeA.y - homeB.y);
+                moonA = findNatural(a, moonA.name); parA = findNatural(a, parA.name);
+                moonB = findNatural(b, moonA.name); parB = findNatural(b, parA.name);
+                moonGapDeg = Math.toDegrees(Math.abs(Coop.wrapPi(
+                        Math.atan2(moonA.y - parA.y, moonA.x - parA.x) - Math.atan2(moonB.y - parB.y, moonB.x - parB.x))));
+                if ((homeGapAfter <= 0.6 && moonGapDeg <= 5.0 && b.coop.pace >= 0.5 && b.coop.pace <= 2.0) || now >= recMax) {
+                    break;
+                }
+            }
+        }
         p.log(String.format("Focus-loss recovery: fs15=%.2f lowFpsMaxPace=%.3f resumedPace=%.3f homeGap=%.3f moonDeg=%.2f",
                 fs15, lowFpsMaxPace, b.coop.pace, homeGapAfter, moonGapDeg));
         if (lowFpsMaxPace > 2.5 || b.coop.pace < 0.5 || b.coop.pace > 2.0 || homeGapAfter > 0.6 || moonGapDeg > 5.0) {

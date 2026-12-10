@@ -74,7 +74,10 @@ final class Coop {
 
     /** Scales step sizes by real wall-clock dt relative to 60 Hz so focus-loss FPS drops don't slow or rubber-band. */
     double frameScale() {
-        long nowNs = System.nanoTime();
+        return frameScaleAt(System.nanoTime());
+    }
+
+    double frameScaleAt(long nowNs) {
         if (lastAdvNs == 0) {
             lastAdvNs = nowNs;
             smoothFrameScale = 1.0;
