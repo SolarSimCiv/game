@@ -131,7 +131,7 @@ final class Coop {
     }
 
     int mySys() {
-        return v.screen == 0 && v.currentSystem != null && v.galaxy != null && v.currentSystem.owner == v.galaxy ? v.currentSystem.index : -1;
+        return (v.screen == 0 || v.coop == this) && v.currentSystem != null && v.galaxy != null && v.currentSystem.owner == v.galaxy ? v.currentSystem.index : -1;
     }
 
     /** whether this player flies the craft in star system {@code sys} */
@@ -156,7 +156,7 @@ final class Coop {
 
     /** tapping the co-op bar */
     String details() {
-        if (!net.host) return "Co-op with " + net.hostName + " · resources and research are shared. Back to the title screen to leave";
+        if (!net.host) return "Co-op with " + net.hostName + " · resources and research are shared. Use Menu > Leave Co-op to leave";
         Online.Result r = net.online;
         String s = "Same Wi-Fi: code " + net.code + ".";
         if (net.relayCode != null) return "Friends anywhere: code " + Net.showRelay(net.relayCode) + " (via your relay server). " + s;

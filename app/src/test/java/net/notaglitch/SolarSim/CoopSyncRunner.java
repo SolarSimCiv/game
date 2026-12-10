@@ -643,6 +643,42 @@ public class CoopSyncRunner {
         }
         p.log("Host autopilot escaped launch planet cleanly: " + hostAuto.name + " -> " + otherPlanet.name);
 
+        // 11f. Menu button keeps co-op room alive in background & Continue Co-op resumes cleanly
+        a.uiHidden = false;
+        b.uiHidden = false;
+        a.paused = false;
+        p.frames(2);
+        p.tap(a, SimView.U_MENU_GAME);
+        if (a.screen != 1 || a.coop == null || a.coop.net.players() != 2 || b.coop == null || !b.coop.started) {
+            throw new AssertionError("host Menu closed co-op room instead of keeping it in background: screen="
+                    + a.screen + " players=" + (a.coop == null ? 0 : a.coop.net.players()));
+        }
+        double dayBefore = a.civ.day;
+        p.pump(1200);
+        if (a.civ.day <= dayBefore || a.coop == null || a.coop.net.players() != 2) {
+            throw new AssertionError("background co-op room stalled while host was in menu: dayBefore="
+                    + dayBefore + " now=" + a.civ.day);
+        }
+        p.tap(a, SimView.U_T_CONTINUE);
+        if (a.screen != 0 || a.coop == null || a.coop.net.players() != 2) {
+            throw new AssertionError("Continue Co-op failed to return host to live game");
+        }
+        p.tap(b, SimView.U_MENU_GAME);
+        if (b.screen != 1 || b.coop == null || !b.coop.started || a.coop.net.players() != 2) {
+            throw new AssertionError("joiner Menu disconnected co-op prematurely");
+        }
+        p.tap(b, SimView.U_T_CONTINUE);
+        if (b.screen != 0 || b.coop == null || !b.coop.started) {
+            throw new AssertionError("Continue Co-op failed to return joiner to live game");
+        }
+        p.tap(b, SimView.U_MENU_GAME);
+        p.tap(b, SimView.U_T_LEAVE_COOP);
+        p.pump(1000);
+        if (b.coop != null || a.coop.net.players() != 1) {
+            throw new AssertionError("Leave Co-op did not disconnect cleanly: players=" + a.coop.net.players());
+        }
+        p.log("Background Menu & Continue Co-op verified for host and joiner");
+
         p.log("ALL RELAY SYNC CHECKS PASSED");
         b.toTitle();
         p.pump(800);

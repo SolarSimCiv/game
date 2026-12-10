@@ -205,10 +205,15 @@ public class SimView extends View {
     java.util.List<Net.Found> servers = new java.util.ArrayList<>();
     static final int U_C_MAP_PREV = 580, U_C_MAP_NEXT = 581;
     static final int U_C_SPEC_PREV = 582, U_C_SPEC_NEXT = 583;
+    static final int U_T_LEAVE_COOP = 587;
     /** the species of a new civilisation (Civ.SP_*) */
     int cSpecies = Civ.SP_TERRESTRIAL;
     /** create screen: a civilisation galaxy with no fog of war */
     boolean cReveal;
+
+    boolean hasLiveCoop() {
+        return this.coop != null && (this.coop.host() || this.coop.started) && this.galaxy != null && this.currentSystem != null;
+    }
 
     /** fog of war: whether this system's details (planets, life, notable features, wormholes) are known */
     boolean charted(Galaxy.StarSys st) {
@@ -318,6 +323,7 @@ public class SimView extends View {
             toast("Set the relay server first (Multi-player > Relay server), the same one the host uses");
             return;
         }
+        leaveCoop();
         toast("Joining game " + Net.showRelay(code) + "...");
         netLock(true);
         Net.thread("net-join", new Runnable() {
@@ -344,6 +350,7 @@ public class SimView extends View {
 
     void joinCode(final String code) {
         if (this.searching) return;
+        leaveCoop();
         this.searching = true;
         netLock(true);
         toast("Looking for game " + code + " on this Wi-Fi...");
@@ -386,6 +393,7 @@ public class SimView extends View {
     }
 
     void joinFound(final Net.Found g) {
+        leaveCoop();
         toast("Joining " + g.name + "...");
         netLock(true);
         Net.thread("net-join", new Runnable() {
@@ -2933,6 +2941,16 @@ public class SimView extends View {
             }
         }
         if (this.screen != 0) {
+            if (hasLiveCoop()) {
+                advance();
+                if (civActive()) {
+                    civView.civ = this.civ;
+                    civView.frame();
+                }
+                if (this.selected != null && !this.selected.alive) {
+                    this.selected = null;
+                }
+            }
             drawScreen(canvas);
             if (this.running) {
                 postInvalidateOnAnimation();
@@ -4629,7 +4647,7 @@ public class SimView extends View {
                             openGalaxy();
                             break;
                         case U_MENU_GAME /* 40 */:
-                            toTitle();
+                            openTitleMenu();
                             break;
                         case U_GUIDE:
                             openGuide();
@@ -8187,6 +8205,7 @@ public class SimView extends View {
             return;
         }
         if (slotInfoSlotById != null) {
+            leaveCoop();
             this.galaxy = new Galaxy(slotInfoSlotById.name, slotInfoSlotById.seed, slotInfoSlotById.type, slotInfoSlotById.n, slotInfoSlotById.hab, slotInfoSlotById.lanes, slotInfoSlotById.creative ? Galaxy.GEN : Math.max(3, Math.min(slotInfoSlotById.gen, Galaxy.GEN))); // creative saves regenerate with today's rules; a civilization keeps the galaxy it was founded in
             revealSavedPockets(prefs().getString("gstate." + i, null)); // uncovered stars exist before their visits and saved states load
             for (String str : slotInfoSlotById.visited.split(",")) {
@@ -8263,21 +8282,36 @@ public class SimView extends View {
         return this.galaxy.systems.get(0);
     }
 
-    void toTitle() {
-        saveGame();
+    void leaveCoop() {
         if (this.coop != null) {
+            saveGame();
             boolean wasHost = this.coop.host();
             this.coop.end();
             toast(wasHost ? "Stopped hosting. The game is saved" : "You left the co-op game. Your copy is saved");
         }
+    }
+
+    void openTitleMenu() {
+        saveGame();
         cancelAim();
         this.wellActive = false;
         this.windStar = null;
         this.galaxyOpen = false;
         this.menuOpen = false;
         this.helpOpen = false;
+        this.newChoice = this.multiMenu = this.hostMenu = this.serverMenu = false;
         this.screen = 1;
         refreshSlots();
+        if (hasLiveCoop()) {
+            toast(this.coop.host()
+                    ? "Co-op room stays open · tap Continue Co-op to return"
+                    : "Still in co-op · tap Continue Co-op to return");
+        }
+    }
+
+    void toTitle() {
+        leaveCoop();
+        openTitleMenu();
     }
 
     public boolean onBack() {
@@ -8297,7 +8331,7 @@ public class SimView extends View {
             if (civActive() && civView.onBack()) {
                 return true;
             }
-            toTitle();
+            openTitleMenu();
             return true;
         }
         if (this.screen == 2) {
@@ -8365,6 +8399,7 @@ public class SimView extends View {
         if (this.cDirty || this.cPreview == null) {
             regenPreview();
         }
+        leaveCoop();
         saveGame();
         this.galaxy = this.cPreview;
         this.cPreview = null;
@@ -8510,10 +8545,21 @@ public class SimView extends View {
         }
         // the main menu: your last game up front, a new galaxy next, the rest in a compact grid
         float big = 64.0f * this.dp, row = 54.0f * this.dp, gap = f5;
-        boolean has = slotInfo3 != null;
+        boolean liveCoop = hasLiveCoop();
+        boolean has = liveCoop || slotInfo3 != null;
         float total = big + gap + (has ? row + gap : 0) + 2 * row + gap;
         float y = z ? (height - total) / 2.0f : height - (30.0f * this.dp) - total;
-        if (has) {
+        float half = (f4 - gap) / 2.0f;
+        if (liveCoop) {
+            Btn cb = btn(U_T_CONTINUE, 11, 11, "Continue Co-op", true, f, y, f + f4, y + big);
+            cb.sub = this.coop.host()
+                    ? "Hosting · " + this.coop.net.players() + "/4 · " + (this.coop.net.relayCode != null ? "code " + Net.showRelay(this.coop.net.relayCode) : "Wi-Fi " + this.coop.net.code)
+                    : "Connected to " + this.coop.net.hostName + " · " + this.galaxy.name;
+            y += big + gap;
+            btn(U_T_LEAVE_COOP, 11, U_GAL_BACK, this.coop.host() ? "Stop Hosting" : "Leave Co-op", false, f, y, f + half, y + row).sub = this.coop.host() ? "Close room & save" : "Disconnect & save";
+            btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "New Galaxy", false, f + half + gap, y, f + f4, y + row).sub = "Starts a new game";
+            y += row + gap;
+        } else if (has) {
             Btn cb = btn(U_T_CONTINUE, 11, 11, "Continue", true, f, y, f + f4, y + big);
             cb.sub = slotInfo3.name + " · " + slotInfo3.currentName;
             y += big + gap;
@@ -8523,7 +8569,6 @@ public class SimView extends View {
             btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "New Galaxy", true, f, y, f + f4, y + big).sub = "Found a spacefaring civilisation";
             y += big + gap;
         }
-        float half = (f4 - gap) / 2.0f;
         Btn sv = btn(U_T_SAVES, 11, 16, "Saved Games", false, f, y, f + half, y + row);
         sv.sub = this.slots.isEmpty() ? "None yet" : this.slots.size() + " galax" + (this.slots.size() == 1 ? "y" : "ies");
         btn(U_T_SANDBOX, 11, 2, "Sandbox", false, f + half + gap, y, f + f4, y + row).sub = "Creative play";
@@ -8997,6 +9042,11 @@ public class SimView extends View {
                 else this.newChoice = false;
                 break;
             case U_T_CONTINUE /* 501 */:
+                if (hasLiveCoop()) {
+                    this.newChoice = this.multiMenu = this.hostMenu = this.serverMenu = false;
+                    this.screen = 0;
+                    break;
+                }
                 int i2 = prefs().getInt("lastSlot", -1);
                 if (slotById(i2) == null && !this.slots.isEmpty()) {
                     i2 = this.slots.get(0).id;
@@ -9004,6 +9054,10 @@ public class SimView extends View {
                 if (slotById(i2) != null) {
                     loadSlot(i2);
                 }
+                break;
+            case U_T_LEAVE_COOP:
+                leaveCoop();
+                refreshSlots();
                 break;
             case U_T_SAVES /* 502 */:
                 refreshSlots();
@@ -9015,12 +9069,14 @@ public class SimView extends View {
                 this.screen = 4;
                 break;
             case U_T_QUIT /* 504 */:
+                leaveCoop();
                 saveGame();
                 if (this.host != null) {
                     this.host.quit();
                 }
                 break;
             case U_T_SANDBOX /* 505 */:
+                leaveCoop();
                 saveGame();
                 this.guide = new Guide();
                 this.currentSlot = -1;
