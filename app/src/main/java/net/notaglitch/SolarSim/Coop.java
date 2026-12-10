@@ -38,6 +38,8 @@ final class Coop {
     final HashMap<Integer, String> pendingSys = new HashMap<>();
     final HashMap<Integer, String> pendingSaved = new HashMap<>();
     final HashMap<Body, double[]> bodyCorr = new HashMap<>();
+    final HashSet<String> localCraftTouched = new HashSet<>();
+    final HashSet<String> localCraftDeleted = new HashSet<>();
     String status = "";
 
     static final class Diff {
@@ -45,9 +47,10 @@ final class Coop {
         double[] res = new double[Civ.NRES];
         final ArrayList<String> sets = new ArrayList<>();
         final ArrayList<String> dels = new ArrayList<>();
+        final ArrayList<String> touched = new ArrayList<>();
 
         boolean empty() {
-            if (!sets.isEmpty() || !dels.isEmpty()) return false;
+            if (!sets.isEmpty() || !dels.isEmpty() || !touched.isEmpty()) return false;
             for (double r : res) if (Math.abs(r) > 1e-9) return false;
             return true;
         }
@@ -109,7 +112,7 @@ final class Coop {
                 if (net.host) hostMsg(m);
                 else joinMsg(m);
             } catch (RuntimeException e) {
-                // a bad message shouldn't end the game
+                android.util.Log.w("SolarSimCoop", "msg " + m.type + " failed", e);
             }
             if (net.closed) return;
         }
@@ -245,12 +248,31 @@ final class Coop {
                 Diff d = parseDiff(m.body);
                 p.sys = sysOf(m.body);
                 if (d != null) {
+                    boolean craftChange = !d.touched.isEmpty();
+                    if (!craftChange) {
+                        for (String s : d.sets) {
+                            if (s.startsWith("craft\t") || s.startsWith("col\t")) { craftChange = true; break; }
+                        }
+                    }
+                    if (!craftChange) {
+                        for (String k : d.dels) {
+                            if (k.startsWith("craft\t") || k.startsWith("col\t")) { craftChange = true; break; }
+                        }
+                    }
                     if (!d.empty()) applyAtHost(d);
                     if (d.ctr > v.civ.craftCounter) v.civ.craftCounter = d.ctr;
                     p.ack = Math.max(p.ack, d.seq);
+                    if (craftChange) {
+                        sendSnapshots();
+                        nextSendAt = System.currentTimeMillis() + 1000;
+                    }
                 }
                 break;
             }
+            case "POD":
+                if (v.civ != null) v.civView.replay(m.body);
+                net.broadcast("SEV", m.body, p);
+                break;
             case "EV":
                 v.toast(m.body);
                 v.civView.hub.event(m.body);
@@ -345,12 +367,12 @@ final class Coop {
         cv.syncCrafts();
         LinkedHashMap<String, String> map = parse(v.civ.save(), null);
         for (String k : d.dels) map.remove(k);
-        // a joiner's burn on a craft this phone flies: take the joiner's new path instead of keeping ours
-        HashSet<String> steer = new HashSet<>();
+        // a joiner's burn/refuel/steer on a craft this phone flies: take the joiner's new path instead of keeping ours
+        HashSet<String> steer = new HashSet<>(d.touched);
         for (String line : d.sets) {
             String k = keyOf(line);
             String mine = map.get(k);
-            if (k.startsWith("craft\t") && mine != null && steered(mine, line)) steer.add(k.substring(6));
+            if (k.startsWith("craft\t") && mine != null && (steered(mine, line) || dvChanged(mine, line))) steer.add(k.substring(6));
         }
         for (String line : d.sets) map.put(keyOf(line), line);
         Civ tmp = Civ.load(join(map));
@@ -524,8 +546,8 @@ final class Coop {
         lastHostPaused = hp;
         hostAiming = hAim;
         if (v.civ == null) return;
-        // a burn made since the last diff goes out first, so this snapshot can't undo it before the host hears of it
-        if (steeredSinceBase()) sendDiff();
+        // any launch, burn, refuel, or delete since the last diff goes out first, so this snapshot can't undo it before the host hears of it
+        if (hasLocalCraftChanges()) sendDiff();
         for (int i = pending.size() - 1; i >= 0; i--) if (pending.get(i).seq <= ack) pending.remove(i);
         CivView cv = v.civView;
         cv.syncCrafts();
@@ -571,15 +593,20 @@ final class Coop {
             String k = e.getKey();
             if (skip(k)) continue;
             String b = base.get(k);
-            if (e.getValue().equals(b)) continue;
-            // someone else flies these, unless this player steered it (a burn spends dv): that order has to reach them
-            if (b != null && k.startsWith("craft\t") && !fly && (craftSys(b) == my || craftSys(e.getValue()) == my) && !steered(b, e.getValue())) continue;
+            String cname = k.startsWith("craft\t") ? k.substring(6) : null;
+            boolean isTouched = cname != null && localCraftTouched.contains(cname);
+            if (e.getValue().equals(b) && !isTouched) continue;
+            // someone else flies these, unless this player steered/launched/modified it: that order has to reach them
+            if (b != null && cname != null && !fly && (craftSys(b) == my || craftSys(e.getValue()) == my)
+                    && !steered(b, e.getValue()) && !dvChanged(b, e.getValue()) && !isTouched) continue;
             d.sets.add(e.getValue());
+            if (isTouched) d.touched.add(cname);
         }
         for (Map.Entry<String, String> e : base.entrySet()) {
             String k = e.getKey();
             if (skip(k) || local.containsKey(k)) continue;
-            if (k.startsWith("craft\t") && !fly && craftSys(e.getValue()) == my) continue;
+            String cname = k.startsWith("craft\t") ? k.substring(6) : null;
+            if (cname != null && !fly && craftSys(e.getValue()) == my && !localCraftDeleted.contains(cname)) continue;
             d.dels.add(k);
         }
         d.ctr = v.civ.craftCounter;
@@ -589,6 +616,8 @@ final class Coop {
         } else {
             d.seq = seq;
         }
+        localCraftTouched.clear();
+        localCraftDeleted.clear();
         net.send("DIFF", diffText(d, my));
         base = local;
     }
@@ -701,6 +730,7 @@ final class Coop {
         sb.append(d.seq).append('\t').append(sys).append('\t').append(d.ctr).append('\t').append(csv(d.res)).append('\n');
         for (String s : d.sets) sb.append('+').append(s).append('\n');
         for (String k : d.dels) sb.append('-').append(k.replace('\t', '\u0001')).append('\n');
+        for (String t : d.touched) sb.append('!').append(t).append('\n');
         return sb.toString();
     }
 
@@ -723,6 +753,7 @@ final class Coop {
             String l = lines[i];
             if (l.startsWith("+")) d.sets.add(l.substring(1));
             else if (l.startsWith("-")) d.dels.add(l.substring(1).replace('\u0001', '\t'));
+            else if (l.startsWith("!")) d.touched.add(l.substring(1));
         }
         return d;
     }
@@ -866,7 +897,7 @@ final class Coop {
             k.inbound = s.inbound;
             boolean steered = steer.contains(k.name);
             if (protect.contains(k.name) || (keepLive && live && k.sys == liveSys && !steered)) continue;
-            boolean discrete = k.sys != s.sys || k.orbit != s.orbit || k.kind != s.kind || !same(k.host, s.host) || !same(k.ref, s.ref);
+            boolean discrete = k.sys != s.sys || k.orbit != s.orbit || k.kind != s.kind || !same(k.host, s.host);
             boolean moved = discrete || k.rx != s.rx || k.ry != s.ry || k.rvx != s.rvx || k.rvy != s.rvy;
             // someone else flies it, and this phone flies its own copy on the same physics: the host's report is only a
             // network delay behind. Keep the local craft while it is on the same path; snapping it back each snapshot
@@ -902,6 +933,12 @@ final class Coop {
         dst.crafts.clear();
         dst.crafts.addAll(crafts);
         for (Civ.CraftRec k : spawn) cv.spawnLive(k);
+        for (Body stale : cv.respawnOld.values()) {
+            if (stale != null) {
+                stale.alive = false;
+                if (cv.burnCraft == stale) cv.cancelMode();
+            }
+        }
         cv.respawnOld.clear();
 
         dst.transit.clear();
@@ -999,15 +1036,16 @@ final class Coop {
     double ranDays;
     int paceSpeed = -1;
 
-    /** this player spent a craft's dv since the last diff */
-    boolean steeredSinceBase() {
-        if (base == null) return false;
+    /** this player launched, burned, refuelled, or deleted a craft since the last diff */
+    boolean hasLocalCraftChanges() {
+        if (!localCraftTouched.isEmpty() || !localCraftDeleted.isEmpty()) return true;
+        if (base == null || v.civ == null) return false;
         for (Civ.CraftRec k : v.civ.crafts) {
             String b = base.get("craft\t" + Civ.esc(k.name));
-            if (b == null) continue;
+            if (b == null) return true;
             String[] f = b.split("\t", -1);
             try {
-                if (f.length > 10 && k.dv < Double.parseDouble(f[10]) - 1e-9) return true;
+                if (f.length > 10 && Math.abs(k.dv - Double.parseDouble(f[10])) > 1e-9) return true;
             } catch (NumberFormatException ignored) {
             }
         }
@@ -1020,6 +1058,16 @@ final class Coop {
         if (a.length < 11 || b.length < 11) return false;
         try {
             return Double.parseDouble(b[10]) < Double.parseDouble(a[10]) - 1e-9;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
+    static boolean dvChanged(String was, String now) {
+        String[] a = was.split("\t", -1), b = now.split("\t", -1);
+        if (a.length < 11 || b.length < 11) return false;
+        try {
+            return Math.abs(Double.parseDouble(b[10]) - Double.parseDouble(a[10])) > 1e-9;
         } catch (NumberFormatException e) {
             return false;
         }
@@ -1103,6 +1151,40 @@ final class Coop {
 
     void markSysDirty() {
         sysDirty = true;
+    }
+
+    void craftChanged(String name, boolean deleted) {
+        if (net.closed || v.civ == null) return;
+        if (net.host) {
+            if (net.players() > 1) {
+                sendSnapshots();
+                nextSendAt = System.currentTimeMillis() + 1000;
+            }
+        } else if (started) {
+            if (name != null) (deleted ? localCraftDeleted : localCraftTouched).add(Civ.esc(name));
+            sendDiff();
+            nextSendAt = System.currentTimeMillis() + 500;
+        }
+    }
+
+    void stateChanged() {
+        if (net.closed || v.civ == null) return;
+        if (net.host) {
+            if (net.players() > 1) {
+                sendSnapshots();
+                nextSendAt = System.currentTimeMillis() + 1000;
+            }
+        } else if (started) {
+            sendDiff();
+            nextSendAt = System.currentTimeMillis() + 500;
+        }
+    }
+
+    void podDropped(int sys, Body from, Body to, int payload) {
+        if (net.closed || v.civ == null || from == null || to == null) return;
+        String line = "pod\t" + sys + "\t" + Net.clean(from.name) + "\t" + Net.clean(to.name) + "\t" + payload + "\t" + from.x + "\t" + from.y;
+        if (net.host) net.broadcast("SEV", line, null);
+        else if (started) net.send("POD", line);
     }
 
     void onEnterSystem(int sys) {

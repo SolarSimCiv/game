@@ -626,17 +626,36 @@ final class Galaxy {
         double beta = LANE_BETA[set], gate = LANE_GATE[set];
         int cap = LANE_DEG[set];
         int K = 12;
+        float[] sx = new float[size];
+        float[] sy = new float[size];
+        boolean[] isOff = new boolean[size];
+        boolean[] isSiteArr = new boolean[size];
+        boolean[] isMerged = new boolean[size];
+        int[] kindArr = new int[size];
+        for (int i = 0; i < size; i++) {
+            StarSys s = this.systems.get(i);
+            sx[i] = s.x;
+            sy[i] = s.y;
+            boolean site = isSite(s);
+            isSiteArr[i] = site;
+            isMerged[i] = s.merged;
+            isOff[i] = s.merged || site || s.hz >= 0;
+            kindArr[i] = s.kind;
+        }
         int[][] near = new int[size][];
         double[] spacing = new double[size];
         for (int a = 0; a < size; a++) {
-            if (off(a)) { near[a] = new int[0]; continue; }
+            if (isOff[a]) { near[a] = new int[0]; continue; }
             int[] ids = new int[K];
             double[] ds = new double[K];
             int cnt = 0;
+            float ax = sx[a], ay = sy[a];
             for (int b = 0; b < size; b++) {
-                if (b == a || off(b)) continue;
-                double d = dist(a, b);
-                if (cnt == K && d >= ds[K - 1]) continue;
+                if (b == a || isOff[b]) continue;
+                double dx = ax - sx[b], dy = ay - sy[b];
+                double d2 = dx * dx + dy * dy;
+                if (cnt == K && d2 >= ds[K - 1] * ds[K - 1]) continue;
+                double d = Math.sqrt(d2);
                 int at = cnt < K ? cnt++ : K - 1;
                 while (at > 0 && ds[at - 1] > d) { ds[at] = ds[at - 1]; ids[at] = ids[at - 1]; at--; }
                 ds[at] = d;
@@ -653,7 +672,8 @@ final class Galaxy {
         for (int a = 0; a < size; a++) {
             for (int b : near[a]) {
                 if (b <= a && contains(near[b], a)) continue; // each pair once
-                double d = dist(a, b);
+                double dx = sx[a] - sx[b], dy = sy[a] - sy[b];
+                double d = Math.sqrt(dx * dx + dy * dy);
                 if (d > gate * Math.max(spacing[a], spacing[b]) || d > gate * 1.6d * Math.min(spacing[a], spacing[b])) continue;
                 if (!lensEmpty(a, b, beta, near)) continue;
                 cand.add(new double[]{d, a, b});
@@ -679,17 +699,41 @@ final class Galaxy {
         int[] piece = new int[size];
         for (int a = 0; a < size; a++) piece[a] = find(comp, a);
         ArrayList<double[]> links = new ArrayList<>();
+        double[] bestD = new double[size];
+        int[] bestB = new int[size];
+        int[] stamp = new int[size];
+        int[] seenPieces = new int[size];
+        int curStamp = 0;
         for (int a = 0; a < size; a++) {
-            if (off(a)) continue;
+            if (isOff[a]) continue;
             // each star's nearest neighbour in every other piece within reach of its own nearest one
-            HashMap<Integer, double[]> best = new HashMap<>();
+            curStamp++;
+            int seenCnt = 0;
+            float ax = sx[a], ay = sy[a];
+            int pa = piece[a];
             for (int b = 0; b < size; b++) {
-                if (off(b) || piece[b] == piece[a]) continue;
-                double d = dist(a, b);
-                double[] cur = best.get(piece[b]);
-                if (cur == null || d < cur[0]) best.put(piece[b], new double[]{d, a, b});
+                if (isOff[b]) continue;
+                int pb = piece[b];
+                if (pb == pa) continue;
+                double dx = ax - sx[b], dy = ay - sy[b];
+                double d2 = dx * dx + dy * dy;
+                if (stamp[pb] != curStamp) {
+                    stamp[pb] = curStamp;
+                    bestD[pb] = Math.sqrt(d2);
+                    bestB[pb] = b;
+                    seenPieces[seenCnt++] = pb;
+                } else {
+                    double prev = bestD[pb];
+                    if (d2 < prev * prev) {
+                        bestD[pb] = Math.sqrt(d2);
+                        bestB[pb] = b;
+                    }
+                }
             }
-            links.addAll(best.values());
+            for (int i = 0; i < seenCnt; i++) {
+                int pb = seenPieces[i];
+                links.add(new double[]{bestD[pb], a, bestB[pb]});
+            }
         }
         Collections.sort(links, new Comparator<double[]>() {
             @Override
@@ -716,12 +760,17 @@ final class Galaxy {
         }
         // a few more bridges on the denser settings, so not every choke point is the only way through
         int pieces = 0;
-        for (int a = 0; a < size; a++) if (!off(a) && piece[a] == a) pieces++;
+        for (int a = 0; a < size; a++) if (!isOff[a] && piece[a] == a) pieces++;
         int extra = set == 0 ? 0 : set == 1 ? pieces / 5 : set == 2 ? pieces / 3 : pieces / 2;
         HashSet<Long> joined = new HashSet<>();
         for (int[] l : arrayList) if (piece[l[0]] != piece[l[1]]) joined.add(pairKey(piece[l[0]], piece[l[1]]));
         double longest = 0;
-        for (int[] l : arrayList) if (piece[l[0]] != piece[l[1]]) longest = Math.max(longest, dist(l[0], l[1]));
+        for (int[] l : arrayList) {
+            if (piece[l[0]] != piece[l[1]]) {
+                double dx = sx[l[0]] - sx[l[1]], dy = sy[l[0]] - sy[l[1]];
+                longest = Math.max(longest, Math.sqrt(dx * dx + dy * dy));
+            }
+        }
         for (double[] c : spare) {
             if (extra <= 0) break;
             int a = (int) c[1], b = (int) c[2];
@@ -734,15 +783,16 @@ final class Galaxy {
         }
         // each deep-space site hangs off its nearest star by one dead-end lane: never a shortcut through a choke point
         for (int a = 0; a < size; a++) {
-            StarSys sa = this.systems.get(a);
-            if (sa.merged || !isSite(sa)) continue;
+            if (isMerged[a] || !isSiteArr[a]) continue;
             int best = -1;
-            double bd = 1e18;
+            double bd2 = Double.MAX_VALUE;
+            float ax = sx[a], ay = sy[a];
             for (int b = 0; b < size; b++) {
-                if (off(b) || this.systems.get(b).kind == 8) continue;
-                double d = dist(a, b);
-                if (d < bd) {
-                    bd = d;
+                if (isOff[b] || kindArr[b] == 8) continue;
+                double dx = ax - sx[b], dy = ay - sy[b];
+                double d2 = dx * dx + dy * dy;
+                if (d2 < bd2) {
+                    bd2 = d2;
                     best = b;
                 }
             }
@@ -1422,14 +1472,20 @@ final class Galaxy {
     /** no other star in the lens between a and b (lune-based beta-skeleton; the near lists hold every star that could be) */
     private boolean lensEmpty(int a, int b, double beta, int[][] near) {
         StarSys p = this.systems.get(a), q = this.systems.get(b);
-        double d = Math.hypot(p.x - q.x, p.y - q.y), r = beta * d / 2;
+        double pqx = p.x - q.x, pqy = p.y - q.y;
+        double d = Math.sqrt(pqx * pqx + pqy * pqy), r = beta * d / 2 * 0.999;
+        double r2 = r * r;
         double c1x = (1 - beta / 2) * p.x + (beta / 2) * q.x, c1y = (1 - beta / 2) * p.y + (beta / 2) * q.y;
         double c2x = (beta / 2) * p.x + (1 - beta / 2) * q.x, c2y = (beta / 2) * p.y + (1 - beta / 2) * q.y;
         for (int pass = 0; pass < 2; pass++) {
             for (int c : near[pass == 0 ? a : b]) {
                 if (c == a || c == b) continue;
                 StarSys s = this.systems.get(c);
-                if (Math.hypot(s.x - c1x, s.y - c1y) < r * 0.999 && Math.hypot(s.x - c2x, s.y - c2y) < r * 0.999) return false;
+                double dx1 = s.x - c1x, dy1 = s.y - c1y;
+                if (dx1 * dx1 + dy1 * dy1 < r2) {
+                    double dx2 = s.x - c2x, dy2 = s.y - c2y;
+                    if (dx2 * dx2 + dy2 * dy2 < r2) return false;
+                }
             }
         }
         return true;
@@ -1474,16 +1530,11 @@ final class Galaxy {
     }
 
     private static boolean segCross(double d, double d2, double d3, double d4, double d5, double d6, double d7, double d8) {
-        double dCross = cross(d5, d6, d7, d8, d, d2);
-        double dCross2 = cross(d5, d6, d7, d8, d3, d4);
-        double dCross3 = cross(d, d2, d3, d4, d5, d6);
-        double dCross4 = cross(d, d2, d3, d4, d7, d8);
-        if ((dCross > 0.0d) != (dCross2 > 0.0d)) {
-            if ((dCross3 > 0.0d) != (dCross4 > 0.0d)) {
-                return true;
-            }
-        }
-        return false;
+        double dCross = ((d7 - d5) * (d2 - d6)) - ((d8 - d6) * (d - d5));
+        double dCross2 = ((d7 - d5) * (d4 - d6)) - ((d8 - d6) * (d3 - d5));
+        double dCross3 = ((d3 - d) * (d6 - d2)) - ((d4 - d2) * (d5 - d));
+        double dCross4 = ((d3 - d) * (d8 - d2)) - ((d4 - d2) * (d7 - d));
+        return (dCross > 0.0d) != (dCross2 > 0.0d) && (dCross3 > 0.0d) != (dCross4 > 0.0d);
     }
 
     private static double cross(double d, double d2, double d3, double d4, double d5, double d6) {

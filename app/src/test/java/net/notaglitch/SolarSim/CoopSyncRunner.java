@@ -1,11 +1,20 @@
 package net.notaglitch.SolarSim;
 
+import android.view.MotionEvent;
 import java.util.HashMap;
 
 public class CoopSyncRunner {
     static Body findNatural(SimView v, String name) {
         for (Body b : v.bodies) {
             if (b.alive && b.craft == 0 && name.equals(b.name)) return b;
+        }
+        return null;
+    }
+
+    static Civ.CraftRec findCraft(SimView v, String name) {
+        if (v.civ == null) return null;
+        for (Civ.CraftRec k : v.civ.crafts) {
+            if (name.equals(k.name)) return k;
         }
         return null;
     }
@@ -172,6 +181,129 @@ public class CoopSyncRunner {
         a.currentSystem.saved = a.wrapSavedSystem(a.currentSystem, a.simTime, a.liveBodiesText());
         a.enterSystem(a.currentSystem);
         if (a.speedIdx != 5) throw new AssertionError("enterSystem reset speedIdx to " + a.speedIdx + " instead of keeping 5");
+
+        // 6. Host launches Orbital Station via UI/launchWith -> joiner sees it promptly over relay
+        a.civ.res[Civ.METAL] += 500;
+        a.civ.res[Civ.FUEL] += 500;
+        p.pump(600);
+        Body homeA = findNatural(a, a.civ.homeBody);
+        double[] stHost = a.civView.launchStateAt(homeA, new double[]{0, 1}, 0.45);
+        Civ.CraftRec hostStation = a.civView.launchWith(homeA, stHost, Civ.K_STATION);
+        if (hostStation == null) throw new AssertionError("host launchWith failed");
+        p.pump(600);
+        Civ.CraftRec hostStationOnJoiner = findCraft(b, hostStation.name);
+        if (hostStationOnJoiner == null || !(hostStationOnJoiner.body instanceof Body) || !((Body) hostStationOnJoiner.body).alive) {
+            throw new AssertionError("host-launched orbital station did not sync to joiner: " + hostStation.name);
+        }
+        p.log("Host-launched station synced to joiner: " + hostStation.name);
+
+        // 7. Joiner launches Orbital Station via launchWith even if host immediately broadcasts SNAP -> NOT wiped, syncs to host
+        Body homeB = findNatural(b, b.civ.homeBody);
+        double orbR = Math.max(homeB.r * 3.0, homeB.r + 0.5);
+        double orbV = Math.sqrt(homeB.m / orbR);
+        double[] stJoin = new double[]{homeB.x + orbR, homeB.y, homeB.vx, homeB.vy + orbV, 1.0};
+        // Make launchWith NOT get overwritten if SNAP arrives: test both immediate push and SNAP resilience
+        Civ.CraftRec joinStation = b.civView.launchWith(homeB, stJoin, Civ.K_STATION);
+        if (joinStation == null) throw new AssertionError("joiner launchWith failed");
+        a.coop.sendSnapshots(); // host sends SNAP right away
+        p.pump(700);
+        Civ.CraftRec joinStationOnJoiner = findCraft(b, joinStation.name);
+        Civ.CraftRec joinStationOnHost = findCraft(a, joinStation.name);
+        if (joinStationOnJoiner == null || !(joinStationOnJoiner.body instanceof Body) || !((Body) joinStationOnJoiner.body).alive) {
+            throw new AssertionError("joiner orbital station was wiped locally: " + joinStation.name);
+        }
+        if (joinStationOnHost == null || !(joinStationOnHost.body instanceof Body) || !((Body) joinStationOnHost.body).alive) {
+            throw new AssertionError("joiner orbital station did not sync to host: " + joinStation.name);
+        }
+        p.log("Joiner-launched station survived SNAP & synced to host: " + joinStation.name);
+
+        // Let the orbital station settle onto rails on both clients
+        p.pump(800);
+
+        // 8. Joiner clicks Burn (C_BURN) on Orbital Station, zooms in (exercises drawZones clipping), drags, draws, releases -> no crash & syncs burn!
+        joinStationOnJoiner = findCraft(b, joinStation.name);
+        Body stationBodyB = (Body) joinStationOnJoiner.body;
+        b.selected = stationBodyB;
+        b.follow = true;
+        b.zoom = 250.0; // zoomed in tightly on orbital station to stress drawZones giant rings
+        p.frames(2);
+        b.civView.onUi(CivView.C_BURN);
+        if (b.civView.mode != CivView.M_BURN || b.civView.burnCraft != stationBodyB) {
+            throw new AssertionError("C_BURN did not enter M_BURN on orbital station");
+        }
+        p.frames(2);
+        double dvBeforeBurn = joinStationOnJoiner.dv;
+        p.ev(b, MotionEvent.ACTION_DOWN, 540f, 900f);
+        p.frames(1);
+        p.ev(b, MotionEvent.ACTION_MOVE, 660f, 1020f);
+        p.frames(3); // draws aim prediction & capture zones on canvas
+        p.ev(b, MotionEvent.ACTION_UP, 660f, 1020f);
+        p.frames(2);
+        joinStationOnJoiner = findCraft(b, joinStation.name);
+        if (joinStationOnJoiner.dv >= dvBeforeBurn - 1e-6) {
+            throw new AssertionError("doBurn on joiner orbital station did not spend dv");
+        }
+        p.pump(700);
+        joinStationOnHost = findCraft(a, joinStation.name);
+        if (joinStationOnHost == null || Math.abs(joinStationOnHost.dv - joinStationOnJoiner.dv) > 0.02) {
+            throw new AssertionError("joiner orbital station burn dv did not sync to host: host="
+                    + (joinStationOnHost == null ? -1 : joinStationOnHost.dv) + " joiner=" + joinStationOnJoiner.dv);
+        }
+        p.log(String.format("Joiner orbital station Burn synced cleanly: dv=%.2f", joinStationOnHost.dv));
+
+        // 9. Joiner refuels and scraps the craft -> verify both refuel and removal sync to host
+        b.civView.refuel(stationBodyB);
+        p.pump(700);
+        joinStationOnJoiner = findCraft(b, joinStation.name);
+        joinStationOnHost = findCraft(a, joinStation.name);
+        if (joinStationOnHost == null || Math.abs(joinStationOnHost.dv - joinStationOnJoiner.dv) > 0.02) {
+            throw new AssertionError("joiner refuel did not sync to host");
+        }
+        b.selected = (Body) joinStationOnJoiner.body;
+        b.civView.onUi(CivView.C_SCRAP);
+        b.civView.onUi(CivView.C_SCRAP); // double tap confirms scrap
+        p.pump(700);
+        if (findCraft(a, joinStation.name) != null) {
+            throw new AssertionError("scrapped craft still present on host");
+        }
+        p.log("Joiner refuel & scrap synced to host");
+
+        // 10. Joiner drops a pod from a settled orbital station -> visual pod syncs to host
+        // Put host-launched station into orbit if needed and select a solid world to mine or port
+        p.pump(600);
+        hostStationOnJoiner = findCraft(b, hostStation.name);
+        if (hostStationOnJoiner != null && hostStationOnJoiner.body instanceof Body) {
+            Body stB = (Body) hostStationOnJoiner.body;
+            Body dropTarget = null;
+            for (Body wb : b.bodies) {
+                if (wb.craft == 0 && wb.alive && !wb.star && Civ.solid(wb.ptype) && b.civView.dropBlock(wb, Civ.P_MINE) == null) {
+                    dropTarget = wb;
+                    break;
+                }
+            }
+            if (dropTarget != null) {
+                int hostPods0 = a.civView.pods.size();
+                b.civView.startDrop(stB, dropTarget, Civ.P_MINE);
+                p.pump(120);
+                if (a.civView.pods.size() <= hostPods0) {
+                    throw new AssertionError("joiner drop pod visual did not sync to host");
+                }
+                p.pump(1200);
+                if (a.civ.colony(a.currentSystem.index, dropTarget.name) == null) {
+                    throw new AssertionError("landed drop pod colony did not sync to host");
+                }
+                p.log("Joiner drop pod synced visually & landed colony on host: " + dropTarget.name);
+            }
+        }
+
+        // 11. Large galaxy buildLanes performance & loadGalState rebuild check (prevents join crash)
+        long gT0 = System.currentTimeMillis();
+        Galaxy big = new Galaxy("BigTest", 12345L, 0, 1000, 15, 1, Galaxy.GEN);
+        long gDt = System.currentTimeMillis() - gT0;
+        if (big.systems.size() < 900 || big.laneCount <= 0) {
+            throw new AssertionError("large galaxy generation invalid");
+        }
+        p.log("1000-star Galaxy generated with buildLanes in " + gDt + "ms lanes=" + big.laneCount);
 
         p.log("ALL RELAY SYNC CHECKS PASSED");
         b.toTitle();

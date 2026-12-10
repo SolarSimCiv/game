@@ -162,6 +162,7 @@ final class CivView {
         int payload, sys = -1;
         String sysName;
         Civ owner; // the game it was dropped in (a pod never lands in another save)
+        boolean visualOnly;
         float t;
         double sx, sy;
     }
@@ -1861,6 +1862,9 @@ final class CivView {
                 case "visitor":
                     visitorFrom(f);
                     break;
+                case "pod":
+                    podFrom(f);
+                    break;
             }
         } catch (RuntimeException ignored) {
         }
@@ -1883,6 +1887,35 @@ final class CivView {
         b.updateRadius();
         v.bodies.add(b);
         v.sceneDirty = true;
+    }
+
+    /** co-op: visual drop pod launched by another player in the system on screen */
+    void podFrom(String[] f) {
+        if (f.length < 7 || v.currentSystem == null) return;
+        int sys = Integer.parseInt(f[1]);
+        if (v.currentSystem.index != sys) return;
+        Body to = find(f[3]);
+        if (to == null) return;
+        Body from = null;
+        for (Body b : v.bodies) {
+            if (b.alive && b.craft != 0 && f[2].equals(b.name)) { from = b; break; }
+        }
+        double sx = Double.parseDouble(f[5]), sy = Double.parseDouble(f[6]);
+        if (from == null) {
+            from = new Body(f[2], sx, sy, 0, 0, 1e-7, 0, false);
+            from.alive = false;
+        }
+        Pod p = new Pod();
+        p.from = from;
+        p.to = to;
+        p.payload = Integer.parseInt(f[4]);
+        p.sys = sys;
+        p.owner = civ;
+        p.visualOnly = true;
+        p.sx = sx;
+        p.sy = sy;
+        pods.add(p);
+        Sfx.play(Sfx.DROP);
     }
 
     void supernovaNow(int sys) {
@@ -4235,7 +4268,7 @@ final class CivView {
         // pods still falling in the system you just left touch down now (they were paid for)
         ArrayList<Pod> falling = new ArrayList<>(pods);
         pods.clear();
-        if (civ != null) for (Pod p : falling) if (p.owner == civ && p.sys >= 0 && p.to != null) land(p);
+        if (civ != null) for (Pod p : falling) if (p.owner == civ && p.sys >= 0 && p.to != null && !p.visualOnly) land(p);
         orbits.clear();
         approaches.clear();
         mode = M_NONE;
@@ -4467,6 +4500,7 @@ final class CivView {
         b.y = wm.y + off[1];
         b.vx = wm.vx;
         b.vy = wm.vy;
+        if (v.coop != null) v.coop.craftChanged(k.name, false);
     }
 
     /** off the mouth onto a circular orbit around the star from where it holds */
@@ -4485,6 +4519,7 @@ final class CivView {
         double vc = Math.sqrt(SimView.G * star.m / d);
         b.vx = star.vx - dy / d * vc;
         b.vy = star.vy + dx / d * vc;
+        if (v.coop != null) v.coop.craftChanged(k.name, false);
     }
 
     /** a craft near enough to the mouth to stop beside it */
@@ -4535,6 +4570,7 @@ final class CivView {
         Sfx.play(Sfx.ORBIT);
         v.toast(k.name + " flew into the wormhole and came out at " + dest.name
                 + (k.kind == Civ.K_STARSHIP ? " · it will park around the best world there" : " · find it by the wormhole there"));
+        if (v.coop != null) v.coop.craftChanged(k.name, false);
     }
 
     /** puts a craft that just came through just outside this system's wormhole mouth, drifting with it */
@@ -4900,8 +4936,12 @@ final class CivView {
         Body b = (Body) k.body;
         if (b != null) {
             v.bodies.remove(b);
-            if (gone) b.alive = false;
-            else respawnOld.put(k, b);
+            if (gone) {
+                b.alive = false;
+                if (burnCraft == b) cancelMode();
+            } else {
+                respawnOld.put(k, b);
+            }
         }
         k.body = null;
         orbits.remove(k);
@@ -4911,6 +4951,7 @@ final class CivView {
     /** Records the live state of this system's craft (relative to their host / the star) for saving. */
     void syncCrafts() {
         if (civ == null) return;
+        if (hill.isEmpty()) computeHill();
         Body star = v.anchorBody();
         for (Civ.CraftRec k : civ.crafts) {
             Body b = (Body) k.body;
@@ -4929,6 +4970,7 @@ final class CivView {
                 continue;
             }
             Body ref = k.orbit && k.host != null ? find(k.host) : null;
+            if (ref == null) ref = hostAt(b.x, b.y, b);
             if (ref == null) ref = star;
             if (ref == null) continue;
             k.ref = ref.name;
@@ -5214,7 +5256,7 @@ final class CivView {
             }
             if (p.t >= 1f) {
                 pods.remove(i);
-                land(p);
+                if (!p.visualOnly) land(p);
             }
         }
         while (!civ.events.isEmpty()) {
@@ -5782,6 +5824,7 @@ final class CivView {
     int burnSnap; // 0 none, 1 prograde, -1 retrograde
 
     double[] burnState(Body c) {
+        if (c == null || !(c.civ instanceof Civ.CraftRec)) return new double[]{0, 0, 0, 0, 0};
         Civ.CraftRec k = (Civ.CraftRec) c.civ;
         double[] u = aimDir();
         burnSnap = 0;
@@ -5836,6 +5879,7 @@ final class CivView {
         v.selected = b;
         v.toast(k.name + " launched from " + s.name + " · " + Civ.fmt(fuel) + " fuel burned");
         Sfx.play(Sfx.LAUNCH);
+        if (v.coop != null) v.coop.craftChanged(k.name, false);
         return k;
     }
 
@@ -5849,7 +5893,10 @@ final class CivView {
 
     void doBurn() {
         Body c = burnCraft;
-        if (c == null || !c.alive) return;
+        if (c == null || !c.alive || !(c.civ instanceof Civ.CraftRec)) {
+            cancelMode();
+            return;
+        }
         if (aimPower() < 0.03) return;
         Civ.CraftRec k = (Civ.CraftRec) c.civ;
         k.autoTarget = null; // manual control disengages the autopilot
@@ -5862,6 +5909,7 @@ final class CivView {
         v.addFx(c.x, c.y, 0.3, 0xFFFFB060, 0.3f, false);
         v.toast(String.format(Locale.US, "%s burned %.2f dv · %.2f left", k.name, st[4], k.dv));
         Sfx.play(Sfx.BURN);
+        if (v.coop != null) v.coop.craftChanged(k.name, false);
     }
 
     void circularize(Body c) {
@@ -5889,6 +5937,7 @@ final class CivView {
         c.vy = h.vy + ty;
         k.dv -= need;
         v.toast(String.format(Locale.US, "Circular orbit around %s · used %.2f dv", h.name, need));
+        if (v.coop != null) v.coop.craftChanged(k.name, false);
     }
 
     /** retrograde burn: slows the craft relative to the body it moves around, never below a safe periapsis */
@@ -5935,6 +5984,7 @@ final class CivView {
             v.toast(String.format(Locale.US, "%s braked %.2f dv · orbit %s–%s around %s · %.2f left", k.name, hi, Civ.fmt(o.peri), Civ.fmt(o.apo), h.name, k.dv));
         else
             v.toast(String.format(Locale.US, "%s braked %.2f dv · still escaping %s · %.2f left", k.name, hi, h.name, k.dv));
+        if (v.coop != null) v.coop.craftChanged(k.name, false);
     }
 
     // ---- transfer autopilot ----
@@ -6250,6 +6300,7 @@ final class CivView {
                 v.toast(String.format(Locale.US, "Autopilot: %s course correction %.2f dv · %.2f left", k.name, c[1], k.dv));
                 corrK = null;
                 k.autoNext = v.frame + 200;
+                if (v.coop != null) v.coop.craftChanged(k.name, false);
                 return;
             }
         }
@@ -6396,6 +6447,10 @@ final class CivView {
         boolean avoid = civ != null && civ.tech[Civ.T_AVOID];
         int dodgedBody = -1;
         int n = list.size();
+        if (n == 0) {
+            predN = 0;
+            return;
+        }
         double[] bx = new double[n], by = new double[n], bvx = new double[n], bvy = new double[n], bm = new double[n], br = new double[n];
         double[] ax = new double[n], ay = new double[n];
         for (int i = 0; i < n; i++) {
@@ -6422,10 +6477,23 @@ final class CivView {
         int pts = 0;
         double lrx = 1e18, lry = 1e18;
         double t = 0;
-        double[] acc = new double[2];
-        bodyAcc(bx, by, bm, n, ax, ay);
-        craftAcc(x, y, bx, by, bm, n, acc);
-        double cax = acc[0], cay = acc[1];
+        double cax = 0, cay = 0;
+        for (int i = 0; i < n; i++) {
+            double bdx = bx[i] - x, bdy = by[i] - y;
+            double bd2 = bdx * bdx + bdy * bdy + 0.01;
+            double bf = bm[i] / (bd2 * Math.sqrt(bd2));
+            cax += bdx * bf;
+            cay += bdy * bf;
+            for (int j = i + 1; j < n; j++) {
+                double dx = bx[j] - bx[i], dy = by[j] - by[i];
+                double d2 = dx * dx + dy * dy + 0.01;
+                double f = 1.0 / (d2 * Math.sqrt(d2));
+                ax[i] += bm[j] * dx * f;
+                ay[i] += bm[j] * dy * f;
+                ax[j] -= bm[i] * dx * f;
+                ay[j] -= bm[i] * dy * f;
+            }
+        }
         int impact = -1, captured = -1, assisted = -1, lacking = -1;
         double assistCost = 0, lackCost = 0;
         boolean wantStar = kind == Civ.K_DYSON || kind == Civ.K_GATE || kind == Civ.K_STARBASE;
@@ -6448,13 +6516,16 @@ final class CivView {
             }
             double dmin = 1e18, vrel = 1;
             for (int i = 0; i < n; i++) {
-                double d = Math.hypot(x - bx[i], y - by[i]) - br[i];
+                double dx = x - bx[i], dy = y - by[i];
+                double d = Math.sqrt(dx * dx + dy * dy) - br[i];
                 if (d < dmin) {
                     dmin = d;
-                    vrel = Math.hypot(vx - bvx[i], vy - bvy[i]);
+                    double vdx = vx - bvx[i], vdy = vy - bvy[i];
+                    vrel = Math.sqrt(vdx * vdx + vdy * vdy);
                 }
             }
-            double dt = SimView.clamp(0.03 * Math.max(0.02, dmin) / (vrel + 0.2), 0.002, 0.12);
+            double dtRaw = 0.03 * (dmin > 0.02 ? dmin : 0.02) / (vrel + 0.2);
+            double dt = dtRaw < 0.002 ? 0.002 : (dtRaw > 0.12 ? 0.12 : dtRaw);
             vx += 0.5 * dt * cax;
             vy += 0.5 * dt * cay;
             x += dt * vx;
@@ -6464,11 +6535,27 @@ final class CivView {
                 bvy[i] += 0.5 * dt * ay[i];
                 bx[i] += dt * bvx[i];
                 by[i] += dt * bvy[i];
+                ax[i] = 0;
+                ay[i] = 0;
             }
-            bodyAcc(bx, by, bm, n, ax, ay);
-            craftAcc(x, y, bx, by, bm, n, acc);
-            cax = acc[0];
-            cay = acc[1];
+            cax = 0;
+            cay = 0;
+            for (int i = 0; i < n; i++) {
+                double bdx = bx[i] - x, bdy = by[i] - y;
+                double bd2 = bdx * bdx + bdy * bdy + 0.01;
+                double bf = bm[i] / (bd2 * Math.sqrt(bd2));
+                cax += bdx * bf;
+                cay += bdy * bf;
+                for (int j = i + 1; j < n; j++) {
+                    double dx = bx[j] - bx[i], dy = by[j] - by[i];
+                    double d2 = dx * dx + dy * dy + 0.01;
+                    double f = 1.0 / (d2 * Math.sqrt(d2));
+                    ax[i] += bm[j] * dx * f;
+                    ay[i] += bm[j] * dy * f;
+                    ax[j] -= bm[i] * dx * f;
+                    ay[j] -= bm[i] * dy * f;
+                }
+            }
             vx += 0.5 * dt * cax;
             vy += 0.5 * dt * cay;
             for (int i = 0; i < n; i++) {
@@ -6502,12 +6589,14 @@ final class CivView {
             if (steps % 3 == 0) {
                 for (int i = 0; i < n; i++) {
                     if (zone[i] <= 0) continue;
-                    double rr = Math.hypot(x - bx[i], y - by[i]) / zone[i];
+                    double dx = x - bx[i], dy = y - by[i];
+                    double rr = Math.sqrt(dx * dx + dy * dy) / zone[i];
                     if (rr < near[i]) near[i] = rr;
                 }
             }
             if (ti >= 0) {
-                double d = Math.hypot(x - bx[ti], y - by[ti]);
+                double dx = x - bx[ti], dy = y - by[ti];
+                double d = Math.sqrt(dx * dx + dy * dy);
                 if (d < caDist) {
                     caDist = d;
                     caX = x;
@@ -6650,7 +6739,8 @@ final class CivView {
         double bh = 1e18;
         for (int i = 0; i < n; i++) {
             double h = i == 0 ? 1e12 : hillOf(i, bx, by, bm, n);
-            double d = Math.hypot(x - bx[i], y - by[i]);
+            double dx = x - bx[i], dy = y - by[i];
+            double d = Math.sqrt(dx * dx + dy * dy);
             if (d < h && h < bh) {
                 bh = h;
                 best = i;
@@ -6664,15 +6754,16 @@ final class CivView {
         double bs = 0;
         for (int j = 0; j < n; j++) {
             if (j == i || bm[j] <= bm[i]) continue;
-            double d2 = (bx[j] - bx[i]) * (bx[j] - bx[i]) + (by[j] - by[i]) * (by[j] - by[i]) + 1e-9;
+            double dx = bx[j] - bx[i], dy = by[j] - by[i];
+            double d2 = dx * dx + dy * dy + 1e-9;
             if (bm[j] / d2 > bs) {
                 bs = bm[j] / d2;
                 p = j;
             }
         }
         if (p < 0) return 1e12;
-        double d = Math.hypot(bx[p] - bx[i], by[p] - by[i]);
-        return d * Math.cbrt(bm[i] / (3 * bm[p]));
+        double dx = bx[p] - bx[i], dy = by[p] - by[i];
+        return Math.sqrt(dx * dx + dy * dy) * Math.cbrt(bm[i] / (3 * bm[p]));
     }
 
     static void bodyAcc(double[] x, double[] y, double[] m, int n, double[] ax, double[] ay) {
@@ -6780,6 +6871,7 @@ final class CivView {
         Sfx.play(Sfx.DROP);
         overlay = O_NONE;
         v.toast(Civ.PAYLOAD_NAMES[payload] + " dropping to " + target.name);
+        if (v.coop != null) v.coop.podDropped(p.sys, craft, target, payload);
     }
 
     void land(Pod p) {
@@ -6831,6 +6923,7 @@ final class CivView {
         civ.surveyed.add(Civ.key(sys, t.name));
         if (here) v.addFx(t.x, t.y, t.r * 2.5 + 0.3, p.payload == Civ.P_SETTLE ? 0xFF8BE38B : 0xFFFFC857, 0.7f, false);
         civ.checkGoals();
+        if (v.coop != null) v.coop.stateChanged();
     }
 
     // =====================================================================================
@@ -7283,7 +7376,7 @@ final class CivView {
             case C_DESELECT: v.selected = null; return;
             case C_FOLLOW: v.follow = !v.follow; return;
             case C_BURN:
-                if (sel != null && sel.craft != 0) {
+                if (sel != null && sel.craft != 0 && sel.civ instanceof Civ.CraftRec) {
                     Civ.CraftRec k = (Civ.CraftRec) sel.civ;
                     if (noPower(k) != null) {
                         v.toast(noPower(k));
@@ -7362,9 +7455,11 @@ final class CivView {
                 if (sel != null && sel.craft != 0) {
                     long now = System.currentTimeMillis();
                     if (now - scrapArmedAt < 3500) {
+                        String goneName = sel.name;
                         lost(sel, "was decommissioned");
                         v.selected = null;
                         scrapArmedAt = 0;
+                        if (v.coop != null) v.coop.craftChanged(goneName, true);
                     } else {
                         scrapArmedAt = now;
                         v.toast("Tap Scrap again to decommission " + sel.name);
@@ -7576,6 +7671,7 @@ final class CivView {
         civ.res[Civ.FUEL] -= fuel;
         k.dv += missing;
         v.toast("Refuelled " + k.name + " · " + Civ.fmt(fuel) + " fuel");
+        if (v.coop != null) v.coop.craftChanged(k.name, false);
     }
 
     void openFreight(int sys) {
@@ -8025,20 +8121,24 @@ final class CivView {
             Body s = site();
             if (s != null) origin = launchOrigin(s);
         } else if (burnCraft != null) {
+            if (!(burnCraft.civ instanceof Civ.CraftRec)) return;
             Civ.CraftRec k = (Civ.CraftRec) burnCraft.civ;
             origin = burnOrigin(k);
             kind = k.kind;
         }
         if (!assistKind(kind)) return;
         parent = origin == null ? null : parentName(origin);
+        float w = v.getWidth(), hgt = v.getHeight();
         for (Body b : v.bodies) {
             if (b.craft != 0 || b.star || !b.alive || b.name.equals(origin) || b.name.equals(parent)) continue;
             Double h = hill.get(b);
             if (h == null) continue;
             float rr = (float) (ZONE * h * v.zoom);
-            if (rr < 10 * v.dp || rr <= v.screenRadius(b) * 1.3f) continue;
+            if (!Float.isFinite(rr) || rr > 8000f * v.dp || rr < 10 * v.dp || rr <= v.screenRadius(b) * 1.3f) continue;
             float sx = v.wx(b.x), sy = v.wy(b.y);
-            if (sx < -rr || sy < -rr || sx > v.getWidth() + rr || sy > v.getHeight() + rr) continue;
+            if (sx < -rr || sy < -rr || sx > w + rr || sy > hgt + rr) continue;
+            float maxCornerD = (float) Math.hypot(Math.max(Math.abs(sx), Math.abs(w - sx)), Math.max(Math.abs(sy), Math.abs(hgt - sy)));
+            if (rr > maxCornerD + 4f * v.dp) continue;
             v.dashPaint.setColor(b == aimTarget ? 0xCCFFC857 : 0x5566C8FF);
             v.paint.setStyle(Paint.Style.STROKE);
             c.drawCircle(sx, sy, rr, v.dashPaint);
@@ -8846,7 +8946,7 @@ final class CivView {
             if (site() == null) return;
             kind = launchKind;
         } else {
-            if (burnCraft == null) return;
+            if (burnCraft == null || !burnCraft.alive || !(burnCraft.civ instanceof Civ.CraftRec)) return;
             kind = ((Civ.CraftRec) burnCraft.civ).kind;
         }
         if (kind == Civ.K_DYSON || kind == Civ.K_GATE) return;
@@ -8967,7 +9067,10 @@ final class CivView {
             origin = launchOrigin(s);
             dvAvail = civ.craftDv(kind);
         } else {
-            if (burnCraft == null) return;
+            if (burnCraft == null || !burnCraft.alive || !(burnCraft.civ instanceof Civ.CraftRec)) {
+                cancelMode();
+                return;
+            }
             st = burnState(burnCraft);
             self = burnCraft;
             Civ.CraftRec bk = (Civ.CraftRec) burnCraft.civ;
@@ -9593,7 +9696,7 @@ final class CivView {
                 String al = autoPhase == 0 ? "Auto-launch" : autoPhase == 3 ? "Waiting for window" : "Plotting " + autoProgress() + "%";
                 v.btn(C_AUTO, 2, Icons.ROCKET, al, autoPhase != 0, mid + g / 2, y, x1, y + rowH);
             }
-        } else if (mode == M_BURN && burnCraft != null) {
+        } else if (mode == M_BURN && burnCraft != null && burnCraft.alive && burnCraft.civ instanceof Civ.CraftRec) {
             float fx = x0 + (x1 - x0) * 0.74f;
             SimView.Btn b = v.btn(C_CANCEL, 2, 25, "Cancel burn · drag back to aim", false, x0, y + 4 * dp, fx - g / 2, y + rowH - 4 * dp);
             v.btn(C_FREE, 2, Icons.ROCKET, freeNow() ? "Free aim" : "Assist on", !freeNow(), fx + g / 2, y + 4 * dp, x1, y + rowH - 4 * dp);
@@ -9715,7 +9818,7 @@ final class CivView {
         ArrayList<int[]> acts = new ArrayList<>(); // {id, icon, enabled}
         ArrayList<String> actNames = new ArrayList<>();
         int cur = v.currentSystem.index;
-        if (b.craft != 0) {
+        if (b.craft != 0 && b.civ instanceof Civ.CraftRec) {
             Civ.CraftRec k = (Civ.CraftRec) b.civ;
             subtitle = Civ.KIND_NAMES[k.kind];
             if (k.blackout > 0) line(String.format(Locale.US, "⚡ No power · solar flare · back in %.0f days", Math.ceil(k.blackout)), RED);

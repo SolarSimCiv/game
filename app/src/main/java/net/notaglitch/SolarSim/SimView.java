@@ -7774,11 +7774,15 @@ public class SimView extends View {
                     } else if (str2.startsWith("o\t")) {
                         String[] strArrSplit = str2.split("\t");
                         Galaxy.StarSys starSys = this.galaxy.systems.get(Integer.parseInt(strArrSplit[1]));
-                        starSys.x = (float) (((double) starSys.hx) + Double.parseDouble(strArrSplit[2]));
-                        starSys.y = (float) (((double) starSys.hy) + Double.parseDouble(strArrSplit[3]));
-                        starSys.merged = "1".equals(strArrSplit[4]);
-                        starSys.mergedInto = Integer.parseInt(strArrSplit[5]);
-                        z = true;
+                        double dx = Double.parseDouble(strArrSplit[2]);
+                        double dy = Double.parseDouble(strArrSplit[3]);
+                        boolean merged = "1".equals(strArrSplit[4]);
+                        int mergedInto = Integer.parseInt(strArrSplit[5]);
+                        starSys.x = (float) (((double) starSys.hx) + dx);
+                        starSys.y = (float) (((double) starSys.hy) + dy);
+                        starSys.merged = merged;
+                        starSys.mergedInto = mergedInto;
+                        z = z2 || merged || mergedInto >= 0 || Math.hypot(dx, dy) > 2.5d;
                     } else if (str2.startsWith("a\t")) {
                         String[] strArrSplit2 = str2.split("\t", 3);
                         this.galaxy.systems.get(Integer.parseInt(strArrSplit2[1])).arrivals.add(strArrSplit2[2]);
@@ -7831,13 +7835,13 @@ public class SimView extends View {
                     float ny = (float) (((double) starSys.hy) + Double.parseDouble(f[3]));
                     boolean m = "1".equals(f[4]);
                     int mi = Integer.parseInt(f[5]);
-                    if (Math.abs(starSys.x - nx) > 1e-4 || Math.abs(starSys.y - ny) > 1e-4 || starSys.merged != m || starSys.mergedInto != mi) {
-                        starSys.x = nx;
-                        starSys.y = ny;
-                        starSys.merged = m;
-                        starSys.mergedInto = mi;
+                    if (starSys.merged != m || starSys.mergedInto != mi || Math.hypot(starSys.x - nx, starSys.y - ny) > 2.5d) {
                         lanesChanged = true;
                     }
+                    starSys.x = nx;
+                    starSys.y = ny;
+                    starSys.merged = m;
+                    starSys.mergedInto = mi;
                 } else if (line.startsWith("a\t")) {
                     String[] f = line.split("\t", 3);
                     this.galaxy.systems.get(Integer.parseInt(f[1])).arrivals.add(f[2]);
