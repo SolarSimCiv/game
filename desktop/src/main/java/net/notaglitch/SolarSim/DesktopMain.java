@@ -53,6 +53,7 @@ public final class DesktopMain implements SimView.Host {
     private JFrame frame;
     private Timer timer;
     private Image appIcon;
+    private DiscordPresence discord;
 
     private boolean fullscreen = true;
     private int winX = -1, winY = -1, winW = 1280, winH = 720;
@@ -98,9 +99,53 @@ public final class DesktopMain implements SimView.Host {
 
     private void start() {
         buildAndShowFrame(fullscreen);
+        discord = new DiscordPresence(sim, desktopPrefs, detectLaunchCommand(), this::onDiscordJoin);
+        discord.start();
         timer = new Timer(16, e -> panel.repaint());
         timer.setCoalesce(true);
         timer.start();
+    }
+
+    private static String detectLaunchCommand() {
+        String cmd = ProcessHandle.current().info().command().orElse("");
+        if (cmd.isEmpty()) return "";
+        String lower = cmd.toLowerCase();
+        if (lower.endsWith("java.exe") || lower.endsWith("javaw.exe")) return "";
+        return "\"" + cmd + "\"";
+    }
+
+    private void onDiscordJoin(String relayAddr, String roomCode) {
+        if (frame != null) {
+            int st = frame.getExtendedState();
+            if ((st & Frame.ICONIFIED) != 0) frame.setExtendedState(st & ~Frame.ICONIFIED);
+            frame.toFront();
+            frame.requestFocus();
+        }
+        if (sim.screen == 0 || sim.hasLiveCoop()) {
+            int choice = JOptionPane.showConfirmDialog(
+                    frame,
+                    "Join co-op game " + Net.showRelay(roomCode) + " from Discord?\nYour current game will be saved.",
+                    "Discord Co-op Invite",
+                    JOptionPane.YES_NO_OPTION,
+                    JOptionPane.QUESTION_MESSAGE
+            );
+            if (choice != JOptionPane.YES_OPTION) {
+                panel.requestFocusInWindow();
+                return;
+            }
+            try {
+                sim.saveGame();
+            } catch (Throwable ignored) {
+            }
+            sim.toTitle();
+        }
+        if (relayAddr != null && !relayAddr.isEmpty()) {
+            Net.relayAddr = relayAddr;
+        } else {
+            sim.loadRelay();
+        }
+        sim.joinRelay(roomCode);
+        panel.requestFocusInWindow();
     }
 
     private void loadWindowPrefs() {
@@ -267,6 +312,12 @@ public final class DesktopMain implements SimView.Host {
         try {
             saveWindowPrefs();
         } catch (Throwable ignored) {
+        }
+        if (discord != null) {
+            try {
+                discord.shutdown();
+            } catch (Throwable ignored) {
+            }
         }
         try {
             Net.stop();

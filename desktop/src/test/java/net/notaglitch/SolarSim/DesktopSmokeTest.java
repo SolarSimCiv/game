@@ -213,6 +213,31 @@ public class DesktopSmokeTest {
             assertEquals(host.galaxy.systems.size(), joiner.galaxy.systems.size());
             assertEquals(host.civ.homeBody, joiner.civ.homeBody);
             assertEquals(host.bodies.size(), joiner.bodies.size());
+
+            // Clicking Menu keeps co-op room running in background; Continue Co-op returns; Leave Co-op disconnects
+            host.uiHidden = false;
+            joiner.uiHidden = false;
+            drawFrames(host, imgA, 2);
+            drawFrames(joiner, imgB, 2);
+            tap(host, SimView.U_MENU_GAME);
+            assertEquals(1, host.screen);
+            assertNotNull("Host Menu should keep co-op room alive", host.coop);
+            assertEquals(2, host.coop.net.players());
+            tap(host, SimView.U_T_CONTINUE);
+            assertEquals(0, host.screen);
+            assertEquals(2, host.coop.net.players());
+
+            tap(joiner, SimView.U_MENU_GAME);
+            assertEquals(1, joiner.screen);
+            assertNotNull("Joiner Menu should stay connected", joiner.coop);
+            tap(joiner, SimView.U_T_LEAVE_COOP);
+            for (int i = 0; i < 30; i++) {
+                drawFrames(host, imgA, 1);
+                drawFrames(joiner, imgB, 1);
+                Thread.sleep(20);
+            }
+            assertNull(joiner.coop);
+            assertEquals(1, host.coop.net.players());
         } finally {
             joiner.toTitle();
             host.toTitle();

@@ -4,6 +4,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.util.Calendar
+import java.util.Properties
 import javax.imageio.ImageIO
 
 plugins {
@@ -16,10 +17,33 @@ java {
     targetCompatibility = JavaVersion.VERSION_17
 }
 
+val localProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.isFile) f.inputStream().use { load(it) }
+}
+
+fun resolveSetting(gradleProp: String, localKey: String, envVar: String, defaultVal: String = ""): String {
+    val g = providers.gradleProperty(gradleProp).orNull?.trim()
+    if (!g.isNullOrEmpty()) return g
+    val l = localProps.getProperty(localKey)?.trim()
+    if (!l.isNullOrEmpty()) return l
+    val e = System.getenv(envVar)?.trim()
+    if (!e.isNullOrEmpty()) return e
+    return defaultVal
+}
+
+val discordAppIdSetting = resolveSetting("discordAppId", "discord.appId", "DISCORD_APP_ID", "1580459145897705545")
+val discordSdkDirSetting = resolveSetting(
+    "discordSocialSdkDir",
+    "discord.socialSdkDir",
+    "DISCORD_SOCIAL_SDK_DIR",
+    file("native/discord-sdk").absolutePath
+)
+
 fun parseAppVersionName(): String {
     val appBuild = file("../app/build.gradle.kts").readText()
     val m = Regex("""versionName\s*=\s*"([^"]+)"""").find(appBuild)
-    return m?.groupValues?.get(1) ?: "8.6.2"
+    return m?.groupValues?.get(1) ?: "8.7"
 }
 
 fun generateVersionCode(): Int {
@@ -37,7 +61,9 @@ val generatedBuildConfigDir = layout.buildDirectory.dir("generated/buildconfig/j
 val generateBuildConfig = tasks.register("generateBuildConfig") {
     val outDir = generatedBuildConfigDir
     val appBuildFile = file("../app/build.gradle.kts")
+    val appIdEscaped = discordAppIdSetting.replace("\\", "\\\\").replace("\"", "\\\"")
     inputs.file(appBuildFile)
+    inputs.property("discordAppId", discordAppIdSetting)
     outputs.dir(outDir)
     doLast {
         val versionName = parseAppVersionName()
@@ -54,6 +80,7 @@ val generateBuildConfig = tasks.register("generateBuildConfig") {
                 public static final String BUILD_TYPE = "release";
                 public static final int VERSION_CODE = $versionCode;
                 public static final String VERSION_NAME = "$versionName";
+                public static final String DISCORD_APP_ID = "$appIdEscaped";
             }
             """.trimIndent() + "\n"
         )
@@ -90,7 +117,7 @@ dependencies {
 
 application {
     mainClass.set("net.notaglitch.SolarSim.DesktopMain")
-    applicationDefaultJvmArgs = listOf("-Dsun.java2d.d3d=true", "-Xmx1g")
+    applicationDefaultJvmArgs = listOf("-Dsun.java2d.d3d=true", "-Xmx1g", "--enable-native-access=ALL-UNNAMED")
 }
 
 tasks.named<JavaCompile>("compileJava") {
@@ -112,9 +139,108 @@ tasks.named<Jar>("jar") {
 }
 
 tasks.withType<Test> {
-    jvmArgs("-Xmx2g")
+    jvmArgs("-Xmx2g", "--enable-native-access=ALL-UNNAMED")
     testLogging {
         events("passed", "skipped", "failed")
+        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        showStandardStreams = true
+    }
+}
+
+fun findCmakeExecutable(): String? {
+    if (!System.getProperty("os.name").lowercase().contains("win")) return null
+    val candidates = mutableListOf<File>()
+    val vsWhere = File("""C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe""")
+    if (vsWhere.isFile) {
+        runCatching {
+            val p = ProcessBuilder(
+                vsWhere.absolutePath,
+                "-latest", "-products", "*",
+                "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                "-property", "installationPath"
+            ).redirectErrorStream(true).start()
+            val out = p.inputStream.bufferedReader().readText().trim()
+            if (p.waitFor() == 0 && out.isNotEmpty()) {
+                candidates += File(out, """Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe""")
+            }
+        }
+    }
+    listOf("Community", "Professional", "Enterprise", "BuildTools").forEach { edition ->
+        candidates += File("""C:\Program Files\Microsoft Visual Studio\2022\$edition\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe""")
+    }
+    candidates += File("""C:\Program Files\CMake\bin\cmake.exe""")
+    candidates.firstOrNull { it.isFile }?.let { return it.absolutePath }
+    return System.getenv("PATH")
+        ?.split(File.pathSeparatorChar)
+        ?.map { File(it, "cmake.exe") }
+        ?.firstOrNull { it.isFile && !it.absolutePath.contains("msys2", ignoreCase = true) }
+        ?.absolutePath
+}
+
+val discordNativesDir = layout.buildDirectory.dir("discord-natives")
+
+val buildDiscordNative = tasks.register("buildDiscordNative") {
+    group = "build"
+    description = "Builds optional Discord Social SDK C++20 JNI shim DLL if SDK is present"
+    val nativeSrcDir = file("native/discord")
+    val outDirProvider = discordNativesDir
+    doLast {
+        val outDir = outDirProvider.get().asFile
+        outDir.deleteRecursively()
+
+        if (!System.getProperty("os.name").lowercase().contains("win")) {
+            logger.lifecycle("Skipping Discord native build (non-Windows host)")
+            return@doLast
+        }
+        val sdkRoot = file(discordSdkDirSetting)
+        val hdr = File(sdkRoot, "include/discordpp.h")
+        val lib = File(sdkRoot, "lib/release/discord_partner_sdk.lib")
+        val dll = File(sdkRoot, "bin/release/discord_partner_sdk.dll")
+        if (!hdr.isFile || !lib.isFile || !dll.isFile) {
+            logger.lifecycle("Discord Social SDK not found at ${sdkRoot.absolutePath}; skipping native shim (app will use pure-Java IPC fallback)")
+            return@doLast
+        }
+        val cmakeExe = findCmakeExecutable()
+        if (cmakeExe == null) {
+            logger.lifecycle("Visual Studio / CMake not found; skipping Discord native shim (app will use pure-Java IPC fallback)")
+            return@doLast
+        }
+
+        val cmakeBuildDir = layout.buildDirectory.dir("discord-cmake").get().asFile
+        cmakeBuildDir.mkdirs()
+
+        val javaHome = System.getProperty("java.home")
+        val envSetup: (ProcessBuilder) -> Unit = { pb ->
+            pb.environment()["JAVA_HOME"] = javaHome
+            pb.redirectErrorStream(true)
+        }
+
+        val cfg = ProcessBuilder(
+            cmakeExe,
+            "-S", nativeSrcDir.absolutePath,
+            "-B", cmakeBuildDir.absolutePath,
+            "-G", "Visual Studio 17 2022",
+            "-A", "x64",
+            "-DDISCORD_SOCIAL_SDK_DIR=${sdkRoot.absolutePath.replace('\\', '/')}"
+        ).apply(envSetup).start()
+        val cfgOut = cfg.inputStream.bufferedReader().readText()
+        if (cfg.waitFor() != 0) error("CMake configure failed:\n$cfgOut")
+
+        val bld = ProcessBuilder(
+            cmakeExe,
+            "--build", cmakeBuildDir.absolutePath,
+            "--config", "Release"
+        ).apply(envSetup).start()
+        val bldOut = bld.inputStream.bufferedReader().readText()
+        if (bld.waitFor() != 0) error("CMake build failed:\n$bldOut")
+
+        val shimDll = File(cmakeBuildDir, "Release/solarsim_discord.dll")
+        if (!shimDll.isFile) error("Expected built shim DLL missing: ${shimDll.absolutePath}")
+
+        outDir.mkdirs()
+        shimDll.copyTo(File(outDir, "solarsim_discord.dll"), overwrite = true)
+        dll.copyTo(File(outDir, "discord_partner_sdk.dll"), overwrite = true)
+        logger.lifecycle("Built Discord Social SDK JNI shim into ${outDir.absolutePath}")
     }
 }
 
@@ -175,7 +301,7 @@ fun writePngAsIco(srcPng: File, dstIco: File) {
 val packageWindows = tasks.register("packageWindows") {
     group = "distribution"
     description = "Packages standalone SolarSimCiv.exe Windows app-image using jpackage"
-    dependsOn(tasks.named("jar"))
+    dependsOn(tasks.named("jar"), buildDiscordNative)
     doLast {
         val jpackageExe = findJpackageExecutable()
             ?: error("jpackage not found; set JAVA_HOME to JDK 17+ with jpackage (e.g., Temurin 25)")
@@ -199,7 +325,7 @@ val packageWindows = tasks.register("packageWindows") {
         writePngAsIco(file("../app/src/main/res/drawable/ic_launcher.png"), icoFile)
 
         val versionRaw = parseAppVersionName()
-        val versionParts = Regex("""\d+(?:\.\d+){0,2}""").find(versionRaw)?.value ?: "8.6.2"
+        val versionParts = Regex("""\d+(?:\.\d+){0,2}""").find(versionRaw)?.value ?: "8.7"
 
         val cmd = listOf(
             jpackageExe,
@@ -214,6 +340,7 @@ val packageWindows = tasks.register("packageWindows") {
             "--dest", destDir.absolutePath,
             "--java-options", "-Dsun.java2d.d3d=true",
             "--java-options", "-Xmx1g",
+            "--java-options", "--enable-native-access=ALL-UNNAMED",
             "--add-modules", "java.base,java.desktop,java.logging,java.prefs,java.management"
         )
         val proc = ProcessBuilder(cmd)
@@ -227,6 +354,19 @@ val packageWindows = tasks.register("packageWindows") {
         val exeFile = destDir.resolve("SolarSimCiv/SolarSimCiv.exe")
         if (!exeFile.isFile) {
             error("Expected output executable missing: $exeFile")
+        }
+        val natDir = discordNativesDir.get().asFile
+        if (natDir.isDirectory) {
+            val appSubdir = destDir.resolve("SolarSimCiv/app")
+            listOf("solarsim_discord.dll", "discord_partner_sdk.dll").forEach { dllName ->
+                val src = File(natDir, dllName)
+                if (src.isFile) {
+                    src.copyTo(destDir.resolve("SolarSimCiv/$dllName"), overwrite = true)
+                    if (appSubdir.isDirectory) {
+                        src.copyTo(File(appSubdir, dllName), overwrite = true)
+                    }
+                }
+            }
         }
         logger.lifecycle("Packaged Windows app-image: ${exeFile.absolutePath}")
     }
