@@ -38,9 +38,55 @@ final class Coop {
     final HashMap<Integer, String> pendingSys = new HashMap<>();
     final HashMap<Integer, String> pendingSaved = new HashMap<>();
     final HashMap<Body, double[]> bodyCorr = new HashMap<>();
+    final HashMap<Body, OrbitCorr> orbitCorr = new HashMap<>();
+    long lastAdvNs = 0;
+    double smoothFrameScale = 1.0;
     final HashSet<String> localCraftTouched = new HashSet<>();
     final HashSet<String> localCraftDeleted = new HashSet<>();
     String status = "";
+
+    static final class OrbitCorr {
+        Body parent;
+        double dAng, dRad, dVr, dVt;
+
+        OrbitCorr(Body p, double a, double r, double vr, double vt) {
+            parent = p;
+            dAng = a;
+            dRad = r;
+            dVr = vr;
+            dVt = vt;
+        }
+    }
+
+    void resetFrameClock() {
+        lastAdvNs = 0;
+        smoothFrameScale = 1.0;
+    }
+
+    /** Scales step sizes by real wall-clock dt relative to 60 Hz so focus-loss FPS drops don't slow or rubber-band. */
+    double frameScale() {
+        long nowNs = System.nanoTime();
+        if (lastAdvNs == 0) {
+            lastAdvNs = nowNs;
+            smoothFrameScale = 1.0;
+            return 1.0;
+        }
+        double dtSec = (nowNs - lastAdvNs) / 1e9;
+        lastAdvNs = nowNs;
+        if (dtSec <= 0.002 || dtSec > 0.5) {
+            smoothFrameScale = 1.0;
+            return 1.0;
+        }
+        double raw = Math.max(0.25, Math.min(4.0, dtSec * 60.0));
+        if (raw < smoothFrameScale * 0.72 || raw > smoothFrameScale * 1.38) smoothFrameScale = raw;
+        else smoothFrameScale = smoothFrameScale * 0.75 + raw * 0.25;
+        return smoothFrameScale;
+    }
+
+    double simRatePerSec() {
+        double physScale = v.civActive() ? v.physMul() : 1.0;
+        return Math.max(0.048, v.speed() * SimView.DAY * physScale);
+    }
 
     static final class Diff {
         int seq, ctr;
@@ -169,8 +215,8 @@ final class Coop {
                 timeChanged();
             }
         }
-        if (now >= nextSysSendAt || (sysDirty && now >= nextSysSendAt - 350)) {
-            nextSysSendAt = now + 500;
+        if (now >= nextSysSendAt || (sysDirty && now >= nextSysSendAt - 180)) {
+            nextSysSendAt = now + 250;
             sendSystemState();
         }
         if (now < nextSendAt) return;
@@ -472,6 +518,7 @@ final class Coop {
                             paceAccMy = 0;
                             lastPaceAt = 0;
                             simClockGap = Double.NaN;
+                            resetFrameClock();
                         }
                         if (started && who != net.myId) {
                             String actor = who == 0 ? net.hostName : "Player " + (who + 1);
@@ -590,6 +637,7 @@ final class Coop {
                 paceAccMy = 0;
                 lastPaceAt = 0;
                 simClockGap = Double.NaN;
+                resetFrameClock();
             }
             lastTimeSeq = Math.max(lastTimeSeq, tseq);
         }
@@ -943,7 +991,10 @@ final class Coop {
             Civ.CraftRec k = oldCraft.get(s.name);
             if (k == null) {
                 crafts.add(s);
-                if (s.sys == liveSys) spawn.add(s);
+                if (s.sys == liveSys) {
+                    if (s.origin != null && s.originParent == null) s.originParent = cv.parentName(s.origin);
+                    spawn.add(s);
+                }
                 continue;
             }
             crafts.add(k);
@@ -988,6 +1039,9 @@ final class Coop {
             k.progress = s.progress;
             k.ref = s.ref;
             k.blackout = s.blackout;
+            k.origin = s.origin;
+            k.originParent = s.originParent;
+            k.autoTarget = s.autoTarget;
             if (live && (moved || k.sys != liveSys)) {
                 cv.despawnLive(k, k.sys != liveSys);
                 if (k.sys == liveSys) spawn.add(k);
@@ -1105,11 +1159,12 @@ final class Coop {
         if (lastPaceAt == 0) lastPaceAt = now;
         if (now - lastPaceAt < 900 || paceAccHost <= 1e-6 || paceAccMy <= 1e-6) return;
         double ratio = Math.max(0.5, Math.min(2.0, paceAccHost / paceAccMy));
-        if (!Double.isNaN(simClockGap)) {
-            if (simClockGap > 0.35) ratio *= 0.97;
-            else if (simClockGap < -0.35) ratio *= 1.03;
+        double ratePerSec = simRatePerSec();
+        double errSec = Double.isNaN(simClockGap) ? 0.0 : (simClockGap / ratePerSec) - 0.05;
+        if (Math.abs(errSec) > 0.05) {
+            ratio *= Math.max(0.84, Math.min(1.20, 1.0 - 0.18 * errSec));
         }
-        double exp = (ratio >= 0.93 && ratio <= 1.07) ? 0.12 : 0.42;
+        double exp = (ratio >= 0.94 && ratio <= 1.06 && Math.abs(errSec) <= 0.10) ? 0.14 : 0.42;
         pace = Math.max(0.25, Math.min(4.0, pace * Math.pow(ratio, exp)));
         paceAccHost = 0;
         paceAccMy = 0;
@@ -1235,6 +1290,7 @@ final class Coop {
             localTimeGraceUntil = System.currentTimeMillis() + 2000;
             paceDay = Double.NaN;
             ranDays = 0;
+            resetFrameClock();
             net.send("TIME", v.speedIdx + "\t" + (v.paused ? 1 : 0));
         }
     }
@@ -1279,11 +1335,13 @@ final class Coop {
 
     void onEnterSystem(int sys) {
         bodyCorr.clear();
+        orbitCorr.clear();
         lastSentSysKey = "";
         simClockGap = Double.NaN;
         paceAccHost = 0;
         paceAccMy = 0;
         lastPaceAt = 0;
+        resetFrameClock();
         if (net.closed) return;
         if (net.host) {
             if (sys >= 0 && net.players() > 1) {
@@ -1485,8 +1543,6 @@ final class Coop {
     static void extrapolateBodies(ArrayList<Body> list, double dt) {
         int n = list.size();
         if (n == 0 || Math.abs(dt) <= 1e-6) return;
-        int steps = Math.max(1, Math.min(48, (int) Math.ceil(Math.abs(dt) / 0.015)));
-        double h = dt / steps;
         double[] x = new double[n], y = new double[n], vx = new double[n], vy = new double[n];
         double[] ax = new double[n], ay = new double[n], m = new double[n];
         boolean[] active = new boolean[n], deb = new boolean[n];
@@ -1500,19 +1556,26 @@ final class Coop {
             active[i] = b.eater == null;
             deb[i] = b.debris;
         }
+        double minStep2 = 4.0e-4;
         for (int i = 0; i < n; i++) {
             if (!active[i]) continue;
             for (int j = i + 1; j < n; j++) {
                 if (!active[j] || (deb[i] && deb[j])) continue;
                 double dx = x[j] - x[i], dy = y[j] - y[i];
                 double d2 = dx * dx + dy * dy + SimView.EPS2;
-                double inv = SimView.G / (d2 * Math.sqrt(d2));
+                double d = Math.sqrt(d2);
+                double inv = SimView.G / (d2 * d);
                 ax[i] += m[j] * dx * inv;
                 ay[i] += m[j] * dy * inv;
                 ax[j] -= m[i] * dx * inv;
                 ay[j] -= m[i] * dy * inv;
+                double step2 = (4.0e-4 * d2 * d) / (SimView.G * Math.max(1e-9, m[i] + m[j]));
+                if (step2 < minStep2) minStep2 = step2;
             }
         }
+        double stepSz = Math.max(0.002, Math.min(0.008, Math.sqrt(minStep2)));
+        int steps = Math.max(1, Math.min(256, (int) Math.ceil(Math.abs(dt) / stepSz)));
+        double h = dt / steps;
         for (int s = 0; s < steps; s++) {
             for (int i = 0; i < n; i++) {
                 vx[i] += 0.5 * h * ax[i];
@@ -1549,6 +1612,127 @@ final class Coop {
         }
     }
 
+    static double wrapPi(double a) {
+        while (a > Math.PI) a -= 2.0 * Math.PI;
+        while (a < -Math.PI) a += 2.0 * Math.PI;
+        return a;
+    }
+
+    static Body findParent(ArrayList<Body> list, Body b) {
+        if (b == null || !b.moon) return null;
+        Body best = null;
+        double bestPull = 0;
+        for (int i = 0; i < list.size(); i++) {
+            Body p = list.get(i);
+            if (p == b || !p.alive || p.eater != null || p.craft != 0 || p.moon || p.debris || p.star) continue;
+            if (p.m <= b.m * 2.0) continue;
+            double dx = p.x - b.x, dy = p.y - b.y;
+            double dist2 = dx * dx + dy * dy;
+            if (dist2 > 3600.0) continue;
+            double pull = p.m / (dist2 + SimView.EPS2);
+            if (pull > bestPull) {
+                bestPull = pull;
+                best = p;
+            }
+        }
+        return best;
+    }
+
+    boolean reconcileMatchedBody(Body src, Body dst, boolean hardSync, boolean initial, Body refStar,
+            ArrayList<Body> srcBodies, HashMap<Body, Body> srcToDst) {
+        boolean lookChanged = dst.color != src.color || dst.ptype != src.ptype || dst.stype != src.stype
+                || dst.rings != src.rings || dst.magnetar != src.magnetar || dst.surf != src.surf
+                || dst.star != src.star || dst.blackHole != src.blackHole;
+        boolean radChanged = lookChanged || dst.m != src.m || dst.k != src.k || dst.debris != src.debris || dst.moon != src.moon;
+        dst.m = src.m;
+        dst.color = src.color;
+        dst.star = src.star;
+        dst.moon = src.moon;
+        dst.debris = src.debris;
+        dst.rings = src.rings;
+        dst.accretes = src.accretes;
+        dst.magnetar = src.magnetar;
+        dst.ptype = src.ptype;
+        dst.stype = src.stype;
+        dst.k = src.k;
+        dst.seed = src.seed;
+        dst.impactor = src.impactor;
+        dst.surf = src.surf;
+        if (src.comp != null) dst.comp = src.comp;
+        dst.flare = Math.max(dst.flare, src.flare);
+        dst.feed = Math.max(dst.feed, src.feed);
+        if (lookChanged) dst.look = null;
+        if (radChanged) {
+            dst.updateRadius();
+            dst.event = null;
+        }
+
+        if (dst.moon) {
+            Body srcParent = findParent(srcBodies, src);
+            Body dstParent = srcParent != null ? srcToDst.get(srcParent) : null;
+            if (dstParent != null && dstParent.alive) {
+                double srx = src.x - srcParent.x, sry = src.y - srcParent.y;
+                double srvx = src.vx - srcParent.vx, srvy = src.vy - srcParent.vy;
+                double drx = dst.x - dstParent.x, dry = dst.y - dstParent.y;
+                double drvx = dst.vx - dstParent.vx, drvy = dst.vy - dstParent.vy;
+                double sr = Math.hypot(srx, sry), dr = Math.hypot(drx, dry);
+                if (sr > 0.1 && dr > 0.1) {
+                    double dAng = wrapPi(Math.atan2(sry, srx) - Math.atan2(dry, drx));
+                    double dRad = sr - dr;
+                    double srcVr = (srvx * srx + srvy * sry) / sr;
+                    double srcVt = (-srvx * sry + srvy * srx) / sr;
+                    double dstVr = (drvx * drx + drvy * dry) / dr;
+                    double dstVt = (-drvx * dry + drvy * drx) / dr;
+                    double dVr = srcVr - dstVr, dVt = srcVt - dstVt;
+                    double velErr = Math.hypot(dVr, dVt);
+                    double sv = Math.max(0.05, Math.hypot(srvx, srvy));
+                    if (hardSync || Math.abs(dAng) > 0.65 || Math.abs(dRad) > 0.25 * sr || velErr > 0.35 * sv) {
+                        dst.x = dstParent.x + srx;
+                        dst.y = dstParent.y + sry;
+                        dst.vx = dstParent.vx + srvx;
+                        dst.vy = dstParent.vy + srvy;
+                        orbitCorr.remove(dst);
+                        bodyCorr.remove(dst);
+                        if (initial) dst.clearTrail();
+                    } else if (Math.abs(dAng) < 0.006 && Math.abs(dRad) < 0.004 * sr && velErr < 0.01 * sv) {
+                        orbitCorr.remove(dst);
+                        bodyCorr.remove(dst);
+                    } else {
+                        bodyCorr.remove(dst);
+                        orbitCorr.put(dst, new OrbitCorr(dstParent, dAng, dRad, dVr, dVt));
+                    }
+                    return radChanged;
+                }
+            }
+        }
+
+        orbitCorr.remove(dst);
+        double ex = src.x - dst.x, ey = src.y - dst.y;
+        double err = Math.hypot(ex, ey);
+        double refR = refStar != null ? Math.max(20.0, Math.hypot(src.x - refStar.x, src.y - refStar.y)) : 50.0;
+        double verr = Math.hypot(src.vx - dst.vx, src.vy - dst.vy);
+        double vMag = Math.max(0.1, Math.hypot(src.vx, src.vy));
+        if (hardSync || err > Math.max(8.0 * Math.max(1.0, dst.r), 0.25 * refR)) {
+            dst.x = src.x;
+            dst.y = src.y;
+            dst.vx = src.vx;
+            dst.vy = src.vy;
+            bodyCorr.remove(dst);
+            if (initial) dst.clearTrail();
+        } else if (err < Math.max(0.02, 0.004 * refR) && verr < 0.02 * vMag) {
+            bodyCorr.remove(dst);
+        } else {
+            if (err > 1e-4) bodyCorr.put(dst, new double[]{ex, ey});
+            else bodyCorr.remove(dst);
+            if (verr > 0.02 * vMag) {
+                double va = verr > 0.25 * vMag ? 0.45 : 0.08;
+                dst.vx += (src.vx - dst.vx) * va;
+                dst.vy += (src.vy - dst.vy) * va;
+            }
+        }
+        return radChanged;
+    }
+
     void reconcileLiveBodies(double srcSimTime, boolean initial, String bodyLines) {
         ArrayList<Body> srcBodies = new ArrayList<>();
         for (String line : bodyLines.split("\n")) {
@@ -1561,8 +1745,9 @@ final class Coop {
         boolean hardSync = initial || v.paused;
         if (!hardSync) {
             double dt = v.simTime - srcSimTime;
-            simClockGap = Double.isNaN(simClockGap) ? dt : simClockGap * 0.85 + dt * 0.15;
-            if (Math.abs(dt) <= 3.0) {
+            simClockGap = Double.isNaN(simClockGap) ? dt : simClockGap * 0.70 + dt * 0.30;
+            double ratePerSec = simRatePerSec();
+            if (Math.abs(dt) <= Math.max(0.25, 1.5 * ratePerSec)) {
                 extrapolateBodies(srcBodies, dt);
             } else {
                 hardSync = true;
@@ -1638,64 +1823,27 @@ final class Coop {
             if (b.star && (refStar == null || b.m > refStar.m)) refStar = b;
         }
 
-        boolean structuralChange = initial;
+        HashMap<Body, Body> srcToDst = new HashMap<>(srcBodies.size() * 2);
         for (int si = 0; si < srcBodies.size(); si++) {
             Body src = srcBodies.get(si);
             Body dst = matchedDst[si];
-            if (dst == null) {
-                v.bodies.add(src);
-                structuralChange = true;
-                continue;
-            }
-            boolean lookChanged = dst.color != src.color || dst.ptype != src.ptype || dst.stype != src.stype
-                    || dst.rings != src.rings || dst.magnetar != src.magnetar || dst.surf != src.surf
-                    || dst.star != src.star || dst.blackHole != src.blackHole;
-            boolean radChanged = lookChanged || dst.m != src.m || dst.k != src.k || dst.debris != src.debris || dst.moon != src.moon;
-            dst.m = src.m;
-            dst.color = src.color;
-            dst.star = src.star;
-            dst.moon = src.moon;
-            dst.debris = src.debris;
-            dst.rings = src.rings;
-            dst.accretes = src.accretes;
-            dst.magnetar = src.magnetar;
-            dst.ptype = src.ptype;
-            dst.stype = src.stype;
-            dst.k = src.k;
-            dst.seed = src.seed;
-            dst.impactor = src.impactor;
-            dst.surf = src.surf;
-            if (src.comp != null) dst.comp = src.comp;
-            dst.flare = Math.max(dst.flare, src.flare);
-            dst.feed = Math.max(dst.feed, src.feed);
-            if (lookChanged) dst.look = null;
-            if (radChanged) {
-                dst.updateRadius();
-                dst.event = null;
-                structuralChange = true;
-            }
+            srcToDst.put(src, dst != null ? dst : src);
+        }
 
-            double ex = src.x - dst.x, ey = src.y - dst.y;
-            double err = Math.hypot(ex, ey);
-            double refR = refStar != null ? Math.max(20.0, Math.hypot(src.x - refStar.x, src.y - refStar.y)) : 50.0;
-            double verr = Math.hypot(src.vx - dst.vx, src.vy - dst.vy);
-            double vMag = Math.max(0.1, Math.hypot(src.vx, src.vy));
-            if (hardSync || err > Math.max(8.0 * Math.max(1.0, dst.r), 0.25 * refR)) {
-                dst.x = src.x;
-                dst.y = src.y;
-                dst.vx = src.vx;
-                dst.vy = src.vy;
-                bodyCorr.remove(dst);
-                if (initial) dst.clearTrail();
-            } else if (err < Math.max(0.02, 0.004 * refR) && verr < 0.02 * vMag) {
-                bodyCorr.remove(dst);
-            } else {
-                if (err > 1e-4) bodyCorr.put(dst, new double[]{ex, ey});
-                else bodyCorr.remove(dst);
-                if (verr > 0.02 * vMag) {
-                    double va = verr > 0.25 * vMag ? 0.45 : 0.08;
-                    dst.vx += (src.vx - dst.vx) * va;
-                    dst.vy += (src.vy - dst.vy) * va;
+        boolean structuralChange = initial;
+        for (int pass = 0; pass < 2; pass++) {
+            boolean wantMoon = pass == 1;
+            for (int si = 0; si < srcBodies.size(); si++) {
+                Body src = srcBodies.get(si);
+                if (src.moon != wantMoon) continue;
+                Body dst = matchedDst[si];
+                if (dst == null) {
+                    v.bodies.add(src);
+                    structuralChange = true;
+                    continue;
+                }
+                if (reconcileMatchedBody(src, dst, hardSync, initial, refStar, srcBodies, srcToDst)) {
+                    structuralChange = true;
                 }
             }
         }
@@ -1704,6 +1852,7 @@ final class Coop {
             if (!usedDst[di]) {
                 Body gone = dstNatural.get(di);
                 bodyCorr.remove(gone);
+                orbitCorr.remove(gone);
                 int idx = v.bodies.indexOf(gone);
                 if (idx >= 0) v.removeBody(idx);
                 structuralChange = true;
@@ -1713,22 +1862,76 @@ final class Coop {
     }
 
     void smoothBodies() {
-        if (bodyCorr.isEmpty() || v.paused) return;
-        java.util.Iterator<Map.Entry<Body, double[]>> it = bodyCorr.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<Body, double[]> e = it.next();
-            Body b = e.getKey();
-            if (!b.alive) {
-                it.remove();
-                continue;
+        if ((bodyCorr.isEmpty() && orbitCorr.isEmpty()) || v.paused) return;
+        if (!bodyCorr.isEmpty()) {
+            final double bf = Math.min(0.28, 0.07 * smoothFrameScale);
+            java.util.Iterator<Map.Entry<Body, double[]>> it = bodyCorr.entrySet().iterator();
+            while (it.hasNext()) {
+                Map.Entry<Body, double[]> e = it.next();
+                Body b = e.getKey();
+                if (!b.alive) {
+                    it.remove();
+                    continue;
+                }
+                double[] c = e.getValue();
+                double dx = c[0] * bf, dy = c[1] * bf;
+                b.x += dx;
+                b.y += dy;
+                if (!b.moon && !b.star && !b.debris && b.craft == 0) {
+                    for (int i = 0; i < v.bodies.size(); i++) {
+                        Body m = v.bodies.get(i);
+                        if (m.alive && m.moon && findParent(v.bodies, m) == b) {
+                            m.x += dx;
+                            m.y += dy;
+                        }
+                    }
+                }
+                c[0] -= dx;
+                c[1] -= dy;
+                if (Math.hypot(c[0], c[1]) < 1e-4) it.remove();
             }
-            double[] c = e.getValue();
-            double dx = c[0] * 0.07, dy = c[1] * 0.07;
-            b.x += dx;
-            b.y += dy;
-            c[0] -= dx;
-            c[1] -= dy;
-            if (Math.hypot(c[0], c[1]) < 1e-4) it.remove();
+        }
+        if (!orbitCorr.isEmpty()) {
+            final double f = Math.min(0.45, 0.16 * smoothFrameScale);
+            java.util.Iterator<Map.Entry<Body, OrbitCorr>> oit = orbitCorr.entrySet().iterator();
+            while (oit.hasNext()) {
+                Map.Entry<Body, OrbitCorr> e = oit.next();
+                Body b = e.getKey();
+                OrbitCorr oc = e.getValue();
+                Body p = oc.parent;
+                if (!b.alive || p == null || !p.alive) {
+                    oit.remove();
+                    continue;
+                }
+                double rx = b.x - p.x, ry = b.y - p.y;
+                double r = Math.hypot(rx, ry);
+                if (r < 1e-4) {
+                    oit.remove();
+                    continue;
+                }
+                double rvx = b.vx - p.vx, rvy = b.vy - p.vy;
+                double stepAng = oc.dAng * f, stepRad = oc.dRad * f, stepVr = oc.dVr * f, stepVt = oc.dVt * f;
+                double ca = Math.cos(stepAng), sa = Math.sin(stepAng);
+                double nrx = rx * ca - ry * sa, nry = rx * sa + ry * ca;
+                double nrvx = rvx * ca - rvy * sa, nrvy = rvx * sa + rvy * ca;
+                double nr = Math.max(0.2, r + stepRad);
+                double ux = nrx / r, uy = nry / r;
+                nrx = ux * nr;
+                nry = uy * nr;
+                nrvx += ux * stepVr - uy * stepVt;
+                nrvy += uy * stepVr + ux * stepVt;
+                b.x = p.x + nrx;
+                b.y = p.y + nry;
+                b.vx = p.vx + nrvx;
+                b.vy = p.vy + nrvy;
+                oc.dAng -= stepAng;
+                oc.dRad -= stepRad;
+                oc.dVr -= stepVr;
+                oc.dVt -= stepVt;
+                if (Math.abs(oc.dAng) < 1e-4 && Math.abs(oc.dRad) < 1e-4 && Math.hypot(oc.dVr, oc.dVt) < 1e-4) {
+                    oit.remove();
+                }
+            }
         }
     }
 }

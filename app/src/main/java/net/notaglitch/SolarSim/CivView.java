@@ -5859,6 +5859,10 @@ final class CivView {
     }
 
     Civ.CraftRec launchWith(Body s, double[] st, int kind) {
+        return launchWith(s, st, kind, null);
+    }
+
+    Civ.CraftRec launchWith(Body s, double[] st, int kind, String autoTarget) {
         double[] cost = civ.kindCost(kind);
         double fuel = civ.launchFuel(kind, s.craft != 0 ? st[4] * 0.35 : st[4], s.craft == 0);
         if (!civ.afford(cost, fuel)) {
@@ -5875,6 +5879,7 @@ final class CivView {
         civ.crafts.add(k);
         Body b = spawnBody(k, st[0], st[1], st[2], st[3]);
         setOrigin(k, launchOrigin(s));
+        k.autoTarget = autoTarget;
         v.addFx(st[0], st[1], Math.max(0.4, s.r * 0.8), 0xFFFFC080, 0.5f, false);
         v.selected = b;
         v.toast(k.name + " launched from " + s.name + " · " + Civ.fmt(fuel) + " fuel burned");
@@ -6205,10 +6210,9 @@ final class CivView {
 
     void autoLaunch(double a, double p) {
         double[] st = launchStateAt(autoSite, new double[]{Math.cos(a), Math.sin(a)}, p);
-        Civ.CraftRec k = launchWith(autoSite, st, autoKind);
+        Civ.CraftRec k = launchWith(autoSite, st, autoKind, autoDest.name);
         autoPhase = 0;
         if (k == null) return;
-        k.autoTarget = autoDest.name;
         autoUsed = true;
         k.autoNext = v.frame + 60;
         v.toast("Autopilot: " + k.name + " en route to " + autoDest.name);
@@ -6236,6 +6240,7 @@ final class CivView {
             if (corrK == k) corrK = null;
             return;
         }
+        if (v.coop != null && !v.coop.flies(k.sys)) return;
         if (corrK != null || v.frame < k.autoNext) return;
         // only correct once clear of the launch world
         Body ob = find(k.origin);
@@ -6278,7 +6283,7 @@ final class CivView {
         Civ.CraftRec k = corrK;
         Body b = k == null ? null : (Body) k.body;
         Body dest = k == null || k.autoTarget == null ? null : find(k.autoTarget);
-        if (b == null || !b.alive || dest == null || !civ.crafts.contains(k)) {
+        if (b == null || !b.alive || dest == null || !civ.crafts.contains(k) || (v.coop != null && !v.coop.flies(k.sys))) {
             corrK = null;
             return;
         }
@@ -6357,6 +6362,7 @@ final class CivView {
     void substep() {
         if (civ == null || hill.isEmpty()) return;
         int cur = v.currentSystem.index;
+        if (v.coop != null && !v.coop.flies(cur)) return;
         for (int ci = 0; ci < civ.crafts.size(); ci++) {
             Civ.CraftRec k = civ.crafts.get(ci);
             Body b = (Body) k.body;
@@ -6415,6 +6421,7 @@ final class CivView {
             setOrigin(k, best.name);
             v.addFx(b.x, b.y, 0.3, 0xFF66C8FF, 0.4f, false);
             v.toast(String.format(Locale.US, "%s braked into orbit around %s · %.2f dv", k.name, best.name, ins[2]));
+            if (v.coop != null) v.coop.craftChanged(k.name, false);
         }
     }
 
@@ -8830,9 +8837,10 @@ final class CivView {
                 boolean works = false;
                 for (Civ.WorldOp w : civ.ops) if (w.sys == k.sys && w.body.equals(host.name) && w.down <= 0) works = true;
                 if (!works) break;
+                float kt = v.coop != null ? (float) (v.simTime * 312.5) + (k.name.hashCode() & 255) : t;
                 p.setStyle(Paint.Style.FILL);
                 for (int i = 0; i < 2; i++) {
-                    float ph = ((t * 0.008f) + i * 0.5f) % 1f;
+                    float ph = ((kt * 0.008f) + i * 0.5f) % 1f;
                     float q = ph < 0.5f ? ph * 2 : 2 - ph * 2;
                     p.setColor(0xDDFFFFFF);
                     c.drawCircle(x + (ex - x) * q, y + (ey - y) * q, 1 * dp, p);
@@ -10140,6 +10148,11 @@ final class CivView {
             String parent = civ.specials == null ? null : civ.specials.parentOf(c.sys, c.body);
             if (k.host.equals(c.body) || k.host.equals(parent)) out.add(c);
         }
+        Collections.sort(out, new Comparator<Civ.Colony>() {
+            public int compare(Civ.Colony a, Civ.Colony b) {
+                return a.body.compareTo(b.body);
+            }
+        });
         return out;
     }
 
@@ -10251,7 +10264,8 @@ final class CivView {
                     if (s.u >= 1) {
                         s.u = 0;
                         s.back = !s.back;
-                        s.wait = 1.5f + s.rnd.nextFloat() * 3.5f;
+                        float r = s.rnd != null ? s.rnd.nextFloat() : 0.5f;
+                s.wait = 1.5f + r * 3.5f;
                     }
                 }
                 docked = s.wait > 0;
@@ -10539,10 +10553,34 @@ final class CivView {
             double p1x = 0.5 * (p0x + p2x) - uy * side;
             double p1y = 0.5 * (p0y + p2y) + ux * side;
             if (pull != null && pull.alive && pull != A.b && pull != B.b) {
-                double prx = p1x - pull.x, pry = p1y - pull.y, pd = Math.hypot(prx, pry), minR = pull.r * 1.6;
-                if (pd > 1e-6 && pd < minR) {
-                    p1x = pull.x + prx / pd * minR;
-                    p1y = pull.y + pry / pd * minR;
+                double minR = pull.r * 1.45;
+                for (int pass = 0; pass < 2; pass++) {
+                    double bestDist = Double.MAX_VALUE, cxBest = p1x, cyBest = p1y;
+                    for (int si = 1; si <= 3; si++) {
+                        double ss = si * 0.25, oms = 1.0 - ss;
+                        double cx = oms * oms * p0x + 2.0 * oms * ss * p1x + ss * ss * p2x;
+                        double cy = oms * oms * p0y + 2.0 * oms * ss * p1y + ss * ss * p2y;
+                        double d = Math.hypot(cx - pull.x, cy - pull.y);
+                        if (d < bestDist) {
+                            bestDist = d;
+                            cxBest = cx;
+                            cyBest = cy;
+                        }
+                    }
+                    if (bestDist >= minR) break;
+                    double ox = cxBest - pull.x, oy = cyBest - pull.y;
+                    double nxOut, nyOut;
+                    if (bestDist > 1e-6) {
+                        nxOut = ox / bestDist;
+                        nyOut = oy / bestDist;
+                    } else {
+                        double sgn = side >= 0 ? 1.0 : -1.0;
+                        nxOut = -uy * sgn;
+                        nyOut = ux * sgn;
+                    }
+                    double push = 2.0 * (minR - bestDist);
+                    p1x += nxOut * push;
+                    p1y += nyOut * push;
                 }
             }
             double s = u * u * (3.0 - 2.0 * u), om = 1.0 - s;
@@ -10556,13 +10594,19 @@ final class CivView {
             Ship rec = ships.get(id);
             if (rec == null) {
                 rec = new Ship();
+                rec.rnd = new java.util.Random(id * 0x9E3779B97F4A7C15L);
+                rec.last = now;
+                rec.phase = -1;
                 ships.put(id, rec);
             }
+            if (rec.rnd == null) rec.rnd = new java.util.Random(id * 0x9E3779B97F4A7C15L);
             rec.x = px;
             rec.y = py;
             rec.head = ang;
             rec.flying = !docked;
             rec.back = back;
+            rec.T = (float) legT;
+            rec.last = now;
             rec.seen = now;
 
             float sx = v.wx(px), sy = v.wy(py);
@@ -10650,6 +10694,8 @@ final class CivView {
                 s.last = now;
                 ships.put(id, s);
             }
+            if (s.rnd == null) s.rnd = new java.util.Random(id * 0x9E3779B97F4A7C15L);
+            if (s.T <= 0f) s.T = 5f;
             float rdt = Math.max(0, Math.min(0.1f, (now - s.last) / 1000f)), dt = rdt * shipTf;
             s.last = now;
             s.seen = now;
@@ -10998,7 +11044,8 @@ final class CivView {
                 s.flying = false;
                 s.dockAng = s.arrAng;
                 s.back = !s.back;
-                s.wait = 1.5f + s.rnd.nextFloat() * 3.5f;
+                float r = s.rnd != null ? s.rnd.nextFloat() : 0.5f;
+                s.wait = 1.5f + r * 3.5f;
                 s.blend = dst.away ? 0 : DOCK_BLEND;
                 s.ox = ex;
                 s.oy = ey;

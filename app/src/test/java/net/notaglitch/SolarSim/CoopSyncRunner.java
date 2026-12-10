@@ -227,10 +227,21 @@ public class CoopSyncRunner {
         a.civ.res[Civ.FUEL] += 500;
         p.pump(600);
         Body homeA = findNatural(a, a.civ.homeBody);
-        double[] stHost = a.civView.launchStateAt(homeA, new double[]{0, 1}, 0.45);
+        double hostOrbR = Math.max(homeA.r * 3.0, homeA.r + 0.5);
+        double hostOrbV = Math.sqrt(homeA.m / hostOrbR);
+        double hostAng = 0, hostClear = -1;
+        for (int k = 0; k < 8; k++) {
+            double ang = k * Math.PI / 4.0;
+            double sx = homeA.x + hostOrbR * Math.cos(ang), sy = homeA.y + hostOrbR * Math.sin(ang);
+            double minD = Double.MAX_VALUE;
+            for (Body wb : a.bodies) if (wb.craft == 0 && wb.alive && wb != homeA) minD = Math.min(minD, Math.hypot(sx - wb.x, sy - wb.y) - wb.r);
+            if (minD > hostClear) { hostClear = minD; hostAng = ang; }
+        }
+        double hcx = Math.cos(hostAng), hsy = Math.sin(hostAng);
+        double[] stHost = new double[]{homeA.x + hostOrbR * hcx, homeA.y + hostOrbR * hsy, homeA.vx - hsy * hostOrbV, homeA.vy + hcx * hostOrbV, 1.0};
         Civ.CraftRec hostStation = a.civView.launchWith(homeA, stHost, Civ.K_STATION);
         if (hostStation == null) throw new AssertionError("host launchWith failed");
-        p.pump(600);
+        p.pump(800);
         Civ.CraftRec hostStationOnJoiner = findCraft(b, hostStation.name);
         if (hostStationOnJoiner == null || !(hostStationOnJoiner.body instanceof Body) || !((Body) hostStationOnJoiner.body).alive) {
             throw new AssertionError("host-launched orbital station did not sync to joiner: " + hostStation.name);
@@ -382,6 +393,172 @@ public class CoopSyncRunner {
             throw new AssertionError("large galaxy generation invalid");
         }
         p.log("1000-star Galaxy generated with buildLanes in " + gDt + "ms lanes=" + big.laneCount);
+
+        // 11b. Moon phase & orbital radius convergence (parent-relative polar sync)
+        Body moonA = null, parA = null;
+        for (Body mb : a.bodies) {
+            if (mb.alive && mb.craft == 0 && mb.moon) {
+                Body mp = Coop.findParent(a.bodies, mb);
+                if (mp != null) { moonA = mb; parA = mp; break; }
+            }
+        }
+        if (moonA == null) {
+            moonA = a.moon(homeA, homeA.name + " Test I", Math.max(homeA.r * 3.2, 2.5), 0.02, 0xFFCCCCCC, false);
+            parA = homeA;
+            a.coop.markSysDirty();
+            p.pump(600);
+        }
+        Body moonB = findNatural(b, moonA.name);
+        Body parB = findNatural(b, parA.name);
+        if (moonB == null || parB == null) throw new AssertionError("moon or parent missing on joiner");
+        double pert = 0.38; // ~22 deg
+        double ca0 = Math.cos(pert), sa0 = Math.sin(pert);
+        double mrx = moonB.x - parB.x, mry = moonB.y - parB.y, mvx = moonB.vx - parB.vx, mvy = moonB.vy - parB.vy;
+        moonB.x = parB.x + mrx * ca0 - mry * sa0;
+        moonB.y = parB.y + mrx * sa0 + mry * ca0;
+        moonB.vx = parB.vx + mvx * ca0 - mvy * sa0;
+        moonB.vy = parB.vy + mvx * sa0 + mvy * ca0;
+        p.pump(1800);
+        p.frames(10);
+        moonA = findNatural(a, moonA.name); parA = findNatural(a, parA.name);
+        moonB = findNatural(b, moonA.name); parB = findNatural(b, parA.name);
+        double angA = Math.atan2(moonA.y - parA.y, moonA.x - parA.x);
+        double angB = Math.atan2(moonB.y - parB.y, moonB.x - parB.x);
+        double radA = Math.hypot(moonA.x - parA.x, moonA.y - parA.y);
+        double radB = Math.hypot(moonB.x - parB.x, moonB.y - parB.y);
+        double angErrDeg = Math.toDegrees(Math.abs(Coop.wrapPi(angA - angB)));
+        double radErrPct = Math.abs(radB - radA) / Math.max(1e-6, radA);
+        p.log(String.format("Moon 22-deg convergence: angErr=%.2f deg radErr=%.3f%%", angErrDeg, radErrPct * 100.0));
+        if (angErrDeg > 3.0 || radErrPct > 0.03) {
+            throw new AssertionError("moon failed to converge cleanly: angErr=" + angErrDeg + " radErr=" + radErrPct);
+        }
+        double snapPert = 2.1; // ~120 deg -> hard snap
+        double ca1 = Math.cos(snapPert), sa1 = Math.sin(snapPert);
+        mrx = moonB.x - parB.x; mry = moonB.y - parB.y; mvx = moonB.vx - parB.vx; mvy = moonB.vy - parB.vy;
+        moonB.x = parB.x + mrx * ca1 - mry * sa1;
+        moonB.y = parB.y + mrx * sa1 + mry * ca1;
+        moonB.vx = parB.vx + mvx * ca1 - mvy * sa1;
+        moonB.vy = parB.vy + mvx * sa1 + mvy * ca1;
+        p.pump(800);
+        moonA = findNatural(a, moonA.name); parA = findNatural(a, parA.name);
+        moonB = findNatural(b, moonA.name); parB = findNatural(b, parA.name);
+        double snapErrDeg = Math.toDegrees(Math.abs(Coop.wrapPi(
+                Math.atan2(moonA.y - parA.y, moonA.x - parA.x) - Math.atan2(moonB.y - parB.y, moonB.x - parB.x))));
+        p.log(String.format("Moon 120-deg snap recovery: angErr=%.2f deg", snapErrDeg));
+        if (snapErrDeg > 3.0) {
+            throw new AssertionError("moon large-angle snap failed: angErr=" + snapErrDeg);
+        }
+
+        // 11c. simTime clock phase-lock & shuttle direction sync
+        a.paused = false;
+        a.zoom = 60.0;
+        b.zoom = 180.0;
+        b.simTime -= 0.08;
+        p.pump(2000);
+        p.frames(3);
+        double clockDiff = Math.abs(a.simTime - b.simTime);
+        p.log(String.format("Co-op simTime clock diff=%.4f shuttles=%d", clockDiff, a.civView.ships.size()));
+        if (clockDiff >= 0.15) {
+            throw new AssertionError("simTime phase-lock diverged: diff=" + clockDiff);
+        }
+        if (a.civView.ships.isEmpty()) throw new AssertionError("expected active co-op shuttles for direction check");
+        for (java.util.Map.Entry<Long, CivView.Ship> e : a.civView.ships.entrySet()) {
+            CivView.Ship sa = e.getValue(), sb = b.civView.ships.get(e.getKey());
+            if (sb == null) throw new AssertionError("missing shuttle on joiner id=" + e.getKey());
+            double sGap = Math.hypot(sa.x - sb.x, sa.y - sb.y);
+            if (sGap >= 0.35 || sa.back != sb.back) {
+                throw new AssertionError("shuttle phase/direction mismatch: gap=" + sGap + " back=" + sa.back + "/" + sb.back);
+            }
+        }
+
+        // 11d. Focus-loss (low FPS) & click-back-in recovery without pace spike
+        a.coop.resetFrameClock();
+        b.coop.resetFrameClock();
+        double lowFpsMaxPace = 0;
+        for (int tick = 0; tick < 80; tick++) {
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+            p.draw(a, p.ba, "A");
+            if (tick % 4 == 0) p.draw(b, p.bb, "B");
+            Thread.sleep(15);
+            if (b.coop != null) lowFpsMaxPace = Math.max(lowFpsMaxPace, b.coop.pace);
+        }
+        p.pump(1200);
+        p.log(String.format("Focus-loss recovery: lowFpsMaxPace=%.3f resumedPace=%.3f", lowFpsMaxPace, b.coop.pace));
+        if (lowFpsMaxPace > 2.0 || b.coop.pace < 0.5 || b.coop.pace > 2.0) {
+            throw new AssertionError("pace unstable on focus loss/resume: max=" + lowFpsMaxPace + " now=" + b.coop.pace);
+        }
+
+        // 11e. Co-op Autopilot Interplanetary Launch (must escape launch planet without substep recapture)
+        Body otherPlanet = null;
+        for (Body wb : a.bodies) {
+            if (wb.alive && wb.craft == 0 && !wb.star && !wb.moon && !wb.debris && wb != homeA) {
+                otherPlanet = wb;
+                break;
+            }
+        }
+        if (otherPlanet == null) throw new AssertionError("no second planet in system for autopilot test");
+        a.civ.res[Civ.CR] += 50000;
+        a.civ.res[Civ.METAL] += 500;
+        a.civ.res[Civ.FUEL] += 500;
+        p.pump(600);
+        double expectedDv = b.civ.craftDv(Civ.K_STATION);
+        homeB = findNatural(b, b.civ.homeBody);
+        double escAngB = 0, bestClrB = -1;
+        double launchRB = homeB.r * 1.18 + 0.08;
+        for (int k = 0; k < 8; k++) {
+            double ang = k * Math.PI / 4.0;
+            double lx = homeB.x + launchRB * Math.cos(ang), ly = homeB.y + launchRB * Math.sin(ang);
+            double md = Double.MAX_VALUE;
+            for (Body wb : b.bodies) if (wb.alive && wb.craft == 0 && wb != homeB) md = Math.min(md, Math.hypot(lx - wb.x, ly - wb.y) - wb.r);
+            if (md > bestClrB) { bestClrB = md; escAngB = ang; }
+        }
+        double escVB = Math.sqrt(2.2 * homeB.m / launchRB);
+        double[] stEscB = new double[]{
+                homeB.x + launchRB * Math.cos(escAngB), homeB.y + launchRB * Math.sin(escAngB),
+                homeB.vx + escVB * Math.cos(escAngB), homeB.vy + escVB * Math.sin(escAngB), 1.0
+        };
+        Civ.CraftRec joinAuto = b.civView.launchWith(homeB, stEscB, Civ.K_STATION, otherPlanet.name);
+        if (joinAuto == null) throw new AssertionError("joiner autopilot test launch failed");
+        p.pump(1200);
+        Civ.CraftRec joinAutoOnHost = findCraft(a, joinAuto.name);
+        Civ.CraftRec joinAutoOnJoin = findCraft(b, joinAuto.name);
+        if (joinAutoOnHost == null || joinAutoOnJoin == null || !(joinAutoOnHost.body instanceof Body) || !((Body) joinAutoOnHost.body).alive) {
+            throw new AssertionError("joiner autopilot station lost after launch: " + joinAuto.name);
+        }
+        if (joinAutoOnHost.orbit || joinAutoOnJoin.orbit
+                || !otherPlanet.name.equals(joinAutoOnHost.autoTarget) || !otherPlanet.name.equals(joinAutoOnJoin.autoTarget)
+                || !homeB.name.equals(joinAutoOnHost.origin)
+                || joinAutoOnHost.dv < expectedDv - 0.01) {
+            throw new AssertionError("joiner autopilot recaptured at launch planet: hostOrbit=" + joinAutoOnHost.orbit
+                    + " joinOrbit=" + joinAutoOnJoin.orbit + " target=" + joinAutoOnHost.autoTarget
+                    + " origin=" + joinAutoOnHost.origin + " dv=" + joinAutoOnHost.dv);
+        }
+        p.log("Joiner autopilot escaped launch planet cleanly: " + joinAuto.name + " -> " + otherPlanet.name);
+
+        homeA = findNatural(a, a.civ.homeBody);
+        double launchRA = homeA.r * 1.18 + 0.08;
+        double escVA = Math.sqrt(2.2 * homeA.m / launchRA);
+        double[] stEscA = new double[]{
+                homeA.x + launchRA * Math.cos(escAngB), homeA.y + launchRA * Math.sin(escAngB),
+                homeA.vx + escVA * Math.cos(escAngB), homeA.vy + escVA * Math.sin(escAngB), 1.0
+        };
+        Civ.CraftRec hostAuto = a.civView.launchWith(homeA, stEscA, Civ.K_STATION, otherPlanet.name);
+        if (hostAuto == null) throw new AssertionError("host autopilot test launch failed");
+        p.pump(1200);
+        Civ.CraftRec hostAutoOnHost = findCraft(a, hostAuto.name);
+        Civ.CraftRec hostAutoOnJoin = findCraft(b, hostAuto.name);
+        if (hostAutoOnHost == null || hostAutoOnJoin == null || !(hostAutoOnJoin.body instanceof Body) || !((Body) hostAutoOnJoin.body).alive) {
+            throw new AssertionError("host autopilot station lost on joiner: " + hostAuto.name);
+        }
+        if (hostAutoOnHost.orbit || hostAutoOnJoin.orbit
+                || !otherPlanet.name.equals(hostAutoOnHost.autoTarget) || !otherPlanet.name.equals(hostAutoOnJoin.autoTarget)
+                || !homeA.name.equals(hostAutoOnJoin.origin)
+                || hostAutoOnHost.dv < expectedDv - 0.01) {
+            throw new AssertionError("host autopilot recaptured at launch planet: hostOrbit=" + hostAutoOnHost.orbit
+                    + " joinOrbit=" + hostAutoOnJoin.orbit + " target=" + hostAutoOnJoin.autoTarget
+                    + " origin=" + hostAutoOnJoin.origin + " dv=" + hostAutoOnHost.dv);
+        }
+        p.log("Host autopilot escaped launch planet cleanly: " + hostAuto.name + " -> " + otherPlanet.name);
 
         p.log("ALL RELAY SYNC CHECKS PASSED");
         b.toTitle();

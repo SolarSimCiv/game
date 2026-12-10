@@ -3420,7 +3420,9 @@ final class Civ {
         for (CraftRec k : crafts) {
             sb.append("craft\t").append(k.sys).append('\t').append(k.kind).append('\t').append(esc(k.name)).append('\t').append(k.host == null ? "" : esc(k.host))
                     .append('\t').append(k.orbit ? 1 : 0).append('\t').append(k.rx).append('\t').append(k.ry).append('\t').append(k.rvx).append('\t').append(k.rvy)
-                    .append('\t').append(k.dv).append('\t').append(k.progress).append('\t').append(k.ref == null ? "" : esc(k.ref)).append('\t').append(k.blackout).append('\t').append(k.staff).append('\t').append(k.inbound ? 1 : 0).append('\n');
+                    .append('\t').append(k.dv).append('\t').append(k.progress).append('\t').append(k.ref == null ? "" : esc(k.ref)).append('\t').append(k.blackout).append('\t').append(k.staff).append('\t').append(k.inbound ? 1 : 0)
+                    .append('\t').append(k.origin == null ? "" : esc(k.origin)).append('\t').append(k.originParent == null ? "" : esc(k.originParent))
+                    .append('\t').append(k.autoTarget == null ? "" : esc(k.autoTarget)).append('\n');
         }
         for (Starship s : transit) {
             sb.append("ship\t").append(s.from).append('\t').append(s.to).append('\t').append(s.eta).append('\t').append(s.total).append('\t').append(esc(s.name)).append('\t').append(esc(s.toName)).append('\t').append(s.kind).append('\t').append(s.crew).append('\t').append(s.hz).append('\t').append(s.job).append('\n');
@@ -3648,6 +3650,9 @@ final class Civ {
                         k.blackout = f.length > 13 ? Double.parseDouble(f[13]) : 0;
                         k.staff = f.length > 14 ? Double.parseDouble(f[14]) : 0;
                         k.inbound = f.length > 15 && "1".equals(f[15]);
+                        k.origin = f.length > 16 && f[16].length() > 0 ? f[16] : null;
+                        k.originParent = f.length > 17 && f[17].length() > 0 ? f[17] : null;
+                        k.autoTarget = f.length > 18 && f[18].length() > 0 ? f[18] : null;
                         c.crafts.add(k);
                         break;
                     }

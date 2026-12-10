@@ -1209,10 +1209,14 @@ public class SimView extends View {
         double d;
         if (this.paused) {
             d = 0.0d;
+            if (this.coop != null) this.coop.resetFrameClock();
         } else {
             boolean slow = isAiming() || (this.coop != null && !this.coop.net.host && this.coop.started && this.coop.hostAiming);
             d = speed() * 0.16d * (slow ? AIM_SLOWMO : G);
-            if (this.coop != null && !this.coop.net.host && this.coop.started) d *= this.coop.pace; // keep up with the host's clock
+            if (this.coop != null) {
+                if (this.coop.net.host) d *= this.coop.frameScale();
+                else if (this.coop.started) d *= this.coop.frameScale() * this.coop.pace; // keep up with the host's clock
+            }
         }
         // civ mode: planets move slower than the calendar/economy
         double eco = d;
