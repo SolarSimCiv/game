@@ -3113,7 +3113,8 @@ final class CivView {
         if (newsQ.isEmpty() || overlay != O_NONE || mode != M_NONE) return false;
         String[] n = newsQ.get(0);
         float dp = v.dp;
-        float x0 = 8 * dp, x1 = w - 8 * dp;
+        float pw = Math.min(w - 16 * dp, 980 * dp);
+        float x0 = (w - pw) * 0.5f, x1 = x0 + pw;
         ArrayList<String> body = wrapW(n[1], x1 - x0 - 24 * dp, 12 * dp);
         float h = 28 * dp + body.size() * 16 * dp + 56 * dp;
         float bottom = v.panelRect.top - 8 * dp;
@@ -3713,7 +3714,8 @@ final class CivView {
         Civ.Trader t = currentOffer();
         if (t == null || overlay != O_NONE || mode != M_NONE) return;
         float dp = v.dp;
-        float x0 = 8 * dp, x1 = w - 8 * dp;
+        float pw = Math.min(w - 16 * dp, 980 * dp);
+        float x0 = (w - pw) * 0.5f, x1 = x0 + pw;
         Galaxy.StarSys st = sysAt(t.sys);
         ArrayList<String> body = wrapW(t.offer == 2 ? "Still docked on " + t.landBody + " for another " + Math.max(1, Math.round(t.dwell)) + " days." : t.flavor, x1 - x0 - 24 * dp, 12 * dp);
         String sum = "Bargain: " + civ.resNames()[t.bargain] + "  ·  Wants: " + civ.resNames()[t.wanted];
@@ -9217,7 +9219,9 @@ final class CivView {
         float w = v.getWidth();
         float bh = l3 != null ? 62 * dp : 46 * dp;
         float top = v.panelRect.top - bh - 10 * dp;
-        tmp.set(12 * dp, top, w - 12 * dp, top + bh);
+        float pw = Math.min(w - 24 * dp, 980 * dp);
+        float left = (w - pw) * 0.5f;
+        tmp.set(left, top, left + pw, top + bh);
         p.setColor(0xD90B1020);
         c.drawRoundRect(tmp, 12 * dp, 12 * dp, p);
         p.setColor(col);
@@ -9281,7 +9285,9 @@ final class CivView {
         c.drawText(sub, 14 * dp, 42 * dp, v.text);
         // resource strip
         float ry = v.topBarH + 2 * dp, rh = 34 * dp;
-        tmp.set(8 * dp, ry, w - 8 * dp, ry + rh);
+        float rw = Math.min(w - 16 * dp, 980 * dp);
+        float rLeft = (w - rw) * 0.5f;
+        tmp.set(rLeft, ry, rLeft + rw, ry + rh);
         paint.setColor(civ.inDebt ? 0xD9401018 : 0xCC0B1020);
         c.drawRoundRect(tmp, 10 * dp, 10 * dp, paint);
         v.btn(C_ECON, 4, 0, null, false, tmp.left, tmp.top, tmp.right, tmp.bottom);

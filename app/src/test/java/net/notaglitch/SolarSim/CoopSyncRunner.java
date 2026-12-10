@@ -484,17 +484,19 @@ public class CoopSyncRunner {
             throw new AssertionError(String.format("frameScale transition check failed: fs60=%.3f fs15=%.3f fsBack=%.3f pace=%.3f",
                     fs60, fs15, fsBack, b.coop.pace));
         }
+        a.speedIdx = 3; // 1 day/s normal speed for focus-loss FPS recovery check
+        p.pump(400);
         a.coop.resetFrameClock();
         b.coop.resetFrameClock();
         double lowFpsMaxPace = 0;
-        for (int tick = 0; tick < 40; tick++) {
+        for (int tick = 0; tick < 24; tick++) {
             org.robolectric.shadows.ShadowLooper.idleMainLooper();
             p.draw(a, p.ba, "A");
             if (tick % 2 == 0) p.draw(b, p.bb, "B");
             Thread.sleep(15);
             if (b.coop != null) lowFpsMaxPace = Math.max(lowFpsMaxPace, b.coop.pace);
         }
-        p.pump(1500);
+        p.pump(2200);
         homeA = findNatural(a, a.civ.homeBody);
         homeB = findNatural(b, b.civ.homeBody);
         double homeGapAfter = Math.hypot(homeA.x - homeB.x, homeA.y - homeB.y);

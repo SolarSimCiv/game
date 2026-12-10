@@ -1,0 +1,204 @@
+package android.graphics;
+
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.Shape;
+import java.awt.geom.AffineTransform;
+import java.awt.geom.Arc2D;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.Line2D;
+import java.awt.geom.Rectangle2D;
+import java.awt.geom.RoundRectangle2D;
+import java.util.ArrayList;
+
+public class Canvas {
+    private static final class SavedState {
+        final AffineTransform transform;
+        final Shape clip;
+
+        SavedState(AffineTransform transform, Shape clip) {
+            this.transform = transform;
+            this.clip = clip;
+        }
+    }
+
+    private Graphics2D g;
+    private final ArrayList<SavedState> stack = new ArrayList<>();
+
+    public Canvas() {
+    }
+
+    public Canvas(Graphics2D g) {
+        setGraphics(g);
+    }
+
+    public void setGraphics(Graphics2D g) {
+        this.g = g;
+        stack.clear();
+        if (g != null) {
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+            g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+        }
+    }
+
+    public Graphics2D getGraphics() {
+        return g;
+    }
+
+    public int save() {
+        int id = stack.size();
+        stack.add(new SavedState(g.getTransform(), g.getClip()));
+        return id;
+    }
+
+    public void restore() {
+        if (stack.isEmpty()) return;
+        SavedState st = stack.remove(stack.size() - 1);
+        g.setTransform(st.transform);
+        g.setClip(st.clip);
+    }
+
+    public void translate(float dx, float dy) {
+        g.translate(dx, dy);
+    }
+
+    public void rotate(float degrees) {
+        g.rotate(Math.toRadians(degrees));
+    }
+
+    public void rotate(float degrees, float px, float py) {
+        g.rotate(Math.toRadians(degrees), px, py);
+    }
+
+    public void scale(float sx, float sy) {
+        g.scale(sx, sy);
+    }
+
+    public void scale(float sx, float sy, float px, float py) {
+        g.translate(px, py);
+        g.scale(sx, sy);
+        g.translate(-px, -py);
+    }
+
+    public void concat(Matrix matrix) {
+        if (matrix != null) g.transform(matrix.at);
+    }
+
+    public boolean clipRect(float left, float top, float right, float bottom) {
+        g.clip(new Rectangle2D.Float(left, top, right - left, bottom - top));
+        return g.getClipBounds() != null;
+    }
+
+    public boolean clipRect(RectF rect) {
+        return rect != null && clipRect(rect.left, rect.top, rect.right, rect.bottom);
+    }
+
+    public boolean clipPath(Path path) {
+        if (path != null) g.clip(path.toShape());
+        return g.getClipBounds() != null;
+    }
+
+    public void drawColor(int color) {
+        java.awt.Rectangle b = g.getClipBounds();
+        g.setPaint(new java.awt.Color(color, true));
+        if (b != null) g.fillRect(b.x, b.y, b.width, b.height);
+        else g.fillRect(-10000, -10000, 20000, 20000);
+    }
+
+    private void renderShape(Shape shape, Paint paint) {
+        if (shape == null || paint == null) return;
+        g.setRenderingHint(
+                RenderingHints.KEY_ANTIALIASING,
+                paint.isAntiAlias() ? RenderingHints.VALUE_ANTIALIAS_ON : RenderingHints.VALUE_ANTIALIAS_OFF
+        );
+        g.setPaint(paint.awtPaint());
+        Paint.Style style = paint.getStyle();
+        if (style == Paint.Style.FILL || style == Paint.Style.FILL_AND_STROKE) {
+            g.fill(shape);
+        }
+        if (style == Paint.Style.STROKE || style == Paint.Style.FILL_AND_STROKE) {
+            g.setStroke(paint.awtStroke());
+            g.draw(shape);
+        }
+    }
+
+    public void drawLine(float startX, float startY, float stopX, float stopY, Paint paint) {
+        if (paint == null) return;
+        g.setRenderingHint(
+                RenderingHints.KEY_ANTIALIASING,
+                paint.isAntiAlias() ? RenderingHints.VALUE_ANTIALIAS_ON : RenderingHints.VALUE_ANTIALIAS_OFF
+        );
+        g.setPaint(paint.awtPaint());
+        g.setStroke(paint.awtStroke());
+        g.draw(new Line2D.Float(startX, startY, stopX, stopY));
+    }
+
+    public void drawCircle(float cx, float cy, float radius, Paint paint) {
+        if (radius <= 0f || !Float.isFinite(radius)) return;
+        renderShape(new Ellipse2D.Float(cx - radius, cy - radius, radius * 2f, radius * 2f), paint);
+    }
+
+    public void drawRect(float left, float top, float right, float bottom, Paint paint) {
+        float w = right - left, h = bottom - top;
+        if (w <= 0f || h <= 0f) return;
+        renderShape(new Rectangle2D.Float(left, top, w, h), paint);
+    }
+
+    public void drawRect(RectF rect, Paint paint) {
+        if (rect != null) drawRect(rect.left, rect.top, rect.right, rect.bottom, paint);
+    }
+
+    public void drawRoundRect(RectF rect, float rx, float ry, Paint paint) {
+        if (rect == null || rect.width() <= 0f || rect.height() <= 0f) return;
+        renderShape(new RoundRectangle2D.Float(rect.left, rect.top, rect.width(), rect.height(), rx * 2f, ry * 2f), paint);
+    }
+
+    public void drawRoundRect(float left, float top, float right, float bottom, float rx, float ry, Paint paint) {
+        float w = right - left, h = bottom - top;
+        if (w <= 0f || h <= 0f) return;
+        renderShape(new RoundRectangle2D.Float(left, top, w, h, rx * 2f, ry * 2f), paint);
+    }
+
+    public void drawOval(RectF oval, Paint paint) {
+        if (oval == null || oval.width() <= 0f || oval.height() <= 0f) return;
+        renderShape(new Ellipse2D.Float(oval.left, oval.top, oval.width(), oval.height()), paint);
+    }
+
+    public void drawArc(RectF oval, float startAngle, float sweepAngle, boolean useCenter, Paint paint) {
+        if (oval == null || oval.width() <= 0f || oval.height() <= 0f) return;
+        int closure = useCenter ? Arc2D.PIE : Arc2D.OPEN;
+        renderShape(new Arc2D.Float(oval.left, oval.top, oval.width(), oval.height(), -startAngle, -sweepAngle, closure), paint);
+    }
+
+    public void drawArc(float left, float top, float right, float bottom, float startAngle, float sweepAngle, boolean useCenter, Paint paint) {
+        float w = right - left, h = bottom - top;
+        if (w <= 0f || h <= 0f) return;
+        int closure = useCenter ? Arc2D.PIE : Arc2D.OPEN;
+        renderShape(new Arc2D.Float(left, top, w, h, -startAngle, -sweepAngle, closure), paint);
+    }
+
+    public void drawPath(Path path, Paint paint) {
+        if (path != null) renderShape(path.toShape(), paint);
+    }
+
+    public void drawText(String text, float x, float y, Paint paint) {
+        if (text == null || text.isEmpty() || paint == null) return;
+        g.setRenderingHint(
+                RenderingHints.KEY_TEXT_ANTIALIASING,
+                paint.isAntiAlias() ? RenderingHints.VALUE_TEXT_ANTIALIAS_ON : RenderingHints.VALUE_TEXT_ANTIALIAS_OFF
+        );
+        g.setFont(paint.awtFont());
+        g.setPaint(paint.awtPaint());
+        float drawX = x;
+        Paint.Align align = paint.getTextAlign();
+        if (align == Paint.Align.CENTER) {
+            drawX = x - paint.measureText(text) * 0.5f;
+        } else if (align == Paint.Align.RIGHT) {
+            drawX = x - paint.measureText(text);
+        }
+        g.drawString(text, drawX, y);
+    }
+}

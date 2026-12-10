@@ -509,7 +509,7 @@ public class SimView extends View {
     long deleteArmedAt;
     float downX;
     float downY;
-    final float dp;
+    float dp;
     final ArrayList<Fx> effects;
     boolean follow;
     int frame;
