@@ -48,6 +48,11 @@ public class LogisticsRunner {
     check(p, d.level==2 && Logistics.capacity(civ)==4, "dockyard Lv2 holds 4");
     int mf=0; for (int day=0; day<60; day++) { Logistics.day(civ, g, 1); mf=Math.max(mf, Logistics.inFlight(civ)); }
     check(p, mf==3, "after the upgrade all 3 fly (max "+mf+")");
+    // L6: every level's cap (2, 4, 7, 11, 16 ships in flight)
+    boolean capsOk=true; StringBuilder caps=new StringBuilder();
+    for (int lv=1; lv<=Logistics.MAX_LEVEL; lv++) { d.level=lv; int cp=Logistics.capacity(civ); caps.append(lv).append(':').append(cp).append(' '); if (cp!=new int[]{0,2,4,7,11,16}[lv]) capsOk=false; }
+    d.level=2;
+    check(p, capsOk, "dockyard levels 1-5 hold 2, 4, 7, 11, 16 ships in flight ("+caps.toString().trim()+")");
     // ships burn more than orbiters: a freighter's 5 runs vs a station's launch
     Logistics.Vessel s0=civ.vessels.get(0);
     double trip=Logistics.tripFuel(civ, g, s0, fj), orb=civ.launchFuel(Civ.K_STATION, civ.launchDv());
@@ -58,6 +63,7 @@ public class LogisticsRunner {
     check(p, Logistics.buildDock(civ, fc, true)==null, "orbital dockyard at "+fc.body);
     Logistics.Dock od=Logistics.dockAt(civ, fc.sys, fc.body);
     check(p, od!=null && od.orbit, "it is in orbit");
+    check(p, od!=null && Logistics.capacity(civ)==Logistics.DOCK_CAP[d.level]+Logistics.DOCK_CAP[od.level], "dockyards add up: Lv"+d.level+" + Lv"+(od==null?0:od.level)+" hold "+Logistics.capacity(civ));
     check(p, Logistics.buildShip(civ, od, Logistics.V_FREIGHTER)==null, "freighter at the orbital dock");
     Logistics.Vessel so=civ.vessels.get(civ.vessels.size()-1);
     Logistics.Vessel ss=new Logistics.Vessel(); ss.kind=Logistics.V_FREIGHTER; ss.sys=fc.sys; ss.dock=fc.body; // the same hull as if it left the surface
@@ -119,6 +125,17 @@ public class LogisticsRunner {
     double want = bj<=1 ? 0.16 : 0.10;
     if (bj<=2) check(p, ti/days > want, String.format("a miner %d jumps out earns its keep in titanium (%.2f a day vs %.2f)", bj, ti/days, want));
     else check(p, ti/days > 0.05, String.format("a miner %d jumps out still brings titanium home (%.2f a day; far belts pay less by design)", bj, ti/days));
+    // L6: a belt never runs out: keep mining to 15 runs, every run fills the same hold and the richness never drops
+    double rich0=Galaxy.beltRich(bs), holdMin=1e9, holdMax=0; int works=0; boolean wasMining=mn.state==Logistics.MINING;
+    for (int dd=0; dd<4000 && mn.trips<15 && civ.vessels.contains(mn); dd++) {
+      civ.res[Civ.FUEL]=Math.max(civ.res[Civ.FUEL], 2000);
+      Logistics.day(civ, g, 1);
+      boolean now=mn.state==Logistics.MINING;
+      if (now && !wasMining) { works++; holdMin=Math.min(holdMin, mn.cargo); holdMax=Math.max(holdMax, mn.cargo); }
+      wasMining=now;
+    }
+    p.log(String.format("BELT %s after %d runs: richness %.2f -> %.2f, hold at the rocks %.1f..%.1f over %d visits", bs.name, mn.trips, rich0, Galaxy.beltRich(bs), holdMin, holdMax, works));
+    check(p, mn.trips>=15 && works>=10 && Galaxy.beltRich(bs)==rich0 && holdMax>0 && holdMax-holdMin<1e-9, "a belt never runs out: 15 runs, every hold as full as the first");
     for (Logistics.Vessel s: civ.vessels) if (s!=mn) s.to=routes.get(s);
     // out of fuel: ships wait
     civ.res[Civ.FUEL]=0; for (Logistics.Vessel s: civ.vessels) { s.state=Logistics.DOCKED; s.eta=0; }
@@ -170,6 +187,15 @@ public class LogisticsRunner {
     p.log(String.format("RISK raid per leg: lone %.3f, convoy of %d with %d escort %.3f · round trip safe: lone %.0f%%, convoy+2 escorts %.0f%%", rLone, Logistics.groupSize(civ,f0), Logistics.groupEscorts(civ,f0), rConv,
         100*Logistics.safeRun(civ,g,lone,1,0), 100*Logistics.safeRun(civ,g,lone,3,2)));
     check(p, rLone>0 && rConv < rLone*0.5, "a convoy with an escort is far safer per ship than a lone ship");
+    // L6: a convoy starts at 3: two ships leaving together fly as a pair, with no convoy protection; a third makes it a convoy
+    for (Logistics.Vessel s: civ.vessels) { s.state=Logistics.DOCKED; s.eta=0; s.convoy=0; s.to=-1; s.hold=false; s.wait=null; }
+    fr.get(0).to=far.index; fr.get(1).to=far.index; Logistics.day(civ, g, 1);
+    int pair=Logistics.groupSize(civ, fr.get(0)); double rPair=Logistics.legRisk(civ, g, fr.get(0))[1]; String pairSt=Logistics.status(civ, g, fr.get(0));
+    fr.get(2).to=far.index; Logistics.day(civ, g, 1);
+    int trio=Logistics.groupSize(civ, fr.get(0)); double rTrio=Logistics.legRisk(civ, g, fr.get(0))[1]; String trioSt=Logistics.status(civ, g, fr.get(0));
+    p.log(String.format("PAIR %d ships, raid %.3f (%s) · TRIO %d ships, raid %.3f (%s)", pair, rPair, pairSt, trio, rTrio, trioSt));
+    check(p, pair==2 && Math.abs(rPair-rLone)<1e-12 && !pairSt.contains("convoy"), "two ships together are not a convoy: same risk as a lone ship");
+    check(p, trio==3 && rTrio < rLone*0.6 && trioSt.contains("convoy of 3"), "the third ship makes it a convoy, and each ship's risk drops");
     // live: lone ships vs a convoy on the same war route, many runs
     for (Logistics.Vessel s: civ.vessels) { s.state=Logistics.DOCKED; s.eta=0; s.convoy=0; s.to=-1; s.hold=false; }
     v.toastText.clear();
