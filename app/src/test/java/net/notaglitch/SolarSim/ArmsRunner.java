@@ -11,7 +11,7 @@ public class ArmsRunner {
   }
   static int run(ArmsTest p, SimView v, Body watch, int max){ int i=0; for (; i<max && watch.alive && v.bodies.contains(watch); i++) v.advance(); return i; }
   static void run(ArmsTest p) throws Exception {
-    SimView v=p.v; CivView.tradersOn=false; CivView.flaresOn=false; CivView.starEventsOn=false; CivView.visitorsOn=false;
+    SimView v=p.v; CivView.tradersOn=false; CivView.flaresOn=false; CivView.starEventsOn=false; CivView.visitorsOn=false; CivView.rivalsOn=true; // needs a rival (other tests may leave the switch off)
     v.cSeed=7919*4; v.cHaz=0; v.cDirty=true; p.tap(519); p.frames(5); p.tap(CivView.C_TUT_SKIP); v.selected=null; p.frames(5);
     CivView c=v.civView; Civ civ=v.civ;
     v.speedIdx=SimView.CIV_SPEEDS.length-1;

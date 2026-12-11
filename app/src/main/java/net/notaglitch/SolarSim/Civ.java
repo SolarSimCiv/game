@@ -56,7 +56,7 @@ final class Civ {
     }
 
     // ---- save format: bump whenever saves change shape (old saves are refused, not converted) ----
-    static final String SAVE_TAG = "civ9";
+    static final String SAVE_TAG = "civ14";
 
     // ---- species: decides which zones of a world your people can live in ----
     static final int SP_AQUATIC = 0, SP_TERRESTRIAL = 1, SP_ROBOTIC = 2, NSPECIES = 3;
@@ -95,7 +95,7 @@ final class Civ {
             "Orbiter: maps the deposits of its world and moons at once, then the whole star system in 10 days. +1 science/day",
             "Station: zero-g research, +3 science/day",
             "Orbiter: +20% credits from every colony in its star system",
-            "Station: must orbit a gas or ice giant, skims fuel from its atmosphere",
+            "Station: must orbit a gas or ice giant, skims fuel from its atmosphere, and helium-3 from giants beyond your home system",
             "Orbiter: around a settled world, +30% food there",
             "Station: around a settled world, +400M population cap there",
             "Orbiter: around a settled world, raises its population cap by 60%",
@@ -130,6 +130,71 @@ final class Civ {
             {25, 0, 30, 0, 0},
             {900, 200, 800, 0, 10},
             {60, 0, 140, 0, 0}};
+    /**
+     * key materials each craft is built from, on top of KIND_COST (Materials.KEY_NAMES order: iron, titanium,
+     * silicates, rare metals, water, helium-3). Drawn from the launch system's stockpile and its trade network.
+     * Tiers (PLAN Step 5k): tier 1 uses only iron, silicates and water, all of which every home system has, so the
+     * starting system teaches everything; tier 2 adds a little titanium; tier 3 (megaprojects) needs titanium and
+     * rare metals from other systems.
+     */
+    static final double[][] KIND_MATS = {
+            null,
+            {30, 0, 0, 0, 5, 0},          // 1 orbital station: a hull and its tanks
+            {8, 0, 4, 0, 0, 0},           // 1 survey satellite: frame and optics
+            {30, 0, 20, 0, 5, 0},         // 1 orbital lab: hull, instruments, water
+            {12, 0, 6, 0, 0, 0},          // 1 comm relay: dish and electronics
+            {40, 10, 0, 0, 0, 0},         // 2 gas harvester
+            {0, 0, 30, 0, 0, 0},          // 1 solar mirror: glass
+            {150, 40, 60, 10, 40, 0},     // 3 ring habitat
+            {60, 0, 0, 0, 60, 0},         // 1 terraforming array
+            {0, 0, 300, 30, 0, 0},        // 3 dyson collector: glass and wiring
+            {0, 4000, 0, 1000, 0, 1500},  // 3 ascension gate
+            {80, 0, 0, 0, 30, 0},         // 1 colony starship
+            {8, 0, 4, 0, 0, 0},           // 1 hyperspectral imager
+            {8, 0, 4, 0, 0, 0},           // 1 orbital imager
+            {10, 0, 6, 0, 0, 0},          // 1 ring surveyor
+            {12, 0, 6, 0, 0, 0},          // 1 subsurface radar
+            {400, 150, 0, 20, 80, 0},     // 3 star base
+            {80, 20, 0, 0, 0, 0}};        // 2 defence platform
+    /** key materials of each base dropped on a world (P_MINE, P_SETTLE, P_PORT, P_SCOPE); the spaceport is tier 2 (it links systems, so it can't need materials only other systems have) */
+    static final double[][] PAYLOAD_MATS = {
+            {20, 0, 0, 0, 0, 0},
+            {30, 0, 0, 0, 20, 0},
+            {60, 10, 20, 0, 10, 0},
+            {20, 0, 20, 0, 0, 0}};
+    /** what the home system starts with in its stockpile: tier-1 materials and a little titanium, no rare metals */
+    static final double[] START_MATS = {220, 30, 120, 0, 80, 0};
+    /** helium-3 a day into the stockpile: a level-1 Helium-3 Scoop, and a Gas Harvester (gas giants beyond the home system only) */
+    static final double HE3_SCOOP = 3.0, HE3_HARVEST = 1.0;
+    /** ice giants hold less of it */
+    static final double HE3_ICE = 0.4;
+
+    /** type of a planet as the galaxy knows it (7 gas giant, 8 ice giant...), or -1 */
+    int planetType(int sys, String body) {
+        if (galaxyRef == null || sys < 0 || sys >= galaxyRef.systems.size() || body == null) return -1;
+        for (Galaxy.Planet p : galaxyRef.systems.get(sys).planets) if (body.equals(p.name)) return p.type;
+        return -1;
+    }
+
+    /** how much helium-3 a giant gives relative to a gas giant: none in the home system, where the first scoops took it long ago */
+    double he3Factor(int sys, String body) {
+        if (sys == homeSys) return 0;
+        int t = planetType(sys, body);
+        return t == 7 ? 1 : t == 8 ? HE3_ICE : 0;
+    }
+
+    void addMat(int sys, int k, double amt) {
+        if (amt <= 0) return;
+        double[] st = matStock.get(sys);
+        if (st == null) matStock.put(sys, st = new double[Materials.NKEY]);
+        st[k] += amt;
+    }
+
+    /** tests can build without key materials */
+    static boolean recipesOn = true;
+    /** key materials stored in each system: where they were mined or hauled */
+    final HashMap<Integer, double[]> matStock = new HashMap<>();
+
     /** upkeep credits/day */
     static final double[] KIND_UPKEEP = {0, 0.4, 0.3, 1.0, 0.5, 1.2, 0.6, 2.0, 2.0, 0, 0, 0.4, 0.3, 0.3, 0.3, 0.3, 3.0, 0.8};
     /** tech required to launch each kind (-1 = none) */
@@ -157,7 +222,7 @@ final class Civ {
             "Taps rivers of molten rock for rare metals. Eruptions can knock it offline",
             "Bores through the ice shell for water: fuel from electrolysis, food for greenhouses",
             "Skims heavy hydrogen from the ice giant's clouds: the best fuel there is",
-            "Scoops helium-3 from the gas giant's upper atmosphere for sale and fuel",
+            "Scoops helium-3 from the gas giant's upper atmosphere for sale, fuel and fusion builds. Your home system's giants hold too little to stockpile",
             "Processes the toxic atmosphere into valuable chemicals",
             "Mines the ring's ice and rock with tethered drones. Rings sometimes hold exotics",
             "Drills deep into the crust for metal veins the surface rigs can't reach"};
@@ -450,7 +515,7 @@ final class Civ {
             new Tech(T_ZPS, BR_STATION, 4, "Zero-Point Stations", "-15% upkeep. Vacuum energy runs everything", 7000, 300, E_UPKEEP, 0.15, T_STATIONAI),
             new Tech(T_WEATHER, BR_ORBITER, 1, "Weather Forecasting", "+5% food. Your survey satellites track storms so harvests are saved", 50, 0, E_FOOD, 0.05, T_SURVEY),
             new Tech(T_IMAGING, BR_ORBITER, 1, "Orbital Imaging", "Unlocks the Orbital Imager satellite. +1 science/day. Map every world in detail", 60, 0, E_FSCI, 1.0, T_SURVEY),
-            new Tech(T_ASTTRACK, BR_ORBITER, 1, "Asteroid Tracking", "+10% structurals. Find metal-rich rocks", 70, 0, E_METAL, 0.1, T_SURVEY),
+            new Tech(T_ASTTRACK, BR_ORBITER, 1, "Asteroid Tracking", "+10% structurals. Find metal-rich rocks. Unlocks Miner ships for asteroid belts", 70, 0, E_METAL, 0.1, T_SURVEY),
             new Tech(T_SPACEWX, BR_ORBITER, 2, "Space Weather Monitors", "-5% upkeep. Fewer storm-damaged satellites", 240, 0, E_UPKEEP, 0.05, T_WEATHER),
             new Tech(T_DEEPRADAR, BR_ORBITER, 2, "Deep Radar", "Unlocks the Subsurface Radar satellite. +10% volatiles. See ice and gas under the crust", 260, 0, E_FUEL, 0.1, T_ASTTRACK),
             new Tech(T_GRAVIMETRY, BR_ORBITER, 2, "Gravimetry", "+15% exotics. Spot dense exotic deposits from orbit", 320, 0, E_EXO, 0.15, T_PROSPECT),
@@ -872,7 +937,8 @@ final class Civ {
             "Complete the Ascension Gate",
             "Reach a population of 2 billion",
             "Reach a population of 5 billion",
-            "Set up your home system"};
+            "Set up your home system",
+            "Keep a war front steadily supplied"};
     static final String[] GOAL_HINTS = {
             "Open Launch, drag back from your homeworld and release when the path turns green",
             "Tap your station, then Drop. Moons and rocky planets are rich in structurals",
@@ -886,8 +952,18 @@ final class Civ {
             "Master all five branches up to the Ascendant Age, research the Gate (60k science), launch it around a star and feed it 2,500 exotics",
             "Settle more worlds and raise their caps. Two good worlds with Arcologies get you there",
             "Ring habitats, terraforming and colonies in other systems",
-            "Station in orbit, homeworld Farm at level 3, plus one of each on your homeworld's moons: a mining rig and a telescope base. Unlocks the Transfer Autopilot"};
+            "Station in orbit, homeworld Farm at level 3, plus one of each on your homeworld's moons: a mining rig and a telescope base. Unlocks the Transfer Autopilot",
+            "Only in a war: send convoys (3 or more ships on one route) to the front, or to your world nearest it, at least twice in 60 days. Steady supply strengthens your side of the siege"};
     static final int G_HOMESETUP = 12;
+    /** a wartime goal: it is never offered as the next goal in peace */
+    static final int G_SUPPLY = 13;
+
+    /** the goal to suggest next, or -1 (the wartime supply goal only while you are at war) */
+    int nextGoal() {
+        boolean war = War.atWar(this) != null;
+        for (int i = 0; i < GOALS.length; i++) if (!goals[i] && (i != G_SUPPLY || war)) return i;
+        return -1;
+    }
     static final int HOME_FARM = 3;
 
     // ---- space ages ----
@@ -1266,6 +1342,17 @@ final class Civ {
     final ArrayList<CraftRec> crafts = new ArrayList<>();
     final ArrayList<Starship> transit = new ArrayList<>();
     final ArrayList<Freight> freight = new ArrayList<>();
+    /** Phase L: dockyards and the ships they send (Logistics) */
+    final ArrayList<Logistics.Dock> docks = new ArrayList<>();
+    final ArrayList<Logistics.Vessel> vessels = new ArrayList<>();
+    int vesselSeq;
+    /** this session's fleet ledger (not saved): credits earned, fuel burnt and fuel hauled home */
+    double shipIncome, shipFuelUsed, shipFuelHauled, shipOreHauled, shipTiHauled, shipRareHauled;
+    int shipsLost, shipsDented;
+    /** convoys that reached a war front (L5): {day, convoy id, system}, the last {@link Logistics#SUPPLY_WINDOW} days */
+    final ArrayList<double[]> supply = new ArrayList<>();
+    /** where convoys count as supply now: the front world you defend, or your system nearest the world you attack (-1: no front) */
+    transient int supplyAt = -1;
     final HashSet<String> surveyed = new HashSet<>();
     /** fog of war: false for saves from before it (and "Reveal whole map" games); then every system is charted */
     boolean fog;
@@ -1439,6 +1526,7 @@ final class Civ {
         h.linked = true;
         c.colonies.add(h);
         c.surveyed.add(key(homeSys, homeBody));
+        c.matStock.put(homeSys, START_MATS.clone());
         c.tutStep = 1;
         return c;
     }
@@ -1568,6 +1656,11 @@ final class Civ {
     }
 
     // ================= lookups =================
+
+    boolean hasColonyIn(int sys) {
+        for (Colony c : colonies) if (c.sys == sys) return true;
+        return false;
+    }
 
     Colony colony(int sys, String body) {
         for (Colony c : colonies) {
@@ -1701,6 +1794,16 @@ final class Civ {
                 boolean a = linked.contains(f.a), b = linked.contains(f.b);
                 if (a != b) {
                     int other = a ? f.b : f.a;
+                    if (hasPort(other)) {
+                        linked.add(other);
+                        grew = true;
+                    }
+                }
+            }
+            for (int[] l : Logistics.freightLinks(this)) { // freighter runs carry goods both ways
+                boolean a = linked.contains(l[0]), b = linked.contains(l[1]);
+                if (a != b) {
+                    int other = a ? l[1] : l[0];
                     if (hasPort(other)) {
                         linked.add(other);
                         grew = true;
@@ -2443,6 +2546,20 @@ final class Civ {
         return (tech[T_AUTOMATION] ? 4 : 3) + (int) mod(E_MINE);
     }
 
+    /** highest level a mine on the home world or its moons reaches: they never run out, so their output is capped and growth means expanding */
+    static final int HOME_MINE_CAP = 3;
+
+    /** highest level this colony's mine can be upgraded to */
+    int maxMine(Colony c) {
+        return c != null && inexhaustible(c.sys, c.body) ? Math.min(maxMine(), HOME_MINE_CAP) : maxMine();
+    }
+
+    /** the home world and its moons never run out (PLAN Step 5k): the tutorial system can't be worked out, and supply can always restart from home */
+    boolean inexhaustible(int sys, String body) {
+        if (sys != homeSys || body == null || homeBody == null) return false;
+        return body.equals(homeBody) || body.startsWith(homeBody + " ");
+    }
+
     // ---- farms ----
     /** Bio worlds grow real crops; any other settlement needs Hydroponics */
     boolean canFarm(Colony c) {
@@ -2513,6 +2630,95 @@ final class Civ {
         return c;
     }
 
+    // ---- key materials: recipes and local stockpiles ----
+    double[] kindMats(int kind) {
+        double[] m = KIND_MATS[kind] == null ? new double[Materials.NKEY] : KIND_MATS[kind].clone();
+        double f = (tech[T_NANOFAB] ? 0.7 : 1.0) * (tech[T_SP_REPLICATE] ? 0.8 : 1.0);
+        for (int i = 0; i < m.length; i++) m[i] = Math.round(m[i] * f);
+        return m;
+    }
+
+    double[] payloadMats(int p) {
+        double[] m = PAYLOAD_MATS[p].clone();
+        double f = (tech[T_NANOFAB] ? 0.7 : 1.0) * (tech[T_SP_REPLICATE] ? 0.8 : 1.0);
+        for (int i = 0; i < m.length; i++) m[i] = Math.round(m[i] * f);
+        return m;
+    }
+
+    /** the systems whose stockpiles a build in {@code sys} can draw on: its own, plus the trade network if it's on it */
+    java.util.LinkedHashSet<Integer> supplyNet(int sys) {
+        java.util.LinkedHashSet<Integer> out = new java.util.LinkedHashSet<>();
+        out.add(sys); // its own stockpile first
+        HashSet<Integer> net = linkedSystems();
+        if (net.contains(sys) && !cutOff.contains(sys)) for (int s2 : net) if (!cutOff.contains(s2)) out.add(s2);
+        return out;
+    }
+
+    /** key materials a build in {@code sys} can reach */
+    double[] matsFor(int sys) {
+        double[] t = new double[Materials.NKEY];
+        for (int s2 : supplyNet(sys)) {
+            double[] m = matStock.get(s2);
+            if (m != null) for (int i = 0; i < t.length; i++) t[i] += m[i];
+        }
+        return t;
+    }
+
+    boolean affordMats(int sys, double[] need) {
+        if (!recipesOn || need == null) return true;
+        double[] have = matsFor(sys);
+        for (int i = 0; i < need.length; i++) if (have[i] < need[i] - 1e-9) return false;
+        return true;
+    }
+
+    /** takes a build's key materials: from its own system first, then along the trade network */
+    void payMats(int sys, double[] need) {
+        if (!recipesOn || need == null) return;
+        double[] left = need.clone();
+        for (int s2 : supplyNet(sys)) {
+            double[] m = matStock.get(s2);
+            if (m == null) continue;
+            for (int i = 0; i < left.length; i++) {
+                double take = Math.min(m[i], left[i]);
+                m[i] -= take;
+                left[i] -= take;
+            }
+        }
+    }
+
+    /** what's short for a build in {@code sys}, or null */
+    String missingMats(int sys, double[] need) {
+        if (!recipesOn || need == null) return null;
+        double[] have = matsFor(sys);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < need.length; i++) {
+            if (have[i] < need[i] - 1e-9) {
+                if (sb.length() > 0) sb.append(", ");
+                sb.append(need[i] - have[i] < 1000 ? String.valueOf((long) Math.ceil(need[i] - have[i])) : fmt(need[i] - have[i])).append(' ').append(Materials.KEY_NAMES[i].toLowerCase(Locale.US));
+            }
+        }
+        if (sb.length() == 0) return null;
+        boolean onNet = linkedSystems().contains(sys) && !cutOff.contains(sys);
+        return "Need " + sb + " more " + (onNet ? "in your trade network" : "in this system (it's off your trade network)");
+    }
+
+    static String matsText(double[] need) {
+        if (need == null) return "";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < need.length; i++) {
+            if (need[i] <= 0) continue;
+            if (sb.length() > 0) sb.append("  ");
+            sb.append(need[i] < 1000 ? String.valueOf(Math.round(need[i])) : fmt(need[i])).append(' ').append(Materials.KEY_SHORT[i]);
+        }
+        return sb.toString();
+    }
+
+    /** both kinds of cost, for a menu line */
+    static String fullCostText(double[] cost, double extraFuel, double[] mats) {
+        String a = costText(cost, extraFuel), b = recipesOn ? matsText(mats) : "";
+        return b.isEmpty() ? a : a.isEmpty() ? b : a + "  ·  " + b;
+    }
+
     double settlers() {
         return tech[T_CRYO] ? 60 : 20;
     }
@@ -2531,6 +2737,56 @@ final class Civ {
     /** Advance the economy by dt days. {@code dep} supplies deposit richness per colony. */
     interface Deposits {
         double[] of(Colony c);
+
+        /** workable reserves of the world in structurals, volatiles, exotics (resource units), or null if unknown */
+        default double[] reserves(Colony c) {
+            return null;
+        }
+
+        /** what the world is made of, for the key materials its mines bring up (null: none) */
+        default Materials.Comp comp(Colony c) {
+            return null;
+        }
+    }
+
+    // ---- mining draws down what a world is made of ----
+    /** resource units of each class in one mass unit of that class (one unit is then 2×10¹⁶ t) */
+    static final double RESERVE_PER_MASS = 50000;
+    /** units dug out of each world so far, by Civ.key(sys, body): structurals, volatiles, exotics */
+    final HashMap<String, double[]> mined = new HashMap<>();
+
+    /** share of a class still in the ground: 1 untouched, 0 worked out */
+    double leftOf(int sys, String body, double[] reserves, int k) {
+        if (reserves == null) return 1;
+        double[] m = mined.get(key(sys, body));
+        if (m == null) return 1;
+        if (reserves[k] <= 1e-9) return 0;
+        return Math.max(0, 1 - m[k] / reserves[k]);
+    }
+
+    /** a thinning seam gets harder to work: yield falls with what's left, slowly at first, then to nothing */
+    static double seamFactor(double left) {
+        return left <= 0.01 ? 0 : Math.sqrt(left); // the last scraps aren't worth digging
+    }
+
+    /** takes what a colony mined out of its world's reserves, and says so when a seam runs low or out */
+    void digOut(Colony c, double[] rv, double st, double vo, double ex) {
+        String k = key(c.sys, c.body);
+        double[] m = mined.get(k);
+        if (m == null) mined.put(k, m = new double[3]);
+        double[] add = {st, vo, ex};
+        String[] nm = {"structurals", "volatiles", "exotics"};
+        for (int i = 0; i < 3; i++) {
+            if (add[i] <= 0 || rv[i] <= 1e-9) continue;
+            double before = 1 - m[i] / rv[i];
+            m[i] = Math.min(rv[i], m[i] + add[i]);
+            double after = 1 - m[i] / rv[i];
+            if (before > 0.25 && after <= 0.25 && surveyed.add("seamlow:" + k + ":" + i)) {
+                events.add(String.format(Locale.US, "The %s seams of %s are three-quarters worked out · yields are falling", nm[i], c.body));
+            } else if (before > 0.01 && after <= 0.01 && surveyed.add("seamout:" + k + ":" + i)) {
+                events.add(String.format(Locale.US, "%s has no %s left to mine", c.body, nm[i]));
+            }
+        }
     }
 
     /** unique-system lookups, provided by the view (null in headless sims) */
@@ -2760,6 +3016,11 @@ final class Civ {
                 prod[i] += o;
             }
             w.status = sensors > 0 ? "running · +" + Math.round(SENSOR_BUFF * sensors * 100) + "% from sensors in orbit" : "running";
+            if (w.op == OP_HE3) {
+                double f = he3Factor(w.sys, w.body);
+                if (f > 0) addMat(w.sys, Materials.K_HE3, HE3_SCOOP * m * f * dt);
+                else if (w.sys == homeSys) w.status += " · no helium-3 to stockpile in your home system";
+            }
         }
         if (tech[T_TELESCOPE]) {
             prod[SCI] += 2 * sciMul;
@@ -2785,12 +3046,18 @@ final class Civ {
                 c.net[i] = 0;
             }
             double[] d = dep.of(c);
+            double[] rv = dep.reserves(c);
             if (tg == Galaxy.TG_EDEN || tg == Galaxy.TG_GROVE) {
                 d = d.clone();
                 d[0] += tg == Galaxy.TG_EDEN ? 0.5 : 0.6;
             } else if (tg == Galaxy.TG_STRANGE) {
                 d = d.clone();
                 d[3] = Math.max(d[3], 1.5);
+            }
+            if (rv != null && inexhaustible(c.sys, c.body)) rv = null; // home never runs out
+            if (rv != null) { // worked seams give less
+                d = d.clone();
+                for (int k = 0; k < 3; k++) d[k + 1] *= seamFactor(leftOf(c.sys, c.body, rv, k));
             }
             double[] cp = new double[NRES];
             double[] cu = new double[NRES];
@@ -2856,17 +3123,18 @@ final class Civ {
             }
             if (c.mine > 0) {
                 double eff = idle ? 0 : 1;
+                int ml = Math.min(c.mine, maxMine(c)); // home mines stop at HOME_MINE_CAP
                 double sm = tg == Galaxy.TG_NURSERY ? 2.0 : tg == Galaxy.TG_SWARM ? 1.5 : tg == Galaxy.TG_OREVEIN ? 1.6 : 1.0;
                 double sf = tg == Galaxy.TG_NURSERY || tg == Galaxy.TG_SWARM || tg == Galaxy.TG_GLACIER ? 2.0 : 1.0;
                 if (tg == Galaxy.TG_DIAMOND) {
-                    cp[CR] += 4.0 * c.mine * mineMul * crMul * eff; // gems sell for credits
+                    cp[CR] += 4.0 * ml * mineMul * crMul * eff; // gems sell for credits
                 } else {
-                    cp[METAL] += 1.6 * c.mine * d[1] * metalMul * mineMul * eff * sm;
-                    cp[FUEL] += 1.2 * c.mine * d[2] * fuelMul * mineMul * eff * sf;
+                    cp[METAL] += 1.6 * ml * d[1] * metalMul * mineMul * eff * sm;
+                    cp[FUEL] += 1.2 * ml * d[2] * fuelMul * mineMul * eff * sf;
                 }
-                if (tech[T_EXOTIC] || tg == Galaxy.TG_STRANGE) cp[EXO] += 0.35 * c.mine * d[3] * mineMul * exoMul * eff * (tg == Galaxy.TG_STRANGE ? 2.0 : 1.0);
-                cu[CR] += 0.5 * c.mine * upkeepMul;
-                cu[FOOD] += 0.2 * c.mine;
+                if (tech[T_EXOTIC] || tg == Galaxy.TG_STRANGE) cp[EXO] += 0.35 * ml * d[3] * mineMul * exoMul * eff * (tg == Galaxy.TG_STRANGE ? 2.0 : 1.0);
+                cu[CR] += 0.5 * ml * upkeepMul;
+                cu[FOOD] += 0.2 * ml;
             }
             if (c.port) {
                 cu[CR] += 1.0 * upkeepMul;
@@ -2900,6 +3168,16 @@ final class Civ {
             for (int i = 0; i < NRES; i++) {
                 c.net[i] = cp[i] - cu[i];
             }
+            if (rv != null && (cp[METAL] > 0 || cp[FUEL] > 0 || cp[EXO] > 0)) digOut(c, rv, cp[METAL] * dt, cp[FUEL] * dt, cp[EXO] * dt);
+            if (cp[METAL] > 0 || cp[FUEL] > 0 || cp[EXO] > 0) { // the key materials come up with them, and stay where they're dug
+                Materials.Comp mc = dep.comp(c);
+                if (mc != null) {
+                    double[] ky = Materials.keyYield(mc, new double[]{cp[METAL] * dt, cp[FUEL] * dt, cp[EXO] * dt});
+                    double[] st = matStock.get(c.sys);
+                    if (st == null) matStock.put(c.sys, st = new double[Materials.NKEY]);
+                    for (int i = 0; i < st.length; i++) st[i] += ky[i];
+                }
+            }
             if (c.linked) {
                 for (int i = 0; i < NRES; i++) {
                     prod[i] += cp[i];
@@ -2918,6 +3196,10 @@ final class Civ {
         }
         specialResearch = sage;
         for (Rival r : rivals) if (r.institute && !r.gone) specialResearch += INSTITUTE_RESEARCH;
+        // harvesters skim helium-3 into their system's stockpile from giants beyond the home system
+        if (!idle) for (CraftRec k : crafts) {
+            if (k.orbit && k.kind == K_HARVEST && k.blackout <= 0) addMat(k.sys, Materials.K_HE3, HE3_HARVEST * he3Factor(k.sys, k.host) * dt);
+        }
         // harvesters around giants without a colony still feed the network if their system is linked
         for (CraftRec k : crafts) {
             if (k.orbit && k.kind == K_HARVEST && !idle && k.blackout <= 0 && colony(k.sys, k.host) == null && linked.contains(k.sys)) {
@@ -3136,6 +3418,7 @@ final class Civ {
         if (totalPop() >= 2000) goal(10);
         if (totalPop() >= 5000) goal(11);
         if (homeSetup()) goal(G_HOMESETUP);
+        if (Logistics.supplyLevel(this) >= Logistics.SUP_STEADY) goal(G_SUPPLY);
     }
 
     private void goal(int i) {
@@ -3427,6 +3710,7 @@ final class Civ {
         for (Starship s : transit) {
             sb.append("ship\t").append(s.from).append('\t').append(s.to).append('\t').append(s.eta).append('\t').append(s.total).append('\t').append(esc(s.name)).append('\t').append(esc(s.toName)).append('\t').append(s.kind).append('\t').append(s.crew).append('\t').append(s.hz).append('\t').append(s.job).append('\n');
         }
+        Logistics.save(this, sb);
         for (Freight f : freight) {
             sb.append("freight\t").append(f.a).append('\t').append(f.b).append('\t').append(f.jumps).append('\n');
         }
@@ -3484,6 +3768,15 @@ final class Civ {
         }
         for (Rival r : rivals) if (r.grievBlock > 0 || r.blockNews || r.passage || r.passUntil > 0 || r.soldPass > 0 || r.blockDays > 0)
             sb.append(String.format(java.util.Locale.US, "rblock\t%d\t%.3f\t%d\t%d\t%.3f\t%.3f\t%.3f\n", r.id, r.grievBlock, r.blockNews ? 1 : 0, r.passage ? 1 : 0, r.passUntil, r.soldPass, r.blockDays));
+        for (java.util.Map.Entry<Integer, double[]> e : matStock.entrySet()) {
+            sb.append("mstock\t").append(e.getKey());
+            for (double x : e.getValue()) sb.append('\t').append(x);
+            sb.append('\n');
+        }
+        for (java.util.Map.Entry<String, double[]> e : mined.entrySet()) {
+            double[] m = e.getValue();
+            sb.append("mined\t").append(esc(e.getKey())).append('\t').append(m[0]).append('\t').append(m[1]).append('\t').append(m[2]).append('\n');
+        }
         for (String s : surveyed) {
             sb.append("surv\t").append(esc(s)).append('\n');
         }
@@ -3671,6 +3964,12 @@ final class Civ {
                         c.transit.add(k);
                         break;
                     }
+                    case "dock":
+                    case "vessel":
+                    case "vseq":
+                    case "supply":
+                        Logistics.load(c, f);
+                        break;
                     case "freight": {
                         Freight k = new Freight();
                         k.a = Integer.parseInt(f[1]);
@@ -3808,6 +4107,15 @@ final class Civ {
                     }
                     case "surv":
                         c.surveyed.add(f[1]);
+                        break;
+                    case "mstock": {
+                        double[] m = new double[Materials.NKEY];
+                        for (int i = 0; i < m.length && i + 2 < f.length; i++) m[i] = Double.parseDouble(f[i + 2]);
+                        c.matStock.put(Integer.parseInt(f[1]), m);
+                        break;
+                    }
+                    case "mined":
+                        c.mined.put(f[1], new double[]{Double.parseDouble(f[2]), Double.parseDouble(f[3]), Double.parseDouble(f[4])});
                         break;
                     case "rivals":
                         c.rivalsPlaced = "1".equals(f[1]);

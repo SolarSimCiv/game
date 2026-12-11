@@ -1,9 +1,9 @@
 package net.notaglitch.SolarSim;
 import java.util.*;
 public class SisterRunner { static void run(SisterTest p) throws Exception {
-  CivView.flaresOn=false; CivView.tradersOn=false;
+  CivView.flaresOn=false; CivView.tradersOn=false; CivView.sistersOn=true; // BaseTest turns sisters off and leaves them off
   SimView v = p.v; v.cSeed=7919*4; v.cDirty=true; p.tap(519); p.frames(5); p.tap(CivView.C_TUT_SKIP); v.selected=null; p.frames(1);
-  int[] cases=new int[3]; int[] tagCount=new int[20]; int unstable=0; int N=Integer.getInteger("sisN", 24);
+  int[] cases=new int[3]; int[] tagCount=new int[20]; int unstable=0, moonLost=0; int N=Integer.getInteger("sisN", 24);
   for (int k=0; k<N; k++) {
     int seed = k==0 ? 7919*4 : 1000+k*7717;
     if (k>0) { v.openCreate(); v.cSeed=seed; v.cDirty=true; v.createGalaxy(); p.frames(3); if (v.civ.tutStep>=0) p.tap(CivView.C_TUT_SKIP); v.selected=null; }
@@ -19,12 +19,22 @@ public class SisterRunner { static void run(SisterTest p) throws Exception {
     c.computeHill(); LinkedHashMap<String,String> want=new LinkedHashMap<>();
     for (Body b: v.bodies) { if (b.star||b.debris||b.craft!=0) continue; Body h=c.hostOf(b); want.put(b.name,h==null?"-":h.name); }
     double t0=v.simTime; v.civ=null; c.civ=null; v.speedIdx=10; v.paused=false; v.galaxyOpen=false;
-    for (int f=0; f<800; f++) v.draw(new android.graphics.Canvas(p.b));
+    // follow the homeworld's moons: when one dies, say what was next to it (the diagnosis for a failure)
+    Body hb=null; java.util.ArrayList<Body> hm=new java.util.ArrayList<>(); for (Body b: v.bodies) if (b.name.equals(civ.homeBody)) hb=b;
+    for (Body b: v.bodies) if (b.name.startsWith(civ.homeBody+" ") && b.alive) hm.add(b);
+    String[] near=new String[hm.size()]; boolean[] gone=new boolean[hm.size()];
+    if (hb!=null) { double rd=1e30, ra=0; int nr=0; for (Body o: v.bodies) if (o.alive && o.debris && "Asteroid".equals(o.name)) { nr++; double od=Math.hypot(o.x-hb.x,o.y-hb.y); if (od<rd) { rd=od; ra=Math.hypot(o.x,o.y);} }
+      p.log(String.format("SIS   rocks=%d nearest to home %.1f (its orbit %.0f) home orbit %.0f extras=%s", nr, rd, ra, Math.hypot(hb.x,hb.y), home.extras)); }
+    for (int f=0; f<800; f++) { v.draw(new android.graphics.Canvas(p.b));
+      for (int i=0;i<hm.size();i++) { Body m=hm.get(i); if (gone[i]) continue; if (!m.alive) { gone[i]=true; p.log("SIS   "+m.name+" died at frame "+f+": "+near[i]); continue; }
+        if (hb==null) continue; Body nb=null; double nd=1e30; for (Body o: v.bodies) { if (o==m||o==hb||!o.alive) continue; double od=Math.hypot(o.x-m.x,o.y-m.y); if (od<nd){nd=od;nb=o;} }
+        near[i]=String.format("dHome=%.2f (homeR %.2f) m=%.4g r=%.2f nearest %s (m=%.3g debris=%b) at %.2f", Math.hypot(m.x-hb.x,m.y-hb.y), hb.r, m.m, m.r, nb==null?"-":nb.name, nb==null?0:nb.m, nb!=null&&nb.debris, nd); } }
     v.civ=civ; c.civ=civ; v.speedIdx=3; c.computeHill();
     StringBuilder bad=new StringBuilder();
     for (Body b: v.bodies) { if (b.star||b.debris||b.craft!=0) continue; Body h=c.hostOf(b); String hn=h==null?"-":h.name; String w=want.get(b.name); if (w!=null && !w.equals(hn)) bad.append(b.name).append(":").append(w).append("->").append(hn).append(" "); if (!b.alive) bad.append(b.name).append(" DEAD "); }
     HashSet<String> alive=new HashSet<>(); for (Body b: v.bodies) if (b.alive) alive.add(b.name); for (String nm: want.keySet()) if (!alive.contains(nm)) bad.append(nm).append(" LOST ");
     if (bad.length()>0) unstable++;
+    if (bad.indexOf(civ.homeBody+" I LOST")>=0 || bad.indexOf(civ.homeBody+" II LOST")>=0 || bad.indexOf(civ.homeBody+" I:")>=0 || bad.indexOf(civ.homeBody+" II:")>=0) moonLost++;
     p.log("SIS moons "+k+" home="+hp.moons.size()); p.log(String.format("SIS %2d %-12s %-14s sister %s t%d %s a/home=%.2f %s | %s| %.0f days: %s", k, home.name, Galaxy.KIND_NAMES[home.kind], sis.name, sis.type, Galaxy.TAG_NAMES[sis.tag], sis.a/hp.a, orig, pls, (v.simTime-t0)/SimView.DAY, bad.length()==0?"stable":bad.toString()));
     if (k==0) { Body sb=c.find(sis.name); v.selected=sb; p.frames(2); p.shot("90_sister_panel"); v.selected=null;
       String blk=c.dropBlock(sb, Civ.P_SETTLE); p.log("SIS settle block on sister: "+blk);
@@ -44,5 +54,7 @@ public class SisterRunner { static void run(SisterTest p) throws Exception {
     }
   }
   p.log("SIS cases: tagged existing="+cases[0]+" converted rocky="+cases[1]+" new planet="+cases[2]+"; unstable systems="+unstable);
+  p.log("SIS home moons lost or stripped in "+moonLost+" of "+N+" systems");
+  if (moonLost>0) throw new AssertionError("homeworld moons unstable in "+moonLost+" of "+N+" systems");
   StringBuilder tc=new StringBuilder(); for (int t: Galaxy.SISTER_TAGS) tc.append(Galaxy.TAG_NAMES[t]).append("=").append(tagCount[t]).append(" "); p.log("SIS tags: "+tc);
 }}

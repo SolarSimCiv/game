@@ -11,15 +11,32 @@ public class MainActivity extends Activity implements SimView.Host {
     private SimView sim;
 
     @Override // android.app.Activity
-    protected void onCreate(Bundle bundle) {
+    protected void onCreate(final Bundle bundle) {
         super.onCreate(bundle);
-        if (bundle == null) TitleGalaxy.reroll(); // a new galaxy behind the menu each launch
+        CrashReport.install(getApplicationContext()); // before any game code: a crash is kept and shown on the next launch
         getWindow().addFlags(128);
+        String crash = CrashReport.pending(this);
+        if (crash != null) {
+            CrashReport.show(this, crash, new Runnable() {
+                public void run() {
+                    startGame(bundle);
+                }
+            });
+            return;
+        }
+        startGame(bundle);
+    }
+
+    private void startGame(Bundle bundle) {
+        if (bundle == null) TitleGalaxy.reroll(); // a new galaxy behind the menu each launch
         this.sim = new SimView(this);
         this.sim.setHost(this);
         setContentView(this.sim);
+        if (this.started) this.sim.setRunning(true); // started from the crash screen: onResume has already run
         hideBars();
     }
+
+    private boolean started;
 
     /* JADX INFO: Access modifiers changed from: private */
     public void hideBars() {
@@ -44,18 +61,20 @@ public class MainActivity extends Activity implements SimView.Host {
     @Override // android.app.Activity
     protected void onPause() {
         super.onPause();
-        this.sim.setRunning(false);
+        this.started = false;
+        if (this.sim != null) this.sim.setRunning(false);
     }
 
     @Override // android.app.Activity
     protected void onResume() {
         super.onResume();
-        this.sim.setRunning(true);
+        this.started = true;
+        if (this.sim != null) this.sim.setRunning(true);
     }
 
     @Override // android.app.Activity
     public void onBackPressed() {
-        if (!this.sim.onBack()) {
+        if (this.sim == null || !this.sim.onBack()) {
             super.onBackPressed();
         }
     }
@@ -114,13 +133,13 @@ public class MainActivity extends Activity implements SimView.Host {
 
     @Override // android.app.Activity: PC keyboard
     public boolean onKeyDown(int code, android.view.KeyEvent e) {
-        if (this.sim.pc.key(code, e, true)) return true;
+        if (this.sim != null && this.sim.pc.key(code, e, true)) return true;
         return super.onKeyDown(code, e);
     }
 
     @Override // android.app.Activity
     public boolean onKeyUp(int code, android.view.KeyEvent e) {
-        if (this.sim.pc.key(code, e, false)) return true;
+        if (this.sim != null && this.sim.pc.key(code, e, false)) return true;
         return super.onKeyUp(code, e);
     }
 

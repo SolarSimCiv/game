@@ -98,6 +98,7 @@ sourceSets {
                 )
             )
             exclude("**/MainActivity.java")
+            exclude("**/CrashReport.java") // Android-only crash screen, used only by MainActivity
         }
         resources {
             srcDir("src/main/resources")

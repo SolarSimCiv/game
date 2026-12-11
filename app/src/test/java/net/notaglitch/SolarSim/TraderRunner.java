@@ -9,6 +9,24 @@ public class TraderRunner { static Civ.Trader T0; static Civ.Trader tt0(){ retur
   c.tickTraders(0.01);
   p.log("TR traders="+civ.traders.size()+" systems="+v.galaxy.systems.size());
   for (Civ.Trader t: civ.traders) p.log("TR  "+t.name+" / "+t.captain+" at "+v.galaxy.systems.get(t.sys).name+" cargo="+Civ.RES_NAMES[t.seenRes[0]]);
+  // every merchant starts on the lanes joined to home: one placed on a hazard star (off the lanes) could never get out
+  { boolean[] reach=c.laneReach(v.galaxy); int hz=0; for (Galaxy.StarSys st: v.galaxy.systems) if (v.galaxy.neighbors[st.index]==null || v.galaxy.neighbors[st.index].length==0) hz++;
+    for (Civ.Trader t: civ.traders) if (!reach[t.sys] || v.galaxy.neighbors[t.sys].length==0) throw new AssertionError("merchant "+t.name+" starts off the lanes at "+v.galaxy.systems.get(t.sys).name);
+    p.log("TR all "+civ.traders.size()+" merchants start on the lanes ("+hz+" stars off them)");
+    // a merchant stranded on a star off the lanes (an older save) finds its way back
+    int off=-1; for (int i=0;i<v.galaxy.systems.size();i++) if (v.galaxy.neighbors[i]==null || v.galaxy.neighbors[i].length==0) { off=i; break; }
+    if (off<0) throw new AssertionError("expected a hazard star off the lanes in this galaxy");
+    Civ.Trader s0=civ.traders.get(0); int keepSys=s0.sys; double keepDwell=s0.dwell; s0.sys=off; s0.dwell=50; c.tickTraders(0.01);
+    if (s0.sys==off || !reach[s0.sys]) throw new AssertionError("stranded merchant stayed off the lanes");
+    p.log("TR stranded merchant moved back to "+v.galaxy.systems.get(s0.sys).name); s0.sys=keepSys; s0.dwell=keepDwell;
+    // no merchant for 300 days: they all make for your worlds, so one lands within a few months
+    double keepDay=civ.day; civ.day=400; c.lastLanding=-1e9; int got=-1;
+    for (Civ.Trader t: civ.traders) { t.sys=c.laneStar(v.galaxy, true); t.offer=0; t.dwell=0; }
+    for (int d=0; d<400 && got<0; d++) { c.tickTraders(1); civ.day+=1; for (Civ.Trader t: civ.traders) if (t.offer==1) got=d; }
+    p.log("TR overdue: a merchant landed after "+got+" days");
+    if (got<0) throw new AssertionError("no merchant reached you in 400 days after a long drought");
+    for (Civ.Trader t: civ.traders) { if (t.offer==1) { t.offer=3; t.dwell=1; } }
+    c.lastLanding=-1e9; civ.day=keepDay; c.flights.clear(); civ.events.clear(); v.toastText.clear(); }
   // frequency: 1080 days of galaxy movement (offers only count after day 25)
   civ.day=100; int offers=0, arrivals=0; HashMap<String,Integer> per=new HashMap<>();
   Civ.Colony home=null; for (Civ.Colony k: civ.colonies) if (k.sys==civ.homeSys) home=k;

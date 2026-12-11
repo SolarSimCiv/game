@@ -26,6 +26,7 @@ public class TutSyncTest {
   void tap(SimView v, int id) { frames(1); SimView.Btn x = find(v,id); if (x==null) throw new RuntimeException("no button "+id); ev(v,0,x.r.centerX(),x.r.centerY()); ev(v,1,x.r.centerX(),x.r.centerY()); frames(1); }
   void log(String s){ System.out.println("PLAY: "+s); }
   @Test public void play() throws Exception {
+    TestDefaults.reset();
     CivView.flaresOn=false; CivView.tradersOn=false;
     va=make(); vb=make(); ba=Bitmap.createBitmap(1080,2340,Bitmap.Config.ARGB_8888); bb=Bitmap.createBitmap(1080,2340,Bitmap.Config.ARGB_8888);
     frames(3);

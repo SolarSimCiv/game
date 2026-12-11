@@ -530,7 +530,7 @@ final class War {
         civ.warWeary = Math.min(1, civ.warWeary + wear * CB_WEARY[r.warReason] * Doctrine.weariness(civ));
         r.weary = Math.min(1, r.weary + wear);
         if (r.frontSys >= 0 && (rc != null || col != null)) {
-            double yours = yourStrength(civ), theirs = theirStrength(r);
+            double yours = yourStrength(civ) * Logistics.supplyMul(civ, r), theirs = theirStrength(r); // a supplied front fights harder
             double A, D;
             if (r.warAgg) {
                 A = yours;
@@ -705,6 +705,7 @@ final class War {
     static String status(Civ civ, Civ.Rival r) {
         if (!r.war) return "";
         String front = r.frontSys < 0 ? "no front" : (r.frontMine ? "defending " : "attacking ") + r.frontBody;
-        return String.format(java.util.Locale.US, "%s · siege %.0f%% · your fleet %.1f vs theirs %.1f", front, r.siege * 100, yourStrength(civ), theirStrength(r));
+        String sup = r == atWar(civ) && civ.supplyAt >= 0 ? " · supply " + Logistics.SUPPLY_NAME[Logistics.supplyLevel(civ)] : "";
+        return String.format(java.util.Locale.US, "%s · siege %.0f%% · your fleet %.1f vs theirs %.1f%s", front, r.siege * 100, yourStrength(civ), theirStrength(r), sup);
     }
 }

@@ -22,6 +22,7 @@ public class TerrTest {
   void log(String s){ System.out.println("PLAY: "+s); }
   String res(){ Civ c=v.civ; StringBuilder sb=new StringBuilder(); for(int i=0;i<Civ.NRES;i++) sb.append(Civ.RES_SHORT[i]).append('=').append(Civ.fmt(c.res[i])).append('(').append(Civ.fmtRate(c.rate[i])).append(") "); return sb.toString(); }
   @Test public void play() throws Exception {
+    TestDefaults.reset();
     CivView.flaresOn=false; CivView.tradersOn=false;
     MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
     v = (SimView) ((android.view.ViewGroup)a.findViewById(android.R.id.content)).getChildAt(0);
