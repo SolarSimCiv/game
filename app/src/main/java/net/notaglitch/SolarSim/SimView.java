@@ -206,10 +206,14 @@ public class SimView extends View {
     static final int U_C_MAP_PREV = 580, U_C_MAP_NEXT = 581;
     static final int U_C_SPEC_PREV = 582, U_C_SPEC_NEXT = 583;
     static final int U_T_LEAVE_COOP = 587;
+    static final int U_T_ACHIEVEMENTS = 576, U_T_LEADERBOARDS = 577;
     /** the species of a new civilisation (Civ.SP_*) */
     int cSpecies = Civ.SP_TERRESTRIAL;
     /** create screen: a civilisation galaxy with no fog of war */
     boolean cReveal;
+
+    /** hosting: friends may join straight from your platform status (Discord, Meta Horizon) instead of being invited */
+    boolean coopOpenJoin;
 
     boolean hasLiveCoop() {
         return this.coop != null && (this.coop.host() || this.coop.started) && this.galaxy != null && this.currentSystem != null;
@@ -2928,8 +2932,26 @@ public class SimView extends View {
                 && (this.currentSystem.kind == 7 || this.currentSystem.kind == 8);
     }
 
+    // ---- frame pipeline: tickSimulation() -> renderWorld2D() -> renderHud2D(). The XR host calls tickSimulation() on its own
+    //      fixed-rate thread and renders the world in 3D instead, so nothing in the tick may depend on a Canvas ----
+    /** what the last tick prepared: a full-screen menu, the galaxy map, or a star system */
+    static final int FRAME_SYSTEM = 0, FRAME_SCREEN = 1, FRAME_GALAXY = 2;
+    int frameKind = FRAME_SYSTEM;
+    /** platform achievements, leaderboards and co-op presence (Play Games, Meta Horizon, Discord...): a no-op by default */
+    final PlatformHooks platformHooks = new PlatformHooks(this);
+
     @Override // android.view.View
     protected void onDraw(Canvas canvas) {
+        tickSimulation();
+        renderWorld2D(canvas);
+        renderHud2D(canvas);
+        if (this.running) {
+            postInvalidateOnAnimation();
+        }
+    }
+
+    /** one frame of game state: co-op, music, physics, civilization, events and the camera. Draws nothing. Returns frameKind */
+    int tickSimulation() {
         this.frame++;
         if (this.coop != null) this.coop.poll();
         if (this.running) {
@@ -2940,6 +2962,7 @@ public class SimView extends View {
                 guideScan();
             }
         }
+        platformHooks.tick();
         if (this.screen != 0) {
             if (hasLiveCoop()) {
                 advance();
@@ -2951,12 +2974,7 @@ public class SimView extends View {
                     this.selected = null;
                 }
             }
-            drawScreen(canvas);
-            if (this.running) {
-                postInvalidateOnAnimation();
-                return;
-            }
-            return;
+            return this.frameKind = FRAME_SCREEN;
         }
         if (this.galaxyOpen) {
             if (this.aimBody != null && !this.aimBody.alive) {
@@ -2967,12 +2985,7 @@ public class SimView extends View {
                 this.selected = null;
             }
             announceEvents();
-            drawGalaxy(canvas);
-            if (this.running) {
-                postInvalidateOnAnimation();
-                return;
-            }
-            return;
+            return this.frameKind = FRAME_GALAXY;
         }
         if (this.aimBody != null && !this.aimBody.alive) {
             cancelAim();
@@ -3019,6 +3032,16 @@ public class SimView extends View {
         if (this.spawnAim && placing()) {
             updatePlacement(false);
         }
+        return this.frameKind = FRAME_SYSTEM;
+    }
+
+    /** the world under the HUD: the star system, or the whole galaxy map (which draws its own overlays) */
+    void renderWorld2D(Canvas canvas) {
+        if (this.frameKind == FRAME_SCREEN) return;
+        if (this.frameKind == FRAME_GALAXY) {
+            drawGalaxy(canvas);
+            return;
+        }
         canvas.drawColor(-16579573);
         drawBackground(canvas);
         if (civActive()) civView.drawNebulaTint(canvas); // inside a nebula: its glow behind everything
@@ -3051,13 +3074,19 @@ public class SimView extends View {
             canvas.drawRect(0.0f, 0.0f, getWidth(), getHeight(), this.paint);
             this.paint.setShader(null);
         }
+    }
+
+    /** menus, panels and cards: what the XR host shows on its flat HUD panel */
+    void renderHud2D(Canvas canvas) {
+        if (this.frameKind == FRAME_SCREEN) {
+            drawScreen(canvas);
+            return;
+        }
+        if (this.frameKind == FRAME_GALAXY) return; // drawGalaxy() already drew the map's own panels
         if (civActive() && !this.menuOpen) {
             civView.drawUi(canvas);
         } else {
             drawUi(canvas);
-        }
-        if (this.running) {
-            postInvalidateOnAnimation();
         }
     }
 
@@ -3540,6 +3569,41 @@ public class SimView extends View {
             }
             drawPlacement(canvas);
         }
+    }
+
+    // ---- world-space input, for 3D pointers (an XR controller or hand ray hitting the ecliptic plane) ----
+    /** true while a world-point event is being handled: the HUD's buttons are skipped */
+    boolean worldInput;
+    long worldDownTime;
+
+    /** can a world point be acted on now? (a star system is open, no menu or full-screen card on top) */
+    boolean acceptsWorldInput() {
+        return this.screen == 0 && !this.galaxyOpen && !this.menuOpen;
+    }
+
+    /**
+     * A pointer at world point (worldX, worldY) on the ecliptic: action is MotionEvent.ACTION_DOWN, ACTION_MOVE, ACTION_UP
+     * or ACTION_CANCEL. It drives the same gestures as a finger on the flat screen (aim and launch, burns, sandbox tools,
+     * selection), but never the HUD. Returns false when the world can't take input right now.
+     */
+    boolean updateAimWorldPoint(double worldX, double worldY, int action) {
+        if (!acceptsWorldInput()) return false;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (action == MotionEvent.ACTION_DOWN) this.worldDownTime = now;
+        MotionEvent e = MotionEvent.obtain(this.worldDownTime, now, action, wx(worldX), wy(worldY), 0);
+        this.worldInput = true;
+        try {
+            return onTouchEvent(e);
+        } finally {
+            this.worldInput = false;
+            e.recycle();
+        }
+    }
+
+    /** a click on the world at (worldX, worldY): selects the body there (or uses the current tool on it) */
+    boolean selectWorldPoint(double worldX, double worldY) {
+        if (!updateAimWorldPoint(worldX, worldY, MotionEvent.ACTION_DOWN)) return false;
+        return updateAimWorldPoint(worldX, worldY, MotionEvent.ACTION_UP);
     }
 
     Body bodyAt(float f, float f2) {
@@ -4476,6 +4540,7 @@ public class SimView extends View {
     }
 
     Btn hitUi(float f, float f2) {
+        if (this.worldInput) return null; // a 3D pointer on the world never lands on the flat HUD's buttons
         for (int i = this.uiN - 1; i >= 0; i--) {
             Btn btn = this.ui.get(i);
             if (btn.r.contains(f, f2)) {
@@ -8547,7 +8612,8 @@ public class SimView extends View {
         float big = 64.0f * this.dp, row = 54.0f * this.dp, gap = f5;
         boolean liveCoop = hasLiveCoop();
         boolean has = liveCoop || slotInfo3 != null;
-        float total = big + gap + (has ? row + gap : 0) + 2 * row + gap;
+        boolean awards = platformHooks.services().hasAchievementsUi();
+        float total = big + gap + (has ? row + gap : 0) + 2 * row + gap + (awards ? row + gap : 0);
         float y = z ? (height - total) / 2.0f : height - (30.0f * this.dp) - total;
         float half = (f4 - gap) / 2.0f;
         if (liveCoop) {
@@ -8575,6 +8641,11 @@ public class SimView extends View {
         y += row + gap;
         btn(U_T_OPTIONS, 11, U_CARD_CLOSE, "Options", false, f, y, f + half, y + row).sub = "Sound, display";
         btn(U_T_QUIT, 11, U_GAL_BACK, "Quit", false, f + half + gap, y, f + f4, y + row).sub = "Saves first";
+        if (awards) {
+            y += row + gap;
+            btn(U_T_ACHIEVEMENTS, 11, Icons.FLAG, "Achievements", false, f, y, f + half, y + row).sub = "Goals you've reached";
+            btn(U_T_LEADERBOARDS, 11, Icons.STAR, "Leaderboards", false, f + half + gap, y, f + f4, y + row).sub = "Fastest Ascension, records";
+        }
     }
 
     void buildCreateUi() {
@@ -9067,6 +9138,12 @@ public class SimView extends View {
             case U_T_OPTIONS /* 503 */:
                 this.listScroll = 0.0f;
                 this.screen = 4;
+                break;
+            case U_T_ACHIEVEMENTS:
+                platformHooks.services().showAchievementsUi();
+                break;
+            case U_T_LEADERBOARDS:
+                platformHooks.services().showLeaderboardsUi();
                 break;
             case U_T_QUIT /* 504 */:
                 leaveCoop();

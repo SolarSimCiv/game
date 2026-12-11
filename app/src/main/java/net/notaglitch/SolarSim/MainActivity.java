@@ -17,6 +17,7 @@ public class MainActivity extends Activity implements SimView.Host {
         getWindow().addFlags(128);
         this.sim = new SimView(this);
         this.sim.setHost(this);
+        this.sim.platformHooks.setServices(PlatformServicesFactory.create(this)); // per store flavor: Play Games or none
         setContentView(this.sim);
         hideBars();
     }

@@ -33,8 +33,18 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
+      # two store flavors: "standalone" (no Google services, for GitHub releases and sideloading) and "play" (Play Games)
       - name: Run co-op test and build Android APKs
-        run: ./gradlew :app:testDebugUnitTest --tests net.notaglitch.SolarSim.CoopSyncTest :app:assembleDebug :app:assembleRelease
+        run: ./gradlew :app:testStandaloneDebugUnitTest --tests net.notaglitch.SolarSim.CoopSyncTest :app:assembleStandaloneDebug :app:assembleStandaloneRelease :app:assemblePlayDebug :app:assemblePlayRelease
+
+      - name: Check the standalone APK has no Google Play services
+        shell: bash
+        run: |
+          for apk in app/build/outputs/apk/standalone/*/*.apk; do
+            if unzip -l "$apk" | grep -q "com/google/android/gms\|play-services"; then
+              echo "::error::$apk contains Google Play services"; exit 1
+            fi
+          done
 
       - name: Upload Android test report on failure
         if: failure()
@@ -42,16 +52,18 @@ jobs:
         with:
           name: android-test-reports
           path: |
-            app/build/reports/tests/testDebugUnitTest/
-            app/build/test-results/testDebugUnitTest/
+            app/build/reports/tests/testStandaloneDebugUnitTest/
+            app/build/test-results/testStandaloneDebugUnitTest/
 
       - name: Upload Android APKs
         uses: actions/upload-artifact@v4
         with:
           name: android-apks
           path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/standalone/debug/*.apk
+            app/build/outputs/apk/standalone/release/*.apk
+            app/build/outputs/apk/play/debug/*.apk
+            app/build/outputs/apk/play/release/*.apk
 
       - name: Attach Android APKs to tag release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -59,6 +71,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/
-          cp app/build/outputs/apk/release/*.apk dist/
+          cp app/build/outputs/apk/standalone/debug/*.apk dist/
+          cp app/build/outputs/apk/standalone/release/*.apk dist/
+          cp app/build/outputs/apk/play/release/*.apk dist/
           gh release upload "${GITHUB_REF_NAME}" dist/* --clobber || (gh release create "${GITHUB_REF_NAME}" dist/* --title "${GITHUB_REF_NAME}" --generate-notes || gh release upload "${GITHUB_REF_NAME}" dist/* --clobber)

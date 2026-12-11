@@ -31,6 +31,20 @@ android {
         versionName = "8.7"
     }
 
+    // store builds: "play" has Google Play Games (achievements, leaderboards), "standalone" has no Google services at
+    // all (GitHub releases, sideloading, de-Googled phones, fast CI)
+    flavorDimensions += "store"
+    productFlavors {
+        create("play") {
+            dimension = "store"
+            minSdk = 24 // Play Games Services v2 needs Android 7.0; standalone keeps minSdk 21
+        }
+        create("standalone") {
+            dimension = "store"
+            isDefault = true
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -80,6 +94,7 @@ android {
 }
 
 dependencies {
+    "playImplementation"(libs.play.games.v2)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
 }
