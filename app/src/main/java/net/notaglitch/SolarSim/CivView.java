@@ -10422,13 +10422,7 @@ final class CivView {
             SimView.Btn b = v.btn(C_CANCEL, 2, 25, "Cancel burn · drag back to aim", false, x0, y + 4 * dp, fx - g / 2, y + rowH - 4 * dp);
             v.btn(C_FREE, 2, Icons.ROCKET, freeNow() ? "Free aim" : "Assist on", !freeNow(), fx + g / 2, y + 4 * dp, x1, y + rowH - 4 * dp);
         } else {
-            int next = -1;
-            for (int i = 0; i < Civ.GOALS.length; i++) {
-                if (!civ.goals[i]) {
-                    next = i;
-                    break;
-                }
-            }
+            int next = civ.nextGoal();
             String hint = next < 0 ? "All goals complete. Keep growing your civilisation!" : "Goal: " + Civ.GOALS[next] + ". " + Civ.GOAL_HINTS[next];
             v.btn(C_GOALS, 6, Icons.FLAG, hint, false, x0, y, x1, y + rowH);
         }
@@ -10498,13 +10492,7 @@ final class CivView {
             v.btn(C_FREE, 2, Icons.ROCKET, freeNow() ? "Free aim" : "Assist on", !freeNow(), fx + g / 2, y + 3 * dp, x1, y + rowH - 3 * dp);
             y += rowH + g;
         } else {
-            int next = -1;
-            for (int i = 0; i < Civ.GOALS.length; i++) {
-                if (!civ.goals[i]) {
-                    next = i;
-                    break;
-                }
-            }
+            int next = civ.nextGoal();
             String hint = next < 0 ? "All goals complete. Keep growing!" : "Goal: " + Civ.GOALS[next] + ". " + Civ.GOAL_HINTS[next];
             v.btn(C_GOALS, 6, Icons.FLAG, hint, false, x0, y, x1, y + rowH);
             y += rowH + g;
@@ -12402,6 +12390,8 @@ final class CivView {
         text("Ships in flight " + fly + " of " + cap + " · raise a dockyard's level to send more. Ships burn fuel on every run" + (civ.shipFuelUsed > 0 ? " · this session: " + Civ.fmt(civ.shipFuelUsed) + " fuel burnt, " + Civ.fmt(civ.shipIncome) + " cr earned" + (civ.shipFuelHauled > 0 ? ", " + Civ.fmt(civ.shipFuelHauled) + " fuel hauled" : "")
                 + (civ.shipOreHauled > 0 ? ", " + Civ.fmt(civ.shipOreHauled) + " ore mined (" + Civ.fmt(civ.shipTiHauled) + " titanium, " + String.format(Locale.US, "%.1f", civ.shipRareHauled) + " rare metals)" : "")
                 + (civ.shipsLost > 0 ? ", " + civ.shipsLost + (civ.shipsLost == 1 ? " ship" : " ships") + " lost to raiders" : "") + (civ.shipsDented > 0 ? ", " + civ.shipsDented + " struck by rocks" : "") : ""), 11, 0xAAFFFFFF, false);
+        String sup = Logistics.supplyText(civ, v.galaxy);
+        if (sup != null) text(sup, 11.5f, Logistics.supplyLevel(civ) == Logistics.SUP_THIN ? 0xFFFFB060 : GREEN, false);
         for (int i = 0; i < civ.docks.size() && i < 200 / Logistics.NV; i++) {
             Logistics.Dock d = civ.docks.get(i);
             RectF r = rowCard(104 * dp, 0x1866C8FF);

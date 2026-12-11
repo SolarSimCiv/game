@@ -937,7 +937,8 @@ final class Civ {
             "Complete the Ascension Gate",
             "Reach a population of 2 billion",
             "Reach a population of 5 billion",
-            "Set up your home system"};
+            "Set up your home system",
+            "Keep a war front steadily supplied"};
     static final String[] GOAL_HINTS = {
             "Open Launch, drag back from your homeworld and release when the path turns green",
             "Tap your station, then Drop. Moons and rocky planets are rich in structurals",
@@ -951,8 +952,18 @@ final class Civ {
             "Master all five branches up to the Ascendant Age, research the Gate (60k science), launch it around a star and feed it 2,500 exotics",
             "Settle more worlds and raise their caps. Two good worlds with Arcologies get you there",
             "Ring habitats, terraforming and colonies in other systems",
-            "Station in orbit, homeworld Farm at level 3, plus one of each on your homeworld's moons: a mining rig and a telescope base. Unlocks the Transfer Autopilot"};
+            "Station in orbit, homeworld Farm at level 3, plus one of each on your homeworld's moons: a mining rig and a telescope base. Unlocks the Transfer Autopilot",
+            "Only in a war: send convoys (3 or more ships on one route) to the front, or to your world nearest it, at least twice in 60 days. Steady supply strengthens your side of the siege"};
     static final int G_HOMESETUP = 12;
+    /** a wartime goal: it is never offered as the next goal in peace */
+    static final int G_SUPPLY = 13;
+
+    /** the goal to suggest next, or -1 (the wartime supply goal only while you are at war) */
+    int nextGoal() {
+        boolean war = War.atWar(this) != null;
+        for (int i = 0; i < GOALS.length; i++) if (!goals[i] && (i != G_SUPPLY || war)) return i;
+        return -1;
+    }
     static final int HOME_FARM = 3;
 
     // ---- space ages ----
@@ -1338,6 +1349,10 @@ final class Civ {
     /** this session's fleet ledger (not saved): credits earned, fuel burnt and fuel hauled home */
     double shipIncome, shipFuelUsed, shipFuelHauled, shipOreHauled, shipTiHauled, shipRareHauled;
     int shipsLost, shipsDented;
+    /** convoys that reached a war front (L5): {day, convoy id, system}, the last {@link Logistics#SUPPLY_WINDOW} days */
+    final ArrayList<double[]> supply = new ArrayList<>();
+    /** where convoys count as supply now: the front world you defend, or your system nearest the world you attack (-1: no front) */
+    transient int supplyAt = -1;
     final HashSet<String> surveyed = new HashSet<>();
     /** fog of war: false for saves from before it (and "Reveal whole map" games); then every system is charted */
     boolean fog;
@@ -3403,6 +3418,7 @@ final class Civ {
         if (totalPop() >= 2000) goal(10);
         if (totalPop() >= 5000) goal(11);
         if (homeSetup()) goal(G_HOMESETUP);
+        if (Logistics.supplyLevel(this) >= Logistics.SUP_STEADY) goal(G_SUPPLY);
     }
 
     private void goal(int i) {
@@ -3951,6 +3967,7 @@ final class Civ {
                     case "dock":
                     case "vessel":
                     case "vseq":
+                    case "supply":
                         Logistics.load(c, f);
                         break;
                     case "freight": {

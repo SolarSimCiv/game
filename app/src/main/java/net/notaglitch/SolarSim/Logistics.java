@@ -12,6 +12,9 @@ import java.util.ArrayList;
  * gravity well (more on a heavier world). An orbital dockyard needs a station overhead and titanium, and its ships
  * leave for almost nothing. Ships burn fuel on every trip, scaled by their hull and the jumps flown: unlike an
  * orbiter, which pays once at launch, a working fleet is a steady fuel bill.
+ *
+ * Phase L5: in a war, convoys that reach the front at a steady rhythm keep it supplied (thin, steady, overflowing),
+ * and a supplied front fights harder in the siege, whether you attack or defend.
  */
 final class Logistics {
     private Logistics() {
@@ -265,6 +268,7 @@ final class Logistics {
             Dock d = it.next();
             if (civ.colony(d.sys, d.body) == null) it.remove();
         }
+        supplyDay(civ, g);
         if (civ.vessels.isEmpty()) return;
         int cap = capacity(civ), flying = inFlight(civ);
         java.util.Set<Integer> linked = null;
@@ -329,6 +333,7 @@ final class Logistics {
                         flying--;
                         continue;
                     }
+                    delivered(civ, g, s);
                     if (s.kind == V_MINER) { // at the belt: work it, then fly home
                         double rich = g != null && s.to < g.systems.size() ? Galaxy.beltRich(g.systems.get(s.to)) : 0;
                         s.cargo = rich * MINE_DAYS;
@@ -520,6 +525,91 @@ final class Logistics {
         return s.wait != null ? s.wait : "Ready to leave for " + to;
     }
 
+    // ---------------------------------------------------------------- supply to a war front (L5)
+    /** convoys count as supply for this many days; with none in the last {@link #SUPPLY_STALE} days the front runs thin */
+    static final double SUPPLY_WINDOW = 60, SUPPLY_STALE = 30;
+    static final int SUP_THIN = 0, SUP_STEADY = 1, SUP_FLOOD = 2;
+    /** convoys within the window for steady and for overflowing supply */
+    static final int STEADY_CONVOYS = 2, FLOOD_CONVOYS = 5;
+    static final String[] SUPPLY_NAME = {"thin", "steady", "overflowing"};
+    /** your side's strength at the front, by supply */
+    static final double[] SUPPLY_MUL = {1, 1.2, 1.35};
+
+    /** where convoys supply the front: the world you defend, or your settled system nearest the world you attack (-1: none) */
+    static int supplyTarget(Civ civ, Galaxy g) {
+        Civ.Rival r = War.atWar(civ);
+        if (r == null || r.frontSys < 0) return -1;
+        if (r.frontMine) return r.frontSys;
+        if (g == null) return -1;
+        int best = -1, bestJ = Integer.MAX_VALUE;
+        java.util.HashSet<Integer> done = new java.util.HashSet<>();
+        for (Civ.Colony c : civ.colonies) {
+            if (!c.settled || !done.add(c.sys)) continue;
+            int[] path = c.sys == r.frontSys ? new int[]{c.sys} : g.route(c.sys, r.frontSys); // through enemy space: they're the front line
+            if (path == null || path.length == 0) continue;
+            if (path.length - 1 < bestJ || (path.length - 1 == bestJ && c.sys < best)) {
+                bestJ = path.length - 1;
+                best = c.sys;
+            }
+        }
+        return best;
+    }
+
+    /** each day: forget old deliveries and find where the front is supplied now */
+    static void supplyDay(Civ civ, Galaxy g) {
+        for (java.util.Iterator<double[]> it = civ.supply.iterator(); it.hasNext(); ) if (civ.day - it.next()[0] > SUPPLY_WINDOW) it.remove();
+        int at = supplyTarget(civ, g);
+        if (at != civ.supplyAt && civ.supplyAt >= 0 && at >= 0 && g != null && at < g.systems.size())
+            civ.events.add("The front moves: convoys now supply it through " + g.systems.get(at).name);
+        civ.supplyAt = at;
+    }
+
+    /** a ship reached its destination: a convoy (not miners) arriving where the front is supplied counts once */
+    static void delivered(Civ civ, Galaxy g, Vessel s) {
+        if (s.kind == V_MINER || s.convoy == 0 || civ.supplyAt < 0 || s.to != civ.supplyAt) return;
+        if (groupSize(civ, s) < CONVOY_MIN) return;
+        for (double[] e : civ.supply) if ((int) e[1] == s.convoy) return;
+        int before = supplyLevel(civ);
+        civ.supply.add(new double[]{civ.day, s.convoy, s.to});
+        int now = supplyLevel(civ);
+        if (now != before) civ.events.add("Supply to the front is " + SUPPLY_NAME[now] + " · your side fights " + Math.round((SUPPLY_MUL[now] - 1) * 100) + "% harder in the siege");
+    }
+
+    /** convoys that reached the current front within the window */
+    static int convoysToFront(Civ civ) {
+        if (civ.supplyAt < 0) return 0;
+        int n = 0;
+        for (double[] e : civ.supply) if ((int) e[2] == civ.supplyAt && civ.day - e[0] <= SUPPLY_WINDOW) n++;
+        return n;
+    }
+
+    /** thin, steady or overflowing: thin with no front, too few convoys, or none for {@link #SUPPLY_STALE} days */
+    static int supplyLevel(Civ civ) {
+        if (civ.supplyAt < 0 || War.atWar(civ) == null) return SUP_THIN;
+        int n = 0;
+        double last = -1e9;
+        for (double[] e : civ.supply)
+            if ((int) e[2] == civ.supplyAt && civ.day - e[0] <= SUPPLY_WINDOW) {
+                n++;
+                last = Math.max(last, e[0]);
+            }
+        if (n == 0 || civ.day - last > SUPPLY_STALE) return SUP_THIN;
+        return n >= FLOOD_CONVOYS ? SUP_FLOOD : n >= STEADY_CONVOYS ? SUP_STEADY : SUP_THIN;
+    }
+
+    /** your strength at this rival's front, multiplied by supply */
+    static double supplyMul(Civ civ, Civ.Rival r) {
+        return r == War.atWar(civ) ? SUPPLY_MUL[supplyLevel(civ)] : 1;
+    }
+
+    static String supplyText(Civ civ, Galaxy g) {
+        if (civ.supplyAt < 0) return null;
+        String where = g != null && civ.supplyAt < g.systems.size() ? g.systems.get(civ.supplyAt).name : "the front";
+        int lv = supplyLevel(civ), n = convoysToFront(civ);
+        return "Supply " + SUPPLY_NAME[lv] + " · " + n + (n == 1 ? " convoy" : " convoys") + " to " + where + " in " + Math.round(SUPPLY_WINDOW) + " days"
+                + (lv == SUP_THIN ? " · send convoys of 3 or more ships there" : " · +" + Math.round((SUPPLY_MUL[lv] - 1) * 100) + "% at the front");
+    }
+
     // ---------------------------------------------------------------- save
     static void save(Civ civ, StringBuilder sb) {
         for (Dock d : civ.docks) sb.append("dock\t").append(d.sys).append('\t').append(Civ.esc(d.body)).append('\t').append(d.orbit ? 1 : 0).append('\t').append(d.level).append('\n');
@@ -528,6 +618,7 @@ final class Logistics {
                     .append('\t').append(s.state).append('\t').append(s.eta).append('\t').append(s.total).append('\t').append(s.cargo).append('\t').append(s.trips)
                     .append('\t').append(s.hold ? 1 : 0).append('\t').append(s.convoy).append('\t').append(s.dented ? 1 : 0).append('\n');
         sb.append("vseq\t").append(civ.vesselSeq).append('\n');
+        for (double[] e : civ.supply) sb.append("supply\t").append(e[0]).append('\t').append((int) e[1]).append('\t').append((int) e[2]).append('\n');
     }
 
     /** reads one saved line; false if it isn't a logistics line */
@@ -562,6 +653,9 @@ final class Logistics {
                 c.vessels.add(s);
                 return true;
             }
+            case "supply":
+                c.supply.add(new double[]{Double.parseDouble(f[1]), Integer.parseInt(f[2]), Integer.parseInt(f[3])});
+                return true;
             case "vseq":
                 c.vesselSeq = Integer.parseInt(f[1]);
                 return true;
