@@ -1,0 +1,17 @@
+package net.notaglitch.SolarSim;
+
+import android.app.Activity;
+
+/** Play Store builds: Google Play Games Services v2, once its project id is filled in (res/values/games-ids.xml) */
+final class PlatformServicesFactory {
+    private PlatformServicesFactory() {
+    }
+
+    static PlatformServices create(Activity activity) {
+        try {
+            return PlayGamesServices.configured(activity) ? new PlayGamesServices(activity) : PlatformServices.NONE;
+        } catch (RuntimeException | LinkageError e) {
+            return PlatformServices.NONE; // no Play services on this device: play on without them
+        }
+    }
+}
