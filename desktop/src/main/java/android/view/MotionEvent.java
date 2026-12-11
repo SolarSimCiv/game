@@ -25,6 +25,15 @@ public class MotionEvent {
         return new MotionEvent(action, x, y, 0f);
     }
 
+    /** the Android signature, for code shared with the phone build (world-point input from XR pointers) */
+    public static MotionEvent obtain(long downTime, long eventTime, int action, float x, float y, int metaState) {
+        return new MotionEvent(action, x, y, 0f);
+    }
+
+    /** nothing is pooled on the desktop */
+    public void recycle() {
+    }
+
     public static MotionEvent obtainScroll(float x, float y, float vScroll) {
         return new MotionEvent(ACTION_SCROLL, x, y, vScroll);
     }
