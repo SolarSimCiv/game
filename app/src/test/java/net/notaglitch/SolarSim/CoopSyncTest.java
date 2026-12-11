@@ -96,6 +96,7 @@ public class CoopSyncTest {
 
     @Test
     public void play() throws Exception {
+    TestDefaults.reset();
         CivView.flaresOn = false;
         CivView.tradersOn = false;
         va = make();

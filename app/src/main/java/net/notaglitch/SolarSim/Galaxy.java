@@ -11,7 +11,7 @@ import java.util.Random;
 
 /* JADX INFO: loaded from: /tmp/claude-0/s/898699046461/scratchpad/tools/jadxproj/../../apk/x/classes.dex */
 final class Galaxy {
-    static final int GEN = 9; // 9: tighter arms, fewer stars between them; 8: 8: hazard stars off the lanes, 300 deep-space site kinds; 6: wormholes scale with the star count and are placed strategically; 7: 300 notables, denser arms, deep-space sites
+    static final int GEN = 13; // 13: moons that don't fit round their world are left out (Galaxy.fitMoons); 12: belts keep clear of each world's feeding zone; 11: asteroid belts in ordinary systems, giants spaced by Hill radii; 10: believable sizes, heavier gas giants, moons farther out; 9: tighter arms, fewer stars between them; 8: 8: hazard stars off the lanes, 300 deep-space site kinds; 6: wormholes scale with the star count and are placed strategically; 7: 300 notables, denser arms, deep-space sites
     static final int K_BH = 7;
     static final int K_BINARY = 4;
     static final int K_BLUE = 3;
@@ -377,7 +377,7 @@ final class Galaxy {
                     case Body.P_ICE /* 4 */:
                         starSys.m1 = 5000.0d + (random.nextDouble() * 12000.0d);
                         starSys.m2 = starSys.m1 * (0.35d + (random.nextDouble() * 0.6d));
-                        starSys.sep = 45.0d + (random.nextDouble() * 50.0d);
+                        starSys.sep = Math.max(45.0d + (random.nextDouble() * 50.0d), binaryGap(starSys.m1, starSys.m2));
                         break;
                     case 5:
                         starSys.m1 = 8000.0d + (random.nextDouble() * 12000.0d);
@@ -479,6 +479,7 @@ final class Galaxy {
                         q.hy = q.y;
                     }
                 }
+                if (i5 >= 13) for (StarSys q : this.systems) fitMoons(q);
                 buildLanes();
                 addWormholes();
                 int iMin2 = Math.min(4200, (nAll * 3) + 2400);
@@ -1064,6 +1065,7 @@ final class Galaxy {
             st.habitable = (st.kind <= 2 || st.kind == 4) && r.nextDouble() < (p.kind == PK_GARDEN ? 0.9 : 0.45);
             if (st.habitable) this.habitableCount++;
             buildPlanets(st);
+            if (this.gen >= 13) fitMoons(st);
             this.systems.add(st);
         }
         p.count = n;
@@ -1218,7 +1220,7 @@ final class Galaxy {
             case 4:
                 st.m1 = 5000.0d + (random.nextDouble() * 12000.0d);
                 st.m2 = st.m1 * (0.35d + (random.nextDouble() * 0.6d));
-                st.sep = 45.0d + (random.nextDouble() * 50.0d);
+                st.sep = Math.max(45.0d + (random.nextDouble() * 50.0d), binaryGap(st.m1, st.m2));
                 break;
             case 5: st.m1 = 8000.0d + (random.nextDouble() * 12000.0d); break;
             case 6: st.m1 = 6000.0d + (random.nextDouble() * 9000.0d); break;
@@ -1691,7 +1693,17 @@ final class Galaxy {
         if (i == 7) {
             return Math.cbrt(d) * 0.12d;
         }
-        return (d >= 40000.0d ? 1.2d : 0.9d) * Math.cbrt(d);
+        return Body.STAR_K * (d >= 40000.0d ? 1.33d : 1.0d) * Math.cbrt(d);
+    }
+
+    /** the star size the orbit layout was generated with, kept so planets stay where they were (0.9·cbrt) */
+    /** closest a binary pair may orbit: 1.6× their touching distance, so the believable-size stars never graze */
+    static double binaryGap(double m1, double m2) {
+        return 1.6d * (starRadius(0, m1) + starRadius(0, m2));
+    }
+
+    static double genStarRadius(int i, double d) {
+        return (i == 5 || i == 6 || i == 7 || i == 8) ? starRadius(i, d) : (d >= 40000.0d ? 1.2d : 0.9d) * Math.cbrt(d);
     }
 
     /** the formula the galaxy was generated with (kept so existing saves rebuild the same planets) */
@@ -1701,7 +1713,7 @@ final class Galaxy {
 
     /** closest orbit planets are given around this star (clear of its surface, or of a binary pair) */
     static double innerOrbit(StarSys starSys) {
-        double d = Math.max((starRadius(starSys.kind, starSys.m1) * 3.2d) + 8.0d, 22.0d);
+        double d = Math.max((genStarRadius(starSys.kind, starSys.m1) * 3.2d) + 8.0d, 22.0d);
         if (starSys.kind == 4) d = Math.max(d, starSys.sep * 3.3d);
         if (starSys.kind == 7) d = Math.max(d, 90.0d);
         if (starSys.kind == 5 || starSys.kind == 6) d = Math.max(d, 55.0d);
@@ -1735,7 +1747,7 @@ final class Galaxy {
         Random random = new Random(starSys.seed);
         double d5 = starSys.totalMass();
         boolean z = starSys.kind == 5 || starSys.kind == 6 || starSys.kind == 7;
-        double dMax = Math.max((starRadius(starSys.kind, starSys.m1) * 3.2d) + 8.0d, 22.0d);
+        double dMax = Math.max((genStarRadius(starSys.kind, starSys.m1) * 3.2d) + 8.0d, 22.0d);
         if (starSys.kind == 4) {
             dMax = Math.max(dMax, starSys.sep * 3.3d);
         }
@@ -1794,7 +1806,7 @@ final class Galaxy {
                 iPick = dMax3 < 2.3d ? pick(random, 0, 4, 1, 8) : pick(random, 7, 7, 8, 8, 4);
             }
             if (iPick == 7) {
-                dMin = Math.min(90.0d, (0.0015d + (random.nextDouble() * 0.0015d)) * d5);
+                dMin = Math.min(120.0d, (0.003d + (random.nextDouble() * 0.003d)) * d5);
                 if (dMin < 15.0d) {
                     iPick = 8;
                 }
@@ -1802,7 +1814,8 @@ final class Galaxy {
                 dMin = 0.0d;
             }
             if (iPick == 8) {
-                dMin = Math.max(3.0d, Math.min(25.0d, (4.0E-4d + (random.nextDouble() * 5.0E-4d)) * d5));
+                double u = random.nextDouble(); // one draw sets both: small stars still get ice giants of different sizes (4-9)
+                dMin = Math.min(30.0d, Math.max(4.0d + (u * 5.0d), (8.0E-4d + (u * 8.0E-4d)) * d5));
             } else if (iPick != 7) {
                 switch (iPick) {
                     case 1:
@@ -1836,6 +1849,10 @@ final class Galaxy {
                         break;
                 }
                 dMin = Math.min(((d2 - d) * random.nextDouble()) + d, 0.0015d * d5);
+                // super-Earths: about one rocky or living world in six is two to four times heavier (up to 1.3 across)
+                if ((iPick == 1 || iPick == 2 || iPick == 3 || iPick == 5 || iPick == 6 || iPick == 10) && random.nextInt(6) == 0) {
+                    dMin = Math.max(dMin, Math.min(9.0d + (random.nextDouble() * 9.0d), 0.005d * d5));
+                }
             }
             planet.type = iPick;
             planet.m = dMin;
@@ -1843,8 +1860,9 @@ final class Galaxy {
             boolean z2 = iPick == 7 || iPick == 8;
             planet.rings = z2 && random.nextInt(3) == 0;
             double dCbrt = Math.cbrt(dMin / (3.0d * d5)) * planet.a;
-            double dCbrt2 = (0.5d * Math.cbrt(dMin) * 2.6d) + 0.6d;
-            double d6 = 0.3d * dCbrt;
+            // moons start a few planet radii out and stay well inside the Hill sphere (stable past ~0.5)
+            double dCbrt2 = (Body.typeK(iPick, 0.5d) * Math.cbrt(dMin) * 3.0d) + 0.6d;
+            double d6 = 0.4d * dCbrt;
             int iNextInt3 = z2 ? random.nextInt(4) + 1 : (dMin < 1.0d || random.nextInt(3) != 0) ? 0 : 1;
             int i3 = 0;
             for (double dNextDouble3 = dCbrt2; i3 < iNextInt3 && dNextDouble3 <= d6; dNextDouble3 = (1.5d + (random.nextDouble() * 0.3d)) * dNextDouble3) {
@@ -1869,6 +1887,187 @@ final class Galaxy {
             starSys.planets.add(planet);
             i2++;
             c = c2;
+        }
+        spaceGiants(starSys, d5);
+        addBelt(starSys);
+    }
+
+    /** planets innermost first (no lambdas: the app's min SDK 24 can't run them through dx) */
+    static final Comparator<Planet> BY_ORBIT = new Comparator<Planet>() {
+        public int compare(Planet x, Planet y) {
+            return Double.compare(x.a, y.a);
+        }
+    };
+
+    /** room the homeworld needs from the next world out, in mutual Hill radii: its moons sit far out in its Hill sphere */
+    static final double HOME_GAP_HILL = 8.0;
+
+    /** pushes the world just outside {@code home} (and every world beyond it) out until there is room for home's moons */
+    static void spaceFrom(StarSys st, Planet home, double M) {
+        ArrayList<Planet> ps = new ArrayList<>();
+        for (Planet p : st.planets) if (p.host < 0) ps.add(p);
+        Collections.sort(ps, BY_ORBIT);
+        int i = ps.indexOf(home);
+        if (i < 0 || i + 1 >= ps.size()) return;
+        Planet out = ps.get(i + 1);
+        double k = Math.cbrt((home.m + out.m) / (3 * M));
+        if (HOME_GAP_HILL * k >= 1.9) return;
+        double need = home.a * (1 + HOME_GAP_HILL * k / 2) / (1 - HOME_GAP_HILL * k / 2);
+        if (out.a >= need) return;
+        double f = need / out.a;
+        for (int j = i + 1; j < ps.size(); j++) ps.get(j).a *= f;
+    }
+
+    /** room between neighbours: a pair with a giant in it needs this many mutual Hill radii to stay put for a long game */
+    static final double GIANT_GAP_HILL = 6.0;
+
+    /**
+     * Believable giants are heavy, and the fixed 1.45–1.8× orbit ratios left some sitting barely three Hill radii
+     * from a neighbour: close enough to throw it out within a few years. Push the outer world of such a pair (and
+     * every world beyond it) outward until there is room.
+     */
+    static void spaceGiants(StarSys st, double M) {
+        ArrayList<Planet> ps = new ArrayList<>();
+        for (Planet p : st.planets) if (p.host < 0) ps.add(p);
+        Collections.sort(ps, BY_ORBIT);
+        for (int i = 1; i < ps.size(); i++) {
+            Planet in = ps.get(i - 1), out = ps.get(i);
+            boolean giant = in.type == 7 || in.type == 8 || out.type == 7 || out.type == 8;
+            if (!giant) continue;
+            double k = Math.cbrt((in.m + out.m) / (3 * M)), want = out.a;
+            // out - in >= G·k·(in + out)/2, solved for out
+            double need = in.a * (1 + GIANT_GAP_HILL * k / 2) / (1 - GIANT_GAP_HILL * k / 2);
+            if (GIANT_GAP_HILL * k >= 1.9 || want >= need) continue;
+            double f = need / want;
+            for (int j = i; j < ps.size(); j++) ps.get(j).a *= f;
+        }
+    }
+
+    /**
+     * Phase L3: many systems keep an asteroid belt in the wide gap between their rocky worlds and their first giant
+     * (the giant stirred the rocks there too much to ever build a planet). A few have one past their last rocky world
+     * instead. Drawn from its own random stream, so the planets themselves never change. Stored like a notable's belt
+     * ("belt/inner/outer/rocks/richness"). A notable system rebuilds its worlds, then keeps one only if it has no belt of its own.
+     */
+    /** rocks keep at least this many Hill radii clear of a rocky world with moons: a rock flung in from the belt's edge would knock them off */
+    static final double BELT_CLEAR = 6.0;
+
+    /** the parts of the intervals in iv that lie outside [lo, hi] */
+    static ArrayList<double[]> cut(ArrayList<double[]> iv, double lo, double hi) {
+        ArrayList<double[]> out = new ArrayList<>();
+        for (double[] z : iv) {
+            if (hi <= z[0] || lo >= z[1]) { out.add(z); continue; }
+            if (lo > z[0]) out.add(new double[]{z[0], lo});
+            if (hi < z[1]) out.add(new double[]{hi, z[1]});
+        }
+        return out;
+    }
+
+    /**
+     * Fit a system's belts around its worlds as they now are: after the homeworld and its sister are placed, a belt made
+     * for the old layout can run right through them. Each belt keeps the widest stretch clear of every world's feeding zone
+     * (3.5 Hill radii; BELT_CLEAR for the homeworld and rocky worlds with moons), or goes if that is too thin to be a belt.
+     */
+    static void refitBelts(StarSys st, double M) {
+        if (st.extras == null || !st.extras.contains("belt/")) return;
+        StringBuilder out = new StringBuilder();
+        for (String e : st.extras.split(";")) {
+            String[] a = e.split("/");
+            String keep = e;
+            if (a[0].equals("belt") && a.length >= 4) {
+                try {
+                    double a1 = Double.parseDouble(a[1]), a2 = Double.parseDouble(a[2]);
+                    ArrayList<double[]> iv = new ArrayList<>();
+                    iv.add(new double[]{a1, a2});
+                    for (Planet p : st.planets) {
+                        if (p.host >= 0 || p.m < 0.3) continue;
+                        double h = p.a * Math.cbrt(p.m / (3 * M));
+                        boolean strict = p.type == 10 || (p.type != 7 && p.type != 8 && !p.moons.isEmpty());
+                        double z = (strict ? BELT_CLEAR : 3.5) * h;
+                        iv = cut(iv, p.a - z, p.a + z);
+                    }
+                    double[] best = null;
+                    for (double[] z : iv) if (best == null || z[1] - z[0] > best[1] - best[0]) best = z;
+                    if (best == null || best[1] - best[0] < 0.15 * best[0]) keep = null;
+                    else if (best[0] != a1 || best[1] != a2) {
+                        StringBuilder b = new StringBuilder("belt/").append(best[0]).append('/').append(best[1]);
+                        for (int i = 3; i < a.length; i++) b.append('/').append(a[i]);
+                        keep = b.toString();
+                    }
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            if (keep == null) continue;
+            if (out.length() > 0) out.append(';');
+            out.append(keep);
+        }
+        st.extras = out.length() > 0 ? out.toString() : null;
+    }
+
+    static void addBelt(StarSys st) {
+        if (st.planets.isEmpty()) return;
+        Random r = new Random(st.seed * 31 + 0xB317L);
+        ArrayList<Planet> ps = new ArrayList<>();
+        for (Planet p : st.planets) if (p.host < 0) ps.add(p);
+        Collections.sort(ps, BY_ORBIT);
+        double b1 = 0, b2 = 0;
+        for (int i = 0; i + 1 < ps.size(); i++) {
+            Planet in = ps.get(i), out = ps.get(i + 1);
+            boolean rocky = in.type != 7 && in.type != 8, giant = out.type == 7 || out.type == 8;
+            if (rocky && giant && out.a / in.a >= 1.7) {
+                double M = st.totalMass();
+                b1 = in.a * Math.max(1.3, 1 + (BELT_CLEAR + 1) * Math.cbrt(in.m / (3 * M))); // clear of a homeworld's moons
+                b2 = out.a * 0.72;
+                break;
+            }
+        }
+        boolean gap = b1 > 0 && r.nextDouble() < 0.75;
+        if (!gap) { // no belt in the gap: maybe one past the last rocky world
+            Planet last = ps.get(ps.size() - 1);
+            if (b1 > 0 || last.type == 7 || last.type == 8 || r.nextDouble() >= 0.35) return;
+            b1 = last.a * Math.max(1.45, 1 + (BELT_CLEAR + 1) * Math.cbrt(last.m / (3 * st.totalMass())));
+            b2 = last.a * 2.1;
+        }
+        if (b2 < b1 * 1.15) return;
+        int n = 30 + r.nextInt(31);
+        double rich = 0.6 + r.nextDouble() * 0.8;
+        String belt = "belt/" + b1 + "/" + b2 + "/" + n + "/" + Math.round(rich * 100) / 100.0;
+        st.extras = st.extras == null ? belt : st.extras + ";" + belt;
+    }
+
+    /** how rich a system's asteroid belts are for miners (0: no belt); a notable's belt counts by its size */
+    static double beltRich(StarSys st) {
+        if (st == null || st.extras == null || !st.extras.contains("belt/")) return 0;
+        double t = 0;
+        for (String e : st.extras.split(";")) {
+            String[] a = e.split("/");
+            if (!a[0].equals("belt") || a.length < 4) continue;
+            try {
+                t += a.length > 4 ? Double.parseDouble(a[4]) : Math.min(1.5, Integer.parseInt(a[3]) / 60.0);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return Math.min(2.0, t);
+    }
+
+    /**
+     * Leaves out the moons a world has no room for (SimView.moonDists: clear of its surface and Roche limit, spaced by their
+     * masses, inside 0.4 Hill radii), so the data and the scene agree. Special moons always stay. Run again after worlds move.
+     */
+    static void fitMoons(StarSys st) {
+        double M = st.totalMass();
+        for (Planet p : st.planets) {
+            if (p.moons.isEmpty() || p.host >= 0 || p.a <= 0) continue;
+            double[] ds = SimView.moonDists(SimView.sizeOf(p), p.moons, p.a * Math.cbrt(p.m / (3 * M)));
+            boolean dropped = false;
+            for (int i = ds.length - 1; i >= 0; i--) if (Double.isNaN(ds[i])) { p.moons.remove(i); dropped = true; }
+            if (!dropped) continue;
+            int k = 0; // ordinary moons are numbered in order again: b I, b II, ...
+            for (Moon mo : p.moons) {
+                k++;
+                String pre = p.name + " ";
+                if (mo.tag == 0 && mo.name.startsWith(pre) && mo.name.substring(pre.length()).matches("[IVX]+")) mo.name = pre + roman(k);
+            }
         }
     }
 
@@ -2378,7 +2577,7 @@ final class Galaxy {
         return mo;
     }
 
-    private static void buildSpecial(StarSys st, int sp) {
+    static void buildSpecial(StarSys st, int sp) {
         Random r = new Random(st.seed ^ 0x51ECA1L);
         st.special = sp;
         st.planets.clear();
@@ -2420,12 +2619,12 @@ final class Galaxy {
             case S_DUET: {
                 st.kind = K_BH;
                 st.m1 = 95000 + r.nextDouble() * 20000;
-                companion(st, "Ember", 340, 9000);
-                companion(st, "Cinder", 950, 4000);
-                Planet b = planet(st, "b", 32, 4.5, 10, r);
+                companion(st, "Ember", 600, 9000); // far enough from the hole that each sun can hold a world well clear of its surface
+                companion(st, "Cinder", 1500, 4000);
+                Planet b = planet(st, "b", 55, 4.5, 10, r);
                 b.host = 0;
                 b.tag = TG_SAGE;
-                Planet c = planet(st, "c", 26, 3, 2, r);
+                Planet c = planet(st, "c", 45, 3, 2, r);
                 c.host = 1;
                 st.habitable = true;
                 break;
@@ -2542,7 +2741,7 @@ final class Galaxy {
                 st.m1 = 16000;
                 double hz = genHz(st);
                 planet(st, "b", hz * 0.6, 1.5, 0, r);
-                Planet g = planet(st, "c", hz * 3.5, 80, 7, r);
+                Planet g = planet(st, "c", hz * 6, 80, 7, r); // far enough out that five moons fit inside its Hill sphere
                 String[] rn = {"I", "II", "III", "IV", "V"};
                 double d = 4.5;
                 int[] types = {5, 4, 0, 4, 6};
@@ -2597,17 +2796,17 @@ final class Galaxy {
                 Moon lu = moon(ea, "", 2.1, 0.07, 0, r); lu.name = "Moon"; lu.color = -4672340;
                 Planet ma = planet(st, "", 210, 0.8, 1, r); ma.name = "Mars"; ma.color = -3647430;
                 Moon ph = moon(ma, "", 1.3, 0.002, 0, r); ph.name = "Phobos";
-                Planet ju = planet(st, "", 330, 60, 7, r); ju.name = "Jupiter"; ju.color = -2514842;
+                Planet ju = planet(st, "", 420, 60, 7, r); ju.name = "Jupiter"; ju.color = -2514842;
                 String[] jm = {"Io", "Europa", "Ganymede", "Callisto"};
                 double[] jd = {4, 6, 8, 11.5}, jmass = {0.01, 0.008, 0.015, 0.012};
                 int[] jt = {5, 4, 0, 0};
                 for (int i = 0; i < 4; i++) { Moon m = moon(ju, "", jd[i], jmass[i], jt[i], r); m.name = jm[i]; }
-                Planet sa = planet(st, "", 500, 25, 7, r); sa.name = "Saturn"; sa.color = -1848178; sa.rings = true;
+                Planet sa = planet(st, "", 660, 25, 7, r); sa.name = "Saturn"; sa.color = -1848178; sa.rings = true;
                 Moon rh = moon(sa, "", 5, 0.005, 4, r); rh.name = "Rhea";
                 Moon ti = moon(sa, "", 9, 0.03, 6, r); ti.name = "Titan";
-                Planet ur = planet(st, "", 700, 8, 8, r); ur.name = "Uranus"; ur.color = -7348768; ur.rings = true;
+                Planet ur = planet(st, "", 920, 8, 8, r); ur.name = "Uranus"; ur.color = -7348768; ur.rings = true;
                 Moon ta = moon(ur, "", 3.5, 0.003, 4, r); ta.name = "Titania";
-                Planet ne = planet(st, "", 900, 10, 8, r); ne.name = "Neptune"; ne.color = -12952360;
+                Planet ne = planet(st, "", 1180, 10, 8, r); ne.name = "Neptune"; ne.color = -12952360;
                 Moon tr = moon(ne, "", 4, 0.006, 4, r); tr.name = "Triton";
                 st.habitable = true;
                 break;

@@ -2,7 +2,7 @@ package net.notaglitch.SolarSim;
 public class CoopRivalRunner {
   static String riv(Civ c){ StringBuilder s=new StringBuilder(); for (Civ.Rival r: c.rivals) s.append(r.full()).append(':').append(c.rivalWorlds(r.id)).append(r.met?"+":"").append(','); return s.toString(); }
   static void run(CoopRivalTest p) throws Exception {
-    SimView a=p.va, b=p.vb; CivView.starEventsOn=false;
+    SimView a=p.va, b=p.vb; CivView.starEventsOn=false; CivView.rivalsOn=true; // other tests may leave the switch off
     p.tap(a, SimView.U_T_NEW); p.tap(a, SimView.U_T_MULTI); p.tap(a, SimView.U_T_HOST); p.tap(a, SimView.U_T_HOST_NEW);
     a.cSeed=7919*4; a.cDirty=true; p.tap(a, SimView.U_C_CREATE); p.frames(5); p.tap(a, CivView.C_TUT_SKIP); a.selected=null; p.frames(5);
     if (!a.civ.rivalsPlaced) { p.pump(1500); }

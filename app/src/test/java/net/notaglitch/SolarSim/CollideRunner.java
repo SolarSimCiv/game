@@ -6,6 +6,7 @@ public class CollideRunner {
     double np=CivView.NOVA_P, qp=CivView.QUAKE_P, kp=CivView.KILONOVA_P, tp=CivView.TDE_P; CivView.NOVA_P=0; CivView.QUAKE_P=0; CivView.KILONOVA_P=0; CivView.TDE_P=0;
     v.cSeed=7919*4; v.cDirty=true; p.tap(519); p.frames(5); p.tap(CivView.C_TUT_SKIP); v.selected=null; p.frames(1);
     CivView c=v.civView; Civ civ=v.civ; Galaxy g=v.galaxy;
+    TestKit.fillMats(civ, v.galaxy); // these builds aren't about recipes
     Galaxy.StarSys A=g.systems.get(civ.homeSys), B=null; double bd=1e18;
     java.util.HashSet<Integer> rh=new java.util.HashSet<>(); for (Civ.Rival r: civ.rivals) rh.add(r.homeSys);
     for (int i=0;i<g.base();i++){ Galaxy.StarSys s=g.systems.get(i); if (s==A || rh.contains(s.index) || s.kind>=7) continue; double d=Math.hypot(s.hx-A.hx,s.hy-A.hy); if (d<bd){bd=d;B=s;} }

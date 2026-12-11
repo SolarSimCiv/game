@@ -1,6 +1,6 @@
 package net.notaglitch.SolarSim;
 public class StarRunner { static void run(StarTest p) throws Exception {
-  SimView v = p.v;
+  SimView v = p.v; CivView.starEventsOn=true; CivView.collisionsOn=true;
   v.cSeed=7919*4; v.cDirty=true; p.tap(519);
   p.frames(5); p.tap(CivView.C_TUT_SKIP); v.selected=null; p.frames(1);
   CivView c = v.civView; Civ civ=v.civ; CivView.tradersOn=false;

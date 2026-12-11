@@ -17,7 +17,7 @@ public class NotableCheck { @Test public void run() {
     if (only!=null && !(","+only+",").contains(","+k+",")) continue;
     st.special=Galaxy.S_NOTABLE0+k; Notables.build(st,k,new Random(k*7L)); v.loadSystem(st); v.currentSystem=st;
     Map<Body,Body> host=new HashMap<>(); for (Body b: v.bodies) if (b.alive && !b.star && !b.debris) host.put(b, v.dominantAttractor(b.x,b.y,b));
-    int n0=v.bodies.size(); v.computeAccelerations(); for (int i=0;i<100000;i++) v.step(0.005);
+    int n0=v.bodies.size(); v.computeAccelerations(); for (double left=500.0; left>1e-9; ) { double dt=Math.min(left, Math.max(Math.min(0.02, Math.sqrt(v.minStep2)), SimView.DT_MIN)); v.step(dt); left-=dt; } // the game's own step sizes
     StringBuilder pr=new StringBuilder();
     for (Map.Entry<Body,Body> e: host.entrySet()) { Body b=e.getKey(); Body h=e.getValue(); if (!b.alive) { pr.append(b.name).append(" LOST; "); continue; }
       Body h2=v.dominantAttractor(b.x,b.y,b); boolean ok = h2==h || (h2!=null && !h2.star && b.name.startsWith(h2.name+" ")) || (h!=null && h2!=null && h.star && h2.star && st.kind==4);

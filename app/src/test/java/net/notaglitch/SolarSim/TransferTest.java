@@ -11,6 +11,7 @@ public class TransferTest {
   void ev(int a, float x, float y) { t += 16; MotionEvent e = MotionEvent.obtain(0, t, a, x, y, 0); v.onTouchEvent(e); e.recycle(); }
   void shot(String n) throws Exception { v.draw(new Canvas(b)); try (FileOutputStream f = new FileOutputStream("build/test-output/shots/"+n+".png")) { b.compress(Bitmap.CompressFormat.PNG, 100, f); } }
   @Test public void transfer() throws Exception {
+    TestDefaults.reset();
     Galaxy.SPECIALS=false; SimView.CIV_SPEEDS[6]=16.0;
     MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
     v = (SimView) ((android.view.ViewGroup)a.findViewById(android.R.id.content)).getChildAt(0);

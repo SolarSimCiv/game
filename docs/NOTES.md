@@ -488,3 +488,34 @@ Test: robo3 ArmsTest: the blocks (peace, own world, Pacifism), slug flight and h
 - Average richness now (struct/volat/exo): rocky 1.42/0/0.05, terran 1.22/0.07/0.05, ocean 1.0/0.44, ice 0.38/1.17, lava 1.19/0/0.41, toxic 1.12/0.03/0.38, gas giant 0/2.2/0.24, ice giant 0/1.72, comet 0/1.34. Rocky and terran worlds no longer give volatiles: those come from ice worlds, giants and comets.
 - Body cards add a line: "Structurals 31% · Volatiles 18% · Exotics trace". Resource text across techs, costs, hints and specials says structurals/volatiles; planet flavour text about physical metal is unchanged.
 - PROTO 27.
+
+## Mining draws down what worlds are made of
+- Every world holds workable reserves per class: Civ.RESERVE_PER_MASS (50,000) units × class share × the world's mass. One unit is then 2×10¹⁶ t, so the reserves are the class's real tonnes. CivView.reservesOf works them out; Civ.Deposits.reserves hands them to the economy (null in headless sims: no depletion).
+- Civ.mined (key sys:body → structurals, volatiles, exotics dug out) grows by what each colony extracts each day: mines and colonists' own extraction, tech multipliers included. Saved as "mined" lines; in co-op the host digs and the joiner takes its record (Coop.absorb, keyOf "mined").
+- Yield scales by Civ.seamFactor(left) = √left, and 0 once 1% or less is left: half the yield at a quarter left. Events at three-quarters worked out and when a class runs out (once each, via surveyed "seamlow:"/"seamout:").
+- A level-5 mine on a medium rocky world works its structurals out in a few thousand days; small moons go in months; gas giants' volatiles never run out. Exotics are thin everywhere.
+- Body cards: chips show tonnes left ("worked out" when gone) and a line "Mined out: Structurals 40% · Volatiles none · Exotics none there" for worlds your people have dug into.
+- Off-screen worlds keep their changed make-up: CivView.world reads the body from the system's saved scene (StarSys.saved) when there is one, so a merged or struck world yields from what it is now; only untouched systems use the galaxy's roll. Cached per scene string.
+- PROTO 31, SAVE_TAG civ10. Test: DepleteTest.
+
+## Recipes and local stockpiles
+- Six key materials (Materials.KEY_NAMES): Iron, Titanium, Silicates, Rare metals, Water, Helium-3. Materials.KEY maps material names onto them (Iron oxide and Molten metals count as iron; Basalt and Dust as silicates; Platinum, Iridium, Gold and Rare earths as rare metals; Water ice and Subsurface ocean as water).
+- Mining yields them as a byproduct: Materials.keyYield splits each day's structurals/volatiles/exotics by each key material's share of its class on that world (Civ.Deposits.comp → CivView.compOf). Silicates come at up to 2× the dug structurals, so rocky worlds give glass.
+- Civ.matStock: per-system stockpile (system index → 6 amounts), saved as "mstock" lines. Home starts with Civ.START_MATS.
+- Recipes: Civ.KIND_MATS per craft kind, Civ.PAYLOAD_MATS per base; Nano-fabrication (×0.7) and Self-Replication (×0.8) cut them like the class costs. Civ.kindMats/payloadMats.
+- Civ.supplyNet(sys): the system itself first, then every other trade-network system (linkedSystems minus cut-off ones), but only if sys is on the network. affordMats/payMats/missingMats/matsFor work over it; payMats takes locally first.
+- Checked at launch (launchWith, autopilot start), base drops (startDrop; refunded into the system on a pod race), starships and interstellar satellites (from their source system). Menus show both costs via Civ.fullCostText.
+- The star's card lists "Stockpile here" and, if linked, "With the trade network".
+- Co-op: the host fills stockpiles. The joiner's spends go in the Diff as "mdelta\t<sys>\t…" lines (Coop.mstockDeltas) and the host adds them (Coop.addMats), like credits. mstock lines are skipped as plain sets.
+- Helium-3 comes from giants, not mines: a Helium-3 Scoop gives Civ.HE3_SCOOP (3/day × the op's level and sensor multiplier) and a Gas Harvester HE3_HARVEST (1/day), into that system's stockpile. Ice giants give HE3_ICE (0.4×). Civ.he3Factor is 0 in the home system: helium-3 is an expansion goal. The giant's card says so; the Helium-3 chip is hidden there.
+- The Star Base needs no helium-3 (it would have blocked expansion); the Ascension Gate needs 1,500.
+- Civ.recipesOn = false turns recipes off. Tests whose builds aren't about recipes call TestKit.fillMats instead, so the switch never leaks between tests.
+- Material tiers (PLAN Step 5k, 2026-12-10). Tier 1 (station, survey, lab, relay, mirror, terraforming, starship, the four sensors, mine, pod and telescope bases) uses only iron, silicates and water, so the home system builds all of it. Tier 2 (gas harvester, defence platform, spaceport base) adds a little titanium; the spaceport stays tier 2 because it links systems. Tier 3 (ring, Dyson, star base, gate) needs titanium and rare metals. START_MATS has no rare metals.
+- Home titanium (PLAN 5k A2): Materials.TI_CRUST (0.016) titanium per unit of structurals dug on any world at least TI_CRUST_MIN (25%) structurals, on top of lore titanium. Civ.inexhaustible(sys, body) is true for the home world and its moons (named "<home> I", "<home> II"...): mining skips seamFactor and digOut there. Civ.maxMine(colony) caps them at HOME_MINE_CAP (3), and production uses min(level, maxMine(c)). Their card says "Mining: never runs out · mines here stop at level 3".
+- PROTO 33 (helium-3; 34 with the moon fix; 35 with the tiers; 36 with home titanium), SAVE_TAG civ11. Tests: MatsTest; MatsBalanceTest guards the tiers (every tier-1 recipe from home within 10–30 days in all 10 galaxies, no titanium, rare metals or helium-3 in tier 1, rare metals in every tier-3 recipe, none in the start stock).
+
+
+## Homeworld moon spacing
+- The two home moons used to sit at the edges of a narrow band (2.6 planet radii and 0.2 Hill radii), about 2.2 mutual Hill radii apart. Neighbouring moons closer than ~3.5 scatter each other: moon II went eccentric and merged into moon I (or hit it on day 1) in 22 of 24 generated home systems. Storms, ambient wind, other planets and the integrator were each ruled out by isolating them.
+- CivView.moonBand(pr, hillR, planetMass, moonMasses, k) now places each moon CivView.MOON_SPACING (6) mutual Hill radii outside the previous one (and ≥25% further), all inside 0.4 Hill radii (prograde moons are safe to ~0.5). Home setup and settleHomeMoonsLive use it; old tight saves fall back to k = 4, then to the old band.
+- SisterTest asserts no home moon is lost over ~210 days in 24 systems (0 now). PROTO 34.

@@ -190,6 +190,59 @@ final class Materials {
             CLASS.put(n, C_EXOTIC);
     }
 
+    // ---- key materials: the named ones craft are built from (Civ.KIND_MATS), collected as mines dig their class ----
+    static final int K_IRON = 0, K_TITANIUM = 1, K_SILICATES = 2, K_RARE = 3, K_WATER = 4, K_HE3 = 5, NKEY = 6;
+    static final String[] KEY_NAMES = {"Iron", "Titanium", "Silicates", "Rare metals", "Water", "Helium-3"};
+    static final String[] KEY_SHORT = {"iron", "titan", "silic", "rare", "water", "he3"};
+    private static final java.util.HashMap<String, Integer> KEY = new java.util.HashMap<>();
+
+    static {
+        for (String n : new String[]{"Iron", "Iron oxide", "Molten metals"}) KEY.put(n, K_IRON);
+        KEY.put("Titanium", K_TITANIUM);
+        for (String n : new String[]{"Silicates", "Basalt", "Dust"}) KEY.put(n, K_SILICATES);
+        for (String n : new String[]{"Platinum", "Iridium", "Rare metals", "Rare earths", "Gold"}) KEY.put(n, K_RARE);
+        for (String n : new String[]{"Water", "Water ice", "Fresh water", "Subsurface ocean"}) KEY.put(n, K_WATER);
+        KEY.put("Helium-3", K_HE3);
+    }
+
+    /** which key material a material counts as, or -1 */
+    static int keyOf(String material) {
+        Integer k = KEY.get(material);
+        return k == null ? -1 : k;
+    }
+
+    /**
+     * what digging out {@code dug} units of structurals, volatiles and exotics from a world made of {@code c} yields in
+     * key materials: each class's units shared by the key materials' part of that class. Silicates aren't a class
+     * (they're rock): mining structurals brings up half as much rock as it has to move through, relative to the metal.
+     */
+    /**
+     * titanium in an ordinary rocky crust (PLAN Step 5k): every world that is mostly rock and metal gives this much
+     * titanium per unit of structurals dug, on top of any titanium its lore lists. Real crusts hold ~0.6% titanium.
+     * Ice worlds, ocean worlds and comets (under TI_CRUST_MIN structurals) get none.
+     */
+    static final double TI_CRUST = 0.016, TI_CRUST_MIN = 0.25;
+
+    static double[] keyYield(Comp c, double[] dug) {
+        double[] out = new double[NKEY];
+        if (c == null) return out;
+        double[] cls = classShares(c);
+        if (cls[C_STRUCT] >= TI_CRUST_MIN) out[K_TITANIUM] += dug[0] * TI_CRUST;
+        for (int i = 0; i < c.size(); i++) {
+            int k = keyOf(c.name.get(i));
+            if (k < 0) continue;
+            double f = c.frac.get(i);
+            if (k == K_SILICATES) {
+                if (cls[C_STRUCT] > 1e-9) out[k] += dug[0] * Math.min(2, 0.5 * f / cls[C_STRUCT]);
+                continue;
+            }
+            int cl = classOf(c.name.get(i));
+            if (cl == C_INERT || cls[cl] <= 1e-12) continue;
+            out[k] += dug[cl - 1] * f / cls[cl];
+        }
+        return out;
+    }
+
     static int classOf(String material) {
         Integer c = CLASS.get(material);
         return c == null ? C_INERT : c;
@@ -257,12 +310,19 @@ final class Materials {
 
     /** the card's chips: largest first, each with its share and its tonnes */
     static ArrayList<Lore.Res> chips(Body b, int max) {
+        return chips(b, max, null);
+    }
+
+    /** {@code left}: share of structurals, volatiles, exotics still in the ground (mining), or null if untouched */
+    static ArrayList<Lore.Res> chips(Body b, int max, double[] left) {
         Comp c = of(b);
         ArrayList<Lore.Res> out = new ArrayList<>();
         for (int i = 0; i < c.size() && i < max; i++) {
             double f = c.frac.get(i);
             Lore.Res r = new Lore.Res(c.name.get(i), c.color.get(i), (float) Math.sqrt(f));
-            r.label = fmtShare(f) + " · " + fmtTonnes(f * b.m * TONNES);
+            int k = classOf(c.name.get(i));
+            double lf = left != null && k != C_INERT && left[k - 1] >= 0 ? (left[k - 1] <= 0.01 ? 0 : left[k - 1]) : 1;
+            r.label = fmtShare(f) + " · " + (lf <= 0 ? "worked out" : fmtTonnes(f * b.m * TONNES * lf) + (lf < 0.995 ? " left" : ""));
             out.add(r);
         }
         for (Lore.Res r : Lore.rolled(b)) { // what a star gives off: power, not tonnes

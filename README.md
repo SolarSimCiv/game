@@ -39,3 +39,7 @@ Compile and run unit tests:
 
 - Java relay: see [relay/README.md](relay/README.md)
 - Go relay: see [relay-go/HOME_COMPUTER.md](relay-go/HOME_COMPUTER.md) and [relay-go/GOOGLE_CLOUD_SETUP.md](relay-go/GOOGLE_CLOUD_SETUP.md)
+
+## Windows Build
+
+The Windows version lives on the `windows` branch (its `desktop/` module compiles this same `app/src/main/java` game code against a Java2D desktop layer). Keep `app/src/main/java` identical on both branches so phones and PCs stay on the same co-op protocol (`Net.PROTO`).
