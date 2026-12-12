@@ -172,11 +172,17 @@ androidComponents {
     }
 }
 
-// Building the literal Combined variant also builds every release APK.
-tasks.matching { it.name == "assembleCombined" }.configureEach {
-    dependsOn(":app:assembleStandaloneRelease", ":app:assemblePlayRelease")
-}
 
+androidComponents {
+    onVariants(selector().withBuildType("combined")) { variant ->
+        variant.outputs.forEach { output ->
+            // Same output-naming technique used by AchievementTracker.
+            val version = output.versionName.get().substringBefore("-")
+            val code = output.versionCode.get()
+            output.outputFileName.set("SolarSimCiv-v$version-$code.apk")
+        }
+    }
+}
 
 // Collect every distribution's release and debug APK into one folder.
 // Combined is a real Android Studio variant; this task runs after its assembly.
@@ -190,21 +196,29 @@ val collectCombinedApks = tasks.register("collectCombinedApks") {
     dependsOn(":app:assembleStandaloneRelease", ":app:assembleStandaloneDebug", ":app:assemblePlayRelease", ":app:assemblePlayDebug")
     doLast {
         val destination = rootProject.file("dist/combined")
-        destination.mkdirs()
+        // Android Studio's Generate Signed APK wizard uses app/combined, not dist/combined.
+        // Mirror the complete collection there, as AchievementTracker does.
         var found = 0
+        val versionCodes = mutableSetOf<String>()
         val ready = mutableListOf<Pair<File, File>>()
         combinedDistributions.forEach { (distribution, suffix) ->
             listOf("Release" to "", "Debug" to "-debug").forEach { (mode, debugSuffix) ->
                 val variant = distribution + mode
+                // Combined itself is a standalone release build. Reuse its APK for the
+                // standalone release in the collection, preserving wizard-supplied signing.
+                val sourceVariant = if (distribution == "standalone" && mode == "Release") "combined" else variant
                 // Android Studio/AGP can put the final APK beside app/build.gradle.kts,
                 // e.g. app/questRelease/, rather than app/build/outputs/apk/questRelease/.
                 // Resolve the actual metadata instead of assuming one output layout.
-                val candidates = listOf(
-                    project.file(variant),
-                    layout.buildDirectory.dir("outputs/apk/$variant").get().asFile,
-                    layout.buildDirectory.dir("outputs/apk/$distribution/${mode.lowercase()}").get().asFile
-                )
-                val outDir = candidates.firstOrNull { directory ->
+                val injectedOutput = project.findProperty("android.injected.build.output.dir")?.toString()
+                val candidates = listOfNotNull(
+                    project.file(sourceVariant),
+                    layout.buildDirectory.dir("outputs/apk/$sourceVariant").get().asFile,
+                    injectedOutput?.let { File(it, sourceVariant) },
+                    injectedOutput?.let { File(it) }
+                ).distinct()
+                // Prefer the current build output over a stale Android Studio export.
+                val outDir = candidates.filter { directory ->
                     val manifest = directory.resolve("output-metadata.json")
                     manifest.isFile && runCatching {
                         val data = groovy.json.JsonSlurper().parse(manifest) as Map<*, *>
@@ -213,7 +227,8 @@ val collectCombinedApks = tasks.register("collectCombinedApks") {
                             directory.resolve((it as Map<*, *>)["outputFile"].toString()).isFile
                         }
                     }.getOrDefault(false)
-                } ?: error("Missing built APK and metadata for $variant. Searched: ${candidates.joinToString()}")
+                }.maxByOrNull { it.resolve("output-metadata.json").lastModified() }
+                    ?: error("Missing built APK and metadata for $variant. Searched: ${candidates.joinToString()}")
 
                 val metadata = outDir.resolve("output-metadata.json")
                 val parsed = groovy.json.JsonSlurper().parse(metadata) as Map<*, *>
@@ -222,6 +237,7 @@ val collectCombinedApks = tasks.register("collectCombinedApks") {
                     val info = element as Map<*, *>
                     val version = info["versionName"].toString().substringBefore("-")
                     val code = info["versionCode"].toString()
+                    versionCodes.add(code)
                     val source = outDir.resolve(info["outputFile"].toString())
                     check(source.isFile) { "Missing built APK: $source" }
                     val target = destination.resolve("SolarSimCiv-v$version-$code$suffix$debugSuffix.apk")
@@ -231,20 +247,36 @@ val collectCombinedApks = tasks.register("collectCombinedApks") {
             }
         }
         check(found == 4) { "Expected 4 APKs, got $found" }
+        check(versionCodes.size == 1) { "Variants have different version codes: $versionCodes" }
         check(ready.map { it.second.name }.toSet().size == found) {
             "Two APKs would receive the same output filename"
         }
-        // Do not mix old version codes with the current Combined build.
-        destination.listFiles()?.filter {
-            it.isFile && it.name.startsWith("SolarSimCiv-v") && it.name.endsWith(".apk")
-        }?.forEach { check(it.delete()) { "Cannot remove stale APK: $it" } }
-        ready.forEach { (source, target) ->
-            source.copyTo(target, overwrite = true)
-            logger.lifecycle("[Combined] ${source.parentFile.name} -> $target (${source.length()} bytes)")
+        // Copy into a release folder for CI and the Android Studio output folder
+        // for Generate Signed APK. Never delete the current build's source APK.
+        val keep = ready.map { it.second.name }.toSet()
+        listOf(destination, project.file("combined")).distinct().forEach { targetDir ->
+            targetDir.mkdirs()
+            targetDir.listFiles()?.filter { file ->
+                file.isFile && file.extension == "apk" &&
+                    (file.name.startsWith("SolarSimCiv-v") || file.name.startsWith("app-combined")) &&
+                    file.name !in keep
+            }?.forEach { stale ->
+                check(stale.delete()) { "Cannot remove stale APK: $stale" }
+            }
+            ready.forEach { (source, namedTarget) ->
+                val target = targetDir.resolve(namedTarget.name)
+                if (source.canonicalFile != target.canonicalFile) source.copyTo(target, overwrite = true)
+                logger.lifecycle("[Combined] ${source.parentFile.name} -> $target (${source.length()} bytes)")
+            }
         }
-        logger.lifecycle("[Combined] Collected $found APKs in $destination")
+        logger.lifecycle("[Combined] Collected $found APKs in $destination and app/combined")
     }
 }
-tasks.matching { it.name == "assembleCombined" }.configureEach {
-    finalizedBy(collectCombinedApks)
+// Follow AchievementTracker: do not replace AGP's task dependencies.
+// Build the other distributions, then mirror all resulting APKs into Combined.
+afterEvaluate {
+    tasks.named("assembleCombined") {
+        dependsOn(":app:assembleStandaloneRelease", ":app:assembleStandaloneDebug", ":app:assemblePlayRelease", ":app:assemblePlayDebug")
+        finalizedBy(collectCombinedApks)
+    }
 }
