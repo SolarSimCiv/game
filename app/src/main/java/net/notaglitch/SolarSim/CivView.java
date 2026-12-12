@@ -9094,6 +9094,8 @@ final class CivView {
     static final int HULL = 0xFFDCE2EC, HULL_DK = 0xFF7A8494, DISH = 0xFFF2F4F8;
     final Shader[] craftGlow = new Shader[32];
     float craftGlowDp;
+    Shader gateCore;
+    float gateCoreDp;
 
     void drawCraft(Canvas c, int kind, float x, float y, float ang, boolean sel) {
         float dp = v.dp;
@@ -9116,35 +9118,75 @@ final class CivView {
         p.setShader(null);
         float ph = (kind * 37) % 60;
         switch (kind) {
-            case Civ.K_STARSHIP: {
+            case Civ.K_STARSHIP: { // a long colony ship: drive section, radiators, ring of habitat pods, a glazed bridge
                 c.rotate((float) Math.toDegrees(ang));
-                float fl = (3 + 0.8f * (float) Math.sin(t * 0.5)) * dp; // engine flame
+                float fl = (3.2f + 0.9f * (float) Math.sin(t * 0.5)) * dp; // engine plume: a soft outer flame round a hot core
                 path.reset();
-                path.moveTo(-3.8f * dp, -1 * dp);
-                path.lineTo(-3.8f * dp - fl, 0);
-                path.lineTo(-3.8f * dp, 1 * dp);
+                path.moveTo(-5.4f * dp, -1.3f * dp);
+                path.quadTo(-5.4f * dp - fl * 0.7f, -0.9f * dp, -5.4f * dp - fl * 1.25f, 0);
+                path.quadTo(-5.4f * dp - fl * 0.7f, 0.9f * dp, -5.4f * dp, 1.3f * dp);
                 path.close();
-                p.setColor(0x99FF9A40);
+                p.setColor(0x88FF8A30);
                 c.drawPath(path, p);
-                p.setColor(0xCCFFE6A0);
-                c.drawCircle(-4 * dp, 0, 0.8f * dp, p);
                 path.reset();
-                path.moveTo(6.5f * dp, 0);
-                path.lineTo(1.5f * dp, -1.8f * dp);
-                path.lineTo(-3 * dp, -4 * dp);
-                path.lineTo(-2.4f * dp, -1.2f * dp);
-                path.lineTo(-4 * dp, -1.2f * dp);
-                path.lineTo(-4 * dp, 1.2f * dp);
-                path.lineTo(-2.4f * dp, 1.2f * dp);
-                path.lineTo(-3 * dp, 4 * dp);
-                path.lineTo(1.5f * dp, 1.8f * dp);
+                path.moveTo(-5.4f * dp, -0.6f * dp);
+                path.lineTo(-5.4f * dp - fl * 0.8f, 0);
+                path.lineTo(-5.4f * dp, 0.6f * dp);
+                path.close();
+                p.setColor(0xDDFFE8B0);
+                c.drawPath(path, p);
+                path.reset(); // engine bell
+                path.moveTo(-3.4f * dp, -0.9f * dp);
+                path.lineTo(-5.4f * dp, -1.5f * dp);
+                path.lineTo(-5.4f * dp, 1.5f * dp);
+                path.lineTo(-3.4f * dp, 0.9f * dp);
+                path.close();
+                p.setColor(0xFF5A606C);
+                c.drawPath(path, p);
+                p.setColor(0xFF8A92A0);
+                c.drawRect(-5.4f * dp, -1.5f * dp, -5.0f * dp, 1.5f * dp, p);
+                // radiator fins, angled back
+                path.reset();
+                path.moveTo(-1.6f * dp, -1 * dp);
+                path.lineTo(-4.4f * dp, -4.4f * dp);
+                path.lineTo(-3.2f * dp, -4.4f * dp);
+                path.lineTo(-0.4f * dp, -1 * dp);
+                path.close();
+                path.moveTo(-1.6f * dp, 1 * dp);
+                path.lineTo(-4.4f * dp, 4.4f * dp);
+                path.lineTo(-3.2f * dp, 4.4f * dp);
+                path.lineTo(-0.4f * dp, 1 * dp);
+                path.close();
+                p.setColor(0xFF3A4458);
+                c.drawPath(path, p);
+                stroke(p, 0.3f * dp, 0xFFFF9A60);
+                c.drawLine(-2.2f * dp, -2 * dp, -3.6f * dp, -3.8f * dp, p); // they glow a little with waste heat
+                c.drawLine(-2.2f * dp, 2 * dp, -3.6f * dp, 3.8f * dp, p);
+                p.setStyle(Paint.Style.FILL);
+                cylinder(c, p, -3.6f * dp, -1.1f * dp, 6 * dp, 1.1f * dp, col); // the spine
+                for (int i = 0; i < 3; i++) { // habitat pods either side
+                    float px = (-0.8f + i * 1.7f) * dp;
+                    p.setColor(HULL);
+                    c.drawRoundRect(px - 0.7f * dp, -2.3f * dp, px + 0.7f * dp, -1.1f * dp, 0.5f * dp, 0.5f * dp, p);
+                    c.drawRoundRect(px - 0.7f * dp, 1.1f * dp, px + 0.7f * dp, 2.3f * dp, 0.5f * dp, 0.5f * dp, p);
+                    p.setColor(0x66000000 | (HULL_DK & 0xFFFFFF));
+                    c.drawRect(px - 0.7f * dp, 1.8f * dp, px + 0.7f * dp, 2.3f * dp, p);
+                    p.setColor(((int) (t / 25) + i) % 4 == 0 ? 0xFF7A6A40 : 0xFFFFE6A0);
+                    c.drawCircle(px, -1.7f * dp, 0.25f * dp, p);
+                    c.drawCircle(px, 1.7f * dp, 0.25f * dp, p);
+                }
+                path.reset(); // the bridge, a pointed nose with glazing
+                path.moveTo(6 * dp, -1.1f * dp);
+                path.quadTo(8.2f * dp, -0.6f * dp, 8.6f * dp, 0);
+                path.quadTo(8.2f * dp, 0.6f * dp, 6 * dp, 1.1f * dp);
                 path.close();
                 p.setColor(HULL);
                 c.drawPath(path, p);
-                p.setColor(col);
-                c.drawRect(-1.5f * dp, -1.1f * dp, 1.8f * dp, 1.1f * dp, p);
                 p.setColor(0xFF9AD8FF);
-                c.drawCircle(4.2f * dp, 0, 0.7f * dp, p);
+                c.drawRoundRect(6.6f * dp, -0.45f * dp, 7.9f * dp, 0.1f * dp, 0.3f * dp, 0.3f * dp, p);
+                p.setColor(0xCCFFFFFF);
+                c.drawCircle(7.0f * dp, -0.25f * dp, 0.15f * dp, p);
+                navLight(c, p, 8.7f * dp, 0, 0xFF5AFF8A, t, ph);
                 break;
             }
             case Civ.K_STATION: { // a long truss with four solar wings, a crewed module with a coloured band
@@ -9269,70 +9311,204 @@ final class CivView {
                 }
                 break;
             }
-            case Civ.K_RING: { // a turning wheel habitat: a thick rim with lit windows, spokes, a hub
+            case Civ.K_RING: { // a turning wheel habitat: a thick rim of fields, lakes and lit towns, twin-truss spokes, a docking hub
+                c.save();
                 c.rotate(t * 0.6f);
-                stroke(p, 2.4f * dp, HULL_DK);
-                c.drawCircle(0, 0, 5.4f * dp, p);
-                p.setStrokeWidth(1.5f * dp);
+                stroke(p, 3.0f * dp, 0xFF4A5262); // the rim's outer shell
+                c.drawCircle(0, 0, 5.6f * dp, p);
+                p.setStrokeWidth(2.0f * dp);
+                p.setColor(HULL);
+                c.drawCircle(0, 0, 5.6f * dp, p);
+                p.setStrokeWidth(0.6f * dp);
                 p.setColor(col);
-                c.drawCircle(0, 0, 5.4f * dp, p);
-                p.setStrokeWidth(0.8f * dp);
+                c.drawCircle(0, 0, 6.9f * dp, p);
+                tmp.set(-5.3f * dp, -5.3f * dp, 5.3f * dp, 5.3f * dp); // the land strip inside: fields and lakes in turn
+                p.setStrokeWidth(1.0f * dp);
+                for (int i = 0; i < 8; i++) {
+                    p.setColor(i % 3 == 2 ? 0xFF3A78B8 : i % 2 == 0 ? 0xFF4E9A5A : 0xFF6FAE5C);
+                    c.drawArc(tmp, i * 45 + 2, 41, false, p);
+                }
+                p.setStrokeWidth(0.35f * dp); // module seams across the rim
+                p.setColor(0xFF6A7282);
+                for (int i = 0; i < 8; i++) {
+                    double a = i * Math.PI / 4;
+                    float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+                    c.drawLine(ca * 4.2f * dp, sa * 4.2f * dp, ca * 7.0f * dp, sa * 7.0f * dp, p);
+                }
+                p.setStrokeWidth(0.4f * dp); // twin-truss spokes, three of them
                 p.setColor(HULL);
                 for (int i = 0; i < 3; i++) {
-                    double a = i * Math.PI / 3;
-                    c.drawLine((float) Math.cos(a) * -5 * dp, (float) Math.sin(a) * -5 * dp, (float) Math.cos(a) * 5 * dp, (float) Math.sin(a) * 5 * dp, p);
+                    double a = i * Math.PI * 2 / 3 + 0.3;
+                    float ca = (float) Math.cos(a), sa = (float) Math.sin(a), nx = -sa * 0.35f * dp, ny = ca * 0.35f * dp;
+                    c.drawLine(ca * 1.9f * dp + nx, sa * 1.9f * dp + ny, ca * 4.3f * dp + nx, sa * 4.3f * dp + ny, p);
+                    c.drawLine(ca * 1.9f * dp - nx, sa * 1.9f * dp - ny, ca * 4.3f * dp - nx, sa * 4.3f * dp - ny, p);
+                    for (int j = 0; j < 3; j++) {
+                        float f = (2.4f + j * 0.7f) * dp;
+                        c.drawLine(ca * f + nx, sa * f + ny, ca * (f + 0.7f * dp) - nx, sa * (f + 0.7f * dp) - ny, p);
+                    }
                 }
                 p.setStyle(Paint.Style.FILL);
-                p.setColor(0xFFFFF2C8);
-                for (int i = 0; i < 12; i++) {
-                    if (i % 4 == 1) continue;
-                    double a = i * Math.PI / 6 + Math.PI / 12;
-                    c.drawCircle((float) Math.cos(a) * 5.4f * dp, (float) Math.sin(a) * 5.4f * dp, 0.45f * dp, p);
+                for (int i = 0; i < 16; i++) { // towns: lit windows on the rim, a few dark at any time
+                    if (((int) (t / 30) + i * 7) % 6 == 0) continue;
+                    double a = i * Math.PI / 8 + Math.PI / 16;
+                    p.setColor(i % 4 == 0 ? col : 0xFFFFF2C8);
+                    c.drawCircle((float) Math.cos(a) * 6.3f * dp, (float) Math.sin(a) * 6.3f * dp, 0.32f * dp, p);
                 }
-                cylinder(c, p, -1.6f * dp, -1.6f * dp, 1.6f * dp, 1.6f * dp, col);
-                break;
-            }
-            case Civ.K_TERRA: { // a squat bus with spray nozzles, misting the world below
-                panel(c, p, -7 * dp, -2.6f * dp, -3.4f * dp, 0.6f * dp, 2);
-                panel(c, p, 3.4f * dp, -2.6f * dp, 7 * dp, 0.6f * dp, 2);
-                foilBox(c, p, -3.4f * dp, -3.4f * dp, 3.4f * dp, 1.6f * dp);
+                p.setColor(HULL); // hub with four docking ports
+                c.drawCircle(0, 0, 2.0f * dp, p);
+                p.setColor(0x55000000 | (HULL_DK & 0xFFFFFF));
+                tmp.set(-2 * dp, -2 * dp, 2 * dp, 2 * dp);
+                c.drawArc(tmp, 20, 160, true, p);
                 p.setColor(col);
-                c.drawRect(-3.4f * dp, -1.2f * dp, 3.4f * dp, -0.6f * dp, p);
+                c.drawCircle(0, 0, 1.0f * dp, p);
+                p.setColor(0xFFFFFFFF);
+                c.drawCircle(-0.3f * dp, -0.3f * dp, 0.35f * dp, p);
                 p.setColor(HULL_DK);
-                for (int i = -1; i <= 1; i++) c.drawRect((i * 2 - 0.6f) * dp, 1.6f * dp, (i * 2 + 0.6f) * dp, 3 * dp, p);
-                for (int i = 0; i < 7; i++) { // drifting mist
-                    float f = ((t * 0.03f + i * 0.37f) % 1f);
-                    p.setColor(((int) ((1 - f) * 160) << 24) | (col & 0xFFFFFF));
-                    c.drawCircle(((i % 3) - 1) * 2 * dp + (i - 3) * f * 0.8f * dp, (3.4f + f * 4.6f) * dp, (0.5f + f * 0.6f) * dp, p);
-                }
-                break;
-            }
-            case Civ.K_STARBASE: { // a big spoked wheel with docking arms and lit windows
-                c.rotate(t * 0.25f);
-                stroke(p, 2.2f * dp, col);
-                c.drawCircle(0, 0, 8 * dp, p);
-                p.setStrokeWidth(1.1f * dp);
                 for (int i = 0; i < 4; i++) {
                     double a = i * Math.PI / 2;
-                    float cx = (float) Math.cos(a), sy = (float) Math.sin(a);
-                    c.drawLine(cx * 2.6f * dp, sy * 2.6f * dp, cx * 8 * dp, sy * 8 * dp, p);
-                    c.drawLine(cx * 8 * dp, sy * 8 * dp, cx * 11 * dp, sy * 11 * dp, p); // docking arm
+                    c.drawCircle((float) Math.cos(a) * 2.0f * dp, (float) Math.sin(a) * 2.0f * dp, 0.35f * dp, p);
                 }
+                c.restore();
+                // sunlight doesn't turn with the wheel: a lit edge top-left, shade bottom-right
+                tmp.set(-7.0f * dp, -7.0f * dp, 7.0f * dp, 7.0f * dp);
+                stroke(p, 0.5f * dp, 0x99FFFFFF);
+                c.drawArc(tmp, 190, 90, false, p);
+                stroke(p, 1.2f * dp, 0x44000000);
+                c.drawArc(tmp, 10, 90, false, p);
                 p.setStyle(Paint.Style.FILL);
-                p.setColor(0xFF6FA8DC);
-                c.drawCircle(0, 0, 2.8f * dp, p);
-                p.setColor(0xFFFFF2C8);
-                for (int i = 0; i < 8; i++) {
-                    double a = i * Math.PI / 4 + Math.PI / 8;
-                    if (((int) (t / 20) + i) % 5 == 0) continue; // windows flicker as the crew moves about
-                    c.drawCircle((float) Math.cos(a) * 8 * dp, (float) Math.sin(a) * 8 * dp, 0.9f * dp, p);
+                break;
+            }
+            case Civ.K_TERRA: { // a squat bus carrying two big tanks, spray nozzles misting the world below
+                panel(c, p, -7.4f * dp, -2.8f * dp, -3.6f * dp, 0.8f * dp, 2);
+                panel(c, p, 3.6f * dp, -2.8f * dp, 7.4f * dp, 0.8f * dp, 2);
+                cylinder(c, p, -3.2f * dp, -5.6f * dp, -0.2f * dp, -3.2f * dp, col); // the tanks
+                cylinder(c, p, 0.2f * dp, -5.6f * dp, 3.2f * dp, -3.2f * dp, col);
+                foilBox(c, p, -3.6f * dp, -3.4f * dp, 3.6f * dp, 1.6f * dp);
+                p.setColor(col);
+                c.drawRect(-3.6f * dp, -1.2f * dp, 3.6f * dp, -0.6f * dp, p);
+                for (int i = -1; i <= 1; i++) { // nozzles, glowing at the tips
+                    p.setColor(HULL_DK);
+                    c.drawRect((i * 2 - 0.55f) * dp, 1.6f * dp, (i * 2 + 0.55f) * dp, 2.8f * dp, p);
+                    p.setColor(0xFF9AA4B4);
+                    c.drawRect((i * 2 - 0.8f) * dp, 2.6f * dp, (i * 2 + 0.8f) * dp, 3.1f * dp, p);
+                    p.setColor(0x99000000 | (col & 0xFFFFFF));
+                    c.drawCircle(i * 2 * dp, 3.3f * dp, 0.55f * dp, p);
+                }
+                for (int i = 0; i < 9; i++) { // drifting mist
+                    float f = ((t * 0.03f + i * 0.29f) % 1f);
+                    p.setColor(((int) ((1 - f) * 150) << 24) | (col & 0xFFFFFF));
+                    c.drawCircle(((i % 3) - 1) * 2 * dp + ((i % 3) - 1) * f * 1.6f * dp, (3.4f + f * 5f) * dp, (0.45f + f * 0.8f) * dp, p);
                 }
                 break;
             }
-            case Civ.K_DYSON: { // a hexagonal collector tile: gold cells around a dark core
+            case Civ.K_STARBASE: { // a crewed command base: a segmented habitat wheel, a central spindle, docking arms with berths
+                c.save();
+                c.rotate(t * 0.25f);
+                stroke(p, 3.2f * dp, 0xFF4A5262); // the wheel
+                c.drawCircle(0, 0, 8 * dp, p);
+                p.setStrokeWidth(2.2f * dp);
+                p.setColor(col);
+                c.drawCircle(0, 0, 8 * dp, p);
+                p.setStrokeWidth(0.6f * dp);
+                p.setColor(0xFFFFE2B0);
+                c.drawCircle(0, 0, 8.6f * dp, p);
+                p.setStrokeWidth(0.4f * dp); // its modules
+                p.setColor(0xFF7A5A3A);
+                for (int i = 0; i < 12; i++) {
+                    double a = i * Math.PI / 6;
+                    float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+                    c.drawLine(ca * 6.6f * dp, sa * 6.6f * dp, ca * 9.4f * dp, sa * 9.4f * dp, p);
+                }
+                for (int i = 0; i < 4; i++) { // spokes (twin trusses) and docking arms out past the wheel
+                    double a = i * Math.PI / 2;
+                    float ca = (float) Math.cos(a), sa = (float) Math.sin(a), nx = -sa * 0.45f * dp, ny = ca * 0.45f * dp;
+                    p.setStrokeWidth(0.5f * dp);
+                    p.setColor(HULL);
+                    c.drawLine(ca * 3 * dp + nx, sa * 3 * dp + ny, ca * 6.8f * dp + nx, sa * 6.8f * dp + ny, p);
+                    c.drawLine(ca * 3 * dp - nx, sa * 3 * dp - ny, ca * 6.8f * dp - nx, sa * 6.8f * dp - ny, p);
+                    for (int j = 0; j < 4; j++) {
+                        float f = (3.4f + j * 0.85f) * dp;
+                        c.drawLine(ca * f + nx, sa * f + ny, ca * (f + 0.85f * dp) - nx, sa * (f + 0.85f * dp) - ny, p);
+                    }
+                    p.setStrokeWidth(0.9f * dp);
+                    c.drawLine(ca * 9.4f * dp, sa * 9.4f * dp, ca * 11.6f * dp, sa * 11.6f * dp, p);
+                    p.setStyle(Paint.Style.FILL); // a berth at the end, sometimes with a shuttle in it
+                    p.setColor(HULL_DK);
+                    c.drawCircle(ca * 11.8f * dp, sa * 11.8f * dp, 0.9f * dp, p);
+                    p.setColor(((int) (t / 90) + i) % 3 == 0 ? 0xFF2A3040 : 0xFFDCE2EC);
+                    c.drawCircle(ca * 11.8f * dp, sa * 11.8f * dp, 0.5f * dp, p);
+                    p.setStyle(Paint.Style.STROKE);
+                }
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFFFFF2C8);
+                for (int i = 0; i < 24; i++) { // windows flicker as the crew moves about
+                    double a = i * Math.PI / 12 + Math.PI / 24;
+                    if (((int) (t / 20) + i * 5) % 7 == 0) continue;
+                    c.drawCircle((float) Math.cos(a) * 8 * dp, (float) Math.sin(a) * 8 * dp, 0.42f * dp, p);
+                }
+                c.restore();
+                // the spindle stays still: two solar wings, a command dome, a mast with a beacon
+                panel(c, p, -6.2f * dp, -0.9f * dp, -2.6f * dp, 0.9f * dp, 3);
+                panel(c, p, 2.6f * dp, -0.9f * dp, 6.2f * dp, 0.9f * dp, 3);
+                p.setColor(0xFF2A3A58);
+                c.drawCircle(0, 0, 3.0f * dp, p);
+                p.setColor(0xFF6FA8DC);
+                c.drawCircle(0, 0, 2.5f * dp, p);
+                p.setColor(0xFF9ACBF0);
+                c.drawCircle(-0.5f * dp, -0.5f * dp, 1.6f * dp, p);
+                p.setColor(0xCCFFFFFF);
+                c.drawCircle(-0.9f * dp, -0.9f * dp, 0.55f * dp, p);
+                stroke(p, 0.4f * dp, 0xFF2A3A58);
+                for (int i = 0; i < 3; i++) c.drawLine((-1.6f + i * 1.6f) * dp, -2.3f * dp, (-1.6f + i * 1.6f) * dp, 2.3f * dp, p);
+                p.setStrokeWidth(0.4f * dp);
+                p.setColor(HULL);
+                c.drawLine(0, -3 * dp, 0, -5.2f * dp, p);
+                p.setStyle(Paint.Style.FILL);
+                navLight(c, p, 0, -5.4f * dp, 0xFFFF5A5A, t, ph);
+                break;
+            }
+            case Civ.K_DYSON: { // a hexagonal collector: six faceted mirror petals round a glowing receiver, radiator fins at three corners
                 c.rotate(t * 0.3f);
-                hexPath(5.6f * dp);
-                p.setColor(0xFF3A2C10);
+                for (int i = 0; i < 3; i++) { // radiator fins behind the frame
+                    double a = i * Math.PI * 2 / 3 + Math.PI / 6;
+                    float ca = (float) Math.cos(a), sa = (float) Math.sin(a), nx = -sa * 0.6f * dp, ny = ca * 0.6f * dp;
+                    path.reset();
+                    path.moveTo(ca * 5 * dp + nx, sa * 5 * dp + ny);
+                    path.lineTo(ca * 7.4f * dp + nx * 0.6f, sa * 7.4f * dp + ny * 0.6f);
+                    path.lineTo(ca * 7.4f * dp - nx * 0.6f, sa * 7.4f * dp - ny * 0.6f);
+                    path.lineTo(ca * 5 * dp - nx, sa * 5 * dp - ny);
+                    path.close();
+                    p.setColor(0xFF3A3040);
+                    c.drawPath(path, p);
+                    stroke(p, 0.3f * dp, 0xFFFF8A50);
+                    c.drawLine(ca * 5.4f * dp, sa * 5.4f * dp, ca * 7.0f * dp, sa * 7.0f * dp, p);
+                    p.setStyle(Paint.Style.FILL);
+                }
+                for (int i = 0; i < 6; i++) { // the petals: each a triangle, lit by facet
+                    double a0 = i * Math.PI / 3, a1 = a0 + Math.PI / 3;
+                    path.reset();
+                    path.moveTo((float) Math.cos(a0) * 1.6f * dp, (float) Math.sin(a0) * 1.6f * dp);
+                    path.lineTo((float) Math.cos(a0) * 5.6f * dp, (float) Math.sin(a0) * 5.6f * dp);
+                    path.lineTo((float) Math.cos(a1) * 5.6f * dp, (float) Math.sin(a1) * 5.6f * dp);
+                    path.lineTo((float) Math.cos(a1) * 1.6f * dp, (float) Math.sin(a1) * 1.6f * dp);
+                    path.close();
+                    float lit = 0.5f + 0.5f * (float) Math.cos(a0 + Math.PI / 6 + Math.toRadians(t * 0.3f) - Math.PI * 1.25);
+                    p.setColor(blend(0xFF6A4A14, 0xFFFFD86A, lit));
+                    c.drawPath(path, p);
+                    stroke(p, 0.25f * dp, 0x55FFF0C0); // fine cell lines
+                    double am = (a0 + a1) / 2;
+                    for (int j = 1; j < 3; j++) {
+                        float rr = (1.6f + j * 1.33f) * dp;
+                        c.drawLine((float) Math.cos(a0) * rr, (float) Math.sin(a0) * rr, (float) Math.cos(a1) * rr, (float) Math.sin(a1) * rr, p);
+                    }
+                    c.drawLine((float) Math.cos(am) * 1.5f * dp, (float) Math.sin(am) * 1.5f * dp, (float) Math.cos(am) * 4.9f * dp, (float) Math.sin(am) * 4.9f * dp, p);
+                    p.setStyle(Paint.Style.FILL);
+                }
+                hexPath(5.6f * dp); // the frame
+                stroke(p, 1.0f * dp, 0xFF5A4420);
+                c.drawPath(path, p);
+                p.setStrokeWidth(0.5f * dp);
+                p.setColor(col);
                 c.drawPath(path, p);
                 stroke(p, 0.45f * dp, 0xFF8C6A24);
                 for (int i = 0; i < 3; i++) {
@@ -9340,38 +9516,83 @@ final class CivView {
                     c.drawLine((float) Math.cos(a) * -5.6f * dp, (float) Math.sin(a) * -5.6f * dp, (float) Math.cos(a) * 5.6f * dp, (float) Math.sin(a) * 5.6f * dp, p);
                 }
                 p.setStyle(Paint.Style.FILL);
-                hexPath(2.6f * dp);
-                p.setColor(FOIL);
+                float pulse = 0.75f + 0.25f * (float) Math.sin(t * 0.07); // the receiver, glowing with gathered light
+                p.setColor(((int) (pulse * 0x66) << 24) | 0xFFC860);
+                c.drawCircle(0, 0, 2.6f * dp, p);
+                hexPath(1.6f * dp);
+                p.setColor(0xFF2A2010);
                 c.drawPath(path, p);
-                hexPath(5.6f * dp);
-                stroke(p, 1.2f * dp, col);
-                c.drawPath(path, p);
-                p.setStyle(Paint.Style.FILL);
-                p.setColor(0xFFFFF6D0);
-                c.drawCircle(0, 0, 0.9f * dp, p);
+                p.setColor(0xFFFFE6A0);
+                c.drawCircle(0, 0, 1.0f * dp, p);
+                p.setColor(0xFFFFFFFF);
+                c.drawCircle(0, 0, 0.45f * dp, p);
+                float gl = (t * 0.02f) % 1f; // a glint sweeping across the mirrors
+                if (gl < 0.3f) {
+                    float gx = (-5 + gl / 0.3f * 10) * dp;
+                    stroke(p, 0.8f * dp, ((int) ((1 - Math.abs(gl / 0.15f - 1)) * 120) << 24) | 0xFFFFFF);
+                    c.drawLine(gx - 1.5f * dp, -4 * dp, gx + 1.5f * dp, 4 * dp, p);
+                    p.setStyle(Paint.Style.FILL);
+                }
                 break;
             }
-            case Civ.K_GATE: { // a heavy ring with a swirling heart
-                p.setColor(0x403A2060);
-                c.drawCircle(0, 0, 6 * dp, p);
-                stroke(p, 2.4f * dp, HULL_DK);
-                c.drawCircle(0, 0, 6.2f * dp, p);
-                p.setStrokeWidth(1.4f * dp);
-                p.setColor(col);
-                c.drawCircle(0, 0, 6.2f * dp, p);
-                p.setStrokeWidth(1 * dp);
-                p.setColor(0xFFB48CFF);
-                tmp.set(-4 * dp, -4 * dp, 4 * dp, 4 * dp);
-                c.drawArc(tmp, t * 4, 100, false, p);
-                c.drawArc(tmp, t * 4 + 180, 100, false, p);
-                p.setColor(0xFFE0D0FF);
-                tmp.set(-2.2f * dp, -2.2f * dp, 2.2f * dp, 2.2f * dp);
-                c.drawArc(tmp, -t * 6, 120, false, p);
+            case Civ.K_GATE: { // a massive segmented ring: four pylons, a swirling event surface, arcs of energy between the segments
+                if (gateCore == null || gateCoreDp != dp) {
+                    gateCore = new RadialGradient(0, 0, 5.4f * dp, new int[]{0xFFF4ECFF, 0xFFB48CFF, 0xFF4A2A8A, 0xCC1A1030}, new float[]{0, 0.18f, 0.6f, 1}, Shader.TileMode.CLAMP);
+                    gateCoreDp = dp;
+                }
+                p.setShader(gateCore); // the event surface
+                c.drawCircle(0, 0, 5.4f * dp, p);
+                p.setShader(null);
+                tmp.set(-4.6f * dp, -4.6f * dp, 4.6f * dp, 4.6f * dp); // its swirl: three arms turning
+                stroke(p, 0.7f * dp, 0xAAE0D0FF);
+                for (int i = 0; i < 3; i++) c.drawArc(tmp, t * 3 + i * 120, 70, false, p);
+                tmp.set(-3 * dp, -3 * dp, 3 * dp, 3 * dp);
+                p.setColor(0xCCFFFFFF);
+                p.setStrokeWidth(0.5f * dp);
+                for (int i = 0; i < 3; i++) c.drawArc(tmp, -t * 5 + i * 120, 50, false, p);
+                // the ring: twelve heavy segments with gaps
+                tmp.set(-6.4f * dp, -6.4f * dp, 6.4f * dp, 6.4f * dp);
+                for (int i = 0; i < 12; i++) {
+                    float a0 = i * 30 + 2;
+                    p.setStrokeWidth(2.6f * dp);
+                    p.setColor(0xFF3A3A48);
+                    c.drawArc(tmp, a0, 26, false, p);
+                    p.setStrokeWidth(1.5f * dp);
+                    p.setColor(i % 3 == 0 ? col : 0xFF8A8AA0);
+                    c.drawArc(tmp, a0 + 1, 24, false, p);
+                }
+                tmp.set(-7.4f * dp, -7.4f * dp, 7.4f * dp, 7.4f * dp); // lit outer edge, shade below
+                p.setStrokeWidth(0.4f * dp);
+                p.setColor(0x88FFFFFF);
+                c.drawArc(tmp, 195, 80, false, p);
+                for (int i = 0; i < 12; i++) { // energy crackles across the gaps
+                    if (((int) (t / 6) + i * 5) % 9 != 0) continue;
+                    double a = Math.toRadians(i * 30);
+                    float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+                    p.setStrokeWidth(0.5f * dp);
+                    p.setColor(0xDDCDB8FF);
+                    c.drawLine(ca * 5.6f * dp, sa * 5.6f * dp, ca * 7.2f * dp + sa * 0.5f * dp, sa * 7.2f * dp - ca * 0.5f * dp, p);
+                }
                 p.setStyle(Paint.Style.FILL);
-                for (int i = 0; i < 4; i++) { // clamps on the ring
+                for (int i = 0; i < 4; i++) { // pylons with lights
                     double a = i * Math.PI / 2 + Math.PI / 4;
+                    float ca = (float) Math.cos(a), sa = (float) Math.sin(a), nx = -sa * 0.9f * dp, ny = ca * 0.9f * dp;
+                    path.reset();
+                    path.moveTo(ca * 6.0f * dp + nx, sa * 6.0f * dp + ny);
+                    path.lineTo(ca * 8.6f * dp + nx * 0.5f, sa * 8.6f * dp + ny * 0.5f);
+                    path.lineTo(ca * 8.6f * dp - nx * 0.5f, sa * 8.6f * dp - ny * 0.5f);
+                    path.lineTo(ca * 6.0f * dp - nx, sa * 6.0f * dp - ny);
+                    path.close();
                     p.setColor(HULL);
-                    c.drawCircle((float) Math.cos(a) * 6.2f * dp, (float) Math.sin(a) * 6.2f * dp, 0.9f * dp, p);
+                    c.drawPath(path, p);
+                    navLight(c, p, ca * 8.9f * dp, sa * 8.9f * dp, 0xFFB48CFF, t, ph + i * 15);
+                }
+                for (int i = 0; i < 6; i++) { // motes drawn in toward the heart
+                    float f = ((t * 0.012f + i / 6f) % 1f);
+                    double a = i * 1.7 + f * 3;
+                    float rr = (5.2f - f * 4.6f) * dp;
+                    p.setColor(((int) (f * 200) << 24) | 0xE6DCFF);
+                    c.drawCircle((float) Math.cos(a) * rr, (float) Math.sin(a) * rr, 0.3f * dp, p);
                 }
                 break;
             }
@@ -9418,66 +9639,124 @@ final class CivView {
                 c.drawCircle(6.1f * dp, -0.6f * dp, 0.5f * dp, p);
                 break;
             }
-            case Civ.K_RINGSURV: { // a mothership with three tethered drones, each with tiny wings
-                stroke(p, 0.5f * dp, (col & 0xFFFFFF) | 0x88000000);
+            case Civ.K_RINGSURV: { // a mothership with three tethered drones, each a little winged probe with a light
                 float[] dx = new float[3], dy = new float[3];
+                p.setPathEffect(null);
                 for (int i = 0; i < 3; i++) {
                     double a = t * 0.05 + i * Math.PI * 2 / 3;
-                    dx[i] = (float) Math.cos(a) * 6 * dp;
-                    dy[i] = (float) Math.sin(a) * 6 * dp;
-                    c.drawLine(0, 0, dx[i], dy[i], p);
+                    dx[i] = (float) Math.cos(a) * 6.2f * dp;
+                    dy[i] = (float) Math.sin(a) * 6.2f * dp;
+                    stroke(p, 0.4f * dp, (col & 0xFFFFFF) | 0x88000000);
+                    for (int j = 0; j < 5; j++) { // the tether, as beads
+                        float f0 = (j + 0.2f) / 5f, f1 = (j + 0.7f) / 5f;
+                        c.drawLine(dx[i] * f0, dy[i] * f0, dx[i] * f1, dy[i] * f1, p);
+                    }
                 }
                 p.setStyle(Paint.Style.FILL);
                 for (int i = 0; i < 3; i++) {
-                    p.setColor(PANEL);
-                    c.drawRect(dx[i] - 1.8f * dp, dy[i] - 0.5f * dp, dx[i] + 1.8f * dp, dy[i] + 0.5f * dp, p);
+                    double a = t * 0.05 + i * Math.PI * 2 / 3 + Math.PI / 2;
+                    float wx = (float) Math.cos(a) * 1.9f * dp, wy = (float) Math.sin(a) * 1.9f * dp;
+                    stroke(p, 0.9f * dp, PANEL);
+                    c.drawLine(dx[i] - wx, dy[i] - wy, dx[i] + wx, dy[i] + wy, p);
+                    p.setStrokeWidth(0.25f * dp);
+                    p.setColor(PANEL_LINE);
+                    c.drawLine(dx[i] - wx, dy[i] - wy, dx[i] + wx, dy[i] + wy, p);
+                    p.setStyle(Paint.Style.FILL);
                     p.setColor(FOIL);
-                    c.drawCircle(dx[i], dy[i], 0.9f * dp, p);
+                    c.drawCircle(dx[i], dy[i], 1.0f * dp, p);
+                    p.setColor(FOIL_HI);
+                    c.drawCircle(dx[i] - 0.3f * dp, dy[i] - 0.3f * dp, 0.4f * dp, p);
+                    navLight(c, p, dx[i], dy[i], col, t, ph + i * 20);
                 }
-                foilBox(c, p, -2 * dp, -2 * dp, 2 * dp, 2 * dp);
+                panel(c, p, -6 * dp, -0.9f * dp, -2.2f * dp, 0.9f * dp, 2);
+                foilBox(c, p, -2.2f * dp, -2.2f * dp, 2.2f * dp, 2.2f * dp);
+                p.setColor(0xFF2A3040);
+                c.drawCircle(0, 0, 1.2f * dp, p);
                 p.setColor(col);
-                c.drawCircle(0, 0, 0.9f * dp, p);
-                navLight(c, p, 0, -2.6f * dp, 0xFF5AFF8A, t, ph);
+                c.drawCircle(0, 0, 0.8f * dp, p);
+                navLight(c, p, 0, -2.8f * dp, 0xFF5AFF8A, t, ph);
                 break;
             }
-            case Civ.K_RADAR: { // a flat phased-array panel on a bus, pinging the surface
+            case Civ.K_RADAR: { // a phased-array panel on struts under a foil bus, pinging the surface below
                 float pp = (t % 40) / 40f;
-                stroke(p, 0.9f * dp, ((int) ((1 - pp) * 200) << 24) | (col & 0xFFFFFF));
-                tmp.set(-pp * 7 * dp, 2 * dp - pp * 2 * dp, pp * 7 * dp, 2 * dp + pp * 8 * dp);
-                c.drawArc(tmp, 20, 140, false, p);
+                for (int k = 0; k < 2; k++) {
+                    float q = (pp + k * 0.5f) % 1f;
+                    stroke(p, 0.8f * dp, ((int) ((1 - q) * 200) << 24) | (col & 0xFFFFFF));
+                    tmp.set(-q * 7 * dp, 2 * dp - q * 2 * dp, q * 7 * dp, 2 * dp + q * 8 * dp);
+                    c.drawArc(tmp, 20, 140, false, p);
+                }
                 p.setStyle(Paint.Style.FILL);
-                foilBox(c, p, -1.8f * dp, -4.8f * dp, 1.8f * dp, -1.6f * dp);
-                stroke(p, 0.6f * dp, HULL_DK);
-                c.drawLine(0, -1.6f * dp, 0, 0.6f * dp, p);
+                panel(c, p, -6.2f * dp, -4.4f * dp, -2.2f * dp, -2.2f * dp, 2);
+                panel(c, p, 2.2f * dp, -4.4f * dp, 6.2f * dp, -2.2f * dp, 2);
+                foilBox(c, p, -2 * dp, -5.2f * dp, 2 * dp, -1.4f * dp);
+                stroke(p, 0.45f * dp, HULL_DK);
+                c.drawLine(-1.4f * dp, -1.4f * dp, -4 * dp, 0.6f * dp, p);
+                c.drawLine(1.4f * dp, -1.4f * dp, 4 * dp, 0.6f * dp, p);
+                c.drawLine(0, -1.4f * dp, 0, 0.6f * dp, p);
                 p.setStyle(Paint.Style.FILL);
-                p.setColor(0xFF2A3A50);
-                c.drawRect(-6.4f * dp, 0.6f * dp, 6.4f * dp, 2.4f * dp, p);
-                p.setColor(col);
-                for (int i = 0; i < 8; i++) c.drawRect((-6 + i * 1.55f) * dp, 1 * dp, (-5.2f + i * 1.55f) * dp, 2 * dp, p);
-                navLight(c, p, 2.4f * dp, -4.4f * dp, 0xFFFF5A5A, t, ph);
+                p.setColor(0xFF1E2A3C);
+                c.drawRoundRect(-6.8f * dp, 0.4f * dp, 6.8f * dp, 2.8f * dp, 0.6f * dp, 0.6f * dp, p);
+                p.setColor(0xFF3A4A62);
+                c.drawRect(-6.8f * dp, 0.4f * dp, 6.8f * dp, 1.0f * dp, p);
+                for (int i = 0; i < 9; i++) { // the elements light in a sweep as it pings
+                    float lit = 1 - Math.min(1, Math.abs(i / 8f - pp) * 3);
+                    p.setColor(blend(0xFF2E4A6A, col, 0.4f + 0.6f * lit));
+                    c.drawRect((-6.3f + i * 1.42f) * dp, 1.2f * dp, (-5.4f + i * 1.42f) * dp, 2.4f * dp, p);
+                }
+                navLight(c, p, 2.6f * dp, -5 * dp, 0xFFFF5A5A, t, ph);
                 break;
             }
-            case Civ.K_DEFENSE: { // an armoured hexagonal platform with three turrets and a red sensor eye
+            case Civ.K_DEFENSE: { // an armoured hexagonal platform: plated deck, three domed turrets, a red sensor eye, solar wings on struts
                 c.rotate(t * 0.18f);
-                panel(c, p, -7.4f * dp, -1.2f * dp, -4.6f * dp, 1.2f * dp, 2);
-                panel(c, p, 4.6f * dp, -1.2f * dp, 7.4f * dp, 1.2f * dp, 2);
-                hexPath(4.6f * dp);
-                p.setColor(0xFF4A5262);
+                stroke(p, 0.5f * dp, HULL_DK);
+                c.drawLine(-4.6f * dp, 0, -5.2f * dp, 0, p);
+                c.drawLine(4.6f * dp, 0, 5.2f * dp, 0, p);
+                p.setStyle(Paint.Style.FILL);
+                panel(c, p, -8.2f * dp, -1.4f * dp, -5.2f * dp, 1.4f * dp, 2);
+                panel(c, p, 5.2f * dp, -1.4f * dp, 8.2f * dp, 1.4f * dp, 2);
+                hexPath(4.8f * dp);
+                p.setColor(0xFF2E3440);
                 c.drawPath(path, p);
+                for (int i = 0; i < 6; i++) { // armour plates, lit by facet
+                    double a0 = i * Math.PI / 3, a1 = a0 + Math.PI / 3;
+                    path.reset();
+                    path.moveTo((float) Math.cos(a0) * 1.8f * dp, (float) Math.sin(a0) * 1.8f * dp);
+                    path.lineTo((float) Math.cos(a0) * 4.4f * dp, (float) Math.sin(a0) * 4.4f * dp);
+                    path.lineTo((float) Math.cos(a1) * 4.4f * dp, (float) Math.sin(a1) * 4.4f * dp);
+                    path.lineTo((float) Math.cos(a1) * 1.8f * dp, (float) Math.sin(a1) * 1.8f * dp);
+                    path.close();
+                    float lit = 0.5f + 0.5f * (float) Math.cos(a0 + Math.PI / 6 + Math.toRadians(t * 0.18f) - Math.PI * 1.25);
+                    p.setColor(blend(0xFF3C4452, 0xFF7A8494, lit));
+                    c.drawPath(path, p);
+                }
+                hexPath(4.8f * dp);
                 stroke(p, 0.8f * dp, col);
                 c.drawPath(path, p);
+                p.setStrokeWidth(0.3f * dp);
+                p.setColor(0x88FFC0C0);
+                hexPath(3.6f * dp);
+                c.drawPath(path, p);
                 p.setStyle(Paint.Style.FILL);
-                for (int i = 0; i < 3; i++) { // turrets with barrels
+                for (int i = 0; i < 3; i++) { // turrets: a dome, a twin barrel, a muzzle flash now and then
                     double a = i * Math.PI * 2 / 3 + Math.PI / 2;
-                    float tx = (float) Math.cos(a) * 2.6f * dp, ty = (float) Math.sin(a) * 2.6f * dp;
-                    stroke(p, 0.7f * dp, HULL);
-                    c.drawLine(tx, ty, tx + (float) Math.cos(a) * 2.6f * dp, ty + (float) Math.sin(a) * 2.6f * dp, p);
+                    float ca = (float) Math.cos(a), sa = (float) Math.sin(a), tx = ca * 2.9f * dp, ty = sa * 2.9f * dp, nx = -sa * 0.35f * dp, ny = ca * 0.35f * dp;
+                    stroke(p, 0.45f * dp, HULL);
+                    c.drawLine(tx + nx, ty + ny, tx + ca * 3 * dp + nx, ty + sa * 3 * dp + ny, p);
+                    c.drawLine(tx - nx, ty - ny, tx + ca * 3 * dp - nx, ty + sa * 3 * dp - ny, p);
                     p.setStyle(Paint.Style.FILL);
                     p.setColor(HULL_DK);
-                    c.drawCircle(tx, ty, 1.1f * dp, p);
+                    c.drawCircle(tx, ty, 1.2f * dp, p);
+                    p.setColor(HULL);
+                    c.drawCircle(tx - 0.25f * dp, ty - 0.25f * dp, 0.7f * dp, p);
+                    if (((int) (t / 8) + i * 3) % 11 == 0) {
+                        p.setColor(0xCCFFD080);
+                        c.drawCircle(tx + ca * 3.3f * dp, ty + sa * 3.3f * dp, 0.6f * dp, p);
+                    }
                 }
                 p.setColor(0xFF200A0A);
-                c.drawCircle(0, 0, 1.4f * dp, p);
+                c.drawCircle(0, 0, 1.5f * dp, p);
+                p.setColor(0x66FF4A4A);
+                c.drawCircle(0, 0, 1.1f * dp, p);
                 navLight(c, p, 0, 0, 0xFFFF4A4A, t, 0);
                 break;
             }
@@ -9496,71 +9775,115 @@ final class CivView {
         }
     }
 
-    /** a solar panel: dark blue cells with lines and a pale rim (cells run along the longer side) */
+    /** a solar panel: dark blue cells in a grid, a lighter upper half catching the sun, a glint and a pale frame */
     void panel(Canvas c, Paint p, float l, float t, float r, float b, int cells) {
         float dp = v.dp;
+        boolean wide = r - l >= b - t;
         p.setStyle(Paint.Style.FILL);
         p.setColor(PANEL);
         c.drawRect(l, t, r, b, p);
-        stroke(p, 0.35f * dp, PANEL_LINE);
-        boolean wide = r - l >= b - t;
-        for (int i = 1; i < cells; i++) {
-            float f = i / (float) cells;
+        p.setColor(0x2A6A9AE0);
+        if (wide) c.drawRect(l, t, r, (t + b) / 2, p);
+        else c.drawRect(l, t, (l + r) / 2, b, p);
+        stroke(p, 0.3f * dp, PANEL_LINE);
+        int across = cells * 2; // finer cells along the long side, and a row each side of the middle
+        for (int i = 1; i < across; i++) {
+            float f = i / (float) across;
+            p.setStrokeWidth((i % 2 == 0 ? 0.32f : 0.18f) * dp);
             if (wide) c.drawLine(l + (r - l) * f, t, l + (r - l) * f, b, p);
             else c.drawLine(l, t + (b - t) * f, r, t + (b - t) * f, p);
         }
-        if (wide) c.drawLine(l, (t + b) / 2, r, (t + b) / 2, p);
-        else c.drawLine((l + r) / 2, t, (l + r) / 2, b, p);
+        p.setStrokeWidth(0.18f * dp);
+        for (int i = 1; i < 4; i++) {
+            float f = i / 4f;
+            if (wide) c.drawLine(l, t + (b - t) * f, r, t + (b - t) * f, p);
+            else c.drawLine(l + (r - l) * f, t, l + (r - l) * f, b, p);
+        }
+        p.setStrokeWidth(0.4f * dp); // a glint across one corner
+        p.setColor(0x44FFFFFF);
+        float gx = l + (r - l) * 0.25f, gy = t + (b - t) * 0.25f;
+        c.drawLine(gx, t, l, gy, p);
         p.setColor(PANEL_RIM);
         p.setStrokeWidth(0.4f * dp);
         c.drawRect(l, t, r, b, p);
         p.setStyle(Paint.Style.FILL);
     }
 
-    /** a box wrapped in gold foil: a lit top, a dark edge */
+    /** a box wrapped in crinkled gold foil: a lit top face, a shaded side, folds catching the light */
     void foilBox(Canvas c, Paint p, float l, float t, float r, float b) {
-        float dp = v.dp;
+        float dp = v.dp, w = r - l, h = b - t;
         p.setStyle(Paint.Style.FILL);
         p.setColor(FOIL);
         c.drawRect(l, t, r, b, p);
-        p.setColor(0x99000000 | (FOIL_HI & 0xFFFFFF));
-        c.drawRect(l, t, r, t + (b - t) * 0.35f, p);
-        p.setColor(0x55000000 | (FOIL_DK & 0xFFFFFF));
-        c.drawRect(l + (r - l) * 0.55f, t + (b - t) * 0.35f, r, b, p);
-        stroke(p, 0.4f * dp, FOIL_DK);
+        p.setColor(0xAA000000 | (FOIL_HI & 0xFFFFFF));
+        c.drawRect(l, t, r, t + h * 0.3f, p);
+        p.setColor(0x66000000 | (FOIL_DK & 0xFFFFFF));
+        c.drawRect(l + w * 0.62f, t + h * 0.3f, r, b, p);
+        stroke(p, 0.22f * dp, 0x88FFF4C8); // folds in the foil
+        c.drawLine(l + w * 0.15f, t + h * 0.45f, l + w * 0.4f, t + h * 0.62f, p);
+        c.drawLine(l + w * 0.3f, t + h * 0.8f, l + w * 0.5f, t + h * 0.55f, p);
+        p.setColor(0x66603C10);
+        c.drawLine(l + w * 0.7f, t + h * 0.5f, l + w * 0.85f, t + h * 0.75f, p);
+        p.setStrokeWidth(0.4f * dp);
+        p.setColor(FOIL_DK);
         c.drawRect(l, t, r, b, p);
         p.setStyle(Paint.Style.FILL);
     }
 
-    /** a horizontal pressure hull: pale, shaded underneath, with a band in the craft's colour */
+    /** a horizontal pressure hull: pale, with a highlight along the top, shade underneath, rib seams and a coloured band */
     void cylinder(Canvas c, Paint p, float l, float t, float r, float b, int col) {
-        float dp = v.dp, rr = Math.min(r - l, b - t) * 0.4f;
+        float dp = v.dp, rr = Math.min(r - l, b - t) * 0.4f, h = b - t;
         p.setStyle(Paint.Style.FILL);
         p.setColor(HULL);
         c.drawRoundRect(l, t, r, b, rr, rr, p);
-        p.setColor(0x66000000 | (HULL_DK & 0xFFFFFF));
-        c.drawRoundRect(l, t + (b - t) * 0.6f, r, b, rr, rr, p);
+        p.setColor(0x77000000 | (HULL_DK & 0xFFFFFF));
+        c.drawRoundRect(l, t + h * 0.62f, r, b, rr, rr, p);
+        p.setColor(0xAAFFFFFF);
+        c.drawRect(l + rr * 0.6f, t + h * 0.14f, r - rr * 0.6f, t + h * 0.26f, p);
         p.setColor(col);
         float m = (l + r) / 2;
         c.drawRect(m - (r - l) * 0.12f, t, m + (r - l) * 0.12f, b, p);
-        stroke(p, 0.35f * dp, HULL_DK);
+        p.setColor(0x55FFFFFF);
+        c.drawRect(m - (r - l) * 0.12f, t, m + (r - l) * 0.12f, t + h * 0.3f, p);
+        stroke(p, 0.22f * dp, 0x887A8494); // rib seams
+        for (int i = 1; i < 4; i++) {
+            float x = l + (r - l) * i / 4f;
+            if (Math.abs(x - m) > (r - l) * 0.14f) c.drawLine(x, t + h * 0.08f, x, b - h * 0.08f, p);
+        }
+        p.setStrokeWidth(0.35f * dp);
+        p.setColor(HULL_DK);
         c.drawRoundRect(l, t, r, b, rr, rr, p);
         p.setStyle(Paint.Style.FILL);
     }
 
     void cylinderV(Canvas c, Paint p, float l, float t, float r, float b, int col) {
-        float dp = v.dp, rr = (r - l) * 0.4f;
+        float dp = v.dp, rr = (r - l) * 0.4f, w = r - l;
         p.setStyle(Paint.Style.FILL);
         p.setColor(HULL);
         c.drawRoundRect(l, t, r, b, rr, rr, p);
-        p.setColor(0x66000000 | (HULL_DK & 0xFFFFFF));
-        c.drawRoundRect(l + (r - l) * 0.6f, t, r, b, rr, rr, p);
+        p.setColor(0x77000000 | (HULL_DK & 0xFFFFFF));
+        c.drawRoundRect(l + w * 0.62f, t, r, b, rr, rr, p);
+        p.setColor(0xAAFFFFFF);
+        c.drawRect(l + w * 0.14f, t + rr * 0.6f, l + w * 0.26f, b - rr * 0.6f, p);
         p.setColor(col);
         float m = (t + b) / 2;
         c.drawRect(l, m - (b - t) * 0.1f, r, m + (b - t) * 0.1f, p);
-        stroke(p, 0.35f * dp, HULL_DK);
+        stroke(p, 0.22f * dp, 0x887A8494);
+        for (int i = 1; i < 4; i++) {
+            float y = t + (b - t) * i / 4f;
+            if (Math.abs(y - m) > (b - t) * 0.12f) c.drawLine(l + w * 0.08f, y, r - w * 0.08f, y, p);
+        }
+        p.setStrokeWidth(0.35f * dp);
+        p.setColor(HULL_DK);
         c.drawRoundRect(l, t, r, b, rr, rr, p);
         p.setStyle(Paint.Style.FILL);
+    }
+
+    /** mixes two colours (f = 0: a, 1: b) */
+    static int blend(int a, int b, float f) {
+        f = Math.max(0, Math.min(1, f));
+        int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255, br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+        return 0xFF000000 | (Math.round(ar + (br - ar) * f) << 16) | (Math.round(ag + (bg - ag) * f) << 8) | Math.round(ab + (bb - ab) * f);
     }
 
     /** a parabolic dish of radius rd at (cx, cy), opening toward angle deg (its feed horn on the axis) */
