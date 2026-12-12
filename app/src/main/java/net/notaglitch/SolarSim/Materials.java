@@ -226,8 +226,8 @@ final class Materials {
     /** B1: outside home, mines follow veins instead of averages. Titanium per unit of structurals dug: base + slope ×
      *  the world's titanium share, up to a cap; rare metals the same from their share, plus a fixed rate per unit of
      *  exotics dug. Home keeps the averaged yield (the tutorial start, A1/A2) */
-    static final double TI_VEIN_BASE = 0.01, TI_VEIN_K = 6, TI_VEIN_CAP = 0.25;
-    static final double RARE_VEIN_BASE = 0.003, RARE_VEIN_K = 8, RARE_VEIN_CAP = 0.08, RARE_EXO = 0.02;
+    static final double TI_VEIN_BASE = 0.03, TI_VEIN_K = 6, TI_VEIN_CAP = 0.25;
+    static final double RARE_VEIN_BASE = 0.003, RARE_VEIN_K = 4, RARE_VEIN_CAP = 0.08, RARE_EXO = 0.02;
 
     /** the world's mass share of a key material (every material that counts as it) */
     static double keyShare(Comp c, int key) {

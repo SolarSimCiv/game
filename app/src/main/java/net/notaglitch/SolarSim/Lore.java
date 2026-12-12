@@ -251,7 +251,10 @@ final class Lore {
             }
             zArr[i] = true;
             double dNextFloat = random.nextFloat();
-            info.res.add(new Res(pArr[i].n, pArr[i].c, (float) Math.min(1.0d, ((pArr[i].w >= 5.0d ? 1.0d : pArr[i].w >= 2.0d ? 0.75d : 0.5d) * dNextFloat) + 0.08d)));
+            // how much: common materials can be plentiful, scarce ones only a little; rare metals are rare to find, but a
+            // find can be a rich one (B6: before this no world could be rich in them)
+            double scale = Materials.keyOf(pArr[i].n) == Materials.K_RARE ? 1.0d : pArr[i].w >= 5.0d ? 1.0d : pArr[i].w >= 2.0d ? 0.75d : 0.5d;
+            info.res.add(new Res(pArr[i].n, pArr[i].c, (float) Math.min(1.0d, (scale * dNextFloat) + 0.08d)));
         }
         return info;
     }

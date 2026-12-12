@@ -1,7 +1,7 @@
 package net.notaglitch.SolarSim;
 import java.util.*;
 /**
- * Step 5k.1: how long each recipe takes to afford, from an empty stockpile, with a level-3 mine on the best world for each
+ * Step 5k.1 (rich worlds and tier 3 with one: B6): how long each recipe takes to afford, from an empty stockpile, with a level-3 mine on the best world for each
  * material it needs (stockpiles pool over the trade network) within 0, 1 or 2 jumps of home, over several galaxies. Logs a table (MATBAL lines);\n * guards the material tiers: tier-1 recipes come from the home system alone in every galaxy, tier-3 ones need rare metals.
  */
 public class MatsBalanceRunner {
@@ -21,6 +21,10 @@ public class MatsBalanceRunner {
     // days[recipe][jumps][seed]
     double[][][] days=new double[names.length][MAXJ+1][seeds];
     double[][][] rate=new double[Materials.NKEY][MAXJ+1][seeds]; // best single-world rate of each key material
+    // B6: rich worlds against ordinary ones (outside home, within MAXJ), and tier 3 with one rich world
+    double[][] richX=new double[2][seeds]; int[] richN=new int[seeds];
+    String[] tier3={"Ring Habitat","Dyson Collector","Star Base"};
+    double[][] t3=new double[tier3.length][seeds];
     for (int si=0; si<seeds; si++) {
       if (si>0) { v.openCreate(); v.cSeed=3000+si*7717; v.cDirty=true; v.createGalaxy(); p.frames(3); try { p.tap(CivView.C_TUT_SKIP); } catch (RuntimeException e) {} }
       v.selected=null;
@@ -28,7 +32,7 @@ public class MatsBalanceRunner {
       for (int i=0;i<Civ.NRES;i++) civ.res[i]=1e7;
       Civ.Deposits dep=new Civ.Deposits(){ public double[] of(Civ.Colony cc){ return c.deposits(cc.sys,cc.body,cc.ptype);} public double[] reserves(Civ.Colony cc){ return c.reservesOf(cc.sys,cc.body,cc.ptype);} public Materials.Comp comp(Civ.Colony cc){ return c.compOf(cc.sys,cc.body,cc.ptype);} public int rich(Civ.Colony cc){ return c.richOf(cc.sys,cc.body,cc.ptype);} };
       // per-day key yields of a level-3 mine on each minable world, by jumps from home
-      ArrayList<double[]> worlds=new ArrayList<>(); ArrayList<Integer> wj=new ArrayList<>();
+      ArrayList<double[]> worlds=new ArrayList<>(); ArrayList<Integer> wj=new ArrayList<>(); ArrayList<Integer> wr=new ArrayList<>(); ArrayList<double[]> wsh=new ArrayList<>();
       for (Galaxy.StarSys s: v.galaxy.systems) {
         int[] r=c.routeFor(home, s.index); int j= s.index==home?0 : (r==null||r.length==0?99:r.length-1);
         if (j>MAXJ) continue;
@@ -43,7 +47,8 @@ public class MatsBalanceRunner {
           double[] after=civ.matStock.containsKey(s.index)?civ.matStock.get(s.index):new double[Materials.NKEY];
           double[] y=new double[Materials.NKEY]; for (int k=0;k<y.length;k++) y[k]=Math.max(0,(after[k]-before[k])/DAYS);
           civ.colonies.remove(col); civ.mined.remove(Civ.key(s.index,nm)); if (civ.matStock.containsKey(s.index)) System.arraycopy(before,0,civ.matStock.get(s.index),0,before.length);
-          worlds.add(y); wj.add(j);
+          worlds.add(y); wj.add(j); wr.add(j>0 ? c.richOf(s.index,nm,t) : 0);
+          Materials.Comp mc=c.compOf(s.index,nm,t); wsh.add(new double[]{mc==null?0:Materials.keyShare(mc,Materials.K_TITANIUM), mc==null?0:Materials.keyShare(mc,Materials.K_RARE)});
         }
       }
       for (int J=0; J<=MAXJ; J++) {
@@ -52,13 +57,34 @@ public class MatsBalanceRunner {
           for (int k=0;k<Materials.NKEY;k++) { double need=recipes[q][k]; if (need<=0) continue; double yk=rate[k][J][si]; d=Math.max(d, yk<=1e-9?NEVER:need/yk); }
           days[q][J][si]=d; }
       }
-      p.log(String.format("MATBAL seed %d (%s): %d minable worlds within %d jumps", si, v.galaxy.systems.get(home).name, worlds.size(), MAXJ));
+      // rich worlds: their titanium / rare metals against the median ordinary world outside home (that has any)
+      int[] keys={Materials.K_TITANIUM, Materials.K_RARE}; int[] flags={Materials.RICH_TI, Materials.RICH_RARE};
+      for (int q=0;q<2;q++) { ArrayList<Double> ord=new ArrayList<>(), ri=new ArrayList<>();
+        for (int w=0;w<worlds.size();w++) { if (wj.get(w)==0) continue; double y=worlds.get(w)[keys[q]]; if ((wr.get(w)&flags[q])!=0) ri.add(y); else if (wsh.get(w)[q]>0 && y>1e-6) ord.add(y); } // ordinary: has some in its makeup
+        if (q==0) richN[si]=ri.size();
+        if (ri.isEmpty()||ord.isEmpty()) { richX[q][si]=-1; continue; }
+        Collections.sort(ord); double o=ord.get(ord.size()/2), rb=0; for (double y: ri) rb+=y; rb/=ri.size();
+        richX[q][si]=rb/o; }
+      // tier 3 with one rich world: the best rich world within MAXJ jumps, plus your best mines within 1 jump
+      // (the rich world that suits each project best: a player mines a titanium-rich world for a Star Base)
+      for (int t=0;t<tier3.length;t++) { int q=Arrays.asList(names).indexOf(tier3[t]); double best=NEVER;
+        for (int bw=-1; bw<worlds.size(); bw++) { if (bw>=0 && wr.get(bw)==0) continue; if (bw<0 && wr.stream().anyMatch(x->x!=0)) continue;
+          double d=0;
+          for (int k=0;k<Materials.NKEY;k++) { double need=recipes[q][k]; if (need<=0) continue;
+            double yk = Math.max(rate[k][1][si], bw<0?0:worlds.get(bw)[k]);
+            d=Math.max(d, yk<=1e-9?NEVER:need/yk); }
+          best=Math.min(best,d); }
+        t3[t][si]=best; }
+      p.log(String.format("MATBAL seed %d (%s): %d minable worlds within %d jumps, %d rich", si, v.galaxy.systems.get(home).name, worlds.size(), MAXJ, (int)wr.stream().filter(x->x!=0).count()));
     }
     // the table: median and worst over the galaxies
     p.log("MATBAL best single-world rate per day, median over "+seeds+" galaxies (0 / 1 / 2 jumps):");
     for (int k=0;k<Materials.NKEY;k++) p.log(String.format("MATBAL   %-12s %8.2f %8.2f %8.2f", Materials.KEY_NAMES[k], med(rate[k][0]), med(rate[k][1]), med(rate[k][2])));
     p.log("MATBAL days to afford from empty, a level-"+MINE+" mine on the best world for each material: median [worst] at 0 / 1 / 2 jumps");
     for (int q=0;q<names.length;q++) p.log(String.format("MATBAL   %-22s %s  %s  %s", names[q], cell(days[q][0]), cell(days[q][1]), cell(days[q][2])));
+    p.log(String.format("MATBAL rich worlds vs the median ordinary world outside home: titanium x%s, rare metals x%s (median over galaxies that have both)", medPos(richX[0]), medPos(richX[1])));
+    for (int t=0;t<tier3.length;t++) p.log(String.format("MATBAL tier 3 with one rich world (within %d jumps) and mines within 1 jump: %-16s %s", MAXJ, tier3[t], cell(t3[t])));
+    for (int t=0;t<tier3.length;t++) { int q=Arrays.asList(names).indexOf(tier3[t]); double[] r=recipes[q]; p.log(String.format("MATBAL recipe %-16s titanium %.0f rare %.0f", tier3[t], r[Materials.K_TITANIUM], r[Materials.K_RARE])); }
     // tier guards (PLAN Step 5k): the home system is the tutorial, so every tier-1 recipe uses only iron, silicates and
     // water and comes from the home system alone, in every galaxy; tier-3 megaprojects need titanium and rare metals
     int fails=0;
@@ -79,10 +105,16 @@ public class MatsBalanceRunner {
       if (q<0) { fails++; p.log("MATBALFAIL no recipe named "+n2); continue; }
       if (recipes[q][Materials.K_RARE]>0) { fails++; p.log("MATBALFAIL tier-2 "+n2+" needs rare metals"); }
       if (max(days[q][0])>165) { fails++; p.log("MATBALFAIL tier-2 "+n2+" takes "+fmt(max(days[q][0]))+" days from home in some galaxy (limit 165)"); } }
+    // B6: rich worlds give 3-5x an ordinary one (guarded a little wider, as galaxies vary), and tier 3 takes about
+    // 250 days with one rich world (median; galaxies with none in reach are slower, which is the point of looking)
+    for (int q=0;q<2;q++) { double m=Double.parseDouble(medPos(richX[q]).replace("n/a","0"));
+      if (m<2.5||m>6) { fails++; p.log(String.format("MATBALFAIL rich worlds give x%.1f %s (want 3-5)", m, q==0?"titanium":"rare metals")); } }
+    for (int t=0;t<tier3.length;t++) if (med(t3[t])>320) { fails++; p.log("MATBALFAIL tier 3 "+tier3[t]+" takes "+fmt(med(t3[t]))+" days with one rich world (want about 250)"); }
     if (Civ.START_MATS[Materials.K_RARE]>0) { fails++; p.log("MATBALFAIL the start stock has rare metals"); }
     p.log("MATBALTEST fails="+fails);
     if (fails>0) throw new AssertionError("balance guard fails "+fails);
   }
+  static String medPos(double[] a){ ArrayList<Double> b=new ArrayList<>(); for (double x: a) if (x>0) b.add(x); if (b.isEmpty()) return "n/a"; Collections.sort(b); return String.format("%.1f", b.get(b.size()/2)); }
   static double med(double[] a){ double[] b=a.clone(); Arrays.sort(b); return b[b.length/2]; }
   static double max(double[] a){ double m=0; for (double x: a) m=Math.max(m,x); return m; }
   static String fmt(double d){ return d>=NEVER?"never":d>=10000?String.format("%.0fk",d/1000):String.format("%.0f",d); }

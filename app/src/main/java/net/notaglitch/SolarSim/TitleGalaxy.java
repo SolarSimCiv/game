@@ -30,8 +30,12 @@ final class TitleGalaxy {
     final Path worm = new Path();
 
     /** a fresh launch rolls a new galaxy (rotating the screen or coming back from the background keeps it) */
+    /** tests pin the galaxy behind the menu (0: a new one each launch). The Create screen starts from its shape, so a
+     *  random one made every test galaxy's shape random */
+    static long fixedSeed = 0;
+
     static void reroll() {
-        roll(new java.util.Random().nextInt(999999) + 1);
+        roll(fixedSeed != 0 ? fixedSeed : new java.util.Random().nextInt(999999) + 1);
     }
 
     /** how fast this galaxy turns: exactly the galaxy map's rate for its shape, so what stands still there stands still here */

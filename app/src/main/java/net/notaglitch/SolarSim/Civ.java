@@ -154,7 +154,7 @@ final class Civ {
             {8, 0, 4, 0, 0, 0},           // 1 orbital imager
             {10, 0, 6, 0, 0, 0},          // 1 ring surveyor
             {12, 0, 6, 0, 0, 0},          // 1 subsurface radar
-            {400, 150, 0, 20, 80, 0},     // 3 star base
+            {400, 90, 0, 20, 80, 0},      // 3 star base (B6: titanium 150 -> 90, ~250 days with a titanium-rich world)
             {80, 20, 0, 0, 0, 0}};        // 2 defence platform
     /** key materials of each base dropped on a world (P_MINE, P_SETTLE, P_PORT, P_SCOPE); the spaceport is tier 2 (it links systems, so it can't need materials only other systems have) */
     static final double[][] PAYLOAD_MATS = {

@@ -25,6 +25,8 @@ final class TestDefaults {
         Galaxy.SPECIALS = true;
         Sfx.enabled = true;
         SimView.discordJoin = false;
+        TitleGalaxy.fixedSeed = 1; // the same title galaxy (and so the same Create-screen shape) every run
+        TitleGalaxy.roll(1);
         CivView.evAct[CivView.EV_NEWS] = CivView.ACT_NOTIFY;
         CivView.evAct[CivView.EV_WARN] = CivView.ACT_NOTIFY;
         CivView.evAct[CivView.EV_CRISIS] = CivView.ACT_NOTIFY; // tests drive the speed themselves; PacingTest checks the game's default (slow)
