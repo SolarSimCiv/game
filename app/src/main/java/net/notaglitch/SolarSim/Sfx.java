@@ -16,6 +16,13 @@ final class Sfx {
     /** the player's sound-effects volume (master x effects), 0..1 */
     static float level = 1f;
     private static Sfx inst;
+    /** stereo placement (XR hosts pan effects toward where they happen); 1, 1 = centred */
+    private static volatile float gainL = 1f, gainR = 1f;
+
+    static void setStereoGain(float left, float right) {
+        gainL = Math.max(0f, Math.min(1f, left));
+        gainR = Math.max(0f, Math.min(1f, right));
+    }
 
     private SoundPool pool;
     private final int[] ids = new int[FILES.length];
@@ -48,7 +55,7 @@ final class Sfx {
             if (now - inst.last[which] < GAP_MS) return;
             inst.last[which] = now;
             float v = VOL * vol * level;
-            inst.pool.play(inst.ids[which], v, v, 1, 0, 1f);
+            inst.pool.play(inst.ids[which], v * gainL, v * gainR, 1, 0, 1f);
         } catch (Throwable ignored) {
         }
     }
