@@ -322,6 +322,20 @@ public class SimView extends View {
         });
     }
 
+    /**
+     * A host whose SimView has no window (the XR builds) sets this: post() then runs through it. A detached View's own
+     * post() waits for a window that never comes, so network replies (joining a co-op room...) would never land.
+     */
+    java.util.concurrent.Executor poster;
+
+    @Override
+    public boolean post(Runnable action) {
+        java.util.concurrent.Executor p = this.poster;
+        if (p == null) return super.post(action);
+        p.execute(action);
+        return true;
+    }
+
     void joinRelay(final String code) {
         if (Net.relayAddr == null || Net.relayAddr.trim().length() == 0) {
             toast("Set the relay server first (Multi-player > Relay server), the same one the host uses");

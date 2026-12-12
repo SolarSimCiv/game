@@ -9107,7 +9107,7 @@ final class CivView {
             a.predKind = predKind;
             a.color = predKind == 1 ? GREEN : predKind == 3 ? AMBER : RED;
             if (a.path.length < predN * 2) a.path = new double[predN * 2];
-            System.arraycopy(pred, 0, a.path, 0, predN * 2);
+            for (int i = 0, n = predN * 2; i < n; i++) a.path[i] = pred[i]; // pred is float[]: widen
             a.pathN = predN;
             a.ghost = predGhost;
             a.ghostX = ghostX;
