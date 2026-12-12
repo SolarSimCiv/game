@@ -25,6 +25,7 @@ final class TestDefaults {
         Galaxy.SPECIALS = true;
         Sfx.enabled = true;
         SimView.discordJoin = false;
+        Supply.eventsOn = true;
         TitleGalaxy.fixedSeed = 1; // the same title galaxy (and so the same Create-screen shape) every run
         TitleGalaxy.roll(1);
         CivView.evAct[CivView.EV_NEWS] = CivView.ACT_NOTIFY;

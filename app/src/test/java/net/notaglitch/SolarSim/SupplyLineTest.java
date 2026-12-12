@@ -17,6 +17,7 @@ public class SupplyLineTest {
     @Before
     public void setUp() {
         Civ.recipesOn = true;
+        Supply.eventsOn = false; // timed deliveries; the C4 tests turn incidents on themselves
         civ = Civ.found(HOME, "Sol", "Home", Body.P_BIO, Civ.SP_TERRESTRIAL);
         civ.res[Civ.FUEL] = 1000;
         for (int s : new int[]{VEL, TARIS, FAR}) port(s);
@@ -230,5 +231,94 @@ public class SupplyLineTest {
         boolean said = false;
         for (String e : civ.events) if (e.endsWith("titanium you ordered delivered")) said = true;
         assertTrue(civ.events.toString(), said);
+    }
+
+    /** C4: a load in flight that the given incident will befall halfway */
+    Supply.Load inFlight(int ev, double evAmt) {
+        Supply.request(civ, VEL, Materials.K_IRON, Supply.P_MANUAL, -1, 40, false);
+        Logistics.rnd = new java.util.Random(1);
+        days(1);
+        Supply.Load l = civ.loads.get(civ.loads.size() - 1);
+        l.ev = ev;
+        l.evAmt = evAmt;
+        l.evAt = l.eta - 1;
+        l.evSys = VEL;
+        l.evDone = false;
+        return l;
+    }
+
+    @Test
+    public void stormsAndEnginesDelayButLoseNothing() {
+        Supply.Load l = inFlight(Supply.EV_STORM, 4);
+        double eta = l.eta;
+        days(2);
+        assertTrue(l.evDone);
+        assertEquals("a day passed twice, four added", eta - 2 + 4, l.eta, 1e-9);
+        assertEquals(40, l.amount, 1e-9);
+        assertTrue(civ.events.get(civ.events.size() - 1).contains("solar storm"));
+        Supply.Load e = inFlight(Supply.EV_ENGINE, 7);
+        days(2);
+        assertEquals(40, e.amount, 1e-9);
+        assertTrue(civ.events.get(civ.events.size() - 1).contains("ship and cargo recovered, 7 days late"));
+        Supply.Load f = inFlight(Supply.EV_LUCKY, 0.25);
+        days(2);
+        assertEquals(50, f.amount, 1e-9);
+    }
+
+    @Test
+    public void lossesAreCappedPerRouteAndAskedForAgain() {
+        // a route that carried 40 this month can lose at most 4 of it
+        Supply.Load l = inFlight(Supply.EV_BELT, 1);
+        days(2);
+        assertEquals(36, l.amount, 1e-9);
+        assertEquals(4, civ.supplyLost, 1e-9);
+        assertTrue(civ.events.get(civ.events.size() - 1).contains("struck a freighter"));
+        // with the cap used up, the next strike is a near miss
+        Supply.Load m = inFlight(Supply.EV_RAID, 0.5);
+        double[] log = Supply.routeLog(civ, HOME, VEL);
+        log[2] = Supply.LOSS_CAP * log[1];
+        double before = m.amount;
+        days(2);
+        assertEquals(before, m.amount, 1e-9);
+        assertTrue(civ.events.get(civ.events.size() - 1).contains("got away"));
+        // what's lost goes back on the request: the order isn't done until all of it arrives
+        days(60);
+        assertTrue(civ.reqs.isEmpty());
+        assertTrue("everything ordered arrived in the end", stock(VEL, Materials.K_IRON) >= 80 - 1e-6);
+    }
+
+    @Test
+    public void techCutsTheOddsAndTheTripIsSaved() {
+        Supply.eventsOn = true;
+        double[] r0 = Supply.risk(civ, null, HOME, VEL);
+        civ.tech[Civ.T_HARDENED] = true;
+        civ.tech[Civ.T_SPACEWX] = true;
+        civ.tech[Civ.T_FUSION] = true;
+        double[] r1 = Supply.risk(civ, null, HOME, VEL);
+        assertEquals(r0[2] * 0.25, r1[2], 1e-12);
+        assertEquals(r0[3] * 0.5, r1[3], 1e-12);
+        assertTrue(Supply.riskText(civ, null, HOME, VEL), Supply.riskText(civ, null, HOME, VEL).startsWith("Risk: low"));
+        // the roll is made at departure and saved with the load
+        Supply.Load l = inFlight(Supply.EV_RAID, 0.5);
+        Civ back = Civ.load(civ.save());
+        Supply.Load b = back.loads.get(back.loads.size() - 1);
+        assertEquals(Supply.EV_RAID, b.ev);
+        assertEquals(l.evAt, b.evAt, 1e-9);
+        assertEquals(l.evAmt, b.evAmt, 1e-9);
+        assertEquals(l.evSys, b.evSys);
+        assertEquals(1, back.routeLog.size());
+        // over many departures, roughly the odds come up
+        int hit = 0, n = 4000;
+        Logistics.rnd = new java.util.Random(7);
+        for (int i = 0; i < n; i++) {
+            Supply.Load t = new Supply.Load();
+            t.from = HOME;
+            t.to = VEL;
+            t.total = 14;
+            Supply.roll(civ, null, t);
+            if (t.ev != Supply.EV_NONE) hit++;
+        }
+        double want = r1[2] + r1[3] + r1[4];
+        assertEquals(want, hit / (double) n, 0.01);
     }
 }

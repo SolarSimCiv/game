@@ -852,6 +852,8 @@ final class Coop {
                 return "load\t" + f[1];
             case "keep":
                 return "keep\t" + f[1];
+            case "rlog":
+                return "rlog\t" + f[1];
             default:
                 return f[0];
         }
@@ -1170,6 +1172,9 @@ final class Coop {
         for (Map.Entry<Integer, double[]> e : src.keep.entrySet()) dst.keep.put(e.getKey(), e.getValue().clone());
         dst.loadSeq = src.loadSeq;
         dst.supplied = src.supplied;
+        dst.supplyLost = src.supplyLost;
+        dst.routeLog.clear();
+        for (Map.Entry<String, double[]> e : src.routeLog.entrySet()) dst.routeLog.put(e.getKey(), e.getValue().clone());
         dst.ops.clear();
         dst.ops.addAll(src.ops);
         dst.mods.clear();

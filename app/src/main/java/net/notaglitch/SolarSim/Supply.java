@@ -15,6 +15,12 @@ import java.util.Locale;
  *
  * Who writes requests: a build that's short (priority 3, set to the largest shortfall asked for), the player by hand
  * (2), and stock levels the player keeps (5). Stranded worlds (1) and craft fuel (4) come with Phase C5.
+ *
+ * Phase C4: route events. A load's trip is rolled when it leaves, along the hyperlanes it flies (so a save or a co-op
+ * host replays it the same): a rock in a belt (the load is lost), pirates out of unclaimed space or raiders in enemy
+ * space (part of it stolen), a solar storm (it shelters: late, not lost), an engine failure (it drifts until salvaged:
+ * late, ship and cargo recovered) or a lucky find (more aboard). All are news; none slows the game. Losses on a route
+ * are capped at about a tenth of what it carried in the last 30 days: a strike beyond that is a near miss.
  */
 final class Supply {
     private Supply() {
@@ -29,6 +35,19 @@ final class Supply {
     /** steps for the stock levels the player keeps, and the size of a manual order */
     static final double[] KEEP_STEPS = {0, 25, 50, 100, 200, 500, 1000};
     static final double ORDER = 50;
+
+    // ---------------------------------------------------------------- route events (C4)
+    static final int EV_NONE = 0, EV_BELT = 1, EV_RAID = 2, EV_STORM = 3, EV_ENGINE = 4, EV_LUCKY = 5;
+    /** chance per trip: a belt strike for each belt crossed, a pirate raid for each unclaimed system, a raid for each
+     *  system an enemy at war holds, a storm for each jump, an engine failure, a lucky find */
+    static final double BELT_HIT = 0.03, PIRATE_HIT = 0.02, ENEMY_HIT = 0.12, STORM_HIT = 0.03, ENGINE_HIT = 0.02, LUCKY = 0.015;
+    /** what cuts them: Obstacle Avoidance (belts); an escort running the line, a defence platform at either end and
+     *  Planetary Shields (raids); Radiation Hardening and Space Weather Monitors (storms); Fusion drives (engines) */
+    static final double AVOID_CUT = 0.5, ESCORT_CUT = 0.6, DEFENSE_CUT = 0.7, SHIELDS_CUT = 0.7, HARDEN_CUT = 0.5, SPACEWX_CUT = 0.5, FUSION_CUT = 0.5;
+    /** losses on a route over {@link #LOSS_WINDOW} days stay under this share of what it carried */
+    static final double LOSS_CAP = 0.1, LOSS_WINDOW = 30;
+    /** route events on (tests that time deliveries turn them off) */
+    static boolean eventsOn = true;
 
     static final class Req {
         int sys, key, prio;
@@ -55,6 +74,12 @@ final class Supply {
         /** the request it answers ({@link Req#id()}) */
         String req;
         boolean rushed;
+        /** C4: what happens on the way (EV_*), the eta at which it happens, the system it happens in, the days it
+         *  costs (storms, engines) or the share it takes or adds (raids, finds), and whether it has happened */
+        int ev;
+        double evAt, evAmt;
+        int evSys = -1;
+        boolean evDone;
     }
 
     // ---------------------------------------------------------------- requests
@@ -293,6 +318,11 @@ final class Supply {
         for (java.util.Iterator<Load> it = civ.loads.iterator(); it.hasNext(); ) {
             Load l = it.next();
             l.eta -= dt;
+            if (!l.evDone && l.ev != EV_NONE && l.eta <= l.evAt) happen(civ, g, l);
+            if (l.amount <= 1e-9) { // all of it lost on the way: its request asks again
+                it.remove();
+                continue;
+            }
             if (l.eta > 0) continue;
             it.remove();
             civ.addMat(l.to, l.key, l.amount);
@@ -359,7 +389,7 @@ final class Supply {
                         break;
                     }
                     double amt = Math.min(Math.min(need, sp), HOLD);
-                    send(civ, r, s, p.get(s)[0], amt);
+                    send(civ, g, r, s, p.get(s)[0], amt);
                     sp -= amt;
                     need -= amt;
                 }
@@ -386,7 +416,7 @@ final class Supply {
         return true;
     }
 
-    private static void send(Civ civ, Req r, int from, int jumps, double amt) {
+    private static void send(Civ civ, Galaxy g, Req r, int from, int jumps, double amt) {
         double[] m = civ.matStock.get(from);
         amt = Math.min(amt, m[r.key]);
         m[r.key] -= amt;
@@ -400,6 +430,8 @@ final class Supply {
         l.total = Logistics.legDays(civ, jumps);
         l.eta = l.total;
         l.req = r.id();
+        roll(civ, g, l);
+        routeLog(civ, from, r.sys)[1] += amt;
         civ.loads.add(l);
     }
 
@@ -417,6 +449,166 @@ final class Supply {
         return best;
     }
 
+    /** the systems a load flies through (its hyperlane route, closed lanes avoided), without where it starts */
+    static int[] hops(Civ civ, Galaxy g, int a, int b) {
+        if (g == null || a == b) return new int[]{b};
+        int[] path = War.route(g, civ, a, b);
+        if (path == null || path.length < 2) return new int[]{b};
+        return java.util.Arrays.copyOfRange(path, 1, path.length);
+    }
+
+    /** no people at all live there: where pirates come from */
+    static boolean unclaimed(Civ civ, int sys) {
+        return !civ.hasColonyIn(sys) && civ.rivalsIn(sys).isEmpty();
+    }
+
+    static boolean enemyIn(Civ civ, int sys) {
+        Civ.Rival foe = War.atWar(civ);
+        if (foe == null) return false;
+        for (Civ.RCol rc : civ.rcols) if (rc.rival == foe.id && rc.sys == sys) return true;
+        return false;
+    }
+
+    static boolean defended(Civ civ, int sys) {
+        for (Civ.CraftRec k : civ.crafts) if (k.kind == Civ.K_DEFENSE && k.orbit && k.sys == sys) return true;
+        return false;
+    }
+
+    static boolean escorted(Civ civ, int a, int b) {
+        for (Logistics.Vessel s : civ.vessels)
+            if (s.kind == Logistics.V_ESCORT && s.to >= 0 && (s.sys == a && s.to == b || s.sys == b && s.to == a)) return true;
+        return false;
+    }
+
+    /** a route's chances per trip: {belt strike, raid, storm, engine failure, lucky find}, and where the first belt
+     *  and the first raiders are: {.., beltSys, raidSys} */
+    static double[] risk(Civ civ, Galaxy g, int a, int b) {
+        int[] hop = hops(civ, g, a, b);
+        int belts = 0, wild = 0, enemy = 0, beltSys = -1, raidSys = -1;
+        for (int sys : hop) {
+            if (g != null && sys >= 0 && sys < g.systems.size() && Galaxy.beltRich(g.systems.get(sys)) > 0) {
+                belts++;
+                if (beltSys < 0) beltSys = sys;
+            }
+            if (enemyIn(civ, sys)) {
+                enemy++;
+                if (raidSys < 0) raidSys = sys;
+            } else if (sys != a && sys != b && unclaimed(civ, sys)) {
+                wild++;
+                if (raidSys < 0) raidSys = sys;
+            }
+        }
+        double belt = (1 - Math.pow(1 - BELT_HIT, belts)) * (civ.tech[Civ.T_AVOID] ? AVOID_CUT : 1);
+        double raid = 1 - Math.pow(1 - PIRATE_HIT, wild) * Math.pow(1 - ENEMY_HIT, enemy);
+        if (escorted(civ, a, b)) raid *= ESCORT_CUT;
+        if (defended(civ, a) || defended(civ, b)) raid *= DEFENSE_CUT;
+        if (civ.tech[Civ.T_SHIELDS]) raid *= SHIELDS_CUT;
+        double storm = (1 - Math.pow(1 - STORM_HIT, hop.length)) * (civ.tech[Civ.T_HARDENED] ? HARDEN_CUT : 1) * (civ.tech[Civ.T_SPACEWX] ? SPACEWX_CUT : 1);
+        double engine = ENGINE_HIT * (civ.tech[Civ.T_FUSION] ? FUSION_CUT : 1);
+        return new double[]{belt, raid, storm, engine, LUCKY, beltSys, raidSys};
+    }
+
+    /** "Risk: moderate · crosses the belt at Kessa · 2 unclaimed systems" */
+    static String riskText(Civ civ, Galaxy g, int a, int b) {
+        double[] r = risk(civ, g, a, b);
+        double loss = 1 - (1 - r[0]) * (1 - r[1]);
+        StringBuilder sb = new StringBuilder("Risk: ").append(loss < 0.02 ? "low" : loss < 0.06 ? "moderate" : "high");
+        int[] hop = hops(civ, g, a, b);
+        int wild = 0, enemy = 0;
+        for (int sys : hop) if (enemyIn(civ, sys)) enemy++; else if (sys != a && sys != b && unclaimed(civ, sys)) wild++;
+        if (r[5] >= 0) sb.append(" · crosses the belt at ").append(name(g, (int) r[5]));
+        if (enemy > 0) sb.append(" · ").append(enemy).append(enemy == 1 ? " enemy system" : " enemy systems");
+        if (wild > 0) sb.append(" · ").append(wild).append(wild == 1 ? " unclaimed system" : " unclaimed systems");
+        return sb.toString();
+    }
+
+    static String name(Galaxy g, int sys) {
+        return g != null && sys >= 0 && sys < g.systems.size() ? g.systems.get(sys).name : "System " + sys;
+    }
+
+    /** rolls what will happen on a load's trip (at most one thing) */
+    static void roll(Civ civ, Galaxy g, Load l) {
+        if (!eventsOn) {
+            l.ev = EV_NONE;
+            return;
+        }
+        double[] r = risk(civ, g, l.from, l.to);
+        double x = Logistics.rnd.nextDouble(), at = l.total * (0.2 + 0.6 * Logistics.rnd.nextDouble()), y = Logistics.rnd.nextDouble();
+        l.evAt = l.total - at;
+        int[] hop = hops(civ, g, l.from, l.to);
+        l.evSys = hop[Math.min(hop.length - 1, (int) (y * hop.length))];
+        if ((x -= r[0]) < 0) {
+            l.ev = EV_BELT;
+            l.evSys = (int) r[5];
+            l.evAmt = 1;
+        } else if ((x -= r[1]) < 0) {
+            l.ev = EV_RAID;
+            l.evSys = (int) r[6];
+            l.evAmt = 0.3 + 0.4 * y;
+        } else if ((x -= r[2]) < 0) {
+            l.ev = EV_STORM;
+            l.evAmt = 3 + Math.round(3 * y);
+        } else if ((x -= r[3]) < 0) {
+            l.ev = EV_ENGINE;
+            l.evAmt = 5 + Math.round(5 * y);
+        } else if ((x -= r[4]) < 0) {
+            l.ev = EV_LUCKY;
+            l.evAmt = 0.25;
+        } else l.ev = EV_NONE;
+    }
+
+    /** {window start, carried, lost} for the route between two systems (either way) */
+    static double[] routeLog(Civ civ, int a, int b) {
+        String k = Math.min(a, b) + ":" + Math.max(a, b);
+        double[] e = civ.routeLog.get(k);
+        if (e == null || civ.day - e[0] > LOSS_WINDOW) {
+            e = new double[]{civ.day, 0, 0};
+            civ.routeLog.put(k, e);
+        }
+        return e;
+    }
+
+    /** the incident happens: news, and the load loses, gains or waits */
+    static void happen(Civ civ, Galaxy g, Load l) {
+        l.evDone = true;
+        String what = Materials.KEY_NAMES[l.key].toLowerCase(Locale.US), run = name(g, l.from) + "–" + name(g, l.to) + " run", near = name(g, l.evSys);
+        if (l.ev == EV_STORM) {
+            l.eta += l.evAmt;
+            civ.events.add("A solar storm near " + near + ": a freighter on the " + run + " sheltered with " + Civ.fmt(l.amount) + " " + what + " · " + Math.round(l.evAmt) + " days late");
+            return;
+        }
+        if (l.ev == EV_ENGINE) {
+            l.eta += l.evAmt;
+            civ.events.add("Engine failure on the " + run + ": the freighter drifted until salvage crews reached it · ship and cargo recovered, " + Math.round(l.evAmt) + " days late");
+            return;
+        }
+        if (l.ev == EV_LUCKY) {
+            double more = Math.round(l.amount * l.evAmt);
+            l.amount += more;
+            civ.events.add("A freighter on the " + run + " came across a derelict near " + near + " · " + Civ.fmt(more) + " more " + what + " aboard");
+            return;
+        }
+        double[] log = routeLog(civ, l.from, l.to);
+        double want = l.ev == EV_BELT ? l.amount : Math.round(l.amount * l.evAmt);
+        double room = Math.max(0, LOSS_CAP * log[1] - log[2]);
+        double lost = Math.min(want, Math.floor(room));
+        boolean enemy = l.ev == EV_RAID && enemyIn(civ, l.evSys);
+        if (lost < 1) {
+            civ.events.add(l.ev == EV_BELT ? "A freighter on the " + run + " swerved past a rock in the belt at " + near + " · nothing lost"
+                    : (enemy ? "Raiders" : "Pirates") + " chased a freighter on the " + run + " near " + near + " · it got away");
+            return;
+        }
+        l.amount -= lost;
+        log[2] += lost;
+        civ.supplyLost += lost;
+        if (l.ev == EV_BELT)
+            civ.events.add("A rock in the belt at " + near + " struck a freighter on the " + run + " · " + Civ.fmt(lost) + " " + what + " lost" + (civ.tech[Civ.T_AVOID] ? "" : " · Obstacle Avoidance cuts strikes"));
+        else {
+            Civ.Rival foe = War.atWar(civ);
+            civ.events.add((enemy && foe != null ? foe.name + " raiders" : "Pirates out of wild space") + " hit a freighter near " + near + " on the " + run + " · " + Civ.fmt(lost) + " " + what + " stolen · escorts and defence platforms help");
+        }
+    }
+
     // ---------------------------------------------------------------- saving
     static void save(Civ civ, StringBuilder sb) {
         for (Req r : civ.reqs)
@@ -424,13 +616,16 @@ final class Supply {
                     .append('\t').append(r.amount).append('\t').append(r.made).append('\t').append(r.target).append('\n');
         for (Load l : civ.loads)
             sb.append("load\t").append(l.id).append('\t').append(l.from).append('\t').append(l.to).append('\t').append(l.key).append('\t').append(l.jumps)
-                    .append('\t').append(l.amount).append('\t').append(l.eta).append('\t').append(l.total).append('\t').append(l.req).append('\t').append(l.rushed ? 1 : 0).append('\n');
+                    .append('\t').append(l.amount).append('\t').append(l.eta).append('\t').append(l.total).append('\t').append(l.req).append('\t').append(l.rushed ? 1 : 0)
+                    .append('\t').append(l.ev).append('\t').append(l.evAt).append('\t').append(l.evAmt).append('\t').append(l.evSys).append('\t').append(l.evDone ? 1 : 0).append('\n');
+        for (java.util.Map.Entry<String, double[]> e : civ.routeLog.entrySet())
+            sb.append("rlog\t").append(e.getKey()).append('\t').append(e.getValue()[0]).append('\t').append(e.getValue()[1]).append('\t').append(e.getValue()[2]).append('\n');
         for (java.util.Map.Entry<Integer, double[]> e : civ.keep.entrySet()) {
             sb.append("keep\t").append(e.getKey());
             for (double x : e.getValue()) sb.append('\t').append(x);
             sb.append('\n');
         }
-        sb.append("lseq\t").append(civ.loadSeq).append('\t').append(civ.supplied).append('\n');
+        sb.append("lseq\t").append(civ.loadSeq).append('\t').append(civ.supplied).append('\t').append(civ.supplyLost).append('\n');
     }
 
     /** reads one saved line; false if it isn't a supply line */
@@ -460,6 +655,13 @@ final class Supply {
                 l.total = Double.parseDouble(f[8]);
                 l.req = f[9];
                 l.rushed = f.length > 10 && f[10].equals("1");
+                if (f.length > 15) {
+                    l.ev = Integer.parseInt(f[11]);
+                    l.evAt = Double.parseDouble(f[12]);
+                    l.evAmt = Double.parseDouble(f[13]);
+                    l.evSys = Integer.parseInt(f[14]);
+                    l.evDone = f[15].equals("1");
+                }
                 c.loads.add(l);
                 return true;
             }
@@ -472,6 +674,10 @@ final class Supply {
             case "lseq":
                 c.loadSeq = Integer.parseInt(f[1]);
                 if (f.length > 2) c.supplied = Double.parseDouble(f[2]);
+                if (f.length > 3) c.supplyLost = Double.parseDouble(f[3]);
+                return true;
+            case "rlog":
+                c.routeLog.put(f[1], new double[]{Double.parseDouble(f[2]), Double.parseDouble(f[3]), Double.parseDouble(f[4])});
                 return true;
             default:
                 return false;

@@ -10462,7 +10462,9 @@ final class CivView {
             n++;
             RectF r = rowCard(50 * dp, 0x14FFFFFF);
             rowText(r, Civ.fmt(l.amount) + " " + Materials.KEY_NAMES[l.key].toLowerCase(Locale.US) + " from " + sysName(l.from), 14 * dp, 20 * dp, 12, 0xFFFFFFFF, true, r.width() - 150 * dp);
-            rowText(r, Supply.days(l.eta) + (l.rushed ? " · rushed" : ""), 14 * dp, 38 * dp, 10.5f, 0x99FFFFFF, false, r.width() - 150 * dp);
+            String late = !l.evDone ? "" : l.ev == Supply.EV_STORM ? " · sheltered from a storm" : l.ev == Supply.EV_ENGINE ? " · salvaged after an engine failure"
+                    : l.ev == Supply.EV_LUCKY ? " · found extra cargo" : l.ev == Supply.EV_RAID ? " · hit by pirates" : l.ev == Supply.EV_BELT ? " · struck by a rock" : "";
+            rowText(r, Supply.days(l.eta) + (l.rushed ? " · rushed" : "") + late, 14 * dp, 38 * dp, 10.5f, 0x99FFFFFF, false, r.width() - 150 * dp);
             obtn(C_SUPRUSH + i, l.rushed ? "Rushed" : "Rush · " + Civ.fmt(Supply.rushFuel(l)) + " fuel", -1, false, !l.rushed, r.right - 140 * dp, r.top + 8 * dp, r.right - 10 * dp, r.bottom - 8 * dp);
         }
         if (n == 0) text("Nothing on its way.", 11, 0x88FFFFFF, false);
@@ -10471,10 +10473,13 @@ final class CivView {
         for (int[] l : Supply.lines(civ, v.galaxy)) {
             if (l[0] != si && l[1] != si) continue;
             n++;
-            text(sysName(l[0] == si ? l[1] : l[0]) + " · " + l[2] + (l[2] == 1 ? " jump" : " jumps") + " · " + l[3] + (l[3] == 1 ? " load a day" : " loads a day"), 11.5f, 0xCCFFFFFF, false);
+            int other = l[0] == si ? l[1] : l[0];
+            text(sysName(other) + " · " + l[2] + (l[2] == 1 ? " jump" : " jumps") + " · " + l[3] + (l[3] == 1 ? " load a day" : " loads a day"), 11.5f, 0xCCFFFFFF, false);
+            String rk = Supply.riskText(civ, v.galaxy, other, si); // C4
+            text(rk, 10.5f, rk.startsWith("Risk: high") ? RED : rk.startsWith("Risk: moderate") ? AMBER : 0x99FFFFFF, false);
         }
         if (n == 0) text("None. Freight lines, freighter runs and star-base links all count.", 11, 0x88FFFFFF, false);
-        text(Civ.fmt(civ.supplied) + " units delivered by your lines so far.", 10.5f, 0x77FFFFFF, false);
+        text(Civ.fmt(civ.supplied) + " units delivered by your lines so far" + (civ.supplyLost >= 1 ? ", " + Civ.fmt(civ.supplyLost) + " lost on the way." : "."), 10.5f, 0x77FFFFFF, false);
     }
 
     /** the warning under the resource strip, or null */

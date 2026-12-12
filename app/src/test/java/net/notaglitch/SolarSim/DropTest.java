@@ -270,6 +270,12 @@ public class DropTest {
         c.scroll = c.maxScroll;
         for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
         shot("c_supply_needs");
+        for (int i = 0; i < 2; i++) { // the page has grown: go to its end, where the lines and their risk are
+            c.scroll = c.maxScroll;
+            v.draw(new Canvas(b));
+        }
+        assertTrue(Supply.riskText(civ, v.galaxy, home, nb.index).startsWith("Risk: "));
+        shot("c_supply_lines");
         // a row's buttons act on the request drawn there, even if the list changed since (a day's dispatch)
         assertTrue(c.supReqIds.size() >= 2);
         String second = c.supReqIds.get(1);

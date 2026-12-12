@@ -56,7 +56,7 @@ final class Civ {
     }
 
     // ---- save format: bump whenever saves change shape (old saves are refused, not converted) ----
-    static final String SAVE_TAG = "civ16";
+    static final String SAVE_TAG = "civ17";
 
     // ---- species: decides which zones of a world your people can live in ----
     static final int SP_AQUATIC = 0, SP_TERRESTRIAL = 1, SP_ROBOTIC = 2, NSPECIES = 3;
@@ -1354,8 +1354,10 @@ final class Civ {
     final ArrayList<Supply.Load> loads = new ArrayList<>();
     final HashMap<Integer, double[]> keep = new HashMap<>();
     int loadSeq;
-    /** units of key materials your lines have delivered */
-    double supplied;
+    /** units of key materials your lines have delivered, and lost on the way (C4) */
+    double supplied, supplyLost;
+    /** C4: per route ("a:b", lower first): {window start day, carried, lost} for the loss cap */
+    final HashMap<String, double[]> routeLog = new HashMap<>();
     /** Phase L: dockyards and the ships they send (Logistics) */
     final ArrayList<Logistics.Dock> docks = new ArrayList<>();
     final ArrayList<Logistics.Vessel> vessels = new ArrayList<>();
@@ -4225,6 +4227,7 @@ final class Civ {
                     case "load":
                     case "keep":
                     case "lseq":
+                    case "rlog":
                         Supply.load(c, f);
                         break;
                     case "freight": {
