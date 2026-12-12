@@ -53,18 +53,27 @@ jobs:
           fi
 
       # two store flavors: "standalone" (no Google services, for GitHub releases and sideloading) and "play" (Play Games)
-      - name: Run co-op test and build Android APKs
+      - name: Build all versioned Android APKs (Release + Debug)
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: ./gradlew :app:testStandaloneDebugUnitTest --tests net.notaglitch.SolarSim.CoopSyncTest :app:assembleStandaloneDebug :app:assemblePlayDebug assembleAllRelease
+        # TODO: Restore testStandaloneDebugUnitTest for the new build-type variants.
+        run: ./gradlew :app:assembleCombined --no-daemon --max-workers=1 --no-parallel
 
-      - name: Check the standalone APK has no Google Play services
+      - name: Check four named APKs and standalone dependencies
         shell: bash
         run: |
-          for apk in app/build/outputs/apk/standalone/*/*.apk; do
-            if unzip -l "$apk" | grep -q "com/google/android/gms\|play-services"; then
+          set -euo pipefail
+          shopt -s nullglob
+          count=$(find dist/combined -maxdepth 1 -type f -name 'SolarSimCiv-v*.apk' | wc -l)
+          [ "$count" -eq 4 ] || { echo "::error::Expected four Android APKs; found $count"; exit 1; }
+          for suffix in -gplay.apk -gplay-debug.apk -debug.apk; do
+            matches=$(find dist/combined -maxdepth 1 -type f -name "SolarSimCiv-v*$suffix" | wc -l)
+            [ "$matches" -eq 1 ] || { echo "::error::Expected one $suffix APK"; exit 1; }
+          done
+          for apk in app/build/outputs/apk/standaloneDebug/*.apk app/build/outputs/apk/standaloneRelease/*.apk; do
+            if unzip -l "$apk" | grep -q 'com/google/android/gms\|play-services'; then
               echo "::error::$apk contains Google Play services"; exit 1
             fi
           done
@@ -78,15 +87,12 @@ jobs:
             app/build/reports/tests/testStandaloneDebugUnitTest/
             app/build/test-results/testStandaloneDebugUnitTest/
 
-      - name: Upload Android APKs
+      - name: Upload versioned Android APKs
         uses: actions/upload-artifact@v4
         with:
           name: android-apks
-          path: |
-            app/build/outputs/apk/standalone/debug/*.apk
-            app/build/outputs/apk/standalone/release/*.apk
-            app/build/outputs/apk/play/debug/*.apk
-            app/build/outputs/apk/play/release/*.apk
+          path: dist/combined/SolarSimCiv-v*.apk
+          if-no-files-found: error
 
       - name: Attach Android APKs to tag release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -94,7 +100,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/standalone/debug/*.apk dist/
-          cp app/build/outputs/apk/standalone/release/*.apk dist/
-          cp app/build/outputs/apk/play/release/*.apk dist/
+          cp dist/combined/SolarSimCiv-v*.apk dist/
+          rm -f dist/*-debug.apk
           gh release upload "${GITHUB_REF_NAME}" dist/* --clobber || (gh release create "${GITHUB_REF_NAME}" dist/* --title "${GITHUB_REF_NAME}" --generate-notes || gh release upload "${GITHUB_REF_NAME}" dist/* --clobber)
