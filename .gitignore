@@ -26,3 +26,6 @@ captures/
 # OS / Editor
 .DS_Store
 Thumbs.db
+# release keystores stay out of the repo
+*.jks
+*.keystore

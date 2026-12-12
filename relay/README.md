@@ -56,6 +56,29 @@ You'll see the game appear in the panel.
 - Different port: `java SolarSimRelay.java 47630`. The panel then moves to port 47631. Friends type `address:47630`.
 - Options: `--no-browser` (don't open the panel) and `--no-upnp` (don't ask the router).
 
+## Server browser and dedicated games (optional)
+
+**Listing a game:** in the game, Multi-player > Host a game has a **List publicly** switch and an optional **Password**.
+A listed game shows up for everyone in Multi-player > **Servers**, which looks at the default relay, your own relay, and any
+relays added under **Browse relays**. Unlisted games stay private: only people with the code can join.
+
+**A dedicated game** is an always-on galaxy that lives on the relay computer instead of anyone's phone. Players find it in
+Servers, it pauses while nobody is in it, and it keeps its galaxy and room code when it restarts. It uses
+`SolarSimServer.jar` (from the "Build Relay" workflow, or `./gradlew :server:jar`), which is the relay plus the game:
+
+```
+java -jar SolarSimServer.jar --game --name "Our Galaxy" --password secret
+```
+
+- `--game` starts the dedicated game. Without it, it is the plain relay, and you can start the game from the panel.
+- `--name` names a new galaxy. `--new` starts a new galaxy even if one is saved.
+- `--password` (or the `SOLARSIM_SERVER_PASSWORD` environment variable) is what players must type. Leave it out for an open game.
+- `--data DIR` is where the galaxy, room code and settings are saved (default `solarsim-server-data`).
+- The panel (http://localhost:47621) gets a **Dedicated game** section: start, stop, new galaxy, password, and kick a player.
+- Docker: `relay/Dockerfile.server` (saves in the `/data` volume).
+
+A dedicated game holds up to 4 players. It runs the whole galaxy, so it needs far more memory and CPU than the relay alone.
+
 ## Cloud server instead (optional)
 
 - `docker build -t solarsim-relay . && docker run -d --restart=always -p 47620:47620 solarsim-relay`.

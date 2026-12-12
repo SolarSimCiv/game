@@ -43,7 +43,7 @@ val discordSdkDirSetting = resolveSetting(
 fun parseAppVersionName(): String {
     val appBuild = file("../app/build.gradle.kts").readText()
     val m = Regex("""versionName\s*=\s*"([^"]+)"""").find(appBuild)
-    return m?.groupValues?.get(1) ?: "8.7"
+    return m?.groupValues?.get(1) ?: "8.7.1"
 }
 
 fun generateVersionCode(): Int {
@@ -325,7 +325,7 @@ val packageWindows = tasks.register("packageWindows") {
         writePngAsIco(file("../app/src/main/res/drawable/ic_launcher.png"), icoFile)
 
         val versionRaw = parseAppVersionName()
-        val versionParts = Regex("""\d+(?:\.\d+){0,2}""").find(versionRaw)?.value ?: "8.7"
+        val versionParts = Regex("""\d+(?:\.\d+){0,2}""").find(versionRaw)?.value ?: "8.7.1"
 
         val cmd = listOf(
             jpackageExe,
