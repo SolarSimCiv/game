@@ -4,8 +4,12 @@ import java.util.*;
 public class LogisticsRunner {
   static void run(LogisticsTest p) throws Exception {
     boolean t0=CivView.tradersOn, f0=CivView.flaresOn, s0=CivView.starEventsOn, r0=CivView.rivalsOn, pi0=Pirates.on, st0=Strand.on;
+    Random rnd0=Logistics.rnd;
     Pirates.on=false; Strand.on=false; // the mechanics on their own (PirateTest covers raiders, StrandTest stranded worlds)
-    try { run0(p); } finally { CivView.tradersOn=t0; CivView.flaresOn=f0; CivView.starEventsOn=s0; CivView.rivalsOn=r0; Pirates.on=pi0; Strand.on=st0; }
+    // the lane dice (belt strikes, Supply, Pirates) all roll on the static Logistics.rnd: unseeded it is time-seeded when this test runs
+    // alone, and in the full suite it carries whatever PirateTest / SupplyLineTest left in it, so a rock could empty the tanker's hold
+    Logistics.rnd=new Random(5);
+    try { run0(p); } finally { CivView.tradersOn=t0; CivView.flaresOn=f0; CivView.starEventsOn=s0; CivView.rivalsOn=r0; Pirates.on=pi0; Strand.on=st0; Logistics.rnd=rnd0; }
   }
   static int fails=0;
   static void check(LogisticsTest p, boolean ok, String what){ p.log((ok?"OK   ":"FAIL ")+what); if (!ok) fails++; }
@@ -78,8 +82,10 @@ public class LogisticsRunner {
     check(p, Logistics.buildShip(civ, d, Logistics.V_TANKER)==null, "build a tanker");
     Logistics.Vessel tk=civ.vessels.get(civ.vessels.size()-1); tk.to=gas.index;
     check(p, Logistics.destinations(civ, g, tk).contains(gas.index), "the harvester's system is a destination");
-    double hauled0=civ.shipFuelHauled; for (int day=0; day<200 && tk.trips==0; day++) Logistics.day(civ, g, 1);
-    p.log(String.format("TANKER %s: %d trips, hauled %.0f, a run costs %.0f", tk.name, tk.trips, civ.shipFuelHauled-hauled0, Logistics.tripFuel(civ,g,tk,Logistics.jumps(civ,g,d.sys,gas.index))));
+    double hauled0=civ.shipFuelHauled; int ev0=civ.events.size(); for (int day=0; day<200 && tk.trips==0; day++) Logistics.day(civ, g, 1);
+    p.log(String.format("TANKER %s: %d trips, hauled %.0f, a run costs %.0f, rock risk a leg %.3f (%d belts on the route)", tk.name, tk.trips, civ.shipFuelHauled-hauled0, Logistics.tripFuel(civ,g,tk,Logistics.jumps(civ,g,d.sys,gas.index)),
+        Logistics.legRisk(civ,g,tk)[0], Logistics.exposure(civ,g,d.sys,gas.index)[0]));
+    for (int i=ev0;i<civ.events.size();i++) if (civ.events.get(i).startsWith(tk.name)) p.log("TANKER EVENT "+civ.events.get(i));
     check(p, tk.trips>0 && civ.shipFuelHauled>hauled0, "the tanker brings fuel home");
     // L3: asteroid belts and miners
     int sysN=0, belts=0, gapBelts=0; double richSum=0;
