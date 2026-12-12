@@ -303,7 +303,7 @@ public class SimView extends View {
     }
 
     // ---- relay server setting ----
-    static final String DEFAULT_RELAY = "srv.spacesim.fun"; // Google Cloud relay; players can still change it
+    static final String DEFAULT_RELAY = "srv.solarsim.fun"; // Google Cloud relay; players can still change it
 
     String relaySetting() {
         try {
