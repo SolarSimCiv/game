@@ -148,7 +148,8 @@ final class Coop {
                     : !net.onlineDone ? " · going online..." : r != null && r.code != null ? " · online " + r.code : " · Wi-Fi only";
             return "Co-op host · Wi-Fi " + net.code + on + " · " + n + " player" + (n == 1 ? "" : "s");
         }
-        return "Co-op · Player " + (net.myId + 1) + " in " + net.hostName + "'s game";
+        return Net.hostIsServer ? "Co-op · " + Hub.pname(net.myId) + " on " + net.gameName
+                : "Co-op · " + Hub.pname(net.myId) + " in " + net.hostName + "'s game";
     }
 
     /** tapping the co-op bar */
@@ -263,7 +264,7 @@ final class Coop {
         }
         switch (m.type) {
             case "HELLO": {
-                p.name = "Player " + (p.id + 1);
+                p.name = Hub.pname(p.id);
                 if (p.proto != Net.PROTO) { // another version of the game: the shared save wouldn't fit
                     p.send("VERSION", String.valueOf(Net.PROTO));
                     p.closeAfterSend();
@@ -275,7 +276,7 @@ final class Coop {
                     p.closeAfterSend();
                     return;
                 }
-                p.send("WELCOME", p.id + "\t" + Net.PROTO + "\n" + galaxyLine() + "\n" + v.galState());
+                p.send("WELCOME", p.id + "\t" + Net.PROTO + "\t" + (net.dedicated ? 1 : 0) + "\n" + galaxyLine() + "\n" + v.galState());
                 sendInitialSystems(p);
                 sendSnapshot(p, snapshotText());
                 v.toast(p.name + " joined your game");
@@ -499,6 +500,8 @@ final class Coop {
                     break;
                 }
                 net.myId = Integer.parseInt(head[0]);
+                Net.hostIsServer = head.length > 2 && head[2].trim().equals("1");
+                if (Net.hostIsServer) net.hostName = "the server";
                 welcome = m.body.substring(nl + 1);
                 break;
             }
@@ -537,7 +540,7 @@ final class Coop {
                             resetFrameClock();
                         }
                         if (started && who != net.myId) {
-                            String actor = who == 0 ? net.hostName : "Player " + (who + 1);
+                            String actor = who == 0 ? net.hostName : Hub.pname(who);
                             if (pauseChanged) v.toast(actor + (hp ? " paused the game" : " resumed the game"));
                             else if (speedChanged) v.toast(actor + " set speed to " + v.speedLabel() + "/s");
                         }
@@ -584,6 +587,10 @@ final class Coop {
                 break;
             case "FULL":
                 v.toast(started ? "The host closed the game" : "That game is full (4 players at most)");
+                end();
+                break;
+            case "WRONGPASS":
+                v.toast(v.coopPassword.length() == 0 ? "That game needs a password" : "Wrong password for that game");
                 end();
                 break;
             case "BYE":
@@ -1285,7 +1292,7 @@ final class Coop {
     /** a player's own news (orbits reached, landings) is shared with the others */
     void share(String ev) {
         if (net.closed) return;
-        net.send("EV", net.host ? ev : "Player " + (net.myId + 1) + ": " + ev);
+        net.send("EV", net.host ? ev : Hub.pname(net.myId) + ": " + ev);
     }
 
     static String fmtCode(String s) {

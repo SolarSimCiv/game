@@ -79,8 +79,9 @@ final class Hub {
         scroll = 0;
     }
 
+    /** a player's name: with a dedicated server (which isn't a player) the seats count from 1 */
     static String pname(int id) {
-        return "Player " + (id + 1);
+        return "Player " + (Net.hostIsServer ? id : id + 1);
     }
 
     static int pcol(int id) {

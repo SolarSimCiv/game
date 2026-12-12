@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "SolarSimCiv"
 include(":desktop")
+include(":server")
