@@ -24,6 +24,63 @@ public class CoopSyncTest {
     long t = 0;
     java.util.HashSet<String> told = new java.util.HashSet<>();
 
+    /**
+     * The co-op clock while this test runs (Coop.testClock): it moves exactly one 60 Hz frame per frame drawn, and the
+     * other side has every message before the next frame, so both players run the same frames every time, however
+     * slowly this machine draws them.
+     */
+    static final long FRAME_NS = 16_666_667L;
+    volatile long clockNs = 1_000_000_000_000L;
+
+    void tickClock() {
+        clockNs += FRAME_NS;
+    }
+
+    /** how many frames make up {@code ms} of game time */
+    static int framesFor(long ms) {
+        return (int) ((ms * 1_000_000L + FRAME_NS - 1) / FRAME_NS);
+    }
+
+    /** the joiner's line as the host sees it, or null if there is none */
+    Net.Peer hostSideOfJoiner() {
+        if (va.coop == null) return null;
+        Net.Peer found = null;
+        for (Net.Peer q : va.coop.net.peers) if (q.alive && q.id > 0) found = q;
+        return found;
+    }
+
+    /** waits (in real time) until each side has read into its inbox every message the other side has queued so far */
+    void settleNet() {
+        Coop cb = vb.coop;
+        if (va.coop == null || cb == null || cb.net.host || cb.net.link == null) return;
+        Net.Peer link = cb.net.link;
+        long end = System.currentTimeMillis() + 15000;
+        while (link.alive) {
+            Net.Peer hp = hostSideOfJoiner();
+            if (hp != null && (!hp.alive || (link.sent == hp.got && hp.sent == link.got))) return;
+            if (hp == null && link.sent == 0) return;
+            if (System.currentTimeMillis() > end) {
+                throw new AssertionError("co-op messages still in flight after 15 s: joiner sent " + link.sent + " host read "
+                        + (hp == null ? -1 : hp.got) + ", host sent " + (hp == null ? -1 : hp.sent) + " joiner read " + link.got);
+            }
+            try {
+                Thread.sleep(1);
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            }
+        }
+    }
+
+    /** waits in real time, running only what's posted to the main thread (no frames, so the game clock stands still) */
+    void waitReal(java.util.function.BooleanSupplier done, long ms, String what) throws Exception {
+        long end = System.currentTimeMillis() + ms;
+        while (!done.getAsBoolean()) {
+            if (System.currentTimeMillis() > end) throw new AssertionError(what);
+            ShadowLooper.idleMainLooper();
+            Thread.sleep(5);
+        }
+    }
+
     SimView make() {
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
         SimView v = (SimView) ((android.view.ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0);
@@ -41,21 +98,18 @@ public class CoopSyncTest {
 
     void frames(int n) {
         for (int i = 0; i < n; i++) {
+            tickClock();
             ShadowLooper.idleMainLooper();
             draw(va, ba, "A");
             draw(vb, bb, "B");
+            settleNet();
         }
     }
 
+    /** runs {@code ms} of game time at 60 frames a second */
     void pump(long ms) throws Exception {
         int minFrames = Math.max(3, (int) Math.min(10, ms / 150));
-        long end = System.currentTimeMillis() + ms;
-        int n = 0;
-        while (System.currentTimeMillis() < end || n < minFrames) {
-            frames(1);
-            n++;
-            Thread.sleep(15);
-        }
+        frames(Math.max(minFrames, framesFor(ms)));
     }
 
     void shot(SimView v, Bitmap b, String name) throws Exception {
@@ -96,14 +150,19 @@ public class CoopSyncTest {
 
     @Test
     public void play() throws Exception {
-    TestDefaults.reset();
+        TestDefaults.reset();
         CivView.flaresOn = false;
         CivView.tradersOn = false;
-        va = make();
-        vb = make();
-        ba = Bitmap.createBitmap(1080, 2340, Bitmap.Config.ARGB_8888);
-        bb = Bitmap.createBitmap(1080, 2340, Bitmap.Config.ARGB_8888);
-        frames(3);
-        CoopSyncRunner.run(this);
+        Coop.testClock = () -> clockNs;
+        try {
+            va = make();
+            vb = make();
+            ba = Bitmap.createBitmap(1080, 2340, Bitmap.Config.ARGB_8888);
+            bb = Bitmap.createBitmap(1080, 2340, Bitmap.Config.ARGB_8888);
+            frames(3);
+            CoopSyncRunner.run(this);
+        } finally {
+            Coop.testClock = null;
+        }
     }
 }

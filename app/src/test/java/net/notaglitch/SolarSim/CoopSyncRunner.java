@@ -66,10 +66,9 @@ public class CoopSyncRunner {
         a.selected = null;
         p.frames(2);
 
-        long t0 = System.currentTimeMillis();
-        while (a.coop.net.relayCode == null && System.currentTimeMillis() - t0 < 10000) p.pump(100);
+        // the relay hands out the room code on its own thread: wait for it without drawing, so the host runs the same frames every time
+        p.waitReal(() -> a.coop.net.relayCode != null, 10000, "host never got relay code");
         String code = a.coop.net.relayCode;
-        if (code == null) throw new AssertionError("host never got relay code");
 
         // Advance host simulation significantly BEFORE joiner connects so planets/moons orbit far away from t=0
         a.speedIdx = 6; // 4.0 days/s
@@ -85,8 +84,14 @@ public class CoopSyncRunner {
         // 1. Late-join planet/moon/orbit/comet sync via relay
         b.loadRelay();
         b.joinRelay(code);
-        t0 = System.currentTimeMillis();
-        while ((b.coop == null || !b.coop.started) && System.currentTimeMillis() - t0 < 20000) p.pump(100);
+        // connecting goes through the relay's threads: wait in real time until the joiner's hello is in the host's inbox,
+        // then the rest of the join runs frame by frame
+        p.waitReal(() -> {
+            if (b.coop == null) return false;
+            for (Net.Msg m : a.coop.net.inbox) if ("HELLO".equals(m.type)) return true;
+            return false;
+        }, 20000, "joiner never reached the host via relay");
+        for (int f = 0; f < 600 && b.coop != null && !b.coop.started; f++) p.frames(1);
         if (b.coop == null || !b.coop.started) throw new AssertionError("joiner failed to join via relay");
         p.pump(600);
 
@@ -159,10 +164,10 @@ public class CoopSyncRunner {
         Body prevHb = findNatural(b, hbName);
         double prevHx = prevHb.x, prevHy = prevHb.y;
         double paceMin = b.coop.pace, paceMax = b.coop.pace;
-        long smoothEnd = System.currentTimeMillis() + 2500;
-        while ((System.currentTimeMillis() < smoothEnd || hbSteps.size() < 20) && hbSteps.size() < 240) {
+        int smoothFrames = CoopSyncTest.framesFor(2500), smoothN = 0;
+        while ((smoothN < smoothFrames || hbSteps.size() < 20) && hbSteps.size() < 240) {
             p.frames(1);
-            Thread.sleep(15);
+            smoothN++;
             Body hb = findNatural(b, hbName);
             if (hb != null && hb == prevHb) {
                 double scale = Math.max(0.25, b.coop.smoothFrameScale * b.coop.pace);
@@ -389,11 +394,7 @@ public class CoopSyncRunner {
             if (dropTarget != null) {
                 int hostPods0 = a.civView.pods.size();
                 b.civView.startDrop(stB, dropTarget, Civ.P_MINE);
-                long podWaitEnd = System.currentTimeMillis() + 1500;
-                while (System.currentTimeMillis() < podWaitEnd && a.civView.pods.size() <= hostPods0) {
-                    p.frames(1);
-                    Thread.sleep(15);
-                }
+                for (int f = 0; f < CoopSyncTest.framesFor(1500) && a.civView.pods.size() <= hostPods0; f++) p.frames(1);
                 if (a.civView.pods.size() <= hostPods0) {
                     throw new AssertionError("joiner drop pod visual did not sync to host");
                 }
@@ -439,13 +440,11 @@ public class CoopSyncRunner {
         moonB.y = parB.y + mrx * sa0 + mry * ca0;
         moonB.vx = parB.vx + mvx * ca0 - mvy * sa0;
         moonB.vy = parB.vy + mvx * sa0 + mvy * ca0;
-        long convMin = System.currentTimeMillis() + 2000;
-        long convMax = System.currentTimeMillis() + 6000;
+        int convMin = CoopSyncTest.framesFor(2000);
+        int convMax = CoopSyncTest.framesFor(6000);
         double angErrDeg = 180, radErrPct = 1;
-        while (true) {
+        for (int now = 1; ; now++) {
             p.frames(1);
-            Thread.sleep(15);
-            long now = System.currentTimeMillis();
             if (now >= convMin) {
                 moonA = findNatural(a, moonA.name); parA = findNatural(a, parA.name);
                 moonB = findNatural(b, moonA.name); parB = findNatural(b, parA.name);
@@ -474,13 +473,11 @@ public class CoopSyncRunner {
         moonB.y = parB.y + mrx * sa1 + mry * ca1;
         moonB.vx = parB.vx + mvx * ca1 - mvy * sa1;
         moonB.vy = parB.vy + mvx * sa1 + mvy * ca1;
-        long snapMin = System.currentTimeMillis() + 600;
-        long snapMax = System.currentTimeMillis() + 3000;
+        int snapMin = CoopSyncTest.framesFor(600);
+        int snapMax = CoopSyncTest.framesFor(3000);
         double snapErrDeg = 180;
-        while (true) {
+        for (int now = 1; ; now++) {
             p.frames(1);
-            Thread.sleep(15);
-            long now = System.currentTimeMillis();
             if (now >= snapMin) {
                 moonA = findNatural(a, moonA.name); parA = findNatural(a, parA.name);
                 moonB = findNatural(b, moonA.name); parB = findNatural(b, parA.name);
@@ -498,12 +495,10 @@ public class CoopSyncRunner {
         a.zoom = 60.0;
         b.zoom = 180.0;
         b.simTime -= 0.08;
-        long clkMin = System.currentTimeMillis() + 2000;
-        long clkMax = System.currentTimeMillis() + 5000;
-        while (true) {
+        int clkMin = CoopSyncTest.framesFor(2000);
+        int clkMax = CoopSyncTest.framesFor(5000);
+        for (int now = 1; ; now++) {
             p.frames(1);
-            Thread.sleep(15);
-            long now = System.currentTimeMillis();
             if (now >= clkMin && (Math.abs(a.simTime - b.simTime) < 0.12 || now >= clkMax)) break;
         }
         p.frames(2);
@@ -548,20 +543,19 @@ public class CoopSyncRunner {
         a.coop.resetFrameClock();
         b.coop.resetFrameClock();
         double lowFpsMaxPace = 0;
-        for (int tick = 0; tick < 24; tick++) {
+        for (int tick = 0; tick < 24; tick++) { // the joiner draws every other frame (window in the background)
+            p.tickClock();
             org.robolectric.shadows.ShadowLooper.idleMainLooper();
             p.draw(a, p.ba, "A");
             if (tick % 2 == 0) p.draw(b, p.bb, "B");
-            Thread.sleep(15);
+            p.settleNet();
             if (b.coop != null) lowFpsMaxPace = Math.max(lowFpsMaxPace, b.coop.pace);
         }
-        long recMin = System.currentTimeMillis() + 2000;
-        long recMax = System.currentTimeMillis() + 5500;
+        int recMin = CoopSyncTest.framesFor(2000);
+        int recMax = CoopSyncTest.framesFor(5500);
         double homeGapAfter = 999, moonGapDeg = 180;
-        while (true) {
+        for (int now = 1; ; now++) {
             p.frames(1);
-            Thread.sleep(15);
-            long now = System.currentTimeMillis();
             if (now >= recMin) {
                 homeA = findNatural(a, a.civ.homeBody);
                 homeB = findNatural(b, b.civ.homeBody);
