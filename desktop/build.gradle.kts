@@ -219,7 +219,7 @@ val buildDiscordNative = tasks.register("buildDiscordNative") {
             cmakeExe,
             "-S", nativeSrcDir.absolutePath,
             "-B", cmakeBuildDir.absolutePath,
-            "-G", "Visual Studio 17 2022",
+            // no -G: CMake picks the newest Visual Studio installed (2022 here, 2026 on GitHub's runners)
             "-A", "x64",
             "-DDISCORD_SOCIAL_SDK_DIR=${sdkRoot.absolutePath.replace('\\', '/')}"
         ).apply(envSetup).start()
