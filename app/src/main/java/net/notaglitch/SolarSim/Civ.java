@@ -3332,7 +3332,7 @@ final class Civ {
             if (cp[METAL] > 0 || cp[FUEL] > 0 || cp[EXO] > 0) { // the key materials come up with them, and stay where they're dug
                 Materials.Comp mc = dep.comp(c);
                 if (mc != null) {
-                    double[] ky = Materials.keyYield(mc, new double[]{cp[METAL] * dt, cp[FUEL] * dt, cp[EXO] * dt});
+                    double[] ky = Materials.keyYield(mc, new double[]{cp[METAL] * dt, cp[FUEL] * dt, cp[EXO] * dt}, c.sys != homeSys); // B1: veins outside home
                     if (c.ptype == 4) ky[Materials.K_WATER] *= 1 - POL_WATER * c.pol; // dirty ice melts to dirty water
                     double[] st = matStock.get(c.sys);
                     if (st == null) matStock.put(c.sys, st = new double[Materials.NKEY]);

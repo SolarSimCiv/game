@@ -223,7 +223,33 @@ final class Materials {
      */
     static final double TI_CRUST = 0.016, TI_CRUST_MIN = 0.25;
 
+    /** B1: outside home, mines follow veins instead of averages. Titanium per unit of structurals dug: base + slope ×
+     *  the world's titanium share, up to a cap; rare metals the same from their share, plus a fixed rate per unit of
+     *  exotics dug. Home keeps the averaged yield (the tutorial start, A1/A2) */
+    static final double TI_VEIN_BASE = 0.01, TI_VEIN_K = 6, TI_VEIN_CAP = 0.25;
+    static final double RARE_VEIN_BASE = 0.003, RARE_VEIN_K = 8, RARE_VEIN_CAP = 0.08, RARE_EXO = 0.02;
+
+    /** the world's mass share of a key material (every material that counts as it) */
+    static double keyShare(Comp c, int key) {
+        double f = 0;
+        for (int i = 0; i < c.size(); i++) if (keyOf(c.name.get(i)) == key) f += c.frac.get(i);
+        return f;
+    }
+
     static double[] keyYield(Comp c, double[] dug) {
+        return keyYield(c, dug, false);
+    }
+
+    /** {@code veins}: a mine outside the home system (B1) */
+    static double[] keyYield(Comp c, double[] dug, boolean veins) {
+        double[] out = keyYieldAvg(c, dug);
+        if (c == null || !veins) return out;
+        out[K_TITANIUM] = dug[0] * Math.min(TI_VEIN_CAP, TI_VEIN_BASE + TI_VEIN_K * keyShare(c, K_TITANIUM));
+        out[K_RARE] = dug[0] * Math.min(RARE_VEIN_CAP, RARE_VEIN_BASE + RARE_VEIN_K * keyShare(c, K_RARE)) + dug[2] * RARE_EXO;
+        return out;
+    }
+
+    static double[] keyYieldAvg(Comp c, double[] dug) {
         double[] out = new double[NKEY];
         if (c == null) return out;
         double[] cls = classShares(c);
