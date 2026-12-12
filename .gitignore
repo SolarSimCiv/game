@@ -469,3 +469,10 @@ app/.cxx/Debug/462s2j2r/arm64-v8a/.cmake/api/v1/reply/cache-v2-007e29f6db3516cf6
 app/.cxx/Debug/462s2j2r/arm64-v8a/.cmake/api/v1/query/client-agp/codemodel-v2
 app/.cxx/Debug/462s2j2r/arm64-v8a/.cmake/api/v1/query/client-agp/cmakeFiles-v1
 app/.cxx/Debug/462s2j2r/arm64-v8a/.cmake/api/v1/query/client-agp/cache-v2
+/app/androidXrDebug
+/app/androidXrRelease
+/app/combined
+/app/questDebug
+/app/questRelease
+/app/standaloneDebug
+/app/standaloneRelease
