@@ -14,7 +14,7 @@ public class SiteRunner {
     v.cSeed=7919*4; v.cStars=700; v.cDirty=true; p.tap(519); p.frames(5); p.tap(CivView.C_TUT_SKIP); v.selected=null; p.frames(1);
     Galaxy g=v.galaxy; v.civ.fog=false;
     boolean[] shotV=new boolean[Notables.SITES.length]; Galaxy.StarSys first=null;
-    for (Galaxy.StarSys s: g.systems) {
+    for (Galaxy.StarSys s: new java.util.ArrayList<>(g.systems)) { // a copy: an event may bring in a hidden pocket mid-walk
       if (!Galaxy.isSite(s)) continue;
       int vv=s.special-Galaxy.S_NOTABLE0-Notables.count();
       if (first==null) first=s;

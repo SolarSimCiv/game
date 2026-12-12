@@ -25,5 +25,9 @@ final class TestDefaults {
         Galaxy.SPECIALS = true;
         Sfx.enabled = true;
         SimView.discordJoin = false;
+        CivView.evAct[CivView.EV_NEWS] = CivView.ACT_NOTIFY;
+        CivView.evAct[CivView.EV_WARN] = CivView.ACT_NOTIFY;
+        CivView.evAct[CivView.EV_CRISIS] = CivView.ACT_NOTIFY; // tests drive the speed themselves; PacingTest checks the game's default (slow)
+        CivView.evDefault[CivView.EV_CRISIS] = CivView.ACT_NOTIFY; // loadOptions at startup reads this
     }
 }

@@ -134,6 +134,8 @@ public class SimView extends View {
     static final int U_O_TRAILS = 530;
     static final int U_O_WIND = 532;
     static final int U_O_WIPE = 535;
+    /** Options · EVENTS: prev / next for news, warnings, crises (9700..9705) */
+    static final int U_O_EV = 9700;
     static final int U_O_MUSIC = 536;
     static final int U_O_SFX = 537;
     static final int U_O_THANKS = 538;
@@ -4478,6 +4480,16 @@ public class SimView extends View {
         }
         if (!body.star && inHomeSystem() && this.civ.inexhaustible(this.civ.homeSys, body.name)) // the tutorial world can't be worked out
             arrayList.add("Mining: never runs out · mines here stop at level " + Civ.HOME_MINE_CAP);
+        if (!body.star && civActive() && this.civ != null && this.currentSystem != null && this.galaxy != null && this.currentSystem.owner == this.galaxy) {
+            Civ.Colony col = this.civ.colony(this.currentSystem.index, body.name); // A3: what using this world has done to it
+            if (col != null) {
+                String pl = this.civ.polLine(col);
+                if (pl != null) arrayList.add(pl);
+                String fl = this.civ.focusLine(col);
+                if (fl != null) arrayList.add(fl);
+                if (col.farm > 0 && !this.civ.robotic()) arrayList.add(this.civ.openFarm(col) ? "Open farms · rich soil, but pollution reaches them" : "Dome farms · sealed from pollution, the same yield on any world");
+            }
+        }
         if ((body.ptype == 7 || body.ptype == 8) && !body.star && civActive() && this.civ != null && this.currentSystem != null
                 && this.galaxy != null && this.currentSystem.owner == this.galaxy) { // where fusion builds get their fuel
             arrayList.add(inHomeSystem() ? "Helium-3: none left worth scooping in your home system"
@@ -4604,6 +4616,11 @@ public class SimView extends View {
     }
 
     Btn hitUi(float f, float f2) {
+        // Back is drawn over the scrolling lists (rows scrolled under the top bar are clipped), so it wins the tap
+        for (int i = 0; i < this.uiN; i++) {
+            Btn btn = this.ui.get(i);
+            if (btn.id == U_S_BACK && btn.r.contains(f, f2)) return btn;
+        }
         for (int i = this.uiN - 1; i >= 0; i--) {
             Btn btn = this.ui.get(i);
             if (btn.r.contains(f, f2)) {
@@ -5280,10 +5297,22 @@ public class SimView extends View {
         return best;
     }
 
+    /** A6: how fast a storm's own clock runs at a game speed (days a second). Its real length grows as you slow down,
+     *  without taking over a session: 103 s at 4x, about 3½ minutes at 1x, 7 minutes at a quarter day a second.
+     *  The push per frame is divided by the frames it lasts, so the total push (and so moon safety) stays the same */
+    static float stormRate(double speed) {
+        double s = Math.max(0.25, Math.min(4.0, speed));
+        return (float) (CivView.STORM_SECONDS * Math.sqrt(s) / 210.0);
+    }
+
+    /** a great storm's length in real seconds at this speed */
+    static double stormRealSeconds(double speed) {
+        return CivView.STORM_SECONDS / stormRate(speed);
+    }
+
     void updateStorms() {
         if (this.paused) return;
-        // at 1x the storm lasts as long as its alarm music (about 100 s); faster game speeds hurry it along, up to 4x
-        float rate = (float) Math.max(1.0d, Math.min(4.0d, speed()));
+        float rate = stormRate(speed());
         float dt = 0.016666668f * rate;
         for (int i = storms.size() - 1; i >= 0; i--) {
             Storm s = storms.get(i);
@@ -7630,6 +7659,9 @@ public class SimView extends View {
             this.volMaster = sharedPreferencesPrefs.getInt("opt.vol.master", 100) / 100f;
             this.volMusic = sharedPreferencesPrefs.getInt("opt.vol.music", oldMusic ? 80 : 0) / 100f;
             this.volSfx = sharedPreferencesPrefs.getInt("opt.vol.sfx", oldSfx ? 80 : 0) / 100f;
+            int[] evDef = CivView.evDefault;
+            for (int k = 0; k < CivView.evAct.length; k++)
+                CivView.evAct[k] = (int) clamp(sharedPreferencesPrefs.getInt("opt.ev." + k, evDef[k]), 0.0d, CivView.ACT_NAMES.length - 1);
             applyVolumes();
             refreshSlots();
         } catch (RuntimeException e) {
@@ -7639,7 +7671,8 @@ public class SimView extends View {
     void saveOptions() {
         try {
             prefs().edit().putInt("opt.trails", this.trails ? 1 : 0).putInt("opt.labels", this.showLabels ? 1 : 0).putInt("opt.wind", this.ambientWind ? 1 : 0).putInt("opt.quality", this.quality).putInt("opt.music", this.musicOn ? 1 : 0).putInt("opt.sfx", this.sfxOn ? 1 : 0)
-                    .putInt("opt.vol.master", Math.round(this.volMaster * 100)).putInt("opt.vol.music", Math.round(this.volMusic * 100)).putInt("opt.vol.sfx", Math.round(this.volSfx * 100)).apply();
+                    .putInt("opt.vol.master", Math.round(this.volMaster * 100)).putInt("opt.vol.music", Math.round(this.volMusic * 100)).putInt("opt.vol.sfx", Math.round(this.volSfx * 100))
+                    .putInt("opt.ev.0", CivView.evAct[0]).putInt("opt.ev.1", CivView.evAct[1]).putInt("opt.ev.2", CivView.evAct[2]).apply();
         } catch (RuntimeException e) {
         }
     }
@@ -9204,7 +9237,19 @@ public class SimView extends View {
         if (vis(y, row)) btn(U_O_KEYS, 11, Icons.HELP, "Keyboard & mouse", false, f, y, f2, y + row).sub = "Controls for playing on a PC";
         y += row + gap;
         if (vis(y, row)) btn(U_O_THANKS, 11, Icons.NOTE, "Special thanks", false, f, y, f2, y + row).sub = "The composers of the game's music";
-        y += row + gap + (2.0f * gap);
+        y += row + gap;
+        // events (A6): what news, warnings and crises do to the game speed
+        y = optHead("EVENTS", f, f2, y + 4.0f * this.dp, head); // below MORE, so the rows above keep their place
+        String[] evSub = {"Things that already happened", "Trouble building up", "Something of yours at risk"};
+        for (int k = 0; k < CivView.EV_NAMES.length; k++) {
+            if (vis(y, row)) {
+                Btn eb = btn(0, 14, 0, CivView.EV_NAMES[k].toUpperCase(Locale.US), false, f + (4.0f * this.dp), y, f + (110.0f * this.dp), y + row);
+                eb.sub = evSub[k];
+                selector(U_O_EV + 2 * k, U_O_EV + 2 * k + 1, CivView.ACT_NAMES[CivView.evAct[k]], null, f + (116.0f * this.dp), y, f2, y + row);
+            }
+            y += row + gap;
+        }
+        y += 2.0f * gap;
         if (vis(y, 54.0f * this.dp)) {
             Btn btn2 = btn(U_O_WIPE, 11, U_GAL_BACK, System.currentTimeMillis() - this.wipeArmed < 4000L ? "Tap again to confirm" : "Delete all saved games", false, f, y, f2, y + (54.0f * this.dp));
             btn2.sub = this.slots.size() + " saved galax" + (this.slots.size() == 1 ? "y" : "ies");
@@ -9540,6 +9585,17 @@ public class SimView extends View {
                 this.ambientWind = this.ambientWind ? false : true;
                 saveOptions();
                 break;
+            case U_O_EV:
+            case U_O_EV + 1:
+            case U_O_EV + 2:
+            case U_O_EV + 3:
+            case U_O_EV + 4:
+            case U_O_EV + 5: {
+                int k = (i - U_O_EV) / 2, n = CivView.ACT_NAMES.length;
+                CivView.evAct[k] = (CivView.evAct[k] + ((i - U_O_EV) % 2 == 1 ? 1 : n - 1)) % n;
+                saveOptions();
+                break;
+            }
             case U_O_Q_PREV /* 533 */:
             case U_O_Q_NEXT /* 534 */:
                 this.quality = (int) clamp((i != U_O_Q_NEXT ? -1 : 1) + this.quality, 0.0d, 2.0d);

@@ -694,6 +694,10 @@ final class CivView {
         // only worth a mention when it hurt something, or when it's one of the big ones
         if (great) {
             newsAt(st.index);
+            // a crisis only with craft in flight there (they could be blown off course); otherwise a warning at full speed
+            boolean flying = false;
+            for (Civ.CraftRec k : civ.crafts) if (k.sys == st.index && !k.orbit && !Civ.flareProof(k.kind)) flying = true;
+            nextKind = flying ? EV_CRISIS : EV_WARN;
             news("GREAT SOLAR STORM", String.format(Locale.US, "%s has erupted in a storm a hundred times stronger than an ordinary flare. ", st.name)
                     + (hit > 0 ? String.format(Locale.US, "%d craft lost power for up to %.0f days.", hit, Math.ceil(longest)) : "Luckily none of your craft were in its path.")
                     + (dys > 0 ? String.format(Locale.US, " Your Dyson swarm is soaking it up: +%.0f%% output for %.0f days.", (bm - 1) * 100, bd) : ""));
@@ -1457,6 +1461,7 @@ final class CivView {
         if (star.m >= Arms.NOVA_MASS) {
             civ.novae.put(sys, Arms.NOVA_DAYS);
             newsAt(sys);
+            nextKind = myColoniesIn(sys) > 0 ? EV_CRISIS : EV_WARN;
             news("GALAXY NEWS · A STAR MADE TO DIE", "Your engines have torn at the core of " + st.name + ". It will collapse into a supernova in about " + (int) Arms.NOVA_DAYS
                     + " days, taking every world in the system with it." + (myColoniesIn(sys) > 0 ? " Evacuate your own people now!" : ""));
             Arms.atrocity(civ, Arms.SEV_STAR, victim, "you set " + st.name + " on the road to a supernova");
@@ -1601,9 +1606,67 @@ final class CivView {
         else if (ev.contains(" arrived at ")) Sfx.play(Sfx.ORBIT);
     }
 
+    // ---- A6: event pacing. Every event is news, a warning or a crisis; what each does to the game speed is a setting ----
+    static final int EV_NEWS = 0, EV_WARN = 1, EV_CRISIS = 2;
+    static final String[] EV_NAMES = {"News", "Warnings", "Crises"};
+    static final int ACT_NOTIFY = 0, ACT_SLOW = 1, ACT_PAUSE = 2;
+    static final String[] ACT_NAMES = {"Notify only", "Slow to 1 day/s", "Pause"};
+    /** per kind (Options · EVENTS; in co-op the host's settings apply) */
+    static final int[] evAct = {ACT_NOTIFY, ACT_NOTIFY, ACT_SLOW};
+    /** what a fresh install starts with (tests run on notify only and drive the speed themselves) */
+    static final int[] evDefault = {ACT_NOTIFY, ACT_NOTIFY, ACT_SLOW};
+    /** the speed a crisis drops to: 1 day a second */
+    static final double CRISIS_SPEED = 1.0;
+    /** the kind for the next news() call, when its caller knows better than the title (-1: by title) */
+    int nextKind = -1;
+    /** the last crisis: {sim day, kind} (tests) */
+    double paceDay = -1;
+    int paceKind = -1;
+
+    /** which kind a news story is, by its headline (the audit of every existing news event). Callers that know more
+     *  (is anything of yours in the way?) set nextKind instead */
+    static int kindOf(String title) {
+        if (title == null) return EV_NEWS;
+        // crises: something will be lost unless you act, and there's time to act
+        if (title.contains("A GIANT IS DYING") || title.contains("COLLISION COURSE") || title.contains("A STAR MADE TO DIE")) return EV_CRISIS;
+        // warnings: trouble building up
+        if (title.contains("GREAT SOLAR STORM")) return EV_WARN;
+        // the rest already happened: impacts, worlds colliding, superflares, supernovae, captures, near misses, a star is born,
+        // wormholes opening, rogue worlds
+        return EV_NEWS;
+    }
+
+    /** which kind a line from the event log is (toasts): war declared on you is a crisis; famine and blackouts warn */
+    static int kindOfEvent(String ev) {
+        if (ev == null) return EV_NEWS;
+        if (ev.contains(" declare war on you")) return EV_CRISIS;
+        if (ev.startsWith("Famine!") || ev.startsWith("Blackout!")) return EV_WARN;
+        return EV_NEWS; // ships lost, raids, finds, research, goals: news
+    }
+
+    /** applies a kind's setting: notify only, slow down to CRISIS_SPEED, or pause. Only the host (or a solo game) sets the pace */
+    void pace(int kind) {
+        if (kind < 0 || kind >= evAct.length) return;
+        int act = evAct[kind];
+        if (act == ACT_NOTIFY || civ == null) return;
+        if (v.coop != null && !v.coop.host()) return;
+        paceDay = civ.day;
+        paceKind = kind;
+        if (act == ACT_PAUSE) {
+            v.paused = true;
+            return;
+        }
+        double[] t = v.speeds();
+        int idx = 0;
+        for (int i = 0; i < t.length; i++) if (t[i] <= CRISIS_SPEED + 1e-9) idx = i;
+        if (v.speedIdx > idx) v.speedIdx = idx;
+    }
+
     // ---- alarm music: world events and big happenings in the system you're watching ----
     /** a great storm's length at 1x: the alarm music's run (held 80 s after its trigger) plus its 23 s outro */
     static final float STORM_SECONDS = 103f;
+    /** the alarm track's outro, in seconds: it starts this long before the storm dies down */
+    static final double STORM_OUTRO = 23;
     static final long ALARM_MS = 80000;     // about one pass of the urgent loop after the last trigger
     static final long ALARM_REST = 240000;  // small local events can't restart it for 4 minutes after it ends
     long alarmUntil, alarmEnded;
@@ -1621,6 +1684,12 @@ final class CivView {
     /** urgent music wanted right now (also while a news card is still on screen) */
     boolean alarmOn() {
         long now = System.currentTimeMillis();
+        // a great storm stretched by a slow game (A6): keep the urgent loop going until the outro would end with it
+        if (alarmUntil > 0) {
+            double left = 0;
+            for (SimView.Storm s : v.storms) left = Math.max(left, (s.life - s.age) / SimView.stormRate(v.speed()));
+            if (left > 0) alarmUntil = Math.max(alarmUntil, now + (long) (1000 * Math.max(0, left - STORM_OUTRO)));
+        }
         if (now < alarmUntil || (!newsQ.isEmpty() && alarmUntil > 0)) return true;
         if (alarmUntil > 0) {
             alarmEnded = now;
@@ -1651,6 +1720,9 @@ final class CivView {
         Sfx.play(Sfx.NEWS);
         alarm(true);
         civ.events.add(title);
+        int kind = nextKind >= 0 ? nextKind : kindOf(title);
+        nextKind = -1;
+        pace(kind);
     }
 
     /** brings a pocket of hidden stars into the galaxy and tells the player how to reach it */
@@ -1783,6 +1855,7 @@ final class CivView {
             if (!c.isEmpty()) {
                 Galaxy.StarSys st = c.get(greatRnd.nextInt(c.size()));
                 civ.novae.put(st.index, NOVA_WARN);
+                nextKind = present(within(st.index, 0)) ? EV_CRISIS : EV_WARN; // a crisis when it would take something of yours
                 announce(st.index, "", "GALAXY NEWS · A GIANT IS DYING", st.name + "'s core is collapsing. Astronomers across the galaxy predict a supernova in about half a year (" + (int) NOVA_WARN
                         + " days)." + (present(within(st.index, 0)) ? " Evacuate your people and craft from " + st.name + " now!" : ""));
             }
@@ -2349,6 +2422,7 @@ final class CivView {
                         boolean mine = false;
                         for (Civ.Colony c : civ.colonies) if (c.sys == bi) mine = true;
                         newsAt(bi);
+                        nextKind = mine ? EV_CRISIS : EV_WARN;
                         news("GALAXY NEWS · STARS ON A COLLISION COURSE", b.name + " has been flung toward " + a.name
                                 + ". In about " + (int) Math.ceil(q[1]) + " days they will meet. Astronomers give it a " + Math.round(CRASH_P * 100)
                                 + "% chance that the stars collide and merge, " + Math.round(CAPTURE_P * 100) + "% that " + a.name + " captures " + b.name
@@ -5391,6 +5465,8 @@ final class CivView {
             String ev = civ.say(civ.events.remove(0));
             eventSound(ev);
             v.toast(ev);
+            int ek = kindOfEvent(ev);
+            if (ek > EV_NEWS) pace(ek); // e.g. a rival declares war on you
             if (v.coop != null) v.coop.share(ev);
         }
         if (civ.won && !wonShown) {
@@ -6798,6 +6874,7 @@ final class CivView {
             Orbit t = new Orbit();
             elements(rx, ry, rvx, rvy, best.m, t);
             if (t.bound && t.peri > best.r * 1.12 + 0.02 && t.apo < 0.55 * hill.get(best)) {
+                flewHere(k, best, true); // a clean arrival: no braking needed
                 setOrigin(k, best.name); // already a good orbit: rails pick it up this frame
                 continue;
             }
@@ -6825,8 +6902,20 @@ final class CivView {
             setOrigin(k, best.name);
             v.addFx(b.x, b.y, 0.3, 0xFF66C8FF, 0.4f, false);
             v.toast(String.format(Locale.US, "%s braked into orbit around %s · %.2f dv", k.name, best.name, ins[2]));
+            flewHere(k, best, false);
             if (v.coop != null) v.coop.craftChanged(k.name, false);
         }
+    }
+
+    /** A5: a craft flown by hand (not the autopilot) reached orbit around a world: research for the pilot */
+    void flewHere(Civ.CraftRec k, Body best, boolean clean) {
+        if (k.autoTarget != null || k.inbound) return;
+        double r = civ.flyArrived(k.sys, best.name, homeMoon(k.sys, best), clean);
+        if (r > 0) v.toast(String.format(Locale.US, "Flown by hand to %s: +%.0f science%s", best.name, r, clean ? " · a clean arrival" : ""));
+    }
+
+    boolean homeMoon(int sys, Body b) {
+        return sys == civ.homeSys && b.moon && civ.homeBody.equals(parentName(b.name));
     }
 
     // ---- trajectory prediction ----
@@ -7319,12 +7408,10 @@ final class CivView {
             case Civ.P_MINE:
                 if (!solid) return "Gas worlds need a Gas Harvester";
                 if (c != null && c.mine > 0) return "Already mined";
-                if (c != null && c.scope) return "Telescope here: no mining";
-                return null;
+                return null; // a telescope base may share the moon (A4): its view pays for the mine's pollution
             case Civ.P_SCOPE:
                 if (!target.moon || !solid) return "Moons only";
                 if (c != null && c.scope) return "Already has one";
-                if (c != null && c.mine > 0) return "Mine dust blurs it";
                 return null;
             case Civ.P_SETTLE:
                 if (c != null && c.settled) return "Already settled";
@@ -7387,9 +7474,7 @@ final class CivView {
             c.sysName = p.sysName != null ? p.sysName : v.currentSystem.name;
             civ.colonies.add(c);
         }
-        String clash = p.payload == Civ.P_MINE && c.scope ? "a telescope base is already there"
-                : p.payload == Civ.P_SCOPE && c.mine > 0 ? "a mine is already there"
-                : p.payload == Civ.P_SCOPE && c.scope ? "it already has one" : null;
+        String clash = p.payload == Civ.P_SCOPE && c.scope ? "it already has one" : null;
         if (clash != null) { // two pods raced to the same moon: refund the loser
             double[] cost = civ.payloadCost(p.payload);
             civ.pay(new double[]{-cost[0], -cost[1], -cost[2], -cost[3], -cost[4]}, 0);
@@ -7545,12 +7630,13 @@ final class CivView {
             Galaxy.StarSys o = sysAt(e.getKey());
             if (o == null) continue;
             double dx = s.x - o.x, dy = s.y - o.y, d = Math.hypot(dx, dy);
+            double view = civ.scopeViewSys(e.getKey()); // a polluted base sees less far (A3)
             if (!civ.scopeFocus) {
-                if (d <= scopeWide(e.getValue())) return true;
+                if (d <= scopeWide(e.getValue()) * view) return true;
             } else {
                 if (d < 1e-6) return true;
                 double da = Math.abs(Math.IEEEremainder(Math.atan2(dy, dx) - civ.scopeAng, Math.PI * 2));
-                if (d <= scopeDeep(e.getValue()) && da <= SCOPE_HALF) return true;
+                if (d <= scopeDeep(e.getValue()) * view && da <= SCOPE_HALF) return true;
             }
         }
         return false;
@@ -7980,10 +8066,14 @@ final class CivView {
                     Civ.Colony c = civ.colony(v.currentSystem.index, sel.name);
                     if (c != null && civ.canFarm(c) && c.farm < civ.maxFarm(c)) {
                         double[] cost = Civ.farmCost(c.farm);
+                        double[] fm = civ.farmMats(c, c.farm); // dome farms: silicates and water too
                         if (!civ.afford(cost)) {
                             v.toast(civ.missing(cost, 0));
+                        } else if (!civ.affordMats(c.sys, fm)) {
+                            v.toast("Dome farm needs " + civ.missingMats(c.sys, fm));
                         } else {
                             civ.pay(cost, 0);
+                            civ.payMats(c.sys, fm);
                             c.farm++;
                             v.toast(civ.farmNameOf(c) + " on " + sel.name + " now level " + c.farm + " · +" + Civ.fmt(civ.farmYield(c, civ.farmRich(c, deposits(c.sys, c.body, c.ptype)))) + " " + civ.resNames()[Civ.FOOD].toLowerCase(Locale.US) + "/day");
                         }
@@ -9800,6 +9890,9 @@ final class CivView {
             } else if (predKind == 1 && predHost == aimTarget) {
                 l3 = "Target " + aimTarget.name + " reached";
             }
+            // A5: what flying it yourself pays (the autopilot earns nothing extra)
+            double fr = Math.min(civ.flyReward(v.currentSystem.index, aimTarget.name, homeMoon(v.currentSystem.index, aimTarget), false), civ.flyRoom());
+            if (fr > 0) l3 = (l3 == null ? "" : l3 + " · ") + String.format(Locale.US, "Fly it yourself: about +%.0f science", fr);
         } else if (homeSnap && homeSnapBody != null && predKind == 1 && predHost == homeSnapBody) {
             l3 = String.format(Locale.US, "Orbit snap: circular orbit around %s · power set to %.0f%% · release", homeSnapBody.name, aimPower() * 100);
         } else if (heldMode == L_SUN && predKind == 1 && predHost != null && predHost.star) {
@@ -10053,6 +10146,8 @@ final class CivView {
         if (war != null) return war.frontSys < 0 ? "AT WAR with the " + war.name + (civ.warWeary > 0.05 ? String.format(Locale.US, " · war-weariness: output -%.0f%%", Civ.UNREST_HIT * civ.unrest * 100) : "")
                 : String.format(Locale.US, "AT WAR with the %s · %s %s · siege %.0f%%", war.name, war.frontMine ? "defending" : "attacking", war.frontBody, war.siege * 100);
         if (civ.crowded) return String.format(Locale.US, "OVERCROWDED · %.0f%% want room · unrest: output -%.0f%% (farms unaffected)", civ.crowdShare() * 100, Civ.UNREST_HIT * civ.unrest * 100);
+        if (civ.unrest > 0.02 && civ.polUnrest() >= 0.8 * civ.unrest) // A3: lasting unrest from smog, not one that's settling
+            return String.format(Locale.US, "SMOG · people on polluted worlds are restless · output -%.0f%% · fewer mines or cleaner techs help", Civ.UNREST_HIT * civ.unrest * 100);
         if (civ.unrest > 0.02) return String.format(Locale.US, "Unrest settling · output -%.0f%%", Civ.UNREST_HIT * civ.unrest * 100);
         return null;
     }
@@ -10070,8 +10165,8 @@ final class CivView {
             if (hostOf(b) != home) continue;
             n++;
             Civ.Colony k = civ.colony(civ.homeSys, b.name);
-            if (k != null && k.scope) scoped++;
-            else if (k != null && (k.mine > 0 || k.settled)) mined++;
+            if (k != null && k.scope) scoped++; // a moon may carry both (A4)
+            if (k != null && (k.mine > 0 || k.settled)) mined++;
         }
         civ.homeMoons = n;
         civ.homeMoonsMined = mined;
@@ -10085,8 +10180,8 @@ final class CivView {
         sb.append(civ.homeFarmReady() ? "✓" : "○").append(" homeworld Farm Lv").append(Civ.HOME_FARM).append(" (now Lv").append(h == null ? 0 : h.farm).append("), ");
         if (civ.homeMoons < 0) sb.append("○ visit your home system to count its moons");
         else if (civ.homeMoons == 0) sb.append(civ.homeMineElsewhere() ? "✓" : "○").append(" a mining rig on another world in your home system");
-        else if (civ.homeMoons == 1) sb.append(civ.homeMoonsReady() ? "✓" : "○").append(" a mining rig or telescope base on its moon");
-        else sb.append(civ.homeMoonsReady() ? "✓" : "○").append(" a mining rig").append(civ.homeMoonsMined > 0 ? " ✓" : "").append(" and a telescope base").append(civ.homeMoonsScoped > 0 ? " ✓" : "").append(" on its moons");
+        else sb.append(civ.homeMoonsReady() ? "✓" : "○").append(" a mining rig").append(civ.homeMoonsMined > 0 ? " ✓" : "").append(" and a telescope base").append(civ.homeMoonsScoped > 0 ? " ✓" : "")
+                .append(civ.homeMoons == 1 ? " on its moon (they can share it)" : " on its moons (one moon can hold both)");
         return sb.toString();
     }
 
@@ -10099,6 +10194,13 @@ final class CivView {
         if (civ.tutStep != 1 || !freeAim) return false;
         long now = android.os.SystemClock.uptimeMillis();
         return tutLaunches >= 2 || (tutAimSince > 0 && now - tutAimSince > 30000);
+    }
+
+    /** the tutorial's drop step: may this payload (Civ.P_MINE or Civ.P_SCOPE) go on this home world? A mine and a
+     *  telescope may share a moon (A4), but not two of the same */
+    static boolean tutDropFree(Civ.Colony tc, int payload) {
+        if (tc == null) return true;
+        return payload == Civ.P_SCOPE ? !tc.scope : !(tc.mine > 0 || tc.settled);
     }
 
     /** advances the tutorial when the current step's task is done */
@@ -10153,10 +10255,10 @@ final class CivView {
                 return overlay != O_RESEARCH ? "Tap Research." : "Start the Orbital Age: tap the glowing button on the Next space age card.";
             case 3:
             case 5: {
-                boolean scope = s == 5 && civ.homeMoons > 1 && civ.homeMoonsScoped == 0 && civ.homeMoonsMined > 0;
+                boolean scope = s == 5 && civ.homeMoons >= 1 && civ.homeMoonsScoped == 0 && civ.homeMoonsMined > 0;
                 String what = scope ? "Telescope Base" : "Mining Rig";
                 String where = s == 5 && !moons ? "another world in your home system" : moons ? "one of " + home + "'s moons" : home + " or a nearby world";
-                if (s == 5 && moons && civ.homeMoons > 1) where = "the other moon of " + home;
+                if (scope) where = civ.homeMoons > 1 ? "one of " + home + "'s moons (a clean one sees best)" : home + "'s moon (it can share it with the mine)";
                 if (overlay == O_DROP) return "Pick " + what + " for " + where + ".";
                 if (selStation) return "Tap Drop.";
                 return "Tap your station (circled) to drop a " + what + " on " + where + ".";
@@ -10274,14 +10376,15 @@ final class CivView {
             case 2: return overlay != O_RESEARCH ? id == C_RESEARCH : id == C_TECH + Civ.AGE_TECH[1];
             case 3:
             case 5: {
-                int pl = s == 5 && civ.homeMoons > 1 && civ.homeMoonsScoped == 0 && civ.homeMoonsMined > 0 ? 3 : 0;
+                int pl = s == 5 && civ.homeMoons >= 1 && civ.homeMoonsScoped == 0 && civ.homeMoonsMined > 0 ? 3 : 0;
                 if (overlay == O_DROP) {
                     if (id < C_DROPT || id >= C_DROPT + 1000 || (id - C_DROPT) % Civ.NPAYLOAD != pl || !selStation) return false;
                     ArrayList<Body> ts = dropTargets(sel);
                     int i = (id - C_DROPT) / Civ.NPAYLOAD;
                     if (i >= ts.size()) return false;
                     Body tb = ts.get(i);
-                    if (civ.colony(civ.homeSys, tb.name) != null) return false; // already has something
+                    Civ.Colony tc = civ.colony(civ.homeSys, tb.name);
+                    if (!tutDropFree(tc, pl)) return false;
                     return civ.homeMoons == 0 || tb.moon;
                 }
                 return overlay == O_NONE && selStation && id == C_DROP;
@@ -10784,7 +10887,7 @@ final class CivView {
                 if (nt.length() > 0) line(nt.toString() + "per day", 0xCCFFFFFF);
                 if (civ.canFarm(col) && col.farm < civ.maxFarm(col)) {
                     double[] fc = Civ.farmCost(col.farm);
-                    acts.add(new int[]{C_FARM, Icons.FARM, civ.afford(fc) ? 1 : 0});
+                    acts.add(new int[]{C_FARM, Icons.FARM, civ.afford(fc) && civ.affordMats(col.sys, civ.farmMats(col, col.farm)) ? 1 : 0});
                     actNames.add((col.farm == 0 ? "Build " + civ.farmNameOf(col).toLowerCase(Locale.US) : (civ.robotic() ? "Plant Lv" : "Farm Lv") + (col.farm + 1)) + " · " + Civ.costText(fc, 0));
                 }
                 if (col.mine > 0 && col.mine < civ.maxMine(col)) {
@@ -12954,7 +13057,7 @@ final class CivView {
             if (o == null) continue;
             float ox = v.sX(o), oy = v.sY(o);
             if (!civ.scopeFocus) {
-                float r = (float) (scopeWide(e.getValue()) * v.gzoom);
+                float r = (float) (scopeWide(e.getValue()) * civ.scopeViewSys(e.getKey()) * v.gzoom);
                 p.setStyle(Paint.Style.FILL);
                 p.setShader(new RadialGradient(ox, oy, Math.max(r, 1), new int[]{0x0066C8FF, 0x1466C8FF, 0x2A66C8FF}, new float[]{0, 0.85f, 1}, Shader.TileMode.CLAMP));
                 c.drawCircle(ox, oy, r, p);
@@ -12962,7 +13065,7 @@ final class CivView {
                 stroke(p, 1.2f * dp, 0x8866C8FF);
                 c.drawCircle(ox, oy, r, p);
             } else {
-                double R = scopeDeep(e.getValue());
+                double R = scopeDeep(e.getValue()) * civ.scopeViewSys(e.getKey());
                 path.reset();
                 path.moveTo(ox, oy);
                 for (int i = 0; i <= 12; i++) {

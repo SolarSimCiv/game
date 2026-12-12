@@ -61,6 +61,9 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.jvmArgs("-Xmx3g")
+                // 4 test JVMs side by side (about 12 GB). Co-op and relay tests use fixed local ports, so two of them
+                // landing at the same moment can clash: if one fails on a port, run it alone
+                it.maxParallelForks = 4
                 it.testLogging {
                     events("passed", "skipped", "failed")
                     exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

@@ -842,7 +842,10 @@ final class Coop {
             case "smod":
             case "surv":
             case "hzc":
+            case "supply": // one per convoy delivered to a front (L5)
                 return line;
+            case "flown": // one per world flown to by hand (A5)
+                return "flown\t" + f[1];
             default:
                 return f[0];
         }

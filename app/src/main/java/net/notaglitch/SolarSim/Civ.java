@@ -56,7 +56,7 @@ final class Civ {
     }
 
     // ---- save format: bump whenever saves change shape (old saves are refused, not converted) ----
-    static final String SAVE_TAG = "civ14";
+    static final String SAVE_TAG = "civ15";
 
     // ---- species: decides which zones of a world your people can live in ----
     static final int SP_AQUATIC = 0, SP_TERRESTRIAL = 1, SP_ROBOTIC = 2, NSPECIES = 3;
@@ -464,14 +464,14 @@ final class Civ {
             new Tech(T_HYDRO, BR_BIO, 1, "Hydroponics", "+25% food. Hydroponic farms on any settlement", 50, 0),
             new Tech(T_DEEPCORE, BR_IMPROVE, 1, "Deep Core Mining", "+40% structurals", 70, 0),
             new Tech(T_REFINE, BR_IMPROVE, 1, "Fuel Refining", "+40% volatiles", 70, 0),
-            new Tech(T_DOMES, BR_BIO, 1, "Habitat Domes", "Settle rocky, desert, ice, lava and toxic worlds", 200, 0, T_HYDRO),
+            new Tech(T_DOMES, BR_BIO, 1, "Habitat Domes", "Settle rocky, desert, ice, lava and toxic worlds. Dome farms +20%", 200, 0, T_HYDRO),
             new Tech(T_AUTOMATION, BR_IMPROVE, 2, "Automation", "-30% upkeep, mines upgrade to level 4", 260, 0, T_DEEPCORE),
             new Tech(T_ARCOLOGY, BR_BIO, 2, "Arcologies", "+50% population cap everywhere", 380, 0, T_DOMES),
             new Tech(T_EXOTIC, BR_IMPROVE, 2, "Exotic Matter Refining", "Mines also extract exotics", 280, 0, T_REFINE),
             new Tech(T_GENE, BR_BIO, 3, "Gene Adaptation", "Population grows twice as fast, +25% cap", 750, 20, T_ARCOLOGY, T_MEDICINE),
             new Tech(T_QUANTUM, BR_IMPROVE, 3, "Quantum Computing", "+50% science", 900, 40, T_EXOTIC),
 
-            new Tech(T_CROPS, BR_BIO, 1, "Crop Genetics", "Farms +30%, bio-world farms upgrade one level higher", 40, 0),
+            new Tech(T_CROPS, BR_BIO, 1, "Crop Genetics", "Open farms +30%, bio-world farms upgrade one level higher", 40, 0),
             new Tech(T_COMMERCE, BR_IMPROVE, 1, "Interplanetary Commerce", "+15% credits, the market buys your goods at better prices", 70, 0),
             new Tech(T_CRYO, BR_CRAFT, 2, "Cryo-Sleep", "Settlement pods land 60M colonists, starships need half the food", 220, 0, T_ION),
             new Tech(T_ELEVATOR, BR_STATION, 2, "Space Elevator", "Launches from planets use 50% fewer volatiles", 320, 0, T_LAB),
@@ -952,7 +952,7 @@ final class Civ {
             "Master all five branches up to the Ascendant Age, research the Gate (60k science), launch it around a star and feed it 2,500 exotics",
             "Settle more worlds and raise their caps. Two good worlds with Arcologies get you there",
             "Ring habitats, terraforming and colonies in other systems",
-            "Station in orbit, homeworld Farm at level 3, plus one of each on your homeworld's moons: a mining rig and a telescope base. Unlocks the Transfer Autopilot",
+            "Station in orbit, homeworld Farm at level 3, plus one of each on your homeworld's moons: a mining rig and a telescope base (they can share a moon, but mine dust dims the telescope). Unlocks the Transfer Autopilot",
             "Only in a war: send convoys (3 or more ships on one route) to the front, or to your world nearest it, at least twice in 60 days. Steady supply strengthens your side of the siege"};
     static final int G_HOMESETUP = 12;
     /** a wartime goal: it is never offered as the next goal in peace */
@@ -1022,6 +1022,8 @@ final class Civ {
         double[] zones;
         /** robots: units powered down by an energy shortage (millions); they wake again when power returns */
         double dormant;
+        /** pollution 0..1 (A3): mines, a spaceport and a surface dockyard raise it; it fades slowly once they stop */
+        double pol;
         /** people of other civilizations on this world (millions; rivals arrive in step 3). The world's output is shared by population */
         transient double otherPop;
 
@@ -2581,9 +2583,161 @@ final class Civ {
 
     /** food per day from one farm level on this colony (before upkeep) */
     double farmYield(Colony c, double fert) {
-        double mul = (tech[T_HYDRO] ? 1.25 : 1.0) * (tech[T_CROPS] ? 1.3 : 1.0) * mul(E_FOOD);
-        if (robotic()) return 2.6 * Math.max(0.6, fert) * mul; // power plants: fert is the world's energy richness
-        return c.ptype == 10 ? 2.5 * Math.max(0.6, fert) * mul : 1.2 * mul;
+        double mul = (tech[T_HYDRO] ? 1.25 : 1.0) * mul(E_FOOD);
+        if (robotic()) return 2.6 * Math.max(0.6, fert) * mul * (tech[T_CROPS] ? 1.3 : 1.0); // power plants: fert is the world's energy richness
+        // open farms (bio worlds): rich soil, Crop Genetics; pollution reaches them. Dome farms: sealed, the same everywhere, Habitat Domes
+        return openFarm(c) ? 2.5 * Math.max(0.6, fert) * mul * (tech[T_CROPS] ? 1.3 : 1.0) * (1 - POL_FARM * c.pol)
+                : 1.2 * mul * (tech[T_DOMES] ? 1.2 : 1.0);
+    }
+
+    /** A3: open farms grow in the open air of a bio world; every other farm is a sealed dome (robots build power plants) */
+    boolean openFarm(Colony c) {
+        return !robotic() && c.ptype == Body.P_BIO;
+    }
+
+    // ---- A3: pollution and focus ----
+    /** pollution a world heads for: per mine level, a spaceport, a surface dockyard (per level) */
+    static final double POL_MINE = 0.12, POL_PORT = 0.05, POL_DOCK = 0.04;
+    /** a day's approach to that level: quick to build up, slow to fade */
+    static final double POL_RISE = 0.02, POL_FADE = 0.004;
+    /** at pollution 1: open farms lose 40%, living worlds hold 15% fewer people, ice worlds give 20% less water, and
+     *  pollution adds up to 0.2 unrest; a telescope base sees up to 15% less (all of it from pollution 0.25) */
+    static final double POL_FARM = 0.4, POL_HEALTH = 0.15, POL_WATER = 0.2, POL_UNREST = 0.2, POL_SCOPE = 0.15;
+    /** a world used for one thing only (farms, mines or a telescope) does it 20% better */
+    static final double FOCUS = 1.2;
+    static final int F_NONE = 0, F_FARM = 1, F_MINE = 2, F_SCOPE = 3;
+
+    /** the pollution this world's industry settles at, after cleaner techs and a station refining overhead */
+    double polTarget(Colony c) {
+        double t = POL_MINE * Math.min(c.mine, maxMine(c)) + (c.port && !(c.sys == homeSys && c.body.equals(homeBody)) ? POL_PORT : 0); // the home spaceport is old and clean
+        Logistics.Dock d = Logistics.dockAt(this, c.sys, c.body);
+        if (d != null && !d.orbit) t += POL_DOCK * d.level;
+        if (t <= 0) return 0;
+        t *= (tech[T_RECYCLING] ? 0.85 : 1.0) * (tech[T_ECOSYS] ? 0.7 : 1.0) * (tech[T_CLIMATE] ? 0.85 : 1.0);
+        if (stationOver(c) != null) t *= 0.7; // the dirty refining moves up to the station
+        return Math.min(1, t);
+    }
+
+    void polTick(double dt) {
+        for (Colony c : colonies) {
+            double t = polTarget(c);
+            c.pol += (t - c.pol) * Math.min(1, (t > c.pol ? POL_RISE : POL_FADE) * dt);
+            if (c.pol < 1e-4 && t <= 0) c.pol = 0;
+        }
+    }
+
+    static String polWord(double p) {
+        return p < 0.02 ? "none" : p < 0.3 ? "low" : p < 0.6 ? "moderate" : "high";
+    }
+
+    /** what a world is used for, if only one thing: F_FARM, F_MINE, F_SCOPE, else F_NONE */
+    int focus(Colony c) {
+        boolean f = c.farm > 0, m = c.mine > 0, s = c.scope;
+        int n = (f ? 1 : 0) + (m ? 1 : 0) + (s ? 1 : 0);
+        if (n != 1) return F_NONE;
+        return f ? F_FARM : m ? F_MINE : F_SCOPE;
+    }
+
+    double focusMul(Colony c, int what) {
+        return focus(c) == what ? FOCUS : 1.0;
+    }
+
+    /** a telescope base on a polluted world sees less: 1 when clean, down to 1 - POL_SCOPE */
+    static double scopeView(Colony c) {
+        return 1 - Math.min(POL_SCOPE, 0.6 * c.pol);
+    }
+
+    /** the view of a system's telescope array: its haziest base */
+    double scopeViewSys(int sys) {
+        double v = 1;
+        for (Colony c : colonies) if (c.scope && c.sys == sys) v = Math.min(v, scopeView(c));
+        return v;
+    }
+
+    /** people on living worlds dislike smog: unrest weighted by how many live with it */
+    double polUnrest() {
+        if (robotic()) return 0;
+        double w = 0, p = 0;
+        for (Colony c : colonies) {
+            if (!c.settled || c.pop <= 0) continue;
+            p += c.pop;
+            if (c.ptype == 3 || c.ptype == Body.P_BIO) w += c.pop * c.pol;
+        }
+        return p <= 0 ? 0 : POL_UNREST * w / p;
+    }
+
+    /** the card line, e.g. "Pollution: low · farms -10% · telescope view -15%"; null on a clean world */
+    String polLine(Colony c) {
+        if (c.pol < 0.02 && polTarget(c) <= 0) return null;
+        StringBuilder sb = new StringBuilder("Pollution: ").append(polWord(c.pol));
+        if (c.pol >= 0.02) {
+            if (c.farm > 0 && openFarm(c)) sb.append(" · farms −").append(Math.round(100 * POL_FARM * c.pol)).append('%');
+            if (!robotic() && c.settled && (c.ptype == 3 || c.ptype == Body.P_BIO)) sb.append(" · room for people −").append(Math.round(100 * POL_HEALTH * c.pol)).append('%');
+            if (c.ptype == 4 && c.mine > 0) sb.append(" · water −").append(Math.round(100 * POL_WATER * c.pol)).append('%');
+            if (c.scope) sb.append(" · telescope view −").append(Math.round(100 * (1 - scopeView(c)))).append('%');
+        }
+        double t = polTarget(c);
+        if (t > c.pol + 0.02) sb.append(" · rising");
+        else if (t < c.pol - 0.02) sb.append(" · clearing");
+        return sb.toString();
+    }
+
+    /** the card line for a world used for one thing, or null */
+    String focusLine(Colony c) {
+        int f = focus(c);
+        int uses = (c.farm > 0 ? 1 : 0) + (c.mine > 0 ? 1 : 0) + (c.scope ? 1 : 0);
+        if (f == F_NONE) return uses > 1 ? "Focus: none · a world used for one thing only does it 20% better" : null;
+        return "Focus: " + (f == F_FARM ? (robotic() ? "power" : "farming") : f == F_MINE ? "mining" : "telescope") + " +20%";
+    }
+
+    // ---- A5: manual-flight research ----
+    /** science for flying a craft by hand into orbit around a world: the first time, a repeat after the cooldown, a clean
+     *  arrival (already in a good orbit: no braking), and the first arrival at each of your homeworld's moons */
+    static final double FLY_FIRST = 25, FLY_REPEAT = 6, FLY_CLEAN = 10, FLY_HOME_MOON = 40;
+    /** days before the same world pays again, and the most manual flying can earn in one day */
+    static final double FLY_COOLDOWN = 90, FLY_DAY_CAP = 100;
+    /** world key -> day of its last paid manual arrival (a world never flown to by hand isn't in it) */
+    final HashMap<String, Double> flown = new HashMap<>();
+    double flyDayAt = -1, flyDaySum, flySci;
+
+    /** what a manual arrival at this world would pay now (before the daily cap) */
+    double flyReward(int sys, String body, boolean homeMoon, boolean clean) {
+        Double last = flown.get(key(sys, body));
+        double r;
+        if (last == null) r = FLY_FIRST + (homeMoon ? FLY_HOME_MOON : 0);
+        else if (day - last >= FLY_COOLDOWN) r = FLY_REPEAT;
+        else return 0;
+        return r + (clean ? FLY_CLEAN : 0);
+    }
+
+    /** what's left of today's cap */
+    double flyRoom() {
+        if (Math.floor(day) != flyDayAt) return FLY_DAY_CAP;
+        return Math.max(0, FLY_DAY_CAP - flyDaySum);
+    }
+
+    /** a craft flown by hand arrived in orbit: pays the research (capped per day); returns the science paid */
+    double flyArrived(int sys, String body, boolean homeMoon, boolean clean) {
+        double r = Math.min(flyReward(sys, body, homeMoon, clean), flyRoom());
+        if (r <= 0) return 0;
+        if (Math.floor(day) != flyDayAt) {
+            flyDayAt = Math.floor(day);
+            flyDaySum = 0;
+        }
+        flyDaySum += r;
+        flySci += r;
+        res[SCI] += r;
+        flown.put(key(sys, body), day);
+        return r;
+    }
+
+    /** dome farms are built from silicates and water as well (open farms need only credits and structurals) */
+    double[] farmMats(Colony c, int level) {
+        if (openFarm(c) || robotic()) return null;
+        double[] m = new double[Materials.NKEY];
+        m[Materials.K_SILICATES] = 8 * (level + 1);
+        m[Materials.K_WATER] = 6 * (level + 1);
+        return m;
     }
 
     /** what a farm is called on this colony: robots build power plants */
@@ -2606,6 +2760,11 @@ final class Civ {
 
     double farmUpkeep() {
         return 0.3 * (tech[T_VERTICAL] ? 0.5 : 1.0) * upkeepFactor();
+    }
+
+    /** a dome farm's seals and pumps cost half as much again to run */
+    double farmUpkeep(Colony c) {
+        return farmUpkeep() * (openFarm(c) || robotic() ? 1.0 : 1.5);
     }
 
     double foodPerPop() {
@@ -2981,7 +3140,7 @@ final class Civ {
         for (Colony c : colonies) {
             if (!c.scope) continue;
             craftUpkeep += SCOPE_UPKEEP * upkeepMul;
-            if (!idle) prod[SCI] += SCOPE_SCI * sciMul;
+            if (!idle) prod[SCI] += SCOPE_SCI * sciMul * scopeView(c) * focusMul(c, F_SCOPE);
         }
         for (WorldOp w : ops) {
             java.util.Arrays.fill(w.out, 0);
@@ -3086,6 +3245,7 @@ final class Civ {
                     if (k.orbit && k.sys == c.sys && c.body.equals(k.host) && k.kind == K_TERRA && k.blackout <= 0) terra = 1.6;
                 }
                 c.cap = cap * capMul * speciesCap(c.ptype) * Wilds.cap(wildKind(c.sys)) * terra * starHab(c.sys) * (stationOver(c) != null ? 1 + STATION_BUFF : 1);
+                if (!robotic() && (c.ptype == 3 || c.ptype == Body.P_BIO)) c.cap *= 1 - POL_HEALTH * c.pol; // smog on a living world: fewer healthy people
                 double p = c.pop / 100.0;
                 // the world produces as a whole (everyone living there works it); this civ's share is taken below
                 double pw = (c.pop + Math.max(0, c.otherPop)) / 100.0;
@@ -3110,8 +3270,8 @@ final class Civ {
                 double landFood = 0.2 * fert * (c.cap / 100.0);
                 cp[FOOD] += Math.min(foodPerPop() * pw, landFood) * foodMul * mirror;
                 if (c.farm > 0) {
-                    cp[FOOD] += c.farm * farmYield(c, farmRich(c, d)) * mirror * (tg == Galaxy.TG_TIDAL ? 1.4 : 1.0);
-                    cu[CR] += c.farm * farmUpkeep();
+                    cp[FOOD] += c.farm * farmYield(c, farmRich(c, d)) * mirror * (tg == Galaxy.TG_TIDAL ? 1.4 : 1.0) * focusMul(c, F_FARM);
+                    cu[CR] += c.farm * farmUpkeep(c);
                 }
                 cu[FOOD] += foodPerPop() * p; // food for organics, energy for robots
                 if (robotic()) {
@@ -3122,7 +3282,7 @@ final class Civ {
                 cp[FUEL] += 0.12 * pw * d[2] * fuelMul * (tg == Galaxy.TG_GLACIER ? 2.0 : 1.0);
             }
             if (c.mine > 0) {
-                double eff = idle ? 0 : 1;
+                double eff = idle ? 0 : focusMul(c, F_MINE);
                 int ml = Math.min(c.mine, maxMine(c)); // home mines stop at HOME_MINE_CAP
                 double sm = tg == Galaxy.TG_NURSERY ? 2.0 : tg == Galaxy.TG_SWARM ? 1.5 : tg == Galaxy.TG_OREVEIN ? 1.6 : 1.0;
                 double sf = tg == Galaxy.TG_NURSERY || tg == Galaxy.TG_SWARM || tg == Galaxy.TG_GLACIER ? 2.0 : 1.0;
@@ -3173,6 +3333,7 @@ final class Civ {
                 Materials.Comp mc = dep.comp(c);
                 if (mc != null) {
                     double[] ky = Materials.keyYield(mc, new double[]{cp[METAL] * dt, cp[FUEL] * dt, cp[EXO] * dt});
+                    if (c.ptype == 4) ky[Materials.K_WATER] *= 1 - POL_WATER * c.pol; // dirty ice melts to dirty water
                     double[] st = matStock.get(c.sys);
                     if (st == null) matStock.put(c.sys, st = new double[Materials.NKEY]);
                     for (int i = 0; i < st.length; i++) st[i] += ky[i];
@@ -3326,9 +3487,10 @@ final class Civ {
             c.pop = Math.max(1, c.pop);
         }
         crowdTick(dt);
+        polTick(dt);
         // unrest builds while people starve (or have no room) and fades once they're fed and housed
         double ut = famine ? Math.min(1, 0.3 + (1 - worst) * 3) : 0;
-        double uc = Math.max(crowdUnrest(), War.unrest(this));
+        double uc = Math.max(Math.max(crowdUnrest(), War.unrest(this)), polUnrest());
         boolean crowdLed = uc > ut;
         ut = Math.max(ut, uc);
         unrest += (ut - unrest) * Math.min(1, (famine ? 0.2 : crowdLed && ut > unrest ? 0.05 : 0.08) * dt);
@@ -3448,12 +3610,9 @@ final class Civ {
     boolean homeMoonsReady() {
         if (homeMoons < 0) return false;
         if (homeMoons == 0) return homeMineElsewhere();
-        // one of each: a mining rig on one moon and a telescope base on another (a moon with a telescope can't be mined,
-        // so a moon that already has either one counts and nothing can get stuck)
-        boolean mine = homeMoonsMined > 0 || homeMineElsewhere();
-        boolean each = homeMoonsMined > 0 && homeMoonsScoped > 0;
-        boolean full = homeMoonsMined + homeMoonsScoped >= homeMoons;
-        return mine && (each || full);
+        // one of each on the home moons (A4): they may share one moon, so even a single moon can always finish it
+        // (a telescope on a mined moon sees less through the dust: see scopeView)
+        return homeMoonsMined > 0 && homeMoonsScoped > 0;
     }
 
     boolean homeSetup() {
@@ -3698,6 +3857,7 @@ final class Civ {
             sb.append('\t').append(c.mass);
             sb.append('\t').append(c.zones == null ? "" : c.zones[0] + "," + c.zones[1] + "," + c.zones[2]);
             sb.append('\t').append(c.dormant);
+            sb.append('\t').append(c.pol);
             sb.append('\n');
         }
         for (CraftRec k : crafts) {
@@ -3715,6 +3875,8 @@ final class Civ {
             sb.append("freight\t").append(f.a).append('\t').append(f.b).append('\t').append(f.jumps).append('\n');
         }
         sb.append("scope\t").append(scopeFocus ? 1 : 0).append('\t').append(scopeAng).append('\n');
+        for (java.util.Map.Entry<String, Double> e : flown.entrySet()) sb.append("flown\t").append(esc(e.getKey())).append('\t').append(e.getValue()).append('\n');
+        sb.append("flyday\t").append(flyDayAt).append('\t').append(flyDaySum).append('\t').append(flySci).append('\n');
         for (int h : hzCharted) sb.append("hzc\t").append(h).append('\n');
         for (HzRig r : hzRigs) sb.append("hzrig\t").append(esc(r.name)).append('\t').append(r.sys).append('\t').append(r.type).append('\t').append(r.days).append('\t').append(r.mag).append('\n');
         sb.append("hzroll\t").append(hzRoll).append('\n');
@@ -3923,6 +4085,7 @@ final class Civ {
                             for (int i = 0; i < NZONE; i++) k.zones[i] = Double.parseDouble(z[i]);
                         }
                         if (f.length > 14 + NRES) k.dormant = Double.parseDouble(f[14 + NRES]);
+                        if (f.length > 15 + NRES) k.pol = Double.parseDouble(f[15 + NRES]);
                         c.colonies.add(k);
                         break;
                     }
@@ -4045,6 +4208,14 @@ final class Civ {
                     case "scope":
                         c.scopeFocus = "1".equals(f[1]);
                         c.scopeAng = Double.parseDouble(f[2]);
+                        break;
+                    case "flown":
+                        c.flown.put(f[1], Double.parseDouble(f[2]));
+                        break;
+                    case "flyday":
+                        c.flyDayAt = Double.parseDouble(f[1]);
+                        c.flyDaySum = Double.parseDouble(f[2]);
+                        c.flySci = Double.parseDouble(f[3]);
                         break;
                     case "wop": {
                         WorldOp w = new WorldOp();

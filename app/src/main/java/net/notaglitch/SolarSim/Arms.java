@@ -39,7 +39,7 @@ final class Arms {
     /** stars at least this heavy collapse into a supernova; lighter ones can only be made to throw a superflare */
     static final double NOVA_MASS = 8000;
     /** days from the triggering to the collapse */
-    static final double NOVA_DAYS = 60;
+    static final double NOVA_DAYS = 120; // A6: at least a minute of real time at 1 day a second, with room to evacuate
     /** share of the people on every world of a system that a forced superflare kills */
     static final double FLARE_KILL = 0.6;
 

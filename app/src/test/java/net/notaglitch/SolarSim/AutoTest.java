@@ -8,6 +8,8 @@ import java.io.FileOutputStream;
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class AutoTest {
   SimView v; Bitmap b;
+  /** frames that only move time on: the game steps inside draw, but a 1x1 canvas skips almost all the pixel work */
+  Canvas tiny;
   void shot(String n) throws Exception { v.draw(new Canvas(b)); try (FileOutputStream f = new FileOutputStream("build/test-output/shots/"+n+".png")) { b.compress(Bitmap.CompressFormat.PNG, 100, f); } }
   @Test public void auto() throws Exception {
     TestDefaults.reset();
@@ -16,6 +18,7 @@ public class AutoTest {
     v.measure(android.view.View.MeasureSpec.makeMeasureSpec(1080, 1073741824), android.view.View.MeasureSpec.makeMeasureSpec(2340, 1073741824));
     v.layout(0,0,1080,2340);
     b = Bitmap.createBitmap(1080, 2340, Bitmap.Config.ARGB_8888);
+    tiny = new Canvas(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888));
     int seeds = Integer.getInteger("seeds", 3);
     for (int seed=1; seed<=seeds; seed++) {
       v.cName="A"+seed; v.cSeed=seed*7919; v.cDirty=true; v.screen=2; v.createGalaxy();
@@ -37,13 +40,15 @@ public class AutoTest {
       v.speedIdx=6; v.paused=false;
       int n0=v.civ.crafts.size(); int f=0;
       long t0=System.currentTimeMillis();
-      while (c.autoPhase!=0 && f<3000) { v.draw(new Canvas(b)); f++; }
+      while (c.autoPhase!=0 && f<3000) { v.draw(tiny); f++; }
       System.out.println("AUTO plotted in "+f+" frames, "+(System.currentTimeMillis()-t0)+"ms phase="+c.autoPhase+" launched="+(v.civ.crafts.size()>n0));
       if (v.civ.crafts.size()==n0) { for (String s: v.toastText) System.out.println("AUTO toast "+s); continue; }
       Civ.CraftRec k=v.civ.crafts.get(v.civ.crafts.size()-1);
       if (seed==1) shot("31_auto_launched");
       v.speedIdx=10;
-      for (f=0; f<20000 && k.autoTarget!=null && v.civ.crafts.contains(k); f++) { v.draw(new Canvas(b)); }
+      long t1=System.currentTimeMillis();
+      for (f=0; f<20000 && k.autoTarget!=null && v.civ.crafts.contains(k); f++) { v.draw(tiny); }
+      System.out.println("AUTO flight took "+(System.currentTimeMillis()-t1)+"ms");
       CivView.Orbit o=c.orbits.get(k);
       System.out.println("AUTO result seed "+seed+" target="+tgt.name+" orbit="+k.orbit+" host="+k.host+" ecc="+(o==null?-1:String.format("%.3f",o.e))+" dv="+String.format("%.2f",k.dv)+" alive="+v.civ.crafts.contains(k)+" "+v.calendar()+" frames="+f);
       for (String s: v.toastText) System.out.println("AUTO toast "+s);
