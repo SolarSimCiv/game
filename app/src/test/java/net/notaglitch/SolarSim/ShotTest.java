@@ -8,7 +8,6 @@ import java.io.FileOutputStream;
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class ShotTest {
   @Test public void shot() throws Exception {
-    TestDefaults.reset();
     MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
     SimView v = (SimView) ((android.view.ViewGroup)a.findViewById(android.R.id.content)).getChildAt(0);
     int w = 1080, h = 2340;

@@ -99,7 +99,6 @@ public final class DesktopMain implements SimView.Host {
 
     private void start() {
         buildAndShowFrame(fullscreen);
-        SimView.discordJoin = true; // shows the host's Discord Join option (hidden on phones)
         discord = new DiscordPresence(sim, desktopPrefs, detectLaunchCommand(), this::onDiscordJoin);
         discord.start();
         timer = new Timer(16, e -> panel.repaint());

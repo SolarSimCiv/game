@@ -4,7 +4,6 @@ public class ShuttleRunner {
     SimView v=p.v; CivView.tradersOn=false; CivView.flaresOn=false; CivView.starEventsOn=false;
     v.cSeed=7919*4; v.cDirty=true; p.tap(519); p.frames(5); p.tap(CivView.C_TUT_SKIP); v.selected=null; p.frames(1);
     CivView c=v.civView; Civ civ=v.civ;
-    TestKit.fillMats(civ, v.galaxy); // these builds aren't about recipes
     Civ.Deposits dep=new Civ.Deposits(){ public double[] of(Civ.Colony cc){ return c.deposits(cc.sys,cc.body,cc.ptype);} };
     for (int t: new int[]{Civ.T_AGE1, Civ.T_AGE2, Civ.T_STATION}) civ.tech[t]=true;
     for (int i=0;i<Civ.NRES;i++) civ.res[i]+=20000;
@@ -29,25 +28,15 @@ public class ShuttleRunner {
     float mx=v.wx(mb.x), my=v.wy(mb.y);
     float[] path=c.avoidPath(sx,sy,mx,my,mb);
     p.log("station-home dist="+Math.hypot(sx-hx,sy-hy)+" home r="+hr+" path points="+path.length/2+" min clearance straight="+clear(new float[]{sx,sy,mx,my},hx,hy)+" avoided="+clear(path,hx,hy));
-    // the station's shuttles now fly real orbits (CivView.Ship in c.ships): they exist, move, dock, and never pass through the planet
-    int fails=0;
-    java.util.HashMap<Long,double[]> first=new java.util.HashMap<>();
-    double minClear=1e9, maxMove=0; int flying=0, docked=0;
-    for (int f=0; f<120; f++){
-      p.frames(3); if (f==40) p.shot("sh_b"); if (f==80) p.shot("sh_c");
-      for (java.util.Map.Entry<Long,CivView.Ship> e: c.ships.entrySet()) {
-        CivView.Ship s=e.getValue();
-        double[] a=first.get(e.getKey()); if (a==null) first.put(e.getKey(), new double[]{s.x,s.y}); else maxMove=Math.max(maxMove, Math.hypot(s.x-a[0], s.y-a[1]));
-        if (s.flying) { flying++; minClear=Math.min(minClear, (Math.hypot(s.x-home.x, s.y-home.y)-home.r)/home.r); } else docked++;
-      }
-    }
-    p.log("SHUT ships="+c.ships.size()+" seen="+first.size()+" flying samples="+flying+" docked samples="+docked+" max move="+maxMove/home.r+" home radii, closest flying pass="+minClear+" home radii above the surface");
-    if (first.isEmpty()) { fails++; p.log("SHUTFAIL no shuttles between the station and its colonies"); }
-    if (maxMove < 0.5*home.r) { fails++; p.log("SHUTFAIL shuttles don't move"); }
-    if (flying==0 || docked==0) { fails++; p.log("SHUTFAIL shuttles never both fly and dock"); }
-    if (minClear < -0.02) { fails++; p.log("SHUTFAIL a shuttle flew through the planet"); }
-    p.log("SHUTTEST fails="+fails);
-    if (fails>0) throw new AssertionError("shuttle fails "+fails);
+    // speed: watch every shuttle for 6 seconds
+    java.util.HashMap<Long,float[]> first=new java.util.HashMap<>();
+    for (java.util.Map.Entry<Long,CivView.Shut> e: c.shuts.entrySet()) first.put(e.getKey(), new float[]{e.getValue().u, e.getValue().wait, e.getValue().back?1:0});
+    int waits=0;
+    for (int f=0; f<120; f++){ p.frames(3); if (f==40) p.shot("sh_b"); if (f==80) p.shot("sh_c"); }
+    for (java.util.Map.Entry<Long,CivView.Shut> e: c.shuts.entrySet()) p.log("ship "+Long.toHexString(e.getKey())+" u="+e.getValue().u+" wait="+e.getValue().wait+" back="+e.getValue().back);
+    // measure speed directly: one ship, 1 second of flight with no waiting
+    CivView.Shut s=c.shuts.values().iterator().next(); s.wait=0; s.u=0.0f; p.frames(1); float u0=s.u; p.frames(30); float u1=s.u;
+    p.log("one ship moved du="+(u1-u0)+" over ~0.48s");
   }
   static float clear(float[] path, float cx, float cy){ float best=1e9f; for (int j=2;j<path.length;j+=2){ for (int k=0;k<=50;k++){ float t=k/50f; float x=path[j-2]+(path[j]-path[j-2])*t, y=path[j-1]+(path[j+1]-path[j-1])*t; best=Math.min(best,(float)Math.hypot(x-cx,y-cy)); } } return best; }
 }

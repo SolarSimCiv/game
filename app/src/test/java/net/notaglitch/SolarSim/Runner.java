@@ -38,7 +38,7 @@ public class Runner { static void run(PlayTest p) throws Exception {
     p.tap(CivView.C_DROP); p.shot("07_drop");
     for (Body bb: v.bodies) { Body h=c.hostOf(bb); p.log("  DBG "+bb.name+" host="+(h==null?null:h.name)+" hill="+c.hill.get(bb)+" alive="+bb.alive); }
     // drop mining rig onto moon (target index 1), settle can't (home settled)
-    p.tap(CivView.C_DROPT+1*Civ.NPAYLOAD+0); // ids: target*NPAYLOAD+payload
+    p.tap(CivView.C_DROPT+1*3+0);
     p.frames(80);
     p.log("colonies "+v.civ.colonies.size()+" "+p.res());
   }

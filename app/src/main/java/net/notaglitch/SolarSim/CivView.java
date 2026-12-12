@@ -219,7 +219,7 @@ final class CivView {
             home.color = Body.planetColor(10, r);
             home.rings = false;
         }
-        home.m = Math.max(3.0, Math.min(9.0, home.m < 1 ? 5.0 : home.m)); // up to a small super-Earth (r 1.04): heavier homes are hard to leave
+        home.m = Math.max(3.0, Math.min(6.0, home.m < 1 ? 5.0 : home.m));
         double M = s.totalMass();
         double pr = 0.5 * Math.cbrt(home.m);
         double ratio = Math.cbrt(home.m / (3 * M));
@@ -264,14 +264,10 @@ final class CivView {
                 return Double.compare(a.d, b.d);
             }
         });
-        int nm = Math.max(2, home.moons.size());
-        double[] mm = new double[nm];
-        for (int i = 0; i < nm; i++) mm[i] = i < home.moons.size() && home.moons.size() >= 2 ? home.moons.get(i).m : (i == 0 ? 0.012 : 0.007);
-        double[] band = moonBand(pr, hillR * (s.kind == 4 ? 0.75 : 1), home.m, mm, MOON_SPACING);
+        double[] band = moonBand(pr, hillR * (s.kind == 4 ? 0.75 : 1), Math.max(2, home.moons.size()));
         while (home.moons.size() > band.length) home.moons.remove(home.moons.size() - 1);
         if (home.moons.size() < 2) {
             home.moons.clear();
-            band = moonBand(pr, hillR * (s.kind == 4 ? 0.75 : 1), home.m, new double[]{0.012, 0.007}, MOON_SPACING); // spaced for the new moons' own masses
             for (int i = 0; i < Math.min(2, band.length); i++) {
                 Galaxy.Moon m = new Galaxy.Moon();
                 m.m = i == 0 ? 0.012 : 0.007;
@@ -283,41 +279,13 @@ final class CivView {
         }
         for (int i = 0; i < home.moons.size(); i++) home.moons.get(i).d = band[i];
         if (sistersOn) ensureSister(s, home, species);
-        Galaxy.spaceFrom(s, home, M); // the next world out (often the new sister) must not pull home's moons away
-        Galaxy.spaceGiants(s, M); // the moves above (and a new sister world) can squeeze a heavy giant against a neighbour again
-        Galaxy.refitBelts(s, M); // and a belt made for the old layout can now run through home or its sister
-        Galaxy.fitMoons(s); // worlds that moved in have a smaller Hill sphere: leave out the moons they can no longer hold
         return home;
     }
 
     /** ratio between the homeworld's orbit and the next planet out */
     static final double HOME_GAP = 1.5;
 
-    /** how far apart neighbouring home moons sit, in mutual Hill radii: closer than ~3.5 they scatter each other */
-    static final double MOON_SPACING = 6.0;
-
-    /**
-     * safe moon distances for moons of masses {@code mm} round a planet of mass {@code pm}: the first at 2.6 planet radii
-     * (or 0.11 Hill radii), each next one {@code k} mutual Hill radii further out and at least 25% further, all inside
-     * 0.4 Hill radii, where the star can't pull a prograde moon away. Fewer than mm.length if they don't fit.
-     */
-    static double[] moonBand(double pr, double hillR, double pm, double[] mm, double k) {
-        double lo = Math.max(pr * 2.6, hillR * 0.11), hi = hillR * 0.4;
-        ArrayList<Double> d = new ArrayList<>();
-        d.add(Math.min(lo, hi));
-        for (int i = 1; i < mm.length; i++) {
-            double h = Math.cbrt((mm[i] + mm[i - 1]) / (3 * Math.max(1e-9, pm))) * k / 2; // half the gap, as a share of the mean distance
-            double f = h < 0.9 ? Math.max(1.25, (1 + h) / (1 - h)) : 99;
-            double next = d.get(i - 1) * f;
-            if (next > hi) break;
-            d.add(next);
-        }
-        double[] out = new double[d.size()];
-        for (int i = 0; i < out.length; i++) out[i] = d.get(i);
-        return out;
-    }
-
-    /** safe moon distances: from 2.6 planet radii out to a quarter of the Hill radius, at least 25% apart (no masses known) */
+    /** safe moon distances: from 2.6 planet radii out to a quarter of the Hill radius, at least 25% apart */
     static double[] moonBand(double pr, double hillR, int n) {
         double lo = Math.max(pr * 2.6, hillR * 0.11), hi = hillR * 0.2;
         ArrayList<Double> d = new ArrayList<>();
@@ -350,11 +318,8 @@ final class CivView {
         double aLive = Math.hypot(home.x - cx / M, home.y - cy / M);
         double pr = 0.5 * Math.cbrt(home.m);
         double hill = aLive * Math.cbrt(home.m / (3 * M));
-        double[] mm = new double[hp.moons.size()];
-        for (int i = 0; i < mm.length; i++) mm[i] = hp.moons.get(i).m;
-        double[] band = moonBand(pr, hill * (sys.kind == 4 ? 0.75 : 1), home.m, mm, MOON_SPACING);
-        if (band.length < mm.length) band = moonBand(pr, hill, home.m, mm, 4.0); // older, tighter systems: keep every moon if it can
-        if (band.length < mm.length) band = moonBand(pr, hill, mm.length);
+        double[] band = moonBand(pr, hill * (sys.kind == 4 ? 0.75 : 1), hp.moons.size());
+        if (band.length < hp.moons.size()) band = moonBand(pr, hill, hp.moons.size()); // older, tighter systems: keep every moon
         computeHill();
         for (int i = 0; i < hp.moons.size() && i < band.length; i++) {
             Galaxy.Moon gm = hp.moons.get(i);
@@ -371,7 +336,6 @@ final class CivView {
                 m = new Body(gm.name, 0, 0, 0, 0, gm.m, gm.color, false).type(gm.type);
                 m.seed = Body.worldSeed(sys.seed, gm.name);
                 m.moon = true;
-                m.updateRadius();
                 v.bodies.add(m);
             }
             m.x = home.x + Math.cos(ang) * d;
@@ -881,7 +845,7 @@ final class CivView {
         for (Body b : v.bodies) {
             if (!b.alive || b.star || b.craft != 0 || b.debris || b.m < 0.05 || b.impactor != 0) continue;
             double d = Math.hypot(b.x - star.x, b.y - star.y);
-            if (d < star.r * 1.8) continue; // ~3 radii of the old, smaller stars
+            if (d < star.r * 3) continue;
             worlds.add(b);
             for (Civ.Colony c : civ.colonies) if (c.sys == v.currentSystem.index && c.body.equals(b.name)) living.add(b);
         }
@@ -2290,11 +2254,6 @@ final class CivView {
         }
     }
 
-    /** a craft with no position: never placed, or exactly on its reference body's centre (which would wreck the whole scene) */
-    static boolean unplaced(Civ.CraftRec k) {
-        return Double.isNaN(k.rx) || Double.isNaN(k.ry) || (k.rx == 0 && k.ry == 0);
-    }
-
     /** host: b sweeps past a. Comet clouds are stirred and signals are scrambled for a while, nothing more */
     void nearMiss(int bi, int ai) {
         for (Civ.Colony c : civ.colonies) if (c.sys == bi || c.sys == ai) c.pop *= 0.98;
@@ -3158,7 +3117,7 @@ final class CivView {
         float x0 = (w - pw) * 0.5f, x1 = x0 + pw;
         ArrayList<String> body = wrapW(n[1], x1 - x0 - 24 * dp, 12 * dp);
         float h = 28 * dp + body.size() * 16 * dp + 56 * dp;
-        float bottom = cardBottom();
+        float bottom = v.panelRect.top - 8 * dp;
         float top = bottom - h;
         tmp.set(x0, top, x1, bottom);
         Paint p = v.paint;
@@ -3262,7 +3221,7 @@ final class CivView {
     Civ.Colony landingColony(int sys) {
         Civ.Colony best = null;
         for (Civ.Colony c : civ.colonies) {
-            if (c.sys != sys || !c.settled || !(Civ.habitable(c.ptype) || c.port)) continue; // a living, ocean or terran world, or any settled world with a spaceport
+            if (c.sys != sys || !c.settled || !Civ.habitable(c.ptype)) continue;
             if (best == null || (c.ptype == 10 && best.ptype != 10) || (c.ptype == best.ptype && c.pop > best.pop)) best = c;
         }
         return best;
@@ -3286,7 +3245,10 @@ final class CivView {
             t.seed = tradeRnd.nextLong();
             t.name = SHIP_NAMES[(i * 5 + (int) (Math.abs(g.seed) % SHIP_NAMES.length)) % SHIP_NAMES.length];
             t.captain = CAPTAINS[(i * 7 + (int) (Math.abs(g.seed / 3) % CAPTAINS.length)) % CAPTAINS.length];
-            int s = laneStar(g, true); // never a hazard star or another dead end off the lanes: they would never get out
+            int s;
+            do {
+                s = tradeRnd.nextInt(g.systems.size());
+            } while (s == civ.homeSys && g.systems.size() > 1);
             t.sys = s;
             t.dwell = tradeRnd.nextDouble() * 20;
             Galaxy.StarSys st = g.systems.get(s);
@@ -3295,30 +3257,6 @@ final class CivView {
             t.seenName[0] = st.name;
             civ.traders.add(t);
         }
-    }
-
-    /** the stars a merchant can reach from your home along the lanes (hazard stars and deep-space sites sit off them) */
-    boolean[] laneReach(Galaxy g) {
-        int n = g.systems.size();
-        boolean[] in = new boolean[n];
-        int h = civ.homeSys >= 0 && civ.homeSys < n ? civ.homeSys : 0;
-        java.util.ArrayDeque<Integer> q = new java.util.ArrayDeque<>();
-        in[h] = true;
-        q.add(h);
-        while (!q.isEmpty()) {
-            int x = q.poll();
-            if (g.neighbors[x] != null) for (int y : g.neighbors[x]) if (!in[y]) { in[y] = true; q.add(y); }
-        }
-        return in;
-    }
-
-    /** a random star on the lanes joined to your home (not home itself if notHome) */
-    int laneStar(Galaxy g, boolean notHome) {
-        boolean[] in = laneReach(g);
-        java.util.ArrayList<Integer> ok = new java.util.ArrayList<>();
-        for (int i = 0; i < in.length; i++) if (in[i] && g.neighbors[i] != null && g.neighbors[i].length > 0 && !(notHome && i == civ.homeSys)) ok.add(i);
-        if (ok.isEmpty()) return Math.max(0, civ.homeSys);
-        return ok.get(tradeRnd.nextInt(ok.size()));
     }
 
     /** hop distance from every system to the nearest system with your settlers */
@@ -3349,10 +3287,9 @@ final class CivView {
     int nextStop(Civ.Trader t, int[] dist) {
         Galaxy g = v.galaxy;
         int[] nb = g.neighbors[t.sys];
-        if (nb == null || nb.length == 0) return t.sys;
-        // now and then they head for your worlds, where the money is; always, once no merchant has landed for a long while
-        boolean overdue = civ.day > TRADE_OVERDUE && civ.day - lastLanding > TRADE_OVERDUE;
-        if (tradeRnd.nextDouble() < (overdue ? 1.0 : 0.08)) {
+        if (nb.length == 0) return t.sys;
+        // a third of the time they head for your worlds, where the money is
+        if (tradeRnd.nextDouble() < 0.08) {
             int best = -1;
             for (int y : nb) if (best < 0 || dist[y] < dist[best]) best = y;
             if (best >= 0 && dist[best] < dist[t.sys] && !(Chokes.of(g) != null && Chokes.of(g).index(best) >= 0 && Chokes.yours(civ, best) == Chokes.CLOSED)) return best;
@@ -3380,10 +3317,6 @@ final class CivView {
         ensureTraders();
         int[] dist = null;
         for (Civ.Trader t : civ.traders) {
-            if (t.sys >= 0 && t.offer != 1 && t.offer != 2 && (g.neighbors[t.sys] == null || g.neighbors[t.sys].length == 0)) {
-                t.sys = laneStar(g, true); // stranded on a star off the lanes (older games): it finds its way back to them
-                t.dwell = Math.min(t.dwell, 10);
-            }
             if (t.sys >= 0) {
                 t.dwell -= days;
                 if (t.dwell > 0) continue;
@@ -3398,7 +3331,8 @@ final class CivView {
                 t.sys = -1;
                 t.total = t.eta = 12 + tradeRnd.nextDouble() * 16;
                 t.offer = 0;
-                for (Flight f : flights) if (f.t == t) f.phase = 2; // every ship of it leaves
+                Flight f = flightOf(t);
+                if (f != null) f.phase = 2;
             } else {
                 t.eta -= days;
                 if (t.eta <= 0) arrive(t);
@@ -3408,8 +3342,6 @@ final class CivView {
 
     /** at least this many days between merchants landing to trade */
     static final double TRADE_GAP = 100;
-    /** after this many days with no merchant landing, every merchant makes for your nearest system */
-    static final double TRADE_OVERDUE = 300;
     /** days a merchant stays docked once it lands */
     static final double TRADER_STAY = 75;
     /** how much more a merchant carries than it used to (and the exotics only they sell) */
@@ -3442,9 +3374,11 @@ final class CivView {
         lastLanding = civ.day;
         prepareOffer(t, land);
         t.dwell = TRADER_STAY;
-        boolean here = v.currentSystem == st && find(land.body) != null;
-        if (here) spawnFlight(t, v.galaxyOpen); // seen from the galaxy map it is simply there when you come back
-        if (!here || v.galaxyOpen) civ.events.add("Merchant vessel " + t.name + " has landed on " + land.body + " (" + st.name + ") and wants to trade");
+        if (v.currentSystem == st && find(land.body) != null) {
+            spawnFlight(t, false);
+        } else {
+            civ.events.add("Merchant vessel " + t.name + " has landed on " + land.body + " (" + st.name + ") and wants to trade");
+        }
     }
 
     void prepareOffer(Civ.Trader t, Civ.Colony land) {
@@ -3565,8 +3499,6 @@ final class CivView {
         Body target = t.landBody != null ? find(t.landBody) : null;
         Body star = v.anchorBody();
         if (target == null || star == null) return;
-        for (int i = flights.size() - 1; i >= 0; i--) if (flights.get(i).t == t) flights.remove(i); // one ship per merchant
-        if (v.galaxyOpen) landed = true;
         Flight f = new Flight();
         f.t = t;
         f.body = t.landBody;
@@ -3612,12 +3544,6 @@ final class CivView {
             Flight f = flights.get(i);
             Body target = find(f.body);
             if (target == null && f.phase != 2) f.phase = 2;
-            // a merchant that has moved on, or isn't docked here any more, takes its ship with it
-            if (f.phase != 2 && (f.t.offer == 0 || v.currentSystem == null || f.t.sys != v.currentSystem.index)) f.phase = 2;
-            if (f.phase == 2 && v.galaxyOpen) { // nobody is watching it go: don't keep it frozen for later
-                flights.remove(i);
-                continue;
-            }
             if (f.phase == 1) {
                 double rr = target.r * 1.05;
                 f.x = target.x + Math.cos(f.landAng) * rr;
@@ -3794,7 +3720,7 @@ final class CivView {
         ArrayList<String> body = wrapW(t.offer == 2 ? "Still docked on " + t.landBody + " for another " + Math.max(1, Math.round(t.dwell)) + " days." : t.flavor, x1 - x0 - 24 * dp, 12 * dp);
         String sum = "Bargain: " + civ.resNames()[t.bargain] + "  ·  Wants: " + civ.resNames()[t.wanted];
         float h = 28 * dp + body.size() * 16 * dp + 20 * dp + 50 * dp;
-        float bottom = cardBottom();
+        float bottom = v.panelRect.top - 8 * dp;
         float top = bottom - h;
         tmp.set(x0, top, x1, bottom);
         Paint p = v.paint;
@@ -4382,7 +4308,7 @@ final class CivView {
             if (ref == null && k.host != null) ref = find(k.host);
             if (ref == null) ref = star;
             if (ref == null) continue;
-            if (unplaced(k) && !(k.wormExit && placeAtMouth(k, ref))) wideOrbit(k, sys, ref);
+            if (Double.isNaN(k.rx) && !(k.wormExit && placeAtMouth(k, ref))) wideOrbit(k, sys, ref);
             k.wormExit = false;
             Body nb = spawnBody(k, ref.x + k.rx, ref.y + k.ry, ref.vx + k.rvx, ref.vy + k.rvy);
             if (ap != null) startApproach(k, nb, ap, ref);
@@ -4489,11 +4415,11 @@ final class CivView {
         double bs = 0, bestR = 1, bestM = 1;
         for (Galaxy.Planet p : st.planets) {
             double hostM = p.host >= 0 && p.host < st.sStars.size() ? st.sStars.get(p.host).m : M;
-            double pr = Body.typeK(p.type, 0.5) * Math.cbrt(p.m);
+            double pr = 0.5 * Math.cbrt(p.m);
             double hillR = p.a * Math.cbrt(p.m / (3 * hostM));
             double R = Math.max(pr * 3.0, pr + 0.3);
             for (Galaxy.Moon mo : p.moons) {
-                double mr = Body.MOON_K * Math.cbrt(mo.m);
+                double mr = 0.5 * Math.cbrt(mo.m);
                 if (mo.d < hillR && mo.d - mr * 2 < R * 2) R = Math.max(pr * 1.6, Math.min(R, (mo.d - mr * 2) * 0.5));
             }
             R = Math.min(R, hillR * 0.3);
@@ -4501,7 +4427,7 @@ final class CivView {
             double sc = remoteScore(st, p.name, p.type, false, p.m, p.tag, clim);
             if (sc > bs) { bs = sc; bestName = p.name; bestType = p.type; bestRings = p.rings; bestR = R; bestM = p.m; }
             for (Galaxy.Moon mo : p.moons) {
-                double mr = Body.MOON_K * Math.cbrt(mo.m);
+                double mr = 0.5 * Math.cbrt(mo.m);
                 double mh = mo.d * Math.cbrt(mo.m / (3 * p.m));
                 double mR = Math.min(Math.max(mr * 3.0, mr + 0.3), mh * 0.3);
                 double msc = remoteScore(st, mo.name, mo.type, true, mo.m, mo.tag, clim);
@@ -4978,7 +4904,7 @@ final class CivView {
         if (ref == null && k.host != null) ref = find(k.host);
         if (ref == null) ref = star;
         if (ref == null) return;
-        if (unplaced(k) && !(k.wormExit && placeAtMouth(k, ref))) wideOrbit(k, sys, ref);
+        if (Double.isNaN(k.rx) && !(k.wormExit && placeAtMouth(k, ref))) wideOrbit(k, sys, ref);
         k.wormExit = false;
         Body old = respawnOld.remove(k);
         Body nb = spawnBody(k, ref.x + k.rx, ref.y + k.ry, ref.vx + k.rvx, ref.vy + k.rvy);
@@ -5168,7 +5094,6 @@ final class CivView {
             if (!joiner) rollVisitors();
             if (!joiner) slugTick();
             if (!joiner) Rivals.tick(civ, v.galaxy, 1, zoner);
-            if (!joiner) Logistics.day(civ, v.galaxy, 1);
         }
         if (!civ.destroyed.isEmpty()) { // craft lost in a war
             for (Civ.CraftRec k : civ.destroyed) if (k.body != null) ((Body) k.body).alive = false;
@@ -5194,14 +5119,6 @@ final class CivView {
             civ.tick(ecoAccum, new Civ.Deposits() {
                 public double[] of(Civ.Colony c) {
                     return deposits(c.sys, c.body, c.ptype);
-                }
-
-                public double[] reserves(Civ.Colony c) {
-                    return reservesOf(c.sys, c.body, c.ptype);
-                }
-
-                public Materials.Comp comp(Civ.Colony c) {
-                    return compOf(c.sys, c.body, c.ptype);
                 }
             });
             double ecoDt = ecoAccum;
@@ -5239,71 +5156,28 @@ final class CivView {
         return civ.deposits(s, sys, body, ptype, compOf(sys, body, ptype));
     }
 
-    /** a world not on screen as last seen: from its system's saved scene (merges and impacts kept) or the galaxy's roll */
-    private static final class WorldRec {
-        String saved; // the scene this came from (null: the galaxy's roll), to notice when the system changes
-        Materials.Comp comp;
-        double m;
-    }
+    /** rolled compositions of worlds not on screen (the same roll the scene makes) */
+    private final HashMap<String, Materials.Comp> compCache = new HashMap<>();
 
-    private final HashMap<String, WorldRec> worldCache = new HashMap<>();
-
-    /** a world as this phone knows it: its composition and mass */
-    WorldRec world(int sys, String body, int ptype) {
+    /** what a world is made of: the live body if its system is on screen, else the roll from the galaxy's record */
+    Materials.Comp compOf(int sys, String body, int ptype) {
         if (v.galaxy == null || sys < 0 || sys >= v.galaxy.systems.size()) return null;
         Galaxy.StarSys st = v.galaxy.systems.get(sys);
         if (v.currentSystem == st) {
-            for (Body b : v.bodies) {
-                if (b.alive && !b.star && b.name.equals(body)) {
-                    WorldRec w = new WorldRec();
-                    w.comp = Materials.of(b);
-                    w.m = b.m;
-                    return w;
-                }
-            }
+            for (Body b : v.bodies) if (b.alive && !b.star && b.name.equals(body)) return Materials.of(b);
         }
         String key = sys + ":" + body;
-        WorldRec w = worldCache.get(key);
-        if (w != null && w.saved == st.saved) return w;
-        w = new WorldRec();
-        w.saved = st.saved;
-        if (st.saved != null) { // the system was changed and stored: its bodies as they are now
-            for (String line : st.saved.split("\n")) {
-                if (!line.startsWith(body + "\t")) continue;
-                Body b = SimView.parseBodyLine(line);
-                if (b == null || !b.name.equals(body) || b.star) continue;
-                w.comp = Materials.of(b);
-                w.m = b.m;
-                break;
-            }
+        Materials.Comp c = compCache.get(key);
+        if (c != null) return c;
+        double m = 1;
+        boolean moon = false;
+        for (Galaxy.Planet p : st.planets) {
+            if (p.name.equals(body)) m = p.m;
+            for (Galaxy.Moon mo : p.moons) if (mo.name.equals(body)) { m = mo.m; moon = true; }
         }
-        if (w.comp == null) {
-            double m = 1;
-            boolean moon = false;
-            for (Galaxy.Planet p : st.planets) {
-                if (p.name.equals(body)) m = p.m;
-                for (Galaxy.Moon mo : p.moons) if (mo.name.equals(body)) { m = mo.m; moon = true; }
-            }
-            w.comp = Materials.ofWorld(st.seed, body, m, ptype, moon);
-            w.m = m;
-        }
-        worldCache.put(key, w);
-        return w;
-    }
-
-    /** what a world is made of: the live body if its system is on screen, else as its system was last stored */
-    Materials.Comp compOf(int sys, String body, int ptype) {
-        WorldRec w = world(sys, body, ptype);
-        return w == null ? null : w.comp;
-    }
-
-    /** the units of structurals, volatiles and exotics a world holds before any mining (Civ.mined says what's gone) */
-    double[] reservesOf(int sys, String body, int ptype) {
-        WorldRec w = world(sys, body, ptype);
-        if (w == null || w.comp == null) return null;
-        double[] k = Materials.classShares(w.comp);
-        double u = w.m * Civ.RESERVE_PER_MASS;
-        return new double[]{k[Materials.C_STRUCT] * u, k[Materials.C_VOLATILE] * u, k[Materials.C_EXOTIC] * u};
+        c = Materials.ofWorld(st.seed, body, m, ptype, moon);
+        compCache.put(key, c);
+        return c;
     }
 
     /** every frame, even when paused */
@@ -5500,7 +5374,7 @@ final class CivView {
         elements(x - h.x, y - h.y, vx - h.vx, vy - h.vy, h.m, o);
         Double hr = hill.get(h);
         double hillR = hr == null ? 1e12 : hr;
-        double minPeri = h.star ? h.r * 1.5 + 2 : h.r * 1.12 + 0.02;
+        double minPeri = h.star ? h.r * 2.5 + 2 : h.r * 1.12 + 0.02;
         o.stable = o.bound && o.peri > minPeri && (hillR > 1e11 || o.apo < 0.55 * hillR);
     }
 
@@ -5636,8 +5510,7 @@ final class CivView {
     boolean freeNow() {
         return freeAim;
     }
-    static final int C_FREE = 2037, C_MINIMAP = 2038;
-    static final int C_DOCK = 2982, C_DOCK_ORBIT = 2983, C_VBUILD = 5000, C_VROUTE = 5400, C_VSCRAP = 5800, C_VHOLD = 6200; // dockyards and ships (Logistics)
+    static final int C_FREE = 2037;
 
     // ---- confident locks: once an assist locks on it holds until the aim clearly moves elsewhere ----
     static final int L_NONE = 0, L_SNAP = 1, L_STEER = 2, L_SUN = 3;
@@ -5998,14 +5871,7 @@ final class CivView {
             v.toast(civ.missing(cost, fuel));
             return null;
         }
-        int here = v.currentSystem.index;
-        double[] mats = civ.kindMats(kind);
-        if (!civ.affordMats(here, mats)) {
-            v.toast(civ.missingMats(here, mats));
-            return null;
-        }
         civ.pay(cost, fuel);
-        civ.payMats(here, mats);
         Civ.CraftRec k = new Civ.CraftRec();
         k.sys = v.currentSystem.index;
         k.kind = kind;
@@ -6064,7 +5930,7 @@ final class CivView {
         double vc = Math.sqrt(h.m / r);
         double tx = -ry / r * vc * sgn, ty = rx / r * vc * sgn;
         double need = Math.hypot(tx - vrx, ty - vry);
-        double minR = h.star ? h.r * 1.5 + 2 : h.r * 1.12 + 0.02;
+        double minR = h.star ? h.r * 2.5 + 2 : h.r * 1.12 + 0.02;
         if (r < minR) {
             v.toast("Too low to circularize around " + h.name);
             return;
@@ -6098,7 +5964,7 @@ final class CivView {
             v.toast(String.format(Locale.US, "No dv left to brake · %.2f", k.dv));
             return;
         }
-        double minPeri = h.star ? h.r * 1.5 + 2 : h.r * 1.12 + 0.02;
+        double minPeri = h.star ? h.r * 2.5 + 2 : h.r * 1.12 + 0.02;
         Orbit o = new Orbit();
         double lo = 0, hi = want;
         elements(rx, ry, vrx * (1 - hi / sp), vry * (1 - hi / sp), h.m, o);
@@ -6174,270 +6040,6 @@ final class CivView {
         return out;
     }
 
-    // ---- destination preview and the little system map beside it ----
-    final RectF mmRect = new RectF();
-    float mmCx, mmCy, mmR, mmRy;
-    double mmDmax = 1;
-
-    void miniBox(Canvas c, float l, float t, float r, float b) {
-        float dp = v.dp;
-        tmp.set(l, t, r, b);
-        Paint p = v.paint;
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(0xFF070B16); // opaque: the world behind the panel mustn't show through the map
-        c.drawRoundRect(tmp, 12 * dp, 12 * dp, p);
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(1 * dp);
-        p.setColor(0x22FFFFFF);
-        c.drawRoundRect(tmp, 12 * dp, 12 * dp, p);
-        p.setStyle(Paint.Style.FILL);
-    }
-
-    /** the world you're sending the craft to, drawn as it looks in the system */
-    void drawDestPreview(Canvas c, float l, float t, float r, float b) {
-        float dp = v.dp;
-        miniBox(c, l, t, r, b);
-        float cx = (l + r) / 2, cy = t + (b - t) * 0.44f, rad = Math.min(r - l, b - t) * 0.27f;
-        Body d = aimTarget;
-        Paint p = v.paint;
-        if (d == null || !d.alive) {
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(1.4f * dp);
-            p.setColor(0x44FFFFFF);
-            p.setPathEffect(new android.graphics.DashPathEffect(new float[]{4 * dp, 4 * dp}, 0));
-            c.drawCircle(cx, cy, rad, p);
-            p.setPathEffect(null);
-            p.setStyle(Paint.Style.FILL);
-            v.text.setTextAlign(Paint.Align.CENTER);
-            v.text.setTextSize(16 * dp);
-            v.text.setColor(0x66FFFFFF);
-            c.drawText("?", cx, cy + 6 * dp, v.text);
-        } else {
-            c.save();
-            c.clipRect(l + 2 * dp, t + 2 * dp, r - 2 * dp, b - 2 * dp);
-            if (d == v.wormBody) {
-                v.drawVortex(c, cx, cy, rad, (float) v.spinClock, 1, 7, false);
-            } else if (d.star) {
-                v.renderer.drawStar(c, d, cx, cy, rad * 0.8f, v.frame);
-            } else {
-                Body light = v.lightSource(d);
-                float lx = -0.6f, ly = -0.6f;
-                if (light != null) {
-                    float dx = (float) (light.x - d.x), dy = (float) (light.y - d.y), hh = (float) Math.hypot(dx, dy);
-                    if (hh > 0.001f) {
-                        lx = dx / hh;
-                        ly = dy / hh;
-                    }
-                }
-                v.renderer.drawPlanet(c, d, cx, cy, d.rings ? rad * 0.58f : rad, lx, ly, v.frame);
-            }
-            c.restore();
-        }
-        String ty = d == null || !d.alive ? "No destination" : d == v.wormBody ? "Wormhole" : d.typeName();
-        v.text.setTextAlign(Paint.Align.CENTER);
-        v.fitText(ty, r - l - 8 * dp, 9 * dp);
-        v.text.setColor(0x99FFFFFF);
-        c.drawText(ty, cx, b - 6 * dp, v.text);
-    }
-
-    static String fmtDays(double d) {
-        return d < 1.5 ? "1 day" : d < 60 ? String.format(Locale.US, "%.0f days", d) : String.format(Locale.US, "%.1f months", d / 30);
-    }
-
-    boolean onMiniMap(Body b) {
-        return b.alive && !b.star && !b.moon && b.craft == 0 && !b.debris && b.eater == null;
-    }
-
-    float mmPX(double x, double y, Body star) {
-        double dx = x - star.x, dy = y - star.y, d = Math.hypot(dx, dy);
-        return d < 1e-9 ? mmCx : mmCx + (float) (dx / d * mmR * Math.sqrt(Math.min(1, d / mmDmax)));
-    }
-
-    float mmPY(double x, double y, Body star) {
-        double dx = x - star.x, dy = y - star.y, d = Math.hypot(dx, dy);
-        return d < 1e-9 ? mmCy : mmCy + (float) (dy / d * mmRy * Math.sqrt(Math.min(1, d / mmDmax)));
-    }
-
-    float mmX(Body b, Body star) {
-        double dx = b.x - star.x, dy = b.y - star.y, d = Math.hypot(dx, dy);
-        if (d < 1e-9) return mmCx;
-        return mmCx + (float) (dx / d * mmR * Math.sqrt(Math.min(1, d / mmDmax)));
-    }
-
-    float mmY(Body b, Body star) {
-        double dx = b.x - star.x, dy = b.y - star.y, d = Math.hypot(dx, dy);
-        if (d < 1e-9) return mmCy;
-        return mmCy + (float) (dy / d * mmRy * Math.sqrt(Math.min(1, d / mmDmax)));
-    }
-
-    /** the whole system at a glance: worlds where they are now, your settled ones ringed, craft and merchants, the launch site and destination */
-    void drawMiniMap(Canvas c, float l, float t, float r, float b) {
-        float dp = v.dp;
-        miniBox(c, l, t, r, b);
-        mmRect.set(l, t, r, b);
-        Body star = v.anchorBody();
-        if (star == null) return;
-        mmCx = (l + r) / 2;
-        mmCy = (t + b) / 2;
-        // a wide box shows the system tilted: orbits become flat ellipses rather than wasting the width
-        mmRy = (b - t) / 2 - 7 * dp;
-        mmR = Math.min((r - l) / 2 - 7 * dp, mmRy * 1.9f);
-        double dm = 0;
-        for (Body x : v.bodies) if (onMiniMap(x)) dm = Math.max(dm, Math.hypot(x.x - star.x, x.y - star.y));
-        if (v.wormBody != null) dm = Math.max(dm, Math.hypot(v.wormBody.x - star.x, v.wormBody.y - star.y));
-        mmDmax = Math.max(dm, 1e-6);
-        Paint p = v.paint;
-        c.save();
-        c.clipRect(l, t, r, b);
-        // orbits
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(0.8f * dp);
-        p.setColor(0x1CFFFFFF);
-        for (Body x : v.bodies) {
-            if (!onMiniMap(x)) continue;
-            float k = (float) Math.sqrt(Math.min(1, Math.hypot(x.x - star.x, x.y - star.y) / mmDmax));
-            tmp.set(mmCx - k * mmR, mmCy - k * mmRy, mmCx + k * mmR, mmCy + k * mmRy);
-            c.drawOval(tmp, p);
-        }
-        // the stars (a flaring star glows)
-        p.setStyle(Paint.Style.FILL);
-        for (Body s : v.bodies) {
-            if (!s.alive || !s.star) continue;
-            float sx = mmX(s, star), sy = mmY(s, star);
-            if (s.flare > 0.02f) {
-                p.setColor(((int) (90 * Math.min(1, s.flare)) << 24) | 0xFFB060);
-                c.drawCircle(sx, sy, 9 * dp, p);
-            }
-            p.setColor(s.blackHole ? 0xFF000000 : (s.color | 0xFF000000));
-            c.drawCircle(sx, sy, (s == star ? 3.6f : 2.6f) * dp, p);
-            if (s.blackHole) {
-                p.setStyle(Paint.Style.STROKE);
-                p.setColor(0xAAFFA040);
-                c.drawCircle(sx, sy, 3.6f * dp, p);
-                p.setStyle(Paint.Style.FILL);
-            }
-        }
-        if (v.wormBody != null) {
-            p.setColor(0xFFB48CFF);
-            c.drawCircle(mmX(v.wormBody, star), mmY(v.wormBody, star), 2.4f * dp, p);
-        }
-        // worlds, ringed in your colour where you have settlers
-        int sys = v.currentSystem != null ? v.currentSystem.index : -1;
-        for (Body x : v.bodies) {
-            if (!onMiniMap(x)) continue;
-            float bx = mmX(x, star), by = mmY(x, star);
-            p.setColor(x.ptype == 5 ? 0xFFE060AA : (x.color | 0xFF000000));
-            c.drawCircle(bx, by, (x.m > 30 ? 2.8f : 2.1f) * dp, p);
-            boolean ours = false;
-            for (Civ.Colony col : civ.colonies) {
-                if (col.sys == sys && col.settled && (col.body.equals(x.name) || col.body.startsWith(x.name + " "))) {
-                    ours = true;
-                    break;
-                }
-            }
-            if (ours) {
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(1 * dp);
-                p.setColor(0xCC000000 | (CIV_COLORS[0] & 0xFFFFFF));
-                c.drawCircle(bx, by, 4.2f * dp, p);
-                p.setStyle(Paint.Style.FILL);
-            }
-        }
-        // craft and merchants
-        p.setColor(0xFF7FE0FF);
-        for (Body x : v.bodies) if (x.alive && x.craft != 0) c.drawCircle(mmX(x, star), mmY(x, star), 1.3f * dp, p);
-        p.setColor(0xFFFFC27A);
-        for (Flight f : flights) {
-            double dx = f.x - star.x, dy = f.y - star.y, d = Math.hypot(dx, dy);
-            if (d < 1e-9) continue;
-            float k = (float) (Math.sqrt(Math.min(1, d / mmDmax)) / d);
-            c.drawCircle(mmCx + (float) dx * k * mmR, mmCy + (float) dy * k * mmRy, 1.6f * dp, p);
-        }
-        // aiming: the predicted path, and in free aim where each world will be when the craft crosses its orbit
-        if (aimDown && predN > 1 && (mode == M_LAUNCH || mode == M_BURN)) {
-            int col = predKind == 1 ? GREEN : predKind == 3 ? AMBER : RED;
-            p.setStyle(Paint.Style.FILL);
-            p.setColor((col & 0xFFFFFF) | 0xCC000000);
-            int stp = Math.max(1, predN / 160);
-            for (int i = 0; i < predN; i += stp) c.drawCircle(mmPX(pred[i * 2], pred[i * 2 + 1], star), mmPY(pred[i * 2], pred[i * 2 + 1], star), 0.9f * dp, p);
-            if (freeNow()) {
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(1.2f * dp);
-                for (int i = 0; i < crossB.size(); i++) {
-                    Body cb = crossB.get(i);
-                    if (!cb.alive) continue;
-                    float fx = mmPX(crossX[i], crossY[i], star), fy = mmPY(crossX[i], crossY[i], star);
-                    p.setColor(0x55FFFFFF);
-                    c.drawLine(mmX(cb, star), mmY(cb, star), fx, fy, p);
-                    p.setColor((cb.color & 0xFFFFFF) | 0xEE000000);
-                    c.drawCircle(fx, fy, 3.4f * dp, p);
-                }
-                p.setStyle(Paint.Style.FILL);
-            } else if (aimTarget != null && predHost == aimTarget) {
-                double gx = predKind == 2 && predImpact ? impBX : ghostX, gy = predKind == 2 && predImpact ? impBY : ghostY;
-                if ((predKind == 2 && predImpact) || (predKind == 1 && predGhost)) {
-                    p.setStyle(Paint.Style.STROKE);
-                    p.setStrokeWidth(1.4f * dp);
-                    p.setColor(predKind == 2 ? 0xFFFF6A6A : 0xFF9FE6B4);
-                    c.drawCircle(mmPX(gx, gy, star), mmPY(gx, gy, star), 4.5f * dp, p);
-                    p.setStyle(Paint.Style.FILL);
-                }
-            }
-        }
-        // launch site to destination
-        Body s = site(), d = aimTarget;
-        Body sh = s != null ? (s.moon && hostOf(s) != null ? hostOf(s) : s) : null;
-        Body dh = d != null && d.alive ? (d.moon && hostOf(d) != null ? hostOf(d) : d) : null;
-        float pulse = (float) (0.5 + 0.5 * Math.sin(v.frame * 0.12));
-        if (sh != null && dh != null && sh != dh) {
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(1 * dp);
-            p.setColor(0x8866C8FF);
-            p.setPathEffect(new android.graphics.DashPathEffect(new float[]{3 * dp, 3 * dp}, 0));
-            c.drawLine(mmX(sh, star), mmY(sh, star), mmX(dh, star), mmY(dh, star), p);
-            p.setPathEffect(null);
-        }
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(1.4f * dp);
-        if (sh != null) {
-            p.setColor(0xDD7CFC9A);
-            c.drawCircle(mmX(sh, star), mmY(sh, star), 5 * dp, p);
-        }
-        if (dh != null) {
-            p.setColor(((int) (140 + 115 * pulse) << 24) | 0x66C8FF);
-            c.drawCircle(mmX(dh, star), mmY(dh, star), (5.5f + 1.5f * pulse) * dp, p);
-        }
-        p.setStyle(Paint.Style.FILL);
-        c.restore();
-        if (v.currentSystem != null) {
-            v.text.setTextAlign(Paint.Align.LEFT);
-            v.text.setTextSize(8.5f * dp);
-            v.text.setColor(0x77FFFFFF);
-            c.drawText(v.currentSystem.name, l + 7 * dp, t + 12 * dp, v.text);
-        }
-    }
-
-    /** tap the system map to pick the world nearest your finger as the destination */
-    void pickOnMiniMap(float x, float y) {
-        Body star = v.anchorBody();
-        if (star == null || !mmRect.contains(x, y)) return;
-        Body best = null;
-        double bd = 1e9;
-        for (Body b : destinations()) {
-            if (b.moon) continue; // moons share their planet's dot: tap again to cycle through them with the arrows
-            double d = Math.hypot(mmX(b, star) - x, mmY(b, star) - y);
-            if (d < bd) {
-                bd = d;
-                best = b;
-            }
-        }
-        if (best == null || bd > 22 * v.dp) return;
-        if (best != aimTarget) {
-            aimTarget = best;
-            stopAuto(null);
-        }
-    }
-
     void cycleDest(int d) {
         ArrayList<Body> ds = destinations();
         if (ds.isEmpty()) {
@@ -6468,10 +6070,6 @@ final class CivView {
         double[] cost = civ.kindCost(launchKind);
         if (!civ.afford(cost, 0)) {
             v.toast(civ.missing(cost, 0));
-            return;
-        }
-        if (!civ.affordMats(v.currentSystem.index, civ.kindMats(launchKind))) {
-            v.toast(civ.missingMats(v.currentSystem.index, civ.kindMats(launchKind)));
             return;
         }
         autoSite = s;
@@ -6839,18 +6437,6 @@ final class CivView {
     boolean caValid;
     double caDist, caZone, caX, caY, caTX, caTY;
     final float[] predOrigin = new float[pred.length];
-    /** per path point: how much of the pull there comes from planets rather than the star (0..1) */
-    final float[] predBend = new float[pred.length / 2];
-    /** the world whose gravity bends the path the most on the way (not the start or the end), or null */
-    String predBendName;
-    /** days until the prediction ends (arrival, capture or impact) */
-    double predDays;
-    /** an impact: where the craft hits and where that world is then */
-    boolean predImpact;
-    double impX, impY, impBX, impBY, impR;
-    /** where each world will be when the craft crosses its orbit: the free-aim helper on the system map */
-    final ArrayList<Body> crossB = new ArrayList<>();
-    double[] crossX = new double[32], crossY = new double[32];
 
     void predict(double x, double y, double vx, double vy, Body exclude, int kind, String origin, double dvAvail) {
         ArrayList<Body> all = new ArrayList<>();
@@ -6924,21 +6510,6 @@ final class CivView {
         int steps = 0;
         Orbit o = new Orbit();
         predGhost = false;
-        predImpact = false;
-        // the star everything goes around, the worlds' orbits, and which of them the path has crossed yet
-        int si = -1;
-        for (int i = 0; i < n; i++) if (list.get(i).star && (si < 0 || bm[i] > bm[si])) si = i;
-        boolean[] isStar = new boolean[n];
-        boolean[] crossable = new boolean[n];
-        double[] crossSide = new double[n];
-        for (int i = 0; i < n; i++) {
-            Body b = list.get(i);
-            isStar[i] = b.star;
-            crossable[i] = si >= 0 && !b.star && !b.moon && !b.debris && i != oi && i != wi;
-        }
-        crossB.clear();
-        double[] bendMax = new double[n];
-        float curBend = 0;
         while (t < tMax && steps < 9000) {
             if (pts >= maxPts) {
                 // out of room: keep every other point and record more sparsely (horizon independent of zoom)
@@ -6948,7 +6519,6 @@ final class CivView {
                     pred[k2 * 2 + 1] = pred[q * 2 + 1];
                     predOrigin[k2 * 2] = predOrigin[q * 2];
                     predOrigin[k2 * 2 + 1] = predOrigin[q * 2 + 1];
-                    predBend[k2] = predBend[q];
                 }
                 pts = k2;
                 recD *= 2;
@@ -6979,26 +6549,12 @@ final class CivView {
             }
             cax = 0;
             cay = 0;
-            double sax = 0, say = 0, pax = 0, pay = 0, topA = 0;
-            int topI = -1;
             for (int i = 0; i < n; i++) {
                 double bdx = bx[i] - x, bdy = by[i] - y;
                 double bd2 = bdx * bdx + bdy * bdy + 0.01;
                 double bf = bm[i] / (bd2 * Math.sqrt(bd2));
                 cax += bdx * bf;
                 cay += bdy * bf;
-                if (isStar[i] || i == oi) { // the star, and the world it left from, are the background pull
-                    sax += bdx * bf;
-                    say += bdy * bf;
-                } else {
-                    pax += bdx * bf;
-                    pay += bdy * bf;
-                    double ai = bf * Math.sqrt(bd2);
-                    if (ai > topA) {
-                        topA = ai;
-                        topI = i;
-                    }
-                }
                 for (int j = i + 1; j < n; j++) {
                     double dx = bx[j] - bx[i], dy = by[j] - by[i];
                     double d2 = dx * dx + dy * dy + 0.01;
@@ -7007,26 +6563,6 @@ final class CivView {
                     ay[i] += bm[j] * dy * f;
                     ax[j] -= bm[i] * dx * f;
                     ay[j] -= bm[i] * dy * f;
-                }
-            }
-            {
-                double ps = Math.hypot(pax, pay), ss = Math.hypot(sax, say);
-                curBend = (float) (ps / (ps + ss + 1e-12));
-                if (topI >= 0 && curBend > bendMax[topI]) bendMax[topI] = curBend;
-            }
-            // crossing a world's orbit: note where that world will be at that moment
-            if (si >= 0) {
-                double rc = Math.hypot(x - bx[si], y - by[si]);
-                for (int i = 0; i < n; i++) {
-                    if (!crossable[i]) continue;
-                    double side = rc - Math.hypot(bx[i] - bx[si], by[i] - by[si]);
-                    if (crossSide[i] != 0 && side * crossSide[i] < 0 && crossB.size() < crossX.length) {
-                        crossB.add(list.get(i));
-                        crossX[crossB.size() - 1] = bx[i];
-                        crossY[crossB.size() - 1] = by[i];
-                        crossable[i] = false; // the first crossing is the one that counts
-                    }
-                    crossSide[i] = side;
                 }
             }
             vx += 0.5 * dt * cax;
@@ -7053,7 +6589,6 @@ final class CivView {
                 lry = y;
                 pred[pts * 2] = (float) x;
                 pred[pts * 2 + 1] = (float) y;
-                predBend[pts] = curBend;
                 if (oi >= 0) {
                     predOrigin[pts * 2] = (float) bx[oi];
                     predOrigin[pts * 2 + 1] = (float) by[oi];
@@ -7085,12 +6620,6 @@ final class CivView {
                 double d2 = dx * dx + dy * dy;
                 if (d2 < br[i] * br[i]) {
                     impact = i;
-                    predImpact = true;
-                    impX = x;
-                    impY = y;
-                    impBX = bx[i];
-                    impBY = by[i];
-                    impR = br[i];
                     stop = true;
                     break;
                 }
@@ -7131,17 +6660,6 @@ final class CivView {
             }
         }
         if (assisted >= 0) captured = assisted;
-        predDays = t / SimView.DAY;
-        // the world that bends the path most on the way, if any world really does (not where it starts or ends)
-        predBendName = null;
-        double bb = 0.5;
-        for (int i = 0; i < n; i++) {
-            if (i == oi || i == captured || i == impact || isStar[i] || list.get(i).name.equals(parent)) continue;
-            if (bendMax[i] > bb) {
-                bb = bendMax[i];
-                predBendName = list.get(i).name;
-            }
-        }
         predNear = null;
         predNearRatio = 1e18;
         for (int i = 0; i < n; i++) {
@@ -7212,7 +6730,6 @@ final class CivView {
             }
         }
         if (dodgedBody >= 0 && predKind != 2) predLabel += " · swerves around " + list.get(dodgedBody).name;
-        if (predBendName != null) predLabel += " · bent by " + predBendName + "'s gravity";
         if (ti >= 0) caZone = zone[ti];
         if (ti >= 0 && captured == ti) caValid = false;
         // orbits around the departure body read best relative to it; transfers stay in the star's frame
@@ -7349,13 +6866,7 @@ final class CivView {
             v.toast(civ.missing(cost, 0));
             return;
         }
-        double[] mats = civ.payloadMats(payload);
-        if (!civ.affordMats(v.currentSystem.index, mats)) {
-            v.toast(civ.missingMats(v.currentSystem.index, mats));
-            return;
-        }
         civ.pay(cost, 0);
-        civ.payMats(v.currentSystem.index, mats);
         Pod p = new Pod();
         p.from = craft;
         p.to = target;
@@ -7393,11 +6904,6 @@ final class CivView {
         if (clash != null) { // two pods raced to the same moon: refund the loser
             double[] cost = civ.payloadCost(p.payload);
             civ.pay(new double[]{-cost[0], -cost[1], -cost[2], -cost[3], -cost[4]}, 0);
-            if (Civ.recipesOn) { // the parts go back into that system's store
-                double[] pm = civ.payloadMats(p.payload), st = civ.matStock.get(sys);
-                if (st == null) civ.matStock.put(sys, st = new double[Materials.NKEY]);
-                for (int i = 0; i < st.length; i++) st[i] += pm[i];
-            }
             v.toast(Civ.PAYLOAD_NAMES[p.payload] + " refunded: " + clash + " on " + t.name);
             return;
         }
@@ -7615,10 +7121,6 @@ final class CivView {
             v.toast(civ.missing(civ.kindCost(Civ.K_STARSHIP), 0));
             return;
         }
-        if (!civ.affordMats(src, civ.kindMats(Civ.K_STARSHIP))) {
-            v.toast(civ.missingMats(src, civ.kindMats(Civ.K_STARSHIP)));
-            return;
-        }
         int[] r = routeFor(src, s.index);
         double toll = Chokes.routeToll(civ, v.galaxy, r);
         if (toll > 0 && civ.res[Civ.CR] - civ.kindCost(Civ.K_STARSHIP)[Civ.CR] < toll) {
@@ -7626,7 +7128,6 @@ final class CivView {
             return;
         }
         civ.pay(civ.kindCost(Civ.K_STARSHIP), 0);
-        civ.payMats(src, civ.kindMats(Civ.K_STARSHIP));
         if (toll > 0) civ.res[Civ.CR] -= toll; // the ports' keepers take their fee
         int jumps = Math.max(1, r.length - 1);
         Civ.Starship sh = new Civ.Starship();
@@ -7906,7 +7407,6 @@ final class CivView {
                 return;
             case C_TGT_PREV: cycleDest(-1); return;
             case C_TGT_NEXT: cycleDest(1); return;
-            case C_MINIMAP: pickOnMiniMap(v.downX, v.downY); return;
             case C_AUTO:
                 if (autoPhase != 0) stopAuto("Autopilot cancelled");
                 else startAuto();
@@ -7990,24 +7490,10 @@ final class CivView {
                     }
                 }
                 return;
-            case C_DOCK:
-            case C_DOCK_ORBIT:
-                if (sel != null) {
-                    Civ.Colony c = civ.colony(v.currentSystem.index, sel.name);
-                    Logistics.Dock had = c == null ? null : Logistics.dockAt(civ, c.sys, c.body);
-                    String err = Logistics.buildDock(civ, c, id == C_DOCK_ORBIT);
-                    if (err != null) v.toast(err);
-                    else {
-                        Logistics.Dock dk = Logistics.dockAt(civ, c.sys, c.body);
-                        v.toast((had == null ? (dk.orbit ? "Orbital dockyard" : "Dockyard") + " built on " : "Dockyard raised to Lv" + dk.level + " on ") + sel.name
-                                + " · ships in flight: " + Logistics.capacity(civ) + " · build ships in Colonies");
-                    }
-                }
-                return;
             case C_UPGRADE:
                 if (sel != null) {
                     Civ.Colony c = civ.colony(v.currentSystem.index, sel.name);
-                    if (c != null && c.mine > 0 && c.mine < civ.maxMine(c)) {
+                    if (c != null && c.mine > 0 && c.mine < civ.maxMine()) {
                         double[] cost = Civ.mineUpgradeCost(c.mine);
                         if (!civ.afford(cost)) {
                             v.toast(civ.missing(cost, 0));
@@ -8050,55 +7536,6 @@ final class CivView {
                 return;
             default:
                 break;
-        }
-        if (id >= C_VBUILD && id < C_VBUILD + 200) {
-            int di = (id - C_VBUILD) / Logistics.NV, k = (id - C_VBUILD) % Logistics.NV;
-            if (di < civ.docks.size()) {
-                String err = Logistics.buildShip(civ, civ.docks.get(di), k);
-                v.toast(err != null ? err : civ.vessels.get(civ.vessels.size() - 1).name + " is ready at " + civ.docks.get(di).body + " · tap its route to send it");
-            }
-            return;
-        }
-        if (id >= C_VROUTE && id < C_VROUTE + 400) {
-            int i = id - C_VROUTE;
-            if (i < civ.vessels.size()) {
-                Logistics.Vessel s = civ.vessels.get(i);
-                java.util.ArrayList<Integer> ds = Logistics.destinations(civ, v.galaxy, s);
-                int at = ds.indexOf(s.to);
-                s.to = at + 1 < ds.size() ? ds.get(at + 1) : -1; // cycles through your systems, then back to no route
-                s.wait = null;
-                String nm = s.to < 0 ? null : v.galaxy.systems.get(s.to).name;
-                if (s.to < 0) v.toast(s.kind == Logistics.V_MINER && ds.isEmpty() ? "No known asteroid belt within " + Logistics.MINER_RANGE + " jumps · explore to find one" : s.name + " will stay docked when it gets home");
-                else {
-                    int j = Logistics.jumps(civ, v.galaxy, s.sys, s.to);
-                    String belt = s.kind == Logistics.V_MINER ? " · belt richness " + String.format(Locale.US, "%.1f", Galaxy.beltRich(v.galaxy.systems.get(s.to))) : "";
-                    int[] ex = j < 0 ? new int[]{0, 0} : Logistics.exposure(civ, v.galaxy, s.sys, s.to);
-                    if (ex[1] > 0) belt += String.format(Locale.US, " · enemy space: %.0f%% of lone ships come back, %.0f%% in a convoy with 2 escorts",
-                            100 * Logistics.safeRun(civ, v.galaxy, s, 1, 0), 100 * Logistics.safeRun(civ, v.galaxy, s, Logistics.CONVOY_MIN, 2));
-                    else if (ex[0] > 0) belt += " · crosses " + ex[0] + (ex[0] == 1 ? " belt" : " belts") + ": rocks can strike a lone ship";
-                    v.toast(s.name + " → " + nm + (j < 0 ? " · no open route" : " · " + (j == 0 ? "inside the system" : j + (j == 1 ? " jump" : " jumps")) + " · " + Civ.fmt(Logistics.tripFuel(civ, v.galaxy, s, Math.max(0, j))) + " fuel a run") + belt);
-                }
-            }
-            return;
-        }
-        if (id >= C_VHOLD && id < C_VHOLD + 400) {
-            int i = id - C_VHOLD;
-            if (i < civ.vessels.size()) {
-                Logistics.Vessel s = civ.vessels.get(i);
-                s.hold = !s.hold;
-                s.wait = null;
-                v.toast(s.hold ? s.name + " will wait at the dock until " + Logistics.CONVOY_MIN + " ships on its route are ready, then leave with them" : s.name + " leaves on its own again");
-            }
-            return;
-        }
-        if (id >= C_VSCRAP && id < C_VSCRAP + 400) {
-            int i = id - C_VSCRAP;
-            if (i < civ.vessels.size() && civ.vessels.get(i).state == Logistics.DOCKED) {
-                Logistics.Vessel s = civ.vessels.remove(i);
-                civ.res[Civ.METAL] += Logistics.V_COST[s.kind][2] * 0.4;
-                v.toast(s.name + " scrapped · " + Civ.fmt(Logistics.V_COST[s.kind][2] * 0.4) + " structurals recovered");
-            }
-            return;
         }
         if (id >= C_FREIGHT && id < C_FREIGHT + 2000) {
             openFreight(id - C_FREIGHT);
@@ -9778,38 +9215,8 @@ final class CivView {
         p.setStyle(Paint.Style.FILL);
         for (int i = 0; i < predN; i++) {
             float f = 1f - (float) i / predN;
-            float bend = predBend[i] > 0.3f ? Math.min(1f, (predBend[i] - 0.3f) / 0.5f) : 0;
-            float px = v.wx(pred[i * 2]), py = v.wy(pred[i * 2 + 1]);
-            if (bend > 0) { // a planet's gravity is bending the path here
-                p.setColor(((int) (40 + 70 * bend) << 24) | 0xFFFFFF);
-                c.drawCircle(px, py, (2.2f + 2.2f * bend) * dp, p);
-            }
             p.setColor((col & 0xFFFFFF) | ((int) (60 + 170 * f) << 24));
-            c.drawCircle(px, py, (0.8f + f) * dp, p);
-        }
-        // Aim Assist with a destination: where it will be when you get there, and where you hit it
-        if (!freeNow() && aimTarget != null && predHost == aimTarget) {
-            v.text.setTextAlign(Paint.Align.LEFT);
-            v.text.setTextSize(10.5f * dp);
-            if (predKind == 2 && predImpact) {
-                float gx = v.wx(impBX), gy = v.wy(impBY), gr = Math.max(4 * dp, (float) (impR * v.zoom));
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(1.4f * dp);
-                p.setColor(0xAAFF7A7A);
-                c.drawCircle(gx, gy, gr, p);
-                float ix = v.wx(impX), iy = v.wy(impY), k = 5 * dp;
-                p.setStrokeWidth(2.2f * dp);
-                p.setColor(0xFFFF6A6A);
-                c.drawLine(ix - k, iy - k, ix + k, iy + k, p);
-                c.drawLine(ix - k, iy + k, ix + k, iy - k, p);
-                p.setStyle(Paint.Style.FILL);
-                v.text.setColor(0xFFFF9A9A);
-                c.drawText(String.format(Locale.US, "Impact in %s", fmtDays(predDays)), gx + gr + 6 * dp, gy + 4 * dp, v.text);
-            } else if (predKind == 1 && predGhost) {
-                float gx = v.wx(ghostX), gy = v.wy(ghostY), gr = Math.max(4 * dp, (float) (ghostR * v.zoom));
-                v.text.setColor(0xFF9FE6B4);
-                c.drawText(String.format(Locale.US, "Arrives in %s", fmtDays(predDays)), gx + gr + 6 * dp, gy + 4 * dp, v.text);
-            }
+            c.drawCircle(v.wx(pred[i * 2]), v.wy(pred[i * 2 + 1]), (0.8f + f) * dp, p);
         }
         if (predKind == 1 && predOrb.host != null) drawEllipseAt(c, predOrb, predCx, predCy, 0xCC5BE37D);
         float sx = v.wx(st[0]), sy = v.wy(st[1]);
@@ -9863,14 +9270,14 @@ final class CivView {
         if (mode == M_LAUNCH) {
             boolean orbital = site() != null && site().craft != 0;
             double fuel = civ.launchFuel(launchKind, orbital ? st[4] * 0.35 : st[4], !orbital);
-            l2 = String.format(Locale.US, "dv %.2f / %.0f  ·  %s  ·  %s", st[4], civ.launchDv(), Civ.KIND_NAMES[launchKind], Civ.fullCostText(civ.kindCost(launchKind), fuel, civ.kindMats(launchKind)));
+            l2 = String.format(Locale.US, "dv %.2f / %.0f  ·  %s  ·  %s", st[4], civ.launchDv(), Civ.KIND_NAMES[launchKind], Civ.costText(civ.kindCost(launchKind), fuel));
         } else {
             Civ.CraftRec k = (Civ.CraftRec) burnCraft.civ;
             l2 = String.format(Locale.US, "burn %.2f dv  ·  %.2f left after", st[4], Math.max(0, k.dv - st[4]));
         }
         String l3 = null;
         if (freeNow()) {
-            l3 = "Free aim · the system map shows where each world will be when you cross its orbit";
+            l3 = "Free aim · no assists, the path follows your drag exactly";
         } else if (aimTarget != null) {
             if (lockOn && predKind == 1 && predHost == aimTarget) {
                 l3 = String.format(Locale.US, implicitOn ? "Steering into orbit around %s · aim fine-tuned %+.1f° %+.0f%% power" : "Locked on %s · aim fine-tuned %+.1f° %+.0f%% power · release", aimTarget.name, Math.toDegrees(lockDA), lockDP * 100);
@@ -9891,9 +9298,9 @@ final class CivView {
         } else {
             l3 = "Tip: tap a planet to target it · rough aim locks on, crossing its ring brakes into orbit";
         }
-        float w = uiW();
+        float w = v.getWidth();
         float bh = l3 != null ? 62 * dp : 46 * dp;
-        float top = cardBottom() - bh - 2 * dp;
+        float top = v.panelRect.top - bh - 10 * dp;
         float pw = Math.min(w - 24 * dp, 980 * dp);
         float left = (w - pw) * 0.5f;
         tmp.set(left, top, left + pw, top + bh);
@@ -9921,26 +9328,10 @@ final class CivView {
     // HUD + panels
     // =====================================================================================
 
-    /** landscape: the controls live in a column on the right this wide (0: the bottom panel) */
-    float sideW;
-
-    /** width of the area the world shows in: the whole screen, or left of the side panel */
-    float uiW() {
-        return sideW > 0 ? v.getWidth() - sideW - 16 * v.dp : v.getWidth();
-    }
-
-    /** cards that float over the world (news, merchants, aim help) sit on this line */
-    float cardBottom() {
-        return sideW > 0 ? v.getHeight() - 8 * v.dp : v.panelRect.top - 8 * v.dp;
-    }
-
     void drawUi(Canvas c) {
         v.uiN = 0;
         float dp = v.dp;
         float w = v.getWidth(), h = v.getHeight();
-        sideW = w >= 640 * dp && w > h * 1.15f && h >= 330 * dp ? Math.max(320 * dp, Math.min(420 * dp, w * 0.36f)) : 0;
-        v.viewShiftX = sideW > 0 ? -(sideW + 8 * dp) / 2 : 0;
-        float ww = uiW();
         Paint paint = v.paint;
         v.topBarH = 54 * dp;
         if (v.topGradH != v.topBarH) {
@@ -9951,85 +9342,76 @@ final class CivView {
         paint.setShader(v.topGrad);
         c.drawRect(0, 0, w, v.topBarH * 1.9f, paint);
         paint.setShader(null);
-        float ry, rh;
-        if (sideW > 0) {
-            ry = 6 * dp;
-            rh = 40 * dp;
-            topBarLine(c, ww, ry, rh);
-            v.topBarH = ry + rh;
-        } else {
-            // top bar buttons
-            v.btn(0, 4, 0, null, false, 0, 0, ww, v.topBarH);
-            float bw = 50 * dp, x = ww - 8 * dp;
-            v.btn(SimView.U_MENU_GAME, 5, 31, "Menu", false, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
-            x -= bw;
-            v.btn(SimView.U_GALAXY, 5, 33, "Galaxy", false, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
-            x -= bw;
-            v.btn(C_GOALS, 5, Icons.FLAG, "Goals", overlay == O_GOALS, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
-            x -= bw;
-            v.btn(SimView.U_GUIDE, 5, Icons.BOOK, "Guide", false, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
-            x -= bw;
-            // title
-            float tw = x - 20 * dp;
+        // top bar buttons
+        v.btn(0, 4, 0, null, false, 0, 0, w, v.topBarH);
+        float bw = 50 * dp, x = w - 8 * dp;
+        v.btn(SimView.U_MENU_GAME, 5, 31, "Menu", false, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
+        x -= bw;
+        v.btn(SimView.U_GALAXY, 5, 33, "Galaxy", false, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
+        x -= bw;
+        v.btn(C_GOALS, 5, Icons.FLAG, "Goals", overlay == O_GOALS, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
+        x -= bw;
+        v.btn(SimView.U_GUIDE, 5, Icons.BOOK, "Guide", false, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
+        x -= bw;
+        // title
+        float tw = x - 20 * dp;
+        v.text.setTextAlign(Paint.Align.LEFT);
+        v.text.setFakeBoldText(true);
+        v.fitText(v.sceneName, tw, 17 * dp);
+        v.text.setColor(0xFFFFFFFF);
+        c.drawText(v.sceneName, 14 * dp, 24 * dp, v.text);
+        v.text.setFakeBoldText(false);
+        String sub = Civ.ERA_NAMES[civ.era()] + "  ·  " + v.calendar() + (v.paused ? "  ·  PAUSED" : "");
+        v.fitText(sub, tw, 11.5f * dp);
+        v.text.setColor(v.paused ? 0xFFFFC870 : 0x99FFFFFF);
+        c.drawText(sub, 14 * dp, 42 * dp, v.text);
+        // resource strip
+        float ry = v.topBarH + 2 * dp, rh = 34 * dp;
+        float rw = Math.min(w - 16 * dp, 980 * dp);
+        float rLeft = (w - rw) * 0.5f;
+        tmp.set(rLeft, ry, rLeft + rw, ry + rh);
+        paint.setColor(civ.inDebt ? 0xD9401018 : 0xCC0B1020);
+        c.drawRoundRect(tmp, 10 * dp, 10 * dp, paint);
+        v.btn(C_ECON, 4, 0, null, false, tmp.left, tmp.top, tmp.right, tmp.bottom);
+        float cw = tmp.width() / Civ.NRES;
+        for (int i = 0; i < Civ.NRES; i++) {
+            float cx = tmp.left + cw * i;
+            paint.setColor(civ.resColor(i));
+            c.drawCircle(cx + 9 * dp, ry + 12 * dp, 3.2f * dp, paint);
             v.text.setTextAlign(Paint.Align.LEFT);
             v.text.setFakeBoldText(true);
-            v.fitText(v.sceneName, tw, 17 * dp);
-            v.text.setColor(0xFFFFFFFF);
-            c.drawText(v.sceneName, 14 * dp, 24 * dp, v.text);
+            String val = Civ.fmt(civ.res[i]);
+            v.fitText(val, cw - 18 * dp, 12 * dp);
+            v.text.setColor(i == Civ.CR && civ.res[i] < 0 ? RED : 0xFFFFFFFF);
+            c.drawText(val, cx + 15 * dp, ry + 16 * dp, v.text);
             v.text.setFakeBoldText(false);
-            String sub = Civ.ERA_NAMES[civ.era()] + "  ·  " + v.calendar() + (v.paused ? "  ·  PAUSED" : "");
-            v.fitText(sub, tw, 11.5f * dp);
-            v.text.setColor(v.paused ? 0xFFFFC870 : 0x99FFFFFF);
-            c.drawText(sub, 14 * dp, 42 * dp, v.text);
-            // resource strip
-            ry = v.topBarH + 2 * dp;
-            rh = 34 * dp;
-            float rw = Math.min(ww - 16 * dp, 980 * dp);
-            float rLeft = (ww - rw) * 0.5f;
-            tmp.set(rLeft, ry, rLeft + rw, ry + rh);
-            paint.setColor(civ.inDebt ? 0xD9401018 : 0xCC0B1020);
-            c.drawRoundRect(tmp, 10 * dp, 10 * dp, paint);
-            v.btn(C_ECON, 4, 0, null, false, tmp.left, tmp.top, tmp.right, tmp.bottom);
-            float cw = tmp.width() / Civ.NRES;
-            for (int i = 0; i < Civ.NRES; i++) {
-                float cx = tmp.left + cw * i;
-                paint.setColor(civ.resColor(i));
-                c.drawCircle(cx + 9 * dp, ry + 12 * dp, 3.2f * dp, paint);
-                v.text.setTextAlign(Paint.Align.LEFT);
-                v.text.setFakeBoldText(true);
-                String val = Civ.fmt(civ.res[i]);
-                v.fitText(val, cw - 18 * dp, 12 * dp);
-                v.text.setColor(i == Civ.CR && civ.res[i] < 0 ? RED : 0xFFFFFFFF);
-                c.drawText(val, cx + 15 * dp, ry + 16 * dp, v.text);
-                v.text.setFakeBoldText(false);
-                String rt = Civ.fmtRate(civ.rate[i]) + "/d";
-                v.fitText(rt, cw - 8 * dp, 9 * dp);
-                v.text.setColor(civ.rate[i] < -1e-6 ? 0xFFFF8080 : civ.rate[i] > 1e-6 ? 0xFF8BE38B : 0x88FFFFFF);
-                c.drawText(rt, cx + 6 * dp, ry + 29 * dp, v.text);
-            }
+            String rt = Civ.fmtRate(civ.rate[i]) + "/d";
+            v.fitText(rt, cw - 8 * dp, 9 * dp);
+            v.text.setColor(civ.rate[i] < -1e-6 ? 0xFFFF8080 : civ.rate[i] > 1e-6 ? 0xFF8BE38B : 0x88FFFFFF);
+            c.drawText(rt, cx + 6 * dp, ry + 29 * dp, v.text);
         }
         String alert = alertLine();
         if (alert != null) {
             v.text.setTextAlign(Paint.Align.CENTER);
             v.text.setTextSize(10 * dp);
             v.text.setColor(civ.inDebt || civ.famine ? RED : 0xFFFFB070);
-            v.fitText(alert, ww - 24 * dp, 10 * dp);
-            c.drawText(alert, ww / 2, ry + rh + 13 * dp, v.text);
+            v.fitText(alert, w - 24 * dp, 10 * dp);
+            c.drawText(alert, w / 2, ry + rh + 13 * dp, v.text);
         }
 
         if (v.coop != null) {
             String cl = v.coop.hud();
             v.text.setTextAlign(Paint.Align.CENTER);
             v.text.setFakeBoldText(true);
-            v.fitText(cl, ww - 40 * dp, 10.5f * dp);
+            v.fitText(cl, w - 40 * dp, 10.5f * dp);
             float cy = ry + rh + (alert != null ? 30 : 15) * dp;
             float tw2 = v.text.measureText(cl) + 22 * dp;
-            tmp.set(ww / 2 - tw2 / 2, cy - 12 * dp, ww / 2 + tw2 / 2, cy + 5 * dp);
+            tmp.set(w / 2 - tw2 / 2, cy - 12 * dp, w / 2 + tw2 / 2, cy + 5 * dp);
             paint.setColor(0xCC2A1F4D);
             c.drawRoundRect(tmp, 9 * dp, 9 * dp, paint);
             v.btn(C_COOP, 4, 0, null, false, tmp.left, tmp.top - 4 * dp, tmp.right, tmp.bottom + 4 * dp);
             v.text.setColor(0xFFD9C8FF);
-            c.drawText(cl, ww / 2, cy, v.text);
+            c.drawText(cl, w / 2, cy, v.text);
             v.text.setFakeBoldText(false);
         }
         trackHome();
@@ -10041,89 +9423,22 @@ final class CivView {
             buildBodyPanel(c, w, h);
         } else {
             v.selected = null;
-            if (sideW > 0) buildSidePanel(c, w, h);
-            else buildMainPanel(c, w, h);
+            buildMainPanel(c, w, h);
         }
         int baseN = v.uiN;
         for (int i = 0; i < baseN; i++) drawButton(c, v.ui.get(i));
-        if (!newsCard(c, ww)) traderCard(c, ww);
+        if (!newsCard(c, w)) traderCard(c, w);
         baseN = v.uiN;
         if (overlay == O_NONE && (civ.tutStep >= 0 || civ.famineLesson == 1)) {
-            tutH = tutorialCard(c, ww, tutTop);
+            tutH = tutorialCard(c, w, tutTop);
             for (int i = baseN; i < v.uiN; i++) drawButton(c, v.ui.get(i));
         }
         if (overlay != O_NONE) drawOverlay(c, w, h);
         if (civ.tutStep >= 1 || civ.famineLesson == 1) tutorialCoach(c);
         float tb = v.topBarH;
         v.topBarH = overlay != O_NONE ? h - 150 * dp : ry + rh + (alert != null ? 16 : 2) * dp + (tutH > 0 ? tutH + 6 * dp : 0);
-        v.toastW = overlay == O_NONE ? ww : 0;
         v.drawToasts(c);
-        v.toastW = 0;
         v.topBarH = tb;
-    }
-
-    /** landscape: title, date, resources and the four top buttons on one strip across the world area */
-    void topBarLine(Canvas c, float ww, float ry, float rh) {
-        float dp = v.dp;
-        Paint paint = v.paint;
-        float l = 8 * dp, r = ww - 8 * dp;
-        tmp.set(l, ry, r, ry + rh);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(civ.inDebt ? 0xD9401018 : 0xCC0B1020);
-        c.drawRoundRect(tmp, 12 * dp, 12 * dp, paint);
-        v.btn(0, 4, 0, null, false, 0, 0, ww, ry + rh + 2 * dp);
-        // buttons, icons only, from the right
-        float bs = rh - 10 * dp, x = r - 5 * dp;
-        int[][] bb = {{SimView.U_MENU_GAME, 31}, {SimView.U_GALAXY, 33}, {C_GOALS, Icons.FLAG}, {SimView.U_GUIDE, Icons.BOOK}};
-        for (int[] b : bb) {
-            v.btn(b[0], 1, b[1], null, b[0] == C_GOALS && overlay == O_GOALS, x - bs, ry + 5 * dp, x, ry + 5 * dp + bs);
-            x -= bs + 4 * dp;
-        }
-        float resR = x - 4 * dp;
-        // resources come first (at least 44dp each); the title and date take what's left, or step aside on narrow screens
-        float tl = l + 12 * dp;
-        float titleW = Math.min(190 * dp, resR - tl - 10 * dp - Civ.NRES * 44 * dp);
-        if (titleW >= 70 * dp) {
-            c.save();
-            c.clipRect(tl, ry, tl + titleW, ry + rh);
-            v.text.setTextAlign(Paint.Align.LEFT);
-            v.text.setFakeBoldText(true);
-            v.fitText(v.sceneName, titleW, 14 * dp);
-            v.text.setColor(0xFFFFFFFF);
-            c.drawText(v.sceneName, tl, ry + 17 * dp, v.text);
-            v.text.setFakeBoldText(false);
-            String sub = (v.paused ? "PAUSED · " : "") + v.calendar();
-            v.fitText(sub, titleW, 9.5f * dp);
-            v.text.setColor(v.paused ? 0xFFFFC870 : 0x99FFFFFF);
-            c.drawText(sub, tl, ry + 31 * dp, v.text);
-            c.restore();
-        } else {
-            titleW = -10 * dp;
-            tl = l + 6 * dp;
-        }
-        // resources: value over rate, as many as fit in the middle
-        float rl = tl + titleW + 10 * dp;
-        v.btn(C_ECON, 4, 0, null, false, rl, ry, resR, ry + rh);
-        paint.setColor(0x22FFFFFF);
-        if (titleW > 0) c.drawRect(rl - 6 * dp, ry + 8 * dp, rl - 5 * dp, ry + rh - 8 * dp, paint);
-        float cw = (resR - rl) / Civ.NRES;
-        boolean tight = cw < 48 * dp;
-        for (int i = 0; i < Civ.NRES; i++) {
-            float cx = rl + cw * i;
-            paint.setColor(civ.resColor(i));
-            c.drawCircle(cx + 4 * dp, ry + 13 * dp, 3 * dp, paint);
-            v.text.setTextAlign(Paint.Align.LEFT);
-            v.text.setFakeBoldText(true);
-            String val = Civ.fmt(civ.res[i]);
-            v.fitText(val, cw - 12 * dp, 12 * dp);
-            v.text.setColor(i == Civ.CR && civ.res[i] < 0 ? RED : 0xFFFFFFFF);
-            c.drawText(val, cx + 10 * dp, ry + 17 * dp, v.text);
-            v.text.setFakeBoldText(false);
-            String rt = Civ.fmtRate(civ.rate[i]) + (tight ? "" : "/d");
-            v.fitText(rt, cw - 4 * dp, 9 * dp);
-            v.text.setColor(civ.rate[i] < -1e-6 ? 0xFFFF8080 : civ.rate[i] > 1e-6 ? 0xFF8BE38B : 0x88FFFFFF);
-            c.drawText(rt, cx + 1 * dp, ry + 31 * dp, v.text);
-        }
     }
 
     /** the warning under the resource strip, or null */
@@ -10458,12 +9773,8 @@ final class CivView {
         float pw = Math.min(w - 2 * m, 980 * dp);
         float left = (w - pw) / 2, right = left + pw;
         float rowH = 50 * dp, tileH = 58 * dp;
-        boolean autoRow = mode == M_LAUNCH; // destination, its picture and the system map (Auto-launch joins once researched)
-        boolean hasAuto = autopilot();
-        boolean wideAuto = pw - 2 * m > 600 * dp; // one row; narrower screens put Auto-launch on a row of its own
-        float autoH = rowH * (wideAuto ? 1.25f : 1.5f); // tall enough to show the destination and the little system map
-        float autoBtnH = rowH * 0.9f;
-        float ph = m + rowH + g + rowH + g + tileH + m + (autoRow ? autoH + g + (wideAuto || !hasAuto ? 0 : autoBtnH + g) : 0);
+        boolean autoRow = mode == M_LAUNCH && autopilot();
+        float ph = m + rowH + g + rowH + g + tileH + m + (autoRow ? rowH + g : 0);
         v.panelRect.set(left, h - m - ph, right, h - m);
         v.panel(c, v.panelRect, 18 * dp, 0xE00B1020);
         v.btn(0, 4, 0, null, false, v.panelRect.left, v.panelRect.top, v.panelRect.right, v.panelRect.bottom);
@@ -10471,40 +9782,28 @@ final class CivView {
         // row 1: context
         if (mode == M_LAUNCH) {
             float mid = x0 + (x1 - x0) * 0.62f, fx = x0 + (x1 - x0) * 0.82f;
-            selector(C_KIND_PREV, C_KIND_NEXT, Civ.KIND_NAMES[launchKind], "CRAFT · " + Civ.fullCostText(civ.kindCost(launchKind), 0, civ.kindMats(launchKind)) + " + volatiles", x0, y, mid - g / 2, y + rowH);
+            selector(C_KIND_PREV, C_KIND_NEXT, Civ.KIND_NAMES[launchKind], "CRAFT · " + Civ.costText(civ.kindCost(launchKind), 0) + " + volatiles", x0, y, mid - g / 2, y + rowH);
             Body s = site();
             selector(C_SITE_PREV, C_SITE_NEXT, s == null ? "none" : s.name, "LAUNCH SITE", mid + g / 2, y, fx - g / 2, y + rowH);
             v.btn(C_FREE, 2, Icons.ROCKET, freeNow() ? "Free aim" : "Assist on", !freeNow(), fx + g / 2, y, x1, y + rowH);
             if (autoRow) {
                 y += rowH + g;
-                float W = x1 - x0;
-                float selR = x0 + W * (wideAuto ? 0.34f : 0.40f);
-                float sy = y + (autoH - rowH) / 2;
-                selector(C_TGT_PREV, C_TGT_NEXT, aimTarget == null ? "Select" : aimTarget.name, "DESTINATION", x0, sy, selR, sy + rowH);
-                float px0 = selR + g;
-                drawDestPreview(c, px0, y, px0 + autoH, y + autoH);
-                float mx0 = px0 + autoH + g;
-                float mx1 = wideAuto && hasAuto ? mx0 + autoH * 1.8f : x1;
-                drawMiniMap(c, mx0, y, mx1, y + autoH);
-                v.btn(C_MINIMAP, 4, 0, null, false, mx0, y, mx1, y + autoH);
+                selector(C_TGT_PREV, C_TGT_NEXT, aimTarget == null ? "Select" : aimTarget.name, "DESTINATION", x0, y, mid - g / 2, y + rowH);
                 String al = autoPhase == 0 ? "Auto-launch" : autoPhase == 3 ? "Waiting for window" : "Plotting " + autoProgress() + "%";
-                if (!hasAuto) {
-                    y += autoH - rowH;
-                } else if (wideAuto) {
-                    v.btn(C_AUTO, 2, Icons.ROCKET, al, autoPhase != 0, mx1 + g, sy, x1, sy + rowH);
-                    y += autoH - rowH;
-                } else {
-                    y += autoH + g;
-                    v.btn(C_AUTO, 2, Icons.ROCKET, al, autoPhase != 0, x0, y, x1, y + autoBtnH);
-                    y += autoBtnH - rowH;
-                }
+                v.btn(C_AUTO, 2, Icons.ROCKET, al, autoPhase != 0, mid + g / 2, y, x1, y + rowH);
             }
         } else if (mode == M_BURN && burnCraft != null && burnCraft.alive && burnCraft.civ instanceof Civ.CraftRec) {
             float fx = x0 + (x1 - x0) * 0.74f;
             SimView.Btn b = v.btn(C_CANCEL, 2, 25, "Cancel burn · drag back to aim", false, x0, y + 4 * dp, fx - g / 2, y + rowH - 4 * dp);
             v.btn(C_FREE, 2, Icons.ROCKET, freeNow() ? "Free aim" : "Assist on", !freeNow(), fx + g / 2, y + 4 * dp, x1, y + rowH - 4 * dp);
         } else {
-            int next = civ.nextGoal();
+            int next = -1;
+            for (int i = 0; i < Civ.GOALS.length; i++) {
+                if (!civ.goals[i]) {
+                    next = i;
+                    break;
+                }
+            }
             String hint = next < 0 ? "All goals complete. Keep growing your civilisation!" : "Goal: " + Civ.GOALS[next] + ". " + Civ.GOAL_HINTS[next];
             v.btn(C_GOALS, 6, Icons.FLAG, hint, false, x0, y, x1, y + rowH);
         }
@@ -10526,76 +9825,6 @@ final class CivView {
         for (int i = 0; i < 5; i++) {
             float bx = x0 + i * (tw + g);
             SimView.Btn b = v.btn(ids[i], 0, icons[i], names[i], i == 0 && mode == M_LAUNCH, bx, y, bx + tw, y + tileH);
-        }
-    }
-
-    /** landscape: the same controls as the bottom panel, stacked in a column on the right so the world keeps the screen's height */
-    void buildSidePanel(Canvas c, float w, float h) {
-        float dp = v.dp;
-        float m = 8 * dp, g = 6 * dp, pad = 8 * dp;
-        float rowH = 42 * dp, tileH = 50 * dp;
-        float right = w - m, left = right - sideW;
-        float x0 = left + pad, x1 = right - pad, W = x1 - x0;
-        boolean autoRow = mode == M_LAUNCH; // the destination row, its picture and the system map
-        boolean hasAuto = autopilot();
-        // rows: context (1-4 of them), time, tabs; the destination picture takes whatever height is left over
-        int ctxRows = mode == M_LAUNCH ? (autoRow ? 3 : 2) : 1;
-        float fixed = 2 * pad + ctxRows * (rowH + g) + rowH + g + tileH;
-        float visH = autoRow ? Math.max(64 * dp, Math.min(150 * dp, h - 2 * m - fixed - g)) : 0;
-        float ph = fixed + (autoRow ? visH + g : 0);
-        ph = Math.min(ph, h - 2 * m);
-        v.panelRect.set(left, h - m - ph, right, h - m);
-        v.panel(c, v.panelRect, 18 * dp, 0xE00B1020);
-        v.btn(0, 4, 0, null, false, v.panelRect.left, v.panelRect.top, v.panelRect.right, v.panelRect.bottom);
-        float y = v.panelRect.top + pad;
-        if (mode == M_LAUNCH) {
-            selector(C_KIND_PREV, C_KIND_NEXT, Civ.KIND_NAMES[launchKind], "CRAFT · " + Civ.fullCostText(civ.kindCost(launchKind), 0, civ.kindMats(launchKind)) + " + volatiles", x0, y, x1, y + rowH);
-            y += rowH + g;
-            Body s = site();
-            float fx = x0 + W * 0.62f;
-            selector(C_SITE_PREV, C_SITE_NEXT, s == null ? "none" : s.name, "LAUNCH SITE", x0, y, fx - g / 2, y + rowH);
-            v.btn(C_FREE, 2, Icons.ROCKET, freeNow() ? "Free aim" : "Assist on", !freeNow(), fx + g / 2, y, x1, y + rowH);
-            y += rowH + g;
-            if (autoRow) {
-                float ax = hasAuto ? x0 + W * 0.62f : x1 + g / 2;
-                selector(C_TGT_PREV, C_TGT_NEXT, aimTarget == null ? "Select" : aimTarget.name, "DESTINATION", x0, y, ax - g / 2, y + rowH);
-                String al = autoPhase == 0 ? "Auto-launch" : autoPhase == 3 ? "Waiting" : "Plotting " + autoProgress() + "%";
-                if (hasAuto) v.btn(C_AUTO, 2, Icons.ROCKET, al, autoPhase != 0, ax + g / 2, y, x1, y + rowH);
-                y += rowH + g;
-                float pv = Math.min(visH, W * 0.36f);
-                drawDestPreview(c, x0, y, x0 + pv, y + visH);
-                drawMiniMap(c, x0 + pv + g, y, x1, y + visH);
-                v.btn(C_MINIMAP, 4, 0, null, false, x0 + pv + g, y, x1, y + visH);
-                y += visH + g;
-            }
-        } else if (mode == M_BURN && burnCraft != null && burnCraft.alive && burnCraft.civ instanceof Civ.CraftRec) {
-            float fx = x0 + W * 0.66f;
-            v.btn(C_CANCEL, 2, 25, "Cancel burn", false, x0, y + 3 * dp, fx - g / 2, y + rowH - 3 * dp);
-            v.btn(C_FREE, 2, Icons.ROCKET, freeNow() ? "Free aim" : "Assist on", !freeNow(), fx + g / 2, y + 3 * dp, x1, y + rowH - 3 * dp);
-            y += rowH + g;
-        } else {
-            int next = civ.nextGoal();
-            String hint = next < 0 ? "All goals complete. Keep growing!" : "Goal: " + Civ.GOALS[next] + ". " + Civ.GOAL_HINTS[next];
-            v.btn(C_GOALS, 6, Icons.FLAG, hint, false, x0, y, x1, y + rowH);
-            y += rowH + g;
-        }
-        // time
-        float f = W / 6;
-        v.btn(1, 5, v.paused ? 11 : 10, v.paused ? "Play" : "Pause", v.paused, x0, y, x0 + f, y + rowH);
-        v.btn(2, 5, 12, "Slower", false, x0 + f, y, x0 + 2 * f, y + rowH);
-        v.btn(0, 7, 0, v.speedLabel(), false, x0 + 2 * f, y, x0 + 3 * f, y + rowH).sub = "per sec";
-        v.btn(3, 5, 13, "Faster", false, x0 + 3 * f, y, x0 + 4 * f, y + rowH);
-        v.btn(4, 5, 14, "Follow", v.follow, x0 + 4 * f, y, x0 + 5 * f, y + rowH);
-        v.btn(C_HOME, 5, Icons.HOME, "Home", false, x0 + 5 * f, y, x1, y + rowH);
-        y += rowH + g;
-        // tabs
-        float tw = (W - 4 * g) / 5;
-        String[] names = {"Launch", "Research", "Colonies", "Market", "Economy"};
-        int[] icons = {Icons.ROCKET, Icons.FLASK, Icons.DOME, Icons.COINS, Icons.CHART};
-        int[] ids = {C_LAUNCH, C_RESEARCH, C_COLONIES, C_MARKET, C_ECON};
-        for (int i = 0; i < 5; i++) {
-            float bx = x0 + i * (tw + g);
-            v.btn(ids[i], 0, icons[i], names[i], i == 0 && mode == M_LAUNCH, bx, y, bx + tw, y + tileH);
         }
     }
 
@@ -10869,7 +10098,7 @@ final class CivView {
                     acts.add(new int[]{C_FARM, Icons.FARM, civ.afford(fc) ? 1 : 0});
                     actNames.add((col.farm == 0 ? "Build " + civ.farmNameOf(col).toLowerCase(Locale.US) : (civ.robotic() ? "Plant Lv" : "Farm Lv") + (col.farm + 1)) + " · " + Civ.costText(fc, 0));
                 }
-                if (col.mine > 0 && col.mine < civ.maxMine(col)) {
+                if (col.mine > 0 && col.mine < civ.maxMine()) {
                     double[] mc = Civ.mineUpgradeCost(col.mine);
                     acts.add(new int[]{C_UPGRADE, Icons.PICK, civ.afford(mc) ? 1 : 0});
                     actNames.add("Mine Lv" + (col.mine + 1) + " · " + Civ.costText(mc, 0));
@@ -10877,20 +10106,6 @@ final class CivView {
                 if (col.port) {
                     acts.add(new int[]{C_LAUNCH_HERE, Icons.ROCKET, 1});
                     actNames.add("Launch from here");
-                }
-                if (col.port && civ.tech[Civ.T_JUMP]) {
-                    Logistics.Dock dk = Logistics.dockAt(civ, col.sys, col.body);
-                    if (dk != null) line((dk.orbit ? "Orbital dockyard" : "Dockyard") + " Lv" + dk.level + " · " + Logistics.DOCK_CAP[dk.level] + " ships in flight" + (dk.orbit ? " · cheap departures" : " · departures climb out of the gravity well"), 0xFF66C8FF);
-                    if (dk == null || dk.level < Logistics.MAX_LEVEL) {
-                        boolean o = dk != null && dk.orbit;
-                        int lv = dk == null ? 1 : dk.level + 1;
-                        acts.add(new int[]{C_DOCK, Icons.PORT, Logistics.dockBlock(civ, col, o) == null && civ.afford(Logistics.dockCost(lv, o)) ? 1 : 0});
-                        actNames.add((dk == null ? "Dockyard" : (o ? "Orbital dock Lv" : "Dockyard Lv") + lv) + " · " + Civ.costText(Logistics.dockCost(lv, o), 0));
-                    }
-                    if (dk == null && civ.tech[Civ.T_SHIPYARD] && civ.stationOver(col) != null) {
-                        acts.add(new int[]{C_DOCK_ORBIT, Icons.STATION, civ.afford(Logistics.dockCost(1, true)) ? 1 : 0});
-                        actNames.add("Orbital dock · " + Civ.costText(Logistics.dockCost(1, true), 0));
-                    }
                 }
             } else if (!b.star && civ.rivalAt(cur, b.name) != null) {
                 Civ.RCol rw = civ.rivalAt(cur, b.name);
@@ -10912,8 +10127,8 @@ final class CivView {
             actNames.add("Weapons");
         }
         float m = 8 * dp, g = 6 * dp;
-        float pw = sideW > 0 ? sideW : Math.min(w - 2 * m, 640 * dp);
-        float left = sideW > 0 ? w - m - sideW : (w - pw) / 2, right = left + pw;
+        float pw = Math.min(w - 2 * m, 640 * dp);
+        float left = (w - pw) / 2, right = left + pw;
         float lh = 17 * dp;
         float actH = acts.isEmpty() ? 0 : 42 * dp;
         int rows = acts.size() > 3 ? 2 : (acts.isEmpty() ? 0 : 1);
@@ -12475,52 +11690,6 @@ final class CivView {
             for (Civ.Starship s : civ.transit) {
                 text(s.name + " → " + s.toName + " · " + Math.max(1, Math.round(s.eta)) + " days", 12, 0xFFFF8F5A, false);
             }
-        }        fleetSection();
-    }
-
-    /** Colonies tab: your dockyards and the ships they send (Logistics) */
-    void fleetSection() {
-        float dp = v.dp;
-        if (!civ.tech[Civ.T_JUMP] && civ.docks.isEmpty()) return;
-        heading("Dockyards and ships");
-        int cap = Logistics.capacity(civ), fly = Logistics.inFlight(civ);
-        if (civ.docks.isEmpty()) {
-            text("Build a dockyard on a world with a spaceport (select the world). A surface dockyard is cheap but every departure climbs out of the gravity well; an orbital one needs a station overhead and titanium, and its ships leave for almost nothing.", 11, 0x99FFFFFF, false);
-            return;
-        }
-        text("Ships in flight " + fly + " of " + cap + " · raise a dockyard's level to send more. Ships burn fuel on every run" + (civ.shipFuelUsed > 0 ? " · this session: " + Civ.fmt(civ.shipFuelUsed) + " fuel burnt, " + Civ.fmt(civ.shipIncome) + " cr earned" + (civ.shipFuelHauled > 0 ? ", " + Civ.fmt(civ.shipFuelHauled) + " fuel hauled" : "")
-                + (civ.shipOreHauled > 0 ? ", " + Civ.fmt(civ.shipOreHauled) + " ore mined (" + Civ.fmt(civ.shipTiHauled) + " titanium, " + String.format(Locale.US, "%.1f", civ.shipRareHauled) + " rare metals)" : "")
-                + (civ.shipsLost > 0 ? ", " + civ.shipsLost + (civ.shipsLost == 1 ? " ship" : " ships") + " lost to raiders" : "") + (civ.shipsDented > 0 ? ", " + civ.shipsDented + " struck by rocks" : "") : ""), 11, 0xAAFFFFFF, false);
-        String sup = Logistics.supplyText(civ, v.galaxy);
-        if (sup != null) text(sup, 11.5f, Logistics.supplyLevel(civ) == Logistics.SUP_THIN ? 0xFFFFB060 : GREEN, false);
-        for (int i = 0; i < civ.docks.size() && i < 200 / Logistics.NV; i++) {
-            Logistics.Dock d = civ.docks.get(i);
-            RectF r = rowCard(104 * dp, 0x1866C8FF);
-            String sn = v.galaxy != null && d.sys < v.galaxy.systems.size() ? v.galaxy.systems.get(d.sys).name : "?";
-            rowText(r, d.body + " · Lv" + d.level, 14 * dp, 22 * dp, 13, 0xFFFFFFFF, true, r.width() - 28 * dp);
-            rowText(r, sn + (d.orbit ? " · orbital dock · " : " · dockyard · ") + Logistics.DOCK_CAP[d.level] + " in flight", 14 * dp, 41 * dp, 11, 0xAAFFFFFF, false, r.width() - 28 * dp);
-            float bw = (r.width() - 24 * dp - (Logistics.NV - 1) * 6 * dp) / Logistics.NV; // one build button per ship type, a row of their own
-            for (int k = 0; k < Logistics.NV; k++) {
-                float bx = r.left + 12 * dp + k * (bw + 6 * dp);
-                obtn(C_VBUILD + i * Logistics.NV + k, Logistics.V_NAME[k], Icons.ROCKET, false, civ.afford(Logistics.V_COST[k]) && Logistics.shipBlock(civ, k) == null, bx, r.top + 52 * dp, bx + bw, r.bottom - 8 * dp);
-            }
-        }
-        text("A freighter costs " + Civ.costText(Logistics.V_COST[0], 0) + "; a tanker " + Civ.costText(Logistics.V_COST[1], 0) + "; a miner " + Civ.costText(Logistics.V_COST[2], 0)
-                + (civ.tech[Civ.T_ASTTRACK] ? " (works an asteroid belt up to " + Logistics.MINER_RANGE + " jumps away)" : " (needs Asteroid Tracking)")
-                + "; an escort " + Civ.costText(Logistics.V_COST[3], 0) + (civ.tech[Civ.T_WARSHIP] ? "" : " (needs Warships)")
-                + ". Ships on one route that leave within " + (int) Logistics.CONVOY_WINDOW + " days fly together; " + Logistics.CONVOY_MIN + " or more make a convoy, which halves each ship's risk from belts and raiders. Hold keeps a ship docked until its convoy is ready.", 10.5f, 0x77FFFFFF, false);
-        for (int i = 0; i < civ.vessels.size() && i < 400; i++) {
-            Logistics.Vessel s = civ.vessels.get(i);
-            RectF r = rowCard(100 * dp, 0x18FFFFFF); // name and status on top, the buttons in a row of their own
-            rowText(r, s.name + (s.trips > 0 ? " · " + s.trips + (s.trips == 1 ? " run" : " runs") : ""), 14 * dp, 22 * dp, 13, 0xFFFFFFFF, true, r.width() - 28 * dp);
-            String st = Logistics.status(civ, v.galaxy, s);
-            rowText(r, st, 14 * dp, 41 * dp, 11, s.wait != null && s.state == Logistics.DOCKED && s.to >= 0 && !s.hold ? AMBER : 0xAAFFFFFF, false, r.width() - 28 * dp);
-            float b3 = (r.width() - 24 * dp - 12 * dp) / 4; // Hold 1 · Route 2 · Scrap 1
-            float y0 = r.top + 52 * dp, y1 = r.bottom - 8 * dp, x0 = r.left + 12 * dp;
-            obtn(C_VHOLD + i, "Hold", Icons.PAUSE, s.hold, true, x0, y0, x0 + b3, y1);
-            String to = s.to < 0 ? "Route" : (v.galaxy != null && s.to < v.galaxy.systems.size() ? v.galaxy.systems.get(s.to).name : "?");
-            obtn(C_VROUTE + i, to, Icons.RIGHT, false, true, x0 + b3 + 6 * dp, y0, x0 + 3 * b3 + 6 * dp, y1);
-            obtn(C_VSCRAP + i, "Scrap", Icons.CLOSE, false, s.state == Logistics.DOCKED, x0 + 3 * b3 + 12 * dp, y0, r.right - 12 * dp, y1);
         }
     }
 
@@ -12637,7 +11806,7 @@ final class CivView {
         }
         text("Payloads are paid from your stockpile and land in a few moments.", 11, 0x99FFFFFF, false);
         for (int pl = 0; pl < Civ.NPAYLOAD; pl++) {
-            text(Civ.PAYLOAD_NAMES[pl] + ": " + Civ.fullCostText(civ.payloadCost(pl), 0, civ.payloadMats(pl)) + (pl == Civ.P_SCOPE ? " · moons only, no mining there. Bases on the moons of two planets form an array that sees across the galaxy" : ""), 11, 0xBBFFFFFF, false);
+            text(Civ.PAYLOAD_NAMES[pl] + ": " + Civ.costText(civ.payloadCost(pl), 0) + (pl == Civ.P_SCOPE ? " · moons only, no mining there. Bases on the moons of two planets form an array that sees across the galaxy" : ""), 11, 0xBBFFFFFF, false);
         }
         int cur = v.currentSystem.index;
         for (int i = 0; i < t.size() && i < 24; i++) {
@@ -12658,7 +11827,7 @@ final class CivView {
             for (int pl = 0; pl < np; pl++) {
                 String block = dropBlock(b, pl);
                 float bx = r.left + 14 * dp + pl * (bw + 6 * dp);
-                obtn(C_DROPT + i * Civ.NPAYLOAD + pl, block == null ? (np == 4 ? shortN[pl] : Civ.PAYLOAD_NAMES[pl]) : block, icons[pl], false, block == null && civ.afford(civ.payloadCost(pl)) && civ.affordMats(v.currentSystem.index, civ.payloadMats(pl)), bx, r.top + 52 * dp, bx + bw, r.bottom - 8 * dp);
+                obtn(C_DROPT + i * Civ.NPAYLOAD + pl, block == null ? (np == 4 ? shortN[pl] : Civ.PAYLOAD_NAMES[pl]) : block, icons[pl], false, block == null && civ.afford(civ.payloadCost(pl)), bx, r.top + 52 * dp, bx + bw, r.bottom - 8 * dp);
             }
         }
     }
@@ -13024,12 +12193,7 @@ final class CivView {
             v.toast(civ.missing(cost, 0));
             return;
         }
-        if (!civ.affordMats(src, civ.kindMats(satKind))) {
-            v.toast(civ.missingMats(src, civ.kindMats(satKind)));
-            return;
-        }
         civ.pay(cost, 0);
-        civ.payMats(src, civ.kindMats(satKind));
         int[] r = routeFor(src, s.index);
         int jumps = Math.max(1, r.length - 1);
         Civ.Starship sh = new Civ.Starship();
@@ -13977,7 +13141,6 @@ final class CivView {
         }
         drawTradersGalaxy(c);
         drawBaseLinks(c);
-        drawVesselsGalaxy(c, g);
         for (Civ.Starship s : civ.transit) {
             Galaxy.StarSys a = g.systems.get(s.from), b = g.systems.get(s.to);
             float t = (float) (1 - s.eta / Math.max(1, s.total));
@@ -13985,50 +13148,6 @@ final class CivView {
             v.dashPaint.setColor(s.kind == Civ.K_STARSHIP ? 0x66FF8F5A : 0x669AD8FF);
             c.drawLine(v.sX(a), v.sY(a), v.sX(b), v.sY(b), v.dashPaint);
             drawCraft(c, s.kind == Civ.K_STARBASE ? Civ.K_STARSHIP : s.kind, x, y, (float) Math.atan2(v.sY(b) - v.sY(a), v.sX(b) - v.sX(a)), false);
-        }
-    }
-
-    /** galaxy map: your ships' routes and the ships flying them (freighters amber, tankers green, miners steel blue, escorts red; convoys side by side) */
-    void drawVesselsGalaxy(Canvas c, Galaxy g) {
-        if (civ.vessels.isEmpty()) return;
-        float dp = v.dp;
-        Paint p = v.paint;
-        java.util.HashSet<Long> drawn = new java.util.HashSet<>();
-        for (Logistics.Vessel s : civ.vessels) {
-            if (s.to < 0 || s.to == s.sys || s.to >= g.systems.size() || s.sys >= g.systems.size()) continue;
-            Galaxy.StarSys a = g.systems.get(s.sys), b = g.systems.get(s.to);
-            int col = s.kind == Logistics.V_TANKER ? 0xFF7FE0A0 : s.kind == Logistics.V_MINER ? 0xFFB8C8E0 : s.kind == Logistics.V_ESCORT ? 0xFFFF8A80 : 0xFFFFC857;
-            if (drawn.add(((long) Math.min(s.sys, s.to) << 32) | Math.max(s.sys, s.to))) {
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(1.6f * dp);
-                p.setColor((col & 0xFFFFFF) | 0x55000000);
-                c.drawLine(v.sX(a), v.sY(a), v.sX(b), v.sY(b), p);
-                p.setStyle(Paint.Style.FILL);
-            }
-            if (s.state == Logistics.DOCKED) continue;
-            float t = (float) (s.state == Logistics.MINING ? 1 : s.total <= 0 ? 0 : s.state == Logistics.OUT ? 1 - s.eta / s.total : s.eta / s.total);
-            t = Math.max(0, Math.min(1, t));
-            float ax = v.sX(a), ay = v.sY(a), bx = v.sX(b), by = v.sY(b);
-            float x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
-            if (s.convoy != 0) { // a convoy flies as a formation: each ship a little beside the last
-                int k = 0;
-                for (Logistics.Vessel o : civ.vessels) {
-                    if (o == s) break;
-                    if (o.convoy == s.convoy && o.state != Logistics.DOCKED) k++;
-                }
-                float len = (float) Math.max(1, Math.hypot(bx - ax, by - ay)), off = (k % 2 == 0 ? 1 : -1) * ((k + 1) / 2) * 7 * dp;
-                x += -(by - ay) / len * off;
-                y += (bx - ax) / len * off;
-            }
-            float ang = (float) Math.atan2(by - ay, bx - ax) + (s.state == Logistics.BACK ? (float) Math.PI : 0);
-            float r = 4.5f * dp, cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
-            android.graphics.Path path = new android.graphics.Path();
-            path.moveTo(x + cs * r * 1.4f, y + sn * r * 1.4f);
-            path.lineTo(x - cs * r + sn * r * 0.8f, y - sn * r - cs * r * 0.8f);
-            path.lineTo(x - cs * r - sn * r * 0.8f, y - sn * r + cs * r * 0.8f);
-            path.close();
-            p.setColor(col);
-            c.drawPath(path, p);
         }
     }
 
@@ -14105,7 +13224,7 @@ final class CivView {
             info = closedWhy(s);
             col = 0xFFFF8A80;
         } else if (civ.tech[Civ.T_JUMP] && starshipSource(s) >= 0) {
-            info = "Starship: " + Civ.fullCostText(civ.kindCost(Civ.K_STARSHIP), 0, civ.kindMats(Civ.K_STARSHIP)) + " · " + Math.round(Math.max(1, routeFor(starshipSource(s), s.index).length - 1) * civ.starshipDaysPerJump()) + " days";
+            info = "Starship: " + Civ.costText(civ.kindCost(Civ.K_STARSHIP), 0) + " · " + Math.round(Math.max(1, routeFor(starshipSource(s), s.index).length - 1) * civ.starshipDaysPerJump()) + " days";
             col = 0xFFFF8F5A;
         } else {
             info = "Uncolonised";

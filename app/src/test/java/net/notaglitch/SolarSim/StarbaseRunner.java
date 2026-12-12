@@ -4,7 +4,6 @@ public class StarbaseRunner {
     SimView v=p.v; CivView.tradersOn=false; CivView.flaresOn=false; CivView.starEventsOn=false;
     v.cSeed=7919*4; v.cDirty=true; p.tap(519); p.frames(5); p.tap(CivView.C_TUT_SKIP); v.selected=null; p.frames(1);
     CivView c=v.civView; Civ civ=v.civ; Galaxy g=v.galaxy;
-    TestKit.fillMats(civ, v.galaxy); // these builds aren't about recipes
     Civ.Deposits dep=new Civ.Deposits(){ public double[] of(Civ.Colony cc){ return c.deposits(cc.sys,cc.body,cc.ptype);} };
     for (int t: new int[]{Civ.T_AGE1, Civ.T_AGE2, Civ.T_STATION, Civ.T_LAB, Civ.T_SHIPYARD, Civ.T_STARBASE, Civ.T_SURVEY, Civ.T_IMAGING, Civ.T_RELAY}) civ.tech[t]=true;
     for (int i=0;i<Civ.NRES;i++) civ.res[i]+=20000;

@@ -23,7 +23,6 @@ public class DiscordPresenceTest {
         File tmp = Files.createTempDirectory("solarsim-discord-test").toFile();
         tmp.deleteOnExit();
         System.setProperty("solarsim.data.dir", tmp.getAbsolutePath());
-        SimView.discordJoin = true; // as DesktopMain sets it: the host screen shows Discord Join
     }
 
     private static SimView makeView() {

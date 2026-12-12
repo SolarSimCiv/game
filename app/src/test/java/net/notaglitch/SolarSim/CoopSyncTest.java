@@ -48,12 +48,9 @@ public class CoopSyncTest {
     }
 
     void pump(long ms) throws Exception {
-        int minFrames = Math.max(3, (int) Math.min(10, ms / 150));
         long end = System.currentTimeMillis() + ms;
-        int n = 0;
-        while (System.currentTimeMillis() < end || n < minFrames) {
+        while (System.currentTimeMillis() < end) {
             frames(1);
-            n++;
             Thread.sleep(15);
         }
     }
@@ -96,7 +93,6 @@ public class CoopSyncTest {
 
     @Test
     public void play() throws Exception {
-    TestDefaults.reset();
         CivView.flaresOn = false;
         CivView.tradersOn = false;
         va = make();

@@ -8,21 +8,7 @@ public class ScopeRunner { static void run(ScopeTest p) throws Exception {
   for (int i=0;i<civ.tech.length;i++) civ.tech[i]=true;
   for (int i=0;i<Civ.NRES;i++) civ.res[i]=5000;
   Galaxy.StarSys st=v.currentSystem; int sys=st.index; Body home=c.find(civ.homeBody);
-  // moons on three different planets, one planet with two of them (picked from this seed's home system, not hard-coded)
-  Galaxy.Planet pc=null; java.util.ArrayList<Galaxy.Planet> others=new java.util.ArrayList<>();
-  for (int tries=0; ; tries++) {
-    pc=null; others.clear();
-    for (Galaxy.Planet pl: st.planets) if (pl.moons.size()>=2 && !pl.name.equals(civ.homeBody)) { pc=pl; break; }
-    if (pc==null) for (Galaxy.Planet pl: st.planets) if (pl.moons.size()>=2) { pc=pl; break; }
-    for (Galaxy.Planet pl: st.planets) if (pl!=pc && !pl.moons.isEmpty()) others.add(pl);
-    if (pc!=null && others.size()>=2) break;
-    if (tries>=40) throw new AssertionError("no seed gave a home system with moons on three planets");
-    v.openCreate(); v.cSeed=2000+tries*7717; v.cDirty=true; v.createGalaxy(); p.frames(3); try { p.tap(CivView.C_TUT_SKIP); } catch (RuntimeException e) {} v.selected=null;
-    c=v.civView; civ=v.civ; for (int i=0;i<civ.tech.length;i++) civ.tech[i]=true; for (int i=0;i<Civ.NRES;i++) civ.res[i]=5000;
-    st=v.currentSystem; sys=st.index; home=c.find(civ.homeBody);
-  }
-  Body bI=c.find(others.get(0).moons.get(0).name), cI=c.find(pc.moons.get(0).name), cII=c.find(pc.moons.get(1).name), dI=c.find(others.get(1).moons.get(0).name);
-  p.log("SCOPE moons: "+bI.name+", "+cI.name+", "+cII.name+", "+dI.name);
+  Body bI=c.find("Ceiogo b I"), cI=c.find("Ceiogo c I"), cII=c.find("Ceiogo c II"), dI=c.find("Ceiogo d I");
   p.log("SCOPE drop rules: planet="+c.dropBlock(home,Civ.P_SCOPE)+" moon="+c.dropBlock(bI,Civ.P_SCOPE));
   int[] d0=c.distFrom(false); int seen0=0; for (Galaxy.StarSys s: v.galaxy.systems) if (c.canView(s)) seen0++;
   // one base: no array yet
@@ -49,7 +35,7 @@ public class ScopeRunner { static void run(ScopeTest p) throws Exception {
   v.galaxyOpen=false; v.gSel=null; p.frames(2);
   // surface shots
   home=c.find(civ.homeBody); v.follow=false; v.zoom=(v.getWidth()*0.30)/home.r; for (int f=0;f<3;f++){ v.camX=home.x; v.camY=home.y; p.frames(1);} p.shot("98_surface_home");
-  Body m=c.find(pc.name); v.zoom=(v.getWidth()*0.42)/(Math.hypot(cII.x-m.x,cII.y-m.y)*1.3); for (int f=0;f<3;f++){ v.camX=m.x; v.camY=m.y; p.frames(1);} p.shot("99_surface_moons");
+  Body m=c.find("Ceiogo c"); v.zoom=(v.getWidth()*0.42)/(Math.hypot(cII.x-m.x,cII.y-m.y)*1.3); for (int f=0;f<3;f++){ v.camX=m.x; v.camY=m.y; p.frames(1);} p.shot("99_surface_moons");
   v.zoom=(v.getWidth()*0.25)/cII.r; for (int f=0;f<3;f++){ v.camX=cII.x; v.camY=cII.y; p.frames(1);} p.shot("99b_surface_lava");
   v.zoom=(v.getWidth()*0.25)/cI.r; for (int f=0;f<3;f++){ v.camX=cI.x; v.camY=cI.y; p.frames(1);} p.shot("99c_surface_scope");
   // save/load
@@ -57,10 +43,8 @@ public class ScopeRunner { static void run(ScopeTest p) throws Exception {
   p.log("SCOPE reload observatories="+v.civ.observatories()+" focus="+v.civ.scopeFocus);
   p.log("MUSIC in system: "+(v.musicHere()==AmbientMusic.DEFAULT));
   v.screen=4; p.frames(2); p.log("MUSIC options: "+(v.musicHere()==AmbientMusic.DEFAULT)); p.shot("90_options");
-  // sound is three volume sliders now (the on/off toggles are gone)
-  boolean sliders=p.find(SimView.U_O_VOL_MASTER,null)!=null && p.find(SimView.U_O_VOL_MUSIC,null)!=null && p.find(SimView.U_O_VOL_SFX,null)!=null;
-  p.log("OPT volume sliders present="+sliders);
-  if (!sliders) throw new AssertionError("options screen has no volume sliders");
+  p.tap(SimView.U_O_SFX); p.tap(SimView.U_O_MUSIC); p.frames(1); p.log("OPT sfx="+Sfx.enabled+" music="+v.musicOn+" pref="+v.prefs().getInt("opt.music",9));
+  p.tap(SimView.U_O_SFX); p.tap(SimView.U_O_MUSIC);
   v.screen=0; p.frames(1); CivView cv=v.civView;
   p.log("ALERT before="+(v.musicHere()==AmbientMusic.DEFAULT));
   cv.news("GALAXY NEWS · TEST","x"); p.log("ALERT after news="+(v.musicHere()==AmbientMusic.ALERT));

@@ -214,8 +214,6 @@ public class SimView extends View {
     boolean cReveal;
     /** co-op host: false = Invite Only / Ask to Join (default), true = Open join from Discord status */
     boolean coopOpenJoin;
-    /** set by the desktop launcher when Discord can be used (no Discord options on phones) */
-    static boolean discordJoin;
 
     boolean hasLiveCoop() {
         return this.coop != null && (this.coop.host() || this.coop.started) && this.galaxy != null && this.currentSystem != null;
@@ -933,7 +931,7 @@ public class SimView extends View {
                     double dSxToWorld = SimView.this.sxToWorld(scaleGestureDetector.getFocusX());
                     double dSyToWorld = SimView.this.syToWorld(scaleGestureDetector.getFocusY());
                     SimView.this.zoom = SimView.clamp(SimView.this.zoom * ((double) scaleGestureDetector.getScaleFactor()), 0.02d, 300.0d);
-                    SimView.this.camX = dSxToWorld - ((((double) scaleGestureDetector.getFocusX()) - (((double) SimView.this.getWidth()) / 2.0d) - SimView.this.viewShiftX) / SimView.this.zoom);
+                    SimView.this.camX = dSxToWorld - ((((double) scaleGestureDetector.getFocusX()) - (((double) SimView.this.getWidth()) / 2.0d)) / SimView.this.zoom);
                     SimView.this.camY = dSyToWorld - ((((double) scaleGestureDetector.getFocusY()) - (((double) SimView.this.getHeight()) / 2.0d)) / SimView.this.zoom);
                     if (!SimView.this.follow) {
                         SimView.access$1226(SimView.this, ((double) (scaleGestureDetector.getFocusX() - this.fx)) / SimView.this.zoom);
@@ -1006,24 +1004,24 @@ public class SimView extends View {
     void solarSystem() {
         Body body = new Body("Sun", 0.0d, 0.0d, 0.0d, 0.0d, 20000.0d, 0, true);
         this.bodies.add(body);
-        orbiter(body, "Mercury", 75.0d, 0.3d, -6252400, false).type(0);
+        orbiter(body, "Mercury", 70.0d, 0.3d, -6252400, false).type(0);
         orbiter(body, "Venus", 105.0d, 5.0d, -1521800, false).type(6);
-        moon(orbiter(body, "Earth", 150.0d, 6.0d, -13671224, false).type(3), "Moon", 3.6d, 0.07d, -4672340, false).type(0);
+        moon(orbiter(body, "Earth", 150.0d, 6.0d, -13671224, false).type(3), "Moon", 2.1d, 0.07d, -4672340, false).type(0);
         moon(orbiter(body, "Mars", 210.0d, 0.8d, -3647430, false).type(1), "Phobos", 1.3d, 0.002d, -7570324, false).type(0);
         Body bodyType = orbiter(body, "Jupiter", 330.0d, 60.0d, -2514842, false).type(7);
-        moon(bodyType, "Io", 9.0d, 0.01d, -1519520, false).type(5);
-        moon(bodyType, "Europa", 11.5d, 0.008d, -1515312, false).type(4);
-        moon(bodyType, "Ganymede", 14.0d, 0.015d, -6516604, false).type(0);
-        moon(bodyType, "Callisto", 17.0d, 0.012d, -9674664, false).type(0);
+        moon(bodyType, "Io", 4.0d, 0.01d, -1519520, false).type(5);
+        moon(bodyType, "Europa", 6.0d, 0.008d, -1515312, false).type(4);
+        moon(bodyType, "Ganymede", 8.0d, 0.015d, -6516604, false).type(0);
+        moon(bodyType, "Callisto", 11.5d, 0.012d, -9674664, false).type(0);
         Body bodyType2 = orbiter(body, "Saturn", 500.0d, 25.0d, -1848178, false).type(7);
         bodyType2.rings = true;
-        moon(bodyType2, "Rhea", 9.0d, 0.005d, -2565928, false).type(4);
-        moon(bodyType2, "Titan", 14.0d, 0.03d, -2580408, false).type(6);
+        moon(bodyType2, "Rhea", 5.0d, 0.005d, -2565928, false).type(4);
+        moon(bodyType2, "Titan", 9.0d, 0.03d, -2580408, false).type(6);
         Body bodyType3 = orbiter(body, "Uranus", 700.0d, 8.0d, -7348768, false).type(8);
         bodyType3.rings = true;
-        moon(bodyType3, "Titania", 6.0d, 0.003d, -3620680, false).type(4);
-        moon(bodyType3, "Oberon", 9.0d, 0.003d, -5726056, false).type(0);
-        moon(orbiter(body, "Neptune", 900.0d, 10.0d, -12952360, false).type(8), "Triton", 6.5d, 0.006d, -1517344, true).type(4);
+        moon(bodyType3, "Titania", 3.5d, 0.003d, -3620680, false).type(4);
+        moon(bodyType3, "Oberon", 5.0d, 0.003d, -5726056, false).type(0);
+        moon(orbiter(body, "Neptune", 900.0d, 10.0d, -12952360, false).type(8), "Triton", 4.0d, 0.006d, -1517344, true).type(4);
         zeroMomentum();
     }
 
@@ -1102,7 +1100,6 @@ public class SimView extends View {
     Body moon(Body body, String str, double d, double d2, int i, boolean z) {
         Body bodyOrbiter = orbiter(body, str, d, d2, i, z);
         bodyOrbiter.moon = true;
-        bodyOrbiter.updateRadius();
         return bodyOrbiter;
     }
 
@@ -1694,7 +1691,7 @@ public class SimView extends View {
         if (body3.blackHole) {
             dCbrt = 8.0d * body3.r;
         } else {
-            dCbrt = (body3.star ? 2.6d : 1.3d) * body3.r * ((Math.cbrt(body3.m) / body3.r) / (Math.cbrt(body2.m) / body2.physR()));
+            dCbrt = (body3.star ? 2.6d : 1.3d) * body3.r * ((Math.cbrt(body3.m) / body3.r) / (Math.cbrt(body2.m) / body2.r));
         }
         if (d >= dCbrt * dCbrt) {
             return false;
@@ -2187,7 +2184,6 @@ public class SimView extends View {
     }
 
     void addFx(double d, double d2, double d3, int i, float f, boolean z) {
-        if (Double.isNaN(d) || Double.isNaN(d2) || Double.isNaN(d3) || Double.isInfinite(d) || Double.isInfinite(d2)) return;
         Fx fx = new Fx();
         fx.x = d;
         fx.y = d2;
@@ -2535,7 +2531,7 @@ public class SimView extends View {
             if (this.starChoice == 5) {
                 return 0.035d * dCbrt;
             }
-            return Body.STAR_K * (this.newStarMass >= 40000.0d ? 1.33d : 1.0d) * dCbrt;
+            return (this.newStarMass >= 40000.0d ? 1.2d : 0.9d) * dCbrt;
         }
         if (this.mode == 3) {
             return Math.cbrt(this.newMoonMass) * 0.5d;
@@ -2833,21 +2829,15 @@ public class SimView extends View {
         float fClamp;
         double dCbrt = Math.cbrt(body.m);
         if (body.star) {
-            // zoomed out, a star is always the biggest thing in its system: 9-16dp by mass (dead stars 6dp), above any planet's 7dp
-            fClamp = (body.stype != 0 || body.blackHole ? 6.0f : (float) clamp(6.0d + (dCbrt * 0.25d), 9.0d, 16.0d)) * this.dp;
+            fClamp = 3.0f * this.dp;
         } else {
-            fClamp = (body.moon || body.debris) ? ((float) clamp((dCbrt * 2.0d) + 0.8d, G, WIND_A)) * this.dp : ((float) clamp((dCbrt * 1.1d) + 2.2d, 2.6d, 7.0d)) * this.dp; // zoomed out, every planet stays a findable dot
+            fClamp = (body.moon || body.debris) ? ((float) clamp((dCbrt * 2.0d) + 0.8d, G, WIND_A)) * this.dp : ((float) clamp((dCbrt * 1.3d) + 1.2d, 1.5d, 9.0d)) * this.dp;
         }
         return (float) Math.max(body.r * this.zoom, fClamp);
     }
 
-    /** landscape: the world is centred left of the side panel, not on the whole screen */
-    float viewShiftX;
-    /** toasts centre over this width when > 0 (the world area beside a side panel) */
-    float toastW;
-
     float wx(double d) {
-        return (float) (((d - this.camX) * this.zoom) + (((double) getWidth()) / 2.0d) + this.viewShiftX);
+        return (float) (((d - this.camX) * this.zoom) + (((double) getWidth()) / 2.0d));
     }
 
     float wy(double d) {
@@ -2856,7 +2846,7 @@ public class SimView extends View {
 
     /* JADX INFO: Access modifiers changed from: private */
     public double sxToWorld(float f) {
-        return ((((double) f) - (((double) getWidth()) / 2.0d) - this.viewShiftX) / this.zoom) + this.camX;
+        return ((((double) f) - (((double) getWidth()) / 2.0d)) / this.zoom) + this.camX;
     }
 
     /* JADX INFO: Access modifiers changed from: private */
@@ -3096,7 +3086,6 @@ public class SimView extends View {
         if (civActive() && !this.menuOpen) {
             civView.drawUi(canvas);
         } else {
-            if (!civActive()) this.viewShiftX = 0;
             drawUi(canvas);
         }
     }
@@ -3317,40 +3306,7 @@ public class SimView extends View {
             this.text.setColor(vb.impactor == 1 ? 0xCC9FE6FF : 0xCCFFC27A);
             canvas.drawText(vb.name, vx0 + rr + 4 * this.dp, vy0 + 3 * this.dp, this.text);
         }
-        // zoomed out: faint orbit rings for the planets, so the layout reads at a glance
-        if (this.zoom < 3.0d) {
-            Body sun = anchorBody();
-            if (sun != null && sun.star) {
-                float sx = wx(sun.x), sy = wy(sun.y);
-                this.paint.setStyle(Paint.Style.STROKE);
-                this.paint.setStrokeWidth(1.0f * this.dp);
-                int a = (int) (34 * Math.min(1.0d, (3.0d - this.zoom) / 1.5d));
-                this.paint.setColor((a << 24) | 0xFFFFFF);
-                for (Body ob : this.bodies) {
-                    if (!ob.alive || ob.star || ob.moon || ob.debris || ob.craft != 0 || ob.impactor != 0 || ob.ptype == 9) continue;
-                    float rr = (float) (Math.hypot(ob.x - sun.x, ob.y - sun.y) * this.zoom);
-                    if (rr < 6 * this.dp) continue;
-                    canvas.drawCircle(sx, sy, rr, this.paint);
-                }
-                this.paint.setStyle(Paint.Style.FILL);
-                // an asteroid belt reads as a faint band: from its inner to its outer rocks (the middle 80%)
-                beltD.clear();
-                for (Body ob : this.bodies) if (ob.alive && ob.debris && "Asteroid".equals(ob.name)) beltD.add(Math.hypot(ob.x - sun.x, ob.y - sun.y));
-                if (beltD.size() >= 10) {
-                    java.util.Collections.sort(beltD);
-                    float r1 = (float) (beltD.get(beltD.size() / 10) * this.zoom), r2 = (float) (beltD.get(beltD.size() * 9 / 10) * this.zoom);
-                    if (r2 - r1 > 3 * this.dp) {
-                        this.paint.setStyle(Paint.Style.STROKE);
-                        this.paint.setStrokeWidth(r2 - r1);
-                        this.paint.setColor(((int) (a * 0.45f) << 24) | 0xC8A880);
-                        canvas.drawCircle(sx, sy, (r1 + r2) / 2, this.paint);
-                        this.paint.setStyle(Paint.Style.FILL);
-                    }
-                }
-            }
-        }
         // back to front: stars and their glow, then dust and rubble, then planets (biggest first), then moons
-        labelBoxes.clear();
         drawOrder.clear();
         drawOrder.addAll(this.bodies);
         java.util.Collections.sort(drawOrder, DRAW_ORDER);
@@ -3418,7 +3374,7 @@ public class SimView extends View {
                     }
                     this.paint.setStyle(Paint.Style.FILL);
                 }
-                if (this.showLabels && !body3.debris && labelHere(body3, fScreenRadius) && labelRoom(body3.name, fWx2 + fScreenRadius + (4.0f * this.dp), (fWy2 - fScreenRadius) - (2.0f * this.dp), (body3.moon ? 9 : 10) * this.dp)) {
+                if (this.showLabels && !body3.debris && (!body3.moon ? this.zoom <= 0.35d : this.zoom <= 8.0d)) {
                     this.text.setTextAlign(Paint.Align.LEFT);
                     this.text.setTextSize((body3.moon ? 9 : 10) * this.dp);
                     this.text.setColor(-1442840576);
@@ -3430,44 +3386,12 @@ public class SimView extends View {
         }
     }
 
-    final ArrayList<RectF> labelBoxes = new ArrayList<>();
-    final ArrayList<Double> beltD = new ArrayList<>();
-
-    /** first come (stars, then the biggest planets) keeps its name; a later label that would sit on top of it is skipped this frame */
-    boolean labelRoom(String name, float x, float y, float size) {
-        this.text.setTextSize(size);
-        float w = this.text.measureText(name);
-        RectF r = new RectF(x - 2 * this.dp, y - size, x + w + 2 * this.dp, y + 0.3f * size);
-        for (RectF o : labelBoxes) if (RectF.intersects(o, r)) return false;
-        labelBoxes.add(r);
-        return true;
-    }
-
-    /** names only where they help: planets and stars while they are small on screen, moons only once they sit clear of their planet */
-    boolean labelHere(Body b, float screenR) {
-        if (b.craft != 0 || b.impactor != 0) return false;
-        if (screenR > 14 * this.dp) return false; // big enough to see what it is (and its card names it)
-        if (!b.moon) return true;
-        Body host = null;
-        double hd = 1e18;
-        for (Body o : this.bodies) {
-            if (o == b || o.moon || o.star || o.debris || o.craft != 0 || !o.alive || o.m <= b.m) continue;
-            double d = Math.hypot(o.x - b.x, o.y - b.y);
-            if (d < hd) {
-                hd = d;
-                host = o;
-            }
-        }
-        return host == null || hd * this.zoom > 46 * this.dp;
-    }
-
     void drawEffects(Canvas canvas) {
         for (Fx fx : this.effects) {
             float f = fx.age / fx.life;
             float fWx = wx(fx.x);
             float fWy = wy(fx.y);
             float fMax = (float) Math.max(fx.maxR * this.zoom, 8.0f * this.dp);
-            if (Float.isNaN(fWx) || Float.isNaN(fWy) || Float.isNaN(fMax) || Float.isNaN(f) || Float.isInfinite(fWx) || Float.isInfinite(fWy)) continue; // a bad effect never crashes the frame
             int i = (int) (220.0f * (1.0f - f));
             if (fx.flash) {
                 this.paint.setStyle(Paint.Style.FILL);
@@ -4152,10 +4076,7 @@ public class SimView extends View {
         float f11 = z2 ? ((f9 - (14.0f * this.dp)) - fMin2) - (14.0f * this.dp) : f9 - (14.0f * this.dp);
         float f12 = f11 - f10;
         this.bpInfo = Lore.of(body);
-        this.bpRes = Materials.chips(body, 6, seamLeft(body));
-        if (inHomeSystem()) { // the home system's giants were scooped of their helium-3 long ago
-            for (int hi = this.bpRes.size() - 1; hi >= 0; hi--) if ("Helium-3".equals(this.bpRes.get(hi).name)) this.bpRes.remove(hi);
-        }
+        this.bpRes = Materials.chips(body, 6);
         boolean z3 = this.mode != 0;
         if (this.statBody != body || this.frame - this.statFrame > 12 || this.statCache == null) {
             this.statCache = bodyStats(body);
@@ -4526,53 +4447,7 @@ public class SimView extends View {
             arrayList.add(new StringBuilder().append(str3).append((body.moon || body.debris) ? "" : "  ·  " + i4 + (i4 == 1 ? " moon" : " moons")).toString());
         }
         if (!body.blackHole && !body.star) arrayList.add(Materials.classLine(body)); // what mining it gives: the classes that replaced metals and fuel
-        double[] left = body.blackHole || body.star ? null : seamLeft(body);
-        if (left != null) { // what mining has taken out of it
-            String[] nm = {"Structurals", "Volatiles", "Exotics"};
-            StringBuilder sb = new StringBuilder("Mined out: ");
-            for (int k = 0; k < 3; k++) {
-                if (k > 0) sb.append("  ·  ");
-                double gone = 1 - left[k];
-                sb.append(nm[k]).append(' ').append(left[k] < 0 ? "none there" : gone <= 0 ? "none" : left[k] <= 0.01 ? "all" : Materials.fmtShare(gone));
-            }
-            arrayList.add(sb.toString());
-        }
-        if (!body.star && inHomeSystem() && this.civ.inexhaustible(this.civ.homeSys, body.name)) // the tutorial world can't be worked out
-            arrayList.add("Mining: never runs out · mines here stop at level " + Civ.HOME_MINE_CAP);
-        if ((body.ptype == 7 || body.ptype == 8) && !body.star && civActive() && this.civ != null && this.currentSystem != null
-                && this.galaxy != null && this.currentSystem.owner == this.galaxy) { // where fusion builds get their fuel
-            arrayList.add(inHomeSystem() ? "Helium-3: none left worth scooping in your home system"
-                    : "Helium-3: " + (body.ptype == 7 ? "rich" : "thin") + " · a Helium-3 Scoop or Gas Harvester stockpiles it here");
-        }
-        if (body.star && Civ.recipesOn && civActive() && this.civ != null && this.currentSystem != null && this.galaxy != null
-                && this.currentSystem.owner == this.galaxy && !this.civ.colonies.isEmpty()) { // the key materials stored in this system
-            int sys = this.currentSystem.index;
-            double[] here = this.civ.matStock.get(sys);
-            String h = here == null ? "" : Civ.matsText(here);
-            arrayList.add("Stockpile here: " + (h.isEmpty() ? "empty" : h));
-            if (this.civ.supplyNet(sys).size() > 1) {
-                String n = Civ.matsText(this.civ.matsFor(sys));
-                arrayList.add("With the trade network: " + (n.isEmpty() ? "empty" : n));
-            }
-        }
         return (String[]) arrayList.toArray(new String[0]);
-    }
-
-    boolean inHomeSystem() {
-        return civActive() && this.civ != null && this.currentSystem != null && this.galaxy != null
-                && this.currentSystem.owner == this.galaxy && this.currentSystem.index == this.civ.homeSys;
-    }
-
-    /** share of each class (structurals, volatiles, exotics) still in this world (-1: it never had any), or null if your people never mined it */
-    double[] seamLeft(Body body) {
-        if (!civActive() || this.civ == null || this.currentSystem == null || this.galaxy == null || this.currentSystem.owner != this.galaxy) return null;
-        int sys = this.currentSystem.index;
-        if (!this.civ.mined.containsKey(Civ.key(sys, body.name))) return null;
-        double[] rv = civView.reservesOf(sys, body.name, body.ptype);
-        if (rv == null) return null;
-        double[] out = new double[3];
-        for (int k = 0; k < 3; k++) out[k] = rv[k] <= 1e-9 ? -1 : this.civ.leftOf(sys, body.name, rv, k);
-        return out;
     }
 
     /** this system's habitable-zone distance (a galaxy system knows its dwarfs and binaries; sandbox stars use mass) */
@@ -5143,7 +5018,7 @@ public class SimView extends View {
                 this.toastTime.remove(size);
             }
         }
-        float width = this.toastW > 0 ? this.toastW : getWidth();
+        float width = getWidth();
         float f = this.uiHidden ? 60.0f * this.dp : this.topBarH + (10.0f * this.dp);
         this.text.setTextAlign(Paint.Align.CENTER);
         int i = 0;
@@ -5603,7 +5478,6 @@ public class SimView extends View {
             }
             Body moon = orbiter(p, nm, Math.max(md.a, p.r * 2.6d), md.mass, vary(lighten(0xFF9A8E80)), md.dir < 0).type(0);
             moon.moon = true;
-            moon.updateRadius();
             moon.seed = md.seed;
             Materials.inherit(moon, p); // gathered from the planet's own debris
             moon.color = planetColor(0);
@@ -6528,136 +6402,6 @@ public class SimView extends View {
         if (this.coop != null && !this.startingCoop) this.coop.onEnterSystem(starSys.index);
     }
 
-    /**
-     * Where a world's moons go. Hand-made systems give moon distances that predate the believable sizes, so a moon could
-     * start inside a big planet or inside its Roche limit and be torn apart at once. All the world's moons move out together
-     * (keeping their order and spacing) until each is clear of both; if that would put them past what the world can hold
-     * (0.4 Hill radii), or start out there, they are spread back in between the inner limit and that.
-     */
-    /** closest approach to the system's centre of a body on its current orbit about mass M there (its Hill sphere is smallest then) */
-    static double periapsis(Body b, double M) {
-        double r = Math.hypot(b.x, b.y), v2 = b.vx * b.vx + b.vy * b.vy, mu = G * (M + b.m);
-        double inv = 2 / r - v2 / mu;
-        if (inv <= 0) return r;
-        double a = 1 / inv, h = b.x * b.vy - b.y * b.vx, e2 = 1 - h * h / (mu * a);
-        return a * (1 - Math.sqrt(Math.max(0, e2)));
-    }
-
-    /** how close a moon may sit to its world: clear of the surface and, for a heavy moon, of the Roche limit in tidalCheck */
-    static double moonNeed(Body p, Galaxy.Moon mo) {
-        Body t = new Body("t", 0, 0, 0, 0, mo.m, 0, false);
-        t.moon = true; // a moon's own size, as moon() gives it
-        t.type(mo.type);
-        double need = (p.r + t.r) * 1.4;
-        if (mo.m >= 0.05 && p.m >= 30 * mo.m && t.physR() > 0)
-            need = Math.max(need, 1.15 * 1.3 * p.r * ((Math.cbrt(p.m) / p.r) / (Math.cbrt(mo.m) / t.physR())));
-        return need;
-    }
-
-    /** the step outward from one moon to the next: at least 18%, and 4 mutual Hill radii between the pair so they never stir each other up */
-    static double moonStep(Body p, Galaxy.Moon a, Galaxy.Moon b) {
-        double c = 2 * Math.cbrt((a.m + b.m) / (3 * p.m));
-        return c >= 0.9 ? 1e9 : Math.max(1.18, (1 + c) / (1 - c));
-    }
-
-    /**
-     * Where each moon goes (NaN: no room, leave it out). Moons sit clear of the surface and Roche limit, a moon-mass step apart,
-     * and inside 0.4 Hill radii of the planet's closest approach to its star (past that the star pulls them into their world).
-     * When they don't all fit, the smallest ordinary moons are dropped; special (tagged) moons always stay.
-     */
-    static double[] moonDists(Body p, ArrayList<Galaxy.Moon> ms, double hill) {
-        int n = ms.size();
-        double[] ds = new double[n];
-        if (n == 0) return ds;
-        double[] need = new double[n];
-        double f = 1;
-        for (int i = 0; i < n; i++) {
-            need[i] = moonNeed(p, ms.get(i));
-            if (ms.get(i).d > 0) f = Math.max(f, need[i] / ms.get(i).d);
-        }
-        for (int i = 0; i < n; i++) ds[i] = ms.get(i).d * f;
-        if (hill <= 0) return ds; // around a companion star: no cap
-        double lim = hill * 0.4;
-        // innermost first, as written
-        Integer[] order = new Integer[n];
-        for (int i = 0; i < n; i++) order[i] = i;
-        final double[] key = ds.clone();
-        java.util.Arrays.sort(order, new java.util.Comparator<Integer>() {
-            public int compare(Integer x, Integer y) {
-                return Double.compare(key[x], key[y]);
-            }
-        });
-        boolean[] keep = new boolean[n];
-        java.util.Arrays.fill(keep, true);
-        while (true) {
-            // pack the kept moons outward from the innermost, each a step past the last
-            // first from where the innermost was written (a planned home moon stays where it was put), else as tight as allowed
-            double[] pk = new double[n];
-            int kept = 0, last = -1;
-            boolean fits = true;
-            for (int pass = 0; pass < 2; pass++) {
-                double x = 0;
-                int prev = -1;
-                kept = 0;
-                for (int k = 0; k < n; k++) {
-                    int i = order[k];
-                    if (!keep[i]) continue;
-                    x = prev < 0 ? (pass == 0 ? Math.max(need[i], ds[i]) : need[i]) : Math.max(need[i], x * moonStep(p, ms.get(prev), ms.get(i)));
-                    pk[i] = x;
-                    prev = i;
-                    last = i;
-                    kept++;
-                }
-                if (kept == 0 || pk[last] <= lim) break;
-            }
-            if (kept == 0) break;
-            if (pk[last] > lim) fits = false;
-            if (fits) {
-                // the written spacing if it keeps every rule, else the packed one spread evenly out to the limit
-                boolean asWritten = true;
-                int prev = -1;
-                for (int k = 0; k < n; k++) {
-                    int i = order[k];
-                    if (!keep[i]) continue;
-                    if (ds[i] < need[i] || ds[i] > lim || (prev >= 0 && ds[i] < ds[prev] * moonStep(p, ms.get(prev), ms.get(i)))) asWritten = false;
-                    prev = i;
-                }
-                if (!asWritten) {
-                    double to = Math.max(pk[last], hill * 0.34); // several moons: the outermost a little inside the limit, where the star stirs it less
-                    double g = kept > 1 ? Math.pow(to / pk[last], 1.0 / (kept - 1)) : 1;
-                    int j = 0;
-                    for (int k = 0; k < n; k++) {
-                        int i = order[k];
-                        if (!keep[i]) continue;
-                        ds[i] = kept > 1 ? pk[i] * Math.pow(g, j) : Math.max(need[i], Math.min(ds[i], lim)); // a lone moon: back in, never inside its limit
-                        j++;
-                    }
-                }
-                break;
-            }
-            // too many: drop the smallest ordinary moon and try again; if only special moons are left, place them as packed
-            int drop = -1;
-            for (int i = 0; i < n; i++) if (keep[i] && ms.get(i).tag == 0 && (drop < 0 || ms.get(i).m < ms.get(drop).m)) drop = i;
-            if (drop < 0) {
-                for (int i = 0; i < n; i++) if (keep[i]) ds[i] = pk[i];
-                break;
-            }
-            keep[drop] = false;
-        }
-        for (int i = 0; i < n; i++) if (!keep[i]) ds[i] = Double.NaN;
-        return ds;
-    }
-
-    /** a planet of the data as the view builds it, for its size */
-    static Body sizeOf(Galaxy.Planet p) {
-        return new Body("t", 0, 0, 0, 0, p.m, 0, false).type(p.type);
-    }
-
-    /** the radius such a world gets in the scene */
-    static double sizeOf(int type, double m) {
-        return new Body("t", 0, 0, 0, 0, m, 0, false).type(type).r;
-    }
-
     Body populateSystem(Galaxy.StarSys starSys) {
         Random random = new Random(starSys.seed ^ 2685821657736338717L);
         double d = starSys.totalMass();
@@ -6704,11 +6448,8 @@ public class SimView extends View {
             bodyType.rings = planet2.rings;
             bodyType.seed = Body.worldSeed(starSys.seed, planet2.name);
             Body body6 = planet2.type == 10 ? bodyType : body5;
-            double[] md = moonDists(bodyType, planet2.moons, planet2.host >= 0 ? 0 : periapsis(bodyType, d) * Math.cbrt(planet2.m / (3 * d)));
-            for (int mi = 0; mi < planet2.moons.size(); mi++) {
-                Galaxy.Moon moon = planet2.moons.get(mi);
-                if (Double.isNaN(md[mi])) continue; // no room (Galaxy.fitMoons drops these from the data first)
-                moon(bodyType, moon.name, md[mi], moon.m, moon.color, false).type(moon.type).seed = Body.worldSeed(starSys.seed, moon.name);
+            for (Galaxy.Moon moon : planet2.moons) {
+                moon(bodyType, moon.name, moon.d, moon.m, moon.color, false).type(moon.type).seed = Body.worldSeed(starSys.seed, moon.name);
             }
             body5 = body6;
         }
@@ -6747,17 +6488,6 @@ public class SimView extends View {
         }
     }
 
-    /** the civilisation's own homeworld, in its home system */
-    boolean isHomeWorld(Body p) {
-        return this.civ != null && this.currentSystem != null && this.currentSystem.index == this.civ.homeSys && p.name.equals(this.civ.homeBody);
-    }
-
-    /** whether a moon circles this world (within its Hill radius h) */
-    boolean hasMoon(Body p, double h) {
-        for (Body o : this.bodies) if (o != p && o.moon && Math.hypot(o.x - p.x, o.y - p.y) < h) return true;
-        return false;
-    }
-
     /** space objects of notable systems: belts, dust disks, comet storms, moonlet rings, trojans, panel swarms, rogues */
     void notableExtras(Galaxy.StarSys st, Random r) {
         double M = st.totalMass();
@@ -6771,42 +6501,20 @@ public class SimView extends View {
                         double a1 = Double.parseDouble(a[1]), a2 = Double.parseDouble(a[2]);
                         int n = Integer.parseInt(a[3]);
                         // keep the rubble out of each planet's feeding zone (about 3.5 Hill radii either side of its orbit):
-                        // rocks there are swept up or flung out within a few orbits, so a real belt never survives there.
-                        // A rocky world with moons gets a wider, strict margin (BELT_CLEAR Hill radii): a rock flung inward
-                        // from the belt's edge would knock its moons off. The belt keeps only the stretches outside those.
-                        ArrayList<double[]> zones = new ArrayList<>(), clear = new ArrayList<>(), whole = new ArrayList<>();
-                        clear.add(new double[]{a1, a2});
-                        whole.add(new double[]{a1, a2});
+                        // rocks there are swept up or flung out within a few orbits, so a real belt never survives there
+                        ArrayList<double[]> zones = new ArrayList<>();
                         for (Body p : this.bodies) {
                             if (p.star || p.debris || p.moon || p.m < 0.3) continue;
                             double pa = Math.hypot(p.x, p.y), h = pa * Math.cbrt(p.m / (3 * M));
                             zones.add(new double[]{pa - 3.5 * h, pa + 3.5 * h});
-                            // the civ's homeworld counts as one with moons: it gets them only after the scene loads
-                            if (isHomeWorld(p) || (p.ptype != 7 && p.ptype != 8 && p.m < 15 && hasMoon(p, h))) clear = Galaxy.cut(clear, pa - Galaxy.BELT_CLEAR * h, pa + Galaxy.BELT_CLEAR * h);
                         }
-                        double len = 0;
-                        for (double[] z : clear) len += z[1] - z[0];
-                        boolean homeIn = false; // never let rocks back next to a homeworld: they knock its moons off
-                        for (Body p : this.bodies) if (isHomeWorld(p)) {
-                            double pa = Math.hypot(p.x, p.y), h = pa * Math.cbrt(p.m / (3 * M));
-                            if (pa + Galaxy.BELT_CLEAR * h > a1 && pa - Galaxy.BELT_CLEAR * h < a2) homeIn = true;
-                        }
-                        if (!homeIn && len < 0.25 * (a2 - a1)) { // a hand-made belt hugging a moon's world: keep the belt, soft rule only
-                            clear = whole;
-                            len = a2 - a1;
-                        }
-                        if (len <= 0) break;
                         for (int i = 0; i < n; i++) {
-                            double d = a1;
+                            double d = a1 + (a2 - a1) * r.nextDouble();
                             for (int tries = 0; tries < 24; tries++) {
-                                double pick = r.nextDouble() * len;
-                                for (double[] z : clear) {
-                                    if (pick <= z[1] - z[0]) { d = z[0] + pick; break; }
-                                    pick -= z[1] - z[0];
-                                }
-                                boolean ok = true;
-                                for (double[] z : zones) if (d > z[0] && d < z[1]) ok = false;
-                                if (ok) break;
+                                boolean clear = true;
+                                for (double[] z : zones) if (d > z[0] && d < z[1]) clear = false;
+                                if (clear) break;
+                                d = a1 + (a2 - a1) * r.nextDouble();
                             }
                             double an = r.nextDouble() * Math.PI * 2, v = Math.sqrt(G * M / d) * (0.985 + r.nextDouble() * 0.03);
                             int t = dust ? 5 : (r.nextInt(4) == 0 ? 4 : 0);
@@ -6889,7 +6597,7 @@ public class SimView extends View {
                             }
                         } else {
                             boolean swarm = a[0].equals("swarm");
-                            double pr = p.r > 0 ? p.r : 0.5 * Math.cbrt(p.m);
+                            double pr = 0.5 * Math.cbrt(p.m);
                             for (int i = 0; i < n; i++) {
                                 double d = swarm ? pr * (3.0 + (i % 2) * 0.4) : pr * (1.7 + r.nextDouble() * 0.9), an = r.nextDouble() * Math.PI * 2, v = Math.sqrt(G * p.m / d);
                                 Body b = new Body(swarm ? "Orbital panel" : "Moonlet", p.x + Math.cos(an) * d, p.y + Math.sin(an) * d, p.vx - Math.sin(an) * v, p.vy + Math.cos(an) * v,
@@ -7549,7 +7257,7 @@ public class SimView extends View {
         } else if (starSys.kind == 8) {
             str = "Supermassive black hole  ·  " + starSys.sStars.size() + " stars in orbit";
         } else {
-            str = (starSys.special >= 0 ? "★ " + Galaxy.SPECIAL_NAMES[starSys.special] + "  ·  " : "") + Galaxy.kindLabel(starSys) + "  ·  " + starSys.planets.size() + " planets  ·  " + starSys.moonCount() + " moons" + (Galaxy.beltRich(starSys) > 0 ? "  ·  asteroid belt" : "") + (starSys.visited ? "  ·  visited" : "");
+            str = (starSys.special >= 0 ? "★ " + Galaxy.SPECIAL_NAMES[starSys.special] + "  ·  " : "") + Galaxy.kindLabel(starSys) + "  ·  " + starSys.planets.size() + " planets  ·  " + starSys.moonCount() + " moons" + (starSys.visited ? "  ·  visited" : "");
         }
         if (starSys.x != starSys.hx || starSys.y != starSys.hy) {
             str = str + "  ·  drifting";
@@ -8875,12 +8583,9 @@ public class SimView extends View {
             lb.sub = ls != null ? ls.name + " · " + ls.currentName : "No civilisation saved yet";
             lb.off = ls == null;
             float h2 = h1 + f3 + f5;
-            float h3 = h2;
-            if (discordJoin) {
-                Btn pb = btn(U_T_HOST_PRIVACY, 11, 2, this.coopOpenJoin ? "Discord Join: Open" : "Discord Join: Invite Only", false, f, h2, f + f4, h2 + f3);
-                pb.sub = this.coopOpenJoin ? "Friends on Discord can join straight from your status" : "Ask to Join only · players must request or be invited";
-                h3 = h2 + f3 + f5;
-            }
+            Btn pb = btn(U_T_HOST_PRIVACY, 11, 2, this.coopOpenJoin ? "Discord Join: Open" : "Discord Join: Invite Only", false, f, h2, f + f4, h2 + f3);
+            pb.sub = this.coopOpenJoin ? "Friends on Discord can join straight from your status" : "Ask to Join only · players must request or be invited";
+            float h3 = h2 + f3 + f5;
             btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, h3, f + f4, h3 + f3);
             return;
         }
@@ -8961,7 +8666,7 @@ public class SimView extends View {
         float f6 = this.dp * 56.0f;
         float f7 = 6.0f * this.dp;
         boolean z2 = width > height * 1.15f;
-        int rows = this.createCreative ? 7 : (this.hostNext && discordJoin ? 10 : 9); // civilisations get SPECIES and MAP rows (+ DISCORD JOIN when hosting)
+        int rows = this.createCreative ? 7 : (this.hostNext ? 10 : 9); // civilisations get SPECIES and MAP rows (+ DISCORD JOIN when hosting)
         float fMax2 = Math.max(this.dp * 38.0f, Math.min(this.dp * 54.0f, ((((f5 - f4) - f6) - (2.0f * f7)) - (z2 ? 0.0f : (120.0f * this.dp) + (2.0f * f7))) / rows));
         float f8 = (z2 || (((rows * fMax2) + f6) + (4.0f * f7)) + (110.0f * this.dp) <= f5 - f4) ? f6 : 50.0f * this.dp;
         float f9 = (rows * fMax2) + f7 + f8;
@@ -9026,7 +8731,7 @@ public class SimView extends View {
             btn(0, 14, 0, "MAP", false, f, f14, f + fMin2, f14 + fMax2).sub = this.cReveal ? "all known" : "fog of war";
             selector(U_C_MAP_PREV, U_C_MAP_NEXT, this.cReveal ? "Reveal whole map" : "Explore", null, f12, f14, f2, f14 + fMax2);
             f14 += fMax2;
-            if (this.hostNext && discordJoin) {
+            if (this.hostNext) {
                 btn(0, 14, 0, "DISCORD JOIN", false, f, f14, f + fMin2, f14 + fMax2).sub = this.coopOpenJoin ? "open to friends" : "ask to join";
                 selector(U_C_PRIV_PREV, U_C_PRIV_NEXT, this.coopOpenJoin ? "Open" : "Invite Only", null, f12, f14, f2, f14 + fMax2);
                 f14 += fMax2;

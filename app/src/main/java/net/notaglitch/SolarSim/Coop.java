@@ -74,10 +74,7 @@ final class Coop {
 
     /** Scales step sizes by real wall-clock dt relative to 60 Hz so focus-loss FPS drops don't slow or rubber-band. */
     double frameScale() {
-        return frameScaleAt(System.nanoTime());
-    }
-
-    double frameScaleAt(long nowNs) {
+        long nowNs = System.nanoTime();
         if (lastAdvNs == 0) {
             lastAdvNs = nowNs;
             smoothFrameScale = 1.0;
@@ -478,12 +475,11 @@ final class Coop {
         // a joiner's burn/refuel/steer on a craft this phone flies: take the joiner's new path instead of keeping ours
         HashSet<String> steer = new HashSet<>(d.touched);
         for (String line : d.sets) {
-            if (line.startsWith("mdelta\t")) continue;
             String k = keyOf(line);
             String mine = map.get(k);
             if (k.startsWith("craft\t") && mine != null && (steered(mine, line) || dvChanged(mine, line))) steer.add(k.substring(6));
         }
-        for (String line : d.sets) if (!addMats(map, line)) map.put(keyOf(line), line);
+        for (String line : d.sets) map.put(keyOf(line), line);
         Civ tmp = Civ.load(join(map));
         if (tmp == null) return;
         absorb(v.civ, tmp, mySys(), true, new HashSet<String>(), steer);
@@ -679,7 +675,6 @@ final class Coop {
         for (Diff d : pending) {
             for (String k : d.dels) s.remove(k);
             for (String line : d.sets) {
-                if (addMats(s, line)) continue;
                 String k = keyOf(line);
                 s.put(k, line);
                 if (k.startsWith("craft\t")) protect.add(k.substring(6));
@@ -730,7 +725,6 @@ final class Coop {
             if (cname != null && !fly && craftSys(e.getValue()) == my && !localCraftDeleted.contains(cname)) continue;
             d.dels.add(k);
         }
-        mstockDeltas(local, base, d);
         d.ctr = v.civ.craftCounter;
         if (!d.empty()) {
             d.seq = ++seq;
@@ -747,51 +741,7 @@ final class Coop {
     // =========================================================== merging
 
     static boolean skip(String k) {
-        return k.equals("home") || k.equals("res") || k.equals("scope") || k.equals(Civ.SAVE_TAG) || k.startsWith("mstock\t");
-    }
-
-    /** a stockpile is shared and spent from both ends, so like credits it travels as a change, not a value */
-    static void mstockDeltas(LinkedHashMap<String, String> local, LinkedHashMap<String, String> base, Diff d) {
-        HashSet<String> keys = new HashSet<>();
-        for (String k : local.keySet()) if (k.startsWith("mstock\t")) keys.add(k);
-        for (String k : base.keySet()) if (k.startsWith("mstock\t")) keys.add(k);
-        for (String k : keys) {
-            double[] a = matsOf(local.get(k)), b = matsOf(base.get(k));
-            StringBuilder sb = new StringBuilder("mdelta\t").append(k.substring(7));
-            boolean any = false;
-            for (int i = 0; i < a.length; i++) {
-                double dd = a[i] - b[i];
-                if (Math.abs(dd) > 1e-9) any = true;
-                sb.append('\t').append(dd);
-            }
-            if (any) d.sets.add(sb.toString());
-        }
-    }
-
-    static double[] matsOf(String line) {
-        double[] m = new double[Materials.NKEY];
-        if (line == null) return m;
-        String[] f = line.split("\t", -1);
-        for (int i = 0; i < m.length && i + 2 < f.length; i++) {
-            try {
-                m[i] = Double.parseDouble(f[i + 2]);
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        return m;
-    }
-
-    /** puts a {@code mdelta} line into a save map; false for any other line */
-    static boolean addMats(LinkedHashMap<String, String> map, String line) {
-        if (!line.startsWith("mdelta\t")) return false;
-        String[] f = line.split("\t", -1);
-        String k = "mstock\t" + f[1];
-        double[] m = matsOf(map.get(k));
-        for (int i = 0; i < m.length && i + 2 < f.length; i++) m[i] = Math.max(0, m[i] + Double.parseDouble(f[i + 2]));
-        StringBuilder sb = new StringBuilder(k);
-        for (double x : m) sb.append('\t').append(x);
-        map.put(k, sb.toString());
-        return true;
+        return k.equals("home") || k.equals("res") || k.equals("scope") || k.equals(Civ.SAVE_TAG);
     }
 
     /** a save line's identity: one per colony, craft, ship, world operation... */
@@ -820,20 +770,10 @@ final class Coop {
                 return "rcol\t" + f[2] + "\t" + f[3];
             case "hzrig":
                 return "hzrig\t" + f[1];
-            case "dock":
-                return "dock\t" + f[1] + "\t" + f[2];
-            case "vessel":
-                return "vessel\t" + f[1];
             case "rwar":
                 return "rwar\t" + f[1];
             case "anom":
                 return "anom\t" + f[1];
-            case "mined": // one per world your people have dug into
-                return "mined\t" + f[1];
-            case "mstock": // one per system's stockpile
-                return "mstock\t" + f[1];
-            case "mdelta":
-                return line;
             case "gate": // one per gate you hold
                 return "gate\t" + f[1];
             case "rblock":
@@ -1148,21 +1088,12 @@ final class Coop {
         dst.transit.addAll(src.transit);
         dst.freight.clear();
         dst.freight.addAll(src.freight);
-        dst.docks.clear();
-        dst.docks.addAll(src.docks);
-        dst.vessels.clear();
-        dst.vessels.addAll(src.vessels);
-        dst.vesselSeq = src.vesselSeq;
         dst.ops.clear();
         dst.ops.addAll(src.ops);
         dst.mods.clear();
         dst.mods.addAll(src.mods);
         dst.surveyed.clear();
         dst.surveyed.addAll(src.surveyed);
-        dst.matStock.clear(); // the host's economy fills the stockpiles; spends come over as changes
-        for (Map.Entry<Integer, double[]> e : src.matStock.entrySet()) dst.matStock.put(e.getKey(), e.getValue().clone());
-        dst.mined.clear(); // the host's economy does the digging
-        for (Map.Entry<String, double[]> e : src.mined.entrySet()) dst.mined.put(e.getKey(), e.getValue().clone());
         dst.fog = src.fog;
         dst.seen.addAll(src.seen); // one player's scouting charts the map for everyone
         dst.studyDays.clear();

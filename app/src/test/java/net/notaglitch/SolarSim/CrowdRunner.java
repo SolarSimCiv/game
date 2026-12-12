@@ -5,7 +5,6 @@ public class CrowdRunner {
     SimView v=p.v; CivView.tradersOn=false; CivView.flaresOn=false; CivView.starEventsOn=false;
     v.cSeed=7919*4; v.cDirty=true; p.tap(519); p.frames(5); p.tap(CivView.C_TUT_SKIP); v.selected=null; p.frames(1);
     CivView c=v.civView; Civ civ=v.civ; Galaxy g=v.galaxy;
-    TestKit.fillMats(civ, v.galaxy); // these builds aren't about recipes
     Civ.Deposits dep=new Civ.Deposits(){ public double[] of(Civ.Colony cc){ return c.deposits(cc.sys,cc.body,cc.ptype);} };
     civ.tick(1, dep);
     Civ.Colony hc=civ.colony(civ.homeSys, civ.homeBody);

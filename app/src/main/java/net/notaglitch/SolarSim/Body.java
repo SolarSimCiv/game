@@ -118,11 +118,6 @@ public class Body {
         return this;
     }
 
-    /** the size that sets how dense the body is: a moon is drawn larger than its matter (MOON_K), but tides see the matter */
-    public double physR() {
-        return this.moon && !this.debris && !this.star ? typeK(this.ptype, this.k) * Math.cbrt(this.m) : this.r;
-    }
-
     public void updateRadius() {
         if (!this.star && this.m >= 4000.0d) {
             this.star = true;
@@ -147,7 +142,7 @@ public class Body {
                 if (this.stype != 1) {
                     if (this.stype != 2) {
                         this.color = starColor(this.m);
-                        this.r = STAR_K * (this.m >= 40000.0d ? 1.33d : 1.0d) * Math.cbrt(this.m);
+                        this.r = (this.m >= 40000.0d ? 1.2d : 0.9d) * Math.cbrt(this.m);
                         return;
                     } else {
                         this.color = this.magnetar ? 0xFFC69CFF : -6231809;
@@ -163,25 +158,7 @@ public class Body {
             this.r = 0.12d * Math.cbrt(this.m);
             return;
         }
-        this.r = (this.moon && !this.debris ? Math.max(this.k, MOON_K) : typeK(this.ptype, this.k)) * Math.cbrt(this.m);
-    }
-
-    /** believable scale: a star is about 40 rocky worlds across, a gas giant about 6-8, an ice giant about 3-4 */
-    static final double STAR_K = 1.5d;
-    static final double GAS_K = 1.5d;
-    static final double ICE_K = 1.2d;
-    /** moons are light, icy or rubble: a quarter to two fifths of a rocky world across */
-    static final double MOON_K = 1.1d;
-
-    /** radius factor for a planet type; custom k (debris, dust, asteroids) is kept for the other types */
-    static double typeK(int ptype, double k) {
-        if (ptype == 7) {
-            return Math.max(k, GAS_K);
-        }
-        if (ptype == 8) {
-            return Math.max(k, ICE_K);
-        }
-        return k;
+        this.r = this.k * Math.cbrt(this.m);
     }
 
     public void accreted() {

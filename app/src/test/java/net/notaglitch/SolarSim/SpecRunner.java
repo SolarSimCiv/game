@@ -4,10 +4,6 @@ public class SpecRunner { static void run(SpecTest p) throws Exception {
   v.cSeed=7919*4; v.cDirty=true; p.tap(519);
   p.frames(5); p.tap(CivView.C_TUT_SKIP);
   CivView c = v.civView; Civ civ=v.civ;
-  // every unique kind this test visits, even ones this galaxy didn't roll (the Waltz is now one of six black-hole variants)
-  for (int sp=0; sp<=Galaxy.S_SOL; sp++) { boolean has=false; for (Galaxy.StarSys s: v.galaxy.systems) if (s.special==sp) has=true;
-    if (has) continue;
-    for (Galaxy.StarSys s: v.galaxy.systems) if (s.special<0 && s.index!=civ.homeSys && s.index!=0 && s.kind!=Galaxy.K_SMBH && !s.habitable) { Galaxy.buildSpecial(s, sp); p.log("SPEC built missing "+sp+" at "+s.name); break; } }
   int ns=0; for (Galaxy.StarSys st: v.galaxy.systems) if (st.special>=0) ns++;
   p.log("SPEC galaxy systems="+v.galaxy.systems.size()+" special="+ns+" homeSpecial="+v.galaxy.systems.get(civ.homeSys).special);
   // galaxy map with sparkles

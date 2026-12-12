@@ -782,11 +782,6 @@ final class Notables {
     }
 
     /** builds a system from a spec string (see SYSTEMS for the language) */
-    /** a special moon's mass: a captured twin is a quarter of its world (up to 1.5), any other 0.03 */
-    static double twinMass(String uMoon, double m) {
-        return uMoon.startsWith("TWIN/") ? Math.min(m * 0.25, 1.5) : 0.03;
-    }
-
     static void buildSpec(Galaxy.StarSys st, String spec, Random r) {
         String[] tok = spec.trim().split("\\s+");
         st.planets.clear();
@@ -857,24 +852,9 @@ final class Notables {
                 Galaxy.Planet cs = st.sStars.get(host);
                 double hill = cs.a * Math.cbrt(cs.m / (3 * M));
                 dist = Math.min(f, hill * 0.3);
-                dist = Math.max(dist, Galaxy.genStarRadius(2, cs.m) * 3.2 + 8);
+                dist = Math.max(dist, Galaxy.starRadius(2, cs.m) * 3.2 + 8);
             } else {
                 dist = Math.max(f * hz, inner);
-                // never inside the star's tidal limit (SimView.tidalCheck), or the world is torn apart the moment the scene starts
-                if (m >= 0.05 && M >= 30 * m) dist = Math.max(dist, 1.15 * 2.6 * Math.cbrt(M) * SimView.sizeOf(type, m) / Math.cbrt(m));
-                // a world written with moons moves out (up to 3 times) until they fit inside 0.4 of its Hill sphere, rather than lose them
-                int nm = moons + (uMoon != null ? 1 : 0);
-                if (nm > 0) {
-                    double room = 1.5 * SimView.sizeOf(type, m) * Math.pow(1.35, nm - 1), cap = dist * 3;
-                    if (uMoon != null) { // a special moon's own size counts (a captured twin is nearly a world)
-                        Galaxy.Moon tm = new Galaxy.Moon();
-                        tm.type = Integer.parseInt(uMoon.split("/")[1]);
-                        tm.m = twinMass(uMoon, m);
-                        Body pb = new Body("t", 0, 0, 0, 0, m, 0, false).type(type);
-                        room = Math.max(room, SimView.moonNeed(pb, tm) * 1.1 * Math.pow(1.35, nm - 1));
-                    }
-                    while (0.4 * dist * Math.cbrt(m / (3 * M)) < room && dist < cap) dist *= 1.04;
-                }
             }
             // keep neighbours apart: at least 9 mutual Hill radii and 25% further out
             if (prevA[slot] > 0) {
@@ -918,7 +898,7 @@ final class Notables {
                     String[] q = uMoon.split("/");
                     int u = uniqueIndex(q[0]);
                     mo.type = Integer.parseInt(q[1]);
-                    mo.m = twinMass(uMoon, m);
+                    mo.m = q[0].equals("TWIN") ? Math.min(m * 0.35, 1.5) : 0.03;
                     mo.tag = Galaxy.TG_UNIQUE0 + u;
                     mo.color = UNIQUE[u][4].isEmpty() ? Body.planetColor(mo.type, r) : (int) Long.parseLong(UNIQUE[u][4], 16);
                     if (q[0].equals("TWIN")) mo.d = d = Math.min(Math.max(d, pr * 4.0), Math.max(d, hill * 0.28)); // a heavy twin stays deep in the Hill sphere
@@ -976,7 +956,6 @@ final class Notables {
             }
         }
         st.extras = ex.length() > 0 ? ex.toString() : null;
-        if (st.extras == null || !st.extras.contains("belt/")) Galaxy.addBelt(st); // its own worlds can still hold an ordinary belt
     }
 
     private static double sumComp(Galaxy.StarSys st) {
