@@ -282,12 +282,22 @@ androidComponents {
 
 
 androidComponents {
-    onVariants(selector().withBuildType("combined")) { variant ->
+    onVariants(selector().all()) { variant ->
+        // The same exact version/suffix naming is used by individual builds.
+        val suffix = when (variant.buildType) {
+            "standaloneRelease", "combined" -> "-OVR"
+            "standaloneDebug" -> "-OVR-debug"
+            "androidXrRelease" -> "-OVR-gplay"
+            "androidXrDebug" -> "-OVR-gplay-debug"
+            "questRelease" -> "-OVR-meta"
+            "questDebug" -> "-OVR-meta-debug"
+            else -> return@onVariants
+        }
         variant.outputs.forEach { output ->
             // Same output-naming technique used by AchievementTracker.
             val version = output.versionName.get().substringBefore("-")
             val code = output.versionCode.get()
-            output.outputFileName.set("SolarSimCiv-v$version-$code-OVR.apk")
+            output.outputFileName.set("SolarSimCiv-v$version-$code$suffix.apk")
         }
     }
 }

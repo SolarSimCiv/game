@@ -11,9 +11,9 @@
       "type": "SINGLE",
       "filters": [],
       "attributes": [],
-      "versionCode": 261212090,
+      "versionCode": 261212100,
       "versionName": "8.7.1",
-      "outputFile": "app-combined.apk"
+      "outputFile": "SolarSimCiv-v8.7.1-261212100-OVR.apk"
     }
   ],
   "elementType": "File",

@@ -11,7 +11,7 @@
       "type": "SINGLE",
       "filters": [],
       "attributes": [],
-      "versionCode": 261212090,
+      "versionCode": 261212101,
       "versionName": "8.7.1-androidxr",
       "outputFile": "app-androidXrDebug.apk"
     }
