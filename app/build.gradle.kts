@@ -400,7 +400,7 @@ afterEvaluate {
     }
 }
 
- 
+
 // Keep APK and AAB outputs independent: the wizard's APK selection assembles,
 // while its AAB selection bundles. Both use the same variant suffix names.
 val solarSimBundleFileProviders = mutableMapOf<String, org.gradle.api.provider.Provider<org.gradle.api.file.RegularFile>>()
@@ -441,6 +441,16 @@ androidComponents {
                     check(directory.isDirectory || directory.mkdirs()) { "Cannot create $directory" }
                     val target = directory.resolve(desired)
                     if (source.canonicalFile != target.canonicalFile) source.copyTo(target, overwrite = true)
+                    // Individual builds expose one current versioned AAB per variant.
+                    // Never remove the original file that AGP/Android Studio tracks.
+                    directory.listFiles()?.filter { candidate ->
+                        candidate.isFile && candidate.extension == "aab" &&
+                            candidate.name.startsWith("SolarSimCiv-v") &&
+                            candidate.name != desired &&
+                            candidate.canonicalFile != source.canonicalFile
+                    }?.forEach { stale ->
+                        check(stale.delete()) { "Cannot remove stale AAB: $stale" }
+                    }
                 }
                 logger.lifecycle("[AAB] ${variant.name} -> $desired")
             }
