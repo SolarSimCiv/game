@@ -285,7 +285,7 @@ tasks.matching { it.name == "assembleCombined" }.configureEach {
     dependsOn(":app:assembleStandaloneRelease", ":app:assembleQuestRelease", ":app:assembleAndroidXrRelease")
 }
 
- 
+
 // Collect every distribution's release and debug APK into one folder.
 // Combined is a real Android Studio variant; this task runs after its assembly.
 val combinedDistributions = listOf(
