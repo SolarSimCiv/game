@@ -63,6 +63,8 @@ final class Supply {
         double made;
         /** what's happening with it (not saved: worked out each day) */
         String status;
+        /** C6: kept by construction sites (Sites.order sets its target each day) */
+        boolean site;
 
         String id() {
             return sys + ":" + key + ":" + prio + ":" + src;
@@ -617,7 +619,7 @@ final class Supply {
     static void save(Civ civ, StringBuilder sb) {
         for (Req r : civ.reqs)
             sb.append("req\t").append(r.id()).append('\t').append(r.sys).append('\t').append(r.key).append('\t').append(r.prio).append('\t').append(r.src)
-                    .append('\t').append(r.amount).append('\t').append(r.made).append('\t').append(r.target).append('\n');
+                    .append('\t').append(r.amount).append('\t').append(r.made).append('\t').append(r.target).append('\t').append(r.site ? 1 : 0).append('\n');
         for (Load l : civ.loads)
             sb.append("load\t").append(l.id).append('\t').append(l.from).append('\t').append(l.to).append('\t').append(l.key).append('\t').append(l.jumps)
                     .append('\t').append(l.amount).append('\t').append(l.eta).append('\t').append(l.total).append('\t').append(l.req).append('\t').append(l.rushed ? 1 : 0)
@@ -644,6 +646,7 @@ final class Supply {
                 r.amount = Double.parseDouble(f[6]);
                 r.made = Double.parseDouble(f[7]);
                 if (f.length > 8) r.target = Double.parseDouble(f[8]);
+                r.site = f.length > 9 && f[9].equals("1");
                 c.reqs.add(r);
                 return true;
             }

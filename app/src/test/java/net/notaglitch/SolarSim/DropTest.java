@@ -332,5 +332,21 @@ public class DropTest {
             Supply.day(civ, v.galaxy, 1);
         }
         assertTrue("delivered", civ.affordMats(nb.index, need));
+        // C6: a Ring Habitat is built at a construction site here: it can't launch until the site is finished; the
+        // site orders its recipe and shows a bar per material; cancelling it refunds what was delivered
+        assertTrue(c.siteBlock(nb.index, Civ.K_RING).contains("construction site"));
+        Sites.start(civ, v.galaxy, nb.index, Civ.K_RING);
+        Sites.day(civ, v.galaxy, 1);
+        Sites.Site site = Sites.at(civ, nb.index, Civ.K_RING);
+        assertNotNull(site);
+        assertTrue(c.siteBlock(nb.index, Civ.K_RING).startsWith("Ring Habitat"));
+        c.scroll = 0;
+        for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
+        assertNotNull("cancel button", find(CivView.C_SITECANCEL));
+        shot("c_supply_site");
+        site.got = site.need.clone();
+        assertNull("a finished site lets it launch", c.siteBlock(nb.index, Civ.K_RING));
+        c.onUi(CivView.C_SITECANCEL);
+        assertNull(Sites.at(civ, nb.index, Civ.K_RING));
     }
 }

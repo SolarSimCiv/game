@@ -6096,13 +6096,22 @@ final class CivView {
             return null;
         }
         int here = v.currentSystem.index;
+        Sites.Site built = null;
         double[] mats = civ.kindMats(kind);
-        if (!civ.affordMats(here, mats)) {
+        if (Sites.isSiteKind(kind)) { // C6: built at a construction site first, then launched for credits and fuel
+            String sb = siteBlock(here, kind);
+            if (sb != null) {
+                v.toast(sb);
+                return null;
+            }
+            built = Sites.ready(civ, here, kind);
+        } else if (!civ.affordMats(here, mats)) {
             v.toast(civ.needMats(here, mats));
             return null;
         }
         civ.pay(cost, fuel);
-        civ.payMats(here, mats);
+        if (built != null) Sites.use(civ, built);
+        else civ.payMats(here, mats);
         Civ.CraftRec k = new Civ.CraftRec();
         k.sys = v.currentSystem.index;
         k.kind = kind;
@@ -6119,6 +6128,35 @@ final class CivView {
         Sfx.play(Sfx.LAUNCH);
         if (v.coop != null) v.coop.craftChanged(k.name, false);
         return k;
+    }
+
+    /** C6: why a big build can't launch from this system yet (no finished site), or null */
+    String siteBlock(int sys, int kind) {
+        if (Strand.stranded(civ, sys)) return "Stranded: out of fuel · nothing launches or is built here until water arrives";
+        if (Sites.ready(civ, sys, kind) != null) return null;
+        Sites.Site st = Sites.at(civ, sys, kind);
+        if (st == null) return Civ.KIND_NAMES[kind] + "s are built at a construction site first · tap Build site";
+        return Sites.status(civ, st);
+    }
+
+    /** the launch panel's craft line: big builds show their site instead of a recipe */
+    String craftLine() {
+        if (Sites.isSiteKind(launchKind)) {
+            Sites.Site st = v.currentSystem == null ? null : Sites.at(civ, v.currentSystem.index, launchKind);
+            String c = Civ.costText(civ.kindCost(launchKind), 0);
+            return "CRAFT · " + (c.isEmpty() ? "" : c + " · ") + (st == null ? "built at a site: " + Civ.matsText(civ.kindMats(launchKind)) : st.ready() ? "site ready" : "site " + Math.round(100 * st.frac()) + "%");
+        }
+        return "CRAFT · " + Civ.fullCostText(civ.kindCost(launchKind), 0, civ.kindMats(launchKind)) + " + volatiles";
+    }
+
+    /** the button beside the launch site: Free aim, or for a big build with no finished site, its site */
+    void aimOrSiteBtn(float x0, float y0, float x1, float y1) {
+        if (Sites.isSiteKind(launchKind) && v.currentSystem != null && Sites.ready(civ, v.currentSystem.index, launchKind) == null) {
+            Sites.Site st = Sites.at(civ, v.currentSystem.index, launchKind);
+            v.btn(C_SITEBTN, 2, Icons.ROCKET, Sites.shortLabel(st), st != null, x0, y0, x1, y1);
+            return;
+        }
+        v.btn(C_FREE, 2, Icons.ROCKET, freeNow() ? "Free aim" : "Assist on", !freeNow(), x0, y0, x1, y1);
     }
 
     String launchOrigin(Body site) {
@@ -6569,7 +6607,13 @@ final class CivView {
             v.toast(civ.missing(cost, 0));
             return;
         }
-        if (!civ.affordMats(v.currentSystem.index, civ.kindMats(launchKind))) {
+        if (Sites.isSiteKind(launchKind)) {
+            String sb = siteBlock(v.currentSystem.index, launchKind);
+            if (sb != null) {
+                v.toast(sb);
+                return;
+            }
+        } else if (!civ.affordMats(v.currentSystem.index, civ.kindMats(launchKind))) {
             v.toast(civ.needMats(v.currentSystem.index, civ.kindMats(launchKind)));
             return;
         }
@@ -8278,6 +8322,22 @@ final class CivView {
             matCls = id - C_MATCLS;
             matKey = -1;
             openOverlay(O_MATS);
+            return;
+        }
+        if (id == C_SITEBTN && v.currentSystem != null) { // C6
+            int here = v.currentSystem.index;
+            if (Sites.at(civ, here, launchKind) == null) {
+                if (Supply.hub(civ, here) || here == civ.homeSys) v.toast(Sites.start(civ, v.galaxy, here, launchKind));
+                else v.toast("A construction site needs a spaceport in this system");
+            } else openSupply(here);
+            return;
+        }
+        if (id >= C_SITECANCEL && id < C_SITECANCEL + 50) {
+            int i = id - C_SITECANCEL;
+            ArrayList<Sites.Site> here = Sites.in(civ, supSys);
+            if (i < here.size()) {
+                v.toast(Sites.cancel(civ, v.galaxy, here.get(i)));
+            }
             return;
         }
         if (id == C_STRANDRUSH) {
@@ -10315,6 +10375,7 @@ final class CivView {
     static final int O_SUPPLY = 12;
     static final int C_PIRATEHIT = 7291; // storm the pirate base
     static final int C_STRANDRUSH = 7292; // C5: rush the water to a stranded world
+    static final int C_SITEBTN = 7293, C_SITECANCEL = 7800; // C6: open a construction site or look at it; cancel one (+ index on the supply page)
     static final int C_SUPOPEN = 7290, C_SUPKEEP = 7300, C_SUPORDER = 7310, C_SUPRAISE = 7400, C_SUPCANCEL = 7500, C_SUPRUSH = 7600, C_MATSYS = 7700;
     int supSys = -1;
     /** the systems listed on the by-system page, in row order (their rows open that system's supply page) */
@@ -10427,6 +10488,7 @@ final class CivView {
         if (p != null) out.add(new String[]{p, "p"});
         String sd = Strand.line(civ, v.galaxy, s.index); // C5: a dry world's fuel
         if (sd != null) out.add(new String[]{sd, Strand.stranded(civ, s.index) || Strand.outpostIn(civ, s.index) ? "p" : "r"});
+        for (Sites.Site st : Sites.in(civ, s.index)) out.add(new String[]{Sites.status(civ, st), st.ready() ? "m" : "r"}); // C6
         return out;
     }
 
@@ -10538,6 +10600,38 @@ final class CivView {
                     14 * dp, 44 * dp, 10.5f, 0x99FFFFFF, false, r.width() - 150 * dp);
             if (crisis && wl != null)
                 obtn(C_STRANDRUSH, "Rush · " + Civ.fmt(Supply.rushFuel(wl)) + " fuel", -1, false, !wl.rushed, r.right - 140 * dp, r.top + 10 * dp, r.right - 10 * dp, r.bottom - 10 * dp);
+        }
+        ArrayList<Sites.Site> sts = Sites.in(civ, si); // C6: construction sites here
+        if (!sts.isEmpty()) {
+            heading("Construction");
+            double[] sm = civ.matStock.get(si);
+            for (int i = 0; i < sts.size() && i < 50; i++) {
+                Sites.Site st = sts.get(i);
+                int rows = 0;
+                for (int k = 0; k < st.need.length; k++) if (st.need[k] > 0) rows++;
+                RectF r = rowCard((52 + 16 * rows) * dp, st.ready() ? 0x2235D07F : 0x14FFFFFF);
+                rowText(r, Sites.status(civ, st), 14 * dp, 20 * dp, 12, st.ready() ? GREEN : 0xFFFFFFFF, true, r.width() - 120 * dp);
+                double nx = Supply.nextArrival(civ, si);
+                rowText(r, st.ready() ? "Launch it from the launch panel here" : nx > 0 ? "Next delivery " + Supply.days(nx) : "Nothing on its way yet", 14 * dp, 37 * dp, 10.5f, 0x99FFFFFF, false, r.width() - 120 * dp);
+                obtn(C_SITECANCEL + i, "Cancel", -1, false, true, r.right - 104 * dp, r.top + 10 * dp, r.right - 10 * dp, r.top + 46 * dp);
+                float by = r.top + 52 * dp;
+                for (int k = 0; k < st.need.length; k++) {
+                    if (st.need[k] <= 0) continue;
+                    float bx0 = r.left + 110 * dp, bx1 = r.right - 120 * dp;
+                    rowText(r, Materials.KEY_NAMES[k], 14 * dp, by - r.top + 11 * dp, 10, 0xBBFFFFFF, false, 92 * dp);
+                    float fr = (float) Math.min(1, st.got[k] / st.need[k]);
+                    float stk = (float) Math.min(1 - fr, (sm == null ? 0 : sm[k]) / st.need[k]);
+                    v.paint.setStyle(Paint.Style.FILL);
+                    v.paint.setColor(0x22FFFFFF);
+                    oc.drawRect(bx0, by + 4 * dp, bx1, by + 12 * dp, v.paint);
+                    v.paint.setColor(GREEN);
+                    oc.drawRect(bx0, by + 4 * dp, bx0 + (bx1 - bx0) * fr, by + 12 * dp, v.paint);
+                    v.paint.setColor(0x88FFC060); // in stock here, not built in yet
+                    oc.drawRect(bx0 + (bx1 - bx0) * fr, by + 4 * dp, bx0 + (bx1 - bx0) * (fr + stk), by + 12 * dp, v.paint);
+                    rowText(r, Civ.fmt(st.got[k]) + " / " + Civ.fmt(st.need[k]), r.width() - 112 * dp, by - r.top + 11 * dp, 10, 0x99FFFFFF, false, 100 * dp);
+                    by += 16 * dp;
+                }
+            }
         }
         heading("Stock");
         double[] m = civ.matStock.get(si);
@@ -10953,10 +11047,10 @@ final class CivView {
         // row 1: context
         if (mode == M_LAUNCH) {
             float mid = x0 + (x1 - x0) * 0.62f, fx = x0 + (x1 - x0) * 0.82f;
-            selector(C_KIND_PREV, C_KIND_NEXT, Civ.KIND_NAMES[launchKind], "CRAFT · " + Civ.fullCostText(civ.kindCost(launchKind), 0, civ.kindMats(launchKind)) + " + volatiles", x0, y, mid - g / 2, y + rowH);
+            selector(C_KIND_PREV, C_KIND_NEXT, Civ.KIND_NAMES[launchKind], craftLine(), x0, y, mid - g / 2, y + rowH);
             Body s = site();
             selector(C_SITE_PREV, C_SITE_NEXT, s == null ? "none" : s.name, "LAUNCH SITE", mid + g / 2, y, fx - g / 2, y + rowH);
-            v.btn(C_FREE, 2, Icons.ROCKET, freeNow() ? "Free aim" : "Assist on", !freeNow(), fx + g / 2, y, x1, y + rowH);
+            aimOrSiteBtn(fx + g / 2, y, x1, y + rowH);
             if (autoRow) {
                 y += rowH + g;
                 float W = x1 - x0;
@@ -11031,12 +11125,12 @@ final class CivView {
         v.btn(0, 4, 0, null, false, v.panelRect.left, v.panelRect.top, v.panelRect.right, v.panelRect.bottom);
         float y = v.panelRect.top + pad;
         if (mode == M_LAUNCH) {
-            selector(C_KIND_PREV, C_KIND_NEXT, Civ.KIND_NAMES[launchKind], "CRAFT · " + Civ.fullCostText(civ.kindCost(launchKind), 0, civ.kindMats(launchKind)) + " + volatiles", x0, y, x1, y + rowH);
+            selector(C_KIND_PREV, C_KIND_NEXT, Civ.KIND_NAMES[launchKind], craftLine(), x0, y, x1, y + rowH);
             y += rowH + g;
             Body s = site();
             float fx = x0 + W * 0.62f;
             selector(C_SITE_PREV, C_SITE_NEXT, s == null ? "none" : s.name, "LAUNCH SITE", x0, y, fx - g / 2, y + rowH);
-            v.btn(C_FREE, 2, Icons.ROCKET, freeNow() ? "Free aim" : "Assist on", !freeNow(), fx + g / 2, y, x1, y + rowH);
+            aimOrSiteBtn(fx + g / 2, y, x1, y + rowH);
             y += rowH + g;
             if (autoRow) {
                 float ax = hasAuto ? x0 + W * 0.62f : x1 + g / 2;

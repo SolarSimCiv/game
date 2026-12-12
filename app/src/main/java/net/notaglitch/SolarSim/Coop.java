@@ -826,6 +826,10 @@ final class Coop {
                 return "ocol\t" + f[1] + "\t" + f[2];
             case "strand":
                 return "strand\t" + f[1];
+            case "site": // one site per kind per system, so a guest's and the host's ids never clash
+                return "site\t" + f[2] + "\t" + f[3];
+            case "siteseq":
+                return "siteseq";
             case "craft":
                 return "craft\t" + f[3];
             case "ship":
@@ -1218,6 +1222,9 @@ final class Coop {
         dst.strands.addAll(src.strands);
         dst.outposts.clear();
         dst.outposts.addAll(src.outposts);
+        dst.sites.clear();
+        dst.sites.addAll(src.sites);
+        dst.siteSeq = Math.max(dst.siteSeq, src.siteSeq);
         dst.ops.clear();
         dst.ops.addAll(src.ops);
         dst.mods.clear();

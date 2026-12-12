@@ -56,7 +56,7 @@ final class Civ {
     }
 
     // ---- save format: bump whenever saves change shape (old saves are refused, not converted) ----
-    static final String SAVE_TAG = "civ18";
+    static final String SAVE_TAG = "civ19";
 
     // ---- species: decides which zones of a world your people can live in ----
     static final int SP_AQUATIC = 0, SP_TERRESTRIAL = 1, SP_ROBOTIC = 2, NSPECIES = 3;
@@ -1363,6 +1363,9 @@ final class Civ {
     /** C5: dry worlds' fuel (Strand.java), and colonies that broke away (kept whole, so they can rejoin) */
     final ArrayList<Strand.S> strands = new ArrayList<>();
     final ArrayList<Colony> outposts = new ArrayList<>();
+    /** C6: construction sites for the big builds (Sites.java) */
+    final ArrayList<Sites.Site> sites = new ArrayList<>();
+    int siteSeq;
     /** pirates (Pirates.java): their base (-1: none yet, or stormed), its state, and their raiders out on the lanes */
     int pbase = -1, raiderSeq, piratesSunk, piratesBases;
     double pbaseHp, pirateClock, pirateRebuild, pirateHoard, assaultWait;
@@ -3993,6 +3996,7 @@ final class Civ {
         Supply.save(this, sb);
         Pirates.save(this, sb);
         Strand.save(this, sb);
+        Sites.save(this, sb);
         for (Freight f : freight) {
             sb.append("freight\t").append(f.a).append('\t').append(f.b).append('\t').append(f.jumps).append('\n');
         }
@@ -4269,6 +4273,10 @@ final class Civ {
                         break;
                     case "strand":
                         Strand.load(c, f);
+                        break;
+                    case "site":
+                    case "siteseq":
+                        Sites.load(c, f);
                         break;
                     case "freight": {
                         Freight k = new Freight();
