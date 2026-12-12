@@ -63,6 +63,11 @@ final class Supply {
         return null;
     }
 
+    static Load loadById(Civ civ, int id) {
+        for (Load l : civ.loads) if (l.id == id) return l;
+        return null;
+    }
+
     static Req byId(Civ civ, String id) {
         for (Req r : civ.reqs) if (r.id().equals(id)) return r;
         return null;
@@ -103,7 +108,14 @@ final class Supply {
             double days = nextArrival(civ, sys);
             return days > 0 ? "it's on its way · " + days(days) : null;
         }
-        return reachable(civ, sys) ? "ordered from your network" : "ordered, but no line reaches this system yet: open a freight line";
+        return "ordered · " + reachNote(civ, sys);
+    }
+
+    /** what happens to an order for a system: it goes out, or why it can't yet */
+    static String reachNote(Civ civ, int sys) {
+        if (!hub(civ, sys)) return "but no line can reach this system until it has a spaceport";
+        if (!reachable(civ, sys)) return "but no line reaches this system yet: open a freight line";
+        return "it leaves with the next day's dispatch";
     }
 
     static String days(double d) {
@@ -290,8 +302,8 @@ final class Supply {
                 r.amount -= l.amount;
                 if (r.amount <= DONE) {
                     civ.reqs.remove(r);
-                    if (r.prio <= P_BUILD && g != null && l.to < g.systems.size())
-                        civ.events.add(g.systems.get(l.to).name + ": " + P_NAME[r.prio].toLowerCase(Locale.US) + " delivered · " + Materials.KEY_NAMES[l.key].toLowerCase(Locale.US));
+                    if (r.prio <= P_BUILD)
+                        civ.events.add((g != null && l.to < g.systems.size() ? g.systems.get(l.to).name : "System " + l.to) + ": " + Materials.KEY_NAMES[l.key].toLowerCase(Locale.US) + (r.prio == P_BUILD ? " for a build" : r.prio == P_MANUAL ? " you ordered" : "") + " delivered");
                 }
             }
         }

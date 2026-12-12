@@ -241,7 +241,7 @@ public class DropTest {
         double[] need = civ.kindMats(Civ.K_STATION);
         assertTrue(!civ.affordMats(nb.index, need));
         String msg = civ.needMats(nb.index, need);
-        assertTrue(msg, msg.contains("ordered from your network"));
+        assertTrue(msg, msg.contains("ordered · it leaves with the next day's dispatch"));
         Supply.setKeep(civ, nb.index, Materials.K_SILICATES, 50);
         Supply.day(civ, v.galaxy, 1);
         assertTrue("loads left home", !civ.loads.isEmpty());
@@ -270,6 +270,13 @@ public class DropTest {
         c.scroll = c.maxScroll;
         for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
         shot("c_supply_needs");
+        // a row's buttons act on the request drawn there, even if the list changed since (a day's dispatch)
+        assertTrue(c.supReqIds.size() >= 2);
+        String second = c.supReqIds.get(1);
+        civ.reqs.add(0, civ.reqs.remove(civ.reqs.size() - 1)); // reorder the underlying list
+        c.onUi(CivView.C_SUPCANCEL + 1);
+        assertNull("the request in row 2 was cancelled", Supply.byId(civ, second));
+        civ.needMats(nb.index, need); // put the build's order back if that was it
         // the loads arrive and the station can be built there
         for (int d = 0; d < 40; d++) {
             civ.day += 1;

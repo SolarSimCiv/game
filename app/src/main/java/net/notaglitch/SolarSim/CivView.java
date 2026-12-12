@@ -8211,24 +8211,28 @@ final class CivView {
         if (id >= C_SUPORDER && id < C_SUPORDER + Materials.NKEY && supSys >= 0) {
             int k = id - C_SUPORDER;
             Supply.request(civ, supSys, k, Supply.P_MANUAL, -1, Supply.ORDER, false);
-            v.toast("Ordered " + Civ.fmt(Supply.ORDER) + " " + Materials.KEY_NAMES[k].toLowerCase(Locale.US) + " to " + sysName(supSys) + (Supply.reachable(civ, supSys) ? " · it leaves with the next day's dispatch" : " · but no line reaches it yet"));
+            v.toast("Ordered " + Civ.fmt(Supply.ORDER) + " " + Materials.KEY_NAMES[k].toLowerCase(Locale.US) + " to " + sysName(supSys) + " · " + Supply.reachNote(civ, supSys));
             return;
         }
         if (id >= C_SUPRAISE && id < C_SUPRAISE + 100) {
             int i = id - C_SUPRAISE;
-            if (i < civ.reqs.size()) Supply.raise(civ, civ.reqs.get(i));
+            Supply.Req q = i < supReqIds.size() ? Supply.byId(civ, supReqIds.get(i)) : null;
+            if (q != null) Supply.raise(civ, q);
             return;
         }
         if (id >= C_SUPCANCEL && id < C_SUPCANCEL + 100) {
             int i = id - C_SUPCANCEL;
-            if (i < civ.reqs.size()) Supply.cancel(civ, civ.reqs.get(i));
+            Supply.Req q = i < supReqIds.size() ? Supply.byId(civ, supReqIds.get(i)) : null;
+            if (q != null) Supply.cancel(civ, q);
             return;
         }
         if (id >= C_SUPRUSH && id < C_SUPRUSH + 100) {
             int i = id - C_SUPRUSH;
-            if (i < civ.loads.size()) {
-                String err = Supply.rush(civ, civ.loads.get(i));
-                v.toast(err != null ? err : "Rushed: it arrives in " + Supply.days(civ.loads.get(i).eta));
+            Supply.Load l = i < supLoadIds.size() ? Supply.loadById(civ, supLoadIds.get(i)) : null;
+            if (l == null) v.toast("That load has already arrived");
+            else {
+                String err = Supply.rush(civ, l);
+                v.toast(err != null ? err : "Rushed: it arrives in " + Supply.days(l.eta));
             }
             return;
         }
@@ -10214,6 +10218,10 @@ final class CivView {
     int supSys = -1;
     /** the systems listed on the by-system page, in row order (their rows open that system's supply page) */
     final ArrayList<Integer> matSysRows = new ArrayList<>();
+    /** the requests and loads shown on the supply page, in row order: a row's buttons act on that one even if the
+     *  day's dispatch has changed the lists since it was drawn */
+    final ArrayList<String> supReqIds = new ArrayList<>();
+    final ArrayList<Integer> supLoadIds = new ArrayList<>();
     /** the class open in the drop-down (Civ.METAL, FUEL or EXO) and the material shown by system (-1: the list) */
     int matCls = Civ.METAL, matKey = -1;
 
@@ -10431,9 +10439,11 @@ final class CivView {
         }
         heading("Needs");
         int n = 0;
-        for (int i = 0; i < civ.reqs.size() && i < 100; i++) {
-            Supply.Req q = civ.reqs.get(i);
-            if (q.sys != si) continue;
+        supReqIds.clear();
+        for (Supply.Req q : civ.reqs) {
+            if (q.sys != si || supReqIds.size() >= 100) continue;
+            int i = supReqIds.size();
+            supReqIds.add(q.id());
             n++;
             RectF r = rowCard(54 * dp, 0x14FFFFFF);
             rowText(r, Civ.fmt(q.amount) + " " + Materials.KEY_NAMES[q.key].toLowerCase(Locale.US) + " · " + Supply.P_NAME[q.prio] + (q.src >= 0 ? " · from " + sysName(q.src) : ""), 14 * dp, 21 * dp, 12, 0xFFFFFFFF, true, r.width() - 120 * dp);
@@ -10444,9 +10454,11 @@ final class CivView {
         if (n == 0) text("Nothing needed. A build that's short orders what it needs; you can order more or keep a stock level above.", 11, 0x88FFFFFF, false);
         heading("Incoming");
         n = 0;
-        for (int i = 0; i < civ.loads.size() && i < 100; i++) {
-            Supply.Load l = civ.loads.get(i);
-            if (l.to != si) continue;
+        supLoadIds.clear();
+        for (Supply.Load l : civ.loads) {
+            if (l.to != si || supLoadIds.size() >= 100) continue;
+            int i = supLoadIds.size();
+            supLoadIds.add(l.id);
             n++;
             RectF r = rowCard(50 * dp, 0x14FFFFFF);
             rowText(r, Civ.fmt(l.amount) + " " + Materials.KEY_NAMES[l.key].toLowerCase(Locale.US) + " from " + sysName(l.from), 14 * dp, 20 * dp, 12, 0xFFFFFFFF, true, r.width() - 150 * dp);

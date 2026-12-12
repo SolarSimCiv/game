@@ -215,4 +215,20 @@ public class SupplyLineTest {
         assertEquals(100, stock(VEL, Materials.K_IRON), 1e-6);
         assertTrue(civ.reqs.isEmpty());
     }
+
+    @Test
+    public void ordersSayWhyTheyCantGoYet() {
+        assertTrue(Supply.reachNote(civ, TARIS).contains("next day's dispatch"));
+        assertTrue(Supply.reachNote(civ, FAR).contains("open a freight line"));
+        assertTrue("no spaceport", Supply.reachNote(civ, 7).contains("until it has a spaceport"));
+        double[] need = new double[Materials.NKEY];
+        need[Materials.K_IRON] = 10;
+        assertTrue(civ.needMats(7, need).contains("until it has a spaceport"));
+        // a delivered build order is news that reads plainly
+        Supply.request(civ, VEL, Materials.K_TITANIUM, Supply.P_MANUAL, -1, 5, false);
+        days(30);
+        boolean said = false;
+        for (String e : civ.events) if (e.endsWith("titanium you ordered delivered")) said = true;
+        assertTrue(civ.events.toString(), said);
+    }
 }
