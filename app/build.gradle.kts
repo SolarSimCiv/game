@@ -514,3 +514,48 @@ afterEvaluate {
         finalizedBy(collectCombinedBundles)
     }
 }
+
+
+// Meta Horizon's immersive Quest acceptance check requires targetSdkVersion 34.
+// AGP 9.2 does not expose a per-build-type targetSdk DSL setting (its Variant
+// API only provides a read-only targetSdkVersion). Use AGP's official merged-
+// manifest transformation point for only the two Quest variants. Other
+// distributions keep the global targetSdk 36 and compileSdk 36 unchanged.
+abstract class MetaQuestTargetSdk34ManifestTask : org.gradle.api.DefaultTask() {
+    @get:org.gradle.api.tasks.InputFile
+    abstract val inputManifest: org.gradle.api.file.RegularFileProperty
+
+    @get:org.gradle.api.tasks.OutputFile
+    abstract val outputManifest: org.gradle.api.file.RegularFileProperty
+
+    @org.gradle.api.tasks.TaskAction
+    fun rewriteManifest() {
+        val source = inputManifest.get().asFile.readText()
+        val sdkAttribute = Regex("android:targetSdkVersion=\"[0-9]+\"")
+        check(sdkAttribute.containsMatchIn(source)) {
+            "Quest merged manifest is missing android:targetSdkVersion"
+        }
+        val target = outputManifest.get().asFile
+        check(target.parentFile.isDirectory || target.parentFile.mkdirs()) {
+            "Cannot create output directory for Quest manifest"
+        }
+        target.writeText(sdkAttribute.replace(source, "android:targetSdkVersion=\"34\""))
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        if (variant.buildType == "questRelease" || variant.buildType == "questDebug") {
+            val capitalized = variant.name.replaceFirstChar { it.uppercaseChar() }
+            val task = tasks.register<MetaQuestTargetSdk34ManifestTask>(
+                "apply${capitalized}TargetSdk34"
+            )
+            variant.artifacts.use(task)
+                .wiredWithFiles(
+                    MetaQuestTargetSdk34ManifestTask::inputManifest,
+                    MetaQuestTargetSdk34ManifestTask::outputManifest
+                )
+                .toTransform(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST)
+        }
+    }
+}
