@@ -160,8 +160,6 @@ final class Logistics {
         int convoy;
         /** struck by a rock this run: its hold is lost (a freighter earns half) */
         boolean dented;
-        /** where along its leg it was last day, for meeting pirates (not saved) */
-        int at = -1;
     }
 
     static String newName(Civ civ, int kind) {

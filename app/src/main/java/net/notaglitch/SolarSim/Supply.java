@@ -81,8 +81,6 @@ final class Supply {
         double evAt, evAmt;
         int evSys = -1;
         boolean evDone;
-        /** where along its path it was last day, for meeting pirates (not saved) */
-        int at = -1;
     }
 
     // ---------------------------------------------------------------- requests

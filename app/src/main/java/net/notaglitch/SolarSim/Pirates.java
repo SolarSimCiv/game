@@ -143,7 +143,7 @@ final class Pirates {
             Raider r = it.next();
             if (move(civ, g, r, dt)) it.remove();
         }
-        meet(civ, g);
+        meet(civ, g, dt);
     }
 
     /** systems your cargo flies through within reach of the base, each counted once per line or ship using it */
@@ -241,14 +241,13 @@ final class Pirates {
         return Math.min(p.length - 1, (int) (prog * p.length));
     }
 
-    /** each load and ship of yours that has come into a new system meets the raiders there */
-    static void meet(Civ civ, Galaxy g) {
+    /** each load and ship of yours that has come into a new system since yesterday meets the raiders there. Where it
+     *  was yesterday comes from its own timer (eta + dt), not from memory: the co-op host rebuilds every load and ship
+     *  from the save whenever a guest's change lands, and nothing unsaved survives that */
+    static void meet(Civ civ, Galaxy g, double dt) {
         for (Supply.Load l : civ.loads) {
             int[] p = path(civ, g, l.from, l.to);
-            int i = posOf(p, l.eta, l.total);
-            int was = l.at;
-            l.at = i;
-            if (was < 0 || i == was) continue; // first seen (a fresh save): no encounter until it moves on
+            int was = posOf(p, l.eta + dt, l.total), i = posOf(p, l.eta, l.total);
             for (int k = was + 1; k <= i && l.amount > 1e-9; k++) for (Raider r : in(civ, p[k])) {
                 raidLoad(civ, g, r, l, p[k]);
                 if (l.amount <= 1e-9) break;
@@ -256,16 +255,12 @@ final class Pirates {
         }
         ArrayList<Logistics.Vessel> taken = new ArrayList<>();
         for (Logistics.Vessel s : civ.vessels) {
-            if (s.kind == Logistics.V_ESCORT || s.to < 0 || (s.state != Logistics.OUT && s.state != Logistics.BACK)) {
-                s.at = -1;
-                continue;
-            }
+            if (s.kind == Logistics.V_ESCORT || s.to < 0 || (s.state != Logistics.OUT && s.state != Logistics.BACK)) continue;
             int[] p = s.state == Logistics.OUT ? path(civ, g, s.sys, s.to) : path(civ, g, s.to, s.sys);
-            int i = posOf(p, s.eta, s.total) + (s.state == Logistics.BACK ? 1000 : 0);
-            int was = s.at;
-            s.at = i;
-            if (was < 0 || i <= was || was / 1000 != i / 1000) continue;
-            for (int k = was % 1000 + 1; k <= i % 1000; k++) {
+            int was = posOf(p, s.eta + dt, s.total), i = posOf(p, s.eta, s.total);
+            // a ship that turned for home today (or finished mining) starts where it turned: that system counts too
+            if (s.state == Logistics.BACK && s.eta + dt > s.total) was = -1;
+            for (int k = was + 1; k <= i; k++) {
                 for (Raider r : in(civ, p[k])) if (raidShip(civ, g, r, s, p[k])) {
                     taken.add(s);
                     break;

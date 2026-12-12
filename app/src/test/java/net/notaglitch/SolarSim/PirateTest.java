@@ -129,6 +129,44 @@ public class PirateTest {
         assertTrue(civ.raiders.get(0).loot >= 1);
     }
 
+    /** co-op: the host rebuilds the whole civ from its save each time a guest's change lands. A load that enters the
+     *  raider's system on such a day must still meet it */
+    @Test
+    public void encountersSurviveTheCoopHostRebuildingEveryDay() {
+        lurker(route[2]);
+        ship(40);
+        int id = civ.loads.get(civ.loads.size() - 1).id;
+        for (int d = 0; d < 80 && !said("plundered a freighter"); d++) {
+            rebuild(); // what Coop.applyAtHost does
+            days(1);
+        }
+        assertTrue(civ.events.toString(), said("plundered a freighter"));
+        Supply.Load l = Supply.loadById(civ, id);
+        assertTrue("it lost cargo", l == null || l.amount < 40);
+        assertEquals("once, not again on a later day", 1, count("plundered a freighter"));
+    }
+
+    /** as Coop.absorb does on the host: the civ stays, its lists are refilled with objects parsed from the save */
+    void rebuild() {
+        Civ tmp = Civ.load(civ.save());
+        civ.loads.clear();
+        civ.loads.addAll(tmp.loads);
+        civ.vessels.clear();
+        civ.vessels.addAll(tmp.vessels);
+        civ.raiders.clear();
+        civ.raiders.addAll(tmp.raiders);
+        civ.reqs.clear();
+        civ.reqs.addAll(tmp.reqs);
+        civ.routeLog.clear();
+        civ.routeLog.putAll(tmp.routeLog);
+    }
+
+    int count(String part) {
+        int n = 0;
+        for (String e : civ.events) if (e.contains(part)) n++;
+        return n;
+    }
+
     @Test
     public void escortsAndPlatformsFightBack() {
         int won = 0, n = 2000;
@@ -173,10 +211,9 @@ public class PirateTest {
         s.total = 50;
         s.eta = 50;
         civ.vessels.add(s);
-        Pirates.meet(civ, g); // first sighting: nothing yet
         for (int d = 0; d < 30; d++) {
             s.eta -= 1;
-            Pirates.meet(civ, g);
+            Pirates.meet(civ, g, 1);
         }
         assertTrue(civ.events.toString(), said("plundered Freighter 1") || said("seized Freighter 1"));
         assertTrue(s.dented || !civ.vessels.contains(s));
