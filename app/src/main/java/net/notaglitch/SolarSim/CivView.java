@@ -8973,6 +8973,7 @@ final class CivView {
                 c.drawText(k.name, sx + 8 * dp, sy - 6 * dp, v.text);
             }
         }
+        drawSites(c, cur); // C6: construction sites, half built
         // pods
         for (Pod p : pods) {
             double tx = p.to.x, ty = p.to.y;
@@ -14873,6 +14874,7 @@ final class CivView {
         drawBaseLinks(c);
         drawVesselsGalaxy(c, g);
         drawPiratesGalaxy(c, g);
+        drawSitesGalaxy(c, g);
         for (Civ.Starship s : civ.transit) {
             Galaxy.StarSys a = g.systems.get(s.from), b = g.systems.get(s.to);
             float t = (float) (1 - s.eta / Math.max(1, s.total));
@@ -14880,6 +14882,132 @@ final class CivView {
             v.dashPaint.setColor(s.kind == Civ.K_STARSHIP ? 0x66FF8F5A : 0x669AD8FF);
             c.drawLine(v.sX(a), v.sY(a), v.sX(b), v.sY(b), v.dashPaint);
             drawCraft(c, s.kind == Civ.K_STARBASE ? Civ.K_STARSHIP : s.kind, x, y, (float) Math.atan2(v.sY(b) - v.sY(a), v.sX(b) - v.sX(a)), false);
+        }
+    }
+
+    /** C6: each construction site in this system, near the spaceport that builds it: a blueprint ghost of the finished
+     *  craft, the part built so far drawn solid, a scaffold round it, welding sparks at the working edge and a label */
+    void drawSites(Canvas c, int cur) {
+        java.util.ArrayList<Sites.Site> here = Sites.in(civ, cur);
+        if (here.isEmpty()) return;
+        float dp = v.dp;
+        Paint p = v.paint;
+        Body anchor = null;
+        for (Civ.Colony col : civ.colonies) {
+            if (col.sys != cur || !col.port) continue;
+            anchor = find(col.body);
+            if (anchor != null) break;
+        }
+        if (anchor == null && cur == civ.homeSys) anchor = find(civ.homeBody);
+        if (anchor == null) anchor = v.anchorBody();
+        if (anchor == null) return;
+        float ax = v.wx(anchor.x), ay = v.wy(anchor.y), ar = v.screenRadius(anchor);
+        for (int i = 0; i < here.size(); i++) {
+            Sites.Site st = here.get(i);
+            double a = v.frame * 0.002 + i * 2.1 - 0.8;
+            float big = st.kind == Civ.K_STARBASE ? 1.4f : 1f;
+            float rr = ar + (34 + 16 * i) * big * dp;
+            float x = ax + (float) Math.cos(a) * rr, y = ay + (float) Math.sin(a) * rr;
+            if (x < -60 * dp || y < -60 * dp || x > v.getWidth() + 60 * dp || y > v.getHeight() + 60 * dp) continue;
+            drawSiteFrame(c, st, x, y);
+            p.setStyle(Paint.Style.STROKE); // a tether back to the yard
+            p.setStrokeWidth(0.6f * dp);
+            p.setColor(0x44FFC857);
+            c.drawLine(ax + (x - ax) * ar / rr, ay + (y - ay) * ar / rr, x - (x - ax) * 12 * big * dp / rr, y - (y - ay) * 12 * big * dp / rr, p);
+            p.setStyle(Paint.Style.FILL);
+        }
+    }
+
+    void drawSiteFrame(Canvas c, Sites.Site st, float x, float y) {
+        float dp = v.dp, half = (st.kind == Civ.K_STARBASE ? 13 : 9) * dp;
+        Paint p = v.paint;
+        float f = st.ready() ? 1 : (float) st.frac();
+        boolean stalled = !st.ready() && stalledHere(st);
+        // the blueprint: the finished craft, faint
+        c.saveLayerAlpha(x - half * 1.6f, y - half * 1.6f, x + half * 1.6f, y + half * 1.6f, st.ready() ? 255 : 70);
+        drawCraft(c, st.kind, x, y, 0, false);
+        c.restore();
+        if (!st.ready()) {
+            stroke(p, 0.5f * dp, 0x6666C8FF); // blueprint lines over it
+            tmp.set(x - half, y - half, x + half, y + half);
+            c.drawRect(tmp, p);
+            c.drawLine(x - half, y, x + half, y, p);
+            c.drawLine(x, y - half, x, y + half, p);
+            // what's built so far, solid: a wipe from the left
+            float edge = x - half + 2 * half * f;
+            c.save();
+            c.clipRect(x - half * 1.6f, y - half * 1.6f, edge, y + half * 1.6f);
+            drawCraft(c, st.kind, x, y, 0, false);
+            c.restore();
+            stroke(p, 0.7f * dp, 0xCC8A92A0); // the scaffold: a frame with cross braces
+            c.drawRect(x - half - 2 * dp, y - half - 2 * dp, x + half + 2 * dp, y + half + 2 * dp, p);
+            p.setStrokeWidth(0.4f * dp);
+            p.setColor(0x888A92A0);
+            for (int k = 0; k < 4; k++) {
+                float x0 = x - half - 2 * dp + k * (half + 2 * dp) / 2;
+                c.drawLine(x0, y - half - 2 * dp, x0 + (half + 2 * dp) / 2, y - half - 2 * dp - 3 * dp, p);
+                c.drawLine(x0, y + half + 2 * dp, x0 + (half + 2 * dp) / 2, y + half + 2 * dp + 3 * dp, p);
+            }
+            p.setStrokeWidth(0.9f * dp); // the working edge: a gantry, with welding sparks unless it's stalled
+            p.setColor(stalled ? 0xAAFF5A5A : 0xDDFFC857);
+            c.drawLine(edge, y - half - 2 * dp, edge, y + half + 2 * dp, p);
+            p.setStyle(Paint.Style.FILL);
+            if (!stalled) {
+                int fr = v.frame;
+                for (int k = 0; k < 3; k++) {
+                    int seed = (fr / 3 + k * 17) % 97;
+                    if (seed % 4 == 0) continue;
+                    float sy = y - half + (seed * 37 % 100) / 100f * 2 * half;
+                    p.setColor(0xEEFFF4C0);
+                    c.drawCircle(edge, sy, 0.5f * dp, p);
+                    p.setColor(0x33FFC857);
+                    c.drawCircle(edge, sy, 1.4f * dp, p);
+                    stroke(p, 0.35f * dp, 0xAAFFE08A);
+                    c.drawLine(edge, sy, edge + ((seed % 7) - 3) * 0.8f * dp, sy + ((seed % 5) + 1) * 0.9f * dp, p);
+                    p.setStyle(Paint.Style.FILL);
+                }
+            }
+        }
+        v.text.setTextAlign(Paint.Align.CENTER);
+        v.text.setTextSize(9 * dp);
+        v.text.setColor(st.ready() ? GREEN : stalled ? RED : AMBER);
+        c.drawText(Civ.KIND_NAMES[st.kind] + (st.ready() ? " · ready" : " · " + Math.round(100 * f) + "%" + (stalled ? " · waiting" : "")), x, y + half + 14 * dp, v.text);
+    }
+
+    /** a site has nothing it can build from today (its stock is out of something it still needs) */
+    boolean stalledHere(Sites.Site st) {
+        if (Strand.stranded(civ, st.sys)) return true;
+        double[] m = civ.matStock.get(st.sys);
+        for (int k = 0; k < st.need.length; k++) if (st.need[k] - st.got[k] > 1e-6 && (m == null || m[k] > 1e-6)) return false;
+        return true;
+    }
+
+    /** C6 galaxy map: a site's system gets a small gantry badge with its progress round it (green when ready) */
+    void drawSitesGalaxy(Canvas c, Galaxy g) {
+        if (civ.sites.isEmpty()) return;
+        float dp = v.dp;
+        Paint p = v.paint;
+        java.util.HashMap<Integer, Integer> seen = new java.util.HashMap<>();
+        for (Sites.Site st : civ.sites) {
+            if (st.sys < 0 || st.sys >= g.systems.size()) continue;
+            int k = seen.merge(st.sys, 1, Integer::sum) - 1;
+            Galaxy.StarSys s = g.systems.get(st.sys);
+            float x = v.sX(s) + (11 + 13 * k) * dp, y = v.sY(s) - 11 * dp, r = 5.5f * dp;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xCC10141E);
+            c.drawCircle(x, y, r + 1.5f * dp, p);
+            tmp.set(x - r, y - r, x + r, y + r);
+            stroke(p, 1.6f * dp, 0x44FFFFFF);
+            c.drawCircle(x, y, r, p);
+            p.setColor(st.ready() ? GREEN : stalledHere(st) ? RED : AMBER);
+            c.drawArc(tmp, -90, 360 * (float) (st.ready() ? 1 : st.frac()), false, p);
+            p.setStrokeWidth(0.8f * dp); // a little gantry crane
+            p.setColor(0xFFDCE2EC);
+            c.drawLine(x - 2 * dp, y + 2.6f * dp, x - 2 * dp, y - 2.4f * dp, p);
+            c.drawLine(x - 2.8f * dp, y - 2.4f * dp, x + 2.8f * dp, y - 2.4f * dp, p);
+            c.drawLine(x + 2 * dp, y - 2.4f * dp, x + 2 * dp, y - 0.4f * dp, p);
+            c.drawLine(x - 3 * dp, y + 2.6f * dp, x + 1 * dp, y + 2.6f * dp, p);
+            p.setStyle(Paint.Style.FILL);
         }
     }
 

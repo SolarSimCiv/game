@@ -19,6 +19,17 @@ public class CraftShotRunner {
     }
     try (java.io.FileOutputStream f=new java.io.FileOutputStream(CraftShot.D+tag+".png")) { bm.compress(Bitmap.CompressFormat.PNG,100,f); }
     p.log("SHEET "+tag);
+    { // C6: construction sites at a few stages (rows: Ring, Dyson, Gate, Star Base; columns 15%, 50%, 85%, ready), 2x
+      Civ c0=v.civ; int[] sk={Civ.K_RING,Civ.K_DYSON,Civ.K_GATE,Civ.K_STARBASE}; double[] fr={0.15,0.5,0.85,1};
+      Bitmap sb=Bitmap.createBitmap(4*330, 4*260, Bitmap.Config.ARGB_8888); Canvas sc=new Canvas(sb); sc.drawColor(0xFF070A12);
+      for (int r=0;r<4;r++) for (int q=0;q<4;q++) {
+        Sites.Site st=new Sites.Site(); st.sys=c0.homeSys; st.kind=sk[r]; st.need=c0.kindMats(sk[r]); st.got=new double[st.need.length];
+        for (int m=0;m<st.need.length;m++) st.got[m]=st.need[m]*fr[q];
+        sc.save(); sc.translate(q*330+165, r*260+105); sc.scale(2,2); c.drawSiteFrame(sc, st, 0, 0); sc.restore();
+      }
+      try (java.io.FileOutputStream f=new java.io.FileOutputStream(CraftShot.D+"site_sheet.png")) { sb.compress(Bitmap.CompressFormat.PNG,100,f); }
+      p.log("SHEET site_sheet");
+    }
     Civ civ=v.civ; for (int i=0;i<civ.tech.length;i++) civ.tech[i]=true; for (int i=0;i<Civ.NRES;i++) civ.res[i]+=1e6;
     Body home=c.find(civ.homeBody);
     int[] ks={Civ.K_STATION,Civ.K_SURVEY,Civ.K_LAB,Civ.K_RELAY,Civ.K_IMAGER,Civ.K_RADAR,Civ.K_SPECTRAL,Civ.K_RINGSURV,Civ.K_TERRA,Civ.K_MIRROR};
@@ -27,5 +38,12 @@ public class CraftShotRunner {
       try { Civ.CraftRec k=c.launchWith(home, st, ks[q]); p.log("LAUNCH "+Civ.KIND_NAMES[ks[q]]+" "+(k!=null)); } catch (Exception e) { p.log("LAUNCH FAIL "+ks[q]+" "+e); } }
     for (int i=0;i<20;i++){ v.step(0.01); c.frame(); }
     v.follow=false; v.selected=null; v.camX=home.x; v.camY=home.y; v.zoom=0.42*2000/(2*home.r*(2.6+ks.length*0.55)); p.frames(20); p.shot(tag+"_orbit");
+    // C6: two sites at home, seen in the system view
+    Sites.start(civ, v.galaxy, civ.homeSys, Civ.K_RING); Sites.start(civ, v.galaxy, civ.homeSys, Civ.K_STARBASE);
+    for (Sites.Site st : civ.sites) for (int m=0;m<st.need.length;m++) st.got[m]=st.need[m]*(st.kind==Civ.K_RING?0.45:0.8);
+    v.zoom*=0.7; p.frames(10); p.shot(tag+"_sites");
+    p.log("SITES "+civ.sites.size());
+    Galaxy.StarSys hs=v.galaxy.systems.get(civ.homeSys);
+    v.openGalaxy(); v.gSel=null; v.gzoom=4; v.gcx=v.rX(hs.x,hs.y); v.gcy=v.rY(hs.x,hs.y); p.frames(3); p.shot(tag+"_sites_galaxy");
   }
 }
