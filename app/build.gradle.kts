@@ -88,40 +88,9 @@ android {
         versionName = "8.7.1"
     }
 
-    // XR builds (this branch): Quest, Android XR, plus a standalone flatscreen Android variant.
-    // XR builds (this branch): "quest" for Meta Quest 2 / 3 (Meta Horizon Platform when its SDK is set up), "androidXr" for
-    // Android XR headsets and Google's Android XR Emulator (Google Play Games Services v2). Both run the same game and
-    // the same native renderer (../xr-native); XrActivity is the launcher, MainActivity the flat fallback.
-    flavorDimensions += "xrTarget"
-    productFlavors {
-        create("standalone") {
-            dimension = "xrTarget"
-            isDefault = true
-            // The main manifest launches MainActivity; no XR-only Java sources or headset features.
-        }
-        create("quest") {
-            dimension = "xrTarget"
-            minSdk = 29
-            applicationIdSuffix = ".xr"
-            versionNameSuffix = "-quest"
-            ndk { abiFilters += "arm64-v8a" }
-            if (xrNative.build && xrNative.metaSdk != null) {
-                externalNativeBuild {
-                    cmake {
-                        arguments += listOf("-DENABLE_META_PLATFORM=ON", "-DMETA_PLATFORM_SDK_DIR=${xrNative.metaSdk!!.absolutePath}")
-                    }
-                }
-            }
-        }
-        create("androidXr") {
-            dimension = "xrTarget"
-            minSdk = 34 // Android XR is Android 14
-            applicationIdSuffix = ".xr"
-            versionNameSuffix = "-androidxr"
-            ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // x86_64: Google's Android XR Emulator
-        }
-    }
+    // Each distribution is a build type; Combined is exactly one selectable variant.
 
+    // Native XR CMake configuration must remain active for the Quest and Android XR builds.
     if (xrNative.build) {
         ndkVersion = xrNative.ndkVersion
         defaultConfig {
@@ -154,10 +123,67 @@ android {
         release {
             if (releaseSigning) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        create("standaloneDebug") {
+            initWith(getByName("debug"))
+            matchingFallbacks += listOf("debug")
+        }
+        create("standaloneRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
+        }
+        create("questDebug") {
+            initWith(getByName("debug"))
+            matchingFallbacks += listOf("debug")
+            applicationIdSuffix = ".xr.debug"
+            versionNameSuffix = "-quest"
+            ndk { abiFilters += listOf("arm64-v8a") }
+            if (xrNative.build && xrNative.metaSdk != null) {
+                externalNativeBuild {
+                    cmake {
+                        arguments += listOf("-DENABLE_META_PLATFORM=ON",
+                            "-DMETA_PLATFORM_SDK_DIR=" + xrNative.metaSdk!!.absolutePath)
+                    }
+                }
+            }
+        }
+        create("questRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
+            applicationIdSuffix = ".xr"
+            versionNameSuffix = "-quest"
+            ndk { abiFilters += listOf("arm64-v8a") }
+            if (xrNative.build && xrNative.metaSdk != null) {
+                externalNativeBuild {
+                    cmake {
+                        arguments += listOf("-DENABLE_META_PLATFORM=ON",
+                            "-DMETA_PLATFORM_SDK_DIR=" + xrNative.metaSdk!!.absolutePath)
+                    }
+                }
+            }
+        }
+        create("androidXrDebug") {
+            initWith(getByName("debug"))
+            matchingFallbacks += listOf("debug")
+            applicationIdSuffix = ".xr.debug"
+            versionNameSuffix = "-androidxr"
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        }
+        create("androidXrRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
+            applicationIdSuffix = ".xr"
+            versionNameSuffix = "-androidxr"
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        }
+        create("combined") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
         }
     }
 
@@ -171,20 +197,28 @@ android {
     }
 
     sourceSets {
-        getByName("test") {
-            java.directories.add("../relay")
+        getByName("test") { java.directories.add("../relay") }
+        listOf("standaloneDebug","standaloneRelease","combined").forEach { variant ->
+            getByName(variant).java.directories.add("src/standalone/java")
         }
-        // the XR host (XrActivity) and the shared XR Java (XrNative, XrWorldPacker, XrHudSurface...) in both flavors
-        getByName("quest") {
-            java.directories.add("src/xr/java")
-            java.directories.add("../xr-native/java")
-            if (xrNative.metaSdk != null) jniLibs.directories.add(File(xrNative.metaSdk!!, "Android/libs").path)
+        listOf("questDebug","questRelease").forEach { variant ->
+            getByName(variant).apply {
+                manifest.srcFile("src/quest/AndroidManifest.xml")
+                java.directories.add("src/quest/java")
+                java.directories.add("src/xr/java")
+                java.directories.add("../xr-native/java")
+                res.directories.add("src/quest/res")
+                if (xrNative.metaSdk != null) jniLibs.directories.add(File(xrNative.metaSdk!!,"Android/libs").path)
+            }
         }
-        getByName("androidXr") {
-            java.directories.add("src/xr/java")
-            java.directories.add("../xr-native/java")
-            java.directories.add("src/play/java") // PlayGamesServices, shared with main's play flavor
-            res.directories.add("src/play/res")
+        listOf("androidXrDebug","androidXrRelease").forEach { variant ->
+            getByName(variant).apply {
+                manifest.srcFile("src/androidXr/AndroidManifest.xml")
+                java.directories.add("src/xr/java")
+                java.directories.add("../xr-native/java")
+                java.directories.add("src/play/java")
+                res.directories.add("src/play/res")
+            }
         }
     }
 
@@ -212,9 +246,12 @@ android {
 }
 
 dependencies {
-    "questImplementation"(libs.openxr.loader) // XR library only for headset flavors
-    "androidXrImplementation"(libs.openxr.loader)
-    "androidXrImplementation"(libs.play.games.v2)
+    "questDebugImplementation"(libs.openxr.loader)
+    "questReleaseImplementation"(libs.openxr.loader)
+    "androidXrDebugImplementation"(libs.openxr.loader)
+    "androidXrReleaseImplementation"(libs.openxr.loader)
+    "androidXrDebugImplementation"(libs.play.games.v2)
+    "androidXrReleaseImplementation"(libs.play.games.v2)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
 }
@@ -231,24 +268,64 @@ afterEvaluate {
 }
 
 
-// Like AchievementTracker, register Combined as an actual Android build type.
-android {
-    buildTypes {
-        create("combined") {
-            initWith(getByName("release"))
-            matchingFallbacks += listOf("release")
-            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
+
+// Hide the unused built-in build types. The wizard lists exactly one Combined.
+androidComponents {
+    beforeVariants(selector().all()) { variant ->
+        if (variant.buildType == "debug" || variant.buildType == "release") variant.enable = false
+        when (variant.buildType) {
+            "questDebug","questRelease" -> variant.minSdk = 29
+            "androidXrDebug","androidXrRelease" -> variant.minSdk = 34
         }
     }
 }
 
-// Selecting a Combined variant also compiles all three release distributions.
-// Android Studio's signing wizard only signs its selected variant unless
-// shared release signing credentials are configured in Gradle.
-tasks.matching {
-    it.name.startsWith("assemble") &&
-        it.name.endsWith("Combined") &&
-        it.name != "assembleCombined"
-}.configureEach {
+// Building the literal Combined variant also builds every release APK.
+tasks.matching { it.name == "assembleCombined" }.configureEach {
     dependsOn(":app:assembleStandaloneRelease", ":app:assembleQuestRelease", ":app:assembleAndroidXrRelease")
+}
+
+ 
+// Collect every distribution's release and debug APK into one folder.
+// Combined is a real Android Studio variant; this task runs after its assembly.
+val combinedDistributions = listOf(
+    "standalone" to "-OVR",
+    "androidXr" to "-OVR-gplay",
+    "quest" to "-OVR-meta"
+)
+val collectCombinedApks = tasks.register("collectCombinedApks") {
+    group = "distribution"
+    description = "Gather all release and debug APKs under dist/combined"
+    dependsOn(":app:assembleStandaloneRelease", ":app:assembleStandaloneDebug", ":app:assembleAndroidXrRelease", ":app:assembleAndroidXrDebug", ":app:assembleQuestRelease", ":app:assembleQuestDebug")
+    doLast {
+        val destination = rootProject.file("dist/combined")
+        destination.mkdirs()
+        var found = 0
+        combinedDistributions.forEach { (distribution, suffix) ->
+            listOf("Release" to "", "Debug" to "-debug").forEach { (mode, debugSuffix) ->
+                val variant = distribution + mode
+                val outDir = layout.buildDirectory.dir("outputs/apk/$variant").get().asFile
+                val metadata = outDir.resolve("output-metadata.json")
+                check(metadata.isFile) { "Missing APK metadata: $metadata" }
+                val parsed = groovy.json.JsonSlurper().parse(metadata) as Map<*, *>
+                val elements = parsed["elements"] as List<*>
+                elements.forEach { element ->
+                    val info = element as Map<*, *>
+                    val version = info["versionName"].toString().substringBefore("-")
+                    val code = info["versionCode"].toString()
+                    val source = outDir.resolve(info["outputFile"].toString())
+                    check(source.isFile) { "Missing built APK: $source" }
+                    val target = destination.resolve("SolarSimCiv-v$version-$code$suffix$debugSuffix.apk")
+                    source.copyTo(target, overwrite = true)
+                    logger.lifecycle("[Combined] $variant -> $target (${source.length()} bytes)")
+                    found++
+                }
+            }
+        }
+        check(found == 6) { "Expected 6 APKs, got $found" }
+        logger.lifecycle("[Combined] Collected $found APKs in $destination")
+    }
+}
+tasks.matching { it.name == "assembleCombined" }.configureEach {
+    finalizedBy(collectCombinedApks)
 }
