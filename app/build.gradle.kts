@@ -142,3 +142,27 @@ afterEvaluate {
         }
     }
 }
+
+
+// Like AchievementTracker, expose "combined" as a real Android build type.
+// Android Studio will list it alongside Debug and Release for each distribution flavor.
+android {
+    buildTypes {
+        create("combined") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
+        }
+    }
+}
+
+// Signing a Combined variant also compiles the other release distributions.
+// Only the selected variant receives Android Studio's wizard-supplied signing
+// overrides; configure shared Gradle signing to sign every output together.
+tasks.matching {
+    it.name.startsWith("assemble") &&
+        it.name.endsWith("Combined") &&
+        it.name != "assembleCombined"
+}.configureEach {
+    dependsOn(":app:assembleStandaloneRelease", ":app:assemblePlayRelease")
+}
