@@ -6235,6 +6235,8 @@ final class CivView {
     int autoPhase; // 0 idle, 1 coarse scan, 2 refine, 3 waiting to retry
     Body autoSite, autoDest;
     int autoKind, autoIdx, autoRefine, autoRetryAt, autoBudget = 3, autoTries;
+    /** waiting for a transfer window: the sim time it opens at (0: not waiting for one) */
+    double autoWaitSim, autoWindowAt;
     final ArrayList<double[]> autoCands = new ArrayList<>();
     final ArrayList<double[]> autoTop = new ArrayList<>(); // {angle, power, score}
     double rA, rP, rScore, rStepA, rStepP;
@@ -6582,6 +6584,7 @@ final class CivView {
         autoIdx = 0;
         autoTop.clear();
         autoTries = 0;
+        autoWaitSim = 0;
         autoPhase = 1;
         v.toast("Autopilot plotting a course to " + autoDest.name + "...");
     }
@@ -6620,7 +6623,16 @@ final class CivView {
             return;
         }
         if (autoPhase == 3) {
-            if (v.frame >= autoRetryAt) {
+            if (autoWaitSim > 0 && v.simTime >= autoWaitSim) { // a step closer to the window: is it open yet?
+                double[] w = nextWindow(autoSite, autoDest);
+                if (w != null && !atWindow(w)) {
+                    autoWindowAt = v.simTime + w[0] * SimView.DAY;
+                    autoWaitSim = v.simTime + waitStep(w) * SimView.DAY;
+                    return;
+                }
+            }
+            if (autoWaitSim > 0 ? v.simTime >= autoWaitSim : v.frame >= autoRetryAt) {
+                autoWaitSim = 0;
                 autoIdx = 0;
                 autoTop.clear();
                 autoPhase = 1;
@@ -6700,13 +6712,82 @@ final class CivView {
     }
 
     void autoFail() {
-        if (++autoTries >= 3) {
-            stopAuto(autoDest.name + " is out of reach from " + autoSite.name + " · research stronger rockets or launch from a closer site");
+        double[] w = nextWindow(autoSite, autoDest);
+        if (w != null && !atWindow(w)) { // not a window now: wait for the next one, in game time
+            autoPhase = 3;
+            autoWindowAt = v.simTime + w[0] * SimView.DAY;
+            autoWaitSim = v.simTime + waitStep(w) * SimView.DAY;
+            v.toast("No transfer window to " + autoDest.name + " right now · next window in " + fmtDays(w[0]) + " · the autopilot waits and launches then");
+            return;
+        }
+        if (++autoTries >= 3) { // tried at a window (or a close target, where windows are always near)
+            stopAuto(autoDest.name + " is out of reach from " + autoSite.name + (w != null ? " even at its transfer window" : "") + " · research stronger rockets or launch from a closer site");
             return;
         }
         autoPhase = 3;
+        autoWaitSim = 0;
         autoRetryAt = v.frame + 240;
         v.toast("No transfer window to " + autoDest.name + " right now · the autopilot keeps watching");
+    }
+
+    /** the body circling the star that carries b (b itself for a planet, its planet for a moon) */
+    Body orbiterOf(Body b, Body star) {
+        Body p = primaryOf(b);
+        for (int i = 0; i < 6 && p != null && p != star; i++) {
+            b = p;
+            p = primaryOf(b);
+        }
+        return p == star ? b : null;
+    }
+
+    /** the next transfer window from one body to another: {days until it opens, days between windows}, or null when
+     *  there are no windows to wait for (the same planet's moons, or no star to circle). A Hohmann transfer leaves when
+     *  the target leads by pi(1 - ((r1 + r2) / 2 r2)^1.5); the gap closes at the difference of their angular speeds */
+    double[] nextWindow(Body site, Body dest) {
+        Body star = v.anchorBody();
+        if (star == null || site == null || dest == null) return null;
+        Body a = orbiterOf(site, star), b = orbiterOf(dest, star);
+        if (a == null || b == null || a == b) return null;
+        double ax = a.x - star.x, ay = a.y - star.y, bx = b.x - star.x, by = b.y - star.y;
+        double ra = Math.hypot(ax, ay), rb = Math.hypot(bx, by);
+        if (ra <= 0 || rb <= 0) return null;
+        double wa = (ax * (a.vy - star.vy) - ay * (a.vx - star.vx)) / (ra * ra);
+        double wb = (bx * (b.vy - star.vy) - by * (b.vx - star.vx)) / (rb * rb);
+        double dw = wb - wa;
+        if (Math.abs(dw) < 1e-12) return null;
+        double lead = Math.PI * (1 - Math.pow((ra + rb) / (2 * rb), 1.5));
+        double phase = Math.atan2(by, bx) - Math.atan2(ay, ax);
+        double syn = 2 * Math.PI / Math.abs(dw);
+        double t = (lead - phase) / dw;
+        t = ((t % syn) + syn) % syn;
+        return new double[]{t / SimView.DAY, syn / SimView.DAY};
+    }
+
+    /** orbits aren't circles, so the further off a window is, the rougher the estimate: wake at half the wait and
+     *  work it out again (each estimate shorter, and closer), scanning only once the window is open */
+    static double waitStep(double[] w) {
+        return Math.max(0.25, Math.min(w[0] - windowMargin(w) * 0.5, w[0] * 0.5));
+    }
+
+    /** a window stays open a little either side: 3% of the time between windows, at least 2 days */
+    static double windowMargin(double[] w) {
+        return Math.max(2, 0.03 * w[1]);
+    }
+
+    static boolean atWindow(double[] w) {
+        double m = windowMargin(w);
+        return w[0] <= m || w[0] >= w[1] - m;
+    }
+
+    /** the autopilot button's words */
+    String autoLabel(boolean shortForm) {
+        if (autoPhase == 0) return "Auto-launch";
+        if (autoPhase != 3) return "Plotting " + autoProgress() + "%";
+        if (autoWaitSim > 0) {
+            double d = Math.max(0, (autoWindowAt - v.simTime) / SimView.DAY);
+            return (shortForm ? "Window " : "Window in ") + fmtDays(d);
+        }
+        return shortForm ? "Waiting" : "Waiting for window";
     }
 
     void autoLaunch(double a, double p) {
@@ -10888,7 +10969,7 @@ final class CivView {
                 float mx1 = wideAuto && hasAuto ? mx0 + autoH * 1.8f : x1;
                 drawMiniMap(c, mx0, y, mx1, y + autoH);
                 v.btn(C_MINIMAP, 4, 0, null, false, mx0, y, mx1, y + autoH);
-                String al = autoPhase == 0 ? "Auto-launch" : autoPhase == 3 ? "Waiting for window" : "Plotting " + autoProgress() + "%";
+                String al = autoLabel(false);
                 if (!hasAuto) {
                     y += autoH - rowH;
                 } else if (wideAuto) {
@@ -10960,7 +11041,7 @@ final class CivView {
             if (autoRow) {
                 float ax = hasAuto ? x0 + W * 0.62f : x1 + g / 2;
                 selector(C_TGT_PREV, C_TGT_NEXT, aimTarget == null ? "Select" : aimTarget.name, "DESTINATION", x0, y, ax - g / 2, y + rowH);
-                String al = autoPhase == 0 ? "Auto-launch" : autoPhase == 3 ? "Waiting" : "Plotting " + autoProgress() + "%";
+                String al = autoLabel(true);
                 if (hasAuto) v.btn(C_AUTO, 2, Icons.ROCKET, al, autoPhase != 0, ax + g / 2, y, x1, y + rowH);
                 y += rowH + g;
                 float pv = Math.min(visH, W * 0.36f);
