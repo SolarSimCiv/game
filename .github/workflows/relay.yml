@@ -1,4 +1,4 @@
-name: Build Relay
+name: Build Relay (Development)
 
 on:
   push:
