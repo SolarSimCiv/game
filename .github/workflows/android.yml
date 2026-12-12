@@ -2,10 +2,10 @@ name: Build Android (Development Ver)
 
 on:
   push:
-    branches: [claude/moons-merchants-exotics]
+    branches: [development]
     tags: ['v*']
   pull_request:
-    branches: [claude/moons-merchants-exotics]
+    branches: [development]
   workflow_dispatch:
 
 jobs:
