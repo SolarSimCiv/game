@@ -11,7 +11,7 @@ import java.util.Random;
 
 /* JADX INFO: loaded from: /tmp/claude-0/s/898699046461/scratchpad/tools/jadxproj/../../apk/x/classes.dex */
 final class Galaxy {
-    static final int GEN = 13; // 13: moons that don't fit round their world are left out (Galaxy.fitMoons); 12: belts keep clear of each world's feeding zone; 11: asteroid belts in ordinary systems, giants spaced by Hill radii; 10: believable sizes, heavier gas giants, moons farther out; 9: tighter arms, fewer stars between them; 8: 8: hazard stars off the lanes, 300 deep-space site kinds; 6: wormholes scale with the star count and are placed strategically; 7: 300 notables, denser arms, deep-space sites
+    static final int GEN = 14; // 14: titanium shows up in more rocky worlds' lore (B2); 13: moons that don't fit round their world are left out (Galaxy.fitMoons); 12: belts keep clear of each world's feeding zone; 11: asteroid belts in ordinary systems, giants spaced by Hill radii; 10: believable sizes, heavier gas giants, moons farther out; 9: tighter arms, fewer stars between them; 8: 8: hazard stars off the lanes, 300 deep-space site kinds; 6: wormholes scale with the star count and are placed strategically; 7: 300 notables, denser arms, deep-space sites
     static final int K_BH = 7;
     static final int K_BINARY = 4;
     static final int K_BLUE = 3;

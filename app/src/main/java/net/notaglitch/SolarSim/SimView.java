@@ -4489,6 +4489,10 @@ public class SimView extends View {
                 if (fl != null) arrayList.add(fl);
                 if (col.farm > 0 && !this.civ.robotic()) arrayList.add(this.civ.openFarm(col) ? "Open farms · rich soil, but pollution reaches them" : "Dome farms · sealed from pollution, the same yield on any world");
             }
+            if (this.currentSystem.index != this.civ.homeSys) { // B2: rich veins pay only outside home
+                String rl = Materials.richLine(Materials.rich(body));
+                if (rl != null) arrayList.add(rl + " · mines here dig up to twice as much of it");
+            }
         }
         if ((body.ptype == 7 || body.ptype == 8) && !body.star && civActive() && this.civ != null && this.currentSystem != null
                 && this.galaxy != null && this.currentSystem.owner == this.galaxy) { // where fusion builds get their fuel

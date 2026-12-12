@@ -90,7 +90,7 @@ final class Lore {
     }
 
     static {
-        POOLS[0] = new P[]{p("Iron", METAL, 10.0d), p("Silicates", ROCK, 10.0d), p("Nickel", METAL, 7.0d), p("Titanium", METAL, 4.0d), p("Magnesium", METAL, 5.0d), p("Platinum", GOLD, 1.2d), p("Iridium", GEM, 0.8d)};
+        POOLS[0] = new P[]{p("Iron", METAL, 10.0d), p("Silicates", ROCK, 10.0d), p("Nickel", METAL, 7.0d), p("Titanium", METAL, 7.0d), p("Magnesium", METAL, 5.0d), p("Platinum", GOLD, 1.2d), p("Iridium", GEM, 0.8d)};
         OPEN[0] = new String[]{"A cratered, airless ball of rock and metal.", "A barren world of grey plains and ancient impact basins.", "A rugged world of dust-choked canyons and long-dead volcanoes.", "A small, dense world wrapped in a whisper-thin atmosphere."};
         DETAIL[0] = new String[]{"Its iron core still holds a faint magnetic field.", "Temperatures swing by hundreds of degrees between day and night.", "Meteor showers rain onto its surface almost every orbit.", "Deep fault lines suggest it was once torn by a giant impact.", "Its regolith hides veins of metal just below the surface."};
         POOLS[1] = new P[]{p("Silica sand", -1521520, 10.0d), p("Iron oxide", HOT, 8.0d), p("Lithium salts", ICE, 5.0d), p("Phosphates", ROCK, 6.0d), p("Rare earths", GEM, 2.5d), p("Sunstone", GOLD, 0.9d)};

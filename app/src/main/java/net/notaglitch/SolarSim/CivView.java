@@ -5277,6 +5277,10 @@ final class CivView {
                 public Materials.Comp comp(Civ.Colony c) {
                     return compOf(c.sys, c.body, c.ptype);
                 }
+
+                public int rich(Civ.Colony c) {
+                    return richOf(c.sys, c.body, c.ptype);
+                }
             });
             double ecoDt = ecoAccum;
             ecoAccum = 0;
@@ -5318,6 +5322,8 @@ final class CivView {
         String saved; // the scene this came from (null: the galaxy's roll), to notice when the system changes
         Materials.Comp comp;
         double m;
+        /** Materials.RICH_* from its lore (B2) */
+        int rich;
     }
 
     private final HashMap<String, WorldRec> worldCache = new HashMap<>();
@@ -5332,6 +5338,7 @@ final class CivView {
                     WorldRec w = new WorldRec();
                     w.comp = Materials.of(b);
                     w.m = b.m;
+                    w.rich = Materials.rich(b);
                     return w;
                 }
             }
@@ -5348,6 +5355,7 @@ final class CivView {
                 if (b == null || !b.name.equals(body) || b.star) continue;
                 w.comp = Materials.of(b);
                 w.m = b.m;
+                w.rich = Materials.rich(b);
                 break;
             }
         }
@@ -5358,8 +5366,10 @@ final class CivView {
                 if (p.name.equals(body)) m = p.m;
                 for (Galaxy.Moon mo : p.moons) if (mo.name.equals(body)) { m = mo.m; moon = true; }
             }
-            w.comp = Materials.ofWorld(st.seed, body, m, ptype, moon);
+            Body wb = Materials.worldBody(st.seed, body, m, ptype, moon);
+            w.comp = Materials.of(wb);
             w.m = m;
+            w.rich = Materials.rich(wb);
         }
         worldCache.put(key, w);
         return w;
@@ -5369,6 +5379,12 @@ final class CivView {
     Materials.Comp compOf(int sys, String body, int ptype) {
         WorldRec w = world(sys, body, ptype);
         return w == null ? null : w.comp;
+    }
+
+    /** Materials.RICH_* flags for a world's veins (B2) */
+    int richOf(int sys, String body, int ptype) {
+        WorldRec w = world(sys, body, ptype);
+        return w == null ? 0 : w.rich;
     }
 
     /** the units of structurals, volatiles and exotics a world holds before any mining (Civ.mined says what's gone) */

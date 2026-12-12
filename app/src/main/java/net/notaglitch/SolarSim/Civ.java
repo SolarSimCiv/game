@@ -247,6 +247,11 @@ final class Civ {
             {80, 0, 50, 10, 0},
             {70, 0, 60, 0, 0}};
     static final double[] OP_LEVEL_MUL = {1.0, 1.8, 2.4}; // diminishing returns
+    /** B2: the key material an operation brings up outside home (-1: none) and how much a day at level 1 */
+    static final int[] OP_KEY = {Materials.K_RARE, -1, -1, -1, -1, Materials.K_RARE, Materials.K_TITANIUM};
+    static final double[] OP_KEY_DAY = {0.05, 0, 0, 0, 0, 0.03, 0.15};
+    /** B2: titanium ×1.5 on an Ore-veined sister world and in a Forge pocket */
+    static final double ORE_TI = 1.5;
     static final int OP_MAX = 3;
     /** each sensor still circling the world (one per study the operation needs) improves its yield */
     static final double SENSOR_BUFF = 0.15;
@@ -2906,6 +2911,11 @@ final class Civ {
         default Materials.Comp comp(Colony c) {
             return null;
         }
+
+        /** B2: Materials.RICH_* flags for the world's veins */
+        default int rich(Colony c) {
+            return 0;
+        }
     }
 
     // ---- mining draws down what a world is made of ----
@@ -3175,6 +3185,7 @@ final class Civ {
                 prod[i] += o;
             }
             w.status = sensors > 0 ? "running · +" + Math.round(SENSOR_BUFF * sensors * 100) + "% from sensors in orbit" : "running";
+            if (w.sys != homeSys && OP_KEY[w.op] >= 0) addMat(w.sys, OP_KEY[w.op], OP_KEY_DAY[w.op] * m * dt); // B2: deep veins, magma and rings
             if (w.op == OP_HE3) {
                 double f = he3Factor(w.sys, w.body);
                 if (f > 0) addMat(w.sys, Materials.K_HE3, HE3_SCOOP * m * f * dt);
@@ -3332,7 +3343,10 @@ final class Civ {
             if (cp[METAL] > 0 || cp[FUEL] > 0 || cp[EXO] > 0) { // the key materials come up with them, and stay where they're dug
                 Materials.Comp mc = dep.comp(c);
                 if (mc != null) {
-                    double[] ky = Materials.keyYield(mc, new double[]{cp[METAL] * dt, cp[FUEL] * dt, cp[EXO] * dt}, c.sys != homeSys); // B1: veins outside home
+                    boolean away = c.sys != homeSys;
+                    double[] ky = Materials.keyYield(mc, new double[]{cp[METAL] * dt, cp[FUEL] * dt, cp[EXO] * dt}, away, away ? dep.rich(c) : 0); // B1/B2: veins outside home
+                    if (tg == Galaxy.TG_OREVEIN) ky[Materials.K_TITANIUM] *= ORE_TI; // B2: the sister world's veins
+                    if (pk == Galaxy.PK_FORGE) ky[Materials.K_TITANIUM] *= ORE_TI; // and the Forge pocket's
                     if (c.ptype == 4) ky[Materials.K_WATER] *= 1 - POL_WATER * c.pol; // dirty ice melts to dirty water
                     double[] st = matStock.get(c.sys);
                     if (st == null) matStock.put(c.sys, st = new double[Materials.NKEY]);

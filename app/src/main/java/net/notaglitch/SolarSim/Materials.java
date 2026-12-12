@@ -237,16 +237,46 @@ final class Materials {
     }
 
     static double[] keyYield(Comp c, double[] dug) {
-        return keyYield(c, dug, false);
+        return keyYield(c, dug, false, 0);
     }
 
-    /** {@code veins}: a mine outside the home system (B1) */
     static double[] keyYield(Comp c, double[] dug, boolean veins) {
+        return keyYield(c, dug, veins, 0);
+    }
+
+    /** {@code veins}: a mine outside the home system (B1); {@code rich}: RICH_* flags, each doubling that vein's cap (B2) */
+    static double[] keyYield(Comp c, double[] dug, boolean veins, int rich) {
         double[] out = keyYieldAvg(c, dug);
         if (c == null || !veins) return out;
-        out[K_TITANIUM] = dug[0] * Math.min(TI_VEIN_CAP, TI_VEIN_BASE + TI_VEIN_K * keyShare(c, K_TITANIUM));
-        out[K_RARE] = dug[0] * Math.min(RARE_VEIN_CAP, RARE_VEIN_BASE + RARE_VEIN_K * keyShare(c, K_RARE)) + dug[2] * RARE_EXO;
+        double tiCap = TI_VEIN_CAP * ((rich & RICH_TI) != 0 ? RICH_CAP : 1), rareCap = RARE_VEIN_CAP * ((rich & RICH_RARE) != 0 ? RICH_CAP : 1);
+        out[K_TITANIUM] = dug[0] * Math.min(tiCap, TI_VEIN_BASE + TI_VEIN_K * keyShare(c, K_TITANIUM));
+        out[K_RARE] = dug[0] * Math.min(rareCap, RARE_VEIN_BASE + RARE_VEIN_K * keyShare(c, K_RARE)) + dug[2] * RARE_EXO;
         return out;
+    }
+
+    // ---- B2: rich worlds ----
+    static final int RICH_TI = 1, RICH_RARE = 2;
+    static final double RICH_CAP = 2;
+    /** a lore entry at this amount or more reads "Rich" (Lore.Res.level), the level above "Abundant" */
+    static final float RICH_LORE = 0.8f;
+
+    /** RICH_* flags from the world's lore: titanium, or any rare metal, listed as Rich (it only pays outside home) */
+    static int rich(Body b) {
+        if (b == null || b.star || b.blackHole) return 0;
+        int r = 0;
+        for (Lore.Res res : Lore.rolled(b)) {
+            if (res.amount < RICH_LORE) continue;
+            int k = keyOf(res.name);
+            if (k == K_TITANIUM) r |= RICH_TI;
+            else if (k == K_RARE) r |= RICH_RARE;
+        }
+        return r;
+    }
+
+    /** the world card's words for its rich veins, or null */
+    static String richLine(int rich) {
+        if (rich == 0) return null;
+        return (rich & RICH_TI) != 0 && (rich & RICH_RARE) != 0 ? "Rich titanium and rare metals" : (rich & RICH_TI) != 0 ? "Rich titanium" : "Rich rare metals";
     }
 
     static double[] keyYieldAvg(Comp c, double[] dug) {
@@ -292,10 +322,15 @@ final class Materials {
 
     /** a world as the galaxy knows it, built just to roll its composition (no scene needed) */
     static Comp ofWorld(long sysSeed, String name, double m, int ptype, boolean moon) {
+        return of(worldBody(sysSeed, name, m, ptype, moon));
+    }
+
+    /** a stand-in body for a world off screen: enough to roll its composition and lore */
+    static Body worldBody(long sysSeed, String name, double m, int ptype, boolean moon) {
         Body b = new Body(name, 0, 0, 0, 0, m, 0xFF888888, false).type(ptype);
         b.moon = moon;
         b.seed = Body.worldSeed(sysSeed, name);
-        return of(b);
+        return b;
     }
 
     /** a line for a card: what the world offers in each useful class */

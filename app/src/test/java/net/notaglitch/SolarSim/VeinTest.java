@@ -52,4 +52,38 @@ public class VeinTest {
         // only titanium and rare metals change: iron, silicates and water dig the same anywhere
         for (int k : new int[]{Materials.K_IRON, Materials.K_SILICATES, Materials.K_WATER, Materials.K_HE3}) assertEquals(avg[k], away[k], 1e-12);
     }
+
+    /** B2: a rich world doubles that vein's cap; the other vein stays as it was */
+    @Test
+    public void richWorldsDoubleTheCap() {
+        Materials.Comp heavy = comp("Silicates", 0.4, "Iron", 0.4, "Titanium", 0.12, "Platinum", 0.08);
+        double[] plain = Materials.keyYield(heavy, DUG, true, 0);
+        double[] ti = Materials.keyYield(heavy, DUG, true, Materials.RICH_TI);
+        double[] both = Materials.keyYield(heavy, DUG, true, Materials.RICH_TI | Materials.RICH_RARE);
+        System.out.printf("RICH titanium %.2f -> %.2f, rare %.2f -> %.2f%n", plain[Materials.K_TITANIUM], ti[Materials.K_TITANIUM], plain[Materials.K_RARE], both[Materials.K_RARE]);
+        assertEquals(10 * Materials.TI_VEIN_CAP * 2, ti[Materials.K_TITANIUM], 1e-9);
+        assertEquals(plain[Materials.K_RARE], ti[Materials.K_RARE], 1e-12);
+        assertEquals(10 * Materials.RARE_VEIN_CAP * 2, both[Materials.K_RARE], 1e-9);
+        // never at home: no veins, so the flags change nothing
+        double[] home = Materials.keyYield(heavy, DUG, false, Materials.RICH_TI | Materials.RICH_RARE);
+        assertEquals(Materials.keyYieldAvg(heavy, DUG)[Materials.K_TITANIUM], home[Materials.K_TITANIUM], 1e-12);
+        assertEquals("Rich titanium", Materials.richLine(Materials.RICH_TI));
+        assertEquals("Rich titanium and rare metals", Materials.richLine(Materials.RICH_TI | Materials.RICH_RARE));
+    }
+
+    /** rich worlds exist, but they're uncommon: a few percent of rocky worlds */
+    @Test
+    public void someRockyWorldsAreRich() {
+        int n = 0, ti = 0, rare = 0;
+        for (long seed = 1; seed <= 400; seed++) {
+            Body b = Materials.worldBody(seed * 7919L, "W" + seed, 1.0, Body.P_ROCKY, false);
+            int r = Materials.rich(b);
+            n++;
+            if ((r & Materials.RICH_TI) != 0) ti++;
+            if ((r & Materials.RICH_RARE) != 0) rare++;
+        }
+        System.out.printf("RICH of %d rocky worlds: titanium %d, rare metals %d%n", n, ti, rare);
+        assertTrue("some rich in titanium", ti > 0);
+        assertTrue("but not most", ti < n / 2);
+    }
 }

@@ -26,7 +26,7 @@ public class MatsBalanceRunner {
       v.selected=null;
       CivView c=v.civView; Civ civ=v.civ; int home=civ.homeSys;
       for (int i=0;i<Civ.NRES;i++) civ.res[i]=1e7;
-      Civ.Deposits dep=new Civ.Deposits(){ public double[] of(Civ.Colony cc){ return c.deposits(cc.sys,cc.body,cc.ptype);} public double[] reserves(Civ.Colony cc){ return c.reservesOf(cc.sys,cc.body,cc.ptype);} public Materials.Comp comp(Civ.Colony cc){ return c.compOf(cc.sys,cc.body,cc.ptype);} };
+      Civ.Deposits dep=new Civ.Deposits(){ public double[] of(Civ.Colony cc){ return c.deposits(cc.sys,cc.body,cc.ptype);} public double[] reserves(Civ.Colony cc){ return c.reservesOf(cc.sys,cc.body,cc.ptype);} public Materials.Comp comp(Civ.Colony cc){ return c.compOf(cc.sys,cc.body,cc.ptype);} public int rich(Civ.Colony cc){ return c.richOf(cc.sys,cc.body,cc.ptype);} };
       // per-day key yields of a level-3 mine on each minable world, by jumps from home
       ArrayList<double[]> worlds=new ArrayList<>(); ArrayList<Integer> wj=new ArrayList<>();
       for (Galaxy.StarSys s: v.galaxy.systems) {
