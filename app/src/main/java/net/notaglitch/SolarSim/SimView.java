@@ -2836,7 +2836,8 @@ public class SimView extends View {
         double dCbrt = Math.cbrt(body.m);
         if (body.star) {
             // zoomed out, a star is always the biggest thing in its system: 9-16dp by mass (dead stars 6dp), above any planet's 7dp
-            fClamp = (body.stype != 0 || body.blackHole ? 6.0f : (float) clamp(6.0d + (dCbrt * 0.25d), 9.0d, 16.0d)) * this.dp;
+            // a supermassive black hole 9dp, the heart of its system
+            fClamp = (body.blackHole && body.m >= 400000.0d ? 9.0f : body.stype != 0 || body.blackHole ? 6.0f : (float) clamp(6.0d + (dCbrt * 0.25d), 9.0d, 16.0d)) * this.dp;
         } else {
             fClamp = (body.moon || body.debris) ? ((float) clamp((dCbrt * 2.0d) + 0.8d, G, WIND_A)) * this.dp : ((float) clamp((dCbrt * 1.1d) + 2.2d, 2.6d, 7.0d)) * this.dp; // zoomed out, every planet stays a findable dot
         }
@@ -3336,7 +3337,7 @@ public class SimView extends View {
             float fWy2 = wy(body3.y);
             float fScreenRadius = screenRadius(body3);
             if (body3.blackHole) {
-                fMax = 8.0f * fScreenRadius;
+                fMax = (body3.m >= 400000.0d ? 11.0f : 8.0f) * fScreenRadius; // a supermassive one's jets reach further
             } else if (!body3.star) {
                 fMax = 2.4f * fScreenRadius;
             } else if (body3.stype == 2) {

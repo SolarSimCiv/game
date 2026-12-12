@@ -1261,48 +1261,172 @@ final class BodyRenderer {
         }
     }
 
-    /** a black hole: a soft warm glow; the accretion disc seen nearly edge-on, its far half behind the hole and its near half
+    /** a black hole: a soft glow; the accretion disc seen nearly edge-on, its far half behind the hole and its near half
      *  across it, the side turning toward us brighter; the far half's light bent up over the shadow and, fainter, under it;
-     *  a thin photon ring hugging the shadow; and hot clumps that orbit faster the closer in they are. R is the shadow's radius */
+     *  a thin photon ring hugging the shadow; and hot clumps that orbit faster the closer in they are. R is the shadow's radius.
+     *  A supermassive one is its own sight: a wide, thin, blue-white and violet disc that turns slowly, twin jets from its
+     *  poles with knots running out along them, and a swarm of stars on tilted orbits around it */
     private void drawBlackHole(Canvas c, Body body, float x, float y, float R, float t) {
         Paint p = this.paint;
+        boolean big = body.m >= 400000.0d;
         float r = Math.max(R, 3.0f * this.dp);
-        float rin = 1.4f * r, rout = 4.4f * r, k = 0.2f; // k: how flat the disc looks
+        float rin = 1.4f * r, rout = (big ? 5.6f : 4.4f) * r, k = big ? 0.15f : 0.2f; // k: how flat the disc looks
         p.setStyle(Paint.Style.FILL);
         p.setColor(0xFF000000);
-        float gR = 7.5f * r;
-        p.setShader(new RadialGradient(x, y, gR, new int[]{0x30FFB070, 0x30FFB070, 0x10FF9050, 0x04C07060, 0}, new float[]{0f, 0.18f, 0.35f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+        float gR = (big ? 9f : 7.5f) * r;
+        p.setShader(new RadialGradient(x, y, gR, big ? new int[]{0x30A8B8FF, 0x30A8B8FF, 0x109078FF, 0x046050C0, 0} : new int[]{0x30FFB070, 0x30FFB070, 0x10FF9050, 0x04C07060, 0},
+                new float[]{0f, 0.18f, 0.35f, 0.6f, 1f}, Shader.TileMode.CLAMP));
         c.drawCircle(x, y, gR, p);
         p.setShader(null);
+        if (big) { // a faint, wide torus of gas far out around the disc
+            float oR = 8.5f * r;
+            c.save();
+            c.scale(1f, 0.17f, x, y);
+            p.setShader(new RadialGradient(x, y, oR, new int[]{0, 0, 0x228870E8, 0x0C6048C0, 0}, new float[]{0f, 0.62f, 0.78f, 0.9f, 1f}, Shader.TileMode.CLAMP));
+            c.drawCircle(x, y, oR, p);
+            c.restore();
+            p.setShader(null);
+        }
+        if (big) jets(c, body, x, y, r, t);
+        if (big) swarm(c, body, x, y, r, t, false);
         c.save();
         c.clipRect(x - gR, y - gR, x + gR, y);
-        discHalf(c, body, x, y, r, rin, rout, k, t);
+        discHalf(c, body, x, y, r, rin, rout, k, t, big);
         c.restore();
         // the far half's light, bent around the hole: an arch over the top, fading to a faint one beneath
         float lR = 1.75f * r;
         p.setColor(0xFF000000);
         p.setShader(new ComposeShader(
-                new RadialGradient(x, y, lR, new int[]{0, 0, 0xFFFFF0D8, 0xE0FFC070, 0x60E07030, 0}, new float[]{0f, 1.0f / 1.75f, 1.08f / 1.75f, 1.26f / 1.75f, 1.5f / 1.75f, 1f}, Shader.TileMode.CLAMP),
+                new RadialGradient(x, y, lR, big ? new int[]{0, 0, 0xFFF4F8FF, 0xE0B8C8FF, 0x608060E0, 0} : new int[]{0, 0, 0xFFFFF0D8, 0xE0FFC070, 0x60E07030, 0},
+                        new float[]{0f, 1.0f / 1.75f, 1.08f / 1.75f, 1.26f / 1.75f, 1.5f / 1.75f, 1f}, Shader.TileMode.CLAMP),
                 new LinearGradient(x, y - lR, x, y + lR, new int[]{0xFFFFFFFF, 0xFFFFFFFF, 0x50FFFFFF, 0x50FFFFFF}, new float[]{0f, 0.42f, 0.62f, 1f}, Shader.TileMode.CLAMP),
                 PorterDuff.Mode.DST_IN));
+        if (big) p.setAlpha((int) (255 * (0.86f + 0.14f * (float) Math.sin(t * 0.07f)))); // it shimmers
         c.drawCircle(x, y, lR, p);
+        p.setAlpha(255);
         p.setShader(null);
         // the shadow, and the photon ring at its edge
         p.setColor(0xFF000000);
         c.drawCircle(x, y, r, p);
         float pR = 1.12f * r;
-        p.setShader(new RadialGradient(x, y, pR, new int[]{0, 0, 0xF0FFF6E6, 0x60FFD8A0, 0}, new float[]{0f, 0.88f, 0.915f, 0.95f, 1f}, Shader.TileMode.CLAMP));
+        p.setShader(new RadialGradient(x, y, pR, new int[]{0, 0, big ? 0xF0F4F8FF : 0xF0FFF6E6, big ? 0x60B0C0FF : 0x60FFD8A0, 0}, new float[]{0f, 0.88f, 0.915f, 0.95f, 1f}, Shader.TileMode.CLAMP));
         c.drawCircle(x, y, pR, p);
         p.setShader(null);
         c.save();
         c.clipRect(x - gR, y, x + gR, y + gR);
-        discHalf(c, body, x, y, r, rin, rout, k, t);
+        discHalf(c, body, x, y, r, rin, rout, k, t, big);
         c.restore();
+        if (big) swarm(c, body, x, y, r, t, true);
     }
 
-    /** the accretion disc, drawn flattened: a smooth glow from a white-hot inner edge out to dull red, brighter on the
-     *  left (coming toward us) than the right, faint lanes between orbits, and hot clumps trailing glowing tails */
-    private void discHalf(Canvas c, Body body, float x, float y, float r, float rin, float rout, float k, float t) {
+    /** a supermassive black hole's jets, alive: each a breathing cone of light from a pole, two strands twisting round each
+     *  other along it, flickering knots racing outward, a lobe swelling where it breaks up, and a flare where it launches.
+     *  The spin axis leans a little and slowly precesses */
+    private void jets(Canvas c, Body body, float x, float y, float r, float t) {
+        Paint p = this.paint;
+        int sd = (int) (body.seed & 255);
+        float tilt = 0.12f * ((body.seed & 15) / 15f - 0.5f) + 0.05f * (float) Math.sin(t * 0.004f + sd);
+        float L = 8.5f * r * (1f + 0.04f * (float) Math.sin(t * 0.021f + sd));
+        float pulse = 0.8f + 0.2f * (float) Math.sin(t * 0.055f + sd);
+        for (int j = 0; j < 2; j++) {
+            float ang = (float) (j == 0 ? -Math.PI / 2 : Math.PI / 2) + tilt;
+            float ca = (float) Math.cos(ang), sa = (float) Math.sin(ang), nx = -sa, ny = ca;
+            float bx = x + ca * 0.6f * r, by = y + sa * 0.6f * r, tx = x + ca * L, ty = y + sa * L;
+            float fade = j == 0 ? 1f : 0.8f; // the lower jet points a little toward us, behind the near disc
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFF000000);
+            // the sheath: nested cones, wide, faint and violet to slim, bright and white, so the edges are soft
+            for (int layer = 0; layer < 3; layer++) {
+                float w0 = (layer == 0 ? 0.3f : layer == 1 ? 0.14f : 0.05f) * r, w1 = (layer == 0 ? 1.05f : layer == 1 ? 0.5f : 0.15f) * r;
+                path.reset();
+                path.moveTo(bx + nx * w0, by + ny * w0);
+                path.lineTo(tx + nx * w1, ty + ny * w1);
+                path.lineTo(tx - nx * w1, ty - ny * w1);
+                path.lineTo(bx - nx * w0, by - ny * w0);
+                path.close();
+                int a0 = (int) ((layer == 0 ? 0x44 : layer == 1 ? 0x70 : 0xF0) * fade * (layer == 2 ? pulse : 0.75f + 0.25f * pulse));
+                int c0 = layer == 0 ? 0xD0A8FF : 0xF0F4FF, c1 = layer == 0 ? 0x9868F8 : 0xB0BCFF;
+                p.setShader(new LinearGradient(bx, by, tx, ty, new int[]{(a0 << 24) | c0, ((a0 / 2) << 24) | c1, ((a0 / 6) << 24) | 0x7848D0, 0},
+                        new float[]{0f, 0.25f, 0.62f, 1f}, Shader.TileMode.CLAMP));
+                c.drawPath(path, p);
+            }
+            // two strands twisting round each other, the twist running outward
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            p.setStrokeWidth(Math.max(1f, 0.055f * r));
+            int sa0 = (int) (0xD8 * fade * pulse);
+            for (int s = 0; s < 2; s++) {
+                path.reset();
+                for (int n = 0; n <= 40; n++) {
+                    float u = n / 40f, d = 0.9f * r + u * (L - 0.9f * r), w = (0.06f + 0.42f * u) * r;
+                    float off = w * (float) Math.sin(u * 16f - t * 0.14f + s * Math.PI + j);
+                    float px = x + ca * d + nx * off, py = y + sa * d + ny * off;
+                    if (n == 0) path.moveTo(px, py);
+                    else path.lineTo(px, py);
+                }
+                p.setShader(new LinearGradient(bx, by, tx, ty, new int[]{(sa0 << 24) | 0xF4F8FF, ((sa0 / 2) << 24) | 0xC8B8FF, 0}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                c.drawPath(path, p);
+            }
+            p.setStrokeCap(Paint.Cap.BUTT);
+            p.setStyle(Paint.Style.FILL);
+            // knots: bright, stretched blobs racing outward, flickering, spreading and fading as they go
+            for (int i = 0; i < 6; i++) {
+                float u = ((t * 0.005f + i / 6f + j * 0.37f + sd / 255f) % 1f + 1f) % 1f;
+                float d = 0.9f * r + u * (L - 0.9f * r), kr = (0.2f + 0.3f * u) * r;
+                float flick = 0.7f + 0.3f * (float) Math.sin(t * 0.31f + i * 2.3f + j);
+                int ka = (int) (255 * (float) Math.sqrt(1 - u) * (1 - u * 0.4f) * fade * flick);
+                if (ka <= 0) continue;
+                c.save();
+                c.translate(x + ca * d, y + sa * d);
+                c.rotate((float) Math.toDegrees(ang));
+                c.scale(2.2f, 1f);
+                p.setShader(new RadialGradient(0, 0, kr, new int[]{(ka << 24) | 0xFFFFFF, ((ka / 2) << 24) | 0xC0C8FF, ((ka / 6) << 24) | 0x9070F0, 0}, new float[]{0f, 0.3f, 0.65f, 1f}, Shader.TileMode.CLAMP));
+                c.drawCircle(0, 0, kr, p);
+                c.restore();
+            }
+            // where it breaks up: a soft lobe that swells and fades
+            float lr = (0.9f + 0.25f * (float) Math.sin(t * 0.03f + j)) * r;
+            int la = (int) (0x50 * fade * pulse);
+            p.setShader(new RadialGradient(tx, ty, lr, new int[]{(la << 24) | 0xD0C0FF, ((la / 3) << 24) | 0x8060E0, 0}, new float[]{0f, 0.4f, 1f}, Shader.TileMode.CLAMP));
+            c.drawCircle(tx, ty, lr, p);
+            // where it launches: a flare at the pole, pulsing
+            float fx = x + ca * 1.15f * r, fy = y + sa * 1.15f * r, fr = (0.6f + 0.25f * pulse) * r;
+            int fa = (int) (0xE0 * fade * pulse);
+            p.setShader(new RadialGradient(fx, fy, fr, new int[]{(fa << 24) | 0xFFFFFF, ((fa / 3) << 24) | 0xC8D0FF, 0}, new float[]{0f, 0.3f, 1f}, Shader.TileMode.CLAMP));
+            c.drawCircle(fx, fy, fr, p);
+        }
+        p.setShader(null);
+    }
+
+    /** the stars that swarm a supermassive black hole on tilted orbits, quicker close in; front: the halves nearer us,
+     *  drawn over the disc, else the far halves, drawn behind it */
+    private void swarm(Canvas c, Body body, float x, float y, float r, float t, boolean front) {
+        Paint p = this.paint;
+        Random rnd = new Random(body.seed * 31L + 3);
+        p.setStyle(Paint.Style.FILL);
+        for (int i = 0; i < 12; i++) {
+            float a = (2.2f + 4.4f * rnd.nextFloat()) * r, squash = 0.15f + 0.5f * rnd.nextFloat();
+            float psi = (rnd.nextFloat() - 0.5f) * 1.6f, ph = (i + 0.6f * rnd.nextFloat()) * 6.283f / 12f * 5f, size = 0.6f + 0.6f * rnd.nextFloat();
+            int col = rnd.nextBoolean() ? 0xF4F8FF : 0xFFE8C8;
+            float th = ph - t * 0.004f * (float) Math.pow(2.2f * r / a, 1.5);
+            float ox = (float) Math.cos(th) * a, oy = (float) Math.sin(th) * a * squash;
+            if ((oy > 0) != front) continue;
+            float cp = (float) Math.cos(psi), sp = (float) Math.sin(psi);
+            float sx = x + ox * cp - oy * sp, sy = y + ox * sp + oy * cp;
+            if (!front && (sx - x) * (sx - x) + (sy - y) * (sy - y) < 1.2f * r * 1.2f * r) continue; // hidden behind the hole
+            float sr = Math.max(1.1f, 0.05f * r) * size * (0.8f + 0.2f * (float) Math.sin(t * 0.09f + i * 1.7f)); // twinkling
+            p.setColor(0xFF000000);
+            p.setShader(new RadialGradient(sx, sy, sr * 4, new int[]{0xFF000000 | col, 0x50000000 | col, 0}, new float[]{0f, 0.25f, 1f}, Shader.TileMode.CLAMP));
+            c.drawCircle(sx, sy, sr * 4, p);
+        }
+        p.setShader(null);
+    }
+
+    /** the accretion disc, drawn flattened: a smooth glow from a white-hot inner edge out to dull red (blue-white to violet
+     *  for a supermassive one), brighter on the left (coming toward us) than the right, faint lanes between orbits, and hot
+     *  clumps trailing glowing tails */
+    private void discHalf(Canvas c, Body body, float x, float y, float r, float rin, float rout, float k, float t, boolean big) {
         Paint p = this.paint;
         c.save();
         c.scale(1f, k, x, y);
@@ -1310,7 +1434,7 @@ final class BodyRenderer {
         p.setStyle(Paint.Style.FILL);
         p.setColor(0xFF000000);
         p.setShader(new ComposeShader(
-                new RadialGradient(x, y, rout, new int[]{0, 0, 0xFFFFF8EC, 0xFCFFD490, 0xD8F89850, 0x70C05028, 0},
+                new RadialGradient(x, y, rout, big ? new int[]{0, 0, 0xFFF6F8FF, 0xFCC8D8FF, 0xD89A88F8, 0x705840B8, 0} : new int[]{0, 0, 0xFFFFF8EC, 0xFCFFD490, 0xD8F89850, 0x70C05028, 0},
                         new float[]{0f, a - 0.006f, a, a + s * 0.16f, a + s * 0.42f, a + s * 0.72f, 1f}, Shader.TileMode.CLAMP),
                 new LinearGradient(x - rout, y, x + rout, y, new int[]{0xFFFFFFFF, 0xD8FFFFFF, 0x58FFFFFF}, null, Shader.TileMode.CLAMP),
                 PorterDuff.Mode.DST_IN));
@@ -1323,19 +1447,20 @@ final class BodyRenderer {
         for (int i = 0; i < 4; i++) {
             float q = rin + (rout - rin) * (0.16f + 0.19f * i + 0.06f * rnd.nextFloat());
             p.setStrokeWidth(Math.max(1f, (0.03f + 0.03f * rnd.nextFloat()) * r));
-            p.setColor(((int) (0x30 * (1 - 0.15f * i)) << 24) | 0x3A1406);
+            p.setColor(((int) (0x30 * (1 - 0.15f * i)) << 24) | (big ? 0x1C1048 : 0x3A1406));
             c.drawCircle(x, y, q, p);
         }
         // hot clumps: a bright head and a tail fading behind it, orbiting faster further in
+        int head0 = big ? 0xF4F8FF : 0xFFF4DC, tail0 = big ? 0xB0C0FF : 0xFFD090;
         for (int i = 0; i < 9; i++) {
             float u = rnd.nextFloat(), q = rin + (rout - rin) * (0.05f + 0.6f * u);
-            float speed = 2.6f * (float) Math.pow(rin / q, 1.5);
+            float speed = (big ? 1.2f : 2.6f) * (float) Math.pow(rin / q, 1.5);
             float sweep = 26f + 34f * rnd.nextFloat();
             float head = (((rnd.nextFloat() * 360f - t * speed) % 360f) + 360f) % 360f;
             float mid = (float) Math.toRadians(head + sweep / 2);
             float bright = (0.62f - 0.38f * (float) Math.cos(mid)) * (1 - 0.6f * (q - rin) / (rout - rin));
             int al = (int) Math.min(255, 230 * bright);
-            SweepGradient tail = new SweepGradient(x, y, new int[]{al << 24 | 0xFFF4DC, al << 24 | 0xFFF4DC, 0x00FFD090, 0x00FFD090}, new float[]{0f, 0.15f * sweep / 360f, sweep / 360f, 1f});
+            SweepGradient tail = new SweepGradient(x, y, new int[]{al << 24 | head0, al << 24 | head0, tail0, tail0}, new float[]{0f, 0.15f * sweep / 360f, sweep / 360f, 1f});
             Matrix m = new Matrix();
             m.setRotate(head, x, y);
             tail.setLocalMatrix(m);

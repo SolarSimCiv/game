@@ -38,7 +38,7 @@ public class StarGalleryTest {
 
     /** the size the system view gives a star zoomed out (SimView.screenRadius) */
     static float farR(Body s) {
-        float r = s.stype != 0 || s.blackHole ? 6f : (float) Math.max(9, Math.min(16, 6 + Math.cbrt(s.m) * 0.25));
+        float r = s.blackHole && s.m >= 400000 ? 9f : s.stype != 0 || s.blackHole ? 6f : (float) Math.max(9, Math.min(16, 6 + Math.cbrt(s.m) * 0.25));
         return r * DP;
     }
 
@@ -66,13 +66,19 @@ public class StarGalleryTest {
         }
     }
 
-    /** a black hole at the sizes the system view gives it, from zoomed out (6dp) to close in, each in its own row */
+    /** a black hole, and a supermassive one, at the sizes the system view gives them, from zoomed out to close in,
+     *  each size in its own row */
     @Test
     public void blackHoles() throws Exception {
+        holeSheet("blackhole_sizes", 9);
+        holeSheet("smbh_sizes", 10);
+    }
+
+    void holeSheet(String name, int kind) throws Exception {
         BodyRenderer r = new BodyRenderer(DP);
-        float[] sizes = {6, 10, 18, 32, 44};
+        float[] sizes = {kind == 10 ? 9 : 6, 10, 18, 32, 44};
         int w = 1320, h = 0;
-        for (float s : sizes) h += (int) Math.max(6.5f * s * DP, 150);
+        for (float s : sizes) h += (int) Math.max(7.5f * s * DP, 170);
         Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(b);
         c.drawColor(0xFF07080F);
@@ -81,8 +87,8 @@ public class StarGalleryTest {
         text.setTextSize(12 * DP);
         int y0 = 0;
         for (int i = 0; i < sizes.length; i++) {
-            int rowH = (int) Math.max(6.5f * sizes[i] * DP, 150);
-            Body s = star(9);
+            int rowH = (int) Math.max(7.5f * sizes[i] * DP, 170);
+            Body s = star(kind);
             c.save();
             c.clipRect(0, y0, w, y0 + rowH);
             r.drawStar(c, s, w / 2f, y0 + rowH / 2f, sizes[i] * DP, 200 + 37 * i);
@@ -91,14 +97,20 @@ public class StarGalleryTest {
             y0 += rowH;
         }
         new java.io.File("build/test-output/shots").mkdirs();
-        try (FileOutputStream f = new FileOutputStream("build/test-output/shots/blackhole_sizes.png")) {
+        try (FileOutputStream f = new FileOutputStream("build/test-output/shots/" + name + ".png")) {
             b.compress(Bitmap.CompressFormat.PNG, 100, f);
         }
     }
 
-    /** a black hole in a real system view: the "Lone Star" sandbox with its star collapsed, zoomed out and zoomed in */
+    /** a black hole, then a supermassive one, in a real system view: the "Lone Star" sandbox with its star collapsed,
+     *  zoomed out and zoomed in */
     @Test
     public void blackHoleInGame() throws Exception {
+        inGame("bh_ingame", 80000);
+        inGame("smbh_ingame", 500000);
+    }
+
+    void inGame(String name, double mass) throws Exception {
         TestDefaults.reset();
         MainActivity a = org.robolectric.Robolectric.buildActivity(MainActivity.class).setup().get();
         SimView v = (SimView) ((android.view.ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0);
@@ -113,7 +125,7 @@ public class StarGalleryTest {
         v.paused = true;
         Body star = null;
         for (Body q : v.bodies) if (q.star) star = q;
-        star.m = 80000;
+        star.m = mass;
         star.updateRadius();
         star.event = null;
         v.camX = star.x;
@@ -125,10 +137,80 @@ public class StarGalleryTest {
             v.civView.newsQ.clear();
             v.toastText.clear();
             v.draw(new Canvas(b));
-            try (FileOutputStream f = new FileOutputStream("build/test-output/shots/bh_ingame_z" + zk + ".png")) {
+            try (FileOutputStream f = new FileOutputStream("build/test-output/shots/" + name + "_z" + zk + ".png")) {
                 b.compress(Bitmap.CompressFormat.PNG, 100, f);
             }
         }
+    }
+
+    /** a supermassive black hole moving, as an animated GIF: 48 frames, 3 game frames apart (about 2.4s at 60 frames a second) */
+    @Test
+    public void smbhAnimation() throws Exception {
+        BodyRenderer r = new BodyRenderer(DP);
+        Body s = star(10);
+        int w = 480, h = 800;
+        java.util.List<Bitmap> frames = new java.util.ArrayList<>();
+        for (int f = 0; f < 48; f++) {
+            Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(b);
+            c.drawColor(0xFF07080F);
+            r.drawStar(c, s, w / 2f, h / 2f, 12 * DP, 200 + 3 * f);
+            frames.add(b);
+        }
+        new java.io.File("build/test-output/shots").mkdirs();
+        writeGif(frames, 5, "build/test-output/shots/smbh_anim.gif");
+        // and every eighth frame side by side, to see the motion in a still
+        Bitmap strip = Bitmap.createBitmap(w * 6, h, Bitmap.Config.ARGB_8888);
+        Canvas sc = new Canvas(strip);
+        for (int i = 0; i < 6; i++) sc.drawBitmap(frames.get(8 * i), w * i, 0, null);
+        try (FileOutputStream f = new FileOutputStream("build/test-output/shots/smbh_strip.png")) {
+            strip.compress(Bitmap.CompressFormat.PNG, 100, f);
+        }
+    }
+
+    /** frames to a looping GIF, delayCs hundredths of a second each */
+    static void writeGif(java.util.List<Bitmap> frames, int delayCs, String file) throws Exception {
+        javax.imageio.ImageWriter w = javax.imageio.ImageIO.getImageWritersBySuffix("gif").next();
+        new java.io.File(file).delete();
+        try (javax.imageio.stream.ImageOutputStream out = javax.imageio.ImageIO.createImageOutputStream(new java.io.File(file))) {
+            w.setOutput(out);
+            w.prepareWriteSequence(null);
+            for (int i = 0; i < frames.size(); i++) {
+                Bitmap b = frames.get(i);
+                int bw = b.getWidth(), bh = b.getHeight();
+                int[] px = new int[bw * bh];
+                b.getPixels(px, 0, bw, 0, 0, bw, bh);
+                java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(bw, bh, java.awt.image.BufferedImage.TYPE_INT_RGB);
+                img.setRGB(0, 0, bw, bh, px, 0, bw);
+                javax.imageio.metadata.IIOMetadata md = w.getDefaultImageMetadata(javax.imageio.ImageTypeSpecifier.createFromRenderedImage(img), null);
+                String fmt = md.getNativeMetadataFormatName();
+                javax.imageio.metadata.IIOMetadataNode root = (javax.imageio.metadata.IIOMetadataNode) md.getAsTree(fmt);
+                javax.imageio.metadata.IIOMetadataNode gce = node(root, "GraphicControlExtension");
+                gce.setAttribute("disposalMethod", "none");
+                gce.setAttribute("userInputFlag", "FALSE");
+                gce.setAttribute("transparentColorFlag", "FALSE");
+                gce.setAttribute("delayTime", String.valueOf(delayCs));
+                gce.setAttribute("transparentColorIndex", "0");
+                if (i == 0) { // loop forever
+                    javax.imageio.metadata.IIOMetadataNode ae = new javax.imageio.metadata.IIOMetadataNode("ApplicationExtension");
+                    ae.setAttribute("applicationID", "NETSCAPE");
+                    ae.setAttribute("authenticationCode", "2.0");
+                    ae.setUserObject(new byte[]{1, 0, 0});
+                    node(root, "ApplicationExtensions").appendChild(ae);
+                }
+                md.setFromTree(fmt, root);
+                w.writeToSequence(new javax.imageio.IIOImage(img, null, md), null);
+            }
+            w.endWriteSequence();
+        }
+    }
+
+    static javax.imageio.metadata.IIOMetadataNode node(javax.imageio.metadata.IIOMetadataNode root, String name) {
+        for (int i = 0; i < root.getLength(); i++)
+            if (root.item(i).getNodeName().equalsIgnoreCase(name)) return (javax.imageio.metadata.IIOMetadataNode) root.item(i);
+        javax.imageio.metadata.IIOMetadataNode n = new javax.imageio.metadata.IIOMetadataNode(name);
+        root.appendChild(n);
+        return n;
     }
 
     @Test
