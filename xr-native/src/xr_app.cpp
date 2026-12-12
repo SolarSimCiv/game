@@ -265,6 +265,43 @@ void XrApp::applyMode(uint32_t mode, const Pose& head) {
     SSXR_LOGI("mode %u (passthrough %s)", mode, xr_.passthroughOn() ? "on" : "off");
 }
 
+void XrApp::updateHandVisuals(const SnapshotHeader& h, const Vec3& headPos, bool focused) {
+    SolarScene::HandVisual vis[2];
+    for (int i = 0; i < 2 && focused; i++) {
+        const HandState& hs = input_.hand(i);
+        const HandJoints& hj = input_.joints(i);
+        if (hj.valid) {
+            vis[i].joints = hj.position;
+            vis[i].radii = hj.radius;
+        }
+        if (!hs.aimValid || (hs.squeezeDown && !hs.selectDown)) continue; // no ray while grabbing the system
+        const Vec3 o = hs.aim.position, d = hs.aim.forward();
+        vis[i].ray = true;
+        vis[i].rayStart = o + d * (hj.valid ? 0.02f : 0.04f); // start just past the fingers / the controller's nose
+        vis[i].rayEnd = o + d * 1.2f;
+        vis[i].press = std::clamp(hs.select, 0.0f, 1.0f);
+        HudHit hit = hud_.raycast(o, d);
+        float best = 1e9f;
+        if (hit.panel >= 0) {
+            best = hit.distance;
+            vis[i].rayEnd = o + d * hit.distance;
+            vis[i].cursor = true;
+        }
+        double gx = 0, gy = 0;
+        if (h.extent > 0 && placement_.rayToGame(o, d, h.centerX, h.centerY, h.extent, gx, gy)) {
+            Vec3 p = placement_.gameToRoom(gx, gy, 0, h.centerX, h.centerY, h.extent);
+            Vec3 c = placement_.pose.position;
+            const float r = std::sqrt((p.x - c.x) * (p.x - c.x) + (p.z - c.z) * (p.z - c.z));
+            const float dist = length(p - o);
+            if (dist < best && r < placement_.size * 0.75f) {
+                vis[i].rayEnd = p;
+                vis[i].cursor = true;
+            }
+        }
+    }
+    scene_.setHands(vis, headPos);
+}
+
 void XrApp::handleInput(XrTime t, const FrameViews& views) {
     input_.update(xr_, t);
     const WorldSnapshot& snap = snapshots_.acquire();
@@ -363,11 +400,19 @@ void XrApp::renderFrame(const XrFrameState& fs) {
         Pose anchor{{placement_.pose.position.x, 0.0f, placement_.pose.position.z}, placement_.pose.orientation};
         scene_.setTableAnchor(anchor);
     }
-    if (haveHead) hud_.placeDefaults(head);
+    // the HUD hovers over the table like a hologram it projects, and follows the table when it is re-snapped
+    hud_.placeOverTable(scene_.tableAnchor());
+    {
+        Pose hp;
+        float hw = 0, hh = 0;
+        bool shown = hud_.panelRect(0 /* the main panel */, hp, hw, hh);
+        scene_.setHologram(shown && mode_ != MODE_AR_FREE_SCALE, hp, hw, hh);
+    }
     if (xr_.focused()) handleInput(fs.predictedDisplayTime, views);
 
     const WorldSnapshot& snap = snapshots_.acquire();
     scene_.update(snap, placement_, nowSeconds() - startTime_);
+    updateHandVisuals(snap.header, haveHead ? head.position : Vec3{0, 1.6f, 0}, xr_.focused());
     if (haveHead) {
         std::lock_guard<std::mutex> g(poseLock_);
         const Pose& s = placement_.pose;

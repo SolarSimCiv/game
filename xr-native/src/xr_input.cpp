@@ -1,6 +1,8 @@
 #include "xr_input.h"
 #include "log.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace ssxr {
@@ -117,21 +119,27 @@ bool XrInput::create(XrRuntime& xr) {
     at.actionSets = &set_;
     if (XR_FAILED(xrAttachSessionActionSets(xr.handle(), &at))) return false;
 
-    // joints as a fallback when the runtime tracks hands but has no hand-interaction profile
-    if (xr.handTrackingSupported() && !xr.handInteractionSupported()) {
-        PFN_xrCreateHandTrackerEXT createTracker = nullptr;
-        if (xr.proc("xrCreateHandTrackerEXT", createTracker) && xr.proc("xrLocateHandJointsEXT", locateJoints_) &&
-            xr.proc("xrDestroyHandTrackerEXT", destroyTracker_)) {
-            for (int i = 0; i < 2; i++) {
-                XrHandTrackerCreateInfoEXT hc{XR_TYPE_HAND_TRACKER_CREATE_INFO_EXT};
-                hc.hand = i == 0 ? XR_HAND_LEFT_EXT : XR_HAND_RIGHT_EXT;
-                hc.handJointSet = XR_HAND_JOINT_SET_DEFAULT_EXT;
-                createTracker(xr.handle(), &hc, &trackers_[i]);
-            }
-            useJoints_ = trackers_[0] && trackers_[1];
-        }
+    // joints: drawn as the player's hands, and the pinch / aim source where there's no hand-interaction profile
+    if (xr.handTrackingSupported() && xr.proc("xrCreateHandTrackerEXT", createTracker_) && xr.proc("xrLocateHandJointsEXT", locateJoints_) &&
+        xr.proc("xrDestroyHandTrackerEXT", destroyTracker_)) {
+        aimExt_ = xr.hasExtension("XR_FB_hand_tracking_aim");
+        createTrackers(xr);
     }
     return true;
+}
+
+void XrInput::createTrackers(XrRuntime& xr) {
+    for (int i = 0; i < 2; i++) {
+        if (trackers_[i]) continue;
+        XrHandTrackerCreateInfoEXT hc{XR_TYPE_HAND_TRACKER_CREATE_INFO_EXT};
+        hc.hand = i == 0 ? XR_HAND_LEFT_EXT : XR_HAND_RIGHT_EXT;
+        hc.handJointSet = XR_HAND_JOINT_SET_DEFAULT_EXT;
+        XrResult r = createTracker_(xr.handle(), &hc, &trackers_[i]);
+        if (XR_FAILED(r)) trackers_[i] = XR_NULL_HANDLE;
+    }
+    bool was = useJoints_;
+    useJoints_ = trackers_[0] && trackers_[1];
+    if (useJoints_ && !was) SSXR_LOGI("hand tracking on%s", aimExt_ ? " (with Meta aim gestures)" : "");
 }
 
 void XrInput::destroy() {
@@ -162,6 +170,8 @@ void XrInput::update(XrRuntime& xr, XrTime t) {
     si.activeActionSets = &active;
     xrSyncActions(xr.handle(), &si);
 
+    if (createTracker_ && !useJoints_ && ++trackerRetry_ % 90 == 0) createTrackers(xr); // once a second or so
+    bool menuGesture = false;
     for (int i = 0; i < 2; i++) {
         const HandState prev = hands_[i];
         HandState h;
@@ -181,7 +191,8 @@ void XrInput::update(XrRuntime& xr, XrTime t) {
         }
         h.aimValid = xr.locate(aimSpace_[i], t, h.aim);
         h.gripValid = xr.locate(gripSpace_[i], t, h.grip);
-        if (useJoints_ && !h.aimValid) handTrackingFallback(xr, t, i, h);
+        joints_[i].valid = false;
+        if (useJoints_) trackHand(xr, t, i, h, menuGesture);
         // hysteresis so a half-pulled trigger doesn't chatter
         bool sel = prev.selectDown ? h.select > 0.35f : h.select > 0.6f;
         bool sq = prev.squeezeDown ? h.squeeze > 0.35f : h.squeeze > 0.6f;
@@ -201,7 +212,9 @@ void XrInput::update(XrRuntime& xr, XrTime t) {
     };
     bool menu = boolState(menu_), snap = boolState(snap_), ar = boolState(toggleAr_);
     buttons_ = {};
-    buttons_.menu = menu && !prevMenu_;
+    // hands: Meta's palm-up pinch on the left hand is the menu button
+    buttons_.menu = (menu && !prevMenu_) || (menuGesture && !prevMenuGesture_);
+    prevMenuGesture_ = menuGesture;
     buttons_.snapTable = snap && !prevSnap_;
     buttons_.toggleAr = ar && !prevAr_;
     prevMenu_ = menu;
@@ -209,39 +222,77 @@ void XrInput::update(XrRuntime& xr, XrTime t) {
     prevAr_ = ar;
 }
 
-void XrInput::handTrackingFallback(XrRuntime& xr, XrTime t, int i, HandState& h) {
+void XrInput::trackHand(XrRuntime& xr, XrTime t, int i, HandState& h, bool& menuGesture) {
     XrHandJointLocationEXT joints[XR_HAND_JOINT_COUNT_EXT];
     XrHandJointLocationsEXT locs{XR_TYPE_HAND_JOINT_LOCATIONS_EXT};
     locs.jointCount = XR_HAND_JOINT_COUNT_EXT;
     locs.jointLocations = joints;
+    XrHandTrackingAimStateFB aim{XR_TYPE_HAND_TRACKING_AIM_STATE_FB};
+    if (aimExt_) locs.next = &aim;
     XrHandJointsLocateInfoEXT li{XR_TYPE_HAND_JOINTS_LOCATE_INFO_EXT};
     li.baseSpace = xr.appSpace();
     li.time = t;
-    if (XR_FAILED(locateJoints_(trackers_[i], &li, &locs)) || !locs.isActive) return;
-    auto pos = [&](XrHandJointEXT j) {
+    if (XR_FAILED(locateJoints_(trackers_[i], &li, &locs)) || !locs.isActive) return; // holding a controller, or out of view
+    const float fo = xr.floorOffset();
+    auto pos = [&](int j) {
         const auto& p = joints[j].pose.position;
-        return Vec3{p.x, p.y - xr.floorOffset(), p.z};
+        return Vec3{p.x, p.y - fo, p.z};
     };
+    HandJoints& hj = joints_[i];
+    bool any = false;
+    for (int j = 0; j < HandJoints::COUNT; j++) {
+        const bool ok = (joints[j].locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) != 0;
+        hj.position[j] = pos(j);
+        hj.radius[j] = ok ? std::max(0.004f, joints[j].radius) : 0.0f; // radius 0: not drawn
+        any |= ok;
+    }
+    if (!any) return;
+    hj.valid = true;
+    h.fromHandTracking = true;
+
     Vec3 thumb = pos(XR_HAND_JOINT_THUMB_TIP_EXT), index = pos(XR_HAND_JOINT_INDEX_TIP_EXT), middle = pos(XR_HAND_JOINT_MIDDLE_TIP_EXT);
     Vec3 palm = pos(XR_HAND_JOINT_PALM_EXT), wrist = pos(XR_HAND_JOINT_WRIST_EXT), knuckle = pos(XR_HAND_JOINT_INDEX_PROXIMAL_EXT);
-    float pinch = length(thumb - index);
-    h.select = pinch < 0.015f ? 1.0f : pinch < 0.04f ? (0.04f - pinch) / 0.025f : 0.0f;
+    float gap = length(thumb - index);
+    float pinch = gap < 0.015f ? 1.0f : gap < 0.04f ? (0.04f - gap) / 0.025f : 0.0f;
+    const bool aimOk = aimExt_ && (aim.status & XR_HAND_TRACKING_AIM_VALID_BIT_FB);
+    if (aimOk) pinch = aim.pinchStrengthIndex;
+    hj.pinch = pinch;
+    if (aimOk && (aim.status & XR_HAND_TRACKING_AIM_MENU_PRESSED_BIT_FB)) menuGesture = true;
+    // a system gesture (palm toward the face) isn't a pinch on the game
+    const bool systemGesture = aimOk && (aim.status & XR_HAND_TRACKING_AIM_SYSTEM_GESTURE_BIT_FB);
+
+    if (h.aimValid && h.select > 0) return; // the hand-interaction profile already gives pinch and aim
+    if (systemGesture) {
+        h.select = h.squeeze = 0;
+        h.aimValid = false;
+        return;
+    }
+    h.select = std::max(h.select, pinch);
     float fist = length(middle - palm);
-    h.squeeze = fist < 0.035f ? 1.0f : fist < 0.07f ? (0.07f - fist) / 0.035f : 0.0f;
-    // the ray: from between the knuckle and the shoulder side of the wrist, out along the hand
-    Vec3 dir = normalize(knuckle - wrist);
-    const auto& o = joints[XR_HAND_JOINT_PALM_EXT].pose.orientation;
-    h.aim.position = knuckle;
-    // an orientation whose -Z is dir
-    Vec3 fwd{0, 0, -1};
-    Vec3 axis = cross(fwd, dir);
-    float d = dot(fwd, dir);
-    h.aim.orientation = length(axis) < 1e-5f ? (d > 0 ? Quat{} : Quat::axisAngle({0, 1, 0}, 3.14159265f))
-                                             : Quat::axisAngle(axis, std::acos(std::clamp(d, -1.0f, 1.0f)));
-    h.grip.position = palm;
-    h.grip.orientation = {o.x, o.y, o.z, o.w};
-    h.aimValid = h.gripValid = true;
-    h.fromHandTracking = true;
+    h.squeeze = std::max(h.squeeze, fist < 0.035f ? 1.0f : fist < 0.07f ? (0.07f - fist) / 0.035f : 0.0f);
+    if (h.aimValid) return;
+    if (aimOk) {
+        const auto& p = aim.aimPose.position;
+        const auto& o = aim.aimPose.orientation;
+        h.aim.position = {p.x, p.y - fo, p.z};
+        h.aim.orientation = {o.x, o.y, o.z, o.w};
+    } else {
+        // the ray: from the index knuckle, out along the hand
+        Vec3 dir = normalize(knuckle - wrist);
+        h.aim.position = knuckle;
+        Vec3 fwd{0, 0, -1};
+        Vec3 axis = cross(fwd, dir);
+        float d = dot(fwd, dir);
+        h.aim.orientation = length(axis) < 1e-5f ? (d > 0 ? Quat{} : Quat::axisAngle({0, 1, 0}, 3.14159265f))
+                                                 : Quat::axisAngle(normalize(axis), std::acos(std::clamp(d, -1.0f, 1.0f)));
+    }
+    if (!h.gripValid) {
+        const auto& o = joints[XR_HAND_JOINT_PALM_EXT].pose.orientation;
+        h.grip.position = palm;
+        h.grip.orientation = {o.x, o.y, o.z, o.w};
+        h.gripValid = true;
+    }
+    h.aimValid = true;
 }
 
 } // namespace ssxr

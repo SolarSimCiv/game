@@ -18,6 +18,15 @@ struct HandState {
     bool fromHandTracking = false;
 };
 
+/** a tracked hand's joints (XR_EXT_hand_tracking's 26, room space with the floor at y = 0), for drawing it */
+struct HandJoints {
+    static constexpr int COUNT = 26;
+    bool valid = false;
+    Vec3 position[COUNT];
+    float radius[COUNT]{};
+    float pinch = 0; // 0..1, index to thumb
+};
+
 struct ButtonEdges {
     bool menu = false, snapTable = false, toggleAr = false, back = false;
 };
@@ -31,12 +40,15 @@ public:
 
     const HandState& hand(int i) const { return hands_[i]; }
     const ButtonEdges& buttons() const { return buttons_; }
+    const HandJoints& joints(int i) const { return joints_[i]; }
 
 private:
     XrAction makeAction(XrActionType type, const char* name, const char* localized);
     void suggest(XrRuntime& xr, const char* profile, const std::vector<std::pair<XrAction, const char*>>& b);
     void edges(HandState& h, bool sel, bool sq, const HandState& prev);
-    void handTrackingFallback(XrRuntime& xr, XrTime t, int i, HandState& h);
+    void createTrackers(XrRuntime& xr);
+    /** locates hand i's joints (and Meta's aim state); fills h from them when no action pose is live */
+    void trackHand(XrRuntime& xr, XrTime t, int i, HandState& h, bool& menuGesture);
 
     XrActionSet set_ = XR_NULL_HANDLE;
     XrAction aimPose_ = XR_NULL_HANDLE, gripPose_ = XR_NULL_HANDLE, select_ = XR_NULL_HANDLE, squeeze_ = XR_NULL_HANDLE;
@@ -51,7 +63,10 @@ private:
     XrHandTrackerEXT trackers_[2]{};
     PFN_xrLocateHandJointsEXT locateJoints_ = nullptr;
     PFN_xrDestroyHandTrackerEXT destroyTracker_ = nullptr;
-    bool useJoints_ = false;
+    PFN_xrCreateHandTrackerEXT createTracker_ = nullptr;
+    HandJoints joints_[2];
+    bool useJoints_ = false, aimExt_ = false, prevMenuGesture_ = false;
+    int trackerRetry_ = 0; // Android XR grants the hand-tracking permission after the session starts
 };
 
 } // namespace ssxr

@@ -93,7 +93,7 @@ else()
 endif()
 
 # ---- materials: compiled with the host matc, embedded in the library ----
-set(SSXR_MATERIALS planet lit_color glow ring vertex_color)
+set(SSXR_MATERIALS planet lit_color glow ring vertex_color star)
 set(_matc "${FILAMENT_TOOLS_DIR}/matc${CMAKE_EXECUTABLE_SUFFIX}")
 if(CMAKE_HOST_WIN32)
     set(_matc "${FILAMENT_TOOLS_DIR}/matc.exe")

@@ -138,7 +138,8 @@ Mesh makeCylinder(Engine& e, float radius, float height, int segments) {
 
 Mesh makeAnnulus(Engine& e, float inner, float outer, int segments) {
     LitVertexData d;
-    for (int side = 0; side < 2; side++) { // both faces, so it shows from below too
+    // one face: every ring material draws with culling off, so a second face would draw each ring twice
+    for (int side = 0; side < 1; side++) {
         float3 n{0, side ? -1.0f : 1.0f, 0};
         uint32_t base = uint32_t(d.pos.size());
         for (int s = 0; s <= segments; s++) {
@@ -193,9 +194,20 @@ Mesh makeCone(Engine& e, float radius, float length, int segments) {
     return buildLit(e, d);
 }
 
+Mesh makeBeam(Engine& e, float bottomWidth, float topWidth, float height) {
+    LitVertexData d;
+    const float b = bottomWidth * 0.5f, t = topWidth * 0.5f;
+    d.pos = {{-b, 0, 0}, {b, 0, 0}, {-t, height, 0}, {t, height, 0}};
+    d.nrm = {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, 1}};
+    d.uv = {{0, 0}, {0, 1}, {1, 0}, {1, 1}};
+    d.idx = {0, 1, 2, 2, 1, 3};
+    return buildLit(e, d);
+}
+
 Mesh makeStarfield(Engine& e, int count, float radius, uint32_t seed) {
     struct V {
         float3 p;
+        float2 uv; // -1..1 across the quad: the star material draws a round point from it
         uint8_t c[4];
     };
     std::vector<V> verts;
@@ -214,7 +226,7 @@ Mesh makeStarfield(Engine& e, int count, float radius, uint32_t seed) {
         float3 t1 = normalize(cross(dir, std::fabs(dir.y) < 0.9f ? float3{0, 1, 0} : float3{1, 0, 0}));
         float3 t2 = cross(dir, t1);
         float mag = rnd();
-        float s = radius * (0.0012f + 0.0035f * mag * mag * mag);
+        float s = radius * 1.7f * (0.0012f + 0.0035f * mag * mag * mag); // the round falloff fills the middle
         // star colours: mostly white, some blue, some amber
         float tint = rnd();
         uint8_t cr = 255, cg = 255, cb = 255;
@@ -223,7 +235,8 @@ Mesh makeStarfield(Engine& e, int count, float radius, uint32_t seed) {
         uint8_t al = uint8_t(90 + 165 * mag);
         uint32_t b = uint32_t(verts.size());
         const float3 corners[4] = {c - t1 * s - t2 * s, c + t1 * s - t2 * s, c + t1 * s + t2 * s, c - t1 * s + t2 * s};
-        for (const auto& q : corners) verts.push_back({q, {cr, cg, cb, al}});
+        const float2 uvs[4] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+        for (int k = 0; k < 4; k++) verts.push_back({corners[k], uvs[k], {cr, cg, cb, al}});
         idx.insert(idx.end(), {b, b + 2, b + 1, b, b + 3, b + 2}); // facing the centre
     }
     Mesh m;
@@ -231,6 +244,7 @@ Mesh makeStarfield(Engine& e, int count, float radius, uint32_t seed) {
                    .vertexCount(uint32_t(verts.size()))
                    .bufferCount(1)
                    .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3, 0, sizeof(V))
+                   .attribute(VertexAttribute::UV0, 0, VertexBuffer::AttributeType::FLOAT2, offsetof(V, uv), sizeof(V))
                    .attribute(VertexAttribute::COLOR, 0, VertexBuffer::AttributeType::UBYTE4, offsetof(V, c), sizeof(V))
                    .normalized(VertexAttribute::COLOR)
                    .build(e);

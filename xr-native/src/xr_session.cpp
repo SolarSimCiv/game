@@ -20,6 +20,7 @@ const char* const OPTIONAL_EXTENSIONS[] = {
     "XR_FB_foveation_configuration",
     "XR_EXT_hand_tracking",
     "XR_EXT_hand_interaction",
+    "XR_FB_hand_tracking_aim",
     "XR_EXT_local_floor",
 };
 

@@ -68,6 +68,8 @@ private:
     void shutdownGraphics();
     void renderFrame(const XrFrameState& fs);
     void handleInput(XrTime t, const FrameViews& views);
+    /** the player's hands, pointer rays and cursors, drawn in the scene */
+    void updateHandVisuals(const SnapshotHeader& h, const Vec3& headPos, bool focused);
     void applyMode(uint32_t mode, const Pose& head);
     void push(const InputEvent& e);
     filament::RenderTarget* targetFor(int eye, uint32_t index, uint32_t glTexture);

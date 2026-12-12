@@ -60,7 +60,7 @@ final class XrHudSurface {
         pixelInts.clear();
         // ARGB ints -> R, G, B, A bytes: as a little-endian int that's ABGR
         for (int p : argb) pixelInts.put((p & 0xFF00FF00) | ((p >>> 16) & 0xFF) | ((p & 0xFF) << 16));
-        float metres = lastKind == SimView.FRAME_SYSTEM ? 1.0f : 1.3f;
+        float metres = lastKind == SimView.FRAME_SYSTEM ? 0.9f : 1.05f; // a hologram over the table's far side
         XrNative.nativeUpdateHud(handle, PANEL_MAIN, pixels, width, height, metres);
     }
 

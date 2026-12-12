@@ -123,5 +123,7 @@ constexpr float TABLE_DISTANCE = 0.65f;    // metres in front of the player
 constexpr float MIN_SYSTEM_SIZE = 0.35f;   // metres across: smallest two-hand scale
 constexpr float MAX_SYSTEM_SIZE = 6.0f;    // metres across: walk-around room scale
 constexpr float TABLE_SYSTEM_SIZE = 0.6f;  // metres across when snapped to the table
+constexpr float HOLO_LIFT = 0.24f;         // the hologram HUD's bottom edge, metres above the table top
+constexpr float HOLO_BACK = 0.42f;         // how far past the table's centre it stands (the rim is at 0.555)
 
 } // namespace ssxr

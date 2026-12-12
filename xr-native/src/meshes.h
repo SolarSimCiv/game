@@ -27,6 +27,11 @@ Mesh makeSphere(filament::Engine& e, int segments, int rings);
 Mesh makeCylinder(filament::Engine& e, float radius, float height, int segments);
 /** a flat ring in the XZ plane facing +Y; uv0.x runs 0 (inner) .. 1 (outer), uv0.y round it */
 Mesh makeAnnulus(filament::Engine& e, float inner, float outer, int segments);
+/**
+ * a projector beam: a flat quad in the XY plane facing +Z, bottomWidth wide at y = 0 and topWidth wide at y = height;
+ * uv0.x runs 0 (bottom) .. 1 (top), so the ring material fades it along its length
+ */
+Mesh makeBeam(filament::Engine& e, float bottomWidth, float topWidth, float height);
 /** a cone pointing along +Z (a craft's nose), base radius r, length len, centred on its middle */
 Mesh makeCone(filament::Engine& e, float radius, float length, int segments);
 /** n tiny star quads on a sphere of the given radius facing its centre, with vertex colours (seeded, repeatable) */
