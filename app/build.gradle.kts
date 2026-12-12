@@ -88,11 +88,17 @@ android {
         versionName = "8.7.1"
     }
 
+    // XR builds (this branch): Quest, Android XR, plus a standalone flatscreen Android variant.
     // XR builds (this branch): "quest" for Meta Quest 2 / 3 (Meta Horizon Platform when its SDK is set up), "androidXr" for
     // Android XR headsets and Google's Android XR Emulator (Google Play Games Services v2). Both run the same game and
     // the same native renderer (../xr-native); XrActivity is the launcher, MainActivity the flat fallback.
     flavorDimensions += "xrTarget"
     productFlavors {
+        create("standalone") {
+            dimension = "xrTarget"
+            isDefault = true
+            // The main manifest launches MainActivity; no XR-only Java sources or headset features.
+        }
         create("quest") {
             dimension = "xrTarget"
             minSdk = 29
@@ -113,7 +119,6 @@ android {
             applicationIdSuffix = ".xr"
             versionNameSuffix = "-androidxr"
             ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // x86_64: Google's Android XR Emulator
-            isDefault = true
         }
     }
 
@@ -207,7 +212,8 @@ android {
 }
 
 dependencies {
-    implementation(libs.openxr.loader) // the Khronos OpenXR loader (libopenxr_loader.so): Quest and Android XR alike
+    "questImplementation"(libs.openxr.loader) // XR library only for headset flavors
+    "androidXrImplementation"(libs.openxr.loader)
     "androidXrImplementation"(libs.play.games.v2)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
