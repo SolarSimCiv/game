@@ -86,4 +86,57 @@ public class VeinTest {
         assertTrue("some rich in titanium", ti > 0);
         assertTrue("but not most", ti < n / 2);
     }
+
+    /** B3: a rich world's seams taper to a fifth of their first yield; an ordinary world still runs dry */
+    @Test
+    public void richSeamsKeepAFloor() {
+        assertEquals(0, Civ.seamFactor(0.005, Civ.seamFloor(0, 0)), 1e-12);
+        assertEquals(Civ.RICH_FLOOR, Civ.seamFactor(0.005, Civ.seamFloor(Materials.RICH_TI, 0)), 1e-12);
+        assertEquals("titanium veins don't hold up volatiles", 0, Civ.seamFloor(Materials.RICH_TI, 1), 1e-12);
+        assertEquals("nor exotics", 0, Civ.seamFloor(Materials.RICH_TI, 2), 1e-12);
+        assertEquals("rare metals hold up exotics", Civ.RICH_FLOOR, Civ.seamFloor(Materials.RICH_RARE, 2), 1e-12);
+        // above the floor the usual curve applies
+        assertEquals(Math.sqrt(0.5), Civ.seamFactor(0.5, Civ.RICH_FLOOR), 1e-12);
+        assertEquals(Civ.RICH_FLOOR, Civ.seamFactor(0.02, Civ.RICH_FLOOR), 1e-12); // sqrt(0.02) = 0.14, under the floor
+    }
+
+    /** B3 in the economy: a rich world mined dry still gives structurals; an ordinary one stops */
+    @Test
+    public void aWorkedOutRichWorldStillYields() {
+        double[] plain = minedDry(0), rich = minedDry(Materials.RICH_TI);
+        System.out.printf("FLOOR structurals a day once worked out: ordinary %.3f, rich %.3f%n", plain[0], rich[0]);
+        assertEquals(0, plain[0], 1e-9);
+        assertTrue(rich[0] > 0);
+    }
+
+    /** a mine on a world outside home with all its reserves dug: what it makes in a day {structurals} */
+    static double[] minedDry(int richFlags) {
+        Civ c = Civ.found(0, "Sol", "Home", Body.P_BIO, Civ.SP_TERRESTRIAL);
+        Civ.Colony k = new Civ.Colony();
+        k.sys = 1;
+        k.sysName = "Far";
+        k.body = "Rock";
+        k.ptype = Body.P_ROCKY;
+        k.mine = 2;
+        k.linked = true;
+        c.colonies.add(k);
+        final double[] rv = {100, 0, 0};
+        c.mined.put(Civ.key(1, "Rock"), new double[]{100, 0, 0}); // all gone
+        Civ.Deposits dep = new Civ.Deposits() {
+            public double[] of(Civ.Colony cc) {
+                return new double[]{1, 1, 1, 1};
+            }
+
+            public double[] reserves(Civ.Colony cc) {
+                return rv;
+            }
+
+            public int rich(Civ.Colony cc) {
+                return richFlags;
+            }
+        };
+        c.res[Civ.CR] = 1000;
+        c.tick(1, dep);
+        return new double[]{k.net[Civ.METAL]};
+    }
 }

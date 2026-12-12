@@ -2938,8 +2938,28 @@ final class Civ {
         return left <= 0.01 ? 0 : Math.sqrt(left); // the last scraps aren't worth digging
     }
 
+    /** B3: a rich world's deep veins never quite give out: its seams taper to this share of their first yield */
+    static final double RICH_FLOOR = 0.2;
+
+    /** the floor under a class's seam on a world with these Materials.RICH_* flags: structurals carry both veins,
+     *  exotics the rare metals */
+    static double seamFloor(int rich, int k) {
+        if (rich == 0) return 0;
+        if (k == 0) return RICH_FLOOR;
+        if (k == 2 && (rich & Materials.RICH_RARE) != 0) return RICH_FLOOR;
+        return 0;
+    }
+
+    static double seamFactor(double left, double floor) {
+        return Math.max(floor, seamFactor(left));
+    }
+
     /** takes what a colony mined out of its world's reserves, and says so when a seam runs low or out */
     void digOut(Colony c, double[] rv, double st, double vo, double ex) {
+        digOut(c, rv, st, vo, ex, 0);
+    }
+
+    void digOut(Colony c, double[] rv, double st, double vo, double ex, int rich) {
         String k = key(c.sys, c.body);
         double[] m = mined.get(k);
         if (m == null) mined.put(k, m = new double[3]);
@@ -2953,7 +2973,9 @@ final class Civ {
             if (before > 0.25 && after <= 0.25 && surveyed.add("seamlow:" + k + ":" + i)) {
                 events.add(String.format(Locale.US, "The %s seams of %s are three-quarters worked out · yields are falling", nm[i], c.body));
             } else if (before > 0.01 && after <= 0.01 && surveyed.add("seamout:" + k + ":" + i)) {
-                events.add(String.format(Locale.US, "%s has no %s left to mine", c.body, nm[i]));
+                if (seamFloor(rich, i) > 0)
+                    events.add(String.format(Locale.US, "The %s seams of %s are worked out down to its deep veins · yields hold at a fifth", nm[i], c.body));
+                else events.add(String.format(Locale.US, "%s has no %s left to mine", c.body, nm[i]));
             }
         }
     }
@@ -3225,9 +3247,10 @@ final class Civ {
                 d[3] = Math.max(d[3], 1.5);
             }
             if (rv != null && inexhaustible(c.sys, c.body)) rv = null; // home never runs out
-            if (rv != null) { // worked seams give less
+            int richW = rv != null && c.sys != homeSys ? dep.rich(c) : 0; // B2/B3: rich veins, outside home only
+            if (rv != null) { // worked seams give less (a rich world's down to a floor, B3)
                 d = d.clone();
-                for (int k = 0; k < 3; k++) d[k + 1] *= seamFactor(leftOf(c.sys, c.body, rv, k));
+                for (int k = 0; k < 3; k++) d[k + 1] *= seamFactor(leftOf(c.sys, c.body, rv, k), seamFloor(richW, k));
             }
             double[] cp = new double[NRES];
             double[] cu = new double[NRES];
@@ -3339,7 +3362,7 @@ final class Civ {
             for (int i = 0; i < NRES; i++) {
                 c.net[i] = cp[i] - cu[i];
             }
-            if (rv != null && (cp[METAL] > 0 || cp[FUEL] > 0 || cp[EXO] > 0)) digOut(c, rv, cp[METAL] * dt, cp[FUEL] * dt, cp[EXO] * dt);
+            if (rv != null && (cp[METAL] > 0 || cp[FUEL] > 0 || cp[EXO] > 0)) digOut(c, rv, cp[METAL] * dt, cp[FUEL] * dt, cp[EXO] * dt, richW);
             if (cp[METAL] > 0 || cp[FUEL] > 0 || cp[EXO] > 0) { // the key materials come up with them, and stay where they're dug
                 Materials.Comp mc = dep.comp(c);
                 if (mc != null) {

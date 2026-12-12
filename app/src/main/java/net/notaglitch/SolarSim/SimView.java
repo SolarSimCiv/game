@@ -4477,6 +4477,8 @@ public class SimView extends View {
                 sb.append(nm[k]).append(' ').append(left[k] < 0 ? "none there" : gone <= 0 ? "none" : left[k] <= 0.01 ? "all" : Materials.fmtShare(gone));
             }
             arrayList.add(sb.toString());
+            int rich = this.currentSystem.index != this.civ.homeSys ? Materials.rich(body) : 0;
+            if (rich != 0 && left[0] >= 0 && left[0] < 0.05) arrayList.add("Deep veins: mines here keep a fifth of their first yield"); // B3
         }
         if (!body.star && inHomeSystem() && this.civ.inexhaustible(this.civ.homeSys, body.name)) // the tutorial world can't be worked out
             arrayList.add("Mining: never runs out · mines here stop at level " + Civ.HOME_MINE_CAP);
