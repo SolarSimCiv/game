@@ -288,3 +288,106 @@ afterEvaluate {
         finalizedBy(collectCombinedApks)
     }
 }
+
+
+// Keep APK and AAB outputs independent: the wizard's APK selection assembles,
+// while its AAB selection bundles. Both use the same variant suffix names.
+val solarSimBundleFileProviders = mutableMapOf<String, org.gradle.api.provider.Provider<org.gradle.api.file.RegularFile>>()
+val solarSimBundleOutputNames = mutableMapOf<String, String>()
+val solarSimNamingSuffixes = mapOf(
+    "standaloneRelease" to "",
+    "standaloneDebug" to "-debug",
+    "playRelease" to "-gplay",
+    "playDebug" to "-gplay-debug",
+    "combined" to ""
+)
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        val suffix = solarSimNamingSuffixes[variant.buildType] ?: return@onVariants
+        val version = variant.outputs.first().versionName.get().substringBefore("-")
+        val code = variant.outputs.first().versionCode.get()
+        val desired = "SolarSimCiv-v$version-$code$suffix.aab"
+        val original = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.BUNDLE)
+        solarSimBundleFileProviders[variant.name] = original
+        solarSimBundleOutputNames[variant.name] = desired
+        val cap = variant.name.replaceFirstChar { it.uppercaseChar() }
+        val publish = tasks.register("publish${cap}NamedBundle") {
+            group = "distribution"
+            description = "Stage the named ${variant.name} AAB"
+            inputs.file(original)
+            doLast {
+                val source = original.get().asFile
+                check(source.isFile) { "Missing final AAB: $source" }
+                val injected = project.findProperty("android.injected.build.output.dir")?.toString()
+                val directories = listOfNotNull(
+                    source.parentFile,
+                    project.file(variant.name),
+                    injected?.let { File(it) }
+                ).distinctBy { it.canonicalPath }
+                directories.forEach { directory ->
+                    check(directory.isDirectory || directory.mkdirs()) { "Cannot create $directory" }
+                    val target = directory.resolve(desired)
+                    if (source.canonicalFile != target.canonicalFile) source.copyTo(target, overwrite = true)
+                }
+                logger.lifecycle("[AAB] ${variant.name} -> $desired")
+            }
+        }
+        tasks.matching { it.name == "bundle$cap" }.configureEach {
+            finalizedBy(publish)
+        }
+    }
+}
+
+val collectCombinedBundles = tasks.register("collectCombinedBundles") {
+    group = "distribution"
+    description = "Collect every distribution AAB in the Combined output"
+    doLast {
+        val ready = mutableListOf<Pair<File, String>>()
+        val codes = mutableSetOf<String>()
+        combinedDistributions.forEach { (distribution, suffix) ->
+            listOf("Release" to "", "Debug" to "-debug").forEach { (mode, debugSuffix) ->
+                val sourceVariant = if (distribution == "standalone" && mode == "Release") "combined"
+                    else distribution + mode
+                val provider = solarSimBundleFileProviders[sourceVariant]
+                    ?: error("No AAB artifact for $sourceVariant")
+                val source = provider.get().asFile
+                check(source.isFile) { "Missing AAB: $source" }
+                val filename = solarSimBundleOutputNames[sourceVariant]
+                    ?: error("Missing AAB filename for $sourceVariant")
+                val versionCode = Regex("SolarSimCiv-v[0-9]+\\.[0-9]+\\.[0-9]+-([0-9]+)")
+                    .find(filename)?.groupValues?.get(1) ?: error("Invalid filename $filename")
+                codes.add(versionCode)
+                ready.add(source to filename)
+            }
+        }
+        check(ready.size == 4) { "Expected 4 AABs, got ${ready.size}" }
+        check(codes.size == 1) { "Inconsistent AAB version codes: $codes" }
+        check(ready.map { it.second }.distinct().size == ready.size) { "Duplicate AAB names" }
+        val combined = solarSimBundleFileProviders["combined"]!!.get().asFile
+        val injected = project.findProperty("android.injected.build.output.dir")?.toString()
+        val directories = listOfNotNull(
+            rootProject.file("dist/combined"), project.file("combined"),
+            combined.parentFile, injected?.let { File(it) }
+        ).distinctBy { it.canonicalPath }
+        directories.forEach { directory ->
+            check(directory.isDirectory || directory.mkdirs()) { "Cannot create $directory" }
+            val keep = ready.map { it.second }.toSet()
+            directory.listFiles()?.filter {
+                it.isFile && it.extension == "aab" &&
+                    it.name.startsWith("SolarSimCiv-v") && it.name !in keep
+            }?.forEach { stale -> check(stale.delete()) { "Cannot delete stale $stale" } }
+            ready.forEach { (source, name) ->
+                val target = directory.resolve(name)
+                if (source.canonicalFile != target.canonicalFile) source.copyTo(target, overwrite = true)
+                logger.lifecycle("[Combined AAB] $name -> $directory")
+            }
+        }
+        logger.lifecycle("[Combined AAB] Collected ${ready.size} AAB files; APK assembly is separate")
+    }
+}
+afterEvaluate {
+    tasks.named("bundleCombined") {
+        dependsOn(":app:bundleStandaloneRelease", ":app:bundleStandaloneDebug", ":app:bundlePlayRelease", ":app:bundlePlayDebug")
+        finalizedBy(collectCombinedBundles)
+    }
+}
