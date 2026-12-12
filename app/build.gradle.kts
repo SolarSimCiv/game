@@ -229,3 +229,26 @@ afterEvaluate {
         }
     }
 }
+
+
+// Like AchievementTracker, register Combined as an actual Android build type.
+android {
+    buildTypes {
+        create("combined") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
+        }
+    }
+}
+
+// Selecting a Combined variant also compiles all three release distributions.
+// Android Studio's signing wizard only signs its selected variant unless
+// shared release signing credentials are configured in Gradle.
+tasks.matching {
+    it.name.startsWith("assemble") &&
+        it.name.endsWith("Combined") &&
+        it.name != "assembleCombined"
+}.configureEach {
+    dependsOn(":app:assembleStandaloneRelease", ":app:assembleQuestRelease", ":app:assembleAndroidXrRelease")
+}
