@@ -83,7 +83,7 @@ android {
     defaultConfig {
         applicationId = "net.notaglitch.SolarSim"
         minSdk = 21
-        targetSdk = 34
+        targetSdk = 36
         versionCode = generateVersionCode()
         versionName = "8.7.1"
     }
