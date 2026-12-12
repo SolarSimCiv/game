@@ -58,6 +58,28 @@ final class Coop {
         }
     }
 
+    /** a source of time in nanoseconds; tests put a fake one in {@link #testClock} */
+    interface NanoClock {
+        long nanos();
+    }
+
+    /**
+     * Where co-op reads the time: frame pacing, send timing and grace windows. Left null in the game, so the real clocks
+     * are read exactly as before. A test sets a fake that moves a fixed step per frame drawn, so two simulated players
+     * keep in step the same way however loaded the machine is; it must put back null when done.
+     */
+    static volatile NanoClock testClock;
+
+    static long nowNs() {
+        NanoClock c = testClock;
+        return c != null ? c.nanos() : System.nanoTime();
+    }
+
+    static long nowMs() {
+        NanoClock c = testClock;
+        return c != null ? c.nanos() / 1_000_000L : System.currentTimeMillis();
+    }
+
     void resetFrameClock() {
         lastAdvNs = 0;
         smoothFrameScale = 1.0;
@@ -74,7 +96,7 @@ final class Coop {
 
     /** Scales step sizes by real wall-clock dt relative to 60 Hz so focus-loss FPS drops don't slow or rubber-band. */
     double frameScale() {
-        return frameScaleAt(System.nanoTime());
+        return frameScaleAt(nowNs());
     }
 
     double frameScaleAt(long nowNs) {
@@ -224,7 +246,7 @@ final class Coop {
             }
             if (net.closed) return;
         }
-        long now = System.currentTimeMillis();
+        long now = nowMs();
         if (net.host && v.civ != null && net.players() > 1) {
             if (lastHostSpeed < 0) {
                 lastHostSpeed = v.speedIdx;
@@ -372,7 +394,7 @@ final class Coop {
                     p.ack = Math.max(p.ack, d.seq);
                     if (craftChange) {
                         sendSnapshots();
-                        nextSendAt = System.currentTimeMillis() + 1000;
+                        nextSendAt = nowMs() + 1000;
                     }
                 }
                 break;
@@ -645,7 +667,7 @@ final class Coop {
             return;
         }
         // shared clock: follow the host when it changes speed or pauses (respecting local grace window after sending TIME)
-        boolean inGrace = System.currentTimeMillis() < localTimeGraceUntil;
+        boolean inGrace = nowMs() < localTimeGraceUntil;
         if (tseq > lastTimeSeq || (!inGrace && (v.speedIdx != hs || v.paused != hp))) {
             int clamped = Math.max(0, Math.min(v.speeds().length - 1, hs));
             if (v.speedIdx != clamped || v.paused != hp) {
@@ -1264,7 +1286,7 @@ final class Coop {
     void keepPace(double hostDay, int hs, boolean hp, boolean hAim) {
         double md = ranDays;
         ranDays = 0;
-        long now = System.currentTimeMillis();
+        long now = nowMs();
         if (hp || v.paused || v.isAiming() || hAim || hs != paceSpeed || Double.isNaN(paceDay)) { // aiming slows only one phone: no reading
             paceDay = hostDay;
             paceSpeed = hs;
@@ -1407,7 +1429,7 @@ final class Coop {
             timeSeq++;
             net.broadcast("TIME", v.speedIdx + "\t" + (v.paused ? 1 : 0) + "\t" + timeSeq + "\t0\t" + (lastHostAiming ? 1 : 0), null);
         } else if (started) {
-            localTimeGraceUntil = System.currentTimeMillis() + 2000;
+            localTimeGraceUntil = nowMs() + 2000;
             paceDay = Double.NaN;
             ranDays = 0;
             resetFrameClock();
@@ -1424,12 +1446,12 @@ final class Coop {
         if (net.host) {
             if (net.players() > 1) {
                 sendSnapshots();
-                nextSendAt = System.currentTimeMillis() + 1000;
+                nextSendAt = nowMs() + 1000;
             }
         } else if (started) {
             if (name != null) (deleted ? localCraftDeleted : localCraftTouched).add(Civ.esc(name));
             sendDiff();
-            nextSendAt = System.currentTimeMillis() + 500;
+            nextSendAt = nowMs() + 500;
         }
     }
 
@@ -1438,11 +1460,11 @@ final class Coop {
         if (net.host) {
             if (net.players() > 1) {
                 sendSnapshots();
-                nextSendAt = System.currentTimeMillis() + 1000;
+                nextSendAt = nowMs() + 1000;
             }
         } else if (started) {
             sendDiff();
-            nextSendAt = System.currentTimeMillis() + 500;
+            nextSendAt = nowMs() + 500;
         }
     }
 

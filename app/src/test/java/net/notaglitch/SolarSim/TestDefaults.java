@@ -27,6 +27,7 @@ final class TestDefaults {
         SimView.discordJoin = false;
         Supply.eventsOn = true;
         Pirates.on = true;
+        Coop.testClock = null; // the real clock unless a test sets its own
         TitleGalaxy.fixedSeed = 1; // the same title galaxy (and so the same Create-screen shape) every run
         TitleGalaxy.roll(1);
         CivView.evAct[CivView.EV_NEWS] = CivView.ACT_NOTIFY;

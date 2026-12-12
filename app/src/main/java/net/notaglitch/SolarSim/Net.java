@@ -235,6 +235,8 @@ final class Net {
         volatile int ack;          // host: last change set applied from this player
         volatile int proto = 1;    // host: the joiner's protocol version (1 = from before versions were sent)
         volatile boolean alive = true;
+        /** messages queued to go out on this line, and messages read from it into the inbox (tests wait for them to match) */
+        volatile int sent, got;
 
         Peer(Socket s) throws IOException {
             this.s = s;
@@ -289,6 +291,7 @@ final class Net {
                 return false;
             }
             outQ.add(frame);
+            if (frame != CLOSE) sent++;
             if (writer == null) {
                 writer = thread("net-send", new Runnable() {
                     public void run() {
@@ -613,6 +616,7 @@ final class Net {
                     }
                 }
                 inbox.add(m);
+                p.got++;
             }
         } catch (IOException e) {
             // fall through: the connection is gone
