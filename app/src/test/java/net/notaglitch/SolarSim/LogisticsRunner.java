@@ -202,6 +202,7 @@ public class LogisticsRunner {
     // convoy group: the 4 freighters + escort hold for each other; lone group: 4 fresh freighters at the orbital dock, no hold, leaving on their own days
     for (Logistics.Vessel s: fr) { s.to=far.index; s.hold=true; } es.to=far.index; es.hold=true;
     ArrayList<Logistics.Vessel> lones=new ArrayList<>();
+    for (int k=0;k<Materials.NKEY;k++) civ.addMat(od.sys, k, 500); // Phase C1: ships are built from the dock's own system's stock
     for (int k=0;k<4;k++) { Logistics.buildShip(civ, od, Logistics.V_FREIGHTER); lones.add(civ.vessels.get(civ.vessels.size()-1)); }
     od.level=5; d.level=5;
     int convRuns=0, loneRuns=0, convLost=0, loneLost=0; int[] tr0=new int[lones.size()];

@@ -51,10 +51,13 @@ public class MatsBalanceRunner {
           Materials.Comp mc=c.compOf(s.index,nm,t); wsh.add(new double[]{mc==null?0:Materials.keyShare(mc,Materials.K_TITANIUM), mc==null?0:Materials.keyShare(mc,Materials.K_RARE)});
         }
       }
+      // Phase C1: what's mined away from home has to be delivered there along your lines (a freighter's trip)
+      int[][] bestJ=new int[Materials.NKEY][MAXJ+1];
       for (int J=0; J<=MAXJ; J++) {
-        for (int k=0;k<Materials.NKEY;k++) { double b=0; for (int w=0;w<worlds.size();w++) if (wj.get(w)<=J) b=Math.max(b, worlds.get(w)[k]); rate[k][J][si]=b; }
+        for (int k=0;k<Materials.NKEY;k++) { double b=0; int bj=0; for (int w=0;w<worlds.size();w++) if (wj.get(w)<=J && worlds.get(w)[k]>b) { b=worlds.get(w)[k]; bj=wj.get(w); } rate[k][J][si]=b; bestJ[k][J]=bj; }
         for (int q=0;q<names.length;q++) { double d=0;
-          for (int k=0;k<Materials.NKEY;k++) { double need=recipes[q][k]; if (need<=0) continue; double yk=rate[k][J][si]; d=Math.max(d, yk<=1e-9?NEVER:need/yk); }
+          for (int k=0;k<Materials.NKEY;k++) { double need=recipes[q][k]; if (need<=0) continue; double yk=rate[k][J][si];
+            d=Math.max(d, yk<=1e-9?NEVER:need/yk + (bestJ[k][J]>0 ? Logistics.legDays(civ, bestJ[k][J]) : 0)); }
           days[q][J][si]=d; }
       }
       // rich worlds: their titanium / rare metals against the median ordinary world outside home (that has any)
@@ -71,8 +74,9 @@ public class MatsBalanceRunner {
         for (int bw=-1; bw<worlds.size(); bw++) { if (bw>=0 && wr.get(bw)==0) continue; if (bw<0 && wr.stream().anyMatch(x->x!=0)) continue;
           double d=0;
           for (int k=0;k<Materials.NKEY;k++) { double need=recipes[q][k]; if (need<=0) continue;
-            double yk = Math.max(rate[k][1][si], bw<0?0:worlds.get(bw)[k]);
-            d=Math.max(d, yk<=1e-9?NEVER:need/yk); }
+            double y1=rate[k][1][si], yr=bw<0?0:worlds.get(bw)[k];
+            double yk=Math.max(y1, yr), trip = yr>=y1 && bw>=0 ? (wj.get(bw)>0 ? Logistics.legDays(civ, wj.get(bw)) : 0) : (bestJ[k][1]>0 ? Logistics.legDays(civ, bestJ[k][1]) : 0);
+            d=Math.max(d, yk<=1e-9?NEVER:need/yk + trip); }
           best=Math.min(best,d); }
         t3[t][si]=best; }
       p.log(String.format("MATBAL seed %d (%s): %d minable worlds within %d jumps, %d rich", si, v.galaxy.systems.get(home).name, worlds.size(), MAXJ, (int)wr.stream().filter(x->x!=0).count()));
@@ -80,6 +84,7 @@ public class MatsBalanceRunner {
     // the table: median and worst over the galaxies
     p.log("MATBAL best single-world rate per day, median over "+seeds+" galaxies (0 / 1 / 2 jumps):");
     for (int k=0;k<Materials.NKEY;k++) p.log(String.format("MATBAL   %-12s %8.2f %8.2f %8.2f", Materials.KEY_NAMES[k], med(rate[k][0]), med(rate[k][1]), med(rate[k][2])));
+    p.log(String.format("MATBAL delivery (C1): a load takes %.0f days a jump to reach home", Logistics.legDays(v.civ, 1)));
     p.log("MATBAL days to afford from empty, a level-"+MINE+" mine on the best world for each material: median [worst] at 0 / 1 / 2 jumps");
     for (int q=0;q<names.length;q++) p.log(String.format("MATBAL   %-22s %s  %s  %s", names[q], cell(days[q][0]), cell(days[q][1]), cell(days[q][2])));
     p.log(String.format("MATBAL rich worlds vs the median ordinary world outside home: titanium x%s, rare metals x%s (median over galaxies that have both)", medPos(richX[0]), medPos(richX[1])));

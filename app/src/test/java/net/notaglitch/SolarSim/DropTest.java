@@ -193,4 +193,88 @@ public class DropTest {
         for (int i = 0; i < 2; i++) v.draw(new Canvas(b));
         shot("b5_guide");
     }
+
+    /** Phase C1–C3: a colony one jump out orders what a build needs; the supply page shows needs, loads and lines */
+    @Test
+    public void supplyPage() throws Exception {
+        TestDefaults.reset();
+        CivView.flaresOn = false;
+        CivView.tradersOn = false;
+        CivView.rivalsOn = false;
+        MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
+        v = (SimView) ((android.view.ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0);
+        int w = 1080, h = 2340;
+        v.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, 1073741824), android.view.View.MeasureSpec.makeMeasureSpec(h, 1073741824));
+        v.layout(0, 0, w, h);
+        b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
+        v.cSeed = 7919 * 2;
+        v.cDirty = true;
+        v.createGalaxy();
+        CivView c = v.civView;
+        Civ civ = v.civ;
+        civ.tutStep = -1;
+        int home = civ.homeSys;
+        // a settled port one jump out, joined to home by a freight line
+        Galaxy.StarSys nb = null;
+        for (Galaxy.StarSys st : v.galaxy.systems) {
+            int[] r = c.routeFor(home, st.index);
+            if (st.index != home && r != null && r.length == 2 && !st.planets.isEmpty() && st.hz < 0) { nb = st; break; }
+        }
+        assertNotNull(nb);
+        Galaxy.Planet pl = nb.planets.get(0);
+        Civ.Colony col = new Civ.Colony();
+        col.sys = nb.index;
+        col.body = pl.name;
+        col.ptype = pl.type;
+        col.sysName = nb.name;
+        col.port = true;
+        col.settled = true;
+        col.pop = 5;
+        civ.colonies.add(col);
+        Civ.Freight f = new Civ.Freight();
+        f.a = home;
+        f.b = nb.index;
+        f.jumps = 1;
+        civ.freight.add(f);
+        // a station there needs iron and water it doesn't have: the build orders them
+        double[] need = civ.kindMats(Civ.K_STATION);
+        assertTrue(!civ.affordMats(nb.index, need));
+        String msg = civ.needMats(nb.index, need);
+        assertTrue(msg, msg.contains("ordered from your network"));
+        Supply.setKeep(civ, nb.index, Materials.K_SILICATES, 50);
+        Supply.day(civ, v.galaxy, 1);
+        assertTrue("loads left home", !civ.loads.isEmpty());
+        for (Supply.Load l : civ.loads) assertEquals(home, l.from);
+
+        // the star card has a Supply button; it opens the system's supply page
+        v.openGalaxy();
+        for (int i = 0; i < 2; i++) v.draw(new Canvas(b));
+        v.gSel = nb;
+        for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
+        assertNotNull("supply button", find(CivView.C_SUPOPEN));
+        shot("c_star_card");
+        c.onUi(CivView.C_SUPOPEN);
+        v.galaxyOpen = false;
+        for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
+        assertEquals(CivView.O_SUPPLY, c.overlay);
+        assertEquals(nb.index, c.supSys);
+        assertNotNull(find(CivView.C_SUPKEEP + Materials.K_IRON));
+        assertNotNull(find(CivView.C_SUPORDER + Materials.K_IRON));
+        shot("c_supply_page");
+        // tapping a keep level steps it; an order goes onto the needs
+        c.onUi(CivView.C_SUPKEEP + Materials.K_WATER);
+        assertEquals(25, Supply.keepOf(civ, nb.index, Materials.K_WATER), 1e-9);
+        c.onUi(CivView.C_SUPORDER + Materials.K_TITANIUM);
+        assertNotNull(Supply.find(civ, nb.index, Materials.K_TITANIUM, Supply.P_MANUAL, -1));
+        c.scroll = c.maxScroll;
+        for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
+        shot("c_supply_needs");
+        // the loads arrive and the station can be built there
+        for (int d = 0; d < 40; d++) {
+            civ.day += 1;
+            Supply.day(civ, v.galaxy, 1);
+        }
+        assertTrue("delivered", civ.affordMats(nb.index, need));
+    }
 }

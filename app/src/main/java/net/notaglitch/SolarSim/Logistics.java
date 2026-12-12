@@ -73,7 +73,7 @@ final class Logistics {
         int lv = d == null ? 1 : d.level + 1;
         double[] cost = dockCost(lv, o), mats = dockMats(lv, o);
         if (!civ.afford(cost)) return civ.missing(cost, 0);
-        if (!civ.affordMats(col.sys, mats)) return civ.missingMats(col.sys, mats);
+        if (!civ.affordMats(col.sys, mats)) return civ.needMats(col.sys, mats);
         civ.pay(cost, 0);
         civ.payMats(col.sys, mats);
         if (d == null) {
@@ -181,7 +181,7 @@ final class Logistics {
         if (err != null) return err;
         double[] cost = V_COST[kind];
         if (!civ.afford(cost)) return civ.missing(cost, 0);
-        if (!civ.affordMats(d.sys, V_MATS[kind])) return civ.missingMats(d.sys, V_MATS[kind]);
+        if (!civ.affordMats(d.sys, V_MATS[kind])) return civ.needMats(d.sys, V_MATS[kind]);
         civ.pay(cost, 0);
         civ.payMats(d.sys, V_MATS[kind]);
         Vessel s = new Vessel();
@@ -269,6 +269,7 @@ final class Logistics {
             if (civ.colony(d.sys, d.body) == null) it.remove();
         }
         supplyDay(civ, g);
+        Supply.day(civ, g, dt); // Phase C: requests answered along your lines
         if (civ.vessels.isEmpty()) return;
         int cap = capacity(civ), flying = inFlight(civ);
         java.util.Set<Integer> linked = null;

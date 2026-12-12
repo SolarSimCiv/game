@@ -846,6 +846,12 @@ final class Coop {
                 return line;
             case "flown": // one per world flown to by hand (A5)
                 return "flown\t" + f[1];
+            case "req": // one per request: system, material, priority, source (Phase C)
+                return "req\t" + f[1];
+            case "load":
+                return "load\t" + f[1];
+            case "keep":
+                return "keep\t" + f[1];
             default:
                 return f[0];
         }
@@ -1156,6 +1162,14 @@ final class Coop {
         dst.vessels.clear();
         dst.vessels.addAll(src.vessels);
         dst.vesselSeq = src.vesselSeq;
+        dst.reqs.clear();
+        dst.reqs.addAll(src.reqs);
+        dst.loads.clear();
+        dst.loads.addAll(src.loads);
+        dst.keep.clear();
+        for (Map.Entry<Integer, double[]> e : src.keep.entrySet()) dst.keep.put(e.getKey(), e.getValue().clone());
+        dst.loadSeq = src.loadSeq;
+        dst.supplied = src.supplied;
         dst.ops.clear();
         dst.ops.addAll(src.ops);
         dst.mods.clear();

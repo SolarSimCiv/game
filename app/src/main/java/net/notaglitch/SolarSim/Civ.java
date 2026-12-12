@@ -56,7 +56,7 @@ final class Civ {
     }
 
     // ---- save format: bump whenever saves change shape (old saves are refused, not converted) ----
-    static final String SAVE_TAG = "civ15";
+    static final String SAVE_TAG = "civ16";
 
     // ---- species: decides which zones of a world your people can live in ----
     static final int SP_AQUATIC = 0, SP_TERRESTRIAL = 1, SP_ROBOTIC = 2, NSPECIES = 3;
@@ -1349,6 +1349,13 @@ final class Civ {
     final ArrayList<CraftRec> crafts = new ArrayList<>();
     final ArrayList<Starship> transit = new ArrayList<>();
     final ArrayList<Freight> freight = new ArrayList<>();
+    /** Phase C: what places need (Supply.Req), loads on their way (Supply.Load), stock levels kept per system */
+    final ArrayList<Supply.Req> reqs = new ArrayList<>();
+    final ArrayList<Supply.Load> loads = new ArrayList<>();
+    final HashMap<Integer, double[]> keep = new HashMap<>();
+    int loadSeq;
+    /** units of key materials your lines have delivered */
+    double supplied;
     /** Phase L: dockyards and the ships they send (Logistics) */
     final ArrayList<Logistics.Dock> docks = new ArrayList<>();
     final ArrayList<Logistics.Vessel> vessels = new ArrayList<>();
@@ -2809,12 +2816,11 @@ final class Civ {
         return m;
     }
 
-    /** the systems whose stockpiles a build in {@code sys} can draw on: its own, plus the trade network if it's on it */
+    /** the systems whose stockpiles a build in {@code sys} can draw on: since Phase C1 only its own (anything else
+     *  comes by your supply lines, Supply) */
     java.util.LinkedHashSet<Integer> supplyNet(int sys) {
         java.util.LinkedHashSet<Integer> out = new java.util.LinkedHashSet<>();
-        out.add(sys); // its own stockpile first
-        HashSet<Integer> net = linkedSystems();
-        if (net.contains(sys) && !cutOff.contains(sys)) for (int s2 : net) if (!cutOff.contains(s2)) out.add(s2);
+        out.add(sys);
         return out;
     }
 
@@ -2862,8 +2868,15 @@ final class Civ {
             }
         }
         if (sb.length() == 0) return null;
-        boolean onNet = linkedSystems().contains(sys) && !cutOff.contains(sys);
-        return "Need " + sb + " more " + (onNet ? "in your trade network" : "in this system (it's off your trade network)");
+        return "Need " + sb + " more in this system";
+    }
+
+    /** a build is short: says what's missing and orders it by your supply lines (Phase C2) */
+    String needMats(int sys, double[] need) {
+        String m = missingMats(sys, need);
+        if (m == null) return null;
+        String o = Supply.orderShortfall(this, sys, need);
+        return o == null ? m : m + " · " + o;
     }
 
     static String matsText(double[] need) {
@@ -3945,6 +3958,7 @@ final class Civ {
             sb.append("ship\t").append(s.from).append('\t').append(s.to).append('\t').append(s.eta).append('\t').append(s.total).append('\t').append(esc(s.name)).append('\t').append(esc(s.toName)).append('\t').append(s.kind).append('\t').append(s.crew).append('\t').append(s.hz).append('\t').append(s.job).append('\n');
         }
         Logistics.save(this, sb);
+        Supply.save(this, sb);
         for (Freight f : freight) {
             sb.append("freight\t").append(f.a).append('\t').append(f.b).append('\t').append(f.jumps).append('\n');
         }
@@ -4206,6 +4220,12 @@ final class Civ {
                     case "vseq":
                     case "supply":
                         Logistics.load(c, f);
+                        break;
+                    case "req":
+                    case "load":
+                    case "keep":
+                    case "lseq":
+                        Supply.load(c, f);
                         break;
                     case "freight": {
                         Freight k = new Freight();

@@ -66,10 +66,13 @@ public class MatsRunner {
     Civ.Colony pc=new Civ.Colony(); pc.sys=s2; pc.body="Portworld"; pc.ptype=2; pc.port=true; civ.colonies.add(pc);
     Civ.Freight fr=new Civ.Freight(); fr.a=sys; fr.b=s2; fr.jumps=1; civ.freight.add(fr);
     civ.matStock.put(s2, new double[]{10,0,0,0,0,0});
+    // Phase C1: a linked system no longer draws on home's stock; the build orders what's short and a load brings it
     boolean onOk=civ.affordMats(s2, need); double h0=civ.matStock.get(sys)[Materials.K_IRON];
-    civ.payMats(s2, need);
-    p.log(String.format("MATS linked system: can build %s, took local iron to %.0f and home iron %.0f -> %.0f", onOk, civ.matStock.get(s2)[0], h0, civ.matStock.get(sys)[0]));
-    if (!onOk || civ.matStock.get(s2)[0]!=0 || Math.abs(h0-civ.matStock.get(sys)[0]-(need[0]-10))>1e-6) { fails++; p.log("MATSFAIL network draw wrong"); }
+    String said=civ.needMats(s2, need);
+    double cut=0; for (int d=0; d<60 && !civ.affordMats(s2, need); d++) { civ.day+=1; Supply.day(civ, v.galaxy, 1); cut=h0-civ.matStock.get(sys)[Materials.K_IRON]; }
+    boolean got=civ.affordMats(s2, need);
+    p.log(String.format("MATS linked system: can build at once %s · %s · delivered %s, home iron %.0f -> %.0f", onOk, said, got, h0, civ.matStock.get(sys)[0]));
+    if (onOk || said==null || !said.contains("ordered") || !got || Math.abs(cut-(need[0]-10))>1e-6) { fails++; p.log("MATSFAIL network draw wrong"); }
     // saved and loaded
     Civ back=Civ.load(civ.save()); double[] bk=back==null?null:back.matStock.get(sys);
     p.log("MATS save/load: "+(bk==null?"none":Civ.matsText(bk)));

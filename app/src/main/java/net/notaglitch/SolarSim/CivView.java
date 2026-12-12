@@ -6093,7 +6093,7 @@ final class CivView {
         int here = v.currentSystem.index;
         double[] mats = civ.kindMats(kind);
         if (!civ.affordMats(here, mats)) {
-            v.toast(civ.missingMats(here, mats));
+            v.toast(civ.needMats(here, mats));
             return null;
         }
         civ.pay(cost, fuel);
@@ -6563,7 +6563,7 @@ final class CivView {
             return;
         }
         if (!civ.affordMats(v.currentSystem.index, civ.kindMats(launchKind))) {
-            v.toast(civ.missingMats(v.currentSystem.index, civ.kindMats(launchKind)));
+            v.toast(civ.needMats(v.currentSystem.index, civ.kindMats(launchKind)));
             return;
         }
         autoSite = s;
@@ -7454,7 +7454,7 @@ final class CivView {
         }
         double[] mats = civ.payloadMats(payload);
         if (!civ.affordMats(v.currentSystem.index, mats)) {
-            v.toast(civ.missingMats(v.currentSystem.index, mats));
+            v.toast(civ.needMats(v.currentSystem.index, mats));
             return;
         }
         civ.pay(cost, 0);
@@ -7718,7 +7718,7 @@ final class CivView {
             return;
         }
         if (!civ.affordMats(src, civ.kindMats(Civ.K_STARSHIP))) {
-            v.toast(civ.missingMats(src, civ.kindMats(Civ.K_STARSHIP)));
+            v.toast(civ.needMats(src, civ.kindMats(Civ.K_STARSHIP)));
             return;
         }
         int[] r = routeFor(src, s.index);
@@ -8087,7 +8087,7 @@ final class CivView {
                         if (!civ.afford(cost)) {
                             v.toast(civ.missing(cost, 0));
                         } else if (!civ.affordMats(c.sys, fm)) {
-                            v.toast("Dome farm needs " + civ.missingMats(c.sys, fm));
+                            v.toast("Dome farm: " + civ.needMats(c.sys, fm));
                         } else {
                             civ.pay(cost, 0);
                             civ.payMats(c.sys, fm);
@@ -8192,6 +8192,44 @@ final class CivView {
             matCls = id - C_MATCLS;
             matKey = -1;
             openOverlay(O_MATS);
+            return;
+        }
+        if (id == C_SUPOPEN && v.gSel != null) {
+            openSupply(v.gSel.index);
+            return;
+        }
+        if (id >= C_MATSYS && id < C_MATSYS + 200) {
+            int i = id - C_MATSYS;
+            if (i < matSysRows.size()) openSupply(matSysRows.get(i));
+            return;
+        }
+        if (id >= C_SUPKEEP && id < C_SUPKEEP + Materials.NKEY && supSys >= 0) {
+            int k = id - C_SUPKEEP;
+            Supply.setKeep(civ, supSys, k, Supply.nextKeep(Supply.keepOf(civ, supSys, k)));
+            return;
+        }
+        if (id >= C_SUPORDER && id < C_SUPORDER + Materials.NKEY && supSys >= 0) {
+            int k = id - C_SUPORDER;
+            Supply.request(civ, supSys, k, Supply.P_MANUAL, -1, Supply.ORDER, false);
+            v.toast("Ordered " + Civ.fmt(Supply.ORDER) + " " + Materials.KEY_NAMES[k].toLowerCase(Locale.US) + " to " + sysName(supSys) + (Supply.reachable(civ, supSys) ? " · it leaves with the next day's dispatch" : " · but no line reaches it yet"));
+            return;
+        }
+        if (id >= C_SUPRAISE && id < C_SUPRAISE + 100) {
+            int i = id - C_SUPRAISE;
+            if (i < civ.reqs.size()) Supply.raise(civ, civ.reqs.get(i));
+            return;
+        }
+        if (id >= C_SUPCANCEL && id < C_SUPCANCEL + 100) {
+            int i = id - C_SUPCANCEL;
+            if (i < civ.reqs.size()) Supply.cancel(civ, civ.reqs.get(i));
+            return;
+        }
+        if (id >= C_SUPRUSH && id < C_SUPRUSH + 100) {
+            int i = id - C_SUPRUSH;
+            if (i < civ.loads.size()) {
+                String err = Supply.rush(civ, civ.loads.get(i));
+                v.toast(err != null ? err : "Rushed: it arrives in " + Supply.days(civ.loads.get(i).eta));
+            }
             return;
         }
         if (id >= C_MATKEY && id < C_MATKEY + Materials.NKEY) {
@@ -10170,6 +10208,12 @@ final class CivView {
     // ---- B4: the resource drop-downs: a class's key materials, then one material by system ----
     static final int O_MATS = 11;
     static final int C_MATCLS = 7000, C_MATKEY = 7100, C_MATBACK = 7200;
+    /** Phase C: a system's supply page (stock, keep levels, orders, needs, incoming loads) */
+    static final int O_SUPPLY = 12;
+    static final int C_SUPOPEN = 7290, C_SUPKEEP = 7300, C_SUPORDER = 7310, C_SUPRAISE = 7400, C_SUPCANCEL = 7500, C_SUPRUSH = 7600, C_MATSYS = 7700;
+    int supSys = -1;
+    /** the systems listed on the by-system page, in row order (their rows open that system's supply page) */
+    final ArrayList<Integer> matSysRows = new ArrayList<>();
     /** the class open in the drop-down (Civ.METAL, FUEL or EXO) and the material shown by system (-1: the list) */
     int matCls = Civ.METAL, matKey = -1;
 
@@ -10336,8 +10380,14 @@ final class CivView {
         }
         sys.sort((a, b) -> Double.compare(civ.matStock.get(b)[matKey], civ.matStock.get(a)[matKey]));
         if (sys.isEmpty()) text("None stockpiled yet. " + KEY_WHERE[matKey] + ".", 12, 0xBBFFFFFF, false);
+        matSysRows.clear();
         for (int si : sys) {
             RectF r = rowCard(44 * dp, 0x14FFFFFF);
+            if (matSysRows.size() < 200 && r.bottom > content.top && r.top < content.bottom) { // Phase C: a row opens that system's supply page
+                SimView.Btn b = v.btn(C_MATSYS + matSysRows.size(), 4, 0, null, false, r.left, Math.max(r.top, content.top), r.right, Math.min(r.bottom, content.bottom));
+                b.r.set(r);
+            }
+            matSysRows.add(si);
             String nm = v.galaxy != null && si >= 0 && si < v.galaxy.systems.size() ? v.galaxy.systems.get(si).name : "System " + si;
             rowText(r, nm + (si == civ.homeSys ? "  (home)" : ""), 14 * dp, 19 * dp, 12.5f, 0xFFFFFFFF, true, r.width() * 0.6f);
             rowText(r, Civ.fmt(civ.matStock.get(si)[matKey]) + " in stock", 14 * dp, 35 * dp, 10, 0x99FFFFFF, false, r.width() * 0.6f);
@@ -10345,6 +10395,74 @@ final class CivView {
             double rt = rr == null ? 0 : rr[matKey];
             rowText(r, Civ.fmtRate(rt) + "/d", r.width() * 0.72f, 27 * dp, 13, rt < -0.05 ? RED : rt >= 0.05 ? GREEN : 0x88FFFFFF, true, r.width() * 0.26f);
         }
+    }
+
+    String sysName(int si) {
+        return v.galaxy != null && si >= 0 && si < v.galaxy.systems.size() ? v.galaxy.systems.get(si).name : "System " + si;
+    }
+
+    void openSupply(int sys) {
+        supSys = sys;
+        openOverlay(O_SUPPLY);
+    }
+
+    /** Phase C: one system's stock, what it keeps, what it needs and what's coming */
+    void supplyPage() {
+        float dp = v.dp;
+        int si = supSys;
+        if (si < 0) return;
+        boolean hub = Supply.hub(civ, si), reach = Supply.reachable(civ, si);
+        text("Builds here use only this system's stock. What's short comes along your lines: freight lines, freighter runs and star-base links between your home, spaceports and star bases, nearest spare stock first.", 11, 0xBBFFFFFF, false);
+        if (!hub) text("No spaceport here: no line can reach this system yet.", 11.5f, AMBER, false);
+        else if (!reach) text("No line reaches this system yet: open a freight line from the galaxy map.", 11.5f, AMBER, false);
+        heading("Stock");
+        double[] m = civ.matStock.get(si);
+        double[] rr = civ.matRate.get(si);
+        for (int k = 0; k < Materials.NKEY; k++) {
+            RectF r = rowCard(58 * dp, 0x14FFFFFF);
+            double in = Supply.incoming(civ, si, k), kp = Supply.keepOf(civ, si, k);
+            rowText(r, Materials.KEY_NAMES[k], 14 * dp, 21 * dp, 12.5f, 0xFFFFFFFF, true, r.width() * 0.4f);
+            double rt = rr == null ? 0 : rr[k];
+            String sub = Civ.fmt(m == null ? 0 : m[k]) + (Math.abs(rt) >= 0.05 ? " " + Civ.fmtRate(rt) + "/d" : "") + (in > 0.5 ? " · " + Civ.fmt(in) + " coming" : "");
+            rowText(r, sub, 14 * dp, 40 * dp, 10.5f, 0x99FFFFFF, false, r.width() * 0.42f);
+            float bw = r.width() * 0.25f;
+            obtn(C_SUPKEEP + k, kp > 0 ? "Keep " + Civ.fmt(kp) : "Keep: off", -1, kp > 0, true, r.right - 2 * bw - 14 * dp, r.top + 10 * dp, r.right - bw - 18 * dp, r.bottom - 10 * dp);
+            obtn(C_SUPORDER + k, "Order " + Civ.fmt(Supply.ORDER), -1, false, hub, r.right - bw - 10 * dp, r.top + 10 * dp, r.right - 10 * dp, r.bottom - 10 * dp);
+        }
+        heading("Needs");
+        int n = 0;
+        for (int i = 0; i < civ.reqs.size() && i < 100; i++) {
+            Supply.Req q = civ.reqs.get(i);
+            if (q.sys != si) continue;
+            n++;
+            RectF r = rowCard(54 * dp, 0x14FFFFFF);
+            rowText(r, Civ.fmt(q.amount) + " " + Materials.KEY_NAMES[q.key].toLowerCase(Locale.US) + " · " + Supply.P_NAME[q.prio] + (q.src >= 0 ? " · from " + sysName(q.src) : ""), 14 * dp, 21 * dp, 12, 0xFFFFFFFF, true, r.width() - 120 * dp);
+            rowText(r, q.status != null ? q.status : "Waiting for the next day's dispatch", 14 * dp, 40 * dp, 10.5f, q.status != null && q.status.startsWith("On its way") ? GREEN : 0x99FFFFFF, false, r.width() - 120 * dp);
+            obtn(C_SUPRAISE + i, "▲", -1, false, Supply.canRaise(q), r.right - 104 * dp, r.top + 10 * dp, r.right - 58 * dp, r.bottom - 10 * dp);
+            obtn(C_SUPCANCEL + i, "✕", -1, false, true, r.right - 52 * dp, r.top + 10 * dp, r.right - 10 * dp, r.bottom - 10 * dp);
+        }
+        if (n == 0) text("Nothing needed. A build that's short orders what it needs; you can order more or keep a stock level above.", 11, 0x88FFFFFF, false);
+        heading("Incoming");
+        n = 0;
+        for (int i = 0; i < civ.loads.size() && i < 100; i++) {
+            Supply.Load l = civ.loads.get(i);
+            if (l.to != si) continue;
+            n++;
+            RectF r = rowCard(50 * dp, 0x14FFFFFF);
+            rowText(r, Civ.fmt(l.amount) + " " + Materials.KEY_NAMES[l.key].toLowerCase(Locale.US) + " from " + sysName(l.from), 14 * dp, 20 * dp, 12, 0xFFFFFFFF, true, r.width() - 150 * dp);
+            rowText(r, Supply.days(l.eta) + (l.rushed ? " · rushed" : ""), 14 * dp, 38 * dp, 10.5f, 0x99FFFFFF, false, r.width() - 150 * dp);
+            obtn(C_SUPRUSH + i, l.rushed ? "Rushed" : "Rush · " + Civ.fmt(Supply.rushFuel(l)) + " fuel", -1, false, !l.rushed, r.right - 140 * dp, r.top + 8 * dp, r.right - 10 * dp, r.bottom - 8 * dp);
+        }
+        if (n == 0) text("Nothing on its way.", 11, 0x88FFFFFF, false);
+        heading("Lines");
+        n = 0;
+        for (int[] l : Supply.lines(civ, v.galaxy)) {
+            if (l[0] != si && l[1] != si) continue;
+            n++;
+            text(sysName(l[0] == si ? l[1] : l[0]) + " · " + l[2] + (l[2] == 1 ? " jump" : " jumps") + " · " + l[3] + (l[3] == 1 ? " load a day" : " loads a day"), 11.5f, 0xCCFFFFFF, false);
+        }
+        if (n == 0) text("None. Freight lines, freighter runs and star-base links all count.", 11, 0x88FFFFFF, false);
+        text(Civ.fmt(civ.supplied) + " units delivered by your lines so far.", 10.5f, 0x77FFFFFF, false);
     }
 
     /** the warning under the resource strip, or null */
@@ -12217,6 +12335,7 @@ final class CivView {
             case O_RESEARCH: title = "Research"; break;
             case O_ECON: title = "Economy"; break;
             case O_MATS: title = civ.resNames()[matCls]; break;
+            case O_SUPPLY: title = "Supply · " + sysName(supSys); break;
             case O_COLONIES: title = "Colonies & Fleet"; break;
             case O_MARKET: title = "Market & Logistics"; break;
             case O_TRADER: title = "Merchant"; break;
@@ -12262,6 +12381,7 @@ final class CivView {
             case O_RESEARCH: research(); break;
             case O_ECON: economy(); break;
             case O_MATS: matsPage(); break;
+            case O_SUPPLY: supplyPage(); break;
             case O_COLONIES: colonies(); break;
             case O_MARKET: market(); break;
             case O_TRADER: traderScreen(); break;
@@ -12926,7 +13046,12 @@ final class CivView {
                 v.btn(C_DIP_GAL, 2, Icons.FLAG, "Diplomacy", false, bx - 132 * dp, v.galCard.top + 8 * dp, bx, v.galCard.top + 44 * dp);
                 bx -= 140 * dp;
             }
-            if (hub.coop()) v.btn(Hub.C_HUB_PING, 2, Icons.ORBIT, "Ping", false, bx - 84 * dp, v.galCard.top + 8 * dp, bx, v.galCard.top + 44 * dp);
+            if (hub.coop()) {
+                v.btn(Hub.C_HUB_PING, 2, Icons.ORBIT, "Ping", false, bx - 84 * dp, v.galCard.top + 8 * dp, bx, v.galCard.top + 44 * dp);
+                bx -= 92 * dp;
+            }
+            if (civ.hasColonyIn(v.gSel.index) || civ.matStock.containsKey(v.gSel.index)) // Phase C: its supply page
+                v.btn(C_SUPOPEN, 2, Icons.PICK, "Supply", false, bx - 100 * dp, v.galCard.top + 8 * dp, bx, v.galCard.top + 44 * dp);
         } else {
             float cw = Math.min(w - 2 * f, 560 * dp);
             v.galCard.set((w - cw) / 2, h - f - (galRichLine() != null ? 118 : 96) * dp, (w + cw) / 2, h - f);
@@ -13238,7 +13363,7 @@ final class CivView {
             return;
         }
         if (!civ.affordMats(src, civ.kindMats(satKind))) {
-            v.toast(civ.missingMats(src, civ.kindMats(satKind)));
+            v.toast(civ.needMats(src, civ.kindMats(satKind)));
             return;
         }
         civ.pay(cost, 0);
