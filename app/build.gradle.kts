@@ -52,19 +52,7 @@ android {
         versionName = "8.7.1"
     }
 
-    // store builds: "play" has Google Play Games (achievements, leaderboards), "standalone" has no Google services at
-    // all (GitHub releases, sideloading, de-Googled phones, fast CI)
-    flavorDimensions += "store"
-    productFlavors {
-        create("play") {
-            dimension = "store"
-            minSdk = 24 // Play Games Services v2 needs Android 7.0; standalone keeps minSdk 21
-        }
-        create("standalone") {
-            dimension = "store"
-            isDefault = true
-        }
-    }
+    // Each distribution is a build type; Combined is exactly one selectable variant.
 
     signingConfigs {
         if (releaseSigning) {
@@ -81,10 +69,30 @@ android {
         release {
             if (releaseSigning) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        create("standaloneDebug") {
+            initWith(getByName("debug"))
+            matchingFallbacks += listOf("debug")
+        }
+        create("standaloneRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
+        }
+        create("playDebug") {
+            initWith(getByName("debug"))
+            matchingFallbacks += listOf("debug")
+        }
+        create("playRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
+        }
+        create("combined") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
         }
     }
 
@@ -98,8 +106,16 @@ android {
     }
 
     sourceSets {
-        getByName("test") {
-            java.directories.add("../relay")
+        getByName("test") { java.directories.add("../relay") }
+        listOf("standaloneDebug","standaloneRelease","combined").forEach { variant ->
+            getByName(variant).java.directories.add("src/standalone/java")
+        }
+        listOf("playDebug","playRelease").forEach { variant ->
+            getByName(variant).apply {
+                manifest.srcFile("src/play/AndroidManifest.xml")
+                java.directories.add("src/play/java")
+                res.directories.add("src/play/res")
+            }
         }
     }
 
@@ -127,7 +143,8 @@ android {
 }
 
 dependencies {
-    "playImplementation"(libs.play.games.v2)
+    "playDebugImplementation"(libs.play.games.v2)
+    "playReleaseImplementation"(libs.play.games.v2)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
 }
@@ -144,25 +161,62 @@ afterEvaluate {
 }
 
 
-// Like AchievementTracker, expose "combined" as a real Android build type.
-// Android Studio will list it alongside Debug and Release for each distribution flavor.
-android {
-    buildTypes {
-        create("combined") {
-            initWith(getByName("release"))
-            matchingFallbacks += listOf("release")
-            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
+
+// Hide the unused built-in build types. The wizard lists exactly one Combined.
+androidComponents {
+    beforeVariants(selector().all()) { variant ->
+        if (variant.buildType == "debug" || variant.buildType == "release") variant.enable = false
+        when (variant.buildType) {
+            "playDebug","playRelease" -> variant.minSdk = 24
         }
     }
 }
 
-// Signing a Combined variant also compiles the other release distributions.
-// Only the selected variant receives Android Studio's wizard-supplied signing
-// overrides; configure shared Gradle signing to sign every output together.
-tasks.matching {
-    it.name.startsWith("assemble") &&
-        it.name.endsWith("Combined") &&
-        it.name != "assembleCombined"
-}.configureEach {
+// Building the literal Combined variant also builds every release APK.
+tasks.matching { it.name == "assembleCombined" }.configureEach {
     dependsOn(":app:assembleStandaloneRelease", ":app:assemblePlayRelease")
+}
+
+
+// Collect every distribution's release and debug APK into one folder.
+// Combined is a real Android Studio variant; this task runs after its assembly.
+val combinedDistributions = listOf(
+    "standalone" to "",
+    "play" to "-gplay"
+)
+val collectCombinedApks = tasks.register("collectCombinedApks") {
+    group = "distribution"
+    description = "Gather all release and debug APKs under dist/combined"
+    dependsOn(":app:assembleStandaloneRelease", ":app:assembleStandaloneDebug", ":app:assemblePlayRelease", ":app:assemblePlayDebug")
+    doLast {
+        val destination = rootProject.file("dist/combined")
+        destination.mkdirs()
+        var found = 0
+        combinedDistributions.forEach { (distribution, suffix) ->
+            listOf("Release" to "", "Debug" to "-debug").forEach { (mode, debugSuffix) ->
+                val variant = distribution + mode
+                val outDir = layout.buildDirectory.dir("outputs/apk/$variant").get().asFile
+                val metadata = outDir.resolve("output-metadata.json")
+                check(metadata.isFile) { "Missing APK metadata: $metadata" }
+                val parsed = groovy.json.JsonSlurper().parse(metadata) as Map<*, *>
+                val elements = parsed["elements"] as List<*>
+                elements.forEach { element ->
+                    val info = element as Map<*, *>
+                    val version = info["versionName"].toString().substringBefore("-")
+                    val code = info["versionCode"].toString()
+                    val source = outDir.resolve(info["outputFile"].toString())
+                    check(source.isFile) { "Missing built APK: $source" }
+                    val target = destination.resolve("SolarSimCiv-v$version-$code$suffix$debugSuffix.apk")
+                    source.copyTo(target, overwrite = true)
+                    logger.lifecycle("[Combined] $variant -> $target (${source.length()} bytes)")
+                    found++
+                }
+            }
+        }
+        check(found == 4) { "Expected 4 APKs, got $found" }
+        logger.lifecycle("[Combined] Collected $found APKs in $destination")
+    }
+}
+tasks.matching { it.name == "assembleCombined" }.configureEach {
+    finalizedBy(collectCombinedApks)
 }
