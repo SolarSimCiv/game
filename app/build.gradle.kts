@@ -1,4 +1,5 @@
 import java.util.Calendar
+import java.util.Properties
 
 fun generateVersionCode(): Int {
     val cal = Calendar.getInstance()
@@ -13,6 +14,44 @@ fun generateVersionCode(): Int {
 
 plugins {
     alias(libs.plugins.android.application)
+}
+
+/**
+ * The native XR library (../xr-native) is built when the NDK and CMake are installed (Android Studio > SDK Manager >
+ * SDK Tools) and the prebuilt Filament / OpenXR packages are in xr-deps (default ../../xr-deps; see
+ * xr-native/README.md). Otherwise the APK is built without it and XrActivity falls back to the flat game.
+ * local.properties may set xr.deps.dir and meta.platform.sdk.dir (the Meta Horizon Platform SDK: never committed).
+ */
+object xrNative {
+    lateinit var deps: File
+    var metaSdk: File? = null
+    var ndkVersion = ""
+    var cmakeVersion = ""
+    var build = false
+}
+run {
+    val props = Properties()
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { props.load(it) }
+    val sdk = (props.getProperty("sdk.dir") ?: System.getenv("ANDROID_HOME"))?.let { File(it) }
+    fun version(name: String): List<Int> = name.split('.').map { it.toIntOrNull() ?: 0 }
+    val byVersion = Comparator<String> { a, b ->
+        val x = version(a)
+        val y = version(b)
+        (0 until maxOf(x.size, y.size)).map { x.getOrElse(it) { 0 }.compareTo(y.getOrElse(it) { 0 }) }.firstOrNull { it != 0 } ?: 0
+    }
+    fun newest(dir: String): String? =
+        sdk?.resolve(dir)?.listFiles()?.filter { it.isDirectory }?.map { it.name }?.maxWithOrNull(byVersion)
+    xrNative.deps = file(props.getProperty("xr.deps.dir") ?: "../../xr-deps")
+    xrNative.metaSdk = props.getProperty("meta.platform.sdk.dir")?.let { File(it) }?.takeIf { File(it, "Include/OVR_Platform.h").exists() }
+    val ndk = newest("ndk")
+    val cmake = newest("cmake")
+    xrNative.ndkVersion = ndk ?: ""
+    xrNative.cmakeVersion = cmake ?: ""
+    xrNative.build = ndk != null && cmake != null && xrNative.deps.resolve("filament-android").exists()
+    if (!xrNative.build) {
+        logger.warn("xr-native: not building the native XR library (needs the NDK, SDK CMake and ${xrNative.deps}/filament-android): " +
+            "the APK falls back to the flat game")
+    }
 }
 
 android {
@@ -31,17 +70,49 @@ android {
         versionName = "8.7"
     }
 
-    // store builds: "play" has Google Play Games (achievements, leaderboards), "standalone" has no Google services at
-    // all (GitHub releases, sideloading, de-Googled phones, fast CI)
-    flavorDimensions += "store"
+    // XR builds (this branch): "quest" for Meta Quest 2 / 3 (Meta Horizon Platform when its SDK is set up), "androidXr" for
+    // Android XR headsets and Google's Android XR Emulator (Google Play Games Services v2). Both run the same game and
+    // the same native renderer (../xr-native); XrActivity is the launcher, MainActivity the flat fallback.
+    flavorDimensions += "xrTarget"
     productFlavors {
-        create("play") {
-            dimension = "store"
-            minSdk = 24 // Play Games Services v2 needs Android 7.0; standalone keeps minSdk 21
+        create("quest") {
+            dimension = "xrTarget"
+            minSdk = 29
+            applicationIdSuffix = ".xr"
+            versionNameSuffix = "-quest"
+            ndk { abiFilters += "arm64-v8a" }
+            if (xrNative.build && xrNative.metaSdk != null) {
+                externalNativeBuild {
+                    cmake {
+                        arguments += listOf("-DENABLE_META_PLATFORM=ON", "-DMETA_PLATFORM_SDK_DIR=${xrNative.metaSdk!!.absolutePath}")
+                    }
+                }
+            }
         }
-        create("standalone") {
-            dimension = "store"
+        create("androidXr") {
+            dimension = "xrTarget"
+            minSdk = 34 // Android XR is Android 14
+            applicationIdSuffix = ".xr"
+            versionNameSuffix = "-androidxr"
+            ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // x86_64: Google's Android XR Emulator
             isDefault = true
+        }
+    }
+
+    if (xrNative.build) {
+        ndkVersion = xrNative.ndkVersion
+        defaultConfig {
+            externalNativeBuild {
+                cmake {
+                    arguments += listOf("-DSSXR_DEPS_DIR=${xrNative.deps.absolutePath}", "-DSSXR_BUILD_TESTS=OFF")
+                }
+            }
+        }
+        externalNativeBuild {
+            cmake {
+                path = file("../xr-native/CMakeLists.txt")
+                version = xrNative.cmakeVersion
+            }
         }
     }
 
@@ -67,6 +138,18 @@ android {
     sourceSets {
         getByName("test") {
             java.directories.add("../relay")
+        }
+        // the XR host (XrActivity) and the shared XR Java (XrNative, XrWorldPacker, XrHudSurface...) in both flavors
+        getByName("quest") {
+            java.directories.add("src/xr/java")
+            java.directories.add("../xr-native/java")
+            if (xrNative.metaSdk != null) jniLibs.directories.add(File(xrNative.metaSdk!!, "Android/libs").path)
+        }
+        getByName("androidXr") {
+            java.directories.add("src/xr/java")
+            java.directories.add("../xr-native/java")
+            java.directories.add("src/play/java") // PlayGamesServices, shared with main's play flavor
+            res.directories.add("src/play/res")
         }
     }
 
@@ -94,7 +177,8 @@ android {
 }
 
 dependencies {
-    "playImplementation"(libs.play.games.v2)
+    implementation(libs.openxr.loader) // the Khronos OpenXR loader (libopenxr_loader.so): Quest and Android XR alike
+    "androidXrImplementation"(libs.play.games.v2)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
 }

@@ -1,0 +1,148 @@
+name: Build XR (Quest + Android XR)
+
+on:
+  push:
+    branches: [ovr-android]
+    tags: ['xr-v*']
+  pull_request:
+    branches: [ovr-android]
+  workflow_dispatch:
+
+env:
+  FILAMENT_VERSION: v1.81.2
+  OPENXR_VERSION: 1.1.65
+  NDK_PACKAGE: ndk;27.2.12479018
+  CMAKE_PACKAGE: cmake;3.31.6
+
+jobs:
+  build-xr-android:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install the NDK and CMake
+        shell: bash
+        run: |
+          SDKM=$(ls -d "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager | tail -1)
+          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
+          "$SDKM" --install "$NDK_PACKAGE" "$CMAKE_PACKAGE" >/dev/null
+
+      # Filament (Android libraries + the Linux matc that compiles materials) and the Khronos OpenXR loader.
+      # Prebuilt, downloaded from their official releases, kept out of the repo.
+      - name: Cache XR deps
+        id: deps-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/xr-deps
+          key: xr-deps-android-${{ env.FILAMENT_VERSION }}-${{ env.OPENXR_VERSION }}
+
+      - name: Fetch XR deps
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/xr-deps"; mkdir -p "$D"; cd "$D"
+          rel="https://github.com/google/filament/releases/download/$FILAMENT_VERSION"
+          curl -fsSL -o android.tgz "$rel/filament-$FILAMENT_VERSION-android-native.tgz"
+          curl -fsSL -o linux.tgz "$rel/filament-$FILAMENT_VERSION-linux.tgz"
+          mkdir -p filament-android linux-x && tar -xzf android.tgz -C filament-android && tar -xzf linux.tgz -C linux-x
+          # the Linux release unpacks into filament/: keep its bin/ as filament-linux/bin
+          if [ -d linux-x/filament ]; then mv linux-x/filament filament-linux; else mv linux-x filament-linux; fi
+          rm -rf linux-x android.tgz linux.tgz
+          curl -fsSL -o oxr.aar "https://repo1.maven.org/maven2/org/khronos/openxr/openxr_loader_for_android/$OPENXR_VERSION/openxr_loader_for_android-$OPENXR_VERSION.aar"
+          mkdir -p openxr-android && unzip -q oxr.aar -d openxr-android && rm oxr.aar
+          test -f filament-android/filament/include/filament/Engine.h
+          test -x filament-linux/bin/matc
+          test -d openxr-android/prefab/modules/openxr_loader
+
+      # optional: the Meta Horizon Platform SDK for the quest flavor (proprietary: a private URL in a secret, never committed)
+      - name: Fetch Meta Horizon Platform SDK (optional)
+        env:
+          META_PLATFORM_SDK_URL: ${{ secrets.META_PLATFORM_SDK_URL }}
+        shell: bash
+        run: |
+          if [ -z "${META_PLATFORM_SDK_URL:-}" ]; then
+            echo "No META_PLATFORM_SDK_URL secret: the quest build has no Meta Platform features"; exit 0
+          fi
+          M="$RUNNER_TEMP/meta-sdk"; mkdir -p "$M"
+          curl -fsSL -o "$RUNNER_TEMP/meta.zip" "$META_PLATFORM_SDK_URL"
+          unzip -q "$RUNNER_TEMP/meta.zip" -d "$M"
+          HDR=$(find "$M" -name OVR_Platform.h | head -1)
+          if [ -n "$HDR" ]; then
+            echo "META_SDK_DIR=$(dirname "$(dirname "$HDR")")" >> "$GITHUB_ENV"
+          else
+            echo "::warning::The Meta SDK archive has no OVR_Platform.h"
+          fi
+
+      - name: Write local.properties
+        shell: bash
+        run: |
+          {
+            echo "sdk.dir=$ANDROID_HOME"
+            echo "xr.deps.dir=$RUNNER_TEMP/xr-deps"
+            if [ -n "${META_SDK_DIR:-}" ]; then echo "meta.platform.sdk.dir=$META_SDK_DIR"; fi
+          } > local.properties
+          cat local.properties
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Run XR tests (quest)
+        run: ./gradlew :app:testQuestDebugUnitTest --tests net.notaglitch.SolarSim.XrHostTest --tests net.notaglitch.SolarSim.XrSeamTest --tests net.notaglitch.SolarSim.XrCrossPlayTest --tests net.notaglitch.SolarSim.CoopSyncTest
+
+      - name: Run XR tests (androidXr)
+        run: ./gradlew :app:testAndroidXrDebugUnitTest --tests net.notaglitch.SolarSim.XrHostTest
+
+      - name: Build Quest and Android XR APKs
+        run: ./gradlew :app:assembleQuestDebug :app:assembleQuestRelease :app:assembleAndroidXrDebug :app:assembleAndroidXrRelease
+
+      - name: Check the APKs
+        shell: bash
+        run: |
+          set -e
+          for apk in app/build/outputs/apk/*/*/*.apk; do
+            unzip -l "$apk" | grep -q "lib/arm64-v8a/libsolarsim_xr.so" || { echo "::error::$apk has no libsolarsim_xr.so"; exit 1; }
+            unzip -l "$apk" | grep -q "lib/arm64-v8a/libopenxr_loader.so" || { echo "::error::$apk has no OpenXR loader"; exit 1; }
+          done
+          for apk in app/build/outputs/apk/quest/*/*.apk; do
+            if unzip -p "$apk" 'classes*.dex' | grep -aq "com/google/android/gms"; then
+              echo "::error::$apk (Quest) contains Google Play services"; exit 1
+            fi
+          done
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xr-android-test-reports
+          path: |
+            app/build/reports/tests/
+            app/build/test-results/
+
+      - name: Upload XR APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: xr-android-apks
+          path: |
+            app/build/outputs/apk/quest/debug/*.apk
+            app/build/outputs/apk/quest/release/*.apk
+            app/build/outputs/apk/androidXr/debug/*.apk
+            app/build/outputs/apk/androidXr/release/*.apk
+
+      - name: Attach XR APKs to tag release
+        if: startsWith(github.ref, 'refs/tags/xr-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          APKS=$(ls app/build/outputs/apk/quest/release/*.apk app/build/outputs/apk/androidXr/release/*.apk)
+          gh release upload "${GITHUB_REF_NAME}" $APKS --clobber || gh release create "${GITHUB_REF_NAME}" $APKS --title "${GITHUB_REF_NAME}" --generate-notes

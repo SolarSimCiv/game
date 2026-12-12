@@ -3,12 +3,14 @@ agp = "9.2.1"
 junit = "4.13.2"
 robolectric = "4.18.1"
 playGamesV2 = "22.1.0"
+openxrLoader = "1.1.65"
 
 [libraries]
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
 
 play-games-v2 = { group = "com.google.android.gms", name = "play-services-games-v2", version.ref = "playGamesV2" }
+openxr-loader = { group = "org.khronos.openxr", name = "openxr_loader_for_android", version.ref = "openxrLoader" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

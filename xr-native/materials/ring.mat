@@ -1,0 +1,28 @@
+// Flat rings, added on top: planetary rings (banded), accretion discs (hot inside), colony / selection markers and
+// the table's projector ring. uv0.x runs inner (0) to outer (1) edge.
+material {
+    name : ring,
+    shadingModel : unlit,
+    blending : add,
+    depthWrite : false,
+    culling : none,
+    requires : [ uv0 ],
+    parameters : [
+        { type : float4, name : color },
+        { type : float4, name : inner },
+        { type : float, name : bands },
+        { type : float, name : intensity }
+    ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        float r = getUV0().x;
+        float edge = smoothstep(0.0, 0.08, r) * smoothstep(1.0, 0.85, r);
+        float band = materialParams.bands > 0.0 ? 0.55 + 0.45 * sin(r * materialParams.bands * 6.2832) : 1.0;
+        vec3 c = mix(materialParams.inner.rgb, materialParams.color.rgb, r);
+        float a = mix(materialParams.inner.a, materialParams.color.a, r) * edge * band;
+        material.baseColor = vec4(c * a * materialParams.intensity, 0.0);
+    }
+}
