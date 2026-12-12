@@ -7949,6 +7949,7 @@ final class CivView {
             case C_MARKET: openOverlay(O_MARKET); return;
             case C_GOALS: openOverlay(O_GOALS); return;
             case C_ECON: openOverlay(O_ECON); return;
+            case C_MATBACK: matKey = -1; scroll = 0; return;
             case C_COOP: if (v.coop != null) v.toast(v.coop.details()); return;
             case C_CLOSE: overlay = O_NONE; return;
             case C_CONTINUE: overlay = O_NONE; return;
@@ -8185,6 +8186,17 @@ final class CivView {
                     v.toast(s.name + " → " + nm + (j < 0 ? " · no open route" : " · " + (j == 0 ? "inside the system" : j + (j == 1 ? " jump" : " jumps")) + " · " + Civ.fmt(Logistics.tripFuel(civ, v.galaxy, s, Math.max(0, j))) + " fuel a run") + belt);
                 }
             }
+            return;
+        }
+        if (id >= C_MATCLS && id < C_MATCLS + Civ.NRES) { // B4
+            matCls = id - C_MATCLS;
+            matKey = -1;
+            openOverlay(O_MATS);
+            return;
+        }
+        if (id >= C_MATKEY && id < C_MATKEY + Materials.NKEY) {
+            matKey = id - C_MATKEY;
+            scroll = 0;
             return;
         }
         if (id >= C_VHOLD && id < C_VHOLD + 400) {
@@ -10033,6 +10045,7 @@ final class CivView {
                 v.fitText(rt, cw - 8 * dp, 9 * dp);
                 v.text.setColor(civ.rate[i] < -1e-6 ? 0xFFFF8080 : civ.rate[i] > 1e-6 ? 0xFF8BE38B : 0x88FFFFFF);
                 c.drawText(rt, cx + 6 * dp, ry + 29 * dp, v.text);
+                matChip(c, i, cx, ry, cw, rh);
             }
         }
         String alert = alertLine();
@@ -10150,6 +10163,95 @@ final class CivView {
             v.fitText(rt, cw - 4 * dp, 9 * dp);
             v.text.setColor(civ.rate[i] < -1e-6 ? 0xFFFF8080 : civ.rate[i] > 1e-6 ? 0xFF8BE38B : 0x88FFFFFF);
             c.drawText(rt, cx + 1 * dp, ry + 31 * dp, v.text);
+            matChip(c, i, cx, ry, cw, rh);
+        }
+    }
+
+    // ---- B4: the resource drop-downs: a class's key materials, then one material by system ----
+    static final int O_MATS = 11;
+    static final int C_MATCLS = 7000, C_MATKEY = 7100, C_MATBACK = 7200;
+    /** the class open in the drop-down (Civ.METAL, FUEL or EXO) and the material shown by system (-1: the list) */
+    int matCls = Civ.METAL, matKey = -1;
+
+    /** the key materials listed under a class (rare metals sit with structurals: most come from rocky worlds) */
+    static int[] matsOfClass(int cls) {
+        if (cls == Civ.METAL) return new int[]{Materials.K_IRON, Materials.K_TITANIUM, Materials.K_RARE, Materials.K_SILICATES};
+        if (cls == Civ.FUEL) return new int[]{Materials.K_WATER};
+        if (cls == Civ.EXO) return new int[]{Materials.K_HE3};
+        return new int[0];
+    }
+
+    /** where each key material comes from, indexed by Materials.K_* */
+    static final String[] KEY_WHERE = new String[Materials.NKEY];
+
+    static {
+        KEY_WHERE[Materials.K_IRON] = "Every rocky world; dug with structurals";
+        KEY_WHERE[Materials.K_TITANIUM] = "A trickle from every rocky crust, much more from rich worlds outside home";
+        KEY_WHERE[Materials.K_SILICATES] = "Rock brought up with structurals";
+        KEY_WHERE[Materials.K_RARE] = "Rocky worlds dug with structurals (rich worlds most), a little from exotics";
+        KEY_WHERE[Materials.K_WATER] = "Ice, oceans and wet worlds; dug with volatiles";
+        KEY_WHERE[Materials.K_HE3] = "Gas and ice giants outside home, by Helium-3 Scoop";
+    }
+
+    /** a resource chip that opens a drop-down: its own tap area and a small marker */
+    void matChip(Canvas c, int i, float cx, float ry, float cw, float rh) {
+        if (matsOfClass(i).length == 0) return; // credits, food, science: the bar tap still opens Economy
+        v.btn(C_MATCLS + i, 4, 0, null, false, cx, ry, cx + cw, ry + rh);
+        float dp = v.dp, x = cx + cw - 7 * dp, y = ry + 7 * dp;
+        Path tri = new Path();
+        tri.moveTo(x - 3 * dp, y - 1.5f * dp);
+        tri.lineTo(x + 3 * dp, y - 1.5f * dp);
+        tri.lineTo(x, y + 2 * dp);
+        tri.close();
+        v.paint.setColor(0x88FFFFFF);
+        c.drawPath(tri, v.paint);
+    }
+
+    void matsPage() {
+        float dp = v.dp;
+        if (matKey < 0) {
+            text("The bar shows the class total. These are the named materials your builds use. Each stays in the system where it was dug until a ship moves it; you build with the stock where you build. Tap one to see it by system.", 11.5f, 0xBBFFFFFF, false);
+            double[] tr = Logistics.inTransit(civ);
+            heading("Key materials");
+            for (int k : matsOfClass(matCls)) {
+                RectF r = rowCard(52 * dp, 0x14FFFFFF);
+                if (r.bottom > content.top && r.top < content.bottom) {
+                    SimView.Btn b = v.btn(C_MATKEY + k, 4, 0, null, false, r.left, Math.max(r.top, content.top), r.right, Math.min(r.bottom, content.bottom));
+                    b.r.set(r);
+                }
+                v.paint.setColor(civ.resColor(matCls));
+                oc.drawCircle(r.left + 16 * dp, r.top + 20 * dp, 5 * dp, v.paint);
+                rowText(r, Materials.KEY_NAMES[k], 30 * dp, 20 * dp, 13, 0xFFFFFFFF, true, r.width() * 0.5f);
+                String sub = Civ.fmt(civ.matTotal(k)) + " in stock" + (tr[k] > 0.05 ? " · " + Civ.fmt(tr[k]) + " in transit" : "");
+                rowText(r, sub, 30 * dp, 37 * dp, 10, 0x99FFFFFF, false, r.width() * 0.62f);
+                double rt = civ.matRateTotal(k);
+                rowText(r, Civ.fmtRate(rt) + "/d", r.width() * 0.72f, 24 * dp, 14, rt < -0.05 ? RED : rt >= 0.05 ? GREEN : 0x88FFFFFF, true, r.width() * 0.24f);
+                rowText(r, "›", r.width() - 18 * dp, 30 * dp, 16, 0x66FFFFFF, true, 12 * dp);
+            }
+            if (matCls == Civ.EXO) text("Rare metals are listed under " + civ.resNames()[Civ.METAL] + ": most come from rocky worlds dug for structurals, not from exotics.", 11, 0x99FFFFFF, false);
+            heading("Where they come from");
+            for (int k : matsOfClass(matCls)) text(Materials.KEY_NAMES[k] + ": " + KEY_WHERE[k], 11, 0xAAFFFFFF, false);
+            return;
+        }
+        float bw = 90 * dp;
+        obtn(C_MATBACK, "Back", Icons.LEFT, false, true, content.left + 4 * dp, oy, content.left + 4 * dp + bw, oy + 32 * dp);
+        oy += 40 * dp;
+        heading(Materials.KEY_NAMES[matKey] + " by system");
+        ArrayList<Integer> sys = new ArrayList<>();
+        for (java.util.Map.Entry<Integer, double[]> e : civ.matStock.entrySet()) {
+            double[] rr = civ.matRate.get(e.getKey());
+            if (e.getValue()[matKey] > 0.005 || (rr != null && Math.abs(rr[matKey]) > 1e-3)) sys.add(e.getKey());
+        }
+        sys.sort((a, b) -> Double.compare(civ.matStock.get(b)[matKey], civ.matStock.get(a)[matKey]));
+        if (sys.isEmpty()) text("None stockpiled yet. " + KEY_WHERE[matKey] + ".", 12, 0xBBFFFFFF, false);
+        for (int si : sys) {
+            RectF r = rowCard(44 * dp, 0x14FFFFFF);
+            String nm = v.galaxy != null && si >= 0 && si < v.galaxy.systems.size() ? v.galaxy.systems.get(si).name : "System " + si;
+            rowText(r, nm + (si == civ.homeSys ? "  (home)" : ""), 14 * dp, 19 * dp, 12.5f, 0xFFFFFFFF, true, r.width() * 0.6f);
+            rowText(r, Civ.fmt(civ.matStock.get(si)[matKey]) + " in stock", 14 * dp, 35 * dp, 10, 0x99FFFFFF, false, r.width() * 0.6f);
+            double[] rr = civ.matRate.get(si);
+            double rt = rr == null ? 0 : rr[matKey];
+            rowText(r, Civ.fmtRate(rt) + "/d", r.width() * 0.72f, 27 * dp, 13, rt < -0.05 ? RED : rt >= 0.05 ? GREEN : 0x88FFFFFF, true, r.width() * 0.26f);
         }
     }
 
@@ -12022,6 +12124,7 @@ final class CivView {
         switch (overlay) {
             case O_RESEARCH: title = "Research"; break;
             case O_ECON: title = "Economy"; break;
+            case O_MATS: title = civ.resNames()[matCls]; break;
             case O_COLONIES: title = "Colonies & Fleet"; break;
             case O_MARKET: title = "Market & Logistics"; break;
             case O_TRADER: title = "Merchant"; break;
@@ -12066,6 +12169,7 @@ final class CivView {
         switch (overlay) {
             case O_RESEARCH: research(); break;
             case O_ECON: economy(); break;
+            case O_MATS: matsPage(); break;
             case O_COLONIES: colonies(); break;
             case O_MARKET: market(); break;
             case O_TRADER: traderScreen(); break;

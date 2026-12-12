@@ -480,6 +480,21 @@ final class Logistics {
         return (1 - raid) * (1 - raid);
     }
 
+    /** B4: key materials (Materials.K_*) still in miners' holds, on their way to their dockyards' stockpiles */
+    static double[] inTransit(Civ civ) {
+        double[] t = new double[Materials.NKEY];
+        double mul = Math.max(0.3, civ.mul(Civ.E_METAL));
+        for (Vessel s : civ.vessels) {
+            if (s.kind != V_MINER || s.cargo <= 0) continue;
+            double w = s.cargo * mul;
+            t[Materials.K_IRON] += IRON_DAY * w;
+            t[Materials.K_TITANIUM] += TI_DAY * w;
+            t[Materials.K_SILICATES] += SIL_DAY * w;
+            t[Materials.K_RARE] += RARE_DAY * w;
+        }
+        return t;
+    }
+
     /** a miner's hold, unloaded at its home dockyard: structurals to the stores, key materials to the system's stockpile */
     static double[] unload(Civ civ, Vessel s) {
         double w = s.cargo * Math.max(0.3, civ.mul(Civ.E_METAL)); // better mining (metal techs) works the rocks harder

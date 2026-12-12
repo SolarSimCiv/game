@@ -3053,7 +3053,44 @@ final class Civ {
         return null;
     }
 
+    // ---- B4: how each system's key-material stockpile is changing (smoothed; not saved, the drop-downs only) ----
+    /** daily change of each system's stockpile (Materials.K_*), smoothed over about MAT_RATE_DAYS */
+    final HashMap<Integer, double[]> matRate = new HashMap<>();
+    static final double MAT_RATE_DAYS = 3;
+
+    /** a key material across every system's stockpile */
+    double matTotal(int k) {
+        double t = 0;
+        for (double[] m : matStock.values()) t += m[k];
+        return t;
+    }
+
+    /** its daily change across every system */
+    double matRateTotal(int k) {
+        double t = 0;
+        for (double[] m : matRate.values()) t += m[k];
+        return t;
+    }
+
     void tick(double dt, Deposits dep) {
+        HashMap<Integer, double[]> before = new HashMap<>();
+        for (java.util.Map.Entry<Integer, double[]> e : matStock.entrySet()) before.put(e.getKey(), e.getValue().clone());
+        tickEconomy(dt, dep);
+        if (dt <= 1e-9) return;
+        java.util.HashSet<Integer> keys = new java.util.HashSet<>(before.keySet());
+        keys.addAll(matStock.keySet());
+        double a = Math.min(1, dt / MAT_RATE_DAYS);
+        for (int sys : keys) {
+            double[] b = before.get(sys), n = matStock.get(sys), r = matRate.get(sys);
+            if (r == null) matRate.put(sys, r = new double[Materials.NKEY]);
+            for (int k = 0; k < Materials.NKEY; k++) {
+                double d = ((n == null ? 0 : n[k]) - (b == null ? 0 : b[k])) / dt;
+                r[k] += (d - r[k]) * a;
+            }
+        }
+    }
+
+    void tickEconomy(double dt, Deposits dep) {
         for (int i = mods.size() - 1; i >= 0; i--) {
             SysMod x = mods.get(i);
             x.days -= dt;
