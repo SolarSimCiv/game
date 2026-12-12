@@ -2,13 +2,16 @@ package net.notaglitch.SolarSim;
 
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ComposeShader;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PorterDuff;
 import android.graphics.RadialGradient;
 import android.graphics.RectF;
 import android.graphics.Shader;
+import android.graphics.SweepGradient;
 import java.util.Random;
 
 /* JADX INFO: loaded from: /tmp/claude-0/s/898699046461/scratchpad/tools/jadxproj/../../apk/x/classes.dex */
@@ -969,7 +972,7 @@ final class BodyRenderer {
             drawWhiteDwarf(canvas, body, f, f2, f3, i);
             return;
         }
-        drawBlackHole(canvas, f, f2, f3, i);
+        drawBlackHole(canvas, body, f, f2, f3, i);
     }
 
     /** an ordinary star: glow, corona streamers, prominences rooted under the limb, then the disc with granulation, faculae,
@@ -1007,18 +1010,28 @@ final class BodyRenderer {
         int col = body.color & 0xFFFFFF;
         int seed = (int) body.seed;
         float t = frame;
-        boolean red = body.m < 3500.0d, giant = body.m >= 40000.0d;
+        // each class its own look: a brown dwarf is dim and banded with no rays; a red dwarf small-haloed and spotty; white
+        // stars and blue giants throw long crisp spikes, a giant inside a wide blue halo
+        boolean brown = body.m < 1400.0d, red = body.m < 3500.0d, giant = body.m >= 40000.0d, white = !giant && body.m >= 25000.0d;
+        float spikeK = brown ? 0f : red ? 0.6f : giant ? 1.6f : white ? 1.25f : 1f;
+        if (brown) col = mix(col, 0x6E3040, 0.5f); // dull maroon: too cool to shine, it glows like an ember
+        int disc = 0xFF000000 | col;
         float pulse = 1f + 0.035f * (float) Math.sin(t * 0.04 + (seed & 63));
         // how much of the view the star fills: lens effects that suit a bright point fade away as it grows
         float near = Math.max(0f, Math.min(1f, (R - 20 * dp) / (70 * dp)));
         p.setAlpha(255);
         p.setStyle(Paint.Style.FILL);
-        float gR = (giant ? 8 : 7) * R * pulse;
-        float gk = 1 - 0.5f * near;
+        float gR = (brown ? 3.5f : red ? 5.5f : giant ? 9 : white ? 7.5f : 7) * R * pulse;
+        float gk = (1 - 0.5f * near) * (brown ? 0.55f : 1f);
+        if (giant) { // a wide blue halo beyond the glow
+            float hR = 13 * R * pulse;
+            p.setShader(new RadialGradient(x, y, hR, new int[]{((int) (0x2A * gk) << 24) | 0x7FA8FF, ((int) (0x14 * gk) << 24) | 0x7FA8FF, 0}, new float[]{0.15f, 0.45f, 1.0f}, Shader.TileMode.CLAMP));
+            c.drawCircle(x, y, hR, p);
+        }
         p.setShader(new RadialGradient(x, y, gR, new int[]{((int) (0x66 * gk) << 24) | col, ((int) (0x24 * gk) << 24) | col, ((int) (0x0A * gk) << 24) | col, 0}, new float[]{0.1f, 0.25f, 0.5f, 1.0f}, Shader.TileMode.CLAMP));
         c.drawCircle(x, y, gR, p);
         p.setShader(null);
-        if (R > 2 * dp) {
+        if (R > 2 * dp && !brown) {
             // corona streamers: tapering, fading outward, slowly turning
             int n = giant ? 14 : 10;
             float base = 0.0015f * t + (seed & 255) * 0.0245f;
@@ -1045,7 +1058,7 @@ final class BodyRenderer {
                 for (int k = 0; k < 8; k++) {
                     boolean main = k < 4;
                     double ang = (main ? k * Math.PI / 2 : (k - 4) * Math.PI / 2 + Math.PI / 4) + 0.06;
-                    float len = (main ? 3.4f : 1.5f) * R * pulse, w = (main ? 0.075f : 0.05f) * R;
+                    float len = (main ? 3.4f : 1.5f) * spikeK * R * pulse, w = (main ? 0.075f : 0.05f) * R;
                     float ca = (float) Math.cos(ang), sa = (float) Math.sin(ang);
                     float tx = x + ca * len, ty = y + sa * len;
                     path.reset();
@@ -1053,14 +1066,14 @@ final class BodyRenderer {
                     path.lineTo(tx, ty);
                     path.lineTo(x + sa * w, y - ca * w);
                     path.close();
-                    int a0 = (int) ((main ? 0x80 : 0x40) * spike);
+                    int a0 = (int) Math.min(255, (main ? 0x80 : 0x40) * spike * (red ? 0.6f : giant ? 1.3f : 1f));
                     p.setShader(new LinearGradient(x, y, tx, ty, new int[]{(a0 << 24) | 0xFFFFFF, ((a0 / 2) << 24) | col, col}, new float[]{0, 0.3f, 1}, Shader.TileMode.CLAMP));
                     c.drawPath(path, p);
                 }
                 p.setShader(null);
             }
         }
-        if (R > 22 * dp) {
+        if (R > 22 * dp && !brown) {
             // prominences: arches of glowing gas, rooted under the disc, fading out toward the crest
             Random rnd = new Random(seed);
             int hot = (body.color & 255) > 208 ? lighten(body.color) & 0xFFFFFF : mix(0xFF6A3A, col, 0.35f);
@@ -1109,10 +1122,25 @@ final class BodyRenderer {
         }
         // the disc, opaque
         p.setAlpha(255);
-        p.setShader(new RadialGradient(x, y, R, new int[]{-1, lighten(body.color), body.color, darkenTo(body.color, 0.62f)}, new float[]{0.0f, 0.3f, 0.8f, 1.0f}, Shader.TileMode.CLAMP));
+        if (brown) p.setShader(new RadialGradient(x, y, R, new int[]{lighten(disc), disc, darkenTo(disc, 0.6f), darkenTo(disc, 0.35f)}, new float[]{0.0f, 0.35f, 0.8f, 1.0f}, Shader.TileMode.CLAMP));
+        else p.setShader(new RadialGradient(x, y, R, new int[]{-1, lighten(body.color), body.color, darkenTo(body.color, 0.62f)}, new float[]{0.0f, 0.3f, 0.8f, 1.0f}, Shader.TileMode.CLAMP));
         c.drawCircle(x, y, R, p);
         p.setShader(null);
-        if (R > 9 * dp) {
+        if (brown && R > 4 * dp) { // a brown dwarf's cloud bands, like a giant planet's
+            c.save();
+            clip.reset();
+            clip.addCircle(x, y, R, Path.Direction.CW);
+            c.clipPath(clip);
+            Random br = new Random(seed * 13L + 5);
+            for (float lat = -1.4f; lat < 1.4f; ) {
+                float hh = 0.1f + 0.18f * br.nextFloat();
+                p.setColor(br.nextBoolean() ? (0x46 << 24) | (darkenTo(disc, 0.45f) & 0xFFFFFF) : (0x30 << 24) | (lighten(disc) & 0xFFFFFF));
+                c.drawRect(x - R, y + (float) Math.sin(lat) * R, x + R, y + (float) Math.sin(Math.min(1.57f, lat + hh)) * R, p);
+                lat += hh + 0.04f * br.nextFloat();
+            }
+            c.restore();
+        }
+        if (R > 9 * dp && !brown) {
             c.save();
             clip.reset();
             clip.addCircle(x, y, R, Path.Direction.CW);
@@ -1145,7 +1173,7 @@ final class BodyRenderer {
                 c.drawOval(rect, p);
             }
             // spots: dark umbra in a lighter penumbra, foreshortened toward the limb
-            int spots = R < 30 * dp ? 0 : red ? 4 : giant ? 0 : 2;
+            int spots = red ? (R < 15 * dp ? 0 : 5) : R < 30 * dp ? 0 : giant || white ? 0 : 2;
             for (int i = 0; i < spots; i++) {
                 float lon = rnd.nextFloat() * 6.283f + spin, lat = (rnd.nextFloat() * 2 - 1) * 0.6f;
                 float cl = (float) Math.cos(lat), depth = cl * (float) Math.cos(lon);
@@ -1177,14 +1205,17 @@ final class BodyRenderer {
         float fMax = Math.max(f3, 2.5f * this.dp);
         float fMax2 = Math.max(14.0f * fMax, 26.0f * this.dp) * (1.0f + (0.05f * ((float) Math.sin(((double) i) * 0.06d))));
         this.paint.setStyle(Paint.Style.FILL);
+        this.paint.setColor(0xFF000000);
         this.paint.setShader(new RadialGradient(f, f2, fMax2, new int[]{-520093697, 1624828159, 413188351, 0}, new float[]{0.0f, 0.1f, 0.35f, 1.0f}, Shader.TileMode.CLAMP));
         canvas.drawCircle(f, f2, fMax2, this.paint);
         this.paint.setShader(null);
         float f4 = fMax2 * 0.9f;
         needles(canvas, f, f2, f4, Math.max(1.0f, 0.2f * fMax), 0x70, 0xD8E8FF);
         this.paint.setStyle(Paint.Style.FILL);
-        this.paint.setColor(-1);
+        this.paint.setColor(0xFF000000);
+        this.paint.setShader(new RadialGradient(f - fMax * 0.2f, f2 - fMax * 0.2f, fMax * 1.2f, new int[]{-1, 0xFFE4EEFF, 0xFFA8C0E8}, new float[]{0.0f, 0.55f, 1.0f}, Shader.TileMode.CLAMP));
         canvas.drawCircle(f, f2, fMax, this.paint);
+        this.paint.setShader(null);
     }
 
     private void drawNeutronStar(Canvas canvas, Body body, float f, float f2, float f3, int i) {
@@ -1192,6 +1223,7 @@ final class BodyRenderer {
         float f4 = (i * 0.12f) + ((body.seed & 63) * 0.1f);
         this.paint.setStyle(Paint.Style.FILL);
         float fMax2 = Math.max(10.0f * fMax, 22.0f * this.dp);
+        this.paint.setColor(0xFF000000);
         this.paint.setShader(new RadialGradient(f, f2, fMax2, new int[]{-1058996225, 1082185983, 272654591, 0}, new float[]{0.0f, 0.15f, 0.4f, 1.0f}, Shader.TileMode.CLAMP));
         canvas.drawCircle(f, f2, fMax2, this.paint);
         this.paint.setShader(null);
@@ -1209,6 +1241,7 @@ final class BodyRenderer {
                 this.path.lineTo(((fCos * fMax3) + f) - (fSin * f6), (fSin * fMax3) + f2 + (fCos * f6));
                 this.path.lineTo((fCos * fMax3) + f + (fSin * f6), ((fSin * fMax3) + f2) - (f6 * fCos));
                 this.path.close();
+                this.paint.setColor(0xFF000000);
                 this.paint.setShader(new LinearGradient(f, f2, f + (fCos * fMax3), f2 + (fSin * fMax3), body.magnetar ? 0xB0D2A8FF : -1329597185, body.magnetar ? 0x00C69CFF : 12580095, Shader.TileMode.CLAMP));
                 canvas.drawPath(this.path, this.paint);
                 this.paint.setShader(null);
@@ -1219,6 +1252,7 @@ final class BodyRenderer {
                 this.paint.setColor((((int) (((0.5f + (0.5f * ((float) Math.sin(2.0f * f4)))) * 90.0f) + 40.0f)) << 24) | (body.magnetar ? 0xC69CFF : 10479871));
                 canvas.drawCircle(f, f2, 2.4f * fMax, this.paint);
                 this.paint.setStyle(Paint.Style.FILL);
+                this.paint.setColor(0xFF000000);
                 this.paint.setShader(new RadialGradient(f, f2, fMax, new int[]{-1, body.magnetar ? 0xFFC69CFF : -6231809}, (float[]) null, Shader.TileMode.CLAMP));
                 canvas.drawCircle(f, f2, fMax, this.paint);
                 this.paint.setShader(null);
@@ -1227,80 +1261,93 @@ final class BodyRenderer {
         }
     }
 
-    private void drawBlackHole(Canvas canvas, float f, float f2, float f3, float f4) {
-        float fMax = Math.max(f3, 3.0f * this.dp);
-        this.paint.setStyle(Paint.Style.FILL);
-        this.paint.setShader(new RadialGradient(f, f2, fMax * 8.0f, new int[]{0, 822054976, 342900991, 0}, new float[]{0.12f, 0.2f, 0.45f, 1.0f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(f, f2, 8.0f * fMax, this.paint);
-        this.paint.setShader(null);
-        accretionDisk(canvas, f, f2, fMax, f4, true);
-        this.paint.setStyle(Paint.Style.STROKE);
-        this.paint.setStrokeCap(Paint.Cap.ROUND);
-        this.rect.set(f - (1.5f * fMax), f2 - (1.5f * fMax), (1.5f * fMax) + f, (1.5f * fMax) + f2);
-        this.paint.setStrokeWidth(0.28f * fMax);
-        this.paint.setColor(-2130732480);
-        canvas.drawArc(this.rect, 195.0f, 150.0f, false, this.paint);
-        this.rect.set(f - (1.28f * fMax), f2 - (1.28f * fMax), (1.28f * fMax) + f, (1.28f * fMax) + f2);
-        this.paint.setStrokeWidth(Math.max(1.0f, 0.09f * fMax));
-        this.paint.setColor(-1056972640);
-        canvas.drawArc(this.rect, 190.0f, 160.0f, false, this.paint);
-        this.paint.setStrokeCap(Paint.Cap.BUTT);
-        this.paint.setStyle(Paint.Style.FILL);
-        this.paint.setColor(-16777216);
-        canvas.drawCircle(f, f2, fMax, this.paint);
-        this.paint.setStyle(Paint.Style.STROKE);
-        this.paint.setStrokeWidth(Math.max(1.0f, 0.07f * fMax));
-        this.paint.setColor(-520100176);
-        canvas.drawCircle(f, f2, 1.08f * fMax, this.paint);
-        accretionDisk(canvas, f, f2, fMax, f4, false);
-        this.paint.setStyle(Paint.Style.FILL);
+    /** a black hole: a soft warm glow; the accretion disc seen nearly edge-on, its far half behind the hole and its near half
+     *  across it, the side turning toward us brighter; the far half's light bent up over the shadow and, fainter, under it;
+     *  a thin photon ring hugging the shadow; and hot clumps that orbit faster the closer in they are. R is the shadow's radius */
+    private void drawBlackHole(Canvas c, Body body, float x, float y, float R, float t) {
+        Paint p = this.paint;
+        float r = Math.max(R, 3.0f * this.dp);
+        float rin = 1.4f * r, rout = 4.4f * r, k = 0.2f; // k: how flat the disc looks
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF000000);
+        float gR = 7.5f * r;
+        p.setShader(new RadialGradient(x, y, gR, new int[]{0x30FFB070, 0x30FFB070, 0x10FF9050, 0x04C07060, 0}, new float[]{0f, 0.18f, 0.35f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+        c.drawCircle(x, y, gR, p);
+        p.setShader(null);
+        c.save();
+        c.clipRect(x - gR, y - gR, x + gR, y);
+        discHalf(c, body, x, y, r, rin, rout, k, t);
+        c.restore();
+        // the far half's light, bent around the hole: an arch over the top, fading to a faint one beneath
+        float lR = 1.75f * r;
+        p.setColor(0xFF000000);
+        p.setShader(new ComposeShader(
+                new RadialGradient(x, y, lR, new int[]{0, 0, 0xFFFFF0D8, 0xE0FFC070, 0x60E07030, 0}, new float[]{0f, 1.0f / 1.75f, 1.08f / 1.75f, 1.26f / 1.75f, 1.5f / 1.75f, 1f}, Shader.TileMode.CLAMP),
+                new LinearGradient(x, y - lR, x, y + lR, new int[]{0xFFFFFFFF, 0xFFFFFFFF, 0x50FFFFFF, 0x50FFFFFF}, new float[]{0f, 0.42f, 0.62f, 1f}, Shader.TileMode.CLAMP),
+                PorterDuff.Mode.DST_IN));
+        c.drawCircle(x, y, lR, p);
+        p.setShader(null);
+        // the shadow, and the photon ring at its edge
+        p.setColor(0xFF000000);
+        c.drawCircle(x, y, r, p);
+        float pR = 1.12f * r;
+        p.setShader(new RadialGradient(x, y, pR, new int[]{0, 0, 0xF0FFF6E6, 0x60FFD8A0, 0}, new float[]{0f, 0.88f, 0.915f, 0.95f, 1f}, Shader.TileMode.CLAMP));
+        c.drawCircle(x, y, pR, p);
+        p.setShader(null);
+        c.save();
+        c.clipRect(x - gR, y, x + gR, y + gR);
+        discHalf(c, body, x, y, r, rin, rout, k, t);
+        c.restore();
     }
 
-    private void accretionDisk(Canvas canvas, float f, float f2, float f3, float f4, boolean z) {
-        boolean z2;
-        this.paint.setStyle(Paint.Style.STROKE);
-        float f5 = z ? 180.0f : 0.0f;
-        int i = 0;
-        while (true) {
-            int i2 = i;
-            if (i2 < 7) {
-                float f6 = (1.6f + (i2 * 0.45f)) * f3;
-                this.rect.set(f - f6, f2 - (0.28f * f6), f + f6, (f6 * 0.28f) + f2);
-                float f7 = i2 / 6.0f;
-                int iRgb = Color.rgb(255, (int) (235.0f - (140.0f * f7)), (int) (170.0f - (150.0f * f7)));
-                int i3 = (int) (190.0f - (f7 * 120.0f));
-                this.paint.setStrokeWidth(0.3f * f3);
-                float f8 = z ? f5 : f5 + 90.0f;
-                float f9 = z ? 90.0f + f5 : f5;
-                this.paint.setColor((i3 << 24) | (16777215 & iRgb));
-                canvas.drawArc(this.rect, f8, 90.0f, false, this.paint);
-                this.paint.setColor((((int) (i3 * 0.45f)) << 24) | (16777215 & iRgb));
-                canvas.drawArc(this.rect, f9, 90.0f, false, this.paint);
-                float f10 = 3.2f - (i2 * 0.38f);
-                int i4 = 0;
-                while (true) {
-                    int i5 = i4;
-                    if (i5 < 2) {
-                        float f11 = (((((f4 * f10) + (i2 * 53)) + (i5 * Body.TRAIL)) % 360.0f) + 360.0f) % 360.0f;
-                        if (z) {
-                            z2 = f11 >= 180.0f && f11 <= 320.0f;
-                        } else {
-                            z2 = f11 <= 140.0f;
-                        }
-                        if (z2) {
-                            this.paint.setStrokeWidth(0.16f * f3);
-                            this.paint.setColor(-1862273832);
-                            canvas.drawArc(this.rect, f11, 40.0f, false, this.paint);
-                        }
-                        i4 = i5 + 1;
-                    } else { break; }
-                }
-                i = i2 + 1;
-            } else {
-                this.paint.setStyle(Paint.Style.FILL);
-                return;
-            }
+    /** the accretion disc, drawn flattened: a smooth glow from a white-hot inner edge out to dull red, brighter on the
+     *  left (coming toward us) than the right, faint lanes between orbits, and hot clumps trailing glowing tails */
+    private void discHalf(Canvas c, Body body, float x, float y, float r, float rin, float rout, float k, float t) {
+        Paint p = this.paint;
+        c.save();
+        c.scale(1f, k, x, y);
+        float a = rin / rout, s = 1 - a;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF000000);
+        p.setShader(new ComposeShader(
+                new RadialGradient(x, y, rout, new int[]{0, 0, 0xFFFFF8EC, 0xFCFFD490, 0xD8F89850, 0x70C05028, 0},
+                        new float[]{0f, a - 0.006f, a, a + s * 0.16f, a + s * 0.42f, a + s * 0.72f, 1f}, Shader.TileMode.CLAMP),
+                new LinearGradient(x - rout, y, x + rout, y, new int[]{0xFFFFFFFF, 0xD8FFFFFF, 0x58FFFFFF}, null, Shader.TileMode.CLAMP),
+                PorterDuff.Mode.DST_IN));
+        c.drawCircle(x, y, rout, p);
+        p.setShader(null);
+        Random rnd = new Random(body.seed);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.BUTT);
+        // lanes: thin, faint, darker rings between the orbits
+        for (int i = 0; i < 4; i++) {
+            float q = rin + (rout - rin) * (0.16f + 0.19f * i + 0.06f * rnd.nextFloat());
+            p.setStrokeWidth(Math.max(1f, (0.03f + 0.03f * rnd.nextFloat()) * r));
+            p.setColor(((int) (0x30 * (1 - 0.15f * i)) << 24) | 0x3A1406);
+            c.drawCircle(x, y, q, p);
         }
+        // hot clumps: a bright head and a tail fading behind it, orbiting faster further in
+        for (int i = 0; i < 9; i++) {
+            float u = rnd.nextFloat(), q = rin + (rout - rin) * (0.05f + 0.6f * u);
+            float speed = 2.6f * (float) Math.pow(rin / q, 1.5);
+            float sweep = 26f + 34f * rnd.nextFloat();
+            float head = (((rnd.nextFloat() * 360f - t * speed) % 360f) + 360f) % 360f;
+            float mid = (float) Math.toRadians(head + sweep / 2);
+            float bright = (0.62f - 0.38f * (float) Math.cos(mid)) * (1 - 0.6f * (q - rin) / (rout - rin));
+            int al = (int) Math.min(255, 230 * bright);
+            SweepGradient tail = new SweepGradient(x, y, new int[]{al << 24 | 0xFFF4DC, al << 24 | 0xFFF4DC, 0x00FFD090, 0x00FFD090}, new float[]{0f, 0.15f * sweep / 360f, sweep / 360f, 1f});
+            Matrix m = new Matrix();
+            m.setRotate(head, x, y);
+            tail.setLocalMatrix(m);
+            p.setColor(0xFF000000);
+            p.setShader(tail);
+            p.setStrokeWidth(Math.max(1f, (0.05f + 0.05f * rnd.nextFloat()) * r));
+            rect.set(x - q, y - q, x + q, y + q);
+            c.drawArc(rect, head, sweep, false, p);
+        }
+        p.setShader(null);
+        p.setStyle(Paint.Style.FILL);
+        c.restore();
     }
 
     static int lighten(int i) {

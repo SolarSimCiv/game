@@ -52,8 +52,10 @@ public class Body {
     public static final String[] P_NAMES = {"Rocky world", "Desert world", "Ocean world", "Terran world", "Ice world", "Lava world", "Toxic world", "Gas giant", "Ice giant", "Comet", "Bio world"};
     public static final int[] PICK_TYPES = {0, 1, 2, 3, 10, 4, 5, 6, 7, 8};
     private static long seedCounter = 24301;
-    private static final double[] SC_LOGM = {2.7d, 3.3d, 3.7d, 4.0d, 4.3d, 4.6d, 4.78d};
-    private static final int[] SC_RGB = {16734780, 16747088, 16757870, 16767374, 16772536, 15790847, 11848959};
+    // star colour by mass: dull maroon brown dwarfs, red, orange, gold, yellow-white, white, then blue giants (each class
+    // its own colour, so stars tell apart at a glance)
+    private static final double[] SC_LOGM = {2.7d, 3.15d, 3.5d, 3.75d, 4.0d, 4.3d, 4.5d, 4.7d};
+    private static final int[] SC_RGB = {0xB04A3C, 0xFF5A3A, 0xFF7840, 0xFFA04A, 0xFFCC6A, 0xFFF0C8, 0xF2F4FF, 0x9CBCFF};
     public boolean alive = true;
     /** civilisation spacecraft kind (0 = natural body) */
     public int craft = 0;
@@ -211,6 +213,9 @@ public class Body {
             }
             if (this.stype == 2) {
                 return this.magnetar ? "Magnetar" : "Neutron star (pulsar)";
+            }
+            if (this.m < 1400.0d) {
+                return "Brown dwarf";
             }
             if (this.m < 3500.0d) {
                 return "Red dwarf";
