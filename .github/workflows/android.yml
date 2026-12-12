@@ -38,8 +38,26 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
+      # release signing: the keystore comes from repository secrets (without them the release APKs stay unsigned and
+      # Android won't install them). SIGNING_KEYSTORE_BASE64 is the .jks file in base64
+      - name: Unpack the release keystore
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No SIGNING_KEYSTORE_BASE64 secret: the release APKs will be unsigned and won't install"
+          fi
+
       # two store flavors: "standalone" (no Google services, for GitHub releases and sideloading) and "play" (Play Games)
       - name: Run co-op test and build Android APKs
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: ./gradlew :app:testStandaloneDebugUnitTest --tests net.notaglitch.SolarSim.CoopSyncTest :app:assembleStandaloneDebug :app:assembleStandaloneRelease :app:assemblePlayDebug :app:assemblePlayRelease
 
       - name: Check the standalone APK has no Google Play services

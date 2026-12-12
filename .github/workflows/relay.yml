@@ -76,6 +76,50 @@ jobs:
           rm -f /tmp/solarsim-relay-test
           trap - EXIT
 
+      # the relay plus its own dedicated co-op game (Gradle module :server, the game's shared code on headless shims)
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          build-scan-publish: true
+          build-scan-terms-of-use-url: "https://gradle.com/help/legal-terms-of-use"
+          build-scan-terms-of-use-agree: "yes"
+
+      - name: Test and build SolarSimServer.jar
+        shell: bash
+        run: |
+          chmod +x gradlew
+          ./gradlew :server:test :server:jar
+          cp server/build/libs/SolarSimServer.jar dist/SolarSimServer.jar
+
+          # smoke test: the relay answers, and its dedicated game shows up in the server list
+          java -jar dist/SolarSimServer.jar 47715 --no-browser --no-upnp --game --name "CI Galaxy" --data build/ci-server-data &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true' EXIT
+          ok=0
+          for _ in $(seq 1 120); do
+            if printf 'SSCIVR1 LIST\n' | timeout 3 nc -q 2 127.0.0.1 47715 2>/dev/null | grep -q '|CI Galaxy|'; then
+              ok=1
+              break
+            fi
+            sleep 0.5
+          done
+          test "$ok" -eq 1
+          kill "$PID"
+          wait "$PID" 2>/dev/null || true
+          trap - EXIT
+
+      - name: Upload server test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-test-reports
+          path: server/build/reports/tests/test/
+
+      - name: Upload SolarSimServer.jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: solarsim-server-jar
+          path: dist/SolarSimServer.jar
+
       - name: Upload SolarSimRelay.jar
         uses: actions/upload-artifact@v4
         with:
@@ -94,4 +138,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          gh release upload "${GITHUB_REF_NAME}" dist/SolarSimRelay.jar dist/SolarSimRelay.exe --clobber || (gh release create "${GITHUB_REF_NAME}" dist/SolarSimRelay.jar dist/SolarSimRelay.exe --title "${GITHUB_REF_NAME}" --generate-notes || gh release upload "${GITHUB_REF_NAME}" dist/SolarSimRelay.jar dist/SolarSimRelay.exe --clobber)
+          gh release upload "${GITHUB_REF_NAME}" dist/SolarSimRelay.jar dist/SolarSimRelay.exe dist/SolarSimServer.jar --clobber || (gh release create "${GITHUB_REF_NAME}" dist/SolarSimRelay.jar dist/SolarSimRelay.exe dist/SolarSimServer.jar --title "${GITHUB_REF_NAME}" --generate-notes || gh release upload "${GITHUB_REF_NAME}" dist/SolarSimRelay.jar dist/SolarSimRelay.exe dist/SolarSimServer.jar --clobber)

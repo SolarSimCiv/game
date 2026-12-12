@@ -1,4 +1,5 @@
 import java.util.Calendar
+import java.util.Properties
 
 fun generateVersionCode(): Int {
     val cal = Calendar.getInstance()
@@ -15,6 +16,26 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+// Release signing: Android refuses to install an unsigned APK ("app-release-unsigned.apk ... installation failed").
+// The keystore and its passwords never go in the repo: they come from local.properties on your PC
+// (signing.storeFile, signing.storePassword, signing.keyAlias, signing.keyPassword) or from environment variables
+// in CI (SIGNING_STORE_FILE, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS, SIGNING_KEY_PASSWORD). Without them the
+// release APK stays unsigned, as before.
+val signingProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.isFile) f.inputStream().use { load(it) }
+}
+
+fun signingSetting(localKey: String, envVar: String): String? =
+    signingProps.getProperty(localKey)?.trim()?.takeIf { it.isNotEmpty() } ?: System.getenv(envVar)?.trim()?.takeIf { it.isNotEmpty() }
+
+val releaseStoreFile = signingSetting("signing.storeFile", "SIGNING_STORE_FILE")
+// signed only when the keystore and both passwords are there (a half-filled local.properties keeps building unsigned)
+val releaseSigning = releaseStoreFile != null && file(releaseStoreFile).isFile &&
+    signingSetting("signing.storePassword", "SIGNING_STORE_PASSWORD") != null &&
+    signingSetting("signing.keyAlias", "SIGNING_KEY_ALIAS") != null &&
+    signingSetting("signing.keyPassword", "SIGNING_KEY_PASSWORD") != null
+
 android {
     namespace = "net.notaglitch.SolarSim"
     compileSdk = 36
@@ -28,7 +49,7 @@ android {
         minSdk = 21
         targetSdk = 34
         versionCode = generateVersionCode()
-        versionName = "8.7"
+        versionName = "8.7.1"
     }
 
     // store builds: "play" has Google Play Games (achievements, leaderboards), "standalone" has no Google services at
@@ -45,8 +66,20 @@ android {
         }
     }
 
+    signingConfigs {
+        if (releaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = signingSetting("signing.storePassword", "SIGNING_STORE_PASSWORD")
+                keyAlias = signingSetting("signing.keyAlias", "SIGNING_KEY_ALIAS")
+                keyPassword = signingSetting("signing.keyPassword", "SIGNING_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
