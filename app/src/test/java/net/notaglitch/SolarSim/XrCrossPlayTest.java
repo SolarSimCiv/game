@@ -30,7 +30,8 @@ import static org.junit.Assert.*;
 @Config(sdk = 35, manifest = Config.NONE, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class XrCrossPlayTest {
-    private static final int PORT = 47702;
+    // clear of the other relay tests: a relay also takes port + 1 for its web panel (CoopSyncTest: 47701 and 47702)
+    private static final int PORT = 47712;
 
     private SimView host, xr;
     private Bitmap hostFrame;
