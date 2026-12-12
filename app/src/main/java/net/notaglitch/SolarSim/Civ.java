@@ -56,7 +56,7 @@ final class Civ {
     }
 
     // ---- save format: bump whenever saves change shape (old saves are refused, not converted) ----
-    static final String SAVE_TAG = "civ17";
+    static final String SAVE_TAG = "civ18";
 
     // ---- species: decides which zones of a world your people can live in ----
     static final int SP_AQUATIC = 0, SP_TERRESTRIAL = 1, SP_ROBOTIC = 2, NSPECIES = 3;
@@ -1018,6 +1018,8 @@ final class Civ {
         double supply = 1;     // share of the food it needs that reaches it, smoothed over a few days
         boolean foodLimited;   // fed, but reserves are too thin to grow
         boolean scope; // telescope base (moons only; no mining alongside it)
+        /** C5: the world has water of its own, so it makes its own basic fuel (worked out once, from its makeup) */
+        transient boolean wet, wetKnown;
         final double[] stock = new double[NRES];
         final double[] net = new double[NRES];
         double cap;
@@ -1358,6 +1360,9 @@ final class Civ {
     double supplied, supplyLost;
     /** C4: per route ("a:b", lower first): {window start day, carried, lost} for the loss cap */
     final HashMap<String, double[]> routeLog = new HashMap<>();
+    /** C5: dry worlds' fuel (Strand.java), and colonies that broke away (kept whole, so they can rejoin) */
+    final ArrayList<Strand.S> strands = new ArrayList<>();
+    final ArrayList<Colony> outposts = new ArrayList<>();
     /** pirates (Pirates.java): their base (-1: none yet, or stormed), its state, and their raiders out on the lanes */
     int pbase = -1, raiderSeq, piratesSunk, piratesBases;
     double pbaseHp, pirateClock, pirateRebuild, pirateHoard, assaultWait;
@@ -2841,6 +2846,7 @@ final class Civ {
     }
 
     boolean affordMats(int sys, double[] need) {
+        if (Strand.stranded(this, sys)) return false; // C5: out of fuel, nothing leaves
         if (!recipesOn || need == null) return true;
         double[] have = matsFor(sys);
         for (int i = 0; i < need.length; i++) if (have[i] < need[i] - 1e-9) return false;
@@ -2864,6 +2870,7 @@ final class Civ {
 
     /** what's short for a build in {@code sys}, or null */
     String missingMats(int sys, double[] need) {
+        if (Strand.stranded(this, sys)) return "Stranded: out of fuel · nothing launches or is built here until water arrives";
         if (!recipesOn || need == null) return null;
         double[] have = matsFor(sys);
         StringBuilder sb = new StringBuilder();
@@ -2881,6 +2888,7 @@ final class Civ {
     String needMats(int sys, double[] need) {
         String m = missingMats(sys, need);
         if (m == null) return null;
+        if (Strand.stranded(this, sys)) return m + " · a rescue request is out"; // no build orders while stranded
         String o = Supply.orderShortfall(this, sys, need);
         return o == null ? m : m + " · " + o;
     }
@@ -3290,6 +3298,11 @@ final class Civ {
         for (Colony c : colonies) {
             int tg = tagOf(c);
             c.linked = linked.contains(c.sys) && (hasPort(c.sys) || c.sys == homeSys) && !cutOff.contains(c.sys); // a closed gate cuts a world off
+            if (!c.wetKnown) { // C5: water of its own?
+                Materials.Comp wc = dep.comp(c);
+                c.wet = c.sys == homeSys || (wc != null && Materials.keyShare(wc, Materials.K_WATER) >= Strand.WET_MIN);
+                c.wetKnown = wc != null || c.sys == homeSys;
+            }
             for (int i = 0; i < NRES; i++) {
                 c.net[i] = 0;
             }
@@ -3940,8 +3953,10 @@ final class Civ {
         sb.append('\n').append("goals");
         for (int i = 0; i < goals.length; i++) if (goals[i]) sb.append('\t').append(i);
         sb.append('\n');
-        for (Colony c : colonies) {
-            sb.append("col\t").append(c.sys).append('\t').append(esc(c.body)).append('\t').append(c.ptype).append('\t').append(c.moon ? 1 : 0)
+        ArrayList<Colony> both = new ArrayList<>(colonies);
+        both.addAll(outposts);
+        for (Colony c : both) {
+            sb.append(outposts.contains(c) ? "ocol\t" : "col\t").append(c.sys).append('\t').append(esc(c.body)).append('\t').append(c.ptype).append('\t').append(c.moon ? 1 : 0)
                     .append('\t').append(c.pop).append('\t').append(c.settled ? 1 : 0).append('\t').append(c.mine).append('\t').append(c.port ? 1 : 0)
                     .append('\t').append(esc(c.sysName));
             for (double v : c.stock) sb.append('\t').append(v);
@@ -3966,6 +3981,7 @@ final class Civ {
         Logistics.save(this, sb);
         Supply.save(this, sb);
         Pirates.save(this, sb);
+        Strand.save(this, sb);
         for (Freight f : freight) {
             sb.append("freight\t").append(f.a).append('\t').append(f.b).append('\t').append(f.jumps).append('\n');
         }
@@ -4155,7 +4171,8 @@ final class Civ {
                             if (t >= 0 && t < c.goals.length) c.goals[t] = true;
                         }
                         break;
-                    case "col": {
+                    case "col":
+                    case "ocol": {
                         Colony k = new Colony();
                         k.sys = Integer.parseInt(f[1]);
                         k.body = f[2];
@@ -4181,7 +4198,7 @@ final class Civ {
                         }
                         if (f.length > 14 + NRES) k.dormant = Double.parseDouble(f[14 + NRES]);
                         if (f.length > 15 + NRES) k.pol = Double.parseDouble(f[15 + NRES]);
-                        c.colonies.add(k);
+                        (f[0].equals("ocol") ? c.outposts : c.colonies).add(k);
                         break;
                     }
                     case "craft": {
@@ -4238,6 +4255,9 @@ final class Civ {
                     case "pbase":
                     case "raider":
                         Pirates.load(c, f);
+                        break;
+                    case "strand":
+                        Strand.load(c, f);
                         break;
                     case "freight": {
                         Freight k = new Freight();

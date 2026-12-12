@@ -8199,6 +8199,15 @@ final class CivView {
             openOverlay(O_MATS);
             return;
         }
+        if (id == C_STRANDRUSH) {
+            Supply.Load wl = Strand.soonestWater(civ, supSys);
+            if (wl == null) v.toast("No water is on its way there yet");
+            else {
+                String err = Supply.rush(civ, wl);
+                v.toast(err != null ? err : "Rushed: the water arrives in " + Supply.days(wl.eta));
+            }
+            return;
+        }
         if (id == C_PIRATEHIT) {
             v.toast(Pirates.assault(civ, v.galaxy));
             return;
@@ -10224,6 +10233,7 @@ final class CivView {
     /** Phase C: a system's supply page (stock, keep levels, orders, needs, incoming loads) */
     static final int O_SUPPLY = 12;
     static final int C_PIRATEHIT = 7291; // storm the pirate base
+    static final int C_STRANDRUSH = 7292; // C5: rush the water to a stranded world
     static final int C_SUPOPEN = 7290, C_SUPKEEP = 7300, C_SUPORDER = 7310, C_SUPRAISE = 7400, C_SUPCANCEL = 7500, C_SUPRUSH = 7600, C_MATSYS = 7700;
     int supSys = -1;
     /** the systems listed on the by-system page, in row order (their rows open that system's supply page) */
@@ -10334,6 +10344,8 @@ final class CivView {
         if (b != null) out.add(new String[]{b, "r"});
         String p = Pirates.cardLine(civ, v.galaxy, s.index); // C4: pirates there
         if (p != null) out.add(new String[]{p, "p"});
+        String sd = Strand.line(civ, v.galaxy, s.index); // C5: a dry world's fuel
+        if (sd != null) out.add(new String[]{sd, Strand.stranded(civ, s.index) || Strand.outpostIn(civ, s.index) ? "p" : "r"});
         return out;
     }
 
@@ -10435,6 +10447,17 @@ final class CivView {
         text("Builds here use only this system's stock. What's short comes along your lines: freight lines, freighter runs and star-base links between your home, spaceports and star bases, nearest spare stock first.", 11, 0xBBFFFFFF, false);
         if (!hub) text("No spaceport here: no line can reach this system yet.", 11.5f, AMBER, false);
         else if (!reach) text("No line reaches this system yet: open a freight line from the galaxy map.", 11.5f, AMBER, false);
+        String sl = Strand.line(civ, v.galaxy, si); // C5: a dry world's fuel, a crisis, or an outpost
+        if (sl != null) {
+            boolean crisis = Strand.stranded(civ, si) || Strand.outpostIn(civ, si);
+            Supply.Load wl = Strand.soonestWater(civ, si);
+            RectF r = rowCard(58 * dp, crisis ? 0x33FF5A5A : 0x14FFFFFF);
+            rowText(r, sl, 14 * dp, 24 * dp, 11.5f, crisis ? RED : AMBER, true, r.width() - (crisis && wl != null ? 150 : 28) * dp);
+            rowText(r, wl != null ? "Water on its way · " + Supply.days(wl.eta) : crisis ? "No water on its way yet" : "Keeps " + Math.round(Strand.KEEP_DAYS) + " days of water on order",
+                    14 * dp, 44 * dp, 10.5f, 0x99FFFFFF, false, r.width() - 150 * dp);
+            if (crisis && wl != null)
+                obtn(C_STRANDRUSH, "Rush · " + Civ.fmt(Supply.rushFuel(wl)) + " fuel", -1, false, !wl.rushed, r.right - 140 * dp, r.top + 10 * dp, r.right - 10 * dp, r.bottom - 10 * dp);
+        }
         heading("Stock");
         double[] m = civ.matStock.get(si);
         double[] rr = civ.matRate.get(si);
@@ -13079,7 +13102,7 @@ final class CivView {
                 v.btn(Hub.C_HUB_PING, 2, Icons.ORBIT, "Ping", false, bx - 84 * dp, v.galCard.top + 8 * dp, bx, v.galCard.top + 44 * dp);
                 bx -= 92 * dp;
             }
-            if (civ.hasColonyIn(v.gSel.index) || civ.matStock.containsKey(v.gSel.index)) { // Phase C: its supply page
+            if (civ.hasColonyIn(v.gSel.index) || civ.matStock.containsKey(v.gSel.index) || Strand.outpostIn(civ, v.gSel.index)) { // Phase C: its supply page
                 v.btn(C_SUPOPEN, 2, Icons.PICK, "Supply", false, bx - 100 * dp, v.galCard.top + 8 * dp, bx, v.galCard.top + 44 * dp);
                 bx -= 108 * dp;
             }
@@ -14365,10 +14388,20 @@ final class CivView {
     /** galaxy map: your ships' routes and the ships flying them (freighters amber, tankers green, miners steel blue, escorts red; convoys side by side) */
     /** C4: the pirate base (a red diamond with crossed blades) and its raiders (dark red darts) on the lanes */
     void drawPiratesGalaxy(Canvas c, Galaxy g) {
-        if (civ.pbase < 0 && civ.raiders.isEmpty()) return;
         float dp = v.dp;
         Paint p = v.paint;
         int n = g.systems.size();
+        for (Strand.S st : civ.strands) { // C5: a stranded world pulses red
+            if (st.stage < Strand.STRANDED || st.sys < 0 || st.sys >= n) continue;
+            Galaxy.StarSys s = g.systems.get(st.sys);
+            float pulse = (float) (0.5 + 0.5 * Math.sin(System.currentTimeMillis() / 300.0));
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(2 * dp);
+            p.setColor((((int) (120 + 120 * pulse)) << 24) | (RED & 0xFFFFFF));
+            c.drawCircle(v.sX(s), v.sY(s), (12 + 4 * pulse) * dp, p);
+            p.setStyle(Paint.Style.FILL);
+        }
+        if (civ.pbase < 0 && civ.raiders.isEmpty()) return;
         if (civ.pbase >= 0 && civ.pbase < n) {
             Galaxy.StarSys b = g.systems.get(civ.pbase);
             float x = v.sX(b), y = v.sY(b), r = 9 * dp;

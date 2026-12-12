@@ -800,6 +800,10 @@ final class Coop {
         switch (f[0]) {
             case "col":
                 return "col\t" + f[1] + "\t" + f[2];
+            case "ocol":
+                return "ocol\t" + f[1] + "\t" + f[2];
+            case "strand":
+                return "strand\t" + f[1];
             case "craft":
                 return "craft\t" + f[3];
             case "ship":
@@ -1188,6 +1192,10 @@ final class Coop {
         dst.piratesBases = src.piratesBases;
         dst.raiders.clear();
         dst.raiders.addAll(src.raiders);
+        dst.strands.clear();
+        dst.strands.addAll(src.strands);
+        dst.outposts.clear();
+        dst.outposts.addAll(src.outposts);
         dst.ops.clear();
         dst.ops.addAll(src.ops);
         dst.mods.clear();

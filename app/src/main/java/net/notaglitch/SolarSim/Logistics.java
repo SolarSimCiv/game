@@ -273,6 +273,7 @@ final class Logistics {
         supplyDay(civ, g);
         Supply.day(civ, g, dt); // Phase C: requests answered along your lines
         Pirates.day(civ, g, dt); // C4: raiders on the lanes meet your cargo
+        Strand.day(civ, g, dt); // C5: dry worlds burn water and can be stranded
         if (civ.vessels.isEmpty()) return;
         int cap = capacity(civ), flying = inFlight(civ);
         java.util.Set<Integer> linked = null;

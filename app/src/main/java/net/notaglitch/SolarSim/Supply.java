@@ -256,7 +256,9 @@ final class Supply {
     // ---------------------------------------------------------------- lines
     /** a system lines can reach: your home, a spaceport or a star base */
     static boolean hub(Civ civ, int sys) {
-        return sys == civ.homeSys || civ.hasPort(sys);
+        if (sys == civ.homeSys || civ.hasPort(sys)) return true;
+        for (Civ.Colony c : civ.outposts) if (c.sys == sys && c.port) return true; // C5: a broken-away outpost keeps its port
+        return false;
     }
 
     /** the lines between hubs: {a, b, jumps, loads a day} */

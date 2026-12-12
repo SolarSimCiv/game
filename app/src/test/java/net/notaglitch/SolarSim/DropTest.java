@@ -306,6 +306,19 @@ public class DropTest {
         }
         assertTrue(Supply.riskText(civ, v.galaxy, home, nb.index).startsWith("Risk: "));
         shot("c_supply_lines");
+        // C5: the same system stranded: a red banner at the top, with Rush for the water on its way
+        Strand.S st = new Strand.S();
+        st.sys = nb.index;
+        st.stage = Strand.STRANDED;
+        st.days = 30;
+        civ.strands.add(st);
+        boolean water = Strand.soonestWater(civ, nb.index) != null;
+        c.scroll = 0;
+        for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
+        assertTrue(Strand.line(civ, v.galaxy, nb.index).startsWith("Stranded: out of fuel"));
+        if (water) assertNotNull("rush the water", find(CivView.C_STRANDRUSH));
+        shot("c_supply_stranded");
+        civ.strands.remove(st);
         // a row's buttons act on the request drawn there, even if the list changed since (a day's dispatch)
         assertTrue(c.supReqIds.size() >= 2);
         String second = c.supReqIds.get(1);

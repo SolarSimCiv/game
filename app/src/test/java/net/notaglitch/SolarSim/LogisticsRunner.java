@@ -3,9 +3,9 @@ import java.util.*;
 /** Phase L1-L4: dockyards cap ships in flight; surface vs orbital departures; ships burn more fuel than orbiters; freighters earn and link; tankers haul fuel; save round trip */
 public class LogisticsRunner {
   static void run(LogisticsTest p) throws Exception {
-    boolean t0=CivView.tradersOn, f0=CivView.flaresOn, s0=CivView.starEventsOn, r0=CivView.rivalsOn, pi0=Pirates.on;
-    Pirates.on=false; // the mechanics on their own (PirateTest covers raiders)
-    try { run0(p); } finally { CivView.tradersOn=t0; CivView.flaresOn=f0; CivView.starEventsOn=s0; CivView.rivalsOn=r0; Pirates.on=pi0; }
+    boolean t0=CivView.tradersOn, f0=CivView.flaresOn, s0=CivView.starEventsOn, r0=CivView.rivalsOn, pi0=Pirates.on, st0=Strand.on;
+    Pirates.on=false; Strand.on=false; // the mechanics on their own (PirateTest covers raiders, StrandTest stranded worlds)
+    try { run0(p); } finally { CivView.tradersOn=t0; CivView.flaresOn=f0; CivView.starEventsOn=s0; CivView.rivalsOn=r0; Pirates.on=pi0; Strand.on=st0; }
   }
   static int fails=0;
   static void check(LogisticsTest p, boolean ok, String what){ p.log((ok?"OK   ":"FAIL ")+what); if (!ok) fails++; }
