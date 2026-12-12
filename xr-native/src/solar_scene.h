@@ -54,6 +54,21 @@ public:
     void setPassthrough(bool on);
     /** where the war table stands (its base on the floor, facing the player) */
     void setTableAnchor(const Pose& floorPose);
+    const Pose& tableAnchor() const { return tableAnchor_; }
+    /** the faint beam the table projects the HUD with: from the table top up to the panel's bottom edge */
+    void setHologram(bool visible, const Pose& panel, float width, float height);
+
+    /** one hand or controller this frame: its joints (hands only) and its pointer ray */
+    struct HandVisual {
+        const Vec3* joints = nullptr; // HandJoints::COUNT of them, or null: no hand to draw
+        const float* radii = nullptr;
+        bool ray = false;             // draw the pointer ray from rayStart to rayEnd
+        Vec3 rayStart, rayEnd;
+        bool cursor = false;          // the ray hits something: a dot at rayEnd
+        float press = 0;              // 0..1, how far the pinch / trigger is pulled
+    };
+    /** render thread, every frame: the player's hands and pointers (both, or hidden when absent) */
+    void setHands(const HandVisual hands[2], const Vec3& head);
 
     /** brings the scene in line with the snapshot; `time` in seconds, for animation */
     void update(const WorldSnapshot& snap, const SystemPlacement& placement, double time);
@@ -91,7 +106,7 @@ private:
     bool passthrough_ = false;
     uint64_t frame_ = 0;
 
-    filament::Material *matPlanet_ = nullptr, *matLit_ = nullptr, *matGlow_ = nullptr, *matRing_ = nullptr, *matVertex_ = nullptr;
+    filament::Material *matPlanet_ = nullptr, *matLit_ = nullptr, *matGlow_ = nullptr, *matRing_ = nullptr, *matVertex_ = nullptr, *matStar_ = nullptr;
     filament::Texture *white_ = nullptr, *black_ = nullptr;
     Mesh sphere_, sphereLow_, cone_, planetRing_, disc_, marker_, pedestal_, dish_, tableRim_, starfield_;
 
@@ -111,6 +126,18 @@ private:
     utils::Entity sky_;
     filament::MaterialInstance* skyMi_ = nullptr;
     std::vector<utils::Entity> tableParts_;
+    // hands and pointers
+    void buildHands();
+    std::vector<utils::Entity> jointEntities_; // 2 x 26
+    utils::Entity cursors_[2];
+    filament::MaterialInstance *jointMi_ = nullptr, *cursorMi_[2]{}, *pointerMi_ = nullptr;
+    RibbonBatch pointerRibbons_;
+    utils::Entity pointerEntity_;
+    bool pointerBuilt_ = false;
+    Mesh beam_;
+    utils::Entity beamEntity_;
+    filament::MaterialInstance* beamMi_ = nullptr;
+    float beamW_ = 0, beamH_ = 0;
     std::vector<filament::MaterialInstance*> tableMis_;
     filament::MaterialInstance* rimMi_ = nullptr;
     Pose tableAnchor_;

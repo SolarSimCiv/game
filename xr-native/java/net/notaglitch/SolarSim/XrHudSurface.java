@@ -63,8 +63,8 @@ final class XrHudSurface {
     void upload(long handle) {
         pixels.clear();
         bitmap.copyPixelsToBuffer(pixels);
-        // full-screen views get a bigger panel than the overlay over the table
-        float metres = lastKind == SimView.FRAME_SYSTEM ? 1.0f : 1.3f;
+        // a hologram over the table's far side: full-screen views (menus, galaxy) a little wider than the overlay
+        float metres = lastKind == SimView.FRAME_SYSTEM ? 0.9f : 1.05f;
         XrNative.nativeUpdateHud(handle, PANEL_MAIN, pixels, width, height, metres);
     }
 

@@ -1,5 +1,6 @@
 #include "solar_scene.h"
 #include "log.h"
+#include "solarsim_xr.h"
 #include "ssxr_materials.h" // generated: the compiled .filamat files
 
 #include <filament/IndexBuffer.h>
@@ -35,6 +36,9 @@ namespace ssxr {
 namespace {
 
 constexpr float PI = 3.14159265358979f;
+// the table's projector ring: a soft glow (it sits half a metre away, low in view, so bloom blows anything brighter out)
+constexpr float RIM_GLOW = 0.7f;
+constexpr int HAND_JOINTS = 26; // XR_HAND_JOINT_COUNT_EXT
 
 float4 argbToLinear(uint32_t argb, float alpha = -1) {
     auto lin = [](float c) { return c <= 0.04045f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); };
@@ -88,7 +92,8 @@ bool SolarScene::init(Engine* engine, const SceneOptions& options) {
     matGlow_ = loadMaterial(engine, mat::glow, mat::glow_size, "glow");
     matRing_ = loadMaterial(engine, mat::ring, mat::ring_size, "ring");
     matVertex_ = loadMaterial(engine, mat::vertex_color, mat::vertex_color_size, "vertex_color");
-    if (!matPlanet_ || !matLit_ || !matGlow_ || !matRing_ || !matVertex_) return false;
+    matStar_ = loadMaterial(engine, mat::star, mat::star_size, "star");
+    if (!matPlanet_ || !matLit_ || !matGlow_ || !matRing_ || !matVertex_ || !matStar_) return false;
     white_ = solidTexture(engine, 0xFFFFFFFFu);
     black_ = solidTexture(engine, 0x000000FFu);
 
@@ -128,6 +133,18 @@ void SolarScene::destroy() {
     };
     kill(sun_);
     kill(ribbonEntity_);
+    for (Entity j : jointEntities_) kill(j);
+    jointEntities_.clear();
+    for (Entity& c : cursors_) {
+        kill(c);
+        c = {};
+    }
+    kill(pointerEntity_);
+    pointerEntity_ = {};
+    pointerBuilt_ = false;
+    pointerRibbons_.destroy(e);
+    for (MaterialInstance* mi : {jointMi_, cursorMi_[0], cursorMi_[1], pointerMi_}) if (mi) e.destroy(mi);
+    jointMi_ = pointerMi_ = cursorMi_[0] = cursorMi_[1] = nullptr;
     kill(sky_);
     for (Entity t : tableParts_) kill(t);
     tableParts_.clear();
@@ -152,13 +169,22 @@ void SolarScene::destroy() {
     tableMis_.clear();
     if (skyMi_) e.destroy(skyMi_);
     if (ribbonMi_) e.destroy(ribbonMi_);
+    if (beamEntity_) {
+        scene_->remove(beamEntity_);
+        e.destroy(beamEntity_);
+        EntityManager::get().destroy(beamEntity_);
+        beamEntity_ = {};
+    }
+    if (beamMi_) e.destroy(beamMi_);
+    beamMi_ = nullptr;
+    beam_.destroy(e);
     skyMi_ = ribbonMi_ = rimMi_ = nullptr;
     ribbons_.destroy(e);
     for (Mesh* m : {&sphere_, &sphereLow_, &cone_, &planetRing_, &disc_, &marker_, &pedestal_, &dish_, &tableRim_, &starfield_}) m->destroy(e);
     if (white_) e.destroy(white_);
     if (black_) e.destroy(black_);
-    for (Material* m : {matPlanet_, matLit_, matGlow_, matRing_, matVertex_}) if (m) e.destroy(m);
-    matPlanet_ = matLit_ = matGlow_ = matRing_ = matVertex_ = nullptr;
+    for (Material* m : {matPlanet_, matLit_, matGlow_, matRing_, matVertex_, matStar_}) if (m) e.destroy(m);
+    matPlanet_ = matLit_ = matGlow_ = matRing_ = matVertex_ = matStar_ = nullptr;
     e.destroy(scene_);
     scene_ = nullptr;
     engine_ = nullptr;
@@ -199,6 +225,142 @@ void SolarScene::setTableAnchor(const Pose& floorPose) {
     placeTable();
 }
 
+void SolarScene::buildHands() {
+    jointMi_ = matGlow_->createInstance();
+    jointMi_->setParameter("color", float4{0.45f, 0.8f, 1.0f, 1});
+    jointMi_->setParameter("intensity", 0.55f);
+    for (int k = 0; k < 2; k++) {
+        cursorMi_[k] = matGlow_->createInstance();
+        cursorMi_[k]->setParameter("color", float4{0.7f, 0.92f, 1.0f, 1});
+        cursorMi_[k]->setParameter("intensity", 1.5f);
+    }
+    pointerMi_ = matVertex_->createInstance();
+    pointerMi_->setParameter("intensity", 1.0f);
+    auto& rm = engine_->getRenderableManager();
+    for (int i = 0; i < 2 * HAND_JOINTS; i++) {
+        Entity e = makeRenderable(sphereLow_, jointMi_, false, 4);
+        rm.setLayerMask(rm.getInstance(e), 0xFF, 0);
+        jointEntities_.push_back(e);
+    }
+    for (int k = 0; k < 2; k++) {
+        cursors_[k] = makeRenderable(sphereLow_, cursorMi_[k], false, 4);
+        rm.setLayerMask(rm.getInstance(cursors_[k]), 0xFF, 0);
+    }
+}
+
+void SolarScene::setHands(const HandVisual hands[2], const Vec3& head) {
+    if (jointEntities_.empty()) buildHands();
+    auto& rm = engine_->getRenderableManager();
+    pointerRibbons_.begin();
+    for (int k = 0; k < 2; k++) {
+        const HandVisual& h = hands[k];
+        // joints: small glowing beads, the fingertips a touch brighter when pinching
+        for (int j = 0; j < HAND_JOINTS; j++) {
+            Entity e = jointEntities_[size_t(k * HAND_JOINTS + j)];
+            const bool on = h.joints && h.radii && h.radii[j] > 0;
+            rm.setLayerMask(rm.getInstance(e), 0xFF, on ? 0xFF : 0);
+            if (!on) continue;
+            Pose p;
+            p.position = h.joints[j];
+            setTransform(e, p, h.radii[j] * 0.75f); // the sphere mesh has radius 1
+        }
+        // the cursor where the ray lands
+        const bool cur = h.ray && h.cursor;
+        rm.setLayerMask(rm.getInstance(cursors_[k]), 0xFF, cur ? 0xFF : 0);
+        if (cur) {
+            Pose p;
+            p.position = h.rayEnd;
+            const float dist = length(h.rayEnd - head);
+            setTransform(cursors_[k], p, (0.0035f + 0.0025f * h.press) * std::max(0.5f, dist)); // same size on screen
+            cursorMi_[k]->setParameter("intensity", 1.2f + 2.0f * h.press);
+        }
+        if (!h.ray) continue;
+        // the ray: a thin ribbon turned to face the eyes, fading out where it doesn't hit anything
+        const Vec3 d = h.rayEnd - h.rayStart;
+        const float len = length(d);
+        if (len < 0.01f) continue;
+        const Vec3 dir = d * (1.0f / len), mid = (h.rayStart + h.rayEnd) * 0.5f;
+        Vec3 side = cross(dir, normalize(head - mid));
+        Vec3 up = length(side) > 1e-4f ? normalize(cross(side, dir)) : Vec3{0, 1, 0};
+        const float upv[3] = {up.x, up.y, up.z};
+        const int n = 8;
+        float xyz[n * 3];
+        for (int i = 0; i < n; i++) { // from the hand out: a "trail" fades toward its last point
+            Vec3 p = h.rayStart + d * (float(i) / float(n - 1));
+            xyz[i * 3] = p.x;
+            xyz[i * 3 + 1] = p.y;
+            xyz[i * 3 + 2] = p.z;
+        }
+        const uint32_t a = uint32_t(90 + 120 * h.press);
+        const uint32_t argb = (a << 24) | 0x8CD8FFu;
+        pointerRibbons_.addStrip(xyz, n, 0.0022f, argb, upv, !h.cursor);
+    }
+    if (pointerRibbons_.upload(*engine_)) {
+        if (!pointerBuilt_) {
+            pointerEntity_ = EntityManager::get().create();
+            RenderableManager::Builder(1)
+                    .boundingBox(pointerRibbons_.bounds())
+                    .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, pointerRibbons_.vb(), pointerRibbons_.ib(), 0, pointerRibbons_.indexCount())
+                    .material(0, pointerMi_)
+                    .culling(false)
+                    .castShadows(false)
+                    .priority(7)
+                    .build(*engine_, pointerEntity_);
+            scene_->addEntity(pointerEntity_);
+            pointerBuilt_ = true;
+        } else {
+            auto ri = rm.getInstance(pointerEntity_);
+            rm.setGeometryAt(ri, 0, RenderableManager::PrimitiveType::TRIANGLES, pointerRibbons_.vb(), pointerRibbons_.ib(), 0, pointerRibbons_.indexCount());
+            rm.setAxisAlignedBoundingBox(ri, pointerRibbons_.bounds());
+            if (!scene_->hasEntity(pointerEntity_)) scene_->addEntity(pointerEntity_);
+        }
+    } else if (pointerBuilt_ && scene_->hasEntity(pointerEntity_)) {
+        scene_->remove(pointerEntity_);
+    }
+}
+
+void SolarScene::setHologram(bool visible, const Pose& panel, float width, float height) {
+    auto& rm = engine_->getRenderableManager();
+    // the beam rises from the table top (just inside the rim) to the panel's bottom edge
+    const Vec3 bottomLocal{0, -height * 0.5f, 0};
+    const Vec3 panelBottom = panel.transform(bottomLocal);
+    const float rise = panelBottom.y - (TABLE_HEIGHT + 0.004f);
+    if (!visible || rise < 0.02f || tableParts_.empty()) {
+        if (beamEntity_) rm.setLayerMask(rm.getInstance(beamEntity_), 0xFF, 0);
+        return;
+    }
+    const float w = width * 0.92f;
+    if (!beamEntity_ || std::fabs(w - beamW_) > 1e-3f || std::fabs(rise - beamH_) > 1e-3f) {
+        if (beamEntity_) {
+            scene_->remove(beamEntity_);
+            engine_->destroy(beamEntity_);
+            EntityManager::get().destroy(beamEntity_);
+            beamEntity_ = {};
+            beam_.destroy(*engine_);
+        }
+        if (!beamMi_) {
+            beamMi_ = matRing_->createInstance();
+            beamMi_->setParameter("inner", float4{0.15f, 0.55f, 0.95f, 0.22f}); // at the table: brightest
+            beamMi_->setParameter("color", float4{0.25f, 0.75f, 1.0f, 0.05f}); // at the panel: almost gone
+            beamMi_->setParameter("bands", 0.0f);
+            beamMi_->setParameter("intensity", 1.0f);
+        }
+        beam_ = makeBeam(*engine_, w * 0.55f, w, rise);
+        beamEntity_ = makeRenderable(beam_, beamMi_, false, 6);
+        beamW_ = w;
+        beamH_ = rise;
+    }
+    rm.setLayerMask(rm.getInstance(beamEntity_), 0xFF, 0xFF);
+    Pose p = panel;
+    p.position = {panelBottom.x, TABLE_HEIGHT + 0.004f, panelBottom.z};
+    // stand it upright, facing the same way as the panel (ignore the panel's tilt)
+    Vec3 f = panel.orientation.rotate({0, 0, 1});
+    f.y = 0;
+    f = length(f) > 1e-4f ? normalize(f) : Vec3{0, 0, 1};
+    p.orientation = Quat::axisAngle({0, 1, 0}, std::atan2(f.x, f.z));
+    setTransform(beamEntity_, p, 1.0f);
+}
+
 Entity SolarScene::makeRenderable(const Mesh& mesh, MaterialInstance* mi, bool castShadows, uint8_t priority) {
     Entity e = EntityManager::get().create();
     RenderableManager::Builder(1)
@@ -226,7 +388,7 @@ void SolarScene::setTransform(Entity e, const Pose& pose, float scale) {
 
 void SolarScene::buildObservatory() {
     starfield_ = makeStarfield(*engine_, options_.lowQuality ? 2500 : 5000, 45.0f, 0x5eed5u);
-    skyMi_ = matVertex_->createInstance();
+    skyMi_ = matStar_->createInstance();
     skyMi_->setParameter("intensity", 1.0f);
     sky_ = makeRenderable(starfield_, skyMi_, false, 0);
     auto& rm = engine_->getRenderableManager();
@@ -250,10 +412,10 @@ void SolarScene::buildProceduralTable() {
     dishMi->setParameter("roughness", 0.5f);
     dishMi->setParameter("emissive", float4{0.002f, 0.01f, 0.018f, 0});
     rimMi_ = matRing_->createInstance();
-    rimMi_->setParameter("color", float4{0.25f, 0.85f, 1.0f, 0.9f});
-    rimMi_->setParameter("inner", float4{0.1f, 0.5f, 1.0f, 0.4f});
+    rimMi_->setParameter("color", float4{0.22f, 0.68f, 0.9f, 0.8f});
+    rimMi_->setParameter("inner", float4{0.08f, 0.35f, 0.8f, 0.3f});
     rimMi_->setParameter("bands", 0.0f);
-    rimMi_->setParameter("intensity", 1.1f);
+    rimMi_->setParameter("intensity", RIM_GLOW);
     tableMis_ = {metal, dishMi, rimMi_};
     tableParts_.push_back(makeRenderable(pedestal_, metal, false));
     tableParts_.push_back(makeRenderable(dish_, dishMi, false));
@@ -356,7 +518,7 @@ SolarScene::Node& SolarScene::nodeFor(const BodySnap& b) {
             n.ringMi->setParameter("color", float4{1.0f, 0.35f, 0.08f, 0.15f});
             n.ringMi->setParameter("inner", float4{1.0f, 0.85f, 0.55f, 1.0f});
             n.ringMi->setParameter("bands", 14.0f);
-            n.ringMi->setParameter("intensity", 4.0f);
+            n.ringMi->setParameter("intensity", 8.0f);
             n.ring = makeRenderable(disc_, n.ringMi, false, 6);
             break;
         case BODY_WORMHOLE:
@@ -370,7 +532,7 @@ SolarScene::Node& SolarScene::nodeFor(const BodySnap& b) {
             n.ringMi->setParameter("color", float4{0.55f, 0.25f, 1.0f, 0.1f});
             n.ringMi->setParameter("inner", float4{0.75f, 0.6f, 1.0f, 0.9f});
             n.ringMi->setParameter("bands", 6.0f);
-            n.ringMi->setParameter("intensity", 2.5f);
+            n.ringMi->setParameter("intensity", 5.0f);
             n.ring = makeRenderable(disc_, n.ringMi, false, 6);
             break;
         case BODY_CRAFT:
@@ -458,7 +620,7 @@ void SolarScene::update(const WorldSnapshot& snap, const SystemPlacement& placem
     for (auto& u : ups) waitingTextures_[u.bodyId] = std::move(u);
 
     // the projector ring breathes
-    if (rimMi_) rimMi_->setParameter("intensity", float(1.0 + 0.2 * std::sin(time * 1.7)));
+    if (rimMi_) rimMi_->setParameter("intensity", float(RIM_GLOW * (1.0 + 0.15 * std::sin(time * 1.7))));
 
     // the main star: the light, and every planet's sun direction
     Vec3 sunPos = placement.pose.transform({0, 0.25f * placement.size, 0});
@@ -510,7 +672,7 @@ void SolarScene::update(const WorldSnapshot& snap, const SystemPlacement& placem
                     if (!n.ring) {
                         n.ringMi = matRing_->createInstance();
                         n.ringMi->setParameter("bands", 9.0f);
-                        n.ringMi->setParameter("intensity", 0.9f);
+                        n.ringMi->setParameter("intensity", 1.8f);
                         n.ring = makeRenderable(planetRing_, n.ringMi, false, 5);
                     }
                     float4 rc = argbToLinear(b.ringColor, 0.55f);
@@ -564,7 +726,7 @@ void SolarScene::update(const WorldSnapshot& snap, const SystemPlacement& placem
                                                                  : argbToLinear(b.ringColor, 0.8f);
             n.markerMi->setParameter("color", mc);
             n.markerMi->setParameter("inner", mc);
-            n.markerMi->setParameter("intensity", (b.flags & BODY_SELECTED) ? float(1.6 + 0.4 * std::sin(time * 4.0)) : 1.0f);
+            n.markerMi->setParameter("intensity", (b.flags & BODY_SELECTED) ? float(3.2 + 0.8 * std::sin(time * 4.0)) : 2.0f);
             float mr = (b.kind == BODY_CRAFT || b.kind == BODY_SHUTTLE) ? std::max(r, 0.004f * sizeScale) : r;
             setTransform(n.marker, Pose{c, planeTurn}, mr * 1.15f);
         } else if (n.marker) {

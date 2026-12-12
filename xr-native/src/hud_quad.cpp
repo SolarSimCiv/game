@@ -1,5 +1,6 @@
 #include "hud_quad.h"
 #include "log.h"
+#include "solarsim_xr.h"
 
 #include <algorithm>
 #include <cstring>
@@ -33,7 +34,7 @@ void HudQuads::setPose(int32_t panel, const Pose& pose) {
     std::lock_guard<std::mutex> g(lock_);
     Panel& p = panels_[panel];
     p.pose = pose;
-    p.posed = true;
+    p.posed = p.pinned = true;
 }
 
 void HudQuads::setVisible(int32_t panel, bool visible) {
@@ -41,23 +42,33 @@ void HudQuads::setVisible(int32_t panel, bool visible) {
     panels_[panel].visible = visible;
 }
 
-void HudQuads::placeDefaults(const Pose& head) {
+void HudQuads::placeOverTable(const Pose& tableFloor) {
     std::lock_guard<std::mutex> g(lock_);
-    Vec3 f = head.forward();
-    f.y = 0;
-    f = length(f) > 1e-4f ? normalize(f) : Vec3{0, 0, -1};
-    float yaw = std::atan2(-f.x, -f.z);
     int k = 0;
     for (auto& [id, p] : panels_) {
-        if (p.posed) continue;
-        // the main HUD ahead and a little low, tilted up toward the eyes; others fan out to the right
-        float side = float(k++) * 0.55f;
-        Vec3 right{-f.z, 0, f.x};
-        p.pose.position = head.position + f * 0.85f + right * side + Vec3{0, -0.22f, 0};
-        p.pose.orientation = (Quat::axisAngle({0, 1, 0}, yaw - side * 0.6f) * Quat::axisAngle({1, 0, 0}, -0.25f)).normalized();
+        if (p.pinned) continue;
+        const float w = p.widthMetres;
+        const float h = p.pendingW ? w * float(p.pendingH) / float(p.pendingW) : w * 0.625f;
+        // over the far rim, a little to the right for each extra panel; tipped back a touch toward the eyes
+        const float side = float(k++) * (w * 0.5f + 0.35f);
+        const Vec3 local{side, TABLE_HEIGHT + HOLO_LIFT + h * 0.5f, -HOLO_BACK};
+        p.pose.position = tableFloor.transform(local);
+        p.pose.orientation = (tableFloor.orientation * Quat::axisAngle({0, 1, 0}, -side * 0.6f) * Quat::axisAngle({1, 0, 0}, -0.12f)).normalized();
         p.posed = true;
         (void) id;
     }
+}
+
+bool HudQuads::panelRect(int32_t panel, Pose& pose, float& width, float& height) {
+    std::lock_guard<std::mutex> g(lock_);
+    auto it = panels_.find(panel);
+    if (it == panels_.end()) return false;
+    const Panel& p = it->second;
+    if (!p.visible || !p.posed || p.pendingW == 0) return false;
+    pose = p.pose;
+    width = p.widthMetres;
+    height = width * float(p.pendingH) / float(p.pendingW);
+    return true;
 }
 
 bool HudQuads::ensureSwapchain(XrRuntime& xr, Panel& p, uint32_t w, uint32_t h) {

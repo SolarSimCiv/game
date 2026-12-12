@@ -24,8 +24,14 @@ public:
     /** any thread: where a panel floats (room pose, floor at y = 0); hidden panels aren't drawn or hit */
     void setPose(int32_t panel, const Pose& pose);
     void setVisible(int32_t panel, bool visible);
-    /** render thread: the default spot for panels that have no pose yet, in front of the given head */
-    void placeDefaults(const Pose& head);
+    /**
+     * render thread: stands every panel that has no pose of its own upright over the far side of the war table
+     * (tableFloor: the table's foot on the floor, facing away from the player), like a hologram it projects. The
+     * panel's bottom edge clears the table top, so it never covers the table from a standing or seated view.
+     */
+    void placeOverTable(const Pose& tableFloor);
+    /** the main panel's pose and size in metres, if it is shown (for the projector beam under it) */
+    bool panelRect(int32_t panel, Pose& pose, float& width, float& height);
 
     /** render thread: uploads pending pixels into the panels' swapchains (creating them as needed) */
     void sync(XrRuntime& xr);
@@ -44,7 +50,7 @@ private:
         bool everReleased = false;
         float widthMetres = 0.8f;
         Pose pose;
-        bool posed = false, visible = true;
+        bool posed = false, pinned = false, visible = true; // pinned: placed by setPose, not over the table
         std::vector<uint8_t> pending;          // rows bottom to top (GL order)
         uint32_t pendingW = 0, pendingH = 0;
         bool dirty = false;

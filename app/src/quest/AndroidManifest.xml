@@ -32,6 +32,8 @@
         </activity>
         <meta-data android:name="com.oculus.supportedDevices" android:value="quest2|quest3|quest3s|questpro" />
         <meta-data android:name="com.oculus.handtracking.version" android:value="V2.0" />
+        <!-- hands drawn in the game: track them at the higher rate -->
+        <meta-data android:name="com.oculus.handtracking.frequency" android:value="HIGH" />
         <activity
             android:name=".XrActivity"
             android:label="@string/app_name"

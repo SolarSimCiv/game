@@ -47,9 +47,26 @@ public class XrActivity extends Activity implements SimView.Host, XrInputBridge.
         }
     };
 
+    /**
+     * Android XR makes hand tracking a runtime permission (Quest's is granted at install). Asked for once at start;
+     * the native side keeps retrying its hand trackers, so hands appear as soon as it's granted.
+     */
+    private void requestHandTracking() {
+        final String perm = "android.permission.HAND_TRACKING";
+        if (Build.VERSION.SDK_INT < 23) return;
+        try {
+            String[] declared = getPackageManager().getPackageInfo(getPackageName(), android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions;
+            if (declared == null || !java.util.Arrays.asList(declared).contains(perm)) return;
+            if (checkSelfPermission(perm) != android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{perm}, 7);
+        } catch (Exception e) {
+            Log.w("SolarSimXR", "hand tracking permission: " + e);
+        }
+    }
+
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        requestHandTracking();
         if (!XrNative.load()) {
             Log.w(TAG, "no XR library: running flat", XrNative.loadError());
             flat();
