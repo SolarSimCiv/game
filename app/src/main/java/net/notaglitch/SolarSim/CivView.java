@@ -9062,8 +9062,81 @@ final class CivView {
         }
     }
 
-    void drawAim0(Canvas c) {
-        float dp = v.dp;
+    /**
+     * The aimed launch or burn, worked out without drawing: what the 2D aim draws, for hosts that draw it themselves
+     * (XR's holographic burn arcs and capture rings). World units throughout. Arrays are reused from call to call.
+     */
+    static final class AimSnapshot {
+        boolean valid;
+        /** the craft at the moment of the launch / burn: {x, y, vx, vy, dv used} */
+        final double[] state = new double[5];
+        int kind;
+        /** 1 a stable orbit (green), 3 a flyby / escape (amber), else a crash or no orbit (red) */
+        int predKind;
+        int color;
+        /** the predicted path: pathN points {x0, y0, x1, y1, ...} */
+        double[] path = new double[0];
+        int pathN;
+        /** where the target will be on arrival */
+        boolean ghost;
+        double ghostX, ghostY, ghostR;
+        /** closest approach to the target: {craft x, y} -> {target x, y}, the target's radius and its capture ring */
+        boolean approach;
+        double caX, caY, caTX, caTY, caR, caZone;
+        /** the orbit it settles into (predKind 1): its host and centre */
+        Body orbitHost;
+        double orbitCx, orbitCy;
+        boolean locked;
+        String label;
+    }
+
+    final AimSnapshot aimSnap = new AimSnapshot();
+
+    /** the aim this frame, or null when no launch or burn is being aimed. Runs the same assists as the 2D aim */
+    AimSnapshot aimPrediction() {
+        if (civ == null || (mode != M_LAUNCH && mode != M_BURN)) return null;
+        Body user = aimTarget;
+        try {
+            steerPrep();
+            double[] st = computeAim();
+            if (st == null) return null;
+            AimSnapshot a = aimSnap;
+            a.valid = true;
+            System.arraycopy(st, 0, a.state, 0, Math.min(st.length, a.state.length));
+            a.kind = aimKind;
+            a.predKind = predKind;
+            a.color = predKind == 1 ? GREEN : predKind == 3 ? AMBER : RED;
+            if (a.path.length < predN * 2) a.path = new double[predN * 2];
+            for (int i = 0, n = predN * 2; i < n; i++) a.path[i] = pred[i]; // pred is float[]: widen
+            a.pathN = predN;
+            a.ghost = predGhost;
+            a.ghostX = ghostX;
+            a.ghostY = ghostY;
+            a.ghostR = ghostR;
+            a.approach = caValid && caDist < 1e17 && aimTarget != null;
+            a.caX = caX;
+            a.caY = caY;
+            a.caTX = caTX;
+            a.caTY = caTY;
+            a.caR = aimTarget != null ? aimTarget.r : 0;
+            a.caZone = caZone;
+            a.orbitHost = predKind == 1 ? predOrb.host : null;
+            a.orbitCx = predCx;
+            a.orbitCy = predCy;
+            a.locked = lockOn;
+            a.label = predLabel;
+            return a;
+        } finally {
+            aimTarget = user;
+            implicitOn = false;
+        }
+    }
+
+    int aimKind;
+
+    /** works out this frame's aim (locks, the predicted path and orbit): returns the craft's state {x, y, vx, vy, dv},
+     *  or null if nothing can be aimed. Sets aimKind */
+    double[] computeAim() {
         double[] st;
         Body self = null;
         int kind;
@@ -9071,7 +9144,7 @@ final class CivView {
         double dvAvail;
         if (mode == M_LAUNCH) {
             Body s = site();
-            if (s == null) return;
+            if (s == null) return null;
             st = launchState(s);
             kind = launchKind;
             origin = launchOrigin(s);
@@ -9079,7 +9152,7 @@ final class CivView {
         } else {
             if (burnCraft == null || !burnCraft.alive || !(burnCraft.civ instanceof Civ.CraftRec)) {
                 cancelMode();
-                return;
+                return null;
             }
             st = burnState(burnCraft);
             self = burnCraft;
@@ -9088,6 +9161,7 @@ final class CivView {
             origin = burnOrigin(bk);
             dvAvail = Math.max(0, bk.dv - st[4]);
         }
+        aimKind = kind;
         if (aimTarget != null && !freeNow()) {
             lockStep(mode == M_LAUNCH ? site() : null, self, kind, origin, mode == M_LAUNCH ? dvAvail : ((Civ.CraftRec) burnCraft.civ).dv);
             // a steer lock still searching: the orbit around the launch planet stands in until it finds its path
@@ -9105,6 +9179,14 @@ final class CivView {
             sDA = lockDA;
             sDP = lockDP;
         }
+        return st;
+    }
+
+    void drawAim0(Canvas c) {
+        float dp = v.dp;
+        double[] st = computeAim();
+        if (st == null) return;
+        int kind = aimKind;
         int col = predKind == 1 ? GREEN : predKind == 3 ? AMBER : RED;
         Paint p = v.paint;
         if (predGhost) {
@@ -10162,7 +10244,24 @@ final class CivView {
         return out;
     }
 
-    /** little ships running supplies: star base to its nearest settled world, station to its world and moons */
+    /**
+     * Moves every shuttle and supply convoy in the system you're watching without drawing them (the 2D view does this
+     * inside drawWorld). For hosts that render the world themselves, like XR: afterwards {@link #ships} holds each ship's
+     * world position, heading and cargo direction, the same as on the flat screen and on every co-op player's.
+     */
+    void updateShuttles() {
+        if (civ == null || v.currentSystem == null) return;
+        int cur = v.currentSystem.index;
+        for (Civ.CraftRec k : civ.crafts) {
+            Body b = (Body) k.body;
+            if (b == null || !b.alive || k.sys != cur) continue;
+            if (k.kind == Civ.K_STARBASE || k.kind == Civ.K_STATION) drawShuttles(null, k, 0, 0);
+            if (k.kind == Civ.K_STARBASE) drawBaseConvoys(null, k, 0, 0);
+        }
+    }
+
+    /** little ships running supplies: star base to its nearest settled world, station to its world and moons.
+     *  c == null: move them only (see updateShuttles) */
     void drawShuttles(Canvas c, Civ.CraftRec k, float bx, float by) {
         Body me = (Body) k.body;
         if (me == null) return;
@@ -10614,6 +10713,7 @@ final class CivView {
             rec.T = (float) legT;
             rec.last = now;
             rec.seen = now;
+            if (c == null) continue; // moving only
 
             float sx = v.wx(px), sy = v.wy(py);
             if (!docked) {
@@ -10736,7 +10836,7 @@ final class CivView {
             }
             if (s.flying) flyShip(s, s.back ? B : A, s.back ? A : B, i, n, ux, uy, gap, span, kg, dt, now);
             // draw
-            if (!s.flying && (s.back ? B.hide : A.hide)) continue;
+            if (c != null && !s.flying && (s.back ? B.hide : A.hide)) continue;
             double px = s.x, py = s.y;
             if (!s.flying && s.blend > 0) {
                 double f = s.blend / DOCK_BLEND;
@@ -10760,6 +10860,7 @@ final class CivView {
             float da = (float) Math.IEEEremainder(want - s.head, 2 * Math.PI);
             float turn = 7f * rdt;
             s.head += Math.max(-turn, Math.min(turn, da));
+            if (c == null) continue; // moving only
             int cargo = (s.flying ? !s.back : s.back) ? 0xFFFFC98A : 0xFF8BE38B;
             if (s.flying) {
                 // a fading trail shows the curve of the orbit
@@ -12014,6 +12115,7 @@ final class CivView {
                 B.away = true;
                 flyRoute(c, 0x52000000L + k.sys * 4096L + other, A, B, 2, mainStar(), 1.6f, now);
             }
+            if (c == null) continue; // moving only
             v.text.setTextAlign(Paint.Align.CENTER);
             v.text.setTextSize(9 * dp);
             v.text.setColor(0x88FFC98A);

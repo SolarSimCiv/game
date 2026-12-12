@@ -1,0 +1,33 @@
+// Planets and moons: the baked sphere textures (BodyRenderer.bakeSphereTextures), lit by the system's star.
+// City lights and lava glow only on the night side.
+material {
+    name : planet,
+    shadingModel : lit,
+    requires : [ uv0 ],
+    parameters : [
+        { type : sampler2d, name : albedo },
+        { type : sampler2d, name : emissive },
+        { type : float4, name : tint },
+        { type : float3, name : sunDir },
+        { type : float, name : emissiveGain },
+        { type : float4, name : rim }
+    ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        vec2 uv = getUV0();
+        material.baseColor = texture(materialParams_albedo, uv) * materialParams.tint;
+        material.roughness = 0.85;
+        material.metallic = 0.0;
+        vec3 n = getWorldNormalVector();
+        float sun = dot(n, normalize(materialParams.sunDir));
+        float night = smoothstep(0.08, -0.22, sun);
+        vec3 glow = texture(materialParams_emissive, uv).rgb * night * materialParams.emissiveGain;
+        // the air catching the light round the sunward limb
+        float limb = pow(1.0 - clamp(dot(n, getWorldViewVector()), 0.0, 1.0), 3.0);
+        vec3 air = materialParams.rim.rgb * limb * materialParams.rim.a * clamp(sun + 0.3, 0.0, 1.0);
+        material.emissive = vec4(glow + air, 0.0);
+    }
+}

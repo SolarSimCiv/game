@@ -5,6 +5,8 @@ import java.io.DataOutputStream
 import java.io.File
 import java.util.Calendar
 import java.util.Properties
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import javax.imageio.ImageIO
 
 plugins {
@@ -58,6 +60,25 @@ fun generateVersionCode(): Int {
 
 val generatedBuildConfigDir = layout.buildDirectory.dir("generated/buildconfig/java")
 
+// ---- Windows PCVR (xr-native/) ----
+val xrDepsDirSetting = resolveSetting(
+    "xrDepsDir",
+    "xr.deps.dir",
+    "SOLARSIM_XR_DEPS_DIR",
+    rootProject.file("../xr-deps").absolutePath
+)
+val xrNativeSrcDir = rootProject.file("xr-native")
+val generatedXrJavaDir = layout.buildDirectory.dir("generated/xr-java")
+val xrNativesDir = layout.buildDirectory.dir("xr-natives")
+
+// the shared XR Java, less XrHudSurface (it needs Android's Bitmap: the desktop has its own in src/xr/java)
+val syncXrJava = tasks.register<Sync>("syncXrJava") {
+    from(File(xrNativeSrcDir, "java")) {
+        exclude("**/XrHudSurface.java")
+    }
+    into(generatedXrJavaDir)
+}
+
 val generateBuildConfig = tasks.register("generateBuildConfig") {
     val outDir = generatedBuildConfigDir
     val appBuildFile = file("../app/build.gradle.kts")
@@ -93,8 +114,10 @@ sourceSets {
             setSrcDirs(
                 listOf(
                     "src/main/java",
+                    "src/xr/java",
                     "../app/src/main/java",
-                    generatedBuildConfigDir
+                    generatedBuildConfigDir,
+                    generatedXrJavaDir
                 )
             )
             exclude("**/MainActivity.java")
@@ -121,7 +144,7 @@ application {
 }
 
 tasks.named<JavaCompile>("compileJava") {
-    dependsOn(generateBuildConfig)
+    dependsOn(generateBuildConfig, syncXrJava)
 }
 
 tasks.named<ProcessResources>("processResources") {
@@ -369,5 +392,146 @@ val packageWindows = tasks.register("packageWindows") {
             }
         }
         logger.lifecycle("Packaged Windows app-image: ${exeFile.absolutePath}")
+    }
+}
+
+// ---- Windows PCVR: solarsim_xr.dll, a run task and the "SolarSimCiv VR" app-image ----
+
+val buildXrNative = tasks.register("buildXrNative") {
+    group = "build"
+    description = "Builds solarsim_xr.dll (OpenXR + Filament, xr-native/) if the prebuilt deps are present"
+    val outDirProvider = xrNativesDir
+    inputs.dir(xrNativeSrcDir.resolve("src"))
+    inputs.dir(xrNativeSrcDir.resolve("include"))
+    inputs.dir(xrNativeSrcDir.resolve("materials"))
+    inputs.file(xrNativeSrcDir.resolve("CMakeLists.txt"))
+    inputs.property("deps", xrDepsDirSetting)
+    outputs.dir(outDirProvider)
+    doLast {
+        val outDir = outDirProvider.get().asFile
+        outDir.deleteRecursively()
+        if (!System.getProperty("os.name").lowercase().contains("win")) {
+            logger.lifecycle("Skipping solarsim_xr build (non-Windows host)")
+            return@doLast
+        }
+        val deps = file(xrDepsDirSetting)
+        if (!File(deps, "filament-windows/lib").isDirectory || !File(deps, "openxr-windows/x64/bin/openxr_loader.dll").isFile) {
+            logger.warn("XR deps not found in ${deps.absolutePath} (filament-windows/, openxr-windows/): skipping solarsim_xr; the VR build will run the flat game")
+            return@doLast
+        }
+        val cmakeExe = findCmakeExecutable() ?: run {
+            logger.warn("Visual Studio / CMake not found: skipping solarsim_xr")
+            return@doLast
+        }
+        val cmakeBuildDir = layout.buildDirectory.dir("xr-cmake").get().asFile
+        cmakeBuildDir.mkdirs()
+        val javaHome = System.getProperty("java.home")
+        fun cmake(vararg args: String) {
+            val p = ProcessBuilder(cmakeExe, *args).apply {
+                environment()["JAVA_HOME"] = javaHome
+                redirectErrorStream(true)
+            }.start()
+            val out = p.inputStream.bufferedReader().readText()
+            if (p.waitFor() != 0) error("cmake ${args.first()} failed:\n${out.takeLast(8000)}")
+        }
+        cmake(
+            "-S", xrNativeSrcDir.absolutePath,
+            "-B", cmakeBuildDir.absolutePath,
+            "-G", "Visual Studio 17 2022", "-A", "x64",
+            "-DSSXR_DEPS_DIR=${deps.absolutePath.replace('\\', '/')}",
+            "-DSSXR_BUILD_TESTS=OFF"
+        )
+        cmake("--build", cmakeBuildDir.absolutePath, "--config", "Release", "--target", "solarsim_xr", "--", "-m")
+        outDir.mkdirs()
+        listOf("solarsim_xr.dll", "openxr_loader.dll").forEach { n ->
+            val f = File(cmakeBuildDir, "Release/$n")
+            if (!f.isFile) error("Expected ${f.absolutePath}")
+            f.copyTo(File(outDir, n), overwrite = true)
+        }
+        logger.lifecycle("Built solarsim_xr into ${outDir.absolutePath}")
+    }
+}
+
+tasks.register<JavaExec>("runXr") {
+    group = "application"
+    description = "Runs SolarSimCiv VR (Windows PCVR) against the current OpenXR runtime"
+    dependsOn(buildXrNative, tasks.named("classes"))
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("net.notaglitch.SolarSim.XrDesktopMain")
+    jvmArgs("-Xmx1g", "--enable-native-access=ALL-UNNAMED")
+    systemProperty("solarsim.xr.dir", xrNativesDir.get().asFile.absolutePath)
+    providers.gradleProperty("xrArgs").orNull?.let { args(it.split(" ").filter { a -> a.isNotBlank() }) }
+}
+
+val packageWindowsXr = tasks.register("packageWindowsXr") {
+    group = "distribution"
+    description = "Packages the SolarSimCiv VR (Windows PCVR) app-image and zip using jpackage"
+    dependsOn(tasks.named("jar"), buildDiscordNative, buildXrNative)
+    doLast {
+        val appName = "SolarSimCiv VR"
+        val jpackageExe = findJpackageExecutable()
+            ?: error("jpackage not found; set JAVA_HOME to JDK 17+ with jpackage (e.g., Temurin 25)")
+        val inputDir = layout.buildDirectory.dir("jpackage-xr-input").get().asFile
+        val workDir = layout.buildDirectory.dir("jpackage-xr-work").get().asFile
+        val destDir = layout.buildDirectory.dir("jpackage-xr").get().asFile
+        inputDir.deleteRecursively()
+        inputDir.mkdirs()
+        workDir.mkdirs()
+        destDir.resolve(appName).deleteRecursively()
+        destDir.mkdirs()
+
+        val mainJar = tasks.named<Jar>("jar").get().archiveFile.get().asFile
+        mainJar.copyTo(inputDir.resolve(mainJar.name), overwrite = true)
+        configurations.runtimeClasspath.get().files.forEach { dep ->
+            if (dep.isFile) dep.copyTo(inputDir.resolve(dep.name), overwrite = true)
+        }
+        val icoFile = workDir.resolve("app.ico")
+        writePngAsIco(file("../app/src/main/res/drawable/ic_launcher.png"), icoFile)
+        val versionParts = Regex("""\d+(?:\.\d+){0,2}""").find(parseAppVersionName())?.value ?: "8.7"
+
+        val cmd = listOf(
+            jpackageExe,
+            "--type", "app-image",
+            "--name", appName,
+            "--app-version", versionParts,
+            "--vendor", "Not a Glitch Games",
+            "--input", inputDir.absolutePath,
+            "--main-jar", mainJar.name,
+            "--main-class", "net.notaglitch.SolarSim.XrDesktopMain",
+            "--icon", icoFile.absolutePath,
+            "--dest", destDir.absolutePath,
+            "--java-options", "-Dsun.java2d.d3d=true",
+            "--java-options", "-Xmx1g",
+            "--java-options", "--enable-native-access=ALL-UNNAMED",
+            "--add-modules", "java.base,java.desktop,java.logging,java.prefs,java.management"
+        )
+        val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
+        val output = proc.inputStream.bufferedReader().readText()
+        if (proc.waitFor() != 0) error("jpackage failed:\n$output")
+        val imageDir = destDir.resolve(appName)
+        if (!imageDir.resolve("$appName.exe").isFile) error("Expected $appName.exe in ${imageDir.absolutePath}")
+
+        // natives beside the exe (Windows finds a DLL's own dependencies there) and in app/ (XrDesktopMain looks there)
+        val natives = listOf(xrNativesDir.get().asFile, discordNativesDir.get().asFile)
+            .filter { it.isDirectory }.flatMap { it.listFiles { f -> f.name.endsWith(".dll") }!!.toList() }
+        natives.forEach { dll ->
+            dll.copyTo(imageDir.resolve(dll.name), overwrite = true)
+            dll.copyTo(imageDir.resolve("app/${dll.name}"), overwrite = true)
+        }
+        if (natives.none { it.name == "solarsim_xr.dll" }) {
+            logger.warn("solarsim_xr.dll wasn't built: this package runs the flat game only")
+        }
+
+        val zip = layout.buildDirectory.file("distributions/SolarSimCiv-VR-Windows-x64.zip").get().asFile
+        zip.parentFile.mkdirs()
+        zip.delete()
+        ZipOutputStream(zip.outputStream().buffered()).use { zos ->
+            imageDir.walkTopDown().filter { it.isFile }.forEach { f ->
+                zos.putNextEntry(ZipEntry("$appName/" + f.relativeTo(imageDir).invariantSeparatorsPath))
+                f.inputStream().use { it.copyTo(zos) }
+                zos.closeEntry()
+            }
+        }
+        logger.lifecycle("Packaged $appName: ${imageDir.absolutePath} and ${zip.absolutePath}")
     }
 }
