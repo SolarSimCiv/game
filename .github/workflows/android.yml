@@ -1,11 +1,11 @@
-name: Build Android
+name: Build Android (Claude Ver)
 
 on:
   push:
-    branches: [main]
+    branches: [claude/moons-merchants-exotics]
     tags: ['v*']
   pull_request:
-    branches: [main]
+    branches: [claude/moons-merchants-exotics]
   workflow_dispatch:
 
 jobs:
