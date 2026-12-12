@@ -2827,6 +2827,16 @@ final class Civ {
         return m;
     }
 
+    /** a colony starship brings a settler kit, the settle pod's materials, into the system it reaches: a new system has no
+     *  stockpile and no supply line yet. Called once per ship, from its arrival (host only: joiners get the stockpile in
+     *  the co-op snapshot). Returns what it unloaded, for the arrival message, or null with key materials off. */
+    String unloadSettlerKit(int sys) {
+        if (!recipesOn) return null;
+        double[] kit = payloadMats(P_SETTLE);
+        for (int i = 0; i < kit.length; i++) addMat(sys, i, kit[i]);
+        return matsText(kit);
+    }
+
     /** the systems whose stockpiles a build in {@code sys} can draw on: since Phase C1 only its own (anything else
      *  comes by your supply lines, Supply) */
     java.util.LinkedHashSet<Integer> supplyNet(int sys) {
@@ -3657,7 +3667,8 @@ final class Civ {
                 k.inbound = s.kind != K_STARSHIP;
                 crafts.add(k);
                 if (fog) seen.add(s.to);
-                events.add(s.name + " arrived at " + s.toName);
+                String kit = s.kind == K_STARSHIP ? unloadSettlerKit(s.to) : null;
+                events.add(s.name + " arrived at " + s.toName + (kit != null ? " · unloads a settler kit (" + kit + ")" : ""));
             }
         }
         checkGoals();
