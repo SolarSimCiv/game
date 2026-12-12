@@ -22,6 +22,11 @@ jobs:
           java-version: '25'
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          # a Gradle Build Scan for every build, linked from the job summary (scans.gradle.com, public)
+          build-scan-publish: true
+          build-scan-terms-of-use-url: "https://gradle.com/help/legal-terms-of-use"
+          build-scan-terms-of-use-agree: "yes"
 
       - name: Fetch Discord Social SDK (optional)
         env:
