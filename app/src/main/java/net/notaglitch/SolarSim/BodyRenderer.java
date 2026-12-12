@@ -823,44 +823,126 @@ final class BodyRenderer {
     }
 
     void drawCometTail(Canvas canvas, Body body, float f, float f2, float f3, float f4, float f5, double d, float f6, float f7) {
-        float f8;
-        float f9;
         float fMin = (float) Math.min(170.0f * this.dp, Math.sqrt(d) * 55.0d * ((double) this.dp));
         if (body.impactor == 1) fMin = Math.max(fMin, (body.m >= 0.2 ? 48 : 30) * this.dp); // a visitor's tail: long enough to see from afar
+        if (fMin >= 4.0f * this.dp) {
+            float ax = -f4, ay = -f5; // away from the star
+            float dx = ax, dy = ay;
+            float fHypot = (float) Math.hypot(f6, f7);
+            if (fHypot > 1.0E-4f) { // dust lags behind the motion, so its tail bends back along the orbit
+                dx = (0.72f * ax) - ((f6 / fHypot) * 0.4f);
+                dy = (0.72f * ay) - ((f7 / fHypot) * 0.4f);
+                float h = (float) Math.hypot(dx, dy);
+                dx /= h;
+                dy /= h;
+            }
+            // dust: broad, warm white, curving from the anti-star line toward the trailing side
+            softTail(canvas, f, f2, ax, ay, dx, dy, fMin * 0.8f, f3 + (1.5f * this.dp), fMin * 0.17f, 0xFFF0D8, 120);
+            // ion gas: thin, blue, straight away from the star, combed into streamers by the solar wind
+            ionTail(canvas, body, f, f2, ax, ay, fMin, f3);
+        }
+        // the coma last, so the head sits cleanly over the roots of its tails
         this.paint.setStyle(Paint.Style.FILL);
         float f10 = (3.0f * f3) + (5.0f * this.dp);
         this.paint.setShader(new RadialGradient(f, f2, f10, new int[]{-1865422593, 818931967, 0}, new float[]{0.0f, 0.4f, 1.0f}, Shader.TileMode.CLAMP));
         canvas.drawCircle(f, f2, f10, this.paint);
         this.paint.setShader(null);
-        if (fMin >= 4.0f * this.dp) {
-            float f11 = -f4;
-            float f12 = -f5;
-            float fHypot = (float) Math.hypot(f6, f7);
-            if (fHypot > 1.0E-4f) {
-                float f13 = (0.72f * f11) - ((f6 / fHypot) * 0.4f);
-                float f14 = (0.72f * f12) - ((f7 / fHypot) * 0.4f);
-                float fHypot2 = (float) Math.hypot(f13, f14);
-                f9 = f13 / fHypot2;
-                f8 = f14 / fHypot2;
-            } else {
-                f8 = f12;
-                f9 = f11;
-            }
-            tail(canvas, f, f2, f9, f8, fMin * 0.75f, f3 + (2.0f * this.dp), fMin * 0.2f, 16773328, 128);
-            tail(canvas, f, f2, f11, f12, fMin, (0.6f * f3) + (1.0f * this.dp), fMin * 0.07f, 9423103, 176);
-        }
     }
 
-    private void tail(Canvas canvas, float f, float f2, float f3, float f4, float f5, float f6, float f7, int i, int i2) {
-        float f8 = -f4;
-        this.path.reset();
-        this.path.moveTo((f8 * f6) + f, (f3 * f6) + f2);
-        this.path.lineTo((f3 * f5) + f + (f8 * f7), (f4 * f5) + f2 + (f3 * f7));
-        this.path.lineTo(((f3 * f5) + f) - (f8 * f7), ((f4 * f5) + f2) - (f3 * f7));
-        this.path.lineTo(f - (f8 * f6), f2 - (f3 * f6));
-        this.path.close();
-        this.paint.setShader(new LinearGradient(f, f2, f + (f3 * f5), f2 + (f4 * f5), a(i, i2), a(i, 0), Shader.TileMode.CLAMP));
-        canvas.drawPath(this.path, this.paint);
+    private final Path ionPath = new Path();
+
+    /**
+     * the ion tail: a soft blue sheath, a bright core that fades fast, and a few fine streamers fanned a few degrees
+     * either side, each rippling slowly as the wind gusts. Every comet has its own fan (from its name), turned by the
+     * game clock, so they move at the game's pace and stop when it is paused.
+     */
+    private void ionTail(Canvas canvas, Body body, float x, float y, float ax, float ay, float len, float r) {
+        softTail(canvas, x, y, ax, ay, ax, ay, len, (0.45f * r) + (0.6f * this.dp), len * 0.09f, 0x7FB8FF, 70);
+        float px = -ay, py = ax; // across the tail
+        int h = body.name.hashCode();
+        double t = spinT * 0.9;
+        this.paint.setStyle(Paint.Style.STROKE);
+        this.paint.setStrokeCap(Paint.Cap.ROUND);
+        // streamers: fine filaments fanned out from the head, whipping more toward their tips
+        int n = 5;
+        for (int i = 0; i < n; i++) {
+            float side = (i - (n - 1) / 2f) / ((n - 1) / 2f); // -1 .. 1
+            float seed = ((h >> (i * 5)) & 31) / 31f;
+            float spread = side * (0.13f + 0.07f * seed); // radians off the anti-star line
+            float l = len * (1.08f - 0.32f * Math.abs(side) - 0.12f * seed);
+            float ex = ax + px * spread, ey = ay + py * spread;
+            float wave = (float) Math.sin(t + i * 1.9 + seed * 6.28) * l * 0.03f;
+            float wave2 = (float) Math.sin(t * 1.3 + i * 2.7 + seed * 3.1) * l * 0.08f;
+            float tipx = x + ex * l + px * wave2 * 0.6f, tipy = y + ey * l + py * wave2 * 0.6f;
+            ionPath.reset();
+            ionPath.moveTo(x, y);
+            ionPath.cubicTo(x + ex * l * 0.33f + px * wave, y + ey * l * 0.33f + py * wave,
+                    x + ex * l * 0.7f + px * wave2, y + ey * l * 0.7f + py * wave2, tipx, tipy);
+            this.paint.setStrokeWidth((0.55f + 0.45f * (1 - Math.abs(side))) * this.dp);
+            int al = (int) (80 + 90 * (1 - Math.abs(side)));
+            this.paint.setShader(new LinearGradient(x, y, tipx, tipy, new int[]{a(0xB8DCFF, al), a(0x78AEFF, al / 2), a(0x5A90FF, 0)}, new float[]{0.0f, 0.45f, 1.0f}, Shader.TileMode.CLAMP));
+            canvas.drawPath(ionPath, this.paint);
+        }
+        // plasma knots: bright blobs torn off the head that drift out along the tail, swelling and fading as they go
+        this.paint.setShader(null);
+        this.paint.setStyle(Paint.Style.FILL);
+        for (int k = 0; k < 3; k++) {
+            float seed = ((h >> (k * 7 + 3)) & 63) / 63f;
+            float u = (float) ((t * 0.12 + k / 3.0 + seed * 0.2) % 1.0);
+            float off = (float) Math.sin(t * 0.7 + k * 2.1 + seed * 6.28) * 0.06f * u;
+            float kx = x + (ax + px * off) * len * u, ky = y + (ay + py * off) * len * u;
+            float kr = (0.9f + 2.2f * u) * this.dp;
+            int ka = (int) (210 * (1 - u) * Math.min(1, u * 8));
+            this.paint.setShader(new RadialGradient(kx, ky, kr, new int[]{a(0xD8ECFF, ka), a(0x80B4FF, ka / 3), a(0x80B4FF, 0)}, new float[]{0.0f, 0.5f, 1.0f}, Shader.TileMode.CLAMP));
+            canvas.drawCircle(kx, ky, kr, this.paint);
+        }
+        this.paint.setShader(null);
+        this.paint.setStyle(Paint.Style.STROKE);
+        // the core: a hot, nearly white line close to the head
+        float cl = len * 0.55f;
+        this.paint.setStrokeWidth(Math.max(0.9f * this.dp, 0.35f * r));
+        this.paint.setShader(new LinearGradient(x, y, x + ax * cl, y + ay * cl, new int[]{a(0xE8F4FF, 200), a(0x9CC8FF, 70), a(0x9CC8FF, 0)}, new float[]{0.0f, 0.35f, 1.0f}, Shader.TileMode.CLAMP));
+        canvas.drawLine(x, y, x + ax * cl, y + ay * cl, this.paint);
+        this.paint.setShader(null);
+        this.paint.setStrokeCap(Paint.Cap.BUTT);
+        this.paint.setStyle(Paint.Style.FILL);
+    }
+
+    private final float[] tailL = new float[2 * 13], tailR = new float[2 * 13];
+
+    /**
+     * a tapered tail along a gentle curve (leaving the head along (sx,sy), ending along (ex,ey)), fading to nothing:
+     * three nested layers, so its edges feather out instead of ending in a hard line
+     */
+    private void softTail(Canvas canvas, float x, float y, float sx, float sy, float ex, float ey, float len, float w0, float w1, int rgb, int alpha) {
+        final int n = 12;
+        float cx = x + sx * len * 0.5f, cy = y + sy * len * 0.5f; // quadratic Bezier control point
+        float tx = x + ex * len, ty = y + ey * len;
+        this.paint.setStyle(Paint.Style.FILL);
+        float[] widths = {1.0f, 0.62f, 0.3f};
+        float[] alphas = {0.3f, 0.38f, 0.55f};
+        for (int layer = 0; layer < 3; layer++) {
+            for (int i = 0; i <= n; i++) {
+                float t = i / (float) n, u = 1 - t;
+                float px = u * u * x + 2 * u * t * cx + t * t * tx, py = u * u * y + 2 * u * t * cy + t * t * ty;
+                float gx = 2 * u * (cx - x) + 2 * t * (tx - cx), gy = 2 * u * (cy - y) + 2 * t * (ty - cy); // tangent
+                float gl = (float) Math.hypot(gx, gy);
+                if (gl < 1.0E-4f) { gx = sx; gy = sy; gl = 1; }
+                // widens out from the head, then the very end narrows a little so the tip is soft rather than square
+                float w = (w0 + (w1 - w0) * (float) Math.sqrt(t)) * (1 - 0.35f * t * t * t) * widths[layer];
+                float nx = -gy / gl * w, ny = gx / gl * w;
+                tailL[2 * i] = px + nx; tailL[2 * i + 1] = py + ny;
+                tailR[2 * i] = px - nx; tailR[2 * i + 1] = py - ny;
+            }
+            this.path.reset();
+            this.path.moveTo(tailL[0], tailL[1]);
+            for (int i = 1; i <= n; i++) this.path.lineTo(tailL[2 * i], tailL[2 * i + 1]);
+            for (int i = n; i >= 0; i--) this.path.lineTo(tailR[2 * i], tailR[2 * i + 1]);
+            this.path.close();
+            int a0 = (int) (alpha * alphas[layer]);
+            this.paint.setShader(new LinearGradient(x, y, tx, ty, new int[]{a(rgb, a0), a(rgb, a0 / 3), a(rgb, 0)}, new float[]{0.0f, 0.45f, 1.0f}, Shader.TileMode.CLAMP));
+            canvas.drawPath(this.path, this.paint);
+        }
         this.paint.setShader(null);
     }
 

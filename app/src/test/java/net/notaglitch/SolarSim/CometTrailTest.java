@@ -30,6 +30,17 @@ public class CometTrailTest {
         }
     }
 
+    /** a square around a screen point, blown up 3x, to see a tail's detail */
+    void crop(String n, float cx, float cy, int half) throws Exception {
+        v.civView.newsQ.clear();
+        v.draw(new Canvas(b));
+        int x0 = Math.max(0, Math.min(b.getWidth() - 2 * half, (int) cx - half)), y0 = Math.max(0, Math.min(b.getHeight() - 2 * half, (int) cy - half));
+        Bitmap c = Bitmap.createScaledBitmap(Bitmap.createBitmap(b, x0, y0, 2 * half, 2 * half), 6 * half, 6 * half, true);
+        try (FileOutputStream f = new FileOutputStream("build/test-output/shots/" + n + ".png")) {
+            c.compress(Bitmap.CompressFormat.PNG, 100, f);
+        }
+    }
+
     /** the trail's samples, oldest first, as world points */
     static String trailInfo(Body c, Body star) {
         int cnt = c.trailCount;
@@ -91,6 +102,19 @@ public class CometTrailTest {
             shot("cometsys_s" + speed + "_wide");
             v.zoom *= 3;
             shot("cometsys_s" + speed + "_inner");
+            if (speed == 6) { // close on the comet nearest the star, to see its tails
+                Body near = null;
+                for (Body q : v.bodies) if (q.ptype == Body.P_COMET && q.alive && (near == null || Math.hypot(q.x - star.x, q.y - star.y) < Math.hypot(near.x - star.x, near.y - star.y))) near = q;
+                double z = v.zoom;
+                v.camX = near.x; v.camY = near.y; v.zoom = z * 2.5;
+                shot("cometsys_s6_comet");
+                v.zoom = z;
+                Body big = null; // the comet with the longest tail: nearest its star for its mass
+                for (Body q : v.bodies) if (q.ptype == Body.P_COMET && q.alive && (big == null || Math.hypot(q.x - star.x, q.y - star.y) < Math.hypot(big.x - star.x, big.y - star.y))) big = q;
+                v.camX = star.x; v.camY = star.y;
+                crop("cometsys_s6_tail", v.wx(big.x), v.wy(big.y), 180);
+                v.camX = star.x; v.camY = star.y; v.zoom = z;
+            }
         }
     }
 
