@@ -1,0 +1,11 @@
+# The relay plus its own dedicated co-op game (SolarSimServer.jar from the "Build Relay" workflow, or
+# ./gradlew :server:jar -> server/build/libs/SolarSimServer.jar). Saves and the room code live in /data:
+#   docker build -f relay/Dockerfile.server -t solarsim-server server/build/libs
+#   docker run -d -p 47620:47620 -v solarsim-data:/data -e SOLARSIM_SERVER_PASSWORD=secret solarsim-server
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+COPY SolarSimServer.jar .
+VOLUME /data
+EXPOSE 47620
+# the panel only answers inside the container (localhost); on a cloud server, read `docker logs` instead
+CMD ["java", "-Djava.awt.headless=true", "-Xmx768m", "-jar", "SolarSimServer.jar", "47620", "--no-browser", "--no-upnp", "--game", "--data", "/data"]

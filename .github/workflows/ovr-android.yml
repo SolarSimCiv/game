@@ -101,6 +101,19 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
+      # release signing from repository secrets (without them the release APKs stay unsigned and won't install)
+      - name: Unpack the release keystore
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
+            echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No SIGNING_KEYSTORE_BASE64 secret: the release APKs will be unsigned and won't install"
+          fi
+
       - name: Run XR tests (quest)
         run: ./gradlew :app:testQuestDebugUnitTest --tests net.notaglitch.SolarSim.XrHostTest --tests net.notaglitch.SolarSim.XrSeamTest --tests net.notaglitch.SolarSim.XrCrossPlayTest --tests net.notaglitch.SolarSim.CoopSyncTest
 
@@ -108,6 +121,10 @@ jobs:
         run: ./gradlew :app:testAndroidXrDebugUnitTest --tests net.notaglitch.SolarSim.XrHostTest
 
       - name: Build Quest and Android XR APKs
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: ./gradlew :app:assembleQuestDebug :app:assembleQuestRelease :app:assembleAndroidXrDebug :app:assembleAndroidXrRelease
 
       - name: Check the APKs

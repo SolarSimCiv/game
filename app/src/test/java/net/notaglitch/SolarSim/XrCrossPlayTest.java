@@ -150,7 +150,7 @@ public class XrCrossPlayTest {
         CivView.flaresOn = false;
         CivView.tradersOn = false;
         CivView.starEventsOn = false;
-        assertEquals("both builds speak the same co-op protocol", 30, Net.PROTO);
+        assertEquals("both builds speak the same co-op protocol", 31, Net.PROTO);
 
         // the flat host: a phone, from MainActivity like the 2D game
         MainActivity ha = Robolectric.buildActivity(MainActivity.class).setup().get();

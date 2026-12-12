@@ -16,6 +16,24 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+// Release signing: Android refuses to install an unsigned APK. The keystore and its passwords never go in the repo:
+// they come from local.properties (signing.storeFile, signing.storePassword, signing.keyAlias, signing.keyPassword)
+// or from environment variables in CI (SIGNING_STORE_FILE, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS,
+// SIGNING_KEY_PASSWORD). Signed only when all four are there; otherwise the release APK stays unsigned, as before.
+val signingProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.isFile) f.inputStream().use { load(it) }
+}
+
+fun signingSetting(localKey: String, envVar: String): String? =
+    signingProps.getProperty(localKey)?.trim()?.takeIf { it.isNotEmpty() } ?: System.getenv(envVar)?.trim()?.takeIf { it.isNotEmpty() }
+
+val releaseStoreFile = signingSetting("signing.storeFile", "SIGNING_STORE_FILE")
+val releaseSigning = releaseStoreFile != null && file(releaseStoreFile).isFile &&
+    signingSetting("signing.storePassword", "SIGNING_STORE_PASSWORD") != null &&
+    signingSetting("signing.keyAlias", "SIGNING_KEY_ALIAS") != null &&
+    signingSetting("signing.keyPassword", "SIGNING_KEY_PASSWORD") != null
+
 /**
  * The native XR library (../xr-native) is built when the NDK and CMake are installed (Android Studio > SDK Manager >
  * SDK Tools) and the prebuilt Filament / OpenXR packages are in xr-deps (default ../../xr-deps; see
@@ -67,7 +85,7 @@ android {
         minSdk = 21
         targetSdk = 34
         versionCode = generateVersionCode()
-        versionName = "8.7"
+        versionName = "8.7.1"
     }
 
     // XR builds (this branch): "quest" for Meta Quest 2 / 3 (Meta Horizon Platform when its SDK is set up), "androidXr" for
@@ -116,8 +134,20 @@ android {
         }
     }
 
+    signingConfigs {
+        if (releaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = signingSetting("signing.storePassword", "SIGNING_STORE_PASSWORD")
+                keyAlias = signingSetting("signing.keyAlias", "SIGNING_KEY_ALIAS")
+                keyPassword = signingSetting("signing.keyPassword", "SIGNING_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

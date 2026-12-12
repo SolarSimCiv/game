@@ -11,6 +11,12 @@
 //	host control:  "SSCIVR1 HOST [wanted-code]"  -> "ROOM <code>"  then "CONN <id>" per joiner, "PING" to keep alive
 //	joiner:        "SSCIVR1 JOIN <code>"          -> "OK" then piped to the host, or "NOROOM" / "FULL" / "TIMEOUT"
 //	host data:     "SSCIVR1 ACCEPT <id>"          -> "OK" then piped to that joiner
+//	server list:   "SSCIVR1 LIST"                 -> "GAME code|name|host|players|max|proto|mode|flags" per listed game, "END"
+//
+// A host that adds PUBLIC ("SSCIVR1 HOST [code] PUBLIC") is listed for the in-game server browser, and describes its
+// game on the control connection with "INFO key=value<TAB>key=value..." lines (name, host, players, max, proto, mode,
+// dedicated, locked). Older relays treat INFO as a keepalive, and older apps never send it, so both still work.
+// Flags in a GAME line: D = a dedicated server (always on), L = needs a password.
 package main
 
 import (
@@ -49,6 +55,10 @@ const (
 	maxWaiting = 4
 	maxPerIP   = 24
 	lineMax    = 120
+	infoMax    = 480 // an INFO line from a host
+	listMax    = 200 // games in one LIST answer
+	listPerMin = 30  // LIST asks per address per minute
+	fieldMax   = 40  // characters kept of each INFO value
 	joinWait   = 15 * time.Second
 	helloWait  = 10 * time.Second
 	pingEvery  = 20 * time.Second
@@ -81,6 +91,64 @@ type room struct {
 	waiting    map[uint64]*waiting
 	links      map[net.Conn]bool
 	closed     atomic.Bool
+	listed     bool              // in the server browser (set before the room is shared)
+	info       map[string]string // what the host says about its game; guarded by mu
+}
+
+var infoKeys = []string{"name", "host", "players", "max", "proto", "mode", "dedicated", "locked"}
+
+// parseInfo keeps only the known keys of a host's INFO line, each value cleaned and cut short
+func parseInfo(line string) map[string]string {
+	m := map[string]string{}
+	for _, part := range strings.Split(line, "\t") {
+		eq := strings.Index(part, "=")
+		if eq <= 0 {
+			continue
+		}
+		k := strings.TrimSpace(part[:eq])
+		for _, known := range infoKeys {
+			if known == k {
+				if _, seen := m[k]; !seen {
+					m[k] = cleanInfo(part[eq+1:])
+				}
+			}
+		}
+	}
+	return m
+}
+
+// cleanInfo: printable, no '|' (the LIST separator), at most fieldMax characters
+func cleanInfo(v string) string {
+	var sb strings.Builder
+	n := 0
+	for _, c := range v {
+		if n >= fieldMax {
+			break
+		}
+		if c < 32 || c == 127 || c == '|' {
+			continue
+		}
+		sb.WriteRune(c)
+		n++
+	}
+	return strings.TrimSpace(sb.String())
+}
+
+func (r *room) infoOf() map[string]string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := map[string]string{}
+	for k, v := range r.info {
+		out[k] = v
+	}
+	return out
+}
+
+func infoInt(m map[string]string, key string, dflt int) int {
+	if n, err := strconv.Atoi(m[key]); err == nil {
+		return n
+	}
+	return dflt
 }
 
 func (r *room) say(line string) bool {
@@ -233,7 +301,17 @@ func handle(c net.Conn) {
 	}
 	switch w[1] {
 	case "HOST":
-		hostRoom(c, arg)
+		wanted, listed := "", false
+		for _, a := range w[2:] {
+			if a == "PUBLIC" {
+				listed = true
+			} else if wanted == "" {
+				wanted = a
+			}
+		}
+		hostRoom(c, wanted, listed)
+	case "LIST":
+		list(c)
 	case "JOIN":
 		join(c, strings.ToUpper(arg))
 	case "ACCEPT":
@@ -245,7 +323,7 @@ func handle(c net.Conn) {
 
 // ------------------------------------------------------------------ host control connection
 
-func hostRoom(c net.Conn, wanted string) {
+func hostRoom(c net.Conn, wanted string, listed bool) {
 	roomsMu.Lock()
 	if len(rooms) >= maxRooms {
 		roomsMu.Unlock()
@@ -271,7 +349,8 @@ func hostRoom(c net.Conn, wanted string) {
 		c.Close()
 		return
 	}
-	r := &room{code: code, control: c, hostIP: hostOf(c.RemoteAddr()), opened: time.Now(), waiting: map[uint64]*waiting{}, links: map[net.Conn]bool{}}
+	r := &room{code: code, control: c, hostIP: hostOf(c.RemoteAddr()), opened: time.Now(), waiting: map[uint64]*waiting{}, links: map[net.Conn]bool{},
+		listed: listed, info: map[string]string{}}
 	r.lastActive.Store(time.Now().UnixMilli())
 	rooms[code] = r
 	roomsMu.Unlock()
@@ -280,12 +359,22 @@ func hostRoom(c net.Conn, wanted string) {
 	if reconnect {
 		extra = " (reconnected)"
 	}
+	if listed {
+		extra += ", listed publicly"
+	}
 	logf("Game %s opened by %s%s", show(code), mask(r.hostIP), extra)
 	r.say("ROOM " + code)
 	for {
 		c.SetReadDeadline(time.Now().Add(idleWait)) // the host pings us too; silence this long means it is gone
-		if _, err := readLine(c); err != nil {
+		l, err := readLineMax(c, infoMax)
+		if err != nil {
 			break // PINGs and anything else just keep it alive
+		}
+		if strings.HasPrefix(l, "INFO ") {
+			m := parseInfo(l[5:])
+			r.mu.Lock()
+			r.info = m
+			r.mu.Unlock()
 		}
 	}
 	r.closed.Store(true)
@@ -304,6 +393,71 @@ func hostRoom(c net.Conn, wanted string) {
 	r.mu.Unlock()
 	c.Close()
 	logf("Game %s closed", show(code))
+}
+
+// ------------------------------------------------------------------ server list
+
+var (
+	listMu   sync.Mutex
+	listAsks = map[string][2]int64{} // ip -> {minute, asks}
+)
+
+// list answers the in-game server browser: the games hosts chose to list, never their addresses
+func list(c net.Conn) {
+	defer c.Close()
+	ip := hostOf(c.RemoteAddr())
+	minute := time.Now().Unix() / 60
+	listMu.Lock()
+	a := listAsks[ip]
+	if a[0] != minute {
+		a = [2]int64{minute, 0}
+	}
+	a[1]++
+	listAsks[ip] = a
+	if len(listAsks) > 4096 {
+		for k, v := range listAsks {
+			if v[0] != minute {
+				delete(listAsks, k)
+			}
+		}
+	}
+	listMu.Unlock()
+	if a[1] > listPerMin {
+		sayTo(c, "BUSY")
+		return
+	}
+	roomsMu.Lock()
+	shown := []*room{}
+	for _, rm := range rooms {
+		if rm.listed && !rm.closed.Load() {
+			shown = append(shown, rm)
+		}
+	}
+	roomsMu.Unlock()
+	sort.Slice(shown, func(i, j int) bool { return shown[i].opened.Before(shown[j].opened) })
+	var sb strings.Builder
+	for i, rm := range shown {
+		if i >= listMax {
+			break
+		}
+		in := rm.infoOf()
+		name := in["name"]
+		if name == "" {
+			name = "Co-op game"
+		}
+		flags := ""
+		if in["dedicated"] == "1" {
+			flags += "D"
+		}
+		if in["locked"] == "1" {
+			flags += "L"
+		}
+		fmt.Fprintf(&sb, "GAME %s|%s|%s|%d|%d|%d|%s|%s\n", rm.code, name, in["host"], infoInt(in, "players", int(rm.players.Load())+1),
+			infoInt(in, "max", 4), infoInt(in, "proto", 0), in["mode"], flags)
+	}
+	sb.WriteString("END\n")
+	c.SetWriteDeadline(time.Now().Add(10 * time.Second))
+	c.Write([]byte(sb.String()))
 }
 
 // ------------------------------------------------------------------ joiner
@@ -835,6 +989,10 @@ type gameRow struct {
 	Host    string `json:"host"`
 	Age     int64  `json:"age"`
 	Players int32  `json:"players"`
+	Listed  bool   `json:"listed"`
+	Name    string `json:"name"`
+	Ded     bool   `json:"dedicated"`
+	Locked  bool   `json:"locked"`
 	Joined  int32  `json:"joined"`
 	Bytes   int64  `json:"bytes"`
 	Idle    int64  `json:"idle"`
@@ -847,8 +1005,10 @@ func panelStatus(w http.ResponseWriter, r *http.Request) {
 	roomsMu.Lock()
 	games := []gameRow{}
 	for _, rm := range rooms {
+		in := rm.infoOf()
 		games = append(games, gameRow{Code: show(rm.code), Host: mask(rm.hostIP), Age: int64(now.Sub(rm.opened).Seconds()),
-			Players: rm.players.Load() + 1, Joined: rm.joined.Load(), Bytes: rm.bytes.Load(),
+			Players: rm.players.Load() + 1, Listed: rm.listed, Name: in["name"], Ded: in["dedicated"] == "1", Locked: in["locked"] == "1",
+			Joined: rm.joined.Load(), Bytes: rm.bytes.Load(),
 			Idle: (now.UnixMilli() - rm.lastActive.Load()) / 1000, opened: rm.opened})
 	}
 	roomsMu.Unlock()
@@ -903,6 +1063,10 @@ func logf(format string, a ...any) {
 }
 
 func readLine(c net.Conn) (string, error) {
+	return readLineMax(c, lineMax)
+}
+
+func readLineMax(c net.Conn, max int) (string, error) {
 	var sb strings.Builder
 	b := make([]byte, 1)
 	for {
@@ -911,7 +1075,7 @@ func readLine(c net.Conn) (string, error) {
 			if b[0] == '\n' {
 				return strings.TrimRight(sb.String(), "\r"), nil
 			}
-			if sb.Len() >= lineMax {
+			if sb.Len() >= max {
 				return "", fmt.Errorf("line too long")
 			}
 			sb.WriteByte(b[0])
