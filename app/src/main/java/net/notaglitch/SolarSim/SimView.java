@@ -652,6 +652,8 @@ public class SimView extends View {
     LinearGradient topGrad;
     float topGradH;
     double trailClock;
+    /** sim time between trail samples */
+    static final double TRAIL_DT = 0.3d;
     final Paint trailPaint;
     boolean trails;
     final ArrayList<Btn> ui;
@@ -1251,6 +1253,13 @@ public class SimView extends View {
                     dMax = d2;
                 }
                 step(dMax);
+                // trails sample the path every TRAIL_DT of sim time inside the steps, so at any warp a trail spans the
+                // same stretch of orbit: sampled once a frame, fast warps strung a comet's trail over many orbits
+                this.trailClock += dMax;
+                if (this.trailClock >= TRAIL_DT) {
+                    this.trailClock = Math.min(this.trailClock - TRAIL_DT, TRAIL_DT);
+                    for (int t = 0; t < this.bodies.size(); t++) this.bodies.get(t).recordTrail();
+                }
                 if (civActive()) {
                     civView.substep();
                     civView.tugStep(dMax);
@@ -1270,14 +1279,6 @@ public class SimView extends View {
                 Body body = this.bodies.get(size);
                 if (Math.abs(body.x) > 1000000.0d || Math.abs(body.y) > 1000000.0d) {
                     removeBody(size);
-                }
-            }
-            this.trailClock += d;
-            if (this.trailClock >= 0.3d) {
-                this.trailClock = 0.0d;
-                Iterator<Body> it = this.bodies.iterator();
-                while (it.hasNext()) {
-                    it.next().recordTrail();
                 }
             }
         }
