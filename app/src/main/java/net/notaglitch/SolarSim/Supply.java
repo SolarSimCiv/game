@@ -17,9 +17,9 @@ import java.util.Locale;
  * (2), and stock levels the player keeps (5). Stranded worlds (1) and craft fuel (4) come with Phase C5.
  *
  * Phase C4: route events. A load's trip is rolled when it leaves, along the hyperlanes it flies (so a save or a co-op
- * host replays it the same): a rock in a belt (the load is lost), pirates out of unclaimed space or raiders in enemy
- * space (part of it stolen), a solar storm (it shelters: late, not lost), an engine failure (it drifts until salvaged:
- * late, ship and cargo recovered) or a lucky find (more aboard). All are news; none slows the game. Losses on a route
+ * host replays it the same): a rock in a belt (the load is lost), raiders in enemy space (part of it stolen), a solar storm (it shelters: late, not lost), an engine failure (it drifts until salvaged:
+ * late, ship and cargo recovered) or a lucky find (more aboard). Pirates aren't rolled: they're raiders on the map
+ * that your cargo meets (Pirates.java). All are news; none slows the game. Losses on a route
  * are capped at about a tenth of what it carried in the last 30 days: a strike beyond that is a near miss.
  */
 final class Supply {
@@ -37,10 +37,11 @@ final class Supply {
     static final double ORDER = 50;
 
     // ---------------------------------------------------------------- route events (C4)
-    static final int EV_NONE = 0, EV_BELT = 1, EV_RAID = 2, EV_STORM = 3, EV_ENGINE = 4, EV_LUCKY = 5;
-    /** chance per trip: a belt strike for each belt crossed, a pirate raid for each unclaimed system, a raid for each
-     *  system an enemy at war holds, a storm for each jump, an engine failure, a lucky find */
-    static final double BELT_HIT = 0.03, PIRATE_HIT = 0.02, ENEMY_HIT = 0.12, STORM_HIT = 0.03, ENGINE_HIT = 0.02, LUCKY = 0.015;
+    /** EV_PIRATES: plundered by a raider met on the way (Pirates.java), not rolled */
+    static final int EV_NONE = 0, EV_BELT = 1, EV_RAID = 2, EV_STORM = 3, EV_ENGINE = 4, EV_LUCKY = 5, EV_PIRATES = 6;
+    /** chance per trip: a belt strike for each belt crossed, a raid for each system an enemy at war holds, a storm for
+     *  each jump, an engine failure, a lucky find. Pirates aren't rolled: they're raiders on the map (Pirates.java) */
+    static final double BELT_HIT = 0.03, ENEMY_HIT = 0.12, STORM_HIT = 0.03, ENGINE_HIT = 0.02, LUCKY = 0.015;
     /** what cuts them: Obstacle Avoidance (belts); an escort running the line, a defence platform at either end and
      *  Planetary Shields (raids); Radiation Hardening and Space Weather Monitors (storms); Fusion drives (engines) */
     static final double AVOID_CUT = 0.5, ESCORT_CUT = 0.6, DEFENSE_CUT = 0.7, SHIELDS_CUT = 0.7, HARDEN_CUT = 0.5, SPACEWX_CUT = 0.5, FUSION_CUT = 0.5;
@@ -80,6 +81,8 @@ final class Supply {
         double evAt, evAmt;
         int evSys = -1;
         boolean evDone;
+        /** where along its path it was last day, for meeting pirates (not saved) */
+        int at = -1;
     }
 
     // ---------------------------------------------------------------- requests
@@ -484,7 +487,7 @@ final class Supply {
      *  and the first raiders are: {.., beltSys, raidSys} */
     static double[] risk(Civ civ, Galaxy g, int a, int b) {
         int[] hop = hops(civ, g, a, b);
-        int belts = 0, wild = 0, enemy = 0, beltSys = -1, raidSys = -1;
+        int belts = 0, enemy = 0, beltSys = -1, raidSys = -1;
         for (int sys : hop) {
             if (g != null && sys >= 0 && sys < g.systems.size() && Galaxy.beltRich(g.systems.get(sys)) > 0) {
                 belts++;
@@ -493,13 +496,10 @@ final class Supply {
             if (enemyIn(civ, sys)) {
                 enemy++;
                 if (raidSys < 0) raidSys = sys;
-            } else if (sys != a && sys != b && unclaimed(civ, sys)) {
-                wild++;
-                if (raidSys < 0) raidSys = sys;
             }
         }
         double belt = (1 - Math.pow(1 - BELT_HIT, belts)) * (civ.tech[Civ.T_AVOID] ? AVOID_CUT : 1);
-        double raid = 1 - Math.pow(1 - PIRATE_HIT, wild) * Math.pow(1 - ENEMY_HIT, enemy);
+        double raid = 1 - Math.pow(1 - ENEMY_HIT, enemy);
         if (escorted(civ, a, b)) raid *= ESCORT_CUT;
         if (defended(civ, a) || defended(civ, b)) raid *= DEFENSE_CUT;
         if (civ.tech[Civ.T_SHIELDS]) raid *= SHIELDS_CUT;
@@ -508,17 +508,21 @@ final class Supply {
         return new double[]{belt, raid, storm, engine, LUCKY, beltSys, raidSys};
     }
 
-    /** "Risk: moderate · crosses the belt at Kessa · 2 unclaimed systems" */
+    /** "Risk: moderate · crosses the belt at Kessa", "Risk: high · pirates at Vel · 1 enemy system" */
     static String riskText(Civ civ, Galaxy g, int a, int b) {
         double[] r = risk(civ, g, a, b);
         double loss = 1 - (1 - r[0]) * (1 - r[1]);
         StringBuilder sb = new StringBuilder("Risk: ").append(loss < 0.02 ? "low" : loss < 0.06 ? "moderate" : "high");
         int[] hop = hops(civ, g, a, b);
-        int wild = 0, enemy = 0;
-        for (int sys : hop) if (enemyIn(civ, sys)) enemy++; else if (sys != a && sys != b && unclaimed(civ, sys)) wild++;
+        int enemy = 0, pirate = -1;
+        for (int sys : hop) {
+            if (enemyIn(civ, sys)) enemy++;
+            if (pirate < 0 && !Pirates.in(civ, sys).isEmpty()) pirate = sys;
+        }
+        if (pirate < 0 && !Pirates.in(civ, a).isEmpty()) pirate = a;
+        if (pirate >= 0) sb.replace(0, sb.length(), "Risk: high · pirates at " + name(g, pirate));
         if (r[5] >= 0) sb.append(" · crosses the belt at ").append(name(g, (int) r[5]));
         if (enemy > 0) sb.append(" · ").append(enemy).append(enemy == 1 ? " enemy system" : " enemy systems");
-        if (wild > 0) sb.append(" · ").append(wild).append(wild == 1 ? " unclaimed system" : " unclaimed systems");
         return sb.toString();
     }
 

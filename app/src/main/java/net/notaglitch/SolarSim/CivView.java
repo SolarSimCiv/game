@@ -4431,6 +4431,11 @@ final class CivView {
             ensureSisterLive(sys);
             settleHomeMoonsLive(sys);
         }
+        String pir = Pirates.cardLine(civ, v.galaxy, sys.index); // C4: pirates here
+        if (pir != null) {
+            v.toast(pir);
+            civ.events.add(sys.name + ": " + pir);
+        }
         Body star = v.anchorBody();
         // lost colonies (body destroyed)
         for (int i = civ.colonies.size() - 1; i >= 0; i--) {
@@ -8194,6 +8199,10 @@ final class CivView {
             openOverlay(O_MATS);
             return;
         }
+        if (id == C_PIRATEHIT) {
+            v.toast(Pirates.assault(civ, v.galaxy));
+            return;
+        }
         if (id == C_SUPOPEN && v.gSel != null) {
             openSupply(v.gSel.index);
             return;
@@ -10214,6 +10223,7 @@ final class CivView {
     static final int C_MATCLS = 7000, C_MATKEY = 7100, C_MATBACK = 7200;
     /** Phase C: a system's supply page (stock, keep levels, orders, needs, incoming loads) */
     static final int O_SUPPLY = 12;
+    static final int C_PIRATEHIT = 7291; // storm the pirate base
     static final int C_SUPOPEN = 7290, C_SUPKEEP = 7300, C_SUPORDER = 7310, C_SUPRAISE = 7400, C_SUPCANCEL = 7500, C_SUPRUSH = 7600, C_MATSYS = 7700;
     int supSys = -1;
     /** the systems listed on the by-system page, in row order (their rows open that system's supply page) */
@@ -10322,6 +10332,8 @@ final class CivView {
         String a = sysMatLine(s.index), b = sysRichLine(s.index);
         if (a != null) out.add(new String[]{a, "m"});
         if (b != null) out.add(new String[]{b, "r"});
+        String p = Pirates.cardLine(civ, v.galaxy, s.index); // C4: pirates there
+        if (p != null) out.add(new String[]{p, "p"});
         return out;
     }
 
@@ -10462,7 +10474,7 @@ final class CivView {
             n++;
             RectF r = rowCard(50 * dp, 0x14FFFFFF);
             rowText(r, Civ.fmt(l.amount) + " " + Materials.KEY_NAMES[l.key].toLowerCase(Locale.US) + " from " + sysName(l.from), 14 * dp, 20 * dp, 12, 0xFFFFFFFF, true, r.width() - 150 * dp);
-            String late = !l.evDone ? "" : l.ev == Supply.EV_STORM ? " · sheltered from a storm" : l.ev == Supply.EV_ENGINE ? " · salvaged after an engine failure"
+            String late = !l.evDone ? "" : l.ev == Supply.EV_PIRATES ? " · plundered by pirates" : l.ev == Supply.EV_STORM ? " · sheltered from a storm" : l.ev == Supply.EV_ENGINE ? " · salvaged after an engine failure"
                     : l.ev == Supply.EV_LUCKY ? " · found extra cargo" : l.ev == Supply.EV_RAID ? " · hit by pirates" : l.ev == Supply.EV_BELT ? " · struck by a rock" : "";
             rowText(r, Supply.days(l.eta) + (l.rushed ? " · rushed" : "") + late, 14 * dp, 38 * dp, 10.5f, 0x99FFFFFF, false, r.width() - 150 * dp);
             obtn(C_SUPRUSH + i, l.rushed ? "Rushed" : "Rush · " + Civ.fmt(Supply.rushFuel(l)) + " fuel", -1, false, !l.rushed, r.right - 140 * dp, r.top + 8 * dp, r.right - 10 * dp, r.bottom - 8 * dp);
@@ -13067,8 +13079,14 @@ final class CivView {
                 v.btn(Hub.C_HUB_PING, 2, Icons.ORBIT, "Ping", false, bx - 84 * dp, v.galCard.top + 8 * dp, bx, v.galCard.top + 44 * dp);
                 bx -= 92 * dp;
             }
-            if (civ.hasColonyIn(v.gSel.index) || civ.matStock.containsKey(v.gSel.index)) // Phase C: its supply page
+            if (civ.hasColonyIn(v.gSel.index) || civ.matStock.containsKey(v.gSel.index)) { // Phase C: its supply page
                 v.btn(C_SUPOPEN, 2, Icons.PICK, "Supply", false, bx - 100 * dp, v.galCard.top + 8 * dp, bx, v.galCard.top + 44 * dp);
+                bx -= 108 * dp;
+            }
+            if (v.gSel.index == civ.pbase) { // C4: storm the pirate base
+                SimView.Btn ab = v.btn(C_PIRATEHIT, 2, -1, "Storm the base", false, bx - 140 * dp, v.galCard.top + 8 * dp, bx, v.galCard.top + 44 * dp);
+                ab.off = Pirates.assaultBlock(civ) != null;
+            }
         } else {
             float cw = Math.min(w - 2 * f, 560 * dp);
             v.galCard.set((w - cw) / 2, h - f - (galRichLine() != null ? 118 : 96) * dp, (w + cw) / 2, h - f);
@@ -14333,6 +14351,7 @@ final class CivView {
         drawTradersGalaxy(c);
         drawBaseLinks(c);
         drawVesselsGalaxy(c, g);
+        drawPiratesGalaxy(c, g);
         for (Civ.Starship s : civ.transit) {
             Galaxy.StarSys a = g.systems.get(s.from), b = g.systems.get(s.to);
             float t = (float) (1 - s.eta / Math.max(1, s.total));
@@ -14344,6 +14363,60 @@ final class CivView {
     }
 
     /** galaxy map: your ships' routes and the ships flying them (freighters amber, tankers green, miners steel blue, escorts red; convoys side by side) */
+    /** C4: the pirate base (a red diamond with crossed blades) and its raiders (dark red darts) on the lanes */
+    void drawPiratesGalaxy(Canvas c, Galaxy g) {
+        if (civ.pbase < 0 && civ.raiders.isEmpty()) return;
+        float dp = v.dp;
+        Paint p = v.paint;
+        int n = g.systems.size();
+        if (civ.pbase >= 0 && civ.pbase < n) {
+            Galaxy.StarSys b = g.systems.get(civ.pbase);
+            float x = v.sX(b), y = v.sY(b), r = 9 * dp;
+            android.graphics.Path d = new android.graphics.Path();
+            d.moveTo(x, y - r);
+            d.lineTo(x + r, y);
+            d.lineTo(x, y + r);
+            d.lineTo(x - r, y);
+            d.close();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xAA3A0A0A);
+            c.drawPath(d, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.8f * dp);
+            p.setColor(RED);
+            c.drawPath(d, p);
+            c.drawLine(x - r * 0.45f, y - r * 0.45f, x + r * 0.45f, y + r * 0.45f, p);
+            c.drawLine(x + r * 0.45f, y - r * 0.45f, x - r * 0.45f, y + r * 0.45f, p);
+            p.setStyle(Paint.Style.FILL);
+        }
+        for (Pirates.Raider rd : civ.raiders) {
+            if (rd.sys < 0 || rd.sys >= n) continue;
+            Galaxy.StarSys a = g.systems.get(rd.sys);
+            float ax = v.sX(a), ay = v.sY(a), x = ax, y = ay, ang = 0;
+            if (rd.next >= 0 && rd.next < n) {
+                Galaxy.StarSys b = g.systems.get(rd.next);
+                float t = (float) Math.max(0, Math.min(1, 1 - rd.eta / Pirates.JUMP));
+                x = ax + (v.sX(b) - ax) * t;
+                y = ay + (v.sY(b) - ay) * t;
+                ang = (float) Math.atan2(v.sY(b) - ay, v.sX(b) - ax);
+            } else { // lurking: it circles the star
+                ang = (float) ((civ.day * 0.7 + rd.id) % (Math.PI * 2));
+                x += (float) Math.cos(ang) * 12 * dp;
+                y += (float) Math.sin(ang) * 12 * dp;
+                ang += (float) Math.PI / 2;
+            }
+            float r = 5 * dp, cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
+            android.graphics.Path path = new android.graphics.Path();
+            path.moveTo(x + cs * r * 1.5f, y + sn * r * 1.5f);
+            path.lineTo(x - cs * r + sn * r, y - sn * r - cs * r);
+            path.lineTo(x - cs * r * 0.4f, y - sn * r * 0.4f);
+            path.lineTo(x - cs * r - sn * r, y - sn * r + cs * r);
+            path.close();
+            p.setColor(0xFFE0383A);
+            c.drawPath(path, p);
+        }
+    }
+
     void drawVesselsGalaxy(Canvas c, Galaxy g) {
         if (civ.vessels.isEmpty()) return;
         float dp = v.dp;
@@ -14479,7 +14552,7 @@ final class CivView {
         for (int i = 0; i < extra.size(); i++) {
             String l = extra.get(i)[0];
             v.fitText(l, r.width() - 32 * dp, 11 * dp);
-            v.text.setColor(extra.get(i)[1].equals("r") ? AMBER : 0xCCFFFFFF);
+            v.text.setColor(extra.get(i)[1].equals("r") ? AMBER : extra.get(i)[1].equals("p") ? RED : 0xCCFFFFFF);
             c.drawText(l, r.left + 16 * dp, r.bottom - 64 * dp - 22 * dp * (extra.size() - i), v.text);
         }
     }

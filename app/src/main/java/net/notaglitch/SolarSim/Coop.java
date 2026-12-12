@@ -854,6 +854,8 @@ final class Coop {
                 return "keep\t" + f[1];
             case "rlog":
                 return "rlog\t" + f[1];
+            case "raider":
+                return "raider\t" + f[1];
             default:
                 return f[0];
         }
@@ -1175,6 +1177,17 @@ final class Coop {
         dst.supplyLost = src.supplyLost;
         dst.routeLog.clear();
         for (Map.Entry<String, double[]> e : src.routeLog.entrySet()) dst.routeLog.put(e.getKey(), e.getValue().clone());
+        dst.pbase = src.pbase;
+        dst.pbaseHp = src.pbaseHp;
+        dst.pirateClock = src.pirateClock;
+        dst.pirateRebuild = src.pirateRebuild;
+        dst.pirateHoard = src.pirateHoard;
+        dst.assaultWait = src.assaultWait;
+        dst.raiderSeq = src.raiderSeq;
+        dst.piratesSunk = src.piratesSunk;
+        dst.piratesBases = src.piratesBases;
+        dst.raiders.clear();
+        dst.raiders.addAll(src.raiders);
         dst.ops.clear();
         dst.ops.addAll(src.ops);
         dst.mods.clear();

@@ -1358,6 +1358,10 @@ final class Civ {
     double supplied, supplyLost;
     /** C4: per route ("a:b", lower first): {window start day, carried, lost} for the loss cap */
     final HashMap<String, double[]> routeLog = new HashMap<>();
+    /** pirates (Pirates.java): their base (-1: none yet, or stormed), its state, and their raiders out on the lanes */
+    int pbase = -1, raiderSeq, piratesSunk, piratesBases;
+    double pbaseHp, pirateClock, pirateRebuild, pirateHoard, assaultWait;
+    final ArrayList<Pirates.Raider> raiders = new ArrayList<>();
     /** Phase L: dockyards and the ships they send (Logistics) */
     final ArrayList<Logistics.Dock> docks = new ArrayList<>();
     final ArrayList<Logistics.Vessel> vessels = new ArrayList<>();
@@ -3961,6 +3965,7 @@ final class Civ {
         }
         Logistics.save(this, sb);
         Supply.save(this, sb);
+        Pirates.save(this, sb);
         for (Freight f : freight) {
             sb.append("freight\t").append(f.a).append('\t').append(f.b).append('\t').append(f.jumps).append('\n');
         }
@@ -4229,6 +4234,10 @@ final class Civ {
                     case "lseq":
                     case "rlog":
                         Supply.load(c, f);
+                        break;
+                    case "pbase":
+                    case "raider":
+                        Pirates.load(c, f);
                         break;
                     case "freight": {
                         Freight k = new Freight();

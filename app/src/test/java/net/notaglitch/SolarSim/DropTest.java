@@ -254,6 +254,36 @@ public class DropTest {
         for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
         assertNotNull("supply button", find(CivView.C_SUPOPEN));
         shot("c_star_card");
+
+        // C4: a pirate base on the map, a raider lying in wait beside home and one on its way
+        int[] dj = Pirates.jumps(v.galaxy, home);
+        int base = -1;
+        for (int i = 0; i < dj.length && base < 0; i++) if (dj[i] == 3 && v.galaxy.systems.get(i).hz < 0) base = i;
+        assertTrue(base >= 0);
+        civ.pbase = base;
+        civ.pbaseHp = 1;
+        Pirates.Raider lurk = new Pirates.Raider();
+        lurk.id = 1;
+        lurk.sys = nb.index;
+        lurk.state = Pirates.LURK;
+        civ.raiders.add(lurk);
+        Pirates.Raider fly = new Pirates.Raider();
+        fly.id = 2;
+        fly.sys = base;
+        fly.next = v.galaxy.neighbors[base][0];
+        fly.eta = Pirates.JUMP * 0.6;
+        civ.raiders.add(fly);
+        v.gSel = v.galaxy.systems.get(base);
+        for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
+        assertNotNull("storm button", find(CivView.C_PIRATEHIT));
+        assertTrue(civ.fleet < 1 && find(CivView.C_PIRATEHIT).off);
+        shot("c_pirate_base");
+        v.gSel = nb;
+        for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
+        shot("c_pirate_raider");
+        civ.raiders.clear();
+        civ.pbase = -1;
+        for (int i = 0; i < 2; i++) v.draw(new Canvas(b));
         c.onUi(CivView.C_SUPOPEN);
         v.galaxyOpen = false;
         for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
