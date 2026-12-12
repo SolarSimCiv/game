@@ -120,18 +120,18 @@ jobs:
       - name: Run XR tests (androidXr)
         run: ./gradlew :app:testAndroidXrDebugUnitTest --tests net.notaglitch.SolarSim.XrHostTest
 
-      - name: Build Quest and Android XR APKs
+      - name: Build standalone, Quest, and Android XR APKs
         env:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleQuestDebug :app:assembleQuestRelease :app:assembleAndroidXrDebug :app:assembleAndroidXrRelease
+        run: ./gradlew :app:assembleStandaloneDebug :app:assembleQuestDebug :app:assembleAndroidXrDebug assembleAllRelease
 
       - name: Check the APKs
         shell: bash
         run: |
           set -e
-          for apk in app/build/outputs/apk/*/*/*.apk; do
+          for apk in app/build/outputs/apk/quest/*/*.apk app/build/outputs/apk/androidXr/*/*.apk; do
             unzip -l "$apk" | grep -q "lib/arm64-v8a/libsolarsim_xr.so" || { echo "::error::$apk has no libsolarsim_xr.so"; exit 1; }
             unzip -l "$apk" | grep -q "lib/arm64-v8a/libopenxr_loader.so" || { echo "::error::$apk has no OpenXR loader"; exit 1; }
           done
@@ -150,11 +150,13 @@ jobs:
             app/build/reports/tests/
             app/build/test-results/
 
-      - name: Upload XR APKs
+      - name: Upload all Android and XR APKs
         uses: actions/upload-artifact@v4
         with:
           name: xr-android-apks
           path: |
+            app/build/outputs/apk/standalone/debug/*.apk
+            app/build/outputs/apk/standalone/release/*.apk
             app/build/outputs/apk/quest/debug/*.apk
             app/build/outputs/apk/quest/release/*.apk
             app/build/outputs/apk/androidXr/debug/*.apk
@@ -166,5 +168,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          APKS=$(ls app/build/outputs/apk/quest/release/*.apk app/build/outputs/apk/androidXr/release/*.apk)
+          APKS=$(ls app/build/outputs/apk/standalone/release/*.apk app/build/outputs/apk/quest/release/*.apk app/build/outputs/apk/androidXr/release/*.apk)
           gh release upload "${GITHUB_REF_NAME}" $APKS --clobber || gh release create "${GITHUB_REF_NAME}" $APKS --title "${GITHUB_REF_NAME}" --generate-notes
