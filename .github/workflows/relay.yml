@@ -2,10 +2,10 @@ name: Build Relay (Development)
 
 on:
   push:
-    branches: [main]
+    branches: [development]
     tags: ['v*']
   pull_request:
-    branches: [main]
+    branches: [development]
   workflow_dispatch:
 
 jobs:
