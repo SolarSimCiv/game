@@ -330,7 +330,7 @@ final class BodyRenderer {
                         while (true) {
                             int i39 = i38;
                             if (i39 >= 10) {
-                                look.atmo = 16767088;
+                                look.atmo = 0xD4F06A; // a sickly green-yellow haze, not a desert's warm one
                                 break;
 } else {
                                 cloud(look, lon(random), f(random, -1.2f, 1.2f), f(random, 0.2f, 0.4f), f(random, 0.25f, 0.5f), a(16774344, 80));
@@ -493,10 +493,10 @@ final class BodyRenderer {
         if (body.rings) {
             drawRings(canvas, look, f, f2, f3, true);
         }
-        if (look.atmo != 0 && f3 > 4.0f * this.dp) {
+        if (look.atmo != 0 && f3 > 3.0f * this.dp) { // worlds with air carry a coloured halo, even as dots
             float f6 = f3 * (body.ptype == 5 ? 1.4f : 1.28f);
             this.paint.setStyle(Paint.Style.FILL);
-            this.paint.setShader(new RadialGradient(f + (f4 * f3 * 0.12f), f2 + (f5 * f3 * 0.12f), f6, new int[]{0, 0, a(look.atmo, 96), 0}, new float[]{0.0f, (f3 / f6) * 0.94f, (f3 / f6) * 1.02f, 1.0f}, Shader.TileMode.CLAMP));
+            this.paint.setColor(0xFF000000); this.paint.setShader(new RadialGradient(f + (f4 * f3 * 0.12f), f2 + (f5 * f3 * 0.12f), f6, new int[]{0, 0, a(look.atmo, 96), 0}, new float[]{0.0f, (f3 / f6) * 0.94f, (f3 / f6) * 1.02f, 1.0f}, Shader.TileMode.CLAMP));
             canvas.drawCircle(f, f2, f6, this.paint);
             this.paint.setShader(null);
         }
@@ -533,7 +533,7 @@ final class BodyRenderer {
             if (look.caps != 0) iceCaps(canvas, look, f, f2, f3, f7, body.seed);
             if (look.hasWater && f3 > 10.0f * this.dp) { // the sun glinting off the sea
                 float gx = f + f4 * f3 * 0.42f, gy = f2 + f5 * f3 * 0.42f, gr = f3 * 0.38f;
-                this.paint.setShader(new RadialGradient(gx, gy, gr, new int[]{0x3CFFFFFF, 0x14FFFFFF, 0}, new float[]{0, 0.4f, 1}, Shader.TileMode.CLAMP));
+                this.paint.setColor(0xFF000000); this.paint.setShader(new RadialGradient(gx, gy, gr, new int[]{0x3CFFFFFF, 0x14FFFFFF, 0}, new float[]{0, 0.4f, 1}, Shader.TileMode.CLAMP));
                 canvas.drawCircle(gx, gy, gr, this.paint);
                 this.paint.setShader(null);
             }
@@ -543,15 +543,24 @@ final class BodyRenderer {
                 else feature(canvas, f, f2, f3, cl, look.clat[i4], look.csize[i4], look.caspect[i4], look.ccol[i4]);
             }
         } else if (f3 > 3.0f * this.dp) { // small on screen: just the biggest land, so the world still reads as itself
+            if (body.ptype == Body.P_GAS || body.ptype == Body.P_ICEGIANT) { // and a giant keeps its bands
+                for (int i2 = 0; i2 < look.nb; i2++) {
+                    float y0 = f2 + (float) Math.sin(look.bandLat[i2]) * f3, y1 = f2 + (float) Math.sin(Math.min(1.57d, look.bandLat[i2] + look.bandH[i2])) * f3;
+                    this.paint.setColor(look.bandCol[i2]);
+                    canvas.drawRect(f - f3, y0, f + f3, y1, this.paint);
+                }
+            }
             int shown = 0;
-            for (int i3 = 0; i3 < look.n && shown < 8; i3++) {
+            for (int i3 = 0; i3 < look.n && shown < 24; i3++) {
                 if (look.kind[i3] == 0 && look.size[i3] > 0.25f) {
                     feature(canvas, f, f2, f3, look.lon[i3] + f7, look.lat[i3], look.size[i3], look.aspect[i3], look.col[i3]);
                     shown++;
                 }
             }
         }
-        this.paint.setShader(new RadialGradient(f + (f4 * f3 * 0.45f), f2 + (f5 * f3 * 0.45f), 1.55f * f3, new int[]{1442840575, 0, -1728053248, -436207616}, new float[]{0.0f, 0.35f, 0.75f, 1.0f}, Shader.TileMode.CLAMP));
+        // day and night: the paint is made opaque before each gradient, as its alpha scales the gradient (left over from the
+        // last feature drawn, it had faded the night side of hazy and banded worlds to almost nothing)
+        this.paint.setColor(0xFF000000); this.paint.setShader(new RadialGradient(f + (f4 * f3 * 0.45f), f2 + (f5 * f3 * 0.45f), 1.55f * f3, new int[]{1442840575, 0, -1728053248, -436207616}, new float[]{0.0f, 0.35f, 0.75f, 1.0f}, Shader.TileMode.CLAMP));
         canvas.drawCircle(f, f2, f3, this.paint);
         this.paint.setShader(null);
         if (z) {
@@ -586,7 +595,7 @@ final class BodyRenderer {
             float rw = Math.max(1.0f, 0.05f * f3);
             this.paint.setStyle(Paint.Style.STROKE);
             this.paint.setStrokeWidth(rw);
-            this.paint.setShader(new LinearGradient(f + f4 * f3, f2 + f5 * f3, f - f4 * f3 * 0.2f, f2 - f5 * f3 * 0.2f, new int[]{(ra << 24) | rim, ((ra / 3) << 24) | rim, 0}, new float[]{0, 0.45f, 1}, Shader.TileMode.CLAMP));
+            this.paint.setColor(0xFF000000); this.paint.setShader(new LinearGradient(f + f4 * f3, f2 + f5 * f3, f - f4 * f3 * 0.2f, f2 - f5 * f3 * 0.2f, new int[]{(ra << 24) | rim, ((ra / 3) << 24) | rim, 0}, new float[]{0, 0.45f, 1}, Shader.TileMode.CLAMP));
             canvas.drawCircle(f, f2, f3 - rw * 0.5f, this.paint);
             this.paint.setShader(null);
             this.paint.setStyle(Paint.Style.FILL);
@@ -844,7 +853,7 @@ final class BodyRenderer {
         // the coma last, so the head sits cleanly over the roots of its tails
         this.paint.setStyle(Paint.Style.FILL);
         float f10 = (3.0f * f3) + (5.0f * this.dp);
-        this.paint.setShader(new RadialGradient(f, f2, f10, new int[]{-1865422593, 818931967, 0}, new float[]{0.0f, 0.4f, 1.0f}, Shader.TileMode.CLAMP));
+        this.paint.setColor(0xFF000000); this.paint.setShader(new RadialGradient(f, f2, f10, new int[]{-1865422593, 818931967, 0}, new float[]{0.0f, 0.4f, 1.0f}, Shader.TileMode.CLAMP));
         canvas.drawCircle(f, f2, f10, this.paint);
         this.paint.setShader(null);
     }
@@ -880,7 +889,7 @@ final class BodyRenderer {
                     x + ex * l * 0.7f + px * wave2, y + ey * l * 0.7f + py * wave2, tipx, tipy);
             this.paint.setStrokeWidth((0.55f + 0.45f * (1 - Math.abs(side))) * this.dp);
             int al = (int) (80 + 90 * (1 - Math.abs(side)));
-            this.paint.setShader(new LinearGradient(x, y, tipx, tipy, new int[]{a(0xB8DCFF, al), a(0x78AEFF, al / 2), a(0x5A90FF, 0)}, new float[]{0.0f, 0.45f, 1.0f}, Shader.TileMode.CLAMP));
+            this.paint.setColor(0xFF000000); this.paint.setShader(new LinearGradient(x, y, tipx, tipy, new int[]{a(0xB8DCFF, al), a(0x78AEFF, al / 2), a(0x5A90FF, 0)}, new float[]{0.0f, 0.45f, 1.0f}, Shader.TileMode.CLAMP));
             canvas.drawPath(ionPath, this.paint);
         }
         // plasma knots: bright blobs torn off the head that drift out along the tail, swelling and fading as they go
@@ -893,7 +902,7 @@ final class BodyRenderer {
             float kx = x + (ax + px * off) * len * u, ky = y + (ay + py * off) * len * u;
             float kr = (0.9f + 2.2f * u) * this.dp;
             int ka = (int) (210 * (1 - u) * Math.min(1, u * 8));
-            this.paint.setShader(new RadialGradient(kx, ky, kr, new int[]{a(0xD8ECFF, ka), a(0x80B4FF, ka / 3), a(0x80B4FF, 0)}, new float[]{0.0f, 0.5f, 1.0f}, Shader.TileMode.CLAMP));
+            this.paint.setColor(0xFF000000); this.paint.setShader(new RadialGradient(kx, ky, kr, new int[]{a(0xD8ECFF, ka), a(0x80B4FF, ka / 3), a(0x80B4FF, 0)}, new float[]{0.0f, 0.5f, 1.0f}, Shader.TileMode.CLAMP));
             canvas.drawCircle(kx, ky, kr, this.paint);
         }
         this.paint.setShader(null);
@@ -901,7 +910,7 @@ final class BodyRenderer {
         // the core: a hot, nearly white line close to the head
         float cl = len * 0.55f;
         this.paint.setStrokeWidth(Math.max(0.9f * this.dp, 0.35f * r));
-        this.paint.setShader(new LinearGradient(x, y, x + ax * cl, y + ay * cl, new int[]{a(0xE8F4FF, 200), a(0x9CC8FF, 70), a(0x9CC8FF, 0)}, new float[]{0.0f, 0.35f, 1.0f}, Shader.TileMode.CLAMP));
+        this.paint.setColor(0xFF000000); this.paint.setShader(new LinearGradient(x, y, x + ax * cl, y + ay * cl, new int[]{a(0xE8F4FF, 200), a(0x9CC8FF, 70), a(0x9CC8FF, 0)}, new float[]{0.0f, 0.35f, 1.0f}, Shader.TileMode.CLAMP));
         canvas.drawLine(x, y, x + ax * cl, y + ay * cl, this.paint);
         this.paint.setShader(null);
         this.paint.setStrokeCap(Paint.Cap.BUTT);
@@ -940,7 +949,7 @@ final class BodyRenderer {
             for (int i = n; i >= 0; i--) this.path.lineTo(tailR[2 * i], tailR[2 * i + 1]);
             this.path.close();
             int a0 = (int) (alpha * alphas[layer]);
-            this.paint.setShader(new LinearGradient(x, y, tx, ty, new int[]{a(rgb, a0), a(rgb, a0 / 3), a(rgb, 0)}, new float[]{0.0f, 0.45f, 1.0f}, Shader.TileMode.CLAMP));
+            this.paint.setColor(0xFF000000); this.paint.setShader(new LinearGradient(x, y, tx, ty, new int[]{a(rgb, a0), a(rgb, a0 / 3), a(rgb, 0)}, new float[]{0.0f, 0.45f, 1.0f}, Shader.TileMode.CLAMP));
             canvas.drawPath(this.path, this.paint);
         }
         this.paint.setShader(null);

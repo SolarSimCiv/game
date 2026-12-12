@@ -268,24 +268,36 @@ public class Body {
         float fNextFloat2 = random.nextFloat();
         float fNextFloat3 = random.nextFloat();
         switch (i) {
-            case 0:
-                return hsv((fNextFloat * 25.0f) + 20.0f, (fNextFloat2 * 0.2f) + 0.08f, (fNextFloat3 * 0.25f) + 0.5f);
-            case 1:
+            // each type has a few kinds, so two worlds of one type rarely look alike (still three draws, so the
+            // random sequence that builds a system is unchanged)
+            case 0: // grey moon-rock, rust, dark basalt or pale chalk
+                if (fNextFloat < 0.4f) return hsv(25.0f + (fNextFloat2 * 20.0f), 0.04f + (fNextFloat2 * 0.1f), 0.52f + (fNextFloat3 * 0.22f));
+                if (fNextFloat < 0.7f) return hsv(10.0f + (fNextFloat2 * 14.0f), 0.32f + (fNextFloat3 * 0.12f), 0.46f + (fNextFloat3 * 0.14f));
+                if (fNextFloat < 0.88f) return hsv(20.0f + (fNextFloat2 * 25.0f), 0.08f + (fNextFloat2 * 0.1f), 0.3f + (fNextFloat3 * 0.12f));
+                return hsv(38.0f + (fNextFloat2 * 12.0f), 0.12f + (fNextFloat3 * 0.1f), 0.74f + (fNextFloat3 * 0.1f));
+            case 1: // red, orange dunes or pale sand
+                if (fNextFloat < 0.2f) return hsv(6.0f + (fNextFloat2 * 10.0f), 0.55f + (fNextFloat3 * 0.15f), 0.7f + (fNextFloat3 * 0.12f));
+                if (fNextFloat > 0.75f) return hsv(36.0f + (fNextFloat2 * 10.0f), 0.3f + (fNextFloat3 * 0.14f), 0.84f + (fNextFloat3 * 0.1f));
                 return hsv((fNextFloat * 25.0f) + 15.0f, (fNextFloat2 * 0.2f) + 0.45f, (fNextFloat3 * 0.15f) + 0.75f);
             case 2:
                 return hsv((fNextFloat * 25.0f) + 198.0f, (fNextFloat2 * 0.15f) + 0.65f, (fNextFloat3 * 0.2f) + 0.5f);
             case 3:
                 return hsv((fNextFloat * 15.0f) + 205.0f, 0.7f, (fNextFloat3 * 0.15f) + 0.55f);
-            case P_ICE /* 4 */:
-                return hsv((fNextFloat * 25.0f) + 185.0f, (fNextFloat2 * 0.15f) + 0.06f, (fNextFloat3 * 0.1f) + 0.88f);
+            case P_ICE /* 4 */: // blue-white, stained cream-pink by tholins, or old grey-blue ice
+                if (fNextFloat < 0.6f) return hsv((fNextFloat2 * 25.0f) + 185.0f, (fNextFloat2 * 0.15f) + 0.06f, (fNextFloat3 * 0.1f) + 0.88f);
+                if (fNextFloat < 0.85f) return hsv(14.0f + (fNextFloat2 * 22.0f), 0.14f + (fNextFloat3 * 0.12f), 0.84f + (fNextFloat3 * 0.1f));
+                return hsv(195.0f + (fNextFloat2 * 15.0f), 0.18f + (fNextFloat3 * 0.1f), 0.7f + (fNextFloat3 * 0.12f));
             case P_LAVA /* 5 */:
                 return hsv((fNextFloat * 30.0f) + 10.0f, 0.6f, 0.6f);
-            case P_TOXIC /* 6 */:
-                return hsv((fNextFloat * 32.0f) + 38.0f, (fNextFloat2 * 0.2f) + 0.5f, (fNextFloat3 * 0.1f) + 0.8f);
+            case P_TOXIC /* 6 */: // sulfur yellow, acid green or a murky olive smog
+                if (fNextFloat < 0.45f) return hsv(50.0f + (fNextFloat2 * 16.0f), (fNextFloat2 * 0.2f) + 0.5f, (fNextFloat3 * 0.1f) + 0.8f);
+                if (fNextFloat < 0.75f) return hsv(74.0f + (fNextFloat2 * 20.0f), 0.5f + (fNextFloat3 * 0.15f), 0.68f + (fNextFloat3 * 0.12f));
+                return hsv(56.0f + (fNextFloat2 * 12.0f), 0.45f + (fNextFloat3 * 0.15f), 0.5f + (fNextFloat3 * 0.12f));
             case P_GAS /* 7 */:
                 return fNextFloat < 0.7f ? hsv((fNextFloat2 * 28.0f) + 18.0f, (fNextFloat3 * 0.25f) + 0.35f, (fNextFloat * 0.15f) + 0.8f) : hsv(360.0f * fNextFloat2, 0.35f + (fNextFloat3 * 0.2f), 0.82f);
-            case P_ICEGIANT /* 8 */:
-                return hsv((fNextFloat * 55.0f) + 172.0f, (fNextFloat2 * 0.25f) + 0.35f, (fNextFloat3 * 0.15f) + 0.75f);
+            case P_ICEGIANT /* 8 */: // pale cyan, or a deep blue
+                if (fNextFloat < 0.5f) return hsv(172.0f + (fNextFloat2 * 22.0f), (fNextFloat2 * 0.2f) + 0.3f, (fNextFloat3 * 0.12f) + 0.78f);
+                return hsv(208.0f + (fNextFloat2 * 20.0f), 0.5f + (fNextFloat3 * 0.2f), 0.6f + (fNextFloat3 * 0.16f));
             case P_COMET /* 9 */:
             default:
                 return hsv(205.0f, 0.1f, 0.85f);
