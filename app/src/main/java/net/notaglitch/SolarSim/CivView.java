@@ -10193,6 +10193,98 @@ final class CivView {
         KEY_WHERE[Materials.K_HE3] = "Gas and ice giants outside home, by Helium-3 Scoop";
     }
 
+    // ---- B5: telling the player where materials are ----
+    private ArrayList<Object[]> richCache = new ArrayList<>();
+    private long richKey = Long.MIN_VALUE;
+
+    /** rich worlds outside home that you know of (surveyed, the world or its whole system, or settled): {sys, body, rich} */
+    ArrayList<Object[]> knownRich() {
+        long k = civ.surveyed.size() * 1000003L + civ.colonies.size() * 31L + System.identityHashCode(civ) + (v.galaxy == null ? 0 : System.identityHashCode(v.galaxy) * 7L);
+        if (k == richKey) return richCache;
+        richKey = k;
+        ArrayList<Object[]> out = new ArrayList<>();
+        java.util.HashSet<Integer> whole = new java.util.HashSet<>();
+        java.util.HashSet<String> one = new java.util.HashSet<>();
+        for (String sk : civ.surveyed) {
+            if (sk.startsWith("sys:")) {
+                try { whole.add(Integer.parseInt(sk.substring(4))); } catch (NumberFormatException e) { }
+            } else if (!sk.isEmpty() && Character.isDigit(sk.charAt(0)) && sk.indexOf(':') > 0) one.add(sk);
+        }
+        for (Civ.Colony c : civ.colonies) one.add(Civ.key(c.sys, c.body));
+        if (v.galaxy != null) for (Galaxy.StarSys st : v.galaxy.systems) {
+            if (st.index == civ.homeSys) continue;
+            boolean all = whole.contains(st.index);
+            String pre = st.index + ":";
+            boolean any = all;
+            if (!any) for (String o : one) if (o.startsWith(pre)) { any = true; break; }
+            if (!any) continue;
+            for (Galaxy.Planet pl : st.planets) {
+                if (all || one.contains(pre + pl.name)) addRich(out, st.index, pl.name, pl.type);
+                for (Galaxy.Moon mo : pl.moons) if (all || one.contains(pre + mo.name)) addRich(out, st.index, mo.name, mo.type);
+            }
+        }
+        richCache = out;
+        return out;
+    }
+
+    private void addRich(ArrayList<Object[]> out, int sys, String body, int ptype) {
+        if (!Civ.solid(ptype)) return;
+        int r = richOf(sys, body, ptype);
+        if (r != 0) out.add(new Object[]{sys, body, r});
+    }
+
+    /** "titanium", "rare metals" or both, for lists */
+    static String richWhat(int rich) {
+        String l = Materials.richLine(rich);
+        return l == null ? "" : l.substring(5);
+    }
+
+    /** a system's key-material stock and daily change, for the star card (null with nothing in stock) */
+    String sysMatLine(int sys) {
+        double[] m = civ.matStock.get(sys), r = civ.matRate.get(sys);
+        if (m == null) return null;
+        StringBuilder sb = new StringBuilder();
+        for (int k = 0; k < Materials.NKEY; k++) {
+            double rk = r == null ? 0 : r[k];
+            if (m[k] < 0.5 && Math.abs(rk) < 0.05) continue;
+            sb.append(sb.length() == 0 ? "Stock: " : " · ").append(Materials.KEY_NAMES[k]).append(' ').append(Math.round(m[k]));
+            if (Math.abs(rk) >= 0.05) sb.append(String.format(Locale.US, " %+.1f/d", rk));
+        }
+        return sb.length() == 0 ? null : sb.toString();
+    }
+
+    /** the rich worlds you know of in one system (null if none) */
+    String sysRichLine(int sys) {
+        StringBuilder sb = new StringBuilder();
+        for (Object[] w : knownRich()) {
+            if ((Integer) w[0] != sys) continue;
+            sb.append(sb.length() == 0 ? "Rich: " : " · ").append(w[1]).append(" (").append(richWhat((Integer) w[2])).append(')');
+        }
+        return sb.length() == 0 ? null : sb.toString();
+    }
+
+    /** extra lines on a star's card: its stockpile, its rich worlds */
+    ArrayList<String[]> starCardLines(Galaxy.StarSys s) {
+        ArrayList<String[]> out = new ArrayList<>();
+        if (s == null) return out;
+        String a = sysMatLine(s.index), b = sysRichLine(s.index);
+        if (a != null) out.add(new String[]{a, "m"});
+        if (b != null) out.add(new String[]{b, "r"});
+        return out;
+    }
+
+    /** the galaxy card's line on rich worlds you've found (null if none) */
+    String galRichLine() {
+        ArrayList<Object[]> rw = knownRich();
+        if (rw.isEmpty()) return null;
+        StringBuilder sb = new StringBuilder(rw.size() + (rw.size() == 1 ? " rich world found: " : " rich worlds found: "));
+        for (int i = 0; i < rw.size(); i++) {
+            if (i > 0) sb.append(" · ");
+            sb.append(rw.get(i)[1]).append(" (").append(richWhat((Integer) rw.get(i)[2])).append(')');
+        }
+        return sb.toString();
+    }
+
     /** a resource chip that opens a drop-down: its own tap area and a small marker */
     void matChip(Canvas c, int i, float cx, float ry, float cw, float rh) {
         if (matsOfClass(i).length == 0) return; // credits, food, science: the bar tap still opens Economy
@@ -12817,7 +12909,7 @@ final class CivView {
         }
         if (v.gSel != null) {
             float cw = Math.min(w - 2 * f, 420 * dp);
-            v.galCard.set((w - cw) / 2, h - f - 206 * dp, (w + cw) / 2, h - f);
+            v.galCard.set((w - cw) / 2, h - f - (206 + 22 * starCardLines(v.gSel).size()) * dp, (w + cw) / 2, h - f); // B5: room for its stock and rich worlds
             v.btn(0, 4, 0, null, false, v.galCard.left, v.galCard.top, v.galCard.right, v.galCard.bottom);
             v.btn(SimView.U_GAL_CLOSE, 1, 25, null, false, v.galCard.right - 44 * dp, v.galCard.top + 8 * dp, v.galCard.right - 8 * dp, v.galCard.top + 44 * dp);
             boolean here = v.gSel == v.currentSystem;
@@ -12837,7 +12929,7 @@ final class CivView {
             if (hub.coop()) v.btn(Hub.C_HUB_PING, 2, Icons.ORBIT, "Ping", false, bx - 84 * dp, v.galCard.top + 8 * dp, bx, v.galCard.top + 44 * dp);
         } else {
             float cw = Math.min(w - 2 * f, 560 * dp);
-            v.galCard.set((w - cw) / 2, h - f - 96 * dp, (w + cw) / 2, h - f);
+            v.galCard.set((w - cw) / 2, h - f - (galRichLine() != null ? 118 : 96) * dp, (w + cw) / 2, h - f);
             v.btn(0, 4, 0, null, false, v.galCard.left, v.galCard.top, v.galCard.right, v.galCard.bottom);
             v.btn(Hub.C_HUB, 2, Icons.FLAG, hub.label(), hub.unread > 0, v.galCard.right - 12 * dp - 132 * dp, v.galCard.top + 8 * dp, v.galCard.right - 12 * dp, v.galCard.top + 42 * dp);
             if (hub.hazTab()) v.btn(Hub.C_HUB_HAZ_OPEN, 2, Icons.ORBIT, "Hazard stars", false, v.galCard.right - 12 * dp - 132 * dp - 8 * dp - 132 * dp, v.galCard.top + 8 * dp, v.galCard.right - 12 * dp - 140 * dp, v.galCard.top + 42 * dp);
@@ -14178,6 +14270,12 @@ final class CivView {
             v.fitText(s2, r.width() - 32 * dp, 11 * dp);
             v.text.setColor(0x99FFFFFF);
             c.drawText(s2, r.left + 16 * dp, r.top + 70 * dp, v.text);
+            String s3 = galRichLine();
+            if (s3 != null) {
+                v.fitText(s3, r.width() - 32 * dp, 11 * dp);
+                v.text.setColor(AMBER);
+                c.drawText(s3, r.left + 16 * dp, r.top + 92 * dp, v.text);
+            }
             return;
         }
         Galaxy.StarSys s = v.gSel;
@@ -14235,5 +14333,12 @@ final class CivView {
         v.fitText(info, r.width() - 32 * dp, 11.5f * dp);
         v.text.setColor(col);
         c.drawText(info, r.left + 16 * dp, r.bottom - 64 * dp, v.text);
+        ArrayList<String[]> extra = starCardLines(s); // B5: the system's stockpile and the rich worlds you know of there
+        for (int i = 0; i < extra.size(); i++) {
+            String l = extra.get(i)[0];
+            v.fitText(l, r.width() - 32 * dp, 11 * dp);
+            v.text.setColor(extra.get(i)[1].equals("r") ? AMBER : 0xCCFFFFFF);
+            c.drawText(l, r.left + 16 * dp, r.bottom - 64 * dp - 22 * dp * (extra.size() - i), v.text);
+        }
     }
 }

@@ -50,6 +50,38 @@ final class Guide {
             {"rogue", "Captured rogue world", "A planet that wandered between the stars until this one caught it."},
             {"companion", "Companion star", "A second star on a wide orbit, sometimes with planets of its own."}};
 
+    /** B5: materials, entry ids m:tiers, m:<key material>, m:rich; found as your civilization first stocks each */
+    static final String TIERS_DESC = "Materials come in three tiers. Tier 1, iron, silicates and water, is in every home system and builds stations, satellites, labs, starships and bases. "
+            + "Tier 2 adds titanium: a trickle at home and more from veins on other worlds, for gas harvesters, defence platforms and spaceports. "
+            + "Tier 3 needs rare metals or helium-3, which your home system doesn't have: the Ring Habitat, Dyson Collector, Star Base and Ascension Gate mean finding worlds that hold them.";
+    static final String RICH_DESC = "Some rocky worlds outside home are rich in titanium or rare metals; a survey satellite shows it on the world's card, and the galaxy map lists the ones you've found. "
+            + "Mines on a rich world yield several times an ordinary world's, and its deep veins keep a fifth of their first yield after the surface seams run out.";
+    static final int[] KEY_TIER = new int[Materials.NKEY];
+
+    static {
+        KEY_TIER[Materials.K_IRON] = 1;
+        KEY_TIER[Materials.K_SILICATES] = 1;
+        KEY_TIER[Materials.K_WATER] = 1;
+        KEY_TIER[Materials.K_TITANIUM] = 2;
+        KEY_TIER[Materials.K_RARE] = 3;
+        KEY_TIER[Materials.K_HE3] = 3;
+    }
+
+    /** looks over your civilization's stockpile and finds; returns the names of new entries */
+    ArrayList<String> scanMats(Civ civ, CivView cv, String where) {
+        ArrayList<String> fresh = new ArrayList<>();
+        if (civ == null) return fresh;
+        String when = "day " + (int) civ.day;
+        add("m:tiers", where, when, fresh);
+        for (int k = 0; k < Materials.NKEY; k++) if (civ.matTotal(k) >= 0.5) add("m:" + k, where, when, fresh);
+        if (cv != null && !cv.knownRich().isEmpty()) {
+            Object[] w = cv.knownRich().get(0);
+            Galaxy.StarSys st = cv.sysAt((Integer) w[0]);
+            add("m:rich", st != null ? st.name : where, when, fresh);
+        }
+        return fresh;
+    }
+
     /** id -> {first system, first date, systems seen in} */
     final LinkedHashMap<String, String[]> found = new LinkedHashMap<>();
     private final HashSet<String> seenAt = new HashSet<>();
@@ -165,6 +197,7 @@ final class Guide {
             case 'p': return Body.P_NAMES[Integer.parseInt(v)];
             case 't': k = Integer.parseInt(v); return k < Galaxy.TAG_NAMES.length ? Galaxy.TAG_NAMES[k] : "Unique world";
             case 'x': k = Integer.parseInt(v); return k < Galaxy.SPECIAL_NAMES.length ? Galaxy.SPECIAL_NAMES[k] : "Unique system";
+            case 'm': return v.equals("tiers") ? "Material tiers" : v.equals("rich") ? "Rich worlds" : Materials.KEY_NAMES[Integer.parseInt(v)];
             default:
                 for (String[] o : OBJECTS) if (o[0].equals(v)) return o[1];
                 return v;
@@ -179,6 +212,11 @@ final class Guide {
             case 'p': return PLANET_DESC[Integer.parseInt(v)];
             case 't': k = Integer.parseInt(v); return k < Galaxy.TAG_DESC.length ? Galaxy.TAG_DESC[k] : "";
             case 'x': k = Integer.parseInt(v); return k < Galaxy.SPECIAL_DESC.length ? Galaxy.SPECIAL_DESC[k] : "";
+            case 'm':
+                if (v.equals("tiers")) return TIERS_DESC;
+                if (v.equals("rich")) return RICH_DESC;
+                k = Integer.parseInt(v);
+                return "Tier " + KEY_TIER[k] + ". " + CivView.KEY_WHERE[k] + ".";
             default:
                 for (String[] o : OBJECTS) if (o[0].equals(v)) return o[2];
                 return "";

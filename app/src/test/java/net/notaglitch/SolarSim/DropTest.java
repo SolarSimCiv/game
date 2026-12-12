@@ -108,4 +108,89 @@ public class DropTest {
         System.out.printf("DROP iron %.2f a day, stock %.1f%n", iron, civ.matTotal(Materials.K_IRON));
         assertTrue("mining iron shows as a gain", iron > 0);
     }
+
+    /** B5: a star's card shows its stockpile and rich worlds, the galaxy card lists the rich worlds you've found,
+     *  and the guidebook explains material tiers and where each material comes from */
+    @Test
+    public void tellThePlayer() throws Exception {
+        TestDefaults.reset();
+        CivView.flaresOn = false;
+        CivView.tradersOn = false;
+        MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
+        v = (SimView) ((android.view.ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0);
+        int w = 1080, h = 2340;
+        v.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, 1073741824), android.view.View.MeasureSpec.makeMeasureSpec(h, 1073741824));
+        v.layout(0, 0, w, h);
+        b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
+        v.cSeed = 7919 * 2;
+        v.cDirty = true;
+        v.createGalaxy();
+        CivView c = v.civView;
+        Civ civ = v.civ;
+        civ.tutStep = -1;
+        int home = civ.homeSys;
+        civ.matRate.put(home, new double[]{1.2, 0.3, 0, 0, 0.5, 0});
+        for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
+
+        // the home star's card: its stockpile and daily change
+        String ml = c.sysMatLine(home);
+        assertNotNull(ml);
+        assertTrue(ml, ml.startsWith("Stock: ") && ml.contains("Iron ") && ml.contains("+1.2/d") && ml.contains("Water "));
+        assertTrue("nothing rich known yet", c.knownRich().isEmpty());
+        assertNull(c.galRichLine());
+        v.openGalaxy();
+        for (int i = 0; i < 2; i++) v.draw(new Canvas(b));
+        v.gSel = v.galaxy.systems.get(home);
+        for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
+        assertEquals(1, c.starCardLines(v.gSel).size());
+        shot("b5_home_card");
+
+        // survey a system holding a rich world: it shows on the galaxy card and its star's card
+        Galaxy.StarSys rs = null;
+        String rb = null;
+        for (Galaxy.StarSys st : v.galaxy.systems) {
+            if (st.index == home) continue;
+            for (Galaxy.Planet pl : st.planets) {
+                if (Civ.solid(pl.type) && c.richOf(st.index, pl.name, pl.type) != 0) { rs = st; rb = pl.name; break; }
+                for (Galaxy.Moon mo : pl.moons) if (Civ.solid(mo.type) && c.richOf(st.index, mo.name, mo.type) != 0) { rs = st; rb = mo.name; break; }
+                if (rs != null) break;
+            }
+            if (rs != null) break;
+        }
+        assertNotNull("some rich world in the galaxy", rs);
+        civ.surveyed.add(CivView.sysSurveyKey(rs.index));
+        assertTrue(c.knownRich().size() >= 1);
+        String gl = c.galRichLine();
+        assertNotNull(gl);
+        assertTrue(gl, gl.contains(rb));
+        assertTrue(c.sysRichLine(rs.index).contains(rb));
+        v.gSel = null;
+        for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
+        shot("b5_galaxy_card");
+        v.gSel = rs;
+        for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
+        assertTrue(c.starCardLines(rs).size() >= 1);
+        shot("b5_rich_card");
+
+        // the guidebook: material tiers, each stocked material, and rich worlds once one is known
+        v.galaxyOpen = false;
+        v.openGuide();
+        assertTrue(v.guide.has("m:tiers"));
+        assertTrue(v.guide.has("m:" + Materials.K_IRON));
+        assertTrue("no rare metals in stock yet", !v.guide.has("m:" + Materials.K_RARE));
+        assertTrue(v.guide.has("m:rich"));
+        assertTrue(Guide.desc("m:" + Materials.K_RARE).startsWith("Tier 3. "));
+        assertTrue(Guide.desc("m:tiers").contains("Tier 2"));
+        v.draw(new Canvas(b)); // sizes the list
+        v.guideRowsBuild();
+        int at = -1;
+        for (int i = 0; i < v.guideRows.size(); i++) if ("MATERIALS".equals(v.guideRows.get(i)[2])) at = i;
+        assertTrue("a materials section", at >= 0);
+        float y = 0;
+        for (int i = 0; i < at; i++) y += v.guideRowH(v.guideRows.get(i), v.listRect.width()) + 6 * v.dp;
+        v.listScroll = Math.min(v.listMax, y);
+        for (int i = 0; i < 2; i++) v.draw(new Canvas(b));
+        shot("b5_guide");
+    }
 }

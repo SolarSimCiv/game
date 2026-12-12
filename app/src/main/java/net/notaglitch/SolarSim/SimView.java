@@ -9026,6 +9026,7 @@ public class SimView extends View {
     void guideScan() {
         try {
             java.util.ArrayList<String> fresh = this.guide.scan(this);
+            if (civActive() && this.civ != null) fresh.addAll(this.guide.scanMats(this.civ, civView, this.currentSystem != null ? this.currentSystem.name : "home"));
             if (fresh.size() == 1) toast("Guidebook: new entry · " + fresh.get(0));
             else if (fresh.size() > 1) toast("Guidebook: " + fresh.size() + " new entries");
         } catch (RuntimeException e) {
@@ -9045,6 +9046,12 @@ public class SimView extends View {
         for (int k = 0; k < Body.P_NAMES.length; k++) guideEntry("p:" + k, k == 10 ? Icons.BIO : k == 9 ? Icons.COMET : Icons.PLANET);
         guideRows.add(new Object[]{0, 0, "SPACE OBJECTS", g.count("o:") + " of " + Guide.OBJECTS.length + " found", null});
         for (String[] o : Guide.OBJECTS) guideEntry("o:" + o[0], o[0].equals("moon") ? Icons.MOON : o[0].contains("comet") ? Icons.COMET : Icons.ORBIT);
+        if (this.civ != null) { // B5: material tiers and where each comes from
+            guideRows.add(new Object[]{0, 0, "MATERIALS", g.count("m:") + " of " + (Materials.NKEY + 2) + " found", null});
+            guideEntry("m:tiers", Icons.PICK);
+            for (int k = 0; k < Materials.NKEY; k++) guideEntry("m:" + k, Icons.PICK);
+            guideEntry("m:rich", Icons.PICK);
+        }
         int tags = Galaxy.TAG_NAMES.length - 1, sysN = Galaxy.SPECIAL_NAMES.length;
         guideRows.add(new Object[]{0, 0, "UNIQUE WORLDS", g.count("t:") + " of " + tags + " found", null});
         for (int k = 1; k <= tags; k++) if (g.has("t:" + k)) guideEntry("t:" + k, Icons.FLAG);
