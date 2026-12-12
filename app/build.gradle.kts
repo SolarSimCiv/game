@@ -174,12 +174,20 @@ androidComponents {
 
 
 androidComponents {
-    onVariants(selector().withBuildType("combined")) { variant ->
+    onVariants(selector().all()) { variant ->
+        // Match the Combined filename convention for every direct APK build.
+        val suffix = when (variant.buildType) {
+            "standaloneRelease", "combined" -> ""
+            "standaloneDebug" -> "-debug"
+            "playRelease" -> "-gplay"
+            "playDebug" -> "-gplay-debug"
+            else -> return@onVariants
+        }
         variant.outputs.forEach { output ->
             // Same output-naming technique used by AchievementTracker.
             val version = output.versionName.get().substringBefore("-")
             val code = output.versionCode.get()
-            output.outputFileName.set("SolarSimCiv-v$version-$code.apk")
+            output.outputFileName.set("SolarSimCiv-v$version-$code$suffix.apk")
         }
     }
 }
