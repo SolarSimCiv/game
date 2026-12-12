@@ -1,4 +1,4 @@
-name: Build Android (Claude Ver)
+name: Build Android (Development Ver)
 
 on:
   push:
