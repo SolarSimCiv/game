@@ -192,12 +192,30 @@ val collectCombinedApks = tasks.register("collectCombinedApks") {
         val destination = rootProject.file("dist/combined")
         destination.mkdirs()
         var found = 0
+        val ready = mutableListOf<Pair<File, File>>()
         combinedDistributions.forEach { (distribution, suffix) ->
             listOf("Release" to "", "Debug" to "-debug").forEach { (mode, debugSuffix) ->
                 val variant = distribution + mode
-                val outDir = layout.buildDirectory.dir("outputs/apk/$variant").get().asFile
+                // Android Studio/AGP can put the final APK beside app/build.gradle.kts,
+                // e.g. app/questRelease/, rather than app/build/outputs/apk/questRelease/.
+                // Resolve the actual metadata instead of assuming one output layout.
+                val candidates = listOf(
+                    project.file(variant),
+                    layout.buildDirectory.dir("outputs/apk/$variant").get().asFile,
+                    layout.buildDirectory.dir("outputs/apk/$distribution/${mode.lowercase()}").get().asFile
+                )
+                val outDir = candidates.firstOrNull { directory ->
+                    val manifest = directory.resolve("output-metadata.json")
+                    manifest.isFile && runCatching {
+                        val data = groovy.json.JsonSlurper().parse(manifest) as Map<*, *>
+                        val entries = data["elements"] as List<*>
+                        entries.isNotEmpty() && entries.all {
+                            directory.resolve((it as Map<*, *>)["outputFile"].toString()).isFile
+                        }
+                    }.getOrDefault(false)
+                } ?: error("Missing built APK and metadata for $variant. Searched: ${candidates.joinToString()}")
+
                 val metadata = outDir.resolve("output-metadata.json")
-                check(metadata.isFile) { "Missing APK metadata: $metadata" }
                 val parsed = groovy.json.JsonSlurper().parse(metadata) as Map<*, *>
                 val elements = parsed["elements"] as List<*>
                 elements.forEach { element ->
@@ -207,13 +225,23 @@ val collectCombinedApks = tasks.register("collectCombinedApks") {
                     val source = outDir.resolve(info["outputFile"].toString())
                     check(source.isFile) { "Missing built APK: $source" }
                     val target = destination.resolve("SolarSimCiv-v$version-$code$suffix$debugSuffix.apk")
-                    source.copyTo(target, overwrite = true)
-                    logger.lifecycle("[Combined] $variant -> $target (${source.length()} bytes)")
+                    ready.add(source to target)
                     found++
                 }
             }
         }
         check(found == 4) { "Expected 4 APKs, got $found" }
+        check(ready.map { it.second.name }.toSet().size == found) {
+            "Two APKs would receive the same output filename"
+        }
+        // Do not mix old version codes with the current Combined build.
+        destination.listFiles()?.filter {
+            it.isFile && it.name.startsWith("SolarSimCiv-v") && it.name.endsWith(".apk")
+        }?.forEach { check(it.delete()) { "Cannot remove stale APK: $it" } }
+        ready.forEach { (source, target) ->
+            source.copyTo(target, overwrite = true)
+            logger.lifecycle("[Combined] ${source.parentFile.name} -> $target (${source.length()} bytes)")
+        }
         logger.lifecycle("[Combined] Collected $found APKs in $destination")
     }
 }

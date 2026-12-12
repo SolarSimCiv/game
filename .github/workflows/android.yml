@@ -68,9 +68,25 @@ jobs:
           shopt -s nullglob
           count=$(find dist/combined -maxdepth 1 -type f -name 'SolarSimCiv-v*.apk' | wc -l)
           [ "$count" -eq 4 ] || { echo "::error::Expected four Android APKs; found $count"; exit 1; }
-          for suffix in -gplay.apk -gplay-debug.apk -debug.apk; do
-            matches=$(find dist/combined -maxdepth 1 -type f -name "SolarSimCiv-v*$suffix" | wc -l)
-            [ "$matches" -eq 1 ] || { echo "::error::Expected one $suffix APK"; exit 1; }
+          # Classify exact distributions: *-debug.apk also matches *-gplay-debug.apk,
+          # so counting that glob directly incorrectly fails a successful four-APK build.
+          declare -A seen=()
+          for apk in dist/combined/SolarSimCiv-v*.apk; do
+            file=${apk##*/}
+            if ! [[ "$file" =~ ^SolarSimCiv-v[0-9]+\.[0-9]+\.[0-9]+-[0-9]+(-gplay)?(-debug)?\.apk$ ]]; then
+              echo "::error::Unexpected APK name: $file"; exit 1
+            fi
+            case "$file" in
+              *-gplay-debug.apk) variant=gplay-debug ;;
+              *-gplay.apk) variant=gplay ;;
+              *-debug.apk) variant=standalone-debug ;;
+              *) variant=standalone ;;
+            esac
+            [ -z "${seen[$variant]:-}" ] || { echo "::error::Duplicate $variant APK"; exit 1; }
+            seen[$variant]=1
+          done
+          for variant in standalone standalone-debug gplay gplay-debug; do
+            [ "${seen[$variant]:-}" = 1 ] || { echo "::error::Missing $variant APK"; exit 1; }
           done
           for apk in app/build/outputs/apk/standaloneDebug/*.apk app/build/outputs/apk/standaloneRelease/*.apk; do
             if unzip -l "$apk" | grep -q 'com/google/android/gms\|play-services'; then
