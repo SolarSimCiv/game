@@ -591,6 +591,10 @@ public class SimView extends View {
     final RectF panelRect;
     boolean paused;
     final int[] pcol;
+    /** a particle that glows blue instead of the usual hot orange (a Type Ia supernova's sparks) */
+    final boolean[] pcool;
+    /** set while spraying particles that should glow blue (see pcool) */
+    boolean coolSpray;
     final ArrayList<Body> pending;
     Body placeHost;
     double placeOffX;
@@ -788,6 +792,7 @@ public class SimView extends View {
         this.plife = new float[MAX_PARTICLES];
         this.pmax = new float[MAX_PARTICLES];
         this.pcol = new int[MAX_PARTICLES];
+        this.pcool = new boolean[MAX_PARTICLES];
         this.pCount = 0;
         this.pCursor = 0;
         this.effects = new ArrayList<>();
@@ -2076,6 +2081,7 @@ public class SimView extends View {
         this.plife[i2] = 60.0f * f * 1.5f;
         this.pmax[i2] = this.plife[i2];
         this.pcol[i2] = i;
+        this.pcool[i2] = this.coolSpray;
     }
 
     void updateParticles(double d) {
@@ -2177,6 +2183,7 @@ public class SimView extends View {
                         this.plife[i7] = this.plife[i8];
                         this.pmax[i7] = this.pmax[i8];
                         this.pcol[i7] = this.pcol[i8];
+                        this.pcool[i7] = this.pcool[i8];
                     }
                     i7++;
                 }
@@ -3214,7 +3221,7 @@ public class SimView extends View {
                     canvas.drawCircle(fWx, fWy, 0.8f * fMin, this.paint);
                 } else {
                     if (f > 0.55f) {
-                        this.paint.setColor((((int) (((f - 0.55f) / 0.45f) * 70.0f)) << U_GALAXY) | 16756832);
+                        this.paint.setColor((((int) (((f - 0.55f) / 0.45f) * 70.0f)) << U_GALAXY) | (this.pcool[i] ? 0xA8C8FF : 16756832)); // a hot glow: orange, or blue for a cool spark
                         canvas.drawCircle(fWx, fWy, 3.0f * fMin, this.paint);
                     }
                     this.paint.setColor(i2 | (((int) (235.0f * Math.min(1.0f, 1.5f * f))) << U_GALAXY));
@@ -5500,7 +5507,7 @@ public class SimView extends View {
     static final int REM_CC = 0, REM_IA = 1, REM_MERGE = 2, REM_KILO = 3;
     static final int[][] REM_PAL = {
             {0xFFFF4060, 0xFF40C0B0, 0xFFFFA040, 0xFF6080FF, 0xFFC060FF}, // core collapse: hydrogen red, oxygen teal, sulphur, iron blue
-            {0xFF7FB0FF, 0xFFB0D0FF, 0xFFFFE0A0, 0xFF80A0FF},             // Type Ia: hot blue-white shell
+            {0xFF7FB0FF, 0xFFB0D0FF, 0xFFD8E6FF, 0xFF80A0FF},             // Type Ia: hot blue-white shell
             {0xFFFF5A3A, 0xFFFF9A4A, 0xFFFFC27A, 0xFFE0607A},             // luminous red nova: cool red dusty outflow
             {0xFFFFD27A, 0xFFB57BFF, 0xFFFF9A5A, 0xFF8A7BFF}};            // kilonova: gold and violet
 
@@ -5751,14 +5758,16 @@ public class SimView extends View {
     }
 
     void supernovaBlast(Body body, double d, double d2, boolean z) {
-        int[] sparks = z ? new int[]{-1, 0xFF9FC9FF, 0xFFB0D0FF, 0xFFFFE8C0, 0xFF80A0FF} // a Type Ia: blue-white
+        int[] sparks = z ? new int[]{-1, 0xFF9FC9FF, 0xFFB0D0FF, 0xFFE4EEFF, 0xFF80A0FF} // a Type Ia: blue-white, no warm tones
                 : new int[]{-1, -6305537, -28592, -49056, -4161281};
         int i2 = 0;
+        this.coolSpray = z; // a Type Ia's sparks glow blue, not orange
         while (i2 < 5) {
             int i = sparks[i2];
             spray(body.x, body.y, body.vx, body.vy, Math.cos(((double) i2) * 1.26d), Math.sin(((double) i2) * 1.26d), 4.0d, 22.0d, 36, i, 4.5d);
             i2++;
         }
+        this.coolSpray = false;
         addShock(body.x, body.y, d, d2, z ? -6305537 : -20368, true);
         if (civActive()) lastShock().seconds = 16f; // the galaxy game: a blast that takes its time crossing the system
         addRemnant(body.x, body.y, d * 0.35d, z);
