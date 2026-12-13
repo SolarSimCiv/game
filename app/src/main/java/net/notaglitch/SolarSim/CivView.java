@@ -4127,6 +4127,8 @@ final class CivView {
         String home = sysAt(r.homeSys) != null ? sysAt(r.homeSys).name : "?";
         text("A " + SPECIES_WORD[r.species] + " civilization of " + Civ.fmtPop(civ.rivalPop(r.id)) + " on " + civ.rivalWorlds(r.id) + (civ.rivalWorlds(r.id) == 1 ? " world" : " worlds")
                 + " · home: " + r.homeBody + " (" + home + ") · " + Civ.ERA_NAMES[Math.max(0, Math.min(Civ.ERA_NAMES.length - 1, (int) Math.floor(r.tech) - 1))], 11.5f, 0xCCFFFFFF, false);
+        String sup = RivalSupply.status(civ, r); // C7: their ships, worlds cut off, their fortress
+        if (!sup.isEmpty()) text(sup, 11f, 0xAAFFFFFF, false);
         // attitude bar, -100 .. 100
         RectF bar = rowCard(40 * dp, 0x10FFFFFF);
         rowText(bar, String.format(Locale.US, "Attitude: %s (%+.0f)", Civ.moodName(r.mood), r.mood), 14 * dp, 17 * dp, 11.5f, 0xFFFFFFFF, true, bar.width() * 0.5f);
@@ -14911,6 +14913,7 @@ final class CivView {
         drawBaseLinks(c);
         drawVesselsGalaxy(c, g);
         drawPiratesGalaxy(c, g);
+        drawRivalShipsGalaxy(c, g);
         drawSitesGalaxy(c, g);
         for (Civ.Starship s : civ.transit) {
             Galaxy.StarSys a = g.systems.get(s.from), b = g.systems.get(s.to);
@@ -15093,6 +15096,51 @@ final class CivView {
 
     /** galaxy map: your ships' routes and the ships flying them (freighters amber, tankers green, miners steel blue, escorts red; convoys side by side) */
     /** C4: the pirate base (a red diamond with crossed blades) and its raiders (dark red darts) on the lanes */
+    /** C7: the ships of the peoples you've met, on the lanes in their colours (settlers bigger, construction runs
+     *  square), and the star fortress going up at their capital as a ring that fills */
+    void drawRivalShipsGalaxy(Canvas c, Galaxy g) {
+        float dp = v.dp;
+        Paint p = v.paint;
+        int n = g.systems.size();
+        for (RivalSupply.Ship s : civ.rships) {
+            Civ.Rival r = civ.rival(s.rival);
+            if (r == null || !r.met || s.sys < 0 || s.sys >= n) continue;
+            Galaxy.StarSys a = g.systems.get(s.sys);
+            float x = v.sX(a), y = v.sY(a), ang = 0;
+            if (s.next >= 0 && s.next < n) {
+                Galaxy.StarSys b = g.systems.get(s.next);
+                float t = (float) Math.max(0, Math.min(1, 1 - s.eta / RivalSupply.JUMP));
+                x += (v.sX(b) - x) * t;
+                y += (v.sY(b) - y) * t;
+                ang = (float) Math.atan2(v.sY(b) - v.sY(a), v.sX(b) - v.sX(a));
+            }
+            float rr = (s.kind == RivalSupply.SETTLE ? 4.5f : 3.2f) * dp, cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xCC000000 | (r.color & 0xFFFFFF));
+            if (s.kind == RivalSupply.BUILD) c.drawRect(x - rr * 0.8f, y - rr * 0.8f, x + rr * 0.8f, y + rr * 0.8f, p);
+            else {
+                android.graphics.Path path = new android.graphics.Path();
+                path.moveTo(x + cs * rr * 1.4f, y + sn * rr * 1.4f);
+                path.lineTo(x - cs * rr + sn * rr * 0.8f, y - sn * rr - cs * rr * 0.8f);
+                path.lineTo(x - cs * rr - sn * rr * 0.8f, y - sn * rr + cs * rr * 0.8f);
+                path.close();
+                c.drawPath(path, p);
+            }
+        }
+        for (Civ.Rival r : civ.rivals) {
+            if (r.gone || !r.met || r.homeSys < 0 || r.homeSys >= n || !(r.megaDone || RivalSupply.building(civ, r))) continue;
+            Galaxy.StarSys h = g.systems.get(r.homeSys);
+            float x = v.sX(h), y = v.sY(h), rr = 15 * dp;
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(2 * dp);
+            p.setColor(0x33000000 | (r.color & 0xFFFFFF));
+            c.drawCircle(x, y, rr, p);
+            p.setColor(0xDD000000 | (r.color & 0xFFFFFF));
+            c.drawArc(x - rr, y - rr, x + rr, y + rr, -90, 360 * (float) Math.min(1, r.mega), false, p);
+            p.setStyle(Paint.Style.FILL);
+        }
+    }
+
     void drawPiratesGalaxy(Canvas c, Galaxy g) {
         float dp = v.dp;
         Paint p = v.paint;

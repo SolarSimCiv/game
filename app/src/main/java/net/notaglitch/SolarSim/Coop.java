@@ -886,6 +886,12 @@ final class Coop {
                 return "rlog\t" + f[1];
             case "raider":
                 return "raider\t" + f[1];
+            case "rship": // C7: rival ships on the lanes
+                return "rship\t" + f[1];
+            case "rshipseq":
+                return "rshipseq";
+            case "rmega":
+                return "rmega\t" + f[1];
             default:
                 return f[0];
         }
@@ -1224,6 +1230,9 @@ final class Coop {
         dst.outposts.addAll(src.outposts);
         dst.sites.clear();
         dst.sites.addAll(src.sites);
+        dst.rships.clear();
+        dst.rships.addAll(src.rships);
+        dst.rshipSeq = Math.max(dst.rshipSeq, src.rshipSeq);
         dst.siteSeq = Math.max(dst.siteSeq, src.siteSeq);
         dst.ops.clear();
         dst.ops.addAll(src.ops);

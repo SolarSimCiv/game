@@ -12,6 +12,7 @@ final class TestDefaults {
     static void reset() {
         Civ.recipesOn = true;
         Sites.on = true;
+        RivalSupply.on = true;
         CivView.flaresOn = true;
         CivView.starEventsOn = true;
         CivView.visitorsOn = true;

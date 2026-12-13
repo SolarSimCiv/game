@@ -35,7 +35,7 @@ final class Rivals {
 
     /** how many jumps from their worlds a rival reaches */
     static int reach(Civ.Rival r) {
-        return 1 + (int) Math.floor(r.tech);
+        return 1 + (int) Math.floor(r.tech) + (r.megaDone ? 1 : 0); // C7: a star fortress reaches further
     }
 
     /** most worlds a rival holds at its level */
@@ -249,7 +249,7 @@ final class Rivals {
                     continue;
                 }
                 c.cap = capOf(civ, r, c.sys, c.body, c.ptype, c.mass, c.moon, z);
-                c.pop += GROW * c.pop * (1 - c.pop / c.cap) * dt;
+                c.pop += GROW * c.pop * (1 - c.pop / c.cap) * dt * RivalSupply.growMul(c); // C7: no growth without supply
                 if (c.pop > c.cap) c.pop -= (c.pop - c.cap) * Math.min(1, 0.05 * dt);
                 c.pop = Math.max(1, c.pop);
                 pop += c.pop;
@@ -257,6 +257,7 @@ final class Rivals {
             }
             if (pop <= 0) {
                 r.gone = true;
+                civ.rships.removeIf(s -> s.rival == r.id); // C7: their ships go with them
                 if (r.met) civ.events.add("The " + r.full() + " is gone: none of its worlds survive");
                 continue;
             }
@@ -268,6 +269,8 @@ final class Rivals {
                 r.expandIn = 45 + 65 * rnd.nextDouble();
                 if (pop > 0.6 * cap && civ.rivalWorlds(r.id) < maxWorlds(r)) expand(civ, g, r, z, rnd);
             }
+            RivalSupply.day(civ, g, r, dt, new Random(g.seed * 4241 + r.id * 397L + (long) ((civ.day + offset) * 8)), z); // C7
+            if (civ.rivalWorlds(r.id) == 0) continue;
             Diplomacy.daily(civ, g, r, z, dt, new Random(g.seed * 977 + r.id * 131L + (long) ((civ.day + offset) * 8)));
             War.day(civ, g, r, dt, new Random(g.seed * 1931 + r.id * 211L + (long) ((civ.day + offset) * 8)));
             if (!r.met) {
@@ -314,7 +317,7 @@ final class Rivals {
                     int type = m < 0 ? p.type : p.moons.get(m).type;
                     double mass = m < 0 ? p.m : p.moons.get(m).m;
                     int tag = m < 0 ? p.tag : p.moons.get(m).tag;
-                    if (!suits(r.species, type, r.tech) || reserved(tag) || civ.rivalAt(s, name) != null) continue;
+                    if (!suits(r.species, type, r.tech) || reserved(tag) || civ.rivalAt(s, name) != null || RivalSupply.targeted(civ, s, name)) continue;
                     Civ.Colony yc = civ.colony(s, name);
                     if (yc != null && !(r.cohab && yc.settled)) continue; // your mines and outposts aren't for settling
                     double cap = capOf(civ, r, s, name, type, mass, m >= 0, z);
@@ -335,12 +338,24 @@ final class Rivals {
             }
         }
         if (pick == null) return;
-        pick.pop = SETTLERS;
-        civ.rcols.add(pick);
-        if (r.met) { // news only when it happens close to you
-            ArrayList<Integer> mine = new ArrayList<>(yours);
-            int[] dy = bfs(g, mine, civ.sensorRange() + 1);
-            if (dy[pick.sys] >= 0) civ.events.add("The " + r.name + " settled " + pick.body + " in the " + g.systems.get(pick.sys).name + " system, " + dy[pick.sys] + (dy[pick.sys] == 1 ? " jump" : " jumps") + " from your worlds");
+        // C7: a world in a system they don't hold yet is founded by a settler ship that has to get there
+        if (RivalSupply.on && !own.contains(pick.sys)) {
+            RivalSupply.settle(civ, g, r, pick);
+            return;
         }
+        pick.pop = SETTLERS;
+        pick.runIn = RivalSupply.SUPPLY_EVERY;
+        civ.rcols.add(pick);
+        settledNews(civ, g, r, pick);
+    }
+
+    /** news of a new rival world, only when it happens close to you */
+    static void settledNews(Civ civ, Galaxy g, Civ.Rival r, Civ.RCol pick) {
+        if (!r.met) return;
+        ArrayList<Integer> mine = new ArrayList<>();
+        for (Civ.Colony c : civ.colonies) mine.add(c.sys);
+        int[] dy = bfs(g, mine, civ.sensorRange() + 1);
+        if (pick.sys >= 0 && pick.sys < dy.length && dy[pick.sys] >= 0)
+            civ.events.add("The " + r.name + " settled " + pick.body + " in the " + g.systems.get(pick.sys).name + " system, " + dy[pick.sys] + (dy[pick.sys] == 1 ? " jump" : " jumps") + " from your worlds");
     }
 }

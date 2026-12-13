@@ -129,7 +129,7 @@ final class War {
     }
 
     static double theirWorldDef(Civ.Rival r, Civ.RCol c) {
-        return (1 + c.pop / 600) * theirMul(r);
+        return (1 + c.pop / 600) * theirMul(r) * (r.megaDone && c != null && c.sys == r.homeSys ? 1.5 : 1); // C7: their star fortress
     }
 
     // ---------------------------------------------------------------- your fleet

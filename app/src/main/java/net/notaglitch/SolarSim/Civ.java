@@ -56,7 +56,7 @@ final class Civ {
     }
 
     // ---- save format: bump whenever saves change shape (old saves are refused, not converted) ----
-    static final String SAVE_TAG = "civ19";
+    static final String SAVE_TAG = "civ20";
 
     // ---- species: decides which zones of a world your people can live in ----
     static final int SP_AQUATIC = 0, SP_TERRESTRIAL = 1, SP_ROBOTIC = 2, NSPECIES = 3;
@@ -1205,6 +1205,9 @@ final class Civ {
         double embargo, aidIn;
         /** warships they lend you while they back your war */
         double lent;
+        /** C7: their star fortress at the capital, built from construction runs (0..1), and whether it's done */
+        double mega;
+        boolean megaDone;
 
         String full() {
             return name + " " + polity;
@@ -1223,6 +1226,9 @@ final class Civ {
         double cap;
         /** the world's zones (null = use the type's typical shares) */
         transient double[] zones;
+        /** C7: days since a supply run last reached it (0 in the capital system), days to the next one, and to the next
+         *  construction run it sends home while the fortress is built */
+        double unsup, runIn, buildIn;
     }
 
     final ArrayList<Rival> rivals = new ArrayList<>();
@@ -1365,6 +1371,9 @@ final class Civ {
     final ArrayList<Colony> outposts = new ArrayList<>();
     /** C6: construction sites for the big builds (Sites.java) */
     final ArrayList<Sites.Site> sites = new ArrayList<>();
+    /** C7: rival ships on the hyperlanes (supply runs, settlers, construction runs) */
+    final ArrayList<RivalSupply.Ship> rships = new ArrayList<>();
+    int rshipSeq;
     int siteSeq;
     /** pirates (Pirates.java): their base (-1: none yet, or stormed), its state, and their raiders out on the lanes */
     int pbase = -1, raiderSeq, piratesSunk, piratesBases;
@@ -4057,8 +4066,10 @@ final class Civ {
         }
         for (RCol c : rcols) {
             sb.append("rcol\t").append(c.rival).append('\t').append(c.sys).append('\t').append(esc(c.body)).append('\t').append(c.ptype)
-                    .append('\t').append(c.moon ? 1 : 0).append('\t').append(c.mass).append('\t').append(c.pop).append('\t').append(c.cap).append('\n');
+                    .append('\t').append(c.moon ? 1 : 0).append('\t').append(c.mass).append('\t').append(c.pop).append('\t').append(c.cap)
+                    .append('\t').append(c.unsup).append('\t').append(c.runIn).append('\t').append(c.buildIn).append('\n');
         }
+        RivalSupply.save(this, sb);
         for (Rival r : rivals) if (r.grievBlock > 0 || r.blockNews || r.passage || r.passUntil > 0 || r.soldPass > 0 || r.blockDays > 0)
             sb.append(String.format(java.util.Locale.US, "rblock\t%d\t%.3f\t%d\t%d\t%.3f\t%.3f\t%.3f\n", r.id, r.grievBlock, r.blockNews ? 1 : 0, r.passage ? 1 : 0, r.passUntil, r.soldPass, r.blockDays));
         for (java.util.Map.Entry<Integer, double[]> e : matStock.entrySet()) {
@@ -4283,6 +4294,11 @@ final class Civ {
                     case "siteseq":
                         Sites.load(c, f);
                         break;
+                    case "rship":
+                    case "rshipseq":
+                    case "rmega":
+                        RivalSupply.load(c, f);
+                        break;
                     case "freight": {
                         Freight k = new Freight();
                         k.a = Integer.parseInt(f[1]);
@@ -4494,6 +4510,11 @@ final class Civ {
                         rc.mass = Double.parseDouble(f[6]);
                         rc.pop = Double.parseDouble(f[7]);
                         rc.cap = Double.parseDouble(f[8]);
+                        if (f.length > 11) {
+                            rc.unsup = Double.parseDouble(f[9]);
+                            rc.runIn = Double.parseDouble(f[10]);
+                            rc.buildIn = Double.parseDouble(f[11]);
+                        }
                         c.rcols.add(rc);
                         break;
                     }
