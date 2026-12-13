@@ -159,4 +159,39 @@ public class DesignTest {
         s.hull = -1; s.weapon = -1;
         assertEquals(RivalSupply.guard(r, s), plain * Hull.TOUGH[p[0]] * Weapon.FIGHT[p[1]], 1e-9);
     }
+
+    @Test
+    public void rivalShipsFlyOnDrivesForTheirAge() {
+        Civ.Rival r = new Civ.Rival();
+        r.id = 1;
+        RivalSupply.Ship s = new RivalSupply.Ship();
+        int last = -1;
+        double prev = Double.MAX_VALUE;
+        for (double t = 1; t <= 4; t += 1) {
+            r.tech = t;
+            s.drive = RivalSupply.driveFor(r);
+            double h = RivalSupply.hop(r, s);
+            System.out.println("PLAY: rival age " + t + " " + Drive.NAME[s.drive] + " " + h + " days a jump");
+            assertTrue("a better drive each age", s.drive != last);
+            assertTrue("and a faster jump", h < prev);
+            last = s.drive;
+            prev = h;
+        }
+        r.tech = 1;
+        s.drive = RivalSupply.driveFor(r);
+        assertEquals("chemical: the old 8 days", RivalSupply.JUMP, RivalSupply.hop(r, s), 1e-9);
+        s.drive = -1; // an old save's ship: from the rival's age
+        r.tech = 3;
+        assertEquals(Drive.FUSION, RivalSupply.driveOf(r, s));
+        // saved on the rship line
+        Civ c = Civ.found(HOME, "Sol", "Home", Body.P_BIO, Civ.SP_TERRESTRIAL);
+        RivalSupply.Ship k = new RivalSupply.Ship();
+        k.id = 5; k.rival = 1; k.drive = Drive.NTR; k.hull = Hull.TITANIUM; k.weapon = Weapon.RAIL;
+        c.rships.add(k);
+        Civ back = Civ.load(c.save());
+        RivalSupply.Ship b = back.rships.get(0);
+        assertEquals(Drive.NTR, b.drive);
+        assertEquals(Hull.TITANIUM, b.hull);
+        assertEquals(Weapon.RAIL, b.weapon);
+    }
 }

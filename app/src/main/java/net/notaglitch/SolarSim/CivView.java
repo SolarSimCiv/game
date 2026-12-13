@@ -15365,7 +15365,7 @@ final class CivView {
             float x = v.sX(a), y = v.sY(a), ang = 0;
             if (s.next >= 0 && s.next < n) {
                 Galaxy.StarSys b = g.systems.get(s.next);
-                float t = (float) Math.max(0, Math.min(1, 1 - s.eta / RivalSupply.JUMP));
+                float t = (float) Math.max(0, Math.min(1, 1 - s.eta / RivalSupply.hop(r, s)));
                 x += (v.sX(b) - x) * t;
                 y += (v.sY(b) - y) * t;
                 ang = (float) Math.atan2(v.sY(b) - v.sY(a), v.sX(b) - v.sX(a));

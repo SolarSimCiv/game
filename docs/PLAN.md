@@ -623,7 +623,9 @@ Not done yet: the design screen (the Phase U picker sheet: Phase U step 2), and 
 - A supply load carries 40 in an iron frame, and the hull chosen for new ships scales it (titanium 56, composite 64, rare-metal 52); a full load's weight is scaled by that hull's mass, so a better hull also burns less fuel per unit.
 - Not saved (all derived), so no format change. DriveTest.
 
-Not done yet in Phase D: per-design drives for launchers, starships and warships; hulls and weapons for warships and starships; rivals choosing drives.
+**Rivals choose drives.** Each rival ship flies on the drive for its rival's age: chemical (8 days a jump, as before), nuclear thermal from age 2 (5.6), fusion from age 3 (3.0), antimatter from age 4 (1.8). That's the same ratio as your own trips on those drives. Rivals don't burn fuel for it (their economy is abstract). Saved on the rship line; ships from older saves take theirs from the rival's age. The galaxy map moves them at their own speed. DesignTest.
+
+Not done yet in Phase D: per-design drives for launchers, starships and warships; hulls and weapons for warships and starships.
 
 **Ship loadouts (planned, not built).** Each Logistics ship is built from three slots instead of a fixed kind:
 
