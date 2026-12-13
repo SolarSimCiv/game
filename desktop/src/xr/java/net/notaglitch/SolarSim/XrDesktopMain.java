@@ -158,6 +158,7 @@ public final class XrDesktopMain implements SimView.Host, XrInputBridge.Host {
         dm.heightPixels = HUD_H;
         Context ctx = new Context(dm);
         prefs = ctx.getSharedPreferences("desktop", 0);
+        SimView.discordJoin = true;
         sim = new SimView(ctx);
         sim.setHost(this);
         hud = new XrHudSurface(sim, HUD_W, HUD_H);

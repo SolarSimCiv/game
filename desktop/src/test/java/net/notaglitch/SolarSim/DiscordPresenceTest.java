@@ -31,6 +31,7 @@ public class DiscordPresenceTest {
         dm.widthPixels = 1280;
         dm.heightPixels = 720;
         dm.density = 1.0f;
+        SimView.discordJoin = true;
         SimView v = new SimView(new Context(dm));
         v.desktopSetSize(1280, 720);
         return v;
