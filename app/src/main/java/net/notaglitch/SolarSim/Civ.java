@@ -2925,12 +2925,38 @@ final class Civ {
     /** a spaceport for a system no line reaches yet: lines need a spaceport, so what that system lacks of the
      *  port's parts comes out of your home stockpile and flies out with the pod */
     boolean portFromHome(int sys, int payload) {
-        return payload == P_PORT && recipesOn && sys != homeSys && !Supply.hub(this, sys);
+        return (payload == P_PORT || payload == P_SETTLE) && recipesOn && sys != homeSys && !Supply.hub(this, sys);
+    }
+
+    /** the colonizing package: settlers dropped in a system with no spaceport yet come with one, so lines can reach
+     *  the new colony from the day it lands */
+    boolean colonyPackage(int sys, int payload) {
+        return payload == P_SETTLE && sys != homeSys && !Supply.hub(this, sys);
+    }
+
+    /** credits and the like for a drop: a colonizing package adds the spaceport's */
+    double[] dropCost(int sys, int payload) {
+        double[] c = payloadCost(payload);
+        if (colonyPackage(sys, payload)) {
+            double[] p = payloadCost(P_PORT);
+            for (int i = 0; i < c.length; i++) c[i] += p[i];
+        }
+        return c;
+    }
+
+    /** key materials for a drop: a colonizing package adds the spaceport's parts */
+    double[] dropMats(int sys, int payload) {
+        double[] m = payloadMats(payload);
+        if (colonyPackage(sys, payload)) {
+            double[] p = payloadMats(P_PORT);
+            for (int i = 0; i < m.length; i++) m[i] += p[i];
+        }
+        return m;
     }
 
     /** the parts a drop takes from {@code sys} and from home: {local, home} */
     double[][] dropSplit(int sys, int payload) {
-        double[] need = payloadMats(payload);
+        double[] need = dropMats(sys, payload);
         if (!portFromHome(sys, payload)) return new double[][]{need, new double[need.length]};
         double[] have = matsFor(sys), local = new double[need.length], home = new double[need.length];
         for (int i = 0; i < need.length; i++) {
@@ -2953,11 +2979,11 @@ final class Civ {
 
     /** why a drop can't be paid for, or null */
     String needDrop(int sys, int payload) {
-        if (!portFromHome(sys, payload)) return needMats(sys, payloadMats(payload));
-        if (Strand.stranded(this, sys)) return missingMats(sys, payloadMats(payload));
+        if (!portFromHome(sys, payload)) return needMats(sys, dropMats(sys, payload));
+        if (Strand.stranded(this, sys)) return missingMats(sys, dropMats(sys, payload));
         double[] home = dropSplit(sys, payload)[1];
         String m = missingMats(homeSys, home);
-        return m == null ? null : m.replace("in this system", "at home") + " · a first spaceport takes what this system lacks from your home stockpile";
+        return m == null ? null : m.replace("in this system", "at home") + " · " + (payload == P_SETTLE ? "a colonizing package" : "a first spaceport") + " takes what this system lacks from your home stockpile";
     }
 
     static String matsText(double[] need) {

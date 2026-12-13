@@ -160,6 +160,7 @@ final class CivView {
     static final class Pod {
         Body from, to;
         int payload, sys = -1;
+        boolean withPort; // a colonizing package: settlers and a spaceport
         String sysName;
         Civ owner; // the game it was dropped in (a pod never lands in another save)
         boolean visualOnly;
@@ -7579,11 +7580,12 @@ final class CivView {
             v.toast(block);
             return;
         }
-        double[] cost = civ.payloadCost(payload);
+        double[] cost = civ.dropCost(v.currentSystem.index, payload);
         if (!civ.afford(cost)) {
             v.toast(civ.missing(cost, 0));
             return;
         }
+        boolean withPort = civ.colonyPackage(v.currentSystem.index, payload);
         if (!civ.affordDrop(v.currentSystem.index, payload)) {
             v.toast(civ.needDrop(v.currentSystem.index, payload));
             return;
@@ -7594,6 +7596,7 @@ final class CivView {
         p.from = craft;
         p.to = target;
         p.payload = payload;
+        p.withPort = withPort;
         p.sys = v.currentSystem.index;
         p.owner = civ;
         p.sysName = v.currentSystem.name;
@@ -7602,7 +7605,7 @@ final class CivView {
         pods.add(p);
         Sfx.play(Sfx.DROP);
         overlay = O_NONE;
-        v.toast(Civ.PAYLOAD_NAMES[payload] + " dropping to " + target.name);
+        v.toast(Civ.PAYLOAD_NAMES[payload] + (withPort ? " and spaceport" : "") + " dropping to " + target.name);
         if (v.coop != null) v.coop.podDropped(p.sys, craft, target, payload);
     }
 
@@ -7642,7 +7645,8 @@ final class CivView {
                 c.settled = true;
                 c.pop = Math.max(c.pop, civ.settlers());
                 if (t.ptype == 10 && c.farm == 0) c.farm = 1;
-                v.toast("Settlers landed on " + t.name + "!");
+                if (p.withPort) c.port = true; // the colonizing package
+                v.toast("Settlers landed on " + t.name + "!" + (p.withPort ? " Their spaceport is open: supply lines can reach " + (p.sysName != null ? p.sysName : "the system") : ""));
                 break;
             case Civ.P_SCOPE: {
                 c.scope = true;
@@ -13590,7 +13594,8 @@ final class CivView {
         }
         text("Payloads are paid from your stockpile and land in a few moments.", 11, 0x99FFFFFF, false);
         for (int pl = 0; pl < Civ.NPAYLOAD; pl++) {
-            text(Civ.PAYLOAD_NAMES[pl] + ": " + Civ.fullCostText(civ.payloadCost(pl), 0, civ.payloadMats(pl)) + (pl == Civ.P_SCOPE ? " · moons only, no mining there. Bases on the moons of two planets form an array that sees across the galaxy" : ""), 11, 0xBBFFFFFF, false);
+            int dsys = v.currentSystem.index;
+            text(Civ.PAYLOAD_NAMES[pl] + (civ.colonyPackage(dsys, pl) ? " (with a spaceport)" : "") + ": " + Civ.fullCostText(civ.dropCost(dsys, pl), 0, civ.dropMats(dsys, pl)) + (civ.colonyPackage(dsys, pl) ? " · a colonizing package: the first colony in a system brings its spaceport" : "") + (pl == Civ.P_SCOPE ? " · moons only, no mining there. Bases on the moons of two planets form an array that sees across the galaxy" : ""), 11, 0xBBFFFFFF, false);
         }
         int cur = v.currentSystem.index;
         for (int i = 0; i < t.size() && i < 24; i++) {
@@ -13611,7 +13616,7 @@ final class CivView {
             for (int pl = 0; pl < np; pl++) {
                 String block = dropBlock(b, pl);
                 float bx = r.left + 14 * dp + pl * (bw + 6 * dp);
-                obtn(C_DROPT + i * Civ.NPAYLOAD + pl, block == null ? (np == 4 ? shortN[pl] : Civ.PAYLOAD_NAMES[pl]) : block, icons[pl], false, block == null && civ.afford(civ.payloadCost(pl)) && civ.affordDrop(v.currentSystem.index, pl), bx, r.top + 52 * dp, bx + bw, r.bottom - 8 * dp);
+                obtn(C_DROPT + i * Civ.NPAYLOAD + pl, block == null ? (np == 4 ? shortN[pl] : Civ.PAYLOAD_NAMES[pl]) : block, icons[pl], false, block == null && civ.afford(civ.dropCost(v.currentSystem.index, pl)) && civ.affordDrop(v.currentSystem.index, pl), bx, r.top + 52 * dp, bx + bw, r.bottom - 8 * dp);
             }
         }
     }

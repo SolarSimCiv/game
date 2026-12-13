@@ -473,6 +473,8 @@ Not done yet: freighters flown on screen in the system you're watching (they run
 
 **Fix: the first spaceport in a new system.** The settler kit covered the settle pod but not the spaceport (60 iron, 10 titanium, 20 silicates, 10 water), and no line could bring those parts until the system had a spaceport, so a new system could never get one. Now a spaceport dropped in a system no line reaches (not home, not a hub) takes what that system lacks of its parts from the home stockpile (Civ.portFromHome, dropSplit, affordDrop, payDrop, needDrop; used by CivView.startDrop and the drop buttons). Local stock is used first. Other builds there still need local stock or a line. No new saved field or co-op message. FirstPortTest.
 
+**Colonizing package.** Settlers dropped in a system with no spaceport of yours (not home, not a hub) come with one: the settle pod costs the spaceport's credits and parts as well (Civ.colonyPackage, dropCost, dropMats), takes the parts local stock first and the rest from home like a first spaceport, and the colony lands with its spaceport, so lines reach it at once. The drop panel names it "(with a spaceport)". Later colonies there are settlers only. The pod keeps the choice made at the drop (Pod.withPort); pods aren't saved. No new saved field or co-op message. FirstPortTest, SettlerKitTest.
+
 **C4. Route events.** All are news (they never slow the game). Each route shows its risk ("Risk: moderate · crosses the Kessa belt"). Losses are capped at about 10% of a route's cargo per month. If the player is watching that system, the incident plays out on screen.
 
 | Event | Effect | What reduces it |

@@ -47,6 +47,23 @@ public class FirstPortTest {
     }
 
     @Test
+    public void settlersComeWithASpaceportWhereThereIsNone() {
+        Civ civ = setUp();
+        civ.colonies.remove(1); // nothing of yours there yet
+        civ.matStock.put(NEW, civ.payloadMats(Civ.P_SETTLE)); // the starship's settler kit
+        assertTrue(civ.colonyPackage(NEW, Civ.P_SETTLE));
+        assertFalse("not at home", civ.colonyPackage(HOME, Civ.P_SETTLE));
+        assertFalse("not other drops", civ.colonyPackage(NEW, Civ.P_MINE));
+        double[] cost = civ.dropCost(NEW, Civ.P_SETTLE), a = civ.payloadCost(Civ.P_SETTLE), b = civ.payloadCost(Civ.P_PORT);
+        for (int i = 0; i < cost.length; i++) assertEquals("cost " + i, a[i] + b[i], cost[i], 1e-9);
+        assertTrue(civ.affordDrop(NEW, Civ.P_SETTLE));
+        double[] port = civ.payloadMats(Civ.P_PORT);
+        civ.payDrop(NEW, Civ.P_SETTLE);
+        for (int i = 0; i < port.length; i++) assertEquals("kit spent " + i, 0, civ.matStock.get(NEW)[i], 1e-9);
+        assertEquals("home sent the port's titanium", 100 - port[Materials.K_TITANIUM], civ.matStock.get(HOME)[Materials.K_TITANIUM], 1e-9);
+    }
+
+    @Test
     public void homeMustHaveTheParts() {
         Civ civ = setUp();
         civ.matStock.put(HOME, new double[]{500, 0, 200, 0, 100, 0});

@@ -142,9 +142,12 @@ public class SettlerKitTest {
         if (target == null || c.dropBlock(target, Civ.P_SETTLE) != null) target = settleTarget(c);
         assertNotNull(target);
         int pods = c.pods.size();
+        assertTrue("no spaceport yet: settlers come as a colonizing package", civ.colonyPackage(sys, Civ.P_SETTLE));
+        double[] homeBefore = civ.matStock.get(civ.homeSys).clone(), port = civ.payloadMats(Civ.P_PORT);
         c.startDrop(ship, target, Civ.P_SETTLE);
         assertEquals("the pod is away", pods + 1, c.pods.size());
         for (int i = 0; i < kit.length; i++) assertEquals("the kit paid for it " + i, 0, stock(civ, sys, i), 1e-9);
+        for (int i = 0; i < port.length; i++) assertEquals("home paid for the spaceport " + i, homeBefore[i] - port[i], stock(civ, civ.homeSys, i), 1e-9);
         Civ.Colony col = null;
         for (int i = 0; i < 2000 && (col == null || !col.settled); i++) {
             frames(5);
@@ -153,5 +156,8 @@ public class SettlerKitTest {
         System.out.println("KIT settled " + target.name + " in " + st.name + ": " + (col != null && col.settled));
         assertNotNull(col);
         assertTrue("the colony lands", col.settled);
+        assertTrue("with its spaceport", col.port);
+        assertTrue("lines can reach it now", Supply.hub(civ, sys));
+        assertFalse("the next colony there is settlers only", civ.colonyPackage(sys, Civ.P_SETTLE));
     }
 }
