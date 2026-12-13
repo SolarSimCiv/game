@@ -16,10 +16,11 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
-// Release signing: Android refuses to install an unsigned APK. The keystore and its passwords never go in the repo:
-// they come from local.properties (signing.storeFile, signing.storePassword, signing.keyAlias, signing.keyPassword)
-// or from environment variables in CI (SIGNING_STORE_FILE, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS,
-// SIGNING_KEY_PASSWORD). Signed only when all four are there; otherwise the release APK stays unsigned, as before.
+// Release signing: Android refuses to install an unsigned APK ("app-release-unsigned.apk ... installation failed").
+// The keystore and its passwords never go in the repo: they come from local.properties on your PC
+// (signing.storeFile, signing.storePassword, signing.keyAlias, signing.keyPassword) or from environment variables
+// in CI (SIGNING_STORE_FILE, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS, SIGNING_KEY_PASSWORD). Without them the
+// release APK stays unsigned, as before.
 val signingProps = Properties().apply {
     val f = rootProject.file("local.properties")
     if (f.isFile) f.inputStream().use { load(it) }
@@ -29,48 +30,11 @@ fun signingSetting(localKey: String, envVar: String): String? =
     signingProps.getProperty(localKey)?.trim()?.takeIf { it.isNotEmpty() } ?: System.getenv(envVar)?.trim()?.takeIf { it.isNotEmpty() }
 
 val releaseStoreFile = signingSetting("signing.storeFile", "SIGNING_STORE_FILE")
+// signed only when the keystore and both passwords are there (a half-filled local.properties keeps building unsigned)
 val releaseSigning = releaseStoreFile != null && file(releaseStoreFile).isFile &&
     signingSetting("signing.storePassword", "SIGNING_STORE_PASSWORD") != null &&
     signingSetting("signing.keyAlias", "SIGNING_KEY_ALIAS") != null &&
     signingSetting("signing.keyPassword", "SIGNING_KEY_PASSWORD") != null
-
-/**
- * The native XR library (../xr-native) is built when the NDK and CMake are installed (Android Studio > SDK Manager >
- * SDK Tools) and the prebuilt Filament / OpenXR packages are in xr-deps (default ../../xr-deps; see
- * xr-native/README.md). Otherwise the APK is built without it and XrActivity falls back to the flat game.
- * local.properties may set xr.deps.dir and meta.platform.sdk.dir (the Meta Horizon Platform SDK: never committed).
- */
-object xrNative {
-    lateinit var deps: File
-    var metaSdk: File? = null
-    var ndkVersion = ""
-    var cmakeVersion = ""
-    var build = false
-}
-run {
-    val props = Properties()
-    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { props.load(it) }
-    val sdk = (props.getProperty("sdk.dir") ?: System.getenv("ANDROID_HOME"))?.let { File(it) }
-    fun version(name: String): List<Int> = name.split('.').map { it.toIntOrNull() ?: 0 }
-    val byVersion = Comparator<String> { a, b ->
-        val x = version(a)
-        val y = version(b)
-        (0 until maxOf(x.size, y.size)).map { x.getOrElse(it) { 0 }.compareTo(y.getOrElse(it) { 0 }) }.firstOrNull { it != 0 } ?: 0
-    }
-    fun newest(dir: String): String? =
-        sdk?.resolve(dir)?.listFiles()?.filter { it.isDirectory }?.map { it.name }?.maxWithOrNull(byVersion)
-    xrNative.deps = file(props.getProperty("xr.deps.dir") ?: "../../xr-deps")
-    xrNative.metaSdk = props.getProperty("meta.platform.sdk.dir")?.let { File(it) }?.takeIf { File(it, "Include/OVR_Platform.h").exists() }
-    val ndk = newest("ndk")
-    val cmake = newest("cmake")
-    xrNative.ndkVersion = ndk ?: ""
-    xrNative.cmakeVersion = cmake ?: ""
-    xrNative.build = ndk != null && cmake != null && xrNative.deps.resolve("filament-android").exists()
-    if (!xrNative.build) {
-        logger.warn("xr-native: not building the native XR library (needs the NDK, SDK CMake and ${xrNative.deps}/filament-android): " +
-            "the APK falls back to the flat game")
-    }
-}
 
 android {
     namespace = "net.notaglitch.SolarSim"
@@ -89,24 +53,6 @@ android {
     }
 
     // Each distribution is a build type; Combined is exactly one selectable variant.
-
-    // Native XR CMake configuration must remain active for the Quest and Android XR builds.
-    if (xrNative.build) {
-        ndkVersion = xrNative.ndkVersion
-        defaultConfig {
-            externalNativeBuild {
-                cmake {
-                    arguments += listOf("-DSSXR_DEPS_DIR=${xrNative.deps.absolutePath}", "-DSSXR_BUILD_TESTS=OFF")
-                }
-            }
-        }
-        externalNativeBuild {
-            cmake {
-                path = file("../xr-native/CMakeLists.txt")
-                version = xrNative.cmakeVersion
-            }
-        }
-    }
 
     signingConfigs {
         if (releaseSigning) {
@@ -143,52 +89,6 @@ android {
             matchingFallbacks += listOf("release")
             if (releaseSigning) signingConfig = signingConfigs.getByName("release")
         }
-        create("questDebug") {
-            initWith(getByName("debug"))
-            matchingFallbacks += listOf("debug")
-            applicationIdSuffix = ".xr.debug"
-            versionNameSuffix = "-quest"
-            ndk { abiFilters += listOf("arm64-v8a") }
-            if (xrNative.build && xrNative.metaSdk != null) {
-                externalNativeBuild {
-                    cmake {
-                        arguments += listOf("-DENABLE_META_PLATFORM=ON",
-                            "-DMETA_PLATFORM_SDK_DIR=" + xrNative.metaSdk!!.absolutePath)
-                    }
-                }
-            }
-        }
-        create("questRelease") {
-            initWith(getByName("release"))
-            matchingFallbacks += listOf("release")
-            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
-            applicationIdSuffix = ".xr"
-            versionNameSuffix = "-quest"
-            ndk { abiFilters += listOf("arm64-v8a") }
-            if (xrNative.build && xrNative.metaSdk != null) {
-                externalNativeBuild {
-                    cmake {
-                        arguments += listOf("-DENABLE_META_PLATFORM=ON",
-                            "-DMETA_PLATFORM_SDK_DIR=" + xrNative.metaSdk!!.absolutePath)
-                    }
-                }
-            }
-        }
-        create("androidXrDebug") {
-            initWith(getByName("debug"))
-            matchingFallbacks += listOf("debug")
-            applicationIdSuffix = ".xr.debug"
-            versionNameSuffix = "-androidxr"
-            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        }
-        create("androidXrRelease") {
-            initWith(getByName("release"))
-            matchingFallbacks += listOf("release")
-            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
-            applicationIdSuffix = ".xr"
-            versionNameSuffix = "-androidxr"
-            ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-        }
         create("combined") {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
@@ -217,25 +117,6 @@ android {
                 res.directories.add("src/play/res")
             }
         }
-        listOf("questDebug","questRelease").forEach { variant ->
-            getByName(variant).apply {
-                manifest.srcFile("src/quest/AndroidManifest.xml")
-                java.directories.add("src/quest/java")
-                java.directories.add("src/xr/java")
-                java.directories.add("../xr-native/java")
-                res.directories.add("src/quest/res")
-                if (xrNative.metaSdk != null) jniLibs.directories.add(File(xrNative.metaSdk!!,"Android/libs").path)
-            }
-        }
-        listOf("androidXrDebug","androidXrRelease").forEach { variant ->
-            getByName(variant).apply {
-                manifest.srcFile("src/androidXr/AndroidManifest.xml")
-                java.directories.add("src/xr/java")
-                java.directories.add("../xr-native/java")
-                java.directories.add("src/play/java")
-                res.directories.add("src/play/res")
-            }
-        }
     }
 
     testOptions {
@@ -243,6 +124,8 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.jvmArgs("-Xmx3g")
+                // 4 test JVMs side by side (about 12 GB). Co-op and relay tests use fixed local ports, so two of them
+                // landing at the same moment can clash: if one fails on a port, run it alone
                 it.maxParallelForks = 4
                 it.testLogging {
                     events("passed", "skipped", "failed")
@@ -265,12 +148,6 @@ android {
 dependencies {
     "playDebugImplementation"(libs.play.games.v2)
     "playReleaseImplementation"(libs.play.games.v2)
-    "questDebugImplementation"(libs.openxr.loader)
-    "questReleaseImplementation"(libs.openxr.loader)
-    "androidXrDebugImplementation"(libs.openxr.loader)
-    "androidXrReleaseImplementation"(libs.openxr.loader)
-    "androidXrDebugImplementation"(libs.play.games.v2)
-    "androidXrReleaseImplementation"(libs.play.games.v2)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
 }
@@ -293,8 +170,7 @@ androidComponents {
     beforeVariants(selector().all()) { variant ->
         if (variant.buildType == "debug" || variant.buildType == "release") variant.enable = false
         when (variant.buildType) {
-            "questDebug","questRelease" -> variant.minSdk = 29
-            "androidXrDebug","androidXrRelease" -> variant.minSdk = 34
+            "playDebug","playRelease" -> variant.minSdk = 24
         }
     }
 }
@@ -302,14 +178,12 @@ androidComponents {
 
 androidComponents {
     onVariants(selector().all()) { variant ->
-        // The same exact version/suffix naming is used by individual builds.
+        // Match the Combined filename convention for every direct APK build.
         val suffix = when (variant.buildType) {
-            "standaloneRelease", "combined" -> "-OVR"
-            "standaloneDebug" -> "-OVR-debug"
-            "androidXrRelease" -> "-OVR-gplay"
-            "androidXrDebug" -> "-OVR-gplay-debug"
-            "questRelease" -> "-OVR-meta"
-            "questDebug" -> "-OVR-meta-debug"
+            "standaloneRelease", "combined" -> ""
+            "standaloneDebug" -> "-debug"
+            "playRelease" -> "-gplay"
+            "playDebug" -> "-gplay-debug"
             else -> return@onVariants
         }
         variant.outputs.forEach { output ->
@@ -324,14 +198,13 @@ androidComponents {
 // Collect every distribution's release and debug APK into one folder.
 // Combined is a real Android Studio variant; this task runs after its assembly.
 val combinedDistributions = listOf(
-    "standalone" to "-OVR",
-    "androidXr" to "-OVR-gplay",
-    "quest" to "-OVR-meta"
+    "standalone" to "",
+    "play" to "-gplay"
 )
 val collectCombinedApks = tasks.register("collectCombinedApks") {
     group = "distribution"
     description = "Gather all release and debug APKs under dist/combined"
-    dependsOn(":app:assembleStandaloneRelease", ":app:assembleStandaloneDebug", ":app:assembleAndroidXrRelease", ":app:assembleAndroidXrDebug", ":app:assembleQuestRelease", ":app:assembleQuestDebug")
+    dependsOn(":app:assembleStandaloneRelease", ":app:assembleStandaloneDebug", ":app:assemblePlayRelease", ":app:assemblePlayDebug")
     doLast {
         val destination = rootProject.file("dist/combined")
         // Android Studio's Generate Signed APK wizard uses app/combined, not dist/combined.
@@ -384,7 +257,7 @@ val collectCombinedApks = tasks.register("collectCombinedApks") {
                 }
             }
         }
-        check(found == 6) { "Expected 6 APKs, got $found" }
+        check(found == 4) { "Expected 4 APKs, got $found" }
         check(versionCodes.size == 1) { "Variants have different version codes: $versionCodes" }
         check(ready.map { it.second.name }.toSet().size == found) {
             "Two APKs would receive the same output filename"
@@ -414,7 +287,7 @@ val collectCombinedApks = tasks.register("collectCombinedApks") {
 // Build the other distributions, then mirror all resulting APKs into Combined.
 afterEvaluate {
     tasks.named("assembleCombined") {
-        dependsOn(":app:assembleStandaloneRelease", ":app:assembleStandaloneDebug", ":app:assembleQuestRelease", ":app:assembleQuestDebug", ":app:assembleAndroidXrRelease", ":app:assembleAndroidXrDebug")
+        dependsOn(":app:assembleStandaloneRelease", ":app:assembleStandaloneDebug", ":app:assemblePlayRelease", ":app:assemblePlayDebug")
         finalizedBy(collectCombinedApks)
     }
 }
@@ -425,13 +298,11 @@ afterEvaluate {
 val solarSimBundleFileProviders = mutableMapOf<String, org.gradle.api.provider.Provider<org.gradle.api.file.RegularFile>>()
 val solarSimBundleOutputNames = mutableMapOf<String, String>()
 val solarSimNamingSuffixes = mapOf(
-    "standaloneRelease" to "-OVR",
-    "standaloneDebug" to "-OVR-debug",
-    "androidXrRelease" to "-OVR-gplay",
-    "androidXrDebug" to "-OVR-gplay-debug",
-    "questRelease" to "-OVR-meta",
-    "questDebug" to "-OVR-meta-debug",
-    "combined" to "-OVR"
+    "standaloneRelease" to "",
+    "standaloneDebug" to "-debug",
+    "playRelease" to "-gplay",
+    "playDebug" to "-gplay-debug",
+    "combined" to ""
 )
 androidComponents {
     onVariants(selector().all()) { variant ->
@@ -502,7 +373,7 @@ val collectCombinedBundles = tasks.register("collectCombinedBundles") {
                 ready.add(source to filename)
             }
         }
-        check(ready.size == 6) { "Expected 6 AABs, got ${ready.size}" }
+        check(ready.size == 4) { "Expected 4 AABs, got ${ready.size}" }
         check(codes.size == 1) { "Inconsistent AAB version codes: $codes" }
         check(ready.map { it.second }.distinct().size == ready.size) { "Duplicate AAB names" }
         val combined = solarSimBundleFileProviders["combined"]!!.get().asFile
@@ -529,52 +400,7 @@ val collectCombinedBundles = tasks.register("collectCombinedBundles") {
 }
 afterEvaluate {
     tasks.named("bundleCombined") {
-        dependsOn(":app:bundleStandaloneRelease", ":app:bundleStandaloneDebug", ":app:bundleAndroidXrRelease", ":app:bundleAndroidXrDebug", ":app:bundleQuestRelease", ":app:bundleQuestDebug")
+        dependsOn(":app:bundleStandaloneRelease", ":app:bundleStandaloneDebug", ":app:bundlePlayRelease", ":app:bundlePlayDebug")
         finalizedBy(collectCombinedBundles)
-    }
-}
-
-
-// Meta Horizon's immersive Quest acceptance check requires targetSdkVersion 34.
-// AGP 9.2 does not expose a per-build-type targetSdk DSL setting (its Variant
-// API only provides a read-only targetSdkVersion). Use AGP's official merged-
-// manifest transformation point for only the two Quest variants. Other
-// distributions keep the global targetSdk 36 and compileSdk 36 unchanged.
-abstract class MetaQuestTargetSdk34ManifestTask : org.gradle.api.DefaultTask() {
-    @get:org.gradle.api.tasks.InputFile
-    abstract val inputManifest: org.gradle.api.file.RegularFileProperty
-
-    @get:org.gradle.api.tasks.OutputFile
-    abstract val outputManifest: org.gradle.api.file.RegularFileProperty
-
-    @org.gradle.api.tasks.TaskAction
-    fun rewriteManifest() {
-        val source = inputManifest.get().asFile.readText()
-        val sdkAttribute = Regex("android:targetSdkVersion=\"[0-9]+\"")
-        check(sdkAttribute.containsMatchIn(source)) {
-            "Quest merged manifest is missing android:targetSdkVersion"
-        }
-        val target = outputManifest.get().asFile
-        check(target.parentFile.isDirectory || target.parentFile.mkdirs()) {
-            "Cannot create output directory for Quest manifest"
-        }
-        target.writeText(sdkAttribute.replace(source, "android:targetSdkVersion=\"34\""))
-    }
-}
-
-androidComponents {
-    onVariants(selector().all()) { variant ->
-        if (variant.buildType == "questRelease" || variant.buildType == "questDebug") {
-            val capitalized = variant.name.replaceFirstChar { it.uppercaseChar() }
-            val task = tasks.register<MetaQuestTargetSdk34ManifestTask>(
-                "apply${capitalized}TargetSdk34"
-            )
-            variant.artifacts.use(task)
-                .wiredWithFiles(
-                    MetaQuestTargetSdk34ManifestTask::inputManifest,
-                    MetaQuestTargetSdk34ManifestTask::outputManifest
-                )
-                .toTransform(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST)
-        }
     }
 }
