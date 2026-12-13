@@ -2,9 +2,9 @@ name: Build Windows
 
 on:
   push:
-    branches: [merging-windows]
+    branches: [windows]
   pull_request:
-    branches: [merging-windows]
+    branches: [windows]
   workflow_dispatch:
 
 jobs:
