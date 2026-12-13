@@ -151,7 +151,7 @@ public final class DiscordPresence {
     }
 
     static PresenceSnapshot buildSnapshot(SimView sim, long sessionStartMs, String versionName) {
-        String verText = (vr ? "SolarSimCiv VR " : "SolarSimCiv ") + (versionName == null || versionName.isEmpty() ? "8.8.0" : versionName);
+        String verText = (vr ? "SolarSimCiv VR " : "SolarSimCiv ") + (versionName == null || versionName.isEmpty() ? "0.8.8" : versionName);
         if (sim == null) {
             return new PresenceSnapshot("Main Menu", "Preparing to explore", sessionStartMs,
                     "app_icon", verText, null, null, null, 0, 0, false, null);

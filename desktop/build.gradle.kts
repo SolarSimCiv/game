@@ -45,7 +45,7 @@ val discordSdkDirSetting = resolveSetting(
 fun parseAppVersionName(): String {
     val appBuild = file("../app/build.gradle.kts").readText()
     val m = Regex("""versionName\s*=\s*"([^"]+)"""").find(appBuild)
-    return m?.groupValues?.get(1) ?: "8.8.0"
+    return m?.groupValues?.get(1) ?: "0.8.8"
 }
 
 fun generateVersionCode(): Int {
@@ -349,7 +349,7 @@ val packageWindows = tasks.register("packageWindows") {
         writePngAsIco(file("../app/src/main/res/drawable/ic_launcher.png"), icoFile)
 
         val versionRaw = parseAppVersionName()
-        val versionParts = Regex("""\d+(?:\.\d+){0,2}""").find(versionRaw)?.value ?: "8.8.0"
+        val versionParts = Regex("""\d+(?:\.\d+){0,2}""").find(versionRaw)?.value ?: "0.8.8"
 
         val cmd = listOf(
             jpackageExe,
@@ -488,7 +488,7 @@ val packageWindowsXr = tasks.register("packageWindowsXr") {
         }
         val icoFile = workDir.resolve("app.ico")
         writePngAsIco(file("../app/src/main/res/drawable/ic_launcher.png"), icoFile)
-        val versionParts = Regex("""\d+(?:\.\d+){0,2}""").find(parseAppVersionName())?.value ?: "8.8.0"
+        val versionParts = Regex("""\d+(?:\.\d+){0,2}""").find(parseAppVersionName())?.value ?: "0.8.8"
 
         val cmd = listOf(
             jpackageExe,
