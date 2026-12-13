@@ -8966,7 +8966,7 @@ final class CivView {
             if (k.kind == Civ.K_STARBASE || k.kind == Civ.K_STATION) drawShuttles(c, k, sx, sy);
             if (k.kind == Civ.K_STARBASE) drawBaseConvoys(c, k, sx, sy);
             drawCraft(c, k.kind, sx, sy, (float) Math.atan2(b.vy, b.vx), b == v.selected);
-            if (v.zoom > 1.2 || b == v.selected) {
+            if (b == v.selected || (v.zoom > 1.2 && v.labelRoom(k.name, sx + 8 * dp, sy - 6 * dp, 9 * dp))) { // only where it has room
                 v.text.setTextAlign(Paint.Align.LEFT);
                 v.text.setTextSize(9 * dp);
                 v.text.setColor(0xBBFFFFFF);
@@ -14904,12 +14904,14 @@ final class CivView {
         float ax = v.wx(anchor.x), ay = v.wy(anchor.y), ar = v.screenRadius(anchor);
         for (int i = 0; i < here.size(); i++) {
             Sites.Site st = here.get(i);
-            double a = v.frame * 0.002 + i * 2.1 - 0.8;
+            // on the yard's left, away from its name (names sit to the right), fanning up and down; a slight sway, no orbit
+            double a = Math.PI + (i % 2 == 0 ? -1 : 1) * (0.5 + 0.7 * (i / 2)) + 0.05 * Math.sin(v.frame * 0.01 + i);
             float big = st.kind == Civ.K_STARBASE ? 1.4f : 1f;
             float rr = ar + (34 + 16 * i) * big * dp;
             float x = ax + (float) Math.cos(a) * rr, y = ay + (float) Math.sin(a) * rr;
             if (x < -60 * dp || y < -60 * dp || x > v.getWidth() + 60 * dp || y > v.getHeight() + 60 * dp) continue;
-            drawSiteFrame(c, st, x, y);
+            drawSiteFrame(c, st, x, y, false);
+            siteLabel(c, st, x, y);
             p.setStyle(Paint.Style.STROKE); // a tether back to the yard
             p.setStrokeWidth(0.6f * dp);
             p.setColor(0x44FFC857);
@@ -14919,6 +14921,32 @@ final class CivView {
     }
 
     void drawSiteFrame(Canvas c, Sites.Site st, float x, float y) {
+        drawSiteFrame(c, st, x, y, true);
+    }
+
+    /** a site's label where it fits among the names already drawn: below the frame, else to its left, else above; the full
+     *  "Ring Habitat · 45%", else just "45%", else none */
+    void siteLabel(Canvas c, Sites.Site st, float x, float y) {
+        float dp = v.dp, half = (st.kind == Civ.K_STARBASE ? 13 : 9) * dp, size = 9 * dp;
+        boolean stalled = !st.ready() && stalledHere(st);
+        String pct = st.ready() ? "ready" : Math.round(100 * st.frac()) + "%" + (stalled ? " · waiting" : "");
+        String[] texts = {Civ.KIND_NAMES[st.kind] + " · " + pct, pct};
+        for (String t : texts) {
+            v.text.setTextSize(size);
+            float w = v.text.measureText(t);
+            float[][] at = {{x - w / 2, y + half + 14 * dp}, {x - half - 6 * dp - w, y + 3 * dp}, {x - w / 2, y - half - 8 * dp}};
+            for (float[] q : at) {
+                if (!v.labelRoom(t, q[0], q[1], size)) continue;
+                v.text.setTextAlign(Paint.Align.LEFT);
+                v.text.setTextSize(size);
+                v.text.setColor(st.ready() ? GREEN : stalled ? RED : AMBER);
+                c.drawText(t, q[0], q[1], v.text);
+                return;
+            }
+        }
+    }
+
+    void drawSiteFrame(Canvas c, Sites.Site st, float x, float y, boolean label) {
         float dp = v.dp, half = (st.kind == Civ.K_STARBASE ? 13 : 9) * dp;
         Paint p = v.paint;
         float f = st.ready() ? 1 : (float) st.frac();
@@ -14968,6 +14996,7 @@ final class CivView {
                 }
             }
         }
+        if (!label) return;
         v.text.setTextAlign(Paint.Align.CENTER);
         v.text.setTextSize(9 * dp);
         v.text.setColor(st.ready() ? GREEN : stalled ? RED : AMBER);
