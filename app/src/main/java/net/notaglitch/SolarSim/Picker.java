@@ -18,7 +18,7 @@ import java.util.Locale;
  */
 final class Picker {
     static final int C_OPT = 30000, C_OK = 30200, C_CLOSE = 30201;
-    static final int NONE = 0, HULL = 1, WEAPON = 2, DRIVE = 3, REFIT = 4, ROUTE = 5;
+    static final int NONE = 0, HULL = 1, WEAPON = 2, DRIVE = 3, REFIT = 4, ROUTE = 5, KEEP = 6;
     /** groups in a sheet, options in a group (ids: C_OPT + group * MAXO + option) */
     static final int MAXG = 3, MAXO = 60;
 
@@ -110,6 +110,16 @@ final class Picker {
         sel[1] = same ? Weapon.of(s) : nw;
     }
 
+    /** the stock-level sheet: a system and a key material */
+    int keepSys = -1, keepKey;
+
+    void openKeep(int sys, int key) {
+        start(KEEP, null);
+        keepSys = sys;
+        keepKey = key;
+        sel[0] = (int) Math.round(Supply.keepOf(cv.civ, sys, key));
+    }
+
     void openRoute(Logistics.Vessel s) {
         start(ROUTE, s);
         sel[0] = s.to;
@@ -132,6 +142,7 @@ final class Picker {
             case DRIVE: return driveSheet();
             case REFIT: return refitSheet();
             case ROUTE: return routeSheet();
+            case KEEP: return keepSheet();
             default: return null;
         }
     }
@@ -393,6 +404,38 @@ final class Picker {
         return sh;
     }
 
+    Sheet keepSheet() {
+        Civ civ = cv.civ;
+        int si = keepSys, k = keepKey;
+        String nm = Materials.KEY_NAMES[k].toLowerCase(Locale.US);
+        double[] m = civ.matStock.get(si);
+        double stock = m == null ? 0 : m[k], in = Supply.incoming(civ, si, k), cur = Supply.keepOf(civ, si, k);
+        Sheet sh = new Sheet();
+        sh.title = "Keep " + nm + " · " + cv.sysName(si);
+        sh.sub = "Below this level the system orders more; what's coming counts. Stock held for it isn't sent elsewhere.";
+        Group g = new Group();
+        g.title = "Stock level";
+        for (double x : Supply.KEEP_STEPS) {
+            Opt o = new Opt();
+            o.value = (int) Math.round(x);
+            o.name = x <= 0 ? "Off" : Civ.fmt(x);
+            double order = Math.max(0, x - stock - in);
+            o.lines.add(x <= 0 ? "orders nothing" : order > 0.5 ? "orders " + Civ.fmt(order) + " now" : "enough here");
+            o.now = Math.abs(x - cur) < 0.5;
+            g.opts.add(o);
+        }
+        sh.groups.add(g);
+        double a = sel[0];
+        sh.diffs.add(diffN("Level", cur, a, cur <= 0 ? "off" : Civ.fmt(cur), a <= 0 ? "off" : Civ.fmt(a), 0));
+        sh.diffs.add(diff("Stock here", Civ.fmt(stock) + (in > 0.5 ? " + " + Civ.fmt(in) + " coming" : ""), Civ.fmt(stock) + (in > 0.5 ? " + " + Civ.fmt(in) + " coming" : ""), 0));
+        double ob = Math.max(0, cur - stock - in), oa = Math.max(0, a - stock - in);
+        sh.diffs.add(diffN("Ordered now", ob, oa, Civ.fmt(ob), Civ.fmt(oa), 0));
+        sh.diffs.add(diffN("Held back here", Math.min(stock, cur), Math.min(stock, a), Civ.fmt(Math.min(stock, cur)), Civ.fmt(Math.min(stock, a)), 0));
+        sh.block = !Supply.hub(civ, si) && a > 0 ? "No spaceport here: no line can bring it" : null;
+        sh.ok = a <= 0 ? "Turn off" : "Keep " + Civ.fmt(a);
+        return sh;
+    }
+
     /** {jumps (-1 no way), days one way, fuel a run, chance it comes back alone (-1 unknown), credits a run} */
     double[] runNumbers(Logistics.Vessel s, int to) {
         if (to < 0) return new double[]{-1, 0, 0, -1, 0};
@@ -467,6 +510,10 @@ final class Picker {
                 msg = s.name + " refitting to " + Hull.NAME[sel[0]].toLowerCase(Locale.US) + ", " + Weapon.NAME[sel[1]].toLowerCase(Locale.US) + " · " + Civ.fullCostText(c[0], 0, c[1]) + " · back in service in " + (int) Logistics.REFIT_DAYS + " days";
                 break;
             }
+            case KEEP:
+                Supply.setKeep(civ, keepSys, keepKey, sel[0]);
+                msg = Materials.KEY_NAMES[keepKey] + " at " + cv.sysName(keepSys) + (sel[0] <= 0 ? ": no stock level" : ": keeps " + Civ.fmt(sel[0]) + " · " + Supply.reachNote(civ, keepSys));
+                break;
             case ROUTE:
                 s.to = sel[0];
                 s.wait = null;
@@ -510,6 +557,8 @@ final class Picker {
         cv.drawButton(c, v.btn(C_CLOSE, 1, Icons.CLOSE, null, false, card.right - 44 * dp, card.top + 8 * dp, card.right - 10 * dp, card.top + 42 * dp));
         // the bottom: totals, the block, the button
         float foot = 54 * dp;
+        v.text.setFakeBoldText(false);
+        v.text.setTextSize(11.5f * dp);
         ArrayList<String> tot = sh.total == null ? new ArrayList<>() : v.wrap(sh.total, cw - 32 * dp);
         ArrayList<String> blk = sh.block == null ? new ArrayList<>() : v.wrap(sh.block, cw - 32 * dp);
         foot += (tot.size() + blk.size()) * 15 * dp;

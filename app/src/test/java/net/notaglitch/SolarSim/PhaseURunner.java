@@ -17,6 +17,8 @@ public class PhaseURunner {
   /** scrolls the open panel until the button shows, then taps it */
   static void tapS(PhaseUTest p, int id) throws Exception { CivView c=p.v.civView; if (c.picker.open() || c.overlay==CivView.O_NONE) { p.tap(id); return; } c.scroll=0; p.frames(1);
     for (int k=0;k<60 && !has(p.v,id);k++){ c.scroll=Math.min(c.maxScroll, c.scroll+250*p.v.dp); p.frames(1); if (c.scroll>=c.maxScroll && !has(p.v,id)) break; } p.tap(id); }
+  /** taps the last-drawn button with this id (the bottom bar's, not the resource strip's) */
+  static void tapLast(PhaseUTest p, int id) throws Exception { p.frames(1); SimView.Btn b=btn(p.v,id); if (b==null) throw new RuntimeException("no button "+id); float x=b.r.centerX(), y=b.r.centerY(); p.ev(0,x,y); p.ev(1,x,y); p.frames(1); }
   static void run0(PhaseUTest p) throws Exception {
     SimView v=p.v; CivView.tradersOn=false; CivView.flaresOn=false; CivView.starEventsOn=false; CivView.rivalsOn=false; fails=0;
     v.cSeed=7919*2; v.cDirty=true; p.tap(519); p.frames(5); try { p.tap(CivView.C_TUT_SKIP); } catch (RuntimeException e) {}
@@ -34,6 +36,252 @@ public class PhaseURunner {
     Logistics.Vessel s0=civ.vessels.get(0), s1=civ.vessels.get(1);
     s1.to=far.index;
     step1(p, v, c, civ, g, far, s0, s1);
+    step2(p, v, c, civ, g, far);
+    step3(p, v, c, civ, g, far, s0, s1);
+    step4(p, v, c, civ, g, far, s0, s1);
+    step5(p, v, c, civ, g, far);
+    step6(p, v, c, civ, g, far);
+  }
+
+  /** presses a button, holds it (ms), and lets go */
+  static void holdBtn(PhaseUTest p, int id, int ms, boolean release) throws Exception {
+    p.frames(1); SimView.Btn b=btn(p.v,id); if (b==null) throw new RuntimeException("no button "+id);
+    float x=b.r.centerX(), y=b.r.centerY(); p.ev(0,x,y); p.frames(Math.max(1, ms/16)); if (release) { p.ev(1,x,y); p.frames(1); }
+  }
+
+  /** step 5: tap and hold for details */
+  static void step5(PhaseUTest p, SimView v, CivView c, Civ civ, Galaxy g, Galaxy.StarSys far) throws Exception {
+    c.overlay=CivView.O_NONE; c.detail=null; v.selected=null; p.frames(1);
+    // a short tap still taps
+    c.openOverlay(CivView.O_FLEET); p.frames(1);
+    tapS(p, CivView.C_VHULL);
+    check(p, c.picker.kind==Picker.HULL && c.detail==null, "a short tap on the hull button opens the picker, no details");
+    c.picker.close(); p.frames(1);
+    // a hold shows details and the lift does nothing else
+    holdBtn(p, CivView.C_VHULL, 640, false);
+    check(p, c.detail!=null && c.detail[0].contains("Hull"), "holding the hull button shows its details: "+(c.detail==null?null:c.detail[0]));
+    p.shot("u_detail_hold");
+    SimView.Btn b=btn(v, CivView.C_DETAIL); p.ev(1, b.r.centerX(), b.r.centerY()); p.frames(1);
+    check(p, !c.picker.open(), "letting go after a hold doesn't also tap the button");
+    p.tap(CivView.C_DETAIL);
+    check(p, c.detail==null, "a tap closes the details");
+    // the long grey footers are rows now
+    boolean parts=false, costs=false; for (String[] r: c.infoRows) { if (r[0].equals("Parts and refits")) parts=true; if (r[0].equals("Ship costs and convoys")) costs=true; }
+    check(p, parts && costs, "Fleet's long footers became info rows ("+c.infoRows.size()+")");
+    int pi=-1; for (int i=0;i<c.infoRows.size();i++) if (c.infoRows.get(i)[0].equals("Parts and refits")) pi=i;
+    tapS(p, CivView.C_INFO+pi);
+    check(p, c.detail!=null && c.detail[1].contains("Refit"), "tapping an info row shows the whole text");
+    p.shot("u_detail_info");
+    c.onBack(); check(p, c.detail==null && c.overlay==CivView.O_FLEET, "back closes the details first");
+    // hold on the bottom bar: details, and the tab doesn't open
+    c.overlay=CivView.O_NONE; p.frames(1);
+    SimView.Btn fb=btn(v, CivView.C_FLEET); p.ev(0, fb.r.centerX(), fb.r.centerY()); p.frames(40); p.ev(1, fb.r.centerX(), fb.r.centerY()); p.frames(1);
+    check(p, c.detail!=null && c.overlay==CivView.O_NONE, "holding a tab in the bar explains it without opening it");
+    c.detail=null; p.frames(1);
+    // Empire and Supply have no long grey paragraphs left either
+    c.openOverlay(CivView.O_EMPIRE); c.scroll=1e6f; p.frames(2);
+    boolean up=false; for (String[] r: c.infoRows) if (r[0].contains("upkeep")) up=true;
+    check(p, up, "Empire's rules are an info row");
+    c.overlay=CivView.O_NONE; p.frames(1);
+  }
+
+  /** step 6: before and after on choices */
+  static void step6(PhaseUTest p, SimView v, CivView c, Civ civ, Galaxy g, Galaxy.StarSys far) throws Exception {
+    c.openOverlay(CivView.O_SUPPLYTAB); p.frames(1);
+    holdBtn(p, CivView.C_TRADE+Civ.FOOD*10+3, 640, true);
+    check(p, c.detail!=null && c.detail[1].contains("→") && c.detail[1].contains("Credits"), "a trade's details show credits and stock before → after: "+(c.detail==null?null:c.detail[1]));
+    c.detail=null; p.frames(1);
+    v.toastText.clear(); p.tap(CivView.C_TRADE+Civ.FOOD*10+2);
+    boolean tt=false; for (String t: v.toastText) if (t.contains("→")) tt=true;
+    check(p, tt, "after a trade the toast says what changed: "+v.toastText);
+    // keep level: a picker with before -> after, not a cycle button
+    c.openSupply(far.index); p.frames(1);
+    tapS(p, CivView.C_SUPKEEP+Materials.K_IRON);
+    check(p, c.picker.kind==Picker.KEEP, "Keep opens the stock-level picker");
+    int oi=-1; Picker.Sheet sh=c.picker.build(); for (int i=0;i<sh.groups.get(0).opts.size();i++) if (sh.groups.get(0).opts.get(i).value==100) oi=i;
+    p.tap(Picker.C_OPT+oi); sh=c.picker.build();
+    boolean ord=false; for (Picker.Diff d: sh.diffs) if (d.label.equals("Ordered now") && !d.before.equals(d.after)) ord=true;
+    check(p, ord, "the keep picker shows what would be ordered, before → after");
+    p.shot("u_picker_keep");
+    p.tap(Picker.C_OK);
+    check(p, Math.abs(Supply.keepOf(civ, far.index, Materials.K_IRON)-100)<1e-6, "the level is set only on Keep");
+    // building a ship: hold shows the cost and what you'd have after
+    c.openOverlay(CivView.O_FLEET); p.frames(1);
+    holdBtn(p, CivView.C_VBUILD, 640, true);
+    check(p, c.detail!=null && c.detail[1].contains("Credits") && c.detail[1].contains("→"), "a build button's details show credits and ships before → after");
+    c.detail=null;
+    // routes and drives compare trip, risk, fuel and earnings (step 1's sheets)
+    Logistics.Vessel s=civ.vessels.get(0); c.picker.openRoute(s); c.picker.choose(0, far.index); sh=c.picker.build();
+    java.util.HashSet<String> labels=new java.util.HashSet<>(); for (Picker.Diff d: sh.diffs) labels.add(d.label);
+    check(p, labels.contains("Trip one way") && labels.contains("Fuel a run") && labels.contains("Comes back") && labels.contains("Earns a run"), "the route sheet compares trip, fuel, risk and earnings: "+labels);
+    c.picker.close(); c.overlay=CivView.O_NONE; p.frames(1);
+  }
+
+  static Alerts.Alert find(CivView c, int kind){ for (Alerts.Alert a: c.alerts.list()) if (a.kind==kind) return a; return null; }
+
+  /** step 4: the alerts tray */
+  static void step4(PhaseUTest p, SimView v, CivView c, Civ civ, Galaxy g, Galaxy.StarSys far, Logistics.Vessel s0, Logistics.Vessel s1) throws Exception {
+    c.overlay=CivView.O_NONE; v.selected=null; p.frames(1);
+    // a ship waiting for fuel, an order no line reaches, a stranded world, a stalled site and a war
+    s1.state=Logistics.DOCKED; s1.to=far.index; s1.hold=false; s1.refit=0; s1.wait="Waiting for fuel: the climb to orbit needs 9 volatiles";
+    civ.reqs.clear();
+    Supply.request(civ, far.index, Materials.K_IRON, Supply.P_MANUAL, -1, Supply.ORDER, false);
+    for (Supply.Req q: civ.reqs) q.status="No line reaches it: open a freight line";
+    Strand.S ss=new Strand.S(); ss.sys=far.index; ss.stage=Strand.STRANDED; civ.strands.add(ss);
+    Sites.Site site=null; String err=Sites.start(civ, g, far.index, Civ.K_STATION); for (Sites.Site x: civ.sites) site=x;
+    Civ.Rival foe; if (civ.rivals.isEmpty()) { foe=new Civ.Rival(); foe.id=91; foe.name="Testari"; foe.polity="Union"; civ.rivals.add(foe); } else foe=civ.rivals.get(0);
+    if (foe!=null) { foe.met=true; foe.war=true; }
+    p.frames(1);
+    check(p, find(c, Alerts.SHIP)!=null, "a ship waiting for fuel is an alert");
+    check(p, find(c, Alerts.ORDER)!=null, "an order no line reaches is an alert");
+    check(p, find(c, Alerts.STRANDED)!=null && find(c, Alerts.STRANDED).level==Alerts.CRISIS, "a stranded world is a crisis alert");
+    check(p, site==null || find(c, Alerts.SITE)!=null, "a stalled site is an alert ("+(site==null?"no site: "+err:Sites.status(civ,site))+")");
+    check(p, foe==null || find(c, Alerts.WAR)!=null, "a war is an alert");
+    check(p, has(v, Alerts.C_CHIP), "the alerts chip shows under the resource strip");
+    p.shot("u_alert_chip");
+    tapLast(p, Alerts.C_CHIP);
+    check(p, c.overlay==CivView.O_ALERTS && !c.alerts.shown.isEmpty(), "the chip opens the tray ("+c.alerts.shown.size()+" alerts)");
+    check(p, c.alerts.shown.get(0).level==Alerts.CRISIS, "crises are listed first");
+    p.shot("u_alerts_tray");
+    int[] kinds={Alerts.STRANDED, Alerts.SHIP, Alerts.ORDER, Alerts.SITE, Alerts.WAR};
+    for (int k: kinds) {
+      c.openOverlay(CivView.O_ALERTS); p.frames(1);
+      int i=-1; for (int j=0;j<c.alerts.shown.size();j++) if (c.alerts.shown.get(j).kind==k) { i=j; break; }
+      if (i<0) continue;
+      Alerts.Alert a=c.alerts.shown.get(i);
+      tapS(p, Alerts.C_ALERT+i);
+      boolean ok;
+      switch (k) {
+        case Alerts.SHIP: ok=c.overlay==CivView.O_FLEET && c.ledgers.focusShip==s1; break;
+        case Alerts.WAR: ok=c.overlay==CivView.O_DIPLO && c.diploSel==a.rival.id; break;
+        default: ok=c.overlay==CivView.O_SUPPLY && c.supSys==a.sys;
+      }
+      check(p, ok, "alert '"+a.title+"' jumps to the right place (overlay "+c.overlay+")");
+      if (k==Alerts.SHIP) { p.frames(2); p.shot("u_alert_ship_jump"); }
+    }
+    // clean up
+    civ.strands.remove(ss); civ.reqs.clear(); if (site!=null) civ.sites.remove(site); if (foe!=null) foe.war=false; s1.wait=null;
+    c.overlay=CivView.O_NONE; p.frames(1);
+  }
+
+  /** step 3: ledgers with sorting and row actions */
+  static void step3(PhaseUTest p, SimView v, CivView c, Civ civ, Galaxy g, Galaxy.StarSys far, Logistics.Vessel s0, Logistics.Vessel s1) throws Exception {
+    // a third ship and a stalled one, so sorting has something to do
+    Logistics.Dock d=civ.docks.get(0);
+    check(p, Logistics.buildShip(civ, d, Logistics.V_TANKER)==null, "build a tanker");
+    Logistics.Vessel s2=civ.vessels.get(2);
+    s1.wait="Waiting for fuel: test"; s1.state=Logistics.DOCKED; s1.hold=false;
+    c.openOverlay(CivView.O_FLEET); p.frames(2);
+    // sort ships by status: the waiting one first when high to low
+    c.ledgers.sortCol[Ledgers.SHIPS]=0; c.ledgers.sortDesc[Ledgers.SHIPS]=false;
+    tapS(p, Ledgers.C_SORT+Ledgers.SHIPS*10+3);
+    check(p, c.ledgers.sortCol[Ledgers.SHIPS]==3 && c.ledgers.sortDesc[Ledgers.SHIPS], "tapping Status sorts ships by status, problems first");
+    tapS(p, Ledgers.C_SORT+Ledgers.SHIPS*10+3);
+    check(p, !c.ledgers.sortDesc[Ledgers.SHIPS], "a second tap flips the order");
+    tapS(p, Ledgers.C_SORT+Ledgers.SHIPS*10+3);
+    // the first ship row drawn is the waiting one: its route button is drawn before the others'
+    int first=-1; for (int i=0;i<v.uiN;i++){ int id=v.ui.get(i).id; if (id>=CivView.C_VROUTE && id<CivView.C_VROUTE+400) { first=id-CivView.C_VROUTE; break; } }
+    check(p, first==1, "the waiting ship heads the table (first row: ship "+first+")");
+    p.shot("u_ledger_ships");
+    // every action works from the row
+    tapS(p, CivView.C_VROUTE+2); check(p, c.picker.kind==Picker.ROUTE && c.picker.ship==s2, "Route from the row opens the route picker"); c.picker.close();
+    tapS(p, CivView.C_VDRIVE+2); check(p, c.picker.kind==Picker.DRIVE && c.picker.ship==s2, "Drive from the row opens the drive picker"); c.picker.close();
+    tapS(p, CivView.C_VREFIT+2); check(p, c.picker.kind==Picker.REFIT && c.picker.ship==s2, "Refit from the row opens the refit picker"); c.picker.close();
+    tapS(p, CivView.C_VHOLD+2); check(p, s2.hold, "Hold from the row"); tapS(p, CivView.C_VHOLD+2);
+    int nv=civ.vessels.size(); tapS(p, CivView.C_VSCRAP+2); check(p, civ.vessels.size()==nv-1 && !civ.vessels.contains(s2), "Scrap from the row");
+    // craft: a station in orbit can drop from its row
+    Civ.CraftRec st=null; for (Civ.CraftRec k: civ.crafts) if (Ledgers.canDrop(k)) st=k;
+    if (st==null) { // put one in orbit over the home world's moon or the home world
+      c.overlay=CivView.O_NONE; p.frames(1);
+      Body hb=c.find(civ.homeBody);
+      Civ.CraftRec k=new Civ.CraftRec(); k.kind=Civ.K_STATION; k.sys=v.currentSystem.index; k.name=civ.newCraftName(Civ.K_STATION); k.dv=2; k.orbit=true; k.host=civ.homeBody; civ.crafts.add(k);
+      double r=hb.r*4, vv=Math.sqrt(hb.m/r); c.spawnBody(k, hb.x+r, hb.y, hb.vx, hb.vy+vv); st=k;
+    }
+    check(p, st!=null && Ledgers.canDrop(st), "a station in orbit to drop from ("+(st==null?"none":st.name+" over "+st.host)+")");
+    if (st!=null) {
+      c.openOverlay(CivView.O_FLEET); p.frames(1);
+      int ki=civ.crafts.indexOf(st);
+      tapS(p, Ledgers.C_C_DROP+ki);
+      check(p, c.overlay==CivView.O_DROP && v.selected!=null && v.selected.civ==st, "Drop from the craft row opens the drop panel for that station");
+      p.shot("u_ledger_drop");
+      c.overlay=CivView.O_NONE; v.selected=null; p.frames(1);
+      // and from the world's row in Empire
+      Civ.Colony hc=civ.colony(st.sys, st.host);
+      if (hc!=null) {
+        c.openOverlay(CivView.O_EMPIRE); p.frames(1);
+        tapS(p, Ledgers.C_W_DROP+civ.colonies.indexOf(hc));
+        check(p, c.overlay==CivView.O_DROP, "Drop from the world's row in Empire");
+        c.overlay=CivView.O_NONE; v.selected=null; p.frames(1);
+      }
+    }
+    // worlds: sort by people, Supply from the row
+    c.openOverlay(CivView.O_EMPIRE); p.frames(1);
+    tapS(p, Ledgers.C_SORT+Ledgers.WORLDS*10+1);
+    check(p, c.ledgers.sortCol[Ledgers.WORLDS]==1, "worlds sort by people");
+    p.shot("u_ledger_worlds");
+    int fi=-1; for (int i=0;i<civ.colonies.size();i++) if (civ.colonies.get(i).sys==far.index) fi=i;
+    tapS(p, Ledgers.C_W_SUP+fi);
+    check(p, c.overlay==CivView.O_SUPPLY && c.supSys==far.index, "Supply from a world's row opens its system page");
+    // lines: the freighter run to far is a line; reroute from its row
+    s1.wait=null; s0.to=far.index; s0.state=Logistics.OUT; s0.refit=0;
+    c.openOverlay(CivView.O_SUPPLYTAB); p.frames(1);
+    int li=-1; for (int i=0;i<c.ledgers.lines.size();i++) { Ledgers.Line l=c.ledgers.lines.get(i); if ((l.a==far.index||l.b==far.index) && l.ship!=null) li=i; }
+    check(p, li>=0, "Supply's lines table has the run to "+far.name+" ("+c.ledgers.lines.size()+" lines)");
+    if (li>=0) {
+      Logistics.Vessel ls=c.ledgers.lines.get(li).ship;
+      tapS(p, Ledgers.C_L_ROUTE+li);
+      check(p, c.picker.kind==Picker.ROUTE && c.picker.ship==ls, "Reroute from a line's row opens that ship's route picker");
+      c.picker.close();
+      li=-1; for (int i=0;i<c.ledgers.lines.size();i++) { Ledgers.Line l=c.ledgers.lines.get(i); if ((l.a==far.index||l.b==far.index)) li=i; }
+      tapS(p, Ledgers.C_L_OPEN+li);
+      check(p, c.overlay==CivView.O_SUPPLY && c.supSys==far.index, "Open from a line's row opens the far end's page");
+      c.openOverlay(CivView.O_SUPPLYTAB); p.frames(1);
+      c.scroll=c.maxScroll; p.frames(1); p.shot("u_ledger_lines");
+    }
+    c.overlay=CivView.O_NONE; p.frames(1);
+  }
+
+  /** step 2: tabs by what you're doing */
+  static void step2(PhaseUTest p, SimView v, CivView c, Civ civ, Galaxy g, Galaxy.StarSys far) throws Exception {
+    c.overlay=CivView.O_NONE; v.selected=null; p.frames(2);
+    String[] want={"Empire","Fleet","Supply","Research","Diplomacy"};
+    for (int i=0;i<want.length;i++) { SimView.Btn b=btn(v, CivView.TAB_C[i]); check(p, b!=null && want[i].equals(b.label), "the bottom bar has "+want[i]+(b==null?"":" ("+b.label+")")); }
+    p.shot("u_bar");
+    Supply.request(civ, far.index, Materials.K_IRON, Supply.P_MANUAL, -1, Supply.ORDER, false);
+    for (Supply.Req q: civ.reqs) q.status="No line reaches it: open a freight line";
+    for (int i=0;i<want.length;i++) {
+      c.overlay=CivView.O_NONE; p.frames(1);
+      tapLast(p, CivView.TAB_C[i]);
+      check(p, CivView.tabOf(c.overlay)==i, want[i]+" opens its tab (overlay "+c.overlay+")");
+      boolean strip=true; for (int k=0;k<want.length;k++) if (btn(v, CivView.C_UTAB+k)==null) strip=false;
+      check(p, strip && btn(v, CivView.C_UTAB+i).on, want[i]+" shows the tab strip with itself lit");
+      p.shot("u_tab_"+want[i].toLowerCase());
+    }
+    // the strip moves between tabs without closing the panel
+    c.openOverlay(CivView.O_EMPIRE); p.frames(1); p.tap(CivView.C_UTAB+1);
+    check(p, c.overlay==CivView.O_FLEET, "the strip's Fleet opens Fleet from Empire");
+    check(p, has(v, CivView.C_VHULL), "dockyards and ships are under Fleet");
+    p.tap(CivView.C_UTAB+2);
+    check(p, c.overlay==CivView.O_SUPPLYTAB && has(v, CivView.C_TRADE+Civ.FOOD*10+2), "the market is under Supply");
+    check(p, has(v, CivView.C_USYS) && c.uSysRows.contains(far.index), "Supply lists each system's stockpile");
+    boolean ord=false; for (int i=0;i<200;i++) if (has(v, CivView.C_UREQ+i)) ord=true;
+    if (!ord) { c.scroll=c.maxScroll/2; p.frames(1); for (int i=0;i<200;i++) if (has(v, CivView.C_UREQ+i)) ord=true; }
+    check(p, ord && c.uReqRows.contains(far.index), "Supply lists the orders");
+    int fi=c.uSysRows.indexOf(far.index); c.scroll=0; p.frames(1);
+    tapS(p, CivView.C_USYS+fi);
+    check(p, c.overlay==CivView.O_SUPPLY && c.supSys==far.index && btn(v, CivView.C_UTAB+2).on, "a stockpile row opens that system's page, still under Supply");
+    p.shot("u_tab_supply_system");
+    c.openOverlay(CivView.O_EMPIRE); p.frames(1);
+    check(p, has(v, CivView.C_GO), "the worlds and their Go buttons are under Empire");
+    // the old ids and keys still open the right tabs
+    c.overlay=CivView.O_NONE; c.onUi(CivView.C_COLONIES); check(p, c.overlay==CivView.O_FLEET, "the old Colonies id opens Fleet");
+    c.overlay=CivView.O_NONE; c.onUi(CivView.C_MARKET); check(p, c.overlay==CivView.O_SUPPLYTAB, "the old Market id opens Supply");
+    c.overlay=CivView.O_NONE; c.onUi(CivView.C_DIPLOMACY); check(p, c.overlay==CivView.O_DIPLO, "Diplomacy opens the diplomacy panel");
+    // famine lesson points at Supply's market
+    civ.famineLesson=1; civ.famine=true; c.overlay=CivView.O_NONE;
+    check(p, c.tutWants(CivView.C_SUPPLYTAB) && c.tutorialText(99).contains("Supply"), "the famine lesson sends you to Supply: "+c.tutorialText(99));
+    civ.famineLesson=2; civ.famine=false;
+    c.overlay=CivView.O_NONE; p.frames(1);
   }
 
   /** step 1: the picker sheet */
