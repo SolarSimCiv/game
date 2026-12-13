@@ -134,15 +134,6 @@ android {
             matchingFallbacks += listOf("release")
             if (releaseSigning) signingConfig = signingConfigs.getByName("release")
         }
-        create("playDebug") {
-            initWith(getByName("debug"))
-            matchingFallbacks += listOf("debug")
-        }
-        create("playRelease") {
-            initWith(getByName("release"))
-            matchingFallbacks += listOf("release")
-            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
-        }
         create("questDebug") {
             initWith(getByName("debug"))
             matchingFallbacks += listOf("debug")
@@ -210,13 +201,6 @@ android {
         listOf("standaloneDebug","standaloneRelease","combined").forEach { variant ->
             getByName(variant).java.directories.add("src/standalone/java")
         }
-        listOf("playDebug","playRelease").forEach { variant ->
-            getByName(variant).apply {
-                manifest.srcFile("src/play/AndroidManifest.xml")
-                java.directories.add("src/play/java")
-                res.directories.add("src/play/res")
-            }
-        }
         listOf("questDebug","questRelease").forEach { variant ->
             getByName(variant).apply {
                 manifest.srcFile("src/quest/AndroidManifest.xml")
@@ -263,8 +247,6 @@ android {
 }
 
 dependencies {
-    "playDebugImplementation"(libs.play.games.v2)
-    "playReleaseImplementation"(libs.play.games.v2)
     "questDebugImplementation"(libs.openxr.loader)
     "questReleaseImplementation"(libs.openxr.loader)
     "androidXrDebugImplementation"(libs.openxr.loader)
