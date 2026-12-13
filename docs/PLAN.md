@@ -519,6 +519,13 @@ Not done yet: their requests for fuel and materials (they have no stockpiles), y
 
 **C8. Tests.** Requests: a queued build raises one, the nearest spare stock fills it, a manual order goes first, a site's requests are fed by priority, a lost freighter re-raises its amount. Freighters: trip time as expected, cut lanes stop them, save/load keeps cargo in flight, co-op host and joiner agree. Routes: loss cap holds. Rescue: a stranded dry world is rescued automatically; failure leads to breakaway, not destruction. Sites: start empty, progress with deliveries, stall, refund. Retire TestKit.fillMats wherever a test is about supply.
 
+**C8 done.** Most of the list was already covered as each step was built: SupplyLineTest (a queued build raises a request, nearest spare stock first, a manual order first, trip time, cargo saved in flight, the loss cap and a lost load asked for again), StrandTest (a dry world rescued in time, or stranded, rationing and breaking away rather than destroyed) and SitesTest (start empty, build from deliveries, stall, refund). SupplyC8Test adds the rest:
+- A cut lane (War or an embargo) sends nothing new and the order says "No line reaches it". A load already under way still arrives, and the order goes once the lane reopens.
+- On one line: a manual order, then a build (what sites and queued builds raise), then a stock level.
+- Co-op: the joiner's copy of the host's orders and loads reads back identically. Every req, load and keep line has its own key, and a load moving on updates its line in place.
+
+TestKit.fillMats stays only in BaseNet, Collide, Crowd, Shuttle and Starbase runners, which aren't about supply (no supply test uses it).
+
 ### Phase D: drives and hulls
 The tech tree already has Chemical Rockets, Ion Drives, Nuclear Thermal Rockets, Fusion Torch and Antimatter Catapult, but they're flat dv bonuses. Make them drive types with real trade-offs:
 
