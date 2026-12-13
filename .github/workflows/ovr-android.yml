@@ -2,10 +2,9 @@ name: Build XR (Quest + Android XR)
 
 on:
   push:
-    branches: [ovr-android]
-    tags: ['xr-v*']
+    branches: [merging-ovr-android]
   pull_request:
-    branches: [ovr-android]
+    branches: [merging-ovr-android]
   workflow_dispatch:
 
 env:
