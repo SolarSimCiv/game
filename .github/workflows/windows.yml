@@ -1,0 +1,81 @@
+name: Build Windows
+
+on:
+  push:
+    branches: [windows]
+    tags: ['v*']
+  pull_request:
+    branches: [windows]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          # a Gradle Build Scan for every build, linked from the job summary (scans.gradle.com, public)
+          build-scan-publish: true
+          build-scan-terms-of-use-url: "https://gradle.com/help/legal-terms-of-use"
+          build-scan-terms-of-use-agree: "yes"
+
+      - name: Fetch Discord Social SDK (optional)
+        env:
+          DISCORD_SOCIAL_SDK_URL: ${{ secrets.DISCORD_SOCIAL_SDK_URL }}
+          DISCORD_SOCIAL_SDK_AUTH_HEADER: ${{ secrets.DISCORD_SOCIAL_SDK_AUTH_HEADER }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:DISCORD_SOCIAL_SDK_URL)) {
+            Write-Output "No DISCORD_SOCIAL_SDK_URL secret configured; skipping native SDK download (pure-Java IPC fallback active)."
+            exit 0
+          }
+          $zipPath = "$env:RUNNER_TEMP\discord-sdk.zip"
+          $destDir = "desktop/native/discord-sdk"
+          New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+          $headers = @{}
+          if ($env:DISCORD_SOCIAL_SDK_AUTH_HEADER) {
+            $headers["Authorization"] = $env:DISCORD_SOCIAL_SDK_AUTH_HEADER
+          }
+          Invoke-WebRequest -Uri $env:DISCORD_SOCIAL_SDK_URL -Headers $headers -OutFile $zipPath
+          tar.exe -xf $zipPath -C $destDir
+          $hdr = Get-ChildItem -Path $destDir -Filter "discordpp.h" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($hdr) {
+            $sdkRoot = $hdr.Directory.Parent.FullName
+            "DISCORD_SOCIAL_SDK_DIR=$sdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            Write-Output "Configured Discord Social SDK at $sdkRoot"
+          } else {
+            Write-Warning "Downloaded archive did not contain include/discordpp.h; falling back to pure-Java IPC"
+          }
+
+      - name: Run desktop tests and package Windows app-image
+        env:
+          DISCORD_APP_ID: ${{ vars.DISCORD_APP_ID || secrets.DISCORD_APP_ID }}
+        shell: pwsh
+        run: |
+          .\gradlew.bat :desktop:test :desktop:packageWindows
+          New-Item -ItemType Directory -Force -Path desktop/build/distributions | Out-Null
+          Compress-Archive -Path desktop/build/jpackage/SolarSimCiv -DestinationPath desktop/build/distributions/SolarSimCiv-Windows-x64.zip -Force
+
+      - name: Upload Windows portable bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: desktop/build/distributions/SolarSimCiv-Windows-x64.zip
+
+      - name: Attach Windows bundle to tag release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          ZIP="desktop/build/distributions/SolarSimCiv-Windows-x64.zip"
+          gh release upload "${GITHUB_REF_NAME}" "$ZIP" --clobber || (gh release create "${GITHUB_REF_NAME}" "$ZIP" --title "${GITHUB_REF_NAME}" --generate-notes || gh release upload "${GITHUB_REF_NAME}" "$ZIP" --clobber)

@@ -495,7 +495,7 @@ public final class DesktopMain implements SimView.Host {
         }
     }
 
-    static int mapKeyCode(java.awt.event.KeyEvent e) {
+    private static int mapKeyCode(java.awt.event.KeyEvent e) {
         switch (e.getKeyCode()) {
             case java.awt.event.KeyEvent.VK_W: return KeyEvent.KEYCODE_W;
             case java.awt.event.KeyEvent.VK_A: return KeyEvent.KEYCODE_A;

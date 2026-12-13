@@ -16,9 +16,6 @@ public final class DiscordPresence {
     public static final String PREF_APP_ID = "discord.appId";
     private static final long MIN_UPDATE_GAP_MS = 5000L;
 
-    /** the PCVR host sets this: the presence then reads "SolarSimCiv VR" and the details start "VR · " */
-    static volatile boolean vr = false;
-
     public interface JoinHandler {
         void onJoin(String relayAddr, String roomCode);
     }
@@ -151,7 +148,7 @@ public final class DiscordPresence {
     }
 
     static PresenceSnapshot buildSnapshot(SimView sim, long sessionStartMs, String versionName) {
-        String verText = (vr ? "SolarSimCiv VR " : "SolarSimCiv ") + (versionName == null || versionName.isEmpty() ? "8.6.2" : versionName);
+        String verText = "SolarSimCiv " + (versionName == null || versionName.isEmpty() ? "8.6.2" : versionName);
         if (sim == null) {
             return new PresenceSnapshot("Main Menu", "Preparing to explore", sessionStartMs,
                     "app_icon", verText, null, null, null, 0, 0, false, null);
@@ -264,7 +261,6 @@ public final class DiscordPresence {
             }
         }
 
-        if (vr) details = "VR · " + details;
         return new PresenceSnapshot(
                 details,
                 state,
