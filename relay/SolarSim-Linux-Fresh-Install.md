@@ -17,6 +17,25 @@ bash install-linux.sh relay
 
 Use `dedicated` instead of `relay` to host a persistent galaxy. Review the downloaded script before running it. It downloads the latest release JAR and helper and asks for confirmation before invoking sudo.
 
+## If OpenJDK 21 is unavailable in APT
+
+If APT reports that `openjdk-21-jre-headless` has no installation candidate, install Eclipse Temurin 21 instead. On supported Ubuntu/Debian releases:
+
+```bash
+sudo apt update
+sudo apt install -y curl wget gpg ca-certificates unzip
+sudo mkdir -p /etc/apt/keyrings
+wget -qO- https://packages.adoptium.net/artifactory/api/gpg/key/public | sudo gpg --dearmor -o /etc/apt/keyrings/adoptium.gpg
+echo "deb [signed-by=/etc/apt/keyrings/adoptium.gpg] https://packages.adoptium.net/artifactory/deb $(. /etc/os-release; echo "$VERSION_CODENAME") main" | sudo tee /etc/apt/sources.list.d/adoptium.list
+sudo apt update
+sudo apt install -y temurin-21-jre
+java -version
+```
+
+If the keyring already exists, verify it before reusing it. If the repository does not support your distribution codename or architecture, check `cat /etc/os-release` and `uname -m` and consult [Adoptium installation instructions](https://adoptium.net/installation/linux/). Do not substitute a different distribution codename blindly. For manual Java source compilation, use the JDK package `temurin-21-jdk` instead.
+
+Once Java 21 is available, resume the automated installation or migration above.
+
 ## Manual download
 
 ```bash
