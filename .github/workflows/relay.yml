@@ -2,9 +2,9 @@ name: Build Relay
 
 on:
   push:
-    branches: [merging]
+    branches: [android]
   pull_request:
-    branches: [merging]
+    branches: [android]
   workflow_dispatch:
 
 jobs:

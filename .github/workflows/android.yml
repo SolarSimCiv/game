@@ -2,10 +2,10 @@ name: Build Android
 
 on:
   push:
-    branches: [merging]
+    branches: [android]
     tags: ['v*']
   pull_request:
-    branches: [merging]
+    branches: [android]
   workflow_dispatch:
 
 jobs:
