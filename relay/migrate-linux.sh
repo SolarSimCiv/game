@@ -7,7 +7,7 @@ command -v java >/dev/null || { echo 'Install Java 21 first'; exit 1; }
 command -v unzip >/dev/null || { echo 'Install unzip first'; exit 1; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-base=https://github.com/SolarSimCiv/game/releases/latest/download
+base=https://solarsim.fun/cdn/latest
 curl --fail --location --retry 3 "$base/SolarSimServer.jar" -o "$tmp/SolarSimServer.jar"
 curl --fail --location --retry 3 "$base/solarsim-install.sh" -o "$tmp/solarsim-install.sh"
 bash -n "$tmp/solarsim-install.sh"
