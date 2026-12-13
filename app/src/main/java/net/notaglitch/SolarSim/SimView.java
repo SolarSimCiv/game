@@ -2666,8 +2666,15 @@ public class SimView extends View {
     }
 
     void toast(String str) {
+        long now = System.currentTimeMillis();
+        for (int i = this.toastText.size() - 1; i >= 0; i--) {
+            if (str.equals(this.toastText.get(i))) {
+                this.toastText.remove(i);
+                this.toastTime.remove(i);
+            }
+        }
         this.toastText.add(str);
-        this.toastTime.add(Long.valueOf(System.currentTimeMillis()));
+        this.toastTime.add(Long.valueOf(now));
         while (this.toastText.size() > 3) {
             this.toastText.remove(0);
             this.toastTime.remove(0);
