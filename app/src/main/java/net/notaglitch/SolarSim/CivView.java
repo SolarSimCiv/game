@@ -635,6 +635,17 @@ final class CivView {
         return far * 1.25;
     }
 
+    /** the edge of the system's worlds and their moons, leaving out comets and visitors: a comet far out on its long
+     *  orbit stretched a great storm (and its streaks) to several times the size of the system, covering the screen */
+    double worldsEdge() {
+        Body star = v.anchorBody();
+        double far = 0;
+        if (star == null) return 0;
+        for (Body b : v.bodies)
+            if (!b.star && !b.debris && b.craft == 0 && b.ptype != 9 && b.impactor == 0) far = Math.max(far, Math.hypot(b.x - star.x, b.y - star.y));
+        return far * 1.25;
+    }
+
     void flare(Galaxy.StarSys st, double strength) {
         flare(st, strength, false);
     }
@@ -671,7 +682,7 @@ final class CivView {
                 star.flare = 1f;
                 if (great) { // a gale across the whole system: at 1x it blows for the whole alarm track (intro + 80 s + outro)
                     star.flareFade = 0.9992f;
-                    v.addStorm(star, Math.max(reach, systemEdge()), Math.min(1.6, 0.5 + 0.4 * strength), STORM_SECONDS, 0xFFFFB347);
+                    v.addStorm(star, Math.max(reach, worldsEdge()), Math.min(1.6, 0.5 + 0.4 * strength), STORM_SECONDS, 0xFFFFB347);
                 } else {
                     star.flareFade = 0.993f;
                     v.addShock(star.x, star.y, reach, 0, 0xFFFFB347, false); // visual only
@@ -6764,7 +6775,7 @@ final class CivView {
             autoPhase = 3;
             autoWindowAt = v.simTime + w[0] * SimView.DAY;
             autoWaitSim = v.simTime + waitStep(w) * SimView.DAY;
-            v.toast("No transfer window to " + autoDest.name + " right now · next window in " + fmtDays(w[0]) + " · the autopilot waits and launches then");
+            v.toast("No transfer window to " + autoDest.name + " right now · next window in " + fmtDays(calDays(w[0])) + " · the autopilot waits and launches then");
             return;
         }
         if (++autoTries >= 3) { // tried at a window (or a close target, where windows are always near)
@@ -6826,14 +6837,22 @@ final class CivView {
         return w[0] <= m || w[0] >= w[1] - m;
     }
 
+    /** sim-time days as calendar days: in an empire the planets move at physMul of the calendar's pace, so a window
+     *  counted in sim days ticked down 50 times slower than the date and looked stuck */
+    double calDays(double simDays) {
+        return v.civActive() ? simDays / v.physMul() : simDays;
+    }
+
+    /** calendar days until the transfer window the autopilot is waiting for */
+    double autoWindowDays() {
+        return Math.max(0, calDays((autoWindowAt - v.simTime) / SimView.DAY));
+    }
+
     /** the autopilot button's words */
     String autoLabel(boolean shortForm) {
         if (autoPhase == 0) return "Auto-launch";
         if (autoPhase != 3) return "Plotting " + autoProgress() + "%";
-        if (autoWaitSim > 0) {
-            double d = Math.max(0, (autoWindowAt - v.simTime) / SimView.DAY);
-            return (shortForm ? "Window " : "Window in ") + fmtDays(d);
-        }
+        if (autoWaitSim > 0) return (shortForm ? "Window " : "Window in ") + fmtDays(autoWindowDays());
         return shortForm ? "Waiting" : "Waiting for window";
     }
 
@@ -8721,15 +8740,95 @@ final class CivView {
         return out;
     }
 
+    /** how far the world has turned: the same clock the renderer turns its continents by. Counted in screen frames
+     *  instead, city lights and buildings slid across the land, onto the day side and out to sea, and kept moving
+     *  while the game was paused */
+    float surfaceTurn(Body b) {
+        return (float) ((v.surfaceSpinT() * b.spin) % (Math.PI * 2000.0d));
+    }
+
+    final HashMap<String, float[]> lifeSiteCache = new HashMap<>(), buildSiteCache = new HashMap<>();
+
+    /** where native life shows on a living world: points on its land, {lon, lat} pairs */
+    float[] lifeSites(Body b) {
+        String key = b.name + "|" + b.seed;
+        float[] got = lifeSiteCache.get(key);
+        if (got != null) return got;
+        Random r = new Random(b.seed * 17L + 3);
+        float[] out = new float[24];
+        for (int i = 0; i < 12; i++) {
+            float lon = 0, lat = 0;
+            for (int tries = 0; tries < 200; tries++) {
+                lon = r.nextFloat() * 6.2832f;
+                lat = (float) Math.asin(r.nextFloat() * 1.7f - 0.85f);
+                if (v.renderer.isLand(b, lon, lat)) break;
+            }
+            out[2 * i] = lon;
+            out[2 * i + 1] = lat;
+        }
+        if (lifeSiteCache.size() > 200) lifeSiteCache.clear();
+        lifeSiteCache.put(key, out);
+        return out;
+    }
+
+    /** rigs, telescopes and vents stand on bare rock where there is some; farms, ports, domes and refineries on land */
+    static int zoneWant(int glyph) {
+        switch (glyph) {
+            case G_RIG: case G_SCOPE: case G_MAGMA: return Civ.Z_ROCK;
+            case G_FARM: case G_PORT: case G_DOME: case G_REFINE: return Civ.Z_LAND;
+            default: return -1;
+        }
+    }
+
+    /** a place on the surface for each structure, {lon, lat} pairs, on ground that suits it and apart from the
+     *  others; the same structures on the same world always stand in the same places */
+    float[] buildSites(Body b, int[] glyphs) {
+        StringBuilder sb = new StringBuilder(b.name).append('|').append(b.seed);
+        for (int g : glyphs) sb.append(',').append(g);
+        String key = sb.toString();
+        float[] got = buildSiteCache.get(key);
+        if (got != null) return got;
+        float[] out = new float[glyphs.length * 2];
+        for (int i = 0; i < glyphs.length; i++) {
+            Random r = new Random(b.seed * 131L + i * 977L + glyphs[i]);
+            int want = zoneWant(glyphs[i]);
+            float bestLon = 0, bestLat = 0, bestScore = -1;
+            for (int tries = 0; tries < 160; tries++) {
+                float lon = r.nextFloat() * 6.2832f, lat = (float) Math.asin(r.nextFloat() * 1.5f - 0.75f);
+                float gap = 9;
+                for (int j = 0; j < i; j++) {
+                    double cosd = Math.sin(lat) * Math.sin(out[2 * j + 1]) + Math.cos(lat) * Math.cos(out[2 * j + 1]) * Math.cos(lon - out[2 * j]);
+                    gap = Math.min(gap, (float) Math.acos(Math.max(-1, Math.min(1, cosd))));
+                }
+                int z = v.renderer.zoneAt(b, lon, lat);
+                boolean fits = want < 0 || z == want || (want == Civ.Z_ROCK && z == Civ.Z_LAND);
+                float score = Math.min(gap, 0.5f) + (fits ? 1 : 0) + (want < 0 || z == want ? 0.5f : 0);
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestLon = lon;
+                    bestLat = lat;
+                }
+                if (score >= 2) break;
+            }
+            out[2 * i] = bestLon;
+            out[2 * i + 1] = bestLat;
+        }
+        if (buildSiteCache.size() > 200) buildSiteCache.clear();
+        buildSiteCache.put(key, out);
+        return out;
+    }
+
     void drawSurface(Canvas c, Body b, ArrayList<Object> things, Body sun, float R) {
         float dp = v.dp, t = v.frame;
         Paint p = v.paint;
         float cx = v.wx(b.x), cy = v.wy(b.y);
-        // direction to the sun: the far side is night
-        float sx = 1, sy = 0;
-        if (sun != null) {
-            float dx = (float) (sun.x - b.x), dy = (float) (sun.y - b.y), d = (float) Math.hypot(dx, dy);
-            if (d > 0) { sx = dx / d; sy = dy / d; }
+        // toward the light, as the renderer shades this world: the far side is night
+        float sx = -0.6f, sy = -0.6f;
+        Body ls = v.lightSource(b);
+        if (ls == null) ls = sun;
+        if (ls != null) {
+            float dx = (float) (ls.x - b.x), dy = (float) (ls.y - b.y), d = (float) Math.hypot(dx, dy);
+            if (d > 0.001f) { sx = dx / d; sy = dy / d; }
         }
         Civ.Colony col = null;
         ArrayList<Civ.WorldOp> wops = new ArrayList<>();
@@ -8737,43 +8836,74 @@ final class CivView {
             if (o instanceof Civ.Colony) col = (Civ.Colony) o;
             else wops.add((Civ.WorldOp) o);
         }
-        Random r = new Random(b.name.hashCode());
-        // native biosphere: faint green glints on living worlds
+        float rot = surfaceTurn(b);
+        // native biosphere: faint green glints on the land of living worlds, turning with it
         if (b.ptype == 10) {
+            float[] ls2 = lifeSites(b);
             p.setStyle(Paint.Style.FILL);
-            for (int i = 0; i < 10; i++) {
-                double a = r.nextDouble() * Math.PI * 2, rr = Math.sqrt(r.nextDouble()) * 0.8;
-                float px = cx + (float) (Math.cos(a) * rr) * R, py = cy + (float) (Math.sin(a) * rr) * R;
+            for (int i = 0; i < ls2.length / 2; i++) {
+                float lon = ls2[2 * i] + rot, lat = ls2[2 * i + 1];
+                float cl = (float) Math.cos(lat), z = (float) Math.cos(lon) * cl;
+                if (z < 0.05f) continue;
                 float tw = 0.5f + 0.5f * (float) Math.sin(t * 0.03 + i);
-                p.setColor(((int) (40 + 40 * tw) << 24) | 0x7CFF9A);
-                c.drawCircle(px, py, Math.max(0.8f * dp, R * 0.05f), p);
+                p.setColor(((int) ((30 + 40 * tw) * Math.min(1, z * 4)) << 24) | 0x7CFF9A);
+                c.drawCircle(cx + (float) Math.sin(lon) * cl * R, cy + (float) Math.sin(lat) * R, Math.max(0.8f * dp, R * 0.014f), p);
             }
         }
+        int cities = 0;
+        float[] sites = null, cityLon = null, cityLat = null;
         if (col != null && col.settled) {
             // civilisation: cities on the land (or out on the sea for water cities), turning with the world;
-            // lights on the night side, the cities themselves faintly by day
+            // lights on the night side under a soft glow, the built-up patches faintly by day
             int n = (int) Math.min(60, 5 + 12 * Math.log10(1 + col.pop / 10));
             boolean water = waterCities(b);
-            float[] sites = citySites(b, n, water);
-            float rot = v.frame * b.spin;
+            sites = citySites(b, n, water);
+            cities = Math.max(1, (n + 3) / 4);
+            cityLon = new float[cities];
+            cityLat = new float[cities];
+            int[] cn = new int[cities];
+            for (int i = 0; i < sites.length / 2; i++) {
+                cityLon[i % cities] += sites[2 * i];
+                cityLat[i % cities] += sites[2 * i + 1];
+                cn[i % cities]++;
+            }
+            for (int k = 0; k < cities; k++) if (cn[k] > 0) { cityLon[k] /= cn[k]; cityLat[k] /= cn[k]; }
+            int glowRgb = water ? 0x7FE6FF : 0xFFB347;
             p.setStyle(Paint.Style.FILL);
+            for (int k = 0; k < cities; k++) { // the glow over each city at night
+                float lon = cityLon[k] + rot, lat = cityLat[k];
+                float cl = (float) Math.cos(lat), z = (float) Math.cos(lon) * cl;
+                if (z < 0.05f) continue;
+                float lx = (float) Math.sin(lon) * cl, ly = (float) Math.sin(lat);
+                float night = -(lx * sx + ly * sy);
+                float glow = Math.min(1, (night + 0.15f) * 2.2f) * Math.min(1, z * 3);
+                if (glow <= 0.02f) continue;
+                float gr = R * 0.075f * (0.55f + 0.45f * z);
+                if (gr < 1.5f * dp) continue;
+                float px = cx + lx * R, py = cy + ly * R;
+                p.setColor(0xFF000000);
+                p.setShader(new RadialGradient(px, py, gr, new int[]{((int) (90 * glow) << 24) | glowRgb, ((int) (30 * glow) << 24) | glowRgb, 0}, new float[]{0, 0.45f, 1}, Shader.TileMode.CLAMP));
+                c.drawCircle(px, py, gr, p);
+                p.setShader(null);
+            }
+            float core = Math.max(0.6f * dp, R * 0.0095f);
             for (int i = 0; i < sites.length / 2; i++) {
                 float lon = sites[2 * i] + rot, lat = sites[2 * i + 1];
                 float cl = (float) Math.cos(lat), lz = (float) Math.cos(lon) * cl;
                 if (lz < 0.05f) continue; // round the back of the world
                 float lx = (float) Math.sin(lon) * cl, ly = (float) Math.sin(lat);
-                float night = -(lx * sx + ly * sy); // >0 on the far side from the sun
-                float size = Math.max(0.7f * dp, R * 0.035f) * (0.6f + 0.4f * lz);
+                float night = -(lx * sx + ly * sy); // >0 on the far side from the light
+                float size = core * (0.65f + 0.35f * lz);
                 float px = cx + lx * R, py = cy + ly * R;
                 if (night < -0.15f) { // daylight: the built-up patch shows faintly
-                    p.setColor(water ? 0x55D8F4FF : 0x40E8E0D0);
-                    c.drawCircle(px, py, size * 0.8f, p);
+                    p.setColor(((int) (0x38 * Math.min(1, lz * 3)) << 24) | (water ? 0xD8F4FF : 0xE8E0D0));
+                    c.drawCircle(px, py, size * 1.3f, p);
                     continue;
                 }
                 float glow = Math.min(1, (night + 0.15f) * 2.2f) * Math.min(1, lz * 3);
                 float tw = 0.85f + 0.15f * (float) Math.sin(t * 0.07 + i * 1.7);
-                int rgb = water ? (i % 4 == 0 ? 0xE8FBFF : 0x7FE6FF) : (i % 5 == 0 ? 0xFFF2C0 : 0xFFC85A);
-                p.setColor(((int) (230 * glow * tw) << 24) | rgb);
+                int rgb = water ? (i % 4 == 0 ? 0xE8FBFF : 0x9FEEFF) : (i % 5 == 0 ? 0xFFF4D0 : 0xFFD27A);
+                p.setColor(((int) (240 * glow * tw) << 24) | rgb);
                 c.drawCircle(px, py, size, p);
                 if (water && i % 6 == 0 && R > 40 * dp) { // the ring of a floating city
                     p.setStyle(Paint.Style.STROKE);
@@ -8783,46 +8913,100 @@ final class CivView {
                     p.setStyle(Paint.Style.FILL);
                 }
             }
-            if (civ.needsDomes(b.ptype)) { // domed settlements on hostile worlds (machines need none)
-                int domes = 1 + (int) Math.min(3, col.pop / 200);
-                for (int i = 0; i < domes; i++) limbGlyph(c, b, cx, cy, R, -60 - i * 16, G_DOME);
-            }
         }
-        // structures on the limb, spread around so they don't overlap
-        float ang = -120;
+        // what's built: each structure stands at its own place on the surface and turns with the world
+        ArrayList<Integer> gl = new ArrayList<>();
+        if (col != null && col.settled && civ.needsDomes(b.ptype)) { // domed settlements on hostile worlds (machines need none)
+            int domes = Math.min(cities, 1 + (int) Math.min(3, col.pop / 200));
+            for (int i = 0; i < domes; i++) gl.add(G_DOME);
+        }
+        int domeN = gl.size();
         if (col != null) {
-            for (int i = 0; i < Math.min(col.mine, 3); i++) { limbGlyph(c, b, cx, cy, R, ang, G_RIG); ang += 20; }
-            if (col.farm > 0) { limbGlyph(c, b, cx, cy, R, ang, G_FARM); ang += 20; }
-            if (col.port) { limbGlyph(c, b, cx, cy, R, ang, G_PORT); ang += 22; }
-            if (col.scope) { limbGlyph(c, b, cx, cy, R, ang, G_SCOPE); ang += 22; }
+            for (int i = 0; i < Math.min(col.mine, 3); i++) gl.add(G_RIG);
+            if (col.farm > 0) gl.add(G_FARM);
+            if (col.port) gl.add(G_PORT);
+            if (col.scope) gl.add(G_SCOPE);
         }
+        float ringAng = -120; // ring miners work out on the rings, round the limb
         for (Civ.WorldOp w : wops) {
             int g = w.op == Civ.OP_MAGMA ? G_MAGMA : w.op == Civ.OP_ICE ? G_ICEDRILL : (w.op == Civ.OP_DEUT || w.op == Civ.OP_HE3) ? G_SKIM
                     : w.op == Civ.OP_CHEM ? G_REFINE : w.op == Civ.OP_RING ? G_RINGMINE : G_RIG;
             for (int i = 0; i < w.level; i++) {
-                limbGlyph(c, b, cx, cy, R, ang, w.down > 0 ? -g : g);
-                ang += 18;
+                if (g == G_RINGMINE) {
+                    limbGlyph(c, b, cx, cy, R, ringAng, w.down > 0 ? -g : g);
+                    ringAng += 18;
+                } else gl.add(w.down > 0 ? -g : g);
+            }
+        }
+        if (!gl.isEmpty()) {
+            int[] gs = new int[gl.size()];
+            for (int i = 0; i < gs.length; i++) gs[i] = gl.get(i);
+            float[] at = buildSites(b, gs);
+            float s = Math.max(3 * dp, Math.min(12 * dp, R * 0.06f));
+            for (int i = 0; i < gs.length; i++) {
+                float lon = at[2 * i], lat = at[2 * i + 1];
+                if (i < domeN && cityLon != null) { // domes cover the cities
+                    lon = cityLon[i];
+                    lat = cityLat[i];
+                }
+                surfaceGlyph(c, b, cx, cy, R, lon + rot, lat, s, gs[i]);
             }
         }
         p.setStyle(Paint.Style.FILL);
+    }
+
+    /** a structure standing on the surface at (lon, lat), already turned: upright along the ground's normal, seen from
+     *  above (and so shorter) toward the middle of the disc, fading as it goes round the limb */
+    void surfaceGlyph(Canvas c, Body b, float cx, float cy, float R, float lon, float lat, float s, int glyph) {
+        float cl = (float) Math.cos(lat), z = (float) Math.cos(lon) * cl;
+        if (z < 0.02f) return;
+        float x = (float) Math.sin(lon) * cl, y = (float) Math.sin(lat);
+        float ux = x, uy = y - 0.3f * z, ul = (float) Math.hypot(ux, uy);
+        float deg = ul < 1e-4f ? -90 : (float) Math.toDegrees(Math.atan2(uy / ul, ux / ul));
+        float side = (float) Math.sqrt(Math.max(0, 1 - z * z)); // 1 on the limb, 0 in the middle
+        float fy = 0.55f + 0.45f * side;
+        float px = cx + x * R, py = cy + y * R;
+        int g = Math.abs(glyph);
+        float lift = g == G_SKIM ? s * 1.6f : 0;
+        boolean fade = z < 0.25f;
+        if (fade) {
+            float e = 3 * s + lift;
+            c.saveLayerAlpha(px - e, py - e, px + e, py + e, (int) (255 * z / 0.25f));
+        }
+        glyphAt(c, b, px, py, deg, s, fy, glyph, lift, true);
+        if (fade) c.restore();
     }
 
     static final int G_DOME = 1, G_RIG = 2, G_FARM = 3, G_PORT = 4, G_SCOPE = 5, G_MAGMA = 6, G_ICEDRILL = 7, G_SKIM = 8, G_REFINE = 9, G_RINGMINE = 10;
 
     /** one structure standing on the limb at angle deg (0 = right, -90 = top); negative glyph = offline */
     void limbGlyph(Canvas c, Body b, float cx, float cy, float R, float deg, int glyph) {
+        float dp = v.dp;
+        int g = Math.abs(glyph);
+        double a = Math.toRadians(deg);
+        float s = Math.max(2.2f * dp, Math.min(7 * dp, R * 0.16f)); // glyph scale
+        float lift = g == G_SKIM ? s * 1.6f : g == G_RINGMINE ? R * 0.9f : 0; // floats above clouds / out on the ring
+        glyphAt(c, b, cx + (float) Math.cos(a) * (R + lift), cy + (float) Math.sin(a) * (R + lift), deg, s, 1, glyph, 0, false);
+    }
+
+    /** draws a structure with its foot at (px, py), "up" pointing along deg, its height squashed by fy; a grounded one
+     *  casts a small shadow at its foot; negative glyph = offline */
+    void glyphAt(Canvas c, Body b, float px, float py, float deg, float s, float fy, int glyph, float lift, boolean grounded) {
         boolean off = glyph < 0;
         glyph = Math.abs(glyph);
         float dp = v.dp, t = v.frame;
         Paint p = v.paint;
-        double a = Math.toRadians(deg);
-        float s = Math.max(2.2f * dp, Math.min(7 * dp, R * 0.16f)); // glyph scale
-        float lift = glyph == G_SKIM ? s * 1.6f : glyph == G_RINGMINE ? R * 0.9f : 0; // floats above clouds / out on the ring
-        float px = cx + (float) Math.cos(a) * (R + lift), py = cy + (float) Math.sin(a) * (R + lift);
         c.save();
         c.translate(px, py);
         c.rotate(deg + 90); // "up" points away from the planet
+        if (fy != 1) c.scale(1, fy);
         p.setStyle(Paint.Style.FILL);
+        if (grounded && glyph != G_SKIM && glyph != G_RINGMINE) {
+            p.setColor(0x55000000);
+            tmp.set(-s * 1.15f, -s * 0.2f, s * 1.15f, s * 0.2f);
+            c.drawOval(tmp, p);
+        }
+        if (lift != 0) c.translate(0, -lift);
         switch (glyph) {
             case G_DOME:
                 p.setColor(0xCCBFE8FF);
@@ -10996,7 +11180,7 @@ final class CivView {
         boolean hub = Supply.hub(civ, si), reach = Supply.reachable(civ, si);
         text("Builds here use only this system's stock. What's short comes along your lines: freight lines, freighter runs and star-base links between your home, spaceports and star bases, nearest spare stock first.", 11, 0xBBFFFFFF, false);
         if (!hub) text("No spaceport here: no line can reach this system yet.", 11.5f, AMBER, false);
-        else if (!reach) text("No line reaches this system yet: open a freight line from the galaxy map.", 11.5f, AMBER, false);
+        else if (!reach) text("No line reaches this system yet: open one under Freight lines in the Market tab.", 11.5f, AMBER, false);
         String sl = Strand.line(civ, v.galaxy, si); // C5: a dry world's fuel, a crisis, or an outpost
         if (sl != null) {
             boolean crisis = Strand.stranded(civ, si) || Strand.outpostIn(civ, si);

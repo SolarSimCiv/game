@@ -152,4 +152,26 @@ public class WindowTest {
         assertTrue("when the planets line up: " + err, err < 25);
         assertTrue("it re-estimated on the way", wakes >= 1);
     }
+
+    /** the button's countdown is in calendar days and drops a day for each day on the calendar: counted in sim
+     *  days (the planets run at physMul of the calendar's pace) it fell 50 times too slowly and looked stuck */
+    @Test
+    public void theCountdownKeepsPaceWithTheCalendar() {
+        setUp(1);
+        double[] w = awayFromAWindow();
+        c.onUi(CivView.C_AUTO);
+        c.autoFail();
+        assertEquals(3, c.autoPhase);
+        double d0 = c.autoWindowDays(), day0 = v.civ.day, wait = c.autoWaitSim;
+        assertEquals("in calendar days", w[0] / v.physMul(), d0, 1e-6 * d0);
+        assertTrue(v.toastText.toString(), v.toastText.toString().contains("next window in " + CivView.fmtDays(d0)));
+        v.paused = false;
+        v.speedIdx = 6;
+        for (int f = 0; f < 200000 && c.autoPhase == 3 && c.autoWaitSim == wait && v.civ.day - day0 < 0.3 * d0; f++) v.draw(tiny);
+        double passed = v.civ.day - day0, dropped = d0 - c.autoWindowDays();
+        System.out.println("WINDOW countdown " + d0 + " -> " + c.autoWindowDays() + " days while the calendar moved " + passed + " days");
+        assertEquals("still waiting on the same estimate", wait, c.autoWaitSim, 0);
+        assertTrue("the calendar moved on: " + passed, passed > 0.2 * d0);
+        assertEquals("a day off the countdown for each day on the calendar", passed, dropped, 0.02 * passed + 0.5);
+    }
 }

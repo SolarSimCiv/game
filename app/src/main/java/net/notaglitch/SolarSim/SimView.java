@@ -3231,6 +3231,11 @@ public class SimView extends View {
         }
     }
 
+    /** the clock worlds turn by (continents, clouds, and what's built on them): game time, so it stops when paused */
+    double surfaceSpinT() {
+        return this.spinClock * 6.25d;
+    }
+
     Body lightSource(Body body) {
         Body body2 = null;
         double d = 0.0d;
@@ -3405,7 +3410,7 @@ public class SimView extends View {
                             f2 = f4 / fHypot;
                         }
                     }
-                    this.renderer.spinT = this.spinClock * 6.25d;
+                    this.renderer.spinT = surfaceSpinT();
                     this.renderer.drawPlanet(canvas, body3, fWx2, fWy2, fScreenRadius, f, f2, this.frame);
                 }
                 if (body3 == this.selected) {
@@ -5373,8 +5378,9 @@ public class SimView extends View {
 
     /** the wind: streaks streaming out from the star behind the front, and a faint wash over the whole view */
     void drawStormsBack(Canvas canvas) {
-        for (Storm s : storms) {
-            if (s.star == null || !s.star.alive) continue;
+        for (int si = 0; si < storms.size(); si++) {
+            Storm s = storms.get(si);
+            if (s.star == null || !s.star.alive || newerStorm(si)) continue;
             double R = stormFront(s);
             float gust = (float) Math.min(1, stormGust(s) * s.power);
             float cx = wx(s.star.x), cy = wy(s.star.y), Rs = (float) (R * this.zoom);
@@ -5419,10 +5425,19 @@ public class SimView extends View {
         }
     }
 
+    /** a later storm from the same star is still blowing: it draws the wind, so two don't pile their streaks and wash
+     *  on top of each other */
+    boolean newerStorm(int i) {
+        Body st = storms.get(i).star;
+        for (int j = i + 1; j < storms.size(); j++) if (storms.get(j).star == st) return true;
+        return false;
+    }
+
     /** worlds in the wind light up: a glowing bow on the side facing the star, where their magnetic fields meet it */
     void drawStormsFront(Canvas canvas) {
-        for (Storm s : storms) {
-            if (s.star == null || !s.star.alive) continue;
+        for (int si = 0; si < storms.size(); si++) {
+            Storm s = storms.get(si);
+            if (s.star == null || !s.star.alive || newerStorm(si)) continue;
             double R = stormFront(s);
             float gust = (float) Math.min(1, stormGust(s) * s.power);
             this.paint.setStyle(Paint.Style.STROKE);
