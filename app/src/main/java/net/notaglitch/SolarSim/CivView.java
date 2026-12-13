@@ -178,6 +178,7 @@ final class CivView {
     CivView(SimView v) {
         this.v = v;
         this.hub = new Hub(this);
+        this.picker = new Picker(this);
     }
 
     boolean aiming() {
@@ -1711,6 +1712,8 @@ final class CivView {
     }
 
     final Hub hub;
+    /** Phase U: the shared picker sheet */
+    final Picker picker;
     /** the star of the last galaxy-map flash, so news told in the same moment can point at it */
     int lastGlowSys = -1;
     long lastGlowAt;
@@ -5748,7 +5751,7 @@ final class CivView {
         return freeAim;
     }
     static final int C_FREE = 2037, C_MINIMAP = 2038;
-    static final int C_DOCK = 2982, C_DOCK_ORBIT = 2983, C_VBUILD = 5000, C_VROUTE = 5400, C_VSCRAP = 5800, C_VHOLD = 6200, C_VDRIVE = 6600, C_VHULL = 2984, C_VWEAP = 2985, C_VREFIT = 9000; // dockyards and ships (Logistics); D1 drives; D2 hulls; D3 weapons and refits
+    static final int C_DOCK = 2982, C_DOCK_ORBIT = 2983, C_VBUILD = 40000, C_VROUTE = 40400, C_VSCRAP = 40800, C_VHOLD = 41200, C_VDRIVE = 41600, C_VHULL = 2984, C_VWEAP = 2985, C_VREFIT = 9000; // dockyards and ships (Logistics); D1 drives; D2 hulls; D3 weapons and refits
 
     // ---- confident locks: once an assist locks on it holds until the aim clearly moves elsewhere ----
     static final int L_NONE = 0, L_SNAP = 1, L_STEER = 2, L_SUN = 3;
@@ -7926,7 +7929,7 @@ final class CivView {
                 overlayDrag = false;
                 SimView.Btn b = v.hitUi(x, y);
                 v.activeButton = b != null ? b.id : -1;
-                if (overlay != O_NONE) {
+                if (overlay != O_NONE || picker.open()) {
                     return true;
                 }
                 if (b == null && (mode == M_LAUNCH || mode == M_BURN)) {
@@ -7943,7 +7946,12 @@ final class CivView {
                     return true;
                 }
                 if (Math.hypot(x - v.downX, y - v.downY) > 10 * v.dp) v.moved = true;
-                if (overlay != O_NONE) {
+                if (picker.open()) {
+                    if (v.moved && picker.drag(v.downX, v.downY, y - v.lastY)) {
+                        overlayDrag = true;
+                        v.activeButton = -1;
+                    }
+                } else if (overlay != O_NONE) {
                     if (v.moved && content.contains(v.downX, v.downY)) {
                         overlayDrag = true;
                         v.activeButton = -1;
@@ -7977,7 +7985,7 @@ final class CivView {
                     if (b != null && b.id == ab && ab != 0 && !overlayDrag) onUi(ab);
                     return true;
                 }
-                if (overlay != O_NONE) return true;
+                if (overlay != O_NONE || picker.open()) return true;
                 if (aimDown && v.moved) {
                     aimDown = false;
                     if (mode == M_LAUNCH) doLaunch();
@@ -8036,6 +8044,10 @@ final class CivView {
     }
 
     boolean onBack() {
+        if (picker.open()) {
+            picker.close();
+            return true;
+        }
         if (overlay != O_NONE && overlay != O_VICTORY) {
             overlay = O_NONE;
             return true;
@@ -8067,6 +8079,7 @@ final class CivView {
             v.onUi(id);
             return;
         }
+        if (picker.ui(id)) return;
         if (hub.ui(id)) return;
         if (id == C_REGIONS) {
             regionLens = !regionLens;
@@ -8320,26 +8333,9 @@ final class CivView {
             }
             return;
         }
-        if (id >= C_VROUTE && id < C_VROUTE + 400) {
+        if (id >= C_VROUTE && id < C_VROUTE + 400) { // Phase U: the route picker, with each destination's trip, fuel, risk and earnings
             int i = id - C_VROUTE;
-            if (i < civ.vessels.size()) {
-                Logistics.Vessel s = civ.vessels.get(i);
-                java.util.ArrayList<Integer> ds = Logistics.destinations(civ, v.galaxy, s);
-                int at = ds.indexOf(s.to);
-                s.to = at + 1 < ds.size() ? ds.get(at + 1) : -1; // cycles through your systems, then back to no route
-                s.wait = null;
-                String nm = s.to < 0 ? null : v.galaxy.systems.get(s.to).name;
-                if (s.to < 0) v.toast(s.kind == Logistics.V_MINER && ds.isEmpty() ? "No known asteroid belt within " + Logistics.MINER_RANGE + " jumps · explore to find one" : s.name + " will stay docked when it gets home");
-                else {
-                    int j = Logistics.jumps(civ, v.galaxy, s.sys, s.to);
-                    String belt = s.kind == Logistics.V_MINER ? " · belt richness " + String.format(Locale.US, "%.1f", Galaxy.beltRich(v.galaxy.systems.get(s.to))) : "";
-                    int[] ex = j < 0 ? new int[]{0, 0} : Logistics.exposure(civ, v.galaxy, s.sys, s.to);
-                    if (ex[1] > 0) belt += String.format(Locale.US, " · enemy space: %.0f%% of lone ships come back, %.0f%% in a convoy with 2 escorts",
-                            100 * Logistics.safeRun(civ, v.galaxy, s, 1, 0), 100 * Logistics.safeRun(civ, v.galaxy, s, Logistics.CONVOY_MIN, 2));
-                    else if (ex[0] > 0) belt += " · crosses " + ex[0] + (ex[0] == 1 ? " belt" : " belts") + ": rocks can strike a lone ship";
-                    v.toast(s.name + " → " + nm + (j < 0 ? " · no open route" : " · " + (j == 0 ? "inside the system" : j + (j == 1 ? " jump" : " jumps")) + " · " + Civ.fmt(Logistics.tripFuel(civ, v.galaxy, s, Math.max(0, j))) + " fuel a run") + belt);
-                }
-            }
+            if (i < civ.vessels.size()) picker.openRoute(civ.vessels.get(i));
             return;
         }
         if (id >= C_MATCLS && id < C_MATCLS + Civ.NRES) { // B4
@@ -8424,45 +8420,26 @@ final class CivView {
             scroll = 0;
             return;
         }
-        if (id == C_VHULL) { // D2: cycle the researched hulls for new ships
-            civ.shipHull = Hull.next(civ, civ.shipHull);
-            v.toast("New ships: " + Hull.blurb(civ.shipHull) + " · a freighter needs " + Civ.matsText(Hull.mats(civ, Logistics.V_FREIGHTER, civ.shipHull)));
+        if (id == C_VHULL) { // D2, Phase U: the hull picker for new ships
+            picker.openHull();
             return;
         }
-        if (id == C_VWEAP) { // D3: cycle the weapons for new ships
-            if (!civ.tech[Civ.T_WARSHIP]) {
-                v.toast("Weapons need Warships");
-                return;
-            }
-            civ.shipWeapon = Weapon.next(civ, civ.shipWeapon);
-            v.toast("New ships: " + Weapon.blurb(civ.shipWeapon) + (civ.shipWeapon != Weapon.NONE ? " · costs " + Civ.fullCostText(Weapon.COST[civ.shipWeapon], 0, Weapon.MATS[civ.shipWeapon]) + " more a ship" : ""));
+        if (id == C_VWEAP) { // D3, Phase U: the weapon picker for new ships
+            picker.openWeapon();
             return;
         }
-        if (id >= C_VREFIT && id < C_VREFIT + 400) { // D3: refit a docked ship to the parts chosen for new ships
+        if (id >= C_VREFIT && id < C_VREFIT + 400) { // D3, Phase U: the refit picker for a docked ship, with its cost
             int i = id - C_VREFIT;
             if (i < civ.vessels.size()) {
                 Logistics.Vessel s = civ.vessels.get(i);
-                int nh = Hull.has(civ, civ.shipHull) ? civ.shipHull : Hull.IRON, nw = Weapon.has(civ, civ.shipWeapon) ? civ.shipWeapon : Weapon.NONE;
-                double[][] c = Logistics.refitCost(civ, s, nh, nw);
-                String err = Logistics.refit(civ, s, nh, nw);
-                v.toast(err != null ? err : s.name + " refitting to " + Hull.NAME[nh].toLowerCase(Locale.US) + ", " + Weapon.NAME[nw].toLowerCase(Locale.US) + " · " + Civ.fullCostText(c[0], 0, c[1]) + " · back in service in " + (int) Logistics.REFIT_DAYS + " days");
+                if (s.state != Logistics.DOCKED || s.refit > 0) v.toast(Logistics.refitBlock(civ, s, Hull.of(s), Weapon.of(s)));
+                else picker.openRefit(s);
             }
             return;
         }
-        if (id >= C_VDRIVE && id < C_VDRIVE + 400) { // D1: Auto, then each researched drive, with its trip and fuel
+        if (id >= C_VDRIVE && id < C_VDRIVE + 400) { // D1, Phase U: the drive picker, with each drive's trip and fuel
             int i = id - C_VDRIVE;
-            if (i < civ.vessels.size()) {
-                Logistics.Vessel s = civ.vessels.get(i);
-                s.drive = Drive.next(civ, s.drive);
-                s.wait = null;
-                int j = s.to < 0 ? -1 : Logistics.jumps(civ, v.galaxy, s.sys, s.to);
-                if (s.drive < 0) v.toast(s.name + ": auto drive · flies on the fastest drive whose fuel is stocked at its dockyard");
-                else {
-                    double au = j <= 0 ? Drive.IN_SYS_AU : 0, mass = 2 * Logistics.mass(s);
-                    String why = j < 0 ? null : Drive.why(civ, s.drive, s.sys, Logistics.legFuel(civ, s.drive, s, j));
-                    v.toast(s.name + ": " + Drive.NAME[s.drive].toLowerCase(Locale.US) + " drive" + (j < 0 ? "" : " · " + Drive.line(civ, s.drive, j, au, mass) + " a run") + (why != null ? " · " + why : ""));
-                }
-            }
+            if (i < civ.vessels.size()) picker.openDrive(civ.vessels.get(i));
             return;
         }
         if (id >= C_VHOLD && id < C_VHOLD + 400) {
@@ -10885,9 +10862,10 @@ final class CivView {
             for (int i = baseN; i < v.uiN; i++) drawButton(c, v.ui.get(i));
         }
         if (overlay != O_NONE) drawOverlay(c, w, h);
+        if (picker.open()) picker.draw(c, w, h);
         if (civ.tutStep >= 1 || civ.famineLesson == 1) tutorialCoach(c);
         float tb = v.topBarH;
-        v.topBarH = overlay != O_NONE ? h - 150 * dp : ry + rh + (alert != null ? 16 : 2) * dp + (tutH > 0 ? tutH + 6 * dp : 0);
+        v.topBarH = picker.open() ? 4 * dp : overlay != O_NONE ? h - 150 * dp : ry + rh + (alert != null ? 16 : 2) * dp + (tutH > 0 ? tutH + 6 * dp : 0);
         v.toastW = overlay == O_NONE ? ww : 0;
         v.drawToasts(c);
         v.toastW = 0;
@@ -13651,7 +13629,7 @@ final class CivView {
             RectF hr = rowCard(50 * dp, 0x1866C8FF);
             float mid = hr.centerX();
             obtn(C_VHULL, "New ships: " + Hull.SHORT[h], Icons.ROCKET, h != Hull.IRON, true, hr.left + 12 * dp, hr.top + 7 * dp, mid - 3 * dp, hr.bottom - 7 * dp);
-            obtn(C_VWEAP, Weapon.NAME[w], Icons.ROCKET, w != Weapon.NONE, civ.tech[Civ.T_WARSHIP], mid + 3 * dp, hr.top + 7 * dp, hr.right - 12 * dp, hr.bottom - 7 * dp);
+            obtn(C_VWEAP, Weapon.NAME[w], Icons.ROCKET, w != Weapon.NONE, true, mid + 3 * dp, hr.top + 7 * dp, hr.right - 12 * dp, hr.bottom - 7 * dp);
             StringBuilder hl = new StringBuilder(Hull.blurb(h));
             for (int k = 1; k < Hull.N; k++) if (!Hull.has(civ, k)) hl.append(" · ").append(Hull.SHORT[k].toLowerCase(Locale.US)).append(" needs ").append(Hull.need(k));
             hl.append(civ.tech[Civ.T_WARSHIP] ? " · " + Weapon.blurb(w) : " · weapons need Warships");
@@ -13685,8 +13663,7 @@ final class CivView {
             obtn(C_VDRIVE + i, s.drive < 0 ? "Auto" : Drive.SHORT[s.drive], Icons.ROCKET, s.drive >= 0, true, x0 + (b3 + g6), y0, x0 + (b3 + g6) + b3, y1);
             String to = s.to < 0 ? "Route" : (v.galaxy != null && s.to < v.galaxy.systems.size() ? v.galaxy.systems.get(s.to).name : "?");
             obtn(C_VROUTE + i, to, Icons.RIGHT, false, true, x0 + 2 * (b3 + g6), y0, x0 + 2 * (b3 + g6) + b3, y1);
-            int nh = Hull.has(civ, civ.shipHull) ? civ.shipHull : Hull.IRON, nw = Weapon.has(civ, civ.shipWeapon) ? civ.shipWeapon : Weapon.NONE;
-            obtn(C_VREFIT + i, s.refit > 0 ? "Refitting" : "Refit", Icons.PLUS, s.refit > 0, Logistics.refitBlock(civ, s, nh, nw) == null, x0 + 3 * (b3 + g6), y0, x0 + 3 * (b3 + g6) + b3, y1);
+            obtn(C_VREFIT + i, s.refit > 0 ? "Refitting" : "Refit", Icons.PLUS, s.refit > 0, s.state == Logistics.DOCKED && s.refit <= 0, x0 + 3 * (b3 + g6), y0, x0 + 3 * (b3 + g6) + b3, y1);
             obtn(C_VSCRAP + i, "Scrap", Icons.CLOSE, false, s.state == Logistics.DOCKED, x0 + 4 * (b3 + g6), y0, r.right - 12 * dp, y1);
         }
     }

@@ -630,6 +630,8 @@ The panels grew one phase at a time and nobody went back to reorganize them: fre
 6. **Before and after:** wherever there's a choice, show what changes (trip time, risk, fuel, earnings) before you commit.
 - Tests: screenshot tests for each new tab and the picker; every action reachable from its ledger row; each alert jumps to the right place; old saves open on the new tabs.
 
+**Phase U step 1 done: the picker sheet (Picker.java).** One pop-up over any panel: options side by side with their numbers, greyed ones say why (tapping one says it again), a NOW tag on the current choice, a before → after table (green better, red worse), the total, the block reason in amber, and one button that commits; nothing changes before it. Back closes it first. Used for new ships' hull and weapon, a ship's drive and route (trip, fuel, chance it comes back, credits a run) and refits (hull and weapon rows, the refit cost from Logistics.refitCost, applied with Logistics.refit). A sheet is a list of groups, so saved designs come in as one more group whose options set the others. Fixed on the way: the ship buttons' ids (route, scrap, hold, drive, build) overlapped the Galaxy Hub's and the hub swallowed the first ships' route and scrap taps; they moved to 40000+. No save or protocol change. Test: PhaseUTest (shots u_picker_*).
+
 ### Phase E: the MMO
 - Protect offline players: sieges on construction sites and colonies take time, and defences hold for a set period.
 - Server-checked manual flights (Steps 6–8 notes already say launches aren't verified yet); daily cap on the reward.
