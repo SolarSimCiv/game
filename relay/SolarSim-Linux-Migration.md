@@ -4,11 +4,32 @@ This guide is **only for an existing installation** of the original `SolarSimRel
 
 **Read before running:** Migration disconnects active players. The installer expects the legacy service at `/etc/systemd/system/solarsim-relay.service` and program files under `/opt/solarsim`. Confirm both locations before making changes. The Java server uses a different management panel and does **not** import native relay credentials or active rooms.
 
+## Automated migration (recommended)
+
+Install prerequisites on Ubuntu/Debian:
+
+```bash
+sudo apt update
+sudo apt install -y openjdk-21-jre-headless curl unzip
+curl -fL https://github.com/SolarSimCiv/game/releases/latest/download/migrate-linux.sh -o migrate-linux.sh
+bash migrate-linux.sh relay
+```
+
+Use `dedicated` instead of `relay` to host a persistent galaxy. Review the downloaded script before running it. It downloads the latest release JAR and helper and asks for confirmation before invoking sudo.
+
+## Manual download
+
+```bash
+curl -fL https://github.com/SolarSimCiv/game/releases/latest/download/SolarSimServer.jar -o SolarSimServer.jar
+curl -fL https://github.com/SolarSimCiv/game/releases/latest/download/solarsim-install.sh -o solarsim-install.sh
+```
+
+
 ## Replace the legacy Linux relay with the JAR
 
 The accompanying `solarsim-install.sh` supports the documented legacy layout (`/opt/solarsim`, `/etc/systemd/system/solarsim-relay.service`). It retains the original executable and copies its directory and unit into `/var/backups/solarsim-migration`. Schedule downtime: existing relay sessions will disconnect; native relay panel credentials and live rooms are not imported into Java. Inspect `sudo systemctl cat solarsim-relay` first; custom units, drop-ins, external configuration and nonstandard paths require manual review and backup. Keep the original hostname and TCP 47620 unchanged.
 
-Upload the script and matching `SolarSimServer.jar` to the Linux host. Install Java 21 and unzip (on distributions where the packages are available):
+Use the script and matching `SolarSimServer.jar` downloaded above. Install Java 21 and unzip (on distributions where the packages are available):
 
 ```bash
 sudo apt update
