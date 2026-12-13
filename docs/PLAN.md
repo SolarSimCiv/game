@@ -602,6 +602,19 @@ Not done yet: weapons and refits (the loadouts below), hulls for warships and st
 
 Not done yet: saved designs (the escort becomes a design), rivals building with the same parts, and weapons on warships and starships.
 
+**Saved designs done (rules, saves and co-op; the screen comes with the Phase U picker).** Design.java. A design is a name plus a kind (freighter, tanker, miner, escort), a hull, a weapon and a drive (Auto or a pinned one):
+- The defaults are the four kinds as they were built before, except the escort, which carries a railgun (an escort has no hold, so the gun costs it no cargo).
+- Add, rename, change and remove designs. Names are unique (case ignored), up to 24 characters; up to 16 designs; parts not yet researched can't be saved; the last design of a kind can't be removed.
+- A dockyard builds to a design (Logistics.buildDesign): the kind's cost plus the weapon's, and the hull's and weapon's materials. A design whose part was lost (research taken back) can't be built.
+- A docked ship refits to a design of its own kind (Logistics.refitDesign), priced as a D3 refit. A design that differs only in its drive just changes the ship's drive setting: no cost, no days out of service.
+- Design.of tells which design a ship matches, for the ledgers.
+- Saved as design lines, only once the list has been made (an untouched game keeps the defaults without writing them). Co-op keys each design by its name. SAVE_TAG civ24, PROTO 56. DesignTest.
+- The old "New ships" hull and weapon buttons still work until the picker replaces them.
+
+**Rivals build with the same parts.** Each rival ship (supply run, settler, construction run) is launched with a hull and weapon for its rival's age: iron and point defence to start, titanium from age 2, a railgun from age 3, a rare-metal hull from age 4. How hard it is to stop is 0.5 × the hull's toughness × the weapon's fight, the same numbers as your ships (was 0.5 + 0.25 a tech level). Saved on the rship line; ships from older saves take their parts from the rival's age.
+
+Not done yet: the design screen (the Phase U picker sheet: Phase U step 2), and weapons on warships and starships.
+
 **Ship loadouts (planned, not built).** Each Logistics ship is built from three slots instead of a fixed kind:
 
 | Slot | Choices (unlocked by research) | What it sets |
