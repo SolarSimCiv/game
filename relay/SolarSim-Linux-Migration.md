@@ -1,0 +1,60 @@
+# SolarSim Civ — Migrate the legacy Linux relay to Java
+
+This guide is **only for an existing installation** of the original `SolarSimRelay-Linux` executable. For a clean VPS without the legacy service, use the [fresh-install guide](SolarSim-Linux-Fresh-Install.md).
+
+**Read before running:** Migration disconnects active players. The installer expects the legacy service at `/etc/systemd/system/solarsim-relay.service` and program files under `/opt/solarsim`. Confirm both locations before making changes. The Java server uses a different management panel and does **not** import native relay credentials or active rooms.
+
+## Replace the legacy Linux relay with the JAR
+
+The accompanying `solarsim-install.sh` supports the documented legacy layout (`/opt/solarsim`, `/etc/systemd/system/solarsim-relay.service`). It retains the original executable and copies its directory and unit into `/var/backups/solarsim-migration`. Schedule downtime: existing relay sessions will disconnect; native relay panel credentials and live rooms are not imported into Java. Inspect `sudo systemctl cat solarsim-relay` first; custom units, drop-ins, external configuration and nonstandard paths require manual review and backup. Keep the original hostname and TCP 47620 unchanged.
+
+Upload the script and matching `SolarSimServer.jar` to the Linux host. Install Java 21 and unzip (on distributions where the packages are available):
+
+```bash
+sudo apt update
+sudo apt install openjdk-21-jre-headless unzip
+java -version
+sudo systemctl cat solarsim-relay
+sudo ss -ltnp | grep -E ':47620|:47621'
+```
+
+For relay-only replacement:
+
+```bash
+sudo bash solarsim-install.sh migrate SolarSimServer.jar relay
+```
+
+Or for a dedicated galaxy (choose one, not both):
+
+```bash
+sudo bash solarsim-install.sh migrate SolarSimServer.jar dedicated
+```
+
+The replacement runs as `solarsim-java` with the same service name and TCP 47620. Its data is stored in `/opt/solarsim-java/data`. For a new dedicated game, optionally set `SOLARSIM_SERVER_PASSWORD` in `/etc/solarsim-java.env` before launch; restrict this file to root with mode 0600. Existing saved game settings may take precedence. The Java panel is local-only: remove public TCP 47621 access from cloud and host firewalls and use an SSH tunnel as described above. Do not change DNS unless the host itself changes.
+
+Verify:
+
+```bash
+sudo systemctl status solarsim-relay
+sudo journalctl -u solarsim-relay -n 100 --no-pager
+sudo ss -ltnp | grep -E ':47620|:47621'
+```
+
+From another network, connect using `srv.solarsim.fun` in a matching game client and test hosting and joining. For dedicated mode, also test saving and restarting. A running service alone does not prove protocol compatibility.
+
+If migration fails, restore the original unit and its prior enabled/running state:
+
+```bash
+sudo bash solarsim-install.sh rollback
+```
+
+The original `/opt/solarsim` directory is deliberately left intact. If it was independently modified, inspect and restore the backup at `/var/backups/solarsim-migration/legacy-opt` before restarting. Restore any prior firewall rules only if necessary and safe. Java data remains separate.
+
+## Other installer commands and updates
+
+```bash
+sudo bash solarsim-install.sh update SolarSimServer.jar
+sudo bash solarsim-install.sh uninstall
+```
+
+Updates preserve the service mode and back up the previous JAR and data under `/var/backups/solarsim-update.*`. If an update fails, stop the service, restore the matching JAR and data from that backup (retain a copy of the failed version's data), then restart. Uninstall removes the managed service but retains files and data; manually inspect before deleting or reinstalling. The script assumes default port 47620 and a systemd Linux host. It does not modify firewall rules, DNS, or the legacy binary. It has been syntax-checked with Bash but has not been tested against a live server; review before running as root.
