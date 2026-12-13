@@ -41,6 +41,58 @@ public class PhaseURunner {
     step4(p, v, c, civ, g, far, s0, s1);
     step5(p, v, c, civ, g, far);
     step6(p, v, c, civ, g, far);
+    step7(p, v, c, civ, g, far);
+  }
+
+  /** after Phase U: the satellite sheet on the galaxy map, and launches that leave from the world's side */
+  static void step7(PhaseUTest p, SimView v, CivView c, Civ civ, Galaxy g, Galaxy.StarSys far) throws Exception {
+    c.overlay=CivView.O_NONE; c.detail=null; c.picker.close(); v.selected=null; p.frames(1);
+    civ.tech[Civ.KIND_TECH[Civ.K_SURVEY]]=true;
+    Civ.CraftRec rb=new Civ.CraftRec(); rb.sys=civ.homeSys; rb.kind=Civ.K_STARBASE; rb.name="Starbase U"; rb.orbit=true; rb.host=civ.homeBody; rb.staff=30; civ.crafts.add(rb);
+    v.openGalaxy(); v.gSel=far; v.gzoom=2; v.gcx=v.rX(far.x,far.y); v.gcy=v.rY(far.x,far.y); p.frames(3);
+    check(p, c.satSource(far)>=0, "a star base in reach of "+far.name+" (src "+c.satSource(far)+")");
+    p.tap(CivView.C_SAT_KIND);
+    check(p, c.picker.kind==Picker.SAT, "the satellite button opens the picker on the galaxy map");
+    Picker.Sheet sh=c.picker.build(); int oi=-1; boolean greyed=false;
+    for (int i=0;i<sh.groups.get(0).opts.size();i++) { Picker.Opt o=sh.groups.get(0).opts.get(i); if (o.value==Civ.K_SURVEY) oi=i; if (o.why!=null && o.why.startsWith("Research")) greyed=true; }
+    check(p, oi>=0 && sh.groups.get(0).opts.size()==CivView.SAT_KINDS.length, "every satellite kind is an option");
+    check(p, greyed, "satellites not yet researched are greyed with what to research");
+    check(p, sh.sub!=null && sh.sub.contains("days"), "the sheet says where it leaves from and how long: "+sh.sub);
+    p.tap(Picker.C_OPT+oi); v.toastText.clear(); v.toastTime.clear(); p.frames(1);
+    p.shot("u_picker_sat");
+    // a tap outside the sheet changes nothing on the map
+    Galaxy.StarSys gs=v.gSel; p.ev(0, 4*v.dp, v.getHeight()/2f); p.ev(1, 4*v.dp, v.getHeight()/2f); p.frames(1);
+    check(p, c.picker.open() && v.gSel==gs, "a tap beside the sheet neither closes it nor picks another star");
+    check(p, v.onBack() && !c.picker.open() && v.galaxyOpen, "back closes the sheet, not the map");
+    p.tap(CivView.C_SAT_KIND); c.picker.choose(0, Civ.K_SURVEY);
+    int tn=civ.transit.size();
+    p.tap(Picker.C_OK);
+    check(p, !c.picker.open() && c.satKind==Civ.K_SURVEY && civ.transit.size()==tn+1 && civ.transit.get(tn).kind==Civ.K_SURVEY, "Send on the sheet sends the chosen satellite");
+    civ.crafts.remove(rb); v.galaxyOpen=false; v.gSel=null; p.frames(2);
+    // launches: only from the world's side
+    c.mode=CivView.M_LAUNCH; c.trackOn=true; p.frames(4);
+    Body site=c.site();
+    check(p, site!=null && site.craft==0, "a world to launch from: "+(site==null?null:site.name));
+    float sx=v.wx(site.x), sy=v.wy(site.y), sr=v.screenRadius(site);
+    float fx=Math.min(v.getWidth()-30*v.dp, sx+Math.max(3f*sr, sr+120*v.dp)), fy=sy;
+    int nk=civ.crafts.size();
+    p.ev(0, fx, fy);
+    check(p, v.hitUi(fx, fy)==null && !c.aimDown, "a press away from the world starts no launch");
+    p.ev(2, fx-60*v.dp, fy+40*v.dp); p.ev(2, fx-120*v.dp, fy+80*v.dp); p.ev(1, fx-120*v.dp, fy+80*v.dp); p.frames(1);
+    check(p, civ.crafts.size()==nk, "and dragging from there launches nothing");
+    c.mode=CivView.M_LAUNCH; c.trackOn=true; p.frames(4); sx=v.wx(site.x); sy=v.wy(site.y); sr=v.screenRadius(site);
+    p.ev(0, sx+sr+8*v.dp, sy);
+    check(p, c.aimDown && c.padFromPress && Math.abs(c.padA)<0.2, "a press at the world's side starts a launch from a pad there");
+    p.ev(1, sx+sr+8*v.dp, sy); c.aimDown=false; p.frames(1);
+    // the launch leaves along the surface, not straight out
+    double[] st=c.launchStateAt(site, new double[]{1,0}, 0.8, 0);
+    double va=Math.toDegrees(Math.atan2(st[3]-site.vy, st[2]-site.vx));
+    check(p, Math.abs(Math.abs(va)-90)<=20.5, "aimed straight out, it leaves within 20 degrees of the surface: "+Math.round(va));
+    double[] u=CivView.alongSide(new double[]{0,-1}, 0);
+    check(p, Math.abs(u[0])<1e-9 && Math.abs(u[1]+1)<1e-9, "aimed along the surface it leaves as aimed");
+    u=CivView.alongSide(new double[]{Math.cos(Math.toRadians(-130)), Math.sin(Math.toRadians(-130))}, 0);
+    check(p, Math.abs(Math.toDegrees(Math.atan2(u[1],u[0]))+110)<0.01, "aimed into the world, it turns to 20 degrees off the surface");
+    c.cancelMode(); p.frames(1);
   }
 
   /** presses a button, holds it (ms), and lets go */

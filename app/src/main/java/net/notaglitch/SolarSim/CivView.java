@@ -6155,6 +6155,16 @@ final class CivView {
         padA = Math.atan2(-u[0], u[1]); // sideways to the first aim, the way an orbit leaves
     }
 
+    boolean farPress, launchSideHinted;
+
+    /** a launch press must land on the launch site or just beside it: the pad is on the world's side, not anywhere */
+    boolean onSite(float x, float y) {
+        Body site = site();
+        if (site == null) return true; // doLaunch explains there is no site
+        float sr = v.screenRadius(site);
+        return Math.hypot(x - v.wx(site.x), y - v.wy(site.y)) < Math.max(2.5f * sr, sr + 40 * v.dp);
+    }
+
     void pressPad(float x, float y) {
         padA = Double.NaN;
         padFromPress = false;
@@ -6185,12 +6195,31 @@ final class CivView {
             if (!Double.isNaN(pad)) {
                 x += R * Math.cos(pad);
                 y += R * Math.sin(pad);
+                u = alongSide(u, pad);
             } else {
                 x += R * u[1];
                 y += R * -u[0];
             }
         }
         return new double[]{x, y, site.vx + u[0] * dv, site.vy + u[1] * dv, dv};
+    }
+
+    /** a launch leaves along the world's side: within this of the surface at the pad */
+    static final double SIDE_DA = Math.toRadians(20);
+
+    /** turns an aim to within SIDE_DA of the surface at the pad, whichever way round the world the drag points */
+    static double[] alongSide(double[] u, double pad) {
+        if (u[0] == 0 && u[1] == 0) return u;
+        double a = Math.atan2(u[1], u[0]);
+        double t = pad + Math.PI / 2; // one way along the surface
+        double d = Math.IEEEremainder(a - t, 2 * Math.PI);
+        if (Math.abs(d) > Math.PI / 2) { // the other way round
+            t += Math.PI;
+            d = Math.IEEEremainder(a - t, 2 * Math.PI);
+        }
+        if (Math.abs(d) <= SIDE_DA) return u;
+        double c = t + Math.copySign(SIDE_DA, d);
+        return new double[]{Math.cos(c), Math.sin(c)};
     }
 
     int burnSnap; // 0 none, 1 prograde, -1 retrograde
@@ -8060,12 +8089,16 @@ final class CivView {
                 v.activeButton = b != null ? b.id : -1;
                 downAt = android.os.SystemClock.uptimeMillis();
                 heldDetail = false;
+                farPress = false;
                 if (overlay != O_NONE || picker.open() || detail != null) {
                     return true;
                 }
-                if (b == null && (mode == M_LAUNCH || mode == M_BURN)) {
-                    aimDown = true;
-                    pressPad(x, y);
+                if (b == null && mode == M_BURN) aimDown = true;
+                else if (b == null && mode == M_LAUNCH) {
+                    if (onSite(x, y)) {
+                        aimDown = true;
+                        pressPad(x, y);
+                    } else farPress = true; // a press away from the world pans; a launch starts at the world's side
                 }
                 return true;
             }
@@ -8089,6 +8122,10 @@ final class CivView {
                         scroll = (float) SimView.clamp(scroll - (y - v.lastY), 0, maxScroll);
                     }
                 } else if (v.activeButton == -1 && !aimDown && v.moved) {
+                    if (farPress && !launchSideHinted) {
+                        launchSideHinted = true;
+                        v.toast("Launches leave from the world's side: press on or next to it and drag back");
+                    }
                     v.camX -= (x - v.lastX) / v.zoom;
                     v.camY -= (y - v.lastY) / v.zoom;
                     v.follow = false;
@@ -8260,7 +8297,7 @@ final class CivView {
                     mode = M_LAUNCH;
                     v.selected = null;
                     trackOn = true;
-                    v.toast(freeNow() ? "Free aim: drag back and release · the path follows your drag exactly" : "Drag back and release. Green path = stable orbit · inside the green band it snaps into orbit");
+                    v.toast(freeNow() ? "Free aim: press on the world's side, drag back and release · the path follows your drag exactly" : "Press on the world's side, drag back and release. Green path = stable orbit · inside the green band it snaps into orbit");
                 }
                 return;
             case C_RESEARCH: openOverlay(O_RESEARCH); return;
@@ -8455,7 +8492,7 @@ final class CivView {
                         mode = M_LAUNCH;
                         trackOn = true;
                         v.selected = null;
-                        v.toast(freeNow() ? "Free aim: drag back and release · the path follows your drag exactly" : "Drag back and release. Green path = stable orbit · inside the green band it snaps into orbit");
+                        v.toast(freeNow() ? "Free aim: press on the world's side, drag back and release · the path follows your drag exactly" : "Press on the world's side, drag back and release. Green path = stable orbit · inside the green band it snaps into orbit");
                     }
                 }
                 return;
@@ -8463,7 +8500,7 @@ final class CivView {
                 if (v.gSel != null) sendStarship(v.gSel);
                 return;
             case C_SAT_KIND:
-                cycleSatKind();
+                if (v.gSel != null) picker.openSat(v.gSel);
                 return;
             case C_SAT_SEND:
                 if (v.gSel != null) sendSatellite(v.gSel);
@@ -14027,7 +14064,7 @@ final class CivView {
             }
         }
         heading("How to play");
-        text("1. Launch: pick a craft, drag back anywhere and release. The path turns GREEN when it ends in a stable orbit.", 11.5f, 0xCCFFFFFF, false);
+        text("1. Launch: pick a craft, press on the world's side, drag back and release. The path turns GREEN when it ends in a stable orbit.", 11.5f, 0xCCFFFFFF, false);
         text("2. Burn: select a craft and burn again near your target to get captured. Craft carry limited delta-v.", 11.5f, 0xCCFFFFFF, false);
         text("3. Drop: a station in stable orbit drops mining rigs, settlement pods and spaceports onto the body below or its moons.", 11.5f, 0xCCFFFFFF, false);
         text("4. Grow: settlements grow to their cap and pay taxes; mines cost upkeep. Spaceports let you launch from new worlds.", 11.5f, 0xCCFFFFFF, false);
@@ -14183,7 +14220,7 @@ final class CivView {
             if (!satUnlocked(satKind)) cycleSatKind();
             float y1 = rowTop - 8 * dp, y0 = y1 - 40 * dp;
             float x0 = v.galCard.left, half = (v.galCard.width() - 8 * dp) / 2;
-            v.btn(C_SAT_KIND, 2, Icons.ORBIT, Civ.KIND_NAMES[satKind] + " ▸", false, x0, y0, x0 + half, y1);
+            v.btn(C_SAT_KIND, 2, Icons.ORBIT, Civ.KIND_NAMES[satKind] + " ▾", false, x0, y0, x0 + half, y1);
             int days = satDays(v.gSel);
             SimView.Btn b = v.btn(C_SAT_SEND, 2, Icons.ROCKET, days > 0 ? "Send satellite · " + days + " d" : "Satellite: out of range", false, x0 + half + 8 * dp, y0, v.galCard.right, y1);
             b.off = days <= 0 || !satUnlocked(satKind);

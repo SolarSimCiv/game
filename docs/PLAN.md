@@ -642,6 +642,8 @@ The panels grew one phase at a time and nobody went back to reorganize them: fre
 
 **Phase U step 6 done: before and after.** Every picker has a before → after table (cargo, toughness, fuel a run, trip, chance it comes back, earnings). The stock-level cycle button is now a picker (what it orders now, what it holds back). Holding a trade, a ship build or Open line shows credits and stock before → after; a trade's toast says what changed.
 
+**After Phase U: satellites and launch pads.** The galaxy map's satellite kind button opens the picker: every satellite kind with what it studies and its cost, greyed with the research it needs, the star base it leaves from and the days to arrive, and Send. A launch from a world starts only with a press on the world or just beside it; a press elsewhere pans. The pad is on the world's side, and the craft leaves within 20 degrees of the surface there, not straight out or in.
+
 ### Phase E: the MMO
 - Protect offline players: sieges on construction sites and colonies take time, and defences hold for a set period.
 - Server-checked manual flights (Steps 6–8 notes already say launches aren't verified yet); daily cap on the reward.

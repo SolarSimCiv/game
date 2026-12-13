@@ -18,7 +18,7 @@ import java.util.Locale;
  */
 final class Picker {
     static final int C_OPT = 30000, C_OK = 30200, C_CLOSE = 30201;
-    static final int NONE = 0, HULL = 1, WEAPON = 2, DRIVE = 3, REFIT = 4, ROUTE = 5, KEEP = 6;
+    static final int NONE = 0, HULL = 1, WEAPON = 2, DRIVE = 3, REFIT = 4, ROUTE = 5, KEEP = 6, SAT = 7;
     /** groups in a sheet, options in a group (ids: C_OPT + group * MAXO + option) */
     static final int MAXG = 3, MAXO = 60;
 
@@ -120,6 +120,15 @@ final class Picker {
         sel[0] = (int) Math.round(Supply.keepOf(cv.civ, sys, key));
     }
 
+    /** the galaxy map's satellite sheet: which sensor to send to a star */
+    Galaxy.StarSys satTo;
+
+    void openSat(Galaxy.StarSys s) {
+        start(SAT, null);
+        satTo = s;
+        sel[0] = cv.satKind;
+    }
+
     void openRoute(Logistics.Vessel s) {
         start(ROUTE, s);
         sel[0] = s.to;
@@ -143,6 +152,7 @@ final class Picker {
             case REFIT: return refitSheet();
             case ROUTE: return routeSheet();
             case KEEP: return keepSheet();
+            case SAT: return satSheet();
             default: return null;
         }
     }
@@ -404,6 +414,60 @@ final class Picker {
         return sh;
     }
 
+    /** what a satellite kind does, short enough for a tile */
+    static String satLine(int k) {
+        switch (k) {
+            case Civ.K_SURVEY: return "maps deposits · +1 sci/day";
+            case Civ.K_SPECTRAL: return "lava, gas, ice, toxic worlds";
+            case Civ.K_IMAGER: return "lava, toxic, rocky worlds";
+            case Civ.K_RINGSURV: return "ringed worlds only";
+            case Civ.K_RADAR: return "icy and rocky worlds";
+            case Civ.K_RELAY: return "+20% credits in its system";
+            default: return "";
+        }
+    }
+
+    Sheet satSheet() {
+        Civ civ = cv.civ;
+        Sheet sh = new Sheet();
+        sh.title = "Satellite for " + (satTo == null ? "a star" : satTo.name);
+        int days = satTo == null ? -1 : cv.satDays(satTo);
+        int src = satTo == null ? -1 : cv.satSource(satTo);
+        sh.sub = src >= 0 ? "Leaves " + v.galaxy.systems.get(src).name + "'s star base · " + days + " days to arrive"
+                : "Too far: needs a crewed star base within " + civ.satRange() + " jumps";
+        Group g = new Group();
+        g.title = "Satellite";
+        for (int k : CivView.SAT_KINDS) {
+            Opt o = new Opt();
+            o.value = k;
+            o.name = Civ.KIND_NAMES[k];
+            o.now = k == cv.satKind;
+            o.lines.add(satLine(k));
+            if (!cv.satUnlocked(k)) o.why = "Research " + Civ.TECHS[Civ.KIND_TECH[k]].name;
+            else {
+                double[] cost = cv.satCost(k);
+                o.lines.add(Civ.fullCostText(cost, 0, civ.kindMats(k)));
+                if (!civ.afford(cost)) o.warn = civ.missing(cost, 0);
+                else if (src >= 0 && !civ.affordMats(src, civ.kindMats(k))) o.warn = civ.needMats(src, civ.kindMats(k));
+            }
+            g.opts.add(o);
+        }
+        sh.groups.add(g);
+        int k = sel[0];
+        if (cv.satUnlocked(k)) {
+            double[] cost = cv.satCost(k);
+            for (int r : new int[]{Civ.CR, Civ.FUEL}) {
+                if (cost[r] <= 0) continue;
+                double now = civ.res[r], after = now - cost[r];
+                sh.diffs.add(diffN(r == Civ.CR ? "Credits" : "Fuel", now, after, Civ.fmt(now), Civ.fmt(after), 1));
+            }
+        }
+        sh.ok = src >= 0 ? "Send · " + days + " d" : "Choose";
+        if (!cv.satUnlocked(k)) sh.block = Civ.KIND_NAMES[k] + ": research " + Civ.TECHS[Civ.KIND_TECH[k]].name + " first";
+        else if (src >= 0) for (Opt o : g.opts) if (o.value == k && o.warn != null) sh.block = o.warn;
+        return sh;
+    }
+
     Sheet keepSheet() {
         Civ civ = cv.civ;
         int si = keepSys, k = keepKey;
@@ -514,6 +578,14 @@ final class Picker {
                 Supply.setKeep(civ, keepSys, keepKey, sel[0]);
                 msg = Materials.KEY_NAMES[keepKey] + " at " + cv.sysName(keepSys) + (sel[0] <= 0 ? ": no stock level" : ": keeps " + Civ.fmt(sel[0]) + " · " + Supply.reachNote(civ, keepSys));
                 break;
+            case SAT: {
+                cv.satKind = sel[0];
+                Galaxy.StarSys to = satTo;
+                close();
+                if (to == null || cv.satSource(to) < 0) return Civ.KIND_NAMES[sel[0]] + " chosen";
+                cv.sendSatellite(to); // it shows its own message
+                return null;
+            }
             case ROUTE:
                 s.to = sel[0];
                 s.wait = null;
