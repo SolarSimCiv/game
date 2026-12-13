@@ -76,10 +76,20 @@ public class PhaseURunner {
     float sx=v.wx(site.x), sy=v.wy(site.y), sr=v.screenRadius(site);
     float fx=Math.min(v.getWidth()-30*v.dp, sx+Math.max(3f*sr, sr+120*v.dp)), fy=sy;
     int nk=civ.crafts.size();
+    // a tap, or a brush of the screen, launches nothing
+    p.ev(0, fx, fy); p.ev(1, fx, fy); p.frames(1);
+    p.ev(0, fx, fy); p.ev(2, fx-8*v.dp, fy+8*v.dp); p.ev(2, fx-10*v.dp, fy+10*v.dp); p.frames(1); p.ev(1, fx-10*v.dp, fy+10*v.dp); p.frames(1);
+    check(p, civ.crafts.size()==nk && c.mode==CivView.M_LAUNCH, "a tap or a short brush launches nothing and stays ready to launch");
+    // a press anywhere aims and launches
     p.ev(0, fx, fy);
-    check(p, v.hitUi(fx, fy)==null && !c.aimDown, "a press away from the world starts no launch");
-    p.ev(2, fx-60*v.dp, fy+40*v.dp); p.ev(2, fx-120*v.dp, fy+80*v.dp); p.ev(1, fx-120*v.dp, fy+80*v.dp); p.frames(1);
-    check(p, civ.crafts.size()==nk, "and dragging from there launches nothing");
+    check(p, v.hitUi(fx, fy)==null && c.aimDown, "a press away from the world aims too");
+    p.ev(2, fx-60*v.dp, fy+40*v.dp); p.frames(1); p.ev(2, fx-120*v.dp, fy+80*v.dp); p.frames(3); p.ev(1, fx-120*v.dp, fy+80*v.dp); p.frames(1);
+    check(p, civ.crafts.size()==nk+1, "and dragging back from there launches");
+    check(p, c.mode==CivView.M_NONE, "a launch ends launch mode: the next one needs a tap on Launch");
+    int nk1=civ.crafts.size();
+    for (int k=0;k<3;k++) { p.ev(0, fx, fy); p.ev(2, fx-60*v.dp, fy+40*v.dp); p.ev(2, fx-120*v.dp, fy+80*v.dp); p.frames(1); p.ev(1, fx-120*v.dp, fy+80*v.dp); p.frames(1); }
+    check(p, civ.crafts.size()==nk1, "more drags after it send nothing");
+    v.selected=null; nk=civ.crafts.size();
     c.mode=CivView.M_LAUNCH; c.trackOn=true; p.frames(4); sx=v.wx(site.x); sy=v.wy(site.y); sr=v.screenRadius(site);
     p.ev(0, sx+sr+8*v.dp, sy);
     check(p, c.aimDown && c.padFromPress && Math.abs(c.padA)<0.2, "a press at the world's side starts a launch from a pad there");
@@ -89,16 +99,26 @@ public class PhaseURunner {
     p.shot("u_launch_side");
     int inside=0; for (int i=0;i<c.predN;i++) if (Math.hypot(c.pred[i*2]-site.x, c.pred[i*2+1]-site.y)<site.r) inside++;
     check(p, c.predN>1 && (c.predKind==2 || inside==0), "a path that misses the world is not drawn across it: "+c.predLabel+" · "+inside+" of "+c.predN+" dots inside");
-    p.ev(3, ax-60*v.dp, ay+100*v.dp); c.aimDown=false; p.frames(1);
+    // the side is fixed when the aim starts: turning the drag right round slides the pad, never flips it across
+    int side0=c.padSide;
+    boolean flipped=false; double lastPad=Double.NaN, maxStep=0;
+    for (int k=0;k<=12;k++) { double an=Math.toRadians(120+k*20); p.ev(2, (float)(ax+Math.cos(an)*110*v.dp), (float)(ay+Math.sin(an)*110*v.dp)); p.frames(1);
+      double[] stk=c.launchState(site); double pa=Math.atan2(stk[1]-site.y, stk[0]-site.x);
+      if (c.padSide!=side0) flipped=true; if (!Double.isNaN(lastPad)) maxStep=Math.max(maxStep, Math.abs(Math.IEEEremainder(pa-lastPad, 2*Math.PI))); lastPad=pa; }
+    check(p, side0!=0 && !flipped && maxStep<Math.toRadians(25), "turning the drag slides the pad round the world without jumping (largest step "+Math.round(Math.toDegrees(maxStep))+" degrees)");
+    p.ev(3, ax, ay); c.aimDown=false; p.frames(1);
     check(p, civ.crafts.size()==nk, "a cancelled aim launches nothing");
-    // the launch leaves along the surface, not straight out
-    double[] st=c.launchStateAt(site, new double[]{1,0}, 0.8, 0);
-    double va=Math.toDegrees(Math.atan2(st[3]-site.vy, st[2]-site.vx));
-    check(p, Math.abs(Math.abs(va)-90)<=20.5, "aimed straight out, it leaves within 20 degrees of the surface: "+Math.round(va));
-    double[] u=CivView.alongSide(new double[]{0,-1}, 0);
-    check(p, Math.abs(u[0])<1e-9 && Math.abs(u[1]+1)<1e-9, "aimed along the surface it leaves as aimed");
-    u=CivView.alongSide(new double[]{Math.cos(Math.toRadians(-130)), Math.sin(Math.toRadians(-130))}, 0);
-    check(p, Math.abs(Math.toDegrees(Math.atan2(u[1],u[0]))+110)<0.01, "aimed into the world, it turns to 20 degrees off the surface");
+    // no aim is bent or refused: the pad goes where the aim runs along the surface
+    double[][] aims={{1,0},{-1,0},{0,-1},{Math.cos(Math.toRadians(-130)), Math.sin(Math.toRadians(-130))}};
+    String[] what={"straight out from the pad","straight into the world","along the surface","into the world at an angle"};
+    for (int k=0;k<aims.length;k++) {
+      double[] st=c.launchStateAt(site, aims[k], 0.8, 0);
+      double ux=st[2]-site.vx, uy=st[3]-site.vy, sp=Math.hypot(ux,uy);
+      double dot=(ux*aims[k][0]+uy*aims[k][1])/sp;
+      double rx=st[0]-site.x, ry=st[1]-site.y, rr=Math.hypot(rx,ry);
+      double radial=Math.abs((rx*ux+ry*uy)/(rr*sp));
+      check(p, dot>1-1e-9 && rr>site.r && radial<1e-6 && Math.abs(sp-st[4])<1e-9, "aimed "+what[k]+": it leaves exactly as aimed, at full speed, from a pad outside the world where that runs along the surface");
+    }
     c.cancelMode(); p.frames(1);
   }
 
