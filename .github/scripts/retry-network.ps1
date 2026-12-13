@@ -1,10 +1,13 @@
-param([Parameter(Mandatory=$true)][string]$Command, [Parameter(ValueFromRemainingArguments=$true)][string[]]$Arguments)
+if ($args.Count -eq 0) { throw "A command is required" }
+$Command = $args[0]
+$Arguments = @($args | Select-Object -Skip 1)
 $ErrorActionPreference = 'Continue'
 $PSNativeCommandUseErrorActionPreference = $false
 $delays = @(30,60,120)
 for ($attempt=0; $attempt -le $delays.Count; $attempt++) {
     $log = [IO.Path]::GetTempFileName()
     try {
+        $LASTEXITCODE = 1
         & $Command @Arguments 2>&1 | Tee-Object -FilePath $log | ForEach-Object { Write-Host $_ }
         $code = $LASTEXITCODE
         if ($code -eq 0) { exit 0 }
