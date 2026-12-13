@@ -172,6 +172,9 @@ The current tree has 410 techs. About 363 are passive "+X%" buffs; about 47 unlo
   - Magnetars' dead zones still never cover ordinary stars, which is harder in a crowded core.
   - Reaching them stays as it is: hazard stars are off the hyperlanes and reached by hardened satellites flown straight from a crewed star base in range. A crowded core then asks for forward star bases near it, and magnetar dead zones become walls to route around.
   - Optional: more flares and supernovas near the core over time (the star-event system), so it feels alive.
+  - Deep-space sites follow it by kind: lone black holes and dark clouds lean toward the core, brown dwarfs and derelicts toward the rim (`Galaxy.addSites` places them evenly today). Their one dead-end lane to the nearest star stays, so routes don't change.
+  - Visitors come more often in core systems: the comet and interstellar-rock chances (`CivView.COMET_P`, `ROCK_P`) scale with how close a system is to the centre.
+  - Objects inside a system (belts, comets, rings, rogues, dust) stay as they are: they belong to each system's own makeup.
   - Bump `Galaxy.GEN` (15 → 16) so saved galaxies keep their layout and only new ones use the gradient.
 - **Accessibility and onboarding:** the active tutorial gets a short version for each mode. Living Galaxy needs its own introduction (pace, offline progress, shields).
 
