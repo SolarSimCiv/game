@@ -46,6 +46,7 @@ sourceSets {
         java {
             setSrcDirs(listOf("src/main/java", "src/shims/java", "../app/src/main/java", "../relay", generatedBuildConfigDir))
             exclude("**/MainActivity.java")
+            exclude("**/CrashReport.java")
         }
     }
     test {
