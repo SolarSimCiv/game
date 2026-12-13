@@ -1,0 +1,139 @@
+name: Build XR (Windows PCVR)
+
+on:
+  push:
+    branches: [ovr-desktop]
+    tags: ['xr-v*']
+  pull_request:
+    branches: [ovr-desktop]
+  workflow_dispatch:
+
+env:
+  FILAMENT_VERSION: v1.81.2
+  OPENXR_VERSION: 1.1.65
+
+jobs:
+  build-xr-windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          # a Gradle Build Scan for every build, linked from the job summary (scans.gradle.com, public)
+          build-scan-publish: true
+          build-scan-terms-of-use-url: "https://gradle.com/help/legal-terms-of-use"
+          build-scan-terms-of-use-agree: "yes"
+
+      # Filament for Windows (MSVC libraries + matc) and the Khronos OpenXR loader: prebuilt, from their official
+      # releases, kept out of the repo. The Filament archive is large (~830 MB), so it's cached.
+      - name: Cache XR deps
+        id: deps-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/xr-deps
+          key: xr-deps-windows-${{ env.FILAMENT_VERSION }}-${{ env.OPENXR_VERSION }}
+
+      - name: Fetch XR deps
+        if: steps.deps-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/xr-deps"; mkdir -p "$D"; cd "$D"
+          curl -fsSL -o windows.tgz "https://github.com/google/filament/releases/download/$FILAMENT_VERSION/filament-$FILAMENT_VERSION-windows.tgz"
+          mkdir -p fw && tar -xzf windows.tgz -C fw && rm windows.tgz
+          if [ -d fw/filament ]; then mv fw/filament filament-windows; rm -rf fw; else mv fw filament-windows; fi
+          curl -fsSL -o oxr.zip "https://github.com/KhronosGroup/OpenXR-SDK-Source/releases/download/release-$OPENXR_VERSION/openxr_loader_windows-$OPENXR_VERSION.zip"
+          # Git bash on the Windows runner has no unzip: PowerShell does
+          pwsh -NoProfile -Command "Expand-Archive -Path oxr.zip -DestinationPath ox -Force" && rm oxr.zip
+          # the zip may hold one top folder: keep the layout xr-native expects (openxr-windows/x64/bin, include/)
+          if [ -d ox/x64 ]; then mv ox openxr-windows; else mv "$(find ox -mindepth 1 -maxdepth 1 -type d | head -1)" openxr-windows; rm -rf ox; fi
+          test -f filament-windows/bin/matc.exe
+          test -f openxr-windows/x64/bin/openxr_loader.dll
+
+      - name: Point the build at the deps
+        shell: bash
+        run: echo "SOLARSIM_XR_DEPS_DIR=$RUNNER_TEMP/xr-deps" >> "$GITHUB_ENV"
+
+      - name: Fetch Discord Social SDK (optional)
+        env:
+          DISCORD_SOCIAL_SDK_URL: ${{ secrets.DISCORD_SOCIAL_SDK_URL }}
+          DISCORD_SOCIAL_SDK_AUTH_HEADER: ${{ secrets.DISCORD_SOCIAL_SDK_AUTH_HEADER }}
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:DISCORD_SOCIAL_SDK_URL)) {
+            Write-Output "No DISCORD_SOCIAL_SDK_URL secret configured; skipping native SDK download (pure-Java IPC fallback active)."
+            exit 0
+          }
+          $zipPath = "$env:RUNNER_TEMP\discord-sdk.zip"
+          $destDir = "desktop/native/discord-sdk"
+          New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+          $headers = @{}
+          if ($env:DISCORD_SOCIAL_SDK_AUTH_HEADER) {
+            $headers["Authorization"] = $env:DISCORD_SOCIAL_SDK_AUTH_HEADER
+          }
+          Invoke-WebRequest -Uri $env:DISCORD_SOCIAL_SDK_URL -Headers $headers -OutFile $zipPath
+          tar.exe -xf $zipPath -C $destDir
+          $hdr = Get-ChildItem -Path $destDir -Filter "discordpp.h" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($hdr) {
+            "DISCORD_SOCIAL_SDK_DIR=$($hdr.Directory.Parent.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          }
+
+      - name: Build and test the native core
+        shell: pwsh
+        run: |
+          # whichever Visual Studio the runner has (windows-latest moved to 2026): its own CMake, its generator
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $cmake = Join-Path $vs "Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+          if (-not (Test-Path $cmake)) { $cmake = (Get-Command cmake).Source }
+          Write-Host "Visual Studio: $vs; CMake: $cmake"
+          & $cmake -S xr-native -B build/xr-native-win -A x64 "-DSSXR_DEPS_DIR=$env:SOLARSIM_XR_DEPS_DIR"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $cmake --build build/xr-native-win --config Release --target ssxr_tests -- -m
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # the maths and snapshot checks; the offscreen render skips itself without an OpenGL 4.1 GPU
+          & build/xr-native-win/Release/ssxr_tests.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Run desktop tests and package SolarSimCiv VR
+        env:
+          DISCORD_APP_ID: ${{ vars.DISCORD_APP_ID || secrets.DISCORD_APP_ID }}
+        shell: pwsh
+        run: |
+          .\gradlew.bat :desktop:test :desktop:packageWindowsXr
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = "desktop/build/distributions/SolarSimCiv-VR-Windows-x64.zip"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $names = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip)).Entries.FullName
+          foreach ($need in "SolarSimCiv VR/solarsim_xr.dll", "SolarSimCiv VR/openxr_loader.dll", "SolarSimCiv VR/SolarSimCiv VR.exe") {
+            if ($names -notcontains $need) { Write-Error "$zip is missing $need"; exit 1 }
+          }
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xr-windows-test-reports
+          path: desktop/build/reports/tests/
+
+      - name: Upload SolarSimCiv VR
+        uses: actions/upload-artifact@v4
+        with:
+          name: xr-windows-x64
+          path: desktop/build/distributions/SolarSimCiv-VR-Windows-x64.zip
+
+      - name: Attach to tag release
+        if: startsWith(github.ref, 'refs/tags/xr-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          ZIP="desktop/build/distributions/SolarSimCiv-VR-Windows-x64.zip"
+          gh release upload "${GITHUB_REF_NAME}" "$ZIP" --clobber || gh release create "${GITHUB_REF_NAME}" "$ZIP" --title "${GITHUB_REF_NAME}" --generate-notes
