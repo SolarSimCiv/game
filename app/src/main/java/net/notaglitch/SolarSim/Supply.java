@@ -30,6 +30,20 @@ final class Supply {
     static final String[] P_NAME = {"", "Emergency", "Your order", "For a build", "Fuel", "Stock level"};
     /** units of one material a load carries */
     static final double HOLD = 40;
+
+    /** what one load carries: HOLD in an iron frame, more in the hull your new ships are built with (D2) */
+    static double hold(Civ civ) {
+        return HOLD * Hull.CARGO[loadHull(civ)];
+    }
+
+    static int loadHull(Civ civ) {
+        return Hull.has(civ, civ.shipHull) ? civ.shipHull : Hull.IRON;
+    }
+
+    /** what a load of {@code amt} weighs against a freighter hull: a full one, half, scaled by its hull's mass */
+    static double loadMass(Civ civ, double amt) {
+        return Drive.LOAD_MASS * Hull.MASS[loadHull(civ)] * amt / hold(civ);
+    }
     /** a request smaller than this is done */
     static final double DONE = 0.5;
     /** steps for the stock levels the player keeps, and the size of a manual order */
@@ -391,10 +405,10 @@ final class Supply {
                 if (sp < 1) continue;
                 anySpare = true;
                 while (need > DONE && sp >= 1) {
-                    double amt = Math.min(Math.min(need, sp), HOLD);
+                    double amt = Math.min(Math.min(need, sp), hold(civ));
                     int jumps = p.get(s)[0];
                     // D1: the fastest drive with its fuel at the source (the load itself set aside)
-                    int dr = Drive.pick(civ, Drive.AUTO, s, jumps, Drive.IN_SYS_AU, Drive.LOAD_MASS * amt / HOLD, r.key, amt);
+                    int dr = Drive.pick(civ, Drive.AUTO, s, jumps, Drive.IN_SYS_AU, loadMass(civ, amt), r.key, amt);
                     if (dr < 0) {
                         dry = true;
                         break;
@@ -435,7 +449,7 @@ final class Supply {
         double[] m = civ.matStock.get(from);
         amt = Math.min(amt, m[r.key]);
         m[r.key] -= amt;
-        Drive.burn(civ, drive, from, Drive.fuel(civ, drive, jumps, Drive.IN_SYS_AU, Drive.LOAD_MASS * amt / HOLD), -1, 0);
+        Drive.burn(civ, drive, from, Drive.fuel(civ, drive, jumps, Drive.IN_SYS_AU, loadMass(civ, amt)), -1, 0);
         Load l = new Load();
         l.id = ++civ.loadSeq;
         l.from = from;
@@ -444,7 +458,7 @@ final class Supply {
         l.amount = amt;
         l.jumps = jumps;
         l.drive = drive;
-        l.total = Drive.trip(drive, jumps, Drive.IN_SYS_AU);
+        l.total = Drive.trip(civ, drive, jumps, Drive.IN_SYS_AU);
         l.eta = l.total;
         l.req = r.id();
         roll(civ, g, l);

@@ -854,6 +854,8 @@ final class Coop {
                 return "dock\t" + f[1] + "\t" + f[2];
             case "vessel":
                 return "vessel\t" + f[1];
+            case "design": // one per design name
+                return "design\t" + f[1].toLowerCase(java.util.Locale.US);
             case "rwar":
                 return "rwar\t" + f[1];
             case "anom":
@@ -1204,6 +1206,8 @@ final class Coop {
         dst.vesselSeq = src.vesselSeq;
         dst.shipHull = src.shipHull;
         dst.shipWeapon = src.shipWeapon;
+        dst.designs.clear();
+        for (Design ds : src.designs) dst.designs.add(ds.copy());
         dst.reqs.clear();
         dst.reqs.addAll(src.reqs);
         dst.loads.clear();

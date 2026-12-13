@@ -6856,6 +6856,11 @@ final class CivView {
                     autoWaitSim = v.simTime + waitStep(w) * SimView.DAY;
                     return;
                 }
+                if (w != null && w[0] > windowFine(w) && w[0] < 0.5 * w[1]) { // open, but its best moment is still ahead: wait for it
+                    autoWindowAt = v.simTime + w[0] * SimView.DAY;
+                    autoWaitSim = autoWindowAt;
+                    return;
+                }
             }
             if (autoWaitSim > 0 ? v.simTime >= autoWaitSim : v.frame >= autoRetryAt) {
                 autoWaitSim = 0;
@@ -6995,9 +7000,16 @@ final class CivView {
         return Math.max(0.25, Math.min(w[0] - windowMargin(w) * 0.5, w[0] * 0.5));
     }
 
-    /** a window stays open a little either side: 3% of the time between windows, at least 2 days */
+    /** a window stays open a little either side: 3% of the time between windows (about 11 degrees of the planets'
+     *  lead). No floor in days: for close planets a fixed 2 days was over 20 degrees, and launches went out far off it */
     static double windowMargin(double[] w) {
-        return Math.max(2, 0.03 * w[1]);
+        return 0.03 * w[1];
+    }
+
+    /** close enough to a window's best moment to scan now rather than wait the last bit: 0.5% of the time between
+     *  windows (about 2 degrees), and never a wait of less than an hour or so */
+    static double windowFine(double[] w) {
+        return Math.max(0.05, 0.005 * w[1]);
     }
 
     static boolean atWindow(double[] w) {

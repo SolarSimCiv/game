@@ -1,0 +1,162 @@
+package net.notaglitch.SolarSim;
+
+import static org.junit.Assert.*;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+/** Saved designs: named sets of parts a dockyard builds from and a docked ship refits to; the four kinds are the
+ *  defaults (the escort with a railgun); rival ships are built from the same parts. */
+public class DesignTest {
+    Civ civ;
+    static final int HOME = 0, VEL = 1;
+    Logistics.Dock dock;
+
+    @Before
+    public void setUp() {
+        Civ.recipesOn = true;
+        Supply.eventsOn = false;
+        Pirates.on = false;
+        civ = Civ.found(HOME, "Sol", "Home", Body.P_BIO, Civ.SP_TERRESTRIAL);
+        civ.tech[Civ.T_JUMP] = true;
+        dock = new Logistics.Dock();
+        dock.sys = HOME; dock.body = "Home"; dock.orbit = true; dock.level = 3;
+        civ.docks.add(dock);
+        for (int i = 0; i < Civ.NRES; i++) civ.res[i] = 1e6;
+        double[] m = new double[Materials.NKEY];
+        java.util.Arrays.fill(m, 1000);
+        civ.matStock.put(HOME, m);
+    }
+
+    @After
+    public void tearDown() {
+        Pirates.on = true;
+    }
+
+    @Test
+    public void theDefaultsAreTheFourKindsAndTheEscortIsArmed() {
+        assertTrue("untouched, nothing is saved", civ.designs.isEmpty());
+        assertEquals(Logistics.NV, Design.list(civ).size());
+        for (int k = 0; k < Logistics.NV; k++) assertEquals(1, Design.ofKind(civ, k).size());
+        Design esc = Design.find(civ, "escort");
+        assertEquals(Weapon.RAIL, esc.weapon);
+        assertEquals("an escort has no hold", 0, esc.cargo(), 0);
+        assertEquals(Hull.IRON, Design.find(civ, "Freighter").hull);
+    }
+
+    @Test
+    public void aDesignNeedsANameAndResearchedParts() {
+        assertNotNull("titanium needs Zero-G Foundries", Design.add(civ, "Ti hauler", Logistics.V_FREIGHTER, Hull.TITANIUM, Weapon.NONE, Drive.AUTO));
+        assertNotNull("weapons need Warships", Design.add(civ, "Armed", Logistics.V_FREIGHTER, Hull.IRON, Weapon.PD, Drive.AUTO));
+        assertNotNull("ion needs Ion Drives", Design.add(civ, "Slow", Logistics.V_FREIGHTER, Hull.IRON, Weapon.NONE, Drive.ION));
+        civ.tech[Civ.T_FOUNDRY] = true;
+        civ.tech[Civ.T_WARSHIP] = true;
+        assertNotNull("a name", Design.add(civ, "   ", Logistics.V_FREIGHTER, Hull.TITANIUM, Weapon.NONE, Drive.AUTO));
+        assertNotNull("names are unique", Design.add(civ, "freighter", Logistics.V_FREIGHTER, Hull.TITANIUM, Weapon.NONE, Drive.AUTO));
+        assertNull(Design.add(civ, "Armed hauler\tx", Logistics.V_FREIGHTER, Hull.TITANIUM, Weapon.PD, Drive.CHEM));
+        Design d = Design.find(civ, "Armed hauler x");
+        assertNotNull("tabs are cleaned out of names", d);
+        assertEquals(Hull.CARGO[Hull.TITANIUM] * Weapon.CARGO[Weapon.PD], d.cargo(), 1e-9);
+        assertNotNull("the last design of a kind stays", Design.remove(civ, Design.find(civ, "Tanker")));
+        assertNull(Design.remove(civ, Design.find(civ, "Freighter")));
+        assertNotNull("now it is the last freighter design", Design.remove(civ, d));
+    }
+
+    @Test
+    public void aDockyardBuildsToTheDesign() {
+        civ.tech[Civ.T_FOUNDRY] = true;
+        civ.tech[Civ.T_WARSHIP] = true;
+        civ.tech[Civ.T_FUSION] = true;
+        assertNull(Design.add(civ, "Fusion escort", Logistics.V_ESCORT, Hull.TITANIUM, Weapon.MISSILE, Drive.FUSION));
+        Design d = Design.find(civ, "Fusion escort");
+        double cr = civ.res[Civ.CR], ti = civ.matStock.get(HOME)[Materials.K_TITANIUM];
+        assertNull(Logistics.buildDesign(civ, dock, d));
+        Logistics.Vessel s = civ.vessels.get(civ.vessels.size() - 1);
+        assertEquals(Logistics.V_ESCORT, s.kind);
+        assertEquals(Hull.TITANIUM, s.hull);
+        assertEquals(Weapon.MISSILE, s.weapon);
+        assertEquals(Drive.FUSION, s.drive);
+        assertEquals("it costs the kind plus its weapon", d.cost()[0], cr - civ.res[Civ.CR], 1e-9);
+        assertEquals(d.mats(civ)[Materials.K_TITANIUM], ti - civ.matStock.get(HOME)[Materials.K_TITANIUM], 1e-9);
+        assertSame(d, Design.of(civ, s));
+        civ.tech[Civ.T_FUSION] = false;
+        assertNotNull("a design whose drive was lost can't be built", Logistics.buildDesign(civ, dock, d));
+    }
+
+    @Test
+    public void aShipRefitsToADesignOfItsKind() {
+        civ.tech[Civ.T_FOUNDRY] = true;
+        civ.tech[Civ.T_WARSHIP] = true;
+        civ.tech[Civ.T_ION] = true;
+        assertNull(Logistics.buildDesign(civ, dock, Design.find(civ, "Freighter")));
+        Logistics.Vessel s = civ.vessels.get(0);
+        s.trips = 7; s.to = 3;
+        assertNull(Design.add(civ, "Ion hauler", Logistics.V_FREIGHTER, Hull.TITANIUM, Weapon.NONE, Drive.ION));
+        assertNotNull("an escort design can't refit a freighter", Logistics.refitDesign(civ, s, Design.find(civ, "Escort")));
+        Design ion = Design.find(civ, "Ion hauler");
+        double[][] c = Logistics.refitCost(civ, s, ion.hull, ion.weapon);
+        double cr = civ.res[Civ.CR];
+        assertNull(Logistics.refitDesign(civ, s, ion));
+        assertEquals(c[0][0], cr - civ.res[Civ.CR], 1e-9);
+        assertEquals(Hull.TITANIUM, s.hull);
+        assertEquals(Drive.ION, s.drive);
+        assertEquals("out of service", Logistics.REFIT_DAYS, s.refit, 1e-9);
+        assertEquals("keeps its runs and route", 7, s.trips);
+        assertEquals(3, s.to);
+        assertNotNull("already built to it", Logistics.refitDesign(civ, s, ion));
+        // a drive-only change is a setting, not a refit
+        s.refit = 0;
+        Design.change(civ, ion, Hull.TITANIUM, Weapon.NONE, Drive.AUTO);
+        cr = civ.res[Civ.CR];
+        assertNull(Logistics.refitDesign(civ, s, ion));
+        assertEquals(Drive.AUTO, s.drive);
+        assertEquals(0, s.refit, 0);
+        assertEquals(cr, civ.res[Civ.CR], 0);
+    }
+
+    @Test
+    public void designsSurviveSaveAndLoadAndSyncInCoop() {
+        civ.tech[Civ.T_FOUNDRY] = true;
+        civ.tech[Civ.T_WARSHIP] = true;
+        civ.tech[Civ.T_ASTTRACK] = true;
+        assertNull(Design.add(civ, "Armoured miner", Logistics.V_MINER, Hull.TITANIUM, Weapon.PD, Drive.AUTO));
+        assertNull(Design.remove(civ, Design.find(civ, "Miner")));
+        Civ back = Civ.load(civ.save());
+        assertEquals(civ.designs.size(), back.designs.size());
+        Design m = Design.find(back, "armoured miner");
+        assertNotNull(m);
+        assertEquals(Hull.TITANIUM, m.hull);
+        assertEquals(Weapon.PD, m.weapon);
+        assertNull("a removed default stays removed", Design.find(back, "Miner"));
+        // an untouched game writes no design lines and loads the defaults
+        Civ fresh = Civ.found(HOME, "Sol", "Home", Body.P_BIO, Civ.SP_TERRESTRIAL);
+        assertFalse(fresh.save().contains("design\t"));
+        assertEquals(Logistics.NV, Design.list(Civ.load(fresh.save())).size());
+        // co-op: each design is its own line, keyed by name
+        assertNotEquals(Coop.keyOf("design\tA\t0\t0\t0\t-1"), Coop.keyOf("design\tB\t0\t0\t0\t-1"));
+        assertEquals(Coop.keyOf("design\tA\t0\t0\t0\t-1"), Coop.keyOf("design\ta\t0\t1\t0\t-1"));
+    }
+
+    @Test
+    public void rivalShipsAreBuiltFromTheSameParts() {
+        Civ.Rival r = new Civ.Rival();
+        r.id = 1;
+        r.tech = 1;
+        int[] p = RivalSupply.parts(r);
+        assertEquals(Hull.IRON, p[0]);
+        assertEquals(Weapon.PD, p[1]);
+        r.tech = 4;
+        p = RivalSupply.parts(r);
+        assertEquals(Hull.RARE, p[0]);
+        assertEquals(Weapon.RAIL, p[1]);
+        RivalSupply.Ship s = new RivalSupply.Ship();
+        s.hull = Hull.IRON; s.weapon = Weapon.NONE;
+        double plain = RivalSupply.guard(r, s);
+        s.hull = Hull.RARE; s.weapon = Weapon.RAIL;
+        assertEquals(plain * Hull.TOUGH[Hull.RARE] * Weapon.FIGHT[Weapon.RAIL], RivalSupply.guard(r, s), 1e-9);
+        // an old save's ship takes its parts from the rival's age
+        s.hull = -1; s.weapon = -1;
+        assertEquals(RivalSupply.guard(r, s), plain * Hull.TOUGH[p[0]] * Weapon.FIGHT[p[1]], 1e-9);
+    }
+}

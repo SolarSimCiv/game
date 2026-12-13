@@ -56,7 +56,7 @@ final class Civ {
     }
 
     // ---- save format: bump whenever saves change shape (old saves are refused, not converted) ----
-    static final String SAVE_TAG = "civ23";
+    static final String SAVE_TAG = "civ24";
 
     // ---- species: decides which zones of a world your people can live in ----
     static final int SP_AQUATIC = 0, SP_TERRESTRIAL = 1, SP_ROBOTIC = 2, NSPECIES = 3;
@@ -489,7 +489,7 @@ final class Civ {
             new Tech(T_COMPOSITE, BR_CRAFT, 1, "Composite Hulls", "Launches use 10% fewer volatiles. Lighter rockets", 60, 0, E_LFUEL, 0.1, T_ROCKETS),
             new Tech(T_STAGING, BR_CRAFT, 1, "Staged Boosters", "Launch up to +0.5 dv. Drop empty stages on the way up", 70, 0, E_LDV, 0.5, T_ROCKETS),
             new Tech(T_RCS, BR_CRAFT, 1, "Attitude Thrusters", "Craft carry +0.5 dv for burns. Fine control in orbit", 55, 0, E_CDV, 0.5, T_ROCKETS),
-            new Tech(T_PLASMA, BR_CRAFT, 2, "Plasma Thrusters", "Craft carry +1 dv for burns. Hall-effect drives", 260, 0, E_CDV, 1.0, T_ION),
+            new Tech(T_PLASMA, BR_CRAFT, 2, "Plasma Thrusters", "Craft carry +1 dv for burns. Hall-effect drives. Ship drives: ion efficiency +10%", 260, 0, E_CDV, 1.0, T_ION),
             new Tech(T_METHALOX, BR_CRAFT, 2, "Methalox Engines", "Launches use 15% fewer volatiles. Clean, refuelable engines", 230, 0, E_LFUEL, 0.15, T_REUSABLE, T_COMPOSITE),
             new Tech(T_HEAVYLIFT, BR_CRAFT, 2, "Heavy Lift Rockets", "Launch up to +1 dv. Super-heavy launchers", 300, 0, E_LDV, 1.0, T_STAGING),
             new Tech(T_REFUELING, BR_CRAFT, 2, "Orbital Refueling", "Craft carry +1 dv for burns. Tankers top up craft in orbit", 280, 0, E_CDV, 1.0, T_GUIDANCE, T_RCS),
@@ -567,12 +567,12 @@ final class Civ {
             new Tech(T_XABLATIVESHIELD1, BR_CRAFT, 1, "Ablative Shielding I", "Launches use 3% fewer volatiles. Heat shields that survive reentry", 75, 0, E_LFUEL, 0.03, T_ROCKETS),
             new Tech(T_XABLATIVESHIELD2, BR_CRAFT, 2, "Ablative Shielding II", "Launches use 4.5% fewer volatiles. Heat shields that survive reentry", 395, 0, E_LFUEL, 0.045, T_XABLATIVESHIELD1),
             new Tech(T_XABLATIVESHIELD3, BR_CRAFT, 3, "Ablative Shielding III", "Launches use 6% fewer volatiles. Heat shields that survive reentry", 1855, 40, E_LFUEL, 0.06, T_XABLATIVESHIELD2),
-            new Tech(T_XCRYOGENICTANKS1, BR_CRAFT, 2, "Cryogenic Tanks I", "Craft carry +0.3 dv for burns. Keep propellant cold for months", 445, 0, E_CDV, 0.3, T_ION),
-            new Tech(T_XCRYOGENICTANKS2, BR_CRAFT, 3, "Cryogenic Tanks II", "Craft carry +0.45 dv for burns. Keep propellant cold for months", 1530, 35, E_CDV, 0.45, T_XCRYOGENICTANKS1),
-            new Tech(T_XCRYOGENICTANKS3, BR_CRAFT, 4, "Cryogenic Tanks III", "Craft carry +0.6 dv for burns. Keep propellant cold for months", 10340, 470, E_CDV, 0.6, T_XCRYOGENICTANKS2),
-            new Tech(T_XTURBOPUMPS1, BR_CRAFT, 1, "Turbopumps I", "Launch up to +0.3 dv. Feed engines faster", 85, 0, E_LDV, 0.3, T_ROCKETS),
-            new Tech(T_XTURBOPUMPS2, BR_CRAFT, 2, "Turbopumps II", "Launch up to +0.45 dv. Feed engines faster", 445, 0, E_LDV, 0.45, T_XTURBOPUMPS1),
-            new Tech(T_XTURBOPUMPS3, BR_CRAFT, 3, "Turbopumps III", "Launch up to +0.6 dv. Feed engines faster", 1530, 35, E_LDV, 0.6, T_XTURBOPUMPS2),
+            new Tech(T_XCRYOGENICTANKS1, BR_CRAFT, 2, "Cryogenic Tanks I", "Craft carry +0.3 dv for burns. Keep propellant cold for months. Ship drives: 4% less fuel a trip", 445, 0, E_CDV, 0.3, T_ION),
+            new Tech(T_XCRYOGENICTANKS2, BR_CRAFT, 3, "Cryogenic Tanks II", "Craft carry +0.45 dv for burns. Keep propellant cold for months. Ship drives: 4% less fuel a trip", 1530, 35, E_CDV, 0.45, T_XCRYOGENICTANKS1),
+            new Tech(T_XCRYOGENICTANKS3, BR_CRAFT, 4, "Cryogenic Tanks III", "Craft carry +0.6 dv for burns. Keep propellant cold for months. Ship drives: 4% less fuel a trip", 10340, 470, E_CDV, 0.6, T_XCRYOGENICTANKS2),
+            new Tech(T_XTURBOPUMPS1, BR_CRAFT, 1, "Turbopumps I", "Launch up to +0.3 dv. Feed engines faster. Ship drives: chemical thrust +5%", 85, 0, E_LDV, 0.3, T_ROCKETS),
+            new Tech(T_XTURBOPUMPS2, BR_CRAFT, 2, "Turbopumps II", "Launch up to +0.45 dv. Feed engines faster. Ship drives: chemical thrust +5%", 445, 0, E_LDV, 0.45, T_XTURBOPUMPS1),
+            new Tech(T_XTURBOPUMPS3, BR_CRAFT, 3, "Turbopumps III", "Launch up to +0.6 dv. Feed engines faster. Ship drives: chemical thrust +5%", 1530, 35, E_LDV, 0.6, T_XTURBOPUMPS2),
             new Tech(T_XAVIONICS1, BR_CRAFT, 2, "Avionics I", "Craft carry +0.3 dv for burns. Smarter flight computers", 370, 0, E_CDV, 0.3, T_COMPOSITE),
             new Tech(T_XAVIONICS2, BR_CRAFT, 3, "Avionics II", "Craft carry +0.45 dv for burns. Smarter flight computers", 1745, 40, E_CDV, 0.45, T_XAVIONICS1),
             new Tech(T_XAVIONICS3, BR_CRAFT, 4, "Avionics III", "Craft carry +0.6 dv for burns. Smarter flight computers", 11660, 530, E_CDV, 0.6, T_XAVIONICS2),
@@ -582,18 +582,18 @@ final class Civ {
             new Tech(T_XTHRUSTVECTORIN1, BR_CRAFT, 2, "Thrust Vectoring I", "Launch up to +0.3 dv. Steer with the engine bell", 420, 0, E_LDV, 0.3, T_RCS),
             new Tech(T_XTHRUSTVECTORIN2, BR_CRAFT, 3, "Thrust Vectoring II", "Launch up to +0.45 dv. Steer with the engine bell", 1960, 45, E_LDV, 0.45, T_XTHRUSTVECTORIN1),
             new Tech(T_XTHRUSTVECTORIN3, BR_CRAFT, 4, "Thrust Vectoring III", "Launch up to +0.6 dv. Steer with the engine bell", 9680, 440, E_LDV, 0.6, T_XTHRUSTVECTORIN2),
-            new Tech(T_XPROPELLANTDEPO1, BR_CRAFT, 1, "Propellant Depots I", "Craft carry +0.4 dv for burns. Fuel stations in space", 80, 0, E_CDV, 0.4, T_ROCKETS),
-            new Tech(T_XPROPELLANTDEPO2, BR_CRAFT, 2, "Propellant Depots II", "Craft carry +0.6 dv for burns. Fuel stations in space", 420, 0, E_CDV, 0.6, T_XPROPELLANTDEPO1),
-            new Tech(T_XPROPELLANTDEPO3, BR_CRAFT, 3, "Propellant Depots III", "Craft carry +0.8 dv for burns. Fuel stations in space", 1960, 45, E_CDV, 0.8, T_XPROPELLANTDEPO2),
-            new Tech(T_XIONGRIDS1, BR_CRAFT, 2, "Ion Grids I", "Craft carry +0.3 dv for burns. Longer-lived ion engines", 470, 0, E_CDV, 0.3, T_ION),
-            new Tech(T_XIONGRIDS2, BR_CRAFT, 3, "Ion Grids II", "Craft carry +0.45 dv for burns. Longer-lived ion engines", 1640, 35, E_CDV, 0.45, T_XIONGRIDS1),
-            new Tech(T_XIONGRIDS3, BR_CRAFT, 4, "Ion Grids III", "Craft carry +0.6 dv for burns. Longer-lived ion engines", 11000, 500, E_CDV, 0.6, T_XIONGRIDS2),
+            new Tech(T_XPROPELLANTDEPO1, BR_CRAFT, 1, "Propellant Depots I", "Craft carry +0.4 dv for burns. Fuel stations in space. Ship drives: 4% less fuel a trip", 80, 0, E_CDV, 0.4, T_ROCKETS),
+            new Tech(T_XPROPELLANTDEPO2, BR_CRAFT, 2, "Propellant Depots II", "Craft carry +0.6 dv for burns. Fuel stations in space. Ship drives: 4% less fuel a trip", 420, 0, E_CDV, 0.6, T_XPROPELLANTDEPO1),
+            new Tech(T_XPROPELLANTDEPO3, BR_CRAFT, 3, "Propellant Depots III", "Craft carry +0.8 dv for burns. Fuel stations in space. Ship drives: 4% less fuel a trip", 1960, 45, E_CDV, 0.8, T_XPROPELLANTDEPO2),
+            new Tech(T_XIONGRIDS1, BR_CRAFT, 2, "Ion Grids I", "Craft carry +0.3 dv for burns. Longer-lived ion engines. Ship drives: ion efficiency +10%", 470, 0, E_CDV, 0.3, T_ION),
+            new Tech(T_XIONGRIDS2, BR_CRAFT, 3, "Ion Grids II", "Craft carry +0.45 dv for burns. Longer-lived ion engines. Ship drives: ion efficiency +10%", 1640, 35, E_CDV, 0.45, T_XIONGRIDS1),
+            new Tech(T_XIONGRIDS3, BR_CRAFT, 4, "Ion Grids III", "Craft carry +0.6 dv for burns. Longer-lived ion engines. Ship drives: ion efficiency +10%", 11000, 500, E_CDV, 0.6, T_XIONGRIDS2),
             new Tech(T_XFAIRINGRECOVER1, BR_CRAFT, 1, "Fairing Recovery I", "Launches use 4% fewer volatiles. Catch the nose cones", 95, 0, E_LFUEL, 0.04, T_ROCKETS),
             new Tech(T_XFAIRINGRECOVER2, BR_CRAFT, 2, "Fairing Recovery II", "Launches use 6% fewer volatiles. Catch the nose cones", 470, 0, E_LFUEL, 0.06, T_XFAIRINGRECOVER1),
             new Tech(T_XFAIRINGRECOVER3, BR_CRAFT, 3, "Fairing Recovery III", "Launches use 8% fewer volatiles. Catch the nose cones", 1640, 35, E_LFUEL, 0.08, T_XFAIRINGRECOVER2),
-            new Tech(T_XENGINECLUSTERS1, BR_CRAFT, 2, "Engine Clusters I", "Launch up to +0.4 dv. Dozens of engines firing together", 395, 0, E_LDV, 0.4, T_COMPOSITE),
-            new Tech(T_XENGINECLUSTERS2, BR_CRAFT, 3, "Engine Clusters II", "Launch up to +0.6 dv. Dozens of engines firing together", 1855, 40, E_LDV, 0.6, T_XENGINECLUSTERS1),
-            new Tech(T_XENGINECLUSTERS3, BR_CRAFT, 4, "Engine Clusters III", "Launch up to +0.8 dv. Dozens of engines firing together", 12320, 560, E_LDV, 0.8, T_XENGINECLUSTERS2),
+            new Tech(T_XENGINECLUSTERS1, BR_CRAFT, 2, "Engine Clusters I", "Launch up to +0.4 dv. Dozens of engines firing together. Ship drives: chemical thrust +5%", 395, 0, E_LDV, 0.4, T_COMPOSITE),
+            new Tech(T_XENGINECLUSTERS2, BR_CRAFT, 3, "Engine Clusters II", "Launch up to +0.6 dv. Dozens of engines firing together. Ship drives: chemical thrust +5%", 1855, 40, E_LDV, 0.6, T_XENGINECLUSTERS1),
+            new Tech(T_XENGINECLUSTERS3, BR_CRAFT, 4, "Engine Clusters III", "Launch up to +0.8 dv. Dozens of engines firing together. Ship drives: chemical thrust +5%", 12320, 560, E_LDV, 0.8, T_XENGINECLUSTERS2),
             new Tech(T_XRADIATIONHARDE1, BR_CRAFT, 1, "Radiation Hardening I", "-2% upkeep. Electronics that last in deep space", 75, 0, E_UPKEEP, 0.02, T_ROCKETS),
             new Tech(T_XRADIATIONHARDE2, BR_CRAFT, 2, "Radiation Hardening II", "-3% upkeep. Electronics that last in deep space", 395, 0, E_UPKEEP, 0.03, T_XRADIATIONHARDE1),
             new Tech(T_XRADIATIONHARDE3, BR_CRAFT, 3, "Radiation Hardening III", "-4% upkeep. Electronics that last in deep space", 1855, 40, E_UPKEEP, 0.04, T_XRADIATIONHARDE2),
@@ -1387,6 +1387,8 @@ final class Civ {
     int shipHull = Hull.IRON;
     /** D3: the weapon new ships are built with */
     int shipWeapon = Weapon.NONE;
+    /** saved ship designs (empty until first asked for: Design.list fills in the defaults) */
+    final ArrayList<Design> designs = new ArrayList<>();
     /** this session's fleet ledger (not saved): credits earned, fuel burnt and fuel hauled home */
     double shipIncome, shipFuelUsed, shipFuelHauled, shipOreHauled, shipTiHauled, shipRareHauled;
     int shipsLost, shipsDented;
@@ -4343,6 +4345,7 @@ final class Civ {
                     case "vseq":
                     case "vhull":
                     case "vweap":
+                    case "design":
                     case "supply":
                         Logistics.load(c, f);
                         break;
