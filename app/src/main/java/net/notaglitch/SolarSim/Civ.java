@@ -4163,6 +4163,23 @@ final class Civ {
         return sb.toString();
     }
 
+    // Only explicitly identified historical formats are eligible for local conversion.
+    static boolean canUpgrade(String s) {
+        if (s == null) return false;
+        int end = s.indexOf('\n');
+        if (end < 0) return false;
+        return s.substring(0, end).matches("civ(9|1[4-9]|2[0-2])");
+    }
+
+    static Civ upgrade(String s) {
+        if (!canUpgrade(s) || !s.contains("\nhome\t") || !s.contains("\nres\t")) return null;
+        Civ c = load(SAVE_TAG + s.substring(s.indexOf('\n')));
+        if (c == null || c.homeSys < 0 || c.homeBody == null || c.homeBody.isEmpty()) return null;
+        // Pre-material saves need the same starter materials as a newly founded civilization.
+        if (s.startsWith("civ9\n") && c.matStock.isEmpty()) c.matStock.put(c.homeSys, START_MATS.clone());
+        return load(c.save());
+    }
+
     static Civ load(String s) {
         if (s == null || !s.startsWith(SAVE_TAG + "\n")) {
             return null;
