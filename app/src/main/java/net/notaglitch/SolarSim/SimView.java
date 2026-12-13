@@ -3351,6 +3351,7 @@ public class SimView extends View {
         }
         // back to front: stars and their glow, then dust and rubble, then planets (biggest first), then moons
         labelBoxes.clear();
+        if (civActive()) civView.reserveLabelSpace(); // colony badges, site frames and rival names first, so names go round them
         drawOrder.clear();
         drawOrder.addAll(this.bodies);
         java.util.Collections.sort(drawOrder, DRAW_ORDER);

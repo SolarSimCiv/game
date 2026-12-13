@@ -9038,6 +9038,43 @@ final class CivView {
         v.paint.setStyle(Paint.Style.FILL);
     }
 
+    /** before any names are placed: claim the space the colony badges (icons and population, below a world), construction
+     *  site frames and rival names will take, so a moon or planet name never lands under them (it moves on or stays hidden
+     *  instead). A site's own label is placed later, just clear of its frame */
+    void reserveLabelSpace() {
+        int cur = v.currentSystem != null ? v.currentSystem.index : -1;
+        if (cur < 0) return;
+        float dp = v.dp;
+        for (Civ.Colony col : civ.colonies) {
+            if (col.sys != cur) continue;
+            Body b = find(col.body);
+            if (b == null) continue;
+            float sx = v.wx(b.x), sy = v.wy(b.y), sr = v.screenRadius(b);
+            int n = (col.settled ? 1 : 0) + (col.farm > 0 ? 1 : 0) + (col.mine > 0 ? 1 : 0) + (col.port ? 1 : 0);
+            if (n == 0) continue;
+            float by = sy + sr + 10 * dp, w = Math.max((n - 1) * 7 * dp + 7 * dp, col.settled ? 16 * dp : 0);
+            v.labelBoxes.add(new RectF(sx - w, by - 7 * dp, sx + w, by + (col.settled ? 19 : 7) * dp));
+        }
+        java.util.ArrayList<Sites.Site> here = Sites.in(civ, cur); // construction sites' frames
+        Body anchor = here.isEmpty() ? null : siteAnchor(cur);
+        if (anchor != null) for (int i = 0; i < here.size(); i++) {
+            Sites.Site st = here.get(i);
+            float[] sp = sitePos(anchor, st, i);
+            float h = (st.kind == Civ.K_STARBASE ? 13 : 9) * dp + 4 * dp; // the scaffold, just clear of its label spots
+            v.labelBoxes.add(new RectF(sp[0] - h, sp[1] - h, sp[0] + h, sp[1] + h));
+        }
+        for (Civ.RCol rc : civ.rivalsIn(cur)) {
+            Civ.Rival r = civ.rival(rc.rival);
+            Body b = find(rc.body);
+            if (r == null || b == null) continue;
+            float sx = v.wx(b.x), sy = v.wy(b.y), sr = v.screenRadius(b);
+            float ty = civ.colony(cur, rc.body) != null ? sy - sr - 8 * dp : sy + sr + 14 * dp;
+            v.text.setTextSize(9 * dp);
+            float hw = v.text.measureText(r.name + " · " + Civ.fmtPop(rc.pop)) / 2 + 2 * dp;
+            v.labelBoxes.add(new RectF(sx - hw, ty - 9 * dp, sx + hw, ty + 3 * dp));
+        }
+    }
+
     void badge(Canvas c, float x, float y, int icon, int color) {
         v.paint.setStyle(Paint.Style.FILL);
         v.paint.setColor(0xCC0B1020);
@@ -14887,11 +14924,8 @@ final class CivView {
 
     /** C6: each construction site in this system, near the spaceport that builds it: a blueprint ghost of the finished
      *  craft, the part built so far drawn solid, a scaffold round it, welding sparks at the working edge and a label */
-    void drawSites(Canvas c, int cur) {
-        java.util.ArrayList<Sites.Site> here = Sites.in(civ, cur);
-        if (here.isEmpty()) return;
-        float dp = v.dp;
-        Paint p = v.paint;
+    /** the body a system's construction sites gather round: a port colony's world, else home, else the star */
+    Body siteAnchor(int cur) {
         Body anchor = null;
         for (Civ.Colony col : civ.colonies) {
             if (col.sys != cur || !col.port) continue;
@@ -14900,15 +14934,32 @@ final class CivView {
         }
         if (anchor == null && cur == civ.homeSys) anchor = find(civ.homeBody);
         if (anchor == null) anchor = v.anchorBody();
+        return anchor;
+    }
+
+    /** where the i-th site sits on screen: on the yard's left, away from its name (names sit to the right), fanning up and
+     *  down, with a slight sway and no orbit. {x, y, its distance from the yard's centre} */
+    float[] sitePos(Body anchor, Sites.Site st, int i) {
+        float dp = v.dp, ax = v.wx(anchor.x), ay = v.wy(anchor.y), ar = v.screenRadius(anchor);
+        double a = Math.PI + (i % 2 == 0 ? -1 : 1) * (0.5 + 0.7 * (i / 2)) + 0.05 * Math.sin(v.frame * 0.01 + i);
+        float big = st.kind == Civ.K_STARBASE ? 1.4f : 1f;
+        float rr = ar + (34 + 16 * i) * big * dp;
+        return new float[]{ax + (float) Math.cos(a) * rr, ay + (float) Math.sin(a) * rr, rr};
+    }
+
+    void drawSites(Canvas c, int cur) {
+        java.util.ArrayList<Sites.Site> here = Sites.in(civ, cur);
+        if (here.isEmpty()) return;
+        float dp = v.dp;
+        Paint p = v.paint;
+        Body anchor = siteAnchor(cur);
         if (anchor == null) return;
         float ax = v.wx(anchor.x), ay = v.wy(anchor.y), ar = v.screenRadius(anchor);
         for (int i = 0; i < here.size(); i++) {
             Sites.Site st = here.get(i);
-            // on the yard's left, away from its name (names sit to the right), fanning up and down; a slight sway, no orbit
-            double a = Math.PI + (i % 2 == 0 ? -1 : 1) * (0.5 + 0.7 * (i / 2)) + 0.05 * Math.sin(v.frame * 0.01 + i);
             float big = st.kind == Civ.K_STARBASE ? 1.4f : 1f;
-            float rr = ar + (34 + 16 * i) * big * dp;
-            float x = ax + (float) Math.cos(a) * rr, y = ay + (float) Math.sin(a) * rr;
+            float[] sp = sitePos(anchor, st, i);
+            float x = sp[0], y = sp[1], rr = sp[2];
             if (x < -60 * dp || y < -60 * dp || x > v.getWidth() + 60 * dp || y > v.getHeight() + 60 * dp) continue;
             drawSiteFrame(c, st, x, y, false);
             siteLabel(c, st, x, y);
