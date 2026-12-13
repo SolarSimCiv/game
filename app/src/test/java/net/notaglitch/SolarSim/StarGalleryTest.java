@@ -22,17 +22,18 @@ import java.io.FileOutputStream;
 public class StarGalleryTest {
     static final float DP = 3f;
     static final String[] NAMES = {"Brown dwarf", "Red dwarf", "Orange dwarf", "Yellow star", "White star", "Blue giant",
-            "White dwarf", "Neutron star", "Magnetar", "Black hole", "Supermassive"};
-    static final double[] MASS = {1100, 2200, 6000, 15000, 30000, 50000, 6000, 8000, 8000, 80000, 500000};
+            "White dwarf", "Neutron star", "Magnetar", "Black hole", "Supermassive", "Hybrid"};
+    static final double[] MASS = {1100, 2200, 6000, 15000, 30000, 50000, 6000, 8000, 8000, 80000, 500000, 9000};
 
     static Body star(int k) {
         double m = MASS[k];
         Body s = new Body(NAMES[k], 0, 0, 0, 0, m, Body.starColor(m), true);
         s.seed = 4099L * k + 7;
         if (k == 6) s.stype = 1;
-        if (k == 7 || k == 8) s.stype = 2;
-        if (k == 8) s.magnetar = true;
-        if (k >= 9) s.blackHole = true;
+        if (k == 7 || k == 8 || k == 11) s.stype = 2;
+        if (k == 8 || k == 11) s.magnetar = true;
+        if (k == 11) s.hybrid = true;
+        if (k == 9 || k == 10) s.blackHole = true;
         return s;
     }
 
@@ -140,6 +141,60 @@ public class StarGalleryTest {
             try (FileOutputStream f = new FileOutputStream("build/test-output/shots/" + name + "_z" + zk + ".png")) {
                 b.compress(Bitmap.CompressFormat.PNG, 100, f);
             }
+        }
+    }
+
+    /** a pulsar, a magnetar and the hybrid side by side, zoomed out (6dp) to close in; and moving, as an animated GIF */
+    @Test
+    public void neutronStars() throws Exception {
+        BodyRenderer r = new BodyRenderer(DP);
+        int[] kinds = {7, 8, 11};
+        float[] sizes = {6, 14, 30};
+        int cw = 440, w = cw * 3, h = 0;
+        for (float s : sizes) h += (int) Math.max(14f * s * DP, 360);
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.drawColor(0xFF07080F);
+        Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        text.setColor(0xCCFFFFFF);
+        text.setTextSize(12 * DP);
+        int y0 = 0;
+        for (float s : sizes) {
+            int rowH = (int) Math.max(14f * s * DP, 360);
+            for (int i = 0; i < 3; i++) {
+                c.save();
+                c.clipRect(i * cw, y0, (i + 1) * cw, y0 + rowH);
+                r.drawStar(c, star(kinds[i]), i * cw + cw / 2f, y0 + rowH / 2f, s * DP, 200);
+                c.restore();
+                c.drawText(NAMES[kinds[i]] + " · " + (int) s + "dp", i * cw + 10, y0 + 14 * DP, text);
+            }
+            y0 += rowH;
+        }
+        new java.io.File("build/test-output/shots").mkdirs();
+        try (FileOutputStream f = new FileOutputStream("build/test-output/shots/neutron_sizes.png")) {
+            b.compress(Bitmap.CompressFormat.PNG, 100, f);
+        }
+        int fw = 300, fh = 420;
+        java.util.List<Bitmap> frames = new java.util.ArrayList<>();
+        for (int f = 0; f < 60; f++) {
+            Bitmap fb = Bitmap.createBitmap(fw * 3, fh, Bitmap.Config.ARGB_8888);
+            Canvas fc = new Canvas(fb);
+            fc.drawColor(0xFF07080F);
+            for (int i = 0; i < 3; i++) {
+                fc.save();
+                fc.clipRect(i * fw, 0, (i + 1) * fw, fh);
+                r.drawStar(fc, star(kinds[i]), i * fw + fw / 2f, fh / 2f, 9 * DP, 200 + 2 * f);
+                fc.restore();
+                fc.drawText(NAMES[kinds[i]], i * fw + 10, 14 * DP, text);
+            }
+            frames.add(fb);
+        }
+        writeGif(frames, 3, "build/test-output/shots/neutron_anim.gif");
+        Bitmap strip = Bitmap.createBitmap(fw * 3, fh * 4, Bitmap.Config.ARGB_8888);
+        Canvas sc = new Canvas(strip);
+        for (int i = 0; i < 4; i++) sc.drawBitmap(frames.get(15 * i), 0, fh * i, null);
+        try (FileOutputStream f = new FileOutputStream("build/test-output/shots/neutron_strip.png")) {
+            strip.compress(Bitmap.CompressFormat.PNG, 100, f);
         }
     }
 

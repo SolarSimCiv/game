@@ -222,7 +222,8 @@ final class Hazard {
         c.transit.add(sh);
         Sfx.play(Sfx.LAUNCH);
         return sh.name + " left " + g.systems.get(src).name + " for " + s.name + " · " + Math.round(sh.eta) + " days off the lanes · "
-                + Math.round(arriveLoss(c, s.hz) * 100) + "% risk on arrival" + (rig && s.hz == MAGNETAR ? " · the field wears it out in about " + Math.round(Magnetars.RIG_LIFE) + " days, if no starquake comes first" : "");
+                + Math.round(arriveLoss(c, s.hz) * 100) + "% risk on arrival" + (rig && s.hz == MAGNETAR ? " · the field wears it out in about " + Math.round(Magnetars.RIG_LIFE) + " days, if no starquake comes first" : "")
+                + (rig && s.mag == Magnetars.HYBRID ? " · here starquakes come about every " + Math.round(Magnetars.HYBRID_QUAKE_DAYS) + " days, and the haul swings with the star, tripling when it glitches" : "");
     }
 
     /** hazard stars sorted nearest first to your star bases (or home) */

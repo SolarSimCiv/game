@@ -86,6 +86,8 @@ public class Body {
     public int stype = 0;
     /** a neutron star with a monstrous magnetic field: a hazard star's dead zone (stype 2 only) */
     public boolean magnetar;
+    /** the galaxy's one pulsar/magnetar hybrid (with magnetar set too) */
+    public boolean hybrid;
     public boolean rings = false;
     public float feed = 0.0f;
     public float flare = 0.0f;
@@ -212,7 +214,7 @@ public class Body {
                 return "White dwarf";
             }
             if (this.stype == 2) {
-                return this.magnetar ? "Magnetar" : "Neutron star (pulsar)";
+                return this.hybrid ? "Pulsar-magnetar hybrid" : this.magnetar ? "Magnetar" : "Neutron star (pulsar)";
             }
             if (this.m < 1400.0d) {
                 return "Brown dwarf";

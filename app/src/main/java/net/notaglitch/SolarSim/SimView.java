@@ -4376,7 +4376,8 @@ public class SimView extends View {
             if (body.stype == 1) {
                 arrayList.add("Class D  ·  Surface ~25,000 K  ·  Earth-sized and slowly cooling");
             } else if (body.stype == 2) {
-                if (body.magnetar) arrayList.add("Spins once every " + (((int) ((body.seed >>> 3) % 9)) + 2) + " seconds  ·  ~20 km across  ·  Field ~10¹¹ tesla");
+                if (body.hybrid) arrayList.add("Spins " + (((int) ((body.seed >>> 3) % 40)) + 12) + " times a second, in jolts  ·  ~20 km across  ·  Field ~10¹¹ tesla  ·  Quakes often");
+                else if (body.magnetar) arrayList.add("Spins once every " + (((int) ((body.seed >>> 3) % 9)) + 2) + " seconds  ·  ~20 km across  ·  Field ~10¹¹ tesla");
                 else arrayList.add("Spins " + (((int) ((body.seed >>> 3) % 600)) + 5) + " times a second  ·  ~20 km across  ·  Surface ~600,000 K");
             } else {
                 int iRound = ((int) Math.round(interp(Math.log10(body.m), new double[]{2.7d, 3.54d, 3.95d, 4.3d, 4.6d, 4.78d}, new double[]{2600.0d, 3900.0d, 5200.0d, 5800.0d, 8500.0d, 20000.0d}) / 100.0d)) * U_POWER;
@@ -6492,7 +6493,7 @@ public class SimView extends View {
             this.selected = bodyPopulateSystem;
             toast("Life detected! " + bodyPopulateSystem.name + " is a living world");
         } else {
-            toast("Arrived at " + starSys.name + " · " + (starSys.hz >= 0 ? Hazard.NAMES[starSys.hz] : starSys.special >= 0 ? Galaxy.SPECIAL_NAMES[starSys.special] : Galaxy.KIND_NAMES[starSys.kind]));
+            toast("Arrived at " + starSys.name + " · " + (starSys.mag == Magnetars.HYBRID ? "Pulsar-magnetar hybrid" : starSys.hz >= 0 ? Hazard.NAMES[starSys.hz] : starSys.special >= 0 ? Galaxy.SPECIAL_NAMES[starSys.special] : Galaxy.KIND_NAMES[starSys.kind]));
         }
         if (starSys.special >= 0) {
             toast(Galaxy.SPECIAL_NAMES[starSys.special] + ": " + Galaxy.SPECIAL_DESC[starSys.special]);
@@ -6649,6 +6650,7 @@ public class SimView extends View {
             } else if (starSys.kind == 6) {
                 body3.stype = 2;
                 body3.magnetar = starSys.hz == Hazard.MAGNETAR;
+                body3.hybrid = body3.magnetar && starSys.mag == Magnetars.HYBRID;
             }
             body3.updateRadius();
             body3.event = null;
@@ -8440,7 +8442,7 @@ public class SimView extends View {
     }
 
     static String bodyLine(Body body) {
-        return esc(body.name) + "\t" + body.x + "\t" + body.y + "\t" + body.vx + "\t" + body.vy + "\t" + body.m + "\t" + body.color + "\t" + ((body.debris ? 4 : 0) | (body.moon ? 2 : 0) | (body.star ? 1 : 0) | (body.rings ? 8 : 0) | (body.accretes ? 16 : 0) | (body.magnetar ? 32 : 0)) + "\t" + body.ptype + "\t" + body.stype + "\t" + body.k + "\t" + body.seed + "\t" + Materials.save(body)
+        return esc(body.name) + "\t" + body.x + "\t" + body.y + "\t" + body.vx + "\t" + body.vy + "\t" + body.m + "\t" + body.color + "\t" + ((body.debris ? 4 : 0) | (body.moon ? 2 : 0) | (body.star ? 1 : 0) | (body.rings ? 8 : 0) | (body.accretes ? 16 : 0) | (body.magnetar ? 32 : 0) | (body.hybrid ? 64 : 0)) + "\t" + body.ptype + "\t" + body.stype + "\t" + body.k + "\t" + body.seed + "\t" + Materials.save(body)
                 + "\t" + body.impactor + "\t" + body.surf + "\t" + body.flare + "\t" + body.feed;
     }
 
@@ -8457,6 +8459,7 @@ public class SimView extends View {
             body.rings = (i & 8) != 0;
             body.accretes = (i & 16) != 0;
             body.magnetar = (i & 32) != 0;
+            body.hybrid = (i & 64) != 0; // older builds ignore this bit
             body.ptype = Integer.parseInt(strArrSplit[8]);
             body.stype = Integer.parseInt(strArrSplit[9]);
             body.k = Double.parseDouble(strArrSplit[10]);

@@ -1218,47 +1218,90 @@ final class BodyRenderer {
         this.paint.setShader(null);
     }
 
-    private void drawNeutronStar(Canvas canvas, Body body, float f, float f2, float f3, int i) {
-        float fMax = Math.max(f3, 2.5f * this.dp);
-        float f4 = (i * 0.12f) + ((body.seed & 63) * 0.1f);
-        this.paint.setStyle(Paint.Style.FILL);
-        float fMax2 = Math.max(10.0f * fMax, 22.0f * this.dp);
-        this.paint.setColor(0xFF000000);
-        this.paint.setShader(new RadialGradient(f, f2, fMax2, new int[]{-1058996225, 1082185983, 272654591, 0}, new float[]{0.0f, 0.15f, 0.4f, 1.0f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(f, f2, fMax2, this.paint);
-        this.paint.setShader(null);
-        float fMax3 = Math.max(80.0f * fMax, 170.0f * this.dp);
-        int i2 = 0;
-        while (true) {
-            int i3 = i2;
-            if (i3 < 2) {
-                float f5 = (i3 * 3.1415927f) + f4;
-                float fCos = (float) Math.cos(f5);
-                float fSin = (float) Math.sin(f5);
-                float f6 = 0.07f * fMax3;
-                this.path.reset();
-                this.path.moveTo(f, f2);
-                this.path.lineTo(((fCos * fMax3) + f) - (fSin * f6), (fSin * fMax3) + f2 + (fCos * f6));
-                this.path.lineTo((fCos * fMax3) + f + (fSin * f6), ((fSin * fMax3) + f2) - (f6 * fCos));
-                this.path.close();
-                this.paint.setColor(0xFF000000);
-                this.paint.setShader(new LinearGradient(f, f2, f + (fCos * fMax3), f2 + (fSin * fMax3), body.magnetar ? 0xB0D2A8FF : -1329597185, body.magnetar ? 0x00C69CFF : 12580095, Shader.TileMode.CLAMP));
-                canvas.drawPath(this.path, this.paint);
-                this.paint.setShader(null);
-                i2 = i3 + 1;
-            } else {
-                this.paint.setStyle(Paint.Style.STROKE);
-                this.paint.setStrokeWidth(Math.max(1.0f, 0.2f * fMax));
-                this.paint.setColor((((int) (((0.5f + (0.5f * ((float) Math.sin(2.0f * f4)))) * 90.0f) + 40.0f)) << 24) | (body.magnetar ? 0xC69CFF : 10479871));
-                canvas.drawCircle(f, f2, 2.4f * fMax, this.paint);
-                this.paint.setStyle(Paint.Style.FILL);
-                this.paint.setColor(0xFF000000);
-                this.paint.setShader(new RadialGradient(f, f2, fMax, new int[]{-1, body.magnetar ? 0xFFC69CFF : -6231809}, (float[]) null, Shader.TileMode.CLAMP));
-                canvas.drawCircle(f, f2, fMax, this.paint);
-                this.paint.setShader(null);
-                return;
+    /** a neutron star. A pulsar (cyan) spins fast: two lighthouse beams sweep round, the star flashes each time one points
+     *  our way, and a wind nebula glows around it. A magnetar (violet) spins slowly and now and then throws off an outburst
+     *  ring. No field lines are drawn. The one pulsar/magnetar hybrid in a galaxy does both at once and harder: fast violet beams
+     *  that stutter, a violet wind nebula, bursts far more often. R is the star's radius on screen */
+    private void drawNeutronStar(Canvas c, Body body, float x, float y, float R, int frame) {
+        Paint p = this.paint;
+        float r = Math.max(R, 2.5f * this.dp), t = frame;
+        boolean hyb = body.hybrid, mag = body.magnetar || hyb;
+        int sd = (int) (body.seed & 1023);
+        int beamCol = hyb ? 0xDDB4FF : mag ? 0xC69CFF : 0x9FE4FF, glowCol = mag ? 0xC69CFF : 0x8FD8FF, core = hyb ? 0xE4CCFF : mag ? 0xC69CFF : 0xDDF6FF; // a magnetar stays violet through and through
+        // the spin: a pulsar turns fast, a magnetar slowly; the hybrid fast, with glitches that jolt it ahead
+        float rot = (hyb ? t * 0.1f + 0.6f * (float) Math.floor((t + sd) / 170f) : mag ? t * 0.012f : t * 0.12f) + sd * 0.1f;
+        float pulse = (float) Math.pow(Math.max(0, Math.cos(2 * (rot - Math.PI / 2))), mag && !hyb ? 6 : 28); // a beam swings past us
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF000000);
+        // the glow, and for a pulsar a wind nebula: a soft tilted torus of particles blown off the star
+        float gR = Math.max(12f * r, 24f * this.dp);
+        p.setShader(new RadialGradient(x, y, gR, new int[]{(0x70 << 24) | core, (0x2A << 24) | glowCol, (0x0C << 24) | glowCol, 0}, new float[]{0f, 0.12f, 0.4f, 1f}, Shader.TileMode.CLAMP));
+        c.drawCircle(x, y, gR, p);
+        if (!mag || hyb) {
+            float nR = 5.5f * r;
+            c.save();
+            c.rotate((float) Math.toDegrees(rot * 0.02f) + sd, x, y);
+            c.scale(1f, 0.42f, x, y);
+            p.setShader(new RadialGradient(x, y, nR, new int[]{0, 0, (0x40 << 24) | (hyb ? 0xC8A0FF : 0x9FE4FF), (0x14 << 24) | (hyb ? 0x8E6CF0 : 0x6FA8FF), 0}, new float[]{0f, 0.45f, 0.62f, 0.8f, 1f}, Shader.TileMode.CLAMP));
+            c.drawCircle(x, y, nR, p);
+            c.restore();
+        }
+        // outbursts: a shock ring thrown off the star, swelling and fading (a magnetar now and then, the hybrid often)
+        if (mag) {
+            float period = hyb ? 150f : 260f;
+            for (int k = 0; k < (hyb ? 2 : 1); k++) {
+                float u = ((t + sd * 7 + k * period / 2) % period) / period;
+                if (u > 0.55f) continue;
+                float q = u / 0.55f, br = r * (1.5f + 13f * q);
+                int a = (int) (150 * (1 - q) * (1 - q));
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Math.max(1.5f, r * (0.5f + 1.2f * q)));
+                p.setShader(new RadialGradient(x, y, br + r, new int[]{0, (a << 24) | (k == 0 ? 0xD8B8FF : 0xF0C8FF), 0}, new float[]{Math.max(0f, (br - r) / (br + r)), br / (br + r), 1f}, Shader.TileMode.CLAMP));
+                c.drawCircle(x, y, br, p);
+                p.setStyle(Paint.Style.FILL);
             }
         }
+        p.setShader(null);
+        // the beams: soft cones from the magnetic poles, a bright core down each, flickering
+        float L = Math.max(80f * r, 170f * this.dp);
+        float flick = hyb ? 0.55f + 0.45f * (float) Math.abs(Math.sin(t * 0.37f) * Math.sin(t * 0.11f + 1)) : 0.88f + 0.12f * (float) Math.sin(t * 0.5f);
+        float beamA = (mag && !hyb ? 0.85f : 1f) * flick;
+        for (int j = 0; j < 2; j++) {
+            float ang = rot + j * (float) Math.PI, ca = (float) Math.cos(ang), sa = (float) Math.sin(ang), nx = -sa, ny = ca;
+            float tx = x + ca * L, ty = y + sa * L;
+            for (int layer = 0; layer < 3; layer++) {
+                float w = (layer == 0 ? 3.2f : layer == 1 ? 1.5f : 0.4f) * r, w0 = (layer == 0 ? 0.6f : layer == 1 ? 0.4f : 0.18f) * r; // slim cones
+                path.reset();
+                path.moveTo(x + nx * w0, y + ny * w0);
+                path.lineTo(tx + nx * w, ty + ny * w);
+                path.lineTo(tx - nx * w, ty - ny * w);
+                path.lineTo(x - nx * w0, y - ny * w0);
+                path.close();
+                int a0 = (int) ((layer == 0 ? 0x30 : layer == 1 ? 0x58 : 0xD0) * beamA);
+                int c0 = layer == 2 ? (hyb ? 0xF8EEFF : mag ? 0xE8D8FF : 0xF4FCFF) : beamCol;
+                p.setShader(new LinearGradient(x, y, tx, ty, new int[]{(a0 << 24) | c0, ((a0 / 2) << 24) | beamCol, ((a0 / 6) << 24) | (hyb && layer == 0 ? 0xC69CFF : beamCol), 0}, new float[]{0f, 0.12f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+                c.drawPath(path, p);
+            }
+        }
+        p.setShader(null);
+        p.setStyle(Paint.Style.FILL);
+        // the star: white-hot, with hot spots at the magnetic poles
+        p.setColor(0xFF000000);
+        p.setShader(new RadialGradient(x - 0.25f * r, y - 0.25f * r, 1.3f * r, new int[]{-1, 0xFF000000 | core, 0xFF000000 | (mag ? 0x9C7CE8 : 0x6FB8E8)}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+        c.drawCircle(x, y, r, p);
+        for (int j = 0; j < 2; j++) {
+            float hx = x + (float) Math.cos(rot + j * Math.PI) * 0.62f * r, hy = y + (float) Math.sin(rot + j * Math.PI) * 0.62f * r, hr = 0.42f * r;
+            p.setShader(new RadialGradient(hx, hy, hr, new int[]{0xF0FFFFFF, 0x60FFFFFF, 0}, new float[]{0f, 0.4f, 1f}, Shader.TileMode.CLAMP));
+            c.drawCircle(hx, hy, hr, p);
+        }
+        // the pulse: a flash each time a beam swings past
+        if (pulse > 0.02f) {
+            float fR = r * (3f + 5f * pulse);
+            int fa = (int) (230 * pulse);
+            p.setShader(new RadialGradient(x, y, fR, new int[]{(fa << 24) | 0xFFFFFF, ((fa / 3) << 24) | beamCol, 0}, new float[]{0f, 0.25f, 1f}, Shader.TileMode.CLAMP));
+            c.drawCircle(x, y, fR, p);
+        }
+        p.setShader(null);
     }
 
     /** a black hole: a soft glow; the accretion disc seen nearly edge-on, its far half behind the hole and its near half

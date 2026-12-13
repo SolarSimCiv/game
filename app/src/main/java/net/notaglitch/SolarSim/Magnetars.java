@@ -36,6 +36,8 @@ final class Magnetars {
             {"Ghost Ring", "The rings of a giant the supernova destroyed, still circling where it used to be", "a ring of shattered giant"},
             {"Thunder Moons", "A ringed giant's moons glow red as the field drives currents through each one", "a giant and its glowing moons"},
             {"Last Light", "An ancient magnetar fading toward silence, its outer worlds still iced and whole", "a whole outer system, nearly intact"},
+            // the galaxy's one pulsar/magnetar hybrid (HYBRID): never dealt to an ordinary magnetar
+            {"Storm Lighthouse", "A pulsar and a magnetar in one star, the only one in the galaxy: its beams sweep the system many times a second while its field tears at everything, and it quakes without warning", "the richest haul of any magnetar, if you can hold on to it"},
     };
 
     /** the system: same format as the notable systems (Notables.buildSpec) */
@@ -60,6 +62,7 @@ final class Magnetars {
             "S6:11000 Xbelt/2.4/3.2/160 Xcomets/8/0.8/3 P5.0:2:0",
             "S6:10000 P2.8:28:7:m5:r:cFFC09070 P5.0:10:8:m2",
             "S6:8500 P2.4:1.8:0 P3.4:2.4:4 P4.6:14:8:m2 P6.2:22:7:m3",
+            "S6:12500 P1.0:3:5:nBeacon:cFFFF7A50 P1.6:2:0:nFlint:cFF8C8CB0 Xbelt/2.4/3.0/90 P4.4:24:7:m3:cFFB8C8FF",
     };
 
     /** what one Faraday rig brings in per day at a whole system: credits, food, metals, fuel, exotics, science (late-game hauls) */
@@ -84,9 +87,38 @@ final class Magnetars {
             {30, 0, 78, 24, 114, 24},
             {36, 0, 120, 90, 30, 12},
             {24, 0, 48, 90, 30, 54},
+            {54, 0, 108, 84, 66, 42},
     };
 
     static final int N = TEXT.length;
+    /** the galaxy's one pulsar/magnetar hybrid: a design of its own, never dealt to an ordinary magnetar */
+    static final int HYBRID = 20;
+    /** how many designs are dealt to ordinary magnetars */
+    static final int DEALT = 20;
+    /** mean days between starquakes at the hybrid where you have craft: twice as often as at a magnetar. With its richer,
+     *  swinging haul a rig there earns about what a magnetar rig does over its life on average, but far less reliably */
+    static final double HYBRID_QUAKE_DAYS = 200;
+    /** every this many days the hybrid glitches (its spin jumps), and for GLITCH_LEN days its haul triples */
+    static final double GLITCH_DAYS = 90, GLITCH_LEN = 6;
+
+    /** mean days between starquakes at a magnetar of this design */
+    static double quakeDays(int mag) {
+        return mag == HYBRID ? HYBRID_QUAKE_DAYS : QUAKE_DAYS;
+    }
+
+    /** how the hybrid's haul swings as its spin and its field fight: two slow tides between a fifth and nearly double, and
+     *  a glitch that adds twice the haul again for a few days (about 1.13 on average). Always 1 at an ordinary magnetar */
+    static double surge(int mag, double day, int sys) {
+        if (mag != HYBRID) return 1;
+        double ph = (sys * 0.618) % 1 * 6.2832;
+        double w = 0.5 * Math.sin(day * 6.2832 / 23 + ph) + 0.3 * Math.sin(day * 6.2832 / 71 + 2 * ph);
+        return Math.max(0.2, 1 + w) + (glitch(day, sys) ? 2 : 0);
+    }
+
+    /** whether the hybrid at sys is glitching on this day */
+    static boolean glitch(double day, int sys) {
+        return ((day + sys * 13) % GLITCH_DAYS + GLITCH_DAYS) % GLITCH_DAYS < GLITCH_LEN;
+    }
 
     // ---- the late game at a magnetar: Faraday craft, a system the field slowly tears apart, starquakes ----
     /** what a Faraday craft costs: credits, food, metals, fuel, exotics */
@@ -124,19 +156,26 @@ final class Magnetars {
         return Body.P_ROCKY; // deserts and toxic worlds lose their air
     }
 
-    /** deal the designs out to the galaxy's magnetars: every one different until all twenty are used */
+    /** deal the designs out to the galaxy's magnetars: every one different until all twenty are used. Then one magnetar
+     *  becomes the galaxy's only pulsar/magnetar hybrid (from its own dice, so the others keep their designs) */
     static void assign(Galaxy g, long seed) {
         ArrayList<Integer> deck = new ArrayList<>();
         Random r = new Random(seed * 31337 + 7);
         for (Galaxy.StarSys st : g.systems) {
             if (st.hz != Hazard.MAGNETAR) continue;
             if (deck.isEmpty()) {
-                for (int i = 0; i < N; i++) deck.add(i);
+                for (int i = 0; i < DEALT; i++) deck.add(i);
                 java.util.Collections.shuffle(deck, r);
             }
             st.mag = deck.remove(deck.size() - 1);
             build(st, new Random(st.seed ^ 0x3A6E7L));
         }
+        ArrayList<Galaxy.StarSys> mags = new ArrayList<>();
+        for (Galaxy.StarSys st : g.systems) if (st.hz == Hazard.MAGNETAR && !st.merged) mags.add(st);
+        if (mags.isEmpty()) return;
+        Galaxy.StarSys h = mags.get(new Random(seed * 7919 + 101).nextInt(mags.size()));
+        h.mag = HYBRID;
+        build(h, new Random(h.seed ^ 0x3A6E7L));
     }
 
     static void build(Galaxy.StarSys st, Random r) {
@@ -154,7 +193,7 @@ final class Magnetars {
         }
         st.habitable = false;
         st.special = -1;
-        st.color = 0xFFC69CFF;
+        st.color = st.mag == HYBRID ? 0xFFA8E4FF : 0xFFC69CFF;
     }
 
     static String title(Galaxy.StarSys st) {

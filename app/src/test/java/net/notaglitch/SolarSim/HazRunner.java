@@ -42,7 +42,7 @@ public class HazRunner {
     p.tap(SimView.U_GAL_TRAVEL); p.frames(30); p.shot("hz_system");
     p.log("VIEW current="+(v.currentSystem==null?null:v.currentSystem.name));
     // a magnetar's star must read as a magnetar in system view too, and its galaxy card must not clip mid-word
-    Galaxy.StarSys mg=null; for (Galaxy.StarSys q: g.systems) if (q.hz==Hazard.MAGNETAR && !q.merged) { mg=q; break; }
+    Galaxy.StarSys mg=null; for (Galaxy.StarSys q: g.systems) if (q.hz==Hazard.MAGNETAR && !q.merged && q.mag!=Magnetars.HYBRID) { mg=q; break; }
     if (mg==null) { p.log("MAGCHECK no magnetar"); return; }
     v.loadSystem(mg); Body star=v.bodies.get(0); v.selected=star; p.frames(3); p.shot("hz_magnetar_star");
     String info=Lore.of(star).desc;
@@ -57,6 +57,16 @@ public class HazRunner {
       if (q.habitable) { fails++; p.log("MAGFAIL habitable "+q.name); }
     }
     p.log("MAGCOUNT "+nm+" designs "+used);
+    // exactly one magnetar in the galaxy is the pulsar/magnetar hybrid, and its star reads as one
+    Galaxy.StarSys hy=null; int nh=0;
+    for (Galaxy.StarSys q: g.systems) if (q.hz==Hazard.MAGNETAR && q.mag==Magnetars.HYBRID) { nh++; hy=q; }
+    if (nh!=1) { fails++; p.log("MAGFAIL hybrids "+nh); }
+    if (hy!=null) {
+      v.loadSystem(hy); Body hs=v.bodies.get(0); v.selected=hs; p.frames(3); p.shot("hz_hybrid_star");
+      boolean h1="Pulsar-magnetar hybrid".equals(hs.typeName()), h2=hs.hybrid && hs.magnetar && hs.stype==2;
+      p.log("HYBRIDCHECK "+hy.name+" type="+hs.typeName()+" "+(h1&&h2?"PASS":"FAIL"));
+      if (!(h1&&h2)) fails++;
+    }
     for (int k=0;k<Magnetars.N;k++) {
       mg.mag=k; Magnetars.build(mg, new java.util.Random(mg.seed));
       int worlds=mg.planets.size();
@@ -97,6 +107,21 @@ public class HazRunner {
     double per=0; for(double x: Magnetars.YIELD[mg.mag]) per+=x;
     p.log("MAGPAY cost "+Math.round(ck)+" expected life "+Math.round(life)+"d haul ~"+Math.round(per*0.75*life));
     if (per*0.75*life < ck*3) { fails++; p.log("MAGFAIL weak return"); }
+    // the hybrid: its haul swings and triples in a glitch, and it quakes more often, yet a rig there still pays on average
+    if (hy!=null) {
+      Civ.HzRig hr=new Civ.HzRig(); hr.sys=hy.index; hr.type=Hazard.MAGNETAR; hr.mag=Magnetars.HYBRID; hr.name="Rig H";
+      java.util.ArrayList<Civ.HzRig> keep=new java.util.ArrayList<>(civ.hzRigs); civ.hzRigs.clear(); civ.hzRigs.add(hr);
+      double d0=civ.day, lo=1e9, hi=0, gl=0, base=0; for (double x: Magnetars.YIELD[Magnetars.HYBRID]) base+=x;
+      for (int d=0; d<180; d++) { civ.day=d0+d; double t=0; for (double x: civ.hzYield()) t+=x;
+        lo=Math.min(lo,t); hi=Math.max(hi,t); if (Magnetars.glitch(civ.day,hy.index)) gl=Math.max(gl,t); }
+      civ.day=d0; civ.hzRigs.clear(); civ.hzRigs.addAll(keep);
+      p.log("HYBRIDHAUL base "+Math.round(base)+" low "+Math.round(lo)+" high "+Math.round(hi)+" glitch "+Math.round(gl));
+      if (!(lo<base*0.5 && hi>base*2.5 && gl>base*2)) { fails++; p.log("MAGFAIL hybrid haul too steady"); }
+      if (!(Magnetars.quakeDays(Magnetars.HYBRID)<Magnetars.QUAKE_DAYS && Magnetars.quakeDays(4)==Magnetars.QUAKE_DAYS)) { fails++; p.log("MAGFAIL hybrid quake rate"); }
+      double hl=Magnetars.HYBRID_QUAKE_DAYS, hlife=hl*(1-hl/Magnetars.RIG_LIFE*(1-Math.exp(-Magnetars.RIG_LIFE/hl)));
+      p.log("HYBRIDPAY expected haul ~"+Math.round(base*1.13*hlife)+" vs cost "+Math.round(ck));
+      if (base*1.13*hlife < ck*3) { fails++; p.log("MAGFAIL hybrid weak return"); }
+    }
     civ.tech[Civ.T_FARADAY]=true;
     String w=Hazard.why(civ,g,mg,false); p.log("MAGWHY with Faraday: "+w);
     if ("Needs Faraday Hulls".equals(w)) fails++;

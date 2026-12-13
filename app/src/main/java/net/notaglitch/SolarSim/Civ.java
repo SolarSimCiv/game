@@ -1413,7 +1413,7 @@ final class Civ {
     double[] hzYield() {
         double[] y = new double[NRES];
         for (HzRig r : hzRigs) {
-            double f = r.type == Hazard.MAGNETAR ? Magnetars.yieldFactor(r.days) : 1;
+            double f = r.type == Hazard.MAGNETAR ? Magnetars.yieldFactor(r.days) * Magnetars.surge(r.mag, day, r.sys) : 1; // the hybrid's haul swings
             for (int i = 0; i < NRES; i++) y[i] += rigYield(r)[i] * f;
         }
         return y;
@@ -1469,9 +1469,14 @@ final class Civ {
     }
 
     private void hzTick(double dt) {
-        java.util.TreeSet<Integer> mags = new java.util.TreeSet<>();
-        for (HzRig r : hzRigs) if (r.type == Hazard.MAGNETAR) mags.add(r.sys);
-        for (int sys : mags) if (hzRand() < dt / Magnetars.QUAKE_DAYS) magQuake(sys);
+        java.util.TreeMap<Integer, Integer> mags = new java.util.TreeMap<>(); // magnetars you have rigs at, and their designs
+        for (HzRig r : hzRigs) if (r.type == Hazard.MAGNETAR) mags.put(r.sys, r.mag);
+        for (java.util.Map.Entry<Integer, Integer> e : mags.entrySet()) {
+            int sys = e.getKey(), mag = e.getValue();
+            if (mag == Magnetars.HYBRID && Magnetars.glitch(day, sys) && !Magnetars.glitch(day - dt, sys))
+                events.add("GLITCH at " + sysLabel(sys) + ": the hybrid's spin jumped. Your rigs there haul three times as much for a few days");
+            if (hzRand() < dt / Magnetars.quakeDays(mag)) magQuake(sys); // the hybrid quakes twice as often
+        }
         for (int i = hzRigs.size() - 1; i >= 0; i--) {
             HzRig r = hzRigs.get(i);
             r.days += dt;
