@@ -71,7 +71,7 @@ td.code{font:600 16px ui-monospace,Menlo,Consolas,monospace;color:var(--blue)}
   <h2>Games running</h2>
   <div class="scroll">
   <table>
-    <thead><tr><th>Code</th><th>Host from</th><th>Players</th><th>Running</th><th>Data</th><th>Last activity</th><th></th></tr></thead>
+    <thead><tr><th>Code</th><th>Game</th><th>Host from</th><th>Players</th><th>Running</th><th>Data</th><th>Last activity</th><th></th></tr></thead>
     <tbody id="games"></tbody>
   </table>
   </div>
@@ -108,7 +108,7 @@ async function tick(){
   const tb=$('games'); tb.replaceChildren();
   for(const g of s.games){
     const tr=document.createElement('tr');
-    cell(tr,g.code,'code'); cell(tr,g.host); cell(tr,g.players+(g.players===1?' (host)':''));
+    cell(tr,g.code,'code'); cell(tr,(g.name||'')+(g.listed?' \u00b7 public':'')+(g.dedicated?' \u00b7 dedicated':'')+(g.locked?' \u00b7 password':'')); cell(tr,g.host); cell(tr,g.players+(g.players===1?' (host)':''));
     cell(tr,dur(g.age)); cell(tr,size(g.bytes)); cell(tr,g.idle<5?'now':dur(g.idle)+' ago');
     const td=cell(tr,''); const b=document.createElement('button'); b.className='danger'; b.textContent='Close';
     b.onclick=async()=>{ if(confirm('Close game '+g.code+'? Everyone in it is disconnected.')){ await post('/api/close?code='+encodeURIComponent(g.code)); tick(); } };

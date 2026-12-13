@@ -1,4 +1,5 @@
 import java.util.Calendar
+import java.util.Properties
 
 fun generateVersionCode(): Int {
     val cal = Calendar.getInstance()
@@ -15,6 +16,26 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+// Release signing: Android refuses to install an unsigned APK ("app-release-unsigned.apk ... installation failed").
+// The keystore and its passwords never go in the repo: they come from local.properties on your PC
+// (signing.storeFile, signing.storePassword, signing.keyAlias, signing.keyPassword) or from environment variables
+// in CI (SIGNING_STORE_FILE, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS, SIGNING_KEY_PASSWORD). Without them the
+// release APK stays unsigned, as before.
+val signingProps = Properties().apply {
+    val f = rootProject.file("local.properties")
+    if (f.isFile) f.inputStream().use { load(it) }
+}
+
+fun signingSetting(localKey: String, envVar: String): String? =
+    signingProps.getProperty(localKey)?.trim()?.takeIf { it.isNotEmpty() } ?: System.getenv(envVar)?.trim()?.takeIf { it.isNotEmpty() }
+
+val releaseStoreFile = signingSetting("signing.storeFile", "SIGNING_STORE_FILE")
+// signed only when the keystore and both passwords are there (a half-filled local.properties keeps building unsigned)
+val releaseSigning = releaseStoreFile != null && file(releaseStoreFile).isFile &&
+    signingSetting("signing.storePassword", "SIGNING_STORE_PASSWORD") != null &&
+    signingSetting("signing.keyAlias", "SIGNING_KEY_ALIAS") != null &&
+    signingSetting("signing.keyPassword", "SIGNING_KEY_PASSWORD") != null
+
 android {
     namespace = "net.notaglitch.SolarSim"
     compileSdk = 36
@@ -26,18 +47,52 @@ android {
     defaultConfig {
         applicationId = "net.notaglitch.SolarSim"
         minSdk = 21
-        targetSdk = 34
+        targetSdk = 36
         versionCode = generateVersionCode()
-        versionName = "8.7"
+        versionName = "8.7.1"
+    }
+
+    // Each distribution is a build type; Combined is exactly one selectable variant.
+
+    signingConfigs {
+        if (releaseSigning) {
+            create("release") {
+                storeFile = file(releaseStoreFile!!)
+                storePassword = signingSetting("signing.storePassword", "SIGNING_STORE_PASSWORD")
+                keyAlias = signingSetting("signing.keyAlias", "SIGNING_KEY_ALIAS")
+                keyPassword = signingSetting("signing.keyPassword", "SIGNING_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
+            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        create("standaloneDebug") {
+            initWith(getByName("debug"))
+            matchingFallbacks += listOf("debug")
+        }
+        create("standaloneRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
+        }
+        create("playDebug") {
+            initWith(getByName("debug"))
+            matchingFallbacks += listOf("debug")
+        }
+        create("playRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
+        }
+        create("combined") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
         }
     }
 
@@ -51,8 +106,16 @@ android {
     }
 
     sourceSets {
-        getByName("test") {
-            java.directories.add("../relay")
+        getByName("test") { java.directories.add("../relay") }
+        listOf("standaloneDebug","standaloneRelease","combined").forEach { variant ->
+            getByName(variant).java.directories.add("src/standalone/java")
+        }
+        listOf("playDebug","playRelease").forEach { variant ->
+            getByName(variant).apply {
+                manifest.srcFile("src/play/AndroidManifest.xml")
+                java.directories.add("src/play/java")
+                res.directories.add("src/play/res")
+            }
         }
     }
 
@@ -83,6 +146,8 @@ android {
 }
 
 dependencies {
+    "playDebugImplementation"(libs.play.games.v2)
+    "playReleaseImplementation"(libs.play.games.v2)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
 }
@@ -95,5 +160,247 @@ afterEvaluate {
                     runCatching { provider.asArguments().any { it == "--system" } }.getOrDefault(false)
             }
         }
+    }
+}
+
+
+
+// Hide the unused built-in build types. The wizard lists exactly one Combined.
+androidComponents {
+    beforeVariants(selector().all()) { variant ->
+        if (variant.buildType == "debug" || variant.buildType == "release") variant.enable = false
+        when (variant.buildType) {
+            "playDebug","playRelease" -> variant.minSdk = 24
+        }
+    }
+}
+
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        // Match the Combined filename convention for every direct APK build.
+        val suffix = when (variant.buildType) {
+            "standaloneRelease", "combined" -> ""
+            "standaloneDebug" -> "-debug"
+            "playRelease" -> "-gplay"
+            "playDebug" -> "-gplay-debug"
+            else -> return@onVariants
+        }
+        variant.outputs.forEach { output ->
+            // Same output-naming technique used by AchievementTracker.
+            val version = output.versionName.get().substringBefore("-")
+            val code = output.versionCode.get()
+            output.outputFileName.set("SolarSimCiv-v$version-$code$suffix.apk")
+        }
+    }
+}
+
+// Collect every distribution's release and debug APK into one folder.
+// Combined is a real Android Studio variant; this task runs after its assembly.
+val combinedDistributions = listOf(
+    "standalone" to "",
+    "play" to "-gplay"
+)
+val collectCombinedApks = tasks.register("collectCombinedApks") {
+    group = "distribution"
+    description = "Gather all release and debug APKs under dist/combined"
+    dependsOn(":app:assembleStandaloneRelease", ":app:assembleStandaloneDebug", ":app:assemblePlayRelease", ":app:assemblePlayDebug")
+    doLast {
+        val destination = rootProject.file("dist/combined")
+        // Android Studio's Generate Signed APK wizard uses app/combined, not dist/combined.
+        // Mirror the complete collection there, as AchievementTracker does.
+        var found = 0
+        val versionCodes = mutableSetOf<String>()
+        val ready = mutableListOf<Pair<File, File>>()
+        combinedDistributions.forEach { (distribution, suffix) ->
+            listOf("Release" to "", "Debug" to "-debug").forEach { (mode, debugSuffix) ->
+                val variant = distribution + mode
+                // Combined itself is a standalone release build. Reuse its APK for the
+                // standalone release in the collection, preserving wizard-supplied signing.
+                val sourceVariant = if (distribution == "standalone" && mode == "Release") "combined" else variant
+                // Android Studio/AGP can put the final APK beside app/build.gradle.kts,
+                // e.g. app/questRelease/, rather than app/build/outputs/apk/questRelease/.
+                // Resolve the actual metadata instead of assuming one output layout.
+                val injectedOutput = project.findProperty("android.injected.build.output.dir")?.toString()
+                val candidates = listOfNotNull(
+                    project.file(sourceVariant),
+                    layout.buildDirectory.dir("outputs/apk/$sourceVariant").get().asFile,
+                    injectedOutput?.let { File(it, sourceVariant) },
+                    injectedOutput?.let { File(it) }
+                ).distinct()
+                // Prefer the current build output over a stale Android Studio export.
+                val outDir = candidates.filter { directory ->
+                    val manifest = directory.resolve("output-metadata.json")
+                    manifest.isFile && runCatching {
+                        val data = groovy.json.JsonSlurper().parse(manifest) as Map<*, *>
+                        val entries = data["elements"] as List<*>
+                        entries.isNotEmpty() && entries.all {
+                            directory.resolve((it as Map<*, *>)["outputFile"].toString()).isFile
+                        }
+                    }.getOrDefault(false)
+                }.maxByOrNull { it.resolve("output-metadata.json").lastModified() }
+                    ?: error("Missing built APK and metadata for $variant. Searched: ${candidates.joinToString()}")
+
+                val metadata = outDir.resolve("output-metadata.json")
+                val parsed = groovy.json.JsonSlurper().parse(metadata) as Map<*, *>
+                val elements = parsed["elements"] as List<*>
+                elements.forEach { element ->
+                    val info = element as Map<*, *>
+                    val version = info["versionName"].toString().substringBefore("-")
+                    val code = info["versionCode"].toString()
+                    versionCodes.add(code)
+                    val source = outDir.resolve(info["outputFile"].toString())
+                    check(source.isFile) { "Missing built APK: $source" }
+                    val target = destination.resolve("SolarSimCiv-v$version-$code$suffix$debugSuffix.apk")
+                    ready.add(source to target)
+                    found++
+                }
+            }
+        }
+        check(found == 4) { "Expected 4 APKs, got $found" }
+        check(versionCodes.size == 1) { "Variants have different version codes: $versionCodes" }
+        check(ready.map { it.second.name }.toSet().size == found) {
+            "Two APKs would receive the same output filename"
+        }
+        // Copy into a release folder for CI and the Android Studio output folder
+        // for Generate Signed APK. Never delete the current build's source APK.
+        val keep = ready.map { it.second.name }.toSet()
+        listOf(destination, project.file("combined")).distinct().forEach { targetDir ->
+            targetDir.mkdirs()
+            targetDir.listFiles()?.filter { file ->
+                file.isFile && file.extension == "apk" &&
+                    (file.name.startsWith("SolarSimCiv-v") || file.name.startsWith("app-combined")) &&
+                    file.name !in keep
+            }?.forEach { stale ->
+                check(stale.delete()) { "Cannot remove stale APK: $stale" }
+            }
+            ready.forEach { (source, namedTarget) ->
+                val target = targetDir.resolve(namedTarget.name)
+                if (source.canonicalFile != target.canonicalFile) source.copyTo(target, overwrite = true)
+                logger.lifecycle("[Combined] ${source.parentFile.name} -> $target (${source.length()} bytes)")
+            }
+        }
+        logger.lifecycle("[Combined] Collected $found APKs in $destination and app/combined")
+    }
+}
+// Follow AchievementTracker: do not replace AGP's task dependencies.
+// Build the other distributions, then mirror all resulting APKs into Combined.
+afterEvaluate {
+    tasks.named("assembleCombined") {
+        dependsOn(":app:assembleStandaloneRelease", ":app:assembleStandaloneDebug", ":app:assemblePlayRelease", ":app:assemblePlayDebug")
+        finalizedBy(collectCombinedApks)
+    }
+}
+
+
+// Keep APK and AAB outputs independent: the wizard's APK selection assembles,
+// while its AAB selection bundles. Both use the same variant suffix names.
+val solarSimBundleFileProviders = mutableMapOf<String, org.gradle.api.provider.Provider<org.gradle.api.file.RegularFile>>()
+val solarSimBundleOutputNames = mutableMapOf<String, String>()
+val solarSimNamingSuffixes = mapOf(
+    "standaloneRelease" to "",
+    "standaloneDebug" to "-debug",
+    "playRelease" to "-gplay",
+    "playDebug" to "-gplay-debug",
+    "combined" to ""
+)
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        val suffix = solarSimNamingSuffixes[variant.buildType] ?: return@onVariants
+        val version = variant.outputs.first().versionName.get().substringBefore("-")
+        val code = variant.outputs.first().versionCode.get()
+        val desired = "SolarSimCiv-v$version-$code$suffix.aab"
+        val original = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.BUNDLE)
+        solarSimBundleFileProviders[variant.name] = original
+        solarSimBundleOutputNames[variant.name] = desired
+        val cap = variant.name.replaceFirstChar { it.uppercaseChar() }
+        val publish = tasks.register("publish${cap}NamedBundle") {
+            group = "distribution"
+            description = "Stage the named ${variant.name} AAB"
+            inputs.file(original)
+            doLast {
+                val source = original.get().asFile
+                check(source.isFile) { "Missing final AAB: $source" }
+                val injected = project.findProperty("android.injected.build.output.dir")?.toString()
+                val directories = listOfNotNull(
+                    source.parentFile,
+                    project.file(variant.name),
+                    injected?.let { File(it) }
+                ).distinctBy { it.canonicalPath }
+                directories.forEach { directory ->
+                    check(directory.isDirectory || directory.mkdirs()) { "Cannot create $directory" }
+                    val target = directory.resolve(desired)
+                    if (source.canonicalFile != target.canonicalFile) source.copyTo(target, overwrite = true)
+                    // Individual builds expose one current versioned AAB per variant.
+                    // Never remove the original file that AGP/Android Studio tracks.
+                    directory.listFiles()?.filter { candidate ->
+                        candidate.isFile && candidate.extension == "aab" &&
+                            candidate.name.startsWith("SolarSimCiv-v") &&
+                            candidate.name != desired &&
+                            candidate.canonicalFile != source.canonicalFile
+                    }?.forEach { stale ->
+                        check(stale.delete()) { "Cannot remove stale AAB: $stale" }
+                    }
+                }
+                logger.lifecycle("[AAB] ${variant.name} -> $desired")
+            }
+        }
+        tasks.matching { it.name == "bundle$cap" }.configureEach {
+            finalizedBy(publish)
+        }
+    }
+}
+
+val collectCombinedBundles = tasks.register("collectCombinedBundles") {
+    group = "distribution"
+    description = "Collect every distribution AAB in the Combined output"
+    doLast {
+        val ready = mutableListOf<Pair<File, String>>()
+        val codes = mutableSetOf<String>()
+        combinedDistributions.forEach { (distribution, suffix) ->
+            listOf("Release" to "", "Debug" to "-debug").forEach { (mode, debugSuffix) ->
+                val sourceVariant = if (distribution == "standalone" && mode == "Release") "combined"
+                    else distribution + mode
+                val provider = solarSimBundleFileProviders[sourceVariant]
+                    ?: error("No AAB artifact for $sourceVariant")
+                val source = provider.get().asFile
+                check(source.isFile) { "Missing AAB: $source" }
+                val filename = solarSimBundleOutputNames[sourceVariant]
+                    ?: error("Missing AAB filename for $sourceVariant")
+                val versionCode = Regex("SolarSimCiv-v[0-9]+\\.[0-9]+\\.[0-9]+-([0-9]+)")
+                    .find(filename)?.groupValues?.get(1) ?: error("Invalid filename $filename")
+                codes.add(versionCode)
+                ready.add(source to filename)
+            }
+        }
+        check(ready.size == 4) { "Expected 4 AABs, got ${ready.size}" }
+        check(codes.size == 1) { "Inconsistent AAB version codes: $codes" }
+        check(ready.map { it.second }.distinct().size == ready.size) { "Duplicate AAB names" }
+        val combined = solarSimBundleFileProviders["combined"]!!.get().asFile
+        val injected = project.findProperty("android.injected.build.output.dir")?.toString()
+        val directories = listOfNotNull(
+            rootProject.file("dist/combined"), project.file("combined"),
+            combined.parentFile, injected?.let { File(it) }
+        ).distinctBy { it.canonicalPath }
+        directories.forEach { directory ->
+            check(directory.isDirectory || directory.mkdirs()) { "Cannot create $directory" }
+            val keep = ready.map { it.second }.toSet()
+            directory.listFiles()?.filter {
+                it.isFile && it.extension == "aab" &&
+                    it.name.startsWith("SolarSimCiv-v") && it.name !in keep
+            }?.forEach { stale -> check(stale.delete()) { "Cannot delete stale $stale" } }
+            ready.forEach { (source, name) ->
+                val target = directory.resolve(name)
+                if (source.canonicalFile != target.canonicalFile) source.copyTo(target, overwrite = true)
+                logger.lifecycle("[Combined AAB] $name -> $directory")
+            }
+        }
+        logger.lifecycle("[Combined AAB] Collected ${ready.size} AAB files; APK assembly is separate")
+    }
+}
+afterEvaluate {
+    tasks.named("bundleCombined") {
+        dependsOn(":app:bundleStandaloneRelease", ":app:bundleStandaloneDebug", ":app:bundlePlayRelease", ":app:bundlePlayDebug")
+        finalizedBy(collectCombinedBundles)
     }
 }

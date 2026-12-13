@@ -608,6 +608,223 @@ final class BodyRenderer {
         }
     }
 
+    // =====================================================================================
+    // sphere textures for 3D: the same Look as drawPlanet, painted onto an equirectangular map
+    // =====================================================================================
+
+    /**
+     * Paints a body's surface onto equirectangular maps, w by h ARGB pixels (row 0 is the pole at the top of the 2D
+     * disc, column 0 is longitude 0; the 3D globe turns by {@link #spinAngle}). albedo gets the surface: base colour,
+     * bands, seas and continents with their shallows, ice caps and clouds. emissive (may be null) gets what glows on the
+     * night side: city lights, glowing life and lava, black elsewhere. Stars are their colour on both maps. Pure
+     * arithmetic, no Canvas: safe on any thread, as long as the body isn't being rebuilt at the same time.
+     */
+    void bakeSphereTextures(Body body, int[] albedo, int[] emissive, int w, int h) {
+        bakeSphereTextures(body, albedo, null, emissive, w, h);
+    }
+
+    /** as above, but with clouds on their own transparent map (they turn faster than the ground) when clouds != null */
+    void bakeSphereTextures(Body body, int[] albedo, int[] clouds, int[] emissive, int w, int h) {
+        int n = w * h;
+        if (emissive != null) java.util.Arrays.fill(emissive, 0, n, 0xFF000000);
+        if (clouds != null) java.util.Arrays.fill(clouds, 0, n, 0);
+        if (body.blackHole) {
+            java.util.Arrays.fill(albedo, 0, n, 0xFF000000);
+            return;
+        }
+        if (body.star) {
+            java.util.Arrays.fill(albedo, 0, n, body.color | 0xFF000000);
+            if (emissive != null) java.util.Arrays.fill(emissive, 0, n, body.color | 0xFF000000);
+            return;
+        }
+        Look look = look(body);
+        Sphere s = new Sphere(w, h);
+        java.util.Arrays.fill(albedo, 0, n, look.base | 0xFF000000);
+        for (int i = 0; i < look.nb; i++) s.band(albedo, look.bandLat[i], (float) Math.min(1.57, look.bandLat[i] + look.bandH[i]), look.bandCol[i]);
+        boolean landy = body.ptype == Body.P_TERRAN || body.ptype == Body.P_OCEAN || body.ptype == Body.P_BIO;
+        int shelf = look.hasWater && !look.allLand ? a(lighten(look.base), 90) : 0;
+        if (landy && shelf != 0) {
+            for (int i = 0; i < look.n; i++) {
+                if (look.kind[i] == 0 && look.land[i] && look.size[i] > 0.06f) s.landMass(albedo, look.lon[i], look.lat[i], look.size[i], look.aspect[i], i, 0.025f, shelf);
+            }
+        }
+        for (int i = 0; i < look.n; i++) {
+            if (look.kind[i] != 0) continue;
+            int col = landy && shelf != 0 && look.land[i] ? (look.col[i] | 0xFF000000) : look.col[i];
+            if (landy && look.size[i] > 0.06f) s.landMass(albedo, look.lon[i], look.lat[i], look.size[i], look.aspect[i], i, 0, col);
+            else s.ellipse(albedo, look.lon[i], look.lat[i], look.size[i], look.size[i] * look.aspect[i], col);
+        }
+        if (look.caps != 0) s.caps(albedo, look.capLat, body.seed, look.caps);
+        int[] cl = clouds != null ? clouds : albedo;
+        for (int i = 0; i < look.nc; i++) {
+            if (landy) s.landMass(cl, look.clon[i], look.clat[i], look.csize[i], look.caspect[i] * 0.8f, 100 + i, 0, look.ccol[i]);
+            else s.ellipse(cl, look.clon[i], look.clat[i], look.csize[i], look.csize[i] * look.caspect[i], look.ccol[i]);
+        }
+        if (emissive != null) {
+            for (int i = 0; i < look.n; i++) {
+                int k = look.kind[i];
+                if (k == 0) continue;
+                if (k == K_CITY || k == K_BIO) s.ellipse(emissive, look.lon[i], look.lat[i], look.size[i], look.size[i], a(look.col[i], 220));
+                else s.ellipse(emissive, look.lon[i], look.lat[i], look.size[i], look.size[i] * look.aspect[i], a(look.col[i], 230));
+            }
+        }
+    }
+
+    /** how far the body has turned (radians), by the same game clock as the 2D view */
+    double spinAngle(Body body) {
+        return (spinT * body.spin) % (Math.PI * 2000.0d);
+    }
+
+    /** the glow of the air round the disc (RGB, 0: none) */
+    int atmosphereColor(Body body) {
+        return body.star ? 0 : look(body).atmo;
+    }
+
+    /** ring colour (ARGB) and their tilt across the view (degrees) */
+    int ringColor(Body body) {
+        return look(body).ringCol | 0xFF000000;
+    }
+
+    float ringTilt(Body body) {
+        return look(body).tilt;
+    }
+
+    private static int over(int dst, int src) {
+        int sa = src >>> 24;
+        if (sa == 0) return dst;
+        if (sa == 255) return src;
+        int da = dst >>> 24;
+        int oa = sa + da * (255 - sa) / 255;
+        if (oa == 0) return 0;
+        int r = (((src >> 16) & 255) * sa + ((dst >> 16) & 255) * da * (255 - sa) / 255) / oa;
+        int g = (((src >> 8) & 255) * sa + ((dst >> 8) & 255) * da * (255 - sa) / 255) / oa;
+        int b = ((src & 255) * sa + (dst & 255) * da * (255 - sa) / 255) / oa;
+        return (oa << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    /** an equirectangular map's grid: latitude runs from -pi/2 (row 0, the top of the 2D disc) to pi/2 */
+    private static final class Sphere {
+        final int w, h;
+        final float[] sLat, cLat, sLon, cLon;
+
+        Sphere(int w, int h) {
+            this.w = w;
+            this.h = h;
+            sLat = new float[h];
+            cLat = new float[h];
+            sLon = new float[w];
+            cLon = new float[w];
+            for (int y = 0; y < h; y++) {
+                double lat = -Math.PI / 2 + (y + 0.5) * Math.PI / h;
+                sLat[y] = (float) Math.sin(lat);
+                cLat[y] = (float) Math.cos(lat);
+            }
+            for (int x = 0; x < w; x++) {
+                double lon = (x + 0.5) * 2 * Math.PI / w;
+                sLon[x] = (float) Math.sin(lon);
+                cLon[x] = (float) Math.cos(lon);
+            }
+        }
+
+        int row(double lat) {
+            return (int) Math.floor((lat + Math.PI / 2) / Math.PI * h);
+        }
+
+        void band(int[] px, float lat0, float lat1, int col) {
+            int y0 = Math.max(0, row(lat0)), y1 = Math.min(h - 1, row(lat1));
+            for (int y = y0; y <= y1; y++) for (int x = 0; x < w; x++) px[y * w + x] = over(px[y * w + x], col);
+        }
+
+        /** a patch of the sphere ew by ns radii across, centred at (lon, lat): the shape the 2D view draws face-on */
+        void ellipse(int[] px, float lon, float lat, float ew, float ns, int col) {
+            if (ew <= 0 || ns <= 0 || (col >>> 24) == 0) return;
+            float cl = (float) Math.cos(lat), sl = (float) Math.sin(lat), co = (float) Math.cos(lon), so = (float) Math.sin(lon);
+            float cx = so * cl, cy = sl, cz = co * cl;          // centre
+            float ex = co, ez = -so;                            // east
+            float nx = -so * sl, ny = cl, nz = -co * sl;        // toward +lat
+            float reach = Math.max(ew, ns);
+            double ang = reach >= 1 ? Math.PI / 2 : Math.asin(reach);
+            int y0 = Math.max(0, row(lat - ang) - 1), y1 = Math.min(h - 1, row(lat + ang) + 1);
+            float iw = 1f / ew, ih = 1f / ns;
+            for (int y = y0; y <= y1; y++) {
+                float pcl = cLat[y], psl = sLat[y];
+                for (int x = 0; x < w; x++) {
+                    float pxx = sLon[x] * pcl, pzz = cLon[x] * pcl;
+                    if (pxx * cx + psl * cy + pzz * cz <= 0) continue; // the far side
+                    float u = (pxx * ex + pzz * ez) * iw, v = (pxx * nx + psl * ny + pzz * nz) * ih;
+                    if (u * u + v * v <= 1f) px[y * w + x] = over(px[y * w + x], col);
+                }
+            }
+        }
+
+        /** a continent: the same main mass and lobes as the 2D landMass, filled once. grow: a margin (the shallows) */
+        void landMass(int[] px, float lon, float lat, float size, float aspect, int idx, float grow, int col) {
+            if ((col >>> 24) == 0) return;
+            float clat = Math.max(0.2f, (float) Math.cos(lat));
+            int nLobe = 6;
+            float[] lo = new float[nLobe], la = new float[nLobe], lw = new float[nLobe], lh = new float[nLobe];
+            for (int k = 0; k < nLobe; k++) {
+                float o = lon, a = lat, ww = size, hh = size * aspect;
+                if (k > 0) {
+                    float th = hash(idx, k) * 6.2832f, dd = size * (0.45f + 0.35f * hash(idx, k + 10));
+                    float sc = 0.32f + 0.38f * hash(idx, k + 20);
+                    o = lon + (float) Math.cos(th) * dd / clat;
+                    a = lat + (float) Math.sin(th) * dd * aspect;
+                    ww = size * sc;
+                    hh = size * sc * (0.7f + 0.6f * hash(idx, k + 30)) * aspect;
+                } else {
+                    ww *= 0.82f;
+                    hh *= 0.82f;
+                }
+                lo[k] = o;
+                la[k] = a;
+                lw[k] = ww + grow;
+                lh[k] = hh + grow;
+            }
+            // union of the lobes: mark, then paint each pixel once so overlaps don't darken
+            boolean[] in = new boolean[w * h];
+            int yMin = h, yMax = -1;
+            for (int k = 0; k < nLobe; k++) {
+                float cl = (float) Math.cos(la[k]), sl = (float) Math.sin(la[k]), co = (float) Math.cos(lo[k]), so = (float) Math.sin(lo[k]);
+                float cx = so * cl, cy = sl, cz = co * cl, ex = co, ez = -so, nx = -so * sl, ny = cl, nz = -co * sl;
+                float reach = Math.max(lw[k], lh[k]);
+                double ang = reach >= 1 ? Math.PI / 2 : Math.asin(reach);
+                int y0 = Math.max(0, row(la[k] - ang) - 1), y1 = Math.min(h - 1, row(la[k] + ang) + 1);
+                float iw = 1f / lw[k], ih = 1f / lh[k];
+                for (int y = y0; y <= y1; y++) {
+                    float pcl = cLat[y], psl = sLat[y];
+                    for (int x = 0; x < w; x++) {
+                        float pxx = sLon[x] * pcl, pzz = cLon[x] * pcl;
+                        if (pxx * cx + psl * cy + pzz * cz <= 0) continue;
+                        float u = (pxx * ex + pzz * ez) * iw, v = (pxx * nx + psl * ny + pzz * nz) * ih;
+                        if (u * u + v * v <= 1f) {
+                            in[y * w + x] = true;
+                            if (y < yMin) yMin = y;
+                            if (y > yMax) yMax = y;
+                        }
+                    }
+                }
+            }
+            for (int y = yMin; y <= yMax; y++) for (int x = 0; x < w; x++) if (in[y * w + x]) px[y * w + x] = over(px[y * w + x], col);
+        }
+
+        /** polar ice with the same ragged edge as the 2D caps, fixed to the ground */
+        void caps(int[] px, float capLat, long seed, int col) {
+            for (int pole = -1; pole <= 1; pole += 2) {
+                int sd = (int) (seed & 0xFFFF) + (pole > 0 ? 7 : 0);
+                for (int x = 0; x < w; x++) {
+                    double lonW = (x + 0.5) * 2 * Math.PI / w;
+                    float rag = 0.06f * (float) Math.sin(lonW * 3 + sd) + 0.04f * (float) Math.sin(lonW * 7 + sd * 0.37f) + 0.02f * (float) Math.sin(lonW * 13 + sd * 1.3f);
+                    float edge = capLat + rag;
+                    for (int y = 0; y < h; y++) {
+                        double lat = -Math.PI / 2 + (y + 0.5) * Math.PI / h;
+                        if (pole * lat >= edge) px[y * w + x] = over(px[y * w + x], col);
+                    }
+                }
+            }
+        }
+    }
+
     private static void markLand(Look look, int ptype) {
         switch (ptype) {
             case Body.P_OCEAN: // islands: green ones are land, sandy ones bare rock

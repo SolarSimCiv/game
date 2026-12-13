@@ -31,6 +31,7 @@ public class MainActivity extends Activity implements SimView.Host {
         if (bundle == null) TitleGalaxy.reroll(); // a new galaxy behind the menu each launch
         this.sim = new SimView(this);
         this.sim.setHost(this);
+        this.sim.platformHooks.setServices(PlatformServicesFactory.create(this)); // per store flavor: Play Games or none
         setContentView(this.sim);
         if (this.started) this.sim.setRunning(true); // started from the crash screen: onResume has already run
         hideBars();

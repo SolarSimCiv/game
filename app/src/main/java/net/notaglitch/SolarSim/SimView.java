@@ -202,13 +202,18 @@ public class SimView extends View {
     static final int U_T_HOST_NEW = 596;
     static final int U_T_HOST_LOAD = 597;
     static final int U_T_SRV_REFRESH = 598;
-    static final int U_T_SRV = 570; // 570..573: a game found on the Wi-Fi
+    static final int U_T_SRV = 570; // 570..573: a game found on the Wi-Fi or a relay
+    static final int U_T_SRV_PREV = 574, U_T_SRV_NEXT = 575, U_T_HOST_PUBLIC = 578, U_T_HOST_PASS = 579, U_T_BROWSE_RELAYS = 589;
     boolean hostMenu, serverMenu, hostNext, searching;
+    /** the Servers screen's page, and the password last typed to join a game */
+    int serverPage;
+    String coopPassword = "";
     java.util.List<Net.Found> servers = new java.util.ArrayList<>();
     static final int U_C_MAP_PREV = 580, U_C_MAP_NEXT = 581;
     static final int U_C_SPEC_PREV = 582, U_C_SPEC_NEXT = 583;
     static final int U_C_PRIV_PREV = 584, U_C_PRIV_NEXT = 585, U_T_HOST_PRIVACY = 586;
     static final int U_T_LEAVE_COOP = 587;
+    static final int U_T_ACHIEVEMENTS = 576, U_T_LEADERBOARDS = 577;
     /** the species of a new civilisation (Civ.SP_*) */
     int cSpecies = Civ.SP_TERRESTRIAL;
     /** create screen: a civilisation galaxy with no fog of war */
@@ -217,6 +222,7 @@ public class SimView extends View {
     boolean coopOpenJoin;
     /** set by the desktop launcher when Discord can be used (no Discord options on phones) */
     static boolean discordJoin;
+
 
     boolean hasLiveCoop() {
         return this.coop != null && (this.coop.host() || this.coop.started) && this.galaxy != null && this.currentSystem != null;
@@ -257,11 +263,15 @@ public class SimView extends View {
         if (this.civ == null || this.galaxy == null) return;
         loadRelay();
         try {
-            Net n = Net.startHost("Player 1", this.galaxy.name);
+            Net.HostOptions o = new Net.HostOptions();
+            o.listed = hostPublic();
+            o.password = hostPassword();
+            Net n = Net.startHost("Player 1", this.galaxy.name, o);
             this.coop = new Coop(this, n);
             this.civ.craftTag = "";
             netLock(true);
-            toast("Hosting co-op · code " + n.code + " · friends on the same Wi-Fi tap Multi-player, Join a host");
+            toast("Hosting co-op · code " + n.code + (o.listed ? " · listed in Servers" : "") + (o.password.length() > 0 ? " · password on" : "")
+                    + " · friends on the same Wi-Fi tap Multi-player, Join a host");
         } catch (java.io.IOException e) {
             toast("Couldn't start hosting on this network");
         }
@@ -298,7 +308,7 @@ public class SimView extends View {
     }
 
     // ---- relay server setting ----
-    static final String DEFAULT_RELAY = "srv.spacesim.fun"; // Google Cloud relay; players can still change it
+    static final String DEFAULT_RELAY = "srv.solarsim.fun"; // Google Cloud relay; players can still change it
 
     String relaySetting() {
         try {
@@ -325,19 +335,104 @@ public class SimView extends View {
         });
     }
 
+    boolean hostPublic() {
+        try {
+            return prefs().getBoolean("coopPublic", false);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    String hostPassword() {
+        try {
+            return prefs().getString("coopPassword", "");
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
+    /** the relays the Servers screen asks: the default one, this player's relay, and any they added */
+    java.util.List<String> browseRelays() {
+        java.util.LinkedHashMap<String, String> m = new java.util.LinkedHashMap<>();
+        java.util.ArrayList<String> all = new java.util.ArrayList<>();
+        all.add(DEFAULT_RELAY);
+        all.add(relaySetting());
+        String extra = "";
+        try {
+            extra = prefs().getString("browseRelays", "");
+        } catch (RuntimeException ignored) {
+        }
+        for (String a : extra.split("[,\\s]+")) all.add(a);
+        for (String a : all) {
+            String c = a == null ? "" : a.trim().replace("http://", "").replace("https://", "");
+            if (c.endsWith("/")) c = c.substring(0, c.length() - 1);
+            if (c.length() > 0) m.put(c.toLowerCase(java.util.Locale.US), c);
+        }
+        return new java.util.ArrayList<>(m.values());
+    }
+
+    void askBrowseRelays() {
+        if (this.host == null) return;
+        String cur = "";
+        try {
+            cur = prefs().getString("browseRelays", "");
+        } catch (RuntimeException ignored) {
+        }
+        this.host.editText("More relay servers to look for games on, separated by commas (" + DEFAULT_RELAY + " is always included)", cur, new TextCallback() {
+            public void done(String str) {
+                prefs().edit().putString("browseRelays", str.trim()).apply();
+                int n = browseRelays().size();
+                toast("Servers now looks on " + n + " relay" + (n == 1 ? "" : "s"));
+            }
+        });
+    }
+
+    void askHostPassword() {
+        if (this.host == null) return;
+        this.host.editText("Password friends must type to join (leave empty for none)", hostPassword(), new TextCallback() {
+            public void done(String str) {
+                String pw = Net.clean(str.trim());
+                if (pw.length() > 40) pw = pw.substring(0, 40);
+                prefs().edit().putString("coopPassword", pw).apply();
+                toast(pw.length() == 0 ? "No password · anyone with the code can join" : "Password set for games you host");
+            }
+        });
+    }
+
+    /**
+     * A host whose SimView has no window (the XR builds) sets this: post() then runs through it. A detached View's own
+     * post() waits for a window that never comes, so network replies (joining a co-op room...) would never land.
+     */
+    java.util.concurrent.Executor poster;
+
+    @Override
+    public boolean post(Runnable action) {
+        java.util.concurrent.Executor p = this.poster;
+        if (p == null) return super.post(action);
+        p.execute(action);
+        return true;
+    }
+
     void joinRelay(final String code) {
         if (Net.relayAddr == null || Net.relayAddr.trim().length() == 0) {
             toast("Set the relay server first (Multi-player > Relay server), the same one the host uses");
             return;
         }
+        joinRelayAt(Net.relayAddr, code, "", null);
+    }
+
+    /** joins a room on a given relay (one from the Servers list), with a password if the game has one */
+    void joinRelayAt(final String relay, final String code, final String password, final String gameName) {
         leaveCoop();
-        toast("Joining game " + Net.showRelay(code) + "...");
+        this.coopPassword = password == null ? "" : password;
+        toast("Joining " + (gameName != null ? gameName : "game " + Net.showRelay(code)) + "...");
         netLock(true);
         Net.thread("net-join", new Runnable() {
             public void run() {
                 try {
-                    final Net n = Net.joinRelay(code, "");
+                    final Net n = Net.joinRelay(relay, code, "", password == null ? "" : password);
                     n.hostName = "Player 1";
+                    if (gameName != null) n.gameName = gameName;
                     post(new Runnable() {
                         public void run() {
                             SimView.this.coop = new Coop(SimView.this, n);
@@ -384,19 +479,98 @@ public class SimView extends View {
         this.searching = true;
         netLock(true);
         this.servers = new java.util.ArrayList<>();
+        this.serverPage = 0;
+        final java.util.List<String> relays = browseRelays();
         Net.thread("net-list", new Runnable() {
             public void run() {
-                final java.util.List<Net.Found> got = Net.find("*", 2500);
+                final java.util.List<java.util.List<Net.Found>> parts = java.util.Collections.synchronizedList(new java.util.ArrayList<java.util.List<Net.Found>>());
+                java.util.ArrayList<Thread> ts = new java.util.ArrayList<>();
+                ts.add(Net.thread("net-list-wifi", new Runnable() {
+                    public void run() {
+                        parts.add(Net.find("*", 2500));
+                    }
+                }));
+                for (final String r : relays) {
+                    ts.add(Net.thread("net-list-relay", new Runnable() {
+                        public void run() {
+                            parts.add(Net.listRelay(r, 4000));
+                        }
+                    }));
+                }
+                for (Thread t : ts) {
+                    try {
+                        t.join(6000);
+                    } catch (InterruptedException e) {
+                        break;
+                    }
+                }
+                final java.util.List<Net.Found> got = mergeServers(parts);
                 post(new Runnable() {
                     public void run() {
                         SimView.this.searching = false;
                         SimView.this.servers = got;
-                        if (got.isEmpty()) toast("No games hosted on this Wi-Fi right now");
+                        if (got.isEmpty()) toast("No games found on this Wi-Fi or the relay servers right now");
                         invalidate();
                     }
                 });
             }
         });
+    }
+
+    /** one list: dedicated servers first, then games on this Wi-Fi, then the rest; one row per game */
+    static java.util.List<Net.Found> mergeServers(java.util.List<java.util.List<Net.Found>> parts) {
+        java.util.LinkedHashMap<String, Net.Found> m = new java.util.LinkedHashMap<>();
+        synchronized (parts) {
+            for (java.util.List<Net.Found> l : parts) {
+                for (Net.Found g : l) {
+                    String key = g.relay != null ? "r:" + g.relay.toLowerCase(java.util.Locale.US) + "/" + g.relayCode : "w:" + g.addr + ":" + g.port;
+                    if (!m.containsKey(key)) m.put(key, g);
+                }
+            }
+        }
+        java.util.ArrayList<Net.Found> out = new java.util.ArrayList<>(m.values());
+        java.util.Collections.sort(out, new java.util.Comparator<Net.Found>() {
+            public int compare(Net.Found a, Net.Found b) {
+                return Integer.compare(rank(a), rank(b));
+            }
+
+            int rank(Net.Found g) {
+                return g.proto != Net.PROTO ? 3 : g.dedicated ? 0 : g.relay == null ? 1 : 2;
+            }
+        });
+        return out;
+    }
+
+    /** a game picked on the Servers screen */
+    void joinListed(final Net.Found g) {
+        if (g.relay == null) {
+            joinFound(g);
+            return;
+        }
+        if (g.proto != Net.PROTO) {
+            toast(g.proto < Net.PROTO ? "That game runs an older version of SolarSimCiv" : "That game needs a newer version · update the app to join");
+            return;
+        }
+        if (g.players >= g.max) {
+            toast("That game is full (" + g.max + " players at most)");
+            return;
+        }
+        if (g.locked && this.host != null) {
+            this.host.editText("Password for " + g.name, "", new TextCallback() {
+                public void done(String str) {
+                    joinRelayAt(g.relay, g.relayCode, str.trim(), g.name);
+                }
+            });
+            return;
+        }
+        joinRelayAt(g.relay, g.relayCode, "", g.name);
+    }
+
+    String serverRowSub(Net.Found g) {
+        if (g.relay == null) return "Code " + g.code + " · " + g.players + " player" + (g.players == 1 ? "" : "s") + " · this Wi-Fi · tap to join";
+        if (g.proto != Net.PROTO) return "Needs update · " + g.relay;
+        return (g.dedicated ? "Dedicated server · " : g.hostName.length() > 0 ? g.hostName + " · " : "") + g.players + "/" + g.max
+                + (g.locked ? " · password" : "") + (g.players >= g.max ? " · full" : "") + " · " + g.relay;
     }
 
     void joinFound(final Net.Found g) {
@@ -2952,8 +3126,26 @@ public class SimView extends View {
                 && (this.currentSystem.kind == 7 || this.currentSystem.kind == 8);
     }
 
+    // ---- frame pipeline: tickSimulation() -> renderWorld2D() -> renderHud2D(). The XR host calls tickSimulation() on its own
+    //      fixed-rate thread and renders the world in 3D instead, so nothing in the tick may depend on a Canvas ----
+    /** what the last tick prepared: a full-screen menu, the galaxy map, or a star system */
+    static final int FRAME_SYSTEM = 0, FRAME_SCREEN = 1, FRAME_GALAXY = 2;
+    int frameKind = FRAME_SYSTEM;
+    /** platform achievements, leaderboards and co-op presence (Play Games, Meta Horizon, Discord...): a no-op by default */
+    final PlatformHooks platformHooks = new PlatformHooks(this);
+
     @Override // android.view.View
     protected void onDraw(Canvas canvas) {
+        tickSimulation();
+        renderWorld2D(canvas);
+        renderHud2D(canvas);
+        if (this.running) {
+            postInvalidateOnAnimation();
+        }
+    }
+
+    /** one frame of game state: co-op, music, physics, civilization, events and the camera. Draws nothing. Returns frameKind */
+    int tickSimulation() {
         this.frame++;
         if (this.coop != null) this.coop.poll();
         if (this.running) {
@@ -2964,6 +3156,7 @@ public class SimView extends View {
                 guideScan();
             }
         }
+        platformHooks.tick();
         if (this.screen != 0) {
             if (hasLiveCoop()) {
                 advance();
@@ -2975,12 +3168,7 @@ public class SimView extends View {
                     this.selected = null;
                 }
             }
-            drawScreen(canvas);
-            if (this.running) {
-                postInvalidateOnAnimation();
-                return;
-            }
-            return;
+            return this.frameKind = FRAME_SCREEN;
         }
         if (this.galaxyOpen) {
             if (this.aimBody != null && !this.aimBody.alive) {
@@ -2991,12 +3179,7 @@ public class SimView extends View {
                 this.selected = null;
             }
             announceEvents();
-            drawGalaxy(canvas);
-            if (this.running) {
-                postInvalidateOnAnimation();
-                return;
-            }
-            return;
+            return this.frameKind = FRAME_GALAXY;
         }
         if (this.aimBody != null && !this.aimBody.alive) {
             cancelAim();
@@ -3043,6 +3226,16 @@ public class SimView extends View {
         if (this.spawnAim && placing()) {
             updatePlacement(false);
         }
+        return this.frameKind = FRAME_SYSTEM;
+    }
+
+    /** the world under the HUD: the star system, or the whole galaxy map (which draws its own overlays) */
+    void renderWorld2D(Canvas canvas) {
+        if (this.frameKind == FRAME_SCREEN) return;
+        if (this.frameKind == FRAME_GALAXY) {
+            drawGalaxy(canvas);
+            return;
+        }
         canvas.drawColor(-16579573);
         drawBackground(canvas);
         if (civActive()) civView.drawNebulaTint(canvas); // inside a nebula: its glow behind everything
@@ -3076,14 +3269,20 @@ public class SimView extends View {
             canvas.drawRect(0.0f, 0.0f, getWidth(), getHeight(), this.paint);
             this.paint.setShader(null);
         }
+    }
+
+    /** menus, panels and cards: what the XR host shows on its flat HUD panel */
+    void renderHud2D(Canvas canvas) {
+        if (this.frameKind == FRAME_SCREEN) {
+            drawScreen(canvas);
+            return;
+        }
+        if (this.frameKind == FRAME_GALAXY) return; // drawGalaxy() already drew the map's own panels
         if (civActive() && !this.menuOpen) {
             civView.drawUi(canvas);
         } else {
             if (!civActive()) this.viewShiftX = 0;
             drawUi(canvas);
-        }
-        if (this.running) {
-            postInvalidateOnAnimation();
         }
     }
 
@@ -3651,6 +3850,41 @@ public class SimView extends View {
             }
             drawPlacement(canvas);
         }
+    }
+
+    // ---- world-space input, for 3D pointers (an XR controller or hand ray hitting the ecliptic plane) ----
+    /** true while a world-point event is being handled: the HUD's buttons are skipped */
+    boolean worldInput;
+    long worldDownTime;
+
+    /** can a world point be acted on now? (a star system is open, no menu or full-screen card on top) */
+    boolean acceptsWorldInput() {
+        return this.screen == 0 && !this.galaxyOpen && !this.menuOpen;
+    }
+
+    /**
+     * A pointer at world point (worldX, worldY) on the ecliptic: action is MotionEvent.ACTION_DOWN, ACTION_MOVE, ACTION_UP
+     * or ACTION_CANCEL. It drives the same gestures as a finger on the flat screen (aim and launch, burns, sandbox tools,
+     * selection), but never the HUD. Returns false when the world can't take input right now.
+     */
+    boolean updateAimWorldPoint(double worldX, double worldY, int action) {
+        if (!acceptsWorldInput()) return false;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (action == MotionEvent.ACTION_DOWN) this.worldDownTime = now;
+        MotionEvent e = MotionEvent.obtain(this.worldDownTime, now, action, wx(worldX), wy(worldY), 0);
+        this.worldInput = true;
+        try {
+            return onTouchEvent(e);
+        } finally {
+            this.worldInput = false;
+            e.recycle();
+        }
+    }
+
+    /** a click on the world at (worldX, worldY): selects the body there (or uses the current tool on it) */
+    boolean selectWorldPoint(double worldX, double worldY) {
+        if (!updateAimWorldPoint(worldX, worldY, MotionEvent.ACTION_DOWN)) return false;
+        return updateAimWorldPoint(worldX, worldY, MotionEvent.ACTION_UP);
     }
 
     Body bodyAt(float f, float f2) {
@@ -4653,11 +4887,13 @@ public class SimView extends View {
     }
 
     Btn hitUi(float f, float f2) {
+        if (this.worldInput) return null; // a 3D pointer on the world never lands on the flat HUD's buttons
         // Back is drawn over the scrolling lists (rows scrolled under the top bar are clipped), so it wins the tap
         for (int i = 0; i < this.uiN; i++) {
             Btn btn = this.ui.get(i);
             if (btn.id == U_S_BACK && btn.r.contains(f, f2)) return btn;
         }
+
         for (int i = this.uiN - 1; i >= 0; i--) {
             Btn btn = this.ui.get(i);
             if (btn.r.contains(f, f2)) {
@@ -9028,15 +9264,30 @@ public class SimView extends View {
         SlotInfo slotInfo3 = (slotInfo != null || this.slots.isEmpty()) ? slotInfo : this.slots.get(0);
         if (this.serverMenu) {
             float y = f2;
-            int shown = 0;
-            for (int k = 0; k < this.servers.size() && k < 4; k++) {
-                Net.Found g = this.servers.get(k);
-                btn(U_T_SRV + k, 11, U_GEN_SHAPE_NEXT, g.name, k == 0, f, y, f + f4, y + f3).sub = "Code " + g.code + " · " + g.players + " player" + (g.players == 1 ? "" : "s") + " · tap to join";
+            int per = this.servers.size() > 4 ? 3 : 4; // a page of three leaves a row for Prev / Next
+            int pages = Math.max(1, (this.servers.size() + per - 1) / per);
+            this.serverPage = Math.max(0, Math.min(this.serverPage, pages - 1));
+            for (int k = 0; k < per; k++) {
+                int idx = this.serverPage * per + k;
+                if (idx >= this.servers.size()) break;
+                Net.Found g = this.servers.get(idx);
+                Btn sb = btn(U_T_SRV + k, 11, U_GEN_SHAPE_NEXT, g.name, idx == 0, f, y, f + f4, y + f3);
+                sb.sub = serverRowSub(g);
+                sb.off = g.relay != null && g.proto != Net.PROTO;
                 y += f3 + f5;
-                shown++;
+            }
+            if (pages > 1) {
+                float half = (f4 - f5) / 2.0f;
+                Btn pb = btn(U_T_SRV_PREV, 11, U_GAL_BACK, "Previous", false, f, y, f + half, y + f3);
+                pb.sub = "Page " + (this.serverPage + 1) + " of " + pages;
+                pb.off = this.serverPage == 0;
+                Btn nb = btn(U_T_SRV_NEXT, 11, U_GEN_SHAPE_NEXT, "Next", false, f + half + f5, y, f + f4, y + f3);
+                nb.sub = (this.servers.size() - Math.min(this.servers.size(), (this.serverPage + 1) * per)) + " more";
+                nb.off = this.serverPage >= pages - 1;
+                y += f3 + f5;
             }
             Btn rb = btn(U_T_SRV_REFRESH, 11, 2, this.searching ? "Searching..." : "Search again", this.servers.isEmpty(), f, y, f + f4, y + f3);
-            rb.sub = this.searching ? "Looking for games on this Wi-Fi" : this.servers.isEmpty() ? "No games found on this Wi-Fi yet" : this.servers.size() + " game" + (this.servers.size() == 1 ? "" : "s") + " on this Wi-Fi";
+            rb.sub = this.searching ? "Looking on this Wi-Fi and the relay servers" : this.servers.isEmpty() ? "No games found yet" : this.servers.size() + " game" + (this.servers.size() == 1 ? "" : "s") + " found";
             rb.off = this.searching;
             y += f3 + f5;
             btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, y, f + f4, y + f3);
@@ -9050,13 +9301,16 @@ public class SimView extends View {
             lb.sub = ls != null ? ls.name + " · " + ls.currentName : "No civilisation saved yet";
             lb.off = ls == null;
             float h2 = h1 + f3 + f5;
-            float h3 = h2;
-            if (discordJoin) {
-                Btn pb = btn(U_T_HOST_PRIVACY, 11, 2, this.coopOpenJoin ? "Discord Join: Open" : "Discord Join: Invite Only", false, f, h2, f + f4, h2 + f3);
-                pb.sub = this.coopOpenJoin ? "Friends on Discord can join straight from your status" : "Ask to Join only · players must request or be invited";
-                h3 = h2 + f3 + f5;
-            }
-            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, h3, f + f4, h3 + f3);
+            boolean pub = hostPublic();
+            Btn pb = btn(U_T_HOST_PUBLIC, 11, 2, pub ? "List publicly: On" : "List publicly: Off", false, f, h2, f + f4, h2 + f3);
+            pb.sub = pub ? "Anyone can find your game in Servers" : "Only people you give the code to can join";
+            pb.on = pub;
+            float h3 = h2 + f3 + f5;
+            String pw = hostPassword();
+            btn(U_T_HOST_PASS, 11, 16, pw.length() > 0 ? "Password: On" : "Password: Off", false, f, h3, f + f4, h3 + f3).sub = pw.length() > 0 ? "Joiners must type it · tap to change" : "Tap to set one";
+            float h4 = h3 + f3 + f5;
+            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, h4, f + f4, h4 + f3);
+
             return;
         }
         if (this.multiMenu) {
@@ -9064,12 +9318,15 @@ public class SimView extends View {
             float h1 = f2 + f3 + f5;
             btn(U_T_JOIN, 11, 16, "Join a host", false, f, h1, f + f4, h1 + f3).sub = "Type the host's online code (or Wi-Fi 4-digit code)";
             float h2 = h1 + f3 + f5;
-            btn(U_T_SERVERS, 11, 2, "Servers", false, f, h2, f + f4, h2 + f3).sub = "Find games on this Wi-Fi";
+            btn(U_T_SERVERS, 11, 2, "Servers", false, f, h2, f + f4, h2 + f3).sub = "Browse public games, dedicated servers and this Wi-Fi";
             float h3 = h2 + f3 + f5;
             String ra = relaySetting();
             btn(U_T_RELAY, 11, U_GEN_SHAPE_NEXT, "Relay server", false, f, h3, f + f4, h3 + f3).sub = ra.length() == 0 ? "Not set · needed for mobile data and strict networks" : ra;
             float h4 = h3 + f3 + f5;
-            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, h4, f + f4, h4 + f3);
+            int nr = browseRelays().size();
+            btn(U_T_BROWSE_RELAYS, 11, 2, "Browse relays", false, f, h4, f + f4, h4 + f3).sub = "Servers looks on " + nr + " relay" + (nr == 1 ? "" : "s") + " · tap to add more";
+            float h5 = h4 + f3 + f5;
+            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, h5, f + f4, h5 + f3);
             return;
         }
         if (this.newChoice) {
@@ -9085,7 +9342,8 @@ public class SimView extends View {
         float big = 64.0f * this.dp, row = 54.0f * this.dp, gap = f5;
         boolean liveCoop = hasLiveCoop();
         boolean has = liveCoop || slotInfo3 != null;
-        float total = big + gap + (has ? row + gap : 0) + 2 * row + gap;
+        boolean awards = platformHooks.services().hasAchievementsUi();
+        float total = big + gap + (has ? row + gap : 0) + 2 * row + gap + (awards ? row + gap : 0);
         float y = z ? (height - total) / 2.0f : height - (30.0f * this.dp) - total;
         float half = (f4 - gap) / 2.0f;
         if (liveCoop) {
@@ -9113,6 +9371,11 @@ public class SimView extends View {
         y += row + gap;
         btn(U_T_OPTIONS, 11, U_CARD_CLOSE, "Options", false, f, y, f + half, y + row).sub = "Sound, display";
         btn(U_T_QUIT, 11, U_GAL_BACK, "Quit", false, f + half + gap, y, f + f4, y + row).sub = "Saves first";
+        if (awards) {
+            y += row + gap;
+            btn(U_T_ACHIEVEMENTS, 11, Icons.FLAG, "Achievements", false, f, y, f + half, y + row).sub = "Goals you've reached";
+            btn(U_T_LEADERBOARDS, 11, Icons.STAR, "Leaderboards", false, f + half + gap, y, f + f4, y + row).sub = "Fastest Ascension, records";
+        }
     }
 
     void buildCreateUi() {
@@ -9590,12 +9853,28 @@ public class SimView extends View {
             case U_T_SRV_REFRESH:
                 findServers();
                 break;
+            case U_T_SRV_PREV:
+                this.serverPage = Math.max(0, this.serverPage - 1);
+                break;
+            case U_T_SRV_NEXT:
+                this.serverPage++;
+                break;
+            case U_T_HOST_PUBLIC:
+                prefs().edit().putBoolean("coopPublic", !hostPublic()).apply();
+                break;
+            case U_T_HOST_PASS:
+                askHostPassword();
+                break;
+            case U_T_BROWSE_RELAYS:
+                askBrowseRelays();
+                break;
             case U_T_SRV:
             case U_T_SRV + 1:
             case U_T_SRV + 2:
             case U_T_SRV + 3: {
-                int k = i - U_T_SRV;
-                if (k < this.servers.size()) joinFound(this.servers.get(k));
+                int per = this.servers.size() > 4 ? 3 : 4;
+                int k = this.serverPage * per + (i - U_T_SRV);
+                if (i - U_T_SRV < per && k < this.servers.size()) joinListed(this.servers.get(k));
                 break;
             }
             case U_T_NEW_BACK:
@@ -9630,6 +9909,12 @@ public class SimView extends View {
             case U_T_OPTIONS /* 503 */:
                 this.listScroll = 0.0f;
                 this.screen = 4;
+                break;
+            case U_T_ACHIEVEMENTS:
+                platformHooks.services().showAchievementsUi();
+                break;
+            case U_T_LEADERBOARDS:
+                platformHooks.services().showLeaderboardsUi();
                 break;
             case U_T_QUIT /* 504 */:
                 leaveCoop();
