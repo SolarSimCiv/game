@@ -111,6 +111,10 @@ public class Paint {
         return strokeWidth;
     }
 
+    public Cap getStrokeCap() {
+        return strokeCap;
+    }
+
     public void setStrokeCap(Cap cap) {
         this.strokeCap = cap == null ? Cap.BUTT : cap;
     }
