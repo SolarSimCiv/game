@@ -1,5 +1,9 @@
 # URGENT: Safe integration into the merging branches
 
+## Milestone-only integration — mandatory for AI agents
+
+Routine development must stay on `development`. Do not automatically merge, synchronize, or promote changes to the merging or main platform branches after individual commits, fixes, features, or completed tasks. Cross-branch integration must happen only after a major development milestone has been reached and the human user explicitly requests or approves that integration. The user decides what qualifies as a major milestone; an AI agent must not infer approval from progress or successful tests. Until then, continue working on `development` and report milestone readiness without initiating merges. Approval to integrate into the merging branches is not approval to promote into the main platform branches; obtain explicit approval for promotion separately.
+
 Development is the gameplay source, not a replacement for platform branches. Before integrating any change, fetch origin and inspect the current tips and actual merge bases. Compare both sides independently (git merge-base, git log BASE..TIP, git diff BASE TIP). Do not assume the original divergence point is still current.
 
 | Production platform source | Integration target |
