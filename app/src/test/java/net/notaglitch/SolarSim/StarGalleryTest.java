@@ -144,6 +144,72 @@ public class StarGalleryTest {
         }
     }
 
+    /** a supernova in the system view, frame by frame: a core-collapse one (a massive star) and a Type Ia one (a white
+     *  dwarf), as strips of moments and animated GIFs */
+    @Test
+    public void supernovae() throws Exception {
+        supernovaRun("sn_cc", 30000, 0);
+        supernovaRun("sn_ia", 6000, 1);
+    }
+
+    void supernovaRun(String name, double mass, int stype) throws Exception {
+        TestDefaults.reset();
+        MainActivity a = org.robolectric.Robolectric.buildActivity(MainActivity.class).setup().get();
+        SimView v = (SimView) ((android.view.ViewGroup) a.findViewById(android.R.id.content)).getChildAt(0);
+        int w = 1080, h = 2340;
+        v.measure(android.view.View.MeasureSpec.makeMeasureSpec(w, 1073741824), android.view.View.MeasureSpec.makeMeasureSpec(h, 1073741824));
+        v.layout(0, 0, w, h);
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        v.screen = 0;
+        v.loadPreset(3);
+        v.follow = false;
+        v.selected = null;
+        Body star = null;
+        for (Body q : v.bodies) if (q.star) star = q;
+        star.m = mass;
+        star.stype = stype;
+        star.updateRadius();
+        star.event = null;
+        v.camX = star.x;
+        v.camY = star.y;
+        v.zoom *= 0.55; // pulled back so the whole blast fits
+        v.paused = true;
+        for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
+        v.paused = false;
+        v.supernova(star);
+        int[] at = {3, 10, 24, 50, 90, 150, 240};
+        int cs = 1080, ss = 420; // crop around the star, scaled down
+        Bitmap strip = Bitmap.createBitmap(ss * at.length, ss, Bitmap.Config.ARGB_8888);
+        Canvas sc = new Canvas(strip);
+        Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        text.setColor(0xCCFFFFFF);
+        text.setTextSize(28);
+        java.util.List<Bitmap> frames = new java.util.ArrayList<>();
+        int k = 0;
+        for (int f = 1; f <= 240; f++) {
+            v.toastText.clear();
+            v.civView.newsQ.clear();
+            v.draw(new Canvas(b));
+            float cx = v.wx(star.x), cy = v.wy(star.y);
+            android.graphics.Rect src = new android.graphics.Rect((int) cx - cs / 2, (int) cy - cs / 2, (int) cx + cs / 2, (int) cy + cs / 2);
+            if (k < at.length && f == at[k]) {
+                sc.drawBitmap(b, src, new android.graphics.Rect(k * ss, 0, (k + 1) * ss, ss), null);
+                sc.drawText("frame " + f, k * ss + 10, 34, text);
+                k++;
+            }
+            if (f % 4 == 1) {
+                Bitmap g = Bitmap.createBitmap(360, 360, Bitmap.Config.ARGB_8888);
+                new Canvas(g).drawBitmap(b, src, new android.graphics.Rect(0, 0, 360, 360), null);
+                frames.add(g);
+            }
+        }
+        new java.io.File("build/test-output/shots").mkdirs();
+        try (FileOutputStream f = new FileOutputStream("build/test-output/shots/" + name + "_strip.png")) {
+            strip.compress(Bitmap.CompressFormat.PNG, 100, f);
+        }
+        writeGif(frames, 6, "build/test-output/shots/" + name + "_anim.gif");
+    }
+
     /** white dwarfs with two ring nebulae and one hourglass, zoomed out (6dp) to close in; and moving, as an animated GIF */
     @Test
     public void whiteDwarfs() throws Exception {

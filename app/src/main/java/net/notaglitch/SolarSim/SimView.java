@@ -3059,6 +3059,7 @@ public class SimView extends View {
             civView.drawWorld(canvas);
         }
         drawShocks(canvas);
+        drawBlasts(canvas);
         drawEffects(canvas);
         drawWell(canvas);
         drawAim(canvas);
@@ -5239,6 +5240,7 @@ public class SimView extends View {
         int color;
         double maxR;
         boolean sterilize;
+        boolean fancy; // a supernova's: its Blast draws the front instead
         double strength;
         double x;
         double y;
@@ -5472,6 +5474,13 @@ public class SimView extends View {
                     this.shocks.remove(size);
                 }
             }
+            for (int k = this.blasts.size() - 1; k >= 0; k--) {
+                Blast bl = this.blasts.get(k);
+                bl.age += 0.016666668f;
+                if (this.shocks.contains(bl.shock)) bl.R = bl.shock.R;
+                else bl.done += 0.016666668f;
+                if (bl.done > 1.2f * bl.slow && bl.age > 4f * bl.slow) this.blasts.remove(k);
+            }
             for (int size2 = this.remnants.size() - 1; size2 >= 0; size2--) {
                 Remnant remnant = this.remnants.get(size2);
                 remnant.age += 0.016666668f;
@@ -5679,6 +5688,7 @@ public class SimView extends View {
 
     void drawShocks(Canvas canvas) {
         for (Shock shock : this.shocks) {
+            if (shock.fancy) continue; // drawn by its Blast
             float fWx = wx(shock.x);
             float fWy = wy(shock.y);
             float f = (float) (shock.R * this.zoom);
@@ -5741,27 +5751,170 @@ public class SimView extends View {
     }
 
     void supernovaBlast(Body body, double d, double d2, boolean z) {
-        int i;
+        int[] sparks = z ? new int[]{-1, 0xFF9FC9FF, 0xFFB0D0FF, 0xFFFFE8C0, 0xFF80A0FF} // a Type Ia: blue-white
+                : new int[]{-1, -6305537, -28592, -49056, -4161281};
         int i2 = 0;
         while (i2 < 5) {
-            if (i2 == 0) {
-                i = -1;
-            } else if (i2 == 1) {
-                i = -6305537;
-            } else if (i2 == 2) {
-                i = -28592;
-            } else {
-                i = i2 == 3 ? -49056 : -4161281;
-            }
-            spray(body.x, body.y, body.vx, body.vy, Math.cos(((double) i2) * 1.26d), Math.sin(((double) i2) * 1.26d), 4.0d, 22.0d, 110, i, 4.5d);
+            int i = sparks[i2];
+            spray(body.x, body.y, body.vx, body.vy, Math.cos(((double) i2) * 1.26d), Math.sin(((double) i2) * 1.26d), 4.0d, 22.0d, 36, i, 4.5d);
             i2++;
         }
         addShock(body.x, body.y, d, d2, z ? -6305537 : -20368, true);
         if (civActive()) lastShock().seconds = 16f; // the galaxy game: a blast that takes its time crossing the system
         addRemnant(body.x, body.y, d * 0.35d, z);
-        float slow = civActive() ? 3.5f : 1f;
-        addFx(body.x, body.y, 30.0d + (body.r * 10.0d), -1, 1.6f * slow, true);
-        addFx(body.x, body.y, d * 0.6d, -8016, 1.8f * slow, true);
+        Blast bl = new Blast();
+        bl.x = body.x;
+        bl.y = body.y;
+        bl.shock = lastShock();
+        bl.shock.fancy = true;
+        bl.maxR = d;
+        bl.ia = z;
+        bl.seed = this.rnd.nextLong();
+        bl.slow = civActive() ? 3.5f : 1f;
+        this.blasts.add(bl);
+    }
+
+    // ---- the supernova itself: a blinding flash with long spikes and a lens streak, a ring of light racing out ahead, a
+    //      turbulent glowing shock front with fingers of ejecta punching through it, and a fireball cooling behind it from
+    //      white through orange to red (a Type Ia stays blue-white). Timed in real seconds, stretched in the galaxy game ----
+    static final class Blast {
+        double x, y, R, maxR;
+        Shock shock;
+        float age, done, slow = 1f;
+        long seed;
+        boolean ia;
+    }
+
+    final ArrayList<Blast> blasts = new ArrayList<>();
+    final Path blastPath = new Path();
+
+    static int blend(int a, int b, float t) {
+        t = Math.max(0f, Math.min(1f, t));
+        int r = (int) (((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * t);
+        int g = (int) (((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * t);
+        int bb = (int) ((a & 255) + ((b & 255) - (a & 255)) * t);
+        return (r << 16) | (g << 8) | bb;
+    }
+
+    void drawBlasts(Canvas c) {
+        if (this.blasts.isEmpty()) return;
+        Paint p = this.paint;
+        for (Blast bl : this.blasts) {
+            float cx = wx(bl.x), cy = wy(bl.y), t = bl.age / bl.slow, dp = this.dp;
+            if (Float.isNaN(cx) || Float.isNaN(cy) || Float.isInfinite(cx) || Float.isInfinite(cy)) continue;
+            float R = (float) (bl.R * this.zoom), q = (float) Math.min(1, bl.R / bl.maxR);
+            float fade = Math.max(0f, 1f - bl.done / (1.2f * bl.slow)); // the front fades once the shock has spent itself
+            java.util.Random r = new java.util.Random(bl.seed);
+            int hot = bl.ia ? 0xE8F0FF : 0xFFF4D8, mid = bl.ia ? 0x9CC4FF : 0xFFA040, cool = bl.ia ? 0x6A8CFF : 0xE0405A;
+            int front = q < 0.5f ? blend(hot, mid, q * 2) : blend(mid, cool, (q - 0.5f) * 2);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFF000000);
+            // 1) the fireball: glowing gas filling the bubble, cooling and thinning as it grows
+            float heat = (float) Math.exp(-t * 0.7f) * fade;
+            if (R > 2f && heat > 0.02f) {
+                int core = blend(hot, mid, 1 - heat);
+                p.setShader(new RadialGradient(cx, cy, R, new int[]{((int) (0xB0 * heat) << 24) | core, ((int) (0x60 * heat) << 24) | blend(core, front, 0.5f), ((int) (0x28 * heat) << 24) | front, 0}, new float[]{0f, 0.35f, 0.75f, 1f}, Shader.TileMode.CLAMP));
+                c.drawCircle(cx, cy, R, p);
+            }
+            // 2) the shock front: lumpy and turbulent, with fingers where the ejecta push through
+            if (R > 4f && fade > 0.01f) {
+                float p1 = r.nextFloat() * 6.28f, p2 = r.nextFloat() * 6.28f, p3 = r.nextFloat() * 6.28f;
+                int nf = 22;
+                float[] fa = new float[nf], fw = new float[nf], fh = new float[nf];
+                for (int k = 0; k < nf; k++) {
+                    fa[k] = r.nextFloat() * 6.2832f;
+                    fw[k] = 0.09f + 0.1f * r.nextFloat();
+                    fh[k] = 0.03f + 0.08f * r.nextFloat();
+                }
+                Path path = this.blastPath;
+                path.reset();
+                int n = 144;
+                float maxr = 0;
+                for (int i = 0; i <= n; i++) {
+                    float a = i * 6.2832f / n;
+                    float rr = 1f + 0.03f * (float) (Math.sin(5 * a + p1) + 0.6 * Math.sin(11 * a + p2) + 0.4 * Math.sin(23 * a + p3 + t * 0.6f));
+                    for (int k = 0; k < nf; k++) {
+                        float d = (float) Math.abs(Math.IEEEremainder(a - fa[k], 6.2832));
+                        if (d < fw[k]) rr += fh[k] * 0.5f * (1 + (float) Math.cos(Math.PI * d / fw[k])) * (0.4f + 0.6f * q); // a rounded bulge
+                    }
+                    float px = cx + (float) Math.cos(a) * R * rr, py = cy + (float) Math.sin(a) * R * rr;
+                    maxr = Math.max(maxr, rr);
+                    if (i == 0) path.moveTo(px, py); else path.lineTo(px, py);
+                }
+                path.close();
+                float gR = R * maxr, in = 0.72f / maxr, edge = Math.min(0.9f, 0.97f / maxr);
+                int al = (int) (fade * (1 - 0.55f * q) * 255);
+                p.setShader(new RadialGradient(cx, cy, gR, new int[]{0, 0, ((al * 0x30 / 255) << 24) | front, ((al * 0x90 / 255) << 24) | blend(front, 0xFFFFFF, 0.35f), ((al * 0x50 / 255) << 24) | front, 0},
+                        new float[]{0f, in, Math.min(edge - 0.02f, in + 0.14f), edge, Math.min(0.995f, edge + 0.08f), 1f}, Shader.TileMode.CLAMP));
+                c.drawPath(path, p);
+                p.setShader(null);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeJoin(Paint.Join.ROUND);
+                p.setStrokeWidth(Math.max(4f, 0.035f * R));
+                p.setColor(((al * 0x34 / 255) << 24) | front);
+                c.drawPath(path, p);
+                p.setStrokeWidth(Math.max(1.2f, 0.007f * R));
+                p.setColor(((al * 0xC0 / 255) << 24) | blend(front, 0xFFFFFF, 0.55f));
+                c.drawPath(path, p);
+                p.setStrokeJoin(Paint.Join.MITER);
+                // 3) streamers of ejecta: bright knots racing out, some ahead of the front, trailing hot gas
+                p.setStrokeCap(Paint.Cap.ROUND);
+                int[] pal = REM_PAL[bl.ia ? REM_IA : REM_CC];
+                for (int k = 0; k < 40; k++) {
+                    float a = r.nextFloat() * 6.2832f, v = 0.55f + 0.6f * r.nextFloat(), len = 0.15f + 0.25f * r.nextFloat();
+                    int col = pal[r.nextInt(pal.length)] & 0xFFFFFF;
+                    float ca = (float) Math.cos(a), sa = (float) Math.sin(a), d = R * v;
+                    int ka = (int) (al * (0.7f + 0.3f * (float) Math.sin(t * 3 + k)));
+                    p.setStrokeWidth(Math.max(2.5f, 0.02f * R));
+                    p.setShader(new LinearGradient(cx + ca * d * (1 - len), cy + sa * d * (1 - len), cx + ca * d, cy + sa * d, 0, (ka << 24) | col, Shader.TileMode.CLAMP));
+                    c.drawLine(cx + ca * d * (1 - len), cy + sa * d * (1 - len), cx + ca * d, cy + sa * d, p);
+                    p.setShader(null);
+                    p.setStrokeWidth(Math.max(4f, 0.032f * R));
+                    p.setColor((Math.min(255, ka + 40) << 24) | blend(col, 0xFFFFFF, 0.6f));
+                    c.drawPoint(cx + ca * d, cy + sa * d, p);
+                }
+                p.setStrokeCap(Paint.Cap.BUTT);
+                p.setStyle(Paint.Style.FILL);
+            }
+            // 4) the flash of light breaking out, racing across the system ahead of everything
+            if (t < 1.4f) {
+                float lr = (t / 1.4f) * 1.1f * (float) Math.hypot(getWidth(), getHeight()), la = (1 - t / 1.4f);
+                float lw = 10f * dp + 30f * dp * t;
+                p.setColor(0xFF000000);
+                p.setShader(new RadialGradient(cx, cy, lr + lw, new int[]{0, ((int) (0x50 * la) << 24) | (bl.ia ? 0xC8DCFF : 0xFFF0D8), ((int) (0x18 * la) << 24) | 0xFFFFFF, 0},
+                        new float[]{Math.max(0f, (lr - lw * 2) / (lr + lw)), lr / (lr + lw), Math.min(0.995f, (lr + lw * 0.5f) / (lr + lw)), 1f}, Shader.TileMode.CLAMP));
+                c.drawCircle(cx, cy, lr + lw, p);
+            }
+            // 5) the core flash, outshining everything: a bloom, eight spikes and a horizontal streak
+            float fl = t < 0.08f ? t / 0.08f : (float) Math.exp(-(t - 0.08f) * 2.0f);
+            if (fl > 0.01f) {
+                int fc = bl.ia ? 0xC8DCFF : 0xFFF0D0;
+                float B = 120f * dp * (0.55f + 0.45f * fl);
+                p.setColor(0xFF000000);
+                p.setShader(new RadialGradient(cx, cy, B, new int[]{((int) (0xFF * fl) << 24) | 0xFFFFFF, ((int) (0xB0 * fl) << 24) | fc, ((int) (0x38 * fl) << 24) | fc, 0}, new float[]{0f, 0.12f, 0.4f, 1f}, Shader.TileMode.CLAMP));
+                c.drawCircle(cx, cy, B, p);
+                float L = 380f * dp * (float) Math.pow(fl, 0.6f), tilt = (float) (r.nextFloat() * Math.PI / 4);
+                Path sp = this.blastPath;
+                sp.reset();
+                for (int k = 0; k < 8; k++) {
+                    float a = tilt + k * (float) Math.PI / 4, l = k % 2 == 0 ? L : L * 0.45f, w = (k % 2 == 0 ? 3.2f : 2f) * dp;
+                    float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+                    sp.moveTo(cx - sa * w, cy + ca * w);
+                    sp.lineTo(cx + ca * l, cy + sa * l);
+                    sp.lineTo(cx + sa * w, cy - ca * w);
+                    sp.close();
+                }
+                p.setShader(new RadialGradient(cx, cy, Math.max(1f, L), new int[]{((int) (0xF0 * fl) << 24) | 0xFFFFFF, ((int) (0x70 * fl) << 24) | fc, 0}, new float[]{0f, 0.35f, 1f}, Shader.TileMode.CLAMP));
+                c.drawPath(sp, p);
+                c.save();
+                c.scale(1f, 0.035f, cx, cy);
+                float S = 520f * dp * (0.4f + 0.6f * fl);
+                p.setShader(new RadialGradient(cx, cy, S, new int[]{((int) (0xC0 * fl) << 24) | 0xFFFFFF, ((int) (0x60 * fl) << 24) | (bl.ia ? 0x9CC4FF : 0xBFD8FF), 0}, new float[]{0f, 0.3f, 1f}, Shader.TileMode.CLAMP));
+                c.drawCircle(cx, cy, S, p);
+                c.restore();
+            }
+            p.setShader(null);
+        }
     }
 
     void nova(Body body) {
@@ -6240,6 +6393,7 @@ public class SimView extends View {
         this.pending.clear();
         this.effects.clear();
         this.shocks.clear();
+        this.blasts.clear();
         this.storms.clear();
         this.remnants.clear();
         this.windStar = null;
