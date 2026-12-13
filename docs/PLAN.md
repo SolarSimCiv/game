@@ -614,9 +614,21 @@ Not done yet: saved designs (the escort becomes a design), rivals building with 
 - Choose the parts at the dockyard when building. Cost, materials, mass, cargo, toughness, speed and fuel all come from the parts.
 - Refit: a docked ship can swap one or more parts for the new part's cost minus half of the old part's, and is out of service for a few days. It keeps its cargo, route and history.
 - Saved designs: the player names designs (for example "Ion hauler, titanium, no weapon" or "Fusion escort, composite, railgun"). Today's freighter, tanker, miner and escort become the default designs; an escort is just a design with a weapon and no cargo space.
+- Part picker (decided with D3): designs are made in a picker sheet, not by tapping cycle buttons. It lists each slot's researched choices side by side with cargo, toughness, mass, trip time, fuel and cost, greys what can't be built with the reason, and shows the totals for the design. The same sheet does refits (pick a design or parts for a docked ship, see the refit cost) and replaces the hull, weapon and drive cycle buttons.
 - Rival empires use the same parts (with C7), so their raiders and escorts are built the same way.
 - Save and protocol change: bump SAVE_TAG and PROTO.
 - Tests: titanium carries more than iron; a weapon lowers raid losses and the armed ship carries less; point defence lowers belt strikes; a fusion engine refuses without helium-3; a weapon needs Warships; a refit keeps cargo and history and costs the difference; designs survive save and load and sync in co-op.
+
+### Phase U: the interface (after saved designs, before Phase E)
+The panels grew one phase at a time and nobody went back to reorganize them: freight lines sit in Market, dockyards and ships in Colonies, supply orders on a page of their own; some choices cycle on each tap, some open a panel, some only work from the right system view; results often show only in a toast. Fix it as one pass, keeping what works (the galaxy and system views, and messages that say exactly why something is blocked).
+
+1. **Tabs by what you're doing:** Empire (worlds, growth, upkeep), Fleet (dockyards, ships, designs), Supply (stockpiles, orders, freight lines, construction sites), Research, Diplomacy (rivals, war, trade). The market moves under Supply or Empire.
+2. **One picker pattern:** every choice with options (ship parts, drives, payloads, freight routes, targets) opens the same sheet: choices side by side with their numbers, unavailable ones greyed with the reason, totals for the result. No more cycle buttons. The part picker from saved designs is the first one.
+3. **Ledgers:** sortable tables of worlds, ships and lines, a compact row each, with status as icons. Each row's actions work from the table (drop a payload, refit, reroute), not only from the system view.
+4. **Alerts tray:** a persistent list of what needs you (stranded worlds, ships waiting for fuel or a berth, orders no line can reach, sites stalled, wars declared). Tap one to jump to it. Toasts stay for news only.
+5. **Tap and hold for details** instead of the long grey footers: rules, formulas and requirements go in a popup.
+6. **Before and after:** wherever there's a choice, show what changes (trip time, risk, fuel, earnings) before you commit.
+- Tests: screenshot tests for each new tab and the picker; every action reachable from its ledger row; each alert jumps to the right place; old saves open on the new tabs.
 
 ### Phase E: the MMO
 - Protect offline players: sieges on construction sites and colonies take time, and defences hold for a set period.
