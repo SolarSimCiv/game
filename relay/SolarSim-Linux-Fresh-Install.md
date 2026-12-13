@@ -4,9 +4,30 @@ This guide is for a **new Linux host with no existing SolarSim relay**. To repla
 
 Java is the default for all current SolarSim Civ versions. Install Java 21 and choose relay-only or dedicated galaxy hosting. These instructions assume Ubuntu/Debian with systemd and sudo access.
 
+## Automated installation (recommended)
+
+Install prerequisites on Ubuntu/Debian:
+
+```bash
+sudo apt update
+sudo apt install -y openjdk-21-jre-headless curl unzip
+curl -fL https://github.com/SolarSimCiv/game/releases/latest/download/install-linux.sh -o install-linux.sh
+bash install-linux.sh relay
+```
+
+Use `dedicated` instead of `relay` to host a persistent galaxy. Review the downloaded script before running it. It downloads the latest release JAR and helper and asks for confirmation before invoking sudo.
+
+## Manual download
+
+```bash
+curl -fL https://github.com/SolarSimCiv/game/releases/latest/download/SolarSimServer.jar -o SolarSimServer.jar
+curl -fL https://github.com/SolarSimCiv/game/releases/latest/download/solarsim-install.sh -o solarsim-install.sh
+```
+
+
 ## 1. Recommended installation (Java JAR)
 
-Download `SolarSimServer.jar` from the [Build Relay workflow](https://github.com/SolarSimCiv/game/actions) on the Android branch and download [solarsim-install.sh](solarsim-install.sh). Upload both files to the Linux host.
+Use the files downloaded above.
 
 ```bash
 sudo apt update
@@ -99,7 +120,7 @@ sudo apt install -y openjdk-21-jre-headless
 java -version
 ```
 
-Download `SolarSimServer.jar` from the project's Build Relay workflow artifacts when available, or build from source with a JDK and Git installed:
+Use the latest release JAR downloaded above, or optionally build from source with a JDK and Git installed:
 
 ```bash
 git clone --branch android https://github.com/SolarSimCiv/game.git
