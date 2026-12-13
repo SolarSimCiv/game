@@ -8959,17 +8959,44 @@ public class SimView extends View {
         }
     }
 
-    static final String OLD_SAVE = "This save is from an older version and can't be loaded";
+    static final String OLD_SAVE = "Older save - conversion required";
+    int upgradeSlot = -1;
+    static final int U_UPGRADE_YES = 588, U_UPGRADE_NO = 569;
 
     /** a civilization save written by this version of the game */
     static boolean oldSaveOk(String civText) {
         return civText != null && civText.startsWith(Civ.SAVE_TAG + "\n");
     }
 
+    void confirmUpgrade() {
+        int i = upgradeSlot;
+        upgradeSlot = -1;
+        if (i < 0) return;
+        String original = prefs().getString("civ." + i, null);
+        Civ converted = Civ.upgrade(original);
+        SlotInfo slot = slotById(i);
+        if (converted == null || slot == null || converted.homeSys >= slot.n) {
+            toast("Conversion failed. Your original save is unchanged.");
+            return;
+        }
+        android.content.SharedPreferences.Editor edit = prefs().edit();
+        edit.putString("civ.backup." + i, original);
+        if (!edit.putString("civ." + i, converted.save()).commit()) {
+            toast("Could not save conversion");
+            return;
+        }
+        slot.old = false;
+        loadSlot(i);
+    }
+
     void loadSlot(int i) {
         SlotInfo slotInfoSlotById = slotById(i);
         if (slotInfoSlotById != null && slotInfoSlotById.old) {
-            toast(OLD_SAVE);
+            if (!Civ.canUpgrade(prefs().getString("civ." + i, null))) {
+                toast("This save format is not supported for conversion");
+                return;
+            }
+            upgradeSlot = i;
             return;
         }
         if (slotInfoSlotById != null) {
@@ -9083,6 +9110,7 @@ public class SimView extends View {
     }
 
     public boolean onBack() {
+        if (upgradeSlot >= 0) { upgradeSlot = -1; return true; }
         if (this.screen == 0) {
             if (this.helpOpen) {
                 this.helpOpen = false;
@@ -9813,6 +9841,7 @@ public class SimView extends View {
     }
 
     void onScreenUi(int i) {
+        if (upgradeSlot >= 0) { if (i == U_UPGRADE_YES) confirmUpgrade(); else if (i == U_UPGRADE_NO) upgradeSlot = -1; return; }
         switch (i) {
             case U_T_NEW /* 500 */:
                 this.screen = 1;
@@ -10242,6 +10271,17 @@ public class SimView extends View {
         float height = getHeight();
         canvas.drawColor(-16645366);
         drawBackground(canvas);
+        if (upgradeSlot >= 0) {
+            uiN = 0;
+            float w = Math.min(width - 24 * dp, 540 * dp), x = (width - w) / 2, y = height / 2 - 90 * dp;
+            btn(0, ST_PANEL, 0, null, false, x, y, x + w, y + 180 * dp);
+            btn(0, 14, 0, "Are you sure you want to load this save?", false, x + 8 * dp, y + 8 * dp, x + w - 8 * dp, y + 52 * dp);
+            btn(0, 14, 0, "Conversion will take a moment.", false, x + 8 * dp, y + 52 * dp, x + w - 8 * dp, y + 96 * dp);
+            btn(U_UPGRADE_YES, 11, 0, "Convert and load", true, x + 8 * dp, y + 106 * dp, x + w / 2 - 4 * dp, y + 162 * dp);
+            btn(U_UPGRADE_NO, 11, 0, "Cancel", false, x + w / 2 + 4 * dp, y + 106 * dp, x + w - 8 * dp, y + 162 * dp);
+            for (int k = 0; k < uiN; k++) drawBtn(canvas, ui.get(k));
+            return;
+        }
         switch (this.screen) {
             case 1:
                 buildTitleUi();
