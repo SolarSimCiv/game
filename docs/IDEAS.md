@@ -164,6 +164,15 @@ The current tree has 410 techs. About 363 are passive "+X%" buffs; about 47 unlo
 - **Season finale:** a big cosmic event in the last week, then a winner screen (largest population, best trader, most cooperative guild…). Several ways to win, not just military.
 - **Species flavour:** each species gets 2–3 unique Discoveries and a unique look for cities and craft.
 - **Notifications** (Living Galaxy): build done, ship arrived, treaty offered, event incoming. Players choose which.
+- **Hazard gradient: a dangerous core, a quiet rim.** Hazard stars get denser toward the galactic centre (about 3× there, down to about 0.3× at the rim, a smooth falloff, not a ring), like a real galaxy's crowded old bulge, and the "galactic habitable zone" in between. Today they're spread evenly and kept clear of the core (`Galaxy.java`, around the "clear of the core" check).
+  - Same total: the galaxy setup's hazard share (0–50%) stays; only where they go changes.
+  - A reason to go in: the richest hazard yields, exotics, rare metals, strange-matter worlds and late-game materials sit near the core, so it becomes the late-game prize, not a place to avoid.
+  - Fair starts: the player and rivals start at similar distances from the centre.
+  - Lanes still cross the middle: check that hyperlane routes and wormholes still connect across the core.
+  - Magnetars' dead zones still never cover ordinary stars, which is harder in a crowded core.
+  - Reaching them stays as it is: hazard stars are off the hyperlanes and reached by hardened satellites flown straight from a crewed star base in range. A crowded core then asks for forward star bases near it, and magnetar dead zones become walls to route around.
+  - Optional: more flares and supernovas near the core over time (the star-event system), so it feels alive.
+  - Bump `Galaxy.GEN` (15 → 16) so saved galaxies keep their layout and only new ones use the gradient.
 - **Accessibility and onboarding:** the active tutorial gets a short version for each mode. Living Galaxy needs its own introduction (pace, offline progress, shields).
 
 ## PC and mobile
