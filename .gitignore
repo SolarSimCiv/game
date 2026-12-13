@@ -16,6 +16,19 @@ out/
 *.dex
 captures/
 
+# Android NDK / CMake / Ninja generated files
+**/.cxx/
+**/.externalNativeBuild/
+**/CMakeFiles/
+**/CMakeCache.txt
+**/cmake_install.cmake
+**/compile_commands.json
+
+# Local profiler and diagnostic output
+*.hprof
+*.trace
+*.profraw
+
 # OS / Editor
 .DS_Store
 Thumbs.db
