@@ -28,7 +28,7 @@ android {
         minSdk = 21
         targetSdk = 34
         versionCode = generateVersionCode()
-        versionName = "8.7.1"
+        versionName = "8.8.0"
     }
 
     buildTypes {
