@@ -83,7 +83,12 @@ public class PhaseURunner {
     c.mode=CivView.M_LAUNCH; c.trackOn=true; p.frames(4); sx=v.wx(site.x); sy=v.wy(site.y); sr=v.screenRadius(site);
     p.ev(0, sx+sr+8*v.dp, sy);
     check(p, c.aimDown && c.padFromPress && Math.abs(c.padA)<0.2, "a press at the world's side starts a launch from a pad there");
-    p.ev(1, sx+sr+8*v.dp, sy); c.aimDown=false; p.frames(1);
+    // drag back (down and left) to aim: the path leaves from the pad, along the surface
+    float ax=sx+sr+8*v.dp, ay=sy;
+    p.ev(2, ax-30*v.dp, ay+50*v.dp); p.frames(2); p.ev(2, ax-60*v.dp, ay+100*v.dp); p.frames(12);
+    p.shot("u_launch_side");
+    p.ev(3, ax-60*v.dp, ay+100*v.dp); c.aimDown=false; p.frames(1);
+    check(p, civ.crafts.size()==nk, "a cancelled aim launches nothing");
     // the launch leaves along the surface, not straight out
     double[] st=c.launchStateAt(site, new double[]{1,0}, 0.8, 0);
     double va=Math.toDegrees(Math.atan2(st[3]-site.vy, st[2]-site.vx));
