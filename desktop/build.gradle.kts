@@ -98,6 +98,7 @@ sourceSets {
                 )
             )
             exclude("**/MainActivity.java")
+            exclude("**/CrashReport.java")
         }
         resources {
             srcDir("src/main/resources")
