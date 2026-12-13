@@ -10880,7 +10880,7 @@ final class CivView {
         if (sideW > 0) {
             ry = 6 * dp;
             rh = 40 * dp;
-            topBarLine(c, ww, ry, rh);
+            topBarLine(c, w, ry, rh);
             v.topBarH = ry + rh;
         } else {
             // top bar buttons
@@ -10981,7 +10981,7 @@ final class CivView {
         if (overlay != O_NONE) drawOverlay(c, w, h);
         if (civ.tutStep >= 1 || civ.famineLesson == 1) tutorialCoach(c);
         float tb = v.topBarH;
-        v.topBarH = overlay != O_NONE ? h - 150 * dp : ry + rh + (alert != null ? 16 : 2) * dp + (tutH > 0 ? tutH + 6 * dp : 0);
+        v.topBarH = overlay != O_NONE ? h - 150 * dp : Math.max(ry + rh + (alert != null ? 16 : 2) * dp, tutTop) + (tutH > 0 ? tutH + 6 * dp : 0);
         v.toastW = overlay == O_NONE ? ww : 0;
         v.drawToasts(c);
         v.toastW = 0;
