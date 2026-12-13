@@ -2,9 +2,9 @@ name: Build XR (Windows PCVR)
 
 on:
   push:
-    branches: [merging-ovr-desktop]
+    branches: [ovr-desktop]
   pull_request:
-    branches: [merging-ovr-desktop]
+    branches: [ovr-desktop]
   workflow_dispatch:
 
 env:
