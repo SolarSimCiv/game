@@ -3343,7 +3343,7 @@ public class SimView extends View {
             } else if (body3.stype == 2) {
                 fMax = Math.max(80.0f * fScreenRadius, 170.0f * this.dp);
             } else {
-                fMax = body3.stype == 1 ? Math.max(14.0f * fScreenRadius, 26.0f * this.dp) : 8.0f * fScreenRadius;
+                fMax = body3.stype == 1 ? Math.max(14.0f * fScreenRadius, 36.0f * this.dp) : 8.0f * fScreenRadius; // its planetary nebula
             }
             if (body3.blackHole && body3.feed > 0.02f) {
                 fMax = Math.max(fMax, 20.0f * fScreenRadius);

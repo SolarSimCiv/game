@@ -144,6 +144,72 @@ public class StarGalleryTest {
         }
     }
 
+    /** white dwarfs with two ring nebulae and one hourglass, zoomed out (6dp) to close in; and moving, as an animated GIF */
+    @Test
+    public void whiteDwarfs() throws Exception {
+        BodyRenderer r = new BodyRenderer(DP);
+        Body[] wd = new Body[3];
+        int rings = 0;
+        for (long sd = 7; wd[2] == null || rings < 2; sd++) { // the drawing picks the shape from the seed the same way
+            java.util.Random q = new java.util.Random(sd ^ 0x5D3A7L);
+            q.nextFloat();
+            q.nextFloat();
+            boolean hg = q.nextInt(3) == 0;
+            Body s = star(6);
+            s.seed = sd;
+            if (hg && wd[2] == null) wd[2] = s;
+            else if (!hg && rings < 2) wd[rings++] = s;
+        }
+        String[] label = {"Ring nebula", "Ring nebula", "Hourglass nebula"};
+        float[] sizes = {6, 14, 30};
+        int cw = 440, w = cw * 3, h = 0;
+        for (float s : sizes) h += (int) Math.max(14f * s * DP, 360);
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(b);
+        c.drawColor(0xFF07080F);
+        Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        text.setColor(0xCCFFFFFF);
+        text.setTextSize(12 * DP);
+        int y0 = 0;
+        for (float s : sizes) {
+            int rowH = (int) Math.max(14f * s * DP, 360);
+            for (int i = 0; i < 3; i++) {
+                c.save();
+                c.clipRect(i * cw, y0, (i + 1) * cw, y0 + rowH);
+                r.drawStar(c, wd[i], i * cw + cw / 2f, y0 + rowH / 2f, s * DP, 200);
+                c.restore();
+                c.drawText(label[i] + " · " + (int) s + "dp", i * cw + 10, y0 + 14 * DP, text);
+            }
+            y0 += rowH;
+        }
+        new java.io.File("build/test-output/shots").mkdirs();
+        try (FileOutputStream f = new FileOutputStream("build/test-output/shots/wd_sizes.png")) {
+            b.compress(Bitmap.CompressFormat.PNG, 100, f);
+        }
+        int fw = 300, fh = 420;
+        java.util.List<Bitmap> frames = new java.util.ArrayList<>();
+        for (int f = 0; f < 60; f++) {
+            Bitmap fb = Bitmap.createBitmap(fw * 3, fh, Bitmap.Config.ARGB_8888);
+            Canvas fc = new Canvas(fb);
+            fc.drawColor(0xFF07080F);
+            for (int i = 0; i < 3; i++) {
+                fc.save();
+                fc.clipRect(i * fw, 0, (i + 1) * fw, fh);
+                r.drawStar(fc, wd[i], i * fw + fw / 2f, fh / 2f, 9 * DP, 200 + 3 * f);
+                fc.restore();
+                fc.drawText(label[i], i * fw + 10, 14 * DP, text);
+            }
+            frames.add(fb);
+        }
+        writeGif(frames, 4, "build/test-output/shots/wd_anim.gif");
+        Bitmap strip = Bitmap.createBitmap(fw * 3, fh * 2, Bitmap.Config.ARGB_8888);
+        Canvas sc = new Canvas(strip);
+        for (int i = 0; i < 2; i++) sc.drawBitmap(frames.get(25 * i), 0, fh * i, null);
+        try (FileOutputStream f = new FileOutputStream("build/test-output/shots/wd_strip.png")) {
+            strip.compress(Bitmap.CompressFormat.PNG, 100, f);
+        }
+    }
+
     /** a pulsar, a magnetar and the hybrid side by side, zoomed out (6dp) to close in; and moving, as an animated GIF */
     @Test
     public void neutronStars() throws Exception {

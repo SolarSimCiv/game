@@ -1201,21 +1201,100 @@ final class BodyRenderer {
         }
     }
 
-    private void drawWhiteDwarf(Canvas canvas, Body body, float f, float f2, float f3, int i) {
-        float fMax = Math.max(f3, 2.5f * this.dp);
-        float fMax2 = Math.max(14.0f * fMax, 26.0f * this.dp) * (1.0f + (0.05f * ((float) Math.sin(((double) i) * 0.06d))));
-        this.paint.setStyle(Paint.Style.FILL);
-        this.paint.setColor(0xFF000000);
-        this.paint.setShader(new RadialGradient(f, f2, fMax2, new int[]{-520093697, 1624828159, 413188351, 0}, new float[]{0.0f, 0.1f, 0.35f, 1.0f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(f, f2, fMax2, this.paint);
-        this.paint.setShader(null);
-        float f4 = fMax2 * 0.9f;
-        needles(canvas, f, f2, f4, Math.max(1.0f, 0.2f * fMax), 0x70, 0xD8E8FF);
-        this.paint.setStyle(Paint.Style.FILL);
-        this.paint.setColor(0xFF000000);
-        this.paint.setShader(new RadialGradient(f - fMax * 0.2f, f2 - fMax * 0.2f, fMax * 1.2f, new int[]{-1, 0xFFE4EEFF, 0xFFA8C0E8}, new float[]{0.0f, 0.55f, 1.0f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(f, f2, fMax, this.paint);
-        this.paint.setShader(null);
+    /** a white dwarf: the bare core of a dead star, Earth-sized, blazing blue-white and slowly cooling. Around it hangs the
+     *  planetary nebula it shed: a ring of glowing gas (for some an hourglass), teal inside and red at the edge, with a fringe
+     *  of cometary knots pointing away from the star. Its brightness flickers gently as it pulsates, and its crystallising
+     *  core glints through the surface. R is the radius on screen */
+    private void drawWhiteDwarf(Canvas c, Body body, float x, float y, float R, int frame) {
+        Paint p = this.paint;
+        float r = Math.max(R, 2.5f * this.dp), t = frame;
+        java.util.Random rnd = new java.util.Random(body.seed ^ 0x5D3A7L);
+        float tilt = rnd.nextFloat() * 180f, squash = 0.5f + 0.45f * rnd.nextFloat();
+        boolean hourglass = rnd.nextInt(3) == 0;
+        float nR = Math.max(34f * this.dp, Math.min(13f * r, 150f * this.dp + 5f * r)) * (1f + 0.02f * (float) Math.sin(t * 0.017f));
+        float flick = 1f + 0.08f * (float) (Math.sin(t * 0.13f) * Math.sin(t * 0.031f + 1)); // it pulsates
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF000000);
+        // 1) the planetary nebula
+        c.save();
+        c.rotate(tilt + t * 0.003f, x, y);
+        if (hourglass) {
+            for (int s = -1; s <= 1; s += 2) { // two lobes blown out along the axis
+                float lx = x + s * nR * 0.5f, lr = nR * 0.62f;
+                c.save();
+                c.scale(1f, 0.6f, lx, y);
+                p.setShader(new RadialGradient(lx, y, lr, new int[]{(0x12 << 24) | 0x8FF0E8, (0x26 << 24) | 0x5ED6D0, (0x3A << 24) | 0xFF7060, (0x14 << 24) | 0xC03850, 0}, new float[]{0f, 0.55f, 0.8f, 0.92f, 1f}, Shader.TileMode.CLAMP));
+                c.drawCircle(lx, y, lr, p);
+                c.restore();
+            }
+            c.save(); // the pinched waist: a bright torus seen nearly edge-on
+            c.scale(0.28f, 1f, x, y);
+            float wr = nR * 0.42f;
+            p.setShader(new RadialGradient(x, y, wr, new int[]{0, (0x20 << 24) | 0x7FE8E0, (0x70 << 24) | 0xA8F4EC, (0x40 << 24) | 0xFF8A70, 0}, new float[]{0f, 0.55f, 0.75f, 0.88f, 1f}, Shader.TileMode.CLAMP));
+            c.drawCircle(x, y, wr, p);
+            c.restore();
+        } else {
+            c.scale(1f, squash, x, y);
+            p.setShader(new RadialGradient(x, y, nR, new int[]{(0x16 << 24) | 0xA8F4FF, (0x2A << 24) | 0x5ED8D0, (0x5A << 24) | 0x7FE4CC, (0x4C << 24) | 0xFF7A5C, (0x22 << 24) | 0xD04050, 0}, new float[]{0f, 0.4f, 0.56f, 0.72f, 0.86f, 1f}, Shader.TileMode.CLAMP));
+            c.drawCircle(x, y, nR, p);
+            p.setShader(null);
+            // cometary knots on the inner edge of the ring, tails pointing away from the star
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            int n = 64;
+            float kw = Math.min(nR * 0.01f, 1.6f * this.dp);
+            for (int k = 0; k < n; k++) {
+                double a = (k + rnd.nextFloat() * 0.8f) * 2 * Math.PI / n;
+                float rr = nR * (0.5f + 0.1f * rnd.nextFloat()), len = nR * (0.04f + 0.07f * rnd.nextFloat());
+                float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+                float tw = 0.6f + 0.4f * (float) Math.sin(t * 0.04f + k * 1.7f);
+                p.setStrokeWidth(Math.max(1f, kw));
+                p.setColor(((int) (0x38 * tw) << 24) | 0xFF8A68);
+                c.drawLine(x + ca * rr, y + sa * rr, x + ca * (rr + len), y + sa * (rr + len), p);
+                p.setStrokeWidth(Math.max(1.2f, kw * 1.6f));
+                p.setColor(((int) (0x90 * tw) << 24) | 0xFFD8C0);
+                c.drawPoint(x + ca * rr, y + sa * rr, p);
+            }
+            p.setStrokeCap(Paint.Cap.BUTT);
+            p.setStyle(Paint.Style.FILL);
+        }
+        c.restore();
+        p.setColor(0xFF000000);
+        // 2) the star's own glow, and its diffraction spikes
+        float gR = Math.max(9f * r, 22f * this.dp) * flick;
+        p.setShader(new RadialGradient(x, y, gR, new int[]{(Math.min(255, (int) (0xE0 * flick)) << 24) | 0xF4F8FF, (0x60 << 24) | 0xB8D4FF, (0x18 << 24) | 0x8CB4FF, 0}, new float[]{0f, 0.1f, 0.35f, 1f}, Shader.TileMode.CLAMP));
+        c.drawCircle(x, y, gR, p);
+        p.setShader(null);
+        needles(c, x, y, Math.min(gR * 1.1f, 16f * r), Math.max(1f, Math.min(0.15f * r, 2.5f * this.dp)), (int) (0x58 * flick), 0xD8E8FF);
+        // 3) the disc: white-hot, a touch of blue at the limb, a crisp rim
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF000000);
+        p.setShader(new RadialGradient(x - r * 0.25f, y - r * 0.25f, r * 1.3f, new int[]{0xFFFFFFFF, 0xFFF0F6FF, 0xFFC4D6F4, 0xFF8EA8DC}, new float[]{0f, 0.4f, 0.8f, 1f}, Shader.TileMode.CLAMP));
+        c.drawCircle(x, y, r, p);
+        p.setShader(null);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1f, 0.08f * r));
+        p.setColor(0xB0E8F2FF);
+        c.drawCircle(x, y, r, p);
+        // 4) glints from the crystallising core: tiny four-point sparkles that come and go
+        if (r >= 8f * this.dp) {
+            p.setStrokeWidth(Math.max(1f, 0.03f * r));
+            for (int k = 0; k < 4; k++) {
+                double a = rnd.nextFloat() * 2 * Math.PI;
+                float d = r * 0.7f * (float) Math.sqrt(rnd.nextFloat());
+                float gx = x + (float) Math.cos(a) * d, gy = y + (float) Math.sin(a) * d;
+                float v = (float) Math.pow(Math.max(0, Math.sin(t * 0.07f + k * 2.3f)), 10);
+                if (v < 0.05f) continue;
+                float l = r * 0.2f * v;
+                p.setColor(((int) (0xF0 * v) << 24) | 0xFFFFFF);
+                c.drawLine(gx - l, gy, gx + l, gy, p);
+                c.drawLine(gx, gy - l, gx, gy + l, p);
+                p.setColor(((int) (0x90 * v) << 24) | 0xC8E0FF);
+                c.drawLine(gx - l * 0.5f, gy - l * 0.5f, gx + l * 0.5f, gy + l * 0.5f, p);
+                c.drawLine(gx - l * 0.5f, gy + l * 0.5f, gx + l * 0.5f, gy - l * 0.5f, p);
+            }
+        }
+        p.setStyle(Paint.Style.FILL);
     }
 
     /** a neutron star. A pulsar (cyan) spins fast: two lighthouse beams sweep round, the star flashes each time one points
