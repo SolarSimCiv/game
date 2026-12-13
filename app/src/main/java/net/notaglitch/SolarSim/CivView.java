@@ -7640,6 +7640,19 @@ final class CivView {
                 pred[i * 2] = (float) (pred[i * 2] - predOrigin[i * 2] + hb.x);
                 pred[i * 2 + 1] = (float) (pred[i * 2 + 1] - predOrigin[i * 2 + 1] + hb.y);
             }
+        } else if (oi >= 0 && !list.get(oi).star) {
+            // leaving the departure world: drawn against the star, the first stretch would cross where the world is now
+            // (it has moved on by the time the craft gets there), so near it the path is drawn as the world sees it, easing
+            // into the star's frame as the craft leaves the world's pull: the far end stays true, on the targets' marks
+            Body hb = list.get(oi);
+            double H = hillOf(hb), w = 1;
+            for (int i = 0; i < pts && w > 0; i++) {
+                double dx = pred[i * 2] - predOrigin[i * 2], dy = pred[i * 2 + 1] - predOrigin[i * 2 + 1];
+                double f = Math.min(1, Math.hypot(dx, dy) / H);
+                w = Math.min(w, 1 - f * f * (3 - 2 * f)); // eases off and never comes back
+                pred[i * 2] = (float) (pred[i * 2] + w * (hb.x - predOrigin[i * 2]));
+                pred[i * 2 + 1] = (float) (pred[i * 2 + 1] + w * (hb.y - predOrigin[i * 2 + 1]));
+            }
         }
         predN = pts;
     }

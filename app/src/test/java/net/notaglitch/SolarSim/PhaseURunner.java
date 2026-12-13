@@ -87,6 +87,8 @@ public class PhaseURunner {
     float ax=sx+sr+8*v.dp, ay=sy;
     p.ev(2, ax-30*v.dp, ay+50*v.dp); p.frames(2); p.ev(2, ax-60*v.dp, ay+100*v.dp); p.frames(12);
     p.shot("u_launch_side");
+    int inside=0; for (int i=0;i<c.predN;i++) if (Math.hypot(c.pred[i*2]-site.x, c.pred[i*2+1]-site.y)<site.r) inside++;
+    check(p, c.predN>1 && (c.predKind==2 || inside==0), "a path that misses the world is not drawn across it: "+c.predLabel+" · "+inside+" of "+c.predN+" dots inside");
     p.ev(3, ax-60*v.dp, ay+100*v.dp); c.aimDown=false; p.frames(1);
     check(p, civ.crafts.size()==nk, "a cancelled aim launches nothing");
     // the launch leaves along the surface, not straight out
