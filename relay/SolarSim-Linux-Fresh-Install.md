@@ -11,7 +11,7 @@ Install prerequisites on Ubuntu/Debian:
 ```bash
 sudo apt update
 sudo apt install -y openjdk-21-jre-headless curl unzip
-curl -fL https://github.com/SolarSimCiv/game/releases/latest/download/install-linux.sh -o install-linux.sh
+curl -fL https://solarsim.fun/cdn/latest/install-linux.sh -o install-linux.sh
 bash install-linux.sh relay
 ```
 
@@ -20,8 +20,8 @@ Use `dedicated` instead of `relay` to host a persistent galaxy. Review the downl
 ## Manual download
 
 ```bash
-curl -fL https://github.com/SolarSimCiv/game/releases/latest/download/SolarSimServer.jar -o SolarSimServer.jar
-curl -fL https://github.com/SolarSimCiv/game/releases/latest/download/solarsim-install.sh -o solarsim-install.sh
+curl -fL https://solarsim.fun/cdn/latest/SolarSimServer.jar -o SolarSimServer.jar
+curl -fL https://solarsim.fun/cdn/latest/solarsim-install.sh -o solarsim-install.sh
 ```
 
 
