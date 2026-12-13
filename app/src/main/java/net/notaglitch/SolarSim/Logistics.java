@@ -164,11 +164,68 @@ final class Logistics {
         int drive = Drive.AUTO, used = Drive.CHEM;
         /** D2: its hull */
         int hull = Hull.IRON;
+        /** D3: its weapon, and days left in a refit (docked, out of service) */
+        int weapon = Weapon.NONE;
+        double refit;
     }
 
-    /** D2: what a run's fuel is worked out on: the kind's mass times its hull's */
+    /** D2: what a run's fuel is worked out on: the kind's mass times its hull's, plus its weapon (D3) */
     static double mass(Vessel s) {
-        return V_MASS[s.kind] * Hull.MASS[Hull.of(s)];
+        return V_MASS[s.kind] * Hull.MASS[Hull.of(s)] + Weapon.MASS[Weapon.of(s)];
+    }
+
+    /** D2/D3: its hold: the hull's cargo, less what its weapon takes */
+    static double cargoMul(Vessel s) {
+        return Hull.CARGO[Hull.of(s)] * Weapon.CARGO[Weapon.of(s)];
+    }
+
+    /** D3: days a refit keeps a ship in dock */
+    static final double REFIT_DAYS = 4;
+    /** D3: a new hull costs this share of the kind's credits on top of its materials */
+    static final double REFIT_HULL_CR = 0.25;
+
+    /** D3: what refitting a ship to this hull and weapon costs: {cost (credits...), key materials}: each new part
+     *  less half of the part it replaces */
+    static double[][] refitCost(Civ civ, Vessel s, int hull, int weapon) {
+        double[] cost = new double[5], mats = new double[Materials.NKEY];
+        if (hull != Hull.of(s)) {
+            double[] nm = Hull.mats(civ, s.kind, hull), om = Hull.mats(civ, s.kind, Hull.of(s));
+            for (int i = 0; i < mats.length; i++) mats[i] += Math.max(0, nm[i] - 0.5 * om[i]);
+            cost[0] += Math.round(V_COST[s.kind][0] * REFIT_HULL_CR);
+        }
+        if (weapon != Weapon.of(s)) {
+            double[] nc = Weapon.COST[weapon], oc = Weapon.COST[Weapon.of(s)], nm = Weapon.MATS[weapon], om = Weapon.MATS[Weapon.of(s)];
+            for (int i = 0; i < cost.length; i++) cost[i] += Math.max(0, nc[i] - 0.5 * oc[i]);
+            for (int i = 0; i < mats.length; i++) mats[i] += Math.max(0, nm[i] - 0.5 * om[i]);
+        }
+        return new double[][]{cost, mats};
+    }
+
+    /** D3: why this ship can't be refitted to these parts now, or null */
+    static String refitBlock(Civ civ, Vessel s, int hull, int weapon) {
+        if (s.state != DOCKED) return s.name + " is out on a run: a refit needs it docked";
+        if (s.refit > 0) return s.name + " is already being refitted";
+        if (hull == Hull.of(s) && weapon == Weapon.of(s)) return s.name + " already has these parts";
+        if (!Hull.has(civ, hull)) return Hull.NAME[hull] + " needs " + Hull.need(hull);
+        if (!Weapon.has(civ, weapon)) return "Weapons need Warships";
+        return null;
+    }
+
+    /** D3: swaps a docked ship's hull and weapon; it keeps its name, route, cargo and runs, and is out of service
+     *  for a few days. Returns why not, or null */
+    static String refit(Civ civ, Vessel s, int hull, int weapon) {
+        String err = refitBlock(civ, s, hull, weapon);
+        if (err != null) return err;
+        double[][] c = refitCost(civ, s, hull, weapon);
+        if (!civ.afford(c[0])) return civ.missing(c[0], 0);
+        if (!civ.affordMats(s.sys, c[1])) return civ.needMats(s.sys, c[1]);
+        civ.pay(c[0], 0);
+        civ.payMats(s.sys, c[1]);
+        s.hull = hull;
+        s.weapon = weapon;
+        s.refit = REFIT_DAYS;
+        s.wait = null;
+        return null;
     }
 
     static String newName(Civ civ, int kind) {
@@ -188,16 +245,20 @@ final class Logistics {
     static String buildShip(Civ civ, Dock d, int kind) {
         String err = shipBlock(civ, kind);
         if (err != null) return err;
-        double[] cost = V_COST[kind];
-        if (!civ.afford(cost)) return civ.missing(cost, 0);
         int hull = Hull.has(civ, civ.shipHull) ? civ.shipHull : Hull.IRON; // D2
+        int weapon = Weapon.has(civ, civ.shipWeapon) ? civ.shipWeapon : Weapon.NONE; // D3
+        double[] cost = V_COST[kind].clone();
+        for (int i = 0; i < cost.length; i++) cost[i] += Weapon.COST[weapon][i];
+        if (!civ.afford(cost)) return civ.missing(cost, 0);
         double[] mats = Hull.mats(civ, kind, hull);
+        for (int i = 0; i < mats.length; i++) mats[i] += Weapon.MATS[weapon][i];
         if (!civ.affordMats(d.sys, mats)) return civ.needMats(d.sys, mats);
         civ.pay(cost, 0);
         civ.payMats(d.sys, mats);
         Vessel s = new Vessel();
         s.kind = kind;
         s.hull = hull;
+        s.weapon = weapon;
         s.name = newName(civ, kind);
         s.sys = d.sys;
         s.dock = d.body;
@@ -310,6 +371,11 @@ final class Logistics {
                 s.wait = "Its dockyard is gone";
                 if (s.state == DOCKED) continue;
             }
+            if (s.state == DOCKED && s.refit > 0) { // D3: out of service
+                s.refit = Math.max(0, s.refit - dt);
+                s.wait = s.refit > 0 ? "Refitting · " + Supply.days(s.refit) + " left" : null;
+                continue;
+            }
             if (s.state == DOCKED) {
                 if (s.to < 0) {
                     s.wait = null;
@@ -378,7 +444,7 @@ final class Logistics {
                     delivered(civ, g, s);
                     if (s.kind == V_MINER) { // at the belt: work it, then fly home
                         double rich = g != null && s.to < g.systems.size() ? Galaxy.beltRich(g.systems.get(s.to)) : 0;
-                        s.cargo = rich * MINE_DAYS * Hull.CARGO[Hull.of(s)];
+                        s.cargo = rich * MINE_DAYS * cargoMul(s);
                         s.state = MINING;
                         s.eta = MINE_DAYS;
                         continue;
@@ -386,7 +452,7 @@ final class Logistics {
                     if (s.kind == V_TANKER) {
                         if (linked == null) linked = civ.linkedSystems();
                         int n = harvestersOffNet(civ, s.to, linked);
-                        s.cargo = Math.min(TANKER_HOLD * Hull.CARGO[Hull.of(s)], n * HARVEST_DAY * s.total * 2);
+                        s.cargo = Math.min(TANKER_HOLD * cargoMul(s), n * HARVEST_DAY * s.total * 2);
                     }
                     s.state = BACK;
                     s.eta = s.total + (s.dented ? STRIKE_DELAY : 0); // a ship struck on the way out limps home
@@ -400,7 +466,7 @@ final class Logistics {
                 }
                 if (s.eta <= 0) {
                     if (s.kind == V_FREIGHTER) {
-                        double cr = FREIGHT_CR_DAY * s.total * 2 * (s.to == s.sys ? 0.5 : 1) * (s.dented ? 0.5 : 1) * Hull.CARGO[Hull.of(s)];
+                        double cr = FREIGHT_CR_DAY * s.total * 2 * (s.to == s.sys ? 0.5 : 1) * (s.dented ? 0.5 : 1) * cargoMul(s);
                         civ.res[Civ.CR] += cr;
                         civ.shipIncome += cr;
                     } else if (s.kind == V_MINER) {
@@ -458,6 +524,24 @@ final class Logistics {
         return n;
     }
 
+    /** D3: what the weapons flying with this ship do to its {belt, raid} chances (missiles only with a salvo to hand) */
+    static double[] groupGuns(Civ civ, Vessel s) {
+        double belt = 1, raid = 1;
+        if (s.convoy == 0) {
+            int w = Weapon.of(s);
+            if (Weapon.armed(civ, w)) { belt = Weapon.BELT[w]; raid = Weapon.RAID[w]; }
+            return new double[]{belt, raid};
+        }
+        for (Vessel m : civ.vessels) {
+            if (m.convoy != s.convoy || m.state == DOCKED) continue;
+            int w = Weapon.of(m);
+            if (!Weapon.armed(civ, w)) continue;
+            belt *= Weapon.BELT[w];
+            raid *= Weapon.RAID[w];
+        }
+        return new double[]{belt, raid};
+    }
+
     static int groupEscorts(Civ civ, Vessel s) {
         if (s.convoy == 0) return s.kind == V_ESCORT ? 1 : 0;
         int n = 0;
@@ -489,14 +573,19 @@ final class Logistics {
         double share = groupSize(civ, s) >= CONVOY_MIN ? CONVOY_SHARE : 1;
         int esc = groupEscorts(civ, s);
         double belt = 1 - Math.pow(1 - BELT_RISK, ex[0]), raid = 1 - Math.pow(1 - RAID_RISK, ex[1]);
-        belt *= Math.max(RISK_FLOOR, share * Math.pow(ESCORT_BELT, esc)) / Hull.TOUGH[Hull.of(s)]; // D2: tougher hulls
-        raid *= Math.max(RISK_FLOOR, share * Math.pow(ESCORT_RAID, esc)) / Hull.TOUGH[Hull.of(s)];
+        double[] gun = groupGuns(civ, s); // D3: weapons in the group
+        belt *= Math.max(RISK_FLOOR, share * Math.pow(ESCORT_BELT, esc) * gun[0]) / Hull.TOUGH[Hull.of(s)]; // D2: tougher hulls
+        raid *= Math.max(RISK_FLOOR, share * Math.pow(ESCORT_RAID, esc) * gun[1]) / Hull.TOUGH[Hull.of(s)];
         return new double[]{belt, raid};
     }
 
     /** the dice at the end of a leg: true if the ship was lost to raiders (a belt strike only delays it and empties its hold) */
     static boolean strike(Civ civ, Galaxy g, Vessel s) {
         double[] r = legRisk(civ, g, s);
+        if (Weapon.of(s) == Weapon.MISSILE && r[1] > 0 && Weapon.armed(civ, Weapon.MISSILE)) { // D3: a salvo through enemy space
+            civ.res[Civ.METAL] -= Weapon.AMMO_METAL;
+            civ.res[Civ.FUEL] -= Weapon.AMMO_FUEL;
+        }
         String where = g != null && s.to >= 0 && s.to < g.systems.size() ? g.systems.get(s.to).name : "its route";
         if (r[1] > 0 && rnd.nextDouble() < r[1]) {
             Civ.Rival foe = War.atWar(civ);
@@ -518,7 +607,9 @@ final class Logistics {
     static double safeRun(Civ civ, Galaxy g, Vessel s, int groupSize, int escorts) {
         int[] ex = exposure(civ, g, s.sys, s.to);
         double share = groupSize >= CONVOY_MIN ? CONVOY_SHARE : 1;
-        double raid = (1 - Math.pow(1 - RAID_RISK, ex[1])) * Math.max(RISK_FLOOR, share * Math.pow(ESCORT_RAID, escorts)) / Hull.TOUGH[Hull.of(s)];
+        int w = Weapon.of(s);
+        double gun = Weapon.armed(civ, w) ? Weapon.RAID[w] : 1; // D3: its own weapon
+        double raid = (1 - Math.pow(1 - RAID_RISK, ex[1])) * Math.max(RISK_FLOOR, share * Math.pow(ESCORT_RAID, escorts) * gun) / Hull.TOUGH[Hull.of(s)];
         return (1 - raid) * (1 - raid);
     }
 
@@ -674,9 +765,10 @@ final class Logistics {
             sb.append("vessel\t").append(Civ.esc(s.name)).append('\t').append(s.kind).append('\t').append(s.sys).append('\t').append(Civ.esc(s.dock)).append('\t').append(s.to)
                     .append('\t').append(s.state).append('\t').append(s.eta).append('\t').append(s.total).append('\t').append(s.cargo).append('\t').append(s.trips)
                     .append('\t').append(s.hold ? 1 : 0).append('\t').append(s.convoy).append('\t').append(s.dented ? 1 : 0)
-                    .append('\t').append(s.drive).append('\t').append(s.used).append('\t').append(s.hull).append('\n');
+                    .append('\t').append(s.drive).append('\t').append(s.used).append('\t').append(s.hull).append('\t').append(s.weapon).append('\t').append(s.refit).append('\n');
         sb.append("vseq\t").append(civ.vesselSeq).append('\n');
         if (civ.shipHull != Hull.IRON) sb.append("vhull\t").append(civ.shipHull).append('\n');
+        if (civ.shipWeapon != Weapon.NONE) sb.append("vweap\t").append(civ.shipWeapon).append('\n');
         for (double[] e : civ.supply) sb.append("supply\t").append(e[0]).append('\t').append((int) e[1]).append('\t').append((int) e[2]).append('\n');
     }
 
@@ -714,6 +806,10 @@ final class Logistics {
                     s.used = Integer.parseInt(f[15]);
                 }
                 if (f.length > 16) s.hull = Integer.parseInt(f[16]);
+                if (f.length > 18) {
+                    s.weapon = Integer.parseInt(f[17]);
+                    s.refit = Double.parseDouble(f[18]);
+                }
                 c.vessels.add(s);
                 return true;
             }
@@ -725,6 +821,9 @@ final class Logistics {
                 return true;
             case "vhull":
                 c.shipHull = Integer.parseInt(f[1]);
+                return true;
+            case "vweap":
+                c.shipWeapon = Integer.parseInt(f[1]);
                 return true;
             default:
                 return false;

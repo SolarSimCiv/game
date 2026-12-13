@@ -56,7 +56,7 @@ final class Civ {
     }
 
     // ---- save format: bump whenever saves change shape (old saves are refused, not converted) ----
-    static final String SAVE_TAG = "civ22";
+    static final String SAVE_TAG = "civ23";
 
     // ---- species: decides which zones of a world your people can live in ----
     static final int SP_AQUATIC = 0, SP_TERRESTRIAL = 1, SP_ROBOTIC = 2, NSPECIES = 3;
@@ -1385,6 +1385,8 @@ final class Civ {
     int vesselSeq;
     /** D2: the hull new ships are built with */
     int shipHull = Hull.IRON;
+    /** D3: the weapon new ships are built with */
+    int shipWeapon = Weapon.NONE;
     /** this session's fleet ledger (not saved): credits earned, fuel burnt and fuel hauled home */
     double shipIncome, shipFuelUsed, shipFuelHauled, shipOreHauled, shipTiHauled, shipRareHauled;
     int shipsLost, shipsDented;
@@ -4340,6 +4342,7 @@ final class Civ {
                     case "vessel":
                     case "vseq":
                     case "vhull":
+                    case "vweap":
                     case "supply":
                         Logistics.load(c, f);
                         break;

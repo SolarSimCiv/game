@@ -586,6 +586,22 @@ Not done yet: hulls (D2), the tech folds (Turbopumps, Ion Grids, Cryogenic Tanks
 
 Not done yet: weapons and refits (the loadouts below), hulls for warships and starships, and supply loads by hull (a line's capacity is still 40 a load).
 
+**D3 done (weapons and refits).** Weapon.java. Each Logistics ship has a weapon slot, picked for new ships with a button beside the hull button (it needs Warships):
+
+| Weapon | Raids (its group) | Belt strikes (its group) | Cargo | Mass | Pirates taking a lone ship | Extra cost |
+|---|---|---|---|---|---|---|
+| None | ×1 | ×1 | ×1 | +0 | ×1 | nothing |
+| Point defence | ×0.85 | ×0.6 | ×0.9 | +0.1 | ÷1.2 | 20 cr, 15 structurals, 5 iron, 5 silicates |
+| Railgun | ×0.6 | ×1 | ×0.75 | +0.3 | ÷2 | 25 cr, 30 structurals, 20 iron, 5 titanium |
+| Missiles | ×0.5 | ×1 | ×0.85 | +0.15 | ÷2.5 | 35 cr, 20 structurals, 10 volatiles, 5 iron, 5 titanium, 5 silicates |
+
+- Every armed ship in a group multiplies the group's chances (Logistics.groupGuns), on top of convoys, escorts and hull toughness.
+- Missiles fire a salvo of 4 structurals and 4 volatiles on each leg through enemy space, and don't count with none to hand.
+- Refit: each ship row has a Refit button that brings a docked ship to the hull and weapon chosen for new ships. Each new part costs its price less half the old part's (a new hull also costs a quarter of the kind's credits), and the ship is out of service 4 days. It keeps its name, route, cargo and runs.
+- Saved: vessel weapon and refit days, vweap (the choice for new ships); co-op copies the choice. SAVE_TAG civ23, PROTO 55. WeaponTest.
+
+Not done yet: saved designs (the escort becomes a design), rivals building with the same parts, and weapons on warships and starships.
+
 **Ship loadouts (planned, not built).** Each Logistics ship is built from three slots instead of a fixed kind:
 
 | Slot | Choices (unlocked by research) | What it sets |

@@ -5737,7 +5737,7 @@ final class CivView {
         return freeAim;
     }
     static final int C_FREE = 2037, C_MINIMAP = 2038;
-    static final int C_DOCK = 2982, C_DOCK_ORBIT = 2983, C_VBUILD = 5000, C_VROUTE = 5400, C_VSCRAP = 5800, C_VHOLD = 6200, C_VDRIVE = 6600, C_VHULL = 2984; // dockyards and ships (Logistics); D1 drives
+    static final int C_DOCK = 2982, C_DOCK_ORBIT = 2983, C_VBUILD = 5000, C_VROUTE = 5400, C_VSCRAP = 5800, C_VHOLD = 6200, C_VDRIVE = 6600, C_VHULL = 2984, C_VWEAP = 2985, C_VREFIT = 9000; // dockyards and ships (Logistics); D1 drives; D2 hulls; D3 weapons and refits
 
     // ---- confident locks: once an assist locks on it holds until the aim clearly moves elsewhere ----
     static final int L_NONE = 0, L_SNAP = 1, L_STEER = 2, L_SUN = 3;
@@ -8408,6 +8408,26 @@ final class CivView {
         if (id == C_VHULL) { // D2: cycle the researched hulls for new ships
             civ.shipHull = Hull.next(civ, civ.shipHull);
             v.toast("New ships: " + Hull.blurb(civ.shipHull) + " · a freighter needs " + Civ.matsText(Hull.mats(civ, Logistics.V_FREIGHTER, civ.shipHull)));
+            return;
+        }
+        if (id == C_VWEAP) { // D3: cycle the weapons for new ships
+            if (!civ.tech[Civ.T_WARSHIP]) {
+                v.toast("Weapons need Warships");
+                return;
+            }
+            civ.shipWeapon = Weapon.next(civ, civ.shipWeapon);
+            v.toast("New ships: " + Weapon.blurb(civ.shipWeapon) + (civ.shipWeapon != Weapon.NONE ? " · costs " + Civ.fullCostText(Weapon.COST[civ.shipWeapon], 0, Weapon.MATS[civ.shipWeapon]) + " more a ship" : ""));
+            return;
+        }
+        if (id >= C_VREFIT && id < C_VREFIT + 400) { // D3: refit a docked ship to the parts chosen for new ships
+            int i = id - C_VREFIT;
+            if (i < civ.vessels.size()) {
+                Logistics.Vessel s = civ.vessels.get(i);
+                int nh = Hull.has(civ, civ.shipHull) ? civ.shipHull : Hull.IRON, nw = Weapon.has(civ, civ.shipWeapon) ? civ.shipWeapon : Weapon.NONE;
+                double[][] c = Logistics.refitCost(civ, s, nh, nw);
+                String err = Logistics.refit(civ, s, nh, nw);
+                v.toast(err != null ? err : s.name + " refitting to " + Hull.NAME[nh].toLowerCase(Locale.US) + ", " + Weapon.NAME[nw].toLowerCase(Locale.US) + " · " + Civ.fullCostText(c[0], 0, c[1]) + " · back in service in " + (int) Logistics.REFIT_DAYS + " days");
+            }
             return;
         }
         if (id >= C_VDRIVE && id < C_VDRIVE + 400) { // D1: Auto, then each researched drive, with its trip and fuel
@@ -13441,13 +13461,17 @@ final class CivView {
                 + (civ.shipsLost > 0 ? ", " + civ.shipsLost + (civ.shipsLost == 1 ? " ship" : " ships") + " lost to raiders" : "") + (civ.shipsDented > 0 ? ", " + civ.shipsDented + " struck by rocks" : "") : ""), 11, 0xAAFFFFFF, false);
         String sup = Logistics.supplyText(civ, v.galaxy);
         if (sup != null) text(sup, 11.5f, Logistics.supplyLevel(civ) == Logistics.SUP_THIN ? 0xFFFFB060 : GREEN, false);
-        { // D2: the hull new ships are built with
+        { // D2: the hull new ships are built with; D3: and their weapon
             int h = Hull.has(civ, civ.shipHull) ? civ.shipHull : Hull.IRON;
+            int w = Weapon.has(civ, civ.shipWeapon) ? civ.shipWeapon : Weapon.NONE;
             RectF hr = rowCard(50 * dp, 0x1866C8FF);
-            obtn(C_VHULL, "New ships: " + Hull.NAME[h], Icons.ROCKET, h != Hull.IRON, true, hr.left + 12 * dp, hr.top + 7 * dp, hr.right - 12 * dp, hr.bottom - 7 * dp);
+            float mid = hr.centerX();
+            obtn(C_VHULL, "New ships: " + Hull.SHORT[h], Icons.ROCKET, h != Hull.IRON, true, hr.left + 12 * dp, hr.top + 7 * dp, mid - 3 * dp, hr.bottom - 7 * dp);
+            obtn(C_VWEAP, Weapon.NAME[w], Icons.ROCKET, w != Weapon.NONE, civ.tech[Civ.T_WARSHIP], mid + 3 * dp, hr.top + 7 * dp, hr.right - 12 * dp, hr.bottom - 7 * dp);
             StringBuilder hl = new StringBuilder(Hull.blurb(h));
             for (int k = 1; k < Hull.N; k++) if (!Hull.has(civ, k)) hl.append(" · ").append(Hull.SHORT[k].toLowerCase(Locale.US)).append(" needs ").append(Hull.need(k));
-            text(hl.toString(), 10.5f, 0x99FFFFFF, false);
+            hl.append(civ.tech[Civ.T_WARSHIP] ? " · " + Weapon.blurb(w) : " · weapons need Warships");
+            text(hl.toString() + " · Refit brings a docked ship to these parts: each new part costs its price less half the old one's, and the ship is out of service " + (int) Logistics.REFIT_DAYS + " days", 10.5f, 0x99FFFFFF, false);
         }
         for (int i = 0; i < civ.docks.size() && i < 200 / Logistics.NV; i++) {
             Logistics.Dock d = civ.docks.get(i);
@@ -13468,16 +13492,18 @@ final class CivView {
         for (int i = 0; i < civ.vessels.size() && i < 400; i++) {
             Logistics.Vessel s = civ.vessels.get(i);
             RectF r = rowCard(100 * dp, 0x18FFFFFF); // name and status on top, the buttons in a row of their own
-            rowText(r, s.name + (Hull.of(s) != Hull.IRON ? " · " + Hull.SHORT[Hull.of(s)].toLowerCase(Locale.US) : "") + (s.trips > 0 ? " · " + s.trips + (s.trips == 1 ? " run" : " runs") : "") + (s.state != Logistics.DOCKED ? " · on " + Drive.SHORT[s.used].toLowerCase(Locale.US) + " drive" : ""), 14 * dp, 22 * dp, 13, 0xFFFFFFFF, true, r.width() - 28 * dp);
+            rowText(r, s.name + (Hull.of(s) != Hull.IRON ? " · " + Hull.SHORT[Hull.of(s)].toLowerCase(Locale.US) : "") + (Weapon.of(s) != Weapon.NONE ? " · " + Weapon.NAME[Weapon.of(s)].toLowerCase(Locale.US) : "") + (s.trips > 0 ? " · " + s.trips + (s.trips == 1 ? " run" : " runs") : "") + (s.state != Logistics.DOCKED ? " · on " + Drive.SHORT[s.used].toLowerCase(Locale.US) + " drive" : ""), 14 * dp, 22 * dp, 13, 0xFFFFFFFF, true, r.width() - 28 * dp);
             String st = Logistics.status(civ, v.galaxy, s);
             rowText(r, st, 14 * dp, 41 * dp, 11, s.wait != null && s.state == Logistics.DOCKED && s.to >= 0 && !s.hold ? AMBER : 0xAAFFFFFF, false, r.width() - 28 * dp);
-            float b3 = (r.width() - 24 * dp - 18 * dp) / 5; // Hold 1 · Drive 1 · Route 2 · Scrap 1
-            float y0 = r.top + 52 * dp, y1 = r.bottom - 8 * dp, x0 = r.left + 12 * dp;
+            float b3 = (r.width() - 24 * dp - 24 * dp) / 5; // Hold · Drive · Route · Refit · Scrap
+            float y0 = r.top + 52 * dp, y1 = r.bottom - 8 * dp, x0 = r.left + 12 * dp, g6 = 6 * dp;
             obtn(C_VHOLD + i, "Hold", Icons.PAUSE, s.hold, true, x0, y0, x0 + b3, y1);
-            obtn(C_VDRIVE + i, s.drive < 0 ? "Auto" : Drive.SHORT[s.drive], Icons.ROCKET, s.drive >= 0, true, x0 + b3 + 6 * dp, y0, x0 + 2 * b3 + 6 * dp, y1);
+            obtn(C_VDRIVE + i, s.drive < 0 ? "Auto" : Drive.SHORT[s.drive], Icons.ROCKET, s.drive >= 0, true, x0 + (b3 + g6), y0, x0 + (b3 + g6) + b3, y1);
             String to = s.to < 0 ? "Route" : (v.galaxy != null && s.to < v.galaxy.systems.size() ? v.galaxy.systems.get(s.to).name : "?");
-            obtn(C_VROUTE + i, to, Icons.RIGHT, false, true, x0 + 2 * b3 + 12 * dp, y0, x0 + 4 * b3 + 12 * dp, y1);
-            obtn(C_VSCRAP + i, "Scrap", Icons.CLOSE, false, s.state == Logistics.DOCKED, x0 + 4 * b3 + 18 * dp, y0, r.right - 12 * dp, y1);
+            obtn(C_VROUTE + i, to, Icons.RIGHT, false, true, x0 + 2 * (b3 + g6), y0, x0 + 2 * (b3 + g6) + b3, y1);
+            int nh = Hull.has(civ, civ.shipHull) ? civ.shipHull : Hull.IRON, nw = Weapon.has(civ, civ.shipWeapon) ? civ.shipWeapon : Weapon.NONE;
+            obtn(C_VREFIT + i, s.refit > 0 ? "Refitting" : "Refit", Icons.PLUS, s.refit > 0, Logistics.refitBlock(civ, s, nh, nw) == null, x0 + 3 * (b3 + g6), y0, x0 + 3 * (b3 + g6) + b3, y1);
+            obtn(C_VSCRAP + i, "Scrap", Icons.CLOSE, false, s.state == Logistics.DOCKED, x0 + 4 * (b3 + g6), y0, r.right - 12 * dp, y1);
         }
     }
 

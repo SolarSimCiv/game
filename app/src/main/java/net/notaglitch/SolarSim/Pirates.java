@@ -322,7 +322,7 @@ final class Pirates {
         int esc = Logistics.groupEscorts(civ, s);
         boolean convoy = Logistics.groupSize(civ, s) >= Logistics.CONVOY_MIN;
         if (fight(civ, g, r, guard(civ, sys, esc, convoy), sys, esc > 0 ? s.name + "'s escorts" : convoy ? s.name + "'s convoy" : "Defence platforms")) return false;
-        if (!convoy && esc == 0 && Logistics.rnd.nextDouble() < CAPTURE / Hull.TOUGH[Hull.of(s)]) { // D2: a tougher hull is harder to take
+        if (!convoy && esc == 0 && Logistics.rnd.nextDouble() < CAPTURE / Hull.TOUGH[Hull.of(s)] / (Weapon.armed(civ, Weapon.of(s)) ? Weapon.FIGHT[Weapon.of(s)] : 1)) { // D2: a tougher hull is harder to take; D3: and an armed one
             civ.shipsLost++;
             r.loot += 30;
             civ.events.add("Pirates near " + name(g, sys) + " seized " + s.name + " · ships in convoys, with escorts, are far safer");
