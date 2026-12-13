@@ -115,7 +115,7 @@ public class WindowTest {
         System.out.println("WINDOW open after " + steps + " steps (" + w[0] + " days off) · the lead is off by " + err + " degrees");
         assertTrue("it opens", CivView.atWindow(w));
         assertTrue("within a few steps", steps <= 12);
-        assertTrue("the planets are lined up when it opens: " + err, err < 25);
+        assertTrue("the planets are lined up when it opens: " + err, err < 15); // the window is 3% of a cycle either side, about 11 degrees
     }
 
     /** a scan that finds nothing away from a window: the autopilot waits for the window (counting down), working it
@@ -149,7 +149,7 @@ public class WindowTest {
         System.out.println("WINDOW scanned again after " + waited + " days, " + wakes + " re-estimates, lead off by " + err + " degrees, phase " + c.autoPhase);
         assertTrue("it scans again (or launched) rather than giving up", c.autoPhase == 1 || c.autoPhase == 2 || c.autoPhase == 0 && v.civ.crafts.size() > 0);
         assertTrue("it waited for the window, within one cycle", waited > 0.25 * w[0] && waited < w[1] * 1.1);
-        assertTrue("when the planets line up: " + err, err < 25);
+        assertTrue("when the planets line up: " + err, err < 3); // it waits out the window's last stretch and scans at its best moment
         assertTrue("it re-estimated on the way", wakes >= 1);
     }
 
