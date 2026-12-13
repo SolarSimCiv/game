@@ -615,6 +615,16 @@ Not done yet: saved designs (the escort becomes a design), rivals building with 
 
 Not done yet: the design screen (the Phase U picker sheet: Phase U step 2), and weapons on warships and starships.
 
+**Tech folds and supply loads by hull done.** The existing upgrades now act on the Phase D drives (Drive.chemThrust, ionEff, fuelMul); there is no new tech list, and each research card says what it adds:
+- Turbopumps I–III and Engine Clusters I–III: +5% chemical thrust a rank (the kick stage's climb too), up to +30%: shorter wells.
+- Ion Grids I–III (+10% a rank) and Plasma Thrusters (+10%): ion efficiency (ion and kick + ion), up to +40%: a shorter cruise.
+- Cryogenic Tanks I–III and Propellant Depots I–III: 4% less fuel a trip a rank, to 76% at most.
+- Ships' runs, supply loads, Auto's choice of drive and the drive line in the ship panel all use them. Drive.trip without a civ is the plain number (tests and the pre-drive leg estimate).
+- A supply load carries 40 in an iron frame, and the hull chosen for new ships scales it (titanium 56, composite 64, rare-metal 52); a full load's weight is scaled by that hull's mass, so a better hull also burns less fuel per unit.
+- Not saved (all derived), so no format change. DriveTest.
+
+Not done yet in Phase D: per-design drives for launchers, starships and warships; hulls and weapons for warships and starships; rivals choosing drives.
+
 **Ship loadouts (planned, not built).** Each Logistics ship is built from three slots instead of a fixed kind:
 
 | Slot | Choices (unlocked by research) | What it sets |

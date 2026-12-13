@@ -455,7 +455,7 @@ final class Logistics {
                 s.used = dr;
                 s.wait = null;
                 s.state = OUT;
-                s.total = Drive.trip(dr, j, au);
+                s.total = Drive.trip(civ, dr, j, au);
                 s.eta = s.total;
                 s.dented = false;
                 join(civ, s);
