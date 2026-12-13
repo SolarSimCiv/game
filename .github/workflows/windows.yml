@@ -44,7 +44,7 @@ jobs:
           if ($env:DISCORD_SOCIAL_SDK_AUTH_HEADER) {
             $headers["Authorization"] = $env:DISCORD_SOCIAL_SDK_AUTH_HEADER
           }
-          Invoke-WebRequest -Uri $env:DISCORD_SOCIAL_SDK_URL -Headers $headers -OutFile $zipPath
+          Invoke-WebRequest -MaximumRetryCount 3 -RetryIntervalSec 30 -Uri $env:DISCORD_SOCIAL_SDK_URL -Headers $headers -OutFile $zipPath
           tar.exe -xf $zipPath -C $destDir
           $hdr = Get-ChildItem -Path $destDir -Filter "discordpp.h" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($hdr) {
@@ -60,7 +60,8 @@ jobs:
           DISCORD_APP_ID: ${{ vars.DISCORD_APP_ID || secrets.DISCORD_APP_ID }}
         shell: pwsh
         run: |
-          .\gradlew.bat :desktop:test :desktop:packageWindows
+          & .github/scripts/retry-network.ps1 .\gradlew.bat :desktop:test :desktop:packageWindows
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force -Path desktop/build/distributions | Out-Null
           Compress-Archive -Path desktop/build/jpackage/SolarSimCiv -DestinationPath desktop/build/distributions/SolarSimCiv-Windows-x64.zip -Force
 
