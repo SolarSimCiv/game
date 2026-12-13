@@ -43,6 +43,18 @@ public class CraftShotRunner {
     for (Sites.Site st : civ.sites) for (int m=0;m<st.need.length;m++) st.got[m]=st.need[m]*(st.kind==Civ.K_RING?0.45:0.8);
     v.zoom*=0.7; p.frames(10); p.shot(tag+"_sites");
     p.log("SITES "+civ.sites.size());
+    { // visitors: two comets and two rocks passing through, at the whole-system zoom, to judge their markers
+      Body sun=v.anchorBody(); int nv=0;
+      for (int k : new int[]{1,1,2,2}) if (c.spawnVisitor(k, false, null)!=null) nv++;
+      for (int i=0;i<200;i++){ v.step(0.01); c.frame(); }
+      double far=home.r*10; for (Body b : v.bodies) if (b.alive && b.impactor!=0) far=Math.max(far, Math.hypot(b.x-sun.x, b.y-sun.y));
+      v.follow=false; v.selected=null; v.camX=sun.x; v.camY=sun.y; v.zoom=0.45*Math.min(v.getWidth(),v.getHeight())/far; p.frames(10); p.shot(tag+"_visitors");
+      p.log("VISITORS "+nv);
+      for (Body b : v.bodies) if (b.alive && b.impactor==2) { v.selected=b; break; }
+      v.follow=false; v.camX=sun.x; v.camY=sun.y; p.frames(3); p.shot(tag+"_visitors_sel"); v.selected=null;
+      if (!"Boast".equals(SimView.visitorShortName("Interstellar object Boast")) || !"Vevorve c".equals(SimView.visitorShortName("Comet Vevorve c"))
+          || !"Great Comet Ilo".equals(SimView.visitorShortName("Great Comet Ilo"))) throw new AssertionError("visitorShortName");
+    }
     Galaxy.StarSys hs=v.galaxy.systems.get(civ.homeSys);
     v.openGalaxy(); v.gSel=null; v.gzoom=4; v.gcx=v.rX(hs.x,hs.y); v.gcy=v.rY(hs.x,hs.y); p.frames(3); p.shot(tag+"_sites_galaxy");
   }

@@ -3287,21 +3287,35 @@ public class SimView extends View {
                 }
             }
         }
-        // visitors (comets and interstellar objects): a marker ring and their name, so they can be followed
+        // visitors (comets and interstellar objects): kept quiet so they don't clutter the system. A faint short name to
+        // follow them by (the full name is on their card), a soft dot when they're too small to see, and the spinning
+        // marker ring only on the one you've selected
         for (Body vb : this.bodies) {
             if (vb.impactor == 0 || !vb.alive) continue;
             float vx0 = wx(vb.x), vy0 = wy(vb.y);
             if (vx0 < -50 || vy0 < -50 || vx0 > width + 50 || vy0 > height + 50) continue;
-            float rr = Math.max(screenRadius(vb) + 7 * this.dp, 11 * this.dp);
-            this.paint.setStyle(Paint.Style.STROKE);
-            this.paint.setStrokeWidth(1.3f * this.dp);
-            this.paint.setColor(vb.impactor == 1 ? 0xAA9FE6FF : 0xAAFFC27A);
-            for (int q = 0; q < 4; q++) canvas.drawArc(vx0 - rr, vy0 - rr, vx0 + rr, vy0 + rr, q * 90 + 15 + (float) (this.spinClock * 20 % 90), 60, false, this.paint);
+            int vc = vb.impactor == 1 ? 0x9FE6FF : 0xFFC27A;
+            float sr = screenRadius(vb), rr = Math.max(sr + 7 * this.dp, 11 * this.dp);
+            if (sr < 1.5f * this.dp) {
+                this.paint.setStyle(Paint.Style.FILL);
+                this.paint.setColor(0x30000000 | vc);
+                canvas.drawCircle(vx0, vy0, 3.5f * this.dp, this.paint);
+                this.paint.setColor(0xB0000000 | vc);
+                canvas.drawCircle(vx0, vy0, 1.3f * this.dp, this.paint);
+            }
+            boolean sel = vb == this.selected;
+            if (sel) {
+                this.paint.setStyle(Paint.Style.STROKE);
+                this.paint.setStrokeWidth(1.3f * this.dp);
+                this.paint.setColor(0xAA000000 | vc);
+                for (int q = 0; q < 4; q++) canvas.drawArc(vx0 - rr, vy0 - rr, vx0 + rr, vy0 + rr, q * 90 + 15 + (float) (this.spinClock * 20 % 90), 60, false, this.paint);
+            }
             this.paint.setStyle(Paint.Style.FILL);
             this.text.setTextAlign(Paint.Align.LEFT);
-            this.text.setTextSize(10 * this.dp);
-            this.text.setColor(vb.impactor == 1 ? 0xCC9FE6FF : 0xCCFFC27A);
-            canvas.drawText(vb.name, vx0 + rr + 4 * this.dp, vy0 + 3 * this.dp, this.text);
+            this.text.setTextSize((sel ? 10 : 9) * this.dp);
+            this.text.setColor((sel ? 0xCC000000 : 0x70000000) | vc);
+            String vn = sel ? vb.name : visitorShortName(vb.name);
+            canvas.drawText(vn, vx0 + (sel ? rr : Math.max(sr, 3.5f * this.dp)) + 4 * this.dp, vy0 + 3 * this.dp, this.text);
         }
         // zoomed out: faint orbit rings for the planets, so the layout reads at a glance
         if (this.zoom < 3.0d) {
@@ -10312,6 +10326,13 @@ public class SimView extends View {
     static float mod(float f, float f2) {
         float f3 = f % f2;
         return f3 < 0.0f ? f3 + f2 : f3;
+    }
+
+    /** a visitor's name without its kind ("Interstellar object Boast" is "Boast"; a great comet keeps "Great") */
+    static String visitorShortName(String n) {
+        if (n.startsWith("Interstellar object ")) return n.substring(20);
+        if (n.startsWith("Comet ")) return n.substring(6);
+        return n;
     }
 
     static int lighten(int i) {
