@@ -46,10 +46,10 @@ jobs:
         run: |
           set -euo pipefail
           D="$RUNNER_TEMP/xr-deps"; mkdir -p "$D"; cd "$D"
-          curl -fsSL -o windows.tgz "https://github.com/google/filament/releases/download/$FILAMENT_VERSION/filament-$FILAMENT_VERSION-windows.tgz"
+          curl --retry 3 --retry-connrefused --retry-delay 0 -fsSL -o windows.tgz "https://github.com/google/filament/releases/download/$FILAMENT_VERSION/filament-$FILAMENT_VERSION-windows.tgz"
           mkdir -p fw && tar -xzf windows.tgz -C fw && rm windows.tgz
           if [ -d fw/filament ]; then mv fw/filament filament-windows; rm -rf fw; else mv fw filament-windows; fi
-          curl -fsSL -o oxr.zip "https://github.com/KhronosGroup/OpenXR-SDK-Source/releases/download/release-$OPENXR_VERSION/openxr_loader_windows-$OPENXR_VERSION.zip"
+          curl --retry 3 --retry-connrefused --retry-delay 0 -fsSL -o oxr.zip "https://github.com/KhronosGroup/OpenXR-SDK-Source/releases/download/release-$OPENXR_VERSION/openxr_loader_windows-$OPENXR_VERSION.zip"
           # Git bash on the Windows runner has no unzip: PowerShell does
           pwsh -NoProfile -Command "Expand-Archive -Path oxr.zip -DestinationPath ox -Force" && rm oxr.zip
           # the zip may hold one top folder: keep the layout xr-native expects (openxr-windows/x64/bin, include/)
@@ -78,7 +78,7 @@ jobs:
           if ($env:DISCORD_SOCIAL_SDK_AUTH_HEADER) {
             $headers["Authorization"] = $env:DISCORD_SOCIAL_SDK_AUTH_HEADER
           }
-          Invoke-WebRequest -Uri $env:DISCORD_SOCIAL_SDK_URL -Headers $headers -OutFile $zipPath
+          Invoke-WebRequest -MaximumRetryCount 3 -RetryIntervalSec 30 -Uri $env:DISCORD_SOCIAL_SDK_URL -Headers $headers -OutFile $zipPath
           tar.exe -xf $zipPath -C $destDir
           $hdr = Get-ChildItem -Path $destDir -Filter "discordpp.h" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($hdr) {
@@ -106,7 +106,7 @@ jobs:
           DISCORD_APP_ID: ${{ vars.DISCORD_APP_ID || secrets.DISCORD_APP_ID }}
         shell: pwsh
         run: |
-          .\gradlew.bat :desktop:test :desktop:packageWindowsXr
+          & .github/scripts/retry-network.ps1 .\gradlew.bat :desktop:test :desktop:packageWindowsXr
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $zip = "desktop/build/distributions/SolarSimCiv-VR-Windows-x64.zip"
           Add-Type -AssemblyName System.IO.Compression.FileSystem
