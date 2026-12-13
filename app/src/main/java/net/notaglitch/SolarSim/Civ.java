@@ -2922,6 +2922,44 @@ final class Civ {
         return o == null ? m : m + " · " + o;
     }
 
+    /** a spaceport for a system no line reaches yet: lines need a spaceport, so what that system lacks of the
+     *  port's parts comes out of your home stockpile and flies out with the pod */
+    boolean portFromHome(int sys, int payload) {
+        return payload == P_PORT && recipesOn && sys != homeSys && !Supply.hub(this, sys);
+    }
+
+    /** the parts a drop takes from {@code sys} and from home: {local, home} */
+    double[][] dropSplit(int sys, int payload) {
+        double[] need = payloadMats(payload);
+        if (!portFromHome(sys, payload)) return new double[][]{need, new double[need.length]};
+        double[] have = matsFor(sys), local = new double[need.length], home = new double[need.length];
+        for (int i = 0; i < need.length; i++) {
+            local[i] = Math.min(need[i], Math.max(0, have[i]));
+            home[i] = need[i] - local[i];
+        }
+        return new double[][]{local, home};
+    }
+
+    boolean affordDrop(int sys, int payload) {
+        double[][] s = dropSplit(sys, payload);
+        return affordMats(sys, s[0]) && (!portFromHome(sys, payload) || affordMats(homeSys, s[1]));
+    }
+
+    void payDrop(int sys, int payload) {
+        double[][] s = dropSplit(sys, payload);
+        payMats(sys, s[0]);
+        if (portFromHome(sys, payload)) payMats(homeSys, s[1]);
+    }
+
+    /** why a drop can't be paid for, or null */
+    String needDrop(int sys, int payload) {
+        if (!portFromHome(sys, payload)) return needMats(sys, payloadMats(payload));
+        if (Strand.stranded(this, sys)) return missingMats(sys, payloadMats(payload));
+        double[] home = dropSplit(sys, payload)[1];
+        String m = missingMats(homeSys, home);
+        return m == null ? null : m.replace("in this system", "at home") + " · a first spaceport takes what this system lacks from your home stockpile";
+    }
+
     static String matsText(double[] need) {
         if (need == null) return "";
         StringBuilder sb = new StringBuilder();

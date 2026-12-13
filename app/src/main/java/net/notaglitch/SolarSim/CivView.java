@@ -7584,13 +7584,12 @@ final class CivView {
             v.toast(civ.missing(cost, 0));
             return;
         }
-        double[] mats = civ.payloadMats(payload);
-        if (!civ.affordMats(v.currentSystem.index, mats)) {
-            v.toast(civ.needMats(v.currentSystem.index, mats));
+        if (!civ.affordDrop(v.currentSystem.index, payload)) {
+            v.toast(civ.needDrop(v.currentSystem.index, payload));
             return;
         }
         civ.pay(cost, 0);
-        civ.payMats(v.currentSystem.index, mats);
+        civ.payDrop(v.currentSystem.index, payload);
         Pod p = new Pod();
         p.from = craft;
         p.to = target;
@@ -13612,7 +13611,7 @@ final class CivView {
             for (int pl = 0; pl < np; pl++) {
                 String block = dropBlock(b, pl);
                 float bx = r.left + 14 * dp + pl * (bw + 6 * dp);
-                obtn(C_DROPT + i * Civ.NPAYLOAD + pl, block == null ? (np == 4 ? shortN[pl] : Civ.PAYLOAD_NAMES[pl]) : block, icons[pl], false, block == null && civ.afford(civ.payloadCost(pl)) && civ.affordMats(v.currentSystem.index, civ.payloadMats(pl)), bx, r.top + 52 * dp, bx + bw, r.bottom - 8 * dp);
+                obtn(C_DROPT + i * Civ.NPAYLOAD + pl, block == null ? (np == 4 ? shortN[pl] : Civ.PAYLOAD_NAMES[pl]) : block, icons[pl], false, block == null && civ.afford(civ.payloadCost(pl)) && civ.affordDrop(v.currentSystem.index, pl), bx, r.top + 52 * dp, bx + bw, r.bottom - 8 * dp);
             }
         }
     }
