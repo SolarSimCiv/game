@@ -2,50 +2,29 @@
 
 This guide is for a **new Linux host with no existing SolarSim relay**. To replace a previously installed native Linux relay, use [the migration guide](SolarSim-Linux-Migration.md) instead.
 
-## Choose your package
+Java is the default for all current SolarSim Civ versions. Install Java 21 and choose relay-only or dedicated galaxy hosting. These instructions assume Ubuntu/Debian with systemd and sudo access.
 
-| Package | Purpose | Java required? |
-|---|---|---|
-| `SolarSimRelay-Linux` | Original standalone relay with installer and management panel | No |
-| `SolarSimRelay.java` | Java relay for player-hosted multiplayer sessions | Yes |
-| `SolarSimServer.jar` | Relay plus persistent dedicated galaxy hosting | Yes |
+## 1. Recommended installation (Java JAR)
 
-The original Linux executable and Java implementations have different administration panels. Do not treat them as interchangeable drop-in replacements. These instructions assume Ubuntu/Debian with systemd, sudo access, and a supported CPU architecture. Check each package's requirements before installing. Stop any foreground test instance before starting its service.
-
-## 1. Original Linux relay
-
-Upload `SolarSimRelay-Linux` to an x86-64 Linux server using SCP, SFTP or your provider's file manager. From the upload directory:
+Download `SolarSimServer.jar` from the [Build Relay workflow](https://github.com/SolarSimCiv/game/actions) on the Android branch and download [solarsim-install.sh](solarsim-install.sh). Upload both files to the Linux host.
 
 ```bash
-chmod +x SolarSimRelay-Linux
-sudo ./SolarSimRelay-Linux install
+sudo apt update
+sudo apt install -y openjdk-21-jre-headless unzip
+java -version
+sudo bash solarsim-install.sh install SolarSimServer.jar relay
 ```
 
-The original relay installer creates and starts a service that starts automatically after reboot.
+For dedicated galaxy hosting, use `dedicated` instead of `relay` in the install command. Choose one mode, not both. The installer creates the `solarsim-relay` systemd service and stores data under `/opt/solarsim-java/data`.
 
 ```bash
 sudo systemctl status solarsim-relay
 sudo journalctl -u solarsim-relay -f
 ```
 
-- TCP 47620: multiplayer connections.
-- TCP 47621: HTTPS management panel, protected by a password.
+For installer-managed deployments, update with `sudo bash solarsim-install.sh update SolarSimServer.jar` and uninstall with `sudo bash solarsim-install.sh uninstall`. Updates preserve data and create backups. Uninstall retains the JAR and data.
 
-Retrieve the panel password:
-
-```bash
-sudo /opt/solarsim/SolarSimRelay password
-```
-
-Update by uploading the replacement executable and running its `install` command again. The original documentation states that the password is retained.
-
-Uninstall:
-
-```bash
-sudo /opt/solarsim/SolarSimRelay uninstall
-```
-
-The original panel uses a self-signed certificate. Restrict panel access to trusted IPs or use an SSH tunnel; verify the certificate before trusting it. Do not disable certificate verification for automated administration.
+The following sections describe alternative manual Java installations. Do not run them alongside the installer-managed service on the same port.
 
 ## 2. Java relay
 
@@ -64,7 +43,7 @@ If Java 21 is unavailable in your distribution's repositories, install a compati
 ```bash
 mkdir -p ~/solarsim-relay
 cd ~/solarsim-relay
-curl -fL https://raw.githubusercontent.com/SolarSimCiv/game/merging/relay/SolarSimRelay.java -o SolarSimRelay.java
+curl -fL https://raw.githubusercontent.com/SolarSimCiv/game/android/relay/SolarSimRelay.java -o SolarSimRelay.java
 java SolarSimRelay.java 47620 --no-browser --no-upnp
 ```
 
@@ -123,7 +102,7 @@ java -version
 Download `SolarSimServer.jar` from the project's Build Relay workflow artifacts when available, or build from source with a JDK and Git installed:
 
 ```bash
-git clone --branch merging https://github.com/SolarSimCiv/game.git
+git clone --branch android https://github.com/SolarSimCiv/game.git
 cd game
 ./gradlew :server:jar
 ```
@@ -214,7 +193,7 @@ The Java panel should remain localhost-only. Access it remotely through SSH:
 ssh -L 47621:127.0.0.1:47621 user@srv.solarsim.fun
 ```
 
-Open `http://localhost:47621` on your computer. The original native relay uses HTTPS instead. The repository notes that Java relay game traffic is not encrypted.
+Open `http://localhost:47621` on your computer. The repository notes that Java relay game traffic is not encrypted.
 
 ## 5. Service management
 
@@ -251,12 +230,11 @@ Do not delete the data directory. Verify save compatibility before major upgrade
 
 ## References
 
-- [SolarSim Civ merging branch](https://github.com/SolarSimCiv/game/tree/merging)
-- [Original native relay cloud setup](https://github.com/SolarSimCiv/game/blob/merging/relay-go/GOOGLE_CLOUD_SETUP.md)
-- [Java relay README](https://github.com/SolarSimCiv/game/blob/merging/relay/README.md)
-- [Java relay service](https://github.com/SolarSimCiv/game/blob/merging/relay/solarsim-relay.service)
-- [Dedicated server build configuration](https://github.com/SolarSimCiv/game/blob/merging/server/build.gradle.kts)
-- [Dedicated server Dockerfile](https://github.com/SolarSimCiv/game/blob/merging/relay/Dockerfile.server)
+- [SolarSim Civ Android branch](https://github.com/SolarSimCiv/game/tree/android)
+- [Java relay README](https://github.com/SolarSimCiv/game/blob/android/relay/README.md)
+- [Java relay service](https://github.com/SolarSimCiv/game/blob/android/relay/solarsim-relay.service)
+- [Dedicated server build configuration](https://github.com/SolarSimCiv/game/blob/android/server/build.gradle.kts)
+- [Dedicated server Dockerfile](https://github.com/SolarSimCiv/game/blob/android/relay/Dockerfile.server)
 
 These instructions are based on the repository configuration and documentation, not a live deployment test. No changes to the existing `srv.solarsim.fun` instance are required by this guide.
 
