@@ -49,13 +49,13 @@ jobs:
           set -euo pipefail
           D="$RUNNER_TEMP/xr-deps"; mkdir -p "$D"; cd "$D"
           rel="https://github.com/google/filament/releases/download/$FILAMENT_VERSION"
-          curl -fsSL -o android.tgz "$rel/filament-$FILAMENT_VERSION-android-native.tgz"
-          curl -fsSL -o linux.tgz "$rel/filament-$FILAMENT_VERSION-linux.tgz"
+          curl --retry 3 --retry-connrefused --retry-delay 0 -fsSL -o android.tgz "$rel/filament-$FILAMENT_VERSION-android-native.tgz"
+          curl --retry 3 --retry-connrefused --retry-delay 0 -fsSL -o linux.tgz "$rel/filament-$FILAMENT_VERSION-linux.tgz"
           mkdir -p filament-android linux-x && tar -xzf android.tgz -C filament-android && tar -xzf linux.tgz -C linux-x
           # the Linux release unpacks into filament/: keep its bin/ as filament-linux/bin
           if [ -d linux-x/filament ]; then mv linux-x/filament filament-linux; else mv linux-x filament-linux; fi
           rm -rf linux-x android.tgz linux.tgz
-          curl -fsSL -o oxr.aar "https://repo1.maven.org/maven2/org/khronos/openxr/openxr_loader_for_android/$OPENXR_VERSION/openxr_loader_for_android-$OPENXR_VERSION.aar"
+          curl --retry 3 --retry-connrefused --retry-delay 0 -fsSL -o oxr.aar "https://repo1.maven.org/maven2/org/khronos/openxr/openxr_loader_for_android/$OPENXR_VERSION/openxr_loader_for_android-$OPENXR_VERSION.aar"
           mkdir -p openxr-android && unzip -q oxr.aar -d openxr-android && rm oxr.aar
           test -f filament-android/filament/include/filament/Engine.h
           test -x filament-linux/bin/matc
@@ -71,7 +71,7 @@ jobs:
             echo "No META_PLATFORM_SDK_URL secret: the quest build has no Meta Platform features"; exit 0
           fi
           M="$RUNNER_TEMP/meta-sdk"; mkdir -p "$M"
-          curl -fsSL -o "$RUNNER_TEMP/meta.zip" "$META_PLATFORM_SDK_URL"
+          curl --retry 3 --retry-connrefused --retry-delay 0 -fsSL -o "$RUNNER_TEMP/meta.zip" "$META_PLATFORM_SDK_URL"
           unzip -q "$RUNNER_TEMP/meta.zip" -d "$M"
           HDR=$(find "$M" -name OVR_Platform.h | head -1)
           if [ -n "$HDR" ]; then
@@ -121,7 +121,7 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: ./gradlew :app:assembleCombined --no-daemon --max-workers=1 --no-parallel
+        run: pwsh -NoProfile -File .github/scripts/retry-network.ps1 ./gradlew :app:assembleCombined --no-daemon --max-workers=1 --no-parallel
 
       - name: Check six named APKs and XR dependencies
         shell: bash
