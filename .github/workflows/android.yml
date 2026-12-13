@@ -59,7 +59,7 @@ jobs:
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         # TODO: Restore testStandaloneDebugUnitTest for the new build-type variants.
-        run: ./gradlew :app:assembleCombined --no-daemon --max-workers=1 --no-parallel
+        run: pwsh -NoProfile -File .github/scripts/retry-network.ps1 ./gradlew :app:assembleCombined --no-daemon --max-workers=1 --no-parallel
 
       - name: Check four named APKs and standalone dependencies
         shell: bash

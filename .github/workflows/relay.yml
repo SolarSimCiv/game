@@ -53,11 +53,11 @@ jobs:
         run: |
           mkdir -p dist
           cd relay-go
-          go vet ./...
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../dist/SolarSimRelay.exe .
+          pwsh -NoProfile -File "$GITHUB_WORKSPACE/.github/scripts/retry-network.ps1" go vet ./...
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 pwsh -NoProfile -File "$GITHUB_WORKSPACE/.github/scripts/retry-network.ps1" go build -trimpath -ldflags="-s -w" -o ../dist/SolarSimRelay.exe .
           test -s ../dist/SolarSimRelay.exe
 
-          go build -o /tmp/solarsim-relay-test .
+          pwsh -NoProfile -File "$GITHUB_WORKSPACE/.github/scripts/retry-network.ps1" go build -o /tmp/solarsim-relay-test .
           /tmp/solarsim-relay-test 47713 --no-browser --no-upnp &
           PID=$!
           trap 'kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; rm -f /tmp/solarsim-relay-test' EXIT
@@ -98,7 +98,7 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
-          ./gradlew :server:test :server:jar
+          pwsh -NoProfile -File .github/scripts/retry-network.ps1 ./gradlew :server:test :server:jar
           cp server/build/libs/SolarSimServer.jar dist/SolarSimServer.jar
 
           # smoke test: the relay answers, and its dedicated game shows up in the server list
