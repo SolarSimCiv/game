@@ -9309,6 +9309,11 @@ public class SimView extends View {
             String pw = hostPassword();
             btn(U_T_HOST_PASS, 11, 16, pw.length() > 0 ? "Password: On" : "Password: Off", false, f, h3, f + f4, h3 + f3).sub = pw.length() > 0 ? "Joiners must type it · tap to change" : "Tap to set one";
             float h4 = h3 + f3 + f5;
+            if (discordJoin) {
+                Btn privacy = btn(U_T_HOST_PRIVACY, 11, 2, this.coopOpenJoin ? "Discord Join: Open" : "Discord Join: Invite Only", false, f, h4, f + f4, h4 + f3);
+                privacy.sub = this.coopOpenJoin ? "Friends on Discord can join straight from your status" : "Ask to Join only - players must request or be invited";
+                h4 += f3 + f5;
+            }
             btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, h4, f + f4, h4 + f3);
 
             return;

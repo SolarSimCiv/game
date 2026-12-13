@@ -153,11 +153,28 @@ jobs:
             app/build/reports/tests/
             app/build/test-results/
 
+      - name: Resolve exact APK paths
+        id: apk_paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          for apk in dist/combined/SolarSimCiv-v*.apk; do
+            case "$apk" in
+              *-meta-debug.apk) key=quest_debug ;;
+              *-meta.apk) key=quest_release ;;
+              *-gplay-debug.apk) key=gplay_debug ;;
+              *-gplay.apk) key=gplay_release ;;
+              *-debug.apk) key=standalone_debug ;;
+              *) key=standalone_release ;;
+            esac
+            echo "$key=$apk" >> "$GITHUB_OUTPUT"
+          done
+
       - name: Upload ovr-standalone-release APK
         uses: actions/upload-artifact@v4
         with:
           name: ovr-standalone-release
-          path: dist/combined/SolarSimCiv-v*-[0-9]-OVR.apk
+          path: ${{ steps.apk_paths.outputs.standalone_release }}
           if-no-files-found: error
           compression-level: 0
 
@@ -165,7 +182,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ovr-standalone-debug
-          path: dist/combined/SolarSimCiv-v*-[0-9]-OVR-debug.apk
+          path: ${{ steps.apk_paths.outputs.standalone_debug }}
           if-no-files-found: error
           compression-level: 0
 
@@ -173,7 +190,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ovr-android-xr-release
-          path: dist/combined/SolarSimCiv-v*-[0-9]-OVR-gplay.apk
+          path: ${{ steps.apk_paths.outputs.gplay_release }}
           if-no-files-found: error
           compression-level: 0
 
@@ -181,7 +198,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ovr-android-xr-debug
-          path: dist/combined/SolarSimCiv-v*-[0-9]-OVR-gplay-debug.apk
+          path: ${{ steps.apk_paths.outputs.gplay_debug }}
           if-no-files-found: error
           compression-level: 0
 
@@ -189,7 +206,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ovr-quest-release
-          path: dist/combined/SolarSimCiv-v*-[0-9]-OVR-meta.apk
+          path: ${{ steps.apk_paths.outputs.quest_release }}
           if-no-files-found: error
           compression-level: 0
 
@@ -197,7 +214,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ovr-quest-debug
-          path: dist/combined/SolarSimCiv-v*-[0-9]-OVR-meta-debug.apk
+          path: ${{ steps.apk_paths.outputs.quest_debug }}
           if-no-files-found: error
           compression-level: 0
 
