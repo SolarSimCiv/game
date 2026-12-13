@@ -7,9 +7,9 @@ $delays = @(30,60,120)
 for ($attempt=0; $attempt -le $delays.Count; $attempt++) {
     $log = [IO.Path]::GetTempFileName()
     try {
-        $LASTEXITCODE = 1
+        $global:LASTEXITCODE = 1
         & $Command @Arguments 2>&1 | Tee-Object -FilePath $log | ForEach-Object { Write-Host $_ }
-        $code = $LASTEXITCODE
+        $code = $global:LASTEXITCODE
         if ($code -eq 0) { exit 0 }
         $output = Get-Content $log -Raw
         $transient = $output -match '(?i)(status code (429|500|502|503|504)\b|HTTP[^\r\n]{0,20}\b(429|500|502|503|504)\b|Too Many Requests|Connection reset|Connection timed out|Read timed out|Temporary failure in name resolution|Could not resolve host|TLS handshake timeout|i/o timeout|unexpected EOF|network is unreachable|connection refused)'
