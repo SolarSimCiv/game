@@ -160,6 +160,8 @@ final class Logistics {
         int convoy;
         /** struck by a rock this run: its hold is lost (a freighter earns half) */
         boolean dented;
+        /** D1: the drive it flies on (Drive.AUTO: the fastest one with its fuel at the dock), and the one this run used */
+        int drive = Drive.AUTO, used = Drive.CHEM;
     }
 
     static String newName(Civ civ, int kind) {
@@ -232,8 +234,9 @@ final class Logistics {
         return civ.starshipDaysPerJump() * 0.5; // lighter hulls than colony ships
     }
 
+    /** D1: a chemical trip one way (what a run took before drives) */
     static double legDays(Civ civ, int jumps) {
-        return jumps <= 0 ? 2 : jumps * daysPerJump(civ);
+        return Drive.trip(Drive.CHEM, jumps, Drive.IN_SYS_AU);
     }
 
     /** the mass of a world, from the galaxy's records (1: unknown) */
@@ -246,12 +249,21 @@ final class Logistics {
         return 4;
     }
 
-    /** fuel a round trip burns: both legs, plus the climb off the surface for a ground dockyard */
+    /** fuel a round trip burns: both legs (on its own drive, or a chemical one), plus the climb off the surface */
     static double tripFuel(Civ civ, Galaxy g, Vessel s, int jumps) {
+        return legFuel(civ, s.drive >= 0 ? s.drive : Drive.CHEM, s, jumps) + liftFuel(civ, g, s);
+    }
+
+    /** D1: the climb off the surface for a ground dockyard: launches still burn volatiles */
+    static double liftFuel(Civ civ, Galaxy g, Vessel s) {
         Dock d = dockAt(civ, s.sys, s.dock);
-        double legs = 2 * Math.max(0.5, jumps) * FUEL_PER_JUMP * V_MASS[s.kind];
-        double lift = d != null && d.orbit ? 0 : SURFACE_LIFT * V_MASS[s.kind] * Math.cbrt(Math.max(0.05, worldMass(g, s.sys, s.dock)) / 4.0);
-        return Math.ceil((legs + lift) * Math.max(0.3, civ.keep(Civ.E_LFUEL)));
+        if (d != null && d.orbit) return 0;
+        return Math.ceil(SURFACE_LIFT * V_MASS[s.kind] * Math.cbrt(Math.max(0.05, worldMass(g, s.sys, s.dock)) / 4.0) * Math.max(0.3, civ.keep(Civ.E_LFUEL)));
+    }
+
+    /** D1: both legs of a run on a drive, in that drive's fuel */
+    static double legFuel(Civ civ, int drive, Vessel s, int jumps) {
+        return Math.ceil(Drive.fuel(civ, drive, jumps, jumps <= 0 ? Drive.IN_SYS_AU : 0, 2 * V_MASS[s.kind]));
     }
 
     /** fuel your harvesters have skimmed in a system your network doesn't reach (what a tanker can collect there) */
@@ -309,16 +321,32 @@ final class Logistics {
                     s.wait = "Waiting for a berth: your dockyards can keep " + cap + " ships in flight";
                     continue;
                 }
-                double fuel = tripFuel(civ, g, s, j);
-                if (civ.res[Civ.FUEL] < fuel) {
-                    s.wait = "Waiting for fuel: the run needs " + Civ.fmt(fuel);
+                double lift = liftFuel(civ, g, s);
+                if (civ.res[Civ.FUEL] < lift) {
+                    s.wait = "Waiting for fuel: the climb to orbit needs " + Civ.fmt(lift) + " volatiles";
                     continue;
                 }
-                civ.res[Civ.FUEL] -= fuel;
-                civ.shipFuelUsed += fuel;
+                // D1: the drive (its own, or the fastest with its fuel here), burning that drive's fuel from the dock's stock
+                double au = j <= 0 ? Drive.IN_SYS_AU : 0;
+                civ.res[Civ.FUEL] -= lift; // set aside first: a chemical drive may burn volatiles too
+                int dr = Drive.pick(civ, s.drive, s.sys, j, au, 2 * V_MASS[s.kind], -1, 0);
+                if (dr < 0) {
+                    civ.res[Civ.FUEL] += lift;
+                    int w = s.drive >= 0 ? s.drive : Drive.CHEM;
+                    double need = legFuel(civ, w, s, j);
+                    String why = Drive.why(civ, w, s.sys, need);
+                    s.wait = why != null ? why : "Waiting for fuel: the run needs " + Civ.fmt(need + lift);
+                    if (Drive.has(civ, w)) // the system it flies from asks for its fuel: two runs' worth
+                        Supply.request(civ, s.sys, Drive.FUEL_KEY[w], Supply.P_FUEL, -1, Math.ceil(2 * need), true);
+                    continue;
+                }
+                double burn = legFuel(civ, dr, s, j);
+                Drive.burn(civ, dr, s.sys, burn, -1, 0);
+                civ.shipFuelUsed += burn + lift;
+                s.used = dr;
                 s.wait = null;
                 s.state = OUT;
-                s.total = legDays(civ, j);
+                s.total = Drive.trip(dr, j, au);
                 s.eta = s.total;
                 s.dented = false;
                 join(civ, s);
@@ -635,7 +663,8 @@ final class Logistics {
         for (Vessel s : civ.vessels)
             sb.append("vessel\t").append(Civ.esc(s.name)).append('\t').append(s.kind).append('\t').append(s.sys).append('\t').append(Civ.esc(s.dock)).append('\t').append(s.to)
                     .append('\t').append(s.state).append('\t').append(s.eta).append('\t').append(s.total).append('\t').append(s.cargo).append('\t').append(s.trips)
-                    .append('\t').append(s.hold ? 1 : 0).append('\t').append(s.convoy).append('\t').append(s.dented ? 1 : 0).append('\n');
+                    .append('\t').append(s.hold ? 1 : 0).append('\t').append(s.convoy).append('\t').append(s.dented ? 1 : 0)
+                    .append('\t').append(s.drive).append('\t').append(s.used).append('\n');
         sb.append("vseq\t").append(civ.vesselSeq).append('\n');
         for (double[] e : civ.supply) sb.append("supply\t").append(e[0]).append('\t').append((int) e[1]).append('\t').append((int) e[2]).append('\n');
     }
@@ -668,6 +697,10 @@ final class Logistics {
                     s.hold = "1".equals(f[11]);
                     s.convoy = Integer.parseInt(f[12]);
                     s.dented = "1".equals(f[13]);
+                }
+                if (f.length > 15) {
+                    s.drive = Integer.parseInt(f[14]);
+                    s.used = Integer.parseInt(f[15]);
                 }
                 c.vessels.add(s);
                 return true;

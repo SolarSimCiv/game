@@ -5736,7 +5736,7 @@ final class CivView {
         return freeAim;
     }
     static final int C_FREE = 2037, C_MINIMAP = 2038;
-    static final int C_DOCK = 2982, C_DOCK_ORBIT = 2983, C_VBUILD = 5000, C_VROUTE = 5400, C_VSCRAP = 5800, C_VHOLD = 6200; // dockyards and ships (Logistics)
+    static final int C_DOCK = 2982, C_DOCK_ORBIT = 2983, C_VBUILD = 5000, C_VROUTE = 5400, C_VSCRAP = 5800, C_VHOLD = 6200, C_VDRIVE = 6600; // dockyards and ships (Logistics); D1 drives
 
     // ---- confident locks: once an assist locks on it holds until the aim clearly moves elsewhere ----
     static final int L_NONE = 0, L_SNAP = 1, L_STEER = 2, L_SUN = 3;
@@ -8400,6 +8400,22 @@ final class CivView {
         if (id >= C_MATKEY && id < C_MATKEY + Materials.NKEY) {
             matKey = id - C_MATKEY;
             scroll = 0;
+            return;
+        }
+        if (id >= C_VDRIVE && id < C_VDRIVE + 400) { // D1: Auto, then each researched drive, with its trip and fuel
+            int i = id - C_VDRIVE;
+            if (i < civ.vessels.size()) {
+                Logistics.Vessel s = civ.vessels.get(i);
+                s.drive = Drive.next(civ, s.drive);
+                s.wait = null;
+                int j = s.to < 0 ? -1 : Logistics.jumps(civ, v.galaxy, s.sys, s.to);
+                if (s.drive < 0) v.toast(s.name + ": auto drive · flies on the fastest drive whose fuel is stocked at its dockyard");
+                else {
+                    double au = j <= 0 ? Drive.IN_SYS_AU : 0, mass = 2 * Logistics.V_MASS[s.kind];
+                    String why = j < 0 ? null : Drive.why(civ, s.drive, s.sys, Logistics.legFuel(civ, s.drive, s, j));
+                    v.toast(s.name + ": " + Drive.NAME[s.drive].toLowerCase(Locale.US) + " drive" + (j < 0 ? "" : " · " + Drive.line(civ, s.drive, j, au, mass) + " a run") + (why != null ? " · " + why : ""));
+                }
+            }
             return;
         }
         if (id >= C_VHOLD && id < C_VHOLD + 400) {
@@ -13436,15 +13452,16 @@ final class CivView {
         for (int i = 0; i < civ.vessels.size() && i < 400; i++) {
             Logistics.Vessel s = civ.vessels.get(i);
             RectF r = rowCard(100 * dp, 0x18FFFFFF); // name and status on top, the buttons in a row of their own
-            rowText(r, s.name + (s.trips > 0 ? " · " + s.trips + (s.trips == 1 ? " run" : " runs") : ""), 14 * dp, 22 * dp, 13, 0xFFFFFFFF, true, r.width() - 28 * dp);
+            rowText(r, s.name + (s.trips > 0 ? " · " + s.trips + (s.trips == 1 ? " run" : " runs") : "") + (s.state != Logistics.DOCKED ? " · on " + Drive.SHORT[s.used].toLowerCase(Locale.US) + " drive" : ""), 14 * dp, 22 * dp, 13, 0xFFFFFFFF, true, r.width() - 28 * dp);
             String st = Logistics.status(civ, v.galaxy, s);
             rowText(r, st, 14 * dp, 41 * dp, 11, s.wait != null && s.state == Logistics.DOCKED && s.to >= 0 && !s.hold ? AMBER : 0xAAFFFFFF, false, r.width() - 28 * dp);
-            float b3 = (r.width() - 24 * dp - 12 * dp) / 4; // Hold 1 · Route 2 · Scrap 1
+            float b3 = (r.width() - 24 * dp - 18 * dp) / 5; // Hold 1 · Drive 1 · Route 2 · Scrap 1
             float y0 = r.top + 52 * dp, y1 = r.bottom - 8 * dp, x0 = r.left + 12 * dp;
             obtn(C_VHOLD + i, "Hold", Icons.PAUSE, s.hold, true, x0, y0, x0 + b3, y1);
+            obtn(C_VDRIVE + i, s.drive < 0 ? "Auto" : Drive.SHORT[s.drive], Icons.ROCKET, s.drive >= 0, true, x0 + b3 + 6 * dp, y0, x0 + 2 * b3 + 6 * dp, y1);
             String to = s.to < 0 ? "Route" : (v.galaxy != null && s.to < v.galaxy.systems.size() ? v.galaxy.systems.get(s.to).name : "?");
-            obtn(C_VROUTE + i, to, Icons.RIGHT, false, true, x0 + b3 + 6 * dp, y0, x0 + 3 * b3 + 6 * dp, y1);
-            obtn(C_VSCRAP + i, "Scrap", Icons.CLOSE, false, s.state == Logistics.DOCKED, x0 + 3 * b3 + 12 * dp, y0, r.right - 12 * dp, y1);
+            obtn(C_VROUTE + i, to, Icons.RIGHT, false, true, x0 + 2 * b3 + 12 * dp, y0, x0 + 4 * b3 + 12 * dp, y1);
+            obtn(C_VSCRAP + i, "Scrap", Icons.CLOSE, false, s.state == Logistics.DOCKED, x0 + 4 * b3 + 18 * dp, y0, r.right - 12 * dp, y1);
         }
     }
 

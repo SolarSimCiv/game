@@ -544,6 +544,27 @@ The tech tree already has Chemical Rockets, Ion Drives, Nuclear Thermal Rockets,
 - Fuel note (to decide when Phase D starts): launches keep burning volatiles; drives in space burn a key material. "Ion needs power" has no resource behind it: either ion uses a little water or helium-3 as propellant, or power comes from a solar mirror or station reactor.
 - Tests: chemical beats ion on a planet-to-planet hop; ion beats chemical on a long in-system line; fusion refuses without helium-3.
 
+**Fuel decided (D start):** launches keep burning volatiles. Drives in space burn a material from the stock of the system they leave: water for chemical, nuclear thermal and ion (a tenth of what chemical needs), helium-3 for fusion and antimatter. A chemical drive with no water to hand burns volatiles, as every ship did before drives.
+
+**D1 done (drive types for your ships and supply loads).** Drive.java. A trip is the two wells (0.5 day each at thrust 1) plus the cruise (13 days a jump, 1 day an AU at efficiency 1):
+
+| Drive | Thrust out / in | Efficiency | Fuel per trip vs chemical | Needs |
+|---|---|---|---|---|
+| Chemical | 1 / 1 | 1 | water ×1 (or volatiles) | nothing |
+| Ion | 0.12 / 0.12 | 3 | water ×0.1 | Ion Drives |
+| Chemical kick + ion | 1 / 0.12 | 3 | water ×0.45 | Ion Drives |
+| Nuclear thermal | 0.6 / 0.6 | 1.6 | water ×0.5 | Nuclear Thermal Rockets |
+| Fusion | 1 / 1 | 3 | helium-3 ×0.25 | Fusion Torch |
+| Antimatter | 2 / 2 | 5 | helium-3 ×0.05 | Antimatter Catapult |
+
+- Chemical keeps the old times (14 days a jump, 2 inside a system). A 1 AU hop is 2 days chemical against 8.7 ion; a 30 AU line is 31 chemical, 18 ion and 15 kick + ion.
+- Each Logistics ship has a drive: Auto (the fastest drive whose fuel is stocked at its dockyard) or one you pick with the new drive button on its row, which toasts the trip and fuel ("Ion · 12 days · 4 water a run"). A pinned drive with no fuel waits with "No helium-3 here · needs 18 · 30 arriving in 9 days", and its system raises a fuel request (P_FUEL) for two runs. A ground dockyard's climb to orbit still burns volatiles.
+- Supply loads fly on the fastest drive with its fuel at the source and burn it (a full 40-unit load weighs half a freighter). With none, the order says "No fuel to fly it".
+- Fusion research no longer speeds every ship by itself: they need helium-3 for the fusion drive.
+- Saved: vessel drive and drive used, load drive. SAVE_TAG civ21, PROTO 53. DriveTest.
+
+Not done yet: hulls (D2), the tech folds (Turbopumps, Ion Grids, Cryogenic Tanks and the rest raising thrust, efficiency and range), per-design drives for launchers, starships and warships, greying drives in a build panel, and rivals on drives.
+
 **Ship loadouts (planned, not built).** Each Logistics ship is built from three slots instead of a fixed kind:
 
 | Slot | Choices (unlocked by research) | What it sets |

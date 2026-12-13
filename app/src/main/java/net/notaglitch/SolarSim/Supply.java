@@ -73,6 +73,8 @@ final class Supply {
 
     static final class Load {
         int id, from, to, key, jumps;
+        /** D1: the drive it flies on */
+        int drive = Drive.CHEM;
         double amount, eta, total;
         /** the request it answers ({@link Req#id()}) */
         String req;
@@ -382,19 +384,26 @@ final class Supply {
             for (int s : p.keySet()) if (s != r.sys && (r.src < 0 || s == r.src)) src.add(s);
             final HashMap<Integer, int[]> pp = p;
             java.util.Collections.sort(src, (x, y) -> pp.get(x)[0] != pp.get(y)[0] ? Integer.compare(pp.get(x)[0], pp.get(y)[0]) : Integer.compare(x, y));
-            boolean anySpare = false, busy = false;
+            boolean anySpare = false, busy = false, dry = false;
             for (int s : src) {
                 if (need <= DONE) break;
                 double sp = spare(civ, s, r.key);
                 if (sp < 1) continue;
                 anySpare = true;
                 while (need > DONE && sp >= 1) {
+                    double amt = Math.min(Math.min(need, sp), HOLD);
+                    int jumps = p.get(s)[0];
+                    // D1: the fastest drive with its fuel at the source (the load itself set aside)
+                    int dr = Drive.pick(civ, Drive.AUTO, s, jumps, Drive.IN_SYS_AU, Drive.LOAD_MASS * amt / HOLD, r.key, amt);
+                    if (dr < 0) {
+                        dry = true;
+                        break;
+                    }
                     if (!take(lines, cap, p, s)) {
                         busy = true;
                         break;
                     }
-                    double amt = Math.min(Math.min(need, sp), HOLD);
-                    send(civ, g, r, s, p.get(s)[0], amt);
+                    send(civ, g, r, s, jumps, amt, dr);
                     sp -= amt;
                     need -= amt;
                 }
@@ -402,6 +411,7 @@ final class Supply {
             }
             if (onWay(civ, r) > 0) r.status = "On its way · " + days(nextFor(civ, r)) + (need > DONE ? " · " + Civ.fmt(need) + " more to find" : "");
             else if (busy) r.status = "Waiting: the lines are full today";
+            else if (dry) r.status = "No fuel to fly it: the systems with spare stock have no water or volatiles for the trip";
             else if (!anySpare) r.status = r.src >= 0 ? "None spare there" : "No spare " + Materials.KEY_NAMES[r.key].toLowerCase(Locale.US) + " anywhere your lines reach";
         }
     }
@@ -421,10 +431,11 @@ final class Supply {
         return true;
     }
 
-    private static void send(Civ civ, Galaxy g, Req r, int from, int jumps, double amt) {
+    private static void send(Civ civ, Galaxy g, Req r, int from, int jumps, double amt, int drive) {
         double[] m = civ.matStock.get(from);
         amt = Math.min(amt, m[r.key]);
         m[r.key] -= amt;
+        Drive.burn(civ, drive, from, Drive.fuel(civ, drive, jumps, Drive.IN_SYS_AU, Drive.LOAD_MASS * amt / HOLD), -1, 0);
         Load l = new Load();
         l.id = ++civ.loadSeq;
         l.from = from;
@@ -432,7 +443,8 @@ final class Supply {
         l.key = r.key;
         l.amount = amt;
         l.jumps = jumps;
-        l.total = Logistics.legDays(civ, jumps);
+        l.drive = drive;
+        l.total = Drive.trip(drive, jumps, Drive.IN_SYS_AU);
         l.eta = l.total;
         l.req = r.id();
         roll(civ, g, l);
@@ -623,7 +635,7 @@ final class Supply {
         for (Load l : civ.loads)
             sb.append("load\t").append(l.id).append('\t').append(l.from).append('\t').append(l.to).append('\t').append(l.key).append('\t').append(l.jumps)
                     .append('\t').append(l.amount).append('\t').append(l.eta).append('\t').append(l.total).append('\t').append(l.req).append('\t').append(l.rushed ? 1 : 0)
-                    .append('\t').append(l.ev).append('\t').append(l.evAt).append('\t').append(l.evAmt).append('\t').append(l.evSys).append('\t').append(l.evDone ? 1 : 0).append('\n');
+                    .append('\t').append(l.ev).append('\t').append(l.evAt).append('\t').append(l.evAmt).append('\t').append(l.evSys).append('\t').append(l.evDone ? 1 : 0).append('\t').append(l.drive).append('\n');
         for (java.util.Map.Entry<String, double[]> e : civ.routeLog.entrySet())
             sb.append("rlog\t").append(e.getKey()).append('\t').append(e.getValue()[0]).append('\t').append(e.getValue()[1]).append('\t').append(e.getValue()[2]).append('\n');
         for (java.util.Map.Entry<Integer, double[]> e : civ.keep.entrySet()) {
@@ -669,6 +681,7 @@ final class Supply {
                     l.evSys = Integer.parseInt(f[14]);
                     l.evDone = f[15].equals("1");
                 }
+                if (f.length > 16) l.drive = Integer.parseInt(f[16]);
                 c.loads.add(l);
                 return true;
             }

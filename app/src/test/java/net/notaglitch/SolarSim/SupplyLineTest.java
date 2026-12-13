@@ -102,7 +102,9 @@ public class SupplyLineTest {
         Supply.request(civ, TARIS, Materials.K_WATER, Supply.P_MANUAL, -1, 30, false);
         double home = stock(HOME, Materials.K_WATER);
         days(1);
-        assertEquals("Vel is nearer than home", 70, stock(VEL, Materials.K_WATER), 1e-6);
+        // D1: the load flies on a chemical drive, which burns some of Vel's water
+        double burn = Drive.fuel(civ, Drive.CHEM, 2, Drive.IN_SYS_AU, Drive.LOAD_MASS * 30 / Supply.HOLD);
+        assertEquals("Vel is nearer than home", 70 - burn, stock(VEL, Materials.K_WATER), 1e-6);
         assertEquals(home, stock(HOME, Materials.K_WATER), 1e-6);
         // a system that has asked for something itself has none of it spare
         civ.loads.clear();
