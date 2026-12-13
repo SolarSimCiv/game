@@ -162,6 +162,13 @@ final class Logistics {
         boolean dented;
         /** D1: the drive it flies on (Drive.AUTO: the fastest one with its fuel at the dock), and the one this run used */
         int drive = Drive.AUTO, used = Drive.CHEM;
+        /** D2: its hull */
+        int hull = Hull.IRON;
+    }
+
+    /** D2: what a run's fuel is worked out on: the kind's mass times its hull's */
+    static double mass(Vessel s) {
+        return V_MASS[s.kind] * Hull.MASS[Hull.of(s)];
     }
 
     static String newName(Civ civ, int kind) {
@@ -183,11 +190,14 @@ final class Logistics {
         if (err != null) return err;
         double[] cost = V_COST[kind];
         if (!civ.afford(cost)) return civ.missing(cost, 0);
-        if (!civ.affordMats(d.sys, V_MATS[kind])) return civ.needMats(d.sys, V_MATS[kind]);
+        int hull = Hull.has(civ, civ.shipHull) ? civ.shipHull : Hull.IRON; // D2
+        double[] mats = Hull.mats(civ, kind, hull);
+        if (!civ.affordMats(d.sys, mats)) return civ.needMats(d.sys, mats);
         civ.pay(cost, 0);
-        civ.payMats(d.sys, V_MATS[kind]);
+        civ.payMats(d.sys, mats);
         Vessel s = new Vessel();
         s.kind = kind;
+        s.hull = hull;
         s.name = newName(civ, kind);
         s.sys = d.sys;
         s.dock = d.body;
@@ -258,12 +268,12 @@ final class Logistics {
     static double liftFuel(Civ civ, Galaxy g, Vessel s) {
         Dock d = dockAt(civ, s.sys, s.dock);
         if (d != null && d.orbit) return 0;
-        return Math.ceil(SURFACE_LIFT * V_MASS[s.kind] * Math.cbrt(Math.max(0.05, worldMass(g, s.sys, s.dock)) / 4.0) * Math.max(0.3, civ.keep(Civ.E_LFUEL)));
+        return Math.ceil(SURFACE_LIFT * mass(s) * Math.cbrt(Math.max(0.05, worldMass(g, s.sys, s.dock)) / 4.0) * Math.max(0.3, civ.keep(Civ.E_LFUEL)));
     }
 
     /** D1: both legs of a run on a drive, in that drive's fuel */
     static double legFuel(Civ civ, int drive, Vessel s, int jumps) {
-        return Math.ceil(Drive.fuel(civ, drive, jumps, jumps <= 0 ? Drive.IN_SYS_AU : 0, 2 * V_MASS[s.kind]));
+        return Math.ceil(Drive.fuel(civ, drive, jumps, jumps <= 0 ? Drive.IN_SYS_AU : 0, 2 * mass(s)));
     }
 
     /** fuel your harvesters have skimmed in a system your network doesn't reach (what a tanker can collect there) */
@@ -329,7 +339,7 @@ final class Logistics {
                 // D1: the drive (its own, or the fastest with its fuel here), burning that drive's fuel from the dock's stock
                 double au = j <= 0 ? Drive.IN_SYS_AU : 0;
                 civ.res[Civ.FUEL] -= lift; // set aside first: a chemical drive may burn volatiles too
-                int dr = Drive.pick(civ, s.drive, s.sys, j, au, 2 * V_MASS[s.kind], -1, 0);
+                int dr = Drive.pick(civ, s.drive, s.sys, j, au, 2 * mass(s), -1, 0);
                 if (dr < 0) {
                     civ.res[Civ.FUEL] += lift;
                     int w = s.drive >= 0 ? s.drive : Drive.CHEM;
@@ -368,7 +378,7 @@ final class Logistics {
                     delivered(civ, g, s);
                     if (s.kind == V_MINER) { // at the belt: work it, then fly home
                         double rich = g != null && s.to < g.systems.size() ? Galaxy.beltRich(g.systems.get(s.to)) : 0;
-                        s.cargo = rich * MINE_DAYS;
+                        s.cargo = rich * MINE_DAYS * Hull.CARGO[Hull.of(s)];
                         s.state = MINING;
                         s.eta = MINE_DAYS;
                         continue;
@@ -376,7 +386,7 @@ final class Logistics {
                     if (s.kind == V_TANKER) {
                         if (linked == null) linked = civ.linkedSystems();
                         int n = harvestersOffNet(civ, s.to, linked);
-                        s.cargo = Math.min(TANKER_HOLD, n * HARVEST_DAY * s.total * 2);
+                        s.cargo = Math.min(TANKER_HOLD * Hull.CARGO[Hull.of(s)], n * HARVEST_DAY * s.total * 2);
                     }
                     s.state = BACK;
                     s.eta = s.total + (s.dented ? STRIKE_DELAY : 0); // a ship struck on the way out limps home
@@ -390,7 +400,7 @@ final class Logistics {
                 }
                 if (s.eta <= 0) {
                     if (s.kind == V_FREIGHTER) {
-                        double cr = FREIGHT_CR_DAY * s.total * 2 * (s.to == s.sys ? 0.5 : 1) * (s.dented ? 0.5 : 1);
+                        double cr = FREIGHT_CR_DAY * s.total * 2 * (s.to == s.sys ? 0.5 : 1) * (s.dented ? 0.5 : 1) * Hull.CARGO[Hull.of(s)];
                         civ.res[Civ.CR] += cr;
                         civ.shipIncome += cr;
                     } else if (s.kind == V_MINER) {
@@ -479,8 +489,8 @@ final class Logistics {
         double share = groupSize(civ, s) >= CONVOY_MIN ? CONVOY_SHARE : 1;
         int esc = groupEscorts(civ, s);
         double belt = 1 - Math.pow(1 - BELT_RISK, ex[0]), raid = 1 - Math.pow(1 - RAID_RISK, ex[1]);
-        belt *= Math.max(RISK_FLOOR, share * Math.pow(ESCORT_BELT, esc));
-        raid *= Math.max(RISK_FLOOR, share * Math.pow(ESCORT_RAID, esc));
+        belt *= Math.max(RISK_FLOOR, share * Math.pow(ESCORT_BELT, esc)) / Hull.TOUGH[Hull.of(s)]; // D2: tougher hulls
+        raid *= Math.max(RISK_FLOOR, share * Math.pow(ESCORT_RAID, esc)) / Hull.TOUGH[Hull.of(s)];
         return new double[]{belt, raid};
     }
 
@@ -508,7 +518,7 @@ final class Logistics {
     static double safeRun(Civ civ, Galaxy g, Vessel s, int groupSize, int escorts) {
         int[] ex = exposure(civ, g, s.sys, s.to);
         double share = groupSize >= CONVOY_MIN ? CONVOY_SHARE : 1;
-        double raid = (1 - Math.pow(1 - RAID_RISK, ex[1])) * Math.max(RISK_FLOOR, share * Math.pow(ESCORT_RAID, escorts));
+        double raid = (1 - Math.pow(1 - RAID_RISK, ex[1])) * Math.max(RISK_FLOOR, share * Math.pow(ESCORT_RAID, escorts)) / Hull.TOUGH[Hull.of(s)];
         return (1 - raid) * (1 - raid);
     }
 
@@ -664,8 +674,9 @@ final class Logistics {
             sb.append("vessel\t").append(Civ.esc(s.name)).append('\t').append(s.kind).append('\t').append(s.sys).append('\t').append(Civ.esc(s.dock)).append('\t').append(s.to)
                     .append('\t').append(s.state).append('\t').append(s.eta).append('\t').append(s.total).append('\t').append(s.cargo).append('\t').append(s.trips)
                     .append('\t').append(s.hold ? 1 : 0).append('\t').append(s.convoy).append('\t').append(s.dented ? 1 : 0)
-                    .append('\t').append(s.drive).append('\t').append(s.used).append('\n');
+                    .append('\t').append(s.drive).append('\t').append(s.used).append('\t').append(s.hull).append('\n');
         sb.append("vseq\t").append(civ.vesselSeq).append('\n');
+        if (civ.shipHull != Hull.IRON) sb.append("vhull\t").append(civ.shipHull).append('\n');
         for (double[] e : civ.supply) sb.append("supply\t").append(e[0]).append('\t').append((int) e[1]).append('\t').append((int) e[2]).append('\n');
     }
 
@@ -702,6 +713,7 @@ final class Logistics {
                     s.drive = Integer.parseInt(f[14]);
                     s.used = Integer.parseInt(f[15]);
                 }
+                if (f.length > 16) s.hull = Integer.parseInt(f[16]);
                 c.vessels.add(s);
                 return true;
             }
@@ -710,6 +722,9 @@ final class Logistics {
                 return true;
             case "vseq":
                 c.vesselSeq = Integer.parseInt(f[1]);
+                return true;
+            case "vhull":
+                c.shipHull = Integer.parseInt(f[1]);
                 return true;
             default:
                 return false;

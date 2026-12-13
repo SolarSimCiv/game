@@ -56,7 +56,7 @@ final class Civ {
     }
 
     // ---- save format: bump whenever saves change shape (old saves are refused, not converted) ----
-    static final String SAVE_TAG = "civ21";
+    static final String SAVE_TAG = "civ22";
 
     // ---- species: decides which zones of a world your people can live in ----
     static final int SP_AQUATIC = 0, SP_TERRESTRIAL = 1, SP_ROBOTIC = 2, NSPECIES = 3;
@@ -1383,6 +1383,8 @@ final class Civ {
     final ArrayList<Logistics.Dock> docks = new ArrayList<>();
     final ArrayList<Logistics.Vessel> vessels = new ArrayList<>();
     int vesselSeq;
+    /** D2: the hull new ships are built with */
+    int shipHull = Hull.IRON;
     /** this session's fleet ledger (not saved): credits earned, fuel burnt and fuel hauled home */
     double shipIncome, shipFuelUsed, shipFuelHauled, shipOreHauled, shipTiHauled, shipRareHauled;
     int shipsLost, shipsDented;
@@ -4273,6 +4275,7 @@ final class Civ {
                     case "dock":
                     case "vessel":
                     case "vseq":
+                    case "vhull":
                     case "supply":
                         Logistics.load(c, f);
                         break;

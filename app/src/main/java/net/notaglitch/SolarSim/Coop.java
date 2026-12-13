@@ -1202,6 +1202,7 @@ final class Coop {
         dst.vessels.clear();
         dst.vessels.addAll(src.vessels);
         dst.vesselSeq = src.vesselSeq;
+        dst.shipHull = src.shipHull;
         dst.reqs.clear();
         dst.reqs.addAll(src.reqs);
         dst.loads.clear();

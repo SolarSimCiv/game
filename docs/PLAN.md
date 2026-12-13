@@ -565,6 +565,23 @@ The tech tree already has Chemical Rockets, Ion Drives, Nuclear Thermal Rockets,
 
 Not done yet: hulls (D2), the tech folds (Turbopumps, Ion Grids, Cryogenic Tanks and the rest raising thrust, efficiency and range), per-design drives for launchers, starships and warships, greying drives in a build panel, and rivals on drives.
 
+**D2 done (hulls).** Hull.java. Each Logistics ship has a hull, picked for new ships with a "New ships: Titanium hull" button above the dockyards (it cycles only researched hulls):
+
+| Hull | Needs | Cargo | Toughness | Mass | Built with (instead of the frame's iron) |
+|---|---|---|---|---|---|
+| Iron frame | nothing | ×1 | ×1 | ×1 | iron |
+| Titanium | Zero-G Foundries | ×1.4 | ×1.4 | ×0.9 | 40% of the iron, plus titanium half the frame's iron |
+| Composite | Molecular Assemblers | ×1.6 | ×1.2 | ×0.7 | 30% of the iron, plus silicates |
+| Rare-metal | Arc Furnaces | ×1.3 | ×2 | ×1.15 | half the iron, plus rare metals |
+
+- Cargo scales a freighter's earnings per run, a tanker's hold and a miner's haul.
+- Toughness divides belt-strike and raid chances on a leg, and the chance pirates seize a lone ship.
+- Mass scales the fuel of every run and the climb from a surface dockyard.
+- Hull Printing (E_COST) cuts the key materials of every hull, to half at most.
+- Saved: vessel hull, and vhull (the choice for new ships); co-op copies the choice. SAVE_TAG civ22, PROTO 54. HullTest.
+
+Not done yet: weapons and refits (the loadouts below), hulls for warships and starships, and supply loads by hull (a line's capacity is still 40 a load).
+
 **Ship loadouts (planned, not built).** Each Logistics ship is built from three slots instead of a fixed kind:
 
 | Slot | Choices (unlocked by research) | What it sets |
