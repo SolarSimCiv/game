@@ -90,6 +90,7 @@ public final class DesktopMain implements SimView.Host {
         dm.density = computeDp(dm.heightPixels, uiScale);
 
         Context ctx = new Context(dm);
+        SimView.discordJoin = true;
         this.sim = new SimView(ctx);
         this.sim.setHost(this);
         this.appIcon = loadAppIcon();
