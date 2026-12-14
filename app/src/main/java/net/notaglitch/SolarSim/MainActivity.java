@@ -242,6 +242,9 @@ public class MainActivity extends Activity implements SimView.Host {
     @Override public boolean drawNagAvatar(android.graphics.Canvas canvas, android.graphics.RectF rect) {
         return nagAvatar.draw(canvas, rect);
     }
+    @Override public String nagAccessToken() {
+        return nag == null ? null : nag.activeAccessToken();
+    }
     @Override public boolean nagLogin() { return nag != null && nag.signIn(); }
     @Override public void nagLogout() { if (nag != null) nag.signOut(); }
     @Override public void nagSearch(String value) {
