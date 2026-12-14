@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
  */
 public final class UpdateCheck {
     public static final String ENDPOINT="https://solarsim.fun/api/updates/latest";
-    private static final Pattern SEMVER=Pattern.compile("^(\\d+)\\.(\\d+)\\.(\\d+)(?:c(\\d+))?$");
+    private static final Pattern SEMVER=Pattern.compile("^(\\d+)\\.(\\d+)\\.(\\d+)(?:c(\\d+))?(?:\\.(\\d+))?$");
     private static final Pattern FIELD=Pattern.compile("\\\"([^\\\"]+)\\\"\\s*:\\s*\\\"([^\\\"]*)\\\"");
     private UpdateCheck(){}
 
@@ -27,7 +27,7 @@ public final class UpdateCheck {
     public static int compare(String one,String two){
         Matcher a=SEMVER.matcher(one==null?"":one),b=SEMVER.matcher(two==null?"":two);
         if(!a.matches()||!b.matches())return 0;
-        for(int i=1;i<=4;i++){
+        for(int i=1;i<=5;i++){
             int x=a.group(i)==null?0:Integer.parseInt(a.group(i));
             int y=b.group(i)==null?0:Integer.parseInt(b.group(i));
             if(x!=y)return Integer.compare(x,y);

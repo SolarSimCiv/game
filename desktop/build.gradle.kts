@@ -41,6 +41,14 @@ val discordSdkDirSetting = resolveSetting(
 )
 
 fun parseAppVersionName(): String {
+    // Windows-only hotfix versions must never bump the independent Android
+    // channel or the server's RELEASE pointer.
+    providers.gradleProperty("solarSimWindowsVersion").orNull?.let { override ->
+        require(Regex("""\d+\.\d+\.\d+(?:c\d+)?(?:\.\d+)?""").matches(override)) {
+            "Invalid Windows-only release version"
+        }
+        return override
+    }
     val appBuild = file("../app/build.gradle.kts").readText()
     val m = Regex("""versionName\s*=\s*"([^"]+)"""").find(appBuild)
     return m?.groupValues?.get(1) ?: "0.8.8"

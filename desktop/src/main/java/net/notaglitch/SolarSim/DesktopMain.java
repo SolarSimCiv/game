@@ -84,6 +84,12 @@ public final class DesktopMain implements SimView.Host {
         SwingUtilities.invokeLater(() -> {
             try {UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());}
             catch(Throwable ignored){}
+            // The separate, CDN-managed game launcher already checked and
+            // installed the game. Do not show a second obsolete update splash.
+            if ("1".equals(System.getenv("SOLARSIM_CDN_LAUNCHER"))) {
+                new DesktopMain().start();
+                return;
+            }
             // Small launch window before the game initializes; always allow
             // offline launch when the web service is unavailable.
             final JFrame splash=new JFrame("SolarSim Civ Launcher");

@@ -1,0 +1,58 @@
+; SolarSim Civ CDN-first launcher. The game itself is downloaded on first launch.
+#define MyAppName "SolarSim Civ Launcher"
+#define MyAppPublisher "Not a Glitch Studios"
+#ifndef SolarSimVersion
+  #define SolarSimVersion "0.8.8c6.1"
+#endif
+
+[Setup]
+AppId={{64377487-B71D-477D-B83A-A3F7C014C6CE}
+AppName={#MyAppName}
+AppVersion={#SolarSimVersion}
+AppVerName=SolarSim Civ Launcher Alpha {#SolarSimVersion}
+AppPublisher={#MyAppPublisher}
+AppPublisherURL=https://notaglitch.net/
+AppSupportURL=https://solarsim.fun/
+AppUpdatesURL=https://solarsim.fun/
+DefaultDirName={localappdata}\Programs\SolarSim Civ Launcher
+DefaultGroupName=SolarSim Civ
+UninstallDisplayIcon={app}\SolarSimCivLauncher.exe
+OutputDir=..\launcher\build\distributions
+OutputBaseFilename=SolarSimCiv-Launcher-Setup-x64-{#SolarSimVersion}
+Compression=lzma2
+SolidCompression=yes
+SetupIconFile=assets\solarsim-civ-icon.ico
+WizardImageFile=assets\wizard-large.png
+WizardSmallImageFile=assets\wizard-header-square.png
+WizardStyle=modern
+LicenseFile=SolarSimCiv-Terms.txt
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+CloseApplications=yes
+RestartApplications=no
+ShowLanguageDialog=no
+VersionInfoCompany={#MyAppPublisher}
+VersionInfoDescription=SolarSim Civ CDN Game Launcher
+VersionInfoProductName=SolarSim Civ Launcher
+VersionInfoVersion=0.8.8.61
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
+
+[Files]
+Source: "..\launcher\build\jpackage\SolarSimCivLauncher\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{group}\SolarSim Civ"; Filename: "{app}\SolarSimCivLauncher.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\SolarSim Civ"; Filename: "{app}\SolarSimCivLauncher.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\SolarSimCivLauncher.exe"; Description: "Launch SolarSim Civ Launcher"; Flags: postinstall nowait skipifsilent runasoriginaluser
+
+[UninstallDelete]
+; Managed game data is intentionally NOT deleted: user saves and installations remain.
