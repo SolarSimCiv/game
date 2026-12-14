@@ -12,6 +12,36 @@ public class MainActivity extends Activity implements SimView.Host {
     private AndroidDiscordSocial discordSocial;
     private NagController nag;
     private final NagAndroidAvatar nagAvatar = new NagAndroidAvatar();
+    private final NagAndroidFriends nagFriendAvatars = new NagAndroidFriends();
+    private final android.os.Handler accountUiHandler =
+            new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable accountUiTick = new Runnable() {
+        @Override public void run() {
+            if (sim == null || nag == null) return;
+            nagAvatar.update(nag.snapshot().profile.avatarUrl);
+            nag.setPresenceStatus(accountRpcState());
+            accountUiHandler.postDelayed(this, 2000);
+        }
+    };
+
+    private String accountRpcState() {
+        SimView current=sim;
+        if (current == null || current.screen == 1) return "Main Menu";
+        if (current.screen == 0) {
+            if (current.hasLiveCoop() && current.coop != null && current.coop.net != null) {
+                int players=current.coop.net.players();
+                return (current.coop.vsMode() ? "VS. multiplayer" : "Co-op multiplayer")
+                        + " | " + players + " players";
+            }
+            if (current.civ != null)
+                return "In civilization | Day " + Math.round(current.civ.day);
+            return "Exploring the galaxy";
+        }
+        if (current.screen == 2) return "Creating a Galaxy";
+        if (current.screen == 3) return "Saved Games";
+        if (current.screen == 4) return "Options";
+        return "In SolarSim Civ";
+    }
     private String installId;
     private String pendingDiscordJoin;
 
@@ -58,6 +88,8 @@ public class MainActivity extends Activity implements SimView.Host {
                         else sim.toast("Unsupported or expired invitation session"); }),
                     "android", installId, BuildConfig.VERSION_NAME);
         }
+        accountUiHandler.removeCallbacks(accountUiTick);
+        accountUiHandler.post(accountUiTick);
         handleDiscordIntent(getIntent());
         if (this.started) this.sim.setRunning(true); // started from the crash screen: onResume has already run
         hideBars();
@@ -82,7 +114,9 @@ public class MainActivity extends Activity implements SimView.Host {
     protected void onDestroy() {
         if (discordSocial != null) discordSocial.shutdown();
         if (nag != null) nag.close();
+        accountUiHandler.removeCallbacks(accountUiTick);
         nagAvatar.close();
+        nagFriendAvatars.close();
         Net.stop();
         netLock(false);
         super.onDestroy();
@@ -233,7 +267,6 @@ public class MainActivity extends Activity implements SimView.Host {
 
     @Override public NagSocial.Snapshot nagSnapshot() {
         if (nag == null) return NagSocial.Snapshot.signedOut("Unavailable");
-        nag.poll();
         NagSocial.Snapshot current = nag.snapshot();
         nagAvatar.update(current.profile.avatarUrl);
         return current;
@@ -241,6 +274,10 @@ public class MainActivity extends Activity implements SimView.Host {
 
     @Override public boolean drawNagAvatar(android.graphics.Canvas canvas, android.graphics.RectF rect) {
         return nagAvatar.draw(canvas, rect);
+    }
+    @Override public boolean drawSocialFriendAvatar(
+            android.graphics.Canvas canvas, android.graphics.RectF bounds, SocialFriend friend) {
+        return friend != null && nagFriendAvatars.draw(canvas, bounds, friend.avatarUrl);
     }
     @Override public String nagAccessToken() {
         return nag == null ? null : nag.activeAccessToken();

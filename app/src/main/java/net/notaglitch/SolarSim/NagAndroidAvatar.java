@@ -22,6 +22,23 @@ public final class NagAndroidAvatar {
     private volatile String ready = "";
     private volatile boolean closed;
 
+    static boolean allowedUrl(String value) {
+        if (value == null || value.length() > 2048) return false;
+        try {
+            URL url = new URL(value);
+            if (!"https".equals(url.getProtocol()) || url.getUserInfo() != null) return false;
+            String host = url.getHost().toLowerCase(java.util.Locale.ROOT);
+            return java.util.Arrays.asList(
+                "accounts.notaglitch.net", "solarsim.fun",
+                "lh3.googleusercontent.com", "lh4.googleusercontent.com",
+                "lh5.googleusercontent.com", "lh6.googleusercontent.com",
+                "cdn.discordapp.com", "media.discordapp.net",
+                "meta-achievements.org", "cdn.meta-achievements.org",
+                "avatars.githubusercontent.com"
+            ).contains(host);
+        } catch (Exception invalid) { return false; }
+    }
+
     public void update(String url) {
         if (closed) return;
         if (url == null || url.isEmpty()) {
@@ -29,7 +46,7 @@ public final class NagAndroidAvatar {
             bitmap = null;
             return;
         }
-        if (requested.equals(url)) return;
+        if (!allowedUrl(url) || requested.equals(url)) return;
         requested = url;
         bitmap = null;
         io.execute(() -> {
@@ -39,7 +56,7 @@ public final class NagAndroidAvatar {
                 URL uri = new URL(url);
                 if (!"https".equals(uri.getProtocol())) return;
                 String host = uri.getHost();
-                if (!"accounts.notaglitch.net".equals(host) && !"solarsim.fun".equals(host)) return;
+                if (!allowedUrl(url)) return;
                 c = (HttpURLConnection) uri.openConnection();
                 c.setInstanceFollowRedirects(false);
                 c.setConnectTimeout(5500);

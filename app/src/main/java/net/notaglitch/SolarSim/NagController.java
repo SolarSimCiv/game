@@ -38,6 +38,8 @@ public final class NagController {
     private volatile boolean closed;
     private volatile List<SocialFriend> results = java.util.Collections.emptyList();
     private long lastPoll;
+    private final String presenceInstanceId = java.util.UUID.randomUUID().toString();
+    private volatile String rpcStatus = "Main Menu";
     private final String platform, installationId, version;
 
     public NagController(CredentialStore store, Launcher launcher, InvitationHandler handler,
@@ -46,11 +48,18 @@ public final class NagController {
         this.platform = platform; this.installationId = installationId; this.version = version;
         io.execute(() -> {
             String stored = store.read();
-            if (stored != null && !stored.isBlank()) sync();
+            if (stored != null && !stored.isBlank()) {
+                restoreSession();
+            }
         });
         // Keep short-lived access credentials refreshed even when the profile drawer is closed.
         // All HTTP traffic remains on the account IO executor, never the render thread.
-        io.scheduleWithFixedDelay(() -> { if (!closed) sync(); }, 4, 4, TimeUnit.MINUTES);
+        io.scheduleWithFixedDelay(() -> { if (!closed) sync(); }, 15, 15, TimeUnit.SECONDS);
+        io.scheduleWithFixedDelay(() -> {
+            if (closed || access == null) return;
+            try { NagApi.heartbeat(token(), presenceInstanceId, rpcStatus); }
+            catch (IOException ignored) { /* Lease expires if Accounts is unreachable. */ }
+        }, 1, 25, TimeUnit.SECONDS);
     }
 
     public NagSocial.Snapshot snapshot() { return snapshot; }
@@ -62,12 +71,22 @@ public final class NagController {
     }
     public List<SocialFriend> results() { return results; }
 
+    /** Called from the game thread; the network IO executor reads this volatile text. */
+    public void setPresenceStatus(String value) {
+        if (value == null || value.isBlank()) { rpcStatus = "Main Menu"; return; }
+        String cleaned = value.replaceAll("[\\p{Cntrl}]", " ").trim();
+        rpcStatus = cleaned.isEmpty() ? "Main Menu" : cleaned.substring(0, Math.min(128, cleaned.length()));
+    }
+
     /** Launches the public-client PKCE flow. Redirect URI must be registered on Accounts. */
-    public boolean signIn() {
-        if (closed) return false;
-        NagApi.Authorization auth = NagApi.authorize(NagApi.CALLBACK);
+    public boolean signIn() { return signIn(NagApi.CALLBACK); }
+
+    /** A Windows instance supplies its active localhost listener; Android uses the private URI. */
+    public boolean signIn(String redirectUri) {
+        if (closed || !NagApi.permittedRedirect(redirectUri)) return false;
+        NagApi.Authorization auth = NagApi.authorize(redirectUri);
         pending = auth;
-        snapshot = NagSocial.Snapshot.signedOut("Authorizing in browser");
+        snapshot = NagSocial.Snapshot.signedOut("Waiting for browser approval");
         if (!launcher.open(auth.url)) {
             pending = null;
             snapshot = NagSocial.Snapshot.signedOut("Could not open system browser");
@@ -82,7 +101,7 @@ public final class NagController {
         if (auth == null) return false;
         URI uri;
         try { uri = URI.create(callbackUrl); } catch (IllegalArgumentException ignored) { return false; }
-        URI expected = URI.create(NagApi.CALLBACK);
+        URI expected = URI.create(auth.redirectUri);
         if (!expected.getScheme().equals(uri.getScheme())
                 || !java.util.Objects.equals(expected.getRawAuthority(), uri.getRawAuthority())
                 || !java.util.Objects.equals(expected.getRawPath(), uri.getRawPath())
@@ -93,9 +112,9 @@ public final class NagController {
         for (String pair : uri.getRawQuery().split("&")) {
             String[] parts = pair.split("=", 2);
             if (parts.length == 2) try {
-                params.put(java.net.URLDecoder.decode(parts[0], "UTF-8"),
-                           java.net.URLDecoder.decode(parts[1], "UTF-8"));
-            } catch (IllegalArgumentException | java.io.UnsupportedEncodingException ignored) { return false; }
+                params.put(java.net.URLDecoder.decode(parts[0], java.nio.charset.StandardCharsets.UTF_8),
+                           java.net.URLDecoder.decode(parts[1], java.nio.charset.StandardCharsets.UTF_8));
+            } catch (IllegalArgumentException ignored) { return false; }
         }
         if (!auth.state.equals(params.get("state"))) return false;
         pending = null; // one-time transaction
@@ -104,17 +123,44 @@ public final class NagController {
             return true;
         }
         String code = params.get("code");
-        if (code == null || code.isEmpty()) return false;
+        if (code == null || code.isEmpty()) {
+            snapshot = NagSocial.Snapshot.signedOut("Authorization did not provide a code; try again");
+            return true;
+        }
+        snapshot = NagSocial.Snapshot.signedOut("Completing account sign-in");
         io.execute(() -> {
+            NagApi.Tokens tokens;
             try {
-                NagApi.Tokens tokens = NagApi.exchange(code, auth.redirectUri, auth.verifier);
+                tokens = NagApi.exchange(code, auth.redirectUri, auth.verifier);
+            } catch (IOException e) {
+                // Name the failed phase without logging codes, tokens, URLs or PKCE verifiers.
+                String detail = e instanceof NagApi.ApiException apiError
+                        ? " (Accounts HTTP " + apiError.code + ")"
+                        : e instanceof javax.net.ssl.SSLException ? " (HTTPS/TLS unavailable)"
+                        : e instanceof java.net.UnknownHostException ? " (DNS unavailable)"
+                        : e instanceof java.net.SocketTimeoutException ? " (Accounts timed out)"
+                        : " (Accounts connection failed)";
+                snapshot = NagSocial.Snapshot.signedOut("Not a Glitch sign-in failed" + detail);
+                launcher.onNotice("Not a Glitch sign-in failed" + detail);
+                return;
+            }
+            try {
                 publish(tokens);
+            } catch (RuntimeException error) {
+                snapshot = NagSocial.Snapshot.signedOut(
+                        "Not a Glitch sign-in failed (secure credential storage)");
+                launcher.onNotice("Not a Glitch secure token storage failed");
+                return;
+            }
+            launcher.onNotice("Signed in to Not a Glitch");
+            // Optional social registration must never undo an already-redeemed OAuth login.
+            try {
                 NagApi.connect(tokens.access, platform, installationId, version);
                 refreshData();
-                launcher.onNotice("Signed in to Not a Glitch");
-            } catch (Exception e) {
-                snapshot = NagSocial.Snapshot.signedOut("Could not complete account sign-in");
-                launcher.onNotice("Not a Glitch sign-in failed");
+            } catch (IOException e) {
+                snapshot = new NagSocial.Snapshot(tokens.profile,
+                        "Signed in; social sync temporarily unavailable",
+                        java.util.Collections.emptyList(), java.util.Collections.emptyList(), 0);
             }
         });
         return true;
@@ -136,6 +182,20 @@ public final class NagController {
         NagApi.Tokens refreshed = NagApi.refresh(credential);
         publish(refreshed);
         return refreshed.access;
+    }
+
+    private void restoreSession() {
+        if (closed) return;
+        try {
+            String authorized = token();
+            try { NagApi.connect(authorized, platform, installationId, version); }
+            catch (IOException ignored) { }
+            try { NagApi.heartbeat(authorized, presenceInstanceId, rpcStatus); }
+            catch (IOException ignored) { }
+            refreshData();
+        } catch (IOException error) {
+            sync();
+        }
     }
 
     private void sync() {
@@ -177,6 +237,8 @@ public final class NagController {
         io.execute(() -> {
             try {
                 String authorized = token();
+                try { NagApi.clearPresence(authorized, presenceInstanceId); }
+                catch (IOException ignored) { }
                 NagApi.request("POST", "/api/mobile/disconnect", authorized, new org.json.JSONObject());
             } catch (IOException ignored) { }
             store.clear();
@@ -236,5 +298,15 @@ public final class NagController {
             if (!launcher.open(url)) launcher.onNotice("Could not open Discord share link");
         });
     }
-    public void close() { closed = true; pending = null; io.shutdownNow(); }
+    public void close() {
+        if (closed) return;
+        String authorized = activeAccessToken();
+        closed = true;
+        pending = null;
+        if (authorized != null) io.execute(() -> {
+            try { NagApi.clearPresence(authorized, presenceInstanceId); }
+            catch (IOException ignored) { }
+        });
+        io.shutdown();
+    }
 }
