@@ -27,13 +27,25 @@ public final class NagWindowsStore implements NagController.CredentialStore {
     private final Object lock = new Object();
     private byte[] key;
 
-    public NagWindowsStore() {
+    public NagWindowsStore() { this("nag"); }
+
+    /** Separate Windows-user DPAPI/AES-GCM vault for each account provider. */
+    public NagWindowsStore(String purpose) { this(purpose, defaultFolder()); }
+
+    static Path defaultFolder() {
         String localApp = System.getenv("LOCALAPPDATA");
         if (localApp == null || localApp.isBlank())
             localApp = System.getProperty("user.home", ".");
-        folder = Path.of(localApp, "SolarSimCiv", "accounts");
-        wrappedKey = folder.resolve("nag-key.dpapi");
-        encryptedToken = folder.resolve("nag-token.aesgcm");
+        return Path.of(localApp, "SolarSimCiv", "accounts");
+    }
+
+    /** Package-private isolated location is used by tests, never real player credentials. */
+    NagWindowsStore(String purpose, Path location) {
+        if (!"nag".equals(purpose) && !"discord".equals(purpose))
+            throw new IllegalArgumentException("Unknown credential purpose");
+        folder = location;
+        wrappedKey = folder.resolve(purpose + "-key.dpapi");
+        encryptedToken = folder.resolve(purpose + "-token.aesgcm");
     }
 
     private byte[] encryptionKey() throws Exception {

@@ -25,6 +25,8 @@ std::deque<std::string> g_joinQueue;
 std::mutex g_socialMutex;
 std::string g_socialStatus = "Not signed in to Discord";
 std::string g_inviteResult;
+// Pending rotated refresh credential; Java immediately encrypts it via Windows DPAPI.
+std::string g_refreshPending;
 bool g_authorizing = false;
 uint64_t g_appId = 0;
 
@@ -60,15 +62,53 @@ std::string jstrToUtf8(JNIEnv* env, jstring js) {
     return out;
 }
 
+/** Both initial authorization and silent refresh use the exact same token path. */
+void acceptDiscordTokens(std::weak_ptr<discordpp::Client> weak,
+                         discordpp::ClientResult result, std::string token,
+                         std::string refresh, discordpp::AuthorizationTokenType type,
+                         bool restoring) {
+    if (!result.Successful() || token.empty()) {
+        socialStatus(restoring ? "Saved Discord session expired; authorize Discord again"
+                               : "Discord token exchange failed; check public-client settings");
+        std::lock_guard<std::mutex> lock(g_socialMutex);
+        g_authorizing = false;
+        return;
+    }
+    auto current = weak.lock();
+    if (!current) return;
+    // Access tokens live only in the SDK. The rotated refresh token goes to
+    // Java once for authenticated encryption, never to logs or game saves.
+    current->UpdateToken(type, std::move(token),
+        [weak, rotatedRefresh = std::move(refresh)](discordpp::ClientResult updated) mutable {
+            {
+                std::lock_guard<std::mutex> lock(g_socialMutex);
+                g_authorizing = false;
+                if (updated.Successful() && !rotatedRefresh.empty())
+                    g_refreshPending = std::move(rotatedRefresh);
+            }
+            if (!updated.Successful()) {
+                socialStatus("Discord token update failed");
+                return;
+            }
+            if (auto ready = weak.lock()) {
+                socialStatus("Connecting to Discord");
+                ready->Connect();
+            }
+        });
+}
+
 } // namespace
 
 extern "C" {
 
 JNIEXPORT jboolean JNICALL
 Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativeInit(
-        JNIEnv* env, jclass, jlong appId, jstring launchCommand) {
+        JNIEnv* env, jclass, jlong appId, jstring launchCommand, jstring storedRefresh) {
     if (appId <= 0) return JNI_FALSE;
     std::string cmd = jstrToUtf8(env, launchCommand);
+    std::string cachedRefresh = jstrToUtf8(env, storedRefresh);
+    if (cachedRefresh.size() < 43 || cachedRefresh.size() > 4096)
+        cachedRefresh.clear();
 
     try {
         std::lock_guard<std::mutex> lock(g_clientMutex);
@@ -98,9 +138,11 @@ Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativeInit(
         {
             std::lock_guard<std::mutex> state(g_socialMutex);
             g_appId = uid;
-            g_authorizing = false;
+            g_authorizing = !cachedRefresh.empty();
             g_inviteResult.clear();
-            g_socialStatus = "Discord authorization required";
+            g_refreshPending.clear();
+            g_socialStatus = cachedRefresh.empty()
+                ? "Discord authorization required" : "Restoring encrypted Discord session";
         }
         client->SetStatusChangedCallback([](discordpp::Client::Status status,
                                              discordpp::Client::Error, int32_t) {
@@ -114,7 +156,18 @@ Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativeInit(
         }
         client->SetApplicationId(uid);
 
-        g_client = std::move(client);
+        g_client = client;
+        if (!cachedRefresh.empty()) {
+            std::weak_ptr<discordpp::Client> weak = client;
+            client->RefreshToken(uid, cachedRefresh,
+                [weak](discordpp::ClientResult result, std::string token,
+                       std::string refresh, discordpp::AuthorizationTokenType type,
+                       int32_t, std::string) {
+                    acceptDiscordTokens(weak, result, std::move(token),
+                                       std::move(refresh), type, true);
+                });
+            std::fill(cachedRefresh.begin(), cachedRefresh.end(), '\0');
+        }
         return JNI_TRUE;
     } catch (const std::exception& e) {
         std::cerr << "[DiscordSDK] nativeInit exception: " << e.what() << '\n';
@@ -231,6 +284,20 @@ Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativeRunCallbacks(JNIEnv*
 }
 
 JNIEXPORT jstring JNICALL
+Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativeTakeRefreshToken(JNIEnv* env, jclass) {
+    std::string pending;
+    {
+        std::lock_guard<std::mutex> lock(g_socialMutex);
+        if (g_refreshPending.empty()) return nullptr;
+        pending = std::move(g_refreshPending);
+        g_refreshPending.clear();
+    }
+    jstring result = env->NewStringUTF(pending.c_str());
+    std::fill(pending.begin(), pending.end(), '\0');
+    return result;
+}
+
+JNIEXPORT jstring JNICALL
 Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativePollJoinSecret(JNIEnv* env, jclass) {
     std::string next;
     {
@@ -283,33 +350,11 @@ Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativeAuthorize(
             socialStatus("Exchanging Discord authorization code");
             connected->GetToken(appId, code, verifierString, redirectUri,
                 [weak](discordpp::ClientResult tokenResult, std::string token,
-                       std::string /*refreshToken*/, discordpp::AuthorizationTokenType tokenType,
-                       int32_t /*expiresIn*/, std::string /*scopes*/) {
-                if (!tokenResult.Successful() || token.empty()) {
-                    socialStatus("Discord token exchange failed; check public-client settings");
-                    std::lock_guard<std::mutex> lock(g_socialMutex);
-                    g_authorizing = false;
-                    return;
-                }
-                auto current = weak.lock();
-                if (!current) return;
-                // Keep the access token in native SDK memory, not in log files or the game save.
-                current->UpdateToken(tokenType, std::move(token),
-                    [weak](discordpp::ClientResult updated) {
-                        {
-                            std::lock_guard<std::mutex> lock(g_socialMutex);
-                            g_authorizing = false;
-                        }
-                        if (!updated.Successful()) {
-                            socialStatus("Discord token update failed");
-                            return;
-                        }
-                        if (auto ready = weak.lock()) {
-                            socialStatus("Connecting to Discord");
-                            ready->Connect();
-                        }
-                    });
-            });
+                       std::string refreshToken, discordpp::AuthorizationTokenType tokenType,
+                       int32_t, std::string) {
+                    acceptDiscordTokens(weak, tokenResult, std::move(token),
+                                       std::move(refreshToken), tokenType, false);
+                });
         });
         return JNI_TRUE;
     } catch (...) {

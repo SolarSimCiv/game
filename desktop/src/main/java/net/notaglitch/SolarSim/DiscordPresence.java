@@ -69,6 +69,10 @@ public final class DiscordPresence {
             return false;
         }
         this.backend = chosen;
+        // A valid encrypted Discord refresh token reconnects through the SDK
+        // silently. Never prompt for authorization while restoring that session.
+        if (chosen instanceof SocialSdkBackend social && social.restoringSession())
+            autoAuthorizationAttempted = true;
         this.sessionStartMs = System.currentTimeMillis();
         this.wasInGame = sim != null && sim.screen == 0;
 

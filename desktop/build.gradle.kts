@@ -346,7 +346,7 @@ val packageWindows = tasks.register("packageWindows") {
             "--java-options", "-Dsun.java2d.d3d=true",
             "--java-options", "-Xmx1g",
             "--java-options", "--enable-native-access=ALL-UNNAMED",
-            "--add-modules", "java.base,java.desktop,java.logging,java.prefs,java.management"
+            "--add-modules", "java.base,java.desktop,java.logging,java.prefs,java.management,jdk.crypto.ec"
         )
         val proc = ProcessBuilder(cmd)
             .redirectErrorStream(true)
@@ -356,6 +356,19 @@ val packageWindows = tasks.register("packageWindows") {
         if (exit != 0) {
             error("jpackage exited with $exit:\n$output")
         }
+        // The OAuth client requires HTTPS elliptic-curve crypto. Without SunEC,
+        // the installed jlink runtime can fail TLS even though desktop tests
+        // pass under a full development JDK.
+        val jimage = File(System.getProperty("java.home"), "bin/jimage.exe")
+        val modulesImage = destDir.resolve("SolarSimCiv/runtime/lib/modules")
+        if (!jimage.isFile || !modulesImage.isFile)
+            error("Cannot verify packaged TLS crypto module")
+        val imageProbe = ProcessBuilder(jimage.absolutePath, "list", modulesImage.absolutePath)
+            .redirectErrorStream(true).start()
+        val imageModules = imageProbe.inputStream.bufferedReader().readText()
+        if (imageProbe.waitFor() != 0 || !imageModules.contains("Module: jdk.crypto.ec"))
+            error("Packaged runtime is missing jdk.crypto.ec; NAG HTTPS would fail")
+
         val exeFile = destDir.resolve("SolarSimCiv/SolarSimCiv.exe")
         if (!exeFile.isFile) {
             error("Expected output executable missing: $exeFile")

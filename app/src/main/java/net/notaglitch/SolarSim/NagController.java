@@ -116,13 +116,24 @@ public final class NagController {
             NagApi.Tokens tokens;
             try {
                 tokens = NagApi.exchange(code, auth.redirectUri, auth.verifier);
-                publish(tokens);
-            } catch (Exception e) {
-                // Do not log authorization codes, state, refresh tokens or PKCE verifiers.
+            } catch (IOException e) {
+                // Name the failed phase without logging codes, tokens, URLs or PKCE verifiers.
                 String detail = e instanceof NagApi.ApiException apiError
-                        ? " (HTTP " + apiError.code + ")" : " (network or secure storage error)";
+                        ? " (Accounts HTTP " + apiError.code + ")"
+                        : e instanceof javax.net.ssl.SSLException ? " (HTTPS/TLS unavailable)"
+                        : e instanceof java.net.UnknownHostException ? " (DNS unavailable)"
+                        : e instanceof java.net.SocketTimeoutException ? " (Accounts timed out)"
+                        : " (Accounts connection failed)";
                 snapshot = NagSocial.Snapshot.signedOut("Not a Glitch sign-in failed" + detail);
                 launcher.onNotice("Not a Glitch sign-in failed" + detail);
+                return;
+            }
+            try {
+                publish(tokens);
+            } catch (RuntimeException error) {
+                snapshot = NagSocial.Snapshot.signedOut(
+                        "Not a Glitch sign-in failed (Windows encrypted storage)");
+                launcher.onNotice("Not a Glitch secure token storage failed");
                 return;
             }
             launcher.onNotice("Signed in to Not a Glitch");
