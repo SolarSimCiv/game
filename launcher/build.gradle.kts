@@ -76,6 +76,7 @@ tasks.register("packageWindows") {
             "--icon", icon.absolutePath,
             "--dest", output.absolutePath,
             "--java-options", "-Dfile.encoding=UTF-8",
+            "--java-options", "-Dsun.java2d.uiScale=1.15",
             "--add-modules", "java.base,java.desktop,java.net.http,jdk.crypto.ec"
         )
         val p = ProcessBuilder(args).redirectErrorStream(true).start()

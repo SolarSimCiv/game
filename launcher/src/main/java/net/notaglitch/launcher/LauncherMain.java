@@ -138,6 +138,20 @@ public final class LauncherMain {
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         frame.setMinimumSize(new Dimension(820, 590));
         frame.setSize(1000, 650);
+        Runnable roundWindow = () -> {
+            try {
+                frame.setShape(new java.awt.geom.RoundRectangle2D.Double(
+                    0, 0, frame.getWidth(), frame.getHeight(), 32, 32));
+            } catch (UnsupportedOperationException | java.awt.IllegalComponentStateException ignored) {
+                // Retain a usable rectangular window on unsupported displays.
+            }
+        };
+        frame.addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentResized(java.awt.event.ComponentEvent e) {
+                roundWindow.run();
+            }
+        });
+        roundWindow.run();
         LauncherView view = new LauncherView();
         launcherView = view;
         status = view.status;

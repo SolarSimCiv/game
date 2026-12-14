@@ -187,8 +187,9 @@ final class LauncherSocial implements AutoCloseable {
         b.setHorizontalAlignment(SwingConstants.LEFT);
         b.setFont(new Font("Segoe UI",Font.PLAIN,13));
         b.setAlignmentX(Component.LEFT_ALIGNMENT);
-        b.setMaximumSize(new Dimension(Integer.MAX_VALUE,38));
-        b.setPreferredSize(new Dimension(MENU_WIDTH-30,38));
+        b.setMaximumSize(new Dimension(Integer.MAX_VALUE,36));
+        b.setPreferredSize(new Dimension(MENU_WIDTH-30,36));
+        b.setMinimumSize(new Dimension(0,36));
         b.addActionListener(e -> action.run());
         return b;
     }
@@ -202,7 +203,8 @@ final class LauncherSocial implements AutoCloseable {
     private void header(JPanel host,NagSocial.Snapshot state,boolean back){
         JPanel bar=panel(new BorderLayout(8,0));
         bar.setAlignmentX(Component.LEFT_ALIGNMENT);
-        bar.setMaximumSize(new Dimension(Integer.MAX_VALUE,60));
+        bar.setPreferredSize(new Dimension(MENU_WIDTH-30,48));
+        bar.setMaximumSize(new Dimension(Integer.MAX_VALUE,48));
         if(back){
             JButton backBtn=LauncherView.button("‹",false);
             backBtn.setFont(new Font("Segoe UI Symbol",Font.BOLD,20));
@@ -237,10 +239,18 @@ final class LauncherSocial implements AutoCloseable {
         if(closing)return;
         section=page;
         NagSocial.Snapshot state=nag.snapshot();
-        JPanel content=column();
-        content.setOpaque(true);
-        content.setBorder(BorderFactory.createCompoundBorder(
-            BorderFactory.createLineBorder(BORDER,1), new EmptyBorder(14,13,14,13)));
+        JPanel content=new JPanel(){
+            @Override protected void paintComponent(Graphics original){
+                Graphics2D g=(Graphics2D)original.create();
+                g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setColor(PANEL);g.fillRoundRect(0,0,getWidth()-1,getHeight()-1,22,22);
+                g.setColor(BORDER);g.drawRoundRect(0,0,getWidth()-1,getHeight()-1,22,22);
+                g.dispose();
+            }
+        };
+        content.setLayout(new BoxLayout(content,BoxLayout.Y_AXIS));
+        content.setOpaque(false);
+        content.setBorder(new EmptyBorder(15,14,15,14));
         header(content,state,page.equals("friends"));
         if(page.equals("account")){
             if(state.profile.signedIn()){
@@ -251,6 +261,7 @@ final class LauncherSocial implements AutoCloseable {
                 content.add(entry("Sign in with Not a Glitch",() -> {hideMenu();signIn();}));
             }
             content.add(entry("Friends",() -> SwingUtilities.invokeLater(() -> openMenu("friends"))));
+            content.add(Box.createVerticalGlue());
             line(content);
             if(state.profile.signedIn())
                 content.add(entry("Sign out",() -> {hideMenu();nag.signOut();}));
@@ -283,8 +294,7 @@ final class LauncherSocial implements AutoCloseable {
         });
         layer.add(dropdownBlocker,JLayeredPane.MODAL_LAYER);
         dropdownPanel=content;
-        int height=page.equals("friends")?Math.min(MENU_HEIGHT,layer.getHeight()-65):
-            content.getPreferredSize().height;
+        int height=Math.min(MENU_HEIGHT,layer.getHeight()-65);
         Point from=SwingUtilities.convertPoint(view.profile,0,view.profile.getHeight(),layer);
         int x=Math.max(8,Math.min(layer.getWidth()-MENU_WIDTH-8,
             from.x+view.profile.getWidth()-MENU_WIDTH));
