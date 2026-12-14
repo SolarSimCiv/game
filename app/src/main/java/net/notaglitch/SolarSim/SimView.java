@@ -398,13 +398,28 @@ public class SimView extends View {
         return "vs".equals(prefs().getString("coopGameMode", "coop")) ? "vs" : "coop";
     }
 
+    /** NAG account identity takes precedence over any locally persisted nickname. */
+    String authenticatedPlayerName() {
+        if (host == null) return null;
+        NagSocial.Profile profile = host.nagSnapshot().profile;
+        if (!profile.signedIn() || profile.username == null) return null;
+        String verifiedName = Net.clean(profile.username).trim();
+        return verifiedName.isEmpty() ? null : verifiedName.substring(0, Math.min(32, verifiedName.length()));
+    }
+
     String multiplayerName() {
+        String verified = authenticatedPlayerName();
+        if (verified != null) return verified;
         String text = Net.clean(prefs().getString("multiplayerName", "Player")).trim();
         return text.isEmpty() ? "Player" : text.substring(0, Math.min(32, text.length()));
     }
 
     void askPlayerName() {
         if (this.host == null) return;
+        if (authenticatedPlayerName() != null) {
+            toast("Player name is locked to your Not a Glitch username while signed in");
+            return;
+        }
         this.host.editText("Player name (up to 32 characters)", multiplayerName(), new TextCallback() {
             public void done(String name) {
                 String clean = Net.clean(name).trim();
@@ -9784,8 +9799,12 @@ public class SimView extends View {
                     "VS. species: " + Civ.SPECIES_NAMES[vsSpecies()], false, f, h5, f + f4, h5 + f3);
             sp.sub = "Choose the species for your civilization when joining VS.";
             h5 += f3 + f5;
-            btn(U_T_PLAYER_NAME, 11, 16, "Player name: " + multiplayerName(),
+            Btn playerName = btn(U_T_PLAYER_NAME, 11, 16, "Player name: " + multiplayerName(),
                     false, f, h5, f + f4, h5 + f3);
+            if (authenticatedPlayerName() != null) {
+                playerName.sub = "Locked to your Not a Glitch account";
+                playerName.off = true;
+            }
             h5 += f3 + f5;
             btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, h5, f + f4, h5 + f3);
             return;
