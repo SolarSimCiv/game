@@ -50,7 +50,7 @@ public class MainActivity extends Activity implements SimView.Host {
     @Override // android.app.Activity
     protected void onCreate(final Bundle bundle) {
         super.onCreate(bundle);
-        SolarSimLog.install(getFilesDir().toPath().resolve("logs"),"SolarSim Android client");
+        SolarSimLog.install(new java.io.File(getFilesDir(),"logs"),"SolarSim Android client");
         SolarSimLog.log("Client","INFO","Starting Android Alpha "+BuildConfig.VERSION_NAME);
         CrashReport.install(getApplicationContext()); // before any game code: a crash is kept and shown on the next launch
         getWindow().addFlags(128);

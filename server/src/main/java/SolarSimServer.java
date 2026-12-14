@@ -151,7 +151,7 @@ public final class SolarSimServer {
         if (System.getenv("SOLARSIM_SERVER_PASSWORD") != null && opts.password.isEmpty()) opts.password = System.getenv("SOLARSIM_SERVER_PASSWORD");
         System.setProperty("solarsim.data.dir", new java.io.File(data).getAbsolutePath());
         System.setProperty("solarsim.logs.retention_days",Integer.toString(config.logRetentionDays));
-        net.notaglitch.SolarSim.SolarSimLog.install(java.nio.file.Path.of(data,"logs"),"SolarSim dedicated server");
+        net.notaglitch.SolarSim.SolarSimLog.install(new java.io.File(data,"logs"),"SolarSim dedicated server");
         net.notaglitch.SolarSim.SolarSimLog.log("Bootstrap","INFO",
                 "Starting Alpha "+net.notaglitch.SolarSim.BuildConfig.VERSION_NAME+" on port "+port);
         System.setProperty("java.awt.headless", "true");
