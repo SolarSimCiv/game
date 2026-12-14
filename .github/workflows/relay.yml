@@ -3,6 +3,7 @@ name: Build Relay
 on:
   push:
     branches: [android]
+    tags: ['v*']
   pull_request:
     branches: [android]
   workflow_dispatch:
