@@ -499,9 +499,17 @@ public class DedicatedServerTest {
             long start = System.currentTimeMillis();
             while (host.code().isEmpty() && System.currentTimeMillis() - start < 10000)
                 Thread.sleep(50);
-            Net.Found room = find(host.code());
+            // Relay HOST registration can precede the first INFO capacity update;
+            // poll until the published room has the configured dedicated limit.
+            Net.Found room = null;
+            long metadataDeadline = System.currentTimeMillis() + 10000;
+            do {
+                room = find(host.code());
+                if (room != null && room.max == options.maxPlayers) break;
+                Thread.sleep(80);
+            } while (System.currentTimeMillis() < metadataDeadline);
             assertNotNull("dedicated room listed", room);
-            assertEquals(256, room.max);
+            assertEquals("dedicated capacity published after INFO", 256, room.max);
             List<Player> clients = new ArrayList<>();
             for (int i=1; i<=5; i++) {
                 Player p = new Player("capacity" + i);
