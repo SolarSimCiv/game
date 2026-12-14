@@ -48,6 +48,7 @@ sourceSets {
             exclude("**/MainActivity.java")
             exclude("**/AndroidDiscordSocial.java")
             exclude("**/NagAndroidStore.java")
+            exclude("**/DiscordAndroidTokenStore.java")
             exclude("**/NagAndroidAvatar.java")
             exclude("**/CrashReport.java")
         }

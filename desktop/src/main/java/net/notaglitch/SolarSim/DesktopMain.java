@@ -80,7 +80,7 @@ public final class DesktopMain implements SimView.Host {
             if (args.length > 0 && args[0].startsWith(NagApi.CALLBACK)) {
                 // Windows URI handlers launch a new process; hand off to the already-running
                 // game via a localhost callback pipe rather than opening another game window.
-                NagWindowsCallback.deliverToRunningGame(args[0]);
+                if (!NagWindowsCallback.deliverToRunningGame(args[0]))
                 return;
             }
             new DesktopMain().start();
@@ -117,7 +117,9 @@ public final class DesktopMain implements SimView.Host {
             if (parsed == null) { sim.toast("Cannot join an unknown game session"); return; }
             onDiscordJoin(parsed.relayAddr, parsed.roomCode);
         }), "windows", loadInstallationId(), BuildConfig.VERSION_NAME);
-        NagWindowsCallback.attach(nag);
+        if (!NagWindowsCallback.attach(nag))
+            SwingUtilities.invokeLater(() -> sim.toast("NAG sign-in unavailable: callback ports are occupied"));
+        NagWindowsProtocol.registerCurrentLauncher();
     }
 
     private String loadInstallationId() {
