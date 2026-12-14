@@ -20,7 +20,13 @@ The private `/play` experiment now opens the fullscreen Canvas by default
 It demonstrates the original animated title galaxy, a transitional native-style
 menu layout and galaxy creation, plus directly interactive Canvas HUD panels
 for the native Java Civ economy, technology research, diplomatic actions,
-and strategic warship fleets. It is **not yet** a real full SimView/CivView port: body physics,
+and strategic warship fleets. The game now enters a **star-system view** by
+default, built from original native Galaxy planet and moon orbit records,
+with a separate strategic galaxy overlay, planet selection, pan, adjustable
+zoom and real-time browser-paced Civ ticking (one day per 60 seconds).
+The system orbit positions are an interim deterministic approximation;
+the exact native SimView leapfrog gravitational integrator, collisions,
+and spacecraft simulation have not been ported yet. It is **not yet** a real full SimView/CivView port: body physics,
 orbital piloting, station launch/drop, complete menus, frame-integrated
 simulation, sound, native save-file equivalence beyond Civ, and live
 cross-platform multiplayer are still missing. Only the title galaxy

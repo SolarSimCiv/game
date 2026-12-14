@@ -39,6 +39,13 @@ final class WebNativeScreen {
     // These are transitional Canvas HUD panels until original CivView is ported.
     private static int panel=0, researchPage=0, rivalPage=0, rivalId=-1;
     private static float panelX=0,panelY=0,panelW=0,panelH=0;
+    private static boolean galaxyMap=false,paused=false;
+    private static int focusedPlanet=-1;
+    private static float systemZoom=1f;
+    private static double simDays=0;
+    private static double pendingCivDays=0;
+    // Transitional browser pacing: one Civ day per 60 real seconds.
+    // Native SimView's fixed-step Body gravity integrator is not ported yet.
     private static final String[] SHAPES={"Spiral","Barred spiral","Elliptical","Ring","Irregular"};
     private static final String[] SPECIES={"Aquatic","Terrestrial","Robotic"};
     static final class Hit {
@@ -385,9 +392,100 @@ final class WebNativeScreen {
         }
         canvas.restore();
     }
-    private static void drawGame(){
-        canvas.drawColor(0xff080f1d);
-        if(WebCivGame.galaxy==null){screen=TITLE;return;}
+    /**
+     * The native SimView runs the star system as its normal world; the galaxy
+     * map is a secondary overlay. This adapter uses the original Galaxy's
+     * deterministic planet/moon orbital data, pending the full Body integrator.
+     */
+    private static void focusHomeWorld(){
+        focusedPlanet=-1;
+        Galaxy.StarSys s=currentSystem();
+        if(s==null||WebCivGame.civ==null)return;
+        for(int i=0;i<s.planets.size();i++){
+            if(s.planets.get(i).name.equals(WebCivGame.civ.homeBody)){
+                focusedPlanet=i;break;
+            }
+        }
+    }
+    private static Galaxy.StarSys currentSystem(){
+        Galaxy g=WebCivGame.galaxy;
+        if(g==null)return null;
+        if(selected<0||selected>=g.systems.size())
+            selected=WebCivGame.civ==null?0:WebCivGame.civ.homeSys;
+        if(selected<0||selected>=g.systems.size())selected=0;
+        return g.systems.get(selected);
+    }
+    private static double orbitAngle(long key,double days,double distance,double mass){
+        double period=Math.max(5,Math.sqrt(Math.max(1,distance*distance*distance)/
+            Math.max(1,mass))*36);
+        double initial=((key&65535L)/65535.0)*Math.PI*2;
+        return initial+(days*Math.PI*2/period);
+    }
+    private static void drawSystem(){
+        Galaxy.StarSys s=currentSystem();
+        if(s==null)return;
+        float cx=width*.5f+panX,cy=height*.52f+panY;
+        double maxOrbit=Math.max(80,s.outerOrbit()*1.18);
+        float scale=(float)(Math.min(width,height)*.38/maxOrbit)*systemZoom;
+        int starColor=s.color|0xff000000;
+        ink.setStyle(Paint.Style.FILL);
+        ink.setShader(new android.graphics.RadialGradient(cx,cy,Math.max(25,u(150)),
+            new int[]{0x705873b7,0x18182855,0},null,Shader.TileMode.CLAMP));
+        canvas.drawCircle(cx,cy,Math.max(25,u(150)),ink);
+        ink.setShader(null);
+        // Orbit rings and actual Galaxy planetary records; no fabricated worlds.
+        for(Galaxy.Planet p:s.planets){
+            float radius=(float)p.a*scale;
+            if(!Float.isFinite(radius)||radius<=0)continue;
+            ink.setStyle(Paint.Style.STROKE);ink.setColor(0x365b78a5);
+            ink.setStrokeWidth(Math.max(.7f,u(.8f)));
+            canvas.drawCircle(cx,cy,radius,ink);
+        }
+        ink.setStyle(Paint.Style.FILL);
+        float starRadius=Math.max(u(6),Math.min(u(22),Math.max(u(3),
+            (float)Galaxy.genStarRadius(s.kind,Math.max(1,s.m1))*scale*.65f)));
+        ink.setColor((starColor&0xffffff)|0x45000000);
+        canvas.drawCircle(cx,cy,starRadius*2.3f,ink);
+        ink.setColor(starColor);canvas.drawCircle(cx,cy,starRadius,ink);
+        if(s.sStars.size()>0){
+            for(Galaxy.Planet companion:s.sStars){
+                double a=orbitAngle(companion.tag,simDays,companion.a,s.totalMass());
+                float x=cx+(float)Math.cos(a)*(float)companion.a*scale;
+                float y=cy+(float)Math.sin(a)*(float)companion.a*scale;
+                ink.setColor(companion.color|0xff000000);
+                canvas.drawCircle(x,y,Math.max(u(3),(float)Math.cbrt(companion.m)*scale*.4f),ink);
+            }
+        }
+        for(int i=0;i<s.planets.size();i++){
+            Galaxy.Planet p=s.planets.get(i);
+            double a=orbitAngle(p.tag+31L*i,simDays,p.a,s.totalMass());
+            float x=cx+(float)Math.cos(a)*(float)p.a*scale;
+            float y=cy+(float)Math.sin(a)*(float)p.a*scale;
+            float size=Math.max(u(2.3f),Math.min(u(12),(float)Math.cbrt(Math.max(.001,p.m))*scale*.53f));
+            ink.setStyle(Paint.Style.FILL);ink.setColor((p.color&0xffffff)|0x44000000);
+            canvas.drawCircle(x,y,size*2.1f,ink);
+            ink.setColor(p.color|0xff000000);canvas.drawCircle(x,y,size,ink);
+            if(i==focusedPlanet){
+                ink.setStyle(Paint.Style.STROKE);ink.setStrokeWidth(u(1.5f));
+                ink.setColor(SOLAR);canvas.drawCircle(x,y,size+u(7),ink);
+                ink.setStyle(Paint.Style.FILL);
+                label(fit(p.name,12,true,Math.min(width-u(30),u(200))),x,y-u(18),12,TEXT,true,Paint.Align.CENTER);
+            }
+            for(Galaxy.Moon moon:p.moons){
+                double ma=orbitAngle(moon.tag,simDays,moon.d,p.m);
+                float mx=x+(float)Math.cos(ma)*(float)moon.d*scale;
+                float my=y+(float)Math.sin(ma)*(float)moon.d*scale;
+                ink.setColor(moon.color|0xff000000);
+                canvas.drawCircle(mx,my,Math.max(u(1),Math.min(u(3),size*.32f)),ink);
+            }
+        }
+        if(showStarLabels) {
+            label(fit(s.name,17,true,width-u(32)),width*.5f,u(170),17,TEXT,true,Paint.Align.CENTER);
+            label(fit(Galaxy.kindLabel(s)+" · "+s.planets.size()+" planets",11,false,width-u(35)),
+                width*.5f,u(188),11,MUTED,false,Paint.Align.CENTER);
+        }
+    }
+    private static void drawGalaxyMap(){
         Galaxy g=WebCivGame.galaxy;
         float middleX=width*.5f+panX,middleY=height*.5f+panY;
         float scale=(Math.min(width,height)*.42f)/(1000f*(float)g.scale)*zoom;
@@ -397,32 +495,34 @@ final class WebNativeScreen {
         canvas.drawCircle(middleX,middleY,Math.max(1,scale*1000f),ink);
         ink.setShader(null);
         ink.setStyle(Paint.Style.STROKE);
-        ink.setColor(0x397caeff);
-        ink.setStrokeWidth(Math.max(.7f,u(.9f)));
+        ink.setColor(0x397caeff);ink.setStrokeWidth(Math.max(.7f,u(.9f)));
         for(int k=0;k<g.laneCount;k++) {
             Galaxy.StarSys a=g.systems.get(g.laneA[k]),b=g.systems.get(g.laneB[k]);
             canvas.drawLine(middleX+(float)a.x*scale,middleY+(float)a.y*scale,
-                            middleX+(float)b.x*scale,middleY+(float)b.y*scale,ink);
+                middleX+(float)b.x*scale,middleY+(float)b.y*scale,ink);
         }
         ink.setStyle(Paint.Style.FILL);
         for(Galaxy.StarSys s:g.systems) {
             if(s.merged)continue;
             float x=middleX+(float)s.x*scale,y=middleY+(float)s.y*scale;
             if(x<-u(35)||y<-u(35)||x>width+u(35)||y>height+u(35))continue;
-            float r=(s.kind>=7?4f:s.kind==3?3.6f:2.8f)*unit*(displayDensity==0?.72f:displayDensity==2?1.35f:1f);
-            ink.setColor((s.color&0x00ffffff)|0x45000000);
-            canvas.drawCircle(x,y,r*2.4f,ink);
-            ink.setColor(s.color|0xff000000);
-            canvas.drawCircle(x,y,r,ink);
-            if(s.index==selected){
-                ink.setStyle(Paint.Style.STROKE);
-                ink.setStrokeWidth(u(2));
-                ink.setColor(SOLAR);
-                canvas.drawCircle(x,y,u(13),ink);
+            float r=(s.kind>=7?4f:s.kind==3?3.6f:2.8f)*unit*
+                (displayDensity==0?.72f:displayDensity==2?1.35f:1f);
+            ink.setColor((s.color&0x00ffffff)|0x45000000);canvas.drawCircle(x,y,r*2.4f,ink);
+            ink.setColor(s.color|0xff000000);canvas.drawCircle(x,y,r,ink);
+            if(s.index==selected) {
+                ink.setStyle(Paint.Style.STROKE);ink.setStrokeWidth(u(2));
+                ink.setColor(SOLAR);canvas.drawCircle(x,y,u(13),ink);
                 ink.setStyle(Paint.Style.FILL);
                 if(showStarLabels)label(fit(s.name,12,true,width-u(25)),x,y-u(20),12,TEXT,true,Paint.Align.CENTER);
             }
         }
+    }
+    private static void drawGame(){
+        canvas.drawColor(0xff080f1d);
+        if(WebCivGame.galaxy==null){screen=TITLE;return;}
+        Galaxy g=WebCivGame.galaxy;
+        if(galaxyMap)drawGalaxyMap();else drawSystem();
         fill(0xd90a0c28,0,0,width,u(66));
         label(g.name,u(20),u(27),20,TEXT,true,Paint.Align.LEFT);
         if(WebCivGame.civ!=null)
@@ -439,17 +539,32 @@ final class WebNativeScreen {
             button("PANEL:"+i,title,null,left+(i-1)*(navButtonW+gap),
                 navY,navButtonW,u(43),panel==i,true);
         }
-        float controlsLeft=compact?left:width-(u(410)+gap*3+u(15));
-        float controlsW=compact?navWidth:u(102.5f);
+        float controlsLeft=compact?left:width-u(538);
+        float controlsW=compact?(width-u(20)-gap*4)/5:u(98);
         float controlsY=height-u(57);
-        button("DAY",compact?"+1d":"+1 day",null,controlsLeft,controlsY,controlsW,u(43),false,true);
-        button("WEEK",compact?"+7d":"+7 days",null,controlsLeft+controlsW+gap,controlsY,controlsW,u(43),false,true);
-        button("SAVE","Save",null,controlsLeft+2*(controlsW+gap),controlsY,controlsW,u(43),false,true);
-        button("GALAXY",compact?"Center":"Center map",null,controlsLeft+3*(controlsW+gap),
-            controlsY,controlsW,u(43),false,true);
-        if(selected>=0&&selected<g.systems.size()){
+        String[] actions={"DAY","WEEK","PAUSE","SAVE","GALAXY"};
+        String[] titles={compact?"+1d":"+1 day",compact?"+7d":"+7 days",
+            paused?"Play":"Pause","Save",galaxyMap?"System":"Galaxy"};
+        for(int i=0;i<actions.length;i++){
+            button(actions[i],titles[i],null,controlsLeft+i*(controlsW+gap),
+                controlsY,controlsW,u(43),false,true);
+        }
+        // Explicit zoom controls complement iOS pinch events and accessibility.
+        if(panel==0){
+            float zx=width-u(59),zy=height*.42f;
+            button("ZOOM_IN","+",null,zx,zy,u(43),u(43),false,true);
+            button("ZOOM_OUT","-",null,zx,zy+u(52),u(43),u(43),false,true);
+        }
+        if(galaxyMap&&selected>=0&&selected<g.systems.size()){
             Galaxy.StarSys s=g.systems.get(selected);
-            label("Selected: "+s.name+" · "+s.planets.size()+" planets",width*.5f,height-u(74),12,TEXT,false,Paint.Align.CENTER);
+            label(fit("Tap a star to select · "+s.name,width<u(760)?10:12,false,width-u(30)),width*.5f,height-u(74),width<u(760)?10:12,MUTED,false,Paint.Align.CENTER);
+        }else if(!galaxyMap&&focusedPlanet>=0){
+            Galaxy.StarSys s=currentSystem();
+            if(s!=null&&focusedPlanet<s.planets.size()){
+                Galaxy.Planet p=s.planets.get(focusedPlanet);
+                String desc=p.name+" · "+p.moons.size()+" moons · "+Math.round(p.a)+" orbital units";
+                label(fit(desc,width<u(760)?10:12,false,width-u(28)),width*.5f,height-u(74),width<u(760)?10:12,MUTED,false,Paint.Align.CENTER);
+            }
         }
     }
     static String frame(int w,int h) {
@@ -473,7 +588,11 @@ final class WebNativeScreen {
             label(fit(notice,11,false,boxW-u(22)),x+u(11),y+u(25),11,TEXT,false,Paint.Align.LEFT);
         }
         StringBuilder json=new StringBuilder(64);
-        json.append("{\"screen\":").append(screen).append(",\"drawCount\":").append(canvas.drawCount())
+        json.append("{\"screen\":").append(screen).append(",\"view\":").append(galaxyMap?"\"galaxy\"":"\"system\"")
+            .append(",\"zoom\":").append(galaxyMap?zoom:systemZoom)
+            .append(",\"paused\":").append(paused)
+            .append(",\"day\":").append(WebCivGame.civ==null?0:WebCivGame.civ.day)
+            .append(",\"drawCount\":").append(canvas.drawCount())
             .append(",\"commands\":").append(canvas.json()).append(",\"world\":");
         if(WebCivGame.galaxy==null)json.append("null");
         else {
@@ -509,14 +628,19 @@ final class WebNativeScreen {
                 case "SEED":seed=(seed*1103515245L+12345L)&0x7fffffffffffffffL;break;
                 case "START":
                     WebCivGame.newGame(galaxyName,seed,shape,GalaxySnapshot.DEFAULT_STARS,species);
-                    selected=WebCivGame.civ.homeSys;screen=GAME;zoom=1f;panX=panY=0;
+                    selected=WebCivGame.civ.homeSys;screen=GAME;galaxyMap=false;
+                    zoom=1f;systemZoom=1f;panX=panY=0;focusedPlanet=-1;paused=false;
+                    simDays=WebCivGame.civ.day;pendingCivDays=0;focusHomeWorld();
                     panel=0;researchPage=rivalPage=0;rivalId=-1;
                     notice="Native Java Civ founded: "+WebCivGame.civ.homeBody;
                     break;
                 case "MENU":screen=TITLE;panel=0;break;
                 case "PANEL_CLOSE":panel=0;break;
-                case "DAY":notice=WebCivGame.command("advance","1");break;
-                case "WEEK":notice=WebCivGame.command("advance","7");break;
+                case "DAY":notice=WebCivGame.command("advance","1");simDays+=1;break;
+                case "WEEK":notice=WebCivGame.command("advance","7");simDays+=7;break;
+                case "PAUSE":paused=!paused;notice=paused?"Simulation paused":"Simulation running";break;
+                case "ZOOM_IN":zoom(1.25f);break;
+                case "ZOOM_OUT":zoom(.8f);break;
                 case "FARM":notice=WebCivGame.command("farm","");break;
                 case "MINE":notice=WebCivGame.command("mine","");break;
                 case "TECH_PREV":researchPage=Math.max(0,researchPage-1);break;
@@ -525,7 +649,7 @@ final class WebNativeScreen {
                 case "RIVAL_NEXT":rivalPage++;break;
                 case "FLEET_BUILD":notice=WebCivGame.command("fleet","build");break;
                 case "FLEET_SCRAP":notice=WebCivGame.command("fleet","scrap");break;
-                case "GALAXY":panX=panY=0;zoom=1f;break;
+                case "GALAXY":galaxyMap=!galaxyMap;panX=panY=0;zoom=1f;systemZoom=1f;break;
                 default:
                     if(id.startsWith("PANEL:")) {
                         int chosen=Integer.parseInt(id.substring(6));
@@ -544,7 +668,25 @@ final class WebNativeScreen {
         }
         if(panel!=0&&screen==GAME&&x>=panelX&&x<=panelX+panelW&&
             y>=panelY&&y<=panelY+panelH)return "PANEL_BACKGROUND";
-        if(screen==GAME&&WebCivGame.galaxy!=null) {
+        if(screen==GAME&&WebCivGame.galaxy!=null&&!galaxyMap){
+            Galaxy.StarSys s=currentSystem();
+            if(s!=null){
+                float cx=width*.5f+panX,cy=height*.52f+panY;
+                float scale=(float)(Math.min(width,height)*.38/Math.max(80,s.outerOrbit()*1.18))*systemZoom;
+                float best=u(34)*u(34);int closest=-1;
+                for(int j=0;j<s.planets.size();j++){
+                    Galaxy.Planet p=s.planets.get(j);
+                    double a=orbitAngle(p.tag+31L*j,simDays,p.a,s.totalMass());
+                    float dx=cx+(float)Math.cos(a)*(float)p.a*scale-x;
+                    float dy=cy+(float)Math.sin(a)*(float)p.a*scale-y;
+                    float distance=dx*dx+dy*dy;
+                    if(distance<best){best=distance;closest=j;}
+                }
+                focusedPlanet=closest;
+                return "PLANET";
+            }
+        }
+        if(screen==GAME&&WebCivGame.galaxy!=null&&galaxyMap) {
             Galaxy g=WebCivGame.galaxy;
             float scale=(Math.min(width,height)*.42f)/(1000f*(float)g.scale)*zoom;
             float cx=width*.5f+panX,cy=height*.5f+panY;
@@ -553,17 +695,33 @@ final class WebNativeScreen {
                 float dx=cx+(float)s.x*scale-x,dy=cy+(float)s.y*scale-y,dist=dx*dx+dy*dy;
                 if(dist<best){best=dist;selected=s.index;}
             }
+            focusedPlanet=-1;
             return "SELECT";
         }
         return "";
     }
     static void pan(float x,float y){if(screen==GAME){panX+=x;panY+=y;}}
-    static void zoom(float change){if(screen==GAME)zoom=(float)Math.max(.4,Math.min(15,zoom*change));}
+    static void zoom(float change){if(screen==GAME){
+        if(galaxyMap)zoom=(float)Math.max(.4,Math.min(15,zoom*change));
+        else systemZoom=(float)Math.max(.25,Math.min(50,systemZoom*change));
+    }}
+    static void simulate(float seconds){
+        if(screen!=GAME||WebCivGame.civ==null||paused)return;
+        if(!Float.isFinite(seconds)||seconds<=0)return;
+        // Cap large jumps on tab resume, rather than fast-forwarding while idle.
+        double dt=Math.min(.3,seconds)/60.0;
+        simDays+=dt;
+        pendingCivDays+=dt;
+        if(pendingCivDays>=.01){
+            WebCivGame.command("advance",Double.toString(pendingCivDays));
+            pendingCivDays=0;
+        }
+    }
     static void name(String value){
         if(value!=null&&!value.trim().isEmpty()&&value.length()<=60&&value.indexOf('|')<0)
             galaxyName=value.trim();
     }
-    static void loaded(){screen=GAME;selected=WebCivGame.civ==null?-1:WebCivGame.civ.homeSys;zoom=1f;panX=panY=0;panel=0;}
-    static void back(){if(screen==GAME&&panel!=0)panel=0;else {screen=TITLE;panel=0;}}
+    static void loaded(){screen=GAME;selected=WebCivGame.civ==null?-1:WebCivGame.civ.homeSys;zoom=1f;systemZoom=1f;panX=panY=0;panel=0;galaxyMap=false;focusedPlanet=-1;paused=false;simDays=WebCivGame.civ==null?0:WebCivGame.civ.day;pendingCivDays=0;focusHomeWorld();}
+    static void back(){if(screen==GAME&&panel!=0)panel=0;else if(screen==GAME&&galaxyMap){galaxyMap=false;panX=panY=0;}else {screen=TITLE;panel=0;}}
     private WebNativeScreen(){}
 }

@@ -50,6 +50,7 @@ public final class WebMain {
                         break;
                     }
                     case "ZOOM":WebNativeScreen.zoom(Float.parseFloat(arg));break;
+                    case "TICK":WebNativeScreen.simulate(Float.parseFloat(arg));break;
                     case "NAME":WebNativeScreen.name(arg);break;
                     case "BACK":WebNativeScreen.back();break;
                     default:throw new IllegalArgumentException("Unknown native screen command");

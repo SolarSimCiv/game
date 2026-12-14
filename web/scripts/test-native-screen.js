@@ -39,7 +39,29 @@ async function run() {
   assert.ok(game.world.shape>=0&&game.world.shape<=4,'Native Java galaxy shape is invalid');
   assert.equal(game.world.stars,330,'Native default galaxy size not enforced');
   assert.ok(game.commands.some(c=>c[0]==='text'&&c[1].includes('Day ')),'Native Civ time was not displayed');
-  assert.ok(game.drawCount>330,'Game galaxy not rendered');
+  assert.equal(game.view,'system','The main gameplay view must open in the native star system');
+  assert.ok(game.drawCount>20,'Star system and planetary orbital rings did not render');
+  assert.ok(game.commands.some(c=>c[0]==='text'&&c[1].includes('moons')),'Selected homeworld details missing');
+  const startingZoom=game.zoom;
+  await call('NATIVE|ZOOM|2');
+  assert.ok((await frame()).zoom>startingZoom,'Native system camera did not zoom');
+  await call('NATIVE|ZOOM|0.5');
+  await frame();
+  await call('NATIVE|TAP|1240,323'); // Accessible on-canvas zoom +.
+  assert.ok((await frame()).zoom>startingZoom,'On-canvas zoom plus did not work');
+  await call('NATIVE|TAP|1240,375');
+  assert.ok(Math.abs((await frame()).zoom-startingZoom)<.01,'On-canvas zoom minus did not work');
+  const dayBefore=(await frame()).day;
+  await call('NATIVE|TICK|0.3');await call('NATIVE|TICK|0.3');
+  const running=await frame();
+  assert.ok(running.day>dayBefore,'Real-time native Civ economy loop did not tick');
+  await call('NATIVE|TAP|975,690'); // Pause the continuous simulation.
+  const paused=await frame();
+  assert.equal(paused.paused,true,'Pause button did not stop game loop');
+  await call('NATIVE|TICK|0.3');await call('NATIVE|TICK|0.3');
+  assert.equal((await frame()).day,paused.day,'Paused Civ simulation still advanced');
+  await call('NATIVE|TAP|975,690');
+  assert.equal((await frame()).paused,false,'Resume control failed');
   const before=game.commands.find(c=>c[0]==='text'&&c[1].startsWith('Day '))[1];
   await call('NATIVE|TAP|45,690'); // Open Economy HUD on the native Canvas.
   let economy=await frame();
@@ -54,12 +76,18 @@ async function run() {
   let fleet=await frame();
   assert.ok(fleet.commands.some(c=>c[0]==='text'&&c[1]==='FLEET'),'Fleet panel failed to open');
   assert.ok(fleet.commands.some(c=>c[0]==='text'&&c[1].includes('Strategic warships')),'Original War fleet state absent');
-  await call('NATIVE|TAP|850,690');await frame(); // Advance the actual Civ, not a JS counter.
+  await call('NATIVE|TAP|790,690');await frame(); // Advance the actual Civ, not a JS counter.
   const after=frames.at(-1).commands.find(c=>c[0]==='text'&&c[1].startsWith('Day '))[1];
   assert.notEqual(before,after,'Native economy did not advance through canvas action');
   const mobile=await frame(390,844);
   assert.ok(mobile.commands.some(c=>c[0]==='text'&&c[1]==='FLEET'),'Mobile HUD draw failed');
-  assert.ok(mobile.drawCount>330,'Mobile canvas rendering incomplete');
+  assert.ok(mobile.drawCount>20,'Mobile star system rendering incomplete');
+  await call('NATIVE|TAP|370,810'); // Mobile fifth button switches to galaxy map.
+  const galaxy=await frame(390,844);
+  assert.equal(galaxy.view,'galaxy','Strategic galaxy view must remain available on request');
+  assert.ok(galaxy.drawCount>330,'Native strategic galaxy map missing');
+  await call('NATIVE|TAP|370,810');
+  assert.equal((await frame(390,844)).view,'system','Return to system view broken');
   console.log('NATIVE_CANVAS_BRIDGE_OK',first.drawCount,'title draw calls',game.drawCount,
       'game draw calls with Economy/Research/Fleet HUDs',before,'=>',after);
 }
