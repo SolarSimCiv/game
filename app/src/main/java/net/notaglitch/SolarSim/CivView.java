@@ -869,10 +869,13 @@ final class CivView {
 
     // ---- visitors: comets falling in from the outer dark, and interstellar objects passing through from beyond the galaxy ----
     static boolean visitorsOn = true; // tests
-    /** chance per day, per system you live in (and the one on screen) */
-    static double COMET_P = 1 / 160.0, ROCK_P = 1 / 340.0;
+    /** chance per day of celestial motion (v.physMul() calendar days roll it), per system you live in (and the one on screen):
+     *  about one visitor a system for every few orbits of its inner worlds, not dozens */
+    static double COMET_P = 1 / 40.0, ROCK_P = 1 / 120.0;
     /** chance that a visitor is on a collision course with a world */
-    static double HIT_P_COMET = 0.18, HIT_P_ROCK = 0.25;
+    static double HIT_P_COMET = 0.08, HIT_P_ROCK = 0.12;
+    /** chance that a visitor that will not hit still passes close by a world; the rest cross the system on their own path */
+    static double NEAR_P = 0.3;
     final Random visRnd = new Random();
     /** the last visitor's plan (tests): flight time, impact point relative to the star */
     double[] visPlan;
@@ -883,14 +886,16 @@ final class CivView {
         for (Civ.Colony c : civ.colonies) if (c.settled) systems.add(c.sys);
         Galaxy.StarSys cur = v.currentSystem != null && v.currentSystem.owner == v.galaxy ? v.currentSystem : null;
         if (cur != null) systems.add(cur.index);
+        double pm = v.physMul(); // rolled each calendar day, paced to the worlds' motion
         for (int sys : systems) {
             double r = visRnd.nextDouble();
-            int kind = r < COMET_P ? 1 : r < COMET_P + ROCK_P ? 2 : 0;
+            int kind = r < COMET_P * pm ? 1 : r < (COMET_P + ROCK_P) * pm ? 2 : 0;
             if (kind == 0) continue;
             boolean hit = visRnd.nextDouble() < (kind == 1 ? HIT_P_COMET : HIT_P_ROCK);
+            boolean wide = !hit && visRnd.nextDouble() >= NEAR_P;
             Galaxy.StarSys st = sysAt(sys);
             if (st == null || st.merged) continue;
-            if (st == cur) spawnVisitor(kind, hit, null);
+            if (st == cur) spawnVisitor(kind, hit, null, wide);
             else visitorRemote(st, kind, hit);
         }
     }
@@ -930,8 +935,13 @@ final class CivView {
         }
     }
 
-    /** a comet or an interstellar object enters the system on screen, aimed at a world (hit) or to pass it by. Returns the visitor */
+    /** a comet or an interstellar object enters the system on screen, aimed at a world (hit) or to pass close by it. Returns the visitor */
     Body spawnVisitor(int kind, boolean hit, Body forceTarget) {
+        return spawnVisitor(kind, hit, forceTarget, false);
+    }
+
+    /** wide: it crosses the system on its own path, passing nowhere near the world it was measured against */
+    Body spawnVisitor(int kind, boolean hit, Body forceTarget, boolean wide) {
         Body star = v.anchorBody();
         if (star == null) return null;
         double M = star.m;
@@ -954,7 +964,10 @@ final class CivView {
         double inward = Math.atan2(-p0[1], -p0[0]);
         double th = inward + (visRnd.nextDouble() - 0.5) * (kind == 1 ? 2.0 : 2.8);
         double wx = Math.cos(th) * speed, wy = Math.sin(th) * speed;
-        double miss = hit ? (visRnd.nextDouble() - 0.5) * 0.6 * tgt.r : (visRnd.nextBoolean() ? 1 : -1) * tgt.r * (5 + 10 * visRnd.nextDouble());
+        double side = visRnd.nextBoolean() ? 1 : -1;
+        double miss = hit ? (visRnd.nextDouble() - 0.5) * 0.6 * tgt.r
+                : wide ? side * Math.max(tgt.r * 20, R * (0.25 + 0.5 * visRnd.nextDouble()))
+                : side * tgt.r * (5 + 10 * visRnd.nextDouble());
         double sysR = SimView.sysRadius(v.currentSystem) * 0.85;
         double start = Math.min(sysR, Math.max(R * (kind == 1 ? 2.4 : 2.0), R + 120));
         double T = 0;
@@ -992,7 +1005,8 @@ final class CivView {
             v.coop.markSysDirty();
         }
         String where = v.currentSystem.name;
-        civ.events.add(kind == 1 ? b.name + " is falling in toward " + where + "'s inner worlds" + (hit ? " · it could strike " + tgt.name + "!" : "")
+        civ.events.add(wide ? (kind == 1 ? b.name + " is falling in through " + where : b.name + " is crossing " + where + " from beyond the galaxy")
+                : kind == 1 ? b.name + " is falling in toward " + where + "'s inner worlds" + (hit ? " · it could strike " + tgt.name + "!" : "")
                 : b.name + " streaks into " + where + " from beyond the galaxy" + (hit ? " · on course for " + tgt.name + "!" : ""));
         if (hit && living.contains(tgt)) alarm(false);
         return b;
