@@ -22,7 +22,8 @@ Usage: bash update-linux.sh [--check | --dry-run] [--yes]
 Managed install: /opt/solarsim-java/SolarSimServer.jar
 Managed service: solarsim-relay.service
 The updater NEVER deletes or replaces settings.yml, saved worlds or custom data.
-Existing manually managed services need a manual update instead.
+Recognized legacy installations can be migrated; fresh machines can install.
+Unknown or partial installations require manual inspection.
 HELP
 }
 
@@ -64,11 +65,31 @@ done
 
 installation=/opt/solarsim-java/SolarSimServer.jar
 unit=/etc/systemd/system/solarsim-relay.service
-if [[ ! -f $installation || ! -f $unit ]] || ! grep -Fq "$installation" "$unit"; then
-  echo "No installer-managed SolarSim Java service found." >&2
-  echo "Expected $installation and $unit; see the Linux installation/migration guide." >&2
+unit_name=solarsim-relay.service
+
+# Query systemd's published ExecStart metadata rather than reading a unit
+# file directly. Production units may legitimately be root-only (0600).
+service_exec=$(systemctl show "$unit_name" -p ExecStart --value --no-pager 2>/dev/null || true)
+service_load=$(systemctl show "$unit_name" -p LoadState --value --no-pager 2>/dev/null || true)
+mode=unknown
+if [[ -f $installation && -f $unit && $service_load == loaded &&
+      $service_exec == *"$installation"* ]]; then
+  mode=update
+elif [[ ! -e /opt/solarsim-java && -d /opt/solarsim && -f $unit &&
+        $service_load == loaded && $service_exec == *"/opt/solarsim/"* ]]; then
+  mode=migrate
+elif [[ ! -e /opt/solarsim-java && ! -e /opt/solarsim && ! -e $unit &&
+        $service_load == not-found ]]; then
+  mode=install
+fi
+
+if [[ $mode == unknown ]]; then
+  echo "Unknown or partial SolarSim installation; refusing to change it." >&2
+  echo "Inspect: systemctl show $unit_name -p LoadState -p ExecStart" >&2
+  echo "Expected managed path: $installation; recognized legacy path: /opt/solarsim/" >&2
   exit 1
 fi
+echo "Planned operation: $mode"
 
 cdn=https://solarsim.fun/cdn
 if [[ $version == latest ]]; then
@@ -101,7 +122,10 @@ expected=$(checksum_for SolarSimServer.jar)
   echo "CDN is missing a valid SHA256SUMS entry for SolarSimServer.jar" >&2; exit 1;
 }
 
-current=$(sha256sum "$installation" | awk '{print $1}')
+current=none
+if [[ $mode == update ]]; then
+  current=$(sha256sum "$installation" | awk '{print $1}')
+fi
 if [[ $current == "$expected" ]]; then
   echo "Already up to date (SHA-256: $current). No restart is needed."
   exit 0
@@ -109,7 +133,7 @@ fi
 echo "Installed JAR SHA-256: $current"
 echo "Available JAR SHA-256: $expected"
 if [[ $check == true ]]; then
-  echo "An update is available. Run: bash update-linux.sh --yes"
+  echo "Operation available: $mode. Run: bash update-linux.sh"
   exit 0
 fi
 
@@ -143,7 +167,7 @@ if [[ $yes != true ]]; then
   [[ -t 0 ]] || {
     echo "Non-interactive terminal: pass --yes to approve a restart" >&2; exit 2;
   }
-  printf 'Updating will disconnect players and restart %s. Continue? [y/N] ' "$unit"
+  printf 'Operation %s may start or restart %s. Continue? [y/N] ' "$mode" "$unit"
   read -r confirmation
   [[ $confirmation == y || $confirmation == Y ]] || {
     echo "Cancelled. No changes made."
@@ -151,12 +175,12 @@ if [[ $yes != true ]]; then
   }
 fi
 
-echo "Stopping and updating $unit using the verified installer."
+echo "Running $mode using the verified installer."
 echo "The installer backs up the current JAR, world data and configuration first."
 if (( EUID == 0 )); then
-  bash "$tmp/solarsim-install.sh" update "$tmp/SolarSimServer.jar" "$kind"
+  bash "$tmp/solarsim-install.sh" "$mode" "$tmp/SolarSimServer.jar" "$kind"
 else
   command -v sudo >/dev/null 2>&1 || { echo "sudo is required" >&2; exit 1; }
-  sudo bash "$tmp/solarsim-install.sh" update "$tmp/SolarSimServer.jar" "$kind"
+  sudo bash "$tmp/solarsim-install.sh" "$mode" "$tmp/SolarSimServer.jar" "$kind"
 fi
 echo "SolarSim update completed. Check: sudo systemctl status solarsim-relay"

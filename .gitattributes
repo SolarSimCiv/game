@@ -1,2 +1,6 @@
-# Auto detect text files and perform LF normalization
+# Auto-detect other text files while enforcing platform script line endings
 * text=auto
+*.sh text eol=lf
+*.command text eol=lf
+*.service text eol=lf
+*.bat text eol=crlf
