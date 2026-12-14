@@ -85,6 +85,7 @@ public final class LauncherMain {
             LauncherMain app = new LauncherMain();
             app.show();
             app.refresh(false);
+            LauncherSelfUpdate.check(app.frame);
         });
     }
 

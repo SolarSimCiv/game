@@ -198,6 +198,13 @@ jobs:
             "$hash  $($_.Name)"
           }
           $lines | Set-Content -Encoding ascii launcher/build/distributions/SHA256SUMS
+          $image = 'launcher/build/jpackage/SolarSimCivLauncher'
+          $setup = $assets | Where-Object Extension -eq '.exe'
+          $version = $setup.BaseName.Replace('SolarSimCiv-Launcher-Setup-x64-','')
+          $exeHash = (Get-FileHash "$image/SolarSimCivLauncher.exe").Hash.ToLowerInvariant()
+          $jarHash = (Get-FileHash "$image/app/solarsim-launcher.jar").Hash.ToLowerInvariant()
+          $installerHash = (Get-FileHash $setup.FullName).Hash.ToLowerInvariant()
+          "$version $exeHash $jarHash $installerHash" | Set-Content -Encoding ascii launcher/build/distributions/Launcher-MANIFEST
       - uses: actions/upload-artifact@v4
         with:
           name: windows-alpha-launcher
@@ -205,6 +212,7 @@ jobs:
             launcher/build/distributions/SolarSimCiv-Launcher-Setup-x64-*.exe
             launcher/build/distributions/SolarSimCiv-Launcher-x64.zip
             launcher/build/distributions/SHA256SUMS
+            launcher/build/distributions/Launcher-MANIFEST
           if-no-files-found: error
           compression-level: 0
       - name: Attach launcher to existing Alpha GitHub release
@@ -221,5 +229,5 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Existing release not found' }
           $files = @(Get-ChildItem launcher/build/distributions | Where-Object { $_.Extension -in '.exe','.zip' })
           $paths = @($files | ForEach-Object { $_.FullName })
-          gh release upload $env:RELEASE_TAG $paths --clobber
+          gh release upload $env:RELEASE_TAG $paths launcher/build/distributions/Launcher-MANIFEST --clobber
           if ($LASTEXITCODE -ne 0) { throw 'Release upload failed' }
