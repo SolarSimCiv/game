@@ -8,9 +8,11 @@ import java.util.ArrayList;
  * The force law, softening, circular orbit initialization, zero-momentum
  * correction, and velocity-Verlet integration are ported from the original
  * SimView.computeAccelerations(), SimView.circularSpeed(), SimView.step()
- * and SimView.zeroMomentum(). This is a subset: destructive collision,
- * black-hole accretion, wind, surface materials, and extra notable
- * objects still require the native Body/SimView port.
+ * and SimView.zeroMomentum(). Its inelastic collision-merger path conserves
+ * mass, linear momentum, and center of mass as native SimView.collide does.
+ * Fragmentation, hit-and-run, tidal disruption, black-hole accretion,
+ * surface materials, and the native collision visual effects are still
+ * pending; collisions currently merge instead of shattering.
  */
 final class WebOrbitalPhysics {
     static final double G=1.0;
@@ -27,8 +29,8 @@ final class WebOrbitalPhysics {
         final String name;
         final int color, type, planet, moon;
         final boolean star;
-        final double m, radius;
-        double x,y,vx,vy,ax,ay;
+        double m, radius;
+        double x,y,vx,vy,ax,ay,previousX,previousY;
         Body(String name,int color,int type,int planet,int moon,boolean star,
              double m,double radius,double x,double y,double vx,double vy){
             this.name=name;this.color=color;this.type=type;
@@ -41,6 +43,8 @@ final class WebOrbitalPhysics {
     final ArrayList<Body> bodies=new ArrayList<>();
     final int systemIndex;
     double time;
+    int collisions;
+    String lastCollision="";
     private WebOrbitalPhysics(int systemIndex){this.systemIndex=systemIndex;}
 
     static double circularSpeed(double mass,double distance) {
@@ -143,13 +147,72 @@ final class WebOrbitalPhysics {
 
     void step(double dt){
         if(!(dt>0)||!Double.isFinite(dt))return;
+        // Resolve initial overlaps before a massive star can leap through its
+        // neighbour in the first integration substep.
+        if(handleCollisions())computeAccelerations();
         for(Body b:bodies){
+            b.previousX=b.x;b.previousY=b.y;
             b.vx+=.5*dt*b.ax;b.vy+=.5*dt*b.ay;
             b.x+=b.vx*dt;b.y+=b.vy*dt;
         }
         computeAccelerations();
         for(Body b:bodies){b.vx+=.5*dt*b.ax;b.vy+=.5*dt*b.ay;}
+        // Swept collision test catches pairs that cross between two frames.
+        if(handleCollisions(true))computeAccelerations();
         time+=dt;
+    }
+
+    /**
+     * Native SimView.handleCollisions uses 0.9*(r1+r2) as contact distance.
+     * This first browser path implements its low-energy merger branch only.
+     * Collisions are discrete and deterministic; the larger mass survives.
+     */
+    boolean handleCollisions(){return handleCollisions(false);}
+
+    private boolean handleCollisions(boolean swept){
+        boolean merged=false;
+        for(int i=0;i<bodies.size();i++){
+            Body a=bodies.get(i);
+            for(int j=i+1;j<bodies.size();){
+                Body b=bodies.get(j);
+                double dx=b.x-a.x,dy=b.y-a.y;
+                double contact=.9*(a.radius+b.radius);
+                boolean touch=dx*dx+dy*dy<contact*contact;
+                if(!touch&&swept){
+                    double pX=b.previousX-a.previousX,pY=b.previousY-a.previousY;
+                    double dX=dx-pX,dY=dy-pY;
+                    double len=dX*dX+dY*dY;
+                    if(len>1e-15){
+                        double t=Math.max(0,Math.min(1,-(pX*dX+pY*dY)/len));
+                        double nearX=pX+t*dX,nearY=pY+t*dY;
+                        touch=nearX*nearX+nearY*nearY<contact*contact;
+                    }
+                }
+                if(!touch){j++;continue;}
+                // These six equations are the native SimView.collide
+                // center-of-mass and momentum-conserving inelastic merger.
+                Body survivor=a.m>=b.m?a:b;
+                Body absorbed=survivor==a?b:a;
+                double combined=a.m+b.m;
+                double px=a.m*a.vx+b.m*b.vx;
+                double py=a.m*a.vy+b.m*b.vy;
+                double comX=(a.m*a.x+b.m*b.x)/combined;
+                double comY=(a.m*a.y+b.m*b.y)/combined;
+                double newRadius=Math.cbrt(a.radius*a.radius*a.radius+
+                    b.radius*b.radius*b.radius);
+                survivor.x=comX;survivor.y=comY;
+                survivor.vx=px/combined;survivor.vy=py/combined;
+                survivor.m=combined;survivor.radius=newRadius;
+                survivor.previousX=survivor.x;survivor.previousY=survivor.y;
+                lastCollision=a.name+" + "+b.name;
+                collisions++;
+                merged=true;
+                bodies.remove(survivor==a?j:i);
+                if(survivor!=a){a=survivor;i--;break;}
+                // Keep scanning for chained impacts on the survivor.
+            }
+        }
+        return merged;
     }
 
     void advance(double civDays){

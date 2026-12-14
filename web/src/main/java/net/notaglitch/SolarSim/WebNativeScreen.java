@@ -450,13 +450,22 @@ final class WebNativeScreen {
         double initial=((key&65535L)/65535.0)*Math.PI*2;
         return initial+(days*Math.PI*2/period);
     }
+    private static int shade(int base,int overlay,float weight){
+        float inv=1-weight;
+        int r=(int)(((base>>16)&255)*inv+((overlay>>16)&255)*weight);
+        int g=(int)(((base>>8)&255)*inv+((overlay>>8)&255)*weight);
+        int b=(int)((base&255)*inv+(overlay&255)*weight);
+        return 0xff000000|(r<<16)|(g<<8)|b;
+    }
     private static void drawSystem(){
         Galaxy.StarSys s=currentSystem();
         if(s==null)return;
         if(trackingSelected&&physics!=null){
+            boolean found=false;
             for(WebOrbitalPhysics.Body b:physics.bodies){
-                if(b.planet==focusedPlanet&&b.moon<0){camX=b.x;camY=b.y;break;}
+                if(b.planet==focusedPlanet&&b.moon<0){camX=b.x;camY=b.y;found=true;break;}
             }
+            if(!found){trackingSelected=false;focusedPlanet=-1;}
         }
         float cx=(float)(width*.5-camX*systemZoom),cy=(float)(height*.5-camY*systemZoom);
         float scale=(float)systemZoom;
@@ -466,34 +475,50 @@ final class WebNativeScreen {
             new int[]{0x705873b7,0x18182855,0},null,Shader.TileMode.CLAMP));
         canvas.drawCircle(cx,cy,Math.max(25,u(150)),ink);
         ink.setShader(null);
-        // Orbit rings and actual Galaxy planetary records; no fabricated worlds.
-        for(Galaxy.Planet p:s.planets){
-            float radius=(float)p.a*scale;
-            if(!Float.isFinite(radius)||radius<=0)continue;
-            ink.setStyle(Paint.Style.STROKE);ink.setColor(0x365b78a5);
-            ink.setStrokeWidth(Math.max(.7f,u(.8f)));
-            canvas.drawCircle(cx,cy,radius,ink);
+        // Initial orbit guides are reference paths, not artificial paths
+        // driving the physical bodies. Hide them after a collision changes
+        // the orbital geometry, and at deep zoom where they become enormous.
+        if(physics!=null&&physics.collisions==0){
+            for(Galaxy.Planet p:s.planets){
+                float radius=(float)p.a*scale;
+                if(!Float.isFinite(radius)||radius<=0||radius>Math.max(width,height)*3)continue;
+                ink.setStyle(Paint.Style.STROKE);ink.setColor(0x365b78a5);
+                ink.setStrokeWidth(Math.max(.7f,u(.8f)));
+                canvas.drawCircle(cx,cy,radius,ink);
+            }
         }
-        ink.setStyle(Paint.Style.FILL);
-        float starRadius=Math.max(u(3),Math.min(u(80),
-            (float)Galaxy.genStarRadius(s.kind,Math.max(1,s.m1))*scale));
-        ink.setColor((starColor&0xffffff)|0x45000000);
-        canvas.drawCircle(cx,cy,starRadius*2.3f,ink);
-        ink.setColor(starColor);canvas.drawCircle(cx,cy,starRadius,ink);
+        ink.setShader(null);ink.setStyle(Paint.Style.FILL);
         // Positions are updated by SimView's G=1 softened gravitational
         // force and velocity-Verlet substeps in WebOrbitalPhysics.
         if(physics!=null&&physics.systemIndex==s.index){
             for(WebOrbitalPhysics.Body b:physics.bodies){
                 float x=cx+(float)b.x*scale,y=cy+(float)b.y*scale;
-                if(x<-u(80)||x>width+u(80)||y<-u(80)||y>height+u(80))continue;
-                float size=b.star?Math.max(u(5),Math.min(u(22),(float)b.radius*scale*.65f)):
-                    b.moon>=0?Math.max(u(1),Math.min(u(4),(float)b.radius*scale)):
-                    Math.max(u(2.3f),Math.min(u(12),(float)b.radius*scale));
-                ink.setStyle(Paint.Style.FILL);
-                ink.setColor((b.color&0xffffff)|0x44000000);
-                canvas.drawCircle(x,y,size*(b.star?2.4f:1.6f),ink);
-                ink.setColor(b.color|0xff000000);
+                // Like SimView.screenRadius, actual world radius scales with
+                // camera zoom. The previous 12px cap prevented close-ups.
+                float size=Math.max(b.moon>=0?u(1):u(2),
+                    Math.min(4f*Math.max(width,height),(float)(b.radius*scale)));
+                if(x+size<-u(10)||x-size>width+u(10)||
+                   y+size<-u(10)||y-size>height+u(10))continue;
+                int base=b.color|0xff000000;
+                ink.setStyle(Paint.Style.FILL);ink.setShader(null);
+                if(b.star){
+                    ink.setColor((b.color&0xffffff)|0x31000000);
+                    canvas.drawCircle(x,y,size*1.45f,ink);
+                }else if(b.type==7||b.type==8){
+                    ink.setColor((b.color&0xffffff)|0x22000000);
+                    canvas.drawCircle(x,y,size*1.12f,ink);
+                }
+                // Native-style illuminated hemisphere with a dark terminator.
+                // Detailed native Materials texture layers are not ported yet.
+                if(size>=u(3)){
+                    ink.setShader(new android.graphics.RadialGradient(
+                        x-size*.3f,y-size*.3f,Math.max(u(3),size*1.35f),
+                        new int[]{shade(base,0xffffffff,b.star?.6f:.45f),
+                                  base,shade(base,0xff02040d,b.star?.4f:.83f)},
+                        null,Shader.TileMode.CLAMP));
+                }else ink.setColor(base);
                 canvas.drawCircle(x,y,size,ink);
+                ink.setShader(null);
                 if(b.planet>=0&&b.moon<0&&b.planet==focusedPlanet){
                     ink.setStyle(Paint.Style.STROKE);ink.setStrokeWidth(u(1.5f));
                     ink.setColor(SOLAR);canvas.drawCircle(x,y,size+u(7),ink);
@@ -506,6 +531,10 @@ final class WebNativeScreen {
             label(fit(s.name,17,true,width-u(32)),width*.5f,u(170),17,TEXT,true,Paint.Align.CENTER);
             label(fit(Galaxy.kindLabel(s)+" · "+s.planets.size()+" planets",11,false,width-u(35)),
                 width*.5f,u(188),11,MUTED,false,Paint.Align.CENTER);
+        }
+        if(physics!=null&&physics.collisions>0){
+            label(fit("Last merger: "+physics.lastCollision,10,false,width-u(30)),
+                width*.5f,u(208),10,SOLAR,false,Paint.Align.CENTER);
         }
     }
     private static void drawGalaxyMap(){
@@ -631,6 +660,8 @@ final class WebNativeScreen {
         json.append("{\"screen\":").append(screen).append(",\"view\":").append(galaxyMap?"\"galaxy\"":"\"system\"")
             .append(",\"zoom\":").append(galaxyMap?zoom:systemZoom)
             .append(",\"physicsTime\":").append(physics==null?0:physics.time)
+            .append(",\"bodyCount\":").append(physics==null?0:physics.bodies.size())
+            .append(",\"collisionCount\":").append(physics==null?0:physics.collisions)
             .append(",\"cameraX\":").append(camX)
             .append(",\"cameraY\":").append(camY)
             .append(",\"paused\":").append(paused)

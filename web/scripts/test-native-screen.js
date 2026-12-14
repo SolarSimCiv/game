@@ -41,6 +41,8 @@ async function run() {
   assert.ok(game.commands.some(c=>c[0]==='text'&&c[1].includes('Day ')),'Native Civ time was not displayed');
   assert.equal(game.view,'system','The main gameplay view must open in the native star system');
   assert.ok(game.drawCount>20,'Star system and planetary orbital rings did not render');
+  assert.ok(game.bodyCount>=2,'The system must simulate multiple N-body objects');
+  assert.equal(game.collisionCount,0,'New generated world unexpectedly began with a collision');
   assert.ok(game.commands.some(c=>c[0]==='text'&&c[1].includes('moons')),'Selected homeworld details missing');
   const startingZoom=game.zoom;
   assert.ok(startingZoom>=.02&&startingZoom<=300,'Native absolute camera initial zoom is invalid');
@@ -80,8 +82,13 @@ async function run() {
   await call('NATIVE|TAP|975,690');
   assert.equal((await frame()).paused,false,'Resume control failed');
   // The native game supports 0.02x to 300x absolute camera zoom.
-  await call('NATIVE|ZOOM|10000');
-  assert.ok(Math.abs((await frame()).zoom-300)<1e-5,'Deep planet-level camera must reach the native 300x maximum');
+  await call('NATIVE|ZOOM|1000000000');
+  const deep=await frame();
+  assert.ok(Math.abs(deep.zoom-300)<1e-5,'Deep planet-level camera must reach the native 300x maximum');
+  const physicalDiscs=deep.commands.filter(c=>c[0]==='circle'&&c[3]>75);
+  assert.ok(physicalDiscs.length>0,'Native 300x zoom must enlarge physical bodies, not merely the camera scale');
+  assert.ok(physicalDiscs.some(c=>Array.isArray(c[8])&&c[8][0]==='rad'),
+    'Close-up bodies should render illuminated radial surface shading');
   await call('NATIVE|ZOOM|.00000001');
   assert.ok(Math.abs((await frame()).zoom-.02)<1e-5,'Native camera must zoom all the way out to .02x');
   await call('NATIVE|ZOOM|'+(startingZoom/.02));

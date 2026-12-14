@@ -33,15 +33,19 @@ velocity-Verlet integration. The physics clock accumulates elapsed frame time
 independently of civilization day changes, and the Java smoke test explicitly
 checks physicsTime progression. Its system camera now uses the native SimView
 absolute zoom bounds (0.02–300), native initial system framing and camera
-tracking of the selected moving planet. The system visuals are still a
-simplified Canvas2D renderer: detailed native planet materials and particle
-rendering are not yet ported. It initializes the same native generated star,
-companion, planet and moon records, uses zero-momentum correction and physics
-substeps, and runs in JVM and TeaVM. The first body physics tests cover binary
-stars, moons, determinism, total momentum and energy conservation. This remains
-a **subset** of SimView: native adaptive substep budgeting, body collisions,
-accretion, black-hole effects, winds, special system extras and spacecraft
-simulation are not yet connected; physics positions are regenerated when a
+tracking of the selected moving planet. Bodies now scale in apparent size
+all the way through the native zoom range, with simple illuminated hemisphere
+shading rather than flat 12-pixel discs. Real generated stars, planets and moons
+participate in a first collision-merger path using the native 0.9× summed-radius
+contact threshold and conserving mass, center of mass, and linear momentum.
+A swept segment test catches high-speed impacts passing between frames,
+while overlap is also checked before each integration step.
+JVM regressions test merges in either mass order, distant non-collisions,
+binary stars, moon systems, orbital determinism, momentum and energy stability.
+This remains a **subset** of SimView: high-energy shattering and impact ejecta,
+native Materials mixing, tidal disruptions, full star/black-hole interactions,
+wind, adaptive substeps, special system extras, detailed surface textures and
+spacecraft are not yet connected; physics positions are regenerated when a
 Civ-only save is loaded. It is **not yet** a real full SimView/CivView port: body physics,
 orbital piloting, station launch/drop, complete menus, frame-integrated
 simulation, sound, native save-file equivalence beyond Civ, and live
