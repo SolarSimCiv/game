@@ -49,6 +49,29 @@ YAML
   rm -f "$temp"
 }
 
+enable_startup_updates() {
+  # The updater is only supplied by the SHA256-verified server release installer.
+  local source=${1:-}
+  [[ -f $source ]] || return 0
+  install -m 0755 -o root -g root "$source" "$root/auto-update-on-start.sh"
+  install -d -m 0755 -o root -g root "/etc/systemd/system/$unit.d"
+  cat > "/etc/systemd/system/$unit.d/auto-update.conf" <<'UNIT'
+[Service]
+# Root-owned updater runs before User=solarsim-java starts the game.
+ExecStartPre=+/usr/bin/bash /opt/solarsim-java/auto-update-on-start.sh
+UNIT
+  systemctl daemon-reload
+}
+
+restore_startup_update_config() {
+  local path="/etc/systemd/system/$unit.d/auto-update.conf"
+  if [[ -f "$snapshot/auto-update.conf" ]]; then
+    install -m 0644 "$snapshot/auto-update.conf" "$path"
+  else
+    rm -f -- "$path"
+  fi
+}
+
 create_service() {
   cat > "/etc/systemd/system/$unit" <<UNIT
 [Unit]
@@ -80,6 +103,7 @@ install|migrate|update)
     echo "Unexpected JAR manifest"; exit 1;
   }
   kind=${3:-dedicated}
+  updater_script=${4:-}
   [[ $kind == relay || $kind == dedicated ]] || { echo "Expected relay or dedicated"; exit 1; }
   if [[ $mode == update ]]; then
     [[ -f "$root/SolarSimServer.jar" && -f "/etc/systemd/system/$unit" ]] || {
@@ -92,6 +116,9 @@ install|migrate|update)
     snapshot=$(mktemp -d /var/backups/solarsim-update.XXXXXXXX)
     # Stop first so the backup contains a consistent world, not a half-written autosave.
     cp -a "/etc/systemd/system/$unit" "$snapshot/$unit"
+    if [[ -f "/etc/systemd/system/$unit.d/auto-update.conf" ]]; then
+      cp -a "/etc/systemd/system/$unit.d/auto-update.conf" "$snapshot/auto-update.conf"
+    fi
     systemctl stop "$unit"
     cp -a "$root" "$snapshot/root"
     install -m 0644 "$jar" "$root/SolarSimServer.jar"
@@ -107,11 +134,13 @@ install|migrate|update)
     [[ -f "$root/settings.yml" ]] || create_config "$kind"
     # Preserve existing managed unit and its custom service settings on update.
     # Only the JAR is replaced; the snapshot also holds the original unit.
+    enable_startup_updates "$updater_script"
     if ! systemctl start "$unit"; then
       echo "Update failed. Restoring previous files and service from $snapshot" >&2
       systemctl stop "$unit" || true
       cp -a "$snapshot/root/." "$root/"
       cp -a "$snapshot/$unit" "/etc/systemd/system/$unit"
+      restore_startup_update_config
       systemctl daemon-reload
       systemctl start "$unit" || true
       exit 1
@@ -122,6 +151,7 @@ install|migrate|update)
       systemctl stop "$unit" || true
       cp -a "$snapshot/root/." "$root/"
       cp -a "$snapshot/$unit" "/etc/systemd/system/$unit"
+      restore_startup_update_config
       systemctl daemon-reload
       systemctl start "$unit" || true
       exit 1
@@ -151,6 +181,7 @@ install|migrate|update)
     install -m 0644 "$jar" "$root/SolarSimServer.jar"
     create_config "$kind"
     create_service
+    enable_startup_updates "$updater_script"
     systemctl enable --now "$unit"
   fi
   systemctl is-active --quiet "$unit" || {

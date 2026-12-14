@@ -127,7 +127,7 @@ public class DedicatedServerTest {
             Thread.sleep(300);
             String g = gameLine(pubCode);
             assertNotNull("public room listed", g);
-            assertEquals("GAME " + pubCode + "|Ann'sGalaxy|Ann|2|4|31|civ|L", g);
+            assertEquals("GAME " + pubCode + "|Ann'sGalaxy|Ann|2|4|31|civ|L|", g); // local host has no public region
             assertNull("private room not listed", gameLine(privCode));
             // names are cut short, and an old app's plain HOST with a wanted code still works
             pub.getOutputStream().write(("INFO name=" + longName + "\n").getBytes(StandardCharsets.UTF_8));
@@ -499,9 +499,17 @@ public class DedicatedServerTest {
             long start = System.currentTimeMillis();
             while (host.code().isEmpty() && System.currentTimeMillis() - start < 10000)
                 Thread.sleep(50);
-            Net.Found room = find(host.code());
+            // Relay HOST registration can precede the first INFO capacity update;
+            // poll until the published room has the configured dedicated limit.
+            Net.Found room = null;
+            long metadataDeadline = System.currentTimeMillis() + 10000;
+            do {
+                room = find(host.code());
+                if (room != null && room.max == options.maxPlayers) break;
+                Thread.sleep(80);
+            } while (System.currentTimeMillis() < metadataDeadline);
             assertNotNull("dedicated room listed", room);
-            assertEquals(256, room.max);
+            assertEquals("dedicated capacity published after INFO", 256, room.max);
             List<Player> clients = new ArrayList<>();
             for (int i=1; i<=5; i++) {
                 Player p = new Player("capacity" + i);

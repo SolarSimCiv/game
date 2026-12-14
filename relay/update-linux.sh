@@ -52,7 +52,7 @@ done
 [[ $kind == dedicated || $kind == relay ]] || {
   echo "Invalid --kind: expected dedicated or relay" >&2; exit 2;
 }
-[[ $version == latest || $version =~ ^[0-9]+\.[0-9]+\.[0-9]+[a-z]?[0-9]*$ ]] || {
+[[ $version == latest || $version =~ ^[0-9]+\.[0-9]+\.[0-9]+[a-z]?[0-9]*(-[0-9]+)?$ ]] || {
   echo "Invalid --version" >&2; exit 2;
 }
 if [[ $check == true && $dry_run == true ]]; then
@@ -98,7 +98,7 @@ if [[ $version == latest ]]; then
   # from different versions when /cdn/latest/ changes.
   version=$(curl --fail --show-error --silent --location --retry 3 \
     --connect-timeout 15 --max-time 30 "$cdn/latest/RELEASE")
-  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+[a-z]?[0-9]*$ ]] || {
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+[a-z]?[0-9]*(-[0-9]+)?$ ]] || {
     echo "Invalid CDN release identifier" >&2; exit 1;
   }
 fi
@@ -178,9 +178,9 @@ fi
 echo "Running $mode using the verified installer."
 echo "The installer backs up the current JAR, world data and configuration first."
 if (( EUID == 0 )); then
-  bash "$tmp/solarsim-install.sh" "$mode" "$tmp/SolarSimServer.jar" "$kind"
+  bash "$tmp/solarsim-install.sh" "$mode" "$tmp/SolarSimServer.jar" "$kind" "$tmp/auto-update-on-start.sh"
 else
   command -v sudo >/dev/null 2>&1 || { echo "sudo is required" >&2; exit 1; }
-  sudo bash "$tmp/solarsim-install.sh" "$mode" "$tmp/SolarSimServer.jar" "$kind"
+  sudo bash "$tmp/solarsim-install.sh" "$mode" "$tmp/SolarSimServer.jar" "$kind" "$tmp/auto-update-on-start.sh"
 fi
 echo "SolarSim update completed. Check: sudo systemctl status solarsim-relay"
