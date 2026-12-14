@@ -133,7 +133,7 @@ public final class LauncherMain {
     }
 
     private void show() {
-        frame = new JFrame("SolarSim Civ Launcher");
+        frame = new JFrame("SolarSim Civ Launcher — Alpha " + VERSION);
         frame.setUndecorated(true);
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         frame.setMinimumSize(new Dimension(820, 590));
@@ -223,7 +223,7 @@ public final class LauncherMain {
         busy = true;
         updateControls();
         setStatus("Contacting the SolarSim CDN…", "Checking game files and available updates.");
-        versionLabel.setText("Windows channel · checking");
+        versionLabel.setText("Alpha " + VERSION + " · Windows channel · checking");
         progress.setIndeterminate(true);
         Thread checkThread = new Thread(() -> {
             try {
@@ -236,9 +236,9 @@ public final class LauncherMain {
                     progress.setIndeterminate(false);
                     progress.setValue(dirty.isEmpty() ? 1000 : 0);
                     progress.setString(dirty.isEmpty() ? "Verified" : "Ready to download");
-                    versionLabel.setText("Latest Windows game: " + manifest.version()
+                    versionLabel.setText("Alpha " + VERSION + " · Latest Windows game: Alpha " + manifest.version()
                             + (CdnUpdate.installedVersion(gameDirectory).isBlank() ? "" :
-                            "   •   Installed: " + CdnUpdate.installedVersion(gameDirectory)));
+                            "   •   Installed: Alpha " + CdnUpdate.installedVersion(gameDirectory)));
                     if (dirty.isEmpty()) {
                         setStatus("Ready to play", "All " + manifest.files().size()
                                 + " official game files passed SHA-256 verification.");
@@ -258,7 +258,7 @@ public final class LauncherMain {
                     changed = List.of();
                     progress.setIndeterminate(false);
                     progress.setString("Offline");
-                    versionLabel.setText("Windows channel · offline");
+                    versionLabel.setText("Alpha " + VERSION + " · Windows channel · offline");
                     setStatus(installed() ? "CDN unavailable — offline play is available" :
                             "Unable to contact the CDN",
                             readable(error) + (installed() ? " · Existing game files have not been changed." :
@@ -292,8 +292,8 @@ public final class LauncherMain {
                 SwingUtilities.invokeLater(() -> {
                     busy = false;
                     changed = List.of();
-                    versionLabel.setText("Latest Windows game: " + manifest.version()
-                            + "   •   Installed: " + manifest.version());
+                    versionLabel.setText("Alpha " + VERSION + " · Latest Windows game: Alpha " + manifest.version()
+                            + "   •   Installed: Alpha " + manifest.version());
                     progress.setValue(1000);
                     progress.setString("Complete");
                     setStatus("Installation complete", "Game files were verified and installed from the CDN. Ready to play.");

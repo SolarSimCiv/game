@@ -292,7 +292,7 @@ public final class LauncherView {
         };
         brandIcon.setPreferredSize(new Dimension(22,22));
         brand.add(brandIcon);
-        JLabel name=label("SolarSim Civ Launcher",13,TEXT);
+        JLabel name=label("SolarSim Civ Launcher · Alpha 0.8.8c6.2",13,TEXT);
         name.setFont(new Font("Segoe UI",Font.BOLD,13));
         brand.add(name);
         titleBar.add(brand,BorderLayout.WEST);
@@ -315,7 +315,7 @@ public final class LauncherView {
         body.setPreferredSize(new Dimension(1000,228));
         JPanel statusAndPlay=panel(new BorderLayout(18,0),BG);
         info=panel(new GridLayout(0,1,0,4),BG);
-        versionLabel=label("Checking Windows game version",17,TEXT);
+        versionLabel=label("Alpha 0.8.8c6.2 · Checking Windows game version",17,TEXT);
         versionLabel.setFont(new Font("Segoe UI",Font.BOLD,17));
         status=label("Looking for the latest release",13,TEXT);
         detail=label("Downloading release metadata",12,MUTED);
