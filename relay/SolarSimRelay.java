@@ -58,7 +58,7 @@ public final class SolarSimRelay {
     static final int CODE_LEN = 6, MAX_ROOMS = 2000, MAX_WAITING = 32, MAX_PER_IP = 24, LINE_MAX = 120;
     /** INFO lines from a host, the games one LIST answer holds, and LIST asks per address per minute */
     static final int INFO_MAX = 480, LIST_MAX = 200, LISTS_PER_MIN = 30, INFO_FIELD_MAX = 40;
-    static final String[] INFO_KEYS = {"name", "host", "players", "max", "proto", "mode", "dedicated", "locked"};
+    static final String[] INFO_KEYS = {"name", "host", "players", "max", "proto", "mode", "dedicated", "locked", "auth"};
     static final int JOIN_WAIT_MS = 15000, HELLO_MS = 10000, PING_MS = 20000, IDLE_MS = 120000;
     static final SecureRandom RNG = new SecureRandom();
     static final long STARTED = System.currentTimeMillis();
@@ -66,6 +66,8 @@ public final class SolarSimRelay {
     static int port = 47620, panelPort = 47621;
     // 256 guests behind the same NAT must be allowed if the operator opts in.
     static volatile int connectionsPerIp = 24;
+    /** Relay operators explicitly opt in to public room discovery; invite-by-code remains possible. */
+    static volatile boolean publicRelay = false;
 
     static final class Room {
         final String code;
@@ -126,6 +128,7 @@ public final class SolarSimRelay {
         for (int i = 0; i < args.length; i++) {
             String a = args[i];
             if (a.equals("--no-browser")) browser = false;
+            else if (a.equals("--public-relay")) publicRelay = true;
             else if (a.equals("--no-upnp")) upnp = false;
             else if (a.equals("--max-per-ip")) {
                 if (++i >= args.length) throw new IOException("--max-per-ip requires a number");
@@ -306,6 +309,11 @@ public final class SolarSimRelay {
 
     /** the games hosts chose to list, for the in-game server browser; never their addresses */
     static void list(Socket s) throws IOException {
+        if (!publicRelay) {
+            say(s, "PRIVATE");
+            quiet(s);
+            return;
+        }
         String ip = s.getInetAddress().getHostAddress();
         long minute = System.currentTimeMillis() / 60000;
         long[] a = listAsks.compute(ip, (k, old) -> old == null || old[0] != minute ? new long[]{minute, 1} : new long[]{minute, old[1] + 1});
@@ -325,7 +333,9 @@ public final class SolarSimRelay {
             Map<String, String> in = r.info;
             int players = infoInt(in, "players", r.players.get() + 1);
             int max = infoInt(in, "max", 4);
-            String flags = ("1".equals(in.get("dedicated")) ? "D" : "") + ("1".equals(in.get("locked")) ? "L" : "");
+            String flags = ("1".equals(in.get("dedicated")) ? "D" : "")
+                    + ("1".equals(in.get("locked")) ? "L" : "")
+                    + ("online".equals(in.get("auth")) ? "O" : "");
             sb.append("GAME ").append(r.code).append('|').append(in.getOrDefault("name", "Co-op game")).append('|')
               .append(in.getOrDefault("host", "")).append('|').append(players).append('|').append(max).append('|')
               .append(infoInt(in, "proto", 0)).append('|').append(in.getOrDefault("mode", "")).append('|').append(flags).append('\n');

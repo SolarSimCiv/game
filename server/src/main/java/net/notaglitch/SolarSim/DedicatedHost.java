@@ -19,7 +19,8 @@ public final class DedicatedHost {
         public String password = "";
         public boolean newGalaxy;                // start a new galaxy even if one is saved
         public long seed;                        // 0 = random
-        public String gameMode = "vs";           // VS. by default; each player owns their species and colonies
+        public String gameMode = "vs";
+        public boolean accountRequired = true; // dedicated servers default to NAG-authenticated online mode           // VS. by default; each player owns their species and colonies
         public int maxPlayers = 256;              // server capacity, distinct from four-player hosted co-op
         public boolean pauseWhenEmpty = false;
         public int speedIndex = 3;
@@ -117,6 +118,7 @@ public final class DedicatedHost {
         Net.HostOptions o = new Net.HostOptions();
         o.dedicated = true;
         o.mode = opt.gameMode;
+        o.accountRequired = opt.accountRequired;
         o.maxPlayers = opt.maxPlayers;
         o.lan = false;
         o.listed = true;

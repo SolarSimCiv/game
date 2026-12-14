@@ -233,6 +233,7 @@ public class SimView extends View {
     static final int U_O_ORBIT_RATE = 12103;
     static final int U_T_HOST_CAPACITY = 12110;
     static final int U_T_HOST_MODE = 12111, U_T_VS_SPECIES = 12112, U_T_PLAYER_NAME = 12113;
+    static final int U_T_HOST_ACCOUNT = 12114;
     static final int U_T_ROSTER_ALLY = 12120; // 12120..12122
     static final int U_T_DIP_ALLY = 12130, U_T_DIP_WAR = 12131;
     static final int U_T_DIP_ALLIANCE_WAR = 12132, U_T_DIP_PEACE = 12133;
@@ -268,6 +269,8 @@ public class SimView extends View {
 
     /** the co-op session (hosting or joined), or null */
     Coop coop;
+    /** A visitor's server galaxy is never an owned local save, even after disconnect. */
+    boolean multiplayerGuest;
 
     void netLock(boolean on) {
         if (this.host != null) this.host.netLock(on);
@@ -294,9 +297,15 @@ public class SimView extends View {
             o.password = hostPassword();
             o.maxPlayers = hostCapacity();
             o.mode = hostGameMode();
+            o.accountRequired = hostOnlineMode();
+            if (o.accountRequired && (host == null || !host.nagSnapshot().profile.signedIn())) {
+                toast("Online mode requires signing in to your Not a Glitch account");
+                return;
+            }
             if ("vs".equals(o.mode)) { this.speedIdx = CIV_SPEED_DEFAULT; this.paused = false; }
             o.species = this.civ.species;
-            Net n = Net.startHost(multiplayerName(), this.galaxy.name, o);
+            String name = o.accountRequired ? host.nagSnapshot().profile.username : multiplayerName();
+            Net n = Net.startHost(name, this.galaxy.name, o);
             this.coop = new Coop(this, n);
             this.civ.craftTag = "";
             netLock(true);
@@ -421,6 +430,11 @@ public class SimView extends View {
         });
     }
 
+    /** Dedicated server defaults online; a game hosted by a player defaults offline. */
+    boolean hostOnlineMode() {
+        return prefs().getBoolean("coopAccountOnline", false);
+    }
+
     boolean hostPublic() {
         try {
             return prefs().getBoolean("coopPublic", false);
@@ -514,14 +528,15 @@ public class SimView extends View {
         final String identity = vsIdentity();
         final int species = vsSpecies();
         final String displayName = multiplayerName();
+        final String accountToken = host == null ? null : host.nagAccessToken();
         toast("Joining " + (gameName != null ? gameName : "game " + Net.showRelay(code)) + "...");
         netLock(true);
         Net.thread("net-join", new Runnable() {
             public void run() {
                 try {
                     final Net n = Net.joinRelay(relay, code, displayName,
-                            password == null ? "" : password, identity, species);
-                    n.hostName = "Player 1";
+                            password == null ? "" : password, identity, species, accountToken);
+                    n.hostName = "the host";
                     if (gameName != null) n.gameName = gameName;
                     post(new Runnable() {
                         public void run() {
@@ -641,6 +656,10 @@ public class SimView extends View {
             toast(g.proto < Net.PROTO ? "That game runs an older version of SolarSimCiv" : "That game needs a newer version · update the app to join");
             return;
         }
+        if (g.accountRequired && (host == null || host.nagAccessToken() == null)) {
+            toast("Online Mode: sign into your Not a Glitch account to join this server");
+            return;
+        }
         if (g.players >= g.max) {
             toast("That game is full (" + g.max + " players at most)");
             return;
@@ -660,21 +679,26 @@ public class SimView extends View {
         if (g.relay == null) return "Code " + g.code + " · " + g.players + " player" + (g.players == 1 ? "" : "s") + " · this Wi-Fi · tap to join";
         if (g.proto != Net.PROTO) return "Needs update · " + g.relay;
         return ("vs".equals(g.mode) ? "VS. · " : "Co-op · ") + (g.dedicated ? "Dedicated server · " : g.hostName.length() > 0 ? g.hostName + " · " : "") + g.players + "/" + g.max
-                + (g.locked ? " · password" : "") + (g.players >= g.max ? " · full" : "") + " · " + g.relay;
+                + (g.accountRequired ? " - NAG required" : " - guests allowed") + (g.locked ? " · password" : "") + (g.players >= g.max ? " · full" : "") + " · " + g.relay;
     }
 
     void joinFound(final Net.Found g) {
         final String identity = vsIdentity();
         final int species = vsSpecies();
         final String displayName = multiplayerName();
+        final String accountToken = host == null ? null : host.nagAccessToken();
+        if (g.accountRequired && (accountToken == null || accountToken.isBlank())) {
+            toast("This server is Online Mode: sign into Not a Glitch before joining");
+            return;
+        }
         leaveCoop();
         toast("Joining " + g.name + "...");
         netLock(true);
         Net.thread("net-join", new Runnable() {
             public void run() {
                 try {
-                    final Net n = Net.join(g, displayName, identity, species);
-                    if (g.hostName.equals("the host")) n.hostName = "Player 1";
+                    final Net n = Net.join(g, displayName, identity, species, accountToken);
+                    if (g.hostName.equals("the host")) n.hostName = "the host";
                     post(new Runnable() {
                         public void run() {
                             SimView.this.coop = new Coop(SimView.this, n);
@@ -701,7 +725,9 @@ public class SimView extends View {
             String[] g = parts[0].split("\t", -1);
             Civ c = Civ.load(civText);
             if (c == null) return false;
-            saveGame();
+            saveGame(); // persist any owned solo galaxy before entering a remote session
+            this.multiplayerGuest = true;
+            this.currentSlot = -1;
             this.galaxy = new Galaxy(g[0], Long.parseLong(g[1]), Integer.parseInt(g[2]), Integer.parseInt(g[3]), Integer.parseInt(g[4]), Integer.parseInt(g[5]),
                     Math.max(3, Math.min(Integer.parseInt(g[6]), Galaxy.GEN)));
             this.galTime = 0.0d;
@@ -709,9 +735,7 @@ public class SimView extends View {
             this.laneSys = null;
             loadGalState(parts.length > 1 ? parts[1] : null);
             if (this.coop != null) this.coop.applyPendingSaved();
-            int i = prefs().getInt("nextSlot", 1);
-            prefs().edit().putInt("nextSlot", i + 1).apply();
-            this.currentSlot = i;
+            // A remote session does not allocate any local save slot.
             this.orbitRate = g.length > 7 ? validatedOrbitRate(Double.parseDouble(g[7])) : PHYS_MUL;
             this.lifeOnly = false;
             this.guide = new Guide();
@@ -1024,6 +1048,8 @@ public class SimView extends View {
             return java.util.Collections.emptyList();
         }
         default boolean drawNagAvatar(Canvas canvas, RectF bounds) { return false; }
+        /** Short-lived OAuth access token is read only at join time, never persisted with a galaxy. */
+        default String nagAccessToken() { return null; }
     }
 
     public interface TextCallback {
@@ -8338,6 +8364,9 @@ public class SimView extends View {
     }
 
     void saveGame() {
+        // Only the host/dedicated server persists a multiplayer galaxy. A visitor may never
+        // overwrite a single-player slot or create a new slot from a remote snapshot.
+        if (multiplayerGuest || (this.coop != null && !this.coop.host())) return;
         if (this.coop != null && this.coop.host() && this.coop.vsGame != null)
             this.coop.vsGame.persist();
         if (this.currentSlot >= 0 && this.galaxy != null) {
@@ -9190,6 +9219,7 @@ public class SimView extends View {
         }
         if (slotInfoSlotById != null) {
             leaveCoop();
+            multiplayerGuest = false;
             this.galaxy = new Galaxy(slotInfoSlotById.name, slotInfoSlotById.seed, slotInfoSlotById.type, slotInfoSlotById.n, slotInfoSlotById.hab, slotInfoSlotById.lanes, slotInfoSlotById.creative ? Galaxy.GEN : Math.max(3, Math.min(slotInfoSlotById.gen, Galaxy.GEN))); // creative saves regenerate with today's rules; a civilization keeps the galaxy it was founded in
             revealSavedPockets(prefs().getString("gstate." + i, null)); // uncovered stars exist before their visits and saved states load
             for (String str : slotInfoSlotById.visited.split(",")) {
@@ -9278,7 +9308,8 @@ public class SimView extends View {
             saveGame();
             boolean wasHost = this.coop.host();
             this.coop.end();
-            toast(wasHost ? "Stopped hosting. The game is saved" : "You left the co-op game. Your copy is saved");
+            toast(wasHost ? "Stopped hosting. The host's galaxy is saved"
+                    : "Disconnected. Only the host keeps the multiplayer save");
         }
     }
 
@@ -9402,6 +9433,7 @@ public class SimView extends View {
         }
         leaveCoop();
         saveGame();
+        multiplayerGuest = false;
         this.galaxy = this.cPreview;
         this.cPreview = null;
         this.galTime = 0.0d;
@@ -9654,6 +9686,12 @@ public class SimView extends View {
                     "Game mode: " + ("vs".equals(hostGameMode()) ? "VS." : "Co-op"), false, f, h4, f + f4, h4 + f3);
             mode.sub = "Co-op: one shared species. VS.: independent species and alliances.";
             h4 += f3 + f5;
+            Btn online = btn(U_T_HOST_ACCOUNT, 11, 2,
+                    hostOnlineMode() ? "Account mode: Online (NAG required)" : "Account mode: Offline (guests)",
+                    false, f, h4, f + f4, h4 + f3);
+            online.sub = hostOnlineMode() ? "Only verified Not a Glitch accounts may join"
+                    : "Friends can join without an account";
+            h4 += f3 + f5;
             if (discordJoin) {
                 Btn privacy = btn(U_T_HOST_PRIVACY, 11, 2, this.coopOpenJoin ? "Discord Join: Open" : "Discord Join: Invite Only", false, f, h4, f + f4, h4 + f3);
                 privacy.sub = this.coopOpenJoin ? "Friends on Discord can join straight from your status" : "Ask to Join only - players must request or be invited";
@@ -9717,7 +9755,7 @@ public class SimView extends View {
             playersButton.sub = "View everyone currently connected";
             y += row + gap;
             btn(U_T_LEAVE_COOP, 11, U_GAL_BACK, this.coop.host() ? "Stop Hosting"
-                    : this.coop.vsMode() ? "Leave VS." : "Leave Co-op", false, f, y, f + half, y + row).sub = this.coop.host() ? "Close room & save" : "Disconnect & save";
+                    : this.coop.vsMode() ? "Leave VS." : "Leave Co-op", false, f, y, f + half, y + row).sub = this.coop.host() ? "Close room & save" : "Disconnect (host keeps the save)";
             btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "New Galaxy", false, f + half + gap, y, f + f4, y + row).sub = "Starts a new game";
             y += row + gap;
         } else if (has) {
@@ -10527,6 +10565,10 @@ public class SimView extends View {
                 break;
             case U_T_HOST_PUBLIC:
                 prefs().edit().putBoolean("coopPublic", !hostPublic()).apply();
+                break;
+            case U_T_HOST_ACCOUNT:
+                prefs().edit().putBoolean("coopAccountOnline", !hostOnlineMode()).apply();
+                toast(hostOnlineMode() ? "Online mode: NAG account required" : "Offline mode: guest accounts accepted");
                 break;
             case U_T_HOST_PASS:
                 askHostPassword();

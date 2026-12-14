@@ -41,6 +41,7 @@ public final class SolarSimServer {
         opts.password = config.password;
         opts.maxPlayers = config.maxPlayers;
         opts.gameMode = config.gameMode;
+        opts.accountRequired = config.accountMode.equals("online");
         opts.pauseWhenEmpty = config.pauseWhenEmpty;
         opts.speedIndex = config.speedIndex;
         opts.autosaveSeconds = config.autosaveSeconds;
@@ -53,6 +54,7 @@ public final class SolarSimServer {
         opts.galaxyReveal = config.galaxyReveal;
         java.util.ArrayList<String> relayArgs = new java.util.ArrayList<>();
         if (config.noBrowser) relayArgs.add("--no-browser");
+        if (config.publicRelay) relayArgs.add("--public-relay");
         if (config.noUpnp) relayArgs.add("--no-upnp");
         relayArgs.add("--max-per-ip");
         relayArgs.add(Integer.toString(config.connectionsPerIp));
@@ -68,6 +70,16 @@ public final class SolarSimServer {
                     break;
                 case "--config":
                     i++; // already parsed before all CLI overrides
+                    break;
+                case "--account-mode":
+                    if (++i >= args.length) throw new IllegalArgumentException("--account-mode online|offline required");
+                    opts.accountRequired = "online".equals(args[i]);
+                    if (!"online".equals(args[i]) && !"offline".equals(args[i]))
+                        throw new IllegalArgumentException("--account-mode must be online or offline");
+                    break;
+                case "--relay-address":
+                    if (++i >= args.length) throw new IllegalArgumentException("--relay-address host[:port] required");
+                    config.relayAddress = args[i];
                     break;
                 case "--game-mode":
                     if (++i >= args.length) throw new IllegalArgumentException("--game-mode needs coop or vs");
@@ -105,7 +117,7 @@ public final class SolarSimServer {
         System.setProperty("solarsim.data.dir", new java.io.File(data).getAbsolutePath());
         System.setProperty("java.awt.headless", "true");
         System.setProperty("solarsim.silent", "true");
-        opts.relay = "127.0.0.1:" + port;
+        opts.relay = config.relayAddress.isBlank() ? "127.0.0.1:" + port : config.relayAddress;
         SolarSimRelay.panelHook = SolarSimServer::addPages;
         final String[] ra = relayArgs.toArray(new String[0]);
         Thread relay = new Thread(() -> {
@@ -161,6 +173,7 @@ public final class SolarSimServer {
         o.newGalaxy = fresh || opts.newGalaxy;
         o.maxPlayers = opts.maxPlayers;
         o.gameMode = opts.gameMode;
+        o.accountRequired = opts.accountRequired;
         o.pauseWhenEmpty = opts.pauseWhenEmpty;
         o.speedIndex = opts.speedIndex;
         o.autosaveSeconds = opts.autosaveSeconds;
@@ -299,6 +312,8 @@ public final class SolarSimServer {
         SolarSimRelay.kv(sb, "players", running ? g.players() : 0).append(',');
         SolarSimRelay.kv(sb, "max", opts.maxPlayers).append(',');
         SolarSimRelay.kv(sb, "game_mode", opts.gameMode).append(',');
+        SolarSimRelay.kv(sb, "account_mode", opts.accountRequired ? "online" : "offline").append(',');
+        SolarSimRelay.kv(sb, "relay_address", opts.relay).append(',');
         SolarSimRelay.kv(sb, "locked", running ? g.locked() : !opts.password.isEmpty()).append(',');
         SolarSimRelay.kv(sb, "idle", running && g.idle()).append(',');
         sb.append("\"roster\":[");
