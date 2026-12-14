@@ -1,9 +1,14 @@
-# SolarSim Civ dedicated/relay host — Alpha 0.8.8c1
+# SolarSim Civ dedicated/relay host — Alpha 0.8.8c2
 # Configuration for SolarSimServer.jar. Edit then restart the systemd service.
 # A dedicated host runs its own persistent galaxy in addition to relaying co-op rooms.
 server:
   mode: dedicated
   game_mode: vs
+  # online requires a verified NAG account; offline permits guests.
+  account_mode: online
+  # Blank = built-in local relay. Set relay.example.com:47620 to host through
+  # an external public relay. Its operator must enable relay.public.
+  relay_address: ""
   name: "SolarSim Galaxy"
   password: ""
   data_dir: "/opt/solarsim-java/data"
@@ -23,6 +28,8 @@ galaxy:
   hazard_percentage: 30
   reveal_map: false
 relay:
+  # Enable public room discovery (LIST) on this relay. Explicit opt-in.
+  public: true
   connections_per_ip: 256
   no_browser: true
   no_upnp: true

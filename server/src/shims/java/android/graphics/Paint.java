@@ -59,6 +59,7 @@ public class Paint {
     private float textSize = 12f;
     private Align textAlign = Align.LEFT;
     private boolean fakeBold = false;
+    private Typeface typeface;
     private float letterSpacing = 0f;
     private Shader shader = null;
     private PathEffect pathEffect = null;
@@ -139,6 +140,8 @@ public class Paint {
         return textAlign;
     }
 
+    public void setTypeface(Typeface value) { typeface = value; cachedFont = null; }
+
     public void setFakeBoldText(boolean fakeBoldText) {
         this.fakeBold = fakeBoldText;
     }
@@ -171,7 +174,7 @@ public class Paint {
         float sz = Math.max(1f, textSize);
         if (cachedFont == null || cachedFontSize != sz || cachedFontBold != fakeBold || cachedLetterSpacing != letterSpacing) {
             int fStyle = fakeBold ? Font.BOLD : Font.PLAIN;
-            Font base = new Font(FONT_FAMILY, fStyle, 12).deriveFont(fStyle, sz);
+            Font base = (typeface != null ? typeface.awtFont() : new Font(FONT_FAMILY, fStyle, 12)).deriveFont(fStyle, sz);
             if (Math.abs(letterSpacing) > 1e-4f) {
                 base = base.deriveFont(Collections.singletonMap(TextAttribute.TRACKING, letterSpacing));
             }

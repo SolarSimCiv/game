@@ -213,10 +213,25 @@ public class SimView extends View {
     static final int U_C_SPEC_PREV = 582, U_C_SPEC_NEXT = 583;
     static final int U_C_PRIV_PREV = 584, U_C_PRIV_NEXT = 585, U_T_HOST_PRIVACY = 586;
     static final int U_T_LEAVE_COOP = 587;
+    static final int U_T_SOCIAL = 12200, U_T_SOCIAL_CLOSE = 12201;
+    static final int U_T_SOCIAL_FRIENDS = 12202, U_T_SOCIAL_ACCOUNT = 12203;
+    static final int U_T_SOCIAL_DISCORD = 12204, U_T_SOCIAL_PAGE = 12205;
+    static final int U_T_SOCIAL_INVITE_BASE = 12220;
+    static final int U_T_NAG_LOGIN = 12300, U_T_NAG_LOGOUT = 12301;
+    static final int U_T_NAG_FIND = 12302, U_T_NAG_PAGE = 12303;
+    static final int U_T_NAG_INVITES = 12304, U_T_NAG_DISCORD_SHARE = 12305;
+    static final int U_T_NAG_ACTION_BASE = 12310;
+    static final int U_T_NAG_INVITE_BASE = 12320;
+    int nagPage;
+    boolean nagShowInvitations;
+    boolean nagShowSearch;
+    boolean socialMenu;
+    int socialPage;
     static final int U_T_ROSTER = 12100, U_T_ROSTER_PREV = 12101, U_T_ROSTER_NEXT = 12102;
     static final int U_O_ORBIT_RATE = 12103;
     static final int U_T_HOST_CAPACITY = 12110;
     static final int U_T_HOST_MODE = 12111, U_T_VS_SPECIES = 12112, U_T_PLAYER_NAME = 12113;
+    static final int U_T_HOST_ACCOUNT = 12114;
     static final int U_T_ROSTER_ALLY = 12120; // 12120..12122
     static final int U_T_DIP_ALLY = 12130, U_T_DIP_WAR = 12131;
     static final int U_T_DIP_ALLIANCE_WAR = 12132, U_T_DIP_PEACE = 12133;
@@ -252,6 +267,8 @@ public class SimView extends View {
 
     /** the co-op session (hosting or joined), or null */
     Coop coop;
+    /** A visitor's server galaxy is never an owned local save, even after disconnect. */
+    boolean multiplayerGuest;
 
     void netLock(boolean on) {
         if (this.host != null) this.host.netLock(on);
@@ -278,9 +295,15 @@ public class SimView extends View {
             o.password = hostPassword();
             o.maxPlayers = hostCapacity();
             o.mode = hostGameMode();
+            o.accountRequired = hostOnlineMode();
+            if (o.accountRequired && (host == null || !host.nagSnapshot().profile.signedIn())) {
+                toast("Online mode requires signing in to your Not a Glitch account");
+                return;
+            }
             if ("vs".equals(o.mode)) { this.speedIdx = CIV_SPEED_DEFAULT; this.paused = false; }
             o.species = this.civ.species;
-            Net n = Net.startHost(multiplayerName(), this.galaxy.name, o);
+            String name = o.accountRequired ? host.nagSnapshot().profile.username : multiplayerName();
+            Net n = Net.startHost(name, this.galaxy.name, o);
             this.coop = new Coop(this, n);
             this.civ.craftTag = "";
             netLock(true);
@@ -405,6 +428,11 @@ public class SimView extends View {
         });
     }
 
+    /** Dedicated server defaults online; a game hosted by a player defaults offline. */
+    boolean hostOnlineMode() {
+        return prefs().getBoolean("coopAccountOnline", false);
+    }
+
     boolean hostPublic() {
         try {
             return prefs().getBoolean("coopPublic", false);
@@ -498,14 +526,15 @@ public class SimView extends View {
         final String identity = vsIdentity();
         final int species = vsSpecies();
         final String displayName = multiplayerName();
+        final String accountToken = host == null ? null : host.nagAccessToken();
         toast("Joining " + (gameName != null ? gameName : "game " + Net.showRelay(code)) + "...");
         netLock(true);
         Net.thread("net-join", new Runnable() {
             public void run() {
                 try {
                     final Net n = Net.joinRelay(relay, code, displayName,
-                            password == null ? "" : password, identity, species);
-                    n.hostName = "Player 1";
+                            password == null ? "" : password, identity, species, accountToken);
+                    n.hostName = "the host";
                     if (gameName != null) n.gameName = gameName;
                     post(new Runnable() {
                         public void run() {
@@ -625,6 +654,10 @@ public class SimView extends View {
             toast(g.proto < Net.PROTO ? "That game runs an older version of SolarSimCiv" : "That game needs a newer version · update the app to join");
             return;
         }
+        if (g.accountRequired && (host == null || host.nagAccessToken() == null)) {
+            toast("Online Mode: sign into your Not a Glitch account to join this server");
+            return;
+        }
         if (g.players >= g.max) {
             toast("That game is full (" + g.max + " players at most)");
             return;
@@ -644,21 +677,26 @@ public class SimView extends View {
         if (g.relay == null) return "Code " + g.code + " · " + g.players + " player" + (g.players == 1 ? "" : "s") + " · this Wi-Fi · tap to join";
         if (g.proto != Net.PROTO) return "Needs update · " + g.relay;
         return ("vs".equals(g.mode) ? "VS. · " : "Co-op · ") + (g.dedicated ? "Dedicated server · " : g.hostName.length() > 0 ? g.hostName + " · " : "") + g.players + "/" + g.max
-                + (g.locked ? " · password" : "") + (g.players >= g.max ? " · full" : "") + " · " + g.relay;
+                + (g.accountRequired ? " - NAG required" : " - guests allowed") + (g.locked ? " · password" : "") + (g.players >= g.max ? " · full" : "") + " · " + g.relay;
     }
 
     void joinFound(final Net.Found g) {
         final String identity = vsIdentity();
         final int species = vsSpecies();
         final String displayName = multiplayerName();
+        final String accountToken = host == null ? null : host.nagAccessToken();
+        if (g.accountRequired && (accountToken == null || accountToken.isBlank())) {
+            toast("This server is Online Mode: sign into Not a Glitch before joining");
+            return;
+        }
         leaveCoop();
         toast("Joining " + g.name + "...");
         netLock(true);
         Net.thread("net-join", new Runnable() {
             public void run() {
                 try {
-                    final Net n = Net.join(g, displayName, identity, species);
-                    if (g.hostName.equals("the host")) n.hostName = "Player 1";
+                    final Net n = Net.join(g, displayName, identity, species, accountToken);
+                    if (g.hostName.equals("the host")) n.hostName = "the host";
                     post(new Runnable() {
                         public void run() {
                             SimView.this.coop = new Coop(SimView.this, n);
@@ -685,7 +723,9 @@ public class SimView extends View {
             String[] g = parts[0].split("\t", -1);
             Civ c = Civ.load(civText);
             if (c == null) return false;
-            saveGame();
+            saveGame(); // persist any owned solo galaxy before entering a remote session
+            this.multiplayerGuest = true;
+            this.currentSlot = -1;
             this.galaxy = new Galaxy(g[0], Long.parseLong(g[1]), Integer.parseInt(g[2]), Integer.parseInt(g[3]), Integer.parseInt(g[4]), Integer.parseInt(g[5]),
                     Math.max(3, Math.min(Integer.parseInt(g[6]), Galaxy.GEN)));
             this.galTime = 0.0d;
@@ -693,9 +733,7 @@ public class SimView extends View {
             this.laneSys = null;
             loadGalState(parts.length > 1 ? parts[1] : null);
             if (this.coop != null) this.coop.applyPendingSaved();
-            int i = prefs().getInt("nextSlot", 1);
-            prefs().edit().putInt("nextSlot", i + 1).apply();
-            this.currentSlot = i;
+            // A remote session does not allocate any local save slot.
             this.orbitRate = g.length > 7 ? validatedOrbitRate(Double.parseDouble(g[7])) : PHYS_MUL;
             this.lifeOnly = false;
             this.guide = new Guide();
@@ -968,7 +1006,7 @@ public class SimView extends View {
     static final int[] ACT_MODE = {-1, 1, 3, 2, 4, -1, -1, -1, -1, -1, -1, 12, -1};
     static final String[][] CATEGORY_NAMES = {new String[]{"Observe"}, new String[]{"Create"}, new String[]{"Move"}, new String[]{"Destroy"}, new String[]{"Star Powers"}};
     static final int[][] CATEGORIES = {new int[]{0}, new int[]{2, 3, 4, 5}, new int[]{1, 9, 6}, new int[]{7, 8}, new int[]{10, 11, 12}};
-    static final int ACCENT = -10832641;
+    static final int ACCENT = SolarSimTheme.SOLAR;
     static final int[] CATEGORY_COLORS = {-6641464, ACCENT, -8585296, -30118, -12192};
     static final String[] QUALITY_NAMES = {"Fast", "Balanced", "Precise"};
     static final double[] QUALITY_BUDGET = {0.45d, G, 2.2d};
@@ -981,6 +1019,34 @@ public class SimView extends View {
         void netLock(boolean on);
 
         void quit();
+
+        default boolean openUrl(String url) { return false; }
+
+        /** All social data is read-only until a provider has authenticated the user. */
+        default java.util.List<SocialFriend> discordFriends() {
+            return java.util.Collections.emptyList();
+        }
+        default String discordStatus() { return "Not connected on this platform"; }
+        default boolean connectDiscord() { return false; }
+        default boolean inviteDiscord(String userId) { return false; }
+        default NagSocial.Snapshot nagSnapshot() {
+            return NagSocial.Snapshot.signedOut("Not signed in");
+        }
+        default boolean nagLogin() { return false; }
+        default void nagLogout() { }
+        default void nagSearch(String username) { }
+        default void nagAdd(String username) { }
+        default void nagAcceptFriend(String id) { }
+        default void nagInvite(String userId, String sessionId) { }
+        default void nagAcceptInvite(String id) { }
+        default void nagDeclineInvite(String id) { }
+        default void nagDiscordShare(String sessionId) { }
+        default java.util.List<SocialFriend> nagSearchResults() {
+            return java.util.Collections.emptyList();
+        }
+        default boolean drawNagAvatar(Canvas canvas, RectF bounds) { return false; }
+        /** Short-lived OAuth access token is read only at join time, never persisted with a galaxy. */
+        default String nagAccessToken() { return null; }
     }
 
     public interface TextCallback {
@@ -1157,6 +1223,7 @@ public class SimView extends View {
         this.rogues = new ArrayList<>();
         this.dp = context.getResources().getDisplayMetrics().density;
         this.text.setColor(-1);
+        this.text.setTypeface(SolarSimTheme.font(context));
         this.text.setTextSize(13.0f * this.dp);
         this.trailPaint.setStrokeWidth(1.5f * this.dp);
         this.trailPaint.setStyle(Paint.Style.STROKE);
@@ -5257,6 +5324,27 @@ public class SimView extends View {
     }
 
     void drawBtn(Canvas canvas, Btn btn) {
+        if (btn.id == U_T_SOCIAL) {
+            RectF r = btn.r;
+            float cx = r.centerX(), cy = r.centerY(), radius = Math.min(r.width(), r.height()) * 0.5f;
+            this.paint.setStyle(Paint.Style.FILL);
+            boolean paintedAvatar = this.host != null && this.host.drawNagAvatar(canvas, r);
+            if (!paintedAvatar) {
+                this.paint.setColor(SolarSimTheme.SURFACE);
+                canvas.drawCircle(cx, cy, radius, this.paint);
+            this.paint.setColor(SolarSimTheme.PLANET_BLUE);
+            canvas.drawCircle(cx, cy - radius * 0.23f, radius * 0.27f, this.paint);
+            this.tmpRect.set(cx - radius * 0.52f, cy + radius * 0.10f,
+                    cx + radius * 0.52f, cy + radius * 0.85f);
+            canvas.drawOval(this.tmpRect, this.paint);
+            }
+            this.paint.setStyle(Paint.Style.STROKE);
+            this.paint.setColor(this.activeButton == btn.id ? SolarSimTheme.SOLAR_LIGHT : SolarSimTheme.BORDER);
+            this.paint.setStrokeWidth(Math.max(dp, radius * 0.09f));
+            canvas.drawCircle(cx, cy, radius * 0.95f, this.paint);
+            this.paint.setStyle(Paint.Style.FILL);
+            return;
+        }
         float f;
         ArrayList<String> arrayListWrap;
         int i;
@@ -8273,6 +8361,9 @@ public class SimView extends View {
     }
 
     void saveGame() {
+        // Only the host/dedicated server persists a multiplayer galaxy. A visitor may never
+        // overwrite a single-player slot or create a new slot from a remote snapshot.
+        if (multiplayerGuest || (this.coop != null && !this.coop.host())) return;
         if (this.coop != null && this.coop.host() && this.coop.vsGame != null)
             this.coop.vsGame.persist();
         if (this.currentSlot >= 0 && this.galaxy != null) {
@@ -9125,6 +9216,7 @@ public class SimView extends View {
         }
         if (slotInfoSlotById != null) {
             leaveCoop();
+            multiplayerGuest = false;
             this.galaxy = new Galaxy(slotInfoSlotById.name, slotInfoSlotById.seed, slotInfoSlotById.type, slotInfoSlotById.n, slotInfoSlotById.hab, slotInfoSlotById.lanes, slotInfoSlotById.creative ? Galaxy.GEN : Math.max(3, Math.min(slotInfoSlotById.gen, Galaxy.GEN))); // creative saves regenerate with today's rules; a civilization keeps the galaxy it was founded in
             revealSavedPockets(prefs().getString("gstate." + i, null)); // uncovered stars exist before their visits and saved states load
             for (String str : slotInfoSlotById.visited.split(",")) {
@@ -9213,7 +9305,8 @@ public class SimView extends View {
             saveGame();
             boolean wasHost = this.coop.host();
             this.coop.end();
-            toast(wasHost ? "Stopped hosting. The game is saved" : "You left the co-op game. Your copy is saved");
+            toast(wasHost ? "Stopped hosting. The host's galaxy is saved"
+                    : "Disconnected. Only the host keeps the multiplayer save");
         }
     }
 
@@ -9270,6 +9363,10 @@ public class SimView extends View {
             return true;
         }
         if (this.screen == 1) {
+            if (this.socialMenu) {
+                this.socialMenu = false;
+                return true;
+            }
             if (this.rosterMenu) {
                 if (this.diplomacyTarget >= 0) this.diplomacyTarget = -1;
                 else this.rosterMenu = false;
@@ -9337,6 +9434,7 @@ public class SimView extends View {
         }
         leaveCoop();
         saveGame();
+        multiplayerGuest = false;
         this.galaxy = this.cPreview;
         this.cPreview = null;
         this.galTime = 0.0d;
@@ -9441,6 +9539,10 @@ public class SimView extends View {
         }
         SlotInfo slotInfo3 = (slotInfo != null || this.slots.isEmpty()) ? slotInfo : this.slots.get(0);
         if (this.rosterMenu && !hasLiveCoop()) this.rosterMenu = false;
+        if (this.socialMenu) {
+            buildSocialUi(width, height, f, f4, f3, f5);
+            return;
+        }
         if (this.rosterMenu) {
             if (this.diplomacyTarget >= 0 && this.coop.vsMode()) {
                 int target = this.diplomacyTarget;
@@ -9585,6 +9687,12 @@ public class SimView extends View {
                     "Game mode: " + ("vs".equals(hostGameMode()) ? "VS." : "Co-op"), false, f, h4, f + f4, h4 + f3);
             mode.sub = "Co-op: one shared species. VS.: independent species and alliances.";
             h4 += f3 + f5;
+            Btn online = btn(U_T_HOST_ACCOUNT, 11, 2,
+                    hostOnlineMode() ? "Account mode: Online (NAG required)" : "Account mode: Offline (guests)",
+                    false, f, h4, f + f4, h4 + f3);
+            online.sub = hostOnlineMode() ? "Only verified Not a Glitch accounts may join"
+                    : "Friends can join without an account";
+            h4 += f3 + f5;
             if (discordJoin) {
                 Btn privacy = btn(U_T_HOST_PRIVACY, 11, 2, this.coopOpenJoin ? "Discord Join: Open" : "Discord Join: Invite Only", false, f, h4, f + f4, h4 + f3);
                 privacy.sub = this.coopOpenJoin ? "Friends on Discord can join straight from your status" : "Ask to Join only - players must request or be invited";
@@ -9648,7 +9756,7 @@ public class SimView extends View {
             playersButton.sub = "View everyone currently connected";
             y += row + gap;
             btn(U_T_LEAVE_COOP, 11, U_GAL_BACK, this.coop.host() ? "Stop Hosting"
-                    : this.coop.vsMode() ? "Leave VS." : "Leave Co-op", false, f, y, f + half, y + row).sub = this.coop.host() ? "Close room & save" : "Disconnect & save";
+                    : this.coop.vsMode() ? "Leave VS." : "Leave Co-op", false, f, y, f + half, y + row).sub = this.coop.host() ? "Close room & save" : "Disconnect (host keeps the save)";
             btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "New Galaxy", false, f + half + gap, y, f + f4, y + row).sub = "Starts a new game";
             y += row + gap;
         } else if (has) {
@@ -9672,6 +9780,153 @@ public class SimView extends View {
             btn(U_T_ACHIEVEMENTS, 11, Icons.FLAG, "Achievements", false, f, y, f + half, y + row).sub = "Goals you've reached";
             btn(U_T_LEADERBOARDS, 11, Icons.STAR, "Leaderboards", false, f + half + gap, y, f + f4, y + row).sub = "Fastest Ascension, records";
         }
+        // Only the profile avatar opens the social panel (signed-out placeholder until NAG login).
+        float avatarSize = 42.0f * this.dp;
+        btn(U_T_SOCIAL, 1, 0, null, false,
+                width - avatarSize - 12.0f * dp, 10.0f * dp,
+                width - 12.0f * dp, 10.0f * dp + avatarSize);
+    }
+
+    void buildSocialUi(float width, float height, float x, float cardWidth, float row, float gap) {
+        NagSocial.Snapshot data = host == null ? NagSocial.Snapshot.signedOut("Unavailable") : host.nagSnapshot();
+        java.util.List<SocialFriend> discord = host == null
+                ? java.util.Collections.emptyList() : host.discordFriends();
+        if (discord == null) discord = java.util.Collections.emptyList();
+        java.util.List<NagSocial.Relationship> nagFriends = data.friends;
+        java.util.List<NagSocial.Invitation> nagInvites = new java.util.ArrayList<>();
+        for (NagSocial.Invitation invite : data.invites) {
+            if ("direct".equals(invite.kind) && "pending".equals(invite.status)
+                    && invite.recipientId.equals(data.profile.id) && invite.expiresAt > System.currentTimeMillis())
+                nagInvites.add(invite);
+        }
+        float panelWidth = Math.min(500.0f * dp, width - 20.0f * dp);
+        float left = (width - panelWidth) / 2.0f;
+        float space = 3.0f * dp;
+        float step = Math.min(46.0f * dp,
+                Math.max(24.0f * dp, (height - 26.0f * dp - 11 * space) / 12.0f));
+        float top = Math.max(10.0f * dp, (height - 12 * step - 11 * space) / 2.0f);
+        btn(0, ST_PANEL, 0, null, false, left - 7.0f * dp, top - 7.0f * dp,
+                left + panelWidth + 7.0f * dp, top + 12 * step + 11 * space + 7.0f * dp);
+        Btn profile = btn(0, 11, 0,
+                data.profile.signedIn() ? data.profile.username : "Not a Glitch Account",
+                false, left, top, left + panelWidth, top + step);
+        profile.sub = data.status; profile.off = true;
+        top += step + space;
+        float third = (panelWidth - 2 * space) / 3;
+        if (data.profile.signedIn()) {
+            btn(U_T_NAG_LOGOUT, 11, 0, "Sign out", false, left, top,
+                    left + third, top + step);
+            btn(U_T_NAG_FIND, 11, 0, "Find friends", false,
+                    left + third + space, top, left + 2 * third + space, top + step);
+            btn(U_T_NAG_INVITES, 11, 0, "Invites (" + nagInvites.size() + ")", false,
+                    left + 2 * (third + space), top, left + panelWidth, top + step);
+        } else {
+            btn(U_T_NAG_LOGIN, 11, 0, "Sign in with Not a Glitch", false,
+                    left, top, left + panelWidth, top + step);
+        }
+        top += step + space;
+        java.util.List<SocialFriend> search = host == null
+                ? java.util.Collections.emptyList() : host.nagSearchResults();
+        if (search == null) search = java.util.Collections.emptyList();
+        Btn nagHeader = btn(0, 11, 0, nagShowSearch
+                ? "NAG USERNAME SEARCH (" + search.size() + ")" : nagShowInvitations
+                ? "NAG INCOMING INVITATIONS" : "NOT A GLITCH FRIENDS (" + nagFriends.size() + ")",
+                false, left, top, left + panelWidth, top + step);
+        nagHeader.off = true;
+        top += step + space;
+        int nagSize = nagShowSearch ? search.size()
+                : nagShowInvitations ? nagInvites.size() : nagFriends.size();
+        int nagPages = Math.max(1, (nagSize + 2) / 3);
+        nagPage = Math.max(0, Math.min(nagPage, nagPages - 1));
+        for (int i = 0; i < 3; i++) {
+            int index = nagPage * 3 + i;
+            if (index < nagSize) {
+                String name;
+                String description;
+                boolean canAct;
+                if (nagShowSearch) {
+                    SocialFriend user = search.get(index);
+                    name = user.name;
+                    description = user.status;
+                    canAct = "none".equals(user.status);
+                } else if (nagShowInvitations) {
+                    NagSocial.Invitation item = nagInvites.get(index);
+                    name = "Invite " + item.id.substring(0, Math.min(8, item.id.length()));
+                    description = "Join a multiplayer galaxy";
+                    canAct = true;
+                } else {
+                    NagSocial.Relationship relationship = nagFriends.get(index);
+                    name = relationship.friend.name;
+                    description = relationship.status;
+                    canAct = data.profile.signedIn() && ("incoming".equals(relationship.status)
+                            || ("accepted".equals(relationship.status) && socialRoomCode() != null));
+                }
+                float actionWidth = Math.min(96 * dp, panelWidth * 0.31f);
+                Btn person = btn(0, 11, 0, name, false, left, top,
+                        left + panelWidth - actionWidth - space, top + step);
+                person.sub = description; person.off = true;
+                Btn action = btn(U_T_NAG_ACTION_BASE + i, 11, 0,
+                        nagShowSearch ? "Request" : nagShowInvitations ? "Accept" :
+                        "incoming".equals(description) ? "Accept" : "Invite",
+                        false, left + panelWidth - actionWidth, top,
+                        left + panelWidth, top + step);
+                action.off = !canAct;
+            } else if (i == 0 && nagSize == 0) {
+                Btn placeholder = btn(0, 11, 0, nagShowInvitations
+                        ? "No incoming invitations" : nagShowSearch
+                        ? "Search for a username above" : "No Not a Glitch friends yet",
+                        false, left, top, left + panelWidth, top + step);
+                placeholder.off = true;
+            }
+            top += step + space;
+        }
+        btn(U_T_NAG_PAGE, 11, 0, "NAG " + (nagPage + 1) + "/" + nagPages, false,
+                left, top, left + third, top + step).off = nagPages <= 1;
+        btn(U_T_NAG_DISCORD_SHARE, 11, 0, "Share invite link", false,
+                left + third + space, top, left + 2 * third + space, top + step)
+                .off = !data.profile.signedIn() || socialRoomCode() == null;
+        btn(U_T_SOCIAL_FRIENDS, 11, 0, "Manage online", false,
+                left + 2 * (third + space), top, left + panelWidth, top + step);
+        top += step + space;
+        Btn discordHeader = btn(0, 11, 0, "DISCORD FRIENDS (" + discord.size() + ")",
+                false, left, top, left + panelWidth, top + step);
+        discordHeader.sub = host == null ? "Unavailable" : host.discordStatus();
+        discordHeader.off = true;
+        top += step + space;
+        int pages = Math.max(1, (discord.size() + 1) / 2);
+        socialPage = Math.max(0, Math.min(socialPage, pages - 1));
+        for (int i = 0; i < 2; i++) {
+            int index = socialPage * 2 + i;
+            if (index < discord.size()) {
+                SocialFriend friend = discord.get(index);
+                float actionWidth = Math.min(96 * dp, panelWidth * 0.31f);
+                Btn friendButton = btn(0, 11, 0, friend.name, false,
+                        left, top, left + panelWidth - actionWidth - space, top + step);
+                friendButton.sub = friend.status; friendButton.off = true;
+                btn(U_T_SOCIAL_INVITE_BASE + i, 11, 0, "Invite", false,
+                        left + panelWidth - actionWidth, top, left + panelWidth, top + step)
+                        .off = socialRoomCode() == null;
+            } else if (i == 0) {
+                Btn noFriends = btn(0, 11, 0, "No Discord friends loaded", false,
+                        left, top, left + panelWidth, top + step);
+                noFriends.off = true;
+            }
+            top += step + space;
+        }
+        btn(U_T_SOCIAL_DISCORD, 11, 0, "Connect", false,
+                left, top, left + third, top + step);
+        btn(U_T_SOCIAL_PAGE, 11, 0, "Discord " + (socialPage + 1) + "/" + pages,
+                false, left + third + space, top,
+                left + 2 * third + space, top + step).off = pages <= 1;
+        btn(U_T_SOCIAL_CLOSE, 11, Icons.CLOSE, "Back", false,
+                left + 2 * (third + space), top, left + panelWidth, top + step);
+    }
+
+    /** Session locator understood by all current game flavors; validation is still handled by relay. */
+    String socialRoomCode() {
+        if (!hasLiveCoop() || coop.net == null || coop.net.relayCode == null
+                || coop.net.players() >= coop.net.maxPlayers) return null;
+        return NagSessionId.encode(SocialJoinSecret.encode(Net.relayAddr, coop.net.relayCode));
     }
 
     void buildCreateUi() {
@@ -10116,6 +10371,113 @@ public class SimView extends View {
     void onScreenUi(int i) {
         if (upgradeSlot >= 0) { if (i == U_UPGRADE_YES) confirmUpgrade(); else if (i == U_UPGRADE_NO) upgradeSlot = -1; return; }
         switch (i) {
+            case U_T_SOCIAL:
+                this.socialMenu = true;
+                this.socialPage = this.nagPage = 0;
+                this.nagShowInvitations = this.nagShowSearch = false;
+                break;
+            case U_T_NAG_LOGIN:
+                if (host == null || !host.nagLogin()) toast("NAG sign-in is not configured on this platform");
+                break;
+            case U_T_NAG_LOGOUT:
+                if (host != null) host.nagLogout();
+                break;
+            case U_T_NAG_FIND:
+                if (host != null) host.editText("Search Not a Glitch usernames", "",
+                        username -> {
+                            if (host != null && username != null && !username.isBlank()) {
+                                nagShowSearch = true;
+                                nagShowInvitations = false;
+                                nagPage = 0;
+                                host.nagSearch(username);
+                            }
+                        });
+                break;
+            case U_T_NAG_INVITES:
+                nagShowInvitations = !nagShowInvitations;
+                nagShowSearch = false;
+                nagPage = 0;
+                break;
+            case U_T_NAG_PAGE:
+                if (host != null) {
+                    NagSocial.Snapshot state = host.nagSnapshot();
+                    int count = nagShowSearch ? host.nagSearchResults().size()
+                            : nagShowInvitations ? (int) state.invites.stream()
+                            .filter(v -> "direct".equals(v.kind) && "pending".equals(v.status)
+                                    && state.profile.id.equals(v.recipientId)
+                                    && v.expiresAt > System.currentTimeMillis()).count()
+                            : state.friends.size();
+                    nagPage = (nagPage + 1) % Math.max(1, (count + 2) / 3);
+                }
+                break;
+            case U_T_NAG_DISCORD_SHARE:
+                if (host != null && socialRoomCode() != null) host.nagDiscordShare(socialRoomCode());
+                break;
+            case U_T_NAG_ACTION_BASE:
+            case U_T_NAG_ACTION_BASE + 1:
+            case U_T_NAG_ACTION_BASE + 2:
+                if (host == null) break;
+                NagSocial.Snapshot state = host.nagSnapshot();
+                int target = nagPage * 3 + i - U_T_NAG_ACTION_BASE;
+                if (nagShowSearch) {
+                    java.util.List<SocialFriend> matches = host.nagSearchResults();
+                    if (target >= 0 && target < matches.size() &&
+                            "none".equals(matches.get(target).status))
+                        host.nagAdd(matches.get(target).name);
+                } else if (nagShowInvitations) {
+                    java.util.List<NagSocial.Invitation> incoming = new java.util.ArrayList<>();
+                    for (NagSocial.Invitation invite : state.invites)
+                        if ("direct".equals(invite.kind) && "pending".equals(invite.status)
+                                && state.profile.id.equals(invite.recipientId)
+                                && invite.expiresAt > System.currentTimeMillis()) incoming.add(invite);
+                    if (target >= 0 && target < incoming.size()) host.nagAcceptInvite(incoming.get(target).id);
+                } else if (target >= 0 && target < state.friends.size()) {
+                    NagSocial.Relationship friend = state.friends.get(target);
+                    if ("incoming".equals(friend.status)) host.nagAcceptFriend(friend.friend.id);
+                    else if ("accepted".equals(friend.status) && socialRoomCode() != null)
+                        host.nagInvite(friend.friend.id, socialRoomCode());
+                }
+                break;
+            case U_T_SOCIAL_PAGE:
+                if (this.host != null) {
+                    java.util.List<SocialFriend> list = this.host.discordFriends();
+                    int pages = Math.max(1, (list.size() + 1) / 2);
+                    socialPage = (socialPage + 1) % pages;
+                }
+                break;
+            case U_T_SOCIAL_DISCORD:
+                if (this.host == null || !this.host.connectDiscord())
+                    toast("Discord Social login is unavailable on this platform");
+                else toast("Opening Discord authorization");
+                break;
+            case U_T_SOCIAL_INVITE_BASE:
+            case U_T_SOCIAL_INVITE_BASE + 1:
+                if (this.host == null || !hasLiveCoop()
+                        || this.coop.net.relayCode == null
+                        || this.coop.net.players() >= this.coop.net.maxPlayers) {
+                    toast("Host or join a relay multiplayer room with an available seat first");
+                    break;
+                }
+                java.util.List<SocialFriend> recipients = this.host.discordFriends();
+                int idx = socialPage * 2 + i - U_T_SOCIAL_INVITE_BASE;
+                if (idx >= 0 && idx < recipients.size()) {
+                    SocialFriend recipient = recipients.get(idx);
+                    if (!this.host.inviteDiscord(recipient.id))
+                        toast("Discord Social is not connected; invite not sent");
+                    else toast("Sending Discord invite to " + recipient.name);
+                }
+                break;
+            case U_T_SOCIAL_CLOSE:
+                this.socialMenu = false;
+                break;
+            case U_T_SOCIAL_FRIENDS:
+                if (this.host != null && !this.host.openUrl("https://solarsim.fun/friends.html"))
+                    toast("Opening your browser is unavailable on this platform");
+                break;
+            case U_T_SOCIAL_ACCOUNT:
+                if (this.host != null && !this.host.openUrl("https://accounts.notaglitch.net/account.html"))
+                    toast("Opening your browser is unavailable on this platform");
+                break;
             case U_T_NEW /* 500 */:
                 this.screen = 1;
                 this.multiMenu = this.hostMenu = this.serverMenu = false;
@@ -10204,6 +10566,10 @@ public class SimView extends View {
                 break;
             case U_T_HOST_PUBLIC:
                 prefs().edit().putBoolean("coopPublic", !hostPublic()).apply();
+                break;
+            case U_T_HOST_ACCOUNT:
+                prefs().edit().putBoolean("coopAccountOnline", !hostOnlineMode()).apply();
+                toast(hostOnlineMode() ? "Online mode: NAG account required" : "Offline mode: guest accounts accepted");
                 break;
             case U_T_HOST_PASS:
                 askHostPassword();

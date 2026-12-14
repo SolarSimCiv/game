@@ -1,0 +1,240 @@
+package net.notaglitch.SolarSim;
+
+import java.io.IOException;
+import java.net.URI;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+
+/** Backend-agnostic, non-blocking Not a Glitch social state machine. */
+public final class NagController {
+    public interface CredentialStore {
+        String read();
+        void save(String refreshToken);
+        void clear();
+    }
+    public interface Launcher {
+        boolean open(String url);
+        void onNotice(String text);
+    }
+    public interface InvitationHandler {
+        void onAcceptedSession(String sessionId);
+    }
+
+    private final CredentialStore store;
+    private final Launcher launcher;
+    private final InvitationHandler handler;
+    private final ScheduledExecutorService io = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread thread = new Thread(r, "solarsim-nag-api");
+        thread.setDaemon(true);
+        return thread;
+    });
+    private volatile NagSocial.Snapshot snapshot = NagSocial.Snapshot.signedOut("Sign in to Not a Glitch");
+    private volatile NagApi.Authorization pending;
+    private volatile String access;
+    private volatile long expiresAt;
+    private volatile boolean closed;
+    private volatile List<SocialFriend> results = java.util.Collections.emptyList();
+    private long lastPoll;
+    private final String platform, installationId, version;
+
+    public NagController(CredentialStore store, Launcher launcher, InvitationHandler handler,
+                         String platform, String installationId, String version) {
+        this.store = store; this.launcher = launcher; this.handler = handler;
+        this.platform = platform; this.installationId = installationId; this.version = version;
+        io.execute(() -> {
+            String stored = store.read();
+            if (stored != null && !stored.isBlank()) sync();
+        });
+        // Keep short-lived access credentials refreshed even when the profile drawer is closed.
+        // All HTTP traffic remains on the account IO executor, never the render thread.
+        io.scheduleWithFixedDelay(() -> { if (!closed) sync(); }, 4, 4, TimeUnit.MINUTES);
+    }
+
+    public NagSocial.Snapshot snapshot() { return snapshot; }
+    /** Short-lived token for the encrypted challenge handshake; never expose the refresh token. */
+    public String activeAccessToken() {
+        String token = access;
+        return !closed && snapshot.profile.signedIn() &&
+                expiresAt > System.currentTimeMillis() + 30_000 ? token : null;
+    }
+    public List<SocialFriend> results() { return results; }
+
+    /** Launches the public-client PKCE flow. Redirect URI must be registered on Accounts. */
+    public boolean signIn() {
+        if (closed) return false;
+        NagApi.Authorization auth = NagApi.authorize(NagApi.CALLBACK);
+        pending = auth;
+        snapshot = NagSocial.Snapshot.signedOut("Authorizing in browser");
+        if (!launcher.open(auth.url)) {
+            pending = null;
+            snapshot = NagSocial.Snapshot.signedOut("Could not open system browser");
+            return false;
+        }
+        return true;
+    }
+
+    public boolean callback(String callbackUrl) {
+        if (closed || callbackUrl == null || callbackUrl.length() > 1024) return false;
+        NagApi.Authorization auth = pending;
+        if (auth == null) return false;
+        URI uri;
+        try { uri = URI.create(callbackUrl); } catch (IllegalArgumentException ignored) { return false; }
+        URI expected = URI.create(NagApi.CALLBACK);
+        if (!expected.getScheme().equals(uri.getScheme())
+                || !java.util.Objects.equals(expected.getRawAuthority(), uri.getRawAuthority())
+                || !java.util.Objects.equals(expected.getRawPath(), uri.getRawPath())
+                || uri.getRawFragment() != null)
+            return false;
+        java.util.Map<String, String> params = new java.util.HashMap<>();
+        if (uri.getRawQuery() == null) return false;
+        for (String pair : uri.getRawQuery().split("&")) {
+            String[] parts = pair.split("=", 2);
+            if (parts.length == 2) try {
+                params.put(java.net.URLDecoder.decode(parts[0], java.nio.charset.StandardCharsets.UTF_8),
+                           java.net.URLDecoder.decode(parts[1], java.nio.charset.StandardCharsets.UTF_8));
+            } catch (IllegalArgumentException ignored) { return false; }
+        }
+        if (!auth.state.equals(params.get("state"))) return false;
+        pending = null; // one-time transaction
+        if (params.containsKey("error")) {
+            snapshot = NagSocial.Snapshot.signedOut("Sign-in was cancelled or declined");
+            return true;
+        }
+        String code = params.get("code");
+        if (code == null || code.isEmpty()) return false;
+        io.execute(() -> {
+            try {
+                NagApi.Tokens tokens = NagApi.exchange(code, auth.redirectUri, auth.verifier);
+                publish(tokens);
+                NagApi.connect(tokens.access, platform, installationId, version);
+                refreshData();
+                launcher.onNotice("Signed in to Not a Glitch");
+            } catch (Exception e) {
+                snapshot = NagSocial.Snapshot.signedOut("Could not complete account sign-in");
+                launcher.onNotice("Not a Glitch sign-in failed");
+            }
+        });
+        return true;
+    }
+
+    private void publish(NagApi.Tokens token) {
+        if (closed) return;
+        store.save(token.refresh); // replace rotated refresh token before further requests
+        access = token.access;
+        expiresAt = token.expiresAt;
+        snapshot = new NagSocial.Snapshot(token.profile, "Connected to Not a Glitch",
+                java.util.Collections.emptyList(), java.util.Collections.emptyList(), 0);
+    }
+
+    private String token() throws IOException {
+        if (access != null && expiresAt > System.currentTimeMillis() + 60000) return access;
+        String credential = store.read();
+        if (credential == null || credential.isEmpty()) throw new IOException("Not signed in");
+        NagApi.Tokens refreshed = NagApi.refresh(credential);
+        publish(refreshed);
+        return refreshed.access;
+    }
+
+    private void sync() {
+        if (closed || (access == null && store.read() == null)) return;
+        try { refreshData(); }
+        catch (IOException error) {
+            if (error instanceof NagApi.ApiException &&
+                    (((NagApi.ApiException) error).code == 401 ||
+                     ((NagApi.ApiException) error).code == 400)) {
+                store.clear();
+                access = null;
+                snapshot = NagSocial.Snapshot.signedOut("Session expired; sign in again");
+            } else {
+                NagSocial.Snapshot old = snapshot;
+                snapshot = new NagSocial.Snapshot(old.profile, "Account connection unavailable",
+                        old.friends, old.invites, old.incoming);
+            }
+        }
+    }
+
+    private void refreshData() throws IOException {
+        String authorized = token();
+        NagSocial.Snapshot loaded = NagApi.snapshot(authorized);
+        if (!closed) snapshot = loaded;
+    }
+
+    /** Safe for the title HUD's render loop: network work always happens on the IO thread. */
+    public void poll() {
+        if (closed || (!snapshot.profile.signedIn() && access == null)) return;
+        long now = System.currentTimeMillis();
+        if (now - lastPoll < 15000) return;
+        lastPoll = now;
+        io.execute(this::sync);
+    }
+
+    public void signOut() {
+        if (closed) return;
+        pending = null;
+        io.execute(() -> {
+            try {
+                String authorized = token();
+                NagApi.request("POST", "/api/mobile/disconnect", authorized, new org.json.JSONObject());
+            } catch (IOException ignored) { }
+            store.clear();
+            access = null;
+            snapshot = NagSocial.Snapshot.signedOut("Signed out");
+            results = java.util.Collections.emptyList();
+            launcher.onNotice("Signed out of Not a Glitch");
+        });
+    }
+
+    private interface Action { void execute(String access) throws IOException; }
+    private void action(Action action) {
+        if (closed) return;
+        io.execute(() -> {
+            try {
+                action.execute(token());
+                refreshData();
+            } catch (Exception e) { launcher.onNotice("Not a Glitch action failed"); }
+        });
+    }
+    public void find(String name) {
+        if (closed) return;
+        io.execute(() -> {
+            try {
+                results = java.util.List.copyOf(NagApi.search(token(), name));
+                launcher.onNotice("Search: " + results.size() + " matching users");
+            } catch (IOException e) { results = java.util.Collections.emptyList(); launcher.onNotice(e.getMessage()); }
+        });
+    }
+    public void friendRequest(String username) {
+        action(token -> { NagApi.requestFriend(token, username); launcher.onNotice("Friend request sent"); });
+    }
+    public void acceptFriend(String id) {
+        action(token -> { NagApi.friendAction(token, id, "accept"); launcher.onNotice("Friend request accepted"); });
+    }
+    public void inviteFriend(String userId, String sessionId) {
+        action(token -> { NagApi.createInvite(token, userId, sessionId); launcher.onNotice("NAG invitation sent"); });
+    }
+    public void acceptInvitation(String id) {
+        action(token -> {
+            org.json.JSONObject response = NagApi.acceptInvite(token, id, true);
+            String sessionId = response.optString("sessionId", "");
+            if (!NagApi.validSession(sessionId)) throw new IOException("Unsupported lobby session identifier");
+            handler.onAcceptedSession(sessionId);
+        });
+    }
+    public void declineInvitation(String id) {
+        action(token -> { NagApi.acceptInvite(token, id, false); launcher.onNotice("Invitation declined"); });
+    }
+    public void discordShare(String sessionId) {
+        action(token -> {
+            org.json.JSONObject response = NagApi.createDiscordShare(token, sessionId);
+            String url = response.optString("url", "");
+            if (!url.startsWith("https://solarsim.fun/invite.html#"))
+                throw new IOException("Invalid Discord share link");
+            launcher.onNotice("Discord share link created (manual delivery)");
+            if (!launcher.open(url)) launcher.onNotice("Could not open Discord share link");
+        });
+    }
+    public void close() { closed = true; pending = null; io.shutdownNow(); }
+}

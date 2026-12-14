@@ -30,6 +30,19 @@ fun signingSetting(localKey: String, envVar: String): String? =
     signingProps.getProperty(localKey)?.trim()?.takeIf { it.isNotEmpty() } ?: System.getenv(envVar)?.trim()?.takeIf { it.isNotEmpty() }
 
 val releaseStoreFile = signingSetting("signing.storeFile", "SIGNING_STORE_FILE")
+
+// Discord's Android partner SDK is a local proprietary AAR, not a Maven dependency.
+// Leave it out of source control; specify -PdiscordSocialSdkDir=<extracted local SDK root>.
+val discordSdkRoot = (providers.gradleProperty("discordSocialSdkDir").orNull
+    ?: System.getenv("DISCORD_SOCIAL_SDK_DIR"))
+    ?.trim()?.takeIf { it.isNotEmpty() }?.let { file(it) }
+val discordAar = discordSdkRoot?.resolve("lib/release/discord_partner_sdk.aar")
+val discordSocialEnabled = discordAar?.isFile == true &&
+    discordSdkRoot?.resolve("include/discordpp.h")?.isFile == true &&
+    discordSdkRoot?.resolve("jni/arm64-v8a/libdiscord_partner_sdk.so")?.isFile == true
+val discordAppId = (providers.gradleProperty("discordAppId").orNull
+    ?: System.getenv("SOLARSIM_DISCORD_APP_ID") ?: "1580459145897705545").trim()
+require(discordAppId.matches(Regex("[0-9]{15,20}"))) { "discordAppId must be a Discord snowflake" }
 // signed only when the keystore and both passwords are there (a half-filled local.properties keeps building unsigned)
 val releaseSigning = releaseStoreFile != null && file(releaseStoreFile).isFile &&
     signingSetting("signing.storePassword", "SIGNING_STORE_PASSWORD") != null &&
@@ -49,7 +62,25 @@ android {
         minSdk = 21
         targetSdk = 36
         versionCode = generateVersionCode()
-        versionName = "0.8.8c1"
+        versionName = "0.8.8c2"
+        buildConfigField("boolean", "DISCORD_SOCIAL_ENABLED", discordSocialEnabled.toString())
+        buildConfigField("String", "DISCORD_SOCIAL_APP_ID", "\"$discordAppId\"")
+        if (discordSocialEnabled) {
+            externalNativeBuild {
+                cmake {
+                    arguments += "-DDISCORD_SOCIAL_SDK_DIR=${discordSdkRoot!!.absolutePath.replace('\\', '/')}"
+                }
+            }
+        }
+    }
+
+    if (discordSocialEnabled) {
+        externalNativeBuild {
+            cmake { path = file("src/main/cpp/CMakeLists.txt") }
+        }
+        packaging {
+            jniLibs { pickFirsts += "**/libdiscord_partner_sdk.so" }
+        }
     }
 
     // Each distribution is a build type; Combined is exactly one selectable variant.
@@ -148,6 +179,10 @@ android {
 dependencies {
     "playDebugImplementation"(libs.play.games.v2)
     "playReleaseImplementation"(libs.play.games.v2)
+    if (discordSocialEnabled) {
+        implementation(files(discordAar!!))
+        implementation("androidx.browser:browser:1.8.0")
+    }
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
 }

@@ -1,4 +1,4 @@
-# SolarSim Civ — Alpha 0.8.8c1 dedicated server
+# SolarSim Civ — Alpha 0.8.8c2 dedicated server
 
 The Java server runs both the ordinary matchmaking relay and, by default, **one persistent VS. galaxy**. It reads `settings.yml` in its working directory or the file specified with `--config /absolute/path/settings.yml`.
 
@@ -10,6 +10,9 @@ The Linux installer creates `/opt/solarsim-java/settings.yml` and a `solarsim-re
 server:
   mode: dedicated
   game_mode: vs
+  account_mode: online
+  # Blank uses the local relay; use a trusted public relay for external hosting.
+  relay_address: ""
   name: "SolarSim Galaxy"
   password: ""
   data_dir: "/opt/solarsim-java/data"
@@ -27,6 +30,7 @@ galaxy:
   hazard_percentage: 30
   reveal_map: false
 relay:
+  public: true
   connections_per_ip: 256
   no_browser: true
   no_upnp: true
@@ -38,6 +42,9 @@ Settings are parsed as a restricted, safe YAML subset: two-space-indented scalar
 | --- | --- | --- |
 | `server.mode` | `dedicated` / `relay` | Host your own persistent galaxy plus relay, or relay only. |
 | `server.game_mode` | `vs` / `coop` | Independent civilizations and alliances by default; Co-op shares one civilization. |
+| server.account_mode | online / offline | NAG-verified admission or guest-friendly. Dedicated defaults online; player-hosted defaults offline. |
+| server.relay_address | blank or host[:port] | Select an external relay for the dedicated room; blank uses local relay. |
+| relay.public | true / false | Permit public LIST discovery. Default false; private code-based joins still work. |
 | `server.name`, `server.password` | Text | New galaxy name and optional access password. |
 | `server.data_dir` | Directory | Persistent engine saves, civilization profiles, and diplomacy records. |
 | `server.port` | 1024–65534 | TCP relay/game port; management panel uses the next port on localhost. |
@@ -95,7 +102,7 @@ User-hosted rooms can select Co-op or VS. and a player limit from **2 to 32** in
 
 **VS.:** each joining player selects a species, starts in a separate home system, owns separate resources and research, and is associated with a persistent profile token. In Menu → Players → Diplomacy, a player can invite/accept/break alliances, declare individual war, declare war between alliances, and offer or accept bilateral peace. Alliances share explored systems, **not resources**. War states and accepted peace are saved across restarts.
 
-In this alpha, war declarations establish hostile diplomatic status and notifications. A fully authoritative **combat, conquest, siege and territory-transfer system** is not implemented yet. The VS. economy and player identity tokens are not cheat-resistant or authenticated accounts; treat public competitive servers as experimental.
+In this alpha, war declarations establish hostile diplomatic status and notifications. A fully authoritative **combat, conquest, siege and territory-transfer system** is not implemented yet. Online mode verifies the NAG account and binds VS. profiles to the account ID. Offline identities are self-selected. The VS. economy is still experimental.
 
 ## Galaxy files and backups
 
@@ -119,6 +126,10 @@ The main engine save and room code are still stored in `/opt/solarsim-java/data/
 
 The `reset confirm` command backs up the data directory before resetting, and a reset never silently replaces the previous engine save slot. For rollback of deployment changes, use the Linux migration or update backup.
 
-The server runs protocol **60**. All four client platforms (Android, Windows, Quest Android XR, Windows PCVR) must use matching protocol 60 before connecting.
+The server runs protocol **62** (Alpha 0.8.8c2). All four client platforms must use matching protocol 62.
+
+**Authentication security:** The game encrypts a short-lived NAG OAuth access token for the host, and the host validates it over HTTPS using Accounts. This is not a server-bound signed assertion: the host can access the short-lived token, and a hostile relay could substitute the public key during the first connection. Only use online mode with trusted operators until NAG provides signed, server-bound proofs. Never transmit refresh tokens or Discord credentials.
+
+**Saving:** Only the game host or dedicated server stores the multiplayer galaxy. Visiting players do not create local galaxy saves, including when the host/relay disconnects. Existing single-player saves are preserved.
 
 The configured 256-seat maximum is **not a performance guarantee**. Integration tests currently verify several simultaneous clients, separate civilization state, alliances, warfare declarations, admin time controls and persistence; load testing at 256 is still required.

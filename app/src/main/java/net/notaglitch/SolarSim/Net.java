@@ -32,7 +32,7 @@ final class Net {
     static final int DISC_PORT = 47615, GAME_PORT = 47616;
     static final String MAGIC = "SSCIV1";
     /** co-op protocol version: players on different versions are refused (bump whenever the shared save changes shape) */
-    static final int PROTO = 61; // merging (60: VS, roster, servers) + development (56: designs, rival ship parts and drives)
+    static final int PROTO = 62; // 0.8.8c2: NAG online-mode admission + explicit host-only persistence
     static final String UPDATE_MSG = "Your friend needs to update";
     /** the version this app announces when joining (tests lower it to play an older app) */
     static int helloVersion = PROTO;
@@ -52,6 +52,17 @@ final class Net {
     volatile String hostName = "";
     volatile String gameName = "";
     volatile boolean closed;
+    /** Online mode uses authenticated Not a Glitch usernames and refuses unauthenticated peers. */
+    volatile boolean accountRequired;
+    private java.security.KeyPair accountKey;
+    /** Briefly held only while responding to an account challenge; never stored in a galaxy save. */
+    private volatile String pendingNagAccessToken;
+
+    @FunctionalInterface
+    interface AccountVerifier {
+        NagSocial.Profile verify(String token) throws IOException;
+    }
+    static volatile AccountVerifier accountVerifier = NagApi::userInfo;
     final ConcurrentLinkedQueue<Msg> inbox = new ConcurrentLinkedQueue<>();
 
     // host side
@@ -121,7 +132,12 @@ final class Net {
         if (ra == null) throw new IOException("No relay server set");
         if (ra.isUnresolved()) throw new IOException("Can't find the relay server " + addr);
         Socket s = new Socket();
-        s.connect(ra, 8000);
+        try {
+            s.connect(ra, 8000);
+        } catch (IOException connectionError) {
+            try { s.close(); } catch (IOException ignored) { }
+            throw new IOException("Relay offline or unreachable: " + addr, connectionError);
+        }
         s.setTcpNoDelay(true);
         s.getOutputStream().write((hello + "\n").getBytes(UTF8));
         s.getOutputStream().flush();
@@ -226,7 +242,8 @@ final class Net {
         if (!host) return;
         String line = "INFO name=" + info(gameName) + "\thost=" + info(dedicated ? "Dedicated server" : myName) + "\tplayers=" + players()
                 + "\tmax=" + maxPlayers + "\tproto=" + PROTO + "\tmode=" + info(mode) + "\tdedicated=" + (dedicated ? 1 : 0)
-                + "\tlocked=" + (password.length() > 0 ? 1 : 0) + "\n";
+                + "\tlocked=" + (password.length() > 0 ? 1 : 0)
+                + "\tauth=" + (accountRequired ? "online" : "offline") + "\n";
         synchronized (this) {
             if (relayOut == null) return;
             try {
@@ -275,6 +292,7 @@ final class Net {
                 g.mode = f[6];
                 g.dedicated = f[7].contains("D");
                 g.locked = f[7].contains("L");
+                g.accountRequired = f[7].contains("O");
                 out.add(g);
             }
         } catch (IOException ignored) {
@@ -307,19 +325,27 @@ final class Net {
     }
 
     static Net joinRelay(String relay, String code, String myName, String password, String token, int species) throws IOException {
+        return joinRelay(relay, code, myName, password, token, species, null);
+    }
+
+    static Net joinRelay(String relay, String code, String myName, String password,
+                         String token, int species, String nagAccessToken) throws IOException {
         Socket s = relayDial(relay, "SSCIVR1 JOIN " + code);
         s.setSoTimeout(20000);
         String l = readLine(s.getInputStream());
         if (!l.equals("OK")) {
             s.close();
-            throw new IOException(l.equals("NOROOM") ? "No game with code " + showRelay(code) + " on the relay. Check the code, and that the host's game is still open"
-                    : l.equals("TIMEOUT") ? "The host's phone didn't answer. Ask them to keep the game open on screen" : "The relay server is busy, try again");
+            throw new IOException(l.equals("NOROOM") ? "Server offline or stopped: " + showRelay(code)
+                    : l.equals("TIMEOUT") ? "Host did not respond; server offline or relay connection lost"
+                    : l.equals("FULL") ? "The game is full"
+                    : l.equals("PRIVATE") ? "This relay does not allow public listing"
+                    : "Relay unavailable: " + l);
         }
         Found g = new Found();
         g.code = code;
         g.name = "the host's galaxy";
         g.hostName = "the host";
-        return joinSocket(s, g, myName, password, token, species);
+        return joinSocket(s, g, myName, password, token, species, nagAccessToken);
     }
 
     static boolean isRelayCode(String c) {
@@ -357,6 +383,8 @@ final class Net {
         volatile int proto = 1;    // host: the joiner's protocol version (1 = from before versions were sent)
         volatile String pass = ""; // host: the password the joiner typed
         volatile String token = "";
+        volatile boolean nagPending, nagAuthenticated, greeted;
+        volatile String accountId = "";
         volatile int species = Civ.SP_TERRESTRIAL;
         volatile boolean alive = true;
         /** messages queued to go out on this line, and messages read from it into the inbox (tests wait for them to match) */
@@ -495,6 +523,7 @@ final class Net {
         boolean lan = true;      // answer Wi-Fi searches and open the router (a dedicated server leaves that to its relay)
         String relayCode;        // the room code to ask for again (a server keeps its code across restarts)
         String mode = "coop";
+        boolean accountRequired; // user-hosted rooms default offline; dedicated Options enable online
         int species = Civ.SP_TERRESTRIAL;
         int maxPlayers = DEFAULT_HOST_PLAYERS;
     }
@@ -518,6 +547,8 @@ final class Net {
                 : Math.max(2, Math.min(MAX_HOST_PLAYERS, o.maxPlayers));
         n.password = o.password == null ? "" : o.password;
         n.mode = "vs".equals(o.mode) ? "vs" : "coop";
+        n.accountRequired = o.accountRequired;
+        if (n.accountRequired) n.accountKey = MultiplayerAccountCrypto.generate();
         n.mySpecies = Math.max(0, Math.min(Civ.NSPECIES - 1, o.species));
         n.relayCode = o.relayCode != null && isRelayCode(o.relayCode) ? relayCodeOf(o.relayCode) : null;
         hostIsServer = o.dedicated;
@@ -581,6 +612,19 @@ final class Net {
             }
         });
         return n;
+    }
+
+    /** Prefer the host's authoritative username roster over placeholder Player numbers. */
+    String playerName(int id) {
+        if (id == myId && !myName.isBlank()) {
+            for (String item : roster()) {
+                if (item.startsWith(id + "\t")) return item.substring(item.indexOf('\t') + 1);
+            }
+            return myName;
+        }
+        for (String entry : roster())
+            if (entry.startsWith(id + "\t")) return entry.substring(entry.indexOf('\t') + 1);
+        return Hub.pname(id);
     }
 
     /** Current player list, usable by the server panel and the in-game menu. */
@@ -716,7 +760,7 @@ final class Net {
         // from a relay's server list (relay == null: found on this Wi-Fi)
         String relay, relayCode, mode = "";
         int max = DEFAULT_HOST_PLAYERS, proto = PROTO;
-        boolean dedicated, locked;
+        boolean dedicated, locked, accountRequired;
     }
 
     /** Broadcasts a code query on every network for up to {@code ms}; "*" lists every game. Blocking: call off the UI thread. */
@@ -802,9 +846,13 @@ final class Net {
     }
 
     static Net join(Found g, String myName, String token, int species) throws IOException {
+        return join(g, myName, token, species, null);
+    }
+
+    static Net join(Found g, String myName, String token, int species, String nagAccessToken) throws IOException {
         Socket s = new Socket();
         s.connect(new InetSocketAddress(g.addr, g.port), 5000);
-        return joinSocket(s, g, myName, "", token, species);
+        return joinSocket(s, g, myName, "", token, species, nagAccessToken);
     }
 
     static boolean relaySocketAddr0() {
@@ -820,8 +868,14 @@ final class Net {
     }
 
     static Net joinSocket(Socket s, Found g, String myName, String password, String token, int species) throws IOException {
+        return joinSocket(s, g, myName, password, token, species, null);
+    }
+
+    static Net joinSocket(Socket s, Found g, String myName, String password,
+                          String token, int species, String nagAccessToken) throws IOException {
         final Net n = new Net(false, g.code, myName);
         n.mySpecies = Math.max(0, Math.min(Civ.NSPECIES - 1, species));
+        n.pendingNagAccessToken = nagAccessToken;
         n.hostName = g.hostName;
         n.gameName = g.name;
         final Peer p = new Peer(s);
@@ -848,7 +902,70 @@ final class Net {
             DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(p.s.getInputStream(), 65536));
             while (!closed && p.alive) {
                 Msg m = p.read(in);
+                if (!atHost && m.type.equals("AUTHREQ")) {
+                    String token = pendingNagAccessToken;
+                    pendingNagAccessToken = null;
+                    try {
+                        p.send("AUTH", MultiplayerAccountCrypto.protect(m.body, token));
+                    } catch (IOException ignored) {
+                        p.send("AUTH", "");
+                    }
+                    continue;
+                }
+                if (atHost && m.type.equals("AUTH")) {
+                    if (!accountRequired || !p.nagPending || p.nagAuthenticated) {
+                        p.closeAfterSend();
+                        return;
+                    }
+                    p.nagPending = false;
+                    if (m.body.isEmpty()) {
+                        p.send("NAG_REQUIRED", "");
+                        p.closeAfterSend();
+                        return;
+                    }
+                    try {
+                        String access = MultiplayerAccountCrypto.reveal(accountKey, m.body);
+                        NagSocial.Profile profile = accountVerifier.verify(access);
+                        if (profile == null || !profile.signedIn()
+                                || profile.username == null || profile.username.isBlank()) {
+                            p.send("NAG_INVALID", "");
+                            p.closeAfterSend();
+                            return;
+                        }
+                        p.accountId = profile.id;
+                        // Online VS civilizations are bound to the NAG account, not to
+                        // a client-supplied identity that someone else could impersonate.
+                        p.token = java.util.UUID.nameUUIDFromBytes(
+                                ("nag:" + profile.id).getBytes(UTF8)).toString();
+                        p.name = clean(profile.username).trim();
+                        if (p.name.length() > 40) p.name = p.name.substring(0, 40);
+                        p.nagAuthenticated = true;
+                    } catch (NagApi.ApiException invalid) {
+                        p.send(invalid.code == 401 || invalid.code == 403 ? "NAG_INVALID" : "AUTH_UNAVAILABLE", "");
+                        p.closeAfterSend();
+                        return;
+                    } catch (IOException failure) {
+                        p.send("AUTH_UNAVAILABLE", "");
+                        p.closeAfterSend();
+                        return;
+                    }
+                    if (admit(p) < 0) {
+                        p.send("FULL", "");
+                        p.closeAfterSend();
+                        return;
+                    }
+                    inbox.add(new Msg(p, "HELLO", ""));
+                    p.got++;
+                    sendRelayInfo();
+                    continue;
+                }
+                if (atHost && p.nagPending) {
+                    p.closeAfterSend();
+                    return;
+                }
                 if (atHost && m.type.equals("HELLO")) {
+                    if (p.greeted) { p.closeAfterSend(); return; }
+                    p.greeted = true;
                     String[] hf = m.body.split("\t", -1);
                     p.name = hf[0].length() == 0 ? "Player" : hf[0];
                     try {
@@ -865,6 +982,16 @@ final class Net {
                         p.send("WRONGPASS", "");
                         p.closeAfterSend();
                         return;
+                    }
+                    if (accountRequired) {
+                        if (p.proto != PROTO) {
+                            p.send("VERSION", String.valueOf(PROTO));
+                            p.closeAfterSend();
+                            return;
+                        }
+                        p.nagPending = true;
+                        p.send("AUTHREQ", MultiplayerAccountCrypto.publicKey(accountKey));
+                        continue;
                     }
                     if (admit(p) < 0) {
                         p.send("FULL", "");
@@ -898,6 +1025,7 @@ final class Net {
     }
 
     void close() {
+        pendingNagAccessToken = null;
         Net n = this;
         if (cur == this) cur = null;
         if (n.closed) return;

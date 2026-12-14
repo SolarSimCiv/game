@@ -12,7 +12,12 @@ import java.util.Map;
  */
 final class ServerConfig {
     String mode = "dedicated";
-    String gameMode = "vs"; // dedicated servers default to independent civilizations and alliances
+    String gameMode = "vs";
+    // "online": every joining player must authenticate with a verified Not a Glitch account.
+    // "offline": guests can join using their chosen display names.
+    String accountMode = "online";
+    String relayAddress = ""; // empty = bundled local relay; otherwise host through an external public relay
+    boolean publicRelay = false; // public LIST discovery is opt-in for self-hosted relay operators // dedicated servers default to independent civilizations and alliances
     String name = "SolarSim Galaxy";
     String password = "";
     String dataDir = "solarsim-server-data";
@@ -78,6 +83,9 @@ final class ServerConfig {
                 switch (k) {
                     case "server.mode": c.mode = v; break;
                     case "server.game_mode": c.gameMode = v; break;
+                    case "server.account_mode": c.accountMode = v; break;
+                    case "server.relay_address": c.relayAddress = v; break;
+                    case "relay.public": c.publicRelay = bool(v, k); break;
                     case "server.name": c.name = v; break;
                     case "server.password": c.password = v; break;
                     case "server.data_dir": c.dataDir = v; break;
@@ -104,6 +112,10 @@ final class ServerConfig {
         }
         if (!c.mode.equals("relay") && !c.mode.equals("dedicated"))
             throw new IOException("server.mode must be relay or dedicated");
+        if (!c.accountMode.equals("online") && !c.accountMode.equals("offline"))
+            throw new IOException("server.account_mode must be online or offline");
+        if (!c.relayAddress.isEmpty() && !c.relayAddress.matches("[A-Za-z0-9.:-]{1,253}"))
+            throw new IOException("server.relay_address must be a host or host:port, without a scheme");
         if (!c.gameMode.equals("coop") && !c.gameMode.equals("vs"))
             throw new IOException("server.game_mode must be coop or vs");
         if (c.port < 1024 || c.port > 65534) throw new IOException("server.port must be 1024..65534");

@@ -45,7 +45,7 @@ public class DedicatedServerTest {
         Thread t = new Thread(() -> {
             try {
                 // the relay is in the default package: reach it by name
-                Class.forName("SolarSimRelay").getMethod("main", String[].class).invoke(null, (Object) new String[]{String.valueOf(PORT), "--no-browser", "--no-upnp"});
+                Class.forName("SolarSimRelay").getMethod("main", String[].class).invoke(null, (Object) new String[]{String.valueOf(PORT), "--no-browser", "--no-upnp", "--public-relay"});
             } catch (Exception e) {
                 throw new RuntimeException(e);
             }
@@ -96,6 +96,20 @@ public class DedicatedServerTest {
     static String gameLine(String code) throws Exception {
         for (String l : list()) if (l.startsWith("GAME " + code + "|")) return l;
         return null;
+    }
+
+    @Test
+    public void relayPublicRoomListingIsOptIn() throws Exception {
+        Class<?> relay = Class.forName("SolarSimRelay");
+        java.lang.reflect.Field mode = relay.getDeclaredField("publicRelay");
+        mode.setAccessible(true);
+        boolean initial = mode.getBoolean(null);
+        try {
+            mode.setBoolean(null, false);
+            assertEquals("PRIVATE", list().get(0));
+        } finally {
+            mode.setBoolean(null, initial);
+        }
     }
 
     @Test
@@ -192,6 +206,7 @@ public class DedicatedServerTest {
     public void playersFindJoinAndShareADedicatedGame() throws Exception {
         DedicatedHost.Options o = new DedicatedHost.Options();
         o.relay = RELAY;
+        o.accountRequired = false; // this legacy multiplayer test exercises offline mode
         o.name = "Test Galaxy";
         o.password = "orbit";
         o.gameMode = "coop"; // regression verifies original shared-civilization mode
@@ -284,6 +299,7 @@ public class DedicatedServerTest {
         assertFalse(host.isRunning());
         DedicatedHost.Options o2 = new DedicatedHost.Options();
         o2.relay = RELAY;
+        o2.accountRequired = false; // this legacy multiplayer test exercises offline mode
         o2.password = "orbit";
         o2.gameMode = "coop";
         DedicatedHost again = new DedicatedHost(o2);
@@ -300,6 +316,7 @@ public class DedicatedServerTest {
     public void defaultDedicatedCapacityAcceptsMoreThanFourPlayers() throws Exception {
         DedicatedHost.Options options = new DedicatedHost.Options();
         options.relay = RELAY;
+        options.accountRequired = false; // this legacy multiplayer test exercises offline mode
         options.name = "High Capacity Test";
         options.maxPlayers = 256;
         options.newGalaxy = true;

@@ -251,8 +251,8 @@ final class Coop {
             return (vsMode() ? "VS. host" : "Co-op host") + " · Wi-Fi " + net.code + on + " · " + n + " player" + (n == 1 ? "" : "s");
         }
         String modeName = vsMode() ? "VS." : "Co-op";
-        return net.toServer ? modeName + " · " + Hub.pname(net.myId) + " on " + net.gameName
-                : modeName + " · " + Hub.pname(net.myId) + " in " + net.hostName + "'s game";
+        return net.toServer ? modeName + " · " + net.playerName(net.myId) + " on " + net.gameName
+                : modeName + " · " + net.playerName(net.myId) + " in " + net.hostName + "'s game";
     }
 
     /** tapping the co-op bar */
@@ -399,7 +399,8 @@ final class Coop {
                     }
                 }
                 p.send("WELCOME", p.id + "\t" + Net.PROTO + "\t" + (net.dedicated ? 1 : 0)
-                        + "\t" + net.mode + "\n" + galaxyLine() + "\n" + v.galState());
+                        + "\t" + net.mode + "\t" + Net.clean(net.myName) + "\n"
+                        + galaxyLine() + "\n" + v.galState());
                 sendInitialSystems(p);
                 sendSnapshot(p, vsProfile != null ? vsProfile.civ.save() : snapshotText());
                 if (vsProfile != null) {
@@ -705,6 +706,7 @@ final class Coop {
                 Net.hostIsServer = net.toServer;
                 net.mode = head.length > 3 && "vs".equals(head[3].trim()) ? "vs" : "coop";
                 if (net.toServer) net.hostName = "the server";
+                else if (head.length > 4 && !head[4].isBlank()) net.hostName = Net.clean(head[4]);
                 welcome = m.body.substring(nl + 1);
                 break;
             }
@@ -743,7 +745,7 @@ final class Coop {
                             resetFrameClock();
                         }
                         if (started && who != net.myId) {
-                            String actor = who == 0 ? net.hostName : Hub.pname(who);
+                            String actor = who == 0 ? net.hostName : net.playerName(who);
                             if (pauseChanged) v.toast(actor + (hp ? " paused the game" : " resumed the game"));
                             else if (speedChanged) v.toast(actor + " set speed to " + v.speedLabel() + "/s");
                         }
@@ -792,17 +794,31 @@ final class Coop {
                 v.toast(started ? "The host closed the game" : "That server is full");
                 end();
                 break;
+            case "NAG_REQUIRED":
+                v.toast("Online Mode: a signed-in Not a Glitch account is required");
+                end();
+                break;
+            case "NAG_INVALID":
+                v.toast("Not a Glitch sign-in was rejected or expired; sign in again");
+                end();
+                break;
+            case "AUTH_UNAVAILABLE":
+                v.toast("Online Mode sign-in verification is unavailable. Try again later");
+                end();
+                break;
             case "WRONGPASS":
                 v.toast(v.coopPassword.length() == 0 ? "That game needs a password" : "Wrong password for that game");
                 end();
                 break;
             case "BYE":
-                v.toast("The host ended the game. Your copy carries on as a single-player game");
+                v.toast("Host stopped the server. Multiplayer save remains with the host");
                 end();
+                v.openTitleMenu();
                 break;
             case "GONE":
-                v.toast("Lost the connection to the host. Your copy carries on as a single-player game");
+                v.toast("Server or relay offline: disconnected. Your galaxy is saved only by the host");
                 end();
+                v.openTitleMenu();
                 break;
             default:
                 break;
@@ -810,7 +826,7 @@ final class Coop {
     }
 
     void end() {
-        if (vsGame != null) vsGame.persist();
+        if (net.host && vsGame != null) vsGame.persist();
         net.close();
         if (v.coop == this) v.coop = null;
         v.netLock(false);
@@ -1630,7 +1646,7 @@ final class Coop {
     /** a player's own news (orbits reached, landings) is shared with the others */
     void share(String ev) {
         if (net.closed) return;
-        net.send("EV", net.host ? ev : Hub.pname(net.myId) + ": " + ev);
+        net.send("EV", net.host ? ev : net.playerName(net.myId) + ": " + ev);
     }
 
     static String fmtCode(String s) {

@@ -12,12 +12,28 @@ public class ServerConfigTest {
             assertEquals("dedicated", c.mode);
             assertEquals("vs", c.gameMode);
             assertEquals(256, c.connectionsPerIp);
+            assertEquals("online", c.accountMode);
+            assertFalse("public relay should require explicit opt-in", c.publicRelay);
+            assertEquals("", c.relayAddress);
             assertEquals("Galaxy Test", c.name);
             assertEquals(256, c.maxPlayers);
             assertEquals(47742, c.port);
             assertFalse(c.pauseWhenEmpty);
             assertEquals(60, c.autosaveSeconds);
         } finally { Files.deleteIfExists(f); }
+    }
+
+    @Test public void configAllowsExternalRelayAndGuestMode() throws Exception {
+        Path file = Files.createTempFile("solarsim-online-mode", ".yml");
+        try {
+            Files.writeString(file,
+                    "server:\n  mode: dedicated\n  account_mode: offline\n"
+                    + "  relay_address: public.example.net:47620\nrelay:\n  public: true\n");
+            ServerConfig parsed = ServerConfig.load(file);
+            assertEquals("offline", parsed.accountMode);
+            assertEquals("public.example.net:47620", parsed.relayAddress);
+            assertTrue(parsed.publicRelay);
+        } finally { Files.deleteIfExists(file); }
     }
 
     @Test public void rejectsInvalidOrUnknownSettings() throws Exception {
@@ -29,6 +45,9 @@ public class ServerConfigTest {
                 "server:\n  misspelled: 1\n",
                 "server:\n  mode: nonsense\n",
                 "server:\n  game_mode: nonsense\n",
+                "server:\n  account_mode: public\n",
+                "server:\n  relay_address: http://untrusted.example.org\n",
+                "relay:\n  public: yes\n",
                 "relay:\n  connections_per_ip: 7\n",
                 "relay:\n  connections_per_ip: 1025\n",
                 "server:\n  max_players: invalid\n",
