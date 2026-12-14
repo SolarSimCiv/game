@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.Comparator;
 import java.util.Collections;
 import net.notaglitch.SolarSim.SocialFriend;
+import net.notaglitch.SolarSim.NagWindowsStore;
 
 public final class SocialSdkBackend implements DiscordBackend {
     private static final String PARTNER_DLL = "discord_partner_sdk.dll";
@@ -19,6 +20,10 @@ public final class SocialSdkBackend implements DiscordBackend {
     private static volatile String loadedDir = null;
 
     private boolean active = false;
+    // Per-Windows-user DPAPI-wrapped AES-GCM vault, independent of Not a Glitch.
+    private final NagWindowsStore discordVault = new NagWindowsStore("discord");
+    private boolean restoringSession;
+    private volatile boolean secureSaveFailed;
 
     public static boolean isNativeAvailable() {
         return ensureLoaded();
@@ -116,7 +121,10 @@ public final class SocialSdkBackend implements DiscordBackend {
     public boolean start(long appId, String launchCommand) {
         if (appId <= 0 || !ensureLoaded()) return false;
         try {
-            active = nativeInit(appId, launchCommand == null ? "" : launchCommand);
+            String savedRefresh = discordVault.read();
+            restoringSession = savedRefresh != null && !savedRefresh.isBlank();
+            active = nativeInit(appId, launchCommand == null ? "" : launchCommand,
+                    restoringSession ? savedRefresh : "");
             return active;
         } catch (Throwable t) {
             System.err.println("[DiscordSDK] nativeInit failed: " + t);
@@ -124,6 +132,8 @@ public final class SocialSdkBackend implements DiscordBackend {
             return false;
         }
     }
+
+    public boolean restoringSession() { return restoringSession; }
 
     @Override
     public void updatePresence(PresenceSnapshot s) {
@@ -161,6 +171,19 @@ public final class SocialSdkBackend implements DiscordBackend {
         if (!active) return;
         try {
             nativeRunCallbacks();
+            // Refresh-token rotation invalidates the previous secret. Save each
+            // successful rotation immediately; never write access tokens to disk.
+            String refreshed = nativeTakeRefreshToken();
+            if (refreshed != null && !refreshed.isBlank()) {
+                try {
+                    discordVault.save(refreshed);
+                    secureSaveFailed = false;
+                } catch (RuntimeException error) {
+                    secureSaveFailed = true;
+                    System.err.println("[DiscordSDK] Secure credential storage unavailable (" +
+                            error.getClass().getSimpleName() + ")");
+                }
+            }
         } catch (Throwable ignored) {
         }
     }
@@ -209,6 +232,7 @@ public final class SocialSdkBackend implements DiscordBackend {
     @Override
     public String socialStatus() {
         if (!active) return "Discord SDK inactive";
+        if (secureSaveFailed) return "Discord connected, but encrypted session storage failed";
         try { return nativeSocialStatus(); } catch (Throwable ignored) { return "Discord unavailable"; }
     }
 
@@ -234,7 +258,7 @@ public final class SocialSdkBackend implements DiscordBackend {
         }
     }
 
-    private static native boolean nativeInit(long appId, String launchCommand);
+    private static native boolean nativeInit(long appId, String launchCommand, String storedRefresh);
     private static native boolean nativeAuthorize();
     private static native String nativeSocialStatus();
     private static native String[] nativeGetFriends();
@@ -258,6 +282,7 @@ public final class SocialSdkBackend implements DiscordBackend {
     private static native void nativeClearPresence();
 
     private static native void nativeRunCallbacks();
+    private static native String nativeTakeRefreshToken();
 
     private static native String nativePollJoinSecret();
 

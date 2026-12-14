@@ -61,15 +61,14 @@ jobs:
         shell: bash
         run: echo "SOLARSIM_XR_DEPS_DIR=$RUNNER_TEMP/xr-deps" >> "$GITHUB_ENV"
 
-      - name: Fetch Discord Social SDK (optional)
+      - name: Fetch Discord Social SDK (required for release)
         env:
           DISCORD_SOCIAL_SDK_URL: ${{ secrets.DISCORD_SOCIAL_SDK_URL }}
           DISCORD_SOCIAL_SDK_AUTH_HEADER: ${{ secrets.DISCORD_SOCIAL_SDK_AUTH_HEADER }}
         shell: pwsh
         run: |
           if ([string]::IsNullOrWhiteSpace($env:DISCORD_SOCIAL_SDK_URL)) {
-            Write-Output "No DISCORD_SOCIAL_SDK_URL secret configured; skipping native SDK download (pure-Java IPC fallback active)."
-            exit 0
+            throw "DISCORD_SOCIAL_SDK_URL missing; release requires native Discord SDK"
           }
           $zipPath = "$env:RUNNER_TEMP\discord-sdk.zip"
           $destDir = "desktop/native/discord-sdk"
@@ -81,8 +80,13 @@ jobs:
           Invoke-WebRequest -MaximumRetryCount 3 -RetryIntervalSec 30 -Uri $env:DISCORD_SOCIAL_SDK_URL -Headers $headers -OutFile $zipPath
           tar.exe -xf $zipPath -C $destDir
           $hdr = Get-ChildItem -Path $destDir -Filter "discordpp.h" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (!$hdr) { throw "Missing discordpp.h" }
+          $sdkRoot = $hdr.Directory.Parent.FullName
+          foreach ($lib in @("lib/release/discord_partner_sdk.lib", "bin/release/discord_partner_sdk.dll")) {
+            if (!(Test-Path (Join-Path $sdkRoot $lib))) { throw "Missing native SDK $lib" }
+          }
           if ($hdr) {
-            "DISCORD_SOCIAL_SDK_DIR=$($hdr.Directory.Parent.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            "DISCORD_SOCIAL_SDK_DIR=$sdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           }
 
       - name: Build and test the native core
@@ -111,7 +115,7 @@ jobs:
           $zip = "desktop/build/distributions/SolarSimCiv-VR-Windows-x64.zip"
           Add-Type -AssemblyName System.IO.Compression.FileSystem
           $names = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $zip)).Entries.FullName
-          foreach ($need in "SolarSimCiv VR/solarsim_xr.dll", "SolarSimCiv VR/openxr_loader.dll", "SolarSimCiv VR/SolarSimCiv VR.exe") {
+          foreach ($need in "SolarSimCiv VR/solarsim_xr.dll", "SolarSimCiv VR/openxr_loader.dll", "SolarSimCiv VR/SolarSimCiv VR.exe", "SolarSimCiv VR/discord_partner_sdk.dll", "SolarSimCiv VR/solarsim_discord.dll", "SolarSimCiv VR/app/discord_partner_sdk.dll", "SolarSimCiv VR/app/solarsim_discord.dll") {
             if ($names -notcontains $need) { Write-Error "$zip is missing $need"; exit 1 }
           }
 

@@ -17,8 +17,7 @@ import net.notaglitch.SolarSim.discord.SocialSdkBackend;
 public final class DiscordPresence {
     public static final String PREF_APP_ID = "discord.appId";
     private static final long MIN_UPDATE_GAP_MS = 5000L;
-
-    /** the PCVR host sets this: the presence then reads "SolarSimCiv VR" and the details start "VR · " */
+    // PCVR host sets this to label its rich presence as VR rather than flat-screen.
     static volatile boolean vr = false;
 
     public interface JoinHandler {
@@ -43,6 +42,7 @@ public final class DiscordPresence {
     private volatile String discordSocialStatus = "Not connected";
     private volatile String discordInviteResult;
     private long lastSocialRefresh;
+    private volatile boolean autoAuthorizationAttempted;
 
     public DiscordPresence(SimView sim, SharedPreferences prefs, String launchCommand, JoinHandler joinHandler) {
         this.sim = sim;
@@ -71,6 +71,10 @@ public final class DiscordPresence {
             return false;
         }
         this.backend = chosen;
+        // A valid encrypted Discord refresh token reconnects through the SDK
+        // silently. Never prompt for authorization while restoring that session.
+        if (chosen instanceof SocialSdkBackend social && social.restoringSession())
+            autoAuthorizationAttempted = true;
         this.sessionStartMs = System.currentTimeMillis();
         this.wasInGame = sim != null && sim.screen == 0;
 
@@ -82,7 +86,27 @@ public final class DiscordPresence {
 
         executor.scheduleWithFixedDelay(this::tickCallbacks, 100, 100, TimeUnit.MILLISECONDS);
         executor.scheduleWithFixedDelay(this::requestPresenceRefresh, 200, 2000, TimeUnit.MILLISECONDS);
+        // Discord is optional and independent of Not a Glitch. Start the native
+        // consent screen once on guest launches when Discord's desktop client exists.
+        if (chosen instanceof SocialSdkBackend && isDiscordDesktopInstalled()) {
+            executor.schedule(() -> {
+                if (backend != null && !autoAuthorizationAttempted) {
+                    autoAuthorizationAttempted = true;
+                    if (!backend.authorize()) discordSocialStatus = "Click Connect to authorize Discord";
+                }
+            }, 1, TimeUnit.SECONDS);
+        }
         return true;
+    }
+
+    static boolean isDiscordDesktopInstalled() {
+        if (!System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win")) return false;
+        String local = System.getenv("LOCALAPPDATA");
+        if (local != null && !local.isBlank()) {
+            java.io.File directory = new java.io.File(local, "Discord");
+            if (directory.isDirectory()) return true;
+        }
+        return new java.io.File(System.getenv().getOrDefault("APPDATA", ""), "discord").isDirectory();
     }
 
     /** Thread-safe snapshots for the shared game UI; no native calls from Swing paint callbacks. */
@@ -97,6 +121,7 @@ public final class DiscordPresence {
     public boolean authorize() {
         if (backend == null || executor == null || !(backend instanceof SocialSdkBackend)) return false;
         executor.execute(() -> {
+            autoAuthorizationAttempted = true;
             if (!backend.authorize()) discordSocialStatus = "Discord authorization could not start";
             else discordSocialStatus = "Opening Discord authorization";
         });
@@ -309,7 +334,7 @@ public final class DiscordPresence {
             }
         }
 
-        if (vr) details = "VR · " + details;
+        if (vr) details = "VR \u00b7 " + details;
         return new PresenceSnapshot(
                 details,
                 state,

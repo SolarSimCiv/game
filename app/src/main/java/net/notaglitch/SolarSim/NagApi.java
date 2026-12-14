@@ -62,8 +62,24 @@ public final class NagApi {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(buffer);
     }
 
+    /** Only the Android private URI or a local Windows listener within our reserved port range. */
+    static boolean permittedRedirect(String redirectUri) {
+        if (CALLBACK.equals(redirectUri)) return true;
+        if (redirectUri == null) return false;
+        try {
+            java.net.URI uri = java.net.URI.create(redirectUri);
+            int first = Integer.getInteger("solarsim.nag.callback.port", 47695);
+            return "http".equals(uri.getScheme())
+                    && "127.0.0.1".equals(uri.getHost())
+                    && uri.getPort() >= first && uri.getPort() <= Math.min(65520, first + 15)
+                    && "/oauth/callback".equals(uri.getRawPath())
+                    && uri.getRawQuery() == null && uri.getRawFragment() == null
+                    && uri.getRawUserInfo() == null;
+        } catch (IllegalArgumentException ignored) { return false; }
+    }
+
     public static Authorization authorize(String redirectUri) {
-        if (!CALLBACK.equals(redirectUri)) throw new IllegalArgumentException("Unrecognized OAuth redirect");
+        if (!permittedRedirect(redirectUri)) throw new IllegalArgumentException("Unrecognized OAuth redirect");
         String state = random(32), verifier = random(64);
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII));
@@ -77,7 +93,7 @@ public final class NagApi {
     }
 
     public static Tokens exchange(String code, String redirectUri, String verifier) throws IOException {
-        if (code == null || code.length() > 256 || !CALLBACK.equals(redirectUri) ||
+        if (code == null || code.length() > 256 || !permittedRedirect(redirectUri) ||
                 verifier == null || verifier.length() < 43) throw new IOException("Invalid OAuth callback");
         JSONObject payload = json("grant_type", "authorization_code", "client_id", CLIENT,
                 "code", code, "redirect_uri", redirectUri, "code_verifier", verifier);
@@ -108,6 +124,22 @@ public final class NagApi {
         return request("POST", "/api/mobile/connect", access, payload);
     }
 
+    /** A device-local, short-lived game-presence lease; activity is validated by Accounts. */
+    public static void heartbeat(String access, String instanceId, String rpcStatus) throws IOException {
+        if (instanceId == null || !instanceId.matches("[A-Za-z0-9_-]{8,64}"))
+            throw new IOException("Invalid presence instance");
+        String text = rpcStatus == null || rpcStatus.isBlank() ? "Main Menu" : rpcStatus.trim();
+        if (text.length() > 128) text = text.substring(0, 128);
+        request("POST", "/api/social/friends/presence", access,
+                json("instanceId", instanceId, "rpcStatus", text));
+    }
+
+    public static void clearPresence(String access, String instanceId) throws IOException {
+        if (instanceId == null || !instanceId.matches("[A-Za-z0-9_-]{8,64}")) return;
+        request("DELETE", "/api/social/friends/presence", access,
+                json("instanceId", instanceId));
+    }
+
     public static NagSocial.Profile userInfo(String access) throws IOException {
         return profile(request("GET", "/oauth/userinfo", access, null));
     }
@@ -125,7 +157,20 @@ public final class NagApi {
             String name = user.optString("username", "Unknown user");
             String id = user.optString("id", "");
             if (!id.matches("[0-9a-f]{32}")) continue;
-            friends.add(new NagSocial.Relationship(new SocialFriend(id, name, state,
+            String shownStatus = state;
+            if ("accepted".equals(state)) {
+                JSONObject presence = record.optJSONObject("presence");
+                String mode = presence == null ? "offline" : presence.optString("state", "offline");
+                if ("online playing SolarSim".equals(mode)) {
+                    String rpc = presence.optString("rpcStatus", "Main Menu");
+                    shownStatus = "online playing SolarSim - " + (rpc.isBlank() ? "Main Menu" : rpc);
+                } else if ("online on the web".equals(mode)) {
+                    shownStatus = "online on the web";
+                } else {
+                    shownStatus = "offline";
+                }
+            }
+            friends.add(new NagSocial.Relationship(new SocialFriend(id, name, shownStatus,
                     user.optString("avatarUrl", "")), state));
         }
         List<NagSocial.Invitation> invites = new ArrayList<>();

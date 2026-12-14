@@ -140,6 +140,7 @@ sourceSets {
 dependencies {
     implementation("org.jcraft:jorbis:0.0.17")
     implementation("org.json:json:20240303")
+    implementation("com.twelvemonkeys.imageio:imageio-webp:3.12.0")
     testImplementation(libs.junit)
 }
 
@@ -369,7 +370,7 @@ val packageWindows = tasks.register("packageWindows") {
             "--java-options", "-Dsun.java2d.d3d=true",
             "--java-options", "-Xmx1g",
             "--java-options", "--enable-native-access=ALL-UNNAMED",
-            "--add-modules", "java.base,java.desktop,java.logging,java.prefs,java.management"
+            "--add-modules", "java.base,java.desktop,java.logging,java.prefs,java.management,jdk.crypto.ec"
         )
         val proc = ProcessBuilder(cmd)
             .redirectErrorStream(true)
@@ -508,7 +509,7 @@ val packageWindowsXr = tasks.register("packageWindowsXr") {
             "--java-options", "-Dsun.java2d.d3d=true",
             "--java-options", "-Xmx1g",
             "--java-options", "--enable-native-access=ALL-UNNAMED",
-            "--add-modules", "java.base,java.desktop,java.logging,java.prefs,java.management"
+            "--add-modules", "java.base,java.desktop,java.logging,java.prefs,java.management,jdk.crypto.ec"
         )
         val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
         val output = proc.inputStream.bufferedReader().readText()

@@ -50,12 +50,65 @@ public class NagWindowsCallbackTest {
         if (controller != null) controller.close();
     }
 
+
+    @Test public void browserLoopbackCallbackCompletesWithoutCustomProtocol() throws Exception {
+        AtomicReference<String> opened = new AtomicReference<>();
+        controller = new NagController(new FakeStore(), new NagController.Launcher() {
+            @Override public boolean open(String url) { opened.set(url); return true; }
+            @Override public void onNotice(String message) { }
+        }, session -> { }, "windows", "test-install", "0.8.8c3");
+        assertTrue(NagWindowsCallback.attach(controller));
+        String redirect = NagWindowsCallback.redirectUri();
+        assertNotNull(redirect);
+        assertTrue(redirect.startsWith("http://127.0.0.1:"));
+        assertTrue(controller.signIn(redirect));
+        String state = null;
+        for (String part : URI.create(opened.get()).getRawQuery().split("&")) {
+            if (part.startsWith("state=")) state = part.substring("state=".length());
+        }
+        assertNotNull(state);
+        java.net.HttpURLConnection wrong = (java.net.HttpURLConnection)
+                new java.net.URL(redirect + "?state=wrong&error=access_denied").openConnection();
+        assertEquals(400, wrong.getResponseCode());
+        wrong.disconnect();
+        assertEquals("Waiting for browser approval", controller.snapshot().status);
+
+        // Host must match the exact 127.0.0.1 port; reject DNS-rebinding attempts.
+        try (Socket socket = new Socket("127.0.0.1", URI.create(redirect).getPort())) {
+            socket.setSoTimeout(2500);
+            OutputStreamWriter writer = new OutputStreamWriter(
+                    socket.getOutputStream(), StandardCharsets.UTF_8);
+            writer.write("GET /oauth/callback?state=" + state + "&error=access_denied HTTP/1.1\r\n");
+            writer.write("Host: attacker.invalid\r\nConnection: close\r\n\r\n");
+            writer.flush();
+            BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    socket.getInputStream(), StandardCharsets.UTF_8));
+            assertTrue(reader.readLine().contains("400 Bad Request"));
+        }
+        assertEquals("Waiting for browser approval", controller.snapshot().status);
+        java.net.HttpURLConnection approved = (java.net.HttpURLConnection)
+                new java.net.URL(redirect + "?state=" + state + "&error=access_denied").openConnection();
+        assertEquals(200, approved.getResponseCode());
+        approved.disconnect();
+        assertEquals("Sign-in was cancelled or declined", controller.snapshot().status);
+    }
+
+    @Test public void loopbackOnlyPermitsRegisteredIpv4Ports() {
+        assertTrue(NagApi.permittedRedirect("http://127.0.0.1:49095/oauth/callback"));
+        assertFalse(NagApi.permittedRedirect("http://localhost:49095/oauth/callback"));
+        assertFalse(NagApi.permittedRedirect("http://127.0.0.1:49094/oauth/callback"));
+        assertFalse(NagApi.permittedRedirect("http://127.0.0.1:49095/other"));
+        assertFalse(NagApi.permittedRedirect("https://127.0.0.1:49095/oauth/callback"));
+        assertFalse(NagApi.permittedRedirect("http://127.0.0.1:49095/oauth/callback#fragment"));
+        assertTrue(NagApi.permittedRedirect(NagApi.CALLBACK));
+    }
+
     @Test public void onlyCallbackWithCorrectPkceStateIsAcknowledged() {
         String state = begin();
         assertTrue(NagWindowsCallback.attach(controller));
         assertFalse(NagWindowsCallback.deliverToRunningGame(
                 NagApi.CALLBACK + "?state=wrong&error=access_denied"));
-        assertEquals("Authorizing in browser", controller.snapshot().status);
+        assertEquals("Waiting for browser approval", controller.snapshot().status);
         assertTrue(NagWindowsCallback.deliverToRunningGame(
                 NagApi.CALLBACK + "?state=" + state + "&error=access_denied"));
         assertEquals("Sign-in was cancelled or declined", controller.snapshot().status);

@@ -10980,6 +10980,8 @@ final class CivView {
         }
         if (overlay != O_NONE) drawOverlay(c, w, h);
         if (civ.tutStep >= 1 || civ.famineLesson == 1) tutorialCoach(c);
+        // Shared account avatar and friend popover in the active civilization HUD.
+        v.drawSocialOverlay(c);
         float tb = v.topBarH;
         v.topBarH = overlay != O_NONE ? h - 150 * dp : ry + rh + (alert != null ? 16 : 2) * dp + (tutH > 0 ? tutH + 6 * dp : 0);
         v.toastW = overlay == O_NONE ? ww : 0;

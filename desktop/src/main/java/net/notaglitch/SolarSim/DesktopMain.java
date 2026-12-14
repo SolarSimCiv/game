@@ -56,6 +56,7 @@ public final class DesktopMain implements SimView.Host {
     private DiscordPresence discord;
     private NagController nag;
     private final NagDesktopAvatar nagAvatar = new NagDesktopAvatar();
+    private final SocialAvatarCache socialAvatarCache = new SocialAvatarCache();
     private static volatile DesktopMain activeInstance;
     private static final String NAG_URI_SCHEME = "net.notaglitch.solarsim";
 
@@ -64,6 +65,7 @@ public final class DesktopMain implements SimView.Host {
     private boolean winMaximized = false;
     private float uiScale = 1.0f;
     private boolean closing = false;
+    private long lastNagPresenceBuild;
     private boolean pointerDown = false;
     private float lastMouseX, lastMouseY;
 
@@ -72,16 +74,17 @@ public final class DesktopMain implements SimView.Host {
         if (System.getProperty("sun.java2d.d3d") == null) {
             System.setProperty("sun.java2d.d3d", "true");
         }
+        // Protocol callback processes must not initialize AWT or construct a game window.
+        // Windows' custom-URI handler can launch this executable without console access.
+        if (args.length > 0 && args[0].startsWith(NagApi.CALLBACK)) {
+            if (!NagWindowsCallback.deliverToRunningGame(args[0]))
+                System.err.println("No running SolarSim instance is expecting a NAG OAuth callback");
+            return;
+        }
         SwingUtilities.invokeLater(() -> {
             try {
                 UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
             } catch (Throwable ignored) {
-            }
-            if (args.length > 0 && args[0].startsWith(NagApi.CALLBACK)) {
-                // Windows URI handlers launch a new process; hand off to the already-running
-                // game via a localhost callback pipe rather than opening another game window.
-                if (!NagWindowsCallback.deliverToRunningGame(args[0]))
-                return;
             }
             new DesktopMain().start();
         });
@@ -119,6 +122,8 @@ public final class DesktopMain implements SimView.Host {
         }), "windows", loadInstallationId(), BuildConfig.VERSION_NAME);
         if (!NagWindowsCallback.attach(nag))
             SwingUtilities.invokeLater(() -> sim.toast("NAG sign-in unavailable: callback ports are occupied"));
+        // Keep the Windows URL protocol pointing at the currently launched C3 binary.
+        // This repairs old installations and works when several game instances are open.
         NagWindowsProtocol.registerCurrentLauncher();
     }
 
@@ -147,6 +152,14 @@ public final class DesktopMain implements SimView.Host {
         discord = new DiscordPresence(sim, desktopPrefs, detectLaunchCommand(), this::onDiscordJoin);
         discord.start();
         timer = new Timer(16, e -> {
+            if (nag != null && System.currentTimeMillis() - lastNagPresenceBuild >= 2000) {
+                lastNagPresenceBuild = System.currentTimeMillis();
+                nagAvatar.update(nag.snapshot().profile.avatarUrl);
+                var rpc = DiscordPresence.buildSnapshot(sim, 0L, BuildConfig.VERSION_NAME);
+                String details = rpc.details == null ? "Main Menu" : rpc.details;
+                String state = rpc.state;
+                nag.setPresenceStatus(state == null || state.isBlank() ? details : details + " | " + state);
+            }
             if (discord != null) {
                 String notice = discord.inviteResult();
                 if (notice != null) sim.toast(notice);
@@ -367,6 +380,7 @@ public final class DesktopMain implements SimView.Host {
         NagWindowsCallback.detach();
         if (nag != null) nag.close();
         nagAvatar.close();
+        socialAvatarCache.close();
         if (discord != null) {
             try {
                 discord.shutdown();
@@ -433,7 +447,6 @@ public final class DesktopMain implements SimView.Host {
 
     @Override public NagSocial.Snapshot nagSnapshot() {
         if (nag == null) return NagSocial.Snapshot.signedOut("Unavailable");
-        nag.poll();
         NagSocial.Snapshot snapshot = nag.snapshot();
         nagAvatar.update(snapshot.profile.avatarUrl);
         return snapshot;
@@ -441,10 +454,20 @@ public final class DesktopMain implements SimView.Host {
     @Override public boolean drawNagAvatar(Canvas canvas, android.graphics.RectF bounds) {
         return nagAvatar.draw(canvas, bounds);
     }
+    @Override public boolean drawSocialFriendAvatar(Canvas canvas, android.graphics.RectF bounds, SocialFriend friend) {
+        return socialAvatarCache.draw(canvas, bounds, friend);
+    }
     @Override public String nagAccessToken() {
         return nag == null ? null : nag.activeAccessToken();
     }
-    @Override public boolean nagLogin() { return nag != null && nag.signIn(); }
+    @Override public boolean nagLogin() {
+        String callback = NagWindowsCallback.redirectUri();
+        if (callback == null || nag == null) {
+            sim.toast("NAG sign-in unavailable: no local callback listener");
+            return false;
+        }
+        return nag.signIn(callback);
+    }
     @Override public void nagLogout() { if (nag != null) nag.signOut(); }
     @Override public void nagSearch(String username) {
         if (nag != null) nag.find(username);
