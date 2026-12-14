@@ -348,7 +348,7 @@ val packageWindows = tasks.register("packageWindows") {
             "--java-options", "-Dsun.java2d.d3d=true",
             "--java-options", "-Xmx1g",
             "--java-options", "--enable-native-access=ALL-UNNAMED",
-            "--add-modules", "java.base,java.desktop,java.logging,java.prefs,java.management,jdk.crypto.ec"
+            "--add-modules", "java.base,java.desktop,java.logging,java.prefs,java.management,java.net.http,jdk.crypto.ec"
         )
         val proc = ProcessBuilder(cmd)
             .redirectErrorStream(true)
@@ -370,6 +370,8 @@ val packageWindows = tasks.register("packageWindows") {
         val imageModules = imageProbe.inputStream.bufferedReader().readText()
         if (imageProbe.waitFor() != 0 || !imageModules.contains("Module: jdk.crypto.ec"))
             error("Packaged runtime is missing jdk.crypto.ec; NAG HTTPS would fail")
+        if (!imageModules.contains("Module: java.net.http"))
+            error("Packaged runtime is missing java.net.http; launcher update check would fail")
 
         val exeFile = destDir.resolve("SolarSimCiv/SolarSimCiv.exe")
         if (!exeFile.isFile) {
