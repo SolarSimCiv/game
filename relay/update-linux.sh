@@ -70,12 +70,18 @@ if [[ ! -f $installation || ! -f $unit ]] || ! grep -Fq "$installation" "$unit";
   exit 1
 fi
 
-base=https://solarsim.fun/cdn
+cdn=https://solarsim.fun/cdn
 if [[ $version == latest ]]; then
-  base+=/latest
-else
-  base+="/releases/$version"
+  # Resolve the mutable "latest" pointer once, then fetch every file from an
+  # immutable release path. This prevents CDN caches mixing JARs and checksums
+  # from different versions when /cdn/latest/ changes.
+  version=$(curl --fail --show-error --silent --location --retry 3 \
+    --connect-timeout 15 --max-time 30 "$cdn/latest/RELEASE")
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+[a-z]?[0-9]*$ ]] || {
+    echo "Invalid CDN release identifier" >&2; exit 1;
+  }
 fi
+base="$cdn/releases/$version"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
