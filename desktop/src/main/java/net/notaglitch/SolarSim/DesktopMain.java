@@ -54,6 +54,10 @@ public final class DesktopMain implements SimView.Host {
     private Timer timer;
     private Image appIcon;
     private DiscordPresence discord;
+    private NagController nag;
+    private final NagDesktopAvatar nagAvatar = new NagDesktopAvatar();
+    private static volatile DesktopMain activeInstance;
+    private static final String NAG_URI_SCHEME = "net.notaglitch.solarsim";
 
     private boolean fullscreen = true;
     private int winX = -1, winY = -1, winW = 1280, winH = 720;
@@ -72,6 +76,12 @@ public final class DesktopMain implements SimView.Host {
             try {
                 UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
             } catch (Throwable ignored) {
+            }
+            if (args.length > 0 && args[0].startsWith(NagApi.CALLBACK)) {
+                // Windows URI handlers launch a new process; hand off to the already-running
+                // game via a localhost callback pipe rather than opening another game window.
+                NagWindowsCallback.deliverToRunningGame(args[0]);
+                return;
             }
             new DesktopMain().start();
         });
@@ -96,13 +106,51 @@ public final class DesktopMain implements SimView.Host {
         this.appIcon = loadAppIcon();
         this.panel = new GamePanel();
         this.sim.desktopSetRepaintListener(panel::repaint);
+        activeInstance = this;
+        nag = new NagController(new NagWindowsStore(), new NagController.Launcher() {
+            @Override public boolean open(String address) { return openNagBrowser(address); }
+            @Override public void onNotice(String message) {
+                SwingUtilities.invokeLater(() -> sim.toast(message));
+            }
+        }, session -> SwingUtilities.invokeLater(() -> {
+            SocialJoinSecret.Decoded parsed = SocialJoinSecret.decode(session);
+            if (parsed == null) { sim.toast("Cannot join an unknown game session"); return; }
+            onDiscordJoin(parsed.relayAddr, parsed.roomCode);
+        }), "windows", loadInstallationId(), BuildConfig.VERSION_NAME);
+        NagWindowsCallback.attach(nag);
+    }
+
+    private String loadInstallationId() {
+        String value = desktopPrefs.getString("nag.installation.id", "");
+        if (value.isBlank()) {
+            value = java.util.UUID.randomUUID().toString();
+            desktopPrefs.edit().putString("nag.installation.id", value).apply();
+        }
+        return value;
+    }
+
+    private boolean openNagBrowser(String address) {
+        try {
+            if (address == null || !(address.startsWith(NagApi.ORIGIN + "/auth/mobile/start?")
+                    || address.startsWith("https://solarsim.fun/invite.html#")))
+                return false;
+            if (!java.awt.Desktop.isDesktopSupported()) return false;
+            java.awt.Desktop.getDesktop().browse(java.net.URI.create(address));
+            return true;
+        } catch (Exception error) { return false; }
     }
 
     private void start() {
         buildAndShowFrame(fullscreen);
         discord = new DiscordPresence(sim, desktopPrefs, detectLaunchCommand(), this::onDiscordJoin);
         discord.start();
-        timer = new Timer(16, e -> panel.repaint());
+        timer = new Timer(16, e -> {
+            if (discord != null) {
+                String notice = discord.inviteResult();
+                if (notice != null) sim.toast(notice);
+            }
+            panel.repaint();
+        });
         timer.setCoalesce(true);
         timer.start();
     }
@@ -314,6 +362,9 @@ public final class DesktopMain implements SimView.Host {
             saveWindowPrefs();
         } catch (Throwable ignored) {
         }
+        NagWindowsCallback.detach();
+        if (nag != null) nag.close();
+        nagAvatar.close();
         if (discord != null) {
             try {
                 discord.shutdown();
@@ -376,6 +427,74 @@ public final class DesktopMain implements SimView.Host {
 
     @Override
     public void netLock(boolean on) {
+    }
+
+    @Override public NagSocial.Snapshot nagSnapshot() {
+        if (nag == null) return NagSocial.Snapshot.signedOut("Unavailable");
+        nag.poll();
+        NagSocial.Snapshot snapshot = nag.snapshot();
+        nagAvatar.update(snapshot.profile.avatarUrl);
+        return snapshot;
+    }
+    @Override public boolean drawNagAvatar(Canvas canvas, android.graphics.RectF bounds) {
+        return nagAvatar.draw(canvas, bounds);
+    }
+    @Override public boolean nagLogin() { return nag != null && nag.signIn(); }
+    @Override public void nagLogout() { if (nag != null) nag.signOut(); }
+    @Override public void nagSearch(String username) {
+        if (nag != null) nag.find(username);
+    }
+    @Override public void nagAdd(String username) {
+        if (nag != null) nag.friendRequest(username);
+    }
+    @Override public void nagAcceptFriend(String id) {
+        if (nag != null) nag.acceptFriend(id);
+    }
+    @Override public void nagInvite(String id, String session) {
+        if (nag != null) nag.inviteFriend(id, session);
+    }
+    @Override public void nagAcceptInvite(String id) {
+        if (nag != null) nag.acceptInvitation(id);
+    }
+    @Override public void nagDeclineInvite(String id) {
+        if (nag != null) nag.declineInvitation(id);
+    }
+    @Override public void nagDiscordShare(String session) {
+        if (nag != null) nag.discordShare(session);
+    }
+    @Override public java.util.List<SocialFriend> nagSearchResults() {
+        return nag == null ? java.util.Collections.emptyList() : nag.results();
+    }
+
+    @Override
+    public java.util.List<SocialFriend> discordFriends() {
+        return discord == null ? java.util.Collections.emptyList() : discord.friends();
+    }
+
+    @Override
+    public String discordStatus() {
+        return discord == null ? "Discord SDK not started" : discord.socialStatus();
+    }
+
+    @Override
+    public boolean connectDiscord() {
+        return discord != null && discord.authorize();
+    }
+
+    @Override
+    public boolean inviteDiscord(String userId) {
+        return discord != null && discord.sendInvite(userId);
+    }
+
+    @Override
+    public boolean openUrl(String address) {
+        if (!"https://solarsim.fun/friends.html".equals(address)
+                && !"https://accounts.notaglitch.net/account.html".equals(address)) return false;
+        try {
+            if (!java.awt.Desktop.isDesktopSupported()) return false;
+            java.awt.Desktop.getDesktop().browse(java.net.URI.create(address));
+            return true;
+        } catch (Exception ignored) { return false; }
     }
 
     @Override

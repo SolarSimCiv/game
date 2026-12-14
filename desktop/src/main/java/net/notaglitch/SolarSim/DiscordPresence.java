@@ -1,6 +1,8 @@
 package net.notaglitch.SolarSim;
 
 import android.content.SharedPreferences;
+import java.util.List;
+import java.util.Collections;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -37,6 +39,10 @@ public final class DiscordPresence {
     private PresenceSnapshot lastSent;
     private long lastSentAtMs;
     private final AtomicReference<PresenceSnapshot> pendingSnapshot = new AtomicReference<>();
+    private volatile List<SocialFriend> discordFriends = Collections.emptyList();
+    private volatile String discordSocialStatus = "Not connected";
+    private volatile String discordInviteResult;
+    private long lastSocialRefresh;
 
     public DiscordPresence(SimView sim, SharedPreferences prefs, String launchCommand, JoinHandler joinHandler) {
         this.sim = sim;
@@ -76,6 +82,37 @@ public final class DiscordPresence {
 
         executor.scheduleWithFixedDelay(this::tickCallbacks, 100, 100, TimeUnit.MILLISECONDS);
         executor.scheduleWithFixedDelay(this::requestPresenceRefresh, 200, 2000, TimeUnit.MILLISECONDS);
+        return true;
+    }
+
+    /** Thread-safe snapshots for the shared game UI; no native calls from Swing paint callbacks. */
+    public List<SocialFriend> friends() { return discordFriends; }
+    public String socialStatus() { return discordSocialStatus; }
+    public String inviteResult() {
+        String result = discordInviteResult;
+        discordInviteResult = null;
+        return result;
+    }
+
+    public boolean authorize() {
+        if (backend == null || executor == null || !(backend instanceof SocialSdkBackend)) return false;
+        executor.execute(() -> {
+            if (!backend.authorize()) discordSocialStatus = "Discord authorization could not start";
+            else discordSocialStatus = "Opening Discord authorization";
+        });
+        return true;
+    }
+
+    public boolean sendInvite(String userId) {
+        if (backend == null || executor == null
+                || !(backend instanceof SocialSdkBackend)
+                || userId == null || !userId.matches("[0-9]{1,20}")
+                || sim == null || !sim.hasLiveCoop() || sim.coop.net == null
+                || sim.coop.net.relayCode == null
+                || sim.coop.net.players() >= sim.coop.net.maxPlayers) return false;
+        executor.execute(() -> {
+            if (!backend.invite(userId)) discordInviteResult = "Discord invite was not sent";
+        });
         return true;
     }
 
@@ -122,6 +159,14 @@ public final class DiscordPresence {
                     SwingUtilities.invokeLater(() -> joinHandler.onJoin(decoded.relayAddr, decoded.roomCode));
                 }
             }
+            long nowSocial = System.currentTimeMillis();
+            if (nowSocial - lastSocialRefresh > 3000) {
+                lastSocialRefresh = nowSocial;
+                discordFriends = List.copyOf(b.friends());
+                discordSocialStatus = b.socialStatus();
+            }
+            String notice = b.pollInviteResult();
+            if (notice != null && !notice.isBlank()) discordInviteResult = notice;
             PresenceSnapshot next = pendingSnapshot.getAndSet(null);
             if (next != null) {
                 long now = System.currentTimeMillis();
@@ -183,7 +228,7 @@ public final class DiscordPresence {
                 String pausePrefix = sim.paused ? "Paused · " : "";
                 Coop coop = sim.coop;
                 if (coop != null && coop.net != null) {
-                    int players = Math.max(1, Math.min(4, coop.net.players()));
+                    int players = Math.max(1, Math.min(coop.net.maxPlayers, coop.net.players()));
                     int colonies = sim.civ != null ? sim.civ.colonies.size() : 0;
                     long day = sim.civ != null ? Math.max(0L, Math.round(sim.civ.day)) : 0L;
                     if (sim.civ != null) {
@@ -193,19 +238,19 @@ public final class DiscordPresence {
                         state = pausePrefix + "Co-op · " + sim.bodies.size() + " bodies";
                     }
                     smallImage = "coop";
-                    smallText = "Co-op (" + players + "/4)";
+                    smallText = (coop.vsMode() ? "VS." : "Co-op") + " (" + players + "/" + coop.net.maxPlayers + ")";
                     if (coop.net.relayCode != null) {
                         partyId = "relay-" + coop.net.relayCode;
                         partySize = players;
-                        partyMax = 4;
+                        partyMax = coop.net.maxPlayers;
                         partyPublic = coop.net.host && sim.coopOpenJoin;
-                        if (players < 4) {
+                        if (players < coop.net.maxPlayers) {
                             joinSecret = JoinSecretCodec.encode(Net.relayAddr, coop.net.relayCode);
                         }
                     } else {
                         partyId = "coop-" + (coop.net.code == null ? "lan" : coop.net.code);
                         partySize = players;
-                        partyMax = 4;
+                        partyMax = coop.net.maxPlayers;
                     }
                 } else if (sim.civ != null) {
                     int colonies = sim.civ.colonies.size();
@@ -244,23 +289,23 @@ public final class DiscordPresence {
 
         if (sim.screen != 0 && sim.hasLiveCoop() && sim.coop != null && sim.coop.net != null) {
             Coop coop = sim.coop;
-            int players = Math.max(1, Math.min(4, coop.net.players()));
+            int players = Math.max(1, Math.min(coop.net.maxPlayers, coop.net.players()));
             details = details + " · Co-op";
             state = (coop.net.host ? "Hosting" : "In") + " co-op in background";
             smallImage = "coop";
-            smallText = "Co-op (" + players + "/4)";
+            smallText = (coop.vsMode() ? "VS." : "Co-op") + " (" + players + "/" + coop.net.maxPlayers + ")";
             if (coop.net.relayCode != null) {
                 partyId = "relay-" + coop.net.relayCode;
                 partySize = players;
-                partyMax = 4;
+                partyMax = coop.net.maxPlayers;
                 partyPublic = coop.net.host && sim.coopOpenJoin;
-                if (players < 4) {
+                if (players < coop.net.maxPlayers) {
                     joinSecret = JoinSecretCodec.encode(Net.relayAddr, coop.net.relayCode);
                 }
             } else {
                 partyId = "coop-" + (coop.net.code == null ? "lan" : coop.net.code);
                 partySize = players;
-                partyMax = 4;
+                partyMax = coop.net.maxPlayers;
             }
         }
 

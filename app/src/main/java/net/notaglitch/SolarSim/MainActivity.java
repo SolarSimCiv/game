@@ -144,6 +144,17 @@ public class MainActivity extends Activity implements SimView.Host {
         return super.onKeyUp(code, e);
     }
 
+    @Override
+    public boolean openUrl(String address) {
+        if (!"https://solarsim.fun/friends.html".equals(address)
+                && !"https://accounts.notaglitch.net/account.html".equals(address)) return false;
+        try {
+            startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse(address)));
+            return true;
+        } catch (RuntimeException ignored) { return false; }
+    }
+
     @Override // com.solarsim.SimView.Host
     public void quit() {
         finish();

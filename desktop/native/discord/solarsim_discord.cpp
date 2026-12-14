@@ -3,7 +3,11 @@
 
 #include <jni.h>
 
+#define NOMINMAX
+#include <windows.h>
 #include <cstdint>
+#include <algorithm>
+#include <vector>
 #include <deque>
 #include <iostream>
 #include <memory>
@@ -17,6 +21,35 @@ std::shared_ptr<discordpp::Client> g_client;
 
 std::mutex g_joinMutex;
 std::deque<std::string> g_joinQueue;
+
+std::mutex g_socialMutex;
+std::string g_socialStatus = "Not signed in to Discord";
+std::string g_inviteResult;
+bool g_authorizing = false;
+uint64_t g_appId = 0;
+
+void socialStatus(const std::string& state) {
+    std::lock_guard<std::mutex> lock(g_socialMutex);
+    g_socialStatus = state;
+}
+
+jstring toJavaUtf16(JNIEnv* env, const std::string& text) {
+    if (text.empty()) return env->NewStringUTF("");
+    int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                    text.data(), static_cast<int>(text.size()), nullptr, 0);
+    if (length <= 0) return env->NewStringUTF("[invalid Unicode]");
+    std::wstring wide(length, L'\0');
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                            text.data(), static_cast<int>(text.size()), wide.data(), length) <= 0)
+        return env->NewStringUTF("[invalid Unicode]");
+    return env->NewString(reinterpret_cast<const jchar*>(wide.data()),
+                          static_cast<jsize>(wide.size()));
+}
+
+std::string field(std::string value) {
+    for (char& ch : value) if (ch == '\r' || ch == '\n' || ch == '\t') ch = ' ';
+    return value;
+}
 
 std::string jstrToUtf8(JNIEnv* env, jstring js) {
     if (!env || !js) return {};
@@ -62,6 +95,20 @@ Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativeInit(
         });
 
         uint64_t uid = static_cast<uint64_t>(appId);
+        {
+            std::lock_guard<std::mutex> state(g_socialMutex);
+            g_appId = uid;
+            g_authorizing = false;
+            g_inviteResult.clear();
+            g_socialStatus = "Discord authorization required";
+        }
+        client->SetStatusChangedCallback([](discordpp::Client::Status status,
+                                             discordpp::Client::Error, int32_t) {
+            if (status == discordpp::Client::Status::Ready) socialStatus("Connected to Discord");
+            else if (status == discordpp::Client::Status::Reconnecting) socialStatus("Reconnecting to Discord");
+            else if (status == discordpp::Client::Status::Disconnected)
+                socialStatus("Discord disconnected: click Connect");
+        });
         if (!cmd.empty()) {
             client->RegisterLaunchCommand(uid, cmd);
         }
@@ -195,6 +242,166 @@ Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativePollJoinSecret(JNIEn
     return env->NewStringUTF(next.c_str());
 }
 
+
+JNIEXPORT jboolean JNICALL
+Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativeAuthorize(
+        JNIEnv*, jclass) {
+    std::shared_ptr<discordpp::Client> client;
+    uint64_t appId;
+    {
+        std::lock_guard<std::mutex> lock(g_clientMutex);
+        client = g_client;
+    }
+    if (!client) return JNI_FALSE;
+    {
+        std::lock_guard<std::mutex> lock(g_socialMutex);
+        if (g_authorizing) return JNI_FALSE;
+        if (client->GetStatus() == discordpp::Client::Status::Ready) return JNI_FALSE;
+        g_authorizing = true;
+        appId = g_appId;
+        g_socialStatus = "Opening Discord authorization";
+    }
+    try {
+        auto verifier = client->CreateAuthorizationCodeVerifier();
+        std::string verifierString = verifier.Verifier();
+        discordpp::AuthorizationArgs args;
+        args.SetClientId(appId);
+        args.SetScopes(discordpp::Client::GetDefaultPresenceScopes());
+        args.SetCodeChallenge(verifier.Challenge());
+        std::weak_ptr<discordpp::Client> weak = client;
+        client->Authorize(std::move(args),
+            [weak, appId, verifierString](discordpp::ClientResult result,
+                                           std::string code, std::string redirectUri) {
+            if (!result.Successful() || code.empty()) {
+                socialStatus("Discord authorization cancelled or failed");
+                std::lock_guard<std::mutex> lock(g_socialMutex);
+                g_authorizing = false;
+                return;
+            }
+            auto connected = weak.lock();
+            if (!connected) return;
+            socialStatus("Exchanging Discord authorization code");
+            connected->GetToken(appId, code, verifierString, redirectUri,
+                [weak](discordpp::ClientResult tokenResult, std::string token,
+                       std::string /*refreshToken*/, discordpp::AuthorizationTokenType tokenType,
+                       int32_t /*expiresIn*/, std::string /*scopes*/) {
+                if (!tokenResult.Successful() || token.empty()) {
+                    socialStatus("Discord token exchange failed; check public-client settings");
+                    std::lock_guard<std::mutex> lock(g_socialMutex);
+                    g_authorizing = false;
+                    return;
+                }
+                auto current = weak.lock();
+                if (!current) return;
+                // Keep the access token in native SDK memory, not in log files or the game save.
+                current->UpdateToken(tokenType, std::move(token),
+                    [weak](discordpp::ClientResult updated) {
+                        {
+                            std::lock_guard<std::mutex> lock(g_socialMutex);
+                            g_authorizing = false;
+                        }
+                        if (!updated.Successful()) {
+                            socialStatus("Discord token update failed");
+                            return;
+                        }
+                        if (auto ready = weak.lock()) {
+                            socialStatus("Connecting to Discord");
+                            ready->Connect();
+                        }
+                    });
+            });
+        });
+        return JNI_TRUE;
+    } catch (...) {
+        socialStatus("Discord authorization could not start");
+        std::lock_guard<std::mutex> lock(g_socialMutex);
+        g_authorizing = false;
+        return JNI_FALSE;
+    }
+}
+
+JNIEXPORT jstring JNICALL
+Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativeSocialStatus(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lock(g_socialMutex);
+    return toJavaUtf16(env, g_socialStatus);
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativeGetFriends(JNIEnv* env, jclass) {
+    std::shared_ptr<discordpp::Client> client;
+    {
+        std::lock_guard<std::mutex> lock(g_clientMutex);
+        client = g_client;
+    }
+    std::vector<std::string> names;
+    try {
+        if (client && client->GetStatus() == discordpp::Client::Status::Ready) {
+            for (const auto& relationship : client->GetRelationships()) {
+                if (relationship.DiscordRelationshipType() != discordpp::RelationshipType::Friend)
+                    continue;
+                auto user = relationship.User();
+                if (!user || !*user) continue;
+                std::string name = field(user->DisplayName());
+                auto avatar = field(user->AvatarUrl(discordpp::UserHandle::AvatarType::Png,
+                                                    discordpp::UserHandle::AvatarType::Png));
+                names.push_back(std::to_string(relationship.Id()) + "\t" + name + "\t"
+                    + std::to_string(static_cast<int>(user->Status())) + "\t" + avatar);
+                if (names.size() >= 2000) break;
+            }
+        }
+    } catch (const std::exception& ex) {
+        std::cerr << "[DiscordSDK] GetRelationships: " << ex.what() << '\n';
+    }
+    jclass stringClass = env->FindClass("java/lang/String");
+    if (!stringClass) return nullptr;
+    jobjectArray array = env->NewObjectArray(static_cast<jsize>(names.size()), stringClass, nullptr);
+    if (!array) return nullptr;
+    for (jsize i = 0; i < static_cast<jsize>(names.size()); i++) {
+        jstring value = toJavaUtf16(env, names[static_cast<size_t>(i)]);
+        env->SetObjectArrayElement(array, i, value);
+        env->DeleteLocalRef(value);
+    }
+    return array;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativeSendActivityInvite(
+        JNIEnv* env, jclass, jstring jUserId) {
+    std::shared_ptr<discordpp::Client> client;
+    {
+        std::lock_guard<std::mutex> lock(g_clientMutex);
+        client = g_client;
+    }
+    if (!client || client->GetStatus() != discordpp::Client::Status::Ready) return JNI_FALSE;
+    std::string raw = jstrToUtf8(env, jUserId);
+    if (raw.empty() || raw.size() > 20 ||
+            !std::all_of(raw.begin(), raw.end(), [](char ch) {return ch >= '0' && ch <= '9';}))
+        return JNI_FALSE;
+    uint64_t target;
+    try { target = std::stoull(raw); } catch (...) { return JNI_FALSE; }
+    if (!target) return JNI_FALSE;
+    try {
+        client->SendActivityInvite(target, "Join my SolarSim Civ galaxy!",
+            [](discordpp::ClientResult result) {
+                std::lock_guard<std::mutex> lock(g_socialMutex);
+                g_inviteResult = result.Successful()
+                    ? "Discord sent the activity invite"
+                    : "Discord rejected the invite; check friendship and game joinability";
+            });
+        return JNI_TRUE;
+    } catch (...) { return JNI_FALSE; }
+}
+
+JNIEXPORT jstring JNICALL
+Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativePollInviteResult(
+        JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lock(g_socialMutex);
+    if (g_inviteResult.empty()) return nullptr;
+    std::string result = std::move(g_inviteResult);
+    g_inviteResult.clear();
+    return toJavaUtf16(env, result);
+}
+
 JNIEXPORT void JNICALL
 Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativeShutdown(JNIEnv*, jclass) {
     std::shared_ptr<discordpp::Client> client;
@@ -212,6 +419,13 @@ Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativeShutdown(JNIEnv*, jc
     }
     std::lock_guard<std::mutex> jlock(g_joinMutex);
     g_joinQueue.clear();
+    {
+        std::lock_guard<std::mutex> lock(g_socialMutex);
+        g_appId = 0;
+        g_authorizing = false;
+        g_inviteResult.clear();
+        g_socialStatus = "Not signed in to Discord";
+    }
 }
 
 } // extern "C"

@@ -46,6 +46,9 @@ sourceSets {
         java {
             setSrcDirs(listOf("src/main/java", "src/shims/java", "../app/src/main/java", "../relay", generatedBuildConfigDir))
             exclude("**/MainActivity.java")
+            exclude("**/AndroidDiscordSocial.java")
+            exclude("**/NagAndroidStore.java")
+            exclude("**/NagAndroidAvatar.java")
             exclude("**/CrashReport.java")
         }
     }
@@ -58,6 +61,7 @@ sourceSets {
 
 dependencies {
     implementation("org.jcraft:jorbis:0.0.17")
+    implementation("org.json:json:20240303")
     testImplementation(libs.junit)
 }
 
