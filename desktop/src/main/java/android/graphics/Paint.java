@@ -80,6 +80,10 @@ public class Paint {
         this.antiAlias = aa;
     }
 
+    /** AWT text rendering is already antialiased with a fractional FontRenderContext. */
+    public void setSubpixelText(boolean enabled) {}
+    public void setLinearText(boolean enabled) {}
+
     public boolean isAntiAlias() {
         return antiAlias;
     }

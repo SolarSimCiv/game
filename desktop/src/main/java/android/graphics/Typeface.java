@@ -6,6 +6,7 @@ import java.awt.Font;
 /** Minimal Android-compatible font wrapper for the Desktop and Java-server renderers. */
 public final class Typeface {
     public static final Typeface MONOSPACE = new Typeface(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+    public static final Typeface DEFAULT = new Typeface(new Font(Font.SANS_SERIF, Font.PLAIN, 12));
     private final Font font;
 
     private Typeface(Font value) { font = value; }
