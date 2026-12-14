@@ -149,9 +149,7 @@ final class AndroidLauncherScreen {
         navigation.setGravity(Gravity.CENTER);
         TextView[] nav=new TextView[]{
             text(activity,"↻   Check updates",12,0xFFE2DDEF,false),
-            text(activity,"✓   Verify files",12,0xFFE2DDEF,false),
-            text(activity,"▣   Game files",12,0xFFE2DDEF,false),
-            text(activity,"⚙   Settings",12,0xFFE2DDEF,false)
+            text(activity,"✓   Verify files",12,0xFFE2DDEF,false)
         };
         for(TextView item:nav){
             item.setGravity(Gravity.CENTER);
@@ -195,16 +193,6 @@ final class AndroidLauncherScreen {
         retry.setOnClickListener(v->attempt.run());
         nav[0].setOnClickListener(v->attempt.run());
         nav[1].setOnClickListener(v->attempt.run());
-        nav[2].setOnClickListener(v->{
-            new android.app.AlertDialog.Builder(activity).setTitle("Downloaded content")
-                .setMessage(activity.getFilesDir().getAbsolutePath()+"/launcher-content/"+VERSION)
-                .setPositiveButton("OK",null).show();
-        });
-        nav[3].setOnClickListener(v->{
-            new android.app.AlertDialog.Builder(activity).setTitle("Launcher settings")
-                .setMessage("Downloaded audio pack "+VERSION+" · downloaded on first launch. Android application updates are installed through APK or Google Play.")
-                .setPositiveButton("OK",null).show();
-        });
         attempt.run();
     }
 
