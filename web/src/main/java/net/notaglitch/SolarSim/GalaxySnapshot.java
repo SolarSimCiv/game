@@ -31,7 +31,7 @@ public final class GalaxySnapshot {
             Galaxy.StarSys s = galaxy.systems.get(i);
             if (i>0)out.append(',');
             out.append("{\"i\":").append(i).append(",\"x\":").append(s.x);
-            out.append(",\"y\":").append(s.y).append(",\"kind\":").append(s.kind);
+            out.append(",\"y\":").append(s.y).append(",\"kind\":").append(s.kind).append(",\"hazard\":").append(s.hz);
             out.append(",\"name\":");string(out,s.name);
             out.append(",\"planets\":").append(s.planets.size());
             out.append(",\"moons\":").append(s.moonCount());
@@ -58,8 +58,23 @@ public final class GalaxySnapshot {
         }
         out.append('"');
     }
+    /**
+     * Parity fixtures must compare the SAME lifecycle stage:
+     * the browser constructs a native Civ and adds its generated homeworld
+     * before serializing its galaxy. Bare Galaxy generation doesn't include
+     * that homeworld's extra moon and therefore isn't a valid comparison.
+     * CLI args: seed shape [bare]; default produces the playable Civ stage.
+     */
     public static void main(String[] args) {
-        System.out.println(generate("Parity Galaxy",123456789L,0,330));
+        long seed = args.length > 0 ? Long.parseLong(args[0]) : 123456789L;
+        int shape = args.length > 1 ? Integer.parseInt(args[1]) : 0;
+        boolean bare = args.length > 2 && "bare".equals(args[2]);
+        if (bare) {
+            System.out.println(generate("Parity Galaxy",seed,shape,DEFAULT_STARS));
+        } else {
+            WebCivGame.newGame("Parity Galaxy",seed,shape,DEFAULT_STARS,Civ.SP_TERRESTRIAL);
+            System.out.println(snapshot(WebCivGame.galaxy));
+        }
     }
     private GalaxySnapshot() {}
 }

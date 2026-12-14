@@ -20,6 +20,11 @@ Released Windows/Android/VR builds are unaffected.
   native technology/research prerequisites, homeworld farm upgrades and
   resource-market buys/sells. It displays colony population, income and
   resources, research, goals and news.
+- The native rival civilizations now spawn through `Rivals.place()` and
+  advance using the original `Rivals.tick()` and `Logistics.day()` daily
+  simulation alongside `Civ.tick()`. Native rival diplomacy, warfare,
+  exploration and supply models execute, though their complete player
+  controls and real-time game-loop integration remain unfinished.
 - Native `Civ.save()` and `Civ.load()` are exposed. The matching website
   branch persists the actual `civ23` text to **one server-enforced NAG account
   world**, not to localStorage. Guests never save.
@@ -36,6 +41,7 @@ python web/scripts/make-shims.py
 .\gradlew.bat -p web generateJavaScript --no-daemon
 java -cp web/build/classes/java/main net.notaglitch.SolarSim.WebCivSmoke
 node web/scripts/test-generated.js
+node web/scripts/test-parity-matrix.js
 ```
 
 On Linux use `bash ./gradlew -p web ...` instead of the Windows wrapper.
@@ -60,14 +66,22 @@ every native Civ gameplay subsystem to the frame/AI tick and input loop.
 Its economy uses `Civ.deposits` type defaults where full live world
 compositions are unavailable.
 
-**World-generation parity is still incomplete.** In the reproducible
-seed-123456789 / spiral / 330-star test the desktop JVM produces 341
-systems and 240 hyperlanes, while TeaVM currently produces 341 systems
-and 191 hyperlanes. The browser's `JavaRandom` fixes bounded random
-generation, but hazards, classifications and later world data still
-diverge. This must be resolved before claiming cross-platform save
-or multiplayer compatibility. `scripts/compare-snapshots.py`
-documents the mismatch.
+**World-generation parity is substantially improved.** The browser's
+`JavaRandom` fixes TeaVM's bounded random mapping, and `WebMath` fixes
+TeaVM 0.17's incorrect `Math.IEEEremainder()` quotient rounding in spiral
+arm/hazard placement. `test-parity-matrix.js` compares the native JVM and
+TeaVM versions at the SAME founding lifecycle stage over **all five galaxy
+shapes and two seeds**: star identities, kinds, hazards, counts and
+hyperlane connections now match. Minor coordinate differences (under
+0.001 game units) and occasional one-channel one-bit color differences
+remain due to runtime floating-point behavior. Entire multiplayer
+synchronization, save files and orbital physics still need more testing.
+
+The original case (`seed=123456789`, spiral, 330 initial stars) now yields
+**240 hyperlanes on both runtimes** instead of the previous 191 vs. 240.
+
+Native rivals now spawn and progress through the original `Rivals` and
+`Logistics` tick code. This is NOT a complete UI or real-time update loop.
 
 Do not deploy this as the full game or claim compatibility with 0.8.8c3
 multiplayer yet.

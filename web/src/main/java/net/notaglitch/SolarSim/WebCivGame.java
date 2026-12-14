@@ -12,6 +12,14 @@ final class WebCivGame {
     static Galaxy galaxy;
     static Civ civ;
     static String last = "Choose your galaxy to begin.";
+    // Rivals use the native galaxy's typical biome shares until rendered surface
+    // measurements are available. This matches Rivals.zonesOf's native fallback.
+    private static final Rivals.Zoner ZONER = new Rivals.Zoner() {
+        public double[] zones(int sys, String body, int ptype, double mass) {
+            return Civ.defaultZones(ptype);
+        }
+    };
+    private static double dailyFraction = 0.0;
 
     private static Galaxy.StarSys at(int index) {
         if (galaxy == null || index < 0 || index >= galaxy.systems.size()) return null;
@@ -40,6 +48,10 @@ final class WebCivGame {
         galaxy=g;
         civ=c;
         attach();
+        dailyFraction=0.0;
+        // Native CivView enables rivals in normal single-player games; placing
+        // them once and ticking their model is essential to genuine gameplay.
+        if (!c.rivalsPlaced) Rivals.place(c,g,ZONER);
         last="Founded your "+Civ.SPECIES_NAMES[species]+" civilization on "+home.name+".";
         c.events.add(last);
     }
@@ -98,13 +110,26 @@ final class WebCivGame {
                     if(!Double.isFinite(dt) || dt <= 0 || dt > 30)
                         return last="Choose between 0 and 30 days.";
                     final Civ c=civ;
-                    c.tick(dt,new Civ.Deposits(){
+                    final Civ.Deposits deposits=new Civ.Deposits(){
                         public double[] of(Civ.Colony colony) {
                             Galaxy.StarSys s=at(colony.sys);
                             return c.deposits(s==null?colony.sys:s.seed,colony.sys,colony.body,colony.ptype);
                         }
-                    });
-                    last=String.format(Locale.US,"Advanced %.2f days using native Civ.tick.",dt);
+                    };
+                    double remain=dt;
+                    while(remain > 0.00000001) {
+                        double step=Math.min(remain,1.0-dailyFraction);
+                        if (dailyFraction + step >= 0.99999999) {
+                            // Mirrors CivView's daily sequence, including wars,
+                            // diplomacy, rival expansion, supply and logistics.
+                            Rivals.tick(c,galaxy,1,ZONER);
+                            Logistics.day(c,galaxy,1);
+                            dailyFraction=0;
+                        } else dailyFraction+=step;
+                        c.tick(step,deposits);
+                        remain-=step;
+                    }
+                    last=String.format(Locale.US,"Advanced %.2f days using native Civ, rivals and logistics.",dt);
                     return last;
                 }
                 case "research": {
@@ -162,6 +187,9 @@ final class WebCivGame {
         WebHome.ensureHome(s,restored.homeBody,restored.species);
         civ=restored;
         attach();
+        // Restore the native day boundary so advancing a partial day after
+        // reloading doesn't tick rivals/logistics too early or too late.
+        dailyFraction=Math.max(0.0,restored.day-Math.floor(restored.day));
         last="Loaded your native civilization save.";
         return true;
     }
@@ -243,6 +271,21 @@ final class WebCivGame {
             if(i>0)out.append(',');
             out.append("{\"name\":");quote(out,Civ.GOALS[i]);
             out.append(",\"done\":").append(civ.goals[i]).append('}');
+        }
+        out.append("],\"knownRivals\":[");
+        int discovered=0;
+        for (Civ.Rival rival : civ.rivals) {
+            if (!rival.met || rival.gone) continue;
+            if(discovered++>0)out.append(',');
+            out.append("{\"id\":").append(rival.id).append(",\"name\":");
+            quote(out,rival.full());
+            out.append(",\"species\":");quote(out,Civ.SPECIES_NAMES[rival.species]);
+            out.append(",\"worlds\":").append(civ.rivalWorlds(rival.id));
+            out.append(",\"population\":").append(civ.rivalPop(rival.id));
+            out.append(",\"techAge\":").append(rival.tech);
+            out.append(",\"mood\":").append(rival.mood);
+            out.append(",\"war\":").append(rival.war);
+            out.append(",\"trade\":").append(rival.trade).append('}');
         }
         out.append("],\"fleets\":").append(civ.crafts.size())
             .append(",\"starships\":").append(civ.transit.size())

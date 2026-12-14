@@ -35,8 +35,12 @@ jobs:
         run: python3 web/scripts/make-shims.py
       - name: Compile original Java galaxy generator to browser JavaScript
         run: bash ./gradlew -p web generateJavaScript --no-daemon --console=plain
-      - name: TeaVM execution smoke test
-        run: node web/scripts/test-generated.js
+      - name: TeaVM native civilization gameplay smoke
+        run: |
+          java -cp web/build/classes/java/main net.notaglitch.SolarSim.WebCivSmoke
+          node web/scripts/test-generated.js
+      - name: Native JVM to browser galaxy parity (all shapes)
+        run: node web/scripts/test-parity-matrix.js
       - name: Upload experimental browser bundle
         uses: actions/upload-artifact@v4
         with:

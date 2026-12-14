@@ -16,7 +16,7 @@ tasks.register('copyOriginalGalaxy', Copy) {
         include 'Arms.java', 'Drive.java', 'Hull.java', 'Weapon.java', 'Lore.java'
     }
     into "$buildDir/generated/original/java/net/notaglitch/SolarSim"
-    filter { line -> line.replaceAll('Random', 'JavaRandom').replace('java.util.JavaRandom', 'net.notaglitch.SolarSim.JavaRandom') }
+    filter { line -> line.replaceAll('Random', 'JavaRandom').replace('java.util.JavaRandom', 'net.notaglitch.SolarSim.JavaRandom').replace('Math.IEEEremainder(', 'WebMath.ieeeRemainder(') }
 }
 sourceSets.main.java.srcDir("$buildDir/generated/original/java")
 tasks.named('compileJava') { dependsOn tasks.named('copyOriginalGalaxy') }

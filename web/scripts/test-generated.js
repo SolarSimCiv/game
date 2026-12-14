@@ -31,6 +31,7 @@ Promise.resolve(maybePromise).then(()=>{
   assert.equal(states.length,1,'Native Civ model did not initialize');
   assert.equal(states[0].active,true);
   assert.ok(states[0].colonies.length>0);
+  assert.ok(states[0].rivals>=2,'Native rival civilizations did not spawn');
   const initial=states[0];
   context.window.solarsimWebConfig='GAME|farm';
   context.window.solarsimWebMain();
