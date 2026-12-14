@@ -49,7 +49,7 @@ android {
         minSdk = 21
         targetSdk = 36
         versionCode = generateVersionCode()
-        versionName = "0.8.8"
+        versionName = "0.8.8c1"
     }
 
     // Each distribution is a build type; Combined is exactly one selectable variant.
@@ -367,7 +367,7 @@ val collectCombinedBundles = tasks.register("collectCombinedBundles") {
                 check(source.isFile) { "Missing AAB: $source" }
                 val filename = solarSimBundleOutputNames[sourceVariant]
                     ?: error("Missing AAB filename for $sourceVariant")
-                val versionCode = Regex("SolarSimCiv-v[0-9]+\\.[0-9]+\\.[0-9]+-([0-9]+)")
+                val versionCode = Regex("SolarSimCiv-v[0-9]+\\.[0-9]+\\.[0-9]+(?:c[0-9]+)?-([0-9]+)")
                     .find(filename)?.groupValues?.get(1) ?: error("Invalid filename $filename")
                 codes.add(versionCode)
                 ready.add(source to filename)

@@ -19,6 +19,11 @@ import java.util.Map;
 final class Coop {
     final SimView v;
     final Net net;
+    final VsGame vsGame;       // non-null for the authoritative VS host only
+    final HashSet<Integer> alliedSeats = new HashSet<>();
+    int incomingAllianceFrom = -1;
+    final HashSet<Integer> warringSeats = new HashSet<>();
+    int incomingPeaceFrom = -1;
     boolean started;          // joiner: the shared galaxy is loaded
     String welcome;           // joiner: galaxy line from the host, waiting for the first copy
     long nextSendAt;
@@ -146,6 +151,78 @@ final class Coop {
     Coop(SimView v, Net net) {
         this.v = v;
         this.net = net;
+        this.vsGame = net.host && "vs".equals(net.mode) ? new VsGame(this) : null;
+    }
+
+    boolean vsMode() { return "vs".equals(net.mode); }
+
+    void applyAllianceState(String state) {
+        String[] parts = state.split("\t", -1);
+        alliedSeats.clear();
+        if (parts.length > 0) for (String s : parts[0].split(",")) {
+            try {
+                int id = Integer.parseInt(s.trim());
+                if (id >= 0 && id <= Net.MAX_DEDICATED_PLAYERS) alliedSeats.add(id);
+            } catch (NumberFormatException ignored) { }
+        }
+        incomingAllianceFrom = -1;
+        if (parts.length > 1) {
+            try { incomingAllianceFrom = Integer.parseInt(parts[1].trim()); }
+            catch (NumberFormatException ignored) { }
+        }
+    }
+
+    void applyWarState(String state) {
+        String[] parts = state.split("\t", -1);
+        warringSeats.clear();
+        if (parts.length > 0) for (String s : parts[0].split(",")) try {
+            int id = Integer.parseInt(s.trim());
+            if (id >= 0 && id <= Net.MAX_DEDICATED_PLAYERS) warringSeats.add(id);
+        } catch (NumberFormatException ignored) { }
+        incomingPeaceFrom = -1;
+        if (parts.length > 1) try { incomingPeaceFrom = Integer.parseInt(parts[1].trim()); }
+        catch (NumberFormatException ignored) { }
+    }
+
+    String warActionText(int seat) {
+        if (!warringSeats.contains(seat)) return "Declare war";
+        return incomingPeaceFrom == seat ? "Accept peace" : "Offer peace";
+    }
+
+    void warAction(int seat, boolean allianceWar) {
+        if (!vsMode() || seat < 0 || seat == net.myId) return;
+        String action = warringSeats.contains(seat)
+                ? incomingPeaceFrom == seat ? "PEACE_ACCEPT" : "PEACE_OFFER"
+                : allianceWar ? "WAR_ALLIANCE" : "WAR_DECLARE";
+        if (net.host) {
+            if (vsGame == null) return;
+            if (action.equals("WAR_DECLARE") || action.equals("WAR_ALLIANCE"))
+                vsGame.declareWar(0, seat, allianceWar);
+            else if (action.equals("PEACE_OFFER")) vsGame.proposePeace(0, seat);
+            else vsGame.acceptPeace(0, seat);
+        } else net.send(action, Integer.toString(seat));
+        v.toast(action.equals("PEACE_ACCEPT") ? "Peace response sent" :
+                action.equals("PEACE_OFFER") ? "Peace offer sent" :
+                allianceWar ? "Alliance war declared" : "War declared");
+    }
+
+    String allianceActionText(int seat) {
+        return alliedSeats.contains(seat) ? "End alliance"
+                : incomingAllianceFrom == seat ? "Accept" : "Invite";
+    }
+
+    void allianceAction(int seat) {
+        if (!vsMode() || seat < 0 || seat == net.myId) return;
+        String action = alliedSeats.contains(seat) ? "ALLY_BREAK"
+                : incomingAllianceFrom == seat ? "ALLY_ACCEPT" : "ALLY_REQ";
+        if (net.host) {
+            if (vsGame == null) return;
+            if (action.equals("ALLY_BREAK")) vsGame.breakAlliance(0, seat);
+            else if (action.equals("ALLY_ACCEPT")) vsGame.accept(0, seat);
+            else vsGame.invite(0, seat);
+        } else net.send(action, String.valueOf(seat));
+        v.toast(action.equals("ALLY_REQ") ? "Alliance invitation sent"
+                : action.equals("ALLY_ACCEPT") ? "Alliance accepted" : "Alliance ended");
     }
 
     boolean host() {
@@ -171,15 +248,18 @@ final class Coop {
             Online.Result r = net.online;
             String on = net.relayCode != null ? " · code " + Net.showRelay(net.relayCode)
                     : !net.onlineDone ? " · going online..." : r != null && r.code != null ? " · online " + r.code : " · Wi-Fi only";
-            return "Co-op host · Wi-Fi " + net.code + on + " · " + n + " player" + (n == 1 ? "" : "s");
+            return (vsMode() ? "VS. host" : "Co-op host") + " · Wi-Fi " + net.code + on + " · " + n + " player" + (n == 1 ? "" : "s");
         }
-        return Net.hostIsServer ? "Co-op · " + Hub.pname(net.myId) + " on " + net.gameName
-                : "Co-op · " + Hub.pname(net.myId) + " in " + net.hostName + "'s game";
+        String modeName = vsMode() ? "VS." : "Co-op";
+        return Net.hostIsServer ? modeName + " · " + Hub.pname(net.myId) + " on " + net.gameName
+                : modeName + " · " + Hub.pname(net.myId) + " in " + net.hostName + "'s game";
     }
 
     /** tapping the co-op bar */
     String details() {
-        if (!net.host) return "Co-op with " + net.hostName + " · resources and research are shared. Use Menu > Leave Co-op to leave";
+        if (!net.host) return vsMode()
+                ? "VS. with " + net.hostName + " · each civilization has its own species, resources and research; alliances share exploration. Use Menu > Players for diplomacy"
+                : "Co-op with " + net.hostName + " · resources and research are shared. Use Menu > Leave Co-op to leave";
         Online.Result r = net.online;
         String s = "Same Wi-Fi: code " + net.code + ".";
         if (net.relayCode != null) return "Friends anywhere: code " + Net.showRelay(net.relayCode) + " (via your relay server). " + s;
@@ -266,8 +346,14 @@ final class Coop {
             nextSendAt = now + 1000;
             if (v.civ != null) sendSnapshots();
         } else if (started && v.civ != null) {
-            nextSendAt = now + 500;
-            sendDiff();
+            if (vsMode()) {
+                nextSendAt = now + 2000;
+                v.civView.syncCrafts();
+                net.send("VS_STATE", v.civ.save());
+            } else {
+                nextSendAt = now + 500;
+                sendDiff();
+            }
         }
     }
 
@@ -289,7 +375,9 @@ final class Coop {
         }
         switch (m.type) {
             case "HELLO": {
-                p.name = Hub.pname(p.id);
+                p.name = Net.clean(p.name).trim();
+                if (p.name.isEmpty()) p.name = Hub.pname(p.id);
+                if (p.name.length() > 40) p.name = p.name.substring(0, 40);
                 if (p.proto != Net.PROTO) { // another version of the game: the shared save wouldn't fit
                     p.send("VERSION", String.valueOf(Net.PROTO));
                     p.closeAfterSend();
@@ -301,16 +389,33 @@ final class Coop {
                     p.closeAfterSend();
                     return;
                 }
-                p.send("WELCOME", p.id + "\t" + Net.PROTO + "\t" + (net.dedicated ? 1 : 0) + "\n" + galaxyLine() + "\n" + v.galState());
+                VsGame.Profile vsProfile = null;
+                if (vsGame != null) {
+                    vsProfile = vsGame.join(p);
+                    if (vsProfile == null) {
+                        p.send("FULL", "");
+                        p.closeAfterSend();
+                        return;
+                    }
+                }
+                p.send("WELCOME", p.id + "\t" + Net.PROTO + "\t" + (net.dedicated ? 1 : 0)
+                        + "\t" + net.mode + "\n" + galaxyLine() + "\n" + v.galState());
                 sendInitialSystems(p);
-                sendSnapshot(p, snapshotText());
+                sendSnapshot(p, vsProfile != null ? vsProfile.civ.save() : snapshotText());
+                if (vsProfile != null) {
+                    vsGame.shareDiscovery(vsProfile);
+                    vsGame.publishAlliances();
+                    vsGame.publishWars();
+                }
                 v.toast(p.name + " joined your game");
                 v.civView.hub.event(p.name + " joined the game");
                 Sfx.play(Sfx.ORBIT);
                 net.broadcast("EV", p.name + " joined the game", p);
+                net.publishRoster();
                 break;
             }
             case "TIME": {
+                if (net.dedicated || vsMode()) { timeChanged(); break; }
                 String[] f = m.body.trim().split("\t", -1);
                 if (f.length >= 2) {
                     try {
@@ -375,7 +480,35 @@ final class Coop {
                 }
                 break;
             }
+            case "VS_STATE":
+                if (vsGame != null && p != null) vsGame.receiveState(p, m.body);
+                break;
+            case "ALLY_REQ":
+            case "ALLY_ACCEPT":
+            case "ALLY_BREAK":
+                if (vsGame != null && p != null) {
+                    try {
+                        int target = Integer.parseInt(m.body.trim());
+                        if (m.type.equals("ALLY_REQ")) vsGame.invite(p.id, target);
+                        else if (m.type.equals("ALLY_ACCEPT")) vsGame.accept(p.id, target);
+                        else vsGame.breakAlliance(p.id, target);
+                    } catch (NumberFormatException ignored) { }
+                }
+                break;
+            case "WAR_DECLARE":
+            case "WAR_ALLIANCE":
+            case "PEACE_OFFER":
+            case "PEACE_ACCEPT":
+                if (vsGame != null && p != null) try {
+                    int target = Integer.parseInt(m.body.trim());
+                    if (m.type.equals("WAR_DECLARE")) vsGame.declareWar(p.id, target, false);
+                    else if (m.type.equals("WAR_ALLIANCE")) vsGame.declareWar(p.id, target, true);
+                    else if (m.type.equals("PEACE_OFFER")) vsGame.proposePeace(p.id, target);
+                    else vsGame.acceptPeace(p.id, target);
+                } catch (NumberFormatException ignored) { }
+                break;
             case "DIFF": {
+                if (vsGame != null) break; // shared-stockpile diffs are forbidden in VS mode
                 Diff d = parseDiff(m.body);
                 p.sys = sysOf(m.body);
                 if (d != null) {
@@ -418,6 +551,7 @@ final class Coop {
             }
             case "BYE":
             case "GONE":
+                if (vsGame != null && p != null) vsGame.left(p);
                 if (p.id > 0 && p.alive) p.close();
                 if (p.id > 0 && !"left".equals(p.name)) {
                     v.toast(p.name + " left the game");
@@ -426,6 +560,7 @@ final class Coop {
                     p.name = "left";
                 }
                 net.peers.remove(p);
+                net.publishRoster();
                 break;
             default:
                 break;
@@ -454,7 +589,7 @@ final class Coop {
 
     String galaxyLine() {
         Galaxy g = v.galaxy;
-        return Net.clean(g.name) + "\t" + g.seed + "\t" + g.type + "\t" + g.genStars + "\t" + g.habPct + "\t" + g.lanesArg + "\t" + g.gen;
+        return Net.clean(g.name) + "\t" + g.seed + "\t" + g.type + "\t" + g.genStars + "\t" + g.habPct + "\t" + g.lanesArg + "\t" + g.gen + "\t" + v.physMul();
     }
 
     String snapshotText() {
@@ -474,7 +609,19 @@ final class Coop {
     }
 
     void sendSnapshots() {
-        if (net.players() <= 1) return;
+        if (net.players() <= 1 && !net.dedicated) return;
+        if (vsMode()) {
+            net.broadcast("VS_CLOCK", v.speedIdx + "\t" + (v.paused ? 1 : 0)
+                    + "\t" + v.galTime + "\t" + v.physMul(), null);
+            String gs = v.galState();
+            int nl = gs.indexOf('\n');
+            String gBody = nl >= 0 ? gs.substring(nl + 1) : "";
+            if (!gBody.equals(lastGalBody) || !v.rogues.isEmpty()) {
+                lastGalBody = gBody;
+                net.broadcast("GAL", gs, null);
+            }
+            return;
+        }
         String text = snapshotText();
         for (Net.Peer p : net.peers) if (p.alive && p.id > 0) sendSnapshot(p, text);
         String gs = v.galState();
@@ -489,7 +636,7 @@ final class Coop {
     void sendSnapshot(Net.Peer p, String text) {
         StringBuilder vw = new StringBuilder("0:").append(mySys());
         for (Net.Peer o : net.peers) if (o.alive && o.id > 0) vw.append(',').append(o.id).append(':').append(o.sys);
-        p.send("SNAP", p.ack + "\t" + vw + "\t" + v.speedIdx + "\t" + (v.paused ? 1 : 0) + "\t" + timeSeq + "\t" + (v.isAiming() ? 1 : 0) + "\t" + v.galTime + "\n" + text);
+        p.send("SNAP", p.ack + "\t" + vw + "\t" + v.speedIdx + "\t" + (v.paused ? 1 : 0) + "\t" + timeSeq + "\t" + (v.isAiming() ? 1 : 0) + "\t" + v.galTime + "\t" + v.physMul() + "\n" + text);
     }
 
     /** a player's changes go into the shared civilisation */
@@ -517,6 +664,34 @@ final class Coop {
 
     void joinMsg(Net.Msg m) {
         switch (m.type) {
+            case "ROSTER":
+                net.receiveRoster(m.body);
+                break;
+            case "ALLY_STATE":
+                if (vsMode()) applyAllianceState(m.body);
+                break;
+            case "WAR_STATE":
+                if (vsMode()) applyWarState(m.body);
+                break;
+            case "ALLY_DISCOVER":
+                if (vsMode() && v.civ != null) for (String id : m.body.split(",")) {
+                    try {
+                        int index = Integer.parseInt(id.trim());
+                        if (v.galaxy != null && index >= 0 && index < v.galaxy.systems.size())
+                            v.civ.seen.add(index);
+                    } catch (NumberFormatException ignored) { }
+                }
+                break;
+            case "VS_CLOCK":
+                if (vsMode() && started) {
+                    String[] fields = m.body.split("\t", -1);
+                    if (fields.length >= 4) try {
+                        v.speedIdx = Math.max(0, Math.min(v.speeds().length - 1, Integer.parseInt(fields[0])));
+                        v.paused = "1".equals(fields[1]);
+                        v.orbitRate = SimView.validatedOrbitRate(Double.parseDouble(fields[3]));
+                    } catch (NumberFormatException ignored) { }
+                }
+                break;
             case "WELCOME": {
                 int nl = m.body.indexOf('\n');
                 String[] head = m.body.substring(0, nl).split("\t", -1);
@@ -527,6 +702,7 @@ final class Coop {
                 }
                 net.myId = Integer.parseInt(head[0]);
                 Net.hostIsServer = head.length > 2 && head[2].trim().equals("1");
+                net.mode = head.length > 3 && "vs".equals(head[3].trim()) ? "vs" : "coop";
                 if (Net.hostIsServer) net.hostName = "the server";
                 welcome = m.body.substring(nl + 1);
                 break;
@@ -612,7 +788,7 @@ final class Coop {
                 }
                 break;
             case "FULL":
-                v.toast(started ? "The host closed the game" : "That game is full (4 players at most)");
+                v.toast(started ? "The host closed the game" : "That server is full");
                 end();
                 break;
             case "WRONGPASS":
@@ -633,6 +809,7 @@ final class Coop {
     }
 
     void end() {
+        if (vsGame != null) vsGame.persist();
         net.close();
         if (v.coop == this) v.coop = null;
         v.netLock(false);
@@ -653,6 +830,8 @@ final class Coop {
         int tseq = h.length > 4 ? Integer.parseInt(h[4]) : lastTimeSeq;
         boolean hAim = h.length > 5 && "1".equals(h[5]);
         double hGalTime = h.length > 6 ? Double.parseDouble(h[6]) : Double.NaN;
+        double hostOrbitRate = h.length > 7 ? SimView.validatedOrbitRate(Double.parseDouble(h[7])) : SimView.PHYS_MUL;
+        // The host owns orbital pacing; apply it even if the host changes it while we are connected.
         if (!started) {
             if (welcome == null) return;
             if (!v.startCoop(welcome, text)) {
@@ -661,6 +840,7 @@ final class Coop {
                 return;
             }
             started = true;
+            v.orbitRate = hostOrbitRate;
             base = parse(v.civ.save(), null);
             lastTimeSeq = tseq;
             lastHostSpeed = hs;
@@ -673,6 +853,7 @@ final class Coop {
             applyDerived(text);
             return;
         }
+        v.orbitRate = hostOrbitRate;
         // shared clock: follow the host when it changes speed or pauses (respecting local grace window after sending TIME)
         boolean inGrace = nowMs() < localTimeGraceUntil;
         if (tseq > lastTimeSeq || (!inGrace && (v.speedIdx != hs || v.paused != hp))) {
