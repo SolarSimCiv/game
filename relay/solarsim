@@ -5,7 +5,7 @@ root=/opt/solarsim-java
 unit=solarsim-relay.service
 usage() {
   cat <<'HELP'
-SolarSim Civ dedicated server — Alpha 0.8.8c6.2
+SolarSim Civ dedicated server — Alpha 0.8.8c6.3
   solarsim auth                  Link/re-link to a Not a Glitch account.
   solarsim update [--check|--dry-run|--yes|--version VERSION]
                                 Verified server update with world backup and rollback.

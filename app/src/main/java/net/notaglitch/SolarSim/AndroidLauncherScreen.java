@@ -28,7 +28,9 @@ import java.util.zip.ZipInputStream;
 
 /** Native Android pre-play launcher. All executable game code remains inside the APK. */
 final class AndroidLauncherScreen {
-    static final String VERSION="0.8.8c6.2";
+    static final String VERSION="0.8.8c6.3";
+    // Game builds change; the verified c6.2 audio pack is unchanged and reused.
+    private static final String ASSET_VERSION="0.8.8c6.2";
     private static final String PACK_NAME="solarsim-android-audio-0.8.8c6.2.zip";
     private static final String PACK_URL="https://solarsim.fun/cdn/android/assets/0.8.8c6.2/"+PACK_NAME;
     private static final String PACK_SHA256="b7eb361518fdc691296511543f5c913ca8ed6a40bbdf1e73fd6b4ae6d445c98f";
@@ -39,7 +41,7 @@ final class AndroidLauncherScreen {
 
 
     static boolean ready(Context context){
-        File base=new File(new File(context.getFilesDir(),"launcher-content"),VERSION);
+        File base=new File(new File(context.getFilesDir(),"launcher-content"),ASSET_VERSION);
         File marker=new File(base,".verified");
         if(!marker.isFile()) return false;
         try(BufferedReader r=new BufferedReader(new FileReader(marker))){
@@ -292,7 +294,7 @@ final class AndroidLauncherScreen {
         if(!PACK_SHA256.equals(sha256(partial))){
             partial.delete();throw new IOException("Download hash mismatch; retry");
         }
-        File staging=new File(root,VERSION+".staging");
+        File staging=new File(root,ASSET_VERSION+".staging");
         if(staging.exists())deleteTree(staging);
         if(!staging.mkdirs())throw new IOException("Cannot stage game assets");
         int count=0;
@@ -320,7 +322,7 @@ final class AndroidLauncherScreen {
         if(count!=EXPECTED_FILES)throw new IOException("Missing game assets");
         File marker=new File(staging,".verified");
         try(FileWriter w=new FileWriter(marker)){w.write(PACK_SHA256+"\n");}
-        File installed=new File(root,VERSION);
+        File installed=new File(root,ASSET_VERSION);
         if(installed.exists())deleteTree(installed);
         if(!staging.renameTo(installed))throw new IOException("Cannot activate game content");
         partial.delete();
