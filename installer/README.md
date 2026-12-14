@@ -7,10 +7,11 @@ all installed together without requiring the user to install Java separately.
 
 ## Branding
 
-The wizard graphics in `assets/` are generated from SolarSim Civ's own
-`app/src/main/res/drawable/ic_launcher.png`. The icon used by Setup and
-uninstall is `desktop/build/jpackage-work/app.ico`, generated from that same
-logo by the existing Gradle `packageWindows` task.
+The wizard graphics in `assets/` are generated from the 1024x1024 original
+`installer/assets/solarsim-civ-icon-1024.png`, recovered from the SolarSim Civ
+Antigravity project. The Setup icon is generated from that original file as
+`installer/assets/solarsim-civ-icon.ico`. The game executable uses its existing
+Gradle-generated icon, and the uninstaller uses the game's executable icon.
 
 Run `python installer/generate_branding.py` with Pillow to rebuild the art.
 

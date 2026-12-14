@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = Path(__file__).resolve().parent / "assets"
 ASSETS.mkdir(parents=True, exist_ok=True)
-ICON = Image.open(ROOT / "app/src/main/res/drawable/ic_launcher.png").convert("RGBA")
+ICON = Image.open(ASSETS / "solarsim-civ-icon-1024.png").convert("RGBA")
 BLUE = (45, 192, 243)
 WHITE = (241, 246, 255)
 MUTED = (174, 199, 229)
