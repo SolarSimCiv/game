@@ -251,7 +251,8 @@ public final class NagApi {
     }
 
     private static String enc(String value) {
-        return URLEncoder.encode(value, StandardCharsets.UTF_8);
+        try { return URLEncoder.encode(value, "UTF-8"); }
+        catch (java.io.UnsupportedEncodingException ex) { throw new IllegalStateException("UTF-8 unavailable", ex); }
     }
 
     public static final class ApiException extends IOException {
