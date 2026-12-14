@@ -27,15 +27,14 @@ jobs:
           build-scan-terms-of-use-url: "https://gradle.com/help/legal-terms-of-use"
           build-scan-terms-of-use-agree: "yes"
 
-      - name: Fetch Discord Social SDK (optional)
+      - name: Fetch Discord Social SDK (required for Discord login)
         env:
           DISCORD_SOCIAL_SDK_URL: ${{ secrets.DISCORD_SOCIAL_SDK_URL }}
           DISCORD_SOCIAL_SDK_AUTH_HEADER: ${{ secrets.DISCORD_SOCIAL_SDK_AUTH_HEADER }}
         shell: pwsh
         run: |
           if ([string]::IsNullOrWhiteSpace($env:DISCORD_SOCIAL_SDK_URL)) {
-            Write-Output "No DISCORD_SOCIAL_SDK_URL secret configured; skipping native SDK download (pure-Java IPC fallback active)."
-            exit 0
+            throw "DISCORD_SOCIAL_SDK_URL secret is missing. Refusing to publish Windows without Discord Social login."
           }
           $zipPath = "$env:RUNNER_TEMP\discord-sdk.zip"
           $destDir = "desktop/native/discord-sdk"
@@ -52,7 +51,7 @@ jobs:
             "DISCORD_SOCIAL_SDK_DIR=$sdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
             Write-Output "Configured Discord Social SDK at $sdkRoot"
           } else {
-            Write-Warning "Downloaded archive did not contain include/discordpp.h; falling back to pure-Java IPC"
+            throw "Invalid Discord Social SDK archive: include/discordpp.h not found."
           }
 
       - name: Run desktop tests and package Windows app-image
@@ -62,8 +61,26 @@ jobs:
         run: |
           & .github/scripts/retry-network.ps1 .\gradlew.bat :desktop:test :desktop:packageWindows
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $package = 'desktop/build/jpackage/SolarSimCiv'
+          foreach ($dll in @('solarsim_discord.dll', 'discord_partner_sdk.dll')) {
+            foreach ($location in @($package, "$package/app")) {
+              $path = Join-Path $location $dll
+              if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required Discord Social SDK binary missing: $path" }
+              if ((Get-Item -LiteralPath $path).Length -lt 10000) { throw "Discord Social SDK binary unexpectedly small: $path" }
+            }
+          }
+          Write-Output 'Verified Discord Social SDK DLLs in the Windows app package.'
           New-Item -ItemType Directory -Force -Path desktop/build/distributions | Out-Null
           Compress-Archive -Path desktop/build/jpackage/SolarSimCiv -DestinationPath desktop/build/distributions/SolarSimCiv-Windows-x64.zip -Force
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead('desktop/build/distributions/SolarSimCiv-Windows-x64.zip')
+          try {
+            foreach ($dll in @('solarsim_discord.dll', 'discord_partner_sdk.dll')) {
+              $found = @($archive.Entries | Where-Object { $_.FullName -replace '\\', '/' -match "/$dll$" })
+              if ($found.Count -lt 2) { throw "Windows ZIP is missing required Discord Social SDK DLL copies: $dll" }
+            }
+            Write-Output 'Verified both Discord Social SDK DLLs in the Windows ZIP artifact.'
+          } finally { $archive.Dispose() }
 
       - name: Upload Windows portable bundle
         uses: actions/upload-artifact@v4
