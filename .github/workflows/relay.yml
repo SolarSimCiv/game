@@ -151,14 +151,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for file in solarsim update-linux.sh auto-update-on-start.sh solarsim-install.sh install-linux.sh SolarSim-Server-Panel.md; do
+          for file in solarsim update-linux.sh auto-update-on-start.sh solarsim-install.sh install-linux.sh Server-Panel.md; do
             cp "relay/$file" "dist/$file"
           done
           version=$(unzip -p dist/SolarSimServer.jar META-INF/MANIFEST.MF | sed -n 's/^Implementation-Version: //p' | tr -d '\r')
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+([.-][0-9]+)?$ ]] || exit 1
           chmod +x dist/solarsim dist/*.sh
           tar -czf "dist/SolarSimCiv-Linux-Server-$version.tar.gz" -C dist \
-            SolarSimServer.jar solarsim update-linux.sh auto-update-on-start.sh solarsim-install.sh install-linux.sh SolarSim-Server-Panel.md
+            SolarSimServer.jar solarsim update-linux.sh auto-update-on-start.sh solarsim-install.sh install-linux.sh Server-Panel.md
           tar -tzf "dist/SolarSimCiv-Linux-Server-$version.tar.gz" | grep -q '^solarsim$'
           sha256sum dist/SolarSimServer.jar dist/solarsim dist/update-linux.sh dist/auto-update-on-start.sh \
             dist/solarsim-install.sh dist/install-linux.sh "dist/SolarSimCiv-Linux-Server-$version.tar.gz" > dist/Linux-SHA256SUMS
@@ -181,7 +181,7 @@ jobs:
             dist/auto-update-on-start.sh
             dist/solarsim-install.sh
             dist/install-linux.sh
-            dist/SolarSim-Server-Panel.md
+            dist/Server-Panel.md
 
       - name: Attach Linux server distribution to tag release
         if: startsWith(github.ref, 'refs/tags/v')
