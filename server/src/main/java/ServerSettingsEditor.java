@@ -113,19 +113,22 @@ final class ServerSettingsEditor {
             if(!found){lines.add(keySection+":");insert=lines.size();}
             lines.add(insert,"  "+property+": "+replacements.get(key));
         }
-        Path parent=path.toAbsolutePath().getParent();
+        // The installer leaves a root-owned symlink to a private, service-owned
+        // config directory. Never rename over the symlink itself.
+        Path actual=path.toRealPath();
+        Path parent=actual.getParent();
         Path temp=Files.createTempFile(parent,".solarsim-settings-",".tmp");
         try{
             Files.write(temp,lines,StandardCharsets.UTF_8,StandardOpenOption.TRUNCATE_EXISTING);
             ServerConfig.load(temp); // Full cross-field validation including port/map compatibility.
-            Path backup=path.resolveSibling(path.getFileName()+".bak");
-            Files.copy(path,backup,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.COPY_ATTRIBUTES);
-            try{Files.setPosixFilePermissions(backup,Files.getPosixFilePermissions(path));}
+            Path backup=actual.resolveSibling(actual.getFileName()+".bak");
+            Files.copy(actual,backup,StandardCopyOption.REPLACE_EXISTING,StandardCopyOption.COPY_ATTRIBUTES);
+            try{Files.setPosixFilePermissions(backup,Files.getPosixFilePermissions(actual));}
             catch(UnsupportedOperationException ignored){}
-            try{Files.setPosixFilePermissions(temp,Files.getPosixFilePermissions(path));}
+            try{Files.setPosixFilePermissions(temp,Files.getPosixFilePermissions(actual));}
             catch(UnsupportedOperationException ignored){}
-            try{Files.move(temp,path,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
-            catch(AtomicMoveNotSupportedException e){Files.move(temp,path,StandardCopyOption.REPLACE_EXISTING);}
+            try{Files.move(temp,actual,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);}
+            catch(AtomicMoveNotSupportedException e){Files.move(temp,actual,StandardCopyOption.REPLACE_EXISTING);}
             return "Saved "+changes.length()+" setting(s). Restart the server to apply them; existing galaxies are preserved.";
         }finally{Files.deleteIfExists(temp);}
     }

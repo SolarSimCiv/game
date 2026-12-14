@@ -162,7 +162,8 @@ public final class ServerPanelAgent implements Runnable {
         boolean running = game != null && game.isRunning();
         JSONObject result = new JSONObject()
                 .put("running",running)
-                .put("name",running ? game.galaxyName() : SolarSimServer.opts.name)
+                .put("name",SolarSimServer.opts.name)
+                .put("galaxyName",running ? game.galaxyName() : "")
                 .put("players",running ? game.players() : 0)
                 .put("max",SolarSimServer.opts.maxPlayers)
                 .put("gameMode",SolarSimServer.opts.gameMode)
@@ -205,6 +206,9 @@ public final class ServerPanelAgent implements Runnable {
                             if ("settings-update".equals(verb)) {
                                 JSONObject updates = new JSONObject(next.getString("payload_json"));
                                 output = ServerSettingsEditor.apply(SolarSimServer.configFile,updates);
+                                if (updates.has("server.name")) {
+                                    SolarSimServer.opts.name = updates.getString("server.name");
+                                }
                                 net.notaglitch.SolarSim.SolarSimLog.log("Config","INFO",
                                         "Server panel saved "+updates.length()+" setting(s); restart required");
                             } else {
