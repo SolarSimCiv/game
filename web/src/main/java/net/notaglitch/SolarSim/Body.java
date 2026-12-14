@@ -10,8 +10,13 @@ final class Body {
     private static final double[] SC_LOGM = {2.7d, 3.15d, 3.5d, 3.75d, 4.0d, 4.3d, 4.5d, 4.7d};
     private static final int[] SC_RGB = {0xB04A3C, 0xFF5A3A, 0xFF7840, 0xFFA04A, 0xFFCC6A, 0xFFF0C8, 0xF2F4FF, 0x9CBCFF};
     double m, r, k=0.5d;
-    boolean moon, debris, star;
-    int ptype;
+    long seed;
+    Materials.Comp comp;
+    Object lore;
+    boolean moon, debris, star, blackHole, magnetar, hybrid, rings;
+    int ptype, stype, impactor;
+    String typeName(){return star ? (blackHole ? "Black hole" : "Star") :
+        (ptype==P_TERRAN ? "Terran" : ptype==P_BIO ? "Living world" : "Planet");}
     Body(String name,double x,double y,double vx,double vy,double mass,int color,boolean isStar){
         this.m=mass;this.star=isStar;updateRadius();
     }
@@ -90,5 +95,9 @@ final class Body {
             case P_BIO /* 10 */:
                 return hsv((fNextFloat * 80.0f) + 95.0f, (fNextFloat2 * 0.2f) + 0.6f, (fNextFloat3 * 0.2f) + 0.55f);
         }
+    }
+
+    public static long worldSeed(long sysSeed, String name) {
+        return (sysSeed * 0x9E3779B97F4A7C15L) ^ ((long) name.hashCode() * 0xBF58476D1CE4E5B9L);
     }
 }

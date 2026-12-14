@@ -10,9 +10,13 @@ java {
 tasks.register('copyOriginalGalaxy', Copy) {
     from('../app/src/main/java/net/notaglitch/SolarSim') {
         include 'Galaxy.java', 'Notables.java', 'Magnetars.java'
+        include 'Civ.java', 'Materials.java', 'Logistics.java', 'Supply.java', 'Rivals.java'
+        include 'War.java', 'Diplomacy.java', 'RivalSupply.java', 'Pirates.java'
+        include 'Strand.java', 'Sites.java', 'Chokes.java', 'Wilds.java', 'Doctrine.java'
+        include 'Arms.java', 'Drive.java', 'Hull.java', 'Weapon.java', 'Lore.java'
     }
     into "$buildDir/generated/original/java/net/notaglitch/SolarSim"
-    filter { line -> line.replaceAll('Random', 'JavaRandom').replace('import java.util.JavaRandom;', 'import net.notaglitch.SolarSim.JavaRandom;') }
+    filter { line -> line.replaceAll('Random', 'JavaRandom').replace('java.util.JavaRandom', 'net.notaglitch.SolarSim.JavaRandom') }
 }
 sourceSets.main.java.srcDir("$buildDir/generated/original/java")
 tasks.named('compileJava') { dependsOn tasks.named('copyOriginalGalaxy') }

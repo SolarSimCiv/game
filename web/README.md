@@ -1,66 +1,73 @@
-# SolarSim Civ Web — experimental Java browser port
+# SolarSim Civ Web — experimental Java browser gameplay port
 
 This is an **experimental, non-release** workstream on the `web` branch. It
-compiles the **existing SolarSim Java galaxy generator** with TeaVM to a
-browser-runnable JS bundle. The native Android/Windows/VR clients and the
-released 0.8.8c3 files are not modified.
+builds the **original SolarSim Civ Java simulation** with TeaVM and connects
+a subset of its gameplay actions to the matching website `web` branch.
+Released Windows/Android/VR builds are unaffected.
 
-## Present implementation
+## Working now
 
-- Original `Galaxy.java`, `Notables.java` and `Magnetars.java` are copied
-  during Gradle build, rather than recreating them in JS.
-- The original `Body`, `SimView` and `Hazard` world-generation helper
-  methods are extracted by `scripts/make-shims.py` into slim Java shims.
-  UI/gameplay classes cannot be compiled directly for browsers.
-- `JavaRandom` overrides TeaVM's bounded `nextInt(bound)` mapping with
-  the JVM's mapping; otherwise seeded game worlds immediately diverge.
-- `WebMain` produces a generated system+hyperlane JSON snapshot and
-  calls a browser callback.
-- The website's matching `web` branch renders that snapshot on Canvas at
-  `/play` and provides NAG-only single-slot **configuration** storage.
-- All five original galaxy shapes are selectable, with the native default
-  330-star generator request. Additional special/hazard sites may be generated.
+- The original game `Galaxy.java`, `Notables.java`, `Magnetars.java`,
+  and its model-level `Hazard.java` logic run in browser JavaScript.
+- The shared game model compiles directly from source: `Civ.java`,
+  `Materials.java`, `Logistics.java`, `Supply.java`, `Rivals.java`,
+  `RivalSupply.java`, `War.java`, `Diplomacy.java`, `Pirates.java`,
+  `Strand.java`, `Sites.java`, `Chokes.java`, `Wilds.java`, `Doctrine.java`,
+  `Arms.java`, `Drive.java`, `Hull.java`, `Weapon.java` and `Lore.java`.
+- Native `CivView.ensureHome` / sister-world setup is extracted as pure Java
+  (`WebHome`) so starting a civilization follows the game's home generation.
+- `WebCivGame` creates a native Civ, advances the `Civ.tick` economy, applies
+  native technology/research prerequisites, homeworld farm upgrades and
+  resource-market buys/sells. It displays colony population, income and
+  resources, research, goals and news.
+- Native `Civ.save()` and `Civ.load()` are exposed. The matching website
+  branch persists the actual `civ23` text to **one server-enforced NAG account
+  world**, not to localStorage. Guests never save.
+- All five original galaxy shapes are selectable, with 330 base stars.
+- The website also has an origin-checked WebSocket-to-SSCIVR1 byte tunnel.
+  It is transport groundwork only; browser multiplayer is **not playable**.
 
-## Build and smoke test
+### Build / verification
 
-Requires JDK 21+, Python 3, Node.js 22+ and internet access for Gradle
-dependencies. From the repository root:
+Requires JDK 21+, Python 3 and Node.js 22+.
 
 ```powershell
 python web/scripts/make-shims.py
 .\gradlew.bat -p web generateJavaScript --no-daemon
+java -cp web/build/classes/java/main net.notaglitch.SolarSim.WebCivSmoke
 node web/scripts/test-generated.js
-node web/scripts/random-compare.js
 ```
 
-On Linux replace `.\gradlew.bat` with `./gradlew`.
+On Linux use `bash ./gradlew -p web ...` instead of the Windows wrapper.
 
-The bundle is written to
-`web/build/generated/teavm/js/solarsim-galaxy.js`.
-Copy this and its map to `SolarSimCiv-website/js/` on the matching website
-`web` branch (not the live website). Do not add `web/build/` to Git.
+The two tests exercise actual `Civ.found`, `Civ.tick`, research-capable
+model code, upgrades, trading, native save/load and TeaVM JavaScript execution.
+The TeaVM bundle and source map are in
+`web/build/generated/teavm/js/`, copied to the matching website `web`
+branch's `js` directory. Do not add `web/build/` to Git.
 
-## Important unfinished functionality
+### Important limitations
 
-**This is a galaxy-map preview, not full game compatibility.**
-No interactive Civ game simulation, no native game-state serializer, and
-the website now has an experimental, origin-checked WebSocket-to-native
-relay byte tunnel; however no playable browser network adapter exists yet.
-The map currently shows *read-only* public multiplayer rooms.
+**This is not full SolarSim Civ yet.** The large Android `CivView.java` and
+`SimView.java` interaction and orbital-physics layers are not ported to
+browser APIs. In particular, players cannot yet pilot spacecraft, launch
+stations, settle other worlds through the native flight/drop process,
+manage fleets or rival encounters through complete UI workflows, or
+host/join native multiplayer games from the browser.
 
-**Deterministic parity is incomplete.** The same seed on the JVM and
-TeaVM now agrees on the initial star names and seeds after the
-`JavaRandom` fix, but later hazards, classifications and hyperlanes
-diverge. For seed 123456789 / spiral / 330: the JVM generator reports
-341 systems and 240 hyperlanes; the current TeaVM output reports 341
-systems and 191 hyperlanes. This discrepancy must be resolved **before**
-the browser edition is considered world/save compatible with native
-clients. `scripts/compare-snapshots.py` shows the mismatch.
+The browser executes the real shared Civ core but does not yet connect
+every native Civ gameplay subsystem to the frame/AI tick and input loop.
+Its economy uses `Civ.deposits` type defaults where full live world
+compositions are unavailable.
 
-The website one-world restriction is currently **NAG-authenticated
-generation metadata only** (name, seed, shape, star count). It is **not
-yet a persistent playable saved galaxy**. Guests cannot save. Full
-progression must eventually be serialized from the common game core
-and stored under the same server-enforced NAG-only world slot.
+**World-generation parity is still incomplete.** In the reproducible
+seed-123456789 / spiral / 330-star test the desktop JVM produces 341
+systems and 240 hyperlanes, while TeaVM currently produces 341 systems
+and 191 hyperlanes. The browser's `JavaRandom` fixes bounded random
+generation, but hazards, classifications and later world data still
+diverge. This must be resolved before claiming cross-platform save
+or multiplayer compatibility. `scripts/compare-snapshots.py`
+documents the mismatch.
 
-Nothing in this branch should be deployed as the full released game.
+Do not deploy this as the full game or claim compatibility with 0.8.8c3
+multiplayer yet.

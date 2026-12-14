@@ -45,7 +45,8 @@ body_methods=[
     extract(body,"typeK","int ptype"),
     extract(body,"starColor","double d"),
     extract(body,"hsv","float f"),
-    extract(body,"planetColor","int i")
+    extract(body,"planetColor","int i"),
+    extract(body,"worldSeed","long sysSeed")
 ]
 # Keep this shim purely deterministic and independent of Android UI.
 BODY='''package net.notaglitch.SolarSim;
@@ -60,8 +61,13 @@ final class Body {
     private static final double[] SC_LOGM = {2.7d, 3.15d, 3.5d, 3.75d, 4.0d, 4.3d, 4.5d, 4.7d};
     private static final int[] SC_RGB = {0xB04A3C, 0xFF5A3A, 0xFF7840, 0xFFA04A, 0xFFCC6A, 0xFFF0C8, 0xF2F4FF, 0x9CBCFF};
     double m, r, k=0.5d;
-    boolean moon, debris, star;
-    int ptype;
+    long seed;
+    Materials.Comp comp;
+    Object lore;
+    boolean moon, debris, star, blackHole, magnetar, hybrid, rings;
+    int ptype, stype, impactor;
+    String typeName(){return star ? (blackHole ? "Black hole" : "Star") :
+        (ptype==P_TERRAN ? "Terran" : ptype==P_BIO ? "Living world" : "Planet");}
     Body(String name,double x,double y,double vx,double vy,double mass,int color,boolean isStar){
         this.m=mass;this.star=isStar;updateRadius();
     }
@@ -116,15 +122,15 @@ public final class Color {
 ''',encoding="utf-8",newline="\n")
 # Use the game's exact hazard definitions and its generator, not a recreation.
 hazard_start=hazard.index('final class Hazard {')+len('final class Hazard {')
-hazard_end=hazard.index('/** what one mining rig brings',hazard_start)
+hazard_end=hazard.index('    static void drawMap(',hazard_start)
 hazard_body='\n'.join(line.rstrip() for line in hazard[hazard_start:hazard_end].splitlines())+'\n'
-suffix=__import__('re').search(r'static final String\[\] SUFFIX = \{[^;]+;',hazard).group(0)
 hz='''package net.notaglitch.SolarSim;
+import java.util.ArrayList;
 import java.util.Random;
-// Original game hazard generation definitions and method.
+// Original hazard generation and Civ gameplay; only Android drawing is excluded.
 final class Hazard {
-'''+hazard_body+'\n'+suffix+'\n'+extract(hazard,'make','Galaxy.StarSys st')+'\n}\n'
-(OUT/'Hazard.java').write_text(re.sub(r'\bRandom\b', 'JavaRandom', hz).replace('import java.util.JavaRandom;', 'import net.notaglitch.SolarSim.JavaRandom;'),encoding='utf-8',newline='\n')
+'''+hazard_body+'\n}\n'
+(OUT/'Hazard.java').write_text(re.sub(r'\bRandom\b', 'JavaRandom', hz).replace('import java.util.JavaRandom;', 'import net.notaglitch.SolarSim.JavaRandom;').replace('Sfx.play(Sfx.LAUNCH);', '// Browser sound is handled by browser UI.'),encoding='utf-8',newline='\n')
 (OUT/'Body.java').write_text(re.sub(r'\bRandom\b', 'JavaRandom', (OUT/'Body.java').read_text(encoding='utf-8')).replace('import java.util.JavaRandom;', 'import net.notaglitch.SolarSim.JavaRandom;'),encoding='utf-8',newline='\n')
 # TeaVM 0.17's RandomGenerator.nextInt(bound) uses a different mapping
 # from java.util.Random.nextInt(bound) even though both are uniform. The
@@ -133,4 +139,26 @@ final class Hazard {
 # in the temporary compiled copies to the equivalent JVM-compatible subclass.
 generated=ROOT/"web/build/generated/original/java/net/notaglitch/SolarSim"
 # The Gradle copy task runs after this script; transform via a separate task.
-print("Extracted real world-generation helpers:",OUT)
+civview=(SOURCE/"CivView.java").read_text(encoding="utf-8")
+home_methods=[
+  extract(civview,"ensureHome","Galaxy.StarSys s"),
+  extract(civview,"sisterOf","Galaxy.StarSys s"),
+  extract(civview,"ensureSister","Galaxy.StarSys s"),
+  extract(civview,"moonBand","double[] mm")
+]
+home='''package net.notaglitch.SolarSim;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Random;
+
+// Original Android CivView's purely model-level home-system creation,
+// extracted unchanged into an Android-independent browser class.
+final class WebHome {
+    static final double HOME_GAP=1.5, MOON_SPACING=6.0;
+    static boolean sistersOn=true;
+'''+ "\n\n".join(home_methods)+"\n}\n"
+(OUT/'WebHome.java').write_text(
+  re.sub(r'\bRandom\b','JavaRandom',home).replace('import java.util.JavaRandom;','import net.notaglitch.SolarSim.JavaRandom;'),
+  encoding='utf-8',newline='\n')
+print("Extracted real world-generation and home-system helpers:",OUT)

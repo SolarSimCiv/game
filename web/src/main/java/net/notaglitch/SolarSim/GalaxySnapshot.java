@@ -16,12 +16,16 @@ public final class GalaxySnapshot {
         if (name == null || name.length() == 0 || name.length() > 60)
             throw new IllegalArgumentException("Invalid galaxy name");
         Galaxy galaxy = new Galaxy(name, seed, shape, stars, 50, Galaxy.lanesArg(1, 30));
+        return snapshot(galaxy);
+    }
+
+    public static String snapshot(Galaxy galaxy) {
         StringBuilder out = new StringBuilder(64000);
         out.append("{\"name\":");
         string(out, galaxy.name);
-        out.append(",\"seed\":"); string(out, Long.toString(seed));
-        out.append(",\"shape\":"); string(out, Galaxy.TYPE_NAMES[shape]);
-        out.append(",\"shapeId\":").append(shape);
+        out.append(",\"seed\":"); string(out, Long.toString(galaxy.seed));
+        out.append(",\"shape\":"); string(out, Galaxy.TYPE_NAMES[galaxy.type]);
+        out.append(",\"shapeId\":").append(galaxy.type);
         out.append(",\"stars\":[");
         for (int i=0;i<galaxy.systems.size();i++) {
             Galaxy.StarSys s = galaxy.systems.get(i);

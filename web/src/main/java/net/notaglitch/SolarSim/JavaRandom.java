@@ -8,6 +8,7 @@ import java.util.Random;
  * All OTHER Random methods are inherited verbatim.
  */
 public final class JavaRandom extends Random {
+    public JavaRandom() { super(); }
     public JavaRandom(long seed) { super(seed); }
     @Override public int nextInt(int bound) {
         if (bound <= 0) throw new IllegalArgumentException("bound must be positive");
