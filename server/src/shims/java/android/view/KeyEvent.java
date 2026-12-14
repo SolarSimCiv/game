@@ -17,6 +17,7 @@ public class KeyEvent {
     public static final int KEYCODE_L = 40;
     public static final int KEYCODE_M = 41;
     public static final int KEYCODE_O = 43;
+    public static final int KEYCODE_P = 44;
     public static final int KEYCODE_R = 46;
     public static final int KEYCODE_S = 47;
     public static final int KEYCODE_T = 48;

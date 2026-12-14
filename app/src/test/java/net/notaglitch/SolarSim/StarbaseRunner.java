@@ -40,10 +40,10 @@ public class StarbaseRunner {
     for (Galaxy.StarSys s: g.systems) { if (s.merged) continue; int[] rt=g.route(nb.index, s.index); if (rt!=null && rt.length-1==2 && d[s.index]>=2) { far=s; break; } }
     v.openGalaxy(); v.gSel=far; v.gzoom=2; v.gcx=v.rX(far.x,far.y); v.gcy=v.rY(far.x,far.y); p.frames(3);
     p.log("SAT target "+far.name+" src="+c.satSource(far)+" days="+c.satDays(far)+" vs starship/jump="+civ.starshipDaysPerJump()+" charted="+v.charted(far));
-    p.tap(CivView.C_SAT_KIND); p.log("SAT kind now "+Civ.KIND_NAMES[c.satKind]);
-    while (c.satKind!=Civ.K_SURVEY) p.tap(CivView.C_SAT_KIND);
     p.shot("sb_galaxy_card");
-    p.tap(CivView.C_SAT_SEND);
+    p.tap(CivView.C_SAT_KIND); p.log("SAT picker open="+(c.picker.kind==Picker.SAT));
+    c.picker.choose(0, Civ.K_SURVEY); p.frames(1); p.shot("sb_sat_picker");
+    p.tap(Picker.C_OK); p.log("SAT kind now "+Civ.KIND_NAMES[c.satKind]);
     Civ.Starship sh=civ.transit.get(civ.transit.size()-1);
     p.log("SENT "+sh.name+" kind="+Civ.KIND_NAMES[sh.kind]+" eta="+Math.round(sh.eta));
     for (int i=0;i<30;i++){ civ.tick(1, dep); } p.frames(3); p.shot("sb_galaxy_transit");

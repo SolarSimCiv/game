@@ -56,7 +56,9 @@ public class TransferTest {
         c.aimDown=false;
         // rough aim: 5 degrees off the found solution, let the lock find it
         double rA=Math.atan2(by-1300,bx-540)+Math.toRadians(5), rL=Math.hypot(bx-540,by-1300)*0.95; bx=(float)(540+Math.cos(rA)*rL); by=(float)(1300+Math.sin(rA)*rL);
-        ev(0,540,1300); ev(2,(540+bx)/2,(1300+by)/2); ev(2,bx,by);
+        // a launch press lands on the world (on its middle the pad goes to its side, as the scan assumed)
+        float px=v.wx(site.x), py=v.wy(site.y);
+        ev(0,px,py); ev(2,px+(bx-540)/2,py+(by-1300)/2); ev(2,px+(bx-540),py+(by-1300));
         for (int f=0; f<80; f++) { v.paused=true; v.draw(new Canvas(b));  } v.paused=false;
         System.out.println("XFER lockIdx="+c.lockEvals+" searching="+c.lockSearching+" tgt="+(c.aimTarget==null?null:c.aimTarget.name)+" mode="+c.mode+" aimDown="+c.aimDown+" moved="+v.moved+" lockOn="+c.lockOn+" da="+Math.toDegrees(c.lockDA)+" dp="+c.lockDP);
         v.draw(new Canvas(b)); shot("20_transfer_aim");

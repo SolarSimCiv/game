@@ -42,6 +42,39 @@ final class RivalSupply {
         int ptype;
         boolean moon;
         double mass;
+        /** built from the same parts as yours: its hull and weapon (-1: from an old save, taken from the rival's age) */
+        int hull = Hull.IRON, weapon = Weapon.NONE;
+        /** the drive it flies on (-1: from an old save, taken from the rival's age) */
+        int drive = Drive.CHEM;
+    }
+
+    /** the drive a rival's ships fly on at its age: chemical, then nuclear thermal, fusion and antimatter */
+    static int driveFor(Civ.Rival r) {
+        return r.tech >= 4 ? Drive.AM : r.tech >= 3 ? Drive.FUSION : r.tech >= 2 ? Drive.NTR : Drive.CHEM;
+    }
+
+    static int driveOf(Civ.Rival r, Ship s) {
+        return s.drive >= 0 && s.drive < Drive.N ? s.drive : r == null ? Drive.CHEM : driveFor(r);
+    }
+
+    /** days a jump takes this ship: JUMP on a chemical drive, shorter on a better one, in the same proportion as yours */
+    static double hop(Civ.Rival r, Ship s) {
+        return JUMP * Drive.trip(driveOf(r, s), 1, 0) / Drive.trip(Drive.CHEM, 1, 0);
+    }
+
+    /** the parts a rival builds its ships with at its age: better hulls and guns as it advances, as yours do with research */
+    static int[] parts(Civ.Rival r) {
+        int hull = r.tech >= 4 ? Hull.RARE : r.tech >= 2 ? Hull.TITANIUM : Hull.IRON;
+        int weapon = r.tech >= 3 ? Weapon.RAIL : Weapon.PD;
+        return new int[]{hull, weapon};
+    }
+
+    static int hullOf(Civ.Rival r, Ship s) {
+        return s.hull >= 0 && s.hull < Hull.N ? s.hull : parts(r)[0];
+    }
+
+    static int weaponOf(Civ.Rival r, Ship s) {
+        return s.weapon >= 0 && s.weapon < Weapon.N ? s.weapon : parts(r)[1];
     }
 
     /** the system a rival is run from: its home while it still lives there, else its most populous world's */
@@ -89,11 +122,15 @@ final class RivalSupply {
         s.sys = from;
         s.to = to;
         s.body = body;
+        int[] pt = parts(r);
+        s.hull = pt[0];
+        s.weapon = pt[1];
+        s.drive = driveFor(r);
         if (from != to) {
             int nx = nextHop(g, toward(civ, g, r, to), from);
             if (nx < 0) return false;
             s.next = nx;
-            s.eta = JUMP;
+            s.eta = hop(r, s);
         }
         s.id = ++civ.rshipSeq;
         civ.rships.add(s);
@@ -190,7 +227,7 @@ final class RivalSupply {
         int nx = nextHop(g, toward(civ, g, r, s.to), s.sys);
         if (nx < 0) return true; // the way is shut: it turns back, and nothing arrives
         s.next = nx;
-        s.eta = JUMP;
+        s.eta = hop(r, s);
         return false;
     }
 
@@ -230,15 +267,15 @@ final class RivalSupply {
         }
     }
 
-    /** how hard a ship of theirs is to stop: a little escort, more as they advance */
-    static double guard(Civ.Rival r) {
-        return 0.5 + 0.25 * r.tech;
+    /** how hard a ship of theirs is to stop: its hull's toughness times its weapon's fight, as for your ships */
+    static double guard(Civ.Rival r, Ship s) {
+        return 0.5 * Hull.TOUGH[hullOf(r, s)] * Weapon.FIGHT[weaponOf(r, s)];
     }
 
     /** a ship coming into a system meets pirates lurking there, and in a war your platforms and fleet; true if lost */
     static boolean meet(Civ civ, Galaxy g, Civ.Rival r, Ship s, Random rnd) {
         int sys = s.sys;
-        double gd = guard(r);
+        double gd = guard(r, s);
         for (Pirates.Raider pr : Pirates.in(civ, sys)) {
             if (pr.state == Pirates.HOME) continue;
             double p = Pirates.RAIDER * 2 / (Pirates.RAIDER * 2 + gd) * 0.5;
@@ -279,7 +316,7 @@ final class RivalSupply {
         for (Ship s : civ.rships)
             sb.append("rship\t").append(s.id).append('\t').append(s.rival).append('\t').append(s.kind).append('\t').append(s.sys).append('\t').append(s.next)
                     .append('\t').append(s.eta).append('\t').append(s.to).append('\t').append(Civ.esc(s.body)).append('\t').append(s.ptype).append('\t').append(s.moon ? 1 : 0)
-                    .append('\t').append(s.mass).append('\n');
+                    .append('\t').append(s.mass).append('\t').append(s.hull).append('\t').append(s.weapon).append('\t').append(s.drive).append('\n');
         for (Civ.Rival r : civ.rivals)
             if (r.mega > 0 || r.megaDone) sb.append("rmega\t").append(r.id).append('\t').append(r.mega).append('\t').append(r.megaDone ? 1 : 0).append('\n');
     }
@@ -302,6 +339,11 @@ final class RivalSupply {
                 s.ptype = Integer.parseInt(f[9]);
                 s.moon = "1".equals(f[10]);
                 s.mass = Double.parseDouble(f[11]);
+                if (f.length > 13) {
+                    s.hull = Integer.parseInt(f[12]);
+                    s.weapon = Integer.parseInt(f[13]);
+                } else s.hull = s.weapon = -1; // an older save: from the rival's age
+                s.drive = f.length > 14 ? Integer.parseInt(f[14]) : -1;
                 c.rships.add(s);
                 return true;
             }

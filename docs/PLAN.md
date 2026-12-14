@@ -602,6 +602,40 @@ Not done yet: weapons and refits (the loadouts below), hulls for warships and st
 
 Not done yet: saved designs (the escort becomes a design), rivals building with the same parts, and weapons on warships and starships.
 
+**Saved designs done (rules, saves and co-op; the screen comes with the Phase U picker).** Design.java. A design is a name plus a kind (freighter, tanker, miner, escort), a hull, a weapon and a drive (Auto or a pinned one):
+- The defaults are the four kinds as they were built before, except the escort, which carries a railgun (an escort has no hold, so the gun costs it no cargo).
+- Add, rename, change and remove designs. Names are unique (case ignored), up to 24 characters; up to 16 designs; parts not yet researched can't be saved; the last design of a kind can't be removed.
+- A dockyard builds to a design (Logistics.buildDesign): the kind's cost plus the weapon's, and the hull's and weapon's materials. A design whose part was lost (research taken back) can't be built.
+- A docked ship refits to a design of its own kind (Logistics.refitDesign), priced as a D3 refit. A design that differs only in its drive just changes the ship's drive setting: no cost, no days out of service.
+- Design.of tells which design a ship matches, for the ledgers.
+- Saved as design lines, only once the list has been made (an untouched game keeps the defaults without writing them). Co-op keys each design by its name. SAVE_TAG civ24, PROTO 56. DesignTest.
+- The design screen replaced the old "New ships" hull and weapon buttons (see "Design screen done" below).
+
+**Rivals build with the same parts.** Each rival ship (supply run, settler, construction run) is launched with a hull and weapon for its rival's age: iron and point defence to start, titanium from age 2, a railgun from age 3, a rare-metal hull from age 4. How hard it is to stop is 0.5 × the hull's toughness × the weapon's fight, the same numbers as your ships (was 0.5 + 0.25 a tech level). Saved on the rship line; ships from older saves take their parts from the rival's age.
+
+**Design screen done (Picker DESIGN and BUILD sheets).** Fleet has one "Ship designs" button where the hull and weapon buttons were:
+- The sheet lists every design (kind, credits, parts; a warning if a part needs research) and a "+ New" tile for each kind, then the hull, weapon and drive rows side by side with their numbers (a drive shows its days and fuel a jump for this design's mass). Unresearched parts are greyed with the reason.
+- Before → after against the saved design: cargo, toughness, raids on its group, mass, drive and what it builds for.
+- Buttons: Save changes and Save as new for a changed design; Remove for an unchanged one (not the last of its kind); Save design for a new one. New designs are named from their parts ("Titanium railgun freighter", "Freighter 2"); renaming by hand needs a text box and comes later.
+- A dockyard's build button builds straight away when its kind has one design, and opens the build sheet when it has more: each design with its parts, cargo or raids, credits and materials, then credits and ship count before → after.
+- Refit opens on the first design of the ship's kind with other parts, with a Design row above hull and weapon (Custom for other parts). A design that only changes the drive says so and costs nothing.
+- Supply loads take the roomiest researched hull among your freighter designs.
+- PhaseUTest covers it (u_picker_design, u_picker_build). Steps 1 and 4 of the test now pause the game clock: they set up docked ships and alerts and check them, and a game day passing in between would send the ships off. Its made-up rival also gets a world, so the rivals update doesn't remove it.
+
+Not done yet: renaming designs by hand, and weapons on warships and starships.
+
+**Tech folds and supply loads by hull done.** The existing upgrades now act on the Phase D drives (Drive.chemThrust, ionEff, fuelMul); there is no new tech list, and each research card says what it adds:
+- Turbopumps I–III and Engine Clusters I–III: +5% chemical thrust a rank (the kick stage's climb too), up to +30%: shorter wells.
+- Ion Grids I–III (+10% a rank) and Plasma Thrusters (+10%): ion efficiency (ion and kick + ion), up to +40%: a shorter cruise.
+- Cryogenic Tanks I–III and Propellant Depots I–III: 4% less fuel a trip a rank, to 76% at most.
+- Ships' runs, supply loads, Auto's choice of drive and the drive line in the ship panel all use them. Drive.trip without a civ is the plain number (tests and the pre-drive leg estimate).
+- A supply load carries 40 in an iron frame, and the hull chosen for new ships scales it (titanium 56, composite 64, rare-metal 52); a full load's weight is scaled by that hull's mass, so a better hull also burns less fuel per unit.
+- Not saved (all derived), so no format change. DriveTest.
+
+**Rivals choose drives.** Each rival ship flies on the drive for its rival's age: chemical (8 days a jump, as before), nuclear thermal from age 2 (5.6), fusion from age 3 (3.0), antimatter from age 4 (1.8). That's the same ratio as your own trips on those drives. Rivals don't burn fuel for it (their economy is abstract). Saved on the rship line; ships from older saves take theirs from the rival's age. The galaxy map moves them at their own speed. DesignTest.
+
+Not done yet in Phase D: per-design drives for launchers, starships and warships; hulls and weapons for warships and starships.
+
 **Ship loadouts (planned, not built).** Each Logistics ship is built from three slots instead of a fixed kind:
 
 | Slot | Choices (unlocked by research) | What it sets |
@@ -629,6 +663,20 @@ The panels grew one phase at a time and nobody went back to reorganize them: fre
 5. **Tap and hold for details** instead of the long grey footers: rules, formulas and requirements go in a popup.
 6. **Before and after:** wherever there's a choice, show what changes (trip time, risk, fuel, earnings) before you commit.
 - Tests: screenshot tests for each new tab and the picker; every action reachable from its ledger row; each alert jumps to the right place; old saves open on the new tabs.
+
+**Phase U step 1 done: the picker sheet (Picker.java).** One pop-up over any panel: options side by side with their numbers, greyed ones say why (tapping one says it again), a NOW tag on the current choice, a before → after table (green better, red worse), the total, the block reason in amber, and one button that commits; nothing changes before it. Back closes it first. Used for new ships' hull and weapon, a ship's drive and route (trip, fuel, chance it comes back, credits a run) and refits (hull and weapon rows, the refit cost from Logistics.refitCost, applied with Logistics.refit). A sheet is a list of groups, so saved designs come in as one more group whose options set the others. Fixed on the way: the ship buttons' ids (route, scrap, hold, drive, build) overlapped the Galaxy Hub's and the hub swallowed the first ships' route and scrap taps; they moved to 40000+. No save or protocol change. Test: PhaseUTest (shots u_picker_*).
+
+**Phase U step 2 done: tabs by what you're doing.** The bottom bar is Launch, Empire, Fleet, Supply, Research, Diplomacy, and every tab panel has a strip across the top to move between tabs without closing. Empire: worlds, totals a day, upkeep. Fleet: dockyards, parts for new ships, ships, spacecraft, starships in transit. Supply: the market (at the top, where the famine lesson points), each system's stockpile (a row opens its page), all orders, construction sites, lines. The materials and system supply pages sit under Supply. The old ids still work (C_ECON opens Empire, C_COLONIES Fleet, C_MARKET Supply), so saves, tests and keys are unchanged; keys E C T R P O. Hints that named the Market or Colonies tab now name Supply and Fleet.
+
+**Phase U step 3 done: ledgers (Ledgers.java).** Sortable tables of worlds (Empire), ships and craft (Fleet) and lines (Supply): column headers sort, a second tap flips; status is a coloured mark and problems sort first. Row actions: worlds Go, Supply, Drop (from your station over it); ships Route, Drive, Refit (the pickers), Hold, Scrap; craft Go, Drop; lines Open (the far end's page) and Reroute (the route picker for a freighter on it). Lines combine freight lines, freighter runs (stalled ones shown red) and star-base links.
+
+**Phase U step 4 done: the alerts tray (Alerts.java).** Worked out each frame, never saved: empty treasury, famine, wars, stranded worlds (Strand), ships that can't leave (Vessel.wait), orders no line or fuel can fill (Supply.Req.status), stalled sites, proposals waiting. A chip under the resource strip shows the worst and the count; it opens the tray, crises first, and each alert jumps to where it's fixed (the system's supply page, the ship's row in Fleet, the rival in Diplomacy, Supply's market).
+
+**Phase U step 5 done: tap and hold for details.** Holding a button (450 ms) opens a popup with its rules and numbers; the lift doesn't also tap. The long grey paragraphs became one-line info rows (tap or hold): how the market, supply and materials work, food and upkeep, parts and refits, ship costs and convoys, this game's runs. Back or any tap closes the popup.
+
+**Phase U step 6 done: before and after.** Every picker has a before → after table (cargo, toughness, fuel a run, trip, chance it comes back, earnings). The stock-level cycle button is now a picker (what it orders now, what it holds back). Holding a trade, a ship build or Open line shows credits and stock before → after; a trade's toast says what changed.
+
+**After Phase U: satellites and launch pads.** The galaxy map's satellite kind button opens the picker: every satellite kind with what it studies and its cost, greyed with the research it needs, the star base it leaves from and the days to arrive, and Send. A launch can start from a press anywhere; pressing on the world picks the side it leaves from. A tap or a short brush (under 12% of a full pull) launches nothing, and each launch ends launch mode, so stray touches can't send more. No aim is bent or refused: the craft leaves exactly as aimed, from the pad on the world's side where that direction runs along the surface. The side is set by where you press (or the first drag) and the pad slides round the world as the drag turns. Near the world, the path is drawn as the world sees it, so a path that leaves it isn't drawn across it.
 
 ### Phase E: the MMO
 - Protect offline players: sieges on construction sites and colonies take time, and defences hold for a set period.

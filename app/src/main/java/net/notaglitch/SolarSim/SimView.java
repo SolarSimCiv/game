@@ -8012,6 +8012,7 @@ public class SimView extends View {
         while (true) {
             int i12 = i11;
             if (i12 >= this.uiN) {
+                if (this.civ != null && civView.picker.open()) civView.picker.draw(canvas, getWidth(), getHeight()); // the satellite picker
                 drawToasts(canvas);
                 return;
             } else {
@@ -9081,7 +9082,7 @@ public class SimView extends View {
 
     /** a civilization save written by this version of the game */
     static boolean oldSaveOk(String civText) {
-        return civText != null && civText.startsWith(Civ.SAVE_TAG + "\n");
+        return Civ.isCurrent(civText); // civ23 opens as it is (Civ.DIRECT_TAGS)
     }
 
     void confirmUpgrade() {
@@ -9248,6 +9249,10 @@ public class SimView extends View {
             }
             if (this.menuOpen) {
                 this.menuOpen = false;
+                return true;
+            }
+            if (this.galaxyOpen && civActive() && civView.picker.open()) {
+                civView.picker.close();
                 return true;
             }
             if (this.galaxyOpen) {

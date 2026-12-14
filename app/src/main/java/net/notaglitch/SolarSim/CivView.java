@@ -31,6 +31,38 @@ final class CivView {
             C_DROPT = 20000, C_COOP = 2150, C_SEND = 2600, C_CONTINUE = 2610, C_SCRAP_YES = 2611, C_FREIGHT = 3000;
     static final int M_NONE = 0, M_LAUNCH = 1, M_BURN = 2;
     static final int O_NONE = 0, O_RESEARCH = 1, O_ECON = 2, O_COLONIES = 3, O_MARKET = 4, O_GOALS = 5, O_DROP = 6, O_VICTORY = 7;
+    /** Phase U: tabs by what you're doing. The old panels' ids open them: Economy is Empire, Colonies is Fleet,
+     *  Market is Supply */
+    static final int O_EMPIRE = O_ECON, O_FLEET = O_COLONIES, O_SUPPLYTAB = O_MARKET;
+    static final int C_EMPIRE = C_ECON, C_FLEET = C_COLONIES, C_SUPPLYTAB = C_MARKET, C_DIPLOMACY = 2009, C_UTAB = 30300, C_USYS = 30310, C_UREQ = 30420, C_USITE = 30530;
+    static final String[] TAB_NAME = {"Empire", "Fleet", "Supply", "Research", "Diplomacy"};
+    static final int[] TAB_ICON = {Icons.DOME, Icons.STATION, Icons.PORT, Icons.FLASK, Icons.FLAG};
+    static final int[] TAB_O = {O_EMPIRE, O_FLEET, O_SUPPLYTAB, O_RESEARCH, CivView.O_DIPLO};
+    static final int[] TAB_C = {C_EMPIRE, C_FLEET, C_SUPPLYTAB, C_RESEARCH, C_DIPLOMACY};
+    static final String[] TAB_HELP = {
+            "Your worlds and what each makes and uses, the empire's totals a day, and what everything costs to keep up.",
+            "Dockyards and the ships they build: parts for new ships, each ship's route, drive and refit, and your spacecraft.",
+            "The market, each system's stockpile, the orders your builds and stock levels make, construction sites and the lines that carry it all.",
+            "Technologies by branch, the age advances and your doctrines.",
+            "The civilizations you've met: talks, agreements, reputation and the war room."};
+
+    /** the tab a panel belongs to (its strip shows across the top), or -1 */
+    static int tabOf(int o) {
+        if (o == CivView.O_MATS || o == CivView.O_SUPPLY) return 2;
+        for (int i = 0; i < TAB_O.length; i++) if (TAB_O[i] == o) return i;
+        return -1;
+    }
+
+    /** a button that opens this panel: the bottom bar's or the tab strip's */
+    static boolean tabBtn(int id, int o) {
+        int t = tabOf(o);
+        return t >= 0 && (id == TAB_C[t] || id == C_UTAB + t);
+    }
+
+    void openTab(int t) {
+        if (TAB_O[t] == CivView.O_DIPLO) openDiplomacy(-1);
+        else openOverlay(TAB_O[t]);
+    }
 
     static final int GREEN = 0xFF5BE37D, AMBER = 0xFFFFC857, RED = 0xFFFF5A5A, CYAN = 0xFF66C8FF, ACCENT = 0xFF5B4BFF;
     static final int[] KIND_COLOR = {0, 0xFFE8EEF8, 0xFF9AD8FF, 0xFFB79CFF, 0xFF7CF0D0, 0xFFFFB066, 0xFFFFF08A,
@@ -178,6 +210,9 @@ final class CivView {
     CivView(SimView v) {
         this.v = v;
         this.hub = new Hub(this);
+        this.picker = new Picker(this);
+        this.ledgers = new Ledgers(this);
+        this.alerts = new Alerts(this);
     }
 
     boolean aiming() {
@@ -1711,6 +1746,103 @@ final class CivView {
     }
 
     final Hub hub;
+    /** Phase U: the shared picker sheet */
+    final Picker picker;
+    /** Phase U: the sortable tables of worlds, ships, craft and lines */
+    final Ledgers ledgers;
+    /** Phase U: the alerts tray */
+    final Alerts alerts;
+    static final int O_ALERTS = 13;
+
+    // ---- Phase U: tap and hold for details ----
+    static final int C_INFO = 32800, C_DETAIL = 32799;
+    static final long HOLD_MS = 450;
+    /** what holding a button shows, {title, text}, filled as the frame is drawn */
+    final java.util.HashMap<Integer, String[]> holdInfo = new java.util.HashMap<>();
+    /** the info rows as last drawn (C_INFO + index) */
+    final ArrayList<String[]> infoRows = new ArrayList<>();
+    /** the details popup on screen, or null */
+    String[] detail;
+    long downAt;
+    /** a hold opened the popup: the finger's lift does nothing else */
+    boolean heldDetail;
+
+    void hold(int id, String title, String text) {
+        holdInfo.put(id, new String[]{title, text});
+    }
+
+    /** a compact row in place of a long paragraph: tap it, or hold it, for the whole text */
+    void infoRow(String title, String text) {
+        float dp = v.dp;
+        int i = infoRows.size();
+        if (i >= 100) return;
+        infoRows.add(new String[]{title, text});
+        RectF r = rowCard(30 * dp, 0x10FFFFFF);
+        rowBtn(C_INFO + i, r);
+        hold(C_INFO + i, title, text);
+        if (r.bottom < content.top || r.top > content.bottom) return;
+        v.paint.setStyle(Paint.Style.STROKE);
+        v.paint.setStrokeWidth(1.2f * dp);
+        v.paint.setColor(0xAA9DB4FF);
+        oc.drawCircle(r.left + 16 * dp, r.centerY(), 7 * dp, v.paint);
+        v.paint.setStyle(Paint.Style.FILL);
+        v.text.setTextAlign(Paint.Align.CENTER);
+        v.text.setFakeBoldText(true);
+        v.text.setTextSize(10 * dp);
+        v.text.setColor(0xFF9DB4FF);
+        oc.drawText("i", r.left + 16 * dp, r.centerY() + 3.5f * dp, v.text);
+        v.text.setFakeBoldText(false);
+        rowText(r, title, 30 * dp, r.height() / 2 + 4 * dp, 11, 0xCC9DB4FF, false, r.width() - 50 * dp);
+        rowText(r, "›", r.width() - 18 * dp, r.height() / 2 + 5 * dp, 14, 0x669DB4FF, true, 12 * dp);
+    }
+
+    /** a held button that has details opens them; called each frame before the buttons are rebuilt */
+    void checkHold() {
+        if (detail != null || heldDetail || v.activeButton <= 0 || v.moved || downAt <= 0) return;
+        if (android.os.SystemClock.uptimeMillis() - downAt < HOLD_MS) return;
+        String[] d = holdInfo.get(v.activeButton);
+        if (d == null) return;
+        detail = d;
+        heldDetail = true;
+        v.activeButton = -1;
+    }
+
+    /** the details popup: a title and the whole text; any tap closes it */
+    void drawDetail(Canvas c, float w, float h) {
+        float dp = v.dp;
+        Paint p = v.paint;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0x88000000);
+        c.drawRect(0, 0, w, h, p);
+        v.btn(C_DETAIL, 4, 0, null, false, 0, 0, w, h);
+        float cw = Math.min(w - 32 * dp, 520 * dp);
+        v.text.setFakeBoldText(false);
+        v.text.setTextSize(12.5f * dp);
+        ArrayList<String> ls = v.wrap(detail[1], cw - 36 * dp);
+        float lh = 12.5f * dp * 1.4f;
+        float ch = Math.min(h - 80 * dp, 64 * dp + ls.size() * lh + 20 * dp);
+        tmp.set((w - cw) / 2, (h - ch) / 2, (w + cw) / 2, (h + ch) / 2);
+        v.panel(c, tmp, 16 * dp, 0xF7121C36);
+        v.text.setTextAlign(Paint.Align.LEFT);
+        v.text.setFakeBoldText(true);
+        v.fitText(detail[0], cw - 36 * dp, 15 * dp);
+        v.text.setColor(0xFFFFFFFF);
+        c.drawText(detail[0], tmp.left + 18 * dp, tmp.top + 30 * dp, v.text);
+        v.text.setFakeBoldText(false);
+        v.text.setTextSize(12.5f * dp);
+        v.text.setColor(0xDDFFFFFF);
+        float y = tmp.top + 56 * dp;
+        for (String l : ls) {
+            if (y > tmp.bottom - 24 * dp) break;
+            c.drawText(l, tmp.left + 18 * dp, y, v.text);
+            y += lh;
+        }
+        v.text.setTextSize(9.5f * dp);
+        v.text.setTextAlign(Paint.Align.RIGHT);
+        v.text.setColor(0x669DB4FF);
+        c.drawText("tap anywhere to close", tmp.right - 14 * dp, tmp.bottom - 9 * dp, v.text);
+        v.text.setTextAlign(Paint.Align.LEFT);
+    }
     /** the star of the last galaxy-map flash, so news told in the same moment can point at it */
     int lastGlowSys = -1;
     long lastGlowAt;
@@ -5748,7 +5880,7 @@ final class CivView {
         return freeAim;
     }
     static final int C_FREE = 2037, C_MINIMAP = 2038;
-    static final int C_DOCK = 2982, C_DOCK_ORBIT = 2983, C_VBUILD = 5000, C_VROUTE = 5400, C_VSCRAP = 5800, C_VHOLD = 6200, C_VDRIVE = 6600, C_VHULL = 2984, C_VWEAP = 2985, C_VREFIT = 9000; // dockyards and ships (Logistics); D1 drives; D2 hulls; D3 weapons and refits
+    static final int C_DOCK = 2982, C_DOCK_ORBIT = 2983, C_VBUILD = 40000, C_VROUTE = 40400, C_VSCRAP = 40800, C_VHOLD = 41200, C_VDRIVE = 41600, C_VHULL = 2984, C_VWEAP = 2985, C_VREFIT = 9000, C_VDESIGN = 2986; // dockyards and ships (Logistics); D1 drives; D2 hulls; D3 weapons and refits
 
     // ---- confident locks: once an assist locks on it holds until the aim clearly moves elsewhere ----
     static final int L_NONE = 0, L_SNAP = 1, L_STEER = 2, L_SUN = 3;
@@ -6025,6 +6157,7 @@ final class CivView {
 
     void pressPad(float x, float y) {
         padA = Double.NaN;
+        padSide = 0;
         padFromPress = false;
         Body site = mode == M_LAUNCH ? site() : null;
         if (site == null || site.craft != 0) return;
@@ -6036,9 +6169,30 @@ final class CivView {
         }
     }
 
+    /** which way round the world the pad sits from the aim (+1 or -1), fixed when an aim starts; 0 = not yet */
+    int padSide;
+
     double[] launchState(Body site) {
         if (aimDown) choosePad(site);
-        return launchStateAt(site, aimDir(), aimPower(), padA);
+        double[] u = aimDir();
+        double pad = padA;
+        if (!Double.isNaN(padA) && site != null && site.craft == 0 && (u[0] != 0 || u[1] != 0)) {
+            if (padSide == 0) padSide = padNear(u, padA) == sidePad(u, 1) ? 1 : -1;
+            pad = sidePad(u, padSide); // slides round the world as the drag turns, never jumps to the far side
+        }
+        return launchStateAt(site, u, aimPower(), pad);
+    }
+
+    /** the pad on one side of the world (+1 / -1) where the aim runs along the surface */
+    static double sidePad(double[] u, int side) {
+        double a = Math.atan2(-u[0], u[1]);
+        return side > 0 ? a : a + Math.PI;
+    }
+
+    /** of the two pads where the aim runs along the surface, the one nearer this angle */
+    static double padNear(double[] u, double near) {
+        double a = sidePad(u, 1), b = sidePad(u, -1);
+        return Math.abs(Math.IEEEremainder(a - near, 2 * Math.PI)) <= Math.abs(Math.IEEEremainder(b - near, 2 * Math.PI)) ? a : b;
     }
 
     double[] launchStateAt(Body site, double[] u, double power) {
@@ -6051,6 +6205,8 @@ final class CivView {
         if (site.craft == 0) {
             double R = Math.max(site.r * 1.35, site.r + 0.08);
             if (!Double.isNaN(pad)) {
+                // the aim is kept exactly: the pad moves to where it runs along the surface, on the side nearest pad
+                if (u[0] != 0 || u[1] != 0) pad = padNear(u, pad);
                 x += R * Math.cos(pad);
                 y += R * Math.sin(pad);
             } else {
@@ -6094,9 +6250,21 @@ final class CivView {
             return;
         }
         if (aimPower() < 0.05) return;
+        if (rawPower() < MIN_PULL) { // a brush of the screen, not a launch
+            v.toast("Pull back further to launch");
+            return;
+        }
         if (civ.tutStep == 1) tutLaunches++;
-        launchWith(s, launchState(s), launchKind);
+        if (launchWith(s, launchState(s), launchKind) != null) {
+            // one launch per Launch tap: stray touches afterwards can't send more (the destination is kept)
+            mode = M_NONE;
+            aimDown = false;
+            predN = 0;
+        }
     }
+
+    /** the shortest drag that launches, as a share of a full pull */
+    static final double MIN_PULL = 0.12;
 
     Civ.CraftRec launchWith(Body s, double[] st, int kind) {
         return launchWith(s, st, kind, null);
@@ -7491,6 +7659,19 @@ final class CivView {
                 pred[i * 2] = (float) (pred[i * 2] - predOrigin[i * 2] + hb.x);
                 pred[i * 2 + 1] = (float) (pred[i * 2 + 1] - predOrigin[i * 2 + 1] + hb.y);
             }
+        } else if (oi >= 0 && !list.get(oi).star) {
+            // leaving the departure world: drawn against the star, the first stretch would cross where the world is now
+            // (it has moved on by the time the craft gets there), so near it the path is drawn as the world sees it, easing
+            // into the star's frame as the craft leaves the world's pull: the far end stays true, on the targets' marks
+            Body hb = list.get(oi);
+            double H = hillOf(hb), w = 1;
+            for (int i = 0; i < pts && w > 0; i++) {
+                double dx = pred[i * 2] - predOrigin[i * 2], dy = pred[i * 2 + 1] - predOrigin[i * 2 + 1];
+                double f = Math.min(1, Math.hypot(dx, dy) / H);
+                w = Math.min(w, 1 - f * f * (3 - 2 * f)); // eases off and never comes back
+                pred[i * 2] = (float) (pred[i * 2] + w * (hb.x - predOrigin[i * 2]));
+                pred[i * 2 + 1] = (float) (pred[i * 2 + 1] + w * (hb.y - predOrigin[i * 2 + 1]));
+            }
         }
         predN = pts;
     }
@@ -7938,7 +8119,9 @@ final class CivView {
                 overlayDrag = false;
                 SimView.Btn b = v.hitUi(x, y);
                 v.activeButton = b != null ? b.id : -1;
-                if (overlay != O_NONE) {
+                downAt = android.os.SystemClock.uptimeMillis();
+                heldDetail = false;
+                if (overlay != O_NONE || picker.open() || detail != null) {
                     return true;
                 }
                 if (b == null && (mode == M_LAUNCH || mode == M_BURN)) {
@@ -7955,7 +8138,12 @@ final class CivView {
                     return true;
                 }
                 if (Math.hypot(x - v.downX, y - v.downY) > 10 * v.dp) v.moved = true;
-                if (overlay != O_NONE) {
+                if (picker.open()) {
+                    if (v.moved && picker.drag(v.downX, v.downY, y - v.lastY)) {
+                        overlayDrag = true;
+                        v.activeButton = -1;
+                    }
+                } else if (overlay != O_NONE) {
                     if (v.moved && content.contains(v.downX, v.downY)) {
                         overlayDrag = true;
                         v.activeButton = -1;
@@ -7979,6 +8167,12 @@ final class CivView {
                 }
                 int ab = v.activeButton;
                 v.activeButton = -1;
+                downAt = 0;
+                if (heldDetail) { // the hold opened details: the lift is not a tap
+                    heldDetail = false;
+                    aimDown = false;
+                    return true;
+                }
                 if (v.scaling) {
                     v.scaling = false;
                     aimDown = false;
@@ -7989,7 +8183,7 @@ final class CivView {
                     if (b != null && b.id == ab && ab != 0 && !overlayDrag) onUi(ab);
                     return true;
                 }
-                if (overlay != O_NONE) return true;
+                if (overlay != O_NONE || picker.open() || detail != null) return true;
                 if (aimDown && v.moved) {
                     aimDown = false;
                     if (mode == M_LAUNCH) doLaunch();
@@ -8048,6 +8242,14 @@ final class CivView {
     }
 
     boolean onBack() {
+        if (detail != null) {
+            detail = null;
+            return true;
+        }
+        if (picker.open()) {
+            picker.close();
+            return true;
+        }
         if (overlay != O_NONE && overlay != O_VICTORY) {
             overlay = O_NONE;
             return true;
@@ -8079,6 +8281,18 @@ final class CivView {
             v.onUi(id);
             return;
         }
+        if (picker.ui(id)) return;
+        if (ledgers.ui(id)) return;
+        if (alerts.ui(id)) return;
+        if (id == C_DETAIL) {
+            detail = null;
+            return;
+        }
+        if (id >= C_INFO && id < C_INFO + 100) {
+            int i = id - C_INFO;
+            if (i < infoRows.size()) detail = infoRows.get(i);
+            return;
+        }
         if (hub.ui(id)) return;
         if (id == C_REGIONS) {
             regionLens = !regionLens;
@@ -8107,12 +8321,13 @@ final class CivView {
                     mode = M_LAUNCH;
                     v.selected = null;
                     trackOn = true;
-                    v.toast(freeNow() ? "Free aim: drag back and release · the path follows your drag exactly" : "Drag back and release. Green path = stable orbit · inside the green band it snaps into orbit");
+                    v.toast(freeNow() ? "Free aim: drag back and release · press on the world to pick the side it leaves from · the path follows your drag exactly" : "Drag back and release · press on the world to pick the side it leaves from. Green path = stable orbit · inside the green band it snaps into orbit");
                 }
                 return;
             case C_RESEARCH: openOverlay(O_RESEARCH); return;
             case C_COLONIES: openOverlay(O_COLONIES); return;
             case C_MARKET: openOverlay(O_MARKET); return;
+            case C_DIPLOMACY: openDiplomacy(-1); return;
             case C_GOALS: openOverlay(O_GOALS); return;
             case C_ECON: openOverlay(O_ECON); return;
             case C_MATBACK: matKey = -1; scroll = 0; return;
@@ -8273,7 +8488,7 @@ final class CivView {
                     else {
                         Logistics.Dock dk = Logistics.dockAt(civ, c.sys, c.body);
                         v.toast((had == null ? (dk.orbit ? "Orbital dockyard" : "Dockyard") + " built on " : "Dockyard raised to Lv" + dk.level + " on ") + sel.name
-                                + " · ships in flight: " + Logistics.capacity(civ) + " · build ships in Colonies");
+                                + " · ships in flight: " + Logistics.capacity(civ) + " · build ships in the Fleet tab");
                     }
                 }
                 return;
@@ -8301,7 +8516,7 @@ final class CivView {
                         mode = M_LAUNCH;
                         trackOn = true;
                         v.selected = null;
-                        v.toast(freeNow() ? "Free aim: drag back and release · the path follows your drag exactly" : "Drag back and release. Green path = stable orbit · inside the green band it snaps into orbit");
+                        v.toast(freeNow() ? "Free aim: drag back and release · press on the world to pick the side it leaves from · the path follows your drag exactly" : "Drag back and release · press on the world to pick the side it leaves from. Green path = stable orbit · inside the green band it snaps into orbit");
                     }
                 }
                 return;
@@ -8309,7 +8524,7 @@ final class CivView {
                 if (v.gSel != null) sendStarship(v.gSel);
                 return;
             case C_SAT_KIND:
-                cycleSatKind();
+                if (v.gSel != null) picker.openSat(v.gSel);
                 return;
             case C_SAT_SEND:
                 if (v.gSel != null) sendSatellite(v.gSel);
@@ -8327,31 +8542,38 @@ final class CivView {
         if (id >= C_VBUILD && id < C_VBUILD + 200) {
             int di = (id - C_VBUILD) / Logistics.NV, k = (id - C_VBUILD) % Logistics.NV;
             if (di < civ.docks.size()) {
-                String err = Logistics.buildShip(civ, civ.docks.get(di), k);
+                java.util.ArrayList<Design> ks = Design.ofKind(civ, k);
+                if (ks.size() > 1) { // saved designs: pick which one, with its cost
+                    picker.openBuild(di, k);
+                    return;
+                }
+                String err = Logistics.buildDesign(civ, civ.docks.get(di), ks.isEmpty() ? null : ks.get(0));
                 v.toast(err != null ? err : civ.vessels.get(civ.vessels.size() - 1).name + " is ready at " + civ.docks.get(di).body + " · tap its route to send it");
             }
             return;
         }
-        if (id >= C_VROUTE && id < C_VROUTE + 400) {
+        if (id >= C_VROUTE && id < C_VROUTE + 400) { // Phase U: the route picker, with each destination's trip, fuel, risk and earnings
             int i = id - C_VROUTE;
-            if (i < civ.vessels.size()) {
-                Logistics.Vessel s = civ.vessels.get(i);
-                java.util.ArrayList<Integer> ds = Logistics.destinations(civ, v.galaxy, s);
-                int at = ds.indexOf(s.to);
-                s.to = at + 1 < ds.size() ? ds.get(at + 1) : -1; // cycles through your systems, then back to no route
-                s.wait = null;
-                String nm = s.to < 0 ? null : v.galaxy.systems.get(s.to).name;
-                if (s.to < 0) v.toast(s.kind == Logistics.V_MINER && ds.isEmpty() ? "No known asteroid belt within " + Logistics.MINER_RANGE + " jumps · explore to find one" : s.name + " will stay docked when it gets home");
-                else {
-                    int j = Logistics.jumps(civ, v.galaxy, s.sys, s.to);
-                    String belt = s.kind == Logistics.V_MINER ? " · belt richness " + String.format(Locale.US, "%.1f", Galaxy.beltRich(v.galaxy.systems.get(s.to))) : "";
-                    int[] ex = j < 0 ? new int[]{0, 0} : Logistics.exposure(civ, v.galaxy, s.sys, s.to);
-                    if (ex[1] > 0) belt += String.format(Locale.US, " · enemy space: %.0f%% of lone ships come back, %.0f%% in a convoy with 2 escorts",
-                            100 * Logistics.safeRun(civ, v.galaxy, s, 1, 0), 100 * Logistics.safeRun(civ, v.galaxy, s, Logistics.CONVOY_MIN, 2));
-                    else if (ex[0] > 0) belt += " · crosses " + ex[0] + (ex[0] == 1 ? " belt" : " belts") + ": rocks can strike a lone ship";
-                    v.toast(s.name + " → " + nm + (j < 0 ? " · no open route" : " · " + (j == 0 ? "inside the system" : j + (j == 1 ? " jump" : " jumps")) + " · " + Civ.fmt(Logistics.tripFuel(civ, v.galaxy, s, Math.max(0, j))) + " fuel a run") + belt);
-                }
-            }
+            if (i < civ.vessels.size()) picker.openRoute(civ.vessels.get(i));
+            return;
+        }
+        if (id >= C_UTAB && id < C_UTAB + TAB_O.length) { // Phase U: the tab strip
+            openTab(id - C_UTAB);
+            return;
+        }
+        if (id >= C_USYS && id < C_USYS + 100) { // Phase U: a system's row in Supply opens its page
+            int i = id - C_USYS;
+            if (i < uSysRows.size()) openSupply(uSysRows.get(i));
+            return;
+        }
+        if (id >= C_UREQ && id < C_UREQ + 100) {
+            int i = id - C_UREQ;
+            if (i < uReqRows.size()) openSupply(uReqRows.get(i));
+            return;
+        }
+        if (id >= C_USITE && id < C_USITE + 100) {
+            int i = id - C_USITE;
+            if (i < civ.sites.size()) openSupply(civ.sites.get(i).sys);
             return;
         }
         if (id >= C_MATCLS && id < C_MATCLS + Civ.NRES) { // B4
@@ -8398,9 +8620,8 @@ final class CivView {
             if (i < matSysRows.size()) openSupply(matSysRows.get(i));
             return;
         }
-        if (id >= C_SUPKEEP && id < C_SUPKEEP + Materials.NKEY && supSys >= 0) {
-            int k = id - C_SUPKEEP;
-            Supply.setKeep(civ, supSys, k, Supply.nextKeep(Supply.keepOf(civ, supSys, k)));
+        if (id >= C_SUPKEEP && id < C_SUPKEEP + Materials.NKEY && supSys >= 0) { // Phase U: the stock level picker
+            picker.openKeep(supSys, id - C_SUPKEEP);
             return;
         }
         if (id >= C_SUPORDER && id < C_SUPORDER + Materials.NKEY && supSys >= 0) {
@@ -8436,45 +8657,30 @@ final class CivView {
             scroll = 0;
             return;
         }
-        if (id == C_VHULL) { // D2: cycle the researched hulls for new ships
-            civ.shipHull = Hull.next(civ, civ.shipHull);
-            v.toast("New ships: " + Hull.blurb(civ.shipHull) + " · a freighter needs " + Civ.matsText(Hull.mats(civ, Logistics.V_FREIGHTER, civ.shipHull)));
+        if (id == C_VDESIGN) { // saved designs: the design sheet
+            picker.openDesigns();
             return;
         }
-        if (id == C_VWEAP) { // D3: cycle the weapons for new ships
-            if (!civ.tech[Civ.T_WARSHIP]) {
-                v.toast("Weapons need Warships");
-                return;
-            }
-            civ.shipWeapon = Weapon.next(civ, civ.shipWeapon);
-            v.toast("New ships: " + Weapon.blurb(civ.shipWeapon) + (civ.shipWeapon != Weapon.NONE ? " · costs " + Civ.fullCostText(Weapon.COST[civ.shipWeapon], 0, Weapon.MATS[civ.shipWeapon]) + " more a ship" : ""));
+        if (id == C_VHULL) { // D2, Phase U: the hull picker for new ships
+            picker.openHull();
             return;
         }
-        if (id >= C_VREFIT && id < C_VREFIT + 400) { // D3: refit a docked ship to the parts chosen for new ships
+        if (id == C_VWEAP) { // D3, Phase U: the weapon picker for new ships
+            picker.openWeapon();
+            return;
+        }
+        if (id >= C_VREFIT && id < C_VREFIT + 400) { // D3, Phase U: the refit picker for a docked ship, with its cost
             int i = id - C_VREFIT;
             if (i < civ.vessels.size()) {
                 Logistics.Vessel s = civ.vessels.get(i);
-                int nh = Hull.has(civ, civ.shipHull) ? civ.shipHull : Hull.IRON, nw = Weapon.has(civ, civ.shipWeapon) ? civ.shipWeapon : Weapon.NONE;
-                double[][] c = Logistics.refitCost(civ, s, nh, nw);
-                String err = Logistics.refit(civ, s, nh, nw);
-                v.toast(err != null ? err : s.name + " refitting to " + Hull.NAME[nh].toLowerCase(Locale.US) + ", " + Weapon.NAME[nw].toLowerCase(Locale.US) + " · " + Civ.fullCostText(c[0], 0, c[1]) + " · back in service in " + (int) Logistics.REFIT_DAYS + " days");
+                if (s.state != Logistics.DOCKED || s.refit > 0) v.toast(Logistics.refitBlock(civ, s, Hull.of(s), Weapon.of(s)));
+                else picker.openRefit(s);
             }
             return;
         }
-        if (id >= C_VDRIVE && id < C_VDRIVE + 400) { // D1: Auto, then each researched drive, with its trip and fuel
+        if (id >= C_VDRIVE && id < C_VDRIVE + 400) { // D1, Phase U: the drive picker, with each drive's trip and fuel
             int i = id - C_VDRIVE;
-            if (i < civ.vessels.size()) {
-                Logistics.Vessel s = civ.vessels.get(i);
-                s.drive = Drive.next(civ, s.drive);
-                s.wait = null;
-                int j = s.to < 0 ? -1 : Logistics.jumps(civ, v.galaxy, s.sys, s.to);
-                if (s.drive < 0) v.toast(s.name + ": auto drive · flies on the fastest drive whose fuel is stocked at its dockyard");
-                else {
-                    double au = j <= 0 ? Drive.IN_SYS_AU : 0, mass = 2 * Logistics.mass(s);
-                    String why = j < 0 ? null : Drive.why(civ, s.drive, s.sys, Logistics.legFuel(civ, s.drive, s, j));
-                    v.toast(s.name + ": " + Drive.NAME[s.drive].toLowerCase(Locale.US) + " drive" + (j < 0 ? "" : " · " + Drive.line(civ, s.drive, j, au, mass) + " a run") + (why != null ? " · " + why : ""));
-                }
-            }
+            if (i < civ.vessels.size()) picker.openDrive(civ.vessels.get(i));
             return;
         }
         if (id >= C_VHOLD && id < C_VHOLD + 400) {
@@ -8579,7 +8785,9 @@ final class CivView {
         if (id >= C_TRADE && id < C_TRADE + 100) {
             int r = (id - C_TRADE) / 10, op = (id - C_TRADE) % 10;
             double amt = (op == 0 || op == 2) ? 10 : 50;
+            double cr0 = civ.res[Civ.CR], st0 = civ.res[r];
             boolean ok = op < 2 ? civ.sell(r, amt) : civ.buy(r, amt);
+            if (ok) v.toast((op < 2 ? "Sold " : "Bought ") + Civ.fmt(amt) + " " + civ.resNames()[r].toLowerCase(Locale.US) + " · credits " + Civ.fmt(cr0) + " → " + Civ.fmt(civ.res[Civ.CR]) + " · " + civ.resNames()[r].toLowerCase(Locale.US) + " " + Civ.fmt(st0) + " → " + Civ.fmt(civ.res[r]));
             if (ok && r == Civ.FOOD && op >= 2 && civ.famineLesson == 1) {
                 civ.famineLesson = 2;
                 v.toast(civ.say("Food is on its way to your worlds. Farms are the lasting fix: tap a world and upgrade its Farm"));
@@ -10860,6 +11068,9 @@ final class CivView {
     }
 
     void drawUi(Canvas c) {
+        checkHold();
+        holdInfo.clear();
+        infoRows.clear();
         v.uiN = 0;
         float dp = v.dp;
         float w = v.getWidth(), h = v.getHeight();
@@ -10935,12 +11146,23 @@ final class CivView {
             }
         }
         String alert = alertLine();
+        ArrayList<Alerts.Alert> al = alerts.list(); // Phase U: the alerts chip opens the tray
+        if (alert == null && !al.isEmpty()) alert = al.get(0).title;
         if (alert != null) {
+            boolean crisis = civ.inDebt || civ.famine || (!al.isEmpty() && al.get(0).level == Alerts.CRISIS);
+            String chip = al.isEmpty() ? alert : alert + (al.size() > 1 ? "  ·  " + al.size() + " alerts ›" : "  ›");
             v.text.setTextAlign(Paint.Align.CENTER);
             v.text.setTextSize(10 * dp);
-            v.text.setColor(civ.inDebt || civ.famine ? RED : 0xFFFFB070);
-            v.fitText(alert, ww - 24 * dp, 10 * dp);
-            c.drawText(alert, ww / 2, ry + rh + 13 * dp, v.text);
+            v.fitText(chip, ww - 40 * dp, 10 * dp);
+            if (!al.isEmpty()) {
+                float tw2 = v.text.measureText(chip) + 20 * dp;
+                tmp.set(ww / 2 - tw2 / 2, ry + rh + 2 * dp, ww / 2 + tw2 / 2, ry + rh + 18 * dp);
+                paint.setColor(crisis ? 0xCC4A1018 : 0xCC3A2A08);
+                c.drawRoundRect(tmp, 8 * dp, 8 * dp, paint);
+                v.btn(Alerts.C_CHIP, 4, 0, null, false, tmp.left, tmp.top - 4 * dp, tmp.right, tmp.bottom + 4 * dp);
+            }
+            v.text.setColor(crisis ? RED : 0xFFFFB070);
+            c.drawText(chip, ww / 2, ry + rh + 13 * dp, v.text);
         }
 
         if (v.coop != null) {
@@ -10979,9 +11201,12 @@ final class CivView {
             for (int i = baseN; i < v.uiN; i++) drawButton(c, v.ui.get(i));
         }
         if (overlay != O_NONE) drawOverlay(c, w, h);
+        if (picker.open()) picker.draw(c, w, h);
+        if (detail != null) drawDetail(c, w, h);
         if (civ.tutStep >= 1 || civ.famineLesson == 1) tutorialCoach(c);
         float tb = v.topBarH;
-        v.topBarH = overlay != O_NONE ? h - 150 * dp : Math.max(ry + rh + (alert != null ? 16 : 2) * dp, tutTop) + (tutH > 0 ? tutH + 6 * dp : 0);
+        // a picker sheet or details popup covers the top: toasts go above it (development); the tutorial's place is kept (merging)
+        v.topBarH = picker.open() || detail != null ? 4 * dp : overlay != O_NONE ? h - 150 * dp : Math.max(ry + rh + (alert != null ? 16 : 2) * dp, tutTop) + (tutH > 0 ? tutH + 6 * dp : 0);
         v.toastW = overlay == O_NONE ? ww : 0;
         v.drawToasts(c);
         v.toastW = 0;
@@ -11206,7 +11431,7 @@ final class CivView {
     void matsPage() {
         float dp = v.dp;
         if (matKey < 0) {
-            text("The bar shows the class total. These are the named materials your builds use. Each stays in the system where it was dug until a ship moves it; you build with the stock where you build. Tap one to see it by system.", 11.5f, 0xBBFFFFFF, false);
+            infoRow("How materials work", "The bar shows the class total. These are the named materials your builds use. Each stays in the system where it was dug until a ship moves it; you build with the stock where you build. Tap one to see it by system.");
             double[] tr = Logistics.inTransit(civ);
             heading("Key materials");
             for (int k : matsOfClass(matCls)) {
@@ -11272,9 +11497,9 @@ final class CivView {
         int si = supSys;
         if (si < 0) return;
         boolean hub = Supply.hub(civ, si), reach = Supply.reachable(civ, si);
-        text("Builds here use only this system's stock. What's short comes along your lines: freight lines, freighter runs and star-base links between your home, spaceports and star bases, nearest spare stock first.", 11, 0xBBFFFFFF, false);
+        infoRow("How supply works", "Builds here use only this system's stock. What's short comes along your lines: freight lines, freighter runs and star-base links between your home, spaceports and star bases, nearest spare stock first.");
         if (!hub) text("No spaceport here: no line can reach this system yet.", 11.5f, AMBER, false);
-        else if (!reach) text("No line reaches this system yet: open one under Freight lines in the Market tab.", 11.5f, AMBER, false);
+        else if (!reach) text("No line reaches this system yet: open one under Freight lines in the Supply tab.", 11.5f, AMBER, false);
         String sl = Strand.line(civ, v.galaxy, si); // C5: a dry world's fuel, a crisis, or an outpost
         if (sl != null) {
             boolean crisis = Strand.stranded(civ, si) || Strand.outpostIn(civ, si);
@@ -11331,6 +11556,8 @@ final class CivView {
             float bw = r.width() * 0.25f;
             obtn(C_SUPKEEP + k, kp > 0 ? "Keep " + Civ.fmt(kp) : "Keep: off", -1, kp > 0, true, r.right - 2 * bw - 14 * dp, r.top + 10 * dp, r.right - bw - 18 * dp, r.bottom - 10 * dp);
             obtn(C_SUPORDER + k, "Order " + Civ.fmt(Supply.ORDER), -1, false, hub, r.right - bw - 10 * dp, r.top + 10 * dp, r.right - 10 * dp, r.bottom - 10 * dp);
+            hold(C_SUPKEEP + k, "Keep a stock level", "Pick a level and this system orders " + Materials.KEY_NAMES[k].toLowerCase(Locale.US) + " whenever its stock falls below it; what's already coming counts. Stock held for a level isn't sent to other systems.");
+            hold(C_SUPORDER + k, "Order " + Civ.fmt(Supply.ORDER) + " " + Materials.KEY_NAMES[k].toLowerCase(Locale.US), "Asks your lines for " + Civ.fmt(Supply.ORDER) + " more, from the nearest system with some spare. Stock here: " + Civ.fmt(m == null ? 0 : m[k]) + " → " + Civ.fmt((m == null ? 0 : m[k]) + Supply.ORDER) + " once it lands. " + Supply.reachNote(civ, si));
         }
         heading("Needs");
         int n = 0;
@@ -11477,11 +11704,11 @@ final class CivView {
     /** what to do right now: the instruction changes as the player gets each part of a step done */
     String tutorialText(int s) {
         if (s == 99 && civ.robotic()) return overlay != O_MARKET
-                ? "Your units are short of energy. They power down to save it, and the rest grow restless: everyone except the plant crews produces up to " + Math.round(Civ.UNREST_HIT * 100) + "% less until the blackout ends. Tap Market to buy energy."
-                : "The Market swaps resources for credits. Tap Buy on Energy to power your units now (and on Structurals if repairs have run dry). Short of credits? Sell spare fuel first. Prices climb as you buy and drift back over time.";
+                ? "Your units are short of energy. They power down to save it, and the rest grow restless: everyone except the plant crews produces up to " + Math.round(Civ.UNREST_HIT * 100) + "% less until the blackout ends. Tap Supply to buy energy at the market."
+                : "The market, at the top of Supply, swaps resources for credits. Tap Buy on Energy to power your units now (and on Structurals if repairs have run dry). Short of credits? Sell spare fuel first. Prices climb as you buy and drift back over time.";
         if (s == 99) return overlay != O_MARKET
-                ? "Your people are starving. Hungry people grow restless: everyone except the farmers produces up to " + Math.round(Civ.UNREST_HIT * 100) + "% less until the famine ends. Tap Market to buy food."
-                : "The Market swaps resources for credits. Tap Buy on Food to feed your people now. Short of credits? Sell spare structurals or volatiles first. Prices climb as you buy and drift back over time.";
+                ? "Your people are starving. Hungry people grow restless: everyone except the farmers produces up to " + Math.round(Civ.UNREST_HIT * 100) + "% less until the famine ends. Tap Supply to buy food at the market."
+                : "The market, at the top of Supply, swaps resources for credits. Tap Buy on Food to feed your people now. Short of credits? Sell spare structurals or volatiles first. Prices climb as you buy and drift back over time.";
         String home = civ.homeBody;
         boolean moons = civ.homeMoons != 0;
         Body sel = v.selected;
@@ -11489,7 +11716,7 @@ final class CivView {
         switch (s) {
             case 1:
                 if (mode != M_LAUNCH) return tutLaunches > 0 ? "Tap Launch to try again." : "Tap Launch to get ready to put a station in orbit.";
-                return "Press on the edge of " + home + " where you want to launch from, drag back to aim along the surface, and let go when the path turns GREEN (a stable orbit)."
+                return "Press on " + home + " (or anywhere), drag back to aim, and let go when the path turns GREEN (a stable orbit). It lifts off from the side of " + home + " where your aim runs along the surface."
                         + (tutAimHint() ? " Finding it hard? Tap Free aim to switch on Aim Assist: rough aims lock onto an orbit for you." : "");
             case 2:
                 return overlay != O_RESEARCH ? "Tap Research." : "Start the Orbital Age: tap the glowing button on the Next space age card.";
@@ -11607,13 +11834,13 @@ final class CivView {
 
     /** buttons the current step wants tapped (any one of them) */
     boolean tutWants(int id) {
-        if (civ.famineLesson == 1) return overlay != O_MARKET ? id == C_MARKET : id == C_TRADE + Civ.FOOD * 10 + 2 || id == C_TRADE + Civ.FOOD * 10 + 3;
+        if (civ.famineLesson == 1) return overlay != O_MARKET ? tabBtn(id, O_MARKET) : id == C_TRADE + Civ.FOOD * 10 + 2 || id == C_TRADE + Civ.FOOD * 10 + 3;
         int s = civ.tutStep;
         Body sel = v.selected;
         boolean selStation = sel != null && sel.craft != 0 && sel.civ instanceof Civ.CraftRec && ((Civ.CraftRec) sel.civ).kind == Civ.K_STATION;
         switch (s) {
             case 1: return mode != M_LAUNCH ? id == C_LAUNCH : tutAimHint() && id == C_FREE;
-            case 2: return overlay != O_RESEARCH ? id == C_RESEARCH : id == C_TECH + Civ.AGE_TECH[1];
+            case 2: return overlay != O_RESEARCH ? tabBtn(id, O_RESEARCH) : id == C_TECH + Civ.AGE_TECH[1];
             case 3:
             case 5: {
                 int pl = s == 5 && civ.homeMoons >= 1 && civ.homeMoonsScoped == 0 && civ.homeMoonsMined > 0 ? 3 : 0;
@@ -11631,7 +11858,7 @@ final class CivView {
             }
             case 4: return overlay == O_NONE && sel != null && civ.homeBody.equals(sel.name) && id == C_FARM;
             case 6:
-                if (overlay != O_RESEARCH) return id == C_RESEARCH;
+                if (overlay != O_RESEARCH) return tabBtn(id, O_RESEARCH);
                 if (researchTab != Civ.BR_CRAFT) return id == C_TAB + Civ.BR_CRAFT;
                 return id == C_TECH + Civ.T_AUTOPILOT;
             case 7: return mode != M_LAUNCH ? id == C_LAUNCH : id == C_AUTO || id == C_TGT_NEXT;
@@ -11780,13 +12007,12 @@ final class CivView {
         v.btn(C_HOME, 5, Icons.HOME, "Home", false, x0 + 5 * f, y, x1, y + rowH);
         y += rowH + g;
         // row 3: actions
-        float tw = (x1 - x0 - 4 * g) / 5;
-        String[] names = {"Launch", "Research", "Colonies", "Market", "Economy"};
-        int[] icons = {Icons.ROCKET, Icons.FLASK, Icons.DOME, Icons.COINS, Icons.CHART};
-        int[] ids = {C_LAUNCH, C_RESEARCH, C_COLONIES, C_MARKET, C_ECON};
-        for (int i = 0; i < 5; i++) {
-            float bx = x0 + i * (tw + g);
-            SimView.Btn b = v.btn(ids[i], 0, icons[i], names[i], i == 0 && mode == M_LAUNCH, bx, y, bx + tw, y + tileH);
+        float tw = (x1 - x0 - 5 * g) / 6; // Phase U: Launch, then the tabs by what you're doing
+        v.btn(C_LAUNCH, 0, Icons.ROCKET, "Launch", mode == M_LAUNCH, x0, y, x0 + tw, y + tileH);
+        for (int i = 0; i < TAB_NAME.length; i++) {
+            float bx = x0 + (i + 1) * (tw + g);
+            v.btn(TAB_C[i], 0, TAB_ICON[i], TAB_NAME[i], false, bx, y, bx + tw, y + tileH);
+            hold(TAB_C[i], TAB_NAME[i], TAB_HELP[i]);
         }
     }
 
@@ -11850,13 +12076,12 @@ final class CivView {
         v.btn(C_HOME, 5, Icons.HOME, "Home", false, x0 + 5 * f, y, x1, y + rowH);
         y += rowH + g;
         // tabs
-        float tw = (W - 4 * g) / 5;
-        String[] names = {"Launch", "Research", "Colonies", "Market", "Economy"};
-        int[] icons = {Icons.ROCKET, Icons.FLASK, Icons.DOME, Icons.COINS, Icons.CHART};
-        int[] ids = {C_LAUNCH, C_RESEARCH, C_COLONIES, C_MARKET, C_ECON};
-        for (int i = 0; i < 5; i++) {
-            float bx = x0 + i * (tw + g);
-            v.btn(ids[i], 0, icons[i], names[i], i == 0 && mode == M_LAUNCH, bx, y, bx + tw, y + tileH);
+        float tw = (W - 5 * g) / 6;
+        v.btn(C_LAUNCH, 0, Icons.ROCKET, "Launch", mode == M_LAUNCH, x0, y, x0 + tw, y + tileH);
+        for (int i = 0; i < TAB_NAME.length; i++) {
+            float bx = x0 + (i + 1) * (tw + g);
+            v.btn(TAB_C[i], 0, TAB_ICON[i], TAB_NAME[i], false, bx, y, bx + tw, y + tileH);
+            hold(TAB_C[i], TAB_NAME[i], TAB_HELP[i]);
         }
     }
 
@@ -13264,16 +13489,17 @@ final class CivView {
         String title;
         switch (overlay) {
             case O_RESEARCH: title = "Research"; break;
-            case O_ECON: title = "Economy"; break;
-            case O_MATS: title = civ.resNames()[matCls]; break;
+            case O_ECON: title = "Empire"; break;
+            case O_MATS: title = "Supply · " + civ.resNames()[matCls]; break;
             case O_SUPPLY: title = "Supply · " + sysName(supSys); break;
-            case O_COLONIES: title = "Colonies & Fleet"; break;
-            case O_MARKET: title = "Market & Logistics"; break;
+            case O_COLONIES: title = "Fleet"; break;
+            case O_MARKET: title = "Supply"; break;
             case O_TRADER: title = "Merchant"; break;
             case O_DIPLO: title = "Diplomacy"; break;
             case O_ARMS: title = "Weapons"; break;
             case O_GOALS: title = "Goals"; break;
             case O_DROP: title = "Drop from orbit"; break;
+            case O_ALERTS: title = "Alerts"; break;
             default: title = "Ascension"; break;
         }
         v.text.setTextAlign(Paint.Align.LEFT);
@@ -13285,6 +13511,18 @@ final class CivView {
         SimView.Btn close = v.btn(overlay == O_VICTORY ? C_CONTINUE : C_CLOSE, 1, 25, null, false, card.right - 46 * dp, card.top + 10 * dp, card.right - 12 * dp, card.top + 44 * dp);
         drawButton(c, close);
         float top = card.top + 52 * dp;
+        int tab = tabOf(overlay);
+        if (tab >= 0) { // Phase U: the tab strip, so you move between tabs without closing the panel
+            int nt = TAB_NAME.length;
+            float g5 = 5 * dp, tw = (card.width() - 36 * dp - (nt - 1) * g5) / nt;
+            for (int i = 0; i < nt; i++) {
+                float bx = card.left + 18 * dp + i * (tw + g5);
+                SimView.Btn b = v.btn(C_UTAB + i, 2, tw > 96 * dp ? TAB_ICON[i] : -1, TAB_NAME[i], tab == i, bx, top - 6 * dp, bx + tw, top + 28 * dp);
+                hold(C_UTAB + i, TAB_NAME[i], TAB_HELP[i]);
+                drawButton(c, b);
+            }
+            top += 38 * dp;
+        }
         if (overlay == O_RESEARCH) {
             int nb = Civ.NBRANCH + 1, cols = 4;
             float tw = (card.width() - 36 * dp - (cols - 1) * 5 * dp) / cols;
@@ -13292,7 +13530,7 @@ final class CivView {
             for (int i = 0; i < nb; i++) {
                 float bx = card.left + 18 * dp + (i % cols) * (tw + 5 * dp), by = top + (i / cols) * 39 * dp;
                 String nm = i < Civ.NBRANCH ? Civ.BRANCH_NAMES[i] : "Doctrines" + (pend > 0 ? " (" + pend + ")" : "");
-                SimView.Btn b = v.btn(C_TAB + i, 2, 0, nm, researchTab == i, bx, by, bx + tw, by + 34 * dp);
+                SimView.Btn b = v.btn(C_TAB + i, 2, 0, nm, researchTab == i, bx, by, bx + tw, by + 30 * dp);
                 b.icon = tw > 100 * dp ? new int[]{Icons.ROCKET, Icons.STATION, Icons.ORBIT, Icons.PICK, Icons.FARM, Icons.FLASK, Icons.BOOK}[i] : -1;
                 drawButton(c, b);
             }
@@ -13320,6 +13558,7 @@ final class CivView {
             case O_ARMS: armsPage(); break;
             case O_GOALS: goals(); break;
             case O_DROP: drop(); break;
+            case O_ALERTS: alerts.page(); break;
             default: victory(); break;
         }
         c.restore();
@@ -13681,16 +13920,7 @@ final class CivView {
             rowText(r, "used " + Civ.fmt(civ.use[i]), cx, 35 * dp, 11, 0xFFFF9090, false, r.width() * 0.3f);
             rowText(r, Civ.fmtRate(civ.rate[i]), r.width() * 0.8f, 28 * dp, 14, civ.rate[i] < 0 ? RED : GREEN, true, r.width() * 0.2f);
         }
-        heading("Colonies");
-        for (Civ.Colony c : civ.colonies) {
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < Civ.NRES; i++) {
-                if (Math.abs(c.net[i]) > 0.05) sb.append(Civ.fmtRate(c.net[i])).append(' ').append(civ.resShort()[i].toLowerCase(Locale.US)).append("  ");
-            }
-            RectF r = rowCard(44 * dp, 0x14FFFFFF);
-            rowText(r, c.body + (c.linked ? "" : "  (not linked)"), 12 * dp, 19 * dp, 12.5f, c.linked ? 0xFFFFFFFF : AMBER, true, r.width() - 24 * dp);
-            rowText(r, sb.length() == 0 ? "idle" : sb.toString(), 12 * dp, 36 * dp, 10.5f, 0xBBFFFFFF, false, r.width() - 24 * dp);
-        }
+        ledgers.worlds();
         heading("Upkeep");
         double craftUp = 0;
         for (Civ.CraftRec k : civ.crafts) craftUp += Civ.KIND_UPKEEP[k.kind] * (civ.tech[Civ.T_AUTOMATION] ? 0.7 : 1);
@@ -13699,48 +13929,24 @@ final class CivView {
         text(civ.crafts.size() + " spacecraft: " + Civ.fmt(craftUp) + " credits/day", 12, 0xCCFFFFFF, false);
         text(civ.freight.size() + " freight lines: " + Civ.fmt(fr) + " credits/day", 12, 0xCCFFFFFF, false);
         if (civ.fleet > 0.01) text((int) Math.ceil(civ.fleet - 1e-6) + " warships: " + Civ.fmt(civ.fleet * War.shipUpkeep(civ)) + " credits and " + Civ.fmt(civ.fleet * War.SHIP_UPKEEP_FUEL) + " volatiles/day", 12, 0xCCFFFFFF, false);
-        if (civ.robotic()) text("Every 100M units draw " + Civ.fmt(civ.foodPerPop()) + " energy and " + Civ.fmt(Civ.ROBOT_METAL) + " structurals a day. Every world gives off a little energy itself (heat, fuels in the crust, starlight); the rest comes from power plants. Run out of structurals for repairs and units shut down just as in a blackout. Robots never starve: powered-down units wake when the power returns.", 11, 0x88FFFFFF, false);
-        else text("Every 100M people eat " + Civ.fmt(civ.foodPerPop()) + " food a day. Living worlds feed a little of it themselves; the rest comes from farms. Bio worlds grow real crops, other settlements need Hydroponics.", 11, 0x88FFFFFF, false);
-        text(civ.say("Daily upkeep: farms " + Civ.fmt(civ.farmUpkeep()) + " cr per level, mines 0.5 cr and 0.2 food per level, spaceports 1 cr, each settlement beyond the homeworld 1 cr."), 11, 0x88FFFFFF, false);
+        String food = civ.robotic() ? "Every 100M units draw " + Civ.fmt(civ.foodPerPop()) + " energy and " + Civ.fmt(Civ.ROBOT_METAL) + " structurals a day. Every world gives off a little energy itself (heat, fuels in the crust, starlight); the rest comes from power plants. Run out of structurals for repairs and units shut down just as in a blackout. Robots never starve: powered-down units wake when the power returns."
+                : "Every 100M people eat " + Civ.fmt(civ.foodPerPop()) + " food a day. Living worlds feed a little of it themselves; the rest comes from farms. Bio worlds grow real crops, other settlements need Hydroponics.";
+        infoRow("Food and upkeep rules", food + " " + civ.say("Daily upkeep: farms " + Civ.fmt(civ.farmUpkeep()) + " cr per level, mines 0.5 cr and 0.2 food per level, spaceports 1 cr, each settlement beyond the homeworld 1 cr."));
     }
 
     // ---- colonies ----
 
+    /** Phase U: the Fleet tab: dockyards and ships first, then spacecraft and starships in transit */
     void colonies() {
-        float dp = v.dp;
-        int lastSys = -1;
-        if (knownRivals() > 0) {
-            RectF dr = rowCard(52 * dp, 0x1A9DB4FF);
-            rowText(dr, "Other civilizations: " + knownRivals() + " known", 14 * dp, 21 * dp, 13, 0xFFFFFFFF, true, dr.width() - 160 * dp);
-            rowText(dr, "Reputation: " + Civ.repName(civ.reputation), 14 * dp, 39 * dp, 11, 0xAAFFFFFF, false, dr.width() - 160 * dp);
-            obtn(C_DIP_OPEN, "Diplomacy", Icons.FLAG, false, true, dr.right - 140 * dp, dr.top + 8 * dp, dr.right - 10 * dp, dr.bottom - 8 * dp);
-        }
-        for (int i = 0; i < civ.colonies.size(); i++) {
-            Civ.Colony c = civ.colonies.get(i);
-            if (c.sys != lastSys) {
-                heading((c.sysName != null ? c.sysName : "System " + c.sys) + (c.sys == civ.homeSys ? "  ·  home" : ""));
-                lastSys = c.sys;
-            }
-            RectF r = rowCard(58 * dp, 0x18FFFFFF);
-            String kind = (c.settled ? "Settlement " + Civ.fmtPop(c.pop) + "/" + Civ.fmtPop(c.cap) : "Outpost") + (c.farm > 0 ? " · farm Lv" + c.farm : "") + (c.mine > 0 ? " · mine Lv" + c.mine : "") + (c.port ? " · spaceport" : "");
-            rowText(r, c.body, 14 * dp, 22 * dp, 14, 0xFFFFFFFF, true, r.width() - 110 * dp);
-            Civ.RCol sh = civ.rivalAt(c.sys, c.body);
-            Civ.Rival shr = sh == null ? null : civ.rival(sh.rival);
-            rowText(r, kind + (c.linked ? "" : " · not linked") + (shr != null ? " · shared with the " + shr.name + " (" + Civ.fmtPop(sh.pop) + ")" : ""), 14 * dp, 41 * dp, 11, c.linked ? 0xAAFFFFFF : AMBER, false, r.width() - 110 * dp);
-            obtn(C_GO + i, "Go", Icons.FOLLOW, false, true, r.right - 90 * dp, r.top + 11 * dp, r.right - 10 * dp, r.bottom - 11 * dp);
-        }
-        heading("Spacecraft");
-        if (civ.crafts.isEmpty()) text("No craft yet. Use Launch at a spaceport.", 12, 0x99FFFFFF, false);
-        for (Civ.CraftRec k : civ.crafts) {
-            String where = v.galaxy != null && k.sys >= 0 && k.sys < v.galaxy.systems.size() ? v.galaxy.systems.get(k.sys).name : "?";
-            text(k.name + " · " + Civ.KIND_NAMES[k.kind] + " · " + where + (k.orbit ? " · orbiting " + k.host : " · in flight"), 12, (KIND_COLOR[k.kind] & 0xFFFFFF) | 0xDD000000, false);
-        }
+        fleetSection();
+        ledgers.ships();
+        ledgers.craft();
         if (!civ.transit.isEmpty()) {
             heading("Starships in transit");
             for (Civ.Starship s : civ.transit) {
                 text(s.name + " → " + s.toName + " · " + Math.max(1, Math.round(s.eta)) + " days", 12, 0xFFFF8F5A, false);
             }
-        }        fleetSection();
+        }
     }
 
     /** Colonies tab: your dockyards and the ships they send (Logistics) */
@@ -13753,22 +13959,23 @@ final class CivView {
             text("Build a dockyard on a world with a spaceport (select the world). A surface dockyard is cheap but every departure climbs out of the gravity well; an orbital one needs a station overhead and titanium, and its ships leave for almost nothing.", 11, 0x99FFFFFF, false);
             return;
         }
-        text("Ships in flight " + fly + " of " + cap + " · raise a dockyard's level to send more. Ships burn fuel on every run" + (civ.shipFuelUsed > 0 ? " · this session: " + Civ.fmt(civ.shipFuelUsed) + " fuel burnt, " + Civ.fmt(civ.shipIncome) + " cr earned" + (civ.shipFuelHauled > 0 ? ", " + Civ.fmt(civ.shipFuelHauled) + " fuel hauled" : "")
+        text("Ships in flight " + fly + " of " + cap + " · raise a dockyard's level to send more", 11, 0xAAFFFFFF, false);
+        if (civ.shipFuelUsed > 0) infoRow("This game's runs", "Ships burn fuel on every run" + (civ.shipFuelUsed > 0 ? " · this session: " + Civ.fmt(civ.shipFuelUsed) + " fuel burnt, " + Civ.fmt(civ.shipIncome) + " cr earned" + (civ.shipFuelHauled > 0 ? ", " + Civ.fmt(civ.shipFuelHauled) + " fuel hauled" : "")
                 + (civ.shipOreHauled > 0 ? ", " + Civ.fmt(civ.shipOreHauled) + " ore mined (" + Civ.fmt(civ.shipTiHauled) + " titanium, " + String.format(Locale.US, "%.1f", civ.shipRareHauled) + " rare metals)" : "")
-                + (civ.shipsLost > 0 ? ", " + civ.shipsLost + (civ.shipsLost == 1 ? " ship" : " ships") + " lost to raiders" : "") + (civ.shipsDented > 0 ? ", " + civ.shipsDented + " struck by rocks" : "") : ""), 11, 0xAAFFFFFF, false);
+                + (civ.shipsLost > 0 ? ", " + civ.shipsLost + (civ.shipsLost == 1 ? " ship" : " ships") + " lost to raiders" : "") + (civ.shipsDented > 0 ? ", " + civ.shipsDented + " struck by rocks" : "") : ""));
         String sup = Logistics.supplyText(civ, v.galaxy);
         if (sup != null) text(sup, 11.5f, Logistics.supplyLevel(civ) == Logistics.SUP_THIN ? 0xFFFFB060 : GREEN, false);
-        { // D2: the hull new ships are built with; D3: and their weapon
-            int h = Hull.has(civ, civ.shipHull) ? civ.shipHull : Hull.IRON;
-            int w = Weapon.has(civ, civ.shipWeapon) ? civ.shipWeapon : Weapon.NONE;
+        { // saved designs: the parts each kind is built with (hull, weapon, drive)
+            java.util.ArrayList<Design> ds = Design.list(civ);
             RectF hr = rowCard(50 * dp, 0x1866C8FF);
-            float mid = hr.centerX();
-            obtn(C_VHULL, "New ships: " + Hull.SHORT[h], Icons.ROCKET, h != Hull.IRON, true, hr.left + 12 * dp, hr.top + 7 * dp, mid - 3 * dp, hr.bottom - 7 * dp);
-            obtn(C_VWEAP, Weapon.NAME[w], Icons.ROCKET, w != Weapon.NONE, civ.tech[Civ.T_WARSHIP], mid + 3 * dp, hr.top + 7 * dp, hr.right - 12 * dp, hr.bottom - 7 * dp);
-            StringBuilder hl = new StringBuilder(Hull.blurb(h));
-            for (int k = 1; k < Hull.N; k++) if (!Hull.has(civ, k)) hl.append(" · ").append(Hull.SHORT[k].toLowerCase(Locale.US)).append(" needs ").append(Hull.need(k));
-            hl.append(civ.tech[Civ.T_WARSHIP] ? " · " + Weapon.blurb(w) : " · weapons need Warships");
-            text(hl.toString() + " · Refit brings a docked ship to these parts: each new part costs its price less half the old one's, and the ship is out of service " + (int) Logistics.REFIT_DAYS + " days", 10.5f, 0x99FFFFFF, false);
+            StringBuilder names = new StringBuilder();
+            for (Design d : ds) names.append(names.length() > 0 ? ", " : "").append(d.name);
+            obtn(C_VDESIGN, "Ship designs · " + ds.size(), Icons.ROCKET, false, true, hr.left + 12 * dp, hr.top + 7 * dp, hr.right - 12 * dp, hr.bottom - 7 * dp);
+            hold(C_VDESIGN, "Ship designs", "Your designs: " + names + ". A design is a kind of ship with a hull, a weapon and a drive. Tap to change one or make a new one, side by side with cargo, toughness, mass, trip time and cost.");
+            StringBuilder hl = new StringBuilder("Hulls: ");
+            for (int k = 0; k < Hull.N; k++) hl.append(k > 0 ? "; " : "").append(Hull.blurb(k)).append(Hull.has(civ, k) ? "" : " (needs " + Hull.need(k) + ")");
+            hl.append(civ.tech[Civ.T_WARSHIP] ? ". Weapons guard a ship's group but weigh and take hold room" : ". Weapons need Warships");
+            infoRow("Parts and refits", hl.toString() + ". A dockyard builds to a design; with more than one of a kind it asks which. Refit brings a docked ship to a design of its kind: each new part costs its price less half the old one's, and the ship is out of service " + (int) Logistics.REFIT_DAYS + " days. A drive-only change is free.");
         }
         for (int i = 0; i < civ.docks.size() && i < 200 / Logistics.NV; i++) {
             Logistics.Dock d = civ.docks.get(i);
@@ -13780,28 +13987,54 @@ final class CivView {
             for (int k = 0; k < Logistics.NV; k++) {
                 float bx = r.left + 12 * dp + k * (bw + 6 * dp);
                 obtn(C_VBUILD + i * Logistics.NV + k, Logistics.V_NAME[k], Icons.ROCKET, false, civ.afford(Logistics.V_COST[k]) && Logistics.shipBlock(civ, k) == null, bx, r.top + 52 * dp, bx + bw, r.bottom - 8 * dp);
+                hold(C_VBUILD + i * Logistics.NV + k, "Build a " + Logistics.V_NAME[k].toLowerCase(Locale.US), buildText(d, k));
             }
         }
-        text("A freighter costs " + Civ.costText(Logistics.V_COST[0], 0) + "; a tanker " + Civ.costText(Logistics.V_COST[1], 0) + "; a miner " + Civ.costText(Logistics.V_COST[2], 0)
+        infoRow("Ship costs and convoys", "A freighter costs " + Civ.costText(Logistics.V_COST[0], 0) + "; a tanker " + Civ.costText(Logistics.V_COST[1], 0) + "; a miner " + Civ.costText(Logistics.V_COST[2], 0)
                 + (civ.tech[Civ.T_ASTTRACK] ? " (works an asteroid belt up to " + Logistics.MINER_RANGE + " jumps away)" : " (needs Asteroid Tracking)")
                 + "; an escort " + Civ.costText(Logistics.V_COST[3], 0) + (civ.tech[Civ.T_WARSHIP] ? "" : " (needs Warships)")
-                + ". Ships on one route that leave within " + (int) Logistics.CONVOY_WINDOW + " days fly together; " + Logistics.CONVOY_MIN + " or more make a convoy, which halves each ship's risk from belts and raiders. Hold keeps a ship docked until its convoy is ready.", 10.5f, 0x77FFFFFF, false);
-        for (int i = 0; i < civ.vessels.size() && i < 400; i++) {
-            Logistics.Vessel s = civ.vessels.get(i);
-            RectF r = rowCard(100 * dp, 0x18FFFFFF); // name and status on top, the buttons in a row of their own
-            rowText(r, s.name + (Hull.of(s) != Hull.IRON ? " · " + Hull.SHORT[Hull.of(s)].toLowerCase(Locale.US) : "") + (Weapon.of(s) != Weapon.NONE ? " · " + Weapon.NAME[Weapon.of(s)].toLowerCase(Locale.US) : "") + (s.trips > 0 ? " · " + s.trips + (s.trips == 1 ? " run" : " runs") : "") + (s.state != Logistics.DOCKED ? " · on " + Drive.SHORT[s.used].toLowerCase(Locale.US) + " drive" : ""), 14 * dp, 22 * dp, 13, 0xFFFFFFFF, true, r.width() - 28 * dp);
-            String st = Logistics.status(civ, v.galaxy, s);
-            rowText(r, st, 14 * dp, 41 * dp, 11, s.wait != null && s.state == Logistics.DOCKED && s.to >= 0 && !s.hold ? AMBER : 0xAAFFFFFF, false, r.width() - 28 * dp);
-            float b3 = (r.width() - 24 * dp - 24 * dp) / 5; // Hold · Drive · Route · Refit · Scrap
-            float y0 = r.top + 52 * dp, y1 = r.bottom - 8 * dp, x0 = r.left + 12 * dp, g6 = 6 * dp;
-            obtn(C_VHOLD + i, "Hold", Icons.PAUSE, s.hold, true, x0, y0, x0 + b3, y1);
-            obtn(C_VDRIVE + i, s.drive < 0 ? "Auto" : Drive.SHORT[s.drive], Icons.ROCKET, s.drive >= 0, true, x0 + (b3 + g6), y0, x0 + (b3 + g6) + b3, y1);
-            String to = s.to < 0 ? "Route" : (v.galaxy != null && s.to < v.galaxy.systems.size() ? v.galaxy.systems.get(s.to).name : "?");
-            obtn(C_VROUTE + i, to, Icons.RIGHT, false, true, x0 + 2 * (b3 + g6), y0, x0 + 2 * (b3 + g6) + b3, y1);
-            int nh = Hull.has(civ, civ.shipHull) ? civ.shipHull : Hull.IRON, nw = Weapon.has(civ, civ.shipWeapon) ? civ.shipWeapon : Weapon.NONE;
-            obtn(C_VREFIT + i, s.refit > 0 ? "Refitting" : "Refit", Icons.PLUS, s.refit > 0, Logistics.refitBlock(civ, s, nh, nw) == null, x0 + 3 * (b3 + g6), y0, x0 + 3 * (b3 + g6) + b3, y1);
-            obtn(C_VSCRAP + i, "Scrap", Icons.CLOSE, false, s.state == Logistics.DOCKED, x0 + 4 * (b3 + g6), y0, r.right - 12 * dp, y1);
+                + ". Ships on one route that leave within " + (int) Logistics.CONVOY_WINDOW + " days fly together; " + Logistics.CONVOY_MIN + " or more make a convoy, which halves each ship's risk from belts and raiders. Hold keeps a ship docked until its convoy is ready.");
+    }
+
+    /** Phase U: what a trade would do, before you make it */
+    String tradeText(int r, int op) {
+        double amt = (op == 0 || op == 2) ? 10 : 50;
+        String nm = civ.resNames()[r].toLowerCase(Locale.US);
+        if (op < 2) {
+            double gain = civ.sellPrice(r) * amt;
+            return String.format(Locale.US, "Sells %s %s at %.2f cr each: +%s cr.", Civ.fmt(amt), nm, civ.sellPrice(r), Civ.fmt(gain)) + " Credits " + Civ.fmt(civ.res[Civ.CR]) + " → " + Civ.fmt(civ.res[Civ.CR] + gain) + ", " + nm + " " + Civ.fmt(civ.res[r]) + " → " + Civ.fmt(civ.res[r] - amt)
+                    + ". Each sale lowers the price a little; it drifts back over time.";
         }
+        double cost = civ.buyPrice(r) * amt;
+        return String.format(Locale.US, "Buys %s %s at %.2f cr each: −%s cr.", Civ.fmt(amt), nm, civ.buyPrice(r), Civ.fmt(cost)) + " Credits " + Civ.fmt(civ.res[Civ.CR]) + " → " + Civ.fmt(civ.res[Civ.CR] - cost) + ", " + nm + " " + Civ.fmt(civ.res[r]) + " → " + Civ.fmt(civ.res[r] + amt)
+                + ". Each purchase raises the price a little; it drifts back over time.";
+    }
+
+    /** Phase U: what building a ship costs and gives */
+    String buildText(Logistics.Dock d, int k) {
+        java.util.ArrayList<Design> ks = Design.ofKind(civ, k);
+        Design ds = ks.isEmpty() ? new Design("", k, Hull.IRON, Weapon.NONE, Drive.AUTO) : ks.get(0);
+        int h = ds.hull, w = ds.weapon;
+        double[] cost = ds.cost(), mats = ds.mats(civ);
+        String[] what = {"Earns credits on runs between your systems and links them into your network.", "Hauls fuel home from your harvesters in systems your network doesn't reach.",
+                "Mines an asteroid belt and brings the ore home.", "Guards the routes your other ships from this system fly."};
+        String block = Logistics.shipBlock(civ, k);
+        return (k < what.length ? what[k] + " " : "") + (ks.size() > 1 ? "You have " + ks.size() + " designs of it: tap to pick one. " : "") + "As " + ds.name + " (" + Hull.SHORT[h].toLowerCase(Locale.US) + ", " + Weapon.SHORT[w].toLowerCase(Locale.US) + ") it costs " + Civ.fullCostText(cost, 0, mats)
+                + ", materials from " + sysName(d.sys) + ". Credits " + Civ.fmt(civ.res[Civ.CR]) + " → " + Civ.fmt(civ.res[Civ.CR] - cost[0]) + ". Ships of yours: " + civ.vessels.size() + " → " + (civ.vessels.size() + 1) + "."
+                + (block != null ? " " + block + "." : "");
+    }
+
+    /** Phase U: what opening a freight line costs and gives */
+    String lineText(int sys) {
+        int j = -1;
+        for (int s : civ.linkedSystems()) {
+            if (!civ.hasPort(s) && s != civ.homeSys) continue;
+            int[] r = routeFor(s, sys);
+            int jj = r == null || r.length == 0 ? 99 : r.length - 1;
+            if (j < 0 || jj < j) j = jj;
+        }
+        return "Costs 60 cr, 80 structurals, 60 volatiles. " + (j < 0 || j > 3 ? "No linked spaceport within 3 jumps yet." : "Runs " + j + (j == 1 ? " jump" : " jumps") + ": upkeep " + Civ.fmt(0.5 * j) + " cr a day, and " + sysName(sys) + "'s goods join your network.")
+                + " Credits " + Civ.fmt(civ.res[Civ.CR]) + " → " + Civ.fmt(civ.res[Civ.CR] - 60) + ".";
     }
 
     // ---- market ----
@@ -13813,7 +14046,7 @@ final class CivView {
         if (!port) {
             text("Trading needs a spaceport in your home system.", 12, AMBER, false);
         } else {
-            text("Sell surplus for credits or buy what you lack. Prices move with every trade and recover over time. Exotics can be sold here, but only visiting merchants sell them.", 11, 0x99FFFFFF, false);
+            infoRow("How the market works", "Sell surplus for credits or buy what you lack. Prices move with every trade and recover over time. Exotics can be sold here, but only visiting merchants sell them.");
             for (int r = 1; r <= 4; r++) {
                 RectF row = rowCard(70 * dp, 0x18FFFFFF);
                 v.paint.setColor(civ.resColor(r));
@@ -13828,10 +14061,12 @@ final class CivView {
                     float bx = row.left + 12 * dp + op * (bw + 6 * dp);
                     boolean en = op < 2 ? civ.res[r] >= (op == 0 ? 10 : 50) : civ.res[Civ.CR] >= civ.buyPrice(r) * (op == 2 ? 10 : 50);
                     obtn(C_TRADE + r * 10 + op, labs[op], op < 2 ? Icons.MINUS : Icons.PLUS, false, en, bx, row.top + 32 * dp, bx + bw, row.bottom - 8 * dp);
+                    hold(C_TRADE + r * 10 + op, labs[op] + " " + civ.resNames()[r].toLowerCase(Locale.US), tradeText(r, op));
                 }
             }
         }
-        heading("Freight lines");
+        supplyOverview();
+        heading("Lines");
         if (!civ.tech[Civ.T_JUMP]) {
             text("Research the Jump Drive to open freight lines. Until then, colonies in star systems without a linked spaceport stockpile their goods locally.", 11, 0x99FFFFFF, false);
         }
@@ -13846,13 +14081,80 @@ final class CivView {
             rowText(row, st, 14 * dp, 40 * dp, 11, isLinked ? GREEN : AMBER, false, row.width() - 150 * dp);
             if (!isLinked && civ.hasPort(c.sys)) {
                 obtn(C_FREIGHT + c.sys, "Open line", Icons.PORT, false, civ.tech[Civ.T_JUMP], row.right - 132 * dp, row.top + 9 * dp, row.right - 10 * dp, row.bottom - 9 * dp);
+                hold(C_FREIGHT + c.sys, "Open a freight line to " + c.sysName, lineText(c.sys));
             }
         }
-        for (Civ.Freight f : civ.freight) {
-            String a = v.galaxy.systems.get(f.a).name, b = v.galaxy.systems.get(f.b).name;
-            text(a + " ⇄ " + b + " · " + f.jumps + (f.jumps == 1 ? " jump" : " jumps") + " · " + Civ.fmt(0.5 * f.jumps) + " cr/day", 11.5f, 0xCC66C8FF, false);
+        ledgers.lines();
+    }
+
+    final ArrayList<Integer> uSysRows = new ArrayList<>(), uReqRows = new ArrayList<>();
+
+    /** a whole row as one button (clipped to the visible list) */
+    void rowBtn(int id, RectF r) {
+        if (r.bottom <= content.top || r.top >= content.bottom) return;
+        SimView.Btn b = v.btn(id, 4, 0, null, false, r.left, Math.max(r.top, content.top), r.right, Math.min(r.bottom, content.bottom));
+        b.r.set(r.left, Math.max(r.top, content.top), r.right, Math.min(r.bottom, content.bottom));
+    }
+
+    /** Phase U: the Supply tab's stockpiles, orders and construction sites (each row opens its system's page) */
+    void supplyOverview() {
+        float dp = v.dp;
+        heading("Stockpiles");
+        float cw = (content.width() - 8 * dp - 2 * 6 * dp) / 3;
+        int[] cls = {Civ.METAL, Civ.FUEL, Civ.EXO};
+        RectF cr = rowCard(40 * dp, 0x00000000);
+        for (int i = 0; i < cls.length; i++) {
+            float bx = cr.left + i * (cw + 6 * dp);
+            obtn(C_MATCLS + cls[i], civ.resNames()[cls[i]], -1, false, true, bx, cr.top + 2 * dp, bx + cw, cr.bottom - 2 * dp);
         }
-        text("A line costs 60 cr, 80 structurals, 60 volatiles.", 10.5f, 0x77FFFFFF, false);
+        uSysRows.clear();
+        java.util.TreeSet<Integer> sys = new java.util.TreeSet<>();
+        for (Civ.Colony c : civ.colonies) sys.add(c.sys);
+        sys.addAll(civ.matStock.keySet());
+        ArrayList<Integer> order = new ArrayList<>(sys);
+        order.remove((Integer) civ.homeSys);
+        order.add(0, civ.homeSys);
+        for (int si : order) {
+            if (uSysRows.size() >= 100) break;
+            double[] m = civ.matStock.get(si);
+            double tot = 0, in = 0;
+            if (m != null) for (double x : m) tot += x;
+            int reqs = 0;
+            for (Supply.Req q : civ.reqs) if (q.sys == si) reqs++;
+            for (Supply.Load l : civ.loads) if (l.to == si) in += l.amount;
+            int sites = Sites.in(civ, si).size();
+            boolean strand = Strand.stranded(civ, si);
+            RectF r = rowCard(46 * dp, strand ? 0x33FF5A5A : 0x14FFFFFF);
+            rowBtn(C_USYS + uSysRows.size(), r);
+            uSysRows.add(si);
+            rowText(r, sysName(si) + (si == civ.homeSys ? "  (home)" : "") + (strand ? " · STRANDED" : ""), 14 * dp, 19 * dp, 12.5f, strand ? RED : 0xFFFFFFFF, true, r.width() - 40 * dp);
+            rowText(r, Civ.fmt(tot) + " in stock" + (in > 0.5 ? " · " + Civ.fmt(in) + " coming" : "") + (reqs > 0 ? " · " + reqs + (reqs == 1 ? " order" : " orders") : "") + (sites > 0 ? " · " + sites + (sites == 1 ? " site" : " sites") : "") + (!Supply.hub(civ, si) ? " · no spaceport" : !Supply.reachable(civ, si) ? " · no line reaches it" : ""),
+                    14 * dp, 36 * dp, 10.5f, 0x99FFFFFF, false, r.width() - 40 * dp);
+            rowText(r, "›", r.width() - 20 * dp, 29 * dp, 16, 0x66FFFFFF, true, 12 * dp);
+        }
+        heading("Orders");
+        uReqRows.clear();
+        for (Supply.Req q : civ.reqs) {
+            if (uReqRows.size() >= 100) break;
+            RectF r = rowCard(44 * dp, 0x14FFFFFF);
+            rowBtn(C_UREQ + uReqRows.size(), r);
+            uReqRows.add(q.sys);
+            boolean bad = q.status != null && (q.status.startsWith("No ") || q.status.startsWith("None"));
+            rowText(r, Civ.fmt(q.amount) + " " + Materials.KEY_NAMES[q.key].toLowerCase(Locale.US) + " to " + sysName(q.sys) + " · " + Supply.P_NAME[q.prio], 14 * dp, 19 * dp, 12, 0xFFFFFFFF, true, r.width() - 40 * dp);
+            rowText(r, q.status != null ? q.status : "Waiting for the next day's dispatch", 14 * dp, 36 * dp, 10.5f, bad ? AMBER : q.status != null && q.status.startsWith("On its way") ? GREEN : 0x99FFFFFF, false, r.width() - 40 * dp);
+        }
+        if (uReqRows.isEmpty()) text("No orders. Builds that are short order what they need; a system's page orders more or keeps a stock level.", 11, 0x88FFFFFF, false);
+        if (!civ.sites.isEmpty()) {
+            heading("Construction sites");
+            for (int i = 0; i < civ.sites.size() && i < 100; i++) {
+                Sites.Site st = civ.sites.get(i);
+                boolean stall = !st.ready() && stalledHere(st);
+                RectF r = rowCard(44 * dp, st.ready() ? 0x2235D07F : stall ? 0x22FFC857 : 0x14FFFFFF);
+                rowBtn(C_USITE + i, r);
+                rowText(r, Sites.status(civ, st), 14 * dp, 19 * dp, 12, st.ready() ? GREEN : 0xFFFFFFFF, true, r.width() - 40 * dp);
+                rowText(r, sysName(st.sys) + (st.ready() ? " · ready to launch" : stall ? " · stalled: nothing here or coming to build with" : ""), 14 * dp, 36 * dp, 10.5f, stall ? AMBER : 0x99FFFFFF, false, r.width() - 40 * dp);
+            }
+        }
     }
 
     // ---- goals ----
@@ -13894,7 +14196,7 @@ final class CivView {
             }
         }
         heading("How to play");
-        text("1. Launch: pick a craft, drag back anywhere and release. The path turns GREEN when it ends in a stable orbit.", 11.5f, 0xCCFFFFFF, false);
+        text("1. Launch: tap Launch, pick a craft, drag back and release (press on the world to pick the side it leaves from). Each launch needs a new tap on Launch. The path turns GREEN when it ends in a stable orbit.", 11.5f, 0xCCFFFFFF, false);
         text("2. Burn: select a craft and burn again near your target to get captured. Craft carry limited delta-v.", 11.5f, 0xCCFFFFFF, false);
         text("3. Drop: a station in stable orbit drops mining rigs, settlement pods and spaceports onto the body below or its moons.", 11.5f, 0xCCFFFFFF, false);
         text("4. Grow: settlements grow to their cap and pay taxes; mines cost upkeep. Spaceports let you launch from new worlds.", 11.5f, 0xCCFFFFFF, false);
@@ -14050,7 +14352,7 @@ final class CivView {
             if (!satUnlocked(satKind)) cycleSatKind();
             float y1 = rowTop - 8 * dp, y0 = y1 - 40 * dp;
             float x0 = v.galCard.left, half = (v.galCard.width() - 8 * dp) / 2;
-            v.btn(C_SAT_KIND, 2, Icons.ORBIT, Civ.KIND_NAMES[satKind] + " ▸", false, x0, y0, x0 + half, y1);
+            v.btn(C_SAT_KIND, 2, Icons.ORBIT, Civ.KIND_NAMES[satKind] + " ▾", false, x0, y0, x0 + half, y1);
             int days = satDays(v.gSel);
             SimView.Btn b = v.btn(C_SAT_SEND, 2, Icons.ROCKET, days > 0 ? "Send satellite · " + days + " d" : "Satellite: out of range", false, x0 + half + 8 * dp, y0, v.galCard.right, y1);
             b.off = days <= 0 || !satUnlocked(satKind);
@@ -15467,7 +15769,7 @@ final class CivView {
             float x = v.sX(a), y = v.sY(a), ang = 0;
             if (s.next >= 0 && s.next < n) {
                 Galaxy.StarSys b = g.systems.get(s.next);
-                float t = (float) Math.max(0, Math.min(1, 1 - s.eta / RivalSupply.JUMP));
+                float t = (float) Math.max(0, Math.min(1, 1 - s.eta / RivalSupply.hop(r, s)));
                 x += (v.sX(b) - x) * t;
                 y += (v.sY(b) - y) * t;
                 ang = (float) Math.atan2(v.sY(b) - v.sY(a), v.sX(b) - v.sX(a));
