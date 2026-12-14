@@ -61,8 +61,8 @@ android {
         applicationId = "net.notaglitch.SolarSim"
         minSdk = 21
         targetSdk = 36
-        versionCode = generateVersionCode()
-        versionName = "0.8.8c6.2"
+        versionCode = 261214650 // Alpha 0.8.8c6.2: fixed CI version code, newer than c6 build 261214461
+        versionName = "Alpha 0.8.8c6.2"
         buildConfigField("boolean", "DISCORD_SOCIAL_ENABLED", discordSocialEnabled.toString())
         buildConfigField("String", "DISCORD_SOCIAL_APP_ID", "\"$discordAppId\"")
         manifestPlaceholders["discordRedirectScheme"] = "discord-$discordAppId"
@@ -226,7 +226,7 @@ androidComponents {
         }
         variant.outputs.forEach { output ->
             // Same output-naming technique used by AchievementTracker.
-            val version = output.versionName.get().substringBefore("-")
+            val version = output.versionName.get().substringBefore("-").removePrefix("Alpha ")
             val code = output.versionCode.get()
             output.outputFileName.set("SolarSimCiv-v$version-$code$suffix.apk")
         }
@@ -284,7 +284,7 @@ val collectCombinedApks = tasks.register("collectCombinedApks") {
                 val elements = parsed["elements"] as List<*>
                 elements.forEach { element ->
                     val info = element as Map<*, *>
-                    val version = info["versionName"].toString().substringBefore("-")
+                    val version = info["versionName"].toString().substringBefore("-").removePrefix("Alpha ")
                     val code = info["versionCode"].toString()
                     versionCodes.add(code)
                     val source = outDir.resolve(info["outputFile"].toString())
@@ -345,7 +345,7 @@ val solarSimNamingSuffixes = mapOf(
 androidComponents {
     onVariants(selector().all()) { variant ->
         val suffix = solarSimNamingSuffixes[variant.buildType] ?: return@onVariants
-        val version = variant.outputs.first().versionName.get().substringBefore("-")
+        val version = variant.outputs.first().versionName.get().substringBefore("-").removePrefix("Alpha ")
         val code = variant.outputs.first().versionCode.get()
         val desired = "SolarSimCiv-v$version-$code$suffix.aab"
         val original = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.BUNDLE)
@@ -405,7 +405,7 @@ val collectCombinedBundles = tasks.register("collectCombinedBundles") {
                 check(source.isFile) { "Missing AAB: $source" }
                 val filename = solarSimBundleOutputNames[sourceVariant]
                     ?: error("Missing AAB filename for $sourceVariant")
-                val versionCode = Regex("SolarSimCiv-v[0-9]+\\.[0-9]+\\.[0-9]+(?:c[0-9]+)?-([0-9]+)")
+                val versionCode = Regex("SolarSimCiv-v[0-9]+\\.[0-9]+\\.[0-9]+(?:c[0-9]+(?:\\.[0-9]+)?)?-([0-9]+)")
                     .find(filename)?.groupValues?.get(1) ?: error("Invalid filename $filename")
                 codes.add(versionCode)
                 ready.add(source to filename)

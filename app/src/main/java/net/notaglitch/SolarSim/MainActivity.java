@@ -90,7 +90,7 @@ public class MainActivity extends Activity implements SimView.Host {
             }, session -> runOnUiThread(() -> { SocialJoinSecret.Decoded target = NagSessionId.decode(session);
                         if (target != null) onDiscordJoinSecret(SocialJoinSecret.encode(target.relayAddr, target.roomCode));
                         else sim.toast("Unsupported or expired invitation session"); }),
-                    "android", installId, BuildConfig.VERSION_NAME);
+                    "android", installId, BuildConfig.VERSION_NAME.replace("Alpha ", ""));
         }
         accountUiHandler.removeCallbacks(accountUiTick);
         accountUiHandler.post(accountUiTick);

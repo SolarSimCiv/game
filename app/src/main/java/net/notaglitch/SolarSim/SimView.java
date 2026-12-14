@@ -11317,7 +11317,7 @@ public class SimView extends View {
             this.text.setTextAlign(Paint.Align.CENTER);
             this.text.setTextSize(11.0f * this.dp);
             this.text.setColor(1627389951);
-            canvas.drawText("SolarSim Alpha " + BuildConfig.VERSION_NAME, width / 2.0f, height - (16.0f * this.dp), this.text);
+            canvas.drawText("SolarSim Civ " + BuildConfig.VERSION_NAME, width / 2.0f, height - (16.0f * this.dp), this.text);
         }
         if (this.screen == 1) drawSocialOverlay(canvas);
         if (this.screen != SCREEN_GUIDE) drawToasts(canvas); // the book reads better without game messages on top
@@ -11377,7 +11377,7 @@ public class SimView extends View {
         this.text.setColor(-1282420481);
         canvas.drawText("Build worlds. Break stars. Explore the galaxy.", f2, fMax + (26.0f * this.dp), this.text);
         this.text.setTextAlign(Paint.Align.CENTER);
-        String foot = "SolarSim Alpha " + BuildConfig.VERSION_NAME + " · " + TitleGalaxy.name + ", " + Galaxy.TYPE_NAMES[TitleGalaxy.type].toLowerCase(Locale.ROOT) + " galaxy · seed " + TitleGalaxy.seed + (this.volMaster * this.volMusic > 0.001f ? "" : " · music off");
+        String foot = "SolarSim Civ " + BuildConfig.VERSION_NAME + " · " + TitleGalaxy.name + ", " + Galaxy.TYPE_NAMES[TitleGalaxy.type].toLowerCase(Locale.ROOT) + " galaxy · seed " + TitleGalaxy.seed + (this.volMaster * this.volMusic > 0.001f ? "" : " · music off");
         fitText(foot, getWidth() * (z ? 0.48f : 1f) - 24.0f * this.dp, 10.5f * this.dp);
         this.text.setColor(1627389951);
         canvas.drawText(foot, getWidth() * (z ? 0.76f : 0.5f), height - (12.0f * this.dp), this.text);

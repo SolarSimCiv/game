@@ -114,7 +114,7 @@ final class AndroidLauncherScreen {
         mainRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout labels=new LinearLayout(activity);
         labels.setOrientation(LinearLayout.VERTICAL);
-        TextView version=text(activity,"Android  "+VERSION,16,Color.WHITE,true);
+        TextView version=text(activity,"Alpha "+VERSION+" · Android",16,Color.WHITE,true);
         TextView status=text(activity,"Checking game content...",12,0xFFE6E0F4,false);
         TextView detail=text(activity,"The game downloads its audio assets on first launch.",11,0xFFBBB6D0,false);
         labels.addView(version);

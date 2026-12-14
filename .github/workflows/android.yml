@@ -8,6 +8,11 @@ on:
   pull_request:
     branches: [android]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Attach signed Alpha Android APKs/AABs to existing release v0.8.8c6.2'
+        required: false
+        type: string
 
 jobs:
   build-android:
@@ -113,7 +118,7 @@ jobs:
           declare -A seen=()
           for apk in dist/combined/SolarSimCiv-v*.apk; do
             file=${apk##*/}
-            if ! [[ "$file" =~ ^SolarSimCiv-v[0-9]+\.[0-9]+\.[0-9]+(c[0-9]+)?-[0-9]+(-gplay)?(-debug)?\.apk$ ]]; then
+            if ! [[ "$file" =~ ^SolarSimCiv-v[0-9]+\.[0-9]+\.[0-9]+(c[0-9]+(\.[0-9]+)?)?-[0-9]+(-gplay)?(-debug)?\.apk$ ]]; then
               echo "::error::Unexpected APK name: $file"; exit 1
             fi
             case "$file" in
@@ -173,6 +178,22 @@ jobs:
             fi
           done
 
+      - name: Verify release APK signatures and Discord SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apksigner=$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -1)
+          [ -n "$apksigner" ] || { echo "::error::apksigner not found"; exit 1; }
+          for apk in "${{ steps.apk_paths.outputs.standalone_release }}" "${{ steps.apk_paths.outputs.gplay_release }}"; do
+            "$apksigner" verify "$apk" || { echo "::error::Unsigned release APK: $apk"; exit 1; }
+            for library in libdiscord_partner_sdk.so libsolarsim_discord_jni.so; do
+              unzip -Z1 "$apk" | grep -Fx "lib/arm64-v8a/$library" >/dev/null || {
+                echo "::error::Release APK missing Discord SDK $library: $apk"; exit 1;
+              }
+            done
+          done
+          echo "Signed release APK and Discord SDK verified."
+
       - name: Upload android-standalone-release APK
         uses: actions/upload-artifact@v4
         with:
@@ -205,11 +226,54 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-      - name: Attach Android APKs to tag release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Build all Android AABs
         env:
-          GH_TOKEN: ${{ github.token }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: pwsh -NoProfile -File .github/scripts/retry-network.ps1 ./gradlew :app:bundleCombined --no-daemon --max-workers=1 --no-parallel
+
+      - name: Verify four Android bundles
+        shell: bash
         run: |
           set -euo pipefail
-          apk="${{ steps.apk_paths.outputs.standalone_release }}"
-          gh release upload "${GITHUB_REF_NAME}" "$apk" --clobber || (gh release create "${GITHUB_REF_NAME}" "$apk" --title "${GITHUB_REF_NAME}" --generate-notes || gh release upload "${GITHUB_REF_NAME}" "$apk" --clobber)
+          shopt -s nullglob
+          bundles=(dist/combined/SolarSimCiv-v*.aab)
+          [ "${#bundles[@]}" -eq 4 ] || { echo "::error::Expected four AABs, found ${#bundles[@]}"; exit 1; }
+          for bundle in "${bundles[@]}"; do
+            unzip -tqq "$bundle"
+            if [[ "$bundle" != *-debug.aab ]]; then
+              jarsigner -verify "$bundle" >/dev/null || { echo "::error::Unsigned AAB $bundle"; exit 1; }
+            fi
+          done
+
+      - name: Upload all four Android AABs as workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-all-bundles
+          path: dist/combined/SolarSimCiv-v*.aab
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Attach all Android builds to the Alpha GitHub release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?$ ]] || {
+            echo "::error::Invalid Alpha release tag"; exit 1;
+          }
+          gh release view "$RELEASE_TAG" >/dev/null || {
+            echo "::error::Release $RELEASE_TAG not found"; exit 1;
+          }
+          shopt -s nullglob
+          apks=(dist/combined/SolarSimCiv-v*.apk)
+          bundles=(dist/combined/SolarSimCiv-v*.aab)
+          [ "${#apks[@]}" -eq 4 ] && [ "${#bundles[@]}" -eq 4 ] || {
+            echo "::error::Missing APK/AAB outputs"; exit 1;
+          }
+          gh release upload "$RELEASE_TAG" "${apks[@]}" "${bundles[@]}" --clobber
+          echo "Uploaded four APKs and four AABs to $RELEASE_TAG."
