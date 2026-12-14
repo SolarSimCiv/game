@@ -1,51 +1,52 @@
 #!/usr/bin/env bash
+# SolarSim Civ Alpha Java server installer (non-destructive data migration).
 set -euo pipefail
+
 unit=solarsim-relay.service
 root=/opt/solarsim-java
-backup=/var/backups/solarsim-migration
+migration_backup=/var/backups/solarsim-migration
 mode=${1:-}
-[[ $EUID == 0 ]] || { echo 'Run with sudo'; exit 1; }
-case "$mode" in
-install|migrate|update)
- jar=$(realpath "${2:?Specify SolarSimServer.jar}")
- [[ -f $jar ]] || exit 1
- command -v java >/dev/null || { echo 'Install Java 21 first'; exit 1; }
- java -version
- command -v unzip >/dev/null || { echo 'Install unzip first'; exit 1; }
- unzip -p "$jar" META-INF/MANIFEST.MF | grep -q 'Main-Class: SolarSimServer' || { echo 'Unexpected JAR manifest'; exit 1; }
- kind=${3:-relay}; [[ $kind == relay || $kind == dedicated ]] || exit 1
- if [[ $mode == update ]]; then
-   [[ -f $root/SolarSimServer.jar && -f /etc/systemd/system/$unit ]] || { echo 'No managed installation'; exit 1; }
-   grep -Fq "$root/SolarSimServer.jar" /etc/systemd/system/$unit || exit 1
-   systemctl stop "$unit"
-   snap=$(mktemp -d /var/backups/solarsim-update.XXXXXXXX)
-   cp -a "$root/SolarSimServer.jar" "$snap/"
-   cp -a "$root/data" "$snap/"
-   install -m 0644 "$jar" "$root/SolarSimServer.jar"
-   systemctl start "$unit"
-   echo "Update backup: $snap"
- else
-   [[ ! -e $root ]] || { echo 'Installation directory already exists; use update or inspect manually'; exit 1; }
-   if [[ $mode == migrate ]]; then
-     [[ ! -e $backup ]] || { echo 'Migration backup already exists; inspect it first'; exit 1; }
-     [[ -f /etc/systemd/system/$unit && -d /opt/solarsim ]] || { echo 'Expected legacy layout not found; use manual migration'; exit 1; }
-     install -d -m 0700 "$backup"
-     systemctl is-enabled "$unit" > "$backup/enabled" || true
-     systemctl is-active "$unit" > "$backup/active" || true
-     systemctl stop "$unit"
-     cp -a /etc/systemd/system/"$unit" "$backup/"
-     cp -a /opt/solarsim "$backup/legacy-opt"
-   else
-     if systemctl cat "$unit" >/dev/null 2>&1; then echo 'Existing relay service: use migrate or inspect manually'; exit 1; fi
-   fi
-   id solarsim-java >/dev/null 2>&1 || useradd --system --home-dir "$root" --shell /usr/sbin/nologin solarsim-java
-   install -d -m 0755 "$root"
-   install -d -m 0750 -o solarsim-java -g solarsim-java "$root/data"
-   install -m 0644 "$jar" "$root/SolarSimServer.jar"
-   args=''; [[ $kind != dedicated ]] || args='--game --data /opt/solarsim-java/data'
-   cat > /etc/systemd/system/"$unit" <<UNIT
+[[ $EUID -eq 0 ]] || { echo "Run with sudo/root"; exit 1; }
+
+create_config() {
+  local kind=$1
+  local temp
+  temp=$(mktemp)
+  cat > "$temp" <<YAML
+# SolarSim Civ server settings. Edit these and restart solarsim-relay.service.
+# The dedicated game automatically saves to /opt/solarsim-java/data.
+server:
+  mode: $kind
+  game_mode: vs
+  name: "SolarSim Galaxy"
+  password: ""
+  data_dir: "$root/data"
+  port: 47620
+  max_players: 256
+  pause_when_empty: false
+  autosave_seconds: 300
+  speed_index: 3
+galaxy:
+  seed: random
+  shape: spiral
+  stars: 330
+  habitable_percentage: 50
+  hyperlanes: normal
+  hazard_percentage: 30
+  reveal_map: false
+relay:
+  connections_per_ip: 256
+  no_browser: true
+  no_upnp: true
+YAML
+  install -m 0640 -o root -g solarsim-java "$temp" "$root/settings.yml"
+  rm -f "$temp"
+}
+
+create_service() {
+  cat > "/etc/systemd/system/$unit" <<UNIT
 [Unit]
-Description=SolarSim Civ Java Server
+Description=SolarSim Civ Java dedicated game and relay
 Wants=network-online.target
 After=network-online.target
 [Service]
@@ -53,34 +54,117 @@ User=solarsim-java
 Group=solarsim-java
 WorkingDirectory=$root
 EnvironmentFile=-/etc/solarsim-java.env
-ExecStart=/usr/bin/java -Djava.awt.headless=true -Xmx1g -jar $root/SolarSimServer.jar 47620 --no-browser --no-upnp $args
+ExecStart=/usr/bin/java -Djava.awt.headless=true -Xmx2g -jar $root/SolarSimServer.jar --config $root/settings.yml
 Restart=on-failure
 RestartSec=5
+TimeoutStopSec=30
 [Install]
 WantedBy=multi-user.target
 UNIT
-   systemctl daemon-reload
-   systemctl enable --now "$unit"
- fi
- sleep 3
- systemctl is-active "$unit"
- systemctl status "$unit" --no-pager
- ;;
+  systemctl daemon-reload
+}
+
+case "$mode" in
+install|migrate|update)
+  jar=$(realpath "${2:?Specify SolarSimServer.jar}")
+  [[ -f $jar ]] || { echo "Missing JAR: $jar"; exit 1; }
+  command -v java >/dev/null || { echo 'Install Java 21 first'; exit 1; }
+  command -v unzip >/dev/null || { echo 'Install unzip first'; exit 1; }
+  unzip -p "$jar" META-INF/MANIFEST.MF | grep -q 'Main-Class: SolarSimServer' || {
+    echo "Unexpected JAR manifest"; exit 1;
+  }
+  kind=${3:-dedicated}
+  [[ $kind == relay || $kind == dedicated ]] || { echo "Expected relay or dedicated"; exit 1; }
+  if [[ $mode == update ]]; then
+    [[ -f "$root/SolarSimServer.jar" && -f "/etc/systemd/system/$unit" ]] || {
+      echo 'No managed Java installation found'; exit 1;
+    }
+    grep -Fq "$root/SolarSimServer.jar" "/etc/systemd/system/$unit" || {
+      echo 'Existing unit does not appear to be managed by SolarSim'; exit 1;
+    }
+    mkdir -p /var/backups
+    snapshot=$(mktemp -d /var/backups/solarsim-update.XXXXXXXX)
+    # Stop first so the backup contains a consistent world, not a half-written autosave.
+    cp -a "/etc/systemd/system/$unit" "$snapshot/$unit"
+    systemctl stop "$unit"
+    cp -a "$root" "$snapshot/root"
+    install -m 0644 "$jar" "$root/SolarSimServer.jar"
+    id solarsim-java >/dev/null 2>&1 || useradd --system --home-dir "$root" --shell /usr/sbin/nologin solarsim-java
+    install -d -m 0750 -o solarsim-java -g solarsim-java "$root/data"
+    # Once configured, settings.yml is authoritative. Never overwrite local settings.
+    if [[ ! -f "$root/settings.yml" && -f "$root/server.yml" ]]; then
+      cp -a "$root/server.yml" "$root/settings.yml"
+      chgrp solarsim-java "$root/settings.yml"
+      chmod 0640 "$root/settings.yml"
+      echo "Preserved prior server.yml configuration as settings.yml"
+    fi
+    [[ -f "$root/settings.yml" ]] || create_config "$kind"
+    create_service
+    if ! systemctl start "$unit"; then
+      echo "Update failed. Restoring previous files and service from $snapshot" >&2
+      cp -a "$snapshot/root/." "$root/"
+      cp -a "$snapshot/$unit" "/etc/systemd/system/$unit"
+      systemctl daemon-reload
+      systemctl start "$unit" || true
+      exit 1
+    fi
+    echo "Previous version, config and data backed up to: $snapshot"
+  else
+    [[ ! -e $root ]] || { echo "Installation exists; use update"; exit 1; }
+    if [[ $mode == migrate ]]; then
+      [[ ! -e $migration_backup ]] || { echo "Migration backup already exists"; exit 1; }
+      [[ -f /etc/systemd/system/$unit && -d /opt/solarsim ]] || {
+        echo "Expected legacy relay layout not found; inspect manually"; exit 1;
+      }
+      mkdir -p "$migration_backup"
+      systemctl is-enabled "$unit" > "$migration_backup/enabled" || true
+      systemctl is-active "$unit" > "$migration_backup/active" || true
+      cp -a "/etc/systemd/system/$unit" "$migration_backup/$unit"
+      cp -a /opt/solarsim "$migration_backup/legacy-opt"
+      systemctl stop "$unit"
+    else
+      if systemctl cat "$unit" >/dev/null 2>&1; then
+        echo "Existing service detected; use migrate or inspect manually"; exit 1
+      fi
+    fi
+    id solarsim-java >/dev/null 2>&1 || useradd --system --home-dir "$root" --shell /usr/sbin/nologin solarsim-java
+    install -d -m 0755 "$root"
+    install -d -m 0750 -o solarsim-java -g solarsim-java "$root/data"
+    install -m 0644 "$jar" "$root/SolarSimServer.jar"
+    create_config "$kind"
+    create_service
+    systemctl enable --now "$unit"
+  fi
+  systemctl is-active --quiet "$unit" || {
+    echo "Service not active; inspect journalctl -u $unit" >&2; exit 1;
+  }
+  echo "Installed SolarSimServer; configuration: $root/settings.yml"
+  echo "Run: sudo systemctl status $unit; sudo journalctl -u $unit -n 50"
+  ;;
 rollback)
- [[ -f $backup/$unit ]] || { echo 'No legacy backup'; exit 1; }
- systemctl stop "$unit"
- cp -a "$backup/$unit" /etc/systemd/system/"$unit"
- systemctl daemon-reload
- if grep -qx enabled "$backup/enabled"; then systemctl enable "$unit"; else systemctl disable "$unit"; fi
- if grep -qx active "$backup/active"; then systemctl start "$unit"; fi
- echo 'Legacy service restored; Java files retained.'
- ;;
+  [[ -f "$migration_backup/$unit" ]] || {
+    echo "No legacy migration backup found"; exit 1;
+  }
+  systemctl stop "$unit"
+  cp -a "$migration_backup/$unit" "/etc/systemd/system/$unit"
+  systemctl daemon-reload
+  if grep -qx enabled "$migration_backup/enabled"; then systemctl enable "$unit"; else systemctl disable "$unit"; fi
+  if grep -qx active "$migration_backup/active"; then systemctl start "$unit"; fi
+  echo "Original service restored. Java files and all data retained."
+  ;;
 uninstall)
- grep -Fq "$root/SolarSimServer.jar" /etc/systemd/system/"$unit" || { echo 'Not a managed Java service'; exit 1; }
- systemctl disable --now "$unit"
- rm /etc/systemd/system/"$unit"
- systemctl daemon-reload
- echo "Service removed; JAR, data and backups retained at $root and $backup."
- ;;
-*) echo 'Usage: sudo bash solarsim-install.sh {install|migrate|update} SolarSimServer.jar [relay|dedicated]'; echo '       sudo bash solarsim-install.sh {rollback|uninstall}'; exit 1;;
+  [[ -f "/etc/systemd/system/$unit" ]] || { echo "No service installed"; exit 1; }
+  grep -Fq "$root/SolarSimServer.jar" "/etc/systemd/system/$unit" || {
+    echo "Service isn't managed by SolarSim"; exit 1;
+  }
+  systemctl disable --now "$unit"
+  rm -f "/etc/systemd/system/$unit"
+  systemctl daemon-reload
+  echo "Service removed; config, JAR, data and backups retained."
+  ;;
+*)
+  echo "Usage: sudo bash solarsim-install.sh {install|migrate|update} SolarSimServer.jar [dedicated|relay]"
+  echo "       sudo bash solarsim-install.sh {rollback|uninstall}"
+  exit 1
+  ;;
 esac

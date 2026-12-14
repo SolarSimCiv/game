@@ -1,0 +1,28 @@
+# SolarSim Civ dedicated/relay host — Alpha 0.8.8c1
+# Configuration for SolarSimServer.jar. Edit then restart the systemd service.
+# A dedicated host runs its own persistent galaxy in addition to relaying co-op rooms.
+server:
+  mode: dedicated
+  game_mode: vs
+  name: "SolarSim Galaxy"
+  password: ""
+  data_dir: "/opt/solarsim-java/data"
+  port: 47620
+  max_players: 256
+  pause_when_empty: false
+  autosave_seconds: 300
+  # Fixed speed: 3=1x. Only the local administrator console may change it.
+  speed_index: 3
+galaxy:
+  # These generation options only affect NEW or RESET galaxies.
+  seed: random
+  shape: spiral
+  stars: 330
+  habitable_percentage: 50
+  hyperlanes: normal
+  hazard_percentage: 30
+  reveal_map: false
+relay:
+  connections_per_ip: 256
+  no_browser: true
+  no_upnp: true

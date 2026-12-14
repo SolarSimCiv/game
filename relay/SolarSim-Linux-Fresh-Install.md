@@ -12,10 +12,10 @@ Install prerequisites on Ubuntu/Debian:
 sudo apt update
 sudo apt install -y openjdk-21-jre-headless curl unzip
 curl -fL https://solarsim.fun/cdn/latest/install-linux.sh -o install-linux.sh
-bash install-linux.sh relay
+bash install-linux.sh dedicated
 ```
 
-Use `dedicated` instead of `relay` to host a persistent galaxy. Review the downloaded script before running it. It downloads the latest release JAR and helper and asks for confirmation before invoking sudo.
+Dedicated hosting is now the default: one persistent galaxy (up to 256 players) **and** the co-op relay. Use `relay` instead of `dedicated` only for relay-only mode. Review the downloaded script before running it. It downloads the latest release JAR and helper and asks for confirmation before invoking sudo.
 
 ## If OpenJDK 21 is unavailable in APT
 
@@ -52,10 +52,10 @@ Use the files downloaded above.
 sudo apt update
 sudo apt install -y openjdk-21-jre-headless unzip
 java -version
-sudo bash solarsim-install.sh install SolarSimServer.jar relay
+sudo bash solarsim-install.sh install SolarSimServer.jar dedicated
 ```
 
-For dedicated galaxy hosting, use `dedicated` instead of `relay` in the install command. Choose one mode, not both. The installer creates the `solarsim-relay` systemd service and stores data under `/opt/solarsim-java/data`.
+For relay-only hosting, use `relay` instead of `dedicated`. The installer creates `/opt/solarsim-java/settings.yml`; edit that file to configure the name, port, player limit (1–256), password, empty-world pause, and autosave interval. See [server configuration](SolarSim-Server-Configuration.md). Choose one mode, not both. The installer creates the `solarsim-relay` systemd service and stores data under `/opt/solarsim-java/data`.
 
 ```bash
 sudo systemctl status solarsim-relay

@@ -4163,12 +4163,20 @@ final class Civ {
         return sb.toString();
     }
 
-    // Only explicitly identified historical formats are eligible for local conversion.
-    static boolean canUpgrade(String s) {
-        if (s == null) return false;
+    // Only explicitly supported historical formats are eligible. Add a tested version
+    // migration here when the save format next changes; never accept unknown future versions.
+    static int upgradeVersion(String s) {
+        if (s == null) return -1;
         int end = s.indexOf('\n');
-        if (end < 0) return false;
-        return s.substring(0, end).matches("civ(9|1[4-9]|2[0-2])");
+        if (end < 0) return -1;
+        String tag = s.substring(0, end);
+        if (!tag.matches("civ(9|1[4-9]|2[0-2])")) return -1;
+        try { return Integer.parseInt(tag.substring(3)); }
+        catch (NumberFormatException ignored) { return -1; }
+    }
+
+    static boolean canUpgrade(String s) {
+        return upgradeVersion(s) > 0;
     }
 
     static Civ upgrade(String s) {

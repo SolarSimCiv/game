@@ -63,21 +63,21 @@ A listed game shows up for everyone in Multi-player > **Servers**, which looks a
 relays added under **Browse relays**. Unlisted games stay private: only people with the code can join.
 
 **A dedicated game** is an always-on galaxy that lives on the relay computer instead of anyone's phone. Players find it in
-Servers, it pauses while nobody is in it, and it keeps its galaxy and room code when it restarts. It uses
+Servers, runs at fixed 1× speed by default even when empty, and keeps its galaxy and room code when it restarts. It uses
 `SolarSimServer.jar` (from the "Build Relay" workflow, or `./gradlew :server:jar`), which is the relay plus the game:
 
 ```
 java -jar SolarSimServer.jar --game --name "Our Galaxy" --password secret
 ```
 
-- `--game` starts the dedicated game. Without it, it is the plain relay, and you can start the game from the panel.
+- The Java server defaults to a dedicated game plus relay; add `--relay-only` for a relay without its own galaxy. Its `settings.yml` controls the game mode, player count, fixed speed, and all new-galaxy generation options.
 - `--name` names a new galaxy. `--new` starts a new galaxy even if one is saved.
 - `--password` (or the `SOLARSIM_SERVER_PASSWORD` environment variable) is what players must type. Leave it out for an open game.
 - `--data DIR` is where the galaxy, room code and settings are saved (default `solarsim-server-data`).
-- The panel (http://localhost:47621) gets a **Dedicated game** section: start, stop, new galaxy, password, and kick a player.
+- The localhost-only panel (http://localhost:47621) gets a **Dedicated game** section: start, stop, backup-and-reset, password, kick, and an administrator command console (`pause`, `resume`, `speed`, `wars`, `alliances` and more).
 - Docker: `relay/Dockerfile.server` (saves in the `/data` volume).
 
-A dedicated game holds up to 4 players. It runs the whole galaxy, so it needs far more memory and CPU than the relay alone.
+A dedicated game supports up to 256 players (configurable in `settings.yml`), and user-hosted games support up to 32 including the host. The VS. mode assigns independent civilizations, species, alliances, wars and peace proposals. See [Dedicated server configuration and admin console](SolarSim-Server-Configuration.md). This is a capacity limit, not a 256-player performance guarantee; dedicated simulation requires substantially more memory and CPU than relay-only.
 
 ## Cloud server instead (optional)
 

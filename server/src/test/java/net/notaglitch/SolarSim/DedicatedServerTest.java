@@ -194,8 +194,11 @@ public class DedicatedServerTest {
         o.relay = RELAY;
         o.name = "Test Galaxy";
         o.password = "orbit";
+        o.gameMode = "coop"; // regression verifies original shared-civilization mode
         o.seed = 4242;
         o.newGalaxy = true;
+        o.maxPlayers = 4; // exercise configurable dedicated capacity at a small, fast test size
+        o.pauseWhenEmpty = true; // this case verifies the optional legacy empty-room pause
         DedicatedHost host = new DedicatedHost(o);
         host.start();
         long t0 = System.currentTimeMillis();
@@ -211,6 +214,7 @@ public class DedicatedServerTest {
         assertEquals(0, g.players);
         assertEquals(Net.PROTO, g.proto);
         assertEquals("Test Galaxy", g.name);
+        assertEquals(4, g.max);
         Thread.sleep(500);
         assertTrue("paused while empty", host.idle());
         double idleDays = host.gameDays();
@@ -255,6 +259,8 @@ public class DedicatedServerTest {
         for (Player p : ps) seats.add(p.sim.coop.net.myId);
         assertEquals(new java.util.HashSet<>(java.util.Arrays.asList(1, 2, 3, 4)), seats);
         assertEquals(4, host.roster().size());
+        assertTrue("client receives a live roster", pump(ps, 5000, () -> a.sim.coop.net.roster().size() == 4));
+        assertEquals(4, a.sim.coop.net.maxPlayers);
         final Player e = new Player("p5");
         ps.add(e);
         e.sim.joinRelayAt(g.relay, g.relayCode, "orbit", g.name);
@@ -279,6 +285,7 @@ public class DedicatedServerTest {
         DedicatedHost.Options o2 = new DedicatedHost.Options();
         o2.relay = RELAY;
         o2.password = "orbit";
+        o2.gameMode = "coop";
         DedicatedHost again = new DedicatedHost(o2);
         again.start();
         t0 = System.currentTimeMillis();
@@ -287,6 +294,108 @@ public class DedicatedServerTest {
         assertEquals("Test Galaxy", again.galaxyName());
         assertTrue("galaxy kept its progress", again.gameDays() >= host.gameDays() - 1);
         again.stop();
+    }
+
+    @Test
+    public void defaultDedicatedCapacityAcceptsMoreThanFourPlayers() throws Exception {
+        DedicatedHost.Options options = new DedicatedHost.Options();
+        options.relay = RELAY;
+        options.name = "High Capacity Test";
+        options.maxPlayers = 256;
+        options.newGalaxy = true;
+        DedicatedHost host = new DedicatedHost(options);
+        host.start();
+        try {
+            long start = System.currentTimeMillis();
+            while (host.code().isEmpty() && System.currentTimeMillis() - start < 10000)
+                Thread.sleep(50);
+            Net.Found room = find(host.code());
+            assertNotNull("dedicated room listed", room);
+            assertEquals(256, room.max);
+            List<Player> clients = new ArrayList<>();
+            for (int i=1; i<=5; i++) {
+                Player p = new Player("capacity" + i);
+                p.sim.prefs().edit().putInt("vsSpecies", i % Civ.NSPECIES).commit();
+                clients.add(p);
+                p.sim.joinRelayAt(room.relay, room.relayCode, "", room.name);
+            }
+            assertTrue("five players joined the same dedicated galaxy", pump(clients, 45000, () -> {
+                if (host.players() != 5) return false;
+                for (Player p:clients) if (!p.joined()) return false;
+                return true;
+            }));
+            assertEquals(5, host.roster().size());
+            assertEquals("vs", room.mode);
+            assertNotNull("dedicated VS host has an independent civilization registry", host.sim.coop.vsGame);
+            java.util.HashSet<Integer> homes = new java.util.HashSet<>();
+            for (int k = 0; k < clients.size(); k++) {
+                Civ local = clients.get(k).sim.civ;
+                assertTrue("independent home system for VS. player " + k, homes.add(local.homeSys));
+                assertEquals("species picked by joiner", (k + 1) % Civ.NSPECIES, local.species);
+            }
+            java.util.HashSet<Integer> ids = new java.util.HashSet<>();
+            for (Player p:clients) {
+                assertTrue(ids.add(p.sim.coop.net.myId));
+                assertEquals(256, p.sim.coop.net.maxPlayers);
+                assertEquals("p" + p.sim.coop.net.myId, p.sim.civ.craftTag);
+            }
+            assertTrue("all peers receive roster updates", pump(clients, 8000, () -> {
+                for (Player p:clients) if (p.sim.coop.net.roster().size()!=5) return false;
+                return true;
+            }));
+            Player first = clients.get(0), second = clients.get(1);
+            final int a = first.sim.coop.net.myId, b = second.sim.coop.net.myId;
+            first.sim.coop.allianceAction(b);
+            assertTrue("alliance request delivered", pump(clients, 8000,
+                    () -> second.sim.coop.incomingAllianceFrom == a));
+            second.sim.coop.allianceAction(a);
+            assertTrue("mutual alliance established", pump(clients, 8000,
+                    () -> first.sim.coop.alliedSeats.contains(b) && second.sim.coop.alliedSeats.contains(a)));
+            assertTrue("host persisted alliance", !host.sim.coop.vsGame.alliances.isEmpty());
+            Player third = clients.get(2);
+            final int c = third.sim.coop.net.myId;
+            first.sim.coop.warAction(c, false);
+            assertTrue("individual war declaration reaches the other civilization",
+                    pump(clients, 8000, () -> first.sim.coop.warringSeats.contains(c)
+                            && third.sim.coop.warringSeats.contains(a)));
+            assertTrue("active war listed in administrator console",
+                    host.admin("wars").contains(" vs "));
+            first.sim.coop.warAction(c, false); // offer peace
+            assertTrue("peace offer delivered", pump(clients, 8000,
+                    () -> third.sim.coop.incomingPeaceFrom == a));
+            third.sim.coop.warAction(a, false); // accept peace
+            assertTrue("bilateral peace removes the war", pump(clients, 8000,
+                    () -> !first.sim.coop.warringSeats.contains(c)
+                            && !third.sim.coop.warringSeats.contains(a)));
+            first.sim.coop.warAction(c, true); // both first + allied second attack
+            assertTrue("alliance-wide war expands to both civilizations", pump(clients, 8000,
+                    () -> second.sim.coop.warringSeats.contains(c)
+                            && third.sim.coop.warringSeats.contains(a)
+                            && third.sim.coop.warringSeats.contains(b)));
+            assertEquals("speed set to 2x", host.admin("speed 2"));
+            assertEquals(5, host.sim.speedIdx);
+            assertEquals("galaxy paused", host.admin("pause"));
+            assertTrue("only admin paused the dedicated galaxy", host.sim.paused);
+            assertEquals("galaxy resumed", host.admin("resume"));
+            assertFalse(host.sim.paused);
+            assertTrue(host.admin("status").contains("mode=vs"));
+            assertFalse("player roster command populated", host.admin("players").equals("(no players)"));
+            assertEquals("galaxy and diplomacy saved", host.admin("save"));
+            java.nio.file.Path exported = ServerGalaxyFiles.galaxyFolder();
+            assertTrue("readable galaxy metadata exported", java.nio.file.Files.isRegularFile(
+                    exported.resolve("world.json")));
+            assertTrue("diplomacy exported", java.nio.file.Files.readString(
+                    exported.resolve("diplomacy.txt")).contains("war "));
+            assertTrue("editable civilization profiles exported", java.nio.file.Files.isDirectory(
+                    exported.resolve("civilizations")));
+            String backupResponse = host.admin("backup");
+            assertTrue("safe backup command", backupResponse.startsWith("backup created: "));
+            assertTrue("backup archive exists", java.nio.file.Files.isRegularFile(
+                    java.nio.file.Path.of(backupResponse.substring("backup created: ".length()))));
+            for (Player p:clients) if (p.sim.coop!=null) p.sim.leaveCoop();
+        } finally {
+            host.stop();
+        }
     }
 
     static void deleteTree(File f) {

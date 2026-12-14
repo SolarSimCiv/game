@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-kind=${1:-relay}
+kind=${1:-dedicated}
 [[ "$kind" == relay || "$kind" == dedicated ]] || { echo "Usage: $0 [relay|dedicated]"; exit 1; }
 command -v curl >/dev/null || { echo 'Install curl first'; exit 1; }
 command -v java >/dev/null || { echo 'Install Java 21 first'; exit 1; }

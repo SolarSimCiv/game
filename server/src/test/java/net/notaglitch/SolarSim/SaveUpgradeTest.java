@@ -17,6 +17,24 @@ public class SaveUpgradeTest {
         assertTrue(c.save().startsWith(Civ.SAVE_TAG + "\n"));
         assertNotNull(Civ.load(c.save()));
     }
+    @Test public void convertedSaveUsesReversiblePhysicsPace() {
+        android.content.SharedPreferences prefs = new android.content.Context()
+                .getSharedPreferences("save-upgrade-orbit-rate-test", 0);
+        int slot = 192;
+        String source = "civ9\nhome\t0\tEarth\t42\t0\t7\t0\nres\t1\t2\t3\t4\t5\t6\n";
+        prefs.edit().remove("orbit.rate." + slot)
+                .putString("civ.backup." + slot, source).commit();
+        assertEquals(9, Civ.upgradeVersion(source));
+        assertEquals(SimView.LEGACY_PHYS_MUL, SimView.slotOrbitRate(prefs, slot), 0.00001);
+        prefs.edit().putFloat("orbit.rate." + slot, (float) SimView.PHYS_MUL).commit();
+        assertEquals(SimView.PHYS_MUL, SimView.slotOrbitRate(prefs, slot), 0.00001);
+        prefs.edit().putFloat("orbit.rate." + slot, Float.NaN).commit();
+        assertEquals(SimView.PHYS_MUL, SimView.slotOrbitRate(prefs, slot), 0.00001);
+        prefs.edit().remove("orbit.rate." + slot).remove("civ.backup." + slot).commit();
+        assertEquals(SimView.PHYS_MUL, SimView.slotOrbitRate(prefs, slot), 0.00001);
+        assertEquals(-1, Civ.upgradeVersion("civ99\n"));
+    }
+
     @Test public void rejectsUnsupportedAndBrokenSaves() {
         assertNull(Civ.upgrade("civ99\nhome\t0\nres\t1\n"));
         assertNull(Civ.upgrade("civ9\nhome\tbroken\nres\t1\n"));

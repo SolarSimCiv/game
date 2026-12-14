@@ -12,10 +12,10 @@ Install prerequisites on Ubuntu/Debian:
 sudo apt update
 sudo apt install -y openjdk-21-jre-headless curl unzip
 curl -fL https://solarsim.fun/cdn/latest/migrate-linux.sh -o migrate-linux.sh
-bash migrate-linux.sh relay
+bash migrate-linux.sh dedicated
 ```
 
-Use `dedicated` instead of `relay` to host a persistent galaxy. Review the downloaded script before running it. It downloads the latest release JAR and helper and asks for confirmation before invoking sudo.
+Dedicated is now the default, hosting one persistent galaxy (up to 256 players) alongside the relay. Use `relay` for relay-only hosting. Configuration is stored in `/opt/solarsim-java/settings.yml`; see [server configuration](SolarSim-Server-Configuration.md). Review the downloaded script before running it. It downloads the latest release JAR and helper and asks for confirmation before invoking sudo.
 
 ## If OpenJDK 21 is unavailable in APT
 
