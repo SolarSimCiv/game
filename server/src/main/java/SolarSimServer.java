@@ -241,8 +241,12 @@ public final class SolarSimServer {
 
     static synchronized String startGame(boolean fresh, String name) {
         if (game != null && game.isRunning()) return "already running";
-        try { reloadStoppedOptions(); }
-        catch (IOException ex) { return "error: invalid saved settings: " + ex.getMessage(); }
+        // Initial startup has already applied CLI overrides and its listening port.
+        // Only a previously started/stopped game should reload edited YAML options.
+        if (game != null && configFile != null && java.nio.file.Files.isRegularFile(configFile)) {
+            try { reloadStoppedOptions(); }
+            catch (IOException ex) { return "error: invalid saved settings: " + ex.getMessage(); }
+        }
         DedicatedHost.Options o = new DedicatedHost.Options();
         o.relay = opts.relay;
         o.password = opts.password;
