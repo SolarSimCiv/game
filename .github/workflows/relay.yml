@@ -101,6 +101,7 @@ jobs:
         run: |
           python3 -m py_compile relay/solarsim-agent.py
           python3 -m unittest discover -s relay -p 'test_agent.py'
+          sudo bash relay/test_config_repair.sh
           for script in relay/install-linux.sh relay/migrate-linux.sh relay/solarsim-install.sh relay/update-linux.sh relay/auto-update-on-start.sh relay/solarsim; do
             bash -n "$script"
           done

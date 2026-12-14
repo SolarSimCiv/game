@@ -34,6 +34,24 @@ public class ServerSettingsEditorTest {
         assertTrue(Files.isRegularFile(folder().resolve("settings.yml.bak")));
         assertTrue(Files.readString(folder().resolve("settings.yml.bak")).contains("Original Galaxy"));
     }
+    @Test public void updatesPrivateSettingsThroughSymlinkWithoutReplacingLinkOrWorld() throws Exception {
+        Path original=settings();
+        Path configDir=Files.createDirectory(folder().resolve("private-config"));
+        Path target=configDir.resolve("settings.yml");
+        Files.move(original,target);
+        try { Files.createSymbolicLink(original,folder().relativize(target)); }
+        catch (java.io.IOException | UnsupportedOperationException denied) {
+            org.junit.Assume.assumeNoException("Symbolic links are not available on this platform",denied);
+        }
+        Path world=Files.createDirectories(folder().resolve("world-data"));
+        Path save=Files.writeString(world.resolve("existing-world.sav"),"keep");
+        assertEquals("Original Galaxy",ServerConfig.load(original).name);
+        ServerSettingsEditor.apply(original,new JSONObject().put("server.name","Centauri Galaxy"));
+        assertTrue("Root-facing settings symlink must survive updates",Files.isSymbolicLink(original));
+        assertEquals("Centauri Galaxy",ServerConfig.load(original).name);
+        assertEquals("Original Galaxy",ServerConfig.load(configDir.resolve("settings.yml.bak")).name);
+        assertEquals("keep",Files.readString(save));
+    }
     @Test public void rejectsUnknownKeysAndInvalidYAMLWithoutChangingOriginal() throws Exception {
         Path config=settings();
         String original=Files.readString(config);

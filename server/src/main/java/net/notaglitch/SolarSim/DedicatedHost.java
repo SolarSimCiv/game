@@ -134,7 +134,7 @@ public final class DedicatedHost {
         o.listed = true;
         o.password = opt.password == null ? "" : opt.password;
         o.relayCode = p.getString("server.code", "");
-        net = Net.startHost("Server", sim.galaxy.name, o);
+        net = Net.startHost("Server", opt.name != null && !opt.name.isBlank() ? opt.name : sim.galaxy.name, o);
         sim.coop = new Coop(sim, net);
         sim.civ.craftTag = "";
         lastSave = System.currentTimeMillis();

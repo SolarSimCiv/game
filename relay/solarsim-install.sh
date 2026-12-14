@@ -49,6 +49,47 @@ YAML
   rm -f "$temp"
 }
 
+# The Java service must be able to write settings, but NEVER give it write access
+# to /opt/solarsim-java or the root-owned JAR, CLI, and updater.
+# Existing configuration is copied byte-for-byte to a private, service-owned directory.
+secure_settings_directory() {
+  local config_dir="$root/config" target="$root/config/settings.yml"
+  [[ -f "$root/settings.yml" ]] || { echo "No settings.yml to secure" >&2; return 1; }
+  [[ ! -L "$config_dir" && ! -L "$target" ]] || {
+    echo "Private config path may not be a symlink; refusing unsafe repair" >&2; return 1;
+  }
+  install -d -m 0750 -o solarsim-java -g solarsim-java "$config_dir"
+  if [[ -L "$root/settings.yml" ]]; then
+    [[ "$(readlink "$root/settings.yml")" == "config/settings.yml" && -f "$target" ]] || {
+      echo "settings.yml points to an unknown location; refusing to replace it" >&2; return 1;
+    }
+  else
+    if [[ -f "$target" ]]; then
+      cmp -s "$root/settings.yml" "$target" || {
+        echo "Existing private settings differ from settings.yml; refusing to overwrite either" >&2; return 1;
+      }
+    else
+      install -m 0640 -o solarsim-java -g solarsim-java "$root/settings.yml" "$target"
+      cmp -s "$root/settings.yml" "$target" || return 1
+    fi
+    # Keep a root-owned snapshot outside the writable settings directory.
+    local original_backup="$root/settings.yml.before-panel-migration"
+    if [[ ! -e "$original_backup" ]]; then
+      cp -a "$root/settings.yml" "$original_backup"
+    else
+      cmp -s "$root/settings.yml" "$original_backup" || {
+        echo "Config migration backup exists with different contents; refusing unsafe overwrite" >&2; return 1;
+      }
+    fi
+    ln -s config/settings.yml "$root/.settings-panel-link.$$"
+    mv -f "$root/.settings-panel-link.$$" "$root/settings.yml"
+  fi
+  chown solarsim-java:solarsim-java "$target"
+  chmod 0640 "$target"
+  chmod 0750 "$config_dir"
+  echo "Server configuration is service-writable; binaries remain root-owned."
+}
+
 enable_startup_updates() {
   # The updater is only supplied by the SHA256-verified server release installer.
   local source=${1:-}
@@ -140,6 +181,24 @@ UNIT
 }
 
 case "$mode" in
+repair)
+  # An already-current JAR can still lack a maintenance service or have the
+  # old root-owned, non-writable settings layout. Repair without stopping game.
+  dist_dir=${2:?Supply the verified distribution directory}
+  [[ -f "$root/SolarSimServer.jar" && -f "$root/settings.yml" ]] || {
+    echo "A managed SolarSim installation is required" >&2; exit 1;
+  }
+  grep -Fq "$root/SolarSimServer.jar" "/etc/systemd/system/$unit" || {
+    echo "Unknown service configuration; refusing repair" >&2; exit 1;
+  }
+  id solarsim-java >/dev/null 2>&1 || {
+    echo "Service user missing; refusing repair" >&2; exit 1;
+  }
+  secure_settings_directory
+  install_cli_tools "$dist_dir"
+  install_management_agent
+  echo "SolarSim maintenance repaired without changing saves or restarting game."
+  ;;
 install|migrate|update)
   jar=$(realpath "${2:?Specify SolarSimServer.jar}")
   [[ -f $jar ]] || { echo "Missing JAR: $jar"; exit 1; }
@@ -178,6 +237,7 @@ install|migrate|update)
       echo "Preserved prior server.yml configuration as settings.yml"
     fi
     [[ -f "$root/settings.yml" ]] || create_config "$kind"
+    secure_settings_directory
     # Preserve existing managed unit and its custom service settings on update.
     # Only the JAR is replaced; the snapshot also holds the original unit.
     enable_startup_updates "$updater_script"
@@ -227,6 +287,7 @@ install|migrate|update)
     install -d -m 0750 -o solarsim-java -g solarsim-java "$root/data"
     install -m 0644 "$jar" "$root/SolarSimServer.jar"
     create_config "$kind"
+    secure_settings_directory
     create_service
     enable_startup_updates "$updater_script"
     install_cli_tools "$(dirname "$jar")"

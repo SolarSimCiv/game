@@ -126,20 +126,13 @@ current=none
 if [[ $mode == update ]]; then
   current=$(sha256sum "$installation" | awk '{print $1}')
 fi
-# Even when the JAR is current, older installations may lack the global
-# 'solarsim' CLI. Install verified command files without restarting the game.
+# Always run verified maintenance repair when the binary is current.
+# A previous release may have left settings.yml unwritable or the agent absent.
+# This branch does NOT stop the game, overwrite settings, or replace its JAR.
 cli_only=false
-if [[ $current == "$expected" ]]; then
-  cli_hash=$(checksum_for solarsim)
-  update_hash=$(checksum_for update-linux.sh)
-  if [[ -x /usr/local/bin/solarsim && -f /opt/solarsim-java/update-linux.sh &&
-        $(sha256sum /usr/local/bin/solarsim | awk '{print $1}') == "$cli_hash" &&
-        $(sha256sum /opt/solarsim-java/update-linux.sh | awk '{print $1}') == "$update_hash" ]]; then
-    echo "Server binary and Linux CLI are already up to date. No restart is needed."
-    exit 0
-  fi
+if [[ $mode == update && $current == "$expected" ]]; then
   cli_only=true
-  echo "Server binary already current; installing/updating the Linux CLI only (no restart)."
+  echo "Server JAR already current; checking permissions, CLI, and service agent without game restart."
 fi
 
 echo "Installed JAR SHA-256: $current"
@@ -194,20 +187,13 @@ if [[ $yes != true ]]; then
 fi
 
 if [[ $cli_only == true ]]; then
-  # Install only already-verified scripts, without touching the active JAR,
-  # save data, configuration, or systemd service.
+  # The verified installer performs idempotent config and agent repair,
+  # without restarting Java or modifying the world.
   if (( EUID == 0 )); then
-    install -m 0755 "$tmp/solarsim" /usr/local/bin/solarsim
-    install -m 0755 "$tmp/solarsim" /opt/solarsim-java/solarsim
-    install -m 0755 "$tmp/update-linux.sh" /opt/solarsim-java/update-linux.sh
-    install -m 0700 "$tmp/solarsim-agent.py" /opt/solarsim-java/solarsim-agent.py
+    bash "$tmp/solarsim-install.sh" repair "$tmp"
   else
-    sudo install -m 0755 "$tmp/solarsim" /usr/local/bin/solarsim
-    sudo install -m 0755 "$tmp/solarsim" /opt/solarsim-java/solarsim
-    sudo install -m 0755 "$tmp/update-linux.sh" /opt/solarsim-java/update-linux.sh
-    sudo install -m 0700 "$tmp/solarsim-agent.py" /opt/solarsim-java/solarsim-agent.py
+    sudo bash "$tmp/solarsim-install.sh" repair "$tmp"
   fi
-  echo "Linux CLI installed. No game service restart needed."
 else
   echo "Running $mode using the verified installer."
   echo "The installer backs up the current JAR, world data and configuration first."
