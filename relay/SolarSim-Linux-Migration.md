@@ -92,6 +92,16 @@ The original `/opt/solarsim` directory is deliberately left intact. If it was in
 
 ## Other installer commands and updates
 
+Use the [Linux update script](SolarSim-Linux-Update.md) to download and verify a new release, preserve the world and settings, and restart safely:
+
+```bash
+curl -fL https://solarsim.fun/cdn/latest/update-linux.sh -o update-linux.sh
+bash update-linux.sh --check
+bash update-linux.sh
+```
+
+You can also update an already-downloaded JAR or uninstall the managed service:
+
 ```bash
 sudo bash solarsim-install.sh update SolarSimServer.jar
 sudo bash solarsim-install.sh uninstall

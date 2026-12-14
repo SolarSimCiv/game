@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# Update an installer-managed SolarSim Civ Java server/relay on Linux.
+# Data and settings are preserved by solarsim-install.sh; it makes a cold backup
+# before replacing the JAR and attempts rollback if the service will not start.
+set -Eeuo pipefail
+umask 077
+
+usage() {
+  cat <<'HELP'
+SolarSim Civ Linux server updater (systemd-managed Java installation)
+
+Usage: bash update-linux.sh [--check | --dry-run] [--yes]
+                            [--version VERSION] [--kind dedicated|relay]
+
+  --check             Compare installed JAR to the CDN release without changing anything.
+  --dry-run           Download and verify the release; do not stop or update the service.
+  --yes               Approve the update without an interactive prompt.
+  --version VERSION   CDN version (e.g. 0.8.8c2); default: latest.
+  --kind KIND         Dedicated game + relay or relay-only. Default: dedicated.
+  --help              Show this help.
+
+Managed install: /opt/solarsim-java/SolarSimServer.jar
+Managed service: solarsim-relay.service
+The updater NEVER deletes or replaces settings.yml, saved worlds or custom data.
+Existing manually managed services need a manual update instead.
+HELP
+}
+
+version=latest
+kind=dedicated
+check=false
+dry_run=false
+yes=false
+while (($#)); do
+  case "$1" in
+    --check) check=true ;;
+    --dry-run) dry_run=true ;;
+    -y|--yes) yes=true ;;
+    --version)
+      (($# >= 2)) || { echo "Missing value for --version" >&2; exit 2; }
+      version=$2; shift ;;
+    --kind)
+      (($# >= 2)) || { echo "Missing value for --kind" >&2; exit 2; }
+      kind=$2; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; usage >&2; exit 2 ;;
+  esac
+  shift
+done
+
+[[ $kind == dedicated || $kind == relay ]] || {
+  echo "Invalid --kind: expected dedicated or relay" >&2; exit 2;
+}
+[[ $version == latest || $version =~ ^[0-9]+\.[0-9]+\.[0-9]+[a-z]?[0-9]*$ ]] || {
+  echo "Invalid --version" >&2; exit 2;
+}
+if [[ $check == true && $dry_run == true ]]; then
+  echo "--check and --dry-run are mutually exclusive" >&2; exit 2
+fi
+
+for tool in curl sha256sum awk grep; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "Missing prerequisite: $tool" >&2; exit 1; }
+done
+
+installation=/opt/solarsim-java/SolarSimServer.jar
+unit=/etc/systemd/system/solarsim-relay.service
+if [[ ! -f $installation || ! -f $unit ]] || ! grep -Fq "$installation" "$unit"; then
+  echo "No installer-managed SolarSim Java service found." >&2
+  echo "Expected $installation and $unit; see the Linux installation/migration guide." >&2
+  exit 1
+fi
+
+base=https://solarsim.fun/cdn
+if [[ $version == latest ]]; then
+  base+=/latest
+else
+  base+="/releases/$version"
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+
+fetch() {
+  curl --fail --show-error --silent --location --retry 3 \
+    --connect-timeout 15 --max-time 180 "$base/$1" -o "$tmp/$1"
+}
+echo "Checking SolarSim server release: $base"
+fetch SHA256SUMS
+
+# Validate the exact filenames; never evaluate remote metadata as shell code.
+checksum_for() {
+  awk -v name="$1" '$2 == name && $1 ~ /^[0-9a-fA-F]+$/ { print $1 }' "$tmp/SHA256SUMS"
+}
+expected=$(checksum_for SolarSimServer.jar)
+[[ $expected =~ ^[0-9a-fA-F]{64}$ ]] || {
+  echo "CDN is missing a valid SHA256SUMS entry for SolarSimServer.jar" >&2; exit 1;
+}
+
+current=$(sha256sum "$installation" | awk '{print $1}')
+if [[ $current == "$expected" ]]; then
+  echo "Already up to date (SHA-256: $current). No restart is needed."
+  exit 0
+fi
+echo "Installed JAR SHA-256: $current"
+echo "Available JAR SHA-256: $expected"
+if [[ $check == true ]]; then
+  echo "An update is available. Run: bash update-linux.sh --yes"
+  exit 0
+fi
+
+for tool in java unzip bash; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "Missing prerequisite: $tool" >&2; exit 1; }
+done
+fetch SolarSimServer.jar
+fetch solarsim-install.sh
+for artifact in SolarSimServer.jar solarsim-install.sh; do
+  sum=$(checksum_for "$artifact")
+  [[ $sum =~ ^[0-9a-fA-F]{64}$ ]] || {
+    echo "Missing/invalid checksum for $artifact" >&2; exit 1;
+  }
+  printf '%s  %s\n' "$sum" "$tmp/$artifact" | sha256sum --check --status || {
+    echo "Integrity check failed: $artifact" >&2; exit 1;
+  }
+done
+unzip -p "$tmp/SolarSimServer.jar" META-INF/MANIFEST.MF |
+  grep -q 'Main-Class: SolarSimServer' || {
+    echo "Invalid server JAR manifest" >&2; exit 1;
+  }
+bash -n "$tmp/solarsim-install.sh"
+echo "Downloaded and verified SolarSimServer.jar and the Linux installer."
+
+if [[ $dry_run == true ]]; then
+  echo "Dry run successful: no changes to $installation or $unit."
+  exit 0
+fi
+
+if [[ $yes != true ]]; then
+  [[ -t 0 ]] || {
+    echo "Non-interactive terminal: pass --yes to approve a restart" >&2; exit 2;
+  }
+  printf 'Updating will disconnect players and restart %s. Continue? [y/N] ' "$unit"
+  read -r confirmation
+  [[ $confirmation == y || $confirmation == Y ]] || {
+    echo "Cancelled. No changes made."
+    exit 0
+  }
+fi
+
+echo "Stopping and updating $unit using the verified installer."
+echo "The installer backs up the current JAR, world data and configuration first."
+if (( EUID == 0 )); then
+  bash "$tmp/solarsim-install.sh" update "$tmp/SolarSimServer.jar" "$kind"
+else
+  command -v sudo >/dev/null 2>&1 || { echo "sudo is required" >&2; exit 1; }
+  sudo bash "$tmp/solarsim-install.sh" update "$tmp/SolarSimServer.jar" "$kind"
+fi
+echo "SolarSim update completed. Check: sudo systemctl status solarsim-relay"

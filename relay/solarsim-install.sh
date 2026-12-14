@@ -18,6 +18,10 @@ create_config() {
 server:
   mode: $kind
   game_mode: vs
+  # Online requires Not a Glitch sign-in; use offline to permit guests.
+  account_mode: online
+  # Blank uses this server's local relay.
+  relay_address: ""
   name: "SolarSim Galaxy"
   password: ""
   data_dir: "$root/data"
@@ -35,6 +39,8 @@ galaxy:
   hazard_percentage: 30
   reveal_map: false
 relay:
+  # Public listing is opt-in. Enable to appear in the server browser.
+  public: false
   connections_per_ip: 256
   no_browser: true
   no_upnp: true
@@ -99,9 +105,21 @@ install|migrate|update)
       echo "Preserved prior server.yml configuration as settings.yml"
     fi
     [[ -f "$root/settings.yml" ]] || create_config "$kind"
-    create_service
+    # Preserve existing managed unit and its custom service settings on update.
+    # Only the JAR is replaced; the snapshot also holds the original unit.
     if ! systemctl start "$unit"; then
       echo "Update failed. Restoring previous files and service from $snapshot" >&2
+      systemctl stop "$unit" || true
+      cp -a "$snapshot/root/." "$root/"
+      cp -a "$snapshot/$unit" "/etc/systemd/system/$unit"
+      systemctl daemon-reload
+      systemctl start "$unit" || true
+      exit 1
+    fi
+    sleep 3
+    if ! systemctl is-active --quiet "$unit"; then
+      echo "Updated service exited unexpectedly; rolling back to $snapshot" >&2
+      systemctl stop "$unit" || true
       cp -a "$snapshot/root/." "$root/"
       cp -a "$snapshot/$unit" "/etc/systemd/system/$unit"
       systemctl daemon-reload

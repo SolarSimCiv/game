@@ -94,6 +94,18 @@ jobs:
           build-scan-terms-of-use-url: "https://gradle.com/help/legal-terms-of-use"
           build-scan-terms-of-use-agree: "yes"
 
+      - name: Validate Linux server installer and updater
+        shell: bash
+        run: |
+          for script in relay/install-linux.sh relay/migrate-linux.sh relay/solarsim-install.sh relay/update-linux.sh; do
+            bash -n "$script"
+          done
+          bash relay/update-linux.sh --help >/dev/null
+          if bash relay/update-linux.sh --version ../invalid --check; then
+            echo "Updater accepted an invalid version" >&2
+            exit 1
+          fi
+
       - name: Test and build SolarSimServer.jar
         shell: bash
         run: |

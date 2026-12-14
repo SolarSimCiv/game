@@ -62,7 +62,15 @@ sudo systemctl status solarsim-relay
 sudo journalctl -u solarsim-relay -f
 ```
 
-For installer-managed deployments, update with `sudo bash solarsim-install.sh update SolarSimServer.jar` and uninstall with `sudo bash solarsim-install.sh uninstall`. Updates preserve data and create backups. Uninstall retains the JAR and data.
+For installer-managed deployments, use the [Linux update script](SolarSim-Linux-Update.md) to download, checksum-verify, back up, and update automatically:
+
+```bash
+curl -fL https://solarsim.fun/cdn/latest/update-linux.sh -o update-linux.sh
+bash update-linux.sh --check
+bash update-linux.sh
+```
+
+Alternatively, update a manually downloaded JAR with `sudo bash solarsim-install.sh update SolarSimServer.jar`. Both methods preserve data and make backups. Uninstall with `sudo bash solarsim-install.sh uninstall`, which retains the JAR and data.
 
 The following sections describe alternative manual Java installations. Do not run them alongside the installer-managed service on the same port.
 
