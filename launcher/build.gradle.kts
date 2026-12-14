@@ -29,7 +29,7 @@ tasks.register("packageWindows") {
     description = "Build standalone Windows CDN installer/patcher (game files are not bundled)"
     dependsOn(tasks.named("jar"))
     doLast {
-        val javaHome = File(System.getProperty("java.home"))
+        val javaHome = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) }.get().metadata.installationPath.asFile
         val exe = listOf(
             javaHome.resolve("bin/jpackage.exe"),
             File(System.getenv("JAVA_HOME") ?: "", "bin/jpackage.exe"),
