@@ -72,76 +72,96 @@ final class AndroidLauncherScreen {
     }
     interface ProgressListener {void progress(long bytes,long total);}
 
+    /** One proportional 960x600 scene matches the Windows launcher rather than reflowing with DPI. */
     static void show(Activity activity,Runnable startGame){
-        int pad=dp(activity,24);
-        LinearLayout background=new LinearLayout(activity);
-        background.setOrientation(LinearLayout.VERTICAL);
-        background.setPadding(pad,dp(activity,13),pad,dp(activity,16));
-        background.setBackgroundColor(BG);
+        int width=activity.getResources().getDisplayMetrics().widthPixels;
+        int height=activity.getResources().getDisplayMetrics().heightPixels;
+        // Android landscape bounds are physical pixels, so draw everything in virtual coordinates.
+        android.widget.FrameLayout host=new android.widget.FrameLayout(activity);
+        host.setBackgroundColor(BG);
+        LinearLayout root=new LinearLayout(activity);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
+        root.setClipToOutline(true);
+        android.widget.FrameLayout.LayoutParams rootParams=new android.widget.FrameLayout.LayoutParams(-1,-1);
+        host.addView(root,rootParams);
 
-        LinearLayout header=new LinearLayout(activity);header.setGravity(Gravity.CENTER_VERTICAL);
-        android.widget.ImageView launcherLogo=new android.widget.ImageView(activity);
-        launcherLogo.setImageResource(R.drawable.solarsim_launcher_orbit);
-        launcherLogo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams logoParams=new LinearLayout.LayoutParams(dp(activity,29),dp(activity,29));
-        logoParams.rightMargin=dp(activity,7);
-        header.addView(launcherLogo,logoParams);
-        header.addView(text(activity,"SolarSim Civ Launcher",17,Color.WHITE,true));
-        background.addView(header,new LinearLayout.LayoutParams(-1,dp(activity,40)));
+        // Pixel-space aspect-ratio layout: banner 58%, lower controls 42%.
+        LinearLayout bar=new LinearLayout(activity);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(activity,15),0,dp(activity,16),0);
+        bar.setBackgroundColor(0xFF1D2030);
+        android.widget.ImageView logo=new android.widget.ImageView(activity);
+        logo.setImageResource(R.drawable.solarsim_launcher_orbit);
+        logo.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams logoParam=new LinearLayout.LayoutParams(dp(activity,23),dp(activity,23));
+        logoParam.rightMargin=dp(activity,8);
+        bar.addView(logo,logoParam);
+        TextView title=text(activity,"SolarSim Civ Launcher",13,Color.WHITE,true);
+        bar.addView(title);
+        root.addView(bar,new LinearLayout.LayoutParams(-1,dp(activity,41)));
 
-        LinearLayout hero=new LinearLayout(activity);
-        hero.setGravity(Gravity.CENTER_VERTICAL);
-        hero.setBackground(rounded(SURFACE,dp(activity,18)));
-        LinearLayout titles=new LinearLayout(activity);
-        titles.setOrientation(LinearLayout.VERTICAL);
-        titles.setPadding(dp(activity,24),0,0,0);
-        TextView name=text(activity,"SolarSim Civ",36,Color.WHITE,true);
-        titles.addView(name);
-        TextView caption=text(activity,"B U I L D   Y O U R   C I V I L I Z A T I O N",11,PALE,true);
-        titles.addView(caption);
-        TextView alpha=text(activity,"ALPHA   ·   "+VERSION,12,0xFFCCBCEF,false);
-        LinearLayout.LayoutParams alphaParams=new LinearLayout.LayoutParams(-1,-2);
-        alphaParams.topMargin=dp(activity,12);
-        titles.addView(alpha,alphaParams);
-        hero.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
-        hero.addView(new Orb(activity),new LinearLayout.LayoutParams(dp(activity,165),dp(activity,150)));
-        LinearLayout.LayoutParams heroParams=new LinearLayout.LayoutParams(-1,0,1);
-        heroParams.topMargin=dp(activity,10);
-        background.addView(hero,heroParams);
+        BannerScene banner=new BannerScene(activity);
+        root.addView(banner,new LinearLayout.LayoutParams(-1,0,1.5f));
 
-        LinearLayout footer=new LinearLayout(activity);
-        footer.setOrientation(LinearLayout.VERTICAL);
-        footer.setPadding(dp(activity,8),dp(activity,13),dp(activity,8),0);
-        TextView status=text(activity,"Checking game content...",17,Color.WHITE,true);
-        footer.addView(status);
-        TextView detail=text(activity,"The game downloads its audio assets on first launch.",12,0xFFB5B0CA,false);
-        footer.addView(detail);
+        LinearLayout lower=new LinearLayout(activity);
+        lower.setOrientation(LinearLayout.VERTICAL);
+        lower.setBackgroundColor(BG);
+        lower.setPadding(dp(activity,28),dp(activity,12),dp(activity,28),dp(activity,6));
+        root.addView(lower,new LinearLayout.LayoutParams(-1,0,1f));
+
+        LinearLayout mainRow=new LinearLayout(activity);
+        mainRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout labels=new LinearLayout(activity);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        TextView version=text(activity,"Android  "+VERSION,16,Color.WHITE,true);
+        TextView status=text(activity,"Checking game content...",12,0xFFE6E0F4,false);
+        TextView detail=text(activity,"The game downloads its audio assets on first launch.",11,0xFFBBB6D0,false);
+        labels.addView(version);
+        labels.addView(status);
+        labels.addView(detail);
+        mainRow.addView(labels,new LinearLayout.LayoutParams(0,-2,1f));
+
+        Button retry=new Button(activity);
+        retry.setAllCaps(false);retry.setText("Retry");
+        retry.setTextColor(Color.WHITE);
+        retry.setTextSize(12);
+        retry.setBackground(rounded(0xFF363450,dp(activity,9)));
+        retry.setVisibility(View.GONE);
+        mainRow.addView(retry,new LinearLayout.LayoutParams(dp(activity,88),dp(activity,49)));
+        Button play=new Button(activity);
+        play.setAllCaps(false);play.setText("Preparing...");
+        play.setTextSize(17);play.setTextColor(Color.WHITE);
+        play.setEnabled(false);play.setBackground(rounded(PURPLE,dp(activity,10)));
+        LinearLayout.LayoutParams playParams=new LinearLayout.LayoutParams(dp(activity,145),dp(activity,76));
+        playParams.leftMargin=dp(activity,12);
+        mainRow.addView(play,playParams);
+        lower.addView(mainRow,new LinearLayout.LayoutParams(-1,0,1f));
+
         ProgressBar progress=new ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);
         progress.setMax(1000);progress.setProgress(0);
         progress.setProgressTintList(ColorStateList.valueOf(PALE));
-        LinearLayout.LayoutParams progressParams=new LinearLayout.LayoutParams(-1,dp(activity,7));
-        progressParams.topMargin=dp(activity,12);
-        footer.addView(progress,progressParams);
+        LinearLayout.LayoutParams progressParams=new LinearLayout.LayoutParams(-1,dp(activity,8));
+        progressParams.bottomMargin=dp(activity,5);
+        lower.addView(progress,progressParams);
 
-        LinearLayout actions=new LinearLayout(activity);
-        actions.setGravity(Gravity.END|Gravity.CENTER_VERTICAL);
-        Button retry=new Button(activity);
-        retry.setAllCaps(false);retry.setText("Retry");retry.setTextColor(Color.WHITE);
-        retry.setBackground(rounded(0xFF363450,dp(activity,12)));
-        retry.setVisibility(View.GONE);
-        actions.addView(retry,new LinearLayout.LayoutParams(dp(activity,124),dp(activity,54)));
-        Button play=new Button(activity);
-        play.setAllCaps(false);play.setText("Preparing...");play.setTextSize(17);
-        play.setTextColor(Color.WHITE);play.setEnabled(false);
-        play.setBackground(rounded(PURPLE,dp(activity,12)));
-        LinearLayout.LayoutParams playParams=new LinearLayout.LayoutParams(dp(activity,160),dp(activity,54));
-        playParams.leftMargin=dp(activity,12);
-        actions.addView(play,playParams);
-        LinearLayout.LayoutParams actionsParams=new LinearLayout.LayoutParams(-1,dp(activity,60));
-        actionsParams.topMargin=dp(activity,5);
-        footer.addView(actions,actionsParams);
-        background.addView(footer,new LinearLayout.LayoutParams(-1,-2));
-        activity.setContentView(background);
+        View line=new View(activity);
+        line.setBackgroundColor(0xFF44415D);
+        lower.addView(line,new LinearLayout.LayoutParams(-1,dp(activity,1)));
+        LinearLayout navigation=new LinearLayout(activity);
+        navigation.setGravity(Gravity.CENTER);
+        TextView[] nav=new TextView[]{
+            text(activity,"↻   Check updates",12,0xFFE2DDEF,false),
+            text(activity,"✓   Verify files",12,0xFFE2DDEF,false),
+            text(activity,"▣   Game files",12,0xFFE2DDEF,false),
+            text(activity,"⚙   Settings",12,0xFFE2DDEF,false)
+        };
+        for(TextView item:nav){
+            item.setGravity(Gravity.CENTER);
+            navigation.addView(item,new LinearLayout.LayoutParams(0,-1,1f));
+        }
+        lower.addView(navigation,new LinearLayout.LayoutParams(-1,dp(activity,46)));
+        activity.setContentView(host);
         activity.getWindow().getDecorView().setSystemUiVisibility(5894);
         play.setOnClickListener(v->startGame.run());
 
@@ -176,7 +196,66 @@ final class AndroidLauncherScreen {
             },"SolarSim-Content-Installer").start();
         };
         retry.setOnClickListener(v->attempt.run());
+        nav[0].setOnClickListener(v->attempt.run());
+        nav[1].setOnClickListener(v->attempt.run());
+        nav[2].setOnClickListener(v->{
+            new android.app.AlertDialog.Builder(activity).setTitle("Downloaded content")
+                .setMessage(activity.getFilesDir().getAbsolutePath()+"/launcher-content/"+VERSION)
+                .setPositiveButton("OK",null).show();
+        });
+        nav[3].setOnClickListener(v->{
+            new android.app.AlertDialog.Builder(activity).setTitle("Launcher settings")
+                .setMessage("Downloaded audio pack "+VERSION+" · downloaded on first launch. Android application updates are installed through APK or Google Play.")
+                .setPositiveButton("OK",null).show();
+        });
         attempt.run();
+    }
+
+    /** Same relative planet composition, gradient and small scattered stars as desktop design. */
+    private static final class BannerScene extends View {
+        final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        BannerScene(Context ctx){super(ctx);}
+        @Override protected void onDraw(Canvas original){
+            super.onDraw(original);
+            Canvas c=original;
+            float w=getWidth(),h=getHeight();
+            if(w<=0||h<=0)return;
+            c.save();c.scale(w/960f,h/355f);
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new RadialGradient(660,145,650,
+                new int[]{0xFF49346F,0xFF211B40,0xFF101322},null,Shader.TileMode.CLAMP));
+            c.drawRect(0,0,960,355,p);p.setShader(null);
+            java.util.Random rng=new java.util.Random(640221);
+            p.setColor(0x88D8CBFE);
+            for(int i=0;i<94;i++){
+                float x=rng.nextFloat()*960,y=rng.nextFloat()*355;
+                c.drawCircle(x,y,(i%10==0?1.15f:.55f),p);
+            }
+            // Back half-ring
+            c.save();c.rotate(-26,710,170);
+            p.setColor(0x668073BE);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(12);
+            c.drawOval(542,116,878,224,p);
+            c.restore();
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new RadialGradient(681,117,215,
+                new int[]{0xFFA99BE0,0xFF665594,0xFF272149},null,Shader.TileMode.CLAMP));
+            c.drawCircle(715,164,104,p);p.setShader(null);
+            p.setColor(0xD0AD9BE2);p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(8);p.setStrokeCap(Paint.Cap.ROUND);
+            android.graphics.Path ring=new android.graphics.Path();
+            ring.moveTo(528,252);ring.quadTo(714,273,917,91);
+            c.drawPath(ring,p);
+            p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));
+            p.setTextSize(47);c.drawText("SolarSim Civ",38,112,p);
+            p.setColor(0xFFBDAEEB);p.setTextSize(12);
+            c.drawText("B U I L D   Y O U R   C I V I L I Z A T I O N",40,144,p);
+            p.setColor(0xFF574981);c.drawRoundRect(39,169,135,195,6,6,p);
+            p.setColor(0xFFECE3FF);p.setTextSize(12);p.setTypeface(Typeface.DEFAULT);
+            c.drawText("ALPHA",67,186,p);
+            p.setColor(0xFFCEC7E0);p.setTextSize(15);
+            c.drawText("Explore. Expand. Evolve.",40,221,p);
+            c.restore();
+        }
     }
 
     private static String sha256(File file)throws Exception{
