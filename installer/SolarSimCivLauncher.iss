@@ -67,8 +67,8 @@ begin
   Result := True;
   if WizardSilent then
   begin
-    Result := FileExists(ExpandConstant('{param:DIR|{localappdata}\Programs\SolarSim Civ Launcher}') + '\unins000.exe') and
-              FileExists(ExpandConstant('{param:DIR|{localappdata}\Programs\SolarSim Civ Launcher}') + '\SolarSimCivLauncher.exe');
+    Result := FileExists(ExpandConstant('{app}') + '\unins000.exe') and
+              FileExists(ExpandConstant('{app}') + '\SolarSimCivLauncher.exe');
   end;
 end;
 
