@@ -32,12 +32,14 @@ final class Net {
     static final int DISC_PORT = 47615, GAME_PORT = 47616;
     static final String MAGIC = "SSCIV1";
     /** co-op protocol version: players on different versions are refused (bump whenever the shared save changes shape) */
-    static final int PROTO = 56;
+    static final int PROTO = 60;
     static final String UPDATE_MSG = "Your friend needs to update";
     /** the version this app announces when joining (tests lower it to play an older app) */
     static int helloVersion = PROTO;
     static final Charset UTF8 = Charset.forName("UTF-8");
-    static final int MAX_PLAYERS = 4;
+    static final int DEFAULT_HOST_PLAYERS = 4;
+    static final int MAX_HOST_PLAYERS = 32;
+    static final int MAX_DEDICATED_PLAYERS = 256;
 
     /** the running session, or null */
     static volatile Net cur;
@@ -45,7 +47,8 @@ final class Net {
     final boolean host;
     final String code;
     final String myName;
-    volatile int myId;            // host is 0, joiners 1..3
+    volatile int myId;            // host is 0, other seats allocated up to the room's configured capacity
+    volatile int mySpecies = Civ.SP_TERRESTRIAL;
     volatile String hostName = "";
     volatile String gameName = "";
     volatile boolean closed;
@@ -66,8 +69,13 @@ final class Net {
     volatile boolean listed;
     /** host: what a joiner must type to get in ("" = anyone) */
     volatile String password = "";
-    /** host: a dedicated server (the relay's own game) rather than a player. It takes no seat: players are 1..4 */
+    /** The VS profile token / species are read from HELLO only. */
+    /** host: a dedicated server (the relay's own game) rather than a player. It takes no seat. */
     final boolean dedicated;
+    /** Per-room capacity; ordinary phone co-op stays at four seats. */
+    volatile int maxPlayers = DEFAULT_HOST_PLAYERS;
+    /** Latest roster delivered by the host; only accessed on the client game thread. */
+    final CopyOnWriteArrayList<String> remoteRoster = new CopyOnWriteArrayList<>();
     /** host: what kind of game, for the server browser ("civ" or "sandbox") */
     volatile String mode = "civ";
     /** joiner: the host is a dedicated server, so players count from 1 (see Hub.pname) */
@@ -214,7 +222,7 @@ final class Net {
     void sendRelayInfo() {
         if (!host) return;
         String line = "INFO name=" + info(gameName) + "\thost=" + info(dedicated ? "Dedicated server" : myName) + "\tplayers=" + players()
-                + "\tmax=" + MAX_PLAYERS + "\tproto=" + PROTO + "\tmode=" + info(mode) + "\tdedicated=" + (dedicated ? 1 : 0)
+                + "\tmax=" + maxPlayers + "\tproto=" + PROTO + "\tmode=" + info(mode) + "\tdedicated=" + (dedicated ? 1 : 0)
                 + "\tlocked=" + (password.length() > 0 ? 1 : 0) + "\n";
         synchronized (this) {
             if (relayOut == null) return;
@@ -259,7 +267,7 @@ final class Net {
                 g.name = f[1].length() > 0 ? f[1] : "Co-op game";
                 g.hostName = f[2];
                 g.players = parseInt(f[3], 1);
-                g.max = parseInt(f[4], MAX_PLAYERS);
+                g.max = parseInt(f[4], DEFAULT_HOST_PLAYERS);
                 g.proto = parseInt(f[5], 0);
                 g.mode = f[6];
                 g.dedicated = f[7].contains("D");
@@ -292,6 +300,10 @@ final class Net {
 
     /** joiner: reach a host through a given relay (one from the server browser), with the game's password if any */
     static Net joinRelay(String relay, String code, String myName, String password) throws IOException {
+        return joinRelay(relay, code, myName, password, "", Civ.SP_TERRESTRIAL);
+    }
+
+    static Net joinRelay(String relay, String code, String myName, String password, String token, int species) throws IOException {
         Socket s = relayDial(relay, "SSCIVR1 JOIN " + code);
         s.setSoTimeout(20000);
         String l = readLine(s.getInputStream());
@@ -304,7 +316,7 @@ final class Net {
         g.code = code;
         g.name = "the host's galaxy";
         g.hostName = "the host";
-        return joinSocket(s, g, myName, password);
+        return joinSocket(s, g, myName, password, token, species);
     }
 
     static boolean isRelayCode(String c) {
@@ -341,6 +353,8 @@ final class Net {
         volatile int ack;          // host: last change set applied from this player
         volatile int proto = 1;    // host: the joiner's protocol version (1 = from before versions were sent)
         volatile String pass = ""; // host: the password the joiner typed
+        volatile String token = "";
+        volatile int species = Civ.SP_TERRESTRIAL;
         volatile boolean alive = true;
         /** messages queued to go out on this line, and messages read from it into the inbox (tests wait for them to match) */
         volatile int sent, got;
@@ -477,7 +491,9 @@ final class Net {
         boolean dedicated;       // the relay's own server: no player of its own
         boolean lan = true;      // answer Wi-Fi searches and open the router (a dedicated server leaves that to its relay)
         String relayCode;        // the room code to ask for again (a server keeps its code across restarts)
-        String mode = "civ";
+        String mode = "coop";
+        int species = Civ.SP_TERRESTRIAL;
+        int maxPlayers = DEFAULT_HOST_PLAYERS;
     }
 
     // =========================================================== hosting
@@ -494,8 +510,12 @@ final class Net {
         n.hostName = myName;
         n.gameName = gameName;
         n.listed = o.listed || o.dedicated; // a dedicated server is there to be found
+        n.maxPlayers = o.dedicated
+                ? Math.max(1, Math.min(MAX_DEDICATED_PLAYERS, o.maxPlayers))
+                : Math.max(2, Math.min(MAX_HOST_PLAYERS, o.maxPlayers));
         n.password = o.password == null ? "" : o.password;
-        n.mode = o.mode == null ? "civ" : o.mode;
+        n.mode = "vs".equals(o.mode) ? "vs" : "coop";
+        n.mySpecies = Math.max(0, Math.min(Civ.NSPECIES - 1, o.species));
         n.relayCode = o.relayCode != null && isRelayCode(o.relayCode) ? relayCodeOf(o.relayCode) : null;
         hostIsServer = o.dedicated;
         ServerSocket ss = new ServerSocket();
@@ -559,11 +579,46 @@ final class Net {
         return n;
     }
 
-    /** host: the players in the game now, as "id\tname" (for the dedicated server's panel) */
+    /** Current player list, usable by the server panel and the in-game menu. */
     java.util.List<String> roster() {
+        if (!host) return new java.util.ArrayList<>(remoteRoster);
         java.util.ArrayList<String> out = new java.util.ArrayList<>();
-        for (Peer p : peers) if (p.alive && p.id > 0) out.add(p.id + "\t" + p.name);
+        if (!dedicated) out.add("0\t" + clean(myName) + ("vs".equals(mode) ? " (" + Civ.SPECIES_NAMES[mySpecies] + ")" : ""));
+        for (Peer p : peers) if (p.alive && p.id > 0)
+            out.add(p.id + "\t" + clean(p.name) + ("vs".equals(mode) ? " (" + Civ.SPECIES_NAMES[Math.max(0, Math.min(Civ.NSPECIES - 1, p.species))] + ")" : ""));
         return out;
+    }
+
+    /** The authoritative host shares the current player list at joins and departures. */
+    void publishRoster() {
+        if (!host || closed) return;
+        StringBuilder b = new StringBuilder(Integer.toString(maxPlayers));
+        for (String item : roster()) b.append('\n').append(item);
+        broadcast("ROSTER", b.toString(), null);
+    }
+
+    /** Called on the client game thread when the host publishes a new roster. */
+    void receiveRoster(String body) {
+        if (host) return;
+        String[] rows = body.split("\\n");
+        if (rows.length == 0) return;
+        int capacity;
+        try { capacity = Integer.parseInt(rows[0].trim()); }
+        catch (NumberFormatException ex) { return; }
+        if (capacity < 1 || capacity > MAX_DEDICATED_PLAYERS) return;
+        java.util.ArrayList<String> names = new java.util.ArrayList<>();
+        for (int i = 1; i < rows.length && names.size() < capacity + 1; i++) {
+            String[] pair = rows[i].split("\\t", 2);
+            if (pair.length != 2) continue;
+            try {
+                int id = Integer.parseInt(pair[0]);
+                if (id < 0 || id > MAX_DEDICATED_PLAYERS) continue;
+                names.add(id + "\t" + clean(pair[1]).substring(0, Math.min(40, clean(pair[1]).length())));
+            } catch (NumberFormatException ignored) { }
+        }
+        maxPlayers = capacity;
+        remoteRoster.clear();
+        remoteRoster.addAll(names);
     }
 
     /** host: sends a player away (the dedicated server's panel). They see "The host closed the game" */
@@ -628,7 +683,7 @@ final class Net {
 
     /** host: give a new player an id (or refuse) */
     synchronized int admit(Peer p) {
-        int seats = dedicated ? MAX_PLAYERS + 1 : MAX_PLAYERS; // a dedicated server's seat 0 is nobody's
+        int seats = dedicated ? maxPlayers + 1 : maxPlayers; // dedicated seat 0 is nobody's
         boolean[] used = new boolean[seats];
         used[0] = true;
         for (Peer o : peers) if (o.alive && o.id > 0 && o.id < seats) used[o.id] = true;
@@ -656,7 +711,7 @@ final class Net {
         int players;
         // from a relay's server list (relay == null: found on this Wi-Fi)
         String relay, relayCode, mode = "";
-        int max = MAX_PLAYERS, proto = PROTO;
+        int max = DEFAULT_HOST_PLAYERS, proto = PROTO;
         boolean dedicated, locked;
     }
 
@@ -739,9 +794,13 @@ final class Net {
 
     /** Connects to a found host and says hello. Blocking: call off the UI thread. */
     static Net join(Found g, String myName) throws IOException {
+        return join(g, myName, "", Civ.SP_TERRESTRIAL);
+    }
+
+    static Net join(Found g, String myName, String token, int species) throws IOException {
         Socket s = new Socket();
         s.connect(new InetSocketAddress(g.addr, g.port), 5000);
-        return joinSocket(s, g, myName);
+        return joinSocket(s, g, myName, "", token, species);
     }
 
     static boolean relaySocketAddr0() {
@@ -753,7 +812,12 @@ final class Net {
     }
 
     static Net joinSocket(Socket s, Found g, String myName, String password) throws IOException {
+        return joinSocket(s, g, myName, password, "", Civ.SP_TERRESTRIAL);
+    }
+
+    static Net joinSocket(Socket s, Found g, String myName, String password, String token, int species) throws IOException {
         final Net n = new Net(false, g.code, myName);
+        n.mySpecies = Math.max(0, Math.min(Civ.NSPECIES - 1, species));
         n.hostName = g.hostName;
         n.gameName = g.name;
         final Peer p = new Peer(s);
@@ -762,7 +826,8 @@ final class Net {
         n.link = p;
         cur = n;
         hostIsServer = false; // until the host's WELCOME says otherwise
-        p.send("HELLO", clean(myName) + "\t" + helloVersion + "\t" + clean(password == null ? "" : password));
+        p.send("HELLO", clean(myName) + "\t" + helloVersion + "\t" + clean(password == null ? "" : password)
+                + "\t" + clean(token == null ? "" : token) + "\t" + n.mySpecies);
         thread("net-link", new Runnable() {
             public void run() {
                 n.readLoop(p, false);
@@ -787,6 +852,9 @@ final class Net {
                         p.proto = 1;
                     }
                     p.pass = hf.length > 2 ? hf[2] : "";
+                    p.token = hf.length > 3 ? hf[3].trim() : "";
+                    try { p.species = hf.length > 4 ? Math.max(0, Math.min(Civ.NSPECIES - 1, Integer.parseInt(hf[4].trim()))) : Civ.SP_TERRESTRIAL; }
+                    catch (NumberFormatException ignored) { p.species = Civ.SP_TERRESTRIAL; }
                     // a wrong password is refused before it takes a seat (another version gets its VERSION reply instead)
                     if (p.proto == PROTO && password.length() > 0 && !password.equals(p.pass)) {
                         p.send("WRONGPASS", "");
