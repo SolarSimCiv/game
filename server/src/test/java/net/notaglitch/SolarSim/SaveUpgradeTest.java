@@ -35,6 +35,26 @@ public class SaveUpgradeTest {
         assertEquals(-1, Civ.upgradeVersion("civ99\n"));
     }
 
+    @Test public void travelLedgerSurvivesSavesAndRemainsDistinctFromFog() {
+        Civ c=Civ.found(1,"Home System","First Planet",10,0);
+        c.fog=true;
+        c.seen.add(37); // Remote survey should not grant a map visitation.
+        c.visited.add(42); // An actual arrival.
+        String save=c.save();
+        assertTrue("Versioned travel ledger must be persisted",save.contains("visit\t1\t42"));
+        Civ loaded=Civ.load(save);
+        assertNotNull(loaded);
+        assertTrue("Homeworld is always visited",loaded.visited.contains(1));
+        assertTrue("Physical visits survive restarts",loaded.visited.contains(42));
+        assertFalse("Sensor sightings are not physical visits",loaded.visited.contains(37));
+        String legacy=save.replaceAll("(?m)^visit[^\\n]*\\n","");
+        Civ old=Civ.load(legacy);
+        assertNotNull(old);
+        assertTrue(old.visited.contains(1));
+        assertFalse("Unknown old visits do not unlock hidden interiors",old.visited.contains(37));
+        assertFalse(old.visited.contains(42));
+    }
+
     @Test public void rejectsUnsupportedAndBrokenSaves() {
         assertNull(Civ.upgrade("civ99\nhome\t0\nres\t1\n"));
         assertNull(Civ.upgrade("civ9\nhome\tbroken\nres\t1\n"));

@@ -188,6 +188,196 @@ public final class DedicatedHost {
         lastSave = System.currentTimeMillis();
     }
 
+    private static String territoryColor(VsGame.Profile owner) {
+        // Stable player-specific map color, independent of client-controlled
+        // names and without disclosing account ids or multiplayer tokens.
+        float hue=Math.floorMod(owner.token.hashCode(),3600)/3600f;
+        int rgb=java.awt.Color.HSBtoRGB(hue,.66f,.97f)&0xffffff;
+        return String.format(java.util.Locale.ROOT,"#%06x",rgb);
+    }
+
+    /** Immutable, read-only projection, constructed on the authoritative 60 Hz game thread.
+     * Never exposes a Civ instance, player continuity token or unpublished enemy colonies.
+     * Not a Glitch profile ids map to the very same UUID used by Net.AUTH.
+     */
+    public String galaxyMapSnapshot(String accountId) {
+        if (!running || loop == null) return "{\"running\":false}";
+        java.util.concurrent.CompletableFuture<String> answer = new java.util.concurrent.CompletableFuture<>();
+        posted.add(() -> {
+            try { answer.complete(buildGalaxyMapSnapshot(accountId)); }
+            catch (Throwable ex) { answer.completeExceptionally(ex); }
+        });
+        try { return answer.get(5, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (Exception timeout) { return "{\"running\":false,\"error\":\"snapshot unavailable\"}"; }
+    }
+
+    private String buildGalaxyMapSnapshot(String accountId) {
+        org.json.JSONObject root = new org.json.JSONObject();
+        Galaxy galaxy = sim.galaxy;
+        root.put("running", galaxy != null);
+        if (galaxy == null) return root.toString();
+        root.put("name", galaxy.name);
+        root.put("day", sim.civ == null ? 0 : sim.civ.day);
+        root.put("paused", sim.paused);
+        root.put("playersOnline", players());
+        root.put("starCount", galaxy.systems.size());
+        root.put("updatedAt", System.currentTimeMillis());
+        VsGame vs = sim.coop == null ? null : sim.coop.vsGame;
+        VsGame.Profile me = null;
+        if (accountId != null && !accountId.isBlank() && vs != null) {
+            String identity = java.util.UUID.nameUUIDFromBytes(
+                ("nag:" + accountId).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+            me = vs.profiles.get(identity);
+        }
+        boolean coopMember=false;
+        if(vs==null && accountId!=null && !accountId.isBlank() && net!=null)
+            for(Net.Peer peer:net.peers)
+                if(peer.alive && peer.nagAuthenticated && accountId.equals(peer.accountId)) {
+                    coopMember=true;break;
+                }
+        Civ myCiv=me!=null?me.civ:(coopMember?sim.civ:null);
+        root.put("signedIn", accountId != null && !accountId.isBlank());
+        root.put("myCivilization", me!=null?me.name:coopMember?"Shared civilization":org.json.JSONObject.NULL);
+        // Territorial boundaries are a public fact, independently of fog.
+        // Civ.seen records visited/scouted systems and shared allied discoveries.
+        java.util.HashMap<Integer,java.util.ArrayList<VsGame.Profile>> territory =
+            new java.util.HashMap<>();
+        java.util.HashSet<Integer> controlled = new java.util.HashSet<>();
+        if (vs != null) {
+            for (VsGame.Profile p : vs.profiles.values()) {
+                for (Civ.Colony c : p.civ.colonies) {
+                    if (!c.settled) continue;
+                    java.util.ArrayList<VsGame.Profile> owners =
+                        territory.computeIfAbsent(c.sys,k->new java.util.ArrayList<>());
+                    if (!owners.contains(p)) owners.add(p);
+                    if (p == me) controlled.add(c.sys);
+                }
+            }
+        } else if (sim.civ != null) {
+            for (Civ.Colony c : sim.civ.colonies) if (c.settled) {
+                territory.computeIfAbsent(c.sys,k->new java.util.ArrayList<>());
+                if(coopMember)controlled.add(c.sys);
+            }
+        }
+        org.json.JSONArray stars = new org.json.JSONArray();
+        for (Galaxy.StarSys s : galaxy.systems) {
+            org.json.JSONObject item = new org.json.JSONObject();
+            item.put("id", s.index);
+            item.put("x", s.x);
+            item.put("y", s.y);
+            item.put("name", s.name); // The map labels and territorial map are public.
+            java.util.List<VsGame.Profile> owners = territory.get(s.index);
+            org.json.JSONArray publicOwners = new org.json.JSONArray();
+            if (owners != null) for (VsGame.Profile owner : owners) {
+                org.json.JSONObject region = new org.json.JSONObject();
+                region.put("name", owner.name);
+                region.put("color", territoryColor(owner));
+                publicOwners.put(region);
+            }
+            if(vs==null && owners!=null)
+                publicOwners.put(new org.json.JSONObject().put("name","Shared civilization")
+                    .put("color","#6bc5ff"));
+            item.put("territory",publicOwners);
+            item.put("owned",controlled.contains(s.index));
+            // A system interior is visible only to its owner, current allies,
+            // or a player who has explored it and is not at war with its owner.
+            boolean own=controlled.contains(s.index);
+            boolean allied=false,hostile=false;
+            if (me != null && owners != null && vs != null) {
+                for (VsGame.Profile owner : owners) {
+                    if (owner == me) continue;
+                    if (vs.alliances.contains(VsGame.key(me.token,owner.token))) allied=true;
+                    if (vs.wars.contains(VsGame.key(me.token,owner.token)) ||
+                        vs.aggressions.contains(me.token+"~"+owner.token)) hostile=true;
+                }
+            }
+            // Civ.visited is a physical-travel ledger, distinct from remote
+            // survey discoveries and ally-shared fog-of-war sightings.
+            boolean visited=myCiv != null && (myCiv.homeSys == s.index ||
+                myCiv.visited.contains(s.index));
+            boolean interior=myCiv!=null && (own || allied || (visited && !hostile));
+            item.put("known",interior);
+            item.put("visibility",own?"owner":allied?"allied":interior?"visited":"public");
+            if (interior) {
+                item.put("kind",Galaxy.kindLabel(s));
+                item.put("color",s.color);
+                item.put("habitable",s.habitable);
+                org.json.JSONArray planets=new org.json.JSONArray();
+                for (Galaxy.Planet p : s.planets) {
+                    org.json.JSONObject planet=new org.json.JSONObject();
+                    planet.put("name",p.name);
+                    planet.put("orbit",p.a);
+                    planet.put("type",p.type);
+                    planet.put("color",p.color);
+                    planet.put("rings",p.rings);
+                    org.json.JSONArray moons=new org.json.JSONArray();
+                    for (Galaxy.Moon m : p.moons)
+                        moons.put(new org.json.JSONObject().put("name",m.name)
+                            .put("orbit",m.d).put("type",m.type).put("color",m.color));
+                    planet.put("moons",moons);
+                    planets.put(planet);
+                }
+                item.put("planets",planets);
+                if (own) {
+                    org.json.JSONArray settlements=new org.json.JSONArray();
+                    for (Civ.Colony c : myCiv.colonies)
+                        if (c.settled && c.sys == s.index)
+                            settlements.put(new org.json.JSONObject()
+                                .put("body",c.body).put("population",c.pop)
+                                .put("mine",c.mine).put("farm",c.farm)
+                                .put("spaceport",c.port));
+                    item.put("colonies",settlements);
+                }
+            }
+            stars.put(item);
+        }
+        root.put("systems", stars);
+        org.json.JSONArray lanes = new org.json.JSONArray();
+        for (int i = 0; i < galaxy.laneCount; i++)
+            lanes.put(new org.json.JSONArray().put(galaxy.laneA[i]).put(galaxy.laneB[i]));
+        root.put("lanes", lanes);
+        org.json.JSONArray publicNews=new org.json.JSONArray();
+        org.json.JSONArray civilizations = new org.json.JSONArray();
+        org.json.JSONArray alliances = new org.json.JSONArray(), wars = new org.json.JSONArray();
+        if (vs != null) {
+            for (VsGame.Profile p : vs.profiles.values()) {
+                org.json.JSONObject entry = new org.json.JSONObject();
+                entry.put("name", p.name);
+                entry.put("species", p.species);
+                entry.put("online", p.peer != null && p.peer.alive);
+                entry.put("mine", p == me);
+                entry.put("colonies", p == me ? controlled.size() : org.json.JSONObject.NULL);
+                civilizations.put(entry);
+            }
+            for (String pair : vs.alliances) {
+                String[] ids = pair.split("~", -1);
+                if (ids.length == 2 && vs.profiles.containsKey(ids[0]) && vs.profiles.containsKey(ids[1]))
+                    { String first=vs.profiles.get(ids[0]).name,second=vs.profiles.get(ids[1]).name;
+                      alliances.put(new org.json.JSONArray().put(first).put(second));
+                      publicNews.put("Current alliance: "+first+" and "+second); }
+            }
+            for (String pair : vs.wars) {
+                String[] ids = pair.split("~", -1);
+                if (ids.length == 2 && vs.profiles.containsKey(ids[0]) && vs.profiles.containsKey(ids[1]))
+                    { String first=vs.profiles.get(ids[0]).name,second=vs.profiles.get(ids[1]).name;
+                      wars.put(new org.json.JSONArray().put(first).put(second));
+                      publicNews.put("Active war: "+first+" vs "+second); }
+            }
+        }
+        root.put("civilizations", civilizations);
+        root.put("alliances", alliances);
+        root.put("wars", wars);
+        root.put("publicNews",publicNews);
+        org.json.JSONArray news = new org.json.JSONArray();
+        if (myCiv != null) {
+            java.util.List<String> ownEvents = myCiv.events;
+            for (int i = Math.max(0, ownEvents.size() - 15); i < ownEvents.size(); i++)
+                news.put(ownEvents.get(i));
+        }
+        root.put("news", news); // Civ events are private to their owning account.
+        return root.toString();
+    }
+
     public void stop() {
         running = false;
         Thread t = loop;

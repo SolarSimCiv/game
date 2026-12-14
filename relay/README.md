@@ -74,6 +74,7 @@ java -jar SolarSimServer.jar --game --name "Our Galaxy" --password secret
 - `--name` names a new galaxy. `--new` starts a new galaxy even if one is saved.
 - `--password` (or the `SOLARSIM_SERVER_PASSWORD` environment variable) is what players must type. Leave it out for an open game.
 - `--data DIR` is where the galaxy, room code and settings are saved (default `solarsim-server-data`).
+- A separate **read-only Live Galaxy Map** listens on **port 47619** (the relay port minus one). Its public territories show all civilizations, while private planet/orbit information is granted only to the controlling NAG player, allies or peaceful physical visitors. See [Live Galaxy Map setup and permissions](../server/MAP.md) for OAuth and HTTPS configuration.
 - The localhost-only panel (http://localhost:47621) gets a **Dedicated game** section: start, stop, backup-and-reset, password, kick, and an administrator command console (`pause`, `resume`, `speed`, `wars`, `alliances` and more).
 - Docker: `relay/Dockerfile.server` (saves in the `/data` volume).
 

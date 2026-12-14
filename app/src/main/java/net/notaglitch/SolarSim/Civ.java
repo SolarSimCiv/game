@@ -1399,6 +1399,9 @@ final class Civ {
     boolean fog;
     /** star systems whose details have been seen (sensors, telescopes, visits); grows, never shrinks */
     final HashSet<Integer> seen = new HashSet<>();
+    /** Actual systems physically visited by this civilization. Unlike seen,
+     * this is never shared through alliances or telescope discoveries. */
+    final HashSet<Integer> visited = new HashSet<>();
     final ArrayList<String> events = new ArrayList<>();
     int homeSys;
     String homeBody;
@@ -1453,7 +1456,8 @@ final class Civ {
             events.add(s.name + " is mining " + s.toName + " · " + hzYieldText(rigYield(r)) + " a day while it lasts");
             return;
         }
-        if (fog) seen.add(s.to);
+        visited.add(s.to);
+                if (fog) seen.add(s.to);
         if (hzCharted.add(s.to)) {
             double sci = Hazard.SURVEY_SCI[t];
             res[SCI] += sci;
@@ -1572,6 +1576,7 @@ final class Civ {
         h.linked = true;
         c.colonies.add(h);
         c.surveyed.add(key(homeSys, homeBody));
+        c.visited.add(homeSys);
         c.matStock.put(homeSys, START_MATS.clone());
         c.tutStep = 1;
         return c;
@@ -2772,6 +2777,7 @@ final class Civ {
         flySci += r;
         res[SCI] += r;
         flown.put(key(sys, body), day);
+        visited.add(sys);
         return r;
     }
 
@@ -3751,6 +3757,7 @@ final class Civ {
                 k.rx = Double.NaN; // spawn at the system edge when the system is viewed
                 k.inbound = s.kind != K_STARSHIP;
                 crafts.add(k);
+                visited.add(s.to);
                 if (fog) seen.add(s.to);
                 String kit = s.kind == K_STARSHIP ? unloadSettlerKit(s.to) : null;
                 events.add(s.name + " arrived at " + s.toName + (kit != null ? " · unloads a settler kit (" + kit + ")" : ""));
@@ -4151,6 +4158,13 @@ final class Civ {
         }
         for (String s : surveyed) {
             sb.append("surv\t").append(esc(s)).append('\n');
+        }
+        if (!visited.isEmpty()) {
+            sb.append("visit");
+            java.util.ArrayList<Integer> travels = new java.util.ArrayList<>(visited);
+            java.util.Collections.sort(travels);
+            for (int sys : travels) sb.append('\t').append(sys);
+            sb.append('\n');
         }
         if (fog) {
             sb.append("fog\t1\n");
@@ -4616,6 +4630,9 @@ final class Civ {
                     case "fog":
                         c.fog = "1".equals(f[1]);
                         break;
+                    case "visit":
+                        for (int i = 1; i < f.length; i++) if (!f[i].isEmpty()) c.visited.add(Integer.parseInt(f[i]));
+                        break;
                     case "seen":
                         for (int i = 1; i < f.length; i++) if (f[i].length() > 0) c.seen.add(Integer.parseInt(f[i]));
                         break;
@@ -4623,6 +4640,10 @@ final class Civ {
                         break;
                 }
             }
+            // Historic Civ saves predate visit tracking; the homeworld is
+            // always genuinely visited. Other old discoveries remain private
+            // until a verified arrival or a current alliance exposes them.
+            if(c.homeSys>=0)c.visited.add(c.homeSys);
             c.tech[T_ROCKETS] = true;
             c.tech[T_STATION] = true;
             c.tech[T_SCIMETHOD] = true;

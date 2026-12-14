@@ -313,6 +313,115 @@ public class DedicatedServerTest {
     }
 
     @Test
+    public void galaxyMapShowsPublicTerritoryButProtectsInteriorsAndPeacefulVisitation() throws Exception {
+        DedicatedHost.Options o = new DedicatedHost.Options();
+        o.relay=RELAY;o.accountRequired=false;o.gameMode="vs";o.newGalaxy=true;
+        o.name="Territory privacy test";o.seed=4513;
+        DedicatedHost host=new DedicatedHost(o);
+        host.start();
+        try {
+            final String alphaId="map-alpha",betaId="map-beta";
+            final String alphaToken=java.util.UUID.nameUUIDFromBytes(
+                ("nag:"+alphaId).getBytes(StandardCharsets.UTF_8)).toString();
+            final String betaToken=java.util.UUID.nameUUIDFromBytes(
+                ("nag:"+betaId).getBytes(StandardCharsets.UTF_8)).toString();
+            java.util.concurrent.CompletableFuture<Integer> setup=new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(()->{
+                try{
+                    VsGame vs=host.sim.coop.vsGame;
+                    assertNotNull(vs);
+                    java.util.ArrayList<Galaxy.StarSys> homeCandidates=new java.util.ArrayList<>();
+                    for(Galaxy.StarSys s:host.sim.galaxy.systems){
+                        if(CivView.ensureHome(s,null,0)!=null)homeCandidates.add(s);
+                        if(homeCandidates.size()==2)break;
+                    }
+                    assertEquals(2,homeCandidates.size());
+                    Galaxy.StarSys a=homeCandidates.get(0),b=homeCandidates.get(1);
+                    Galaxy.Planet aw=CivView.ensureHome(a,null,0);
+                    Galaxy.Planet bw=CivView.ensureHome(b,null,0);
+                    Civ ac=Civ.found(a.index,a.name,aw.name,aw.type,0);
+                    Civ bc=Civ.found(b.index,b.name,bw.name,bw.type,0);
+                    ac.fog=true;bc.fog=true;
+                    ac.seen.add(b.index); // Remote sightings alone are NOT a physical visit.
+                    vs.profiles.put(alphaToken,new VsGame.Profile(alphaToken,ac,"Alpha Civilization"));
+                    vs.profiles.put(betaToken,new VsGame.Profile(betaToken,bc,"Beta Civilization"));
+                    setup.complete(b.index);
+                }catch(Throwable e){setup.completeExceptionally(e);}
+            });
+            int target=setup.get(15,java.util.concurrent.TimeUnit.SECONDS);
+            java.util.function.Function<String,org.json.JSONObject> system=user->{
+                org.json.JSONObject map=new org.json.JSONObject(host.galaxyMapSnapshot(user));
+                return map.getJSONArray("systems").getJSONObject(target);
+            };
+            org.json.JSONObject guest=system.apply(null);
+            assertFalse("Guest cannot see an occupied system interior",guest.getBoolean("known"));
+            assertEquals("Beta Civilization",
+                guest.getJSONArray("territory").getJSONObject(0).getString("name"));
+            assertEquals("The stellar label is public",guest.getString("name"),
+                host.sim.galaxy.systems.get(target).name);
+            assertFalse("No planets leaked to guest",guest.has("planets"));
+            assertFalse("No stellar details leaked to guest",guest.has("kind"));
+            org.json.JSONObject unknown=system.apply("some-other-nag-account");
+            assertFalse(unknown.getBoolean("known"));
+            org.json.JSONObject owner=system.apply(betaId);
+            assertTrue("Own civilization sees its interior",owner.getBoolean("known"));
+            assertEquals("owner",owner.getString("visibility"));
+            assertTrue(owner.getJSONArray("planets").length()>=1);
+            assertEquals(1,owner.getJSONArray("colonies").length());
+            assertFalse("Remote sightings must not reveal private orbits",
+                system.apply(alphaId).getBoolean("known"));
+            java.util.concurrent.CompletableFuture<Void> arrival=new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(()->{
+                host.sim.coop.vsGame.profiles.get(alphaToken).civ.visited.add(target);
+                arrival.complete(null);
+            });
+            arrival.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            org.json.JSONObject visitor=system.apply(alphaId);
+            assertTrue("Peaceful physically visited layout is visible",visitor.getBoolean("known"));
+            assertEquals("visited",visitor.getString("visibility"));
+            assertTrue(visitor.has("planets"));
+            assertFalse("Visitors do not see owner colony populations",visitor.has("colonies"));
+            java.util.concurrent.CompletableFuture<Void> war=new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(()->{
+                try{
+                    VsGame v=host.sim.coop.vsGame;
+                    v.wars.add(VsGame.key(alphaToken,betaToken));
+                    v.aggressions.add(alphaToken+"~"+betaToken);
+                    v.persist();
+                    war.complete(null);
+                }catch(Throwable e){war.completeExceptionally(e);}
+            });
+            war.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            assertFalse("Active invader is denied exploration-based access",
+                system.apply(alphaId).getBoolean("known"));
+            java.util.concurrent.CompletableFuture<Void> peace=new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(()->{
+                try{
+                    VsGame v=host.sim.coop.vsGame;
+                    v.wars.clear();peace.complete(null);
+                }catch(Throwable e){peace.completeExceptionally(e);}
+            });
+            peace.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            assertFalse("Historic aggressor doesn't regain access after peace",
+                system.apply(alphaId).getBoolean("known"));
+            java.util.concurrent.CompletableFuture<Void> alliance=new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(()->{
+                try{
+                    VsGame v=host.sim.coop.vsGame;
+                    v.alliances.add(VsGame.key(alphaToken,betaToken));
+                    alliance.complete(null);
+                }catch(Throwable e){alliance.completeExceptionally(e);}
+            });
+            alliance.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            assertTrue("Current alliance grants interior access",
+                system.apply(alphaId).getBoolean("known"));
+            assertEquals("allied",system.apply(alphaId).getString("visibility"));
+            assertFalse("Allies still cannot see secret colony statistics",
+                system.apply(alphaId).has("colonies"));
+        } finally {host.stop();}
+    }
+
+    @Test
     public void defaultDedicatedCapacityAcceptsMoreThanFourPlayers() throws Exception {
         DedicatedHost.Options options = new DedicatedHost.Options();
         options.relay = RELAY;

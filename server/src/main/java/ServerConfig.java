@@ -22,6 +22,7 @@ final class ServerConfig {
     String password = "";
     String dataDir = "solarsim-server-data";
     int port = 47620;
+    boolean mapEnabled = true; // read-only galaxy web server on port - 1
     int maxPlayers = 256;
     boolean pauseWhenEmpty = false;
     int speedIndex = 3;
@@ -57,7 +58,7 @@ final class ServerConfig {
             if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
             if (!line.startsWith(" ") && trimmed.endsWith(":") && !trimmed.contains(" ")) {
                 section = trimmed.substring(0, trimmed.length() - 1);
-                if (!section.equals("server") && !section.equals("relay") && !section.equals("galaxy"))
+                if (!section.equals("server") && !section.equals("relay") && !section.equals("galaxy") && !section.equals("map"))
                     throw new IOException("Unknown YAML section at " + lineNo + ": " + section);
                 continue;
             }
@@ -90,6 +91,7 @@ final class ServerConfig {
                     case "server.password": c.password = v; break;
                     case "server.data_dir": c.dataDir = v; break;
                     case "server.port": c.port = Integer.parseInt(v); break;
+                    case "map.enabled": c.mapEnabled = bool(v, k); break;
                     case "server.max_players": c.maxPlayers = Integer.parseInt(v); break;
                     case "server.speed_index": c.speedIndex = Integer.parseInt(v); break;
                     case "server.pause_when_empty": c.pauseWhenEmpty = bool(v, k); break;
@@ -118,7 +120,7 @@ final class ServerConfig {
             throw new IOException("server.relay_address must be a host or host:port, without a scheme");
         if (!c.gameMode.equals("coop") && !c.gameMode.equals("vs"))
             throw new IOException("server.game_mode must be coop or vs");
-        if (c.port < 1024 || c.port > 65534) throw new IOException("server.port must be 1024..65534");
+        if (c.port < (c.mapEnabled ? 1025 : 1024) || c.port > 65534) throw new IOException("server.port must be " + (c.mapEnabled ? "1025" : "1024") + "..65534");
         if (c.maxPlayers < 1 || c.maxPlayers > 256) throw new IOException("server.max_players must be 1..256");
         if (c.connectionsPerIp < 8 || c.connectionsPerIp > 1024)
             throw new IOException("relay.connections_per_ip must be 8..1024");

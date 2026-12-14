@@ -27,6 +27,9 @@ galaxy:
   hyperlanes: normal
   hazard_percentage: 30
   reveal_map: false
+map:
+  # Read-only interactive galaxy map, server port minus one (47619 by default).
+  enabled: true
 relay:
   # Enable public room discovery (LIST) on this relay. Explicit opt-in.
   public: true

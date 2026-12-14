@@ -110,7 +110,7 @@ public final class SolarSimServer {
             throw new IllegalArgumentException("max players must be 1..256");
         if (!opts.gameMode.equals("coop") && !opts.gameMode.equals("vs"))
             throw new IllegalArgumentException("game mode must be coop or vs");
-        if (port < 1024 || port > 65534)
+        if (port < (config.mapEnabled ? 1025 : 1024) || port > 65534)
             throw new IllegalArgumentException("port must be 1024..65534");
         relayArgs.add(0, Integer.toString(port));
         if (System.getenv("SOLARSIM_SERVER_PASSWORD") != null && opts.password.isEmpty()) opts.password = System.getenv("SOLARSIM_SERVER_PASSWORD");
@@ -130,6 +130,8 @@ public final class SolarSimServer {
         }, "relay");
         relay.start();
         waitForPort(port);
+        final GalaxyMapService map = config.mapEnabled ? new GalaxyMapService(port) : null;
+        if (map != null) Runtime.getRuntime().addShutdownHook(new Thread(map::close));
         // Interactive stdin for terminals; systemd administrators use the localhost console endpoint.
         Thread console = new Thread(() -> {
             try (java.io.BufferedReader in = new java.io.BufferedReader(
