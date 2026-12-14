@@ -45,7 +45,7 @@ public class DedicatedServerTest {
         Thread t = new Thread(() -> {
             try {
                 // the relay is in the default package: reach it by name
-                Class.forName("SolarSimRelay").getMethod("main", String[].class).invoke(null, (Object) new String[]{String.valueOf(PORT), "--no-browser", "--no-upnp"});
+                Class.forName("SolarSimRelay").getMethod("main", String[].class).invoke(null, (Object) new String[]{String.valueOf(PORT), "--no-browser", "--no-upnp", "--public-relay"});
             } catch (Exception e) {
                 throw new RuntimeException(e);
             }
@@ -99,6 +99,20 @@ public class DedicatedServerTest {
     }
 
     @Test
+    public void relayPublicRoomListingIsOptIn() throws Exception {
+        Class<?> relay = Class.forName("SolarSimRelay");
+        java.lang.reflect.Field mode = relay.getDeclaredField("publicRelay");
+        mode.setAccessible(true);
+        boolean initial = mode.getBoolean(null);
+        try {
+            mode.setBoolean(null, false);
+            assertEquals("PRIVATE", list().get(0));
+        } finally {
+            mode.setBoolean(null, initial);
+        }
+    }
+
+    @Test
     public void listShowsOnlyPublicRoomsWithCleanInfo() throws Exception {
         try (Socket pub = new Socket("127.0.0.1", PORT); Socket priv = new Socket("127.0.0.1", PORT); Socket old = new Socket("127.0.0.1", PORT)) {
             String pubRoom = ask(pub, "SSCIVR1 HOST PUBLIC", false).get(0);
@@ -113,7 +127,7 @@ public class DedicatedServerTest {
             Thread.sleep(300);
             String g = gameLine(pubCode);
             assertNotNull("public room listed", g);
-            assertEquals("GAME " + pubCode + "|Ann'sGalaxy|Ann|2|4|31|civ|L", g);
+            assertEquals("GAME " + pubCode + "|Ann'sGalaxy|Ann|2|4|31|civ|L|", g); // local host has no public region
             assertNull("private room not listed", gameLine(privCode));
             // names are cut short, and an old app's plain HOST with a wanted code still works
             pub.getOutputStream().write(("INFO name=" + longName + "\n").getBytes(StandardCharsets.UTF_8));
@@ -192,10 +206,14 @@ public class DedicatedServerTest {
     public void playersFindJoinAndShareADedicatedGame() throws Exception {
         DedicatedHost.Options o = new DedicatedHost.Options();
         o.relay = RELAY;
+        o.accountRequired = false; o.offlineRegistration = false; // legacy offline admission test
         o.name = "Test Galaxy";
         o.password = "orbit";
+        o.gameMode = "coop"; // regression verifies original shared-civilization mode
         o.seed = 4242;
         o.newGalaxy = true;
+        o.maxPlayers = 4; // exercise configurable dedicated capacity at a small, fast test size
+        o.pauseWhenEmpty = true; // this case verifies the optional legacy empty-room pause
         DedicatedHost host = new DedicatedHost(o);
         host.start();
         long t0 = System.currentTimeMillis();
@@ -211,6 +229,7 @@ public class DedicatedServerTest {
         assertEquals(0, g.players);
         assertEquals(Net.PROTO, g.proto);
         assertEquals("Test Galaxy", g.name);
+        assertEquals(4, g.max);
         Thread.sleep(500);
         assertTrue("paused while empty", host.idle());
         double idleDays = host.gameDays();
@@ -255,6 +274,8 @@ public class DedicatedServerTest {
         for (Player p : ps) seats.add(p.sim.coop.net.myId);
         assertEquals(new java.util.HashSet<>(java.util.Arrays.asList(1, 2, 3, 4)), seats);
         assertEquals(4, host.roster().size());
+        assertTrue("client receives a live roster", pump(ps, 5000, () -> a.sim.coop.net.roster().size() == 4));
+        assertEquals(4, a.sim.coop.net.maxPlayers);
         final Player e = new Player("p5");
         ps.add(e);
         e.sim.joinRelayAt(g.relay, g.relayCode, "orbit", g.name);
@@ -278,7 +299,9 @@ public class DedicatedServerTest {
         assertFalse(host.isRunning());
         DedicatedHost.Options o2 = new DedicatedHost.Options();
         o2.relay = RELAY;
+        o2.accountRequired = false; o2.offlineRegistration = false; // legacy offline admission test
         o2.password = "orbit";
+        o2.gameMode = "coop";
         DedicatedHost again = new DedicatedHost(o2);
         again.start();
         t0 = System.currentTimeMillis();
@@ -287,6 +310,290 @@ public class DedicatedServerTest {
         assertEquals("Test Galaxy", again.galaxyName());
         assertTrue("galaxy kept its progress", again.gameDays() >= host.gameDays() - 1);
         again.stop();
+    }
+
+    @Test
+    public void galaxyMapShowsPublicTerritoryButProtectsInteriorsAndPeacefulVisitation() throws Exception {
+        DedicatedHost.Options o = new DedicatedHost.Options();
+        o.relay=RELAY;o.accountRequired=false;o.offlineRegistration=false;o.gameMode="vs";o.newGalaxy=true;
+        o.name="Territory privacy test";o.seed=4513;
+        DedicatedHost host=new DedicatedHost(o);
+        host.start();
+        try {
+            final String alphaId="map-alpha",betaId="map-beta";
+            final String alphaToken=java.util.UUID.nameUUIDFromBytes(
+                ("nag:"+alphaId).getBytes(StandardCharsets.UTF_8)).toString();
+            final String betaToken=java.util.UUID.nameUUIDFromBytes(
+                ("nag:"+betaId).getBytes(StandardCharsets.UTF_8)).toString();
+            java.util.concurrent.CompletableFuture<Integer> setup=new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(()->{
+                try{
+                    VsGame vs=host.sim.coop.vsGame;
+                    assertNotNull(vs);
+                    java.util.ArrayList<Galaxy.StarSys> homeCandidates=new java.util.ArrayList<>();
+                    for(Galaxy.StarSys s:host.sim.galaxy.systems){
+                        if(CivView.ensureHome(s,null,0)!=null)homeCandidates.add(s);
+                        if(homeCandidates.size()==2)break;
+                    }
+                    assertEquals(2,homeCandidates.size());
+                    Galaxy.StarSys a=homeCandidates.get(0),b=homeCandidates.get(1);
+                    Galaxy.Planet aw=CivView.ensureHome(a,null,0);
+                    Galaxy.Planet bw=CivView.ensureHome(b,null,0);
+                    Civ ac=Civ.found(a.index,a.name,aw.name,aw.type,0);
+                    Civ bc=Civ.found(b.index,b.name,bw.name,bw.type,0);
+                    ac.fog=true;bc.fog=true;
+                    ac.seen.add(b.index); // Remote sightings alone are NOT a physical visit.
+                    vs.profiles.put(alphaToken,new VsGame.Profile(alphaToken,ac,"Alpha Civilization"));
+                    vs.profiles.put(betaToken,new VsGame.Profile(betaToken,bc,"Beta Civilization"));
+                    setup.complete(b.index);
+                }catch(Throwable e){setup.completeExceptionally(e);}
+            });
+            int target=setup.get(15,java.util.concurrent.TimeUnit.SECONDS);
+            java.util.function.Function<String,org.json.JSONObject> system=user->{
+                org.json.JSONObject map=new org.json.JSONObject(host.galaxyMapSnapshot(user));
+                return map.getJSONArray("systems").getJSONObject(target);
+            };
+            org.json.JSONObject guest=system.apply(null);
+            assertFalse("Guest cannot see an occupied system interior",guest.getBoolean("known"));
+            assertEquals("Beta Civilization",
+                guest.getJSONArray("territory").getJSONObject(0).getString("name"));
+            assertEquals("The stellar label is public",guest.getString("name"),
+                host.sim.galaxy.systems.get(target).name);
+            assertFalse("No planets leaked to guest",guest.has("planets"));
+            assertFalse("No stellar details leaked to guest",guest.has("kind"));
+            org.json.JSONObject unknown=system.apply("some-other-nag-account");
+            assertFalse(unknown.getBoolean("known"));
+            org.json.JSONObject owner=system.apply(betaId);
+            assertTrue("Own civilization sees its interior",owner.getBoolean("known"));
+            assertEquals("owner",owner.getString("visibility"));
+            assertTrue(owner.getJSONArray("planets").length()>=1);
+            assertEquals(1,owner.getJSONArray("colonies").length());
+            assertFalse("Remote sightings must not reveal private orbits",
+                system.apply(alphaId).getBoolean("known"));
+            java.util.concurrent.CompletableFuture<Void> arrival=new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(()->{
+                host.sim.coop.vsGame.profiles.get(alphaToken).civ.visited.add(target);
+                arrival.complete(null);
+            });
+            arrival.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            org.json.JSONObject visitor=system.apply(alphaId);
+            assertTrue("Peaceful physically visited layout is visible",visitor.getBoolean("known"));
+            assertEquals("visited",visitor.getString("visibility"));
+            assertTrue(visitor.has("planets"));
+            assertFalse("Visitors do not see owner colony populations",visitor.has("colonies"));
+            java.util.concurrent.CompletableFuture<Void> war=new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(()->{
+                try{
+                    VsGame v=host.sim.coop.vsGame;
+                    v.wars.add(VsGame.key(alphaToken,betaToken));
+                    v.aggressions.add(alphaToken+"~"+betaToken);
+                    v.persist();
+                    war.complete(null);
+                }catch(Throwable e){war.completeExceptionally(e);}
+            });
+            war.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            assertFalse("Active invader is denied exploration-based access",
+                system.apply(alphaId).getBoolean("known"));
+            java.util.concurrent.CompletableFuture<Void> peace=new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(()->{
+                try{
+                    VsGame v=host.sim.coop.vsGame;
+                    v.wars.clear();peace.complete(null);
+                }catch(Throwable e){peace.completeExceptionally(e);}
+            });
+            peace.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            assertFalse("Historic aggressor doesn't regain access after peace",
+                system.apply(alphaId).getBoolean("known"));
+            java.util.concurrent.CompletableFuture<Void> alliance=new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(()->{
+                try{
+                    VsGame v=host.sim.coop.vsGame;
+                    v.alliances.add(VsGame.key(alphaToken,betaToken));
+                    alliance.complete(null);
+                }catch(Throwable e){alliance.completeExceptionally(e);}
+            });
+            alliance.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            assertTrue("Current alliance grants interior access",
+                system.apply(alphaId).getBoolean("known"));
+            assertEquals("allied",system.apply(alphaId).getString("visibility"));
+            assertFalse("Allies still cannot see secret colony statistics",
+                system.apply(alphaId).has("colonies"));
+        } finally {host.stop();}
+    }
+
+    @Test public void operatorSandboxRequiresVerifiedIdentityAndPersonalCheatOptIn()throws Exception{
+        DedicatedHost.Options o=new DedicatedHost.Options();
+        o.relay=RELAY;o.gameMode="vs";o.newGalaxy=true;
+        o.accountRequired=false;o.offlineRegistration=false;
+        DedicatedHost host=new DedicatedHost(o);
+        host.start();
+        try(java.net.ServerSocket listener=new java.net.ServerSocket(0);
+            java.net.Socket remote=new java.net.Socket("127.0.0.1",listener.getLocalPort());
+            java.net.Socket accepted=listener.accept()){
+            Net.Peer peer=new Net.Peer(accepted);
+            peer.name="VerifiedOperator";
+            peer.accountId="immutable-account-for-test";
+            peer.nagAuthenticated=true;peer.id=201;
+            peer.token=java.util.UUID.nameUUIDFromBytes(
+                ("nag:"+peer.accountId).getBytes(StandardCharsets.UTF_8)).toString();
+            java.util.concurrent.CompletableFuture<Double> initial=
+                new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(()->{
+                try{
+                    host.net.peers.add(peer);
+                    VsGame vs=host.sim.coop.vsGame;
+                    Galaxy.StarSys home=null;
+                    Galaxy.Planet planet=null;
+                    for(Galaxy.StarSys star:host.sim.galaxy.systems){
+                        planet=CivView.ensureHome(star,null,0);
+                        if(planet!=null){home=star;break;}
+                    }
+                    assertNotNull(home);
+                    Civ civ=Civ.found(home.index,home.name,planet.name,planet.type,0);
+                    VsGame.Profile profile=new VsGame.Profile(peer.token,civ,peer.name);
+                    profile.peer=peer;
+                    vs.profiles.put(peer.token,profile);
+                    initial.complete(civ.res[Civ.CR]);
+                }catch(Throwable error){initial.completeExceptionally(error);}
+            });
+            double before=initial.get(15,java.util.concurrent.TimeUnit.SECONDS);
+            java.util.function.Function<String,String> run=cmd->{
+                java.util.concurrent.CompletableFuture<String> result=
+                    new java.util.concurrent.CompletableFuture<>();
+                host.posted.add(()->result.complete(host.net.operatorCommands.execute(peer,cmd)));
+                try{return result.get(10,java.util.concurrent.TimeUnit.SECONDS);}
+                catch(Exception e){throw new IllegalStateException(e);}
+            };
+            assertTrue(run.apply("/cheats on").contains("Permission denied"));
+            assertFalse(peer.cheatsEnabled);
+            assertTrue(host.admin("/op VerifiedOperator").contains("Operator granted"));
+            assertFalse("OP must opt in after permission is granted",peer.cheatsEnabled);
+            assertTrue(run.apply("/sandbox resources credits 25").contains("Enable your personal cheats"));
+            assertTrue(run.apply("/cheats on").contains("enabled"));
+            assertTrue(peer.cheatsEnabled);
+            assertTrue(run.apply("/sandbox resources credits 25").contains("Granted 25"));
+            java.util.concurrent.CompletableFuture<Double> after=
+                new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(()->after.complete(host.sim.coop.vsGame.forPeer(peer).civ.res[Civ.CR]));
+            assertEquals(before+25,after.get(10,java.util.concurrent.TimeUnit.SECONDS),.0001);
+            assertTrue(run.apply("/cheats off").contains("disabled"));
+            assertFalse(peer.cheatsEnabled);
+            assertTrue(run.apply("/sandbox resources credits 25").contains("Enable your personal cheats"));
+            assertTrue(host.admin("/deop VerifiedOperator").contains("Operator removed"));
+            assertTrue(run.apply("/cheats on").contains("Permission denied"));
+            peer.close();
+        }finally{host.stop();}
+    }
+
+    @Test
+    public void defaultDedicatedCapacityAcceptsMoreThanFourPlayers() throws Exception {
+        DedicatedHost.Options options = new DedicatedHost.Options();
+        options.relay = RELAY;
+        options.accountRequired = false; options.offlineRegistration = false; // legacy offline admission test
+        options.name = "High Capacity Test";
+        options.maxPlayers = 256;
+        options.newGalaxy = true;
+        DedicatedHost host = new DedicatedHost(options);
+        host.start();
+        try {
+            long start = System.currentTimeMillis();
+            while (host.code().isEmpty() && System.currentTimeMillis() - start < 10000)
+                Thread.sleep(50);
+            // Relay HOST registration can precede the first INFO capacity update;
+            // poll until the published room has the configured dedicated limit.
+            Net.Found room = null;
+            long metadataDeadline = System.currentTimeMillis() + 10000;
+            do {
+                room = find(host.code());
+                if (room != null && room.max == options.maxPlayers) break;
+                Thread.sleep(80);
+            } while (System.currentTimeMillis() < metadataDeadline);
+            assertNotNull("dedicated room listed", room);
+            assertEquals("dedicated capacity published after INFO", 256, room.max);
+            List<Player> clients = new ArrayList<>();
+            for (int i=1; i<=5; i++) {
+                Player p = new Player("capacity" + i);
+                p.sim.prefs().edit().putInt("vsSpecies", i % Civ.NSPECIES).commit();
+                clients.add(p);
+                p.sim.joinRelayAt(room.relay, room.relayCode, "", room.name);
+            }
+            assertTrue("five players joined the same dedicated galaxy", pump(clients, 45000, () -> {
+                if (host.players() != 5) return false;
+                for (Player p:clients) if (!p.joined()) return false;
+                return true;
+            }));
+            assertEquals(5, host.roster().size());
+            assertEquals("vs", room.mode);
+            assertNotNull("dedicated VS host has an independent civilization registry", host.sim.coop.vsGame);
+            java.util.HashSet<Integer> homes = new java.util.HashSet<>();
+            for (int k = 0; k < clients.size(); k++) {
+                Civ local = clients.get(k).sim.civ;
+                assertTrue("independent home system for VS. player " + k, homes.add(local.homeSys));
+                assertEquals("species picked by joiner", (k + 1) % Civ.NSPECIES, local.species);
+            }
+            java.util.HashSet<Integer> ids = new java.util.HashSet<>();
+            for (Player p:clients) {
+                assertTrue(ids.add(p.sim.coop.net.myId));
+                assertEquals(256, p.sim.coop.net.maxPlayers);
+                assertEquals("p" + p.sim.coop.net.myId, p.sim.civ.craftTag);
+            }
+            assertTrue("all peers receive roster updates", pump(clients, 8000, () -> {
+                for (Player p:clients) if (p.sim.coop.net.roster().size()!=5) return false;
+                return true;
+            }));
+            Player first = clients.get(0), second = clients.get(1);
+            final int a = first.sim.coop.net.myId, b = second.sim.coop.net.myId;
+            first.sim.coop.allianceAction(b);
+            assertTrue("alliance request delivered", pump(clients, 8000,
+                    () -> second.sim.coop.incomingAllianceFrom == a));
+            second.sim.coop.allianceAction(a);
+            assertTrue("mutual alliance established", pump(clients, 8000,
+                    () -> first.sim.coop.alliedSeats.contains(b) && second.sim.coop.alliedSeats.contains(a)));
+            assertTrue("host persisted alliance", !host.sim.coop.vsGame.alliances.isEmpty());
+            Player third = clients.get(2);
+            final int c = third.sim.coop.net.myId;
+            first.sim.coop.warAction(c, false);
+            assertTrue("individual war declaration reaches the other civilization",
+                    pump(clients, 8000, () -> first.sim.coop.warringSeats.contains(c)
+                            && third.sim.coop.warringSeats.contains(a)));
+            assertTrue("active war listed in administrator console",
+                    host.admin("wars").contains(" vs "));
+            first.sim.coop.warAction(c, false); // offer peace
+            assertTrue("peace offer delivered", pump(clients, 8000,
+                    () -> third.sim.coop.incomingPeaceFrom == a));
+            third.sim.coop.warAction(a, false); // accept peace
+            assertTrue("bilateral peace removes the war", pump(clients, 8000,
+                    () -> !first.sim.coop.warringSeats.contains(c)
+                            && !third.sim.coop.warringSeats.contains(a)));
+            first.sim.coop.warAction(c, true); // both first + allied second attack
+            assertTrue("alliance-wide war expands to both civilizations", pump(clients, 8000,
+                    () -> second.sim.coop.warringSeats.contains(c)
+                            && third.sim.coop.warringSeats.contains(a)
+                            && third.sim.coop.warringSeats.contains(b)));
+            assertEquals("speed set to 2x", host.admin("speed 2"));
+            assertEquals(5, host.sim.speedIdx);
+            assertEquals("galaxy paused", host.admin("pause"));
+            assertTrue("only admin paused the dedicated galaxy", host.sim.paused);
+            assertEquals("galaxy resumed", host.admin("resume"));
+            assertFalse(host.sim.paused);
+            assertTrue(host.admin("status").contains("mode=vs"));
+            assertFalse("player roster command populated", host.admin("players").equals("(no players)"));
+            assertEquals("galaxy and diplomacy saved", host.admin("save"));
+            java.nio.file.Path exported = ServerGalaxyFiles.galaxyFolder();
+            assertTrue("readable galaxy metadata exported", java.nio.file.Files.isRegularFile(
+                    exported.resolve("world.json")));
+            assertTrue("diplomacy exported", java.nio.file.Files.readString(
+                    exported.resolve("diplomacy.txt")).contains("war "));
+            assertTrue("editable civilization profiles exported", java.nio.file.Files.isDirectory(
+                    exported.resolve("civilizations")));
+            String backupResponse = host.admin("backup");
+            assertTrue("safe backup command", backupResponse.startsWith("backup created: "));
+            assertTrue("backup archive exists", java.nio.file.Files.isRegularFile(
+                    java.nio.file.Path.of(backupResponse.substring("backup created: ".length()))));
+            for (Player p:clients) if (p.sim.coop!=null) p.sim.leaveCoop();
+        } finally {
+            host.stop();
+        }
     }
 
     static void deleteTree(File f) {

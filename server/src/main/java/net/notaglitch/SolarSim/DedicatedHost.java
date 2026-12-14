@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 /**
  * The relay's own game: a co-op host with no screen and no player of its own. It runs the same host code as a phone
  * that hosts (SimView + Coop), so the economy, research, events and craft all behave the same; players join it
- * through the relay and take seats 1 to 4. It keeps one galaxy, saved in its data folder, and the same room code
+ * through the relay and take configurable seats 1 to 256. It keeps one galaxy, saved in its data folder, and the same room code
  * across restarts, and the game pauses while nobody is connected.
  */
 public final class DedicatedHost {
@@ -19,6 +19,16 @@ public final class DedicatedHost {
         public String password = "";
         public boolean newGalaxy;                // start a new galaxy even if one is saved
         public long seed;                        // 0 = random
+        public String gameMode = "vs";
+        public boolean offlineRegistration = true;
+        public boolean accountRequired = true; // dedicated servers default to NAG-authenticated online mode           // VS. by default; each player owns their species and colonies
+        public int maxPlayers = 256;              // server capacity, distinct from four-player hosted co-op
+        public boolean pauseWhenEmpty = false;
+        public int speedIndex = 3;
+        public int autosaveSeconds = 300;
+        public int galaxyShape = 0, galaxyStars = 330, galaxyHabitable = 50;
+        public int galaxyHyperlanes = 1, galaxyHazards = 30;
+        public boolean galaxyReveal = false;
     }
 
     static final long TICK_NS = 1_000_000_000L / 60;
@@ -33,6 +43,7 @@ public final class DedicatedHost {
     private volatile String status = "Stopped";
     private boolean pausedForEmpty;
     private long lastSave;
+    private ServerOperators serverOperators;
 
     public DedicatedHost(Options opt) {
         this.opt = opt;
@@ -90,15 +101,35 @@ public final class DedicatedHost {
             sim.screen = 1; // from the title: a civilisation galaxy, not a sandbox
             sim.openCreate();
             if (opt.name != null && opt.name.trim().length() > 0) sim.cName = opt.name.trim();
-            if (opt.seed != 0) sim.cSeed = Math.abs(opt.seed) % 999999 + 1;
+            if (opt.seed != 0) sim.cSeed = opt.seed;
+            sim.cType = opt.galaxyShape;
+            sim.cStars = opt.galaxyStars;
+            sim.cHab = opt.galaxyHabitable;
+            sim.cLanes = opt.galaxyHyperlanes;
+            sim.cHaz = opt.galaxyHazards / 10;
+            sim.cReveal = opt.galaxyReveal;
             sim.cDirty = true;
             sim.createGalaxy();
             p.edit().putInt("server.slot", sim.currentSlot).putString("server.code", "").apply();
         }
         if (sim.civ == null || sim.galaxy == null) throw new java.io.IOException("Couldn't create the server's galaxy");
+        ServerGalaxyFiles.importEdits(sim); // import offline edits on restart
+        java.nio.file.Path data=java.nio.file.Path.of(
+            System.getProperty("solarsim.data.dir","solarsim-server-data"));
+        serverOperators=new ServerOperators(data);
+        sim.speedIdx = opt.speedIndex;
+        sim.paused = false;
         Net.relayAddr = opt.relay;
         Net.HostOptions o = new Net.HostOptions();
         o.dedicated = true;
+        o.mode = opt.gameMode;
+        o.accountRequired = opt.accountRequired;
+        // An offline local-account password is mandatory for dedicated offline mode.
+        // Ordinary peer-hosted games do not use this dedicated-server registry.
+        if(!opt.accountRequired && opt.offlineRegistration)
+            o.offlineAuthenticator=new OfflineAccounts(data);
+        o.operatorCommands=this::playerOperatorCommand;
+        o.maxPlayers = opt.maxPlayers;
         o.lan = false;
         o.listed = true;
         o.password = opt.password == null ? "" : opt.password;
@@ -122,7 +153,7 @@ public final class DedicatedHost {
                     savedCode = n.relayCode;
                     sim.prefs().edit().putString("server.code", savedCode).apply();
                 }
-                if (System.currentTimeMillis() - lastSave > AUTOSAVE_MS) save();
+                if (System.currentTimeMillis() - lastSave > opt.autosaveSeconds * 1000L) save();
                 next += TICK_NS;
                 long wait = next - System.nanoTime();
                 if (wait > 0) Thread.sleep(wait / 1_000_000L, (int) (wait % 1_000_000L));
@@ -143,10 +174,10 @@ public final class DedicatedHost {
         while ((r = posted.poll()) != null) r.run();
         Net n = net;
         int people = n == null ? 0 : n.players();
-        if (people == 0 && !sim.paused) { // nobody to play for: hold the galaxy still
+        if (opt.pauseWhenEmpty && people == 0 && !sim.paused) { // nobody to play for: hold the galaxy still
             sim.paused = true;
             pausedForEmpty = true;
-        } else if (people > 0 && pausedForEmpty) {
+        } else if ((!opt.pauseWhenEmpty || people > 0) && pausedForEmpty) {
             sim.paused = false;
             pausedForEmpty = false;
         }
@@ -158,11 +189,203 @@ public final class DedicatedHost {
     void save() {
         if (sim == null) return;
         try {
+            if (sim.coop != null && sim.coop.vsGame != null) sim.coop.vsGame.persist();
             sim.saveGame();
-        } catch (RuntimeException e) {
+            ServerGalaxyFiles.export(sim, opt.gameMode);
+        } catch (RuntimeException | java.io.IOException e) {
             System.out.println("Server save failed: " + e);
         }
         lastSave = System.currentTimeMillis();
+    }
+
+    private static String territoryColor(VsGame.Profile owner) {
+        // Stable player-specific map color, independent of client-controlled
+        // names and without disclosing account ids or multiplayer tokens.
+        float hue=Math.floorMod(owner.token.hashCode(),3600)/3600f;
+        int rgb=java.awt.Color.HSBtoRGB(hue,.66f,.97f)&0xffffff;
+        return String.format(java.util.Locale.ROOT,"#%06x",rgb);
+    }
+
+    /** Immutable, read-only projection, constructed on the authoritative 60 Hz game thread.
+     * Never exposes a Civ instance, player continuity token or unpublished enemy colonies.
+     * Not a Glitch profile ids map to the very same UUID used by Net.AUTH.
+     */
+    public String galaxyMapSnapshot(String accountId) {
+        if (!running || loop == null) return "{\"running\":false}";
+        java.util.concurrent.CompletableFuture<String> answer = new java.util.concurrent.CompletableFuture<>();
+        posted.add(() -> {
+            try { answer.complete(buildGalaxyMapSnapshot(accountId)); }
+            catch (Throwable ex) { answer.completeExceptionally(ex); }
+        });
+        try { return answer.get(5, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (Exception timeout) { return "{\"running\":false,\"error\":\"snapshot unavailable\"}"; }
+    }
+
+    private String buildGalaxyMapSnapshot(String accountId) {
+        org.json.JSONObject root = new org.json.JSONObject();
+        Galaxy galaxy = sim.galaxy;
+        root.put("running", galaxy != null);
+        if (galaxy == null) return root.toString();
+        root.put("name", galaxy.name);
+        root.put("day", sim.civ == null ? 0 : sim.civ.day);
+        root.put("paused", sim.paused);
+        root.put("playersOnline", players());
+        root.put("starCount", galaxy.systems.size());
+        root.put("updatedAt", System.currentTimeMillis());
+        VsGame vs = sim.coop == null ? null : sim.coop.vsGame;
+        VsGame.Profile me = null;
+        if (accountId != null && !accountId.isBlank() && vs != null) {
+            String identity = java.util.UUID.nameUUIDFromBytes(
+                ("nag:" + accountId).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+            me = vs.profiles.get(identity);
+        }
+        boolean coopMember=false;
+        if(vs==null && accountId!=null && !accountId.isBlank() && net!=null)
+            for(Net.Peer peer:net.peers)
+                if(peer.alive && peer.nagAuthenticated && accountId.equals(peer.accountId)) {
+                    coopMember=true;break;
+                }
+        Civ myCiv=me!=null?me.civ:(coopMember?sim.civ:null);
+        root.put("signedIn", accountId != null && !accountId.isBlank());
+        root.put("myCivilization", me!=null?me.name:coopMember?"Shared civilization":org.json.JSONObject.NULL);
+        // Territorial boundaries are a public fact, independently of fog.
+        // Civ.seen records visited/scouted systems and shared allied discoveries.
+        java.util.HashMap<Integer,java.util.ArrayList<VsGame.Profile>> territory =
+            new java.util.HashMap<>();
+        java.util.HashSet<Integer> controlled = new java.util.HashSet<>();
+        if (vs != null) {
+            for (VsGame.Profile p : vs.profiles.values()) {
+                for (Civ.Colony c : p.civ.colonies) {
+                    if (!c.settled) continue;
+                    java.util.ArrayList<VsGame.Profile> owners =
+                        territory.computeIfAbsent(c.sys,k->new java.util.ArrayList<>());
+                    if (!owners.contains(p)) owners.add(p);
+                    if (p == me) controlled.add(c.sys);
+                }
+            }
+        } else if (sim.civ != null) {
+            for (Civ.Colony c : sim.civ.colonies) if (c.settled) {
+                territory.computeIfAbsent(c.sys,k->new java.util.ArrayList<>());
+                if(coopMember)controlled.add(c.sys);
+            }
+        }
+        org.json.JSONArray stars = new org.json.JSONArray();
+        for (Galaxy.StarSys s : galaxy.systems) {
+            org.json.JSONObject item = new org.json.JSONObject();
+            item.put("id", s.index);
+            item.put("x", s.x);
+            item.put("y", s.y);
+            item.put("name", s.name); // The map labels and territorial map are public.
+            java.util.List<VsGame.Profile> owners = territory.get(s.index);
+            org.json.JSONArray publicOwners = new org.json.JSONArray();
+            if (owners != null) for (VsGame.Profile owner : owners) {
+                org.json.JSONObject region = new org.json.JSONObject();
+                region.put("name", owner.name);
+                region.put("color", territoryColor(owner));
+                publicOwners.put(region);
+            }
+            if(vs==null && owners!=null)
+                publicOwners.put(new org.json.JSONObject().put("name","Shared civilization")
+                    .put("color","#6bc5ff"));
+            item.put("territory",publicOwners);
+            item.put("owned",controlled.contains(s.index));
+            // A system interior is visible only to its owner, current allies,
+            // or a player who has explored it and is not at war with its owner.
+            boolean own=controlled.contains(s.index);
+            boolean allied=false,hostile=false;
+            if (me != null && owners != null && vs != null) {
+                for (VsGame.Profile owner : owners) {
+                    if (owner == me) continue;
+                    if (vs.alliances.contains(VsGame.key(me.token,owner.token))) allied=true;
+                    if (vs.wars.contains(VsGame.key(me.token,owner.token)) ||
+                        vs.aggressions.contains(me.token+"~"+owner.token)) hostile=true;
+                }
+            }
+            // Civ.visited is a physical-travel ledger, distinct from remote
+            // survey discoveries and ally-shared fog-of-war sightings.
+            boolean visited=myCiv != null && (myCiv.homeSys == s.index ||
+                myCiv.visited.contains(s.index));
+            boolean interior=myCiv!=null && (own || allied || (visited && !hostile));
+            item.put("known",interior);
+            item.put("visibility",own?"owner":allied?"allied":interior?"visited":"public");
+            if (interior) {
+                item.put("kind",Galaxy.kindLabel(s));
+                item.put("color",s.color);
+                item.put("habitable",s.habitable);
+                org.json.JSONArray planets=new org.json.JSONArray();
+                for (Galaxy.Planet p : s.planets) {
+                    org.json.JSONObject planet=new org.json.JSONObject();
+                    planet.put("name",p.name);
+                    planet.put("orbit",p.a);
+                    planet.put("type",p.type);
+                    planet.put("color",p.color);
+                    planet.put("rings",p.rings);
+                    org.json.JSONArray moons=new org.json.JSONArray();
+                    for (Galaxy.Moon m : p.moons)
+                        moons.put(new org.json.JSONObject().put("name",m.name)
+                            .put("orbit",m.d).put("type",m.type).put("color",m.color));
+                    planet.put("moons",moons);
+                    planets.put(planet);
+                }
+                item.put("planets",planets);
+                if (own) {
+                    org.json.JSONArray settlements=new org.json.JSONArray();
+                    for (Civ.Colony c : myCiv.colonies)
+                        if (c.settled && c.sys == s.index)
+                            settlements.put(new org.json.JSONObject()
+                                .put("body",c.body).put("population",c.pop)
+                                .put("mine",c.mine).put("farm",c.farm)
+                                .put("spaceport",c.port));
+                    item.put("colonies",settlements);
+                }
+            }
+            stars.put(item);
+        }
+        root.put("systems", stars);
+        org.json.JSONArray lanes = new org.json.JSONArray();
+        for (int i = 0; i < galaxy.laneCount; i++)
+            lanes.put(new org.json.JSONArray().put(galaxy.laneA[i]).put(galaxy.laneB[i]));
+        root.put("lanes", lanes);
+        org.json.JSONArray publicNews=new org.json.JSONArray();
+        org.json.JSONArray civilizations = new org.json.JSONArray();
+        org.json.JSONArray alliances = new org.json.JSONArray(), wars = new org.json.JSONArray();
+        if (vs != null) {
+            for (VsGame.Profile p : vs.profiles.values()) {
+                org.json.JSONObject entry = new org.json.JSONObject();
+                entry.put("name", p.name);
+                entry.put("species", p.species);
+                entry.put("online", p.peer != null && p.peer.alive);
+                entry.put("mine", p == me);
+                entry.put("colonies", p == me ? controlled.size() : org.json.JSONObject.NULL);
+                civilizations.put(entry);
+            }
+            for (String pair : vs.alliances) {
+                String[] ids = pair.split("~", -1);
+                if (ids.length == 2 && vs.profiles.containsKey(ids[0]) && vs.profiles.containsKey(ids[1]))
+                    { String first=vs.profiles.get(ids[0]).name,second=vs.profiles.get(ids[1]).name;
+                      alliances.put(new org.json.JSONArray().put(first).put(second));
+                      publicNews.put("Current alliance: "+first+" and "+second); }
+            }
+            for (String pair : vs.wars) {
+                String[] ids = pair.split("~", -1);
+                if (ids.length == 2 && vs.profiles.containsKey(ids[0]) && vs.profiles.containsKey(ids[1]))
+                    { String first=vs.profiles.get(ids[0]).name,second=vs.profiles.get(ids[1]).name;
+                      wars.put(new org.json.JSONArray().put(first).put(second));
+                      publicNews.put("Active war: "+first+" vs "+second); }
+            }
+        }
+        root.put("civilizations", civilizations);
+        root.put("alliances", alliances);
+        root.put("wars", wars);
+        root.put("publicNews",publicNews);
+        org.json.JSONArray news = new org.json.JSONArray();
+        if (myCiv != null) {
+            java.util.List<String> ownEvents = myCiv.events;
+            for (int i = Math.max(0, ownEvents.size() - 15); i < ownEvents.size(); i++)
+                news.put(ownEvents.get(i));
+        }
+        root.put("news", news); // Civ events are private to their owning account.
+        return root.toString();
     }
 
     public void stop() {
@@ -184,6 +407,9 @@ public final class DedicatedHost {
     public String status() {
         return status;
     }
+
+    /** Wire protocol advertised by this server's local direct-connect gateway. */
+    public int protocol() { return Net.PROTO; }
 
     public String code() {
         Net n = net;
@@ -226,6 +452,191 @@ public final class DedicatedHost {
     /** whether the game is paused because nobody is connected */
     public boolean idle() {
         return pausedForEmpty;
+    }
+
+    /** Execute administrative commands on the same thread that owns the simulation. */
+    public String admin(String command) {
+        if (!running || loop == null) return "game is not running";
+        java.util.concurrent.CompletableFuture<String> result = new java.util.concurrent.CompletableFuture<>();
+        posted.add(() -> {
+            try { result.complete(adminOnGameThread(command)); }
+            catch (Throwable ex) { result.complete("error: " + ex.getMessage()); }
+        });
+        try { return result.get(30, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (Exception ex) { return "admin command timed out: " + ex.getMessage(); }
+    }
+
+    /** A player cannot obtain or use operator powers from a username alone.
+     * Only the local console can grant them to a verified NAG or password
+     * authenticated offline account. Cheats default OFF for every new session.
+     */
+    private String adminOperator(String username,boolean grant){
+        if(username==null||username.isBlank())return "usage: "+(grant?"op":"deop")+" <username>";
+        Net.Peer match=null;
+        for(Net.Peer peer:net.peers){
+            if(!peer.alive || !peer.name.equalsIgnoreCase(username) ||
+                ServerOperators.identity(peer)==null)continue;
+            if(match!=null)return "error: ambiguous player name";
+            match=peer;
+        }
+        try{
+            if(match==null){
+                if(!grant && serverOperators.revokeName(username))
+                    return "Operator removed from "+username;
+                return "error: authenticated player not online: "+username;
+            }
+            if(grant)return serverOperators.grant(match);
+            match.cheatsEnabled=false;
+            return serverOperators.revoke(match);
+        }catch(java.io.IOException e){return "error: unable to save operator permissions: "+e.getMessage();}
+    }
+
+    private String playerOperatorCommand(Net.Peer peer,String text){
+        String[] fields=text.trim().split("\\s+");
+        String verb=fields[0].toLowerCase(java.util.Locale.ROOT);
+        if(!verb.equals("/cheats") && !verb.equals("/sandbox"))return null;
+        if(serverOperators==null || !serverOperators.isOperator(peer))
+            return "Permission denied: operator account required";
+        if(verb.equals("/cheats")){
+            if(fields.length!=2 || (!fields[1].equalsIgnoreCase("on") &&
+                !fields[1].equalsIgnoreCase("off")))
+                return "Usage: /cheats on | /cheats off";
+            peer.cheatsEnabled=fields[1].equalsIgnoreCase("on");
+            return peer.cheatsEnabled?
+                "Your personal sandbox cheats are now enabled (VS only).":
+                "Your personal sandbox cheats are now disabled.";
+        }
+        if(!peer.cheatsEnabled)return "Enable your personal cheats first: /cheats on";
+        if(fields.length==2 && fields[1].equalsIgnoreCase("help"))
+            return "Sandbox: /sandbox resources <credits|food|structurals|volatiles|exotics|science> <amount>";
+        if(fields.length!=4 || !fields[1].equalsIgnoreCase("resources"))
+            return "Usage: /sandbox resources <resource> <amount> (or /sandbox help)";
+        if(sim.coop==null||sim.coop.vsGame==null)
+            return "Personal civilization resource cheats require a VS server; shared co-op resources cannot be changed.";
+        VsGame.Profile profile=sim.coop.vsGame.forPeer(peer);
+        if(profile==null)return "No owned civilization is available.";
+        String resource=fields[2].toLowerCase(java.util.Locale.ROOT);
+        int index;
+        switch(resource){
+            case "credits":index=Civ.CR;break;
+            case "food": case "energy":index=Civ.FOOD;break;
+            case "structurals":index=Civ.METAL;break;
+            case "volatiles":index=Civ.FUEL;break;
+            case "exotics":index=Civ.EXO;break;
+            case "science":index=Civ.SCI;break;
+            default:return "Unknown resource. Use /sandbox help";
+        }
+        long amount;
+        try{amount=Long.parseLong(fields[3]);}
+        catch(NumberFormatException e){return "Amount must be a whole number from 1 to 1000000";}
+        if(amount<1||amount>1000000 || profile.civ.res[index]+amount>1e16)
+            return "Amount must be between 1 and 1000000 and within civilization limits";
+        profile.civ.res[index]+=amount;
+        peer.send("CHEAT_RES",index+"\t"+amount);
+        sim.coop.vsGame.persist();
+        return "Granted "+amount+" "+profile.civ.resNames()[index]+
+            " to your civilization. No other player was changed.";
+    }
+
+    private String adminOnGameThread(String input) {
+        if (input == null) return "empty command";
+        String[] args = input.trim().replaceFirst("^/","").split("\\s+");
+        if (args.length < 1 || args[0].isBlank()) return "empty command";
+        switch (args[0].toLowerCase(java.util.Locale.ROOT)) {
+            case "help": return "help, /op <username>, /deop <username>, /ops, status, players, pause, resume, speed [0.25|0.5|0.75|1|1.5|2|4], save, backup, kick <id>, alliances, wars, war <a> <b> [alliance], peace <a> <b>, reset confirm";
+            case "status": return "galaxy=" + galaxyName() + " code=" + code() + " players=" + players()
+                    + "/" + opt.maxPlayers + " mode=" + opt.gameMode + " paused=" + sim.paused
+                    + " speed=" + SimView.CIV_SPEEDS[sim.speedIdx] + "x day=" + gameDays();
+            case "players": return roster().isEmpty() ? "(no players)" : String.join("\n", roster());
+            case "op":return args.length==2?adminOperator(args[1],true):"usage: /op <username>";
+            case "deop":return args.length==2?adminOperator(args[1],false):"usage: /deop <username>";
+            case "ops":return serverOperators==null?"(none)":
+                (serverOperators.names().isEmpty()?"(none)":String.join(", ",serverOperators.names()));
+            case "pause":
+                sim.paused = true;
+                if (sim.coop != null) sim.coop.timeChanged();
+                return "galaxy paused";
+            case "resume":
+                sim.paused = false;
+                pausedForEmpty = false;
+                if (sim.coop != null) sim.coop.timeChanged();
+                return "galaxy resumed";
+            case "speed":
+                if (args.length != 2) return "usage: speed <0.25|0.5|0.75|1|1.5|2|4>";
+                try {
+                    double requested = Double.parseDouble(args[1]);
+                    for (int i = 0; i < SimView.CIV_SPEEDS.length; i++)
+                        if (Math.abs(SimView.CIV_SPEEDS[i] - requested) < 0.000001) {
+                            sim.speedIdx = i;
+                            if (sim.coop != null) sim.coop.timeChanged();
+                            return "speed set to " + args[1] + "x";
+                        }
+                } catch (NumberFormatException ignored) { }
+                return "invalid speed: use 0.25, 0.5, 0.75, 1, 1.5, 2 or 4";
+            case "save":
+                save();
+                return "galaxy and diplomacy saved";
+            case "backup":
+                save();
+                try { return "backup created: " + backup().toAbsolutePath(); }
+                catch (java.io.IOException ex) { return "backup failed: " + ex.getMessage(); }
+            case "kick":
+                if (args.length != 2) return "usage: kick <player-id>";
+                try { return kick(Integer.parseInt(args[1])) ? "player kicked" : "player not found"; }
+                catch (NumberFormatException ignored) { return "invalid player ID"; }
+            case "alliances":
+                return sim.coop != null && sim.coop.vsGame != null
+                        ? sim.coop.vsGame.alliancesSummary() : "not a VS. server";
+            case "wars":
+                return sim.coop != null && sim.coop.vsGame != null
+                        ? sim.coop.vsGame.warsSummary() : "not a VS. server";
+            case "war":
+                if (args.length < 3 || args.length > 4) return "usage: war <player-id> <player-id> [alliance]";
+                if (sim.coop == null || sim.coop.vsGame == null) return "not a VS. server";
+                try {
+                    return sim.coop.vsGame.declareWar(Integer.parseInt(args[1]),
+                            Integer.parseInt(args[2]), args.length == 4 && args[3].equalsIgnoreCase("alliance"))
+                            ? "war declared" : "war rejected: check IDs and alliance membership";
+                } catch (NumberFormatException ignored) { return "invalid player IDs"; }
+            case "peace":
+                if (args.length != 3) return "usage: peace <player-id> <player-id>";
+                if (sim.coop == null || sim.coop.vsGame == null) return "not a VS. server";
+                try {
+                    return sim.coop.vsGame.adminPeace(Integer.parseInt(args[1]), Integer.parseInt(args[2]))
+                            ? "peace declared" : "no active war for those players";
+                } catch (NumberFormatException ignored) { return "invalid player IDs"; }
+            default: return "unknown command: " + args[0] + " (use help)";
+        }
+    }
+
+    /** All state remains in the active data directory; backups are stored alongside it. */
+    public void clearExportedGalaxy() throws java.io.IOException {
+        ServerGalaxyFiles.clearExports();
+    }
+
+    public java.nio.file.Path backup() throws java.io.IOException {
+        java.nio.file.Path data = java.nio.file.Path.of(System.getProperty("solarsim.data.dir")).toAbsolutePath().normalize();
+        if (!java.nio.file.Files.isDirectory(data)) throw new java.io.IOException("Data directory missing: " + data);
+        java.nio.file.Path dest = data.resolveSibling("backups");
+        java.nio.file.Files.createDirectories(dest);
+        String name = "galaxy-" + java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS")
+                .withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.now()) + ".zip";
+        java.nio.file.Path output = dest.resolve(name);
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(
+                java.nio.file.Files.newOutputStream(output, java.nio.file.StandardOpenOption.CREATE_NEW));
+             java.util.stream.Stream<java.nio.file.Path> entries = java.nio.file.Files.walk(data)) {
+            for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) entries::iterator) {
+                if (!java.nio.file.Files.isRegularFile(p) || java.nio.file.Files.isSymbolicLink(p)) continue;
+                String path = data.relativize(p).toString().replace('\\', '/');
+                zip.putNextEntry(new java.util.zip.ZipEntry(path));
+                java.nio.file.Files.copy(p, zip);
+                zip.closeEntry();
+            }
+        } catch (java.io.IOException ex) {
+            java.nio.file.Files.deleteIfExists(output);
+            throw ex;
+        }
+        return output;
     }
 
     double gameDays() {

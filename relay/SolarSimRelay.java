@@ -55,21 +55,26 @@ import java.util.regex.Pattern;
  */
 public final class SolarSimRelay {
     static final String ALPHA = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; // no 0/O/1/I/L
-    static final int CODE_LEN = 6, MAX_ROOMS = 2000, MAX_WAITING = 4, MAX_PER_IP = 24, LINE_MAX = 120;
+    static final int CODE_LEN = 6, MAX_ROOMS = 2000, MAX_WAITING = 32, MAX_PER_IP = 24, LINE_MAX = 120;
     /** INFO lines from a host, the games one LIST answer holds, and LIST asks per address per minute */
     static final int INFO_MAX = 480, LIST_MAX = 200, LISTS_PER_MIN = 30, INFO_FIELD_MAX = 40;
-    static final String[] INFO_KEYS = {"name", "host", "players", "max", "proto", "mode", "dedicated", "locked"};
+    static final String[] INFO_KEYS = {"name", "host", "players", "max", "proto", "mode", "dedicated", "locked", "auth"};
     static final int JOIN_WAIT_MS = 15000, HELLO_MS = 10000, PING_MS = 20000, IDLE_MS = 120000;
     static final SecureRandom RNG = new SecureRandom();
     static final long STARTED = System.currentTimeMillis();
 
     static int port = 47620, panelPort = 47621;
+    // 256 guests behind the same NAT must be allowed if the operator opts in.
+    static volatile int connectionsPerIp = 24;
+    /** Relay operators explicitly opt in to public room discovery; invite-by-code remains possible. */
+    static volatile boolean publicRelay = false;
 
     static final class Room {
         final String code;
         final Socket control;
         final OutputStream out;
         final String hostIp;
+        volatile String hostRegion = ""; // optional ninth LIST field, never the host IP
         final long opened = System.currentTimeMillis();
         final AtomicInteger players = new AtomicInteger();
         final AtomicInteger joinedTotal = new AtomicInteger();
@@ -121,10 +126,18 @@ public final class SolarSimRelay {
 
     public static void main(String[] args) throws IOException {
         boolean browser = true, upnp = true;
-        for (String a : args) {
+        for (int i = 0; i < args.length; i++) {
+            String a = args[i];
             if (a.equals("--no-browser")) browser = false;
+            else if (a.equals("--public-relay")) publicRelay = true;
             else if (a.equals("--no-upnp")) upnp = false;
-            else if (a.matches("[0-9]+")) {
+            else if (a.equals("--max-per-ip")) {
+                if (++i >= args.length) throw new IOException("--max-per-ip requires a number");
+                try { connectionsPerIp = Integer.parseInt(args[i]); }
+                catch (NumberFormatException ex) { throw new IOException("Invalid --max-per-ip value", ex); }
+                if (connectionsPerIp < 8 || connectionsPerIp > 1024)
+                    throw new IOException("--max-per-ip must be 8..1024");
+            } else if (a.matches("[0-9]+")) {
                 port = Integer.parseInt(a);
                 panelPort = port + 1;
             }
@@ -148,7 +161,7 @@ public final class SolarSimRelay {
             Socket s = ss.accept();
             String ip = s.getInetAddress().getHostAddress();
             AtomicInteger n = perIp.computeIfAbsent(ip, k -> new AtomicInteger());
-            if (n.incrementAndGet() > MAX_PER_IP) {
+            if (n.incrementAndGet() > connectionsPerIp) {
                 n.decrementAndGet();
                 quiet(s);
                 continue;
@@ -234,6 +247,7 @@ public final class SolarSimRelay {
             return;
         }
         r.listed = listed;
+        HostRegion.resolve(r); // asynchronous IP geolocation, no LIST blocking
         gamesTotal.incrementAndGet();
         log("Game " + show(r.code) + " opened by " + mask(r.hostIp) + (code != null ? " (reconnected)" : "") + (listed ? ", listed publicly" : ""));
         r.say("ROOM " + r.code);
@@ -297,6 +311,11 @@ public final class SolarSimRelay {
 
     /** the games hosts chose to list, for the in-game server browser; never their addresses */
     static void list(Socket s) throws IOException {
+        if (!publicRelay) {
+            say(s, "PRIVATE");
+            quiet(s);
+            return;
+        }
         String ip = s.getInetAddress().getHostAddress();
         long minute = System.currentTimeMillis() / 60000;
         long[] a = listAsks.compute(ip, (k, old) -> old == null || old[0] != minute ? new long[]{minute, 1} : new long[]{minute, old[1] + 1});
@@ -316,10 +335,12 @@ public final class SolarSimRelay {
             Map<String, String> in = r.info;
             int players = infoInt(in, "players", r.players.get() + 1);
             int max = infoInt(in, "max", 4);
-            String flags = ("1".equals(in.get("dedicated")) ? "D" : "") + ("1".equals(in.get("locked")) ? "L" : "");
+            String flags = ("1".equals(in.get("dedicated")) ? "D" : "")
+                    + ("1".equals(in.get("locked")) ? "L" : "")
+                    + ("online".equals(in.get("auth")) ? "O" : "");
             sb.append("GAME ").append(r.code).append('|').append(in.getOrDefault("name", "Co-op game")).append('|')
               .append(in.getOrDefault("host", "")).append('|').append(players).append('|').append(max).append('|')
-              .append(infoInt(in, "proto", 0)).append('|').append(in.getOrDefault("mode", "")).append('|').append(flags).append('\n');
+              .append(infoInt(in, "proto", 0)).append('|').append(in.getOrDefault("mode", "")).append('|').append(flags).append('|').append(r.hostRegion).append('\n');
         }
         sb.append("END\n");
         try {
@@ -760,6 +781,7 @@ public final class SolarSimRelay {
             +             "  <h2>Dedicated game</h2>\n"
             +             "  <div class=\"row\"><b id=\"srvName\"></b><span id=\"srvText\" style=\"color:var(--dim)\"></span></div>\n"
             +             "  <div class=\"row\" style=\"margin-top:10px\"><button id=\"srvStart\">Start</button><button id=\"srvNew\">New galaxy</button><button id=\"srvStop\" class=\"danger\">Stop</button><button id=\"srvPass\">Password</button></div>\n"
+            +             "  <div class=\"row\" style=\"margin-top:12px\"><input id=\"srvCommand\" placeholder=\"Admin command: help, status, save, backup, speed 1...\" style=\"flex:1;min-width:240px\"><button id=\"srvExec\">Run command</button></div>\n  <pre id=\"srvOutput\" style=\"white-space:pre-wrap;max-height:180px;overflow:auto\"></pre>\n"
             +             "  <table style=\"margin-top:10px\"><thead><tr><th>Seat</th><th>Player</th><th></th></tr></thead><tbody id=\"srvPlayers\"></tbody></table>\n"
             +             "</section>\n"
             +             "\n"
@@ -808,7 +830,7 @@ public final class SolarSimRelay {
             +             "  if(!r.ok){ $('srv').style.display='none'; return; }\n"
             +             "  const g=await r.json(); $('srv').style.display='block';\n"
             +             "  $('srvName').textContent=g.name||'No galaxy yet';\n"
-            +             "  $('srvText').textContent=' \\u00b7 '+g.status+(g.code?' \\u00b7 code '+g.code.slice(0,3)+'-'+g.code.slice(3):'')+' \\u00b7 '+g.players+'/4 players'+(g.idle?' \\u00b7 paused while empty':'')+(g.locked?' \\u00b7 password on':'');\n"
+            +             "  $('srvText').textContent=' \\u00b7 '+g.status+(g.code?' \\u00b7 code '+g.code.slice(0,3)+'-'+g.code.slice(3):'')+' \\u00b7 '+g.players+'/'+(g.max||4)+' players'+(g.idle?' \\u00b7 paused while empty':'')+(g.locked?' \\u00b7 password on':'');\n"
             +             "  $('srvStart').disabled=g.running; $('srvStop').disabled=!g.running; $('srvPass').disabled=!g.running;\n"
             +             "  const tb=$('srvPlayers'); tb.replaceChildren();\n"
             +             "  for(const p of g.roster){ const tr=document.createElement('tr'); cell(tr,p.id); cell(tr,p.name);\n"
@@ -816,7 +838,7 @@ public final class SolarSimRelay {
             +             "    b.onclick=async()=>{ if(confirm('Send '+p.name+' out of the game?')){ await post('/api/server/kick?id='+p.id); tick(); } }; td.appendChild(b); tb.appendChild(tr); }\n"
             +             "}\n"
             +             "$('srvStart').onclick=async()=>{ await post('/api/server/start'); tick(); };\n"
-            +             "$('srvNew').onclick=async()=>{ const n=prompt('Name for the new galaxy (empty = random). The current galaxy stays saved.',''); if(n===null) return; await post('/api/server/start?new=1&name='+encodeURIComponent(n)); tick(); };\n"
+            +             "async function srvCmd(cmd){ const r=await fetch('/api/server/command',{method:'POST',headers:{'X-Relay-Panel':'1'},body:cmd}); $('srvOutput').textContent=await r.text(); tick(); }\n$('srvExec').onclick=async()=>{ const c=$('srvCommand').value.trim(); if(!c) return; if(c==='reset confirm'&&!confirm('BACK UP and RESET this active galaxy? Everyone will be disconnected.'))return; await srvCmd(c); };\n$('srvCommand').onkeydown=e=>{ if(e.key==='Enter') $('srvExec').click(); };\n$('srvNew').textContent='Reset galaxy'; $('srvNew').onclick=async()=>{ if(confirm('Back up and RESET the active galaxy? This disconnects all players.')) await srvCmd('reset confirm'); };\n"
             +             "$('srvStop').onclick=async()=>{ if(confirm('Stop the dedicated game? It is saved, and players are disconnected.')){ await post('/api/server/stop'); tick(); } };\n"
             +             "$('srvPass').onclick=async()=>{ const p=prompt('Password players must type (empty = none)',''); if(p===null) return; await fetch('/api/server/password',{method:'POST',headers:{'X-Relay-Panel':'1'},body:p}); tick(); };\n"
             +             "$('copy').onclick=()=>{ navigator.clipboard && navigator.clipboard.writeText(addrText); $('copy').textContent='Copied'; setTimeout(()=>$('copy').textContent='Copy',1200); };\n"

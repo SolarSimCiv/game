@@ -19,18 +19,110 @@ import java.util.List;
  */
 public final class SolarSimServer {
     static volatile DedicatedHost game;
+    static volatile java.nio.file.Path configFile;
     static final DedicatedHost.Options opts = new DedicatedHost.Options();
 
+    /** Test the public Accounts HTTPS endpoint without sending any credentials. */
+    static void checkPublicAccounts() throws IOException {
+        try {
+            net.notaglitch.SolarSim.NagApi.userInfo(null);
+            System.out.println("Public Accounts is reachable over HTTPS.");
+        } catch (net.notaglitch.SolarSim.NagApi.ApiException response) {
+            if (response.code == 401 || response.code == 403) {
+                System.out.println("Public Accounts is reachable: HTTPS verified; anonymous userinfo returned HTTP " + response.code);
+                return;
+            }
+            throw new IOException("Public Accounts responded HTTP " + response.code + "; verification is currently unavailable", response);
+        } catch (java.net.UnknownHostException dns) {
+            throw new IOException("Cannot resolve public accounts.notaglitch.net; check your DNS and Tailscale split-DNS settings.", dns);
+        } catch (java.net.SocketTimeoutException timeout) {
+            throw new IOException("Public Accounts HTTPS timed out; check outbound TCP 443 and DNS.", timeout);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
-        boolean startGame = false;
-        String data = "solarsim-server-data";
+        if (args.length > 0 && args[0].equals("auth-check")) {
+            if (args.length != 1) throw new IllegalArgumentException("Usage: java -jar SolarSimServer.jar auth-check");
+            checkPublicAccounts();
+            return;
+        }
+
+        String configPath = "settings.yml";
+        boolean explicitConfig = false;
+        for (int i = 0; i < args.length; i++) {
+            if (args[i].equals("--config")) {
+                if (++i >= args.length) throw new IllegalArgumentException("--config requires a file");
+                configPath = args[i];
+                explicitConfig = true;
+            }
+        }
+        java.nio.file.Path yaml = java.nio.file.Path.of(configPath);
+        if (explicitConfig && !java.nio.file.Files.isRegularFile(yaml))
+            throw new IOException("Configuration file not found: " + yaml);
+        ServerConfig config = ServerConfig.load(yaml);
+        configFile = yaml.toAbsolutePath().normalize();
+        if (args.length > 0 && (args[0].equals("auth") || args[0].equals("panel-status"))) {
+            for (int i = 1; i < args.length; i++) {
+                if (args[i].equals("--data") && ++i < args.length) config.dataDir = args[i];
+            }
+            if (args[0].equals("auth")) ServerPanelAgent.auth(config);
+            else ServerPanelAgent.printStatus(config);
+            return;
+        }
+        boolean startGame = config.mode.equals("dedicated");
+        String data = config.dataDir;
+        opts.name = config.name;
+        opts.password = config.password;
+        opts.maxPlayers = config.maxPlayers;
+        opts.gameMode = config.gameMode;
+        opts.accountRequired = config.accountMode.equals("online");
+        opts.offlineRegistration = config.offlineRegistration;
+        opts.pauseWhenEmpty = config.pauseWhenEmpty;
+        opts.speedIndex = config.speedIndex;
+        opts.autosaveSeconds = config.autosaveSeconds;
+        opts.seed = config.galaxySeed;
+        opts.galaxyShape = config.galaxyShape;
+        opts.galaxyStars = config.galaxyStars;
+        opts.galaxyHabitable = config.galaxyHabitable;
+        opts.galaxyHyperlanes = config.galaxyHyperlanes;
+        opts.galaxyHazards = config.galaxyHazards;
+        opts.galaxyReveal = config.galaxyReveal;
         java.util.ArrayList<String> relayArgs = new java.util.ArrayList<>();
-        int port = 47620;
+        if (config.noBrowser) relayArgs.add("--no-browser");
+        if (config.publicRelay) relayArgs.add("--public-relay");
+        if (config.noUpnp) relayArgs.add("--no-upnp");
+        relayArgs.add("--max-per-ip");
+        relayArgs.add(Integer.toString(config.connectionsPerIp));
+        int port = config.port;
         for (int i = 0; i < args.length; i++) {
             String a = args[i];
             switch (a) {
                 case "--game":
                     startGame = true;
+                    break;
+                case "--relay-only":
+                    startGame = false;
+                    break;
+                case "--config":
+                    i++; // already parsed before all CLI overrides
+                    break;
+                case "--account-mode":
+                    if (++i >= args.length) throw new IllegalArgumentException("--account-mode online|offline required");
+                    opts.accountRequired = "online".equals(args[i]);
+                    if (!"online".equals(args[i]) && !"offline".equals(args[i]))
+                        throw new IllegalArgumentException("--account-mode must be online or offline");
+                    break;
+                case "--relay-address":
+                    if (++i >= args.length) throw new IllegalArgumentException("--relay-address host[:port] required");
+                    config.relayAddress = args[i];
+                    break;
+                case "--game-mode":
+                    if (++i >= args.length) throw new IllegalArgumentException("--game-mode needs coop or vs");
+                    opts.gameMode = args[i];
+                    break;
+                case "--max-players":
+                    if (++i >= args.length) throw new IllegalArgumentException("--max-players needs a number");
+                    opts.maxPlayers = Integer.parseInt(args[i]);
                     break;
                 case "--new":
                     opts.newGalaxy = true;
@@ -46,28 +138,68 @@ public final class SolarSimServer {
                     break;
                 default:
                     if (a.matches("[0-9]+")) port = Integer.parseInt(a);
-                    relayArgs.add(a);
+                    else if (!relayArgs.contains(a)) relayArgs.add(a);
             }
         }
+        if (opts.maxPlayers < 1 || opts.maxPlayers > 256)
+            throw new IllegalArgumentException("max players must be 1..256");
+        if (!opts.gameMode.equals("coop") && !opts.gameMode.equals("vs"))
+            throw new IllegalArgumentException("game mode must be coop or vs");
+        if (port < (config.mapEnabled ? 1025 : 1024) || port > 65534)
+            throw new IllegalArgumentException("port must be 1024..65534");
+        relayArgs.add(0, Integer.toString(port));
         if (System.getenv("SOLARSIM_SERVER_PASSWORD") != null && opts.password.isEmpty()) opts.password = System.getenv("SOLARSIM_SERVER_PASSWORD");
         System.setProperty("solarsim.data.dir", new java.io.File(data).getAbsolutePath());
+        System.setProperty("solarsim.logs.retention_days",Integer.toString(config.logRetentionDays));
+        net.notaglitch.SolarSim.SolarSimLog.install(new java.io.File(data,"logs"),"SolarSim dedicated server");
+        net.notaglitch.SolarSim.SolarSimLog.log("Bootstrap","INFO",
+                "Starting Alpha "+net.notaglitch.SolarSim.BuildConfig.VERSION_NAME+" on port "+port);
         System.setProperty("java.awt.headless", "true");
         System.setProperty("solarsim.silent", "true");
-        opts.relay = "127.0.0.1:" + port;
+        opts.relay = config.relayAddress.isBlank() ? "127.0.0.1:" + port : config.relayAddress;
         SolarSimRelay.panelHook = SolarSimServer::addPages;
         final String[] ra = relayArgs.toArray(new String[0]);
+        final boolean externalHosting = startGame && !config.relayAddress.isBlank();
+        if (externalHosting) {
+            System.out.println("External relay selected: local port is direct-connect only (not a public relay).");
+        }
+        final String configuredRelay = config.relayAddress;
+        final int directPort = port;
         Thread relay = new Thread(() -> {
             try {
-                SolarSimRelay.main(ra);
+                if(externalHosting) new RelayDirectProxy(configuredRelay,directPort).serve();
+                else SolarSimRelay.main(ra);
             } catch (IOException e) {
-                System.out.println("Relay stopped: " + e.getMessage());
+                System.err.println("Local relay/direct gateway stopped: " + e.getMessage());
                 System.exit(1);
             }
-        }, "relay");
+        }, externalHosting ? "direct-gateway" : "relay");
         relay.start();
         waitForPort(port);
+        final GalaxyMapService map = config.mapEnabled ? new GalaxyMapService(port) : null;
+        if (map != null) Runtime.getRuntime().addShutdownHook(new Thread(map::close));
+        // Interactive stdin for terminals; systemd administrators use the localhost console endpoint.
+        Thread console = new Thread(() -> {
+            try (java.io.BufferedReader in = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(System.in, StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = in.readLine()) != null) {
+                    if (!line.isBlank()) System.out.println("[admin] " + command(line));
+                }
+            } catch (IOException ex) { System.err.println("[admin] console closed: " + ex.getMessage()); }
+        }, "server-admin-console");
+        console.setDaemon(true);
+        console.start();
         Runtime.getRuntime().addShutdownHook(new Thread(SolarSimServer::stopGame));
-        if (startGame) startGame(false, null);
+        if (startGame) {
+            String result = startGame(false, null);
+            if (!result.equals("ok")) {
+                System.err.println("Dedicated hosting failed: " + result);
+                System.exit(1); // systemd sees failure rather than a healthy relay-only service
+            }
+        }
+        config.dataDir = data;
+        ServerPanelAgent.start(config);
         relay.join();
     }
 
@@ -89,6 +221,20 @@ public final class SolarSimServer {
         o.password = opts.password;
         o.name = name != null && !name.trim().isEmpty() ? name.trim() : opts.name;
         o.newGalaxy = fresh || opts.newGalaxy;
+        o.maxPlayers = opts.maxPlayers;
+        o.gameMode = opts.gameMode;
+        o.accountRequired = opts.accountRequired;
+        o.offlineRegistration = opts.offlineRegistration;
+        o.pauseWhenEmpty = opts.pauseWhenEmpty;
+        o.speedIndex = opts.speedIndex;
+        o.autosaveSeconds = opts.autosaveSeconds;
+        o.seed = opts.seed;
+        o.galaxyShape = opts.galaxyShape;
+        o.galaxyStars = opts.galaxyStars;
+        o.galaxyHabitable = opts.galaxyHabitable;
+        o.galaxyHyperlanes = opts.galaxyHyperlanes;
+        o.galaxyHazards = opts.galaxyHazards;
+        o.galaxyReveal = opts.galaxyReveal;
         opts.newGalaxy = false; // --new applies to the first start only
         DedicatedHost g = new DedicatedHost(o);
         try {
@@ -110,10 +256,65 @@ public final class SolarSimServer {
         }
     }
 
+    /** Server-local command dispatcher. Never exposes raw game-thread objects over HTTP. */
+    static synchronized String command(String line) {
+        if (line == null || line.isBlank()) return "Enter a command. Use help.";
+        line = line.trim();
+        String verb = line.split("\\s+", 2)[0].toLowerCase(java.util.Locale.ROOT);
+        if (verb.equals("help")) {
+            DedicatedHost g = game;
+            return g != null && g.isRunning() ? g.admin("help")
+                    : "help, start, status, reset confirm, players, pause, resume, speed <value>, save, backup, wars, alliances";
+        }
+        if (verb.equals("start")) return startGame(false, null);
+        if (verb.equals("stop")) {
+            stopGame();
+            return "game stopped and saved";
+        }
+        if (verb.equals("reset")) {
+            if (!line.equalsIgnoreCase("reset confirm")) return "usage: reset confirm (backs up first; disconnects players)";
+            DedicatedHost previous = game;
+            if (previous == null || !previous.isRunning()) return "Start the server before resetting it";
+            stopGame();
+            java.nio.file.Path archive;
+            try {
+                archive = previous.backup();
+            } catch (IOException ex) {
+                String recovery = startGame(false, null);
+                return "reset CANCELLED: backup failed: " + ex.getMessage() + " (restart: " + recovery + ")";
+            }
+            try { previous.clearExportedGalaxy(); }
+            catch (IOException ex) {
+                String recovery = startGame(false, null);
+                return "reset CANCELLED: could not clear archived exports: " + ex.getMessage()
+                        + " (restart: " + recovery + ")";
+            }
+            String outcome = startGame(true, null);
+            return "old galaxy backed up to " + archive + "; fresh start: " + outcome;
+        }
+        DedicatedHost g = game;
+        if (g == null || !g.isRunning()) return "game not running; use start";
+        return g.admin(line);
+    }
+
     // ---------------------------------------------------------------- panel pages
 
     static void addPages(HttpServer h) {
         h.createContext("/api/server", SolarSimServer::status);
+        h.createContext("/api/server/command", x -> {
+            if (!SolarSimRelay.action(x)) return; // loopback-only POST with local panel header
+            byte[] body = x.getRequestBody().readNBytes(4097);
+            if (body.length > 4096) {
+                SolarSimRelay.reply(x, 413, "text/plain", "command too long");
+                return;
+            }
+            String cmd = new String(body, StandardCharsets.UTF_8).trim();
+            String result = command(cmd);
+            SolarSimRelay.log("Admin command: " + cmd.replaceAll("[\\r\\n]", " ") + " -> "
+                    + result.replaceAll("[\\r\\n]", " ").substring(0, Math.min(120,
+                    result.replaceAll("[\\r\\n]", " ").length())));
+            SolarSimRelay.reply(x, result.startsWith("error:") ? 400 : 200, "text/plain", result);
+        });
         h.createContext("/api/server/start", x -> {
             if (!SolarSimRelay.action(x)) return;
             String q = x.getRequestURI().getRawQuery();
@@ -160,6 +361,10 @@ public final class SolarSimServer {
         SolarSimRelay.kv(sb, "name", g == null ? "" : g.galaxyName()).append(',');
         SolarSimRelay.kv(sb, "code", running ? g.code() : "").append(',');
         SolarSimRelay.kv(sb, "players", running ? g.players() : 0).append(',');
+        SolarSimRelay.kv(sb, "max", opts.maxPlayers).append(',');
+        SolarSimRelay.kv(sb, "game_mode", opts.gameMode).append(',');
+        SolarSimRelay.kv(sb, "account_mode", opts.accountRequired ? "online" : "offline").append(',');
+        SolarSimRelay.kv(sb, "relay_address", opts.relay).append(',');
         SolarSimRelay.kv(sb, "locked", running ? g.locked() : !opts.password.isEmpty()).append(',');
         SolarSimRelay.kv(sb, "idle", running && g.idle()).append(',');
         sb.append("\"roster\":[");
