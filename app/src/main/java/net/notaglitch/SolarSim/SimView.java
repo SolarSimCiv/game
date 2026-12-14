@@ -9912,7 +9912,7 @@ public class SimView extends View {
             }
             top += step + space;
         }
-        btn(U_T_SOCIAL_DISCORD, 11, 0, "Connect", false,
+        btn(U_T_SOCIAL_DISCORD, 11, 0, "Authorize Discord", false,
                 left, top, left + third, top + step);
         btn(U_T_SOCIAL_PAGE, 11, 0, "Discord " + (socialPage + 1) + "/" + pages,
                 false, left + third + space, top,

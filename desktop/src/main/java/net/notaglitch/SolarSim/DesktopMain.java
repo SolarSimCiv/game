@@ -72,17 +72,17 @@ public final class DesktopMain implements SimView.Host {
         if (System.getProperty("sun.java2d.d3d") == null) {
             System.setProperty("sun.java2d.d3d", "true");
         }
+        // Protocol callback processes must not initialize AWT or construct a game window.
+        // Windows' custom-URI handler can launch this executable without console access.
+        if (args.length > 0 && args[0].startsWith(NagApi.CALLBACK)) {
+            if (!NagWindowsCallback.deliverToRunningGame(args[0]))
+                System.err.println("No running SolarSim instance is expecting a NAG OAuth callback");
+            return;
+        }
         SwingUtilities.invokeLater(() -> {
             try {
                 UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
             } catch (Throwable ignored) {
-            }
-            if (args.length > 0 && args[0].startsWith(NagApi.CALLBACK)) {
-                // Windows URI handlers launch a new process; hand off to the already-running
-                // game via a localhost callback pipe rather than opening another game window.
-                if (!NagWindowsCallback.deliverToRunningGame(args[0]))
-                    System.err.println("No running SolarSim instance is expecting a NAG OAuth callback");
-                return;
             }
             new DesktopMain().start();
         });

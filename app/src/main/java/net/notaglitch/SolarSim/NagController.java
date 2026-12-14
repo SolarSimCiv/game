@@ -104,7 +104,10 @@ public final class NagController {
             return true;
         }
         String code = params.get("code");
-        if (code == null || code.isEmpty()) return false;
+        if (code == null || code.isEmpty()) {
+            snapshot = NagSocial.Snapshot.signedOut("Authorization did not provide a code; try again");
+            return true;
+        }
         io.execute(() -> {
             try {
                 NagApi.Tokens tokens = NagApi.exchange(code, auth.redirectUri, auth.verifier);
@@ -113,8 +116,11 @@ public final class NagController {
                 refreshData();
                 launcher.onNotice("Signed in to Not a Glitch");
             } catch (Exception e) {
-                snapshot = NagSocial.Snapshot.signedOut("Could not complete account sign-in");
-                launcher.onNotice("Not a Glitch sign-in failed");
+                // Report the phase and HTTP status, never authorization codes or tokens.
+                String detail = e instanceof NagApi.ApiException apiError
+                        ? " (HTTP " + apiError.code + ")" : " (connection or secure storage error)";
+                snapshot = NagSocial.Snapshot.signedOut("Not a Glitch sign-in failed" + detail);
+                launcher.onNotice("Not a Glitch sign-in failed" + detail);
             }
         });
         return true;
