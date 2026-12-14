@@ -101,8 +101,9 @@ jobs:
           pwsh -NoProfile -File .github/scripts/retry-network.ps1 ./gradlew :server:test :server:jar
           cp server/build/libs/SolarSimServer.jar dist/SolarSimServer.jar
 
-          # smoke test: the relay answers, and its dedicated game shows up in the server list
-          java -jar dist/SolarSimServer.jar 47715 --no-browser --no-upnp --game --name "CI Galaxy" --data build/ci-server-data &
+          # Smoke test opt-in public discovery. Alpha 0.8.8c2 relays default private:
+          # without --public-relay, SSCIVR1 LIST returns PRIVATE by design.
+          java -jar dist/SolarSimServer.jar 47715 --no-browser --no-upnp --public-relay --game --name "CI Galaxy" --data build/ci-server-data &
           PID=$!
           trap 'kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true' EXIT
           ok=0
