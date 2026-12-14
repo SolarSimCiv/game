@@ -79,7 +79,10 @@ final class Net {
     /** host: what kind of game, for the server browser ("civ" or "sandbox") */
     volatile String mode = "civ";
     /** joiner: the host is a dedicated server, so players count from 1 (see Hub.pname) */
+    /** this app's current connection is to a dedicated server: only for display that has no connection at hand (Hub.pname) */
     static volatile boolean hostIsServer;
+    /** this connection's host is a dedicated server. Per connection, so several in one program (the server tests) don't overwrite each other's */
+    volatile boolean toServer;
     private java.io.OutputStream relayOut;
     volatile String relayStatus = "";
     volatile Socket relayCtl;
@@ -518,6 +521,7 @@ final class Net {
         n.mySpecies = Math.max(0, Math.min(Civ.NSPECIES - 1, o.species));
         n.relayCode = o.relayCode != null && isRelayCode(o.relayCode) ? relayCodeOf(o.relayCode) : null;
         hostIsServer = o.dedicated;
+        n.toServer = o.dedicated;
         ServerSocket ss = new ServerSocket();
         ss.setReuseAddress(true);
         try {
@@ -826,6 +830,7 @@ final class Net {
         n.link = p;
         cur = n;
         hostIsServer = false; // until the host's WELCOME says otherwise
+        n.toServer = false;
         p.send("HELLO", clean(myName) + "\t" + helloVersion + "\t" + clean(password == null ? "" : password)
                 + "\t" + clean(token == null ? "" : token) + "\t" + n.mySpecies);
         thread("net-link", new Runnable() {

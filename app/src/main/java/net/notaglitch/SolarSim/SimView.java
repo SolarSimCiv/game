@@ -705,7 +705,7 @@ public class SimView extends View {
             civView.overlay = 0;
             int myId = this.coop != null ? this.coop.net.myId : 1;
             // Every dedicated-server seat needs its own craft suffix (not just four letters).
-            c.craftTag = Net.hostIsServer || myId > 3 ? "p" + myId
+            c.craftTag = (this.coop != null && this.coop.net.toServer) || myId > 3 ? "p" + myId
                     : String.valueOf((char) ('a' + Math.max(1, Math.min(3, myId))));
             Galaxy.StarSys homeSys = c.homeSys >= 0 && c.homeSys < this.galaxy.systems.size() ? this.galaxy.systems.get(c.homeSys) : homeSystem();
             CivView.ensureHome(homeSys, c.homeBody, c.species);
@@ -4993,7 +4993,7 @@ public class SimView extends View {
     }
 
     void onUi(int i) {
-        if (i >= 1 && i <= 3 && coop != null && (coop.vsMode() || (!coop.host() && Net.hostIsServer))) {
+        if (i >= 1 && i <= 3 && coop != null && (coop.vsMode() || (!coop.host() && coop.net.toServer))) {
             toast("Time controls are locked in this multiplayer mode");
             return;
         }
@@ -9488,7 +9488,7 @@ public class SimView extends View {
             float y = f2;
             Btn heading = btn(0, 11, 16, "Connected players", false, f, y, f + f4, y + f3);
             heading.sub = members.size() + " / " + this.coop.net.maxPlayers
-                    + (this.coop.net.dedicated || Net.hostIsServer ? "  · Dedicated server" : "  · Co-op");
+                    + (this.coop.net.dedicated || this.coop.net.toServer ? "  · Dedicated server" : "  · Co-op");
             heading.off = true;
             y += f3 + f5;
             if (members.isEmpty()) {

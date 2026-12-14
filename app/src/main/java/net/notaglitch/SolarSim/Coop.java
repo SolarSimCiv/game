@@ -251,7 +251,7 @@ final class Coop {
             return (vsMode() ? "VS. host" : "Co-op host") + " · Wi-Fi " + net.code + on + " · " + n + " player" + (n == 1 ? "" : "s");
         }
         String modeName = vsMode() ? "VS." : "Co-op";
-        return Net.hostIsServer ? modeName + " · " + Hub.pname(net.myId) + " on " + net.gameName
+        return net.toServer ? modeName + " · " + Hub.pname(net.myId) + " on " + net.gameName
                 : modeName + " · " + Hub.pname(net.myId) + " in " + net.hostName + "'s game";
     }
 
@@ -701,9 +701,10 @@ final class Coop {
                     break;
                 }
                 net.myId = Integer.parseInt(head[0]);
-                Net.hostIsServer = head.length > 2 && head[2].trim().equals("1");
+                net.toServer = head.length > 2 && head[2].trim().equals("1");
+                Net.hostIsServer = net.toServer;
                 net.mode = head.length > 3 && "vs".equals(head[3].trim()) ? "vs" : "coop";
-                if (Net.hostIsServer) net.hostName = "the server";
+                if (net.toServer) net.hostName = "the server";
                 welcome = m.body.substring(nl + 1);
                 break;
             }
