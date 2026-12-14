@@ -29,7 +29,13 @@ pause, save, and galaxy/system controls rather than temporary day-skip buttons.
 The calendar follows native SimView's 30-day months and 360-day years.
 The browser system now advances bodies with the original SimView softened
 Newtonian gravitational interaction (`G=1`, `EPS2=.01`) and two half-kick
-velocity-Verlet integration. It initializes the same native generated star,
+velocity-Verlet integration. The physics clock accumulates elapsed frame time
+independently of civilization day changes, and the Java smoke test explicitly
+checks physicsTime progression. Its system camera now uses the native SimView
+absolute zoom bounds (0.02–300), native initial system framing and camera
+tracking of the selected moving planet. The system visuals are still a
+simplified Canvas2D renderer: detailed native planet materials and particle
+rendering are not yet ported. It initializes the same native generated star,
 companion, planet and moon records, uses zero-momentum correction and physics
 substeps, and runs in JVM and TeaVM. The first body physics tests cover binary
 stars, moons, determinism, total momentum and energy conservation. This remains

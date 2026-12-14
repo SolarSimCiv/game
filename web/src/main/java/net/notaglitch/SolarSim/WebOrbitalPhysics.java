@@ -17,7 +17,11 @@ final class WebOrbitalPhysics {
     static final double EPS2=0.010000000000000002;
     static final double DT=0.02;
     static final int MAX_STEPS=150;
-    static final double PHYSICS_PER_CIV_DAY=0.32;
+    // SimView.physMul() controls physics separately from civilization days.
+    // Run the native velocity-Verlet integrator from real elapsed frame time;
+    // use a remainder so tiny 60Hz frames are not discarded.
+    static final double PHYSICS_PER_SECOND=1.0;
+    private double accumulator;
 
     static final class Body {
         final String name;
@@ -149,13 +153,17 @@ final class WebOrbitalPhysics {
     }
 
     void advance(double civDays){
-        if(!Double.isFinite(civDays)||civDays<=0)return;
-        double remain=Math.min(30,civDays)*PHYSICS_PER_CIV_DAY;
+        // Explicit manual day advances retain their own simulation path.
+        advanceFrame(Math.min(30,Math.max(0,civDays)));
+    }
+
+    void advanceFrame(double seconds){
+        if(!Double.isFinite(seconds)||seconds<=0)return;
+        accumulator+=Math.min(.3,seconds)*PHYSICS_PER_SECOND;
         int iterations=0;
-        while(remain>1e-9&&iterations<MAX_STEPS){
-            double dt=Math.min(DT,remain);
-            step(dt);
-            remain-=dt;
+        while(accumulator>=DT&&iterations<MAX_STEPS){
+            step(DT);
+            accumulator-=DT;
             iterations++;
         }
     }

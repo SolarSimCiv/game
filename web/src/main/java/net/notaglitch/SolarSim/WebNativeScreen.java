@@ -41,7 +41,11 @@ final class WebNativeScreen {
     private static float panelX=0,panelY=0,panelW=0,panelH=0;
     private static boolean galaxyMap=false,paused=false;
     private static int focusedPlanet=-1;
-    private static float systemZoom=1f;
+    // Native SimView camera is world-units/pixel rather than a relative
+    // multiplier. Preserve focus while zooming like the Android client.
+    private static double systemZoom=1.0;
+    private static double camX=0,camY=0;
+    private static boolean trackingSelected=false;
     private static double simDays=0;
     private static double pendingCivDays=0;
     // Exact SimView.CIV_SPEEDS and default, shared with the original game.
@@ -52,9 +56,21 @@ final class WebNativeScreen {
     private static void initPhysics(){
         Galaxy.StarSys s=currentSystem();
         physics=s==null?null:WebOrbitalPhysics.create(s);
+        if(s!=null){
+            // SimView.populateSystem() sets this exact initial camera ratio.
+            systemZoom=Math.max(.02,Math.min(300,
+                .44*Math.min(width,height)/Math.max(60,s.outerOrbit())));
+            camX=0;camY=0;trackingSelected=false;
+        }
     }
     private static void advancePhysics(double days){
         if(physics!=null&&days>0)physics.advance(days);
+    }
+    private static void advancePhysicsFrame(double elapsedSeconds){
+        // SimView advances physical trajectories independently of the Civ
+        // calendar; even on a slow time-warp setting bodies should move.
+        if(physics!=null&&elapsedSeconds>0)
+            physics.advanceFrame(elapsedSeconds);
     }
     // SimView's 60 Hz advance: eco=speed()*0.16 per frame;
     // CivView.tick divides by SimView.DAY=9.6, producing speed() days/s.
@@ -437,9 +453,13 @@ final class WebNativeScreen {
     private static void drawSystem(){
         Galaxy.StarSys s=currentSystem();
         if(s==null)return;
-        float cx=width*.5f+panX,cy=height*.52f+panY;
-        double maxOrbit=Math.max(80,s.outerOrbit()*1.18);
-        float scale=(float)(Math.min(width,height)*.38/maxOrbit)*systemZoom;
+        if(trackingSelected&&physics!=null){
+            for(WebOrbitalPhysics.Body b:physics.bodies){
+                if(b.planet==focusedPlanet&&b.moon<0){camX=b.x;camY=b.y;break;}
+            }
+        }
+        float cx=(float)(width*.5-camX*systemZoom),cy=(float)(height*.5-camY*systemZoom);
+        float scale=(float)systemZoom;
         int starColor=s.color|0xff000000;
         ink.setStyle(Paint.Style.FILL);
         ink.setShader(new android.graphics.RadialGradient(cx,cy,Math.max(25,u(150)),
@@ -455,8 +475,8 @@ final class WebNativeScreen {
             canvas.drawCircle(cx,cy,radius,ink);
         }
         ink.setStyle(Paint.Style.FILL);
-        float starRadius=Math.max(u(6),Math.min(u(22),Math.max(u(3),
-            (float)Galaxy.genStarRadius(s.kind,Math.max(1,s.m1))*scale*.65f)));
+        float starRadius=Math.max(u(3),Math.min(u(80),
+            (float)Galaxy.genStarRadius(s.kind,Math.max(1,s.m1))*scale));
         ink.setColor((starColor&0xffffff)|0x45000000);
         canvas.drawCircle(cx,cy,starRadius*2.3f,ink);
         ink.setColor(starColor);canvas.drawCircle(cx,cy,starRadius,ink);
@@ -571,6 +591,9 @@ final class WebNativeScreen {
             float zx=width-u(59),zy=height*.42f;
             button("ZOOM_IN","+",null,zx,zy,u(43),u(43),false,true);
             button("ZOOM_OUT","-",null,zx,zy+u(52),u(43),u(43),false,true);
+            if(!galaxyMap&&focusedPlanet>=0)
+                button("TRACK",trackingSelected?"Free":"Track",null,
+                    width-u(94),zy+u(104),u(78),u(43),false,true);
         }
         if(galaxyMap&&selected>=0&&selected<g.systems.size()){
             Galaxy.StarSys s=g.systems.get(selected);
@@ -607,6 +630,9 @@ final class WebNativeScreen {
         StringBuilder json=new StringBuilder(64);
         json.append("{\"screen\":").append(screen).append(",\"view\":").append(galaxyMap?"\"galaxy\"":"\"system\"")
             .append(",\"zoom\":").append(galaxyMap?zoom:systemZoom)
+            .append(",\"physicsTime\":").append(physics==null?0:physics.time)
+            .append(",\"cameraX\":").append(camX)
+            .append(",\"cameraY\":").append(camY)
             .append(",\"paused\":").append(paused)
             .append(",\"day\":").append(WebCivGame.civ==null?0:WebCivGame.civ.day)
             .append(",\"drawCount\":").append(canvas.drawCount())
@@ -646,7 +672,7 @@ final class WebNativeScreen {
                 case "START":
                     WebCivGame.newGame(galaxyName,seed,shape,GalaxySnapshot.DEFAULT_STARS,species);
                     selected=WebCivGame.civ.homeSys;screen=GAME;galaxyMap=false;
-                    zoom=1f;systemZoom=1f;panX=panY=0;focusedPlanet=-1;paused=false;speedIdx=3;
+                    zoom=1f;panX=panY=0;focusedPlanet=-1;paused=false;speedIdx=3;
                     simDays=WebCivGame.civ.day;pendingCivDays=0;focusHomeWorld();initPhysics();
                     panel=0;researchPage=rivalPage=0;rivalId=-1;
                     notice="Native Java Civ founded: "+WebCivGame.civ.homeBody;
@@ -668,7 +694,11 @@ final class WebNativeScreen {
                 case "RIVAL_NEXT":rivalPage++;break;
                 case "FLEET_BUILD":notice=WebCivGame.command("fleet","build");break;
                 case "FLEET_SCRAP":notice=WebCivGame.command("fleet","scrap");break;
-                case "GALAXY":galaxyMap=!galaxyMap;panX=panY=0;zoom=1f;systemZoom=1f;break;
+                case "GALAXY":
+                    galaxyMap=!galaxyMap;panX=panY=0;zoom=1f;
+                    if(!galaxyMap&&physics!=null&&physics.systemIndex!=selected)initPhysics();
+                    break;
+                case "TRACK":trackingSelected=!trackingSelected;break;
                 default:
                     if(id.startsWith("PANEL:")) {
                         int chosen=Integer.parseInt(id.substring(6));
@@ -690,8 +720,8 @@ final class WebNativeScreen {
         if(screen==GAME&&WebCivGame.galaxy!=null&&!galaxyMap){
             Galaxy.StarSys s=currentSystem();
             if(s!=null){
-                float cx=width*.5f+panX,cy=height*.52f+panY;
-                float scale=(float)(Math.min(width,height)*.38/Math.max(80,s.outerOrbit()*1.18))*systemZoom;
+                float cx=(float)(width*.5-camX*systemZoom),cy=(float)(height*.5-camY*systemZoom);
+                float scale=(float)systemZoom;
                 float best=u(34)*u(34);int closest=-1;
                 if(physics!=null&&physics.systemIndex==s.index){
                     for(WebOrbitalPhysics.Body p:physics.bodies){
@@ -702,7 +732,10 @@ final class WebNativeScreen {
                         if(distance<best){best=distance;closest=p.planet;}
                     }
                 }
-                focusedPlanet=closest;
+                if(closest>=0){
+                    if(closest==focusedPlanet)trackingSelected=!trackingSelected;
+                    else{focusedPlanet=closest;trackingSelected=true;}
+                }else trackingSelected=false;
                 return "PLANET";
             }
         }
@@ -716,14 +749,18 @@ final class WebNativeScreen {
                 if(dist<best){best=dist;selected=s.index;}
             }
             focusedPlanet=-1;
+            trackingSelected=false;
             return "SELECT";
         }
         return "";
     }
-    static void pan(float x,float y){if(screen==GAME){panX+=x;panY+=y;}}
-    static void zoom(float change){if(screen==GAME){
+    static void pan(float x,float y){if(screen==GAME){
+        if(galaxyMap){panX+=x;panY+=y;}
+        else{camX-=x/systemZoom;camY-=y/systemZoom;trackingSelected=false;}
+    }}
+    static void zoom(float change){if(screen==GAME&&Float.isFinite(change)&&change>0){
         if(galaxyMap)zoom=(float)Math.max(.4,Math.min(15,zoom*change));
-        else systemZoom=(float)Math.max(.25,Math.min(50,systemZoom*change));
+        else systemZoom=Math.max(.02,Math.min(300,systemZoom*change));
     }}
     static void simulate(float seconds){
         if(screen!=GAME||WebCivGame.civ==null||paused)return;
@@ -733,7 +770,7 @@ final class WebNativeScreen {
         // CIV_SPEEDS[speedIdx] civilization days per real second.
         double days=Math.min(.3,seconds)*CIV_SPEEDS[speedIdx];
         simDays+=days;
-        advancePhysics(days);
+        advancePhysicsFrame(Math.min(.3,seconds));
         pendingCivDays+=days;
         // Native CivView accumulates 0.02 days for economy updates and
         // runs Rivals/Logistics exactly at crossed day boundaries.
@@ -746,7 +783,7 @@ final class WebNativeScreen {
         if(value!=null&&!value.trim().isEmpty()&&value.length()<=60&&value.indexOf('|')<0)
             galaxyName=value.trim();
     }
-    static void loaded(){screen=GAME;selected=WebCivGame.civ==null?-1:WebCivGame.civ.homeSys;zoom=1f;systemZoom=1f;panX=panY=0;panel=0;galaxyMap=false;focusedPlanet=-1;paused=false;speedIdx=3;simDays=WebCivGame.civ==null?0:WebCivGame.civ.day;pendingCivDays=0;focusHomeWorld();initPhysics();}
+    static void loaded(){screen=GAME;selected=WebCivGame.civ==null?-1:WebCivGame.civ.homeSys;zoom=1f;panX=panY=0;panel=0;galaxyMap=false;focusedPlanet=-1;paused=false;speedIdx=3;simDays=WebCivGame.civ==null?0:WebCivGame.civ.day;pendingCivDays=0;focusHomeWorld();initPhysics();}
     static void back(){if(screen==GAME&&panel!=0)panel=0;else if(screen==GAME&&galaxyMap){galaxyMap=false;panX=panY=0;}else {screen=TITLE;panel=0;}}
     private WebNativeScreen(){}
 }

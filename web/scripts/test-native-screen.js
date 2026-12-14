@@ -43,6 +43,8 @@ async function run() {
   assert.ok(game.drawCount>20,'Star system and planetary orbital rings did not render');
   assert.ok(game.commands.some(c=>c[0]==='text'&&c[1].includes('moons')),'Selected homeworld details missing');
   const startingZoom=game.zoom;
+  assert.ok(startingZoom>=.02&&startingZoom<=300,'Native absolute camera initial zoom is invalid');
+  assert.equal(game.physicsTime,0,'Native gravitational clock should initialize at zero');
   await call('NATIVE|ZOOM|2');
   assert.ok((await frame()).zoom>startingZoom,'Native system camera did not zoom');
   await call('NATIVE|ZOOM|0.5');
@@ -51,9 +53,13 @@ async function run() {
   assert.ok((await frame()).zoom>startingZoom,'On-canvas zoom plus did not work');
   await call('NATIVE|TAP|1240,375');
   assert.ok(Math.abs((await frame()).zoom-startingZoom)<.01,'On-canvas zoom minus did not work');
+  // The gravity clock must move regardless of the Civ calendar and expose
+  // observable position changes rather than a static orbital diagram.
+  const clockBefore=(await frame()).physicsTime;
   const dayBefore=(await frame()).day;
   for(let i=0;i<10;i++)await call('NATIVE|TICK|0.1');
   const running=await frame();
+  assert.ok(running.physicsTime>clockBefore+.75,'Physics is visually frozen despite Civ day advancement');
   assert.ok(Math.abs((running.day-dayBefore)-1)<.06,'Native clock default must progress 1 day/s, got '+(running.day-dayBefore));
   assert.ok(running.commands.some(c=>c[0]==='text'&&String(c[1]).includes('Year 1')),'Native calendar missing');
   // Speed controls use SimView's original 7-step Civ speed table.
@@ -73,6 +79,13 @@ async function run() {
   assert.equal((await frame()).day,paused.day,'Paused Civ simulation still advanced');
   await call('NATIVE|TAP|975,690');
   assert.equal((await frame()).paused,false,'Resume control failed');
+  // The native game supports 0.02x to 300x absolute camera zoom.
+  await call('NATIVE|ZOOM|10000');
+  assert.ok(Math.abs((await frame()).zoom-300)<1e-5,'Deep planet-level camera must reach the native 300x maximum');
+  await call('NATIVE|ZOOM|.00000001');
+  assert.ok(Math.abs((await frame()).zoom-.02)<1e-5,'Native camera must zoom all the way out to .02x');
+  await call('NATIVE|ZOOM|'+(startingZoom/.02));
+  await frame();
   const before=game.commands.find(c=>c[0]==='text'&&c[1].startsWith('Day '))[1];
   await call('NATIVE|TAP|45,690'); // Open Economy HUD on the native Canvas.
   let economy=await frame();
