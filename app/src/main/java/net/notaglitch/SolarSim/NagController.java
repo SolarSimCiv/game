@@ -48,11 +48,13 @@ public final class NagController {
         this.platform = platform; this.installationId = installationId; this.version = version;
         io.execute(() -> {
             String stored = store.read();
-            if (stored != null && !stored.isBlank()) sync();
+            if (stored != null && !stored.isBlank()) {
+                restoreSession();
+            }
         });
         // Keep short-lived access credentials refreshed even when the profile drawer is closed.
         // All HTTP traffic remains on the account IO executor, never the render thread.
-        io.scheduleWithFixedDelay(() -> { if (!closed) sync(); }, 4, 4, TimeUnit.MINUTES);
+        io.scheduleWithFixedDelay(() -> { if (!closed) sync(); }, 15, 15, TimeUnit.SECONDS);
         io.scheduleWithFixedDelay(() -> {
             if (closed || access == null) return;
             try { NagApi.heartbeat(token(), presenceInstanceId, rpcStatus); }
@@ -180,6 +182,20 @@ public final class NagController {
         NagApi.Tokens refreshed = NagApi.refresh(credential);
         publish(refreshed);
         return refreshed.access;
+    }
+
+    private void restoreSession() {
+        if (closed) return;
+        try {
+            String authorized = token();
+            try { NagApi.connect(authorized, platform, installationId, version); }
+            catch (IOException ignored) { }
+            try { NagApi.heartbeat(authorized, presenceInstanceId, rpcStatus); }
+            catch (IOException ignored) { }
+            refreshData();
+        } catch (IOException error) {
+            sync();
+        }
     }
 
     private void sync() {

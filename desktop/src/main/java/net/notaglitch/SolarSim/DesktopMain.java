@@ -154,6 +154,7 @@ public final class DesktopMain implements SimView.Host {
         timer = new Timer(16, e -> {
             if (nag != null && System.currentTimeMillis() - lastNagPresenceBuild >= 2000) {
                 lastNagPresenceBuild = System.currentTimeMillis();
+                nagAvatar.update(nag.snapshot().profile.avatarUrl);
                 var rpc = DiscordPresence.buildSnapshot(sim, 0L, BuildConfig.VERSION_NAME);
                 String details = rpc.details == null ? "Main Menu" : rpc.details;
                 String state = rpc.state;
@@ -446,7 +447,6 @@ public final class DesktopMain implements SimView.Host {
 
     @Override public NagSocial.Snapshot nagSnapshot() {
         if (nag == null) return NagSocial.Snapshot.signedOut("Unavailable");
-        nag.poll();
         NagSocial.Snapshot snapshot = nag.snapshot();
         nagAvatar.update(snapshot.profile.avatarUrl);
         return snapshot;
