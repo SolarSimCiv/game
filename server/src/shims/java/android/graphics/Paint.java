@@ -80,6 +80,10 @@ public class Paint {
         this.antiAlias = aa;
     }
 
+    // The headless AWT renderer already uses fractional font metrics.
+    public void setSubpixelText(boolean enabled) {}
+    public void setLinearText(boolean enabled) {}
+
     public boolean isAntiAlias() {
         return antiAlias;
     }
