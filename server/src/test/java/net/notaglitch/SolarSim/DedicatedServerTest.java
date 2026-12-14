@@ -511,17 +511,26 @@ public class DedicatedServerTest {
         DedicatedHost host = new DedicatedHost(options);
         host.start();
         try {
+            assertEquals("dedicated host has 256 seats",256,host.net.maxPlayers);
+            // Reset the per-IP test LIST budget: previous tests in this JVM have
+            // already used the same loopback address, and production relays rate-limit
+            // more than 30 LIST requests/minute. This test still verifies published INFO.
+            Class<?> relayClass = Class.forName("SolarSimRelay");
+            java.lang.reflect.Field asksField = relayClass.getDeclaredField("listAsks");
+            asksField.setAccessible(true);
+            ((java.util.Map<?,?>) asksField.get(null)).clear();
             long start = System.currentTimeMillis();
             while (host.code().isEmpty() && System.currentTimeMillis() - start < 10000)
                 Thread.sleep(50);
             // Relay HOST registration can precede the first INFO capacity update;
             // poll until the published room has the configured dedicated limit.
             Net.Found room = null;
-            long metadataDeadline = System.currentTimeMillis() + 10000;
+            long metadataDeadline = System.currentTimeMillis() + 20000;
             do {
                 room = find(host.code());
                 if (room != null && room.max == options.maxPlayers) break;
-                Thread.sleep(80);
+                // Allow INFO to arrive without exceeding the relay LIST rate limit.
+                Thread.sleep(850);
             } while (System.currentTimeMillis() < metadataDeadline);
             assertNotNull("dedicated room listed", room);
             assertEquals("dedicated capacity published after INFO", 256, room.max);
