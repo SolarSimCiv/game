@@ -62,9 +62,11 @@ android {
         minSdk = 21
         targetSdk = 36
         versionCode = generateVersionCode()
-        versionName = "0.8.8c2"
+        versionName = "0.8.8c3"
         buildConfigField("boolean", "DISCORD_SOCIAL_ENABLED", discordSocialEnabled.toString())
         buildConfigField("String", "DISCORD_SOCIAL_APP_ID", "\"$discordAppId\"")
+        manifestPlaceholders["discordRedirectScheme"] = "discord-$discordAppId"
+        manifestPlaceholders["discordAuthEnabled"] = discordSocialEnabled.toString()
         if (discordSocialEnabled) {
             externalNativeBuild {
                 cmake {
