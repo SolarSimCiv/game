@@ -132,6 +132,60 @@ final class WebCivGame {
                     last=String.format(Locale.US,"Advanced %.2f days using native Civ, rivals and logistics.",dt);
                     return last;
                 }
+                case "diplomacy": {
+                    String[] parts=value.split(",",2);
+                    if(parts.length!=2)return last="Choose a civilization and diplomatic action.";
+                    int id=Integer.parseInt(parts[0]);
+                    Civ.Rival r=civ.rival(id);
+                    if(r==null || !r.met || r.gone)
+                        return last="Diplomacy requires first contact with an active civilization.";
+                    String action=parts[1];
+                    String blocked;
+                    switch(action) {
+                        case "trade": blocked=Diplomacy.signTrade(civ,r);break;
+                        case "endTrade":
+                            if(!r.trade)return last="No trade agreement to end.";
+                            Diplomacy.endTrade(civ,r);blocked=null;break;
+                        case "cohab": blocked=Diplomacy.signCohab(civ,r);break;
+                        case "endCohab":
+                            if(!r.cohab)return last="No cohabitation treaty to end.";
+                            Diplomacy.endCohab(civ,r);blocked=null;break;
+                        case "gift": blocked=Diplomacy.gift(civ,r);break;
+                        case "charts": blocked=Diplomacy.shareCharts(civ,galaxy,r);break;
+                        case "institute": blocked=Diplomacy.buildInstitute(civ,r);break;
+                        case "passage": blocked=Diplomacy.signPassage(civ,r);break;
+                        case "lease": blocked=Diplomacy.signLease(civ,r,ZONER);break;
+                        case "migrants": blocked=Diplomacy.welcomeMigrants(civ,r);break;
+                        case "accept": blocked=Diplomacy.accept(civ,galaxy,r,ZONER);break;
+                        case "decline":
+                            if(r.offer==Diplomacy.OF_NONE)return last="No pending diplomatic proposal.";
+                            Diplomacy.decline(civ,r);blocked=null;break;
+                        case "peace": blocked=War.offerPeace(civ,r);break;
+                        default:return last="Unknown diplomatic action.";
+                    }
+                    if(blocked!=null)return last=blocked;
+                    return last="Diplomacy: "+action+" with "+r.full()+" completed.";
+                }
+                case "fleet": {
+                    String blocked;
+                    if("build".equals(value))blocked=War.buildShip(civ);
+                    else if("scrap".equals(value))blocked=War.scrapShip(civ);
+                    else return last="Unknown fleet action.";
+                    return last=blocked==null?("Fleet action "+value+" completed."):blocked;
+                }
+                case "war": {
+                    String[] parts=value.split(",",2);
+                    if(parts.length!=2)return last="Choose a civilization and cause for war.";
+                    int id=Integer.parseInt(parts[0]), cause=Integer.parseInt(parts[1]);
+                    if(cause<War.CB_NONE || cause>War.CB_BLOCKADE)
+                        return last="Invalid cause for war.";
+                    Civ.Rival r=civ.rival(id);
+                    if(r==null || !r.met || r.gone)
+                        return last="You must make first contact before declaring war.";
+                    String blocked=War.declare(civ,galaxy,r,cause);
+                    if(blocked!=null)return last=blocked;
+                    return last="Declared war on "+r.full()+" using the native warfare model.";
+                }
                 case "research": {
                     int id=Integer.parseInt(value);
                     if(id<0 || id>=Civ.TECHS.length)return last="Invalid research ID.";
@@ -272,7 +326,10 @@ final class WebCivGame {
             out.append("{\"name\":");quote(out,Civ.GOALS[i]);
             out.append(",\"done\":").append(civ.goals[i]).append('}');
         }
-        out.append("],\"knownRivals\":[");
+        out.append("],\"reputation\":").append(civ.reputation)
+           .append(",\"warships\":").append(civ.fleet)
+           .append(",\"warshipBuildBlock\":");quote(out,War.buildBlock(civ));
+        out.append(",\"knownRivals\":[");
         int discovered=0;
         for (Civ.Rival rival : civ.rivals) {
             if (!rival.met || rival.gone) continue;
@@ -285,7 +342,25 @@ final class WebCivGame {
             out.append(",\"techAge\":").append(rival.tech);
             out.append(",\"mood\":").append(rival.mood);
             out.append(",\"war\":").append(rival.war);
-            out.append(",\"trade\":").append(rival.trade).append('}');
+            out.append(",\"trade\":").append(rival.trade)
+               .append(",\"cohab\":").append(rival.cohab)
+               .append(",\"passage\":").append(rival.passage)
+               .append(",\"charts\":").append(rival.charts)
+               .append(",\"institute\":").append(rival.institute)
+               .append(",\"lease\":").append(rival.leaseSys >= 0)
+               .append(",\"offer\":").append(rival.offer);
+            out.append(",\"offerText\":");quote(out,Diplomacy.offerText(civ,rival));
+            out.append(",\"tradeBlock\":");quote(out,Diplomacy.tradeBlock(civ,rival));
+            out.append(",\"cohabBlock\":");quote(out,Diplomacy.cohabBlock(civ,rival));
+            out.append(",\"passageBlock\":");quote(out,Diplomacy.passageBlock(civ,rival));
+            out.append(",\"chartsBlock\":");quote(out,Diplomacy.chartsBlock(civ,rival));
+            out.append(",\"instituteBlock\":");quote(out,Diplomacy.instituteBlock(civ,rival));
+            out.append(",\"giftBlock\":");quote(out,Diplomacy.giftBlock(civ,rival));
+            out.append(",\"leaseBlock\":");quote(out,Diplomacy.leaseBlock(civ,rival,ZONER));
+            out.append(",\"migrantsBlock\":");quote(out,Diplomacy.welcomeBlock(civ,rival));
+            out.append(",\"peaceBlock\":");quote(out,rival.war?null:"Not at war");
+            out.append(",\"warBlock\":");quote(out,War.declareBlock(civ,rival));
+            out.append('}');
         }
         out.append("],\"fleets\":").append(civ.crafts.size())
             .append(",\"starships\":").append(civ.transit.size())

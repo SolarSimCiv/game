@@ -25,6 +25,7 @@ Released Windows/Android/VR builds are unaffected.
   simulation alongside `Civ.tick()`. Native rival diplomacy, warfare,
   exploration and supply models execute, though their complete player
   controls and real-time game-loop integration remain unfinished.
+- Native diplomacy is now interactive after first contact: trade and cohabitation treaties, gifts, chart exchanges, passage, leases, migrants, proposals, joint institutes and peace talks call the original `Diplomacy`/`War` model with its prerequisites and resource costs. Native warship construction/scrapping and cause-based war declarations are also available. These are model-level features, not complete native fleet/flight controls.
 - Native `Civ.save()` and `Civ.load()` are exposed. The matching website
   branch persists the actual `civ23` text to **one server-enforced NAG account
   world**, not to localStorage. Guests never save.
