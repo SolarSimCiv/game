@@ -45,6 +45,21 @@ final class WebNativeScreen {
         boolean has(float px,float py){return px>=x&&px<=x+w&&py>=y&&py<=y+h;}
     }
     private static float u(float x){return x*unit;}
+    // Android's Canvas-based layout scales with viewport height. The browser
+    // needs an additional bounded width scale for narrow phone viewports.
+    private static boolean portrait(){return width<height*0.90f;}
+    private static float textWidth(String s,float size,boolean bold){
+        return s.length()*u(size)*(bold?.63f:.58f);
+    }
+    private static String fit(String value,float size,boolean bold,float maxWidth){
+        if(value==null)return null;
+        if(maxWidth<=u(5))return "";
+        if(textWidth(value,size,bold)<=maxWidth)return value;
+        String ellipsis="…";
+        int limit=value.length();
+        while(limit>0&&textWidth(value.substring(0,limit)+ellipsis,size,bold)>maxWidth)limit--;
+        return limit>0?value.substring(0,limit)+ellipsis:ellipsis;
+    }
     private static void fill(int color,float x,float y,float w,float h){
         ink.setShader(null);ink.setStyle(Paint.Style.FILL);ink.setColor(color);
         canvas.drawRect(x,y,x+w,y+h,ink);
@@ -63,8 +78,15 @@ final class WebNativeScreen {
         canvas.drawRoundRect(x,y,x+w,y+h,u(14),u(14),ink);
         ink.setStyle(Paint.Style.FILL);
         int c=enabled?primary?NAVY:TEXT:MUTED;
-        label(title,x+u(18),y+(sub==null?h*.61f:h*.46f),Math.min(16,h/unit*.31f),c,true,Paint.Align.LEFT);
-        if(sub!=null)label(sub,x+u(18),y+h-u(13),10,primary?NAVY:MUTED,false,Paint.Align.LEFT);
+        float inset=Math.min(u(18),w*.12f),available=w-inset-u(10);
+        float titleSize=Math.min(16,h/unit*.31f);
+        // Prevent neighboring buttons' captions from spilling into one another.
+        // Browser font metrics can differ from the Java estimate.
+        canvas.save();
+        canvas.clipRect(x+u(3),y+u(3),x+w-u(3),y+h-u(3));
+        label(fit(title,titleSize,true,available),x+inset,y+(sub==null?h*.61f:h*.46f),titleSize,c,true,Paint.Align.LEFT);
+        if(sub!=null)label(fit(sub,10,false,available),x+inset,y+h-u(13),10,primary?NAVY:MUTED,false,Paint.Align.LEFT);
+        canvas.restore();
         if(enabled)hits.add(new Hit(action,x,y,w,h));
     }
     private static void titleBackground(){
@@ -74,13 +96,18 @@ final class WebNativeScreen {
         nativeShim.frame=frameCount;
         boolean landscape=width>height*1.15f;
         float center=landscape?width*.26f:width*.5f;
-        float titleY=landscape?height*.2f:Math.max(u(64),height*.12f);
-        float top=titleY+u(40),bottom=landscape?height-u(24):height*.45f;
-        float half=Math.min(landscape?width*.45f:width*.9f,(bottom-top)*1.05f)*.5f;
+        float titleY=landscape?Math.max(u(78),height*.21f):Math.max(u(88),height*.15f);
+        float top=titleY+u(39),bottom=landscape?height-u(35):height*.50f;
+        float half=Math.min(landscape?width*.46f:width*.91f,(bottom-top)*1.5f)*.5f;
         if(half>0)title.draw(nativeShim,canvas,center,(top+bottom)*.5f,half,(float)TitleGalaxy.turn(System.nanoTime()));
-        label("SOLARSIM",center,titleY,44,TEXT,true,Paint.Align.CENTER);
-        label("Build worlds. Break stars. Explore the galaxy.",center,titleY+u(26),13,MUTED,false,Paint.Align.CENTER);
-        label("SolarSim Alpha 0.8.8c3  ·  "+TitleGalaxy.name+"  ·  browser port in progress",width*.5f,height-u(12),10,MUTED,false,Paint.Align.CENTER);
+        float titleSize=Math.min(44,(width-u(32))/(u(8)*.63f));
+        label("SOLARSIM",center,titleY,titleSize,TEXT,true,Paint.Align.CENTER);
+        label(fit("Build worlds. Break stars. Explore the galaxy.",13,false,
+            landscape?width*.49f:width-u(30)),center,titleY+u(26),13,MUTED,false,Paint.Align.CENTER);
+        // Keep the title's version caption away from mobile browser chrome
+        // and the game menu; browser chrome already shows preview status.
+        if(landscape&&height>u(500))label(fit("SolarSim Alpha 0.8.8c3 · "+TitleGalaxy.name,
+            10,false,width*.46f),center,height-u(18),10,MUTED,false,Paint.Align.CENTER);
     }
     private static void heading(String h,String desc){
         canvas.drawColor(BG);
@@ -92,10 +119,14 @@ final class WebNativeScreen {
         titleBackground();
         float gap=u(10),big=u(64),row=u(54);
         boolean existing=WebCivGame.civ!=null;
+        boolean landscape=width>height*1.15f;
         float total=big+gap+(existing?row+gap:0)+2*row+gap;
-        float columnW=Math.min(width*.45f,u(360));
-        float x=width>height*1.15f?width*.76f-columnW*.5f:(width-columnW)*.5f;
-        float y=width>height*1.15f?(height-total)*.5f:height-u(30)-total;
+        float columnW=landscape?Math.min(width*.43f,u(360)):
+            Math.min(width-u(42),u(390));
+        float x=landscape?width*.76f-columnW*.5f:(width-columnW)*.5f;
+        float y=landscape?(height-total)*.5f:height-u(38)-total;
+        // Very short screens cannot fit a large title and this menu separately.
+        if(landscape) y=Math.max(u(80),y);
         button(existing?"CONTINUE":"NEW",existing?"Continue":"New Galaxy",
                existing?"Your current civilization":"Found a spacefaring civilisation",x,y,columnW,big,true,true);
         y+=big+gap;
@@ -119,7 +150,7 @@ final class WebNativeScreen {
     }
     private static void drawCreate() {
         heading("Create Galaxy","Native default world size · all five galaxy shapes");
-        float col=Math.min(width-u(45),u(520)),x=(width-col)*.5f,y=Math.max(u(125),height*.18f);
+        float col=Math.min(width-u(45),u(520)),x=(width-col)*.5f,y=Math.max(u(112),height*.15f);
         button("NAME","Galaxy: "+galaxyName,"Tap to change the galaxy name",x,y,col,u(63),false,true);
         y+=u(70);
         button("SHAPE","Shape: "+SHAPES[shape],"Tap to cycle all five original shapes",x,y,col,u(63),false,true);
@@ -299,7 +330,7 @@ final class WebNativeScreen {
         Civ civ=WebCivGame.civ;
         if(panel==0||civ==null)return;
         panelW=Math.min(width-u(24),u(448));
-        panelY=width<u(720)?u(135):u(82);
+        panelY=width<u(720)?u(132):u(82);
         panelH=height-panelY-u(71);
         panelX=width<u(720)?(width-panelW)*.5f:width-panelW-u(15);
         if(panelH<u(140))return;

@@ -31,7 +31,12 @@ The existing `/play` experimental client remains available separately
 until the native UI/client passes gameplay and compatibility tests.
 Run `node web/scripts/test-native-screen.js` after building TeaVM to
 verify original title Canvas instructions, native-style screen navigation,
-Java civilization founding and simulated day advancement.
+Java civilization founding and simulated day advancement. Run
+`node web/scripts/test-native-layout.js` to verify all title, mode, and
+world-creation buttons remain inside the canvas and do not overlap on
+320–1280px wide mobile portrait, landscape, and desktop viewports. Text
+is truncated inside each native button and additionally clipped using
+original Canvas save/clip/restore operations to avoid overlapping on iOS.
 
 ## Working now
 
