@@ -54,5 +54,23 @@ Name: "{autodesktop}\SolarSim Civ Launcher"; Filename: "{app}\SolarSimCivLaunche
 [Run]
 Filename: "{app}\SolarSimCivLauncher.exe"; Description: "Launch SolarSim Civ Launcher"; Flags: postinstall nowait skipifsilent runasoriginaluser
 
+Filename: "{app}\SolarSimCivLauncher.exe"; Flags: nowait skipifnotsilent runasoriginaluser; Check: IsLauncherUpdate
+
+[Code]
+function IsLauncherUpdate: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:SOLARSIMUPDATE|0}') = '1');
+end;
+
+function InitializeSetup: Boolean;
+begin
+  Result := True;
+  if WizardSilent then
+  begin
+    Result := FileExists(ExpandConstant('{param:DIR|{localappdata}\Programs\SolarSim Civ Launcher}') + '\unins000.exe') and
+              FileExists(ExpandConstant('{param:DIR|{localappdata}\Programs\SolarSim Civ Launcher}') + '\SolarSimCivLauncher.exe');
+  end;
+end;
+
 [UninstallDelete]
 ; Managed game data is intentionally NOT deleted: user saves and installations remain.

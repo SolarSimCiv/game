@@ -62,7 +62,8 @@ final class LauncherSelfUpdate {
                 if (result.statusCode()!=200 || !hash(download).equals(release.installerHash()))
                     throw new IOException("Launcher installer checksum mismatch");
                 // Inno Setup waits for the launcher to close; never overwrite running binaries ourselves.
-                new ProcessBuilder(download.toString(), "/DIR="+root, "/NORESTART").start();
+                new ProcessBuilder(download.toString(), "/DIR="+root, "/NORESTART",
+                    "/SILENT", "/SUPPRESSMSGBOXES", "/SP-", "/SOLARSIMUPDATE=1").start();
                 SwingUtilities.invokeLater(() -> System.exit(0));
                 download = null;
             } catch (Exception e) {
