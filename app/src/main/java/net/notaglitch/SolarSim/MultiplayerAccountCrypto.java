@@ -48,6 +48,36 @@ final class MultiplayerAccountCrypto {
         catch (Exception e) { throw new IOException("Could not establish encrypted NAG authentication", e); }
     }
 
+    static String protectSecret(String publicKey, char[] secret) throws IOException {
+        if(secret==null||secret.length<8||secret.length>100)throw new IOException("Use an 8-100 character password");
+        byte[] bytes=new String(secret).getBytes(StandardCharsets.UTF_8);
+        if(bytes.length>170)throw new IOException("Password is too long");
+        try{
+            byte[] encoded=Base64.getUrlDecoder().decode(publicKey);
+            PublicKey key=KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(encoded));
+            Cipher cipher=Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding");
+            cipher.init(Cipher.ENCRYPT_MODE,key);
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(cipher.doFinal(bytes));
+        }catch(Exception failure){throw new IOException("Unable to encrypt local account password",failure);}
+        finally{java.util.Arrays.fill(bytes,(byte)0);}
+    }
+
+    static char[] revealSecret(KeyPair identity,String encrypted) throws IOException {
+        if(identity==null||encrypted==null||encrypted.length()<300||encrypted.length()>450)
+            throw new IOException("Invalid encrypted password");
+        try{
+            Cipher cipher=Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding");
+            cipher.init(Cipher.DECRYPT_MODE,identity.getPrivate());
+            byte[] bytes=cipher.doFinal(Base64.getUrlDecoder().decode(encrypted));
+            try{
+                String secret=new String(bytes,StandardCharsets.UTF_8);
+                if(secret.length()<8||secret.length()>100)throw new IOException("Invalid password length");
+                return secret.toCharArray();
+            }finally{java.util.Arrays.fill(bytes,(byte)0);}
+        }catch(IOException e){throw e;}
+        catch(Exception failed){throw new IOException("Invalid encrypted password",failed);}
+    }
+
     static String reveal(KeyPair identity, String encrypted) throws IOException {
         if (identity == null || encrypted == null || encrypted.length() < 300 || encrypted.length() > 450)
             throw new IOException("Invalid authentication response");

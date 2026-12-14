@@ -1,11 +1,11 @@
 ; SolarSim Civ — branded Windows installer.
 ; Compile after :desktop:packageWindows from the repository root with:
-; ISCC.exe /DSolarSimVersion=0.8.8c3 installer\SolarSimCiv.iss
+; ISCC.exe /DSolarSimVersion=0.8.8c5 installer\SolarSimCiv.iss
 ; The jpackage app-image is the single source of files for both the ZIP and installer.
 #define MyAppName "SolarSim Civ"
 #define MyAppPublisher "Not a Glitch Studios"
 #ifndef SolarSimVersion
-  #define SolarSimVersion "0.8.8c3"
+  #define SolarSimVersion "0.8.8c5"
 #endif
 
 [Setup]
@@ -45,8 +45,8 @@ ShowLanguageDialog=no
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription=SolarSim Civ Windows Installer
 VersionInfoProductName={#MyAppName}
-VersionInfoProductVersion=0.8.8.3
-VersionInfoVersion=0.8.8.3
+VersionInfoProductVersion=0.8.8.5
+VersionInfoVersion=0.8.8.5
 ChangesEnvironment=no
 
 [Languages]

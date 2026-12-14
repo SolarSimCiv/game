@@ -82,11 +82,45 @@ public final class DesktopMain implements SimView.Host {
             return;
         }
         SwingUtilities.invokeLater(() -> {
-            try {
-                UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-            } catch (Throwable ignored) {
-            }
-            new DesktopMain().start();
+            try {UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());}
+            catch(Throwable ignored){}
+            // Small launch window before the game initializes; always allow
+            // offline launch when the web service is unavailable.
+            final JFrame splash=new JFrame("SolarSim Civ Launcher");
+            splash.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+            javax.swing.JPanel area=new javax.swing.JPanel(new java.awt.BorderLayout(10,10));
+            area.setBorder(javax.swing.BorderFactory.createEmptyBorder(22,28,22,28));
+            javax.swing.JLabel headline=new javax.swing.JLabel("SolarSim Civ · "+BuildConfig.VERSION_NAME);
+            headline.setFont(headline.getFont().deriveFont(java.awt.Font.BOLD,18f));
+            javax.swing.JLabel status=new javax.swing.JLabel("Checking for updates…");
+            javax.swing.JButton play=new javax.swing.JButton("Play now");
+            play.addActionListener(ev->{splash.dispose();new DesktopMain().start();});
+            area.add(headline,java.awt.BorderLayout.NORTH);
+            area.add(status,java.awt.BorderLayout.CENTER);
+            area.add(play,java.awt.BorderLayout.SOUTH);
+            splash.setContentPane(area);splash.setSize(390,175);
+            splash.setLocationRelativeTo(null);splash.setVisible(true);
+            Thread check=new Thread(()->{
+                UpdateCheck.Release latest=null;
+                try{latest=UpdateCheck.latest();}catch(Exception ignored){}
+                final UpdateCheck.Release available=latest;
+                SwingUtilities.invokeLater(()->{
+                    if(!splash.isDisplayable())return;
+                    if(available!=null && UpdateCheck.compare(available.version,BuildConfig.VERSION_NAME)>0){
+                        status.setText("Update available: "+available.version);
+                        javax.swing.JButton update=new javax.swing.JButton("Get update");
+                        update.addActionListener(ev->{
+                            try{java.awt.Desktop.getDesktop().browse(java.net.URI.create(available.url));}
+                            catch(Exception ignored){}
+                        });
+                        javax.swing.JPanel controls=new javax.swing.JPanel(new java.awt.GridLayout(1,2,10,0));
+                        controls.add(play);controls.add(update);
+                        area.add(controls,java.awt.BorderLayout.SOUTH);area.revalidate();
+                    }else status.setText(available==null?
+                        "Update service unavailable · You can play offline":"You're up to date");
+                });
+            },"solarsim-launcher-update");
+            check.setDaemon(true);check.start();
         });
     }
 
@@ -417,6 +451,19 @@ public final class DesktopMain implements SimView.Host {
     @Override
     public void editText(String title, String initial, SimView.TextCallback cb) {
         showInputDialog(title, initial, cb);
+    }
+
+    @Override
+    public void editPassword(String prompt, SimView.TextCallback cb) {
+        javax.swing.JPasswordField field=new javax.swing.JPasswordField(24);
+        int result=JOptionPane.showConfirmDialog(frame,field,prompt,
+                JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE);
+        if(cb!=null){
+            char[] password=field.getPassword();
+            try{cb.done(result==JOptionPane.OK_OPTION?new String(password):"");}
+            finally{java.util.Arrays.fill(password,'\0');field.setText("");}
+        }
+        panel.requestFocusInWindow();
     }
 
     @Override

@@ -32,7 +32,7 @@ final class Net {
     static final int DISC_PORT = 47615, GAME_PORT = 47616;
     static final String MAGIC = "SSCIV1";
     /** co-op protocol version: players on different versions are refused (bump whenever the shared save changes shape) */
-    static final int PROTO = 62; // 0.8.8c2: NAG online-mode admission + explicit host-only persistence
+    static final int PROTO = 63; // 0.8.8c2: NAG online-mode admission + explicit host-only persistence
     static final String UPDATE_MSG = "Your friend needs to update";
     /** the version this app announces when joining (tests lower it to play an older app) */
     static int helloVersion = PROTO;
@@ -63,6 +63,15 @@ final class Net {
         NagSocial.Profile verify(String token) throws IOException;
     }
     static volatile AccountVerifier accountVerifier = NagApi::userInfo;
+    interface OfflineAuthenticator {
+        boolean registered(String username);
+        boolean authenticate(String username,char[] password,boolean register);
+    }
+    interface OperatorCommands {
+        String execute(Peer peer,String command);
+    }
+    volatile OfflineAuthenticator offlineAuthenticator;
+    volatile OperatorCommands operatorCommands;
     final ConcurrentLinkedQueue<Msg> inbox = new ConcurrentLinkedQueue<>();
 
     // host side
@@ -383,6 +392,7 @@ final class Net {
         volatile String pass = ""; // host: the password the joiner typed
         volatile String token = "";
         volatile boolean nagPending, nagAuthenticated, greeted;
+        volatile boolean offlinePending, offlineRegister, offlineAuthenticated, cheatsEnabled;
         volatile String accountId = "";
         volatile int species = Civ.SP_TERRESTRIAL;
         volatile boolean alive = true;
@@ -523,6 +533,8 @@ final class Net {
         String relayCode;        // the room code to ask for again (a server keeps its code across restarts)
         String mode = "coop";
         boolean accountRequired; // user-hosted rooms default offline; dedicated Options enable online
+        OfflineAuthenticator offlineAuthenticator;
+        OperatorCommands operatorCommands;
         int species = Civ.SP_TERRESTRIAL;
         int maxPlayers = DEFAULT_HOST_PLAYERS;
     }
@@ -547,7 +559,10 @@ final class Net {
         n.password = o.password == null ? "" : o.password;
         n.mode = "vs".equals(o.mode) ? "vs" : "coop";
         n.accountRequired = o.accountRequired;
-        if (n.accountRequired) n.accountKey = MultiplayerAccountCrypto.generate();
+        n.offlineAuthenticator = o.offlineAuthenticator;
+        n.operatorCommands = o.operatorCommands;
+        if (n.accountRequired || (o.dedicated && n.offlineAuthenticator != null))
+            n.accountKey = MultiplayerAccountCrypto.generate();
         n.mySpecies = Math.max(0, Math.min(Civ.NSPECIES - 1, o.species));
         n.relayCode = o.relayCode != null && isRelayCode(o.relayCode) ? relayCodeOf(o.relayCode) : null;
         hostIsServer = o.dedicated;
@@ -910,6 +925,31 @@ final class Net {
                     }
                     continue;
                 }
+                if (!atHost && m.type.equals("OFFLINE_AUTHREQ"))
+                    p.s.setSoTimeout(180_000); // allow masked password + confirmation dialogs
+                if (!atHost && m.type.equals("WELCOME"))
+                    p.s.setSoTimeout(30_000);
+                if (atHost && m.type.equals("OFFLINE_AUTH")) {
+                    if(accountRequired || !dedicated || offlineAuthenticator==null ||
+                            !p.offlinePending || p.offlineAuthenticated){
+                        p.closeAfterSend();return;
+                    }
+                    p.offlinePending=false;
+                    p.s.setSoTimeout(30_000);
+                    char[] secret=null;
+                    try{
+                        secret=MultiplayerAccountCrypto.revealSecret(accountKey,m.body);
+                        if(!offlineAuthenticator.authenticate(p.name,secret,p.offlineRegister)){
+                            p.send("OFFLINE_BAD_PASSWORD", "");p.closeAfterSend();return;
+                        }
+                        p.offlineAuthenticated=true;
+                        p.token=java.util.UUID.nameUUIDFromBytes(
+                            ("offline:"+p.name.toLowerCase(java.util.Locale.ROOT)).getBytes(UTF8)).toString();
+                    }catch(IOException invalid){p.send("OFFLINE_BAD_PASSWORD","");p.closeAfterSend();return;}
+                    finally{if(secret!=null)java.util.Arrays.fill(secret,'\0');}
+                    if(admit(p)<0){p.send("FULL","");p.closeAfterSend();return;}
+                    inbox.add(new Msg(p,"HELLO",""));p.got++;sendRelayInfo();continue;
+                }
                 if (atHost && m.type.equals("AUTH")) {
                     if (!accountRequired || !p.nagPending || p.nagAuthenticated) {
                         p.closeAfterSend();
@@ -955,7 +995,7 @@ final class Net {
                     sendRelayInfo();
                     continue;
                 }
-                if (atHost && p.nagPending) {
+                if (atHost && (p.nagPending || p.offlinePending)) {
                     p.closeAfterSend();
                     return;
                 }
@@ -978,6 +1018,18 @@ final class Net {
                         p.send("WRONGPASS", "");
                         p.closeAfterSend();
                         return;
+                    }
+                    if (!accountRequired && dedicated && offlineAuthenticator!=null) {
+                        if(p.proto!=PROTO){p.send("VERSION",String.valueOf(PROTO));p.closeAfterSend();return;}
+                        if(p.name==null||!p.name.matches("[A-Za-z0-9_]{3,24}")){
+                            p.send("OFFLINE_INVALID_NAME","");p.closeAfterSend();return;
+                        }
+                        p.offlineRegister=!offlineAuthenticator.registered(p.name);
+                        p.offlinePending=true;
+                        p.s.setSoTimeout(180_000);
+                        p.send("OFFLINE_AUTHREQ",(p.offlineRegister?"register":"login")+"\t"+
+                            MultiplayerAccountCrypto.publicKey(accountKey));
+                        continue;
                     }
                     if (accountRequired) {
                         if (p.proto != PROTO) {

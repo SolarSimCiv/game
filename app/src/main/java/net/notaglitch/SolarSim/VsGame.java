@@ -26,6 +26,8 @@ final class VsGame {
     final HashMap<String, String> invitations = new HashMap<>();
     /** Undirected war state for pairs of distinct civilizations (persisted independently of alliances). */
     final HashSet<String> wars = new HashSet<>();
+    /** Directed aggression history: attacker~defender, persisted across peace. */
+    final HashSet<String> aggressions = new HashSet<>();
     /** One pending bilateral peace request per war pair; not binding until accepted. */
     final HashMap<String, String> peaceOffers = new HashMap<>();
     long lastPersist;
@@ -65,6 +67,11 @@ final class VsGame {
             String[] ids = pair.split("~", -1);
             if (ids.length == 2 && profiles.containsKey(ids[0]) && profiles.containsKey(ids[1])
                     && !ids[0].equals(ids[1])) alliances.add(key(ids[0], ids[1]));
+        }
+        for (String pair : p.getString(prefix + "attacks", "").split(",")) {
+            String[] ids = pair.split("~",-1);
+            if (ids.length == 2 && profiles.containsKey(ids[0]) && profiles.containsKey(ids[1])
+                    && !ids[0].equals(ids[1])) aggressions.add(pair);
         }
         for (String pair : p.getString(prefix + "wars", "").split(",")) {
             String[] ids = pair.split("~", -1);
@@ -145,6 +152,7 @@ final class VsGame {
                 || incoming.day > p.civ.day + 10000) return;
         for (double n : incoming.res) if (!Double.isFinite(n) || n < -0.001 || n > 1e16) return;
         incoming.seen.addAll(p.civ.seen);
+        incoming.visited.addAll(p.civ.visited);
         p.civ = incoming;
         shareDiscovery(p);
         if (System.currentTimeMillis() - lastPersist >= 30_000L) persist();
@@ -193,8 +201,10 @@ final class VsGame {
         for (String a : attackers) for (String b : defenders)
             if (alliances.contains(key(a, b))) return false;
         boolean changed = false;
-        for (String a : attackers) for (String b : defenders)
+        for (String a : attackers) for (String b : defenders) {
             changed |= wars.add(key(a, b));
+            aggressions.add(a + "~" + b);
+        }
         if (!changed) return false;
         peaceOffers.clear();
         persist();
@@ -366,6 +376,9 @@ final class VsGame {
         ArrayList<String> warPairs = new ArrayList<>(wars);
         Collections.sort(warPairs);
         edit.putString(prefix + "wars", String.join(",", warPairs));
+        ArrayList<String> pastAttacks = new ArrayList<>(aggressions);
+        Collections.sort(pastAttacks);
+        edit.putString(prefix + "attacks", String.join(",", pastAttacks));
         edit.commit();
         lastPersist = System.currentTimeMillis();
     }
