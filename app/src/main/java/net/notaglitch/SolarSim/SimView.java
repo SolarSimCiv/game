@@ -87,6 +87,8 @@ public class SimView extends View {
     static final int ST_SLIDER = 12;
     /** a plain rounded card behind other controls (no label, not tappable) */
     static final int ST_PANEL = 18;
+    // Popover controls never reserve room for the old menu-style leading icon.
+    static final int ST_SOCIAL = 23, ST_SOCIAL_FRIEND = 24;
     static final int ST_SLOT = 16;
     static final int ST_SPEED = 7;
     static final int ST_STACK = 5;
@@ -5546,6 +5548,42 @@ public class SimView extends View {
             case 17:
                 drawResChip(canvas, btn);
                 break;
+            case ST_SOCIAL:
+            case ST_SOCIAL_FRIEND:
+                drawSocialPopoverButton(canvas, btn, z);
+                break;
+        }
+    }
+
+    /** A compact, accessible social button: no phantom icon taking 54dp of width. */
+    void drawSocialPopoverButton(Canvas canvas, Btn btn, boolean hovered) {
+        RectF r = btn.r;
+        float d = dp, radius = Math.min(12.0f * d, r.height() * 0.3f);
+        this.paint.setStyle(Paint.Style.FILL);
+        this.paint.setColor(btn.off ? 0xa014193e : hovered ? 0xe0344169 : 0xc0202a52);
+        canvas.drawRoundRect(r, radius, radius, this.paint);
+        this.paint.setStyle(Paint.Style.STROKE);
+        this.paint.setColor(btn.off ? 0x40576b99 : 0x8c6685c0);
+        this.paint.setStrokeWidth(d);
+        canvas.drawRoundRect(r, radius, radius, this.paint);
+        this.paint.setStyle(Paint.Style.FILL);
+        boolean friend = btn.style == ST_SOCIAL_FRIEND;
+        float left = friend ? r.left + 51.0f * d : r.centerX();
+        float width = friend ? Math.max(12.0f * d, r.right - left - 8.0f * d)
+                : Math.max(12.0f * d, r.width() - 16.0f * d);
+        boolean subtitle = btn.sub != null && r.height() >= 35.0f * d;
+        this.text.setTextAlign(friend ? Paint.Align.LEFT : Paint.Align.CENTER);
+        this.text.setFakeBoldText(false);
+        fitText(btn.label == null ? "" : btn.label, width,
+                Math.min(13.0f * d, r.height() * 0.35f));
+        this.text.setColor(btn.off ? SolarSimTheme.MUTED_TEXT : SolarSimTheme.TEXT);
+        canvas.drawText(btn.label == null ? "" : btn.label, left,
+                subtitle ? r.centerY() - 1.0f * d : r.centerY() + this.text.getTextSize() * 0.33f,
+                this.text);
+        if (subtitle) {
+            fitText(btn.sub, width, Math.min(10.5f * d, r.height() * 0.25f));
+            this.text.setColor(btn.off ? SolarSimTheme.MUTED_TEXT : SolarSimTheme.SECONDARY_TEXT);
+            canvas.drawText(btn.sub, left, r.centerY() + 13.0f * d, this.text);
         }
     }
 
@@ -9870,7 +9908,7 @@ public class SimView extends View {
         float insideRight = right - inset - 8 * d; // room for scrollbar
         float usable = insideRight - insideLeft;
         float y = popupTop + pad;
-        Btn profile = btn(0, 11, 0, data.profile.signedIn()
+        Btn profile = btn(0, ST_SOCIAL, 0, data.profile.signedIn()
                 ? data.profile.username : "Not a Glitch account", false,
                 insideLeft, y, insideRight, y + row);
         profile.sub = data.status;
@@ -9878,20 +9916,20 @@ public class SimView extends View {
         y += row + gap;
         float third = (usable - 2 * gap) / 3.0f;
         if (data.profile.signedIn()) {
-            btn(U_T_NAG_LOGOUT, 11, 0, "Sign out", false,
+            btn(U_T_NAG_LOGOUT, ST_SOCIAL, 0, "Sign out", false,
                     insideLeft, y, insideLeft + third, y + row);
-            btn(U_T_NAG_FIND, 11, 0, "Find friends", false,
+            btn(U_T_NAG_FIND, ST_SOCIAL, 0, "Find friends", false,
                     insideLeft + third + gap, y, insideLeft + third * 2 + gap, y + row);
-            btn(U_T_NAG_INVITES, 11, 0, "Invites (" + nagInvites.size() + ")", false,
+            btn(U_T_NAG_INVITES, ST_SOCIAL, 0, "Invites (" + nagInvites.size() + ")", false,
                     insideLeft + 2 * (third + gap), y, insideRight, y + row);
         } else {
-            btn(U_T_NAG_LOGIN, 11, 0, "Sign in with Not a Glitch", false,
+            btn(U_T_NAG_LOGIN, ST_SOCIAL, 0, "Sign in with Not a Glitch", false,
                     insideLeft, y, insideRight, y + row);
         }
         y += row + gap;
         socialNagCount = nagShowSearch ? matches.size() :
                 nagShowInvitations ? nagInvites.size() : nagFriends.size();
-        Btn nagHeader = btn(0, 11, 0,
+        Btn nagHeader = btn(0, ST_SOCIAL, 0,
                 nagShowSearch ? "NAG USER SEARCH (" + socialNagCount + ")" :
                 nagShowInvitations ? "NAG INVITATIONS (" + socialNagCount + ")" :
                 "NOT A GLITCH FRIENDS (" + socialNagCount + ")", false,
@@ -9931,16 +9969,16 @@ public class SimView extends View {
                     actionLabel = "incoming".equals(rel.status) ? "Accept" : "Invite";
                 }
                 float actionWidth = Math.min(92 * d, usable * 0.28f);
-                Btn person = btn(0, 11, 0, friend.name, false,
+                Btn person = btn(0, ST_SOCIAL_FRIEND, 0, friend.name, false,
                         insideLeft, y, insideRight - actionWidth - gap, y + row);
                 person.sub = description;
                 person.off = true;
                 addSocialAvatar(friend, person.r);
-                Btn action = btn(U_T_NAG_ACTION_BASE + i, 11, 0, actionLabel, false,
+                Btn action = btn(U_T_NAG_ACTION_BASE + i, ST_SOCIAL, 0, actionLabel, false,
                         insideRight - actionWidth, y, insideRight, y + row);
                 action.off = !canAct;
             } else if (i == 0 && socialNagCount == 0) {
-                Btn empty = btn(0, 11, 0,
+                Btn empty = btn(0, ST_SOCIAL, 0,
                         nagShowInvitations ? "No incoming invitations" :
                         nagShowSearch ? "No matching accounts" :
                         "No Not a Glitch friends yet", false,
@@ -9949,12 +9987,12 @@ public class SimView extends View {
             }
             y += row + gap;
         }
-        btn(U_T_NAG_DISCORD_SHARE, 11, 0, "Share invite", false,
+        btn(U_T_NAG_DISCORD_SHARE, ST_SOCIAL, 0, "Share invite", false,
                 insideLeft, y, insideLeft + third, y + row)
                 .off = !data.profile.signedIn() || socialRoomCode() == null;
-        btn(U_T_SOCIAL_FRIENDS, 11, 0, "Manage online", false,
+        btn(U_T_SOCIAL_FRIENDS, ST_SOCIAL, 0, "Manage online", false,
                 insideLeft + third + gap, y, insideLeft + 2 * third + gap, y + row);
-        btn(0, 11, 0, socialNagCount > socialNagRows
+        btn(0, ST_SOCIAL, 0, socialNagCount > socialNagRows
                 ? (socialNagFirst + 1) + "-" + Math.min(socialNagCount,
                 socialNagFirst + socialNagRows) + "/" + socialNagCount : "NAG friends",
                 false, insideLeft + 2 * (third + gap), y, insideRight, y + row).off = true;
@@ -9964,7 +10002,7 @@ public class SimView extends View {
                 (status.toLowerCase(java.util.Locale.ROOT).contains("connected to discord")
                  || status.toLowerCase(java.util.Locale.ROOT).startsWith("connected"));
         if (!discord.isEmpty()) connected = true;
-        Btn discordHeader = btn(0, 11, 0, "DISCORD FRIENDS (" + discord.size() + ")",
+        Btn discordHeader = btn(0, ST_SOCIAL, 0, "DISCORD FRIENDS (" + discord.size() + ")",
                 false, insideLeft, y, insideRight, y + row);
         discordHeader.sub = status;
         discordHeader.off = true;
@@ -9979,31 +10017,31 @@ public class SimView extends View {
             if (index < discord.size()) {
                 SocialFriend friend = discord.get(index);
                 float actionWidth = Math.min(82 * d, usable * 0.27f);
-                Btn person = btn(0, 11, 0, friend.name, false,
+                Btn person = btn(0, ST_SOCIAL_FRIEND, 0, friend.name, false,
                         insideLeft, y, insideRight - actionWidth - gap, y + row);
                 person.sub = friend.status;
                 person.off = true;
                 addSocialAvatar(friend, person.r);
-                btn(U_T_SOCIAL_INVITE_BASE + i, 11, 0, "Invite", false,
+                btn(U_T_SOCIAL_INVITE_BASE + i, ST_SOCIAL, 0, "Invite", false,
                         insideRight - actionWidth, y, insideRight, y + row)
                         .off = socialRoomCode() == null;
             } else if (i == 0 && discord.isEmpty()) {
-                Btn empty = btn(0, 11, 0, "No Discord friends loaded", false,
+                Btn empty = btn(0, ST_SOCIAL, 0, "No Discord friends loaded", false,
                         insideLeft, y, insideRight, y + row);
                 empty.off = true;
             }
             y += row + gap;
         }
-        if (!connected) btn(U_T_SOCIAL_DISCORD, 11, 0, "Authorize Discord", false,
+        if (!connected) btn(U_T_SOCIAL_DISCORD, ST_SOCIAL, 0, "Authorize Discord", false,
                 insideLeft, y, insideLeft + third, y + row);
-        else btn(0, 11, 0, "Discord linked", false,
+        else btn(0, ST_SOCIAL, 0, "Discord linked", false,
                 insideLeft, y, insideLeft + third, y + row).off = true;
-        btn(0, 11, 0, socialDiscordCount > socialDiscordRows
+        btn(0, ST_SOCIAL, 0, socialDiscordCount > socialDiscordRows
                 ? (socialDiscordFirst + 1) + "-" + Math.min(socialDiscordCount,
                 socialDiscordFirst + socialDiscordRows) + "/" + socialDiscordCount
                 : "Friends", false,
                 insideLeft + third + gap, y, insideLeft + 2 * third + gap, y + row).off = true;
-        btn(U_T_SOCIAL_CLOSE, 11, Icons.CLOSE, "Close", false,
+        btn(U_T_SOCIAL_CLOSE, ST_SOCIAL, Icons.CLOSE, "Close", false,
                 insideLeft + 2 * (third + gap), y, insideRight, y + row);
     }
 

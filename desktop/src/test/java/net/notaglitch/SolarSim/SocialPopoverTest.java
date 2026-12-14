@@ -84,6 +84,14 @@ public class SocialPopoverTest {
         Assert.assertTrue("Title menu is still built beneath the popover", hasNewGame);
         Assert.assertTrue("Guest NAG login remains visible", hasNagLogin);
         Assert.assertFalse("Discord authorization not shown when connected", hasDiscordAuthorize);
+        for (int i = v.socialOverlayFirst; i < v.uiN; i++) {
+            SimView.Btn button = v.ui.get(i);
+            if (button.id == SimView.U_T_NAG_LOGIN)
+                Assert.assertEquals("Social labels must not reserve space for a nonexistent icon",
+                        SimView.ST_SOCIAL, button.style);
+            if (button.id == SimView.U_T_SOCIAL_INVITE_BASE)
+                Assert.assertEquals(SimView.ST_SOCIAL, button.style);
+        }
         Assert.assertEquals(311, v.socialDiscordCount);
         Assert.assertTrue(v.socialDiscordRows >= 1);
         Assert.assertTrue(v.socialDiscordRows < 311);

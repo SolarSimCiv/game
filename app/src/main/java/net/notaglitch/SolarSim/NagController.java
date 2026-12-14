@@ -63,11 +63,14 @@ public final class NagController {
     public List<SocialFriend> results() { return results; }
 
     /** Launches the public-client PKCE flow. Redirect URI must be registered on Accounts. */
-    public boolean signIn() {
-        if (closed) return false;
-        NagApi.Authorization auth = NagApi.authorize(NagApi.CALLBACK);
+    public boolean signIn() { return signIn(NagApi.CALLBACK); }
+
+    /** A Windows instance supplies its active localhost listener; Android uses the private URI. */
+    public boolean signIn(String redirectUri) {
+        if (closed || !NagApi.permittedRedirect(redirectUri)) return false;
+        NagApi.Authorization auth = NagApi.authorize(redirectUri);
         pending = auth;
-        snapshot = NagSocial.Snapshot.signedOut("Authorizing in browser");
+        snapshot = NagSocial.Snapshot.signedOut("Waiting for browser approval");
         if (!launcher.open(auth.url)) {
             pending = null;
             snapshot = NagSocial.Snapshot.signedOut("Could not open system browser");
@@ -82,7 +85,7 @@ public final class NagController {
         if (auth == null) return false;
         URI uri;
         try { uri = URI.create(callbackUrl); } catch (IllegalArgumentException ignored) { return false; }
-        URI expected = URI.create(NagApi.CALLBACK);
+        URI expected = URI.create(auth.redirectUri);
         if (!expected.getScheme().equals(uri.getScheme())
                 || !java.util.Objects.equals(expected.getRawAuthority(), uri.getRawAuthority())
                 || !java.util.Objects.equals(expected.getRawPath(), uri.getRawPath())
@@ -108,19 +111,29 @@ public final class NagController {
             snapshot = NagSocial.Snapshot.signedOut("Authorization did not provide a code; try again");
             return true;
         }
+        snapshot = NagSocial.Snapshot.signedOut("Completing account sign-in");
         io.execute(() -> {
+            NagApi.Tokens tokens;
             try {
-                NagApi.Tokens tokens = NagApi.exchange(code, auth.redirectUri, auth.verifier);
+                tokens = NagApi.exchange(code, auth.redirectUri, auth.verifier);
                 publish(tokens);
-                NagApi.connect(tokens.access, platform, installationId, version);
-                refreshData();
-                launcher.onNotice("Signed in to Not a Glitch");
             } catch (Exception e) {
-                // Report the phase and HTTP status, never authorization codes or tokens.
+                // Do not log authorization codes, state, refresh tokens or PKCE verifiers.
                 String detail = e instanceof NagApi.ApiException apiError
-                        ? " (HTTP " + apiError.code + ")" : " (connection or secure storage error)";
+                        ? " (HTTP " + apiError.code + ")" : " (network or secure storage error)";
                 snapshot = NagSocial.Snapshot.signedOut("Not a Glitch sign-in failed" + detail);
                 launcher.onNotice("Not a Glitch sign-in failed" + detail);
+                return;
+            }
+            launcher.onNotice("Signed in to Not a Glitch");
+            // Optional social registration must never undo an already-redeemed OAuth login.
+            try {
+                NagApi.connect(tokens.access, platform, installationId, version);
+                refreshData();
+            } catch (IOException e) {
+                snapshot = new NagSocial.Snapshot(tokens.profile,
+                        "Signed in; social sync temporarily unavailable",
+                        java.util.Collections.emptyList(), java.util.Collections.emptyList(), 0);
             }
         });
         return true;

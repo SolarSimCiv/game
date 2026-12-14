@@ -452,7 +452,14 @@ public final class DesktopMain implements SimView.Host {
     @Override public String nagAccessToken() {
         return nag == null ? null : nag.activeAccessToken();
     }
-    @Override public boolean nagLogin() { return nag != null && nag.signIn(); }
+    @Override public boolean nagLogin() {
+        String callback = NagWindowsCallback.redirectUri();
+        if (callback == null || nag == null) {
+            sim.toast("NAG sign-in unavailable: no local callback listener");
+            return false;
+        }
+        return nag.signIn(callback);
+    }
     @Override public void nagLogout() { if (nag != null) nag.signOut(); }
     @Override public void nagSearch(String username) {
         if (nag != null) nag.find(username);

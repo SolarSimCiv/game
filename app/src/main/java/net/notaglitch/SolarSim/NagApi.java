@@ -62,8 +62,24 @@ public final class NagApi {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(buffer);
     }
 
+    /** Only the Android private URI or a local Windows listener within our reserved port range. */
+    static boolean permittedRedirect(String redirectUri) {
+        if (CALLBACK.equals(redirectUri)) return true;
+        if (redirectUri == null) return false;
+        try {
+            java.net.URI uri = java.net.URI.create(redirectUri);
+            int first = Integer.getInteger("solarsim.nag.callback.port", 47695);
+            return "http".equals(uri.getScheme())
+                    && "127.0.0.1".equals(uri.getHost())
+                    && uri.getPort() >= first && uri.getPort() <= Math.min(65520, first + 15)
+                    && "/oauth/callback".equals(uri.getRawPath())
+                    && uri.getRawQuery() == null && uri.getRawFragment() == null
+                    && uri.getRawUserInfo() == null;
+        } catch (IllegalArgumentException ignored) { return false; }
+    }
+
     public static Authorization authorize(String redirectUri) {
-        if (!CALLBACK.equals(redirectUri)) throw new IllegalArgumentException("Unrecognized OAuth redirect");
+        if (!permittedRedirect(redirectUri)) throw new IllegalArgumentException("Unrecognized OAuth redirect");
         String state = random(32), verifier = random(64);
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII));
@@ -77,7 +93,7 @@ public final class NagApi {
     }
 
     public static Tokens exchange(String code, String redirectUri, String verifier) throws IOException {
-        if (code == null || code.length() > 256 || !CALLBACK.equals(redirectUri) ||
+        if (code == null || code.length() > 256 || !permittedRedirect(redirectUri) ||
                 verifier == null || verifier.length() < 43) throw new IOException("Invalid OAuth callback");
         JSONObject payload = json("grant_type", "authorization_code", "client_id", CLIENT,
                 "code", code, "redirect_uri", redirectUri, "code_verifier", verifier);
