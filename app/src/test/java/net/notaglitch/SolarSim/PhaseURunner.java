@@ -420,6 +420,27 @@ public class PhaseURunner {
     check(p, "Remove".equals(c.picker.build().alt), "an unchanged design can be removed");
     p.tap(Picker.C_ALT);
     check(p, Design.find(civ, "Freighter 2")==null, "Remove takes it off the list");
+    // renaming: tap the selected design again; the game's text box answers (scripted here)
+    final String[] typed={null}; final String[] asked={null};
+    SimView.Host oldHost=v.host;
+    v.host=new SimView.Host(){
+      public void editText(String t, String cur, SimView.TextCallback cb){ asked[0]=t+" ["+cur+"]"; if (typed[0]!=null) cb.done(typed[0]); }
+      public void editNumber(String t, String cur, SimView.TextCallback cb){}
+      public void netLock(boolean on){}
+      public void quit(){}
+    };
+    int fsel=-1; sh=c.picker.build(); for (int i=0;i<sh.groups.get(0).opts.size();i++) if (sh.groups.get(0).opts.get(i).value==c.picker.sel[0]) fsel=i;
+    Design selD=Design.list(civ).get(c.picker.sel[0]);
+    check(p, sh.groups.get(0).opts.get(fsel).lines.contains("Tap again to rename"), "the selected design says it can be renamed");
+    typed[0]="Bulk Hauler";
+    p.tap(Picker.C_OPT+fsel);
+    check(p, asked[0]!=null && "Bulk Hauler".equals(selD.name) && c.picker.open(), "tapping the selected design again renames it: "+asked[0]+" → "+selD.name);
+    typed[0]="Tanker";
+    p.tap(Picker.C_OPT+fsel);
+    check(p, "Bulk Hauler".equals(selD.name), "a name another design has is refused");
+    typed[0]=fr==selD?"Freighter":selD.name;
+    p.tap(Picker.C_OPT+fsel);
+    v.host=oldHost;
     c.picker.close(); p.frames(1);
     // drive picker for a ship
     tapS(p, CivView.C_VDRIVE+1);

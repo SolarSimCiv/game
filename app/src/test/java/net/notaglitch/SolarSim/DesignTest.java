@@ -116,6 +116,32 @@ public class DesignTest {
     }
 
     @Test
+    public void renamingKeepsItsShipsAndSyncsAsOneLineSwap() {
+        Design fr = Design.find(civ, "Freighter");
+        assertNull(Logistics.buildDesign(civ, dock, fr));
+        Logistics.Vessel ship = civ.vessels.get(civ.vessels.size() - 1);
+        java.util.LinkedHashMap<String, String> before = Coop.parse(civ.save(), null);
+        assertEquals("Give the design a name", Design.rename(civ, fr, "   "));
+        assertNotNull("another design's name, any case", Design.rename(civ, fr, "tanker"));
+        assertNull("its own name in another case is fine", Design.rename(civ, fr, "FREIGHTER"));
+        assertNull(Design.rename(civ, fr, "  Long   Haul\tHauler of the Outer Belt Run "));
+        assertTrue("tabs and runs of spaces go; cut to " + Design.NAME_LEN + ": " + fr.name, fr.name.length() <= Design.NAME_LEN && fr.name.startsWith("Long Haul"));
+        assertFalse(fr.name.contains("\t"));
+        assertFalse(fr.name.contains("  "));
+        assertSame("ships match their design by parts, so a rename keeps them", fr, Design.of(civ, ship));
+        Civ back = Civ.load(civ.save());
+        assertNotNull(Design.find(back, fr.name));
+        assertNull(Design.find(back, "Freighter"));
+        // co-op: the old name's line goes and the new one comes; nothing else about designs changes
+        java.util.LinkedHashMap<String, String> after = Coop.parse(civ.save(), null);
+        java.util.HashSet<String> gone = new java.util.HashSet<>(), added = new java.util.HashSet<>();
+        for (String k : before.keySet()) if (k.startsWith("design\t") && !after.containsKey(k)) gone.add(k);
+        for (String k : after.keySet()) if (k.startsWith("design\t") && !before.containsKey(k)) added.add(k);
+        assertEquals(java.util.Collections.singleton("design\tfreighter"), gone);
+        assertEquals(java.util.Collections.singleton("design\t" + fr.name.toLowerCase(java.util.Locale.US)), added);
+    }
+
+    @Test
     public void designsSurviveSaveAndLoadAndSyncInCoop() {
         civ.tech[Civ.T_FOUNDRY] = true;
         civ.tech[Civ.T_WARSHIP] = true;

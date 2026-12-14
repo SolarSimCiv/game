@@ -490,7 +490,7 @@ final class Picker {
         Design cur = sel[0] >= 0 ? ds.get(sel[0]) : null;
         Sheet sh = new Sheet();
         sh.title = "Ship designs";
-        sh.sub = "A design is the parts a dockyard builds a ship with. Pick one to change it, or start a new one of a kind. Ships already built keep their parts until refitted.";
+        sh.sub = "A design is the parts a dockyard builds a ship with. Pick one to change it (tap it again to rename it), or start a new one of a kind. Ships already built keep their parts until refitted.";
         Group dg = new Group();
         dg.title = "Design";
         for (int i = 0; i < ds.size(); i++) {
@@ -500,6 +500,7 @@ final class Picker {
             o.name = d.name;
             o.lines.add(Logistics.V_NAME[d.kind] + " · " + Civ.fmt(d.cost()[0]) + " cr");
             o.lines.add(d.parts());
+            if (i == sel[0]) o.lines.add("Tap again to rename");
             String b = d.block(civ);
             if (b != null) o.warn = b;
             dg.opts.add(o);
@@ -771,7 +772,8 @@ final class Picker {
     /** chooses an option by value in a group (tests, and the ledger) */
     void choose(int group, int value) {
         if (kind == DESIGN && group == 0) {
-            pickDesign(value);
+            if (value >= 0 && value == sel[0]) rename();
+            else pickDesign(value);
             return;
         }
         if (kind == REFIT && group == 0) {
@@ -781,6 +783,27 @@ final class Picker {
         }
         sel[group] = value;
         if (kind == REFIT && ship != null) sel[0] = matchDesign(ship.kind, sel[1], sel[2], sel[0] >= 0 ? Design.list(cv.civ).get(sel[0]).drive : ship.drive);
+    }
+
+    /** asks for a new name for the selected design (the game's text box); ships keep theirs, since they match a design by its parts */
+    void rename() {
+        java.util.List<Design> ds = Design.list(cv.civ);
+        if (sel[0] < 0 || sel[0] >= ds.size()) return;
+        final Design d = ds.get(sel[0]);
+        if (v.host == null) {
+            v.toast("Renaming needs the keyboard");
+            return;
+        }
+        final Civ civ = cv.civ;
+        v.host.editText("Rename " + d.name + " (up to " + Design.NAME_LEN + " letters)", d.name, new SimView.TextCallback() {
+            @Override
+            public void done(String text) {
+                if (cv.civ != civ || !civ.designs.contains(d)) return; // the game changed while the box was open
+                String old = d.name;
+                String err = Design.rename(civ, d, text);
+                v.toast(err != null ? err : d.name.equals(old) ? old + " kept its name" : old + " is now " + d.name);
+            }
+        });
     }
 
     /** the second action: Save as new, or Remove (designs sheet) */
