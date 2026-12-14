@@ -701,7 +701,8 @@ final class Coop {
                     break;
                 }
                 net.myId = Integer.parseInt(head[0]);
-                Net.hostIsServer = head.length > 2 && head[2].trim().equals("1");
+                net.remoteDedicated = head.length > 2 && head[2].trim().equals("1");
+                Net.hostIsServer = net.remoteDedicated;
                 net.mode = head.length > 3 && "vs".equals(head[3].trim()) ? "vs" : "coop";
                 if (Net.hostIsServer) net.hostName = "the server";
                 welcome = m.body.substring(nl + 1);
