@@ -9962,7 +9962,7 @@ public class SimView extends View {
                 } else {
                     NagSocial.Relationship rel = nagFriends.get(index);
                     friend = rel.friend;
-                    description = rel.status;
+                    description = "accepted".equals(rel.status) ? friend.status : rel.status;
                     canAct = data.profile.signedIn() &&
                             ("incoming".equals(rel.status)
                              || ("accepted".equals(rel.status) && socialRoomCode() != null));
@@ -10069,7 +10069,8 @@ public class SimView extends View {
             canvas.drawText(initial, r.centerX(), r.centerY() + 4.0f * dp, this.text);
             this.text.setFakeBoldText(false);
         }
-        int dot = "Online".equalsIgnoreCase(row.friend.status) ? 0xff43c78d :
+        int dot = ("Online".equalsIgnoreCase(row.friend.status) ||
+                row.friend.status.startsWith("online ")) ? 0xff43c78d :
                 "Away".equalsIgnoreCase(row.friend.status) ? 0xfff3c75d :
                 "Do not disturb".equalsIgnoreCase(row.friend.status) ? 0xffee6469 : 0xff8490ab;
         this.paint.setColor(dot);

@@ -65,6 +65,7 @@ public final class DesktopMain implements SimView.Host {
     private boolean winMaximized = false;
     private float uiScale = 1.0f;
     private boolean closing = false;
+    private long lastNagPresenceBuild;
     private boolean pointerDown = false;
     private float lastMouseX, lastMouseY;
 
@@ -151,6 +152,13 @@ public final class DesktopMain implements SimView.Host {
         discord = new DiscordPresence(sim, desktopPrefs, detectLaunchCommand(), this::onDiscordJoin);
         discord.start();
         timer = new Timer(16, e -> {
+            if (nag != null && System.currentTimeMillis() - lastNagPresenceBuild >= 2000) {
+                lastNagPresenceBuild = System.currentTimeMillis();
+                var rpc = DiscordPresence.buildSnapshot(sim, 0L, BuildConfig.VERSION_NAME);
+                String details = rpc.details == null ? "Main Menu" : rpc.details;
+                String state = rpc.state;
+                nag.setPresenceStatus(state == null || state.isBlank() ? details : details + " | " + state);
+            }
             if (discord != null) {
                 String notice = discord.inviteResult();
                 if (notice != null) sim.toast(notice);

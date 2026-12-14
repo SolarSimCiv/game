@@ -124,6 +124,22 @@ public final class NagApi {
         return request("POST", "/api/mobile/connect", access, payload);
     }
 
+    /** A device-local, short-lived game-presence lease; activity is validated by Accounts. */
+    public static void heartbeat(String access, String instanceId, String rpcStatus) throws IOException {
+        if (instanceId == null || !instanceId.matches("[A-Za-z0-9_-]{8,64}"))
+            throw new IOException("Invalid presence instance");
+        String text = rpcStatus == null || rpcStatus.isBlank() ? "Main Menu" : rpcStatus.trim();
+        if (text.length() > 128) text = text.substring(0, 128);
+        request("POST", "/api/social/friends/presence", access,
+                json("instanceId", instanceId, "rpcStatus", text));
+    }
+
+    public static void clearPresence(String access, String instanceId) throws IOException {
+        if (instanceId == null || !instanceId.matches("[A-Za-z0-9_-]{8,64}")) return;
+        request("DELETE", "/api/social/friends/presence", access,
+                json("instanceId", instanceId));
+    }
+
     public static NagSocial.Profile userInfo(String access) throws IOException {
         return profile(request("GET", "/oauth/userinfo", access, null));
     }
@@ -141,7 +157,20 @@ public final class NagApi {
             String name = user.optString("username", "Unknown user");
             String id = user.optString("id", "");
             if (!id.matches("[0-9a-f]{32}")) continue;
-            friends.add(new NagSocial.Relationship(new SocialFriend(id, name, state,
+            String shownStatus = state;
+            if ("accepted".equals(state)) {
+                JSONObject presence = record.optJSONObject("presence");
+                String mode = presence == null ? "offline" : presence.optString("state", "offline");
+                if ("online playing SolarSim".equals(mode)) {
+                    String rpc = presence.optString("rpcStatus", "Main Menu");
+                    shownStatus = "online playing SolarSim - " + (rpc.isBlank() ? "Main Menu" : rpc);
+                } else if ("online on the web".equals(mode)) {
+                    shownStatus = "online on the web";
+                } else {
+                    shownStatus = "offline";
+                }
+            }
+            friends.add(new NagSocial.Relationship(new SocialFriend(id, name, shownStatus,
                     user.optString("avatarUrl", "")), state));
         }
         List<NagSocial.Invitation> invites = new ArrayList<>();

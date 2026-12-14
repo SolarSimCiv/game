@@ -38,6 +38,8 @@ public final class NagController {
     private volatile boolean closed;
     private volatile List<SocialFriend> results = java.util.Collections.emptyList();
     private long lastPoll;
+    private final String presenceInstanceId = java.util.UUID.randomUUID().toString();
+    private volatile String rpcStatus = "Main Menu";
     private final String platform, installationId, version;
 
     public NagController(CredentialStore store, Launcher launcher, InvitationHandler handler,
@@ -51,6 +53,11 @@ public final class NagController {
         // Keep short-lived access credentials refreshed even when the profile drawer is closed.
         // All HTTP traffic remains on the account IO executor, never the render thread.
         io.scheduleWithFixedDelay(() -> { if (!closed) sync(); }, 4, 4, TimeUnit.MINUTES);
+        io.scheduleWithFixedDelay(() -> {
+            if (closed || access == null) return;
+            try { NagApi.heartbeat(token(), presenceInstanceId, rpcStatus); }
+            catch (IOException ignored) { /* Lease expires if Accounts is unreachable. */ }
+        }, 1, 25, TimeUnit.SECONDS);
     }
 
     public NagSocial.Snapshot snapshot() { return snapshot; }
@@ -61,6 +68,13 @@ public final class NagController {
                 expiresAt > System.currentTimeMillis() + 30_000 ? token : null;
     }
     public List<SocialFriend> results() { return results; }
+
+    /** Called from the game thread; the network IO executor reads this volatile text. */
+    public void setPresenceStatus(String value) {
+        if (value == null || value.isBlank()) { rpcStatus = "Main Menu"; return; }
+        String cleaned = value.replaceAll("[\\p{Cntrl}]", " ").trim();
+        rpcStatus = cleaned.isEmpty() ? "Main Menu" : cleaned.substring(0, Math.min(128, cleaned.length()));
+    }
 
     /** Launches the public-client PKCE flow. Redirect URI must be registered on Accounts. */
     public boolean signIn() { return signIn(NagApi.CALLBACK); }
@@ -207,6 +221,8 @@ public final class NagController {
         io.execute(() -> {
             try {
                 String authorized = token();
+                try { NagApi.clearPresence(authorized, presenceInstanceId); }
+                catch (IOException ignored) { }
                 NagApi.request("POST", "/api/mobile/disconnect", authorized, new org.json.JSONObject());
             } catch (IOException ignored) { }
             store.clear();
@@ -266,5 +282,15 @@ public final class NagController {
             if (!launcher.open(url)) launcher.onNotice("Could not open Discord share link");
         });
     }
-    public void close() { closed = true; pending = null; io.shutdownNow(); }
+    public void close() {
+        if (closed) return;
+        String authorized = activeAccessToken();
+        closed = true;
+        pending = null;
+        if (authorized != null) io.execute(() -> {
+            try { NagApi.clearPresence(authorized, presenceInstanceId); }
+            catch (IOException ignored) { }
+        });
+        io.shutdown();
+    }
 }
