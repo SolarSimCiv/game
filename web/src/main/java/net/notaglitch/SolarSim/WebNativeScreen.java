@@ -814,6 +814,21 @@ final class WebNativeScreen {
         if(value!=null&&!value.trim().isEmpty()&&value.length()<=60&&value.indexOf('|')<0)
             galaxyName=value.trim();
     }
+    static String exportPhysics(){
+        if(physics==null||WebCivGame.civ==null||currentSystem()==null)
+            throw new IllegalStateException("Start a physical star system before saving.");
+        return physics.save(currentSystem(),WebCivGame.civ.day);
+    }
+    static boolean importPhysics(String save){
+        if(WebCivGame.civ==null||currentSystem()==null)return false;
+        WebOrbitalPhysics restored=WebOrbitalPhysics.restore(
+            currentSystem(),WebCivGame.civ.day,save);
+        if(restored==null)return false;
+        physics=restored;
+        simDays=WebCivGame.civ.day;
+        pendingCivDays=0;
+        return true;
+    }
     static void loaded(){screen=GAME;selected=WebCivGame.civ==null?-1:WebCivGame.civ.homeSys;zoom=1f;panX=panY=0;panel=0;galaxyMap=false;focusedPlanet=-1;paused=false;speedIdx=3;simDays=WebCivGame.civ==null?0:WebCivGame.civ.day;pendingCivDays=0;focusHomeWorld();initPhysics();}
     static void back(){if(screen==GAME&&panel!=0)panel=0;else if(screen==GAME&&galaxyMap){galaxyMap=false;panX=panY=0;}else {screen=TITLE;panel=0;}}
     private WebNativeScreen(){}

@@ -45,8 +45,15 @@ binary stars, moon systems, orbital determinism, momentum and energy stability.
 This remains a **subset** of SimView: high-energy shattering and impact ejecta,
 native Materials mixing, tidal disruptions, full star/black-hole interactions,
 wind, adaptive substeps, special system extras, detailed surface textures and
-spacecraft are not yet connected; physics positions are regenerated when a
-Civ-only save is loaded. It is **not yet** a real full SimView/CivView port: body physics,
+spacecraft are not yet connected. The private web save now stores a separate
+versioned `simphys1` snapshot alongside the unchanged native `civ23` text:
+current-system body identities, surviving masses and radii, exact positions,
+velocities, collision history/count, gravitational simulation time and fractional
+integration remainder. The restore validates galaxy system seed and civilization
+day before atomically replacing physics. Legacy Civ-only worlds still load and
+start with freshly generated orbits. The physical state of other star systems,
+all gameplay-camera settings and native spacecraft aren't stored yet.
+It is **not yet** a real full SimView/CivView port: body physics,
 orbital piloting, station launch/drop, complete menus, frame-integrated
 simulation, sound, native save-file equivalence beyond Civ, and live
 cross-platform multiplayer are still missing. Only the title galaxy

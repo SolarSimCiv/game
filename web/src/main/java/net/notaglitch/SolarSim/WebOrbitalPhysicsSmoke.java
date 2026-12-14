@@ -81,10 +81,61 @@ public final class WebOrbitalPhysicsSmoke {
             "High-speed impact tunneled through without collision");
         System.out.println("PHYSICS_COLLISION_MASS_MOMENTUM_OK");
     }
+    private static void verifySaveRoundTrip(Galaxy.StarSys s){
+        WebOrbitalPhysics original=WebOrbitalPhysics.create(s);
+        original.advanceFrame(.11);
+        final double day=12.375;
+        String saved=original.save(s,day);
+        WebOrbitalPhysics restored=WebOrbitalPhysics.restore(s,day,saved);
+        check(restored!=null,"Versioned orbital snapshot was rejected");
+        check(restored.systemIndex==original.systemIndex&&restored.time==original.time,
+            "Physics time or system changed after reload");
+        check(restored.bodies.size()==original.bodies.size(),"Body count changed after reload");
+        for(int i=0;i<original.bodies.size();i++){
+            WebOrbitalPhysics.Body a=original.bodies.get(i),b=restored.bodies.get(i);
+            check(a.origin==b.origin&&a.m==b.m&&a.radius==b.radius&&
+                a.x==b.x&&a.y==b.y&&a.vx==b.vx&&a.vy==b.vy,
+                "Body mass/position/velocity not restored exactly");
+        }
+        original.advanceFrame(.17);restored.advanceFrame(.17);
+        for(int i=0;i<original.bodies.size();i++){
+            WebOrbitalPhysics.Body a=original.bodies.get(i),b=restored.bodies.get(i);
+            check(a.x==b.x&&a.y==b.y&&a.vx==b.vx&&a.vy==b.vy,
+                "Restored and uninterrupted orbital trajectories diverged");
+        }
+        check(WebOrbitalPhysics.restore(s,day+1,saved)==null,
+            "A physics save from another civilization day was accepted");
+        check(WebOrbitalPhysics.restore(s,day,saved.replace(
+            "\t"+s.seed+"\t","\t"+(s.seed+1)+"\t"))==null,
+            "A physics snapshot from another star seed was accepted");
+        check(WebOrbitalPhysics.restore(s,day,saved.replace(
+            "\t"+original.bodies.get(0).m+"\t","\tNaN\t"))==null,
+            "Not-a-number mass was accepted");
+        check(WebOrbitalPhysics.restore(s,day,saved.substring(0,saved.length()-5))==null,
+            "Truncated physics snapshot was accepted");
+        // Reconstruct survivors after a merger rather than respawning the missing body.
+        WebOrbitalPhysics impact=WebOrbitalPhysics.create(s);
+        WebOrbitalPhysics.Body a=impact.bodies.get(0),b=impact.bodies.get(1);
+        a.x=b.x;a.y=b.y;
+        check(impact.handleCollisions(),"Forced impact did not merge");
+        String merged=impact.save(s,day);
+        WebOrbitalPhysics after=WebOrbitalPhysics.restore(s,day,merged);
+        check(after!=null&&after.bodies.size()==impact.bodies.size()&&
+            after.collisions==impact.collisions&&after.lastCollision.equals(impact.lastCollision),
+            "Prior merger outcomes were not restored");
+        for(int i=0;i<after.bodies.size();i++){
+            WebOrbitalPhysics.Body c=after.bodies.get(i),d=impact.bodies.get(i);
+            check(c.origin==d.origin&&c.m==d.m&&c.radius==d.radius&&
+                c.x==d.x&&c.y==d.y&&c.vx==d.vx&&c.vy==d.vy,
+                "Survivor state changed during saved physics restoration");
+        }
+        System.out.println("PHYSICS_SAVE_RESTORE_EXACT_OK");
+    }
     public static void main(String[] args){
         Galaxy g=new Galaxy("Physics Checks",123456789L,0,330,50,Galaxy.lanesArg(1,30));
         verifySystem(g.systems.get(0));
         verifyMergers(g.systems.get(0));
+        verifySaveRoundTrip(g.systems.get(0));
         for(Galaxy.StarSys s:g.systems)if(s.kind==4&&!s.planets.isEmpty()){
             verifySystem(s);break;
         }

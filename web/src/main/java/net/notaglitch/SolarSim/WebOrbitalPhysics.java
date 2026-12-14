@@ -24,16 +24,18 @@ final class WebOrbitalPhysics {
     // use a remainder so tiny 60Hz frames are not discarded.
     static final double PHYSICS_PER_SECOND=1.0;
     private double accumulator;
+    static final String SAVE_TAG="simphys1";
+    static final int MAX_SAVE_BODIES=512;
 
     static final class Body {
         final String name;
-        final int color, type, planet, moon;
+        final int color, type, planet, moon, origin;
         final boolean star;
         double m, radius;
         double x,y,vx,vy,ax,ay,previousX,previousY;
-        Body(String name,int color,int type,int planet,int moon,boolean star,
+        Body(String name,int color,int type,int planet,int moon,int origin,boolean star,
              double m,double radius,double x,double y,double vx,double vy){
-            this.name=name;this.color=color;this.type=type;
+            this.name=name;this.color=color;this.type=type;this.origin=origin;
             this.planet=planet;this.moon=moon;this.star=star;
             this.m=m;this.radius=radius;
             this.x=x;this.y=y;this.vx=vx;this.vy=vy;
@@ -54,7 +56,7 @@ final class WebOrbitalPhysics {
 
     private Body add(String name,int color,int type,int planet,int moon,
                      boolean star,double mass,double radius,double x,double y,double vx,double vy){
-        Body b=new Body(name,color,type,planet,moon,star,
+        Body b=new Body(name,color,type,planet,moon,bodies.size(),star,
             Math.max(0.0000001,mass),Math.max(0.01,radius),x,y,vx,vy);
         bodies.add(b);
         return b;
@@ -229,6 +231,84 @@ final class WebOrbitalPhysics {
             accumulator-=DT;
             iterations++;
         }
+    }
+
+    /** Versioned browser-only orbital snapshot, bound to the same generated
+     * star system and native Civ day. Existing Civ.save() remains unchanged. */
+    String save(Galaxy.StarSys system,double civDay){
+        if(system==null||system.index!=systemIndex||bodies.isEmpty()||
+            bodies.size()>MAX_SAVE_BODIES)throw new IllegalStateException("Invalid orbital save state");
+        String collision=lastCollision.replace('\t',' ').replace('\n',' ').replace('\r',' ');
+        if(collision.length()>160)collision=collision.substring(0,160);
+        StringBuilder out=new StringBuilder(128+bodies.size()*120);
+        out.append(SAVE_TAG).append('\n');
+        out.append("sys\t").append(systemIndex).append('\t').append(system.seed)
+            .append('\t').append(civDay).append('\t').append(time)
+            .append('\t').append(accumulator).append('\t').append(collisions)
+            .append('\t').append(collision).append('\t').append(bodies.size()).append('\n');
+        for(Body b:bodies){
+            out.append("b\t").append(b.origin).append('\t').append(b.m)
+                .append('\t').append(b.radius).append('\t').append(b.x)
+                .append('\t').append(b.y).append('\t').append(b.vx)
+                .append('\t').append(b.vy).append('\n');
+        }
+        return out.toString();
+    }
+
+    private static double finite(String text,double min,double max) {
+        double v=Double.parseDouble(text);
+        if(!Double.isFinite(v)||v<min||v>max)
+            throw new IllegalArgumentException("Invalid physics number");
+        return v;
+    }
+
+    /** Validate the entire snapshot before replacing the live physics state.
+     * Indexes refer to immutable generated identities: mergers remove bodies
+     * but never invent new identities in the current browser implementation.
+     * Return null for corrupt/mismatched save data; no partial mutation.
+     */
+    static WebOrbitalPhysics restore(Galaxy.StarSys system,double civDay,String text) {
+        if(system==null||text==null||text.length()>150000||
+            !text.startsWith(SAVE_TAG+"\n"))return null;
+        try {
+            String[] lines=text.split("\n",-1);
+            if(lines.length<4||!lines[0].equals(SAVE_TAG))return null;
+            String[] head=lines[1].split("\t",-1);
+            if(head.length!=9||!head[0].equals("sys")||
+                Integer.parseInt(head[1])!=system.index||
+                Long.parseLong(head[2])!=system.seed)return null;
+            double savedDay=finite(head[3],0,1e12);
+            if(!Double.isFinite(civDay)||Math.abs(savedDay-civDay)>0.0001)return null;
+            double savedTime=finite(head[4],0,1e12);
+            double remainder=finite(head[5],0,DT+1e-8);
+            int events=Integer.parseInt(head[6]);
+            if(events<0||events>1000000||head[7].length()>160||
+                head[7].indexOf('\r')>=0)return null;
+            int count=Integer.parseInt(head[8]);
+            WebOrbitalPhysics baseline=create(system);
+            if(count<1||count>MAX_SAVE_BODIES||count>baseline.bodies.size()||
+                lines.length!=count+3||!lines[count+2].isEmpty())return null;
+            WebOrbitalPhysics result=new WebOrbitalPhysics(system.index);
+            boolean[] seen=new boolean[baseline.bodies.size()];
+            for(int i=0;i<count;i++){
+                String[] row=lines[i+2].split("\t",-1);
+                if(row.length!=8||!row[0].equals("b"))return null;
+                int id=Integer.parseInt(row[1]);
+                if(id<0||id>=seen.length||seen[id])return null;
+                seen[id]=true;
+                Body b=baseline.bodies.get(id);
+                b.m=finite(row[2],0.000000001,1e15);
+                b.radius=finite(row[3],0.000000001,1e10);
+                b.x=finite(row[4],-1e12,1e12);b.y=finite(row[5],-1e12,1e12);
+                b.vx=finite(row[6],-1e10,1e10);b.vy=finite(row[7],-1e10,1e10);
+                b.previousX=b.x;b.previousY=b.y;
+                result.bodies.add(b);
+            }
+            result.time=savedTime;result.accumulator=remainder;
+            result.collisions=events;result.lastCollision=head[7];
+            result.computeAccelerations();
+            return result;
+        }catch(RuntimeException badSave){return null;}
     }
 
     double momentum(){

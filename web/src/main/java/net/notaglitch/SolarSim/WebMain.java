@@ -19,6 +19,12 @@ public final class WebMain {
     private static native void showCiv(String json);
     @JSBody(params={"text"},script="if (window.solarsimCivExport) window.solarsimCivExport(text);")
     private static native void exported(String text);
+    @JSBody(params={"text"},script="if (window.solarsimPhysExport) window.solarsimPhysExport(text);")
+    private static native void exportedPhysics(String text);
+    @JSBody(script="return window.solarsimWebPhysImport || '';")
+    private static native String importedPhysics();
+    @JSBody(params={"ok"},script="if (window.solarsimPhysImportResult) window.solarsimPhysImportResult(ok);")
+    private static native void importedPhysicsResult(boolean ok);
     @JSBody(params={"json"},script="if (window.solarsimNativeReady) window.solarsimNativeReady(json);")
     private static native void showNative(String json);
     @JSBody(params={"action"},script="if (window.solarsimNativeEvent) window.solarsimNativeEvent(action);")
@@ -49,6 +55,8 @@ public final class WebMain {
                         WebNativeScreen.pan(Float.parseFloat(xy[0]),Float.parseFloat(xy[1]));
                         break;
                     }
+                    case "PHYS_EXPORT":exportedPhysics(WebNativeScreen.exportPhysics());break;
+                    case "PHYS_IMPORT":importedPhysicsResult(WebNativeScreen.importPhysics(importedPhysics()));break;
                     case "ZOOM":WebNativeScreen.zoom(Float.parseFloat(arg));break;
                     case "TICK":WebNativeScreen.simulate(Float.parseFloat(arg));break;
                     case "NAME":WebNativeScreen.name(arg);break;

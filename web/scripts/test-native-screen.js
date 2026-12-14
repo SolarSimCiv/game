@@ -7,6 +7,7 @@ const context={console,performance:{now:()=>Date.now()}};
 context.window={
   solarsimWebConfig:'NATIVE|FRAME|1280,720',
   solarsimNativeReady:json=>frames.push(JSON.parse(json)),
+  solarsimGalaxyReady:()=>{},solarsimCivReady:()=>{},
   solarsimNativeEvent:action=>events.push(action),
   solarsimWebCivExport:()=>{},
   solarsimWebSpecies:1,
@@ -120,6 +121,39 @@ async function run() {
   assert.ok(galaxy.drawCount>330,'Native strategic galaxy map missing');
   await call('NATIVE|TAP|370,810');
   assert.equal((await frame(390,844)).view,'system','Return to system view broken');
+  // The bridge must restore exact physics after a full native Civ save/load.
+  let civSaved=null,physSaved=null,physicsImported=null;
+  context.window.solarsimCivExport=t=>{civSaved=t};
+  context.window.solarsimPhysExport=t=>{physSaved=t};
+  await call('GAME|EXPORT');
+  await call('NATIVE|PHYS_EXPORT');
+  assert.ok(civSaved?.startsWith('civ23\n'),'Native Civ export failed');
+  assert.ok(physSaved?.startsWith('simphys1\n'),'Versioned browser physics export failed');
+  const savedPhysicalFrame=await frame(390,844);
+  context.window.solarsimWebCivImport=civSaved;
+  await call('GAME|LOAD');
+  context.window.solarsimWebCivImport='';
+  assert.equal((await frame(390,844)).physicsTime,0,'Native load should reset orbital runtime before applying snapshot');
+  context.window.solarsimPhysImportResult=ok=>{physicsImported=ok};
+  context.window.solarsimWebPhysImport=physSaved;
+  await call('NATIVE|PHYS_IMPORT');
+  assert.equal(physicsImported,true,'Physics snapshot import was rejected by the Java bridge');
+  let afterRestore=await frame(390,844);
+  assert.equal(afterRestore.physicsTime,savedPhysicalFrame.physicsTime,'Physics time was not restored');
+  assert.equal(afterRestore.bodyCount,savedPhysicalFrame.bodyCount,'Physical body survivors were not restored');
+  assert.equal(afterRestore.collisionCount,savedPhysicalFrame.collisionCount,'Collision count was not restored');
+  physSaved=null;
+  await call('NATIVE|PHYS_EXPORT');
+  assert.ok(physSaved,'Export after import did not return a snapshot');
+  const secondExport=physSaved;
+  context.window.solarsimWebPhysImport='simphys1\ncorrupted';
+  physicsImported=null;
+  await call('NATIVE|PHYS_IMPORT');
+  assert.equal(physicsImported,false,'Corrupt physics snapshot should be rejected');
+  physSaved=null;
+  await call('NATIVE|PHYS_EXPORT');
+  assert.equal(physSaved,secondExport,'Rejected physics import must leave state unchanged');
+  console.log('PHYSICS_BRIDGE_ROUND_TRIP_OK',afterRestore.bodyCount,'bodies');
   console.log('NATIVE_CANVAS_BRIDGE_OK',first.drawCount,'title draw calls',game.drawCount,
       'game draw calls with Economy/Research/Fleet HUDs',before,'=>',after);
 }
