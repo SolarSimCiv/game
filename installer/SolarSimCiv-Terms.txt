@@ -1,0 +1,28 @@
+SOLARSIM CIV
+TERMS OF SERVICE
+Not a Glitch Studios
+
+Last updated: 11 December 2026
+Source: https://solarsim.fun/terms.html
+
+1. Accounts
+
+SolarSim Civ uses Not a Glitch accounts, which have their own terms (https://accounts.notaglitch.net/terms.html). You must be 13 or older to make one. Keep your sign-in details safe: you are responsible for what happens on your account. Usernames must not impersonate anyone or be offensive, and we may rename or remove accounts that break this rule.
+
+2. Online play
+
+Be decent in co-op rooms and shared galaxies. Don't cheat, exploit bugs to harm other players, attack the relay or account servers, or harass anyone. We may suspend accounts that do.
+
+3. The game
+
+SolarSim Civ is provided as is, while it is in active development. Saves, galaxies and online features may change or reset, especially between versions and seasons.
+
+4. Privacy
+
+See our Privacy Policy at https://solarsim.fun/privacy.html for what we collect and how to delete your account.
+
+5. Contact
+
+contact@notaglitch.net
+
+This installer displays the official published Terms of Service for SolarSim Civ. No additional end-user license terms are introduced by the installer.

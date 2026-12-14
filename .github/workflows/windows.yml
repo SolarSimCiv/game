@@ -82,17 +82,57 @@ jobs:
             Write-Output 'Verified both Discord Social SDK DLLs in the Windows ZIP artifact.'
           } finally { $archive.Dispose() }
 
+      - name: Build branded Inno Setup installer
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { throw "Failed to install the Inno Setup compiler" }
+          $innoHome = [Environment]::GetFolderPath('ProgramFilesX86')
+          $iscc = Get-ChildItem -Path $innoHome -Directory -Filter 'Inno Setup *' |
+            ForEach-Object { Join-Path $_.FullName 'ISCC.exe' } |
+            Where-Object { Test-Path $_ } |
+            Select-Object -First 1
+          if (!$iscc) { throw "ISCC.exe was not found after Inno Setup installation" }
+          $versionLine = Select-String -Path 'app/build.gradle.kts' -Pattern 'versionName\s*=\s*"([^"]+)"' | Select-Object -First 1
+          if (!$versionLine) { throw "SolarSim versionName is missing" }
+          $version = [regex]::Match($versionLine.Line, 'versionName\s*=\s*"([^"]+)"').Groups[1].Value
+          if (!$version) { throw "SolarSim versionName could not be parsed" }
+          if (!(Test-Path 'desktop/build/jpackage/SolarSimCiv/SolarSimCiv.exe')) {
+            throw "Standalone Windows app-image is missing before installer build"
+          }
+          & $iscc "/DSolarSimVersion=$version" 'installer\SolarSimCiv.iss'
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compiler failed" }
+          $installer = "desktop/build/distributions/SolarSimCiv-Windows-Setup-x64-$version.exe"
+          if (!(Test-Path -LiteralPath $installer -PathType Leaf)) {
+            throw "Inno Setup did not produce $installer"
+          }
+          if ((Get-Item -LiteralPath $installer).Length -lt 5000000) {
+            throw "Installer unexpectedly small; bundled runtime or dependencies may be missing"
+          }
+          Get-FileHash -Algorithm SHA256 -LiteralPath $installer | Format-List
+          Write-Output "Validated branded SolarSim installer: $installer"
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer-x64
+          path: desktop/build/distributions/SolarSimCiv-Windows-Setup-x64-*.exe
+          if-no-files-found: error
+
       - name: Upload Windows portable bundle
         uses: actions/upload-artifact@v4
         with:
           name: windows-x64
           path: desktop/build/distributions/SolarSimCiv-Windows-x64.zip
 
-      - name: Attach Windows bundle to tag release
+      - name: Attach Windows portable bundle and installer to tag release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           ZIP="desktop/build/distributions/SolarSimCiv-Windows-x64.zip"
-          gh release upload "${GITHUB_REF_NAME}" "$ZIP" --clobber || (gh release create "${GITHUB_REF_NAME}" "$ZIP" --title "${GITHUB_REF_NAME}" --generate-notes || gh release upload "${GITHUB_REF_NAME}" "$ZIP" --clobber)
+          EXE="$(find desktop/build/distributions -maxdepth 1 -name 'SolarSimCiv-Windows-Setup-x64-*.exe' -print -quit)"
+          test -s "$ZIP"
+          test -n "$EXE" && test -s "$EXE"
+          gh release upload "${GITHUB_REF_NAME}" "$ZIP" "$EXE" --clobber || (gh release create "${GITHUB_REF_NAME}" "$ZIP" "$EXE" --title "${GITHUB_REF_NAME}" --generate-notes || gh release upload "${GITHUB_REF_NAME}" "$ZIP" "$EXE" --clobber)
