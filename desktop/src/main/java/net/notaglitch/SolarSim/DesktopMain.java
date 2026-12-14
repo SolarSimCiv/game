@@ -56,6 +56,7 @@ public final class DesktopMain implements SimView.Host {
     private DiscordPresence discord;
     private NagController nag;
     private final NagDesktopAvatar nagAvatar = new NagDesktopAvatar();
+    private final SocialAvatarCache socialAvatarCache = new SocialAvatarCache();
     private static volatile DesktopMain activeInstance;
     private static final String NAG_URI_SCHEME = "net.notaglitch.solarsim";
 
@@ -370,6 +371,7 @@ public final class DesktopMain implements SimView.Host {
         NagWindowsCallback.detach();
         if (nag != null) nag.close();
         nagAvatar.close();
+        socialAvatarCache.close();
         if (discord != null) {
             try {
                 discord.shutdown();
@@ -443,6 +445,9 @@ public final class DesktopMain implements SimView.Host {
     }
     @Override public boolean drawNagAvatar(Canvas canvas, android.graphics.RectF bounds) {
         return nagAvatar.draw(canvas, bounds);
+    }
+    @Override public boolean drawSocialFriendAvatar(Canvas canvas, android.graphics.RectF bounds, SocialFriend friend) {
+        return socialAvatarCache.draw(canvas, bounds, friend);
     }
     @Override public String nagAccessToken() {
         return nag == null ? null : nag.activeAccessToken();

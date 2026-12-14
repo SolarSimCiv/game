@@ -10980,6 +10980,9 @@ final class CivView {
         }
         if (overlay != O_NONE) drawOverlay(c, w, h);
         if (civ.tutStep >= 1 || civ.famineLesson == 1) tutorialCoach(c);
+        // The civilization HUD bypasses SimView.drawUi(). Keep the account
+        // avatar and its hitbox synchronized with the rendered HUD.
+        v.drawSocialOverlay(c);
         float tb = v.topBarH;
         v.topBarH = overlay != O_NONE ? h - 150 * dp : Math.max(ry + rh + (alert != null ? 16 : 2) * dp, tutTop) + (tutH > 0 ? tutH + 6 * dp : 0);
         v.toastW = overlay == O_NONE ? ww : 0;
