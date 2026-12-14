@@ -112,9 +112,9 @@ public final class NagController {
         for (String pair : uri.getRawQuery().split("&")) {
             String[] parts = pair.split("=", 2);
             if (parts.length == 2) try {
-                params.put(java.net.URLDecoder.decode(parts[0], java.nio.charset.StandardCharsets.UTF_8),
-                           java.net.URLDecoder.decode(parts[1], java.nio.charset.StandardCharsets.UTF_8));
-            } catch (IllegalArgumentException ignored) { return false; }
+                params.put(java.net.URLDecoder.decode(parts[0], "UTF-8"),
+                           java.net.URLDecoder.decode(parts[1], "UTF-8"));
+            } catch (IllegalArgumentException | java.io.UnsupportedEncodingException ignored) { return false; }
         }
         if (!auth.state.equals(params.get("state"))) return false;
         pending = null; // one-time transaction
