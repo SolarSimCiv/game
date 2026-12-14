@@ -34,7 +34,7 @@ jobs:
       - name: Extract original Java world-generation helpers
         run: python3 web/scripts/make-shims.py
       - name: Compile original Java galaxy generator to browser JavaScript
-        run: ./gradlew -p web generateJavaScript --no-daemon --console=plain
+        run: bash ./gradlew -p web generateJavaScript --no-daemon --console=plain
       - name: TeaVM execution smoke test
         run: node web/scripts/test-generated.js
       - name: Upload experimental browser bundle
