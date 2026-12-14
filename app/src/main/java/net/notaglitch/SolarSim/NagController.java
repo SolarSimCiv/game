@@ -5,6 +5,8 @@ import java.net.URI;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /** Backend-agnostic, non-blocking Not a Glitch social state machine. */
 public final class NagController {
@@ -24,7 +26,7 @@ public final class NagController {
     private final CredentialStore store;
     private final Launcher launcher;
     private final InvitationHandler handler;
-    private final ExecutorService io = Executors.newSingleThreadExecutor(r -> {
+    private final ScheduledExecutorService io = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread thread = new Thread(r, "solarsim-nag-api");
         thread.setDaemon(true);
         return thread;
@@ -46,9 +48,18 @@ public final class NagController {
             String stored = store.read();
             if (stored != null && !stored.isBlank()) sync();
         });
+        // Keep short-lived access credentials refreshed even when the profile drawer is closed.
+        // All HTTP traffic remains on the account IO executor, never the render thread.
+        io.scheduleWithFixedDelay(() -> { if (!closed) sync(); }, 4, 4, TimeUnit.MINUTES);
     }
 
     public NagSocial.Snapshot snapshot() { return snapshot; }
+    /** Short-lived token for the encrypted challenge handshake; never expose the refresh token. */
+    public String activeAccessToken() {
+        String token = access;
+        return !closed && snapshot.profile.signedIn() &&
+                expiresAt > System.currentTimeMillis() + 30_000 ? token : null;
+    }
     public List<SocialFriend> results() { return results; }
 
     /** Launches the public-client PKCE flow. Redirect URI must be registered on Accounts. */
@@ -128,6 +139,7 @@ public final class NagController {
     }
 
     private void sync() {
+        if (closed || (access == null && store.read() == null)) return;
         try { refreshData(); }
         catch (IOException error) {
             if (error instanceof NagApi.ApiException &&

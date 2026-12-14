@@ -49,7 +49,7 @@ android {
         minSdk = 21
         targetSdk = 36
         versionCode = generateVersionCode()
-        versionName = "0.8.8c1"
+        versionName = "0.8.8c2"
     }
 
     // Each distribution is a build type; Combined is exactly one selectable variant.
