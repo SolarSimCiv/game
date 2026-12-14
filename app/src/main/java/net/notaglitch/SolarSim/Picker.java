@@ -17,10 +17,10 @@ import java.util.Locale;
  * one more group at the top whose options set the other groups' choices.
  */
 final class Picker {
-    static final int C_OPT = 30000, C_OK = 30200, C_CLOSE = 30201;
-    static final int NONE = 0, HULL = 1, WEAPON = 2, DRIVE = 3, REFIT = 4, ROUTE = 5, KEEP = 6, SAT = 7;
+    static final int C_OPT = 30000, C_OK = 30250, C_CLOSE = 30251, C_ALT = 30252;
+    static final int NONE = 0, HULL = 1, WEAPON = 2, DRIVE = 3, REFIT = 4, ROUTE = 5, KEEP = 6, SAT = 7, DESIGN = 8, BUILD = 9;
     /** groups in a sheet, options in a group (ids: C_OPT + group * MAXO + option) */
-    static final int MAXG = 3, MAXO = 60;
+    static final int MAXG = 4, MAXO = 60;
 
     final CivView cv;
     final SimView v;
@@ -62,7 +62,8 @@ final class Picker {
     }
 
     static final class Sheet {
-        String title, sub, ok, total, block;
+        /** alt: a second action beside the main one (or null) */
+        String title, sub, ok, total, block, alt;
         final ArrayList<Group> groups = new ArrayList<>();
         final ArrayList<Diff> diffs = new ArrayList<>();
     }
@@ -100,14 +101,75 @@ final class Picker {
         sel[0] = s.drive;
     }
 
-    /** starts on the parts new ships get, where they differ from the ship's, else on its own */
+    /** starts on the first design of its kind with other parts than the ship's, else on the ship's own parts */
     void openRefit(Logistics.Vessel s) {
         start(REFIT, s);
         Civ civ = cv.civ;
-        int nh = newHull(civ), nw = newWeapon(civ);
-        boolean same = nh == Hull.of(s) && nw == Weapon.of(s);
-        sel[0] = same ? Hull.of(s) : nh;
-        sel[1] = same ? Weapon.of(s) : nw;
+        java.util.List<Design> ds = Design.list(civ);
+        for (Design d : ds)
+            if (d.kind == s.kind && (d.hull != Hull.of(s) || d.weapon != Weapon.of(s)) && d.block(civ) == null) {
+                pickRefitDesign(ds.indexOf(d));
+                return;
+            }
+        sel[1] = Hull.of(s);
+        sel[2] = Weapon.of(s);
+        sel[0] = matchDesign(s.kind, sel[1], sel[2], s.drive);
+    }
+
+    void pickRefitDesign(int i) {
+        Design d = Design.list(cv.civ).get(i);
+        sel[0] = i;
+        sel[1] = d.hull;
+        sel[2] = d.weapon;
+    }
+
+    /** the design (index) with these parts, or -1 */
+    int matchDesign(int kind, int hull, int weapon, int drive) {
+        java.util.List<Design> ds = Design.list(cv.civ);
+        int loose = -1;
+        for (int i = 0; i < ds.size(); i++) {
+            Design d = ds.get(i);
+            if (d.kind != kind || d.hull != hull || d.weapon != weapon) continue;
+            if (d.drive == drive) return i;
+            if (loose < 0) loose = i;
+        }
+        return loose;
+    }
+
+    /** the designs sheet: pick a design (or a new one of a kind) and its parts; Save keeps them */
+    void openDesigns() {
+        start(DESIGN, null);
+        pickDesign(0);
+    }
+
+    /** design index, or -(kind + 1) for a new design of that kind */
+    void pickDesign(int v) {
+        sel[0] = v;
+        if (v >= 0) {
+            Design d = Design.list(cv.civ).get(v);
+            sel[1] = d.hull;
+            sel[2] = d.weapon;
+            sel[3] = d.drive;
+        } else {
+            sel[1] = Hull.IRON;
+            sel[2] = -v - 1 == Logistics.V_ESCORT && Weapon.has(cv.civ, Weapon.RAIL) ? Weapon.RAIL : Weapon.NONE;
+            sel[3] = Drive.AUTO;
+        }
+    }
+
+    int designKind() {
+        return sel[0] >= 0 && sel[0] < Design.list(cv.civ).size() ? Design.list(cv.civ).get(sel[0]).kind : -sel[0] - 1;
+    }
+
+    /** the build sheet: which design of a kind a dockyard builds */
+    int buildDock = -1, buildKind;
+
+    void openBuild(int dock, int kind) {
+        start(BUILD, null);
+        buildDock = dock;
+        buildKind = kind;
+        Design f = Design.firstOf(cv.civ, kind);
+        sel[0] = f == null ? -1 : Design.list(cv.civ).indexOf(f);
     }
 
     /** the stock-level sheet: a system and a key material */
@@ -153,6 +215,8 @@ final class Picker {
             case ROUTE: return routeSheet();
             case KEEP: return keepSheet();
             case SAT: return satSheet();
+            case DESIGN: return designSheet();
+            case BUILD: return buildSheet();
             default: return null;
         }
     }
@@ -340,12 +404,33 @@ final class Picker {
         Sheet sh = new Sheet();
         sh.title = "Refit · " + s.name;
         sh.sub = "Each new part costs its price less half the old one's. The ship stays docked " + (int) Logistics.REFIT_DAYS + " days.";
+        Group dg = new Group();
+        dg.title = "Design";
+        java.util.List<Design> ds = Design.list(civ);
+        for (int i = 0; i < ds.size(); i++) {
+            Design d = ds.get(i);
+            if (d.kind != s.kind) continue;
+            Opt o = new Opt();
+            o.value = i;
+            o.name = d.name;
+            o.lines.add(Hull.SHORT[d.hull] + " · " + Weapon.SHORT[d.weapon]);
+            o.lines.add(d.drive == Drive.AUTO ? "auto drive" : Drive.SHORT[d.drive] + " drive");
+            o.why = d.block(civ);
+            o.now = d.hull == Hull.of(s) && d.weapon == Weapon.of(s) && d.drive == s.drive;
+            dg.opts.add(o);
+        }
+        Opt cu = new Opt();
+        cu.value = -1;
+        cu.name = "Custom";
+        cu.lines.add("the parts below");
+        dg.opts.add(cu);
         Group hg = hullGroup(civ, s.kind), wg = weaponGroup(civ);
         for (Opt o : hg.opts) o.now = o.value == Hull.of(s);
         for (Opt o : wg.opts) o.now = o.value == Weapon.of(s);
+        sh.groups.add(dg);
         sh.groups.add(hg);
         sh.groups.add(wg);
-        int h = sel[0], w = sel[1];
+        int h = sel[1], w = sel[2];
         double[] b = withParts(s, Hull.of(s), Weapon.of(s)), a = withParts(s, h, w);
         sh.diffs.add(diff("Parts", Hull.SHORT[Hull.of(s)] + ", " + Weapon.SHORT[Weapon.of(s)].toLowerCase(Locale.US), Hull.SHORT[h] + ", " + Weapon.SHORT[w].toLowerCase(Locale.US), 0));
         sh.diffs.add(diffN("Cargo", b[0], a[0], x(b[0]), x(a[0]), 1));
@@ -358,11 +443,149 @@ final class Picker {
         for (double z : c[0]) if (z > 0) free = false;
         for (double z : c[1]) if (z > 0) free = false;
         sh.total = free ? "No cost" : "Costs " + Civ.fullCostText(c[0], 0, c[1]) + " (materials from " + cv.sysName(s.sys) + ")";
-        String err = Logistics.refitBlock(civ, s, h, w);
+        Design pick = sel[0] >= 0 && sel[0] < ds.size() ? ds.get(sel[0]) : null;
+        boolean driveOnly = pick != null && h == Hull.of(s) && w == Weapon.of(s) && pick.drive != s.drive;
+        String err = pick != null ? Logistics.refitDesignBlock(civ, s, pick) : Logistics.refitBlock(civ, s, h, w);
         if (err == null && !civ.afford(c[0])) err = civ.missing(c[0], 0);
         if (err == null && !civ.affordMats(s.sys, c[1])) err = civ.needMats(s.sys, c[1]);
         sh.block = err;
-        sh.ok = "Refit · " + (int) Logistics.REFIT_DAYS + " days";
+        if (driveOnly) {
+            sh.diffs.add(diff("Drive", s.drive < 0 ? "auto" : Drive.SHORT[s.drive], pick.drive < 0 ? "auto" : Drive.SHORT[pick.drive], 0));
+            sh.total = "Only the drive setting changes: no cost, no days out of service";
+        }
+        sh.ok = driveOnly ? "Use " + pick.name : "Refit · " + (int) Logistics.REFIT_DAYS + " days";
+        return sh;
+    }
+
+    Group driveGroup(Civ civ, double mass) {
+        Group g = new Group();
+        g.title = "Drive";
+        Opt auto = new Opt();
+        auto.value = Drive.AUTO;
+        auto.name = "Auto";
+        auto.lines.add("fastest with its fuel");
+        auto.lines.add("at the dock, each run");
+        g.opts.add(auto);
+        for (int d = 0; d < Drive.N; d++) {
+            Opt o = new Opt();
+            o.value = d;
+            o.name = Drive.SHORT[d];
+            o.lines.add(String.format(Locale.US, "%.1f d a jump", Drive.trip(civ, d, 1, 0)));
+            o.lines.add(Civ.fmt(Drive.fuel(civ, d, 1, 0, 2 * mass)) + " " + Materials.KEY_NAMES[Drive.FUEL_KEY[d]].toLowerCase(Locale.US) + " a jump");
+            if (!Drive.has(civ, d)) o.why = "Needs " + Drive.need(d);
+            g.opts.add(o);
+        }
+        return g;
+    }
+
+    static String driveName(int d) {
+        return d < 0 ? "Auto" : Drive.SHORT[d];
+    }
+
+    Sheet designSheet() {
+        Civ civ = cv.civ;
+        java.util.List<Design> ds = Design.list(civ);
+        if (sel[0] >= ds.size()) pickDesign(0);
+        int kind = designKind(), h = sel[1], w = sel[2], dr = sel[3];
+        Design cur = sel[0] >= 0 ? ds.get(sel[0]) : null;
+        Sheet sh = new Sheet();
+        sh.title = "Ship designs";
+        sh.sub = "A design is the parts a dockyard builds a ship with. Pick one to change it, or start a new one of a kind. Ships already built keep their parts until refitted.";
+        Group dg = new Group();
+        dg.title = "Design";
+        for (int i = 0; i < ds.size(); i++) {
+            Design d = ds.get(i);
+            Opt o = new Opt();
+            o.value = i;
+            o.name = d.name;
+            o.lines.add(Logistics.V_NAME[d.kind] + " · " + Civ.fmt(d.cost()[0]) + " cr");
+            o.lines.add(d.parts());
+            String b = d.block(civ);
+            if (b != null) o.warn = b;
+            dg.opts.add(o);
+        }
+        for (int k = 0; k < Logistics.NV && ds.size() < Design.MAX; k++) {
+            Opt o = new Opt();
+            o.value = -k - 1;
+            o.name = "+ New " + Logistics.V_NAME[k].toLowerCase(Locale.US);
+            o.lines.add("start from an iron frame");
+            dg.opts.add(o);
+        }
+        sh.groups.add(dg);
+        Group hg = hullGroup(civ, kind), wg = weaponGroup(civ);
+        Design ref = cur != null ? cur : new Design("", kind, Hull.IRON, Weapon.NONE, Drive.AUTO);
+        Design now = new Design("", kind, h, w, dr);
+        for (Opt o : hg.opts) o.now = cur != null && o.value == cur.hull;
+        for (Opt o : wg.opts) o.now = cur != null && o.value == cur.weapon;
+        Group drg = driveGroup(civ, now.mass());
+        for (Opt o : drg.opts) o.now = cur != null && o.value == cur.drive;
+        sh.groups.add(hg);
+        sh.groups.add(wg);
+        sh.groups.add(drg);
+        if (kind != Logistics.V_ESCORT) sh.diffs.add(diffN("Cargo", ref.cargo(), now.cargo(), x(ref.cargo()), x(now.cargo()), 1));
+        sh.diffs.add(diffN("Toughness", ref.tough(), now.tough(), x(ref.tough()), x(now.tough()), 1));
+        sh.diffs.add(diffN("Raids on its group", Weapon.RAID[ref.weapon], Weapon.RAID[w], x(Weapon.RAID[ref.weapon]), x(Weapon.RAID[w]), -1));
+        sh.diffs.add(diffN("Mass (fuel a run)", ref.mass(), now.mass(), String.format(Locale.US, "%.2f", ref.mass()), String.format(Locale.US, "%.2f", now.mass()), -1));
+        sh.diffs.add(diff("Drive", driveName(ref.drive), driveName(dr), 0));
+        sh.diffs.add(diff("Builds for", Civ.fullCostText(ref.cost(), 0, ref.mats(civ)), Civ.fullCostText(now.cost(), 0, now.mats(civ)), 0));
+        boolean changed = cur == null || cur.hull != h || cur.weapon != w || cur.drive != dr;
+        String err = Design.partsBlock(civ, kind, h, w, dr);
+        if (cur == null) {
+            sh.ok = "Save design";
+            sh.block = err;
+        } else if (changed) {
+            sh.ok = "Save changes";
+            sh.block = err;
+            sh.alt = ds.size() < Design.MAX && err == null ? "Save as new" : null;
+        } else {
+            sh.ok = "Done";
+            sh.alt = Design.ofKind(civ, kind).size() > 1 ? "Remove" : null;
+        }
+        int ships = 0;
+        if (cur != null) for (Logistics.Vessel v : civ.vessels) if (Design.of(civ, v) == cur) ships++;
+        sh.total = cur == null ? "Saves as " + Design.autoName(civ, kind, h, w, dr) : cur.name + " · " + ships + (ships == 1 ? " ship" : " ships") + " built to it";
+        return sh;
+    }
+
+    Sheet buildSheet() {
+        Civ civ = cv.civ;
+        java.util.List<Design> ds = Design.list(civ);
+        Logistics.Dock dock = buildDock >= 0 && buildDock < civ.docks.size() ? civ.docks.get(buildDock) : null;
+        Sheet sh = new Sheet();
+        sh.title = "Build a " + Logistics.V_NAME[buildKind].toLowerCase(Locale.US) + (dock == null ? "" : " · " + dock.body);
+        sh.sub = "Your " + Logistics.V_NAME[buildKind].toLowerCase(Locale.US) + " designs. Materials come from " + (dock == null ? "the dockyard's system" : cv.sysName(dock.sys)) + ". Fleet's Designs button changes them.";
+        Group g = new Group();
+        g.title = "Design";
+        for (int i = 0; i < ds.size(); i++) {
+            Design d = ds.get(i);
+            if (d.kind != buildKind) continue;
+            Opt o = new Opt();
+            o.value = i;
+            o.name = d.name;
+            o.lines.add(d.parts());
+            if (d.kind != Logistics.V_ESCORT) o.lines.add("cargo " + x(d.cargo()) + " · tough " + x(d.tough()));
+            else o.lines.add("raids " + x(Weapon.RAID[d.weapon]) + " · tough " + x(d.tough()));
+            o.lines.add(Civ.costText(d.cost(), 0));
+            o.lines.add(Civ.matsText(d.mats(civ)));
+            o.why = d.block(civ);
+            if (o.why == null && !civ.afford(d.cost())) o.warn = civ.missing(d.cost(), 0);
+            else if (o.why == null && dock != null && !civ.affordMats(dock.sys, d.mats(civ))) o.warn = civ.needMats(dock.sys, d.mats(civ));
+            g.opts.add(o);
+        }
+        sh.groups.add(g);
+        Design d = sel[0] >= 0 && sel[0] < ds.size() ? ds.get(sel[0]) : null;
+        if (d != null) {
+            double cr = civ.res[Civ.CR];
+            sh.diffs.add(diffN("Credits", cr, cr - d.cost()[0], Civ.fmt(cr), Civ.fmt(cr - d.cost()[0]), 1));
+            sh.diffs.add(diff("Ships of yours", String.valueOf(civ.vessels.size()), String.valueOf(civ.vessels.size() + 1), 0));
+            sh.total = "Costs " + Civ.fullCostText(d.cost(), 0, d.mats(civ));
+        }
+        String err = dock == null ? "No dockyard" : d == null ? "Pick a design" : Logistics.shipBlock(civ, buildKind);
+        if (err == null) err = d.block(civ);
+        if (err == null && !civ.afford(d.cost())) err = civ.missing(d.cost(), 0);
+        if (err == null && !civ.affordMats(dock.sys, d.mats(civ))) err = civ.needMats(dock.sys, d.mats(civ));
+        sh.block = err;
+        sh.ok = "Build";
         return sh;
     }
 
@@ -528,13 +751,18 @@ final class Picker {
             if (msg != null) v.toast(msg);
             return true;
         }
+        if (id == C_ALT) {
+            String msg = alt();
+            if (msg != null) v.toast(msg);
+            return true;
+        }
         if (id >= C_OPT && id < C_OPT + MAXG * MAXO) {
             int g = (id - C_OPT) / MAXO, i = (id - C_OPT) % MAXO;
             Sheet sh = build();
             if (sh == null || g >= sh.groups.size() || i >= sh.groups.get(g).opts.size()) return true;
             Opt o = sh.groups.get(g).opts.get(i);
             if (o.why != null) v.toast(o.name + ": " + o.why);
-            else sel[g] = o.value;
+            else choose(g, o.value);
             return true;
         }
         return false;
@@ -542,7 +770,41 @@ final class Picker {
 
     /** chooses an option by value in a group (tests, and the ledger) */
     void choose(int group, int value) {
+        if (kind == DESIGN && group == 0) {
+            pickDesign(value);
+            return;
+        }
+        if (kind == REFIT && group == 0) {
+            if (value >= 0) pickRefitDesign(value);
+            else sel[0] = -1;
+            return;
+        }
         sel[group] = value;
+        if (kind == REFIT && ship != null) sel[0] = matchDesign(ship.kind, sel[1], sel[2], sel[0] >= 0 ? Design.list(cv.civ).get(sel[0]).drive : ship.drive);
+    }
+
+    /** the second action: Save as new, or Remove (designs sheet) */
+    String alt() {
+        Sheet sh = build();
+        if (sh == null || sh.alt == null) return null;
+        Civ civ = cv.civ;
+        if (kind == DESIGN) {
+            java.util.List<Design> ds = Design.list(civ);
+            int k = designKind();
+            if (sel[0] >= 0 && "Remove".equals(sh.alt)) {
+                Design d = ds.get(sel[0]);
+                String err = Design.remove(civ, d);
+                if (err != null) return err;
+                pickDesign(0);
+                return d.name + " removed · ships built to it keep their parts";
+            }
+            String nm = Design.autoName(civ, k, sel[1], sel[2], sel[3]);
+            String err = Design.add(civ, nm, k, sel[1], sel[2], sel[3]);
+            if (err != null) return err;
+            pickDesign(ds.size() - 1);
+            return nm + " saved";
+        }
+        return null;
     }
 
     /** applies the choice; returns the message to show (and closes the sheet unless it was blocked) */
@@ -568,10 +830,41 @@ final class Picker {
                 msg = s.name + ": " + (s.drive < 0 ? "auto drive · flies on the fastest drive whose fuel is stocked at its dockyard" : Drive.NAME[s.drive].toLowerCase(Locale.US) + " drive");
                 break;
             case REFIT: {
-                double[][] c = Logistics.refitCost(civ, s, sel[0], sel[1]);
-                String err = Logistics.refit(civ, s, sel[0], sel[1]);
+                double[][] c = Logistics.refitCost(civ, s, sel[1], sel[2]);
+                java.util.List<Design> ds = Design.list(civ);
+                Design pick = sel[0] >= 0 && sel[0] < ds.size() ? ds.get(sel[0]) : null;
+                boolean parts = sel[1] != Hull.of(s) || sel[2] != Weapon.of(s);
+                String err = pick != null ? Logistics.refitDesign(civ, s, pick) : Logistics.refit(civ, s, sel[1], sel[2]);
                 if (err != null) return err;
-                msg = s.name + " refitting to " + Hull.NAME[sel[0]].toLowerCase(Locale.US) + ", " + Weapon.NAME[sel[1]].toLowerCase(Locale.US) + " · " + Civ.fullCostText(c[0], 0, c[1]) + " · back in service in " + (int) Logistics.REFIT_DAYS + " days";
+                msg = !parts ? s.name + ": " + (s.drive < 0 ? "auto drive" : Drive.NAME[s.drive].toLowerCase(Locale.US) + " drive") + ", as " + pick.name
+                        : s.name + " refitting to " + (pick != null ? pick.name + " (" : "") + Hull.NAME[sel[1]].toLowerCase(Locale.US) + ", " + Weapon.NAME[sel[2]].toLowerCase(Locale.US) + (pick != null ? ")" : "") + " · " + Civ.fullCostText(c[0], 0, c[1]) + " · back in service in " + (int) Logistics.REFIT_DAYS + " days";
+                break;
+            }
+            case DESIGN: {
+                java.util.List<Design> ds = Design.list(civ);
+                if (sel[0] >= 0) {
+                    Design d = ds.get(sel[0]);
+                    if (d.hull == sel[1] && d.weapon == sel[2] && d.drive == sel[3]) {
+                        close();
+                        return null;
+                    }
+                    String err = Design.change(civ, d, sel[1], sel[2], sel[3]);
+                    if (err != null) return err;
+                    return d.name + " saved · " + d.parts() + " · refit ships to it from their rows";
+                }
+                int k = designKind();
+                String nm = Design.autoName(civ, k, sel[1], sel[2], sel[3]);
+                String err = Design.add(civ, nm, k, sel[1], sel[2], sel[3]);
+                if (err != null) return err;
+                pickDesign(ds.size() - 1);
+                return nm + " saved";
+            }
+            case BUILD: {
+                Design d = Design.list(civ).get(sel[0]);
+                Logistics.Dock dock = civ.docks.get(buildDock);
+                String err = Logistics.buildDesign(civ, dock, d);
+                if (err != null) return err;
+                msg = civ.vessels.get(civ.vessels.size() - 1).name + " (" + d.name + ") is ready at " + dock.body + " · tap its route to send it";
                 break;
             }
             case KEEP:
@@ -714,9 +1007,16 @@ final class Picker {
             c.drawText(l, card.left + 16 * dp, fy + 11 * dp, v.text);
             fy += 15 * dp;
         }
-        float bw = Math.min(220 * dp, cw * 0.48f);
-        SimView.Btn cancel = v.btn(C_CLOSE, 2, -1, "Cancel", false, card.left + 12 * dp, card.bottom - 46 * dp, card.left + 12 * dp + bw * 0.6f, card.bottom - 10 * dp);
+        float bw = Math.min(220 * dp, cw * 0.48f), cancelW = bw * 0.6f;
+        if (sh.alt != null) { // three buttons: share the row
+            float room = cw - 24 * dp - 16 * dp;
+            cancelW = room * 0.24f;
+            bw = room * 0.44f;
+        }
+        SimView.Btn cancel = v.btn(C_CLOSE, 2, -1, "Cancel", false, card.left + 12 * dp, card.bottom - 46 * dp, card.left + 12 * dp + cancelW, card.bottom - 10 * dp);
         cv.drawButton(c, cancel);
+        if (sh.alt != null)
+            cv.drawButton(c, v.btn(C_ALT, 2, -1, sh.alt, false, card.left + 20 * dp + cancelW, card.bottom - 46 * dp, card.right - 20 * dp - bw, card.bottom - 10 * dp));
         SimView.Btn ok = v.btn(C_OK, 2, -1, sh.ok, true, card.right - 12 * dp - bw, card.bottom - 46 * dp, card.right - 12 * dp, card.bottom - 10 * dp);
         ok.off = sh.block != null;
         cv.drawButton(c, ok);

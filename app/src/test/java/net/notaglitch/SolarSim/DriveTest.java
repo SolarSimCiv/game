@@ -180,17 +180,19 @@ public class DriveTest {
     }
 
     @Test
-    public void aBetterHullCarriesBiggerSupplyLoads() {
+    public void aBetterFreighterDesignCarriesBiggerSupplyLoads() {
         Civ.Freight f = new Civ.Freight(); f.a = HOME; f.b = VEL; f.jumps = 1;
         civ.freight.add(f);
         civ.vessels.clear();
         stock(HOME)[Materials.K_IRON] = 500;
         stock(HOME)[Materials.K_WATER] = 1000;
         assertEquals(Supply.HOLD, Supply.hold(civ), 1e-9);
-        civ.shipHull = Hull.TITANIUM;
-        assertEquals("not researched: still an iron frame", Supply.HOLD, Supply.hold(civ), 1e-9);
         civ.tech[Civ.T_FOUNDRY] = true;
-        assertEquals(Supply.HOLD * Hull.CARGO[Hull.TITANIUM], Supply.hold(civ), 1e-9);
+        assertNull(Design.add(civ, "Ti hauler", Logistics.V_FREIGHTER, Hull.TITANIUM, Weapon.NONE, Drive.AUTO));
+        assertEquals("the roomiest freighter design's hull", Supply.HOLD * Hull.CARGO[Hull.TITANIUM], Supply.hold(civ), 1e-9);
+        civ.tech[Civ.T_FOUNDRY] = false;
+        assertEquals("not researched any more: an iron frame", Supply.HOLD, Supply.hold(civ), 1e-9);
+        civ.tech[Civ.T_FOUNDRY] = true;
         Supply.request(civ, VEL, Materials.K_IRON, Supply.P_MANUAL, -1, 100, false);
         day();
         assertFalse(civ.loads.isEmpty());

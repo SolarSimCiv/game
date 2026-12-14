@@ -609,11 +609,20 @@ Not done yet: saved designs (the escort becomes a design), rivals building with 
 - A docked ship refits to a design of its own kind (Logistics.refitDesign), priced as a D3 refit. A design that differs only in its drive just changes the ship's drive setting: no cost, no days out of service.
 - Design.of tells which design a ship matches, for the ledgers.
 - Saved as design lines, only once the list has been made (an untouched game keeps the defaults without writing them). Co-op keys each design by its name. SAVE_TAG civ24, PROTO 56. DesignTest.
-- The old "New ships" hull and weapon buttons still work until the picker replaces them.
+- The design screen replaced the old "New ships" hull and weapon buttons (see "Design screen done" below).
 
 **Rivals build with the same parts.** Each rival ship (supply run, settler, construction run) is launched with a hull and weapon for its rival's age: iron and point defence to start, titanium from age 2, a railgun from age 3, a rare-metal hull from age 4. How hard it is to stop is 0.5 × the hull's toughness × the weapon's fight, the same numbers as your ships (was 0.5 + 0.25 a tech level). Saved on the rship line; ships from older saves take their parts from the rival's age.
 
-Not done yet: the design screen (the Phase U picker sheet: Phase U step 2), and weapons on warships and starships.
+**Design screen done (Picker DESIGN and BUILD sheets).** Fleet has one "Ship designs" button where the hull and weapon buttons were:
+- The sheet lists every design (kind, credits, parts; a warning if a part needs research) and a "+ New" tile for each kind, then the hull, weapon and drive rows side by side with their numbers (a drive shows its days and fuel a jump for this design's mass). Unresearched parts are greyed with the reason.
+- Before → after against the saved design: cargo, toughness, raids on its group, mass, drive and what it builds for.
+- Buttons: Save changes and Save as new for a changed design; Remove for an unchanged one (not the last of its kind); Save design for a new one. New designs are named from their parts ("Titanium railgun freighter", "Freighter 2"); renaming by hand needs a text box and comes later.
+- A dockyard's build button builds straight away when its kind has one design, and opens the build sheet when it has more: each design with its parts, cargo or raids, credits and materials, then credits and ship count before → after.
+- Refit opens on the first design of the ship's kind with other parts, with a Design row above hull and weapon (Custom for other parts). A design that only changes the drive says so and costs nothing.
+- Supply loads take the roomiest researched hull among your freighter designs.
+- PhaseUTest covers it (u_picker_design, u_picker_build). Steps 1 and 4 of the test now pause the game clock: they set up docked ships and alerts and check them, and a game day passing in between would send the ships off. Its made-up rival also gets a world, so the rivals update doesn't remove it.
+
+Not done yet: renaming designs by hand, and weapons on warships and starships.
 
 **Tech folds and supply loads by hull done.** The existing upgrades now act on the Phase D drives (Drive.chemThrust, ionEff, fuelMul); there is no new tech list, and each research card says what it adds:
 - Turbopumps I–III and Engine Clusters I–III: +5% chemical thrust a rank (the kick stage's climb too), up to +30%: shorter wells.

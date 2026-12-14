@@ -133,6 +133,28 @@ final class Design {
         return Hull.SHORT[hull] + " · " + Weapon.SHORT[weapon] + " · " + (drive == Drive.AUTO ? "Auto drive" : Drive.SHORT[drive]);
     }
 
+    /** a name from the parts, unique among your designs: "Titanium railgun escort", "Composite freighter 2" */
+    static String autoName(Civ civ, int kind, int hull, int weapon, int drive) {
+        StringBuilder b = new StringBuilder();
+        if (hull != Hull.IRON) b.append(Hull.SHORT[hull]).append(' ');
+        if (weapon != Weapon.NONE) b.append(weapon == Weapon.PD ? "Armed" : Weapon.SHORT[weapon]).append(' ');
+        if (drive != Drive.AUTO) b.append(Drive.SHORT[drive]).append(' ');
+        b.append(Logistics.V_NAME[kind].toLowerCase(java.util.Locale.US));
+        String base = b.substring(0, 1).toUpperCase(java.util.Locale.US) + b.substring(1);
+        base = cleanName(base);
+        if (find(civ, base) == null) return base;
+        for (int n = 2; ; n++) {
+            String t = cleanName(base.length() > NAME_LEN - 3 ? base.substring(0, NAME_LEN - 3) : base) + " " + n;
+            if (find(civ, t) == null) return t;
+        }
+    }
+
+    /** the first design of a kind (the one the build button uses when there's only one) */
+    static Design firstOf(Civ civ, int kind) {
+        for (Design d : list(civ)) if (d.kind == kind) return d;
+        return null;
+    }
+
     // ---------------------------------------------------------------- changing the list
 
     static String cleanName(String name) {

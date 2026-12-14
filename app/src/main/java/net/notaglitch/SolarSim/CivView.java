@@ -5880,7 +5880,7 @@ final class CivView {
         return freeAim;
     }
     static final int C_FREE = 2037, C_MINIMAP = 2038;
-    static final int C_DOCK = 2982, C_DOCK_ORBIT = 2983, C_VBUILD = 40000, C_VROUTE = 40400, C_VSCRAP = 40800, C_VHOLD = 41200, C_VDRIVE = 41600, C_VHULL = 2984, C_VWEAP = 2985, C_VREFIT = 9000; // dockyards and ships (Logistics); D1 drives; D2 hulls; D3 weapons and refits
+    static final int C_DOCK = 2982, C_DOCK_ORBIT = 2983, C_VBUILD = 40000, C_VROUTE = 40400, C_VSCRAP = 40800, C_VHOLD = 41200, C_VDRIVE = 41600, C_VHULL = 2984, C_VWEAP = 2985, C_VREFIT = 9000, C_VDESIGN = 2986; // dockyards and ships (Logistics); D1 drives; D2 hulls; D3 weapons and refits
 
     // ---- confident locks: once an assist locks on it holds until the aim clearly moves elsewhere ----
     static final int L_NONE = 0, L_SNAP = 1, L_STEER = 2, L_SUN = 3;
@@ -8542,7 +8542,12 @@ final class CivView {
         if (id >= C_VBUILD && id < C_VBUILD + 200) {
             int di = (id - C_VBUILD) / Logistics.NV, k = (id - C_VBUILD) % Logistics.NV;
             if (di < civ.docks.size()) {
-                String err = Logistics.buildShip(civ, civ.docks.get(di), k);
+                java.util.ArrayList<Design> ks = Design.ofKind(civ, k);
+                if (ks.size() > 1) { // saved designs: pick which one, with its cost
+                    picker.openBuild(di, k);
+                    return;
+                }
+                String err = Logistics.buildDesign(civ, civ.docks.get(di), ks.isEmpty() ? null : ks.get(0));
                 v.toast(err != null ? err : civ.vessels.get(civ.vessels.size() - 1).name + " is ready at " + civ.docks.get(di).body + " · tap its route to send it");
             }
             return;
@@ -8650,6 +8655,10 @@ final class CivView {
         if (id >= C_MATKEY && id < C_MATKEY + Materials.NKEY) {
             matKey = id - C_MATKEY;
             scroll = 0;
+            return;
+        }
+        if (id == C_VDESIGN) { // saved designs: the design sheet
+            picker.openDesigns();
             return;
         }
         if (id == C_VHULL) { // D2, Phase U: the hull picker for new ships
@@ -13854,19 +13863,17 @@ final class CivView {
                 + (civ.shipsLost > 0 ? ", " + civ.shipsLost + (civ.shipsLost == 1 ? " ship" : " ships") + " lost to raiders" : "") + (civ.shipsDented > 0 ? ", " + civ.shipsDented + " struck by rocks" : "") : ""));
         String sup = Logistics.supplyText(civ, v.galaxy);
         if (sup != null) text(sup, 11.5f, Logistics.supplyLevel(civ) == Logistics.SUP_THIN ? 0xFFFFB060 : GREEN, false);
-        { // D2: the hull new ships are built with; D3: and their weapon
-            int h = Hull.has(civ, civ.shipHull) ? civ.shipHull : Hull.IRON;
-            int w = Weapon.has(civ, civ.shipWeapon) ? civ.shipWeapon : Weapon.NONE;
+        { // saved designs: the parts each kind is built with (hull, weapon, drive)
+            java.util.ArrayList<Design> ds = Design.list(civ);
             RectF hr = rowCard(50 * dp, 0x1866C8FF);
-            float mid = hr.centerX();
-            obtn(C_VHULL, "New ships: " + Hull.SHORT[h], Icons.ROCKET, h != Hull.IRON, true, hr.left + 12 * dp, hr.top + 7 * dp, mid - 3 * dp, hr.bottom - 7 * dp);
-            obtn(C_VWEAP, Weapon.NAME[w], Icons.ROCKET, w != Weapon.NONE, true, mid + 3 * dp, hr.top + 7 * dp, hr.right - 12 * dp, hr.bottom - 7 * dp);
-            hold(C_VHULL, "Hull for new ships", Hull.blurb(h) + ". A hull sets how much a ship carries, how tough it is against rocks and raiders, and its mass (the fuel every run burns). Tap to compare the hulls side by side.");
-            hold(C_VWEAP, "Weapon for new ships", Weapon.blurb(w) + ". A weapon guards its ship and its group from raiders, but weighs and takes hold room. Tap to compare them side by side.");
-            StringBuilder hl = new StringBuilder(Hull.blurb(h));
-            for (int k = 1; k < Hull.N; k++) if (!Hull.has(civ, k)) hl.append(" · ").append(Hull.SHORT[k].toLowerCase(Locale.US)).append(" needs ").append(Hull.need(k));
-            hl.append(civ.tech[Civ.T_WARSHIP] ? " · " + Weapon.blurb(w) : " · weapons need Warships");
-            infoRow("Parts and refits", hl.toString() + " · Refit brings a docked ship to these parts: each new part costs its price less half the old one's, and the ship is out of service " + (int) Logistics.REFIT_DAYS + " days");
+            StringBuilder names = new StringBuilder();
+            for (Design d : ds) names.append(names.length() > 0 ? ", " : "").append(d.name);
+            obtn(C_VDESIGN, "Ship designs · " + ds.size(), Icons.ROCKET, false, true, hr.left + 12 * dp, hr.top + 7 * dp, hr.right - 12 * dp, hr.bottom - 7 * dp);
+            hold(C_VDESIGN, "Ship designs", "Your designs: " + names + ". A design is a kind of ship with a hull, a weapon and a drive. Tap to change one or make a new one, side by side with cargo, toughness, mass, trip time and cost.");
+            StringBuilder hl = new StringBuilder("Hulls: ");
+            for (int k = 0; k < Hull.N; k++) hl.append(k > 0 ? "; " : "").append(Hull.blurb(k)).append(Hull.has(civ, k) ? "" : " (needs " + Hull.need(k) + ")");
+            hl.append(civ.tech[Civ.T_WARSHIP] ? ". Weapons guard a ship's group but weigh and take hold room" : ". Weapons need Warships");
+            infoRow("Parts and refits", hl.toString() + ". A dockyard builds to a design; with more than one of a kind it asks which. Refit brings a docked ship to a design of its kind: each new part costs its price less half the old one's, and the ship is out of service " + (int) Logistics.REFIT_DAYS + " days. A drive-only change is free.");
         }
         for (int i = 0; i < civ.docks.size() && i < 200 / Logistics.NV; i++) {
             Logistics.Dock d = civ.docks.get(i);
@@ -13903,15 +13910,14 @@ final class CivView {
 
     /** Phase U: what building a ship costs and gives */
     String buildText(Logistics.Dock d, int k) {
-        int h = Picker.newHull(civ), w = Picker.newWeapon(civ);
-        double[] cost = Logistics.V_COST[k].clone();
-        for (int i = 0; i < cost.length; i++) cost[i] += Weapon.COST[w][i];
-        double[] mats = Hull.mats(civ, k, h);
-        for (int i = 0; i < mats.length; i++) mats[i] += Weapon.MATS[w][i];
+        java.util.ArrayList<Design> ks = Design.ofKind(civ, k);
+        Design ds = ks.isEmpty() ? new Design("", k, Hull.IRON, Weapon.NONE, Drive.AUTO) : ks.get(0);
+        int h = ds.hull, w = ds.weapon;
+        double[] cost = ds.cost(), mats = ds.mats(civ);
         String[] what = {"Earns credits on runs between your systems and links them into your network.", "Hauls fuel home from your harvesters in systems your network doesn't reach.",
                 "Mines an asteroid belt and brings the ore home.", "Guards the routes your other ships from this system fly."};
         String block = Logistics.shipBlock(civ, k);
-        return (k < what.length ? what[k] + " " : "") + "With your new-ship parts (" + Hull.SHORT[h].toLowerCase(Locale.US) + ", " + Weapon.SHORT[w].toLowerCase(Locale.US) + ") it costs " + Civ.fullCostText(cost, 0, mats)
+        return (k < what.length ? what[k] + " " : "") + (ks.size() > 1 ? "You have " + ks.size() + " designs of it: tap to pick one. " : "") + "As " + ds.name + " (" + Hull.SHORT[h].toLowerCase(Locale.US) + ", " + Weapon.SHORT[w].toLowerCase(Locale.US) + ") it costs " + Civ.fullCostText(cost, 0, mats)
                 + ", materials from " + sysName(d.sys) + ". Credits " + Civ.fmt(civ.res[Civ.CR]) + " → " + Civ.fmt(civ.res[Civ.CR] - cost[0]) + ". Ships of yours: " + civ.vessels.size() + " → " + (civ.vessels.size() + 1) + "."
                 + (block != null ? " " + block + "." : "");
     }

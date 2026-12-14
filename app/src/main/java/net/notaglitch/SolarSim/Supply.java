@@ -31,13 +31,17 @@ final class Supply {
     /** units of one material a load carries */
     static final double HOLD = 40;
 
-    /** what one load carries: HOLD in an iron frame, more in the hull your new ships are built with (D2) */
+    /** what one load carries: HOLD in an iron frame, more in the roomiest hull of your freighter designs (D2) */
     static double hold(Civ civ) {
         return HOLD * Hull.CARGO[loadHull(civ)];
     }
 
+    /** the roomiest researched hull among your freighter designs */
     static int loadHull(Civ civ) {
-        return Hull.has(civ, civ.shipHull) ? civ.shipHull : Hull.IRON;
+        int best = Hull.IRON;
+        for (Design d : civ.designs) // untouched, the defaults: an iron frame
+            if (d.kind == Logistics.V_FREIGHTER && Hull.has(civ, d.hull) && Hull.CARGO[d.hull] > Hull.CARGO[best]) best = d.hull;
+        return best;
     }
 
     /** what a load of {@code amt} weighs against a freighter hull: a full one, half, scaled by its hull's mass */

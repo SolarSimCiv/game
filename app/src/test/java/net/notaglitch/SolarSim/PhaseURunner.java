@@ -133,12 +133,12 @@ public class PhaseURunner {
     c.overlay=CivView.O_NONE; c.detail=null; v.selected=null; p.frames(1);
     // a short tap still taps
     c.openOverlay(CivView.O_FLEET); p.frames(1);
-    tapS(p, CivView.C_VHULL);
-    check(p, c.picker.kind==Picker.HULL && c.detail==null, "a short tap on the hull button opens the picker, no details");
+    tapS(p, CivView.C_VDESIGN);
+    check(p, c.picker.kind==Picker.DESIGN && c.detail==null, "a short tap on the designs button opens the picker, no details");
     c.picker.close(); p.frames(1);
     // a hold shows details and the lift does nothing else
-    holdBtn(p, CivView.C_VHULL, 640, false);
-    check(p, c.detail!=null && c.detail[0].contains("Hull"), "holding the hull button shows its details: "+(c.detail==null?null:c.detail[0]));
+    holdBtn(p, CivView.C_VDESIGN, 640, false);
+    check(p, c.detail!=null && c.detail[0].contains("designs"), "holding the designs button shows its details: "+(c.detail==null?null:c.detail[0]));
     p.shot("u_detail_hold");
     SimView.Btn b=btn(v, CivView.C_DETAIL); p.ev(1, b.r.centerX(), b.r.centerY()); p.frames(1);
     check(p, !c.picker.open(), "letting go after a hold doesn't also tap the button");
@@ -200,6 +200,7 @@ public class PhaseURunner {
 
   /** step 4: the alerts tray */
   static void step4(PhaseUTest p, SimView v, CivView c, Civ civ, Galaxy g, Galaxy.StarSys far, Logistics.Vessel s0, Logistics.Vessel s1) throws Exception {
+    boolean wasPaused=v.paused; v.paused=true; // the alerts set up below hold still while they're checked (a day would send the waiting ship off)
     c.overlay=CivView.O_NONE; v.selected=null; p.frames(1);
     // a ship waiting for fuel, an order no line reaches, a stranded world, a stalled site and a war
     s1.state=Logistics.DOCKED; s1.to=far.index; s1.hold=false; s1.refit=0; s1.wait="Waiting for fuel: the climb to orbit needs 9 volatiles";
@@ -208,7 +209,14 @@ public class PhaseURunner {
     for (Supply.Req q: civ.reqs) q.status="No line reaches it: open a freight line";
     Strand.S ss=new Strand.S(); ss.sys=far.index; ss.stage=Strand.STRANDED; civ.strands.add(ss);
     Sites.Site site=null; String err=Sites.start(civ, g, far.index, Civ.K_STATION); for (Sites.Site x: civ.sites) site=x;
-    Civ.Rival foe; if (civ.rivals.isEmpty()) { foe=new Civ.Rival(); foe.id=91; foe.name="Testari"; foe.polity="Union"; civ.rivals.add(foe); } else foe=civ.rivals.get(0);
+    Civ.Rival foe; Civ.RCol foeWorld=null;
+    if (civ.rivals.isEmpty()) { // a made-up rival needs a world, or the next rivals update rightly removes it
+      foe=new Civ.Rival(); foe.id=91; foe.name="Testari"; foe.polity="Union"; civ.rivals.add(foe);
+      for (Galaxy.StarSys st: g.systems) if (st.index!=civ.homeSys && st.index!=far.index && !st.planets.isEmpty() && !civ.hasColonyIn(st.index)) {
+        foeWorld=new Civ.RCol(); foeWorld.rival=foe.id; foeWorld.sys=st.index; foeWorld.body=st.planets.get(0).name; foeWorld.ptype=st.planets.get(0).type; foeWorld.mass=1; foeWorld.pop=100; foeWorld.cap=200;
+        civ.rcols.add(foeWorld); foe.homeSys=st.index; break;
+      }
+    } else foe=civ.rivals.get(0);
     if (foe!=null) { foe.met=true; foe.war=true; }
     p.frames(1);
     check(p, find(c, Alerts.SHIP)!=null, "a ship waiting for fuel is an alert");
@@ -240,6 +248,8 @@ public class PhaseURunner {
     }
     // clean up
     civ.strands.remove(ss); civ.reqs.clear(); if (site!=null) civ.sites.remove(site); if (foe!=null) foe.war=false; s1.wait=null;
+    check(p, foe==null || !foe.gone, "the rival is still there after the alerts");
+    v.paused=wasPaused;
     c.overlay=CivView.O_NONE; p.frames(1);
   }
 
@@ -339,7 +349,7 @@ public class PhaseURunner {
     // the strip moves between tabs without closing the panel
     c.openOverlay(CivView.O_EMPIRE); p.frames(1); p.tap(CivView.C_UTAB+1);
     check(p, c.overlay==CivView.O_FLEET, "the strip's Fleet opens Fleet from Empire");
-    check(p, has(v, CivView.C_VHULL), "dockyards and ships are under Fleet");
+    check(p, has(v, CivView.C_VDESIGN), "dockyards, designs and ships are under Fleet");
     p.tap(CivView.C_UTAB+2);
     check(p, c.overlay==CivView.O_SUPPLYTAB && has(v, CivView.C_TRADE+Civ.FOOD*10+2), "the market is under Supply");
     check(p, has(v, CivView.C_USYS) && c.uSysRows.contains(far.index), "Supply lists each system's stockpile");
@@ -365,30 +375,52 @@ public class PhaseURunner {
 
   /** step 1: the picker sheet */
   static void step1(PhaseUTest p, SimView v, CivView c, Civ civ, Galaxy g, Galaxy.StarSys far, Logistics.Vessel s0, Logistics.Vessel s1) throws Exception {
+    boolean wasPaused=v.paused; v.paused=true; // the ships stay docked while their sheets are checked (a day would send them off)
     c.openOverlay(CivView.O_COLONIES); p.frames(2);
-    // hull picker for new ships: no cycling; nothing changes until the button
-    tapS(p, CivView.C_VHULL);
-    check(p, c.picker.kind==Picker.HULL && civ.shipHull==Hull.IRON, "the hull button opens the hull picker and changes nothing yet");
+    // the designs sheet: no cycling; nothing changes until the button
+    tapS(p, CivView.C_VDESIGN);
+    Design fr=Design.find(civ, "Freighter");
+    check(p, c.picker.kind==Picker.DESIGN && fr.hull==Hull.IRON, "the designs button opens the design sheet and changes nothing yet");
     Picker.Sheet sh=c.picker.build();
-    check(p, sh.groups.get(0).opts.size()==Hull.N, "every hull is shown side by side ("+sh.groups.get(0).opts.size()+")");
-    check(p, sh.groups.get(0).opts.get(Hull.COMPOSITE).why!=null && sh.groups.get(0).opts.get(Hull.COMPOSITE).why.contains(Hull.need(Hull.COMPOSITE)), "a hull not researched is greyed with its reason: "+sh.groups.get(0).opts.get(Hull.COMPOSITE).why);
-    p.tap(Picker.C_OPT+Hull.COMPOSITE);
-    check(p, c.picker.sel[0]==Hull.IRON, "tapping a greyed hull doesn't choose it");
-    p.tap(Picker.C_OPT+Hull.TITANIUM);
+    check(p, sh.groups.size()==4 && sh.groups.get(1).opts.size()==Hull.N && sh.groups.get(3).opts.size()==Drive.N+1, "a design's hull, weapon and drive are shown side by side");
+    int nNew=0; for (Picker.Opt o: sh.groups.get(0).opts) if (o.value<0) nNew++;
+    check(p, sh.groups.get(0).opts.size()==Design.list(civ).size()+Logistics.NV && nNew==Logistics.NV, "every design is listed, and a new one of each kind ("+sh.groups.get(0).opts.size()+")");
+    check(p, sh.groups.get(1).opts.get(Hull.COMPOSITE).why!=null && sh.groups.get(1).opts.get(Hull.COMPOSITE).why.contains(Hull.need(Hull.COMPOSITE)), "a hull not researched is greyed with its reason: "+sh.groups.get(1).opts.get(Hull.COMPOSITE).why);
+    p.tap(Picker.C_OPT+Picker.MAXO+Hull.COMPOSITE);
+    check(p, c.picker.sel[1]==Hull.IRON, "tapping a greyed hull doesn't choose it");
+    p.tap(Picker.C_OPT+Picker.MAXO+Hull.TITANIUM);
+    c.picker.choose(2, Weapon.RAIL); // the weapon row is below the fold on a phone
     sh=c.picker.build();
-    boolean diffShown=false; for (Picker.Diff df: sh.diffs) if (df.label.equals("Cargo") && df.better>0) diffShown=true;
-    check(p, c.picker.sel[0]==Hull.TITANIUM && diffShown, "choosing titanium shows cargo before → after in green");
-    p.shot("u_picker_hull");
+    boolean diffShown=false; for (Picker.Diff df: sh.diffs) if (df.label.equals("Cargo") && df.better!=0) diffShown=true;
+    check(p, c.picker.sel[1]==Hull.TITANIUM && diffShown && fr.hull==Hull.IRON, "choosing titanium and a railgun shows cargo before → after, and saves nothing yet");
+    check(p, "Save changes".equals(sh.ok) && "Save as new".equals(sh.alt), "a changed design offers Save changes and Save as new: "+sh.ok+" / "+sh.alt);
+    p.shot("u_picker_design");
     p.tap(Picker.C_OK);
-    check(p, civ.shipHull==Hull.TITANIUM && !c.picker.open(), "Use commits the hull for new ships and closes the sheet");
-    // weapon picker
-    tapS(p, CivView.C_VWEAP);
-    check(p, c.picker.kind==Picker.WEAPON, "the weapon button opens the weapon picker");
-    p.tap(Picker.C_OPT+Weapon.RAIL); sh=c.picker.build();
-    check(p, sh.total!=null && sh.total.contains("more"), "the weapon picker totals the extra cost a ship: "+sh.total);
-    p.shot("u_picker_weapon");
+    check(p, fr.hull==Hull.TITANIUM && fr.weapon==Weapon.RAIL, "Save changes keeps the parts in the Freighter design");
+    // a second freighter design: building then asks which
+    int ni=-1; sh=c.picker.build(); for (int i=0;i<sh.groups.get(0).opts.size();i++) if (sh.groups.get(0).opts.get(i).value==-(Logistics.V_FREIGHTER+1)) ni=i;
+    p.tap(Picker.C_OPT+ni);
+    check(p, c.picker.sel[1]==Hull.IRON && c.picker.build().total.contains("Freighter 2"), "a new freighter starts from an iron frame, named for its parts: "+c.picker.build().total);
     p.tap(Picker.C_OK);
-    check(p, civ.shipWeapon==Weapon.RAIL, "railgun chosen for new ships");
+    check(p, Design.find(civ, "Freighter 2")!=null, "Save design adds it");
+    c.picker.close(); p.frames(1);
+    int nv=civ.vessels.size();
+    tapS(p, CivView.C_VBUILD+Logistics.V_FREIGHTER);
+    check(p, c.picker.kind==Picker.BUILD && civ.vessels.size()==nv, "with two freighter designs the build button asks which");
+    sh=c.picker.build();
+    check(p, sh.groups.get(0).opts.size()==2 && sh.diffs.size()>=2, "the build sheet lists both, with credits before → after");
+    p.shot("u_picker_build");
+    p.tap(Picker.C_OK);
+    Logistics.Vessel nb=civ.vessels.get(civ.vessels.size()-1);
+    check(p, civ.vessels.size()==nv+1 && nb.hull==Hull.TITANIUM && nb.weapon==Weapon.RAIL, "Build builds the Freighter design's parts");
+    civ.vessels.remove(nb);
+    tapS(p, CivView.C_VDESIGN);
+    int fi2=-1; sh=c.picker.build(); for (int i=0;i<sh.groups.get(0).opts.size();i++) if (sh.groups.get(0).opts.get(i).name.equals("Freighter 2")) fi2=i;
+    p.tap(Picker.C_OPT+fi2);
+    check(p, "Remove".equals(c.picker.build().alt), "an unchanged design can be removed");
+    p.tap(Picker.C_ALT);
+    check(p, Design.find(civ, "Freighter 2")==null, "Remove takes it off the list");
+    c.picker.close(); p.frames(1);
     // drive picker for a ship
     tapS(p, CivView.C_VDRIVE+1);
     check(p, c.picker.kind==Picker.DRIVE && c.picker.ship==s1, "a ship's drive button opens the drive picker for that ship");
@@ -414,18 +446,19 @@ public class PhaseURunner {
     check(p, s0.to==far.index, "the route is set only on Send");
     // refit a docked ship: two groups, with the cost
     tapS(p, CivView.C_VREFIT+0);
-    check(p, c.picker.kind==Picker.REFIT && c.picker.sel[0]==Hull.TITANIUM && c.picker.sel[1]==Weapon.RAIL, "refit opens on the new-ship parts");
+    check(p, c.picker.kind==Picker.REFIT && c.picker.sel[0]==Design.list(civ).indexOf(fr) && c.picker.sel[1]==Hull.TITANIUM && c.picker.sel[2]==Weapon.RAIL, "refit opens on the ship's kind's design with other parts");
     sh=c.picker.build();
     double[][] cost=Logistics.refitCost(civ, s0, Hull.TITANIUM, Weapon.RAIL);
-    check(p, sh.groups.size()==2 && sh.total!=null && sh.total.contains(Civ.fullCostText(cost[0],0,cost[1])), "the refit sheet has hull and weapon rows and totals the refit cost: "+sh.total);
+    check(p, sh.groups.size()==3 && sh.total!=null && sh.total.contains(Civ.fullCostText(cost[0],0,cost[1])), "the refit sheet has design, hull and weapon rows and totals the refit cost: "+sh.total);
     p.shot("u_picker_refit");
     p.tap(Picker.C_OK);
     check(p, s0.hull==Hull.TITANIUM && s0.weapon==Weapon.RAIL && s0.refit>0, "refit applied");
     tapS(p, CivView.C_VREFIT+0);
     check(p, !c.picker.open(), "a ship already refitting doesn't open the picker");
     // the back key closes the sheet before the panel
-    tapS(p, CivView.C_VHULL); c.onBack();
+    tapS(p, CivView.C_VDESIGN); c.onBack();
     check(p, !c.picker.open() && c.overlay==CivView.O_COLONIES, "back closes the picker first");
+    v.paused=wasPaused;
     c.overlay=CivView.O_NONE; p.frames(1);
   }
 }
