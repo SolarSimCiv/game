@@ -184,6 +184,7 @@ dependencies {
     if (discordSocialEnabled) {
         implementation(files(discordAar!!))
         implementation("androidx.browser:browser:1.8.0")
+        implementation("androidx.core:core:1.13.1")
     }
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
