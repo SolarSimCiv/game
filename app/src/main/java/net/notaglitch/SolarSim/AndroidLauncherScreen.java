@@ -37,9 +37,6 @@ final class AndroidLauncherScreen {
     private static final Handler UI=new Handler(Looper.getMainLooper());
     private AndroidLauncherScreen() {}
 
-    static File asset(Context context,String name){
-        return new File(new File(new File(context.getFilesDir(),"launcher-content"),VERSION),name);
-    }
 
     static boolean ready(Context context){
         File base=new File(new File(context.getFilesDir(),"launcher-content"),VERSION);

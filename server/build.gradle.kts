@@ -59,6 +59,7 @@ sourceSets {
             exclude("**/NagAndroidFriends.java")
             exclude("**/AndroidDiscordSocial.java")
             exclude("**/MainActivity.java")
+            exclude("**/AndroidLauncherScreen.java") // Android-only View hierarchy cannot compile against server shims.
             exclude("**/CrashReport.java")
         }
     }

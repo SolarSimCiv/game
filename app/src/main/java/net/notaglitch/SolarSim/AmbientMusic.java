@@ -280,7 +280,7 @@ final class AmbientMusic {
     }
 
     private MediaPlayer make(String asset, final Voice owner) throws Exception {
-        File downloaded = AndroidLauncherScreen.asset(ctx,asset);
+        File downloaded = AudioAssets.asset(ctx,asset);
         AssetFileDescriptor fd = downloaded.isFile() ? null : ctx.getAssets().openFd(asset);
         MediaPlayer p = new MediaPlayer();
         if (android.os.Build.VERSION.SDK_INT >= 21) {

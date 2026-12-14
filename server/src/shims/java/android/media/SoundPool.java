@@ -46,6 +46,18 @@ public class SoundPool {
     /** the dedicated server is silent: nothing is decoded or played */
     static final boolean SILENT = Boolean.getBoolean("solarsim.silent");
 
+    /** Android SoundPool accepts absolute local file paths for downloaded audio. */
+    public int load(String path, int priority) {
+        if (path == null || SILENT) return 0;
+        int id = nextId.getAndIncrement();
+        try (InputStream in = new java.io.FileInputStream(path)) {
+            sounds.put(id, OggDecoder.decodeAll(in));
+            return id;
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
     public int load(AssetFileDescriptor afd, int priority) {
         if (afd == null || SILENT) return 0;
         int id = nextId.getAndIncrement();

@@ -33,6 +33,13 @@ public class MediaPlayer {
     public void setAudioAttributes(AudioAttributes attributes) {
     }
 
+    /** Android's MediaPlayer accepts a local path; headless JVM shim mirrors it. */
+    public void setDataSource(String path) throws IOException {
+        try (InputStream in = new java.io.FileInputStream(path)) {
+            this.oggBytes = OggDecoder.readAllBytes(in);
+        }
+    }
+
     public void setDataSource(FileDescriptor fd, long offset, long length) throws IOException {
         android.content.res.AssetFileDescriptor afd = android.content.res.AssetFileDescriptor.lookup(fd);
         if (afd == null) {

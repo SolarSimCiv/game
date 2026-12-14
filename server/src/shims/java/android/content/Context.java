@@ -25,6 +25,11 @@ public class Context {
         return assets;
     }
 
+    /** Headless cache directory for shared audio-path logic; never starts Android UI. */
+    public java.io.File getFilesDir() {
+        return new java.io.File(System.getProperty("java.io.tmpdir"), "solarsim-server-headless");
+    }
+
     public SharedPreferences getSharedPreferences(String name, int mode) {
         return FileSharedPreferences.open(name);
     }
