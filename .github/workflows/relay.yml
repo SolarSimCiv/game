@@ -160,8 +160,9 @@ jobs:
           tar -czf "dist/SolarSimCiv-Linux-Server-$version.tar.gz" -C dist \
             SolarSimServer.jar solarsim update-linux.sh auto-update-on-start.sh solarsim-install.sh install-linux.sh Server-Panel.md
           tar -tzf "dist/SolarSimCiv-Linux-Server-$version.tar.gz" | grep -q '^solarsim$'
-          sha256sum dist/SolarSimServer.jar dist/solarsim dist/update-linux.sh dist/auto-update-on-start.sh \
-            dist/solarsim-install.sh dist/install-linux.sh "dist/SolarSimCiv-Linux-Server-$version.tar.gz" > dist/Linux-SHA256SUMS
+          ( cd dist && sha256sum SolarSimServer.jar solarsim update-linux.sh auto-update-on-start.sh \
+            solarsim-install.sh install-linux.sh Server-Panel.md \
+            "SolarSimCiv-Linux-Server-$version.tar.gz" > Linux-SHA256SUMS )
 
       - name: Upload SolarSimServer.jar
         uses: actions/upload-artifact@v4
