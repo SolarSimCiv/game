@@ -38,7 +38,7 @@ if ! fetch "$channel/RELEASE" "$temp/RELEASE"; then
   exit 0
 fi
 version=$(tr -d '\r\n' < "$temp/RELEASE")
-if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+-[0-9]+$ ]]; then
+if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+([.-][0-9]+)?$ ]]; then
   echo "[SolarSim updater] Invalid maintenance version; using installed server." >&2
   exit 0
 fi

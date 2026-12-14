@@ -63,6 +63,16 @@ UNIT
   systemctl daemon-reload
 }
 
+install_cli_tools() {
+  # CLI scripts come from the same SHA256-verified release as the JAR.
+  local dist_dir=$1
+  if [[ -f "$dist_dir/solarsim" && -f "$dist_dir/update-linux.sh" ]]; then
+    install -m 0755 -o root -g root "$dist_dir/solarsim" "$root/solarsim"
+    install -m 0755 -o root -g root "$dist_dir/update-linux.sh" "$root/update-linux.sh"
+    install -m 0755 -o root -g root "$dist_dir/solarsim" /usr/local/bin/solarsim
+  fi
+}
+
 restore_startup_update_config() {
   local path="/etc/systemd/system/$unit.d/auto-update.conf"
   if [[ -f "$snapshot/auto-update.conf" ]]; then
@@ -135,6 +145,7 @@ install|migrate|update)
     # Preserve existing managed unit and its custom service settings on update.
     # Only the JAR is replaced; the snapshot also holds the original unit.
     enable_startup_updates "$updater_script"
+    install_cli_tools "$(dirname "$jar")"
     if ! systemctl start "$unit"; then
       echo "Update failed. Restoring previous files and service from $snapshot" >&2
       systemctl stop "$unit" || true
@@ -182,6 +193,7 @@ install|migrate|update)
     create_config "$kind"
     create_service
     enable_startup_updates "$updater_script"
+    install_cli_tools "$(dirname "$jar")"
     systemctl enable --now "$unit"
   fi
   systemctl is-active --quiet "$unit" || {

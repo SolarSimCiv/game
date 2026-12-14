@@ -35,6 +35,14 @@ public final class SolarSimServer {
         if (explicitConfig && !java.nio.file.Files.isRegularFile(yaml))
             throw new IOException("Configuration file not found: " + yaml);
         ServerConfig config = ServerConfig.load(yaml);
+        if (args.length > 0 && (args[0].equals("auth") || args[0].equals("panel-status"))) {
+            for (int i = 1; i < args.length; i++) {
+                if (args[i].equals("--data") && ++i < args.length) config.dataDir = args[i];
+            }
+            if (args[0].equals("auth")) ServerPanelAgent.auth(config);
+            else ServerPanelAgent.printStatus(config);
+            return;
+        }
         boolean startGame = config.mode.equals("dedicated");
         String data = config.dataDir;
         opts.name = config.name;
@@ -153,6 +161,8 @@ public final class SolarSimServer {
                 System.exit(1); // systemd sees failure rather than a healthy relay-only service
             }
         }
+        config.dataDir = data;
+        ServerPanelAgent.start(config);
         relay.join();
     }
 

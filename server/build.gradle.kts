@@ -19,7 +19,7 @@ fun parseAppVersionName(): String {
         return override
     }
     val m = Regex("""versionName\s*=\s*"([^"]+)"""").find(file("../app/build.gradle.kts").readText())
-    return m?.groupValues?.get(1) ?: "0"
+    return m?.groupValues?.get(1)?.removePrefix("Alpha ") ?: "0"
 }
 
 val generatedBuildConfigDir = layout.buildDirectory.dir("generated/buildconfig/java")
@@ -97,6 +97,7 @@ tasks.named<Jar>("jar") {
     archiveFileName.set("SolarSimServer.jar")
     manifest {
         attributes["Main-Class"] = "SolarSimServer"
+        attributes["Implementation-Version"] = parseAppVersionName()
     }
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from(configurations.runtimeClasspath.get().map { if (it.isDirectory) it else zipTree(it) })

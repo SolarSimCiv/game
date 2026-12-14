@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# System-wide SolarSim Civ Linux CLI, installed from the verified server distribution.
+set -euo pipefail
+root=/opt/solarsim-java
+unit=solarsim-relay.service
+usage() {
+  cat <<'HELP'
+SolarSim Civ dedicated server — Alpha 0.8.8c6.2
+  solarsim auth                  Link/re-link to a Not a Glitch account.
+  solarsim update [--check|--dry-run|--yes|--version VERSION]
+                                Verified server update with world backup and rollback.
+  solarsim status                Show service status and account registration status.
+  solarsim help                  Show this help.
+HELP
+}
+[[ $# -gt 0 ]] || { usage; exit 0; }
+verb=$1; shift
+case "$verb" in
+  help|-h|--help) usage ;;
+  auth)
+    [[ $# == 0 ]] || { usage >&2; exit 2; }
+    [[ -f "$root/SolarSimServer.jar" && -f "$root/settings.yml" ]] || {
+      echo 'Managed SolarSim server not found. Install the dedicated server first.' >&2; exit 1;
+    }
+    if (( EUID != 0 )); then exec sudo /usr/local/bin/solarsim auth; fi
+    # Credentials are owned by the service user, not by root; Java also implements
+    # auth on Windows, ensuring the same protocol and token storage everywhere.
+    runuser -u solarsim-java -- /usr/bin/java -Djava.awt.headless=true -jar "$root/SolarSimServer.jar" auth --config "$root/settings.yml"
+    if [[ -t 0 ]]; then
+      read -r -p 'Restart the server now to activate its management connection? [y/N] ' answer
+      if [[ $answer == y || $answer == Y ]]; then
+        systemctl restart "$unit"
+        echo 'Server restarted. Check https://solarsim.fun/server-panel'
+      else
+        echo "Registration saved. To activate it: sudo systemctl restart $unit"
+      fi
+    fi
+    ;;
+  update)
+    [[ -f "$root/update-linux.sh" ]] || {
+      echo 'Updater not installed. Use the latest verified update-linux.sh once to upgrade.' >&2; exit 1;
+    }
+    if (( EUID != 0 )); then exec sudo /usr/local/bin/solarsim update "$@"; fi
+    if [[ -f "$root/settings.yml" ]] && grep -Eq '^  mode: relay([[:space:]]|$)' "$root/settings.yml"; then
+      exec bash "$root/update-linux.sh" --kind relay "$@"
+    fi
+    exec bash "$root/update-linux.sh" "$@"
+    ;;
+  status)
+    systemctl --no-pager --full status "$unit" || true
+    if [[ -f "$root/SolarSimServer.jar" && -f "$root/settings.yml" ]]; then
+      if (( EUID == 0 )); then
+        runuser -u solarsim-java -- /usr/bin/java -Djava.awt.headless=true -jar "$root/SolarSimServer.jar" panel-status --config "$root/settings.yml"
+      else
+        echo 'For registration details: sudo solarsim status'
+      fi
+    fi
+    ;;
+  *) echo "Unknown command: $verb" >&2; usage >&2; exit 2 ;;
+esac

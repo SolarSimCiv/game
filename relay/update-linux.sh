@@ -52,7 +52,7 @@ done
 [[ $kind == dedicated || $kind == relay ]] || {
   echo "Invalid --kind: expected dedicated or relay" >&2; exit 2;
 }
-[[ $version == latest || $version =~ ^[0-9]+\.[0-9]+\.[0-9]+[a-z]?[0-9]*(-[0-9]+)?$ ]] || {
+[[ $version == latest || $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+([.-][0-9]+)?$ ]] || {
   echo "Invalid --version" >&2; exit 2;
 }
 if [[ $check == true && $dry_run == true ]]; then
@@ -97,8 +97,8 @@ if [[ $version == latest ]]; then
   # immutable release path. This prevents CDN caches mixing JARs and checksums
   # from different versions when /cdn/latest/ changes.
   version=$(curl --fail --show-error --silent --location --retry 3 \
-    --connect-timeout 15 --max-time 30 "$cdn/latest/RELEASE")
-  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+[a-z]?[0-9]*(-[0-9]+)?$ ]] || {
+    --connect-timeout 15 --max-time 30 "$cdn/server/latest/RELEASE")
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+([.-][0-9]+)?$ ]] || {
     echo "Invalid CDN release identifier" >&2; exit 1;
   }
 fi
@@ -126,10 +126,22 @@ current=none
 if [[ $mode == update ]]; then
   current=$(sha256sum "$installation" | awk '{print $1}')
 fi
+# Even when the JAR is current, older installations may lack the global
+# 'solarsim' CLI. Install verified command files without restarting the game.
+cli_only=false
 if [[ $current == "$expected" ]]; then
-  echo "Already up to date (SHA-256: $current). No restart is needed."
-  exit 0
+  cli_hash=$(checksum_for solarsim)
+  update_hash=$(checksum_for update-linux.sh)
+  if [[ -x /usr/local/bin/solarsim && -f /opt/solarsim-java/update-linux.sh &&
+        $(sha256sum /usr/local/bin/solarsim | awk '{print $1}') == "$cli_hash" &&
+        $(sha256sum /opt/solarsim-java/update-linux.sh | awk '{print $1}') == "$update_hash" ]]; then
+    echo "Server binary and Linux CLI are already up to date. No restart is needed."
+    exit 0
+  fi
+  cli_only=true
+  echo "Server binary already current; installing/updating the Linux CLI only (no restart)."
 fi
+
 echo "Installed JAR SHA-256: $current"
 echo "Available JAR SHA-256: $expected"
 if [[ $check == true ]]; then
@@ -142,7 +154,10 @@ for tool in java unzip bash; do
 done
 fetch SolarSimServer.jar
 fetch solarsim-install.sh
-for artifact in SolarSimServer.jar solarsim-install.sh; do
+for artifact in solarsim update-linux.sh auto-update-on-start.sh; do
+  fetch "$artifact"
+done
+for artifact in SolarSimServer.jar solarsim-install.sh solarsim update-linux.sh auto-update-on-start.sh; do
   sum=$(checksum_for "$artifact")
   [[ $sum =~ ^[0-9a-fA-F]{64}$ ]] || {
     echo "Missing/invalid checksum for $artifact" >&2; exit 1;
@@ -156,6 +171,9 @@ unzip -p "$tmp/SolarSimServer.jar" META-INF/MANIFEST.MF |
     echo "Invalid server JAR manifest" >&2; exit 1;
   }
 bash -n "$tmp/solarsim-install.sh"
+bash -n "$tmp/solarsim"
+bash -n "$tmp/update-linux.sh"
+bash -n "$tmp/auto-update-on-start.sh"
 echo "Downloaded and verified SolarSimServer.jar and the Linux installer."
 
 if [[ $dry_run == true ]]; then
@@ -175,12 +193,43 @@ if [[ $yes != true ]]; then
   }
 fi
 
-echo "Running $mode using the verified installer."
-echo "The installer backs up the current JAR, world data and configuration first."
-if (( EUID == 0 )); then
-  bash "$tmp/solarsim-install.sh" "$mode" "$tmp/SolarSimServer.jar" "$kind" "$tmp/auto-update-on-start.sh"
+if [[ $cli_only == true ]]; then
+  # Install only already-verified scripts, without touching the active JAR,
+  # save data, configuration, or systemd service.
+  if (( EUID == 0 )); then
+    install -m 0755 "$tmp/solarsim" /usr/local/bin/solarsim
+    install -m 0755 "$tmp/solarsim" /opt/solarsim-java/solarsim
+    install -m 0755 "$tmp/update-linux.sh" /opt/solarsim-java/update-linux.sh
+  else
+    sudo install -m 0755 "$tmp/solarsim" /usr/local/bin/solarsim
+    sudo install -m 0755 "$tmp/solarsim" /opt/solarsim-java/solarsim
+    sudo install -m 0755 "$tmp/update-linux.sh" /opt/solarsim-java/update-linux.sh
+  fi
+  echo "Linux CLI installed. No game service restart needed."
 else
-  command -v sudo >/dev/null 2>&1 || { echo "sudo is required" >&2; exit 1; }
-  sudo bash "$tmp/solarsim-install.sh" "$mode" "$tmp/SolarSimServer.jar" "$kind" "$tmp/auto-update-on-start.sh"
+  echo "Running $mode using the verified installer."
+  echo "The installer backs up the current JAR, world data and configuration first."
+  if (( EUID == 0 )); then
+    bash "$tmp/solarsim-install.sh" "$mode" "$tmp/SolarSimServer.jar" "$kind" "$tmp/auto-update-on-start.sh"
+  else
+    command -v sudo >/dev/null 2>&1 || { echo "sudo is required" >&2; exit 1; }
+    sudo bash "$tmp/solarsim-install.sh" "$mode" "$tmp/SolarSimServer.jar" "$kind" "$tmp/auto-update-on-start.sh"
+  fi
+  echo "SolarSim update completed. Check: sudo systemctl status solarsim-relay"
 fi
-echo "SolarSim update completed. Check: sudo systemctl status solarsim-relay"
+# Never prompt or block unattended/non-interactive jobs.
+panel_data_dir=$(sed -n 's/^  data_dir:[[:space:]]*//p' /opt/solarsim-java/settings.yml 2>/dev/null | head -n1)
+panel_data_dir=${panel_data_dir#\"}
+panel_data_dir=${panel_data_dir%\"}
+panel_data_dir=${panel_data_dir#\'}
+panel_data_dir=${panel_data_dir%\'}
+[[ -n $panel_data_dir ]] || panel_data_dir=/opt/solarsim-java/data
+[[ $panel_data_dir == /* ]] || panel_data_dir="/opt/solarsim-java/$panel_data_dir"
+if [[ -t 0 && ! -f "$panel_data_dir/.server-panel.properties" && -x /usr/local/bin/solarsim ]]; then
+  read -r -p 'Link this server to your Not a Glitch account now? [y/N] ' answer
+  if [[ $answer == y || $answer == Y ]]; then
+    if (( EUID == 0 )); then /usr/local/bin/solarsim auth; else sudo /usr/local/bin/solarsim auth; fi
+  else
+    echo "Skipped. Link later using: sudo solarsim auth"
+  fi
+fi
