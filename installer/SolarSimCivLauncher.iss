@@ -62,14 +62,13 @@ begin
   Result := WizardSilent and (ExpandConstant('{param:SOLARSIMUPDATE|0}') = '1');
 end;
 
-function InitializeSetup: Boolean;
+function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  Result := True;
-  if WizardSilent then
-  begin
-    Result := FileExists(ExpandConstant('{app}') + '\unins000.exe') and
-              FileExists(ExpandConstant('{app}') + '\SolarSimCivLauncher.exe');
-  end;
+  Result := '';
+  if IsLauncherUpdate then
+    if not (FileExists(ExpandConstant('{app}\unins000.exe')) and
+            FileExists(ExpandConstant('{app}\SolarSimCivLauncher.exe'))) then
+      Result := 'Existing launcher installation not found.';
 end;
 
 [UninstallDelete]
