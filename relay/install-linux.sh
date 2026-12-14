@@ -12,7 +12,7 @@ trap 'rm -rf "$tmp"' EXIT
 base=https://solarsim.fun/cdn/server/latest
 # Resolve a versioned release, verify its checksum manifest, and stage all CLI tools.
 version=$(curl --fail --silent --show-error --location --retry 3 "$base/RELEASE")
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+([.-][0-9]+)?$ ]] || { echo 'Invalid server release identifier' >&2; exit 1; }
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?(-[0-9]+)?$ ]] || { echo 'Invalid server release identifier' >&2; exit 1; }
 base="https://solarsim.fun/cdn/releases/$version"
 curl --fail --location --retry 3 "$base/SHA256SUMS" -o "$tmp/SHA256SUMS"
 for file in SolarSimServer.jar solarsim-install.sh solarsim update-linux.sh auto-update-on-start.sh; do

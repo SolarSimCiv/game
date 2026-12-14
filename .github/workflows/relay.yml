@@ -116,7 +116,7 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
-          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+c[0-9]+-[0-9]+$ ]]; then
+          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?-[0-9]+$ ]]; then
             pwsh -NoProfile -File .github/scripts/retry-network.ps1 ./gradlew :server:test :server:jar "-PserverVersion=${GITHUB_REF_NAME#v}"
           else
             pwsh -NoProfile -File .github/scripts/retry-network.ps1 ./gradlew :server:test :server:jar
@@ -158,7 +158,7 @@ jobs:
             cp "relay/$file" "dist/$file"
           done
           version=$(unzip -p dist/SolarSimServer.jar META-INF/MANIFEST.MF | sed -n 's/^Implementation-Version: //p' | tr -d '\r')
-          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+([.-][0-9]+)?$ ]] || exit 1
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?(-[0-9]+)?$ ]] || exit 1
           chmod +x dist/solarsim dist/*.sh
           tar -czf "dist/SolarSimCiv-Linux-Server-$version.tar.gz" -C dist \
             SolarSimServer.jar solarsim solarsim-agent.py update-linux.sh auto-update-on-start.sh solarsim-install.sh install-linux.sh Server-Panel.md

@@ -13,7 +13,7 @@ java {
 fun parseAppVersionName(): String {
     val override = providers.gradleProperty("serverVersion").orNull
     if (override != null) {
-        require(override.matches(Regex("""[0-9]+\.[0-9]+\.[0-9]+c[0-9]+-[0-9]+"""))) {
+        require(override.matches(Regex("""[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(?:\.[0-9]+)?-[0-9]+"""))) {
             "Only server-only maintenance versions are allowed"
         }
         return override

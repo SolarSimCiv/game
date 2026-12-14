@@ -71,7 +71,7 @@ def status() -> dict:
               "updateAvailable": True}
     try:
         version = (ROOT / ".server-auto-update" / "installed-version").read_text().strip()
-        if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(?:\.[0-9]+)?", version):
+        if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(?:\.[0-9]+)?(?:-[0-9]+)?", version):
             result["installedVersion"] = version
     except OSError:
         pass
