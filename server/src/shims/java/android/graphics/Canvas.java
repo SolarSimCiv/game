@@ -15,10 +15,12 @@ public class Canvas {
     private static final class SavedState {
         final AffineTransform transform;
         final Shape clip;
+        final java.awt.Composite composite;
 
-        SavedState(AffineTransform transform, Shape clip) {
+        SavedState(AffineTransform transform, Shape clip, java.awt.Composite composite) {
             this.transform = transform;
             this.clip = clip;
+            this.composite = composite;
         }
     }
 
@@ -50,7 +52,7 @@ public class Canvas {
 
     public int save() {
         int id = stack.size();
-        stack.add(new SavedState(g.getTransform(), g.getClip()));
+        stack.add(new SavedState(g.getTransform(), g.getClip(), g.getComposite()));
         return id;
     }
 
@@ -59,6 +61,31 @@ public class Canvas {
         SavedState st = stack.remove(stack.size() - 1);
         g.setTransform(st.transform);
         g.setClip(st.clip);
+        g.setComposite(st.composite);
+    }
+
+    /** Approximates an offscreen layer by fading everything drawn until restore(). */
+    public int saveLayerAlpha(float left, float top, float right, float bottom, int alpha) {
+        int id = save();
+        float a = Math.max(0, Math.min(255, alpha)) / 255f;
+        java.awt.Composite cur = g.getComposite();
+        if (cur instanceof java.awt.AlphaComposite) a *= ((java.awt.AlphaComposite) cur).getAlpha();
+        g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, a));
+        return id;
+    }
+
+    public int saveLayerAlpha(RectF bounds, int alpha) {
+        return bounds == null ? saveLayerAlpha(0, 0, 0, 0, alpha) : saveLayerAlpha(bounds.left, bounds.top, bounds.right, bounds.bottom, alpha);
+    }
+
+    public void drawPoint(float x, float y, Paint paint) {
+        if (paint == null) return;
+        float w = Math.max(1f, paint.getStrokeWidth()), h = w / 2f;
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,
+                paint.isAntiAlias() ? RenderingHints.VALUE_ANTIALIAS_ON : RenderingHints.VALUE_ANTIALIAS_OFF);
+        g.setPaint(paint.awtPaint());
+        if (paint.getStrokeCap() == Paint.Cap.ROUND) g.fill(new Ellipse2D.Float(x - h, y - h, w, w));
+        else g.fill(new Rectangle2D.Float(x - h, y - h, w, w));
     }
 
     public void translate(float dx, float dy) {

@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
+    <queries><package android:name="com.discord" /></queries>
+
     <application
         android:icon="@drawable/ic_launcher"
         android:label="@string/app_name"
@@ -23,6 +25,20 @@
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Native Not a Glitch OAuth2 public-client PKCE callback. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="net.notaglitch.solarsim" android:path="/oauth/callback" />
+            </intent-filter>
+            <!-- Discord activity invites use this deep link after app-link verification. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="solarsim.fun" android:path="/_discord/join" />
             </intent-filter>
         </activity>
     </application>

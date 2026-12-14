@@ -176,3 +176,10 @@ if(SSXR_BUILD_TESTS AND NOT ANDROID)
     add_custom_command(TARGET ssxr_tests POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${OPENXR_DIR}/x64/bin/openxr_loader.dll" "$<TARGET_FILE_DIR:ssxr_tests>")
 endif()
+
+# Optional Social SDK JNI bridge; proprietary SDK is provided out-of-repo.
+if(ANDROID AND DISCORD_SOCIAL_SDK_DIR
+        AND EXISTS "${DISCORD_SOCIAL_SDK_DIR}/include/discordpp.h")
+    add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../app/src/main/cpp"
+        "${CMAKE_CURRENT_BINARY_DIR}/discord-social")
+endif()

@@ -29,6 +29,10 @@ public class XrActivity extends Activity implements SimView.Host, XrInputBridge.
     private static final long TICK_MS = 16;          // ~60 Hz game ticks, like the flat view on a phone
 
     private SimView sim;
+    private AndroidDiscordSocial social;
+    private NagController nag;
+    private final NagAndroidAvatar nagAvatar = new NagAndroidAvatar();
+    private String pendingSocialJoin;
     private XrHudSurface hud;
     private XrWorldPacker packer;
     private XrInputBridge input;
@@ -81,6 +85,24 @@ public class XrActivity extends Activity implements SimView.Host, XrInputBridge.
         sim.setHost(this);
         sim.poster = loop::post; // no window: replies from the network threads come back through the main looper
         sim.platformHooks.setServices(PlatformServicesFactory.create(this));
+        social = new AndroidDiscordSocial(this, this::game, this::onDiscordJoinSecret);
+        android.content.SharedPreferences install = getSharedPreferences("nag.installation", MODE_PRIVATE);
+        String installId = install.getString("id", "");
+        if (installId.isBlank()) {
+            installId = java.util.UUID.randomUUID().toString();
+            install.edit().putString("id", installId).apply();
+        }
+        nag = new NagController(new NagAndroidStore(this), new NagController.Launcher() {
+            @Override public boolean open(String address) { return openNagBrowser(address); }
+            @Override public void onNotice(String text) {
+                runOnUiThread(() -> { if (sim != null) sim.toast(text); });
+            }
+        }, session -> runOnUiThread(() -> {
+            SocialJoinSecret.Decoded target = NagSessionId.decode(session);
+            if (target == null) { sim.toast("Invalid invitation session"); return; }
+            onDiscordJoinSecret(SocialJoinSecret.encode(target.relayAddr, target.roomCode));
+        }), "quest", installId, BuildConfig.VERSION_NAME);
+        handleDiscordIntent(getIntent());
         hud = new XrHudSurface(sim, hudW, hudH);
         packer = new XrWorldPacker(low);
         input = new XrInputBridge(sim, hud, this);
@@ -114,6 +136,9 @@ public class XrActivity extends Activity implements SimView.Host, XrInputBridge.
 
     @Override
     protected void onDestroy() {
+        if (social != null) social.shutdown();
+        if (nag != null) nag.close();
+        nagAvatar.close();
         ticking = false;
         loop.removeCallbacks(tick);
         if (handle != 0) {
@@ -209,6 +234,118 @@ public class XrActivity extends Activity implements SimView.Host, XrInputBridge.
     }
 
     // ---- SimView.Host ----
+
+    SimView game() { return sim; }
+
+    void onDiscordJoinSecret(String secret) {
+        SocialJoinSecret.Decoded data = SocialJoinSecret.decode(secret);
+        if (data == null || sim == null || pendingSocialJoin != null) return;
+        pendingSocialJoin = secret;
+        new AlertDialog.Builder(this).setTitle("Discord game invitation")
+                .setMessage("Join galaxy " + Net.showRelay(data.roomCode)
+                        + "? Your current game will be saved before switching.")
+                .setPositiveButton("Join", (dialog, which) -> {
+                    pendingSocialJoin = null;
+                    try { sim.saveGame(); }
+                    catch (RuntimeException e) { sim.toast("Could not save the current game"); return; }
+                    sim.toTitle();
+                    if (!data.relayAddr.isEmpty()) Net.relayAddr = data.relayAddr;
+                    else sim.loadRelay();
+                    sim.joinRelay(data.roomCode);
+                })
+                .setNegativeButton("Cancel", (dialog, which) -> pendingSocialJoin = null)
+                .setOnCancelListener(dialog -> pendingSocialJoin = null).show();
+    }
+
+    private boolean openNagBrowser(String address) {
+        if (address == null || !(address.startsWith(NagApi.ORIGIN + "/auth/mobile/start?")
+                || address.startsWith("https://solarsim.fun/invite.html#"))) return false;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(address))
+                    .addCategory(Intent.CATEGORY_BROWSABLE));
+            return true;
+        } catch (RuntimeException e) { return false; }
+    }
+
+    private void handleDiscordIntent(Intent intent) {
+        if (intent == null) return;
+        android.net.Uri uri = intent.getData();
+        if (uri != null && NagApi.CALLBACK.equals(uri.getScheme() + ":" +
+                uri.getEncodedSchemeSpecificPart().split("\\?")[0])) {
+            if (nag != null) nag.callback(uri.toString());
+            intent.setData(null);
+            return;
+        }
+        if (uri == null || !"https".equals(uri.getScheme())
+                || !"solarsim.fun".equals(uri.getHost())
+                || !"/_discord/join".equals(uri.getPath())) return;
+        String secret = uri.getQueryParameter("secret");
+        if (SocialJoinSecret.decode(secret) != null) onDiscordJoinSecret(secret);
+        intent.setData(null);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleDiscordIntent(intent);
+    }
+
+    @Override public NagSocial.Snapshot nagSnapshot() {
+        if (nag == null) return NagSocial.Snapshot.signedOut("Unavailable");
+        nag.poll();
+        NagSocial.Snapshot state = nag.snapshot();
+        nagAvatar.update(state.profile.avatarUrl);
+        return state;
+    }
+    @Override public boolean drawNagAvatar(android.graphics.Canvas canvas, android.graphics.RectF bounds) {
+        return nagAvatar.draw(canvas, bounds);
+    }
+    @Override public boolean nagLogin() { return nag != null && nag.signIn(); }
+    @Override public void nagLogout() { if (nag != null) nag.signOut(); }
+    @Override public void nagSearch(String value) { if (nag != null) nag.find(value); }
+    @Override public void nagAdd(String value) { if (nag != null) nag.friendRequest(value); }
+    @Override public void nagAcceptFriend(String id) { if (nag != null) nag.acceptFriend(id); }
+    @Override public void nagInvite(String id, String session) {
+        if (nag != null) nag.inviteFriend(id, session);
+    }
+    @Override public void nagAcceptInvite(String id) { if (nag != null) nag.acceptInvitation(id); }
+    @Override public void nagDeclineInvite(String id) { if (nag != null) nag.declineInvitation(id); }
+    @Override public void nagDiscordShare(String session) { if (nag != null) nag.discordShare(session); }
+    @Override public java.util.List<SocialFriend> nagSearchResults() {
+        return nag == null ? java.util.Collections.emptyList() : nag.results();
+    }
+
+    @Override
+    public java.util.List<SocialFriend> discordFriends() {
+        return social == null ? java.util.Collections.emptyList() : social.friends();
+    }
+
+    @Override
+    public String discordStatus() {
+        return social == null ? "Discord Social unavailable" : social.status();
+    }
+
+    @Override
+    public boolean connectDiscord() { return social != null && social.authorize(); }
+
+    @Override
+    public boolean inviteDiscord(String userId) {
+        return social != null && sim != null && social.sendInvite(userId,
+                sim.hasLiveCoop() && sim.coop.net.relayCode != null
+                        && sim.coop.net.players() < sim.coop.net.maxPlayers);
+    }
+
+    @Override
+    public boolean openUrl(String address) {
+        if (!"https://solarsim.fun/friends.html".equals(address)
+                && !"https://accounts.notaglitch.net/account.html".equals(address)) return false;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(address)));
+            return true;
+        } catch (RuntimeException ignored) { return false; }
+    }
+
 
     @Override
     public void editText(String title, String value, SimView.TextCallback cb) {
