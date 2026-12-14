@@ -35,6 +35,7 @@ public final class ServerPanelAgent implements Runnable {
     private final Properties saved;
     private long pendingResultId;
     private String pendingResult;
+    private boolean pendingResultOk;
 
     private ServerPanelAgent(Path credentials, Properties saved) {
         this.credentials = credentials;
@@ -180,7 +181,23 @@ public final class ServerPanelAgent implements Runnable {
                 !line.equals("save") && !line.matches("speed [0-6]")) {
             return "Refused: command not allowed via server panel.";
         }
+        if (line.startsWith("speed ")) {
+            String[] speeds = {"0.25","0.5","0.75","1","1.5","2","4"};
+            return SolarSimServer.command("speed " + speeds[Integer.parseInt(line.substring(6))]);
+        }
         return SolarSimServer.command("reset-galaxy".equals(line) ? "reset confirm" : line);
+    }
+
+    static boolean commandSucceeded(String result) {
+        if (result == null || result.isBlank()) return false;
+        String s = result.toLowerCase(java.util.Locale.ROOT).trim();
+        return !(s.startsWith("error:") || s.startsWith("failed:") ||
+                s.startsWith("command error:") || s.startsWith("refused:") ||
+                s.startsWith("invalid ") || s.startsWith("usage:") ||
+                s.startsWith("game not running") || s.startsWith("backup failed") ||
+                s.startsWith("not a vs.") || s.startsWith("invalid speed") ||
+                s.startsWith("already running") ||
+                s.startsWith("game is not running") || s.startsWith("admin command timed out"));
     }
 
     @Override public void run() {
@@ -192,7 +209,8 @@ public final class ServerPanelAgent implements Runnable {
                         .put("status",status())
                         .put("logs",net.notaglitch.SolarSim.SolarSimLog.tail(100,6000));
                 if (pendingResultId > 0) {
-                    body.put("result",new JSONObject().put("id",pendingResultId).put("output",pendingResult));
+                    body.put("result",new JSONObject().put("id",pendingResultId)
+                            .put("output",pendingResult).put("ok",pendingResultOk));
                 }
                 JSONObject response = post("heartbeat",body,saved.getProperty("token"));
                 pendingResultId = 0; pendingResult = null;
@@ -209,8 +227,13 @@ public final class ServerPanelAgent implements Runnable {
                                 if (updates.has("server.name")) {
                                     SolarSimServer.opts.name = updates.getString("server.name");
                                 }
-                                net.notaglitch.SolarSim.SolarSimLog.log("Config","INFO",
-                                        "Server panel saved "+updates.length()+" setting(s); restart required");
+                                boolean serviceRestart = ServerSettingsEditor.requiresServiceRestart(updates);
+                                boolean running = SolarSimServer.game != null && SolarSimServer.game.isRunning();
+                                output = "Saved " + updates.length() + " setting(s). "
+                                        + (serviceRestart ? "Restart service to apply networking/storage changes."
+                                        : running ? "Stop and Start game to apply gameplay changes."
+                                        : "Changes will apply on next Start.");
+                                net.notaglitch.SolarSim.SolarSimLog.log("Config","INFO",output);
                             } else {
                                 output = command(verb);
                                 net.notaglitch.SolarSim.SolarSimLog.log("Admin","INFO","Website command: "+verb);
@@ -219,15 +242,19 @@ public final class ServerPanelAgent implements Runnable {
                         catch (Exception e) { output = "Command error: " + e.getMessage(); }
                         pendingResultId = id;
                         pendingResult = output == null ? "" : output.substring(0,Math.min(1000,output.length()));
+                        pendingResultOk = commandSucceeded(pendingResult);
                     }
                 }
+                // Deliver command results on the very next request, without a polling sleep.
+                // The response can also include the following queued command.
+                if (pendingResultId > 0) continue;
             } catch (Exception e) {
                 if (System.currentTimeMillis()-lastError>120_000) {
                     System.err.println("[server-panel] Connection unavailable: " + e.getMessage());
                     lastError=System.currentTimeMillis();
                 }
             }
-            try { Thread.sleep(6000); }
+            try { Thread.sleep(1000); }
             catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
         }
     }

@@ -214,8 +214,35 @@ public final class SolarSimServer {
         }
     }
 
+    /** Reload gameplay options on every stopped -> running transition. The public relay and
+     * HTTP/map ports are process-level resources and still need a systemd restart. */
+    static void reloadStoppedOptions() throws IOException {
+        if (configFile == null) return;
+        ServerConfig c = ServerConfig.load(configFile);
+        opts.name = c.name;
+        opts.password = c.password;
+        opts.maxPlayers = c.maxPlayers;
+        opts.gameMode = c.gameMode;
+        opts.accountRequired = c.accountMode.equals("online");
+        opts.offlineRegistration = c.offlineRegistration;
+        opts.pauseWhenEmpty = c.pauseWhenEmpty;
+        opts.speedIndex = c.speedIndex;
+        opts.autosaveSeconds = c.autosaveSeconds;
+        opts.seed = c.galaxySeed;
+        opts.galaxyShape = c.galaxyShape;
+        opts.galaxyStars = c.galaxyStars;
+        opts.galaxyHabitable = c.galaxyHabitable;
+        opts.galaxyHyperlanes = c.galaxyHyperlanes;
+        opts.galaxyHazards = c.galaxyHazards;
+        opts.galaxyReveal = c.galaxyReveal;
+        opts.relay = c.relayAddress.isBlank()
+                ? "127.0.0.1:" + c.port : c.relayAddress;
+    }
+
     static synchronized String startGame(boolean fresh, String name) {
         if (game != null && game.isRunning()) return "already running";
+        try { reloadStoppedOptions(); }
+        catch (IOException ex) { return "error: invalid saved settings: " + ex.getMessage(); }
         DedicatedHost.Options o = new DedicatedHost.Options();
         o.relay = opts.relay;
         o.password = opts.password;
@@ -274,23 +301,24 @@ public final class SolarSimServer {
         if (verb.equals("reset")) {
             if (!line.equalsIgnoreCase("reset confirm")) return "usage: reset confirm (backs up first; disconnects players)";
             DedicatedHost previous = game;
-            if (previous == null || !previous.isRunning()) return "Start the server before resetting it";
-            stopGame();
+            if (previous == null) return "error: no hosted galaxy exists to back up";
+            if (previous.isRunning()) stopGame();
             java.nio.file.Path archive;
             try {
                 archive = previous.backup();
             } catch (IOException ex) {
                 String recovery = startGame(false, null);
-                return "reset CANCELLED: backup failed: " + ex.getMessage() + " (restart: " + recovery + ")";
+                return "error: reset cancelled; backup failed: " + ex.getMessage() + " (restart: " + recovery + ")";
             }
             try { previous.clearExportedGalaxy(); }
             catch (IOException ex) {
                 String recovery = startGame(false, null);
-                return "reset CANCELLED: could not clear archived exports: " + ex.getMessage()
+                return "error: reset cancelled; could not clear exported galaxy: " + ex.getMessage()
                         + " (restart: " + recovery + ")";
             }
             String outcome = startGame(true, null);
-            return "old galaxy backed up to " + archive + "; fresh start: " + outcome;
+            return outcome.equals("ok") ? "Old galaxy backed up to " + archive + "; new galaxy started"
+                    : "error: old galaxy backed up to " + archive + "; new galaxy failed to start: " + outcome;
         }
         DedicatedHost g = game;
         if (g == null || !g.isRunning()) return "game not running; use start";

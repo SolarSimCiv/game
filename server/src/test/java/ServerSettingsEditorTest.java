@@ -52,6 +52,40 @@ public class ServerSettingsEditorTest {
         assertEquals("Original Galaxy",ServerConfig.load(configDir.resolve("settings.yml.bak")).name);
         assertEquals("keep",Files.readString(save));
     }
+    @Test public void identifiesSettingsThatNeedProcessRestart() {
+        assertFalse(ServerSettingsEditor.requiresServiceRestart(new JSONObject().put("server.name","Centauri Galaxy")));
+        assertFalse(ServerSettingsEditor.requiresServiceRestart(new JSONObject().put("server.max_players",48)));
+        assertTrue(ServerSettingsEditor.requiresServiceRestart(new JSONObject().put("server.port",47777)));
+        assertTrue(ServerSettingsEditor.requiresServiceRestart(new JSONObject().put("server.data_dir","different-world")));
+    }
+    @Test public void stoppedServerLoadsGameplaySettingsFromDiskBeforeStarting() throws Exception {
+        Path file=settings();
+        Path previous=SolarSimServer.configFile;
+        String oldName=SolarSimServer.opts.name;
+        int oldMax=SolarSimServer.opts.maxPlayers;
+        boolean oldPause=SolarSimServer.opts.pauseWhenEmpty;
+        try {
+            SolarSimServer.configFile=file;
+            ServerSettingsEditor.apply(file,new JSONObject().put("server.name","Centauri Galaxy")
+                    .put("server.max_players",64).put("server.pause_when_empty",true));
+            SolarSimServer.reloadStoppedOptions();
+            assertEquals("Centauri Galaxy",SolarSimServer.opts.name);
+            assertEquals(64,SolarSimServer.opts.maxPlayers);
+            assertTrue(SolarSimServer.opts.pauseWhenEmpty);
+        } finally {
+            SolarSimServer.configFile=previous;
+            SolarSimServer.opts.name=oldName;
+            SolarSimServer.opts.maxPlayers=oldMax;
+            SolarSimServer.opts.pauseWhenEmpty=oldPause;
+        }
+    }
+    @Test public void identifiesRejectedCommands() {
+        assertFalse(ServerPanelAgent.commandSucceeded("error: reset cancelled; backup failed"));
+        assertFalse(ServerPanelAgent.commandSucceeded("game not running; use start"));
+        assertFalse(ServerPanelAgent.commandSucceeded("invalid speed: use 1"));
+        assertTrue(ServerPanelAgent.commandSucceeded("Old galaxy backed up to /tmp/backup; new galaxy started"));
+        assertTrue(ServerPanelAgent.commandSucceeded("Changes will apply on next Start."));
+    }
     @Test public void rejectsUnknownKeysAndInvalidYAMLWithoutChangingOriginal() throws Exception {
         Path config=settings();
         String original=Files.readString(config);

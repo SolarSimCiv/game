@@ -619,11 +619,20 @@ public final class DedicatedHost {
         if (!java.nio.file.Files.isDirectory(data)) throw new java.io.IOException("Data directory missing: " + data);
         java.nio.file.Path dest = data.resolveSibling("backups");
         java.nio.file.Files.createDirectories(dest);
+        // Backups contain private account-registration and world files. Never expose them
+        // through the default group/world-readable file permissions on Linux.
+        try { java.nio.file.Files.setPosixFilePermissions(dest,
+                java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")); }
+        catch (UnsupportedOperationException ignored) { /* Windows uses directory ACLs */ }
         String name = "galaxy-" + java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS")
                 .withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.now()) + ".zip";
         java.nio.file.Path output = dest.resolve(name);
+        try { java.nio.file.Files.createFile(output,
+                java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
+                        java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"))); }
+        catch (UnsupportedOperationException unsupported) { java.nio.file.Files.createFile(output); }
         try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(
-                java.nio.file.Files.newOutputStream(output, java.nio.file.StandardOpenOption.CREATE_NEW));
+                java.nio.file.Files.newOutputStream(output, java.nio.file.StandardOpenOption.WRITE));
              java.util.stream.Stream<java.nio.file.Path> entries = java.nio.file.Files.walk(data)) {
             for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) entries::iterator) {
                 if (!java.nio.file.Files.isRegularFile(p) || java.nio.file.Files.isSymbolicLink(p)) continue;

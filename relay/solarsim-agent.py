@@ -174,7 +174,8 @@ def main() -> None:
                 print("[server-panel] Service management connection unavailable: " +
                       type(e).__name__, flush=True)
                 next_report = time.monotonic() + 120
-        time.sleep(10)
+        # Local command checks use a one-second cadence; network latency is not the bottleneck.
+        time.sleep(1)
 
 
 if __name__ == "__main__":
