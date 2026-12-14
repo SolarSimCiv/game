@@ -50,11 +50,9 @@ final class LauncherSelfUpdate {
                 if (response.statusCode()!=200 || response.body().length()>1024) return;
                 Release release = Release.parse(response.body());
                 if (release.matches(hash(exe),hash(jar))) return;
-                int[] choice = {-1};
-                SwingUtilities.invokeAndWait(() -> choice[0] = JOptionPane.showConfirmDialog(frame,
-                    "A newer launcher build (Alpha "+release.version()+") is available.\nDownload and install it now?",
-                    "SolarSim Civ Launcher update", JOptionPane.YES_NO_OPTION));
-                if (choice[0]!=JOptionPane.YES_OPTION) return;
+                boolean[] accepted = {false};
+                SwingUtilities.invokeAndWait(() -> accepted[0] = LauncherUpdateDialog.confirm(frame, release.version()));
+                if (!accepted[0]) return;
                 download = Files.createTempFile("SolarSimLauncher-update-", ".exe");
                 URI url = BASE.resolve("releases/"+release.version()+"/SolarSimCiv-Launcher-Setup-x64-"+release.version()+".exe");
                 var result = HTTP.send(HttpRequest.newBuilder(url).timeout(Duration.ofMinutes(5)).build(),
@@ -70,8 +68,7 @@ final class LauncherSelfUpdate {
                 System.err.println("Launcher update: "+e);
                 if (download != null) {
                     try { Files.deleteIfExists(download); } catch (IOException ignored) {}
-                    SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(frame,
-                        "Launcher update failed. Your current installation is unchanged."));
+                    SwingUtilities.invokeLater(() -> LauncherUpdateDialog.failed(frame));
                 }
             }
         });
