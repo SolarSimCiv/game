@@ -46,6 +46,7 @@ sourceSets {
         java {
             setSrcDirs(listOf("src/main/java", "src/shims/java", "../app/src/main/java", "../relay", generatedBuildConfigDir))
             exclude("**/NagAndroidStore.java")
+            exclude("**/DiscordAndroidTokenStore.java")
             exclude("**/NagAndroidAvatar.java")
             exclude("**/AndroidDiscordSocial.java")
             exclude("**/MainActivity.java")
