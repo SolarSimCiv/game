@@ -30,12 +30,27 @@ import org.junit.Test;
  * the dedicated host hosting through it, and flat players (SimView on the desktop shims) finding and joining it.
  */
 public class DedicatedServerTest {
-    static final int PORT = 47730;
-    static final String RELAY = "127.0.0.1:" + PORT;
+    static int PORT;
+    static String RELAY;
     static File data;
 
     @BeforeClass
     public static void relay() throws Exception {
+        // GitHub runners can already be using fixed ports; reserve a free adjacent
+        // relay/panel pair instead of hard-coding 47730/47731.
+        for (int attempt = 0; attempt < 40 && PORT == 0; attempt++) {
+            try (java.net.ServerSocket gateway = new java.net.ServerSocket(0,0,
+                    java.net.InetAddress.getByName("127.0.0.1"))) {
+                int candidate=gateway.getLocalPort();
+                if (candidate >= 65534) continue;
+                try (java.net.ServerSocket panel=new java.net.ServerSocket(candidate+1,0,
+                        java.net.InetAddress.getByName("127.0.0.1"))) {
+                    PORT=candidate;
+                } catch (java.io.IOException occupied) { /* try another pair */ }
+            }
+        }
+        if (PORT == 0) throw new AssertionError("No free adjacent relay and panel ports");
+        RELAY="127.0.0.1:"+PORT;
         data = new File("build/dedicated-test-data");
         deleteTree(data);
         data.mkdirs();
