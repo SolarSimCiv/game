@@ -7,6 +7,9 @@ final class PlatformServicesFactory {
     private PlatformServicesFactory() {
     }
 
+    /** Google Play handles store updates. No sideload update prompt here. */
+    static void checkUpdates(Activity activity) {}
+
     static PlatformServices create(Activity activity) {
         try {
             return PlayGamesServices.configured(activity) ? new PlayGamesServices(activity) : PlatformServices.NONE;

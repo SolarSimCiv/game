@@ -206,7 +206,7 @@ public class DedicatedServerTest {
     public void playersFindJoinAndShareADedicatedGame() throws Exception {
         DedicatedHost.Options o = new DedicatedHost.Options();
         o.relay = RELAY;
-        o.accountRequired = false; // this legacy multiplayer test exercises offline mode
+        o.accountRequired = false; o.offlineRegistration = false; // legacy offline admission test
         o.name = "Test Galaxy";
         o.password = "orbit";
         o.gameMode = "coop"; // regression verifies original shared-civilization mode
@@ -299,7 +299,7 @@ public class DedicatedServerTest {
         assertFalse(host.isRunning());
         DedicatedHost.Options o2 = new DedicatedHost.Options();
         o2.relay = RELAY;
-        o2.accountRequired = false; // this legacy multiplayer test exercises offline mode
+        o2.accountRequired = false; o2.offlineRegistration = false; // legacy offline admission test
         o2.password = "orbit";
         o2.gameMode = "coop";
         DedicatedHost again = new DedicatedHost(o2);
@@ -315,7 +315,7 @@ public class DedicatedServerTest {
     @Test
     public void galaxyMapShowsPublicTerritoryButProtectsInteriorsAndPeacefulVisitation() throws Exception {
         DedicatedHost.Options o = new DedicatedHost.Options();
-        o.relay=RELAY;o.accountRequired=false;o.gameMode="vs";o.newGalaxy=true;
+        o.relay=RELAY;o.accountRequired=false;o.offlineRegistration=false;o.gameMode="vs";o.newGalaxy=true;
         o.name="Territory privacy test";o.seed=4513;
         DedicatedHost host=new DedicatedHost(o);
         host.start();
@@ -421,11 +421,75 @@ public class DedicatedServerTest {
         } finally {host.stop();}
     }
 
+    @Test public void operatorSandboxRequiresVerifiedIdentityAndPersonalCheatOptIn()throws Exception{
+        DedicatedHost.Options o=new DedicatedHost.Options();
+        o.relay=RELAY;o.gameMode="vs";o.newGalaxy=true;
+        o.accountRequired=false;o.offlineRegistration=false;
+        DedicatedHost host=new DedicatedHost(o);
+        host.start();
+        try(java.net.ServerSocket listener=new java.net.ServerSocket(0);
+            java.net.Socket remote=new java.net.Socket("127.0.0.1",listener.getLocalPort());
+            java.net.Socket accepted=listener.accept()){
+            Net.Peer peer=new Net.Peer(accepted);
+            peer.name="VerifiedOperator";
+            peer.accountId="immutable-account-for-test";
+            peer.nagAuthenticated=true;peer.id=201;
+            peer.token=java.util.UUID.nameUUIDFromBytes(
+                ("nag:"+peer.accountId).getBytes(StandardCharsets.UTF_8)).toString();
+            java.util.concurrent.CompletableFuture<Double> initial=
+                new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(()->{
+                try{
+                    host.net.peers.add(peer);
+                    VsGame vs=host.sim.coop.vsGame;
+                    Galaxy.StarSys home=null;
+                    Galaxy.Planet planet=null;
+                    for(Galaxy.StarSys star:host.sim.galaxy.systems){
+                        planet=CivView.ensureHome(star,null,0);
+                        if(planet!=null){home=star;break;}
+                    }
+                    assertNotNull(home);
+                    Civ civ=Civ.found(home.index,home.name,planet.name,planet.type,0);
+                    VsGame.Profile profile=new VsGame.Profile(peer.token,civ,peer.name);
+                    profile.peer=peer;
+                    vs.profiles.put(peer.token,profile);
+                    initial.complete(civ.res[Civ.CR]);
+                }catch(Throwable error){initial.completeExceptionally(error);}
+            });
+            double before=initial.get(15,java.util.concurrent.TimeUnit.SECONDS);
+            java.util.function.Function<String,String> run=cmd->{
+                java.util.concurrent.CompletableFuture<String> result=
+                    new java.util.concurrent.CompletableFuture<>();
+                host.posted.add(()->result.complete(host.net.operatorCommands.execute(peer,cmd)));
+                try{return result.get(10,java.util.concurrent.TimeUnit.SECONDS);}
+                catch(Exception e){throw new IllegalStateException(e);}
+            };
+            assertTrue(run.apply("/cheats on").contains("Permission denied"));
+            assertFalse(peer.cheatsEnabled);
+            assertTrue(host.admin("/op VerifiedOperator").contains("Operator granted"));
+            assertFalse("OP must opt in after permission is granted",peer.cheatsEnabled);
+            assertTrue(run.apply("/sandbox resources credits 25").contains("Enable your personal cheats"));
+            assertTrue(run.apply("/cheats on").contains("enabled"));
+            assertTrue(peer.cheatsEnabled);
+            assertTrue(run.apply("/sandbox resources credits 25").contains("Granted 25"));
+            java.util.concurrent.CompletableFuture<Double> after=
+                new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(()->after.complete(host.sim.coop.vsGame.forPeer(peer).civ.res[Civ.CR]));
+            assertEquals(before+25,after.get(10,java.util.concurrent.TimeUnit.SECONDS),.0001);
+            assertTrue(run.apply("/cheats off").contains("disabled"));
+            assertFalse(peer.cheatsEnabled);
+            assertTrue(run.apply("/sandbox resources credits 25").contains("Enable your personal cheats"));
+            assertTrue(host.admin("/deop VerifiedOperator").contains("Operator removed"));
+            assertTrue(run.apply("/cheats on").contains("Permission denied"));
+            peer.close();
+        }finally{host.stop();}
+    }
+
     @Test
     public void defaultDedicatedCapacityAcceptsMoreThanFourPlayers() throws Exception {
         DedicatedHost.Options options = new DedicatedHost.Options();
         options.relay = RELAY;
-        options.accountRequired = false; // this legacy multiplayer test exercises offline mode
+        options.accountRequired = false; options.offlineRegistration = false; // legacy offline admission test
         options.name = "High Capacity Test";
         options.maxPlayers = 256;
         options.newGalaxy = true;

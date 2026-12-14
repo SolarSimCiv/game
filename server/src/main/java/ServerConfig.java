@@ -16,6 +16,7 @@ final class ServerConfig {
     // "online": every joining player must authenticate with a verified Not a Glitch account.
     // "offline": guests can join using their chosen display names.
     String accountMode = "online";
+    boolean offlineRegistration = true;
     String relayAddress = ""; // empty = bundled local relay; otherwise host through an external public relay
     boolean publicRelay = false; // public LIST discovery is opt-in for self-hosted relay operators // dedicated servers default to independent civilizations and alliances
     String name = "SolarSim Galaxy";
@@ -85,6 +86,7 @@ final class ServerConfig {
                     case "server.mode": c.mode = v; break;
                     case "server.game_mode": c.gameMode = v; break;
                     case "server.account_mode": c.accountMode = v; break;
+                    case "server.offline_registration": c.offlineRegistration = bool(v, k); break;
                     case "server.relay_address": c.relayAddress = v; break;
                     case "relay.public": c.publicRelay = bool(v, k); break;
                     case "server.name": c.name = v; break;

@@ -6,6 +6,9 @@ server:
   game_mode: vs
   # online requires a verified NAG account; offline permits guests.
   account_mode: online
+  # Dedicated offline mode: require an individual registered username/password.
+  # Offline accounts are local to this server and never grant NAG privileges.
+  offline_registration: true
   # Blank = built-in local relay. Set relay.example.com:47620 to host through
   # an external public relay. Its operator must enable relay.public.
   relay_address: ""

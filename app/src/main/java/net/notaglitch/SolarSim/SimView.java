@@ -1038,6 +1038,9 @@ public class SimView extends View {
 
         void editNumber(String str, String str2, TextCallback textCallback);
 
+        /** Platform implementations should mask credentials on screen. */
+        default void editPassword(String prompt, TextCallback callback) { editText(prompt,"",callback); }
+
         void netLock(boolean on);
 
         void quit();

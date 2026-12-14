@@ -42,6 +42,7 @@ public final class SolarSimServer {
         opts.maxPlayers = config.maxPlayers;
         opts.gameMode = config.gameMode;
         opts.accountRequired = config.accountMode.equals("online");
+        opts.offlineRegistration = config.offlineRegistration;
         opts.pauseWhenEmpty = config.pauseWhenEmpty;
         opts.speedIndex = config.speedIndex;
         opts.autosaveSeconds = config.autosaveSeconds;
@@ -176,6 +177,7 @@ public final class SolarSimServer {
         o.maxPlayers = opts.maxPlayers;
         o.gameMode = opts.gameMode;
         o.accountRequired = opts.accountRequired;
+        o.offlineRegistration = opts.offlineRegistration;
         o.pauseWhenEmpty = opts.pauseWhenEmpty;
         o.speedIndex = opts.speedIndex;
         o.autosaveSeconds = opts.autosaveSeconds;

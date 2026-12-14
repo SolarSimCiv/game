@@ -93,6 +93,7 @@ public class MainActivity extends Activity implements SimView.Host {
         handleDiscordIntent(getIntent());
         if (this.started) this.sim.setRunning(true); // started from the crash screen: onResume has already run
         hideBars();
+        if (bundle == null) PlatformServicesFactory.checkUpdates(this);
     }
 
     private boolean started;
@@ -151,6 +152,17 @@ public class MainActivity extends Activity implements SimView.Host {
     @Override // com.solarsim.SimView.Host
     public void editNumber(String str, String str2, SimView.TextCallback textCallback) {
         editText(str, str2, textCallback, true);
+    }
+
+    @Override public void editPassword(String prompt, final SimView.TextCallback callback) {
+        final EditText field=new EditText(this);
+        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        field.setSingleLine(true);
+        new AlertDialog.Builder(this).setTitle(prompt).setView(field)
+                .setPositiveButton("Continue",(dialog,which)->callback.done(field.getText().toString()))
+                .setNegativeButton("Cancel",(dialog,which)->callback.done(""))
+                .show();
     }
 
     private android.net.wifi.WifiManager.MulticastLock mlock;

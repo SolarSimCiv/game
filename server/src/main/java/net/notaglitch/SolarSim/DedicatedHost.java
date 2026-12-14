@@ -20,6 +20,7 @@ public final class DedicatedHost {
         public boolean newGalaxy;                // start a new galaxy even if one is saved
         public long seed;                        // 0 = random
         public String gameMode = "vs";
+        public boolean offlineRegistration = true;
         public boolean accountRequired = true; // dedicated servers default to NAG-authenticated online mode           // VS. by default; each player owns their species and colonies
         public int maxPlayers = 256;              // server capacity, distinct from four-player hosted co-op
         public boolean pauseWhenEmpty = false;
@@ -42,6 +43,7 @@ public final class DedicatedHost {
     private volatile String status = "Stopped";
     private boolean pausedForEmpty;
     private long lastSave;
+    private ServerOperators serverOperators;
 
     public DedicatedHost(Options opt) {
         this.opt = opt;
@@ -112,6 +114,9 @@ public final class DedicatedHost {
         }
         if (sim.civ == null || sim.galaxy == null) throw new java.io.IOException("Couldn't create the server's galaxy");
         ServerGalaxyFiles.importEdits(sim); // import offline edits on restart
+        java.nio.file.Path data=java.nio.file.Path.of(
+            System.getProperty("solarsim.data.dir","solarsim-server-data"));
+        serverOperators=new ServerOperators(data);
         sim.speedIdx = opt.speedIndex;
         sim.paused = false;
         Net.relayAddr = opt.relay;
@@ -119,6 +124,11 @@ public final class DedicatedHost {
         o.dedicated = true;
         o.mode = opt.gameMode;
         o.accountRequired = opt.accountRequired;
+        // An offline local-account password is mandatory for dedicated offline mode.
+        // Ordinary peer-hosted games do not use this dedicated-server registry.
+        if(!opt.accountRequired && opt.offlineRegistration)
+            o.offlineAuthenticator=new OfflineAccounts(data);
+        o.operatorCommands=this::playerOperatorCommand;
         o.maxPlayers = opt.maxPlayers;
         o.lan = false;
         o.listed = true;
@@ -453,16 +463,92 @@ public final class DedicatedHost {
         catch (Exception ex) { return "admin command timed out: " + ex.getMessage(); }
     }
 
+    /** A player cannot obtain or use operator powers from a username alone.
+     * Only the local console can grant them to a verified NAG or password
+     * authenticated offline account. Cheats default OFF for every new session.
+     */
+    private String adminOperator(String username,boolean grant){
+        if(username==null||username.isBlank())return "usage: "+(grant?"op":"deop")+" <username>";
+        Net.Peer match=null;
+        for(Net.Peer peer:net.peers){
+            if(!peer.alive || !peer.name.equalsIgnoreCase(username) ||
+                ServerOperators.identity(peer)==null)continue;
+            if(match!=null)return "error: ambiguous player name";
+            match=peer;
+        }
+        try{
+            if(match==null){
+                if(!grant && serverOperators.revokeName(username))
+                    return "Operator removed from "+username;
+                return "error: authenticated player not online: "+username;
+            }
+            if(grant)return serverOperators.grant(match);
+            match.cheatsEnabled=false;
+            return serverOperators.revoke(match);
+        }catch(java.io.IOException e){return "error: unable to save operator permissions: "+e.getMessage();}
+    }
+
+    private String playerOperatorCommand(Net.Peer peer,String text){
+        String[] fields=text.trim().split("\\s+");
+        String verb=fields[0].toLowerCase(java.util.Locale.ROOT);
+        if(!verb.equals("/cheats") && !verb.equals("/sandbox"))return null;
+        if(serverOperators==null || !serverOperators.isOperator(peer))
+            return "Permission denied: operator account required";
+        if(verb.equals("/cheats")){
+            if(fields.length!=2 || (!fields[1].equalsIgnoreCase("on") &&
+                !fields[1].equalsIgnoreCase("off")))
+                return "Usage: /cheats on | /cheats off";
+            peer.cheatsEnabled=fields[1].equalsIgnoreCase("on");
+            return peer.cheatsEnabled?
+                "Your personal sandbox cheats are now enabled (VS only).":
+                "Your personal sandbox cheats are now disabled.";
+        }
+        if(!peer.cheatsEnabled)return "Enable your personal cheats first: /cheats on";
+        if(fields.length==2 && fields[1].equalsIgnoreCase("help"))
+            return "Sandbox: /sandbox resources <credits|food|structurals|volatiles|exotics|science> <amount>";
+        if(fields.length!=4 || !fields[1].equalsIgnoreCase("resources"))
+            return "Usage: /sandbox resources <resource> <amount> (or /sandbox help)";
+        if(sim.coop==null||sim.coop.vsGame==null)
+            return "Personal civilization resource cheats require a VS server; shared co-op resources cannot be changed.";
+        VsGame.Profile profile=sim.coop.vsGame.forPeer(peer);
+        if(profile==null)return "No owned civilization is available.";
+        String resource=fields[2].toLowerCase(java.util.Locale.ROOT);
+        int index;
+        switch(resource){
+            case "credits":index=Civ.CR;break;
+            case "food": case "energy":index=Civ.FOOD;break;
+            case "structurals":index=Civ.METAL;break;
+            case "volatiles":index=Civ.FUEL;break;
+            case "exotics":index=Civ.EXO;break;
+            case "science":index=Civ.SCI;break;
+            default:return "Unknown resource. Use /sandbox help";
+        }
+        long amount;
+        try{amount=Long.parseLong(fields[3]);}
+        catch(NumberFormatException e){return "Amount must be a whole number from 1 to 1000000";}
+        if(amount<1||amount>1000000 || profile.civ.res[index]+amount>1e16)
+            return "Amount must be between 1 and 1000000 and within civilization limits";
+        profile.civ.res[index]+=amount;
+        peer.send("CHEAT_RES",index+"\t"+amount);
+        sim.coop.vsGame.persist();
+        return "Granted "+amount+" "+profile.civ.resNames()[index]+
+            " to your civilization. No other player was changed.";
+    }
+
     private String adminOnGameThread(String input) {
         if (input == null) return "empty command";
-        String[] args = input.trim().split("\\s+");
+        String[] args = input.trim().replaceFirst("^/","").split("\\s+");
         if (args.length < 1 || args[0].isBlank()) return "empty command";
         switch (args[0].toLowerCase(java.util.Locale.ROOT)) {
-            case "help": return "help, status, players, pause, resume, speed [0.25|0.5|0.75|1|1.5|2|4], save, backup, kick <id>, alliances, wars, war <a> <b> [alliance], peace <a> <b>, reset confirm";
+            case "help": return "help, /op <username>, /deop <username>, /ops, status, players, pause, resume, speed [0.25|0.5|0.75|1|1.5|2|4], save, backup, kick <id>, alliances, wars, war <a> <b> [alliance], peace <a> <b>, reset confirm";
             case "status": return "galaxy=" + galaxyName() + " code=" + code() + " players=" + players()
                     + "/" + opt.maxPlayers + " mode=" + opt.gameMode + " paused=" + sim.paused
                     + " speed=" + SimView.CIV_SPEEDS[sim.speedIdx] + "x day=" + gameDays();
             case "players": return roster().isEmpty() ? "(no players)" : String.join("\n", roster());
+            case "op":return args.length==2?adminOperator(args[1],true):"usage: /op <username>";
+            case "deop":return args.length==2?adminOperator(args[1],false):"usage: /deop <username>";
+            case "ops":return serverOperators==null?"(none)":
+                (serverOperators.names().isEmpty()?"(none)":String.join(", ",serverOperators.names()));
             case "pause":
                 sim.paused = true;
                 if (sim.coop != null) sim.coop.timeChanged();

@@ -10,4 +10,8 @@ final class PlatformServicesFactory {
     static PlatformServices create(Activity activity) {
         return PlatformServices.NONE;
     }
+
+    static void checkUpdates(Activity activity) {
+        StandaloneUpdate.check(activity);
+    }
 }

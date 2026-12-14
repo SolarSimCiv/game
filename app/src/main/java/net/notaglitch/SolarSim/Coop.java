@@ -543,7 +543,19 @@ final class Coop {
                 v.civView.hub.event(m.body);
                 net.broadcast("EV", m.body, p);
                 break;
-            case "CHAT": // the host stamps the sender, so nobody can speak as someone else
+            case "CHAT": {
+                String message=rest(m.body);
+                // The actual host Peer identity decides permissions; never trust
+                // usernames or player ids embedded in the client's chat payload.
+                if(net.dedicated && message.startsWith("/") && net.operatorCommands!=null){
+                    String result=net.operatorCommands.execute(p,message);
+                    if(result!=null){p.send("ADMIN_FEEDBACK",result);break;}
+                }
+                String body=p.id+"\t"+message;
+                social("CHAT",body);
+                net.broadcast("CHAT",body,p);
+                break;
+            }
             case "MARK": {
                 String body = p.id + "\t" + rest(m.body);
                 social(m.type, body);
@@ -797,6 +809,52 @@ final class Coop {
             case "NAG_REQUIRED":
                 v.toast("Online Mode: a signed-in Not a Glitch account is required");
                 end();
+                break;
+            case "CHEAT_RES": {
+                // Only ever accept a resource grant from the dedicated host,
+                // never from another player. Server sends it solely to the op.
+                if(!net.remoteDedicated || !vsMode() || !started || v.civ==null)break;
+                String[] grant=m.body.split("\\t",2);
+                if(grant.length!=2)break;
+                try {
+                    int res=Integer.parseInt(grant[0]);
+                    long amount=Long.parseLong(grant[1]);
+                    if(res>=0&&res<Civ.NRES&&amount>0&&amount<=1000000 &&
+                        v.civ.res[res]+amount<=1e16)
+                        v.civ.res[res]+=amount;
+                }catch(NumberFormatException ignored){}
+                break;
+            }
+            case "OFFLINE_AUTHREQ": {
+                String[] challenge=m.body.split("\\t",2);
+                if(challenge.length!=2 || v.host==null){
+                    net.link.send("OFFLINE_AUTH","");break;
+                }
+                final boolean register=challenge[0].equals("register");
+                final String key=challenge[1];
+                v.host.editPassword(register ?
+                    "Create this server's offline password (8+ characters)" :
+                    "Enter this server's offline account password", password->{
+                    if(!register){sendOfflineSecret(key,password);return;}
+                    v.host.editPassword("Confirm your new server password",confirm->{
+                        if(password==null||!password.equals(confirm)){
+                            v.toast("Passwords did not match. Reconnect to try again.");
+                            net.link.send("OFFLINE_AUTH","");
+                        }else sendOfflineSecret(key,password);
+                    });
+                });
+                break;
+            }
+            case "OFFLINE_BAD_PASSWORD":
+                v.toast("Offline account password incorrect, locked, or registration failed");
+                end();
+                break;
+            case "OFFLINE_INVALID_NAME":
+                v.toast("Offline usernames must be 3-24 letters, digits or underscores");
+                end();
+                break;
+            case "ADMIN_FEEDBACK":
+                v.toast(m.body);
                 break;
             case "NAG_INVALID":
                 v.toast("Not a Glitch sign-in was rejected or expired; sign in again");
@@ -1628,8 +1686,15 @@ final class Coop {
     void chat(String text) {
         if (net.closed) return;
         String t = Net.clean(text);
-        v.civView.hub.chat(net.myId, t);
+        if(!t.startsWith("/"))v.civView.hub.chat(net.myId, t);
         net.send("CHAT", net.myId + "\t" + t);
+    }
+
+    private void sendOfflineSecret(String publicKey,String password){
+        char[] secret=password==null?new char[0]:password.toCharArray();
+        try{net.link.send("OFFLINE_AUTH",MultiplayerAccountCrypto.protectSecret(publicKey,secret));}
+        catch(java.io.IOException rejected){net.link.send("OFFLINE_AUTH","");}
+        finally{java.util.Arrays.fill(secret,'\0');}
     }
 
     /** puts a marker on star {@code sys} on every player's galaxy map */
