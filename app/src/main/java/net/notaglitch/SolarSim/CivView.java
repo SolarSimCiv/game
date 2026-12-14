@@ -13240,7 +13240,10 @@ final class CivView {
             v.text.setTextAlign(Paint.Align.CENTER);
             v.fitText(b.label, b.r.width() - 16 * v.dp, 11 * v.dp);
             v.text.setColor(0x55FFFFFF);
+            c.save();
+            c.clipRect(b.r);
             c.drawText(b.label, b.r.centerX(), b.r.centerY() + v.text.getTextSize() * 0.35f, v.text);
+            c.restore();
             return;
         }
         v.drawBtn(c, b);
@@ -13379,6 +13382,18 @@ final class CivView {
     void obtn(int id, String label, int icon, boolean on, boolean enabled, float x0, float y0, float x1, float y1) {
         if (y1 < content.top || y0 > content.bottom) return;
         // clip hit rect to visible content
+        // Long disabled-state explanations must never collide with adjacent
+        // buttons. Compact phrasing preserves the reason in narrow rows.
+        if(label!=null && x1-x0 < 132*v.dp) {
+            switch(label) {
+                case "Already has a spaceport": label="Has port"; break;
+                case "Needs Habitat Domes": label="Needs domes"; break;
+                case "Needs a colony first": label="Needs colony"; break;
+                case "Already settled": label="Settled"; break;
+                case "Already mined": label="Mined"; break;
+                case "Already has telescope": label="Has telescope"; break;
+            }
+        }
         SimView.Btn b = v.btn(id, 2, icon, label, on, x0, Math.max(y0, content.top), x1, Math.min(y1, content.bottom));
         b.off = !enabled;
         b.r.set(x0, y0, x1, y1);

@@ -277,6 +277,7 @@ final class Net {
         try {
             InetSocketAddress ra = relaySocketAddr(relay);
             if (ra == null || ra.isUnresolved()) return out;
+            long started = System.nanoTime();
             s = new Socket();
             s.connect(ra, timeoutMs);
             s.setSoTimeout(timeoutMs);
@@ -286,6 +287,7 @@ final class Net {
             for (int n = 0; n < 250; n++) {
                 String l = readLine(in);
                 if (l.equals("END") || !l.startsWith("GAME ")) break;
+                int observedPingMs = (int)Math.max(0L, Math.min(9999L, (System.nanoTime() - started) / 1000000L));
                 String[] f = l.substring(5).split("\\|", -1);
                 if (f.length < 8 || !isRelayCode(f[0])) continue;
                 Found g = new Found();
@@ -301,6 +303,11 @@ final class Net {
                 g.dedicated = f[7].contains("D");
                 g.locked = f[7].contains("L");
                 g.accountRequired = f[7].contains("O");
+                g.pingMs = observedPingMs;
+                // Relay 0.8.8c5-1 adds a ninth coarse host-region field.
+                // Older 8-field relays remain fully supported.
+                if (f.length >= 9 && f[8].matches("(NA-(WEST|CENTRAL|EAST)|SA|EU|ME|AF|SA-ASIA|SEA|EA|OCE)"))
+                    g.regionCode = f[8];
                 out.add(g);
             }
         } catch (IOException ignored) {
@@ -772,7 +779,8 @@ final class Net {
         String code, name, hostName;
         int players;
         // from a relay's server list (relay == null: found on this Wi-Fi)
-        String relay, relayCode, mode = "";
+        String relay, relayCode, mode = "", regionCode = "";
+        int pingMs = -1;
         int max = DEFAULT_HOST_PLAYERS, proto = PROTO;
         boolean dedicated, locked, accountRequired;
     }

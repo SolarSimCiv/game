@@ -697,8 +697,10 @@ public class SimView extends View {
 
     String serverRowSub(Net.Found g) {
         if (g.relay == null) return "Code " + g.code + " · " + g.players + " player" + (g.players == 1 ? "" : "s") + " · this Wi-Fi · tap to join";
-        if (g.proto != Net.PROTO) return "Needs update · " + g.relay;
-        return ("vs".equals(g.mode) ? "VS. · " : "Co-op · ") + (g.dedicated ? "Dedicated server · " : g.hostName.length() > 0 ? g.hostName + " · " : "") + g.players + "/" + g.max
+        final String region = g.regionCode == null || g.regionCode.isEmpty() ? "" : g.regionCode + " / ";
+        final String latency = g.pingMs < 0 ? "" : g.pingMs + " ms / ";
+        if (g.proto != Net.PROTO) return region + latency + "Needs update · " + g.relay;
+        return region + latency + ("vs".equals(g.mode) ? "VS. · " : "Co-op · ") + (g.dedicated ? "Dedicated server · " : g.hostName.length() > 0 ? g.hostName + " · " : "") + g.players + "/" + g.max
                 + (g.accountRequired ? " - NAG required" : " - guests allowed") + (g.locked ? " · password" : "") + (g.players >= g.max ? " · full" : "") + " · " + g.relay;
     }
 
@@ -1252,6 +1254,8 @@ public class SimView extends View {
         this.text.setColor(-1);
         // Website SST Typewriter, with a fallback for platforms missing the bundled font.
         this.text.setTypeface(SolarSimTheme.font(context));
+        this.text.setSubpixelText(true);
+        this.text.setLinearText(true);
         this.text.setTextSize(13.0f * this.dp);
         this.trailPaint.setStrokeWidth(1.5f * this.dp);
         this.trailPaint.setStyle(Paint.Style.STROKE);
@@ -5351,7 +5355,10 @@ public class SimView extends View {
         if (fMeasureText <= f || fMeasureText <= 0.0f) {
             return;
         }
-        this.text.setTextSize(Math.max(8.0f * this.dp, (f2 * f) / fMeasureText));
+        // The old 8dp minimum made long labels physically wider than
+        // narrow buttons, so adjacent texts collided. Use the measured
+        // width rather than forcing a minimum larger than its container.
+        this.text.setTextSize(Math.max(1.0f * this.dp, (f2 * f) / fMeasureText));
     }
 
     void drawBtn(Canvas canvas, Btn btn) {

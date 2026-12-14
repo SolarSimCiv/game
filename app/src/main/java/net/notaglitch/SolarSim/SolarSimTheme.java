@@ -27,7 +27,8 @@ final class SolarSimTheme {
     }
 
     static Typeface font(Context context) {
-        try { return Typeface.createFromAsset(context.getAssets(), "fonts/SSTTypwRg.TTF"); }
-        catch (RuntimeException exception) { return Typeface.MONOSPACE; }
+        // Restore Android's original system typeface. SSTTypwRg introduced
+        // broken small glyphs and incomplete Unicode fallback in game Canvas UI.
+        return Typeface.DEFAULT;
     }
 }
