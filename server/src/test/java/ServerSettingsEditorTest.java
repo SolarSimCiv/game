@@ -79,6 +79,18 @@ public class ServerSettingsEditorTest {
             SolarSimServer.opts.pauseWhenEmpty=oldPause;
         }
     }
+    @Test public void localStatusNameIsIndependentOfSavedGalaxyName() throws Exception {
+        String original = SolarSimServer.opts.name;
+        net.notaglitch.SolarSim.DedicatedHost previous = SolarSimServer.game;
+        try {
+            SolarSimServer.game = null;
+            SolarSimServer.opts.name = "Centauri Galaxy";
+            assertEquals("Centauri Galaxy", SolarSimServer.configuredServerName());
+        } finally {
+            SolarSimServer.opts.name = original;
+            SolarSimServer.game = previous;
+        }
+    }
     @Test public void identifiesRejectedCommands() {
         assertFalse(ServerPanelAgent.commandSucceeded("error: reset cancelled; backup failed"));
         assertFalse(ServerPanelAgent.commandSucceeded("game not running; use start"));
