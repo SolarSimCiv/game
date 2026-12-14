@@ -109,12 +109,12 @@ final class PlatformHooks {
         if (room == null && !net.host && Net.isRelayCode(net.code)) room = net.code; // joined over the relay: the same room
         String relay = room != null ? Net.relayAddr : null;
         // a joiner only knows the host and itself (no roster), so it counts at least the two of them
-        int players = Math.max(net.host ? 1 : 2, Math.min(Net.MAX_PLAYERS, net.players()));
+        int players = Math.max(net.host ? 1 : 2, Math.min(net.maxPlayers, net.players()));
         boolean open = net.host && sim.coopOpenJoin;
         String key = relay + "|" + room + "|" + players + "|" + open;
         if (key.equals(coopKey)) return;
         if (coopKey == null) services.unlockAchievement(PlatformServices.K_COOP);
         coopKey = key;
-        services.updateCoopPresence(relay, room, players, Net.MAX_PLAYERS, open);
+        services.updateCoopPresence(relay, room, players, net.maxPlayers, open);
     }
 }

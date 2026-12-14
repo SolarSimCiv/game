@@ -213,6 +213,16 @@ public class SimView extends View {
     static final int U_C_SPEC_PREV = 582, U_C_SPEC_NEXT = 583;
     static final int U_C_PRIV_PREV = 584, U_C_PRIV_NEXT = 585, U_T_HOST_PRIVACY = 586;
     static final int U_T_LEAVE_COOP = 587;
+    static final int U_T_ROSTER = 12100, U_T_ROSTER_PREV = 12101, U_T_ROSTER_NEXT = 12102;
+    static final int U_O_ORBIT_RATE = 12103;
+    static final int U_T_HOST_CAPACITY = 12110;
+    static final int U_T_HOST_MODE = 12111, U_T_VS_SPECIES = 12112, U_T_PLAYER_NAME = 12113;
+    static final int U_T_ROSTER_ALLY = 12120; // 12120..12122
+    static final int U_T_DIP_ALLY = 12130, U_T_DIP_WAR = 12131;
+    static final int U_T_DIP_ALLIANCE_WAR = 12132, U_T_DIP_PEACE = 12133;
+    int diplomacyTarget = -1;
+    boolean rosterMenu;
+    int rosterPage;
     static final int U_T_ACHIEVEMENTS = 576, U_T_LEADERBOARDS = 577;
     /** the species of a new civilisation (Civ.SP_*) */
     int cSpecies = Civ.SP_TERRESTRIAL;
@@ -266,11 +276,15 @@ public class SimView extends View {
             Net.HostOptions o = new Net.HostOptions();
             o.listed = hostPublic();
             o.password = hostPassword();
-            Net n = Net.startHost("Player 1", this.galaxy.name, o);
+            o.maxPlayers = hostCapacity();
+            o.mode = hostGameMode();
+            if ("vs".equals(o.mode)) { this.speedIdx = CIV_SPEED_DEFAULT; this.paused = false; }
+            o.species = this.civ.species;
+            Net n = Net.startHost(multiplayerName(), this.galaxy.name, o);
             this.coop = new Coop(this, n);
             this.civ.craftTag = "";
             netLock(true);
-            toast("Hosting co-op · code " + n.code + (o.listed ? " · listed in Servers" : "") + (o.password.length() > 0 ? " · password on" : "")
+            toast("Hosting " + ("vs".equals(o.mode) ? "VS." : "Co-op") + " · code " + n.code + (o.listed ? " · listed in Servers" : "") + (o.password.length() > 0 ? " · password on" : "")
                     + " · friends on the same Wi-Fi tap Multi-player, Join a host");
         } catch (java.io.IOException e) {
             toast("Couldn't start hosting on this network");
@@ -331,6 +345,62 @@ public class SimView extends View {
                 prefs().edit().putString("relay", a).apply();
                 Net.relayAddr = a;
                 toast(a.length() == 0 ? "Relay server off · online play uses your router (works on most home Wi-Fi)" : "Relay server set to " + a + " · host and join codes now work on any network");
+            }
+        });
+    }
+
+    String hostGameMode() {
+        return "vs".equals(prefs().getString("coopGameMode", "coop")) ? "vs" : "coop";
+    }
+
+    String multiplayerName() {
+        String text = Net.clean(prefs().getString("multiplayerName", "Player")).trim();
+        return text.isEmpty() ? "Player" : text.substring(0, Math.min(32, text.length()));
+    }
+
+    void askPlayerName() {
+        if (this.host == null) return;
+        this.host.editText("Player name (up to 32 characters)", multiplayerName(), new TextCallback() {
+            public void done(String name) {
+                String clean = Net.clean(name).trim();
+                if (clean.isEmpty()) clean = "Player";
+                prefs().edit().putString("multiplayerName", clean.substring(0, Math.min(32, clean.length()))).apply();
+            }
+        });
+    }
+
+    int vsSpecies() {
+        return Math.max(0, Math.min(Civ.NSPECIES - 1, prefs().getInt("vsSpecies", Civ.SP_TERRESTRIAL)));
+    }
+
+    String vsIdentity() {
+        String id = prefs().getString("vs.identity", "");
+        if (!VsGame.validToken(id)) {
+            id = java.util.UUID.randomUUID().toString();
+            prefs().edit().putString("vs.identity", id).commit();
+        }
+        return id;
+    }
+
+    int hostCapacity() {
+        return Math.max(2, Math.min(Net.MAX_HOST_PLAYERS, prefs().getInt("coopMaxPlayers", Net.DEFAULT_HOST_PLAYERS)));
+    }
+
+    void askHostCapacity() {
+        if (this.host == null) return;
+        this.host.editNumber("Maximum players (2 to 32, including host)", String.valueOf(hostCapacity()), new TextCallback() {
+            public void done(String number) {
+                try {
+                    int count = Integer.parseInt(number.trim());
+                    if (count < 2 || count > Net.MAX_HOST_PLAYERS) {
+                        toast("Choose a player count from 2 to 32");
+                        return;
+                    }
+                    prefs().edit().putInt("coopMaxPlayers", count).apply();
+                    toast("Room capacity set to " + count + " players");
+                } catch (NumberFormatException e) {
+                    toast("Enter a whole number between 2 and 32");
+                }
             }
         });
     }
@@ -425,12 +495,16 @@ public class SimView extends View {
     void joinRelayAt(final String relay, final String code, final String password, final String gameName) {
         leaveCoop();
         this.coopPassword = password == null ? "" : password;
+        final String identity = vsIdentity();
+        final int species = vsSpecies();
+        final String displayName = multiplayerName();
         toast("Joining " + (gameName != null ? gameName : "game " + Net.showRelay(code)) + "...");
         netLock(true);
         Net.thread("net-join", new Runnable() {
             public void run() {
                 try {
-                    final Net n = Net.joinRelay(relay, code, "", password == null ? "" : password);
+                    final Net n = Net.joinRelay(relay, code, displayName,
+                            password == null ? "" : password, identity, species);
                     n.hostName = "Player 1";
                     if (gameName != null) n.gameName = gameName;
                     post(new Runnable() {
@@ -569,18 +643,21 @@ public class SimView extends View {
     String serverRowSub(Net.Found g) {
         if (g.relay == null) return "Code " + g.code + " · " + g.players + " player" + (g.players == 1 ? "" : "s") + " · this Wi-Fi · tap to join";
         if (g.proto != Net.PROTO) return "Needs update · " + g.relay;
-        return (g.dedicated ? "Dedicated server · " : g.hostName.length() > 0 ? g.hostName + " · " : "") + g.players + "/" + g.max
+        return ("vs".equals(g.mode) ? "VS. · " : "Co-op · ") + (g.dedicated ? "Dedicated server · " : g.hostName.length() > 0 ? g.hostName + " · " : "") + g.players + "/" + g.max
                 + (g.locked ? " · password" : "") + (g.players >= g.max ? " · full" : "") + " · " + g.relay;
     }
 
     void joinFound(final Net.Found g) {
+        final String identity = vsIdentity();
+        final int species = vsSpecies();
+        final String displayName = multiplayerName();
         leaveCoop();
         toast("Joining " + g.name + "...");
         netLock(true);
         Net.thread("net-join", new Runnable() {
             public void run() {
                 try {
-                    final Net n = Net.join(g, "");
+                    final Net n = Net.join(g, displayName, identity, species);
                     if (g.hostName.equals("the host")) n.hostName = "Player 1";
                     post(new Runnable() {
                         public void run() {
@@ -619,6 +696,7 @@ public class SimView extends View {
             int i = prefs().getInt("nextSlot", 1);
             prefs().edit().putInt("nextSlot", i + 1).apply();
             this.currentSlot = i;
+            this.orbitRate = g.length > 7 ? validatedOrbitRate(Double.parseDouble(g[7])) : PHYS_MUL;
             this.lifeOnly = false;
             this.guide = new Guide();
             this.civ = c;
@@ -626,7 +704,9 @@ public class SimView extends View {
             civView.wonShown = c.won;
             civView.overlay = 0;
             int myId = this.coop != null ? this.coop.net.myId : 1;
-            c.craftTag = String.valueOf((char) ('a' + Math.max(1, Math.min(3, myId))));
+            // Every dedicated-server seat needs its own craft suffix (not just four letters).
+            c.craftTag = Net.hostIsServer || myId > 3 ? "p" + myId
+                    : String.valueOf((char) ('a' + Math.max(1, Math.min(3, myId))));
             Galaxy.StarSys homeSys = c.homeSys >= 0 && c.homeSys < this.galaxy.systems.size() ? this.galaxy.systems.get(c.homeSys) : homeSystem();
             CivView.ensureHome(homeSys, c.homeBody, c.species);
             this.speedIdx = CIV_SPEED_DEFAULT;
@@ -648,7 +728,9 @@ public class SimView extends View {
                 this.zoom = clamp((0.42d * Math.min(getWidth(), getHeight())) / Math.max(2.5d, civView.focusRadius(hb)), 0.02d, 300.0d);
             }
             saveGame();
-            toast("Joined " + this.galaxy.name + " · resources and research are shared");
+            toast("Joined " + this.galaxy.name + (this.coop != null && this.coop.vsMode()
+                    ? " · VS.: your species has independent resources and research"
+                    : " · resources and research are shared"));
             return true;
         } catch (RuntimeException e) {
             return false;
@@ -4904,6 +4986,10 @@ public class SimView extends View {
     }
 
     void onUi(int i) {
+        if (i >= 1 && i <= 3 && coop != null && (coop.vsMode() || (!coop.host() && Net.hostIsServer))) {
+            toast("Time controls are locked in this multiplayer mode");
+            return;
+        }
         boolean z;
         boolean z2 = true;
         z2 = true;
@@ -8179,6 +8265,8 @@ public class SimView extends View {
     }
 
     void saveGame() {
+        if (this.coop != null && this.coop.host() && this.coop.vsGame != null)
+            this.coop.vsGame.persist();
         if (this.currentSlot >= 0 && this.galaxy != null) {
             try {
                 StringBuilder sb = new StringBuilder();
@@ -8191,7 +8279,7 @@ public class SimView extends View {
                     }
                 }
                 boolean z = this.currentSystem != null && this.currentSystem.owner == this.galaxy;
-                prefs().edit().putString("slot." + this.currentSlot, esc(this.galaxy.name) + "\t" + this.galaxy.type + "\t" + this.galaxy.genStars + "\t" + this.galaxy.habPct + "\t" + this.galaxy.lanesArg + "\t" + this.galaxy.seed + "\t" + (z ? this.currentSystem.index : -1) + "\t" + esc(z ? this.currentSystem.name : this.sceneName) + "\t" + System.currentTimeMillis() + "\t" + ((Object) sb) + "\t" + (this.lifeOnly ? 1 : 0) + "\t" + this.galaxy.gen).putString("state." + this.currentSlot, snapshot()).putString("gstate." + this.currentSlot, galState()).putString("guide." + this.currentSlot, this.guide.save()).putInt("lastSlot", this.currentSlot).apply();
+                prefs().edit().putString("slot." + this.currentSlot, esc(this.galaxy.name) + "\t" + this.galaxy.type + "\t" + this.galaxy.genStars + "\t" + this.galaxy.habPct + "\t" + this.galaxy.lanesArg + "\t" + this.galaxy.seed + "\t" + (z ? this.currentSystem.index : -1) + "\t" + esc(z ? this.currentSystem.name : this.sceneName) + "\t" + System.currentTimeMillis() + "\t" + ((Object) sb) + "\t" + (this.lifeOnly ? 1 : 0) + "\t" + this.galaxy.gen).putString("state." + this.currentSlot, snapshot()).putString("gstate." + this.currentSlot, galState()).putString("guide." + this.currentSlot, this.guide.save()).putInt("lastSlot", this.currentSlot).putFloat("orbit.rate." + this.currentSlot, (float) this.orbitRate).apply();
                 if (z) {
                     storeCurrentSystem();
                 }
@@ -8243,11 +8331,30 @@ public class SimView extends View {
         }
     }
 
+    /** Standard orbit integration pace in civilization mode. Economy time stays independent. */
     static final double PHYS_MUL = 0.02d;
+    /** A reversible, per-save compatibility pace for older worlds whose orbits appear immobile. */
+    static final double LEGACY_PHYS_MUL = 0.20d;
+    double orbitRate = PHYS_MUL;
 
-    /** civ mode: celestial motion runs slower than the economy clock (1d moves bodies like 0.02d used to) */
+    /** Reject malformed saved or network values rather than corrupting a galaxy's physics clock. */
+    static double validatedOrbitRate(double value) {
+        return Double.isFinite(value) && value >= PHYS_MUL - 0.000001d
+                && value <= LEGACY_PHYS_MUL + 0.000001d ? value : PHYS_MUL;
+    }
+
+    /** Existing converted saves have civ.backup.N but no orbit rate. Pick up the fix on load. */
+    static double slotOrbitRate(android.content.SharedPreferences preferences, int slot) {
+        String key = "orbit.rate." + slot;
+        if (preferences.contains(key))
+            return validatedOrbitRate(preferences.getFloat(key, (float) PHYS_MUL));
+        String old = preferences.getString("civ.backup." + slot, null);
+        return Civ.canUpgrade(old) ? LEGACY_PHYS_MUL : PHYS_MUL;
+    }
+
+    /** Real orbital integration pace, independent from economy/calendar progression. */
     double physMul() {
-        return PHYS_MUL;
+        return orbitRate;
     }
 
     String calendar() {
@@ -8831,7 +8938,9 @@ public class SimView extends View {
             }
         }
         prefs().edit().remove("syslist." + i).apply();
-        prefs().edit().remove("slot." + i).remove("state." + i).remove("gstate." + i).remove("civ." + i).apply();
+        prefs().edit().remove("slot." + i).remove("state." + i).remove("gstate." + i)
+                .remove("civ." + i).remove("civ.backup." + i).remove("state.backup." + i)
+                .remove("orbit.rate." + i).apply();
         for (int size = this.slots.size() - 1; size >= 0; size--) {
             if (this.slots.get(size).id == i) {
                 this.slots.remove(size);
@@ -8980,7 +9089,14 @@ public class SimView extends View {
             return;
         }
         android.content.SharedPreferences.Editor edit = prefs().edit();
-        edit.putString("civ.backup." + i, original);
+        // Preserve the earliest source save for future migrations; also store a per-version snapshot.
+        if (!prefs().contains("civ.backup." + i)) edit.putString("civ.backup." + i, original);
+        int legacyVersion = Civ.upgradeVersion(original);
+        if (legacyVersion > 0) edit.putString("civ.backup.v" + legacyVersion + "." + i, original);
+        // Keep the original orbit state too, so a legacy conversion can always be reviewed.
+        if (!prefs().contains("state.backup." + i))
+            edit.putString("state.backup." + i, prefs().getString("state." + i, ""));
+        edit.putFloat("orbit.rate." + i, (float) LEGACY_PHYS_MUL);
         if (!edit.putString("civ." + i, converted.save()).commit()) {
             toast("Could not save conversion");
             return;
@@ -9038,6 +9154,13 @@ public class SimView extends View {
             loadGalState(prefs().getString("gstate." + i, null));
             this.currentSystem = (slotInfoSlotById.current < 0 || slotInfoSlotById.current >= this.galaxy.systems.size()) ? null : this.galaxy.systems.get(slotInfoSlotById.current);
             this.currentSlot = i;
+            // A world converted before this repair also needs a pre-physics-adjustment backup.
+            if (Civ.canUpgrade(prefs().getString("civ.backup." + i, null))
+                    && !prefs().contains("state.backup." + i)) {
+                String oldState = prefs().getString("state." + i, null);
+                if (oldState != null) prefs().edit().putString("state.backup." + i, oldState).commit();
+            }
+            this.orbitRate = slotOrbitRate(prefs(), i);
             if (!restore(prefs().getString("state." + i, null))) {
                 if (this.currentSystem != null) {
                     enterSystem(this.currentSystem);
@@ -9094,7 +9217,7 @@ public class SimView extends View {
         this.galaxyOpen = false;
         this.menuOpen = false;
         this.helpOpen = false;
-        this.newChoice = this.multiMenu = this.hostMenu = this.serverMenu = false;
+        this.newChoice = this.multiMenu = this.hostMenu = this.serverMenu = this.rosterMenu = false;
         this.screen = 1;
         refreshSlots();
         if (hasLiveCoop()) {
@@ -9135,6 +9258,11 @@ public class SimView extends View {
             return true;
         }
         if (this.screen == 1) {
+            if (this.rosterMenu) {
+                if (this.diplomacyTarget >= 0) this.diplomacyTarget = -1;
+                else this.rosterMenu = false;
+                return true;
+            }
             if (this.serverMenu || this.hostMenu) {
                 this.serverMenu = this.hostMenu = false;
                 return true;
@@ -9205,6 +9333,7 @@ public class SimView extends View {
         int i = prefs().getInt("nextSlot", 1);
         prefs().edit().putInt("nextSlot", i + 1).apply();
         this.currentSlot = i;
+        this.orbitRate = PHYS_MUL; // a new galaxy is not a converted legacy world
         this.lifeOnly = false;
         this.guide = new Guide(); // a new run starts a new guidebook
         Galaxy.StarSys homeSys = homeSystem();
@@ -9281,6 +9410,15 @@ public class SimView extends View {
             f3 = fMin4;
             f4 = fMin;
         }
+        // Hosting and multiplayer setup have more options than the six-row main layout.
+        // Recompute row heights so the Back button remains visible on phone portraits.
+        if (this.hostMenu || this.multiMenu) {
+            int rowCount = this.multiMenu ? 8 : (discordJoin ? 8 : 7);
+            float usable = height - 32.0f * this.dp - (rowCount - 1) * f5;
+            f3 = Math.min(54.0f * this.dp, Math.max(28.0f * this.dp, usable / rowCount));
+            f2 = Math.max(8.0f * this.dp,
+                    (height - (rowCount * f3 + (rowCount - 1) * f5)) / 2.0f);
+        }
         SlotInfo slotInfo = null;
         int i = prefs().getInt("lastSlot", -1);
         for (SlotInfo slotInfo2 : this.slots) {
@@ -9290,6 +9428,96 @@ public class SimView extends View {
             slotInfo = slotInfo2;
         }
         SlotInfo slotInfo3 = (slotInfo != null || this.slots.isEmpty()) ? slotInfo : this.slots.get(0);
+        if (this.rosterMenu && !hasLiveCoop()) this.rosterMenu = false;
+        if (this.rosterMenu) {
+            if (this.diplomacyTarget >= 0 && this.coop.vsMode()) {
+                int target = this.diplomacyTarget;
+                float y = f2;
+                String targetName = "Player " + target;
+                for (String member : this.coop.net.roster()) {
+                    String[] pair = member.split("\t", 2);
+                    try {
+                        if (Integer.parseInt(pair[0]) == target) targetName = pair.length > 1 ? pair[1] : targetName;
+                    } catch (NumberFormatException ignored) { }
+                }
+                Btn title = btn(0, 11, 16, "Diplomacy: " + targetName,
+                        false, f, y, f + f4, y + f3);
+                title.sub = this.coop.warringSeats.contains(target) ? "At war" :
+                        this.coop.alliedSeats.contains(target) ? "Allied" : "Neutral";
+                title.off = true;
+                y += f3 + f5;
+                Btn alliance = btn(U_T_DIP_ALLY, 11, 16,
+                        this.coop.allianceActionText(target), false, f, y, f + f4, y + f3);
+                alliance.off = this.coop.warringSeats.contains(target);
+                y += f3 + f5;
+                if (this.coop.warringSeats.contains(target)) {
+                    btn(U_T_DIP_PEACE, 11, 16,
+                            this.coop.warActionText(target), false, f, y, f + f4, y + f3);
+                    y += f3 + f5;
+                } else {
+                    Btn individual = btn(U_T_DIP_WAR, 11, 16, "Declare civilization war",
+                            false, f, y, f + f4, y + f3);
+                    individual.off = this.coop.alliedSeats.contains(target);
+                    y += f3 + f5;
+                    Btn collective = btn(U_T_DIP_ALLIANCE_WAR, 11, 16,
+                            "Declare alliance war", false, f, y, f + f4, y + f3);
+                    collective.sub = "Both alliances participate";
+                    collective.off = this.coop.alliedSeats.contains(target);
+                    y += f3 + f5;
+                }
+                btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back to player list",
+                        false, f, y, f + f4, y + f3);
+                return;
+            }
+            java.util.List<String> members = this.coop.net.roster();
+            int per = 3;
+            int pages = Math.max(1, (members.size() + per - 1) / per);
+            this.rosterPage = Math.max(0, Math.min(this.rosterPage, pages - 1));
+            float y = f2;
+            Btn heading = btn(0, 11, 16, "Connected players", false, f, y, f + f4, y + f3);
+            heading.sub = members.size() + " / " + this.coop.net.maxPlayers
+                    + (this.coop.net.dedicated || Net.hostIsServer ? "  · Dedicated server" : "  · Co-op");
+            heading.off = true;
+            y += f3 + f5;
+            if (members.isEmpty()) {
+                Btn empty = btn(0, 11, 16, "Waiting for the player list...", false, f, y, f + f4, y + f3);
+                empty.off = true;
+                y += f3 + f5;
+            }
+            for (int k = 0; k < per; k++) {
+                int idx = this.rosterPage * per + k;
+                if (idx >= members.size()) break;
+                String row = members.get(idx);
+                String[] parts = row.split("\t", 2);
+                int peerId;
+                try { peerId = Integer.parseInt(parts[0]); }
+                catch (NumberFormatException ex) { continue; }
+                String name = parts.length > 1 ? parts[1] : "Player " + peerId;
+                boolean me = peerId == this.coop.net.myId;
+                boolean canAlly = this.coop.vsMode() && !me;
+                float actionWidth = canAlly ? Math.min(f4 * 0.30f, 94.0f * this.dp) : 0;
+                Btn item = btn(0, 11, 16, name + (me ? " (You)" : ""), false,
+                        f, y, f + f4 - (canAlly ? actionWidth + f5 : 0), y + f3);
+                item.sub = peerId == 0 ? "Host" : "Player " + peerId;
+                item.off = true;
+                if (canAlly) {
+                    btn(U_T_ROSTER_ALLY + k, 11, 16, "Diplomacy",
+                            false, f + f4 - actionWidth, y, f + f4, y + f3);
+                }
+                y += f3 + f5;
+            }
+            if (pages > 1) {
+                float half = (f4 - f5) / 2;
+                Btn prev = btn(U_T_ROSTER_PREV, 11, U_GAL_BACK, "Previous", false, f, y, f + half, y + f3);
+                prev.off = rosterPage == 0;
+                prev.sub = "Page " + (rosterPage + 1) + " / " + pages;
+                Btn next = btn(U_T_ROSTER_NEXT, 11, U_GEN_SHAPE_NEXT, "Next", false, f + half + f5, y, f + f4, y + f3);
+                next.off = rosterPage >= pages - 1;
+                y += f3 + f5;
+            }
+            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, y, f + f4, y + f3);
+            return;
+        }
         if (this.serverMenu) {
             float y = f2;
             int per = this.servers.size() > 4 ? 3 : 4; // a page of three leaves a row for Prev / Next
@@ -9337,6 +9565,14 @@ public class SimView extends View {
             String pw = hostPassword();
             btn(U_T_HOST_PASS, 11, 16, pw.length() > 0 ? "Password: On" : "Password: Off", false, f, h3, f + f4, h3 + f3).sub = pw.length() > 0 ? "Joiners must type it · tap to change" : "Tap to set one";
             float h4 = h3 + f3 + f5;
+            Btn capacity = btn(U_T_HOST_CAPACITY, 11, 16,
+                    "Players: " + hostCapacity() + " / 32 max", false, f, h4, f + f4, h4 + f3);
+            capacity.sub = "Set any room size from 2 to 32, including yourself";
+            h4 += f3 + f5;
+            Btn mode = btn(U_T_HOST_MODE, 11, 16,
+                    "Game mode: " + ("vs".equals(hostGameMode()) ? "VS." : "Co-op"), false, f, h4, f + f4, h4 + f3);
+            mode.sub = "Co-op: one shared species. VS.: independent species and alliances.";
+            h4 += f3 + f5;
             if (discordJoin) {
                 Btn privacy = btn(U_T_HOST_PRIVACY, 11, 2, this.coopOpenJoin ? "Discord Join: Open" : "Discord Join: Invite Only", false, f, h4, f + f4, h4 + f3);
                 privacy.sub = this.coopOpenJoin ? "Friends on Discord can join straight from your status" : "Ask to Join only - players must request or be invited";
@@ -9359,6 +9595,13 @@ public class SimView extends View {
             int nr = browseRelays().size();
             btn(U_T_BROWSE_RELAYS, 11, 2, "Browse relays", false, f, h4, f + f4, h4 + f3).sub = "Servers looks on " + nr + " relay" + (nr == 1 ? "" : "s") + " · tap to add more";
             float h5 = h4 + f3 + f5;
+            Btn sp = btn(U_T_VS_SPECIES, 11, 16,
+                    "VS. species: " + Civ.SPECIES_NAMES[vsSpecies()], false, f, h5, f + f4, h5 + f3);
+            sp.sub = "Choose the species for your civilization when joining VS.";
+            h5 += f3 + f5;
+            btn(U_T_PLAYER_NAME, 11, 16, "Player name: " + multiplayerName(),
+                    false, f, h5, f + f4, h5 + f3);
+            h5 += f3 + f5;
             btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, h5, f + f4, h5 + f3);
             return;
         }
@@ -9376,16 +9619,24 @@ public class SimView extends View {
         boolean liveCoop = hasLiveCoop();
         boolean has = liveCoop || slotInfo3 != null;
         boolean awards = platformHooks.services().hasAchievementsUi();
-        float total = big + gap + (has ? row + gap : 0) + 2 * row + gap + (awards ? row + gap : 0);
+        float total = big + gap + (has ? row + gap : 0) + 2 * row + gap
+                + (liveCoop ? row + gap : 0) + (awards ? row + gap : 0);
         float y = z ? (height - total) / 2.0f : height - (30.0f * this.dp) - total;
         float half = (f4 - gap) / 2.0f;
         if (liveCoop) {
-            Btn cb = btn(U_T_CONTINUE, 11, 11, "Continue Co-op", true, f, y, f + f4, y + big);
+            Btn cb = btn(U_T_CONTINUE, 11, 11,
+                    this.coop.vsMode() ? "Continue VS." : "Continue Co-op", true, f, y, f + f4, y + big);
             cb.sub = this.coop.host()
-                    ? "Hosting · " + this.coop.net.players() + "/4 · " + (this.coop.net.relayCode != null ? "code " + Net.showRelay(this.coop.net.relayCode) : "Wi-Fi " + this.coop.net.code)
+                    ? "Hosting · " + this.coop.net.players() + "/" + this.coop.net.maxPlayers + " · " + (this.coop.net.relayCode != null ? "code " + Net.showRelay(this.coop.net.relayCode) : "Wi-Fi " + this.coop.net.code)
                     : "Connected to " + this.coop.net.hostName + " · " + this.galaxy.name;
             y += big + gap;
-            btn(U_T_LEAVE_COOP, 11, U_GAL_BACK, this.coop.host() ? "Stop Hosting" : "Leave Co-op", false, f, y, f + half, y + row).sub = this.coop.host() ? "Close room & save" : "Disconnect & save";
+            Btn playersButton = btn(U_T_ROSTER, 11, 16,
+                    "Players (" + this.coop.net.roster().size() + " / " + this.coop.net.maxPlayers + ")",
+                    false, f, y, f + f4, y + row);
+            playersButton.sub = "View everyone currently connected";
+            y += row + gap;
+            btn(U_T_LEAVE_COOP, 11, U_GAL_BACK, this.coop.host() ? "Stop Hosting"
+                    : this.coop.vsMode() ? "Leave VS." : "Leave Co-op", false, f, y, f + half, y + row).sub = this.coop.host() ? "Close room & save" : "Disconnect & save";
             btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "New Galaxy", false, f + half + gap, y, f + f4, y + row).sub = "Starts a new game";
             y += row + gap;
         } else if (has) {
@@ -9739,6 +9990,16 @@ public class SimView extends View {
             selector(U_O_Q_PREV, U_O_Q_NEXT, QUALITY_NAMES[this.quality], null, f + (116.0f * this.dp), y, f2, y + row);
         }
         y += row + gap;
+        if (this.civ != null && this.currentSlot >= 0) {
+            if (vis(y, row)) {
+                Btn rateButton = btn(U_O_ORBIT_RATE, 11, 0,
+                        "Orbital motion: " + (orbitRate > PHYS_MUL + 0.001 ? "Legacy (10x)" : "Standard"),
+                        orbitRate > PHYS_MUL + 0.001, f, y, f2, y + row);
+                rateButton.sub = "Per-world pace; economy time stays unchanged";
+                rateButton.off = this.coop != null && !this.coop.host();
+            }
+            y += row + gap;
+        }
         // more
         y = optHead("MORE", f, f2, y + 4.0f * this.dp, head);
         if (vis(y, row)) btn(U_O_KEYS, 11, Icons.HELP, "Keyboard & mouse", false, f, y, f2, y + row).sub = "Controls for playing on a PC";
@@ -9884,6 +10145,42 @@ public class SimView extends View {
                 this.serverMenu = true;
                 findServers();
                 break;
+            case U_T_ROSTER:
+                if (hasLiveCoop()) {
+                    this.rosterPage = 0;
+                    this.diplomacyTarget = -1;
+                    this.rosterMenu = true;
+                }
+                break;
+            case U_T_ROSTER_PREV:
+                this.rosterPage = Math.max(0, this.rosterPage - 1);
+                break;
+            case U_T_ROSTER_NEXT:
+                this.rosterPage++;
+                break;
+            case U_T_ROSTER_ALLY:
+            case U_T_ROSTER_ALLY + 1:
+            case U_T_ROSTER_ALLY + 2:
+                if (hasLiveCoop() && this.coop.vsMode()) {
+                    java.util.List<String> members = this.coop.net.roster();
+                    int at = this.rosterPage * 3 + (i - U_T_ROSTER_ALLY);
+                    if (at >= 0 && at < members.size()) {
+                        String[] parts = members.get(at).split("\t", 2);
+                        try { this.diplomacyTarget = Integer.parseInt(parts[0]); }
+                        catch (NumberFormatException ignored) { }
+                    }
+                }
+                break;
+            case U_T_DIP_ALLY:
+            case U_T_DIP_WAR:
+            case U_T_DIP_ALLIANCE_WAR:
+            case U_T_DIP_PEACE:
+                if (hasLiveCoop() && this.coop.vsMode() && this.diplomacyTarget >= 0) {
+                    if (i == U_T_DIP_ALLY) this.coop.allianceAction(this.diplomacyTarget);
+                    else this.coop.warAction(this.diplomacyTarget, i == U_T_DIP_ALLIANCE_WAR);
+                    this.diplomacyTarget = -1;
+                }
+                break;
             case U_T_SRV_REFRESH:
                 findServers();
                 break;
@@ -9899,6 +10196,20 @@ public class SimView extends View {
             case U_T_HOST_PASS:
                 askHostPassword();
                 break;
+            case U_T_HOST_CAPACITY:
+                askHostCapacity();
+                break;
+            case U_T_HOST_MODE:
+                prefs().edit().putString("coopGameMode", "vs".equals(hostGameMode()) ? "coop" : "vs").apply();
+                toast("Host game mode: " + ("vs".equals(hostGameMode()) ? "VS." : "Co-op"));
+                break;
+            case U_T_VS_SPECIES:
+                prefs().edit().putInt("vsSpecies", (vsSpecies() + 1) % Civ.NSPECIES).apply();
+                toast("VS. species: " + Civ.SPECIES_NAMES[vsSpecies()]);
+                break;
+            case U_T_PLAYER_NAME:
+                askPlayerName();
+                break;
             case U_T_BROWSE_RELAYS:
                 askBrowseRelays();
                 break;
@@ -9912,14 +10223,16 @@ public class SimView extends View {
                 break;
             }
             case U_T_NEW_BACK:
-                if (this.serverMenu) this.serverMenu = false;
+                if (this.rosterMenu && this.diplomacyTarget >= 0) this.diplomacyTarget = -1;
+                else if (this.rosterMenu) this.rosterMenu = false;
+                else if (this.serverMenu) this.serverMenu = false;
                 else if (this.hostMenu) this.hostMenu = false;
                 else if (this.multiMenu) this.multiMenu = false;
                 else this.newChoice = false;
                 break;
             case U_T_CONTINUE /* 501 */:
                 if (hasLiveCoop()) {
-                    this.newChoice = this.multiMenu = this.hostMenu = this.serverMenu = false;
+                    this.newChoice = this.multiMenu = this.hostMenu = this.serverMenu = this.rosterMenu = false;
                     this.screen = 0;
                     break;
                 }
@@ -10126,6 +10439,14 @@ public class SimView extends View {
                 saveOptions();
                 break;
             }
+            case U_O_ORBIT_RATE:
+                if (this.civ != null && this.currentSlot >= 0
+                        && (this.coop == null || this.coop.host())) {
+                    this.orbitRate = orbitRate > PHYS_MUL + 0.001 ? PHYS_MUL : LEGACY_PHYS_MUL;
+                    prefs().edit().putFloat("orbit.rate." + this.currentSlot, (float) this.orbitRate).apply();
+                    toast("Orbital motion: " + (orbitRate > PHYS_MUL + 0.001 ? "legacy (10x)" : "standard"));
+                }
+                break;
             case U_O_Q_PREV /* 533 */:
             case U_O_Q_NEXT /* 534 */:
                 this.quality = (int) clamp((i != U_O_Q_NEXT ? -1 : 1) + this.quality, 0.0d, 2.0d);
@@ -10335,7 +10656,7 @@ public class SimView extends View {
             this.text.setTextAlign(Paint.Align.CENTER);
             this.text.setTextSize(11.0f * this.dp);
             this.text.setColor(1627389951);
-            canvas.drawText("SolarSim " + BuildConfig.VERSION_NAME, width / 2.0f, height - (16.0f * this.dp), this.text);
+            canvas.drawText("SolarSim Alpha " + BuildConfig.VERSION_NAME, width / 2.0f, height - (16.0f * this.dp), this.text);
         }
         if (this.screen != SCREEN_GUIDE) drawToasts(canvas); // the book reads better without game messages on top
     }
@@ -10394,7 +10715,7 @@ public class SimView extends View {
         this.text.setColor(-1282420481);
         canvas.drawText("Build worlds. Break stars. Explore the galaxy.", f2, fMax + (26.0f * this.dp), this.text);
         this.text.setTextAlign(Paint.Align.CENTER);
-        String foot = "SolarSim " + BuildConfig.VERSION_NAME + " · " + TitleGalaxy.name + ", " + Galaxy.TYPE_NAMES[TitleGalaxy.type].toLowerCase(Locale.ROOT) + " galaxy · seed " + TitleGalaxy.seed + (this.volMaster * this.volMusic > 0.001f ? "" : " · music off");
+        String foot = "SolarSim Alpha " + BuildConfig.VERSION_NAME + " · " + TitleGalaxy.name + ", " + Galaxy.TYPE_NAMES[TitleGalaxy.type].toLowerCase(Locale.ROOT) + " galaxy · seed " + TitleGalaxy.seed + (this.volMaster * this.volMusic > 0.001f ? "" : " · music off");
         fitText(foot, getWidth() * (z ? 0.48f : 1f) - 24.0f * this.dp, 10.5f * this.dp);
         this.text.setColor(1627389951);
         canvas.drawText(foot, getWidth() * (z ? 0.76f : 0.5f), height - (12.0f * this.dp), this.text);

@@ -5250,7 +5250,7 @@ final class CivView {
             seenAccum = 0;
             refreshSeen();
         }
-        boolean joiner = v.coop != null && !v.coop.host();
+        boolean joiner = v.coop != null && !v.coop.host() && !v.coop.vsMode();
         if (rivalsOn && !joiner && !civ.rivalsPlaced && v.galaxy != null) Rivals.place(civ, v.galaxy, zoner);
         flareAccum += simDt / SimView.DAY;
         while (flareAccum >= 1) {
