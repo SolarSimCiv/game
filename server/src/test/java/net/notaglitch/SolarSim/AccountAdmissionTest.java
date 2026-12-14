@@ -113,4 +113,33 @@ public class AccountAdmissionTest {
         view.saveGame();
         assertFalse("no guest save in list", view.prefs().getString("slots", "").contains("4747"));
     }
+    @Test public void onlineModeRejectsVerifierTransportFailuresWithoutAdmittingGuests() throws Exception {
+        Net.accountVerifier = token -> { throw new java.net.UnknownHostException("accounts.notaglitch.net"); };
+        start(true);
+        Net client = connect(TEST_TOKEN);
+        assertTrue("DNS failure must fail closed", await(() ->
+                client.inbox.stream().anyMatch(m -> "AUTH_UNAVAILABLE".equals(m.type))));
+        assertEquals("DNS failure must not admit a player", 0, host.players() - 1);
+    }
+
+    @Test public void signedInPlayerNameIsLockedToVerifiedAccountUsername() {
+        SimView view = new SimView(new Context());
+        final int[] editCalls = {0};
+        view.host = new SimView.Host() {
+            @Override public void editText(String title, String original, SimView.TextCallback callback) { editCalls[0]++; }
+            @Override public void editNumber(String title, String original, SimView.TextCallback callback) { }
+            @Override public void netLock(boolean on) { }
+            @Override public void quit() { }
+            @Override public NagSocial.Snapshot nagSnapshot() {
+                return new NagSocial.Snapshot(
+                        new NagSocial.Profile("1234567890abcdef1234567890abcdef","Andromeda",""),
+                        "Connected", java.util.List.of(), java.util.List.of(), 0);
+            }
+        };
+        view.prefs().edit().putString("multiplayerName","ImpersonatedUser").commit();
+        assertEquals("Andromeda", view.multiplayerName());
+        view.askPlayerName();
+        assertEquals("Signed-in name must not be editable", 0, editCalls[0]);
+    }
+
 }

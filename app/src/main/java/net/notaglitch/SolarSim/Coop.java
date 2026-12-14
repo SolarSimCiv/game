@@ -861,7 +861,7 @@ final class Coop {
                 end();
                 break;
             case "AUTH_UNAVAILABLE":
-                v.toast("Online Mode sign-in verification is unavailable. Try again later");
+                v.toast("Online Mode: server cannot reach Not a Glitch verification. Ask the host to check public DNS/HTTPS.");
                 end();
                 break;
             case "WRONGPASS":

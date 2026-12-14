@@ -985,10 +985,16 @@ final class Net {
                         if (p.name.length() > 40) p.name = p.name.substring(0, 40);
                         p.nagAuthenticated = true;
                     } catch (NagApi.ApiException invalid) {
+                        System.err.println("[SolarSim Online Mode] Accounts verification HTTP " + invalid.code
+                                + " (public " + NagApi.ORIGIN + "/oauth/userinfo)");
                         p.send(invalid.code == 401 || invalid.code == 403 ? "NAG_INVALID" : "AUTH_UNAVAILABLE", "");
                         p.closeAfterSend();
                         return;
                     } catch (IOException failure) {
+                        // Do not log bearer access tokens or encrypted challenge payloads.
+                        System.err.println("[SolarSim Online Mode] Accounts verification unavailable: "
+                                + failure.getClass().getSimpleName() + " — " + failure.getMessage()
+                                + " (public " + NagApi.ORIGIN + "/oauth/userinfo; check DNS/TLS/egress)");
                         p.send("AUTH_UNAVAILABLE", "");
                         p.closeAfterSend();
                         return;
