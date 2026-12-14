@@ -32,6 +32,9 @@ final class WebNativeScreen {
     private static String galaxyName="SolarSim Galaxy",notice="";
     private static float unit=1f, zoom=1f, panX=0,panY=0;
     private static int frameCount=0;
+    private static boolean soundEnabled=true;
+    private static boolean showStarLabels=true;
+    private static int displayDensity=1;
     // The underlying Civ and diplomacy state remain the actual Java game models.
     // These are transitional Canvas HUD panels until original CivView is ported.
     private static int panel=0, researchPage=0, rivalPage=0, rivalId=-1;
@@ -112,8 +115,12 @@ final class WebNativeScreen {
     private static void heading(String h,String desc){
         canvas.drawColor(BG);
         fill(0x990a0c28,0,0,width,u(65));
-        label("‹  "+h,u(25),u(44),22,TEXT,true,Paint.Align.LEFT);
-        if(desc!=null)label(desc,width*.5f,u(105),13,MUTED,false,Paint.Align.CENTER);
+        float left=u(20), right=width-u(20);
+        label(fit("‹  "+h,22,true,right-left),left,u(44),22,TEXT,true,Paint.Align.LEFT);
+        if(desc!=null){
+            float usable=width-u(40);
+            label(fit(desc,12,false,usable),width*.5f,u(103),12,MUTED,false,Paint.Align.CENTER);
+        }
     }
     private static void drawTitle(){
         titleBackground();
@@ -163,18 +170,41 @@ final class WebNativeScreen {
         y+=u(72);
         button("BACK","Back",null,x,y,col,u(52),false,true);
     }
+    private static float centeredMenuWidth(){return Math.min(width-u(40),u(440));}
+    private static void centeredLine(String value,float y,float size,int color){
+        label(fit(value,size,false,width-u(40)),width*.5f,y,size,color,false,Paint.Align.CENTER);
+    }
     private static void drawOptions() {
-        heading("Options","Full native settings are being ported from SimView");
-        label("This screen is not the finished native Options menu.",width*.5f,height*.44f,15,MUTED,false,Paint.Align.CENTER);
-        button("BACK","Back",null,(width-u(260))*.5f,height*.54f,u(260),u(55),false,true);
+        heading("Options","Browser preview settings");
+        float w=centeredMenuWidth(),x=(width-w)*.5f;
+        float space=Math.min(u(76),(height-u(195))/4.6f);
+        float y=Math.max(u(125),height*.20f);
+        button("OPT_SOUND","Sound: "+(soundEnabled?"On":"Off"),
+            "Used by the upcoming native audio adapter",x,y,w,Math.min(u(62),space-u(6)),false,true);
+        y+=space;
+        button("OPT_LABELS","Star labels: "+(showStarLabels?"On":"Off"),
+            "Toggle labels on selected star systems",x,y,w,Math.min(u(62),space-u(6)),false,true);
+        y+=space;
+        button("OPT_DENSITY","Star detail: "+(displayDensity==0?"Low":displayDensity==1?"Normal":"High"),
+            "Changes galaxy star display detail",x,y,w,Math.min(u(62),space-u(6)),false,true);
+        y+=space;
+        centeredLine("More native game settings are being ported.",y+u(18),11,MUTED);
+        y+=Math.max(u(34),space*.55f);
+        button("BACK","Back",null,x,y,w,Math.min(u(56),space),false,true);
     }
     private static void drawSaves() {
-        heading("Saved Games","Not a Glitch account · one saved world");
-        label("Save/load uses your protected server-side native Civ format.",width*.5f,height*.35f,14,MUTED,false,Paint.Align.CENTER);
-        float w=Math.min(width-u(40),u(390)),x=(width-w)*.5f;
-        button("LOAD","Load saved world","Only your one NAG world",x,height*.43f,w,u(60),true,true);
-        if(WebCivGame.civ!=null)button("SAVE","Save civilization","Native civ23 world format",x,height*.43f+u(72),w,u(60),false,true);
-        button("BACK","Back",null,x,height*.43f+u(145),w,u(55),false,true);
+        heading("Saved Games","Not a Glitch account: one world");
+        float w=centeredMenuWidth(),x=(width-w)*.5f;
+        float y=Math.max(u(128),height*.26f),gap=u(70);
+        centeredLine("World progress is stored in your private account slot.",y,12,MUTED);
+        y+=u(33);
+        button("LOAD","Load saved world","Your NAG account's single world",x,y,w,u(61),true,true);
+        y+=gap;
+        if(WebCivGame.civ!=null){
+            button("SAVE","Save civilization","Native Civ save format",x,y,w,u(61),false,true);
+            y+=gap;
+        }
+        button("BACK","Back",null,x,y,w,u(53),false,true);
     }
     private static String number(double value) {
         if (!Double.isFinite(value)) return "--";
@@ -187,7 +217,7 @@ final class WebNativeScreen {
         return value.length()<=max?value:value.substring(0,Math.max(1,max-1))+"...";
     }
     private static void panelText(String value,float x,float y,float size,int color,boolean bold) {
-        label(shortText(value,Math.max(12,(int)(panelW/(u(size)*.56f))-4)),
+        label(fit(value,size,bold,Math.max(u(25),panelX+panelW-x-u(15))),
             x,y,size,color,bold,Paint.Align.LEFT);
     }
     private static void panelButton(String action,String name,float y,boolean active) {
@@ -379,7 +409,7 @@ final class WebNativeScreen {
             if(s.merged)continue;
             float x=middleX+(float)s.x*scale,y=middleY+(float)s.y*scale;
             if(x<-u(35)||y<-u(35)||x>width+u(35)||y>height+u(35))continue;
-            float r=(s.kind>=7?4f:s.kind==3?3.6f:2.8f)*unit;
+            float r=(s.kind>=7?4f:s.kind==3?3.6f:2.8f)*unit*(displayDensity==0?.72f:displayDensity==2?1.35f:1f);
             ink.setColor((s.color&0x00ffffff)|0x45000000);
             canvas.drawCircle(x,y,r*2.4f,ink);
             ink.setColor(s.color|0xff000000);
@@ -390,7 +420,7 @@ final class WebNativeScreen {
                 ink.setColor(SOLAR);
                 canvas.drawCircle(x,y,u(13),ink);
                 ink.setStyle(Paint.Style.FILL);
-                label(s.name,x,y-u(20),12,TEXT,true,Paint.Align.CENTER);
+                if(showStarLabels)label(fit(s.name,12,true,width-u(25)),x,y-u(20),12,TEXT,true,Paint.Align.CENTER);
             }
         }
         fill(0xd90a0c28,0,0,width,u(66));
@@ -437,8 +467,10 @@ final class WebNativeScreen {
             default:screen=TITLE;drawTitle();
         }
         if(!notice.isEmpty()) {
-            fill(0xe10a0c28,u(12),height-u(106),Math.min(width-u(24),u(430)),u(36));
-            label(notice,u(24),height-u(82),11,TEXT,false,Paint.Align.LEFT);
+            float x=u(12),boxW=Math.min(width-u(24),u(430));
+            float y=height-u(111),boxH=u(39);
+            fill(0xe10a0c28,x,y,boxW,boxH);
+            label(fit(notice,11,false,boxW-u(22)),x+u(11),y+u(25),11,TEXT,false,Paint.Align.LEFT);
         }
         StringBuilder json=new StringBuilder(64);
         json.append("{\"screen\":").append(screen).append(",\"drawCount\":").append(canvas.drawCount())
@@ -465,6 +497,9 @@ final class WebNativeScreen {
                 case "BACK":screen=TITLE;break;
                 case "SAVES":screen=SAVES;break;
                 case "OPTIONS":screen=OPTIONS;break;
+                case "OPT_SOUND":soundEnabled=!soundEnabled;return "SOUND:"+(soundEnabled?"ON":"OFF");
+                case "OPT_LABELS":showStarLabels=!showStarLabels;break;
+                case "OPT_DENSITY":displayDensity=(displayDensity+1)%3;break;
                 case "QUIT":return "EXIT";
                 case "LOAD":return "LOAD";
                 case "SAVE":return "SAVE";

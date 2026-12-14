@@ -71,6 +71,38 @@ for(const [w,h] of sizes){
     const galaxyDots=title.commands.filter(c=>c[0]==='circle');
     assert.ok(galaxyDots.length>300,'Original animated title artwork missing');
   }
+  // Every secondary menu is tested, not just the title and creation screens.
+  // Check text bounding boxes against the phone viewport; this catches
+  // centrally aligned strings extending beyond both edges.
+  function textBounds(result,screen){
+    for(const c of result.commands){
+      if(c[0]!=='text')continue;
+      const text=String(c[1]),x=c[2],y=c[3],font=c[5],align=c[6],bold=!!c[7];
+      const estimated=text.length*font*(bold?.63:.58);
+      const left=align===1?x-estimated/2:align===2?x-estimated:x;
+      const right=left+estimated;
+      assert.ok(left>=-1&&right<=w+1,screen+' text crosses viewport: '+JSON.stringify([text,left,right,w]));
+      assert.ok(y>=-1&&y<=h+1,screen+' text goes outside height: '+JSON.stringify([text,y,h]));
+    }
+  }
+  textBounds(title,'title');
+  clickRect(rect[3]); // Options on the native title menu.
+  const options=draw(w,h);
+  assert.equal(options.screen,5);
+  textBounds(options,'options');
+  assert.equal(buttons(options,w,h,'options').length,4);
+  clickRect(buttons(options,w,h,'options')[0]); // Toggle setting.
+  const toggled=draw(w,h);
+  assert.ok(toggled.commands.some(c=>c[0]==='text'&&String(c[1]).startsWith('Sound: ')),
+    'Browser Options control did not redraw');
+  call('NATIVE|BACK');
+  const titleAgain=draw(w,h),saveButton=buttons(titleAgain,w,h,'title')[1];
+  clickRect(saveButton);
+  const saves=draw(w,h);
+  assert.equal(saves.screen,6);
+  textBounds(saves,'saves');
+  assert.equal(buttons(saves,w,h,'saves').length,2);
+  call('NATIVE|BACK');draw(w,h);
   clickRect(rect[0]); const choice=draw(w,h);
   assert.equal(choice.screen,2);
   assert.ok(buttons(choice,w,h,'mode select').length===3);
