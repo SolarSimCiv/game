@@ -1,0 +1,49 @@
+'use strict';
+/** TeaVM integration smoke test for native TitleGalaxy Canvas and menu input. */
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
+const js=fs.readFileSync(path.join(__dirname,'../build/generated/teavm/js/solarsim-galaxy.js'),'utf8');
+const frames=[],events=[];
+const context={console,performance:{now:()=>Date.now()}};
+context.window={
+  solarsimWebConfig:'NATIVE|FRAME|1280,720',
+  solarsimNativeReady:json=>frames.push(JSON.parse(json)),
+  solarsimNativeEvent:action=>events.push(action),
+  solarsimWebCivExport:()=>{},
+  solarsimWebSpecies:1,
+  solarsimGalaxyError:msg=>{throw Error(msg)}
+};
+context.self=context.window;
+vm.runInNewContext(js,context,{timeout:50000});
+async function run() {
+  const call=async command=>{context.window.solarsimWebConfig=command;let result;context.window.solarsimWebMain([],r=>{result=r});if(result!=null)throw Error('TeaVM native error: '+String(result));};
+  const frame=async()=>{await call('NATIVE|FRAME|1280,720');return frames.at(-1);};
+  let first=await frame();
+  assert.ok(first,'Native frame was not returned');
+  assert.equal(first.screen,1);
+  assert.ok(first.drawCount>330,'Original native TitleGalaxy drawing operations are missing');
+  assert.ok(first.commands.some(c=>c[0]==='circle'&&Array.isArray(c[8])&&c[8][0]==='rad'),'Original native radial gradients are missing');
+  assert.ok(first.commands.some(c=>c[0]==='text'&&c[1]==='SOLARSIM'),'Original title missing');
+  assert.ok(first.commands.some(c=>c[0]==='text'&&c[1]==='New Galaxy'),'Native title menu missing');
+  await call('NATIVE|TAP|830,292');assert.equal(events.at(-1),'NEW');
+  assert.equal((await frame()).screen,2,'New Game mode selector missing');
+  await call('NATIVE|TAP|470,270');assert.equal(events.at(-1),'SINGLE');
+  assert.equal((await frame()).screen,3,'Create screen missing');
+  const initialShape=(await frame()).commands.find(c=>c[0]==='text'&&c[1].startsWith('Shape: '))[1];
+  await call('NATIVE|TAP|420,230');
+  const changedShape=(await frame()).commands.find(c=>c[0]==='text'&&c[1].startsWith('Shape: '))[1];
+  assert.notEqual(initialShape,changedShape,'Shape selector did not cycle');
+  await call('NATIVE|TAP|420,290');await frame();
+  await call('NATIVE|TAP|420,440');assert.equal(events.at(-1),'START');
+  let game=await frame();
+  assert.equal(game.screen,4);
+  assert.ok(game.world.shape>=0&&game.world.shape<=4,'Native Java galaxy shape is invalid');
+  assert.equal(game.world.stars,330,'Native default galaxy size not enforced');
+  assert.ok(game.commands.some(c=>c[0]==='text'&&c[1].includes('Day ')),'Native Civ time was not displayed');
+  assert.ok(game.drawCount>330,'Game galaxy not rendered');
+  const before=game.commands.find(c=>c[0]==='text'&&c[1].startsWith('Day '))[1];
+  await call('NATIVE|TAP|45,690');await frame();
+  const after=frames.at(-1).commands.find(c=>c[0]==='text'&&c[1].startsWith('Day '))[1];
+  assert.notEqual(before,after,'Native economy did not advance through canvas action');
+  console.log('NATIVE_CANVAS_BRIDGE_OK',first.drawCount,'title draw calls',game.drawCount,'game draw calls',before,'=>',after);
+}
+run().catch(error=>{console.error(error);process.exitCode=1});

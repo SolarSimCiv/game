@@ -19,6 +19,10 @@ public final class WebMain {
     private static native void showCiv(String json);
     @JSBody(params={"text"},script="if (window.solarsimCivExport) window.solarsimCivExport(text);")
     private static native void exported(String text);
+    @JSBody(params={"json"},script="if (window.solarsimNativeReady) window.solarsimNativeReady(json);")
+    private static native void showNative(String json);
+    @JSBody(params={"action"},script="if (window.solarsimNativeEvent) window.solarsimNativeEvent(action);")
+    private static native void nativeEvent(String action);
     @JSBody(params={"message"},script="window.solarsimGalaxyError(message);")
     private static native void error(String message);
 
@@ -26,6 +30,32 @@ public final class WebMain {
         try {
             String command=config();
             if(command.equals("RANDTEST")) { showGalaxy(RandomDiagnostics.sample()); return; }
+            if(command.startsWith("NATIVE|")) {
+                String[] p=command.split("\\|",3);
+                String arg=p.length>2?p[2]:"";
+                switch(p.length>1?p[1]:"") {
+                    case "FRAME": {
+                        String[] wh=arg.split(",",2);
+                        showNative(WebNativeScreen.frame(Integer.parseInt(wh[0]),Integer.parseInt(wh[1])));
+                        break;
+                    }
+                    case "TAP": {
+                        String[] xy=arg.split(",",2);
+                        nativeEvent(WebNativeScreen.tap(Float.parseFloat(xy[0]),Float.parseFloat(xy[1])));
+                        break;
+                    }
+                    case "PAN": {
+                        String[] xy=arg.split(",",2);
+                        WebNativeScreen.pan(Float.parseFloat(xy[0]),Float.parseFloat(xy[1]));
+                        break;
+                    }
+                    case "ZOOM":WebNativeScreen.zoom(Float.parseFloat(arg));break;
+                    case "NAME":WebNativeScreen.name(arg);break;
+                    case "BACK":WebNativeScreen.back();break;
+                    default:throw new IllegalArgumentException("Unknown native screen command");
+                }
+                return;
+            }
             if(command.startsWith("GAME|")) {
                 String[] p=command.split("\\|",3);
                 if(p.length<2) throw new IllegalArgumentException("Missing command");
@@ -36,6 +66,7 @@ public final class WebMain {
                 if(p[1].equals("LOAD")) {
                     if(!WebCivGame.load(importedSave()))
                         throw new IllegalArgumentException("Saved Civ game was rejected or incompatible.");
+                    WebNativeScreen.loaded();
                     showGalaxy(GalaxySnapshot.snapshot(WebCivGame.galaxy));
                     showCiv(WebCivGame.status());
                     return;

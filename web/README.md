@@ -5,6 +5,32 @@ builds the **original SolarSim Civ Java simulation** with TeaVM and connects
 a subset of its gameplay actions to the matching website `web` branch.
 Released Windows/Android/VR builds are unaffected.
 
+## Native fullscreen client workstream
+
+The **new** `WebNativeScreen` adapter compiles the game's original
+`TitleGalaxy.java` (unchanged source, with only the existing TeaVM
+`JavaRandom`/floating-point compatibility filter) into JavaScript.
+Its `android.graphics.Canvas`/paint/shader/path shim records original
+Android draw calls for replay on a browser Canvas2D. This is the first
+step toward mounting **SimView** and **CivView** as the sole browser UI
+instead of recreating them in HTML.
+
+The separate private `/play/native` experiment currently demonstrates
+the original animated title galaxy, familiar native menu layout, native
+galaxy setup, native Civ economy and galaxy visualization on a fullscreen
+canvas. It is **not yet** a real full SimView/CivView port: body physics,
+orbital piloting, station launch/drop, complete menus, frame-integrated
+simulation, sound, native save-file equivalence beyond Civ, and live
+cross-platform multiplayer are still missing. Only the title galaxy
+rendering is sourced directly from the original view code right now.
+The rest of the browser UI is a transitional adapter, not parity.
+
+The existing `/play` experimental client remains available separately
+until the native UI/client passes gameplay and compatibility tests.
+Run `node web/scripts/test-native-screen.js` after building TeaVM to
+verify original title Canvas instructions, native-style screen navigation,
+Java civilization founding and simulated day advancement.
+
 ## Working now
 
 - The original game `Galaxy.java`, `Notables.java`, `Magnetars.java`,

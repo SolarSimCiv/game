@@ -9,7 +9,7 @@ java {
 
 tasks.register('copyOriginalGalaxy', Copy) {
     from('../app/src/main/java/net/notaglitch/SolarSim') {
-        include 'Galaxy.java', 'Notables.java', 'Magnetars.java'
+        include 'Galaxy.java', 'Notables.java', 'Magnetars.java', 'TitleGalaxy.java'
         include 'Civ.java', 'Materials.java', 'Logistics.java', 'Supply.java', 'Rivals.java'
         include 'War.java', 'Diplomacy.java', 'RivalSupply.java', 'Pirates.java'
         include 'Strand.java', 'Sites.java', 'Chokes.java', 'Wilds.java', 'Doctrine.java'

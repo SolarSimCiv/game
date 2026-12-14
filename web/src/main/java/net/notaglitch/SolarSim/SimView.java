@@ -3,6 +3,46 @@ import java.util.ArrayList;
 
 // Browser-only subset; moon placement is copied verbatim from SimView.java.
 final class SimView {
+    // Web Canvas shim for the *original* TitleGalaxy drawing source.
+    // The orbital physics methods above still come from the native SimView.
+    final android.graphics.Paint paint = new android.graphics.Paint(1);
+    float dp = 1f;
+    int frame = 0;
+    int cStars = 330, cHab = 50, cLanes = 1, cHaz = 3;
+    static final double[] GAL_SPIN = {1.0, 1.0, 0.0, 0.8, 0.0};
+    static double clamp(double x,double low,double high) { return Math.max(low,Math.min(high,x)); }
+    static int kindColor(Galaxy.StarSys s) { return s.color | 0xff000000; }
+
+    // Browser drawing primitives will be replaced by the full SimView Canvas
+    // renderer; these represent only the TitleGalaxy's singularity overlays.
+    void drawHole(android.graphics.Canvas c,float x,float y,float r,boolean hot) {
+        paint.setStyle(android.graphics.Paint.Style.FILL);
+        paint.setShader(new android.graphics.RadialGradient(x,y,r*3,
+            new int[]{0x447c66ee,0x222c274b,0x00000000},null,android.graphics.Shader.TileMode.CLAMP));
+        c.drawCircle(x,y,r*3,paint);
+        paint.setShader(null);
+        paint.setColor(hot?0xffefaf61:0xff9eb8ed);
+        paint.setStyle(android.graphics.Paint.Style.STROKE);
+        paint.setStrokeWidth(Math.max(1f,r*.23f));
+        c.drawCircle(x,y,r*1.25f,paint);
+        paint.setStyle(android.graphics.Paint.Style.FILL);
+        paint.setColor(0xff02030a);
+        c.drawCircle(x,y,r*.83f,paint);
+    }
+    void drawVortex(android.graphics.Canvas c,float x,float y,float r,float t,int dir,long seed,boolean detailed) {
+        paint.setStyle(android.graphics.Paint.Style.FILL);
+        paint.setShader(new android.graphics.RadialGradient(x,y,r*2.4f,
+            new int[]{0x555d3eb7,0x193c2b7c,0},null,android.graphics.Shader.TileMode.CLAMP));
+        c.drawCircle(x,y,r*2.4f,paint);
+        paint.setShader(null);
+        paint.setStyle(android.graphics.Paint.Style.STROKE);
+        paint.setStrokeWidth(Math.max(1f,r*.12f));
+        paint.setColor(0xb9b5aaff);
+        c.drawCircle(x,y,r,paint);
+        paint.setStyle(android.graphics.Paint.Style.FILL);
+        paint.setColor(0xdd170d32);
+        c.drawCircle(x,y,r*.78f,paint);
+    }
     static double moonNeed(Body p, Galaxy.Moon mo) {
         Body t = new Body("t", 0, 0, 0, 0, mo.m, 0, false);
         t.moon = true; // a moon's own size, as moon() gives it
