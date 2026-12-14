@@ -441,6 +441,7 @@ public class SimView extends View {
             this.rogues.clear();
             this.laneSys = null;
             loadGalState(parts.length > 1 ? parts[1] : null);
+            seedDice();
             if (this.coop != null) this.coop.applyPendingSaved();
             int i = prefs().getInt("nextSlot", 1);
             prefs().edit().putInt("nextSlot", i + 1).apply();
@@ -8795,6 +8796,7 @@ public class SimView extends View {
                 }
             }
             loadGalState(prefs().getString("gstate." + i, null));
+            seedDice(); // a loaded game rolls on from its own clock
             this.currentSystem = (slotInfoSlotById.current < 0 || slotInfoSlotById.current >= this.galaxy.systems.size()) ? null : this.galaxy.systems.get(slotInfoSlotById.current);
             this.currentSlot = i;
             if (!restore(prefs().getString("state." + i, null))) {
@@ -8953,6 +8955,15 @@ public class SimView extends View {
         this.cDirty = false;
     }
 
+    /** the game's dice (visitors, flares, star and great events, debris, names) are seeded from the galaxy and its clock,
+     *  so a game plays out the same from the same start. Unseeded, each run rolled its own comets and debris, and the
+     *  same start reached a transfer window days apart from one run to the next */
+    void seedDice() {
+        long s = (this.galaxy != null ? this.galaxy.seed : 0) * 0x9E3779B97F4A7C15L + Double.doubleToLongBits(this.galTime);
+        this.rnd.setSeed(s);
+        civView.seedDice(s);
+    }
+
     void createGalaxy() {
         if (this.cDirty || this.cPreview == null) {
             regenPreview();
@@ -8962,6 +8973,7 @@ public class SimView extends View {
         this.galaxy = this.cPreview;
         this.cPreview = null;
         this.galTime = 0.0d;
+        seedDice();
         this.rogues.clear();
         this.laneSys = null;
         int i = prefs().getInt("nextSlot", 1);

@@ -624,6 +624,14 @@ final class CivView {
     // ---- solar flares: bursts of solar wind that knock out power to craft near the star ----
     double flareAccum;
     final Random flareRnd = new Random();
+
+    /** seeds the event dice from the game (SimView.seedDice), each its own stream */
+    void seedDice(long s) {
+        flareRnd.setSeed(s ^ 0xF1A2EL);
+        starRnd.setSeed(s ^ 0x57A2EL);
+        visRnd.setSeed(s ^ 0x1717024L);
+        greatRnd.setSeed(s ^ 0x62EA7L);
+    }
     /** chance per day of a flare, by star kind (red dwarfs are the most violent; black holes never flare) */
     static final double[] FLARE_P = {0.022, 0.014, 0.011, 0.018, 0.016, 0.006, 0.025, 0, 0};
     static boolean flaresOn = true; // tests
