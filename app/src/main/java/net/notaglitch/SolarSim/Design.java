@@ -4,7 +4,8 @@ import java.util.ArrayList;
 
 /**
  * Saved designs (Phase D, after D3): a named set of parts for a Logistics ship: what it does (freighter, tanker, miner,
- * escort), its hull, its weapon and its drive. The four kinds start as default designs, and an escort is just a design
+ * escort), its hull, its weapon and its drive. Warships are designs too (WARSHIP): the War room builds them, and their
+ * hull and weapon set how hard each one fights (power); they don't fly routes, so they have no drive. The four kinds start as default designs, and an escort is just a design
  * with a railgun and no hold. The player adds, renames and removes designs; a dockyard builds from one, and a docked
  * ship of the same kind refits to one. The list is saved only once it has been made (an untouched game keeps the
  * defaults without writing them).
@@ -18,6 +19,12 @@ final class Design {
     int drive = Drive.AUTO;
 
     static final int MAX = 16, NAME_LEN = 24;
+    /** a warship design: built in the War room, not at a dockyard. Kinds 0..NV-1 are Logistics ships */
+    static final int WARSHIP = Logistics.NV, NKIND = Logistics.NV + 1;
+
+    static String kindName(int kind) {
+        return kind == WARSHIP ? "Warship" : Logistics.V_NAME[kind];
+    }
 
     Design(String name, int kind, int hull, int weapon, int drive) {
         this.name = name;
@@ -38,13 +45,31 @@ final class Design {
         out.add(new Design("Tanker", Logistics.V_TANKER, Hull.IRON, Weapon.NONE, Drive.AUTO));
         out.add(new Design("Miner", Logistics.V_MINER, Hull.IRON, Weapon.NONE, Drive.AUTO));
         out.add(new Design("Escort", Logistics.V_ESCORT, Hull.IRON, Weapon.RAIL, Drive.AUTO));
+        out.add(new Design("Warship", WARSHIP, Hull.IRON, Weapon.RAIL, Drive.AUTO)); // today's warship: power 1
         return out;
     }
 
     /** your designs, filled with the defaults the first time they're asked for */
     static ArrayList<Design> list(Civ civ) {
         if (civ.designs.isEmpty()) civ.designs.addAll(defaults());
+        else if (!hasEveryKind(civ)) // a save from before a kind existed (warships): its default joins
+            for (Design d : defaults()) {
+                boolean has = false;
+                for (Design o : civ.designs) if (o.kind == d.kind) has = true;
+                if (!has) {
+                    String n = d.name;
+                    for (int i = 2; find0(civ, n) != null; i++) n = d.name + " " + i;
+                    civ.designs.add(new Design(n, d.kind, d.hull, d.weapon, d.drive));
+                }
+            }
         return civ.designs;
+    }
+
+    private static boolean hasEveryKind(Civ civ) {
+        boolean[] k = new boolean[NKIND];
+        for (Design d : civ.designs) k[d.kind] = true;
+        for (boolean b : k) if (!b) return false;
+        return true;
     }
 
     static Design find(Civ civ, String name) {
@@ -74,7 +99,7 @@ final class Design {
     // ---------------------------------------------------------------- what it is
 
     static boolean validParts(int kind, int hull, int weapon, int drive) {
-        return kind >= 0 && kind < Logistics.NV && hull >= 0 && hull < Hull.N && weapon >= 0 && weapon < Weapon.N
+        return kind >= 0 && kind < NKIND && (kind != WARSHIP || drive == Drive.AUTO) && hull >= 0 && hull < Hull.N && weapon >= 0 && weapon < Weapon.N
                 && (drive == Drive.AUTO || (drive >= 0 && drive < Drive.N));
     }
 
@@ -83,6 +108,8 @@ final class Design {
         if (!validParts(kind, hull, weapon, drive)) return "That isn't a ship design";
         if (kind == Logistics.V_MINER && !civ.tech[Civ.T_ASTTRACK]) return "Miners need Asteroid Tracking";
         if (kind == Logistics.V_ESCORT && !civ.tech[Civ.T_WARSHIP]) return "Escorts need Warships";
+        if (kind == WARSHIP && !civ.tech[Civ.T_WARSHIP]) return "Research Warships first (Stations branch)";
+        if (kind == WARSHIP && weapon == Weapon.NONE) return "A warship needs a weapon";
         if (!Hull.has(civ, hull)) return Hull.NAME[hull] + " needs " + Hull.need(hull);
         if (!Weapon.has(civ, weapon)) return "Weapons need Warships";
         if (drive != Drive.AUTO && !Drive.has(civ, drive)) return Drive.NAME[drive] + " needs " + Drive.need(drive);
@@ -93,18 +120,46 @@ final class Design {
         return partsBlock(civ, kind, hull, weapon, drive);
     }
 
-    /** credits, food, structurals, volatiles, exotics to build one */
+    /** credits, food, structurals, volatiles, exotics to build one. A warship's base (War.SHIP_*) has its railgun in it */
     static double[] cost(int kind, int weapon) {
+        if (kind == WARSHIP) {
+            double[] c = {War.SHIP_CR, 0, War.SHIP_METAL, War.SHIP_FUEL, 0};
+            for (int i = 0; i < c.length; i++) c[i] = Math.max(0, c[i] + Weapon.COST[weapon][i] - Weapon.COST[Weapon.RAIL][i]);
+            return c;
+        }
         double[] c = Logistics.V_COST[kind].clone();
         for (int i = 0; i < c.length; i++) c[i] += Weapon.COST[weapon][i];
         return c;
     }
 
-    /** key materials to build one */
+    /** key materials to build one. An iron-frame railgun warship needs none (as warships always have); a better hull
+     *  needs what it adds over iron for an escort's frame, and another weapon what it adds over a railgun */
     static double[] mats(Civ civ, int kind, int hull, int weapon) {
+        if (kind == WARSHIP) {
+            double[] h = Hull.mats(civ, Logistics.V_ESCORT, hull), iron = Hull.mats(civ, Logistics.V_ESCORT, Hull.IRON);
+            double[] m = new double[h.length];
+            for (int i = 0; i < m.length; i++)
+                m[i] = Math.max(0, h[i] - iron[i]) + Math.max(0, Weapon.MATS[weapon][i] - Weapon.MATS[Weapon.RAIL][i]);
+            return m;
+        }
         double[] m = Hull.mats(civ, kind, hull);
         for (int i = 0; i < m.length; i++) m[i] += Weapon.MATS[weapon][i];
         return m;
+    }
+
+    /** how hard one warship of these parts fights: toughness × weapon, so an iron-frame railgun warship is 1 */
+    static double power(int hull, int weapon) {
+        return Hull.TOUGH[hull] * Weapon.FIGHT[weapon] / Weapon.FIGHT[Weapon.RAIL];
+    }
+
+    double power() {
+        return power(hull, weapon);
+    }
+
+    /** 1, 1.4, 0.6, 1.75 */
+    static String num(double v) {
+        String t = String.format(java.util.Locale.US, "%.2f", v);
+        return t.replaceAll("0+$", "").replaceAll("\\.$", "");
     }
 
     double[] cost() {
@@ -117,7 +172,7 @@ final class Design {
 
     /** its hold, toughness and mass against an unarmed iron ship of its kind */
     double cargo() {
-        return kind == Logistics.V_ESCORT ? 0 : Hull.CARGO[hull] * Weapon.CARGO[weapon];
+        return kind == Logistics.V_ESCORT || kind == WARSHIP ? 0 : Hull.CARGO[hull] * Weapon.CARGO[weapon];
     }
 
     double tough() {
@@ -125,11 +180,12 @@ final class Design {
     }
 
     double mass() {
-        return Logistics.V_MASS[kind] * Hull.MASS[hull] + Weapon.MASS[weapon];
+        return Logistics.V_MASS[kind == WARSHIP ? Logistics.V_ESCORT : kind] * Hull.MASS[hull] + Weapon.MASS[weapon];
     }
 
     /** one line for a list: "Titanium · Railgun · Fusion" */
     String parts() {
+        if (kind == WARSHIP) return Hull.SHORT[hull] + " · " + Weapon.SHORT[weapon] + " · power " + num(power());
         return Hull.SHORT[hull] + " · " + Weapon.SHORT[weapon] + " · " + (drive == Drive.AUTO ? "Auto drive" : Drive.SHORT[drive]);
     }
 
@@ -137,9 +193,9 @@ final class Design {
     static String autoName(Civ civ, int kind, int hull, int weapon, int drive) {
         StringBuilder b = new StringBuilder();
         if (hull != Hull.IRON) b.append(Hull.SHORT[hull]).append(' ');
-        if (weapon != Weapon.NONE) b.append(weapon == Weapon.PD ? "Armed" : Weapon.SHORT[weapon]).append(' ');
+        if (weapon != Weapon.NONE && !(kind == WARSHIP && weapon == Weapon.RAIL)) b.append(weapon == Weapon.PD ? (kind == WARSHIP ? "Point-defence" : "Armed") : Weapon.SHORT[weapon]).append(' ');
         if (drive != Drive.AUTO) b.append(Drive.SHORT[drive]).append(' ');
-        b.append(Logistics.V_NAME[kind].toLowerCase(java.util.Locale.US));
+        b.append(kindName(kind).toLowerCase(java.util.Locale.US));
         String base = b.substring(0, 1).toUpperCase(java.util.Locale.US) + b.substring(1);
         base = cleanName(base);
         if (find(civ, base) == null) return base;
@@ -197,7 +253,7 @@ final class Design {
     /** removes a design; the last one of a kind stays, so every kind can still be built */
     static String remove(Civ civ, Design d) {
         if (!list(civ).contains(d)) return "No such design";
-        if (ofKind(civ, d.kind).size() <= 1) return "Keep at least one " + Logistics.V_NAME[d.kind].toLowerCase(java.util.Locale.US) + " design";
+        if (ofKind(civ, d.kind).size() <= 1) return "Keep at least one " + kindName(d.kind).toLowerCase(java.util.Locale.US) + " design";
         civ.designs.remove(d);
         return null;
     }

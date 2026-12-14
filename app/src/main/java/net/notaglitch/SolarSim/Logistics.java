@@ -253,6 +253,7 @@ final class Logistics {
     /** builds a ship to a saved design at a dockyard; returns why not, or null */
     static String buildDesign(Civ civ, Dock d, Design ds) {
         if (ds == null) return "Pick a design";
+        if (ds.kind == Design.WARSHIP) return "Warships are built in the War room (Diplomacy)";
         String err = shipBlock(civ, ds.kind);
         if (err == null) err = ds.block(civ);
         if (err != null) return err;
@@ -281,7 +282,7 @@ final class Logistics {
     /** why this ship can't be refitted to a design now, or null (a drive-only change needs no refit) */
     static String refitDesignBlock(Civ civ, Vessel s, Design ds) {
         if (ds == null) return "Pick a design";
-        if (ds.kind != s.kind) return "A " + V_NAME[ds.kind].toLowerCase(java.util.Locale.US) + " design can't refit a " + V_NAME[s.kind].toLowerCase(java.util.Locale.US);
+        if (ds.kind != s.kind) return "A " + Design.kindName(ds.kind).toLowerCase(java.util.Locale.US) + " design can't refit a " + V_NAME[s.kind].toLowerCase(java.util.Locale.US);
         if (ds.drive != Drive.AUTO && !Drive.has(civ, ds.drive)) return Drive.NAME[ds.drive] + " needs " + Drive.need(ds.drive);
         if (ds.hull == Hull.of(s) && ds.weapon == Weapon.of(s)) return ds.drive == s.drive ? s.name + " is already built to " + ds.name : null;
         return refitBlock(civ, s, ds.hull, ds.weapon);

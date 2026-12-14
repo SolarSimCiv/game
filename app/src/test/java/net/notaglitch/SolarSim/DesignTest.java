@@ -37,8 +37,8 @@ public class DesignTest {
     @Test
     public void theDefaultsAreTheFourKindsAndTheEscortIsArmed() {
         assertTrue("untouched, nothing is saved", civ.designs.isEmpty());
-        assertEquals(Logistics.NV, Design.list(civ).size());
-        for (int k = 0; k < Logistics.NV; k++) assertEquals(1, Design.ofKind(civ, k).size());
+        assertEquals(Design.NKIND, Design.list(civ).size());
+        for (int k = 0; k < Design.NKIND; k++) assertEquals(1, Design.ofKind(civ, k).size());
         Design esc = Design.find(civ, "escort");
         assertEquals(Weapon.RAIL, esc.weapon);
         assertEquals("an escort has no hold", 0, esc.cargo(), 0);
@@ -116,6 +116,53 @@ public class DesignTest {
     }
 
     @Test
+    public void warshipsAreDesignsWhosePartsSetTheirPower() {
+        civ.tech[Civ.T_WARSHIP] = true;
+        civ.tech[Civ.T_FOUNDRY] = true;
+        Design w = Design.firstOf(civ, Design.WARSHIP);
+        assertNotNull("a default warship design", w);
+        assertEquals("today's warship: iron frame, railgun", 1.0, w.power(), 1e-9);
+        assertNull("it needs no materials, like warships always have", War.mats(civ, w));
+        double[] c = War.cost(civ, w);
+        assertArrayEquals(new double[]{War.SHIP_CR, 0, War.SHIP_METAL, War.SHIP_FUEL, 0}, c, 1e-9);
+        assertEquals("A warship needs a weapon", Design.partsBlock(civ, Design.WARSHIP, Hull.IRON, Weapon.NONE, Drive.AUTO));
+        assertFalse("warships have no drive", Design.validParts(Design.WARSHIP, Hull.IRON, Weapon.RAIL, Drive.CHEM));
+        assertEquals("Warships are built in the War room (Diplomacy)", Logistics.buildDesign(civ, dock, w));
+
+        // two iron railgun ships, then a titanium missile ship: power 1.4 × 1.25 = 1.75
+        assertNull(War.buildShip(civ));
+        assertNull(War.buildShip(civ));
+        assertNull(Design.add(civ, "Lancer", Design.WARSHIP, Hull.TITANIUM, Weapon.MISSILE, Drive.AUTO));
+        Design lancer = Design.find(civ, "Lancer");
+        assertEquals(1.75, lancer.power(), 1e-9);
+        assertNotNull("titanium comes from home", War.mats(civ, lancer));
+        double ti = civ.matStock.get(HOME)[Materials.K_TITANIUM], cr = civ.res[Civ.CR];
+        assertNull(War.buildShip(civ, lancer));
+        assertEquals(3, civ.fleet, 1e-9);
+        assertEquals((2 * 1.0 + 1.75) / 3, civ.fleetAvg, 1e-9);
+        assertTrue("its titanium was paid", civ.matStock.get(HOME)[Materials.K_TITANIUM] < ti);
+        assertEquals(cr - War.cost(civ, lancer)[0], civ.res[Civ.CR], 1e-9);
+        assertEquals(3 * civ.fleetAvg * War.yourMul(civ) * Doctrine.fleet(civ), War.yourStrength(civ), 1e-9);
+        // scrapping takes an average ship: the power a ship stays
+        double avg = civ.fleetAvg;
+        assertNull(War.scrapShip(civ));
+        assertEquals(avg, civ.fleetAvg, 1e-12);
+
+        // saved with the war line; a save without it (civ24) had every warship at power 1
+        Civ back = Civ.load(civ.save());
+        assertEquals(civ.fleetAvg, back.fleetAvg, 1e-4);
+        assertNotNull(Design.find(back, "Lancer"));
+        String v24 = civ.save().replace(Civ.SAVE_TAG + "\n", "civ24\n").replaceAll("(?m)^(war\t[^\t]*\t[^\t]*\t[^\t]*\t[^\t]*)\t.*$", "$1")
+                .replaceAll("(?m)^design\t[^\n]*\t" + Design.WARSHIP + "\t[^\n]*\n", "");
+        assertTrue(Civ.isCurrent(v24));
+        Civ old = Civ.load(v24);
+        assertNotNull(old);
+        assertEquals("older saves: power 1 a ship", 1.0, old.fleetAvg, 1e-9);
+        assertNotNull("their designs gain the default warship", Design.firstOf(old, Design.WARSHIP));
+        assertNull("only the warship designs were dropped from it", Design.find(old, "Lancer"));
+    }
+
+    @Test
     public void renamingKeepsItsShipsAndSyncsAsOneLineSwap() {
         Design fr = Design.find(civ, "Freighter");
         assertNull(Logistics.buildDesign(civ, dock, fr));
@@ -158,7 +205,7 @@ public class DesignTest {
         // an untouched game writes no design lines and loads the defaults
         Civ fresh = Civ.found(HOME, "Sol", "Home", Body.P_BIO, Civ.SP_TERRESTRIAL);
         assertFalse(fresh.save().contains("design\t"));
-        assertEquals(Logistics.NV, Design.list(Civ.load(fresh.save())).size());
+        assertEquals(Design.NKIND, Design.list(Civ.load(fresh.save())).size());
         // co-op: each design is its own line, keyed by name
         assertNotEquals(Coop.keyOf("design\tA\t0\t0\t0\t-1"), Coop.keyOf("design\tB\t0\t0\t0\t-1"));
         assertEquals(Coop.keyOf("design\tA\t0\t0\t0\t-1"), Coop.keyOf("design\ta\t0\t1\t0\t-1"));

@@ -4184,10 +4184,15 @@ final class CivView {
         float dp = v.dp;
         if (!civ.tech[Civ.T_WARSHIP] && civ.fleet <= 0 && War.atWar(civ) == null) return;
         heading("War room");
-        String st = String.format(Locale.US, "%d warships · strength %.1f · upkeep %s credits and %s volatiles a day", (int) Math.floor(civ.fleet + 1e-6), War.yourStrength(civ),
+        String st = String.format(Locale.US, "%d warships · strength %.1f%s · upkeep %s credits and %s volatiles a day", (int) Math.floor(civ.fleet + 1e-6), War.yourStrength(civ),
+                civ.fleet >= 1 ? " · power " + Design.num(civ.fleetAvg) + " a ship" : "",
                 Civ.fmt(civ.fleet * War.shipUpkeep(civ)), Civ.fmt(civ.fleet * War.SHIP_UPKEEP_FUEL));
-        String b = War.buildBlock(civ);
-        dealRow("Your fleet", st + ". A new ship costs " + Civ.fmt(War.shipCr(civ)) + " credits, " + Civ.fmt(War.shipMetal(civ)) + " structurals and " + Civ.fmt(War.shipFuel(civ)) + " volatiles. Defence platforms (launched like any craft) guard the world they circle.",
+        java.util.ArrayList<Design> wd = Design.ofKind(civ, Design.WARSHIP);
+        Design w0 = wd.isEmpty() ? null : wd.get(0);
+        String b = wd.size() > 1 ? War.fleetBlock(civ) : War.buildBlock(civ, w0); // with several designs the build sheet says what each needs
+        String what = wd.size() > 1 ? "Tap Build to pick one of your " + wd.size() + " warship designs (" + wd.get(0).name + ", " + wd.get(1).name + (wd.size() > 2 ? "…" : "") + ")"
+                : w0 == null ? "" : "A new ship (" + w0.name + ": " + w0.parts() + ") costs " + Civ.fullCostText(War.cost(civ, w0), 0, War.mats(civ, w0));
+        dealRow("Your fleet", st + ". " + what + ". Fleet's Ship designs button changes warship designs: a tougher hull and a harder weapon fight harder. Defence platforms (launched like any craft) guard the world they circle.",
                 b, "Build ship", -1, false, b == null);
         if (civ.fleet >= 1) obtn(C_WAR_SCRAP, "Scrap one", Icons.CLOSE, false, true, content.left + 4 * dp, oy, content.left + 160 * dp, oy + 34 * dp);
         if (civ.fleet >= 1) oy += 42 * dp;
@@ -4443,6 +4448,10 @@ final class CivView {
             return true;
         }
         if (id == C_WAR_BUILD) {
+            if (Design.ofKind(civ, Design.WARSHIP).size() > 1 && War.fleetBlock(civ) == null) { // which design: the build sheet
+                picker.openBuild(-1, Design.WARSHIP);
+                return true;
+            }
             String e = War.buildShip(civ);
             v.toast(e != null ? e : "Warship built · " + (int) Math.floor(civ.fleet + 1e-6) + " in your fleet");
             return true;

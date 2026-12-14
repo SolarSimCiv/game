@@ -384,7 +384,7 @@ public class PhaseURunner {
     Picker.Sheet sh=c.picker.build();
     check(p, sh.groups.size()==4 && sh.groups.get(1).opts.size()==Hull.N && sh.groups.get(3).opts.size()==Drive.N+1, "a design's hull, weapon and drive are shown side by side");
     int nNew=0; for (Picker.Opt o: sh.groups.get(0).opts) if (o.value<0) nNew++;
-    check(p, sh.groups.get(0).opts.size()==Design.list(civ).size()+Logistics.NV && nNew==Logistics.NV, "every design is listed, and a new one of each kind ("+sh.groups.get(0).opts.size()+")");
+    check(p, sh.groups.get(0).opts.size()==Design.list(civ).size()+Design.NKIND && nNew==Design.NKIND, "every design is listed, and a new one of each kind ("+sh.groups.get(0).opts.size()+")");
     check(p, sh.groups.get(1).opts.get(Hull.COMPOSITE).why!=null && sh.groups.get(1).opts.get(Hull.COMPOSITE).why.contains(Hull.need(Hull.COMPOSITE)), "a hull not researched is greyed with its reason: "+sh.groups.get(1).opts.get(Hull.COMPOSITE).why);
     p.tap(Picker.C_OPT+Picker.MAXO+Hull.COMPOSITE);
     check(p, c.picker.sel[1]==Hull.IRON, "tapping a greyed hull doesn't choose it");
@@ -479,6 +479,19 @@ public class PhaseURunner {
     // the back key closes the sheet before the panel
     tapS(p, CivView.C_VDESIGN); c.onBack();
     check(p, !c.picker.open() && c.overlay==CivView.O_COLONIES, "back closes the picker first");
+    // warship designs: the War room's build sheet picks which, with the fleet's strength before → after
+    civ.tech[Civ.T_WARSHIP]=true;
+    check(p, Design.add(civ, "Lancer", Design.WARSHIP, Hull.TITANIUM, Weapon.RAIL, Drive.AUTO)==null, "a second warship design saves");
+    double fl0=civ.fleet, st0=War.yourStrength(civ);
+    c.picker.openBuild(-1, Design.WARSHIP);
+    c.picker.choose(0, Design.list(civ).indexOf(Design.find(civ, "Lancer")));
+    sh=c.picker.build();
+    boolean strDiff=false; for (Picker.Diff df: sh.diffs) if (df.label.equals("Fleet strength") && df.better>0) strDiff=true;
+    check(p, sh.groups.get(0).opts.size()==2 && strDiff && sh.block==null, "the warship build sheet lists both designs and the fleet's strength before → after"+(sh.block==null?"":": "+sh.block));
+    p.shot("u_picker_build_warship");
+    p.tap(Picker.C_OK);
+    check(p, civ.fleet==Math.floor(fl0+1e-6)+1 && War.yourStrength(civ)>st0, "Build adds a Lancer to the fleet: strength "+String.format(java.util.Locale.US,"%.2f",War.yourStrength(civ)));
+    c.picker.close(); p.frames(1);
     v.paused=wasPaused;
     c.overlay=CivView.O_NONE; p.frames(1);
   }

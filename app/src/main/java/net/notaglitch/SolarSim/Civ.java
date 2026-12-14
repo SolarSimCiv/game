@@ -56,7 +56,7 @@ final class Civ {
     }
 
     // ---- save format: bump whenever saves change shape (old saves are refused, not converted) ----
-    static final String SAVE_TAG = "civ24";
+    static final String SAVE_TAG = "civ25";
 
     // ---- species: decides which zones of a world your people can live in ----
     static final int SP_AQUATIC = 0, SP_TERRESTRIAL = 1, SP_ROBOTIC = 2, NSPECIES = 3;
@@ -3828,6 +3828,8 @@ final class Civ {
 
     // ---- war (step 5; the rules are in War.java) ----
     double fleet;          // your warships
+    /** how hard your average warship fights (Design.power: an iron-frame railgun warship is 1); strength is fleet × this */
+    double fleetAvg = 1;
     double warWeary;       // 0..1: war wears your people down, and that turns into unrest
     /** weapons of physics: lingering infamy (0..100), atrocities committed, days before the mass driver fires again */
     double infamy, slugIn;
@@ -4046,7 +4048,7 @@ final class Civ {
         for (Tug t : tugs) sb.append('\n').append(String.format(java.util.Locale.US, "tug\t%d\t%d\t%.3f\t%.3f\t%d\t", t.sys, t.mode, t.days, t.total, t.shamed ? 1 : 0)).append(t.body).append('\t').append(t.host);
         sb.append('\n').append("tut\t").append(tutStep);
         sb.append('\n').append(String.format(java.util.Locale.US, "hunger\t%.4f\t%.4f\t%d\t%d", foodSupply, unrest, famine ? 1 : 0, famineLesson));
-        sb.append('\n').append(String.format(java.util.Locale.US, "war\t%.4f\t%.4f\t%d\t%d", fleet, warWeary, worldsTaken, worldsLost));
+        sb.append('\n').append(String.format(java.util.Locale.US, "war\t%.4f\t%.4f\t%d\t%d\t%.4f", fleet, warWeary, worldsTaken, worldsLost, fleetAvg));
         sb.append('\n').append(String.format(java.util.Locale.US, "crowd\t%.4f\t%d\t%.3f\t%d", crowdPool, crowded ? 1 : 0, crowdMoved, crowdFlow ? 1 : 0));
         sb.append('\n').append("goals");
         for (int i = 0; i < goals.length; i++) if (goals[i]) sb.append('\t').append(i);
@@ -4165,7 +4167,26 @@ final class Civ {
         return sb.toString();
     }
 
+    /** earlier tags this version reads as they are: same physics pace, only optional lines added since
+     *  (civ23 → civ24: saved designs, and rival ships' parts and drives, which default from the rival's age;
+     *  civ24 → civ25: warship designs, which join with the default, and the fleet's power a ship, 1 when missing) */
+    static final String[] DIRECT_TAGS = {"civ23", "civ24"};
+
+    /** the save with its tag brought to SAVE_TAG when it's one this version reads directly; otherwise unchanged */
+    static String direct(String s) {
+        if (s == null) return null;
+        for (String t : DIRECT_TAGS) if (s.startsWith(t + "\n")) return SAVE_TAG + s.substring(t.length());
+        return s;
+    }
+
+    /** a save this version opens without conversion */
+    static boolean isCurrent(String s) {
+        s = direct(s);
+        return s != null && s.startsWith(SAVE_TAG + "\n");
+    }
+
     static Civ load(String s) {
+        s = direct(s);
         if (s == null || !s.startsWith(SAVE_TAG + "\n")) {
             return null;
         }
@@ -4397,6 +4418,7 @@ final class Civ {
                         c.warWeary = Double.parseDouble(f[2]);
                         c.worldsTaken = Integer.parseInt(f[3]);
                         c.worldsLost = Integer.parseInt(f[4]);
+                        if (f.length > 5) c.fleetAvg = Math.max(0.1, Double.parseDouble(f[5])); // older saves: every warship was the iron-frame railgun one
                         break;
                     case "rwar": {
                         Rival r = c.rival(Integer.parseInt(f[1]));

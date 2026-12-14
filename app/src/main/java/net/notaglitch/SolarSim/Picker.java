@@ -152,7 +152,8 @@ final class Picker {
             sel[3] = d.drive;
         } else {
             sel[1] = Hull.IRON;
-            sel[2] = -v - 1 == Logistics.V_ESCORT && Weapon.has(cv.civ, Weapon.RAIL) ? Weapon.RAIL : Weapon.NONE;
+            int k = -v - 1;
+            sel[2] = (k == Logistics.V_ESCORT || k == Design.WARSHIP) && Weapon.has(cv.civ, Weapon.RAIL) ? Weapon.RAIL : Weapon.NONE;
             sel[3] = Drive.AUTO;
         }
     }
@@ -498,17 +499,17 @@ final class Picker {
             Opt o = new Opt();
             o.value = i;
             o.name = d.name;
-            o.lines.add(Logistics.V_NAME[d.kind] + " · " + Civ.fmt(d.cost()[0]) + " cr");
+            o.lines.add(Design.kindName(d.kind) + " · " + Civ.fmt(costOf(civ, d)[0]) + " cr");
             o.lines.add(d.parts());
             if (i == sel[0]) o.lines.add("Tap again to rename");
             String b = d.block(civ);
             if (b != null) o.warn = b;
             dg.opts.add(o);
         }
-        for (int k = 0; k < Logistics.NV && ds.size() < Design.MAX; k++) {
+        for (int k = 0; k < Design.NKIND && ds.size() < Design.MAX; k++) {
             Opt o = new Opt();
             o.value = -k - 1;
-            o.name = "+ New " + Logistics.V_NAME[k].toLowerCase(Locale.US);
+            o.name = "+ New " + Design.kindName(k).toLowerCase(Locale.US);
             o.lines.add("start from an iron frame");
             dg.opts.add(o);
         }
@@ -518,17 +519,24 @@ final class Picker {
         Design now = new Design("", kind, h, w, dr);
         for (Opt o : hg.opts) o.now = cur != null && o.value == cur.hull;
         for (Opt o : wg.opts) o.now = cur != null && o.value == cur.weapon;
-        Group drg = driveGroup(civ, now.mass());
-        for (Opt o : drg.opts) o.now = cur != null && o.value == cur.drive;
+        boolean war = kind == Design.WARSHIP;
         sh.groups.add(hg);
         sh.groups.add(wg);
-        sh.groups.add(drg);
-        if (kind != Logistics.V_ESCORT) sh.diffs.add(diffN("Cargo", ref.cargo(), now.cargo(), x(ref.cargo()), x(now.cargo()), 1));
+        if (!war) { // warships don't fly routes: no drive
+            Group drg = driveGroup(civ, now.mass());
+            for (Opt o : drg.opts) o.now = cur != null && o.value == cur.drive;
+            sh.groups.add(drg);
+        }
+        if (kind != Logistics.V_ESCORT && !war) sh.diffs.add(diffN("Cargo", ref.cargo(), now.cargo(), x(ref.cargo()), x(now.cargo()), 1));
         sh.diffs.add(diffN("Toughness", ref.tough(), now.tough(), x(ref.tough()), x(now.tough()), 1));
-        sh.diffs.add(diffN("Raids on its group", Weapon.RAID[ref.weapon], Weapon.RAID[w], x(Weapon.RAID[ref.weapon]), x(Weapon.RAID[w]), -1));
-        sh.diffs.add(diffN("Mass (fuel a run)", ref.mass(), now.mass(), String.format(Locale.US, "%.2f", ref.mass()), String.format(Locale.US, "%.2f", now.mass()), -1));
-        sh.diffs.add(diff("Drive", driveName(ref.drive), driveName(dr), 0));
-        sh.diffs.add(diff("Builds for", Civ.fullCostText(ref.cost(), 0, ref.mats(civ)), Civ.fullCostText(now.cost(), 0, now.mats(civ)), 0));
+        if (war) {
+            sh.diffs.add(diffN("Power a ship", ref.power(), now.power(), Design.num(ref.power()), Design.num(now.power()), 1));
+        } else {
+            sh.diffs.add(diffN("Raids on its group", Weapon.RAID[ref.weapon], Weapon.RAID[w], x(Weapon.RAID[ref.weapon]), x(Weapon.RAID[w]), -1));
+            sh.diffs.add(diffN("Mass (fuel a run)", ref.mass(), now.mass(), String.format(Locale.US, "%.2f", ref.mass()), String.format(Locale.US, "%.2f", now.mass()), -1));
+            sh.diffs.add(diff("Drive", driveName(ref.drive), driveName(dr), 0));
+        }
+        sh.diffs.add(diff("Builds for", Civ.fullCostText(costOf(civ, ref), 0, matsOf(civ, ref)), Civ.fullCostText(costOf(civ, now), 0, matsOf(civ, now)), 0));
         boolean changed = cur == null || cur.hull != h || cur.weapon != w || cur.drive != dr;
         String err = Design.partsBlock(civ, kind, h, w, dr);
         if (cur == null) {
@@ -553,8 +561,10 @@ final class Picker {
         java.util.List<Design> ds = Design.list(civ);
         Logistics.Dock dock = buildDock >= 0 && buildDock < civ.docks.size() ? civ.docks.get(buildDock) : null;
         Sheet sh = new Sheet();
-        sh.title = "Build a " + Logistics.V_NAME[buildKind].toLowerCase(Locale.US) + (dock == null ? "" : " · " + dock.body);
-        sh.sub = "Your " + Logistics.V_NAME[buildKind].toLowerCase(Locale.US) + " designs. Materials come from " + (dock == null ? "the dockyard's system" : cv.sysName(dock.sys)) + ". Fleet's Designs button changes them.";
+        boolean war = buildKind == Design.WARSHIP;
+        sh.title = "Build a " + Design.kindName(buildKind).toLowerCase(Locale.US) + (war ? " · War room" : dock == null ? "" : " · " + dock.body);
+        sh.sub = "Your " + Design.kindName(buildKind).toLowerCase(Locale.US) + " designs. Materials come from " + (war ? "your home system" : dock == null ? "the dockyard's system" : cv.sysName(dock.sys))
+                + (war ? ". A tougher hull and a harder weapon make a ship fight harder." : ".") + " Fleet's Ship designs button changes them.";
         Group g = new Group();
         g.title = "Design";
         for (int i = 0; i < ds.size(); i++) {
@@ -564,22 +574,35 @@ final class Picker {
             o.value = i;
             o.name = d.name;
             o.lines.add(d.parts());
-            if (d.kind != Logistics.V_ESCORT) o.lines.add("cargo " + x(d.cargo()) + " · tough " + x(d.tough()));
+            if (war) o.lines.add("tough " + x(d.tough()) + " · fight " + x(Weapon.FIGHT[d.weapon] / Weapon.FIGHT[Weapon.RAIL]));
+            else if (d.kind != Logistics.V_ESCORT) o.lines.add("cargo " + x(d.cargo()) + " · tough " + x(d.tough()));
             else o.lines.add("raids " + x(Weapon.RAID[d.weapon]) + " · tough " + x(d.tough()));
-            o.lines.add(Civ.costText(d.cost(), 0));
-            o.lines.add(Civ.matsText(d.mats(civ)));
+            o.lines.add(Civ.costText(costOf(civ, d), 0));
+            o.lines.add(Civ.matsText(matsOf(civ, d)));
             o.why = d.block(civ);
-            if (o.why == null && !civ.afford(d.cost())) o.warn = civ.missing(d.cost(), 0);
+            if (o.why == null && !civ.afford(costOf(civ, d))) o.warn = civ.missing(costOf(civ, d), 0);
+            else if (o.why == null && war && War.buildBlock(civ, d) != null) o.warn = War.buildBlock(civ, d);
             else if (o.why == null && dock != null && !civ.affordMats(dock.sys, d.mats(civ))) o.warn = civ.needMats(dock.sys, d.mats(civ));
             g.opts.add(o);
         }
         sh.groups.add(g);
         Design d = sel[0] >= 0 && sel[0] < ds.size() ? ds.get(sel[0]) : null;
         if (d != null) {
-            double cr = civ.res[Civ.CR];
-            sh.diffs.add(diffN("Credits", cr, cr - d.cost()[0], Civ.fmt(cr), Civ.fmt(cr - d.cost()[0]), 1));
-            sh.diffs.add(diff("Ships of yours", String.valueOf(civ.vessels.size()), String.valueOf(civ.vessels.size() + 1), 0));
-            sh.total = "Costs " + Civ.fullCostText(d.cost(), 0, d.mats(civ));
+            double cr = civ.res[Civ.CR], c0 = costOf(civ, d)[0];
+            sh.diffs.add(diffN("Credits", cr, cr - c0, Civ.fmt(cr), Civ.fmt(cr - c0), 1));
+            if (war) {
+                double n = Math.floor(civ.fleet + 1e-6), s0 = War.yourStrength(civ);
+                double avg1 = n <= 0 ? d.power() : (n * civ.fleetAvg + d.power()) / (n + 1);
+                double s1 = s0 - civ.fleet * civ.fleetAvg * War.yourMul(civ) * Doctrine.fleet(civ) + (n + 1) * avg1 * War.yourMul(civ) * Doctrine.fleet(civ);
+                sh.diffs.add(diff("Warships", String.valueOf((int) n), String.valueOf((int) n + 1), 0));
+                sh.diffs.add(diffN("Fleet strength", s0, s1, String.format(Locale.US, "%.1f", s0), String.format(Locale.US, "%.1f", s1), 1));
+            } else sh.diffs.add(diff("Ships of yours", String.valueOf(civ.vessels.size()), String.valueOf(civ.vessels.size() + 1), 0));
+            sh.total = "Costs " + Civ.fullCostText(costOf(civ, d), 0, matsOf(civ, d));
+        }
+        if (war) {
+            sh.block = d == null ? "Pick a design" : War.buildBlock(civ, d);
+            sh.ok = "Build";
+            return sh;
         }
         String err = dock == null ? "No dockyard" : d == null ? "Pick a design" : Logistics.shipBlock(civ, buildKind);
         if (err == null) err = d.block(civ);
@@ -785,6 +808,15 @@ final class Picker {
         if (kind == REFIT && ship != null) sel[0] = matchDesign(ship.kind, sel[1], sel[2], sel[0] >= 0 ? Design.list(cv.civ).get(sel[0]).drive : ship.drive);
     }
 
+    /** what a design costs you to build: a warship's cost is scaled by your doctrine */
+    static double[] costOf(Civ civ, Design d) {
+        return d.kind == Design.WARSHIP ? War.cost(civ, d) : d.cost();
+    }
+
+    static double[] matsOf(Civ civ, Design d) {
+        return d.kind == Design.WARSHIP ? War.mats(civ, d) : d.mats(civ);
+    }
+
     /** asks for a new name for the selected design (the game's text box); ships keep theirs, since they match a design by its parts */
     void rename() {
         java.util.List<Design> ds = Design.list(cv.civ);
@@ -884,6 +916,12 @@ final class Picker {
             }
             case BUILD: {
                 Design d = Design.list(civ).get(sel[0]);
+                if (buildKind == Design.WARSHIP) {
+                    String err = War.buildShip(civ, d);
+                    if (err != null) return err;
+                    msg = "Warship built (" + d.name + ") · " + (int) Math.floor(civ.fleet + 1e-6) + " in your fleet · strength " + String.format(Locale.US, "%.1f", War.yourStrength(civ));
+                    break;
+                }
                 Logistics.Dock dock = civ.docks.get(buildDock);
                 String err = Logistics.buildDesign(civ, dock, d);
                 if (err != null) return err;

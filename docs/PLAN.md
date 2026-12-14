@@ -622,7 +622,15 @@ Not done yet: saved designs (the escort becomes a design), rivals building with 
 - Supply loads take the roomiest researched hull among your freighter designs.
 - PhaseUTest covers it (u_picker_design, u_picker_build). Steps 1 and 4 of the test now pause the game clock: they set up docked ships and alerts and check them, and a game day passing in between would send the ships off. Its made-up rival also gets a world, so the rivals update doesn't remove it.
 
-Not done yet: weapons on warships and starships.
+Not done yet: weapons on starships.
+
+**Warship designs done.** Warships are a design kind (Design.WARSHIP, after the four Logistics kinds); the War room builds them, not a dockyard:
+- The default "Warship" is an iron frame with a railgun: today's warship, power 1, 120 credits, 200 structurals and 60 volatiles, no key materials. A warship has no drive (it doesn't fly routes) and needs a weapon.
+- Power a ship = hull toughness × weapon fight ÷ a railgun's: titanium 1.4, rare-metal 2; point defence 0.6, missiles 1.25 (rare-metal missiles 2.5). Cost: the base plus the weapon's cost over a railgun's; materials: what the hull adds over iron for an escort's frame, and the weapon over a railgun, taken from your home system. Your doctrine scales the cost as before.
+- The fleet keeps its count and the power of an average ship (Civ.fleetAvg). Strength is count × power × your multipliers; a battle's blow takes fewer of a tougher fleet's ships (the same strength); scrapping takes an average ship. Pirate assaults and lent ships work as before.
+- War room: "power x a ship" in the fleet line. Build ship builds straight away with one warship design, and opens the build sheet with more (each design with its power, toughness, fight and cost; warships and fleet strength before → after). The design sheet shows warships with hull and weapon only, and power before → after.
+- Saves from before (civ23, civ24) open as they are (Civ.DIRECT_TAGS): every warship had power 1, and the default warship design joins their list. Save civ25, protocol 62 (one above merging's 61). DesignTest, PhaseUTest (u_picker_build_warship).
+- Toasts too long for one line now wrap onto up to four (they used to shrink and then run off the screen).
 
 **Tech folds and supply loads by hull done.** The existing upgrades now act on the Phase D drives (Drive.chemThrust, ionEff, fuelMul); there is no new tech list, and each research card says what it adds:
 - Turbopumps I–III and Engine Clusters I–III: +5% chemical thrust a rank (the kick stage's climb too), up to +30%: shorter wells.
@@ -634,7 +642,7 @@ Not done yet: weapons on warships and starships.
 
 **Rivals choose drives.** Each rival ship flies on the drive for its rival's age: chemical (8 days a jump, as before), nuclear thermal from age 2 (5.6), fusion from age 3 (3.0), antimatter from age 4 (1.8). That's the same ratio as your own trips on those drives. Rivals don't burn fuel for it (their economy is abstract). Saved on the rship line; ships from older saves take theirs from the rival's age. The galaxy map moves them at their own speed. DesignTest.
 
-Not done yet in Phase D: per-design drives for launchers, starships and warships; hulls and weapons for warships and starships.
+Not done yet in Phase D: per-design drives for launchers and starships; hulls and weapons for starships. (Warships have designs; they don't fly routes, so they have no drive.)
 
 **Ship loadouts (planned, not built).** Each Logistics ship is built from three slots instead of a fixed kind:
 

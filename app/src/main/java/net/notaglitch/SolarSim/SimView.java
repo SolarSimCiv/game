@@ -8749,7 +8749,7 @@ public class SimView extends View {
 
     /** a civilization save written by this version of the game */
     static boolean oldSaveOk(String civText) {
-        return civText != null && civText.startsWith(Civ.SAVE_TAG + "\n");
+        return Civ.isCurrent(civText); // civ23 and civ24 open as they are (Civ.DIRECT_TAGS)
     }
 
     void loadSlot(int i) {
