@@ -50,6 +50,7 @@ sourceSets {
             exclude("**/NagAndroidStore.java")
             exclude("**/DiscordAndroidTokenStore.java")
             exclude("**/NagAndroidAvatar.java")
+            exclude("**/NagAndroidFriends.java")
             exclude("**/CrashReport.java")
         }
     }
