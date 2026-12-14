@@ -41,6 +41,7 @@ sourceSets {
 tasks.named<Jar>("jar") {
     archiveFileName.set("solarsim-launcher.jar")
     manifest.attributes["Main-Class"] = "net.notaglitch.launcher.LauncherMain"
+    manifest.attributes["SolarSim-Build"] = System.getenv("GITHUB_RUN_NUMBER") ?: "local"
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from({ configurations.runtimeClasspath.get().filter { it.extension == "jar" }.map { zipTree(it) } })
 }
