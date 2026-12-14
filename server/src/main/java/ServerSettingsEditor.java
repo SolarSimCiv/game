@@ -27,6 +27,16 @@ final class ServerSettingsEditor {
     }
     private ServerSettingsEditor(){}
 
+    static boolean requiresServiceRestart(JSONObject changes) {
+        for (String key : changes.keySet()) {
+            if (Set.of("server.mode","server.port","server.data_dir","server.relay_address",
+                    "map.enabled","relay.public","relay.connections_per_ip",
+                    "relay.no_browser","relay.no_upnp","server.log_retention_days").contains(key))
+                return true;
+        }
+        return false;
+    }
+
     static JSONObject read(Path path) throws IOException {
         ServerConfig c=ServerConfig.load(path);
         JSONObject out=new JSONObject();

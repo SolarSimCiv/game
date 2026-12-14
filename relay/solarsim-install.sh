@@ -117,6 +117,18 @@ install_cli_tools() {
   fi
 }
 
+configure_font_cache() {
+  # Keep the Java service's fontconfig cache writable without making JARs or
+  # the application directory writable by the game service account.
+  install -d -m 0750 -o solarsim-java -g solarsim-java /var/cache/solarsim-java
+  install -d -m 0755 -o root -g root "/etc/systemd/system/$unit.d"
+  cat > "/etc/systemd/system/$unit.d/fontconfig-cache.conf" <<'UNIT'
+[Service]
+Environment=XDG_CACHE_HOME=/var/cache/solarsim-java
+UNIT
+  systemctl daemon-reload
+}
+
 install_management_agent() {
   [[ -f "$root/solarsim-agent.py" ]] || return 0
   command -v python3 >/dev/null 2>&1 || { echo 'Python 3 missing; website maintenance unavailable' >&2; return 0; }
@@ -195,6 +207,7 @@ repair)
     echo "Service user missing; refusing repair" >&2; exit 1;
   }
   secure_settings_directory
+  configure_font_cache
   install_cli_tools "$dist_dir"
   install_management_agent
   echo "SolarSim maintenance repaired without changing saves or restarting game."
@@ -238,6 +251,7 @@ install|migrate|update)
     fi
     [[ -f "$root/settings.yml" ]] || create_config "$kind"
     secure_settings_directory
+    configure_font_cache
     # Preserve existing managed unit and its custom service settings on update.
     # Only the JAR is replaced; the snapshot also holds the original unit.
     enable_startup_updates "$updater_script"
@@ -289,6 +303,7 @@ install|migrate|update)
     create_config "$kind"
     secure_settings_directory
     create_service
+    configure_font_cache
     enable_startup_updates "$updater_script"
     install_cli_tools "$(dirname "$jar")"
     systemctl enable --now "$unit"
