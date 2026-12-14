@@ -80,7 +80,8 @@ public final class DesktopMain implements SimView.Host {
             if (args.length > 0 && args[0].startsWith(NagApi.CALLBACK)) {
                 // Windows URI handlers launch a new process; hand off to the already-running
                 // game via a localhost callback pipe rather than opening another game window.
-                NagWindowsCallback.deliverToRunningGame(args[0]);
+                if (!NagWindowsCallback.deliverToRunningGame(args[0]))
+                    System.err.println("No running SolarSim instance is expecting a NAG OAuth callback");
                 return;
             }
             new DesktopMain().start();
@@ -117,7 +118,11 @@ public final class DesktopMain implements SimView.Host {
             if (parsed == null) { sim.toast("Cannot join an unknown game session"); return; }
             onDiscordJoin(parsed.relayAddr, parsed.roomCode);
         }), "windows", loadInstallationId(), BuildConfig.VERSION_NAME);
-        NagWindowsCallback.attach(nag);
+        if (!NagWindowsCallback.attach(nag))
+            SwingUtilities.invokeLater(() -> sim.toast("NAG sign-in unavailable: callback ports are occupied"));
+        // Keep the Windows URL protocol pointing at the currently launched C3 binary.
+        // This repairs old installations and works when several game instances are open.
+        NagWindowsProtocol.registerCurrentLauncher();
     }
 
     private String loadInstallationId() {
