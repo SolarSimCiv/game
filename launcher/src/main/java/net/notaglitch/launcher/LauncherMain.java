@@ -1,4 +1,4 @@
-package net.notaglitch.solarsim.launcher;
+package net.notaglitch.launcher;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -42,7 +42,7 @@ import javax.swing.border.EmptyBorder;
  * replaced safely. Game saves are outside the managed file manifest.
  */
 public final class LauncherMain {
-    public static final String VERSION = "0.8.8c6.1";
+    public static final String VERSION = "0.8.8c6.2";
     private static final Color BACK = new Color(12, 19, 43);
     private static final Color BLUE = new Color(72, 151, 255);
     private static final Color FORE = new Color(238, 244, 255);
@@ -65,6 +65,8 @@ public final class LauncherMain {
     private JButton verify;
     private JButton folder;
     private JButton openFolder;
+    private LauncherSocial social;
+    private LauncherView launcherView;
     private volatile boolean busy;
     private volatile Process game;
 
@@ -132,82 +134,30 @@ public final class LauncherMain {
 
     private void show() {
         frame = new JFrame("SolarSim Civ Launcher");
+        frame.setUndecorated(true);
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-        frame.setMinimumSize(new Dimension(575, 365));
-        frame.setSize(625, 400);
-        JPanel surface = new JPanel(new BorderLayout(0, 17)) {
-            @Override protected void paintComponent(Graphics gr) {
-                super.paintComponent(gr);
-                Graphics2D g = (Graphics2D) gr.create();
-                g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-                g.setPaint(new GradientPaint(0, 0, new Color(23, 39, 77),
-                        getWidth(), getHeight(), BACK));
-                g.fillRect(0, 0, getWidth(), getHeight());
-                g.dispose();
-            }
-        };
-        surface.setBorder(new EmptyBorder(25, 28, 25, 28));
-        surface.setOpaque(false);
-
-        JPanel header = new JPanel();
-        header.setOpaque(false);
-        header.setLayout(new BoxLayout(header, BoxLayout.Y_AXIS));
-        header.add(text("SolarSim Civ", 31, FORE, true));
-        header.add(Box.createVerticalStrut(4));
-        header.add(text("GAME LAUNCHER   •   ALPHA " + VERSION, 12, BLUE, true));
-        surface.add(header, BorderLayout.NORTH);
-
-        JPanel center = new JPanel();
-        center.setOpaque(false);
-        center.setLayout(new BoxLayout(center, BoxLayout.Y_AXIS));
-        versionLabel = text("Checking official CDN…", 14, FORE, true);
-        status = text("Looking for the latest release", 16, FORE, true);
-        detail = text("The game is installed and updated independently of this launcher.", 12, MUTED, false);
-        progress = new JProgressBar(0, 1000);
-        progress.setStringPainted(true);
-        progress.setValue(0);
-        progress.setString("Ready");
-        progress.setPreferredSize(new Dimension(450, 23));
-        installLabel = text("", 11, MUTED, false);
-        center.add(versionLabel);
-        center.add(Box.createVerticalStrut(17));
-        center.add(status);
-        center.add(Box.createVerticalStrut(8));
-        center.add(detail);
-        center.add(Box.createVerticalStrut(15));
-        center.add(progress);
-        center.add(Box.createVerticalStrut(11));
-        center.add(installLabel);
-        surface.add(center, BorderLayout.CENTER);
-
-        JPanel footer = new JPanel(new BorderLayout(10, 10));
-        footer.setOpaque(false);
-        JPanel left = new JPanel(new GridLayout(1, 3, 8, 0));
-        left.setOpaque(false);
-        check = button("Check updates");
-        verify = button("Verify / repair");
-        folder = button("Install location");
-        left.add(check);
-        left.add(verify);
-        left.add(folder);
-        footer.add(left, BorderLayout.CENTER);
-        JPanel right = new JPanel(new GridLayout(1, 2, 8, 0));
-        right.setOpaque(false);
-        openFolder = button("Open files");
-        primary = button("Install");
-        primary.setBackground(BLUE);
-        primary.setForeground(Color.WHITE);
-        right.add(openFolder);
-        right.add(primary);
-        footer.add(right, BorderLayout.SOUTH);
-        surface.add(footer, BorderLayout.SOUTH);
-
+        frame.setMinimumSize(new Dimension(820, 590));
+        frame.setSize(1000, 650);
+        LauncherView view = new LauncherView();
+        launcherView = view;
+        status = view.status;
+        detail = view.detail;
+        installLabel = view.installLabel;
+        versionLabel = view.versionLabel;
+        progress = view.progress;
+        primary = view.primary;
+        check = view.check;
+        verify = view.verify;
+        folder = view.folder;
+        openFolder = view.openFolder;
         primary.addActionListener(e -> primaryAction());
         check.addActionListener(e -> refresh(false));
         verify.addActionListener(e -> refresh(true));
         folder.addActionListener(e -> changeInstallFolder());
         openFolder.addActionListener(e -> openGameFolder());
-        frame.setContentPane(surface);
+        view.attach(frame);
+        social = new LauncherSocial(frame, view, () -> gameDirectory);
+        frame.setContentPane(view.rootPanel);
         frame.setLocationRelativeTo(null);
         frame.setVisible(true);
         updateControls();
@@ -351,6 +301,12 @@ public final class LauncherMain {
 
     private void launchGame() {
         if (busy || !installed() || (game != null && game.isAlive())) return;
+        // Release the shared OAuth callback and encrypted social sessions before the
+        // game starts. The game's own NAG/Discord clients restore the saved vaults.
+        if (social != null) {
+            social.close();
+            social = null;
+        }
         try {
             Path executable = gameDirectory.resolve("SolarSimCiv.exe").toAbsolutePath();
             ProcessBuilder process = new ProcessBuilder(executable.toString());
@@ -363,6 +319,9 @@ public final class LauncherMain {
             Thread waiter = new Thread(() -> {
                 try { game.waitFor(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
                 SwingUtilities.invokeLater(() -> {
+                    if (social == null) {
+                        social = new LauncherSocial(frame, launcherView, () -> gameDirectory);
+                    }
                     frame.setVisible(true);
                     frame.setExtendedState(JFrame.NORMAL);
                     frame.toFront();
@@ -372,6 +331,9 @@ public final class LauncherMain {
             waiter.setDaemon(true);
             waiter.start();
         } catch (IOException error) {
+            if (social == null) {
+                social = new LauncherSocial(frame, launcherView, () -> gameDirectory);
+            }
             JOptionPane.showMessageDialog(frame, readable(error), "Could not start SolarSim Civ",
                     JOptionPane.ERROR_MESSAGE);
         }

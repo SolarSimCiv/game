@@ -2,7 +2,7 @@
 #define MyAppName "SolarSim Civ Launcher"
 #define MyAppPublisher "Not a Glitch Studios"
 #ifndef SolarSimVersion
-  #define SolarSimVersion "0.8.8c6.1"
+  #define SolarSimVersion "0.8.8c6.2"
 #endif
 
 [Setup]
@@ -21,9 +21,9 @@ OutputDir=..\launcher\build\distributions
 OutputBaseFilename=SolarSimCiv-Launcher-Setup-x64-{#SolarSimVersion}
 Compression=lzma2
 SolidCompression=yes
-SetupIconFile=assets\solarsim-civ-icon.ico
+SetupIconFile=assets\solarsim-launcher-icon.ico
 WizardImageFile=assets\wizard-large.png
-WizardSmallImageFile=assets\wizard-header-square.png
+WizardSmallImageFile=assets\wizard-launcher-square.png
 WizardStyle=modern
 LicenseFile=SolarSimCiv-Terms.txt
 PrivilegesRequired=lowest
@@ -36,7 +36,7 @@ ShowLanguageDialog=no
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription=SolarSim Civ CDN Game Launcher
 VersionInfoProductName=SolarSim Civ Launcher
-VersionInfoVersion=0.8.8.61
+VersionInfoVersion=0.8.8.62
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
@@ -48,8 +48,8 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Source: "..\launcher\build\jpackage\SolarSimCivLauncher\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\SolarSim Civ"; Filename: "{app}\SolarSimCivLauncher.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\SolarSim Civ"; Filename: "{app}\SolarSimCivLauncher.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\SolarSim Civ Launcher"; Filename: "{app}\SolarSimCivLauncher.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\SolarSim Civ Launcher"; Filename: "{app}\SolarSimCivLauncher.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\SolarSimCivLauncher.exe"; Description: "Launch SolarSim Civ Launcher"; Flags: postinstall nowait skipifsilent runasoriginaluser

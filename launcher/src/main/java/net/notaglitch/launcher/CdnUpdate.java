@@ -1,4 +1,4 @@
-package net.notaglitch.solarsim.launcher;
+package net.notaglitch.launcher;
 
 import java.io.IOException;
 import java.io.InputStream;

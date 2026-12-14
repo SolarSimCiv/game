@@ -1,4 +1,4 @@
-package net.notaglitch.solarsim.launcher;
+package net.notaglitch.launcher;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
