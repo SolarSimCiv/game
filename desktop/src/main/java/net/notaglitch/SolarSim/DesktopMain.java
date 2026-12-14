@@ -70,6 +70,11 @@ public final class DesktopMain implements SimView.Host {
     private float lastMouseX, lastMouseY;
 
     public static void main(String[] args) {
+        String local = System.getenv("LOCALAPPDATA");
+        java.nio.file.Path logs = local != null && !local.isBlank()
+                ? java.nio.file.Path.of(local,"SolarSimCiv","logs")
+                : java.nio.file.Path.of(System.getProperty("user.home"),".solarsim","logs");
+        SolarSimLog.install(logs,"SolarSim Windows client");
         System.setProperty("sun.awt.noerasebackground", "true");
         if (System.getProperty("sun.java2d.d3d") == null) {
             System.setProperty("sun.java2d.d3d", "true");

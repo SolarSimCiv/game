@@ -103,15 +103,33 @@ final class VsGame {
     }
 
     /** Allocate a unique home in this galaxy. Player species is chosen before joining. */
-    private Civ found(int species, String token) {
+    private Civ found(int species, String token, String requestedFriend) {
         if (v.galaxy == null || v.galaxy.systems.isEmpty()) return null;
         HashSet<Integer> occupied = new HashSet<>();
         for (Profile p : profiles.values()) occupied.add(p.civ.homeSys);
         if (v.civ != null) occupied.add(v.civ.homeSys);
         int count = v.galaxy.systems.size();
+        ArrayList<Integer> candidates = new ArrayList<>();
+        // The host controls placement; a target must have explicitly opted in.
+        // Existing profiles are never relocated, and other players' locations stay private.
+        if (requestedFriend != null && !requestedFriend.isBlank()) {
+            for (Profile friend : profiles.values()) {
+                if (friend.name == null || !friend.name.equalsIgnoreCase(requestedFriend)) continue;
+                boolean consent = friend.peer != null ? friend.peer.alive && friend.peer.allowNearbySpawns
+                        : friend.token.equals(HOST) && !net.dedicated && v.allowVsNearbySpawns();
+                if (consent) {
+                    candidates.addAll(VsSpawn.choices(v.galaxy.neighbors,friend.civ.homeSys,
+                            occupied,new java.security.SecureRandom()));
+                }
+                break;
+            }
+        }
         int start = Math.floorMod(token.hashCode(), count);
         for (int i = 0; i < count; i++) {
             int index = (start + i) % count;
+            if (!candidates.contains(index)) candidates.add(index);
+        }
+        for (int index : candidates) {
             if (occupied.contains(index)) continue;
             Galaxy.StarSys star = v.galaxy.systems.get(index);
             Galaxy.Planet planet = CivView.ensureHome(star, null, species);
@@ -130,10 +148,11 @@ final class VsGame {
         Profile p = profiles.get(peer.token);
         if (p != null && p.peer != null && p.peer.alive && p.peer != peer) return null;
         if (p == null) {
-            Civ civ = found(peer.species, peer.token);
+            Civ civ = found(peer.species, peer.token, peer.spawnNearName);
             if (civ == null) return null;
             p = new Profile(peer.token, civ, peer.name);
             profiles.put(peer.token, p);
+            SolarSimLog.log("VS","INFO","Founded new civilization for "+peer.name+" at system "+civ.homeSys);
         }
         p.peer = peer;
         p.name = peer.name;
@@ -305,6 +324,7 @@ final class VsGame {
         if (to == null || from == null || atWar(toId, fromId) || !from.token.equals(invitations.get(to.token))) return;
         invitations.remove(to.token);
         alliances.add(key(to.token, from.token));
+        SolarSimLog.log("Diplomacy","INFO","Alliance formed between "+to.name+" and "+from.name);
         shareDiscovery(to);
         shareDiscovery(from);
         persist();

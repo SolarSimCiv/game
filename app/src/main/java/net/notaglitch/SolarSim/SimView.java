@@ -254,11 +254,13 @@ public class SimView extends View {
     static final int U_T_HOST_CAPACITY = 12110;
     static final int U_T_HOST_MODE = 12111, U_T_VS_SPECIES = 12112, U_T_PLAYER_NAME = 12113;
     static final int U_T_HOST_ACCOUNT = 12114;
+    static final int U_T_VS_SPAWN_OPTIONS = 12115, U_T_VS_SPAWN_FRIEND = 12116, U_T_VS_SPAWN_ALLOW = 12117;
     static final int U_T_ROSTER_ALLY = 12120; // 12120..12122
     static final int U_T_DIP_ALLY = 12130, U_T_DIP_WAR = 12131;
     static final int U_T_DIP_ALLIANCE_WAR = 12132, U_T_DIP_PEACE = 12133;
     int diplomacyTarget = -1;
     boolean rosterMenu;
+    boolean vsSpawnMenu;
     int rosterPage;
     static final int U_T_ACHIEVEMENTS = 576, U_T_LEADERBOARDS = 577;
     /** the species of a new civilisation (Civ.SP_*) */
@@ -405,6 +407,29 @@ public class SimView extends View {
         if (!profile.signedIn() || profile.username == null) return null;
         String verifiedName = Net.clean(profile.username).trim();
         return verifiedName.isEmpty() ? null : verifiedName.substring(0, Math.min(32, verifiedName.length()));
+    }
+
+    /** Optional friend-nearby placement is used only when creating a VS civilization. */
+    String vsSpawnFriend() {
+        String name = Net.clean(prefs().getString("vsSpawnFriend","")).trim();
+        return name.matches("[A-Za-z0-9_-]{3,32}") ? name : "";
+    }
+
+    boolean allowVsNearbySpawns() {
+        return prefs().getBoolean("allowVsNearbySpawns",false);
+    }
+
+    void askVsSpawnFriend() {
+        if(host==null)return;
+        host.editText("Friend username for VS spawn (blank = random)",vsSpawnFriend(),name->{
+            String candidate=Net.clean(name==null?"":name).trim();
+            if(!candidate.isEmpty() && !candidate.matches("[A-Za-z0-9_-]{3,32}")){
+                toast("Enter a 3–32 character username, or leave blank for random.");
+                return;
+            }
+            prefs().edit().putString("vsSpawnFriend",candidate).apply();
+            toast(candidate.isEmpty()?"VS spawn will be random":"Requested VS spawn near "+candidate+" (friend must opt in)");
+        });
     }
 
     String multiplayerName() {
@@ -570,7 +595,8 @@ public class SimView extends View {
             public void run() {
                 try {
                     final Net n = Net.joinRelay(relay, code, displayName,
-                            password == null ? "" : password, identity, species, accountToken);
+                            password == null ? "" : password, identity, species, accountToken,
+                            vsSpawnFriend(), allowVsNearbySpawns());
                     n.hostName = "the host";
                     if (gameName != null) n.gameName = gameName;
                     post(new Runnable() {
@@ -734,7 +760,8 @@ public class SimView extends View {
         Net.thread("net-join", new Runnable() {
             public void run() {
                 try {
-                    final Net n = Net.join(g, displayName, identity, species, accountToken);
+                    final Net n = Net.join(g, displayName, identity, species, accountToken,
+                            vsSpawnFriend(), allowVsNearbySpawns());
                     if (g.hostName.equals("the host")) n.hostName = "the host";
                     post(new Runnable() {
                         public void run() {
@@ -9782,6 +9809,20 @@ public class SimView extends View {
 
             return;
         }
+        if (this.vsSpawnMenu) {
+            float y=f2;
+            Btn target=btn(U_T_VS_SPAWN_FRIEND,11,16,
+                    "Spawn near: "+(vsSpawnFriend().isEmpty()?"Random":vsSpawnFriend()),true,f,y,f+f4,y+f3);
+            target.sub="Host will place you 6–12 hyperlane jumps away if that friend opted in";
+            y+=f3+f5;
+            Btn allow=btn(U_T_VS_SPAWN_ALLOW,11,2,
+                    "Allow nearby spawns: "+(allowVsNearbySpawns()?"Yes":"No"),false,f,y,f+f4,y+f3);
+            allow.sub="Opt in to let other players requesting your username spawn 6–12 jumps away";
+            y+=f3+f5;
+            Btn back=btn(U_T_NEW_BACK,11,U_GAL_BACK,"Back to Multiplayer",false,f,y,f+f4,y+f3);
+            back.sub="Changes take effect the next time you join a VS game";
+            return;
+        }
         if (this.multiMenu) {
             btn(U_T_HOST, 11, U_GEN_SHAPE_NEXT, "Host a game", true, f, f2, f + f4, f2 + f3).sub = "Friends anywhere join with your online code";
             float h1 = f2 + f3 + f5;
@@ -9798,6 +9839,10 @@ public class SimView extends View {
             Btn sp = btn(U_T_VS_SPECIES, 11, 16,
                     "VS. species: " + Civ.SPECIES_NAMES[vsSpecies()], false, f, h5, f + f4, h5 + f3);
             sp.sub = "Choose the species for your civilization when joining VS.";
+            h5 += f3 + f5;
+            Btn spawn=btn(U_T_VS_SPAWN_OPTIONS,11,16,"VS spawn placement",false,f,h5,f+f4,h5+f3);
+            spawn.sub=vsSpawnFriend().isEmpty()?"Random (default). Ask to spawn near a friend instead"
+                    :"Near "+vsSpawnFriend()+" if they opted in; otherwise random";
             h5 += f3 + f5;
             Btn playerName = btn(U_T_PLAYER_NAME, 11, 16, "Player name: " + multiplayerName(),
                     false, f, h5, f + f4, h5 + f3);
@@ -10886,6 +10931,16 @@ public class SimView extends View {
                 prefs().edit().putInt("vsSpecies", (vsSpecies() + 1) % Civ.NSPECIES).apply();
                 toast("VS. species: " + Civ.SPECIES_NAMES[vsSpecies()]);
                 break;
+            case U_T_VS_SPAWN_OPTIONS:
+                this.vsSpawnMenu=true;
+                break;
+            case U_T_VS_SPAWN_FRIEND:
+                askVsSpawnFriend();
+                break;
+            case U_T_VS_SPAWN_ALLOW:
+                prefs().edit().putBoolean("allowVsNearbySpawns",!allowVsNearbySpawns()).apply();
+                toast(allowVsNearbySpawns()?"Nearby VS spawns allowed on next join":"Nearby VS spawns disabled on next join");
+                break;
             case U_T_PLAYER_NAME:
                 askPlayerName();
                 break;
@@ -10906,6 +10961,7 @@ public class SimView extends View {
                 else if (this.rosterMenu) this.rosterMenu = false;
                 else if (this.serverMenu) this.serverMenu = false;
                 else if (this.hostMenu) this.hostMenu = false;
+                else if (this.vsSpawnMenu) this.vsSpawnMenu = false;
                 else if (this.multiMenu) this.multiMenu = false;
                 else this.newChoice = false;
                 break;
@@ -11336,7 +11392,7 @@ public class SimView extends View {
             this.text.setTextAlign(Paint.Align.CENTER);
             this.text.setTextSize(11.0f * this.dp);
             this.text.setColor(1627389951);
-            canvas.drawText("SolarSim Alpha " + BuildConfig.VERSION_NAME, width / 2.0f, height - (16.0f * this.dp), this.text);
+            canvas.drawText("SolarSim Civ " + BuildConfig.VERSION_NAME, width / 2.0f, height - (16.0f * this.dp), this.text);
         }
         if (this.screen == 1) drawSocialOverlay(canvas);
         if (this.screen != SCREEN_GUIDE) drawToasts(canvas); // the book reads better without game messages on top
@@ -11396,7 +11452,7 @@ public class SimView extends View {
         this.text.setColor(-1282420481);
         canvas.drawText("Build worlds. Break stars. Explore the galaxy.", f2, fMax + (26.0f * this.dp), this.text);
         this.text.setTextAlign(Paint.Align.CENTER);
-        String foot = "SolarSim Alpha " + BuildConfig.VERSION_NAME + " · " + TitleGalaxy.name + ", " + Galaxy.TYPE_NAMES[TitleGalaxy.type].toLowerCase(Locale.ROOT) + " galaxy · seed " + TitleGalaxy.seed + (this.volMaster * this.volMusic > 0.001f ? "" : " · music off");
+        String foot = "SolarSim Civ " + BuildConfig.VERSION_NAME + " · " + TitleGalaxy.name + ", " + Galaxy.TYPE_NAMES[TitleGalaxy.type].toLowerCase(Locale.ROOT) + " galaxy · seed " + TitleGalaxy.seed + (this.volMaster * this.volMusic > 0.001f ? "" : " · music off");
         fitText(foot, getWidth() * (z ? 0.48f : 1f) - 24.0f * this.dp, 10.5f * this.dp);
         this.text.setColor(1627389951);
         canvas.drawText(foot, getWidth() * (z ? 0.76f : 0.5f), height - (12.0f * this.dp), this.text);

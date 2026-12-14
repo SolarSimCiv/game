@@ -42,7 +42,7 @@ import javax.swing.border.EmptyBorder;
  * replaced safely. Game saves are outside the managed file manifest.
  */
 public final class LauncherMain {
-    public static final String VERSION = "0.8.8c6.2";
+    public static final String VERSION = "0.8.8c6.3";
     private static final Color BACK = new Color(12, 19, 43);
     private static final Color BLUE = new Color(72, 151, 255);
     private static final Color FORE = new Color(238, 244, 255);
@@ -75,6 +75,7 @@ public final class LauncherMain {
     }
 
     public static void main(String[] args) {
+        LauncherFileLog.install(configPath().resolve("launcher-logs"),"SolarSim Windows launcher");
         if (!System.getProperty("os.name").toLowerCase().contains("win")) {
             System.err.println("SolarSim Civ Launcher currently supports Windows.");
             return;

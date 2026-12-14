@@ -148,7 +148,7 @@ jobs:
           test -n "$EXE" && test -s "$EXE"
           TAG="${{ inputs.release_tag || github.ref_name }}"
           VERSION="${TAG#v}"
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(c[0-9]+)?$ ]] || exit 2
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(c[0-9]+(\.[0-9]+)?)?$ ]] || exit 2
           [[ "$(basename "$EXE")" == "SolarSimCiv-Windows-Setup-x64-$VERSION.exe" ]] || exit 3
           gh release view "$TAG" >/dev/null || { echo "Release must be created before upload"; exit 4; }
           gh release upload "$TAG" "$ZIP" "$EXE" --clobber
