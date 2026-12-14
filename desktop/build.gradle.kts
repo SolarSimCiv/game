@@ -117,6 +117,8 @@ sourceSets {
 dependencies {
     implementation("org.jcraft:jorbis:0.0.17")
     implementation("org.json:json:20240303")
+    // PNG/JPEG/WebP ImageIO readers for account and social avatars.
+    implementation("com.twelvemonkeys.imageio:imageio-webp:3.12.0")
     testImplementation(libs.junit)
 }
 

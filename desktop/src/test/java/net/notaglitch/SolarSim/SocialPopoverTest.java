@@ -135,6 +135,10 @@ public class SocialPopoverTest {
     @Test public void avatarCacheOnlyAllowsExpectedHttpsCdnHosts() {
         Assert.assertTrue(SocialAvatarCache.allowed("https://cdn.discordapp.com/avatars/1/abc.png"));
         Assert.assertTrue(SocialAvatarCache.allowed("https://accounts.notaglitch.net/avatar/a.png"));
+        Assert.assertTrue(SocialAvatarCache.allowed("https://accounts.notaglitch.net/api/avatar/0123456789abcdef0123456789abcdef.webp"));
+        Assert.assertTrue(SocialAvatarCache.allowed("https://lh3.googleusercontent.com/a/profile"));
+        Assert.assertTrue(SocialAvatarCache.allowed("https://avatars.githubusercontent.com/u/123"));
+        Assert.assertTrue(SocialAvatarCache.allowed("https://meta-achievements.org/avatar.png"));
         Assert.assertFalse(SocialAvatarCache.allowed("http://cdn.discordapp.com/avatars/1/abc.png"));
         Assert.assertFalse(SocialAvatarCache.allowed("https://cdn.discordapp.com.evil.invalid/avatar"));
         Assert.assertFalse(SocialAvatarCache.allowed("https://127.0.0.1/avatar"));

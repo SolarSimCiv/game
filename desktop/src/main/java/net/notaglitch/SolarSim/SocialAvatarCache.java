@@ -65,7 +65,14 @@ public final class SocialAvatarCache implements AutoCloseable {
             return "cdn.discordapp.com".equalsIgnoreCase(host)
                     || "media.discordapp.net".equalsIgnoreCase(host)
                     || "accounts.notaglitch.net".equalsIgnoreCase(host)
-                    || "solarsim.fun".equalsIgnoreCase(host);
+                    || "solarsim.fun".equalsIgnoreCase(host)
+                    || "lh3.googleusercontent.com".equalsIgnoreCase(host)
+                    || "lh4.googleusercontent.com".equalsIgnoreCase(host)
+                    || "lh5.googleusercontent.com".equalsIgnoreCase(host)
+                    || "lh6.googleusercontent.com".equalsIgnoreCase(host)
+                    || "avatars.githubusercontent.com".equalsIgnoreCase(host)
+                    || "cdn.meta-achievements.org".equalsIgnoreCase(host)
+                    || "meta-achievements.org".equalsIgnoreCase(host);
         } catch (IllegalArgumentException ignored) { return false; }
     }
 

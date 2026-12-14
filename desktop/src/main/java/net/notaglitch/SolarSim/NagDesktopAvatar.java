@@ -36,10 +36,8 @@ public final class NagDesktopAvatar {
             HttpURLConnection connection = null;
             BufferedImage loaded = null;
             try {
+                if (!SocialAvatarCache.allowed(url)) return;
                 URL uri = new URL(url);
-                if (!"https".equals(uri.getProtocol()) || !(
-                        "accounts.notaglitch.net".equals(uri.getHost()) ||
-                        "solarsim.fun".equals(uri.getHost()))) return;
                 connection = (HttpURLConnection) uri.openConnection();
                 connection.setConnectTimeout(5000);
                 connection.setReadTimeout(5000);
