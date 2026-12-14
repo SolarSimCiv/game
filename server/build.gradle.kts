@@ -11,6 +11,13 @@ java {
 }
 
 fun parseAppVersionName(): String {
+    val override = providers.gradleProperty("serverVersion").orNull
+    if (override != null) {
+        require(override.matches(Regex("""[0-9]+\.[0-9]+\.[0-9]+c[0-9]+-[0-9]+"""))) {
+            "Only server-only maintenance versions are allowed"
+        }
+        return override
+    }
     val m = Regex("""versionName\s*=\s*"([^"]+)"""").find(file("../app/build.gradle.kts").readText())
     return m?.groupValues?.get(1) ?: "0"
 }
@@ -20,6 +27,7 @@ val generatedBuildConfigDir = layout.buildDirectory.dir("generated/buildconfig/j
 val generateBuildConfig = tasks.register("generateBuildConfig") {
     val outDir = generatedBuildConfigDir
     inputs.file(file("../app/build.gradle.kts"))
+    inputs.property("serverVersion", providers.gradleProperty("serverVersion").orElse(""))
     outputs.dir(outDir)
     doLast {
         val pkgDir = outDir.get().asFile.resolve("net/notaglitch/SolarSim")

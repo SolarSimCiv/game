@@ -74,6 +74,7 @@ public final class SolarSimRelay {
         final Socket control;
         final OutputStream out;
         final String hostIp;
+        volatile String hostRegion = ""; // optional ninth LIST field, never the host IP
         final long opened = System.currentTimeMillis();
         final AtomicInteger players = new AtomicInteger();
         final AtomicInteger joinedTotal = new AtomicInteger();
@@ -246,6 +247,7 @@ public final class SolarSimRelay {
             return;
         }
         r.listed = listed;
+        HostRegion.resolve(r); // asynchronous IP geolocation, no LIST blocking
         gamesTotal.incrementAndGet();
         log("Game " + show(r.code) + " opened by " + mask(r.hostIp) + (code != null ? " (reconnected)" : "") + (listed ? ", listed publicly" : ""));
         r.say("ROOM " + r.code);
@@ -338,7 +340,7 @@ public final class SolarSimRelay {
                     + ("online".equals(in.get("auth")) ? "O" : "");
             sb.append("GAME ").append(r.code).append('|').append(in.getOrDefault("name", "Co-op game")).append('|')
               .append(in.getOrDefault("host", "")).append('|').append(players).append('|').append(max).append('|')
-              .append(infoInt(in, "proto", 0)).append('|').append(in.getOrDefault("mode", "")).append('|').append(flags).append('\n');
+              .append(infoInt(in, "proto", 0)).append('|').append(in.getOrDefault("mode", "")).append('|').append(flags).append('|').append(r.hostRegion).append('\n');
         }
         sb.append("END\n");
         try {

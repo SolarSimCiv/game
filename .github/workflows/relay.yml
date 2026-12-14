@@ -29,7 +29,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p build/relay-classes dist
-          javac --release 11 -d build/relay-classes relay/SolarSimRelay.java
+          javac --release 11 -d build/relay-classes relay/SolarSimRelay.java relay/HostRegion.java
           jar cfe dist/SolarSimRelay.jar SolarSimRelay -C build/relay-classes .
           test -s dist/SolarSimRelay.jar
 
@@ -55,6 +55,7 @@ jobs:
           mkdir -p dist
           cd relay-go
           pwsh -NoProfile -File "$GITHUB_WORKSPACE/.github/scripts/retry-network.ps1" go vet ./...
+          pwsh -NoProfile -File "$GITHUB_WORKSPACE/.github/scripts/retry-network.ps1" go test ./...
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 pwsh -NoProfile -File "$GITHUB_WORKSPACE/.github/scripts/retry-network.ps1" go build -trimpath -ldflags="-s -w" -o ../dist/SolarSimRelay.exe .
           test -s ../dist/SolarSimRelay.exe
 
@@ -98,7 +99,7 @@ jobs:
       - name: Validate Linux server installer and updater
         shell: bash
         run: |
-          for script in relay/install-linux.sh relay/migrate-linux.sh relay/solarsim-install.sh relay/update-linux.sh; do
+          for script in relay/install-linux.sh relay/migrate-linux.sh relay/solarsim-install.sh relay/update-linux.sh relay/auto-update-on-start.sh; do
             bash -n "$script"
           done
           bash relay/update-linux.sh --help >/dev/null
@@ -111,7 +112,11 @@ jobs:
         shell: bash
         run: |
           chmod +x gradlew
-          pwsh -NoProfile -File .github/scripts/retry-network.ps1 ./gradlew :server:test :server:jar
+          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+c[0-9]+-[0-9]+$ ]]; then
+            pwsh -NoProfile -File .github/scripts/retry-network.ps1 ./gradlew :server:test :server:jar "-PserverVersion=${GITHUB_REF_NAME#v}"
+          else
+            pwsh -NoProfile -File .github/scripts/retry-network.ps1 ./gradlew :server:test :server:jar
+          fi
           cp server/build/libs/SolarSimServer.jar dist/SolarSimServer.jar
 
           # Smoke test opt-in public discovery. Alpha 0.8.8c2 relays default private:

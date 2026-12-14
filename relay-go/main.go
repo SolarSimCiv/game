@@ -82,6 +82,7 @@ type room struct {
 	code       string
 	control    net.Conn
 	hostIP     string
+	regionCode string // optional ninth LIST field, never an IP
 	opened     time.Time
 	players    atomic.Int32
 	joined     atomic.Int32
@@ -95,7 +96,7 @@ type room struct {
 	info       map[string]string // what the host says about its game; guarded by mu
 }
 
-var infoKeys = []string{"name", "host", "players", "max", "proto", "mode", "dedicated", "locked"}
+var infoKeys = []string{"name", "host", "players", "max", "proto", "mode", "dedicated", "locked", "auth"}
 
 // parseInfo keeps only the known keys of a host's INFO line, each value cleaned and cut short
 func parseInfo(line string) map[string]string {
@@ -354,6 +355,7 @@ func hostRoom(c net.Conn, wanted string, listed bool) {
 	r.lastActive.Store(time.Now().UnixMilli())
 	rooms[code] = r
 	roomsMu.Unlock()
+	resolveRoomRegion(r)
 	gamesTotal.Add(1)
 	extra := ""
 	if reconnect {
@@ -452,8 +454,11 @@ func list(c net.Conn) {
 		if in["locked"] == "1" {
 			flags += "L"
 		}
-		fmt.Fprintf(&sb, "GAME %s|%s|%s|%d|%d|%d|%s|%s\n", rm.code, name, in["host"], infoInt(in, "players", int(rm.players.Load())+1),
-			infoInt(in, "max", 4), infoInt(in, "proto", 0), in["mode"], flags)
+		if in["auth"] == "online" {
+			flags += "O"
+		}
+		fmt.Fprintf(&sb, "GAME %s|%s|%s|%d|%d|%d|%s|%s|%s\n", rm.code, name, in["host"], infoInt(in, "players", int(rm.players.Load())+1),
+			infoInt(in, "max", 4), infoInt(in, "proto", 0), in["mode"], flags, roomRegion(rm))
 	}
 	sb.WriteString("END\n")
 	c.SetWriteDeadline(time.Now().Add(10 * time.Second))

@@ -3,7 +3,8 @@ name: Build Android
 on:
   push:
     branches: [android]
-    tags: ['v*']
+    # Server-only maintenance tags must never publish a client APK.
+    tags: ['v*', '!v*-*']
   pull_request:
     branches: [android]
   workflow_dispatch:

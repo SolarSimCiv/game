@@ -127,7 +127,7 @@ public class DedicatedServerTest {
             Thread.sleep(300);
             String g = gameLine(pubCode);
             assertNotNull("public room listed", g);
-            assertEquals("GAME " + pubCode + "|Ann'sGalaxy|Ann|2|4|31|civ|L", g);
+            assertEquals("GAME " + pubCode + "|Ann'sGalaxy|Ann|2|4|31|civ|L|", g); // local host has no public region
             assertNull("private room not listed", gameLine(privCode));
             // names are cut short, and an old app's plain HOST with a wanted code still works
             pub.getOutputStream().write(("INFO name=" + longName + "\n").getBytes(StandardCharsets.UTF_8));
