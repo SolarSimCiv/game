@@ -40,6 +40,14 @@
             android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
             <property android:name="android.window.PROPERTY_XR_ACTIVITY_START_MODE" android:value="XR_ACTIVITY_START_MODE_FULL_SPACE_UNMANAGED" />
             <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="net.notaglitch.solarsim" android:path="/oauth/callback" /></intent-filter>
+            <!-- Discord invite launches a cold-start VR app via the configured HTTPS URL.
+                 The website must host Android Digital Asset Links for verified app links. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="solarsim.fun" android:path="/_discord/join" />
+            </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

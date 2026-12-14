@@ -21,6 +21,9 @@ final class AndroidDiscordSocial {
     private final java.util.function.Supplier<SimView> game;
     private final java.util.function.Consumer<String> onJoin;
     private ScheduledExecutorService executor;
+    private final DiscordAndroidTokenStore tokenStore;
+    private String[] tokenSession;
+    private long lastRefreshAttempt;
     private volatile boolean loaded;
     private volatile String status = "Discord Social SDK not installed in this build";
     private volatile List<SocialFriend> friends = Collections.emptyList();
@@ -75,7 +78,12 @@ final class AndroidDiscordSocial {
         this.owner = owner;
         this.game = game;
         this.onJoin = onJoin;
+        this.tokenStore = new DiscordAndroidTokenStore(owner);
         if (!BuildConfig.DISCORD_SOCIAL_ENABLED) return;
+        if (android.os.Build.VERSION.SDK_INT < 24 || !tokenStore.supported()) {
+            status = "Discord Social SDK requires Android 7.0 or later";
+            return;
+        }
         try {
             Class<?> bridge = Class.forName("com.discord.socialsdk.DiscordSocialSdkInit");
             bridge.getMethod("setEngineActivity", Activity.class).invoke(null, owner);
@@ -92,6 +100,24 @@ final class AndroidDiscordSocial {
                 Thread t = new Thread(r, "solarsim-discord-android");
                 t.setDaemon(true);
                 return t;
+            });
+            // Restore persisted OAuth state without prompting every launch. Expired sessions are
+            // refreshed through the Discord SDK, which rotates both the access and refresh tokens.
+            executor.execute(() -> {
+                tokenSession = tokenStore.read();
+                if (tokenSession != null) {
+                    try {
+                        long expires = Long.parseLong(tokenSession[2]);
+                        if (expires > System.currentTimeMillis() + 60_000) {
+                            if (nativeRestoreToken(tokenSession[0])) status = "Restoring Discord session";
+                        } else {
+                            if (nativeRefreshToken(tokenSession[1])) {
+                                lastRefreshAttempt = System.currentTimeMillis();
+                                status = "Refreshing Discord session";
+                            }
+                        }
+                    } catch (Exception ignored) { tokenStore.clear(); tokenSession = null; }
+                }
             });
             executor.scheduleWithFixedDelay(this::tick, 100, 100, TimeUnit.MILLISECONDS);
         } catch (Throwable exception) {
@@ -129,12 +155,28 @@ final class AndroidDiscordSocial {
         if (!loaded) return;
         try {
             nativeRunCallbacks();
+            String[] newTokens;
+            while ((newTokens = nativePollTokenUpdate()) != null) {
+                tokenSession = newTokens;
+                if (!tokenStore.write(newTokens))
+                    status = "Discord connected, but this device cannot securely save the session";
+            }
             String join;
             while ((join = nativePollJoinSecret()) != null) {
                 final String invite = join;
                 owner.runOnUiThread(() -> onJoin.accept(invite));
             }
             long now = System.currentTimeMillis();
+            // Refresh before expiry, respecting the SDK's refresh-token rotation semantics.
+            if (tokenSession != null && now - lastRefreshAttempt > 10 * 60_000L) {
+                try {
+                    long expiresAt = Long.parseLong(tokenSession[2]);
+                    if (expiresAt < now + 5 * 60_000L && nativeRefreshToken(tokenSession[1])) {
+                        lastRefreshAttempt = now;
+                        status = "Refreshing Discord authentication";
+                    }
+                } catch (NumberFormatException ignored) { tokenStore.clear(); tokenSession = null; }
+            }
             if (now - lastPresenceRefresh > 2500) {
                 lastPresenceRefresh = now;
                 requestPresence();
@@ -187,8 +229,12 @@ final class AndroidDiscordSocial {
             executor = null;
         }
         friends = Collections.emptyList();
+        tokenSession = null;
     }
 
+    private static native boolean nativeRestoreToken(String accessToken);
+    private static native boolean nativeRefreshToken(String refreshToken);
+    private static native String[] nativePollTokenUpdate();
     private static native boolean nativeInit(long appId, String launchCommand);
     private static native boolean nativeAuthorize();
     private static native void nativeUpdatePresence(String details, String state, long startEpochMs,
