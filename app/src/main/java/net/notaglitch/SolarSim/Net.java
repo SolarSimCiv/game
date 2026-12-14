@@ -80,6 +80,8 @@ final class Net {
     volatile String mode = "civ";
     /** joiner: the host is a dedicated server, so players count from 1 (see Hub.pname) */
     static volatile boolean hostIsServer;
+    /** Instance-scoped dedicated-server flag, unlike the legacy static UI flag. */
+    volatile boolean remoteDedicated;
     private java.io.OutputStream relayOut;
     volatile String relayStatus = "";
     volatile Socket relayCtl;
@@ -518,6 +520,7 @@ final class Net {
         n.mySpecies = Math.max(0, Math.min(Civ.NSPECIES - 1, o.species));
         n.relayCode = o.relayCode != null && isRelayCode(o.relayCode) ? relayCodeOf(o.relayCode) : null;
         hostIsServer = o.dedicated;
+        n.remoteDedicated = o.dedicated;
         ServerSocket ss = new ServerSocket();
         ss.setReuseAddress(true);
         try {

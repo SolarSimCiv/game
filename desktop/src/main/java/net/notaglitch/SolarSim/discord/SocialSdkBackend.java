@@ -6,6 +6,9 @@ import java.security.CodeSource;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Comparator;
+import java.util.Collections;
+import net.notaglitch.SolarSim.SocialFriend;
 
 public final class SocialSdkBackend implements DiscordBackend {
     private static final String PARTNER_DLL = "discord_partner_sdk.dll";
@@ -173,6 +176,55 @@ public final class SocialSdkBackend implements DiscordBackend {
     }
 
     @Override
+    public boolean authorize() {
+        if (!active) return false;
+        try { return nativeAuthorize(); } catch (Throwable ignored) { return false; }
+    }
+
+    @Override
+    public List<SocialFriend> friends() {
+        if (!active) return Collections.emptyList();
+        try {
+            String[] records = nativeGetFriends();
+            if (records == null) return Collections.emptyList();
+            ArrayList<SocialFriend> parsed = new ArrayList<>();
+            for (String record : records) {
+                String[] fields = record.split("\\t", -1);
+                if (fields.length < 4 || !fields[0].matches("[0-9]{1,20}")) continue;
+                String status = switch (fields[2]) {
+                    case "0" -> "Online";
+                    case "3" -> "Away";
+                    case "4" -> "Do not disturb";
+                    case "6" -> "Streaming";
+                    default -> "Offline";
+                };
+                parsed.add(new SocialFriend(fields[0], fields[1], status, fields[3]));
+            }
+            parsed.sort(Comparator.comparing((SocialFriend f) -> f.status.equals("Offline"))
+                    .thenComparing(f -> f.name, String.CASE_INSENSITIVE_ORDER));
+            return Collections.unmodifiableList(parsed);
+        } catch (Throwable t) { return Collections.emptyList(); }
+    }
+
+    @Override
+    public String socialStatus() {
+        if (!active) return "Discord SDK inactive";
+        try { return nativeSocialStatus(); } catch (Throwable ignored) { return "Discord unavailable"; }
+    }
+
+    @Override
+    public boolean invite(String id) {
+        if (!active || id == null || !id.matches("[0-9]{1,20}")) return false;
+        try { return nativeSendActivityInvite(id); } catch (Throwable ignored) { return false; }
+    }
+
+    @Override
+    public String pollInviteResult() {
+        if (!active) return null;
+        try { return nativePollInviteResult(); } catch (Throwable ignored) { return null; }
+    }
+
+    @Override
     public void shutdown() {
         if (!active) return;
         active = false;
@@ -183,6 +235,11 @@ public final class SocialSdkBackend implements DiscordBackend {
     }
 
     private static native boolean nativeInit(long appId, String launchCommand);
+    private static native boolean nativeAuthorize();
+    private static native String nativeSocialStatus();
+    private static native String[] nativeGetFriends();
+    private static native boolean nativeSendActivityInvite(String userId);
+    private static native String nativePollInviteResult();
 
     private static native void nativeUpdatePresence(
             String details,
