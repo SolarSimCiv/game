@@ -62,8 +62,7 @@ backup and update that service's JAR manually.
 **Security:** Both the update script and installer execute privileged code;
 review them before running. SHA-256 checks detect corrupted files but the
 checksum manifest is served alongside the files, not cryptographically signed.
-For higher assurance, compare the JAR digest to the
-[official GitHub release](https://github.com/SolarSimCiv/game/releases).
+Verify downloads against the [official CDN checksum manifest](https://solarsim.fun/cdn/releases/0.8.8c6.2/SHA256SUMS). This is not an independent signature.
 
 Alpha 0.8.8c2 uses multiplayer protocol 62; clients must match. Dedicated
 servers default to Not a Glitch online-mode account verification. Public

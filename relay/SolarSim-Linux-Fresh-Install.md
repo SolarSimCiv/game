@@ -74,68 +74,9 @@ Alternatively, update a manually downloaded JAR with `sudo bash solarsim-install
 
 The following sections describe alternative manual Java installations. Do not run them alongside the installer-managed service on the same port.
 
-## 2. Java relay
+## 2. Relay-only hosting
 
-Install Java 21 and curl (on distributions offering these packages):
-
-```bash
-sudo apt update
-sudo apt install -y openjdk-21-jdk-headless curl
-java -version
-```
-
-If Java 21 is unavailable in your distribution's repositories, install a compatible Java 21 JDK from [Adoptium](https://adoptium.net/).
-
-### Manual launch
-
-```bash
-mkdir -p ~/solarsim-relay
-cd ~/solarsim-relay
-curl -fL https://raw.githubusercontent.com/SolarSimCiv/game/android/relay/SolarSimRelay.java -o SolarSimRelay.java
-java SolarSimRelay.java 47620 --no-browser --no-upnp
-```
-
-If the repository is private, download the source through authenticated GitHub access instead. The Java relay uses source-file mode, not a prebuilt relay JAR in this example. `--no-browser` prevents automatic browser launch; `--no-upnp` disables router discovery on a VPS. The panel is localhost-only on port 47621.
-
-### Automatic startup
-
-Create a dedicated account (skip user creation if it already exists):
-
-```bash
-sudo useradd --system --user-group --home-dir /opt/solarsim --shell /usr/sbin/nologin solarsim
-sudo mkdir -p /opt/solarsim
-sudo install -m 0644 SolarSimRelay.java /opt/solarsim/SolarSimRelay.java
-sudo nano /etc/systemd/system/solarsim-relay.service
-```
-
-Paste:
-
-```ini
-[Unit]
-Description=SolarSim Civ Java Relay
-Wants=network-online.target
-After=network-online.target
-
-[Service]
-Type=simple
-User=solarsim
-Group=solarsim
-WorkingDirectory=/opt/solarsim
-ExecStart=/usr/bin/java SolarSimRelay.java 47620 --no-browser --no-upnp
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Enable and start:
-
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now solarsim-relay
-sudo systemctl status solarsim-relay
-```
+Use the official installer with `relay` instead of `dedicated` as described above. This uses the released Java server rather than requiring source code.
 
 ## 3. Dedicated server JAR
 
@@ -147,22 +88,14 @@ sudo apt install -y openjdk-21-jre-headless
 java -version
 ```
 
-Use the latest release JAR downloaded above, or optionally build from source with a JDK and Git installed:
-
-```bash
-git clone --branch android https://github.com/SolarSimCiv/game.git
-cd game
-./gradlew :server:jar
-```
-
-The output is `server/build/libs/SolarSimServer.jar`. Building may require additional Gradle/project prerequisites. If using a downloaded JAR, substitute its actual path in the copy command below.
+Use the release JAR downloaded above from the SolarSim CDN.
 
 ### Install and test
 
 ```bash
 sudo useradd --system --user-group --home-dir /opt/solarsim-server --shell /usr/sbin/nologin solarsim-server
 sudo mkdir -p /opt/solarsim-server/data
-sudo install -m 0644 server/build/libs/SolarSimServer.jar /opt/solarsim-server/SolarSimServer.jar
+sudo install -m 0644 ./SolarSimServer.jar /opt/solarsim-server/SolarSimServer.jar
 sudo chown solarsim-server:solarsim-server /opt/solarsim-server/data
 ```
 
@@ -175,7 +108,7 @@ sudo -u solarsim-server java -Djava.awt.headless=true -Xmx1g \
   --name "My SolarSim Galaxy" --data /opt/solarsim-server/data
 ```
 
-Without `--game`, the JAR runs as a plain relay; the dedicated game can also be started from its panel. The data directory stores the galaxy, room code and settings. The repository documents up to four players per dedicated game. `--new` creates a new galaxy even if a saved one exists; avoid it when preserving a world.
+Without `--game`, the JAR runs as a plain relay; the dedicated game can also be started from its panel. The data directory stores the galaxy, room code and settings. Dedicated hosting supports up to 256 players. `--new` creates a new galaxy even if a saved one exists; avoid it when preserving a world.
 
 ### Automatic startup
 
@@ -276,13 +209,8 @@ sudo journalctl -u solarsim-server -n 50
 
 Do not delete the data directory. Verify save compatibility before major upgrades.
 
-## References
+## Further reading
 
-- [SolarSim Civ Android branch](https://github.com/SolarSimCiv/game/tree/android)
-- [Java relay README](https://github.com/SolarSimCiv/game/blob/android/relay/README.md)
-- [Java relay service](https://github.com/SolarSimCiv/game/blob/android/relay/solarsim-relay.service)
-- [Dedicated server build configuration](https://github.com/SolarSimCiv/game/blob/android/server/build.gradle.kts)
-- [Dedicated server Dockerfile](https://github.com/SolarSimCiv/game/blob/android/relay/Dockerfile.server)
-
-These instructions are based on the repository configuration and documentation, not a live deployment test. No changes to the existing `srv.solarsim.fun` instance are required by this guide.
-
+- [Server configuration](SolarSim-Server-Configuration.md)
+- [Update guide](SolarSim-Linux-Update.md)
+- [Server panel](Server-Panel.md)

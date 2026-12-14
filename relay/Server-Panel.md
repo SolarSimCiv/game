@@ -65,6 +65,6 @@ immutable release artifacts and checksum manifest, verifies every file,
 backs up the existing installation and restarts the systemd service.
 
 For a standalone Java installation on other operating systems, download the
-new `SolarSimServer.jar` from the official GitHub release or CDN, verify its
+new `SolarSimServer.jar` from the [official SolarSim CDN](https://solarsim.fun/cdn/releases/0.8.8c6.2/SolarSimServer.jar), verify its
 published SHA-256 checksum, then restart the Java process after preserving
 settings and world data. The `auth` subcommand works identically.
