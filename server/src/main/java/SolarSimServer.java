@@ -19,9 +19,34 @@ import java.util.List;
  */
 public final class SolarSimServer {
     static volatile DedicatedHost game;
+    static volatile java.nio.file.Path configFile;
     static final DedicatedHost.Options opts = new DedicatedHost.Options();
 
+    /** Test the public Accounts HTTPS endpoint without sending any credentials. */
+    static void checkPublicAccounts() throws IOException {
+        try {
+            net.notaglitch.SolarSim.NagApi.userInfo(null);
+            System.out.println("Public Accounts is reachable over HTTPS.");
+        } catch (net.notaglitch.SolarSim.NagApi.ApiException response) {
+            if (response.code == 401 || response.code == 403) {
+                System.out.println("Public Accounts is reachable: HTTPS verified; anonymous userinfo returned HTTP " + response.code);
+                return;
+            }
+            throw new IOException("Public Accounts responded HTTP " + response.code + "; verification is currently unavailable", response);
+        } catch (java.net.UnknownHostException dns) {
+            throw new IOException("Cannot resolve public accounts.notaglitch.net; check your DNS and Tailscale split-DNS settings.", dns);
+        } catch (java.net.SocketTimeoutException timeout) {
+            throw new IOException("Public Accounts HTTPS timed out; check outbound TCP 443 and DNS.", timeout);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
+        if (args.length > 0 && args[0].equals("auth-check")) {
+            if (args.length != 1) throw new IllegalArgumentException("Usage: java -jar SolarSimServer.jar auth-check");
+            checkPublicAccounts();
+            return;
+        }
+
         String configPath = "settings.yml";
         boolean explicitConfig = false;
         for (int i = 0; i < args.length; i++) {
@@ -35,6 +60,7 @@ public final class SolarSimServer {
         if (explicitConfig && !java.nio.file.Files.isRegularFile(yaml))
             throw new IOException("Configuration file not found: " + yaml);
         ServerConfig config = ServerConfig.load(yaml);
+        configFile = yaml.toAbsolutePath().normalize();
         if (args.length > 0 && (args[0].equals("auth") || args[0].equals("panel-status"))) {
             for (int i = 1; i < args.length; i++) {
                 if (args[i].equals("--data") && ++i < args.length) config.dataDir = args[i];
@@ -124,19 +150,30 @@ public final class SolarSimServer {
         relayArgs.add(0, Integer.toString(port));
         if (System.getenv("SOLARSIM_SERVER_PASSWORD") != null && opts.password.isEmpty()) opts.password = System.getenv("SOLARSIM_SERVER_PASSWORD");
         System.setProperty("solarsim.data.dir", new java.io.File(data).getAbsolutePath());
+        System.setProperty("solarsim.logs.retention_days",Integer.toString(config.logRetentionDays));
+        net.notaglitch.SolarSim.SolarSimLog.install(java.nio.file.Path.of(data,"logs"),"SolarSim dedicated server");
+        net.notaglitch.SolarSim.SolarSimLog.log("Bootstrap","INFO",
+                "Starting Alpha "+net.notaglitch.SolarSim.BuildConfig.VERSION_NAME+" on port "+port);
         System.setProperty("java.awt.headless", "true");
         System.setProperty("solarsim.silent", "true");
         opts.relay = config.relayAddress.isBlank() ? "127.0.0.1:" + port : config.relayAddress;
         SolarSimRelay.panelHook = SolarSimServer::addPages;
         final String[] ra = relayArgs.toArray(new String[0]);
+        final boolean externalHosting = startGame && !config.relayAddress.isBlank();
+        if (externalHosting) {
+            System.out.println("External relay selected: local port is direct-connect only (not a public relay).");
+        }
+        final String configuredRelay = config.relayAddress;
+        final int directPort = port;
         Thread relay = new Thread(() -> {
             try {
-                SolarSimRelay.main(ra);
+                if(externalHosting) new RelayDirectProxy(configuredRelay,directPort).serve();
+                else SolarSimRelay.main(ra);
             } catch (IOException e) {
-                System.out.println("Relay stopped: " + e.getMessage());
+                System.err.println("Local relay/direct gateway stopped: " + e.getMessage());
                 System.exit(1);
             }
-        }, "relay");
+        }, externalHosting ? "direct-gateway" : "relay");
         relay.start();
         waitForPort(port);
         final GalaxyMapService map = config.mapEnabled ? new GalaxyMapService(port) : null;

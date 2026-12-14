@@ -408,6 +408,7 @@ final class Coop {
                     vsGame.publishAlliances();
                     vsGame.publishWars();
                 }
+                SolarSimLog.log("Multiplayer","INFO",p.name+" joined (mode="+net.mode+")");
                 v.toast(p.name + " joined your game");
                 v.civView.hub.event(p.name + " joined the game");
                 Sfx.play(Sfx.ORBIT);
@@ -567,6 +568,7 @@ final class Coop {
                 if (vsGame != null && p != null) vsGame.left(p);
                 if (p.id > 0 && p.alive) p.close();
                 if (p.id > 0 && !"left".equals(p.name)) {
+                    SolarSimLog.log("Multiplayer","INFO",p.name+" left the game");
                     v.toast(p.name + " left the game");
                     v.civView.hub.event(p.name + " left the game");
                     net.broadcast("EV", p.name + " left the game", p);

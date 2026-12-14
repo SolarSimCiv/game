@@ -10,6 +10,7 @@ SolarSim Civ dedicated server — Alpha 0.8.8c6.3
   solarsim update [--check|--dry-run|--yes|--version VERSION]
                                 Verified server update with world backup and rollback.
   solarsim status                Show service status and account registration status.
+  solarsim auth-check            Test public Accounts DNS, TLS and verification endpoint.
   solarsim help                  Show this help.
 HELP
 }
@@ -17,6 +18,11 @@ HELP
 verb=$1; shift
 case "$verb" in
   help|-h|--help) usage ;;
+  auth-check)
+    [[ $# == 0 ]] || { usage >&2; exit 2; }
+    [[ -f "$root/SolarSimServer.jar" ]] || { echo 'Server JAR not installed' >&2; exit 1; }
+    exec /usr/bin/java -Djava.awt.headless=true -jar "$root/SolarSimServer.jar" auth-check
+    ;;
   auth)
     [[ $# == 0 ]] || { usage >&2; exit 2; }
     [[ -f "$root/SolarSimServer.jar" && -f "$root/settings.yml" ]] || {

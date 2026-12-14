@@ -70,6 +70,42 @@ install_cli_tools() {
     install -m 0755 -o root -g root "$dist_dir/solarsim" "$root/solarsim"
     install -m 0755 -o root -g root "$dist_dir/update-linux.sh" "$root/update-linux.sh"
     install -m 0755 -o root -g root "$dist_dir/solarsim" /usr/local/bin/solarsim
+    if [[ -f "$dist_dir/solarsim-agent.py" ]]; then
+      install -m 0700 -o root -g root "$dist_dir/solarsim-agent.py" "$root/solarsim-agent.py"
+    fi
+  fi
+}
+
+install_management_agent() {
+  [[ -f "$root/solarsim-agent.py" ]] || return 0
+  command -v python3 >/dev/null 2>&1 || { echo 'Python 3 missing; website maintenance unavailable' >&2; return 0; }
+  local agent_unit=solarsim-management.service
+  cat > "/etc/systemd/system/$agent_unit" <<'UNIT'
+[Unit]
+Description=SolarSim Civ outbound server-panel maintenance agent
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/opt/solarsim-java
+ExecStart=/usr/bin/python3 /opt/solarsim-java/solarsim-agent.py
+Restart=always
+RestartSec=10
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+  systemctl daemon-reload
+  if systemctl is-enabled "$agent_unit" >/dev/null 2>&1; then
+    systemctl start "$agent_unit" || echo 'Management agent could not start; game remains available' >&2
+  else
+    systemctl enable --now "$agent_unit" || echo 'Management agent could not be enabled; game remains available' >&2
   fi
 }
 
@@ -199,6 +235,7 @@ install|migrate|update)
   systemctl is-active --quiet "$unit" || {
     echo "Service not active; inspect journalctl -u $unit" >&2; exit 1;
   }
+  install_management_agent
   echo "Installed SolarSimServer; configuration: $root/settings.yml"
   echo "Run: sudo systemctl status $unit; sudo journalctl -u $unit -n 50"
   ;;

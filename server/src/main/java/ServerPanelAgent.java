@@ -160,23 +160,26 @@ public final class ServerPanelAgent implements Runnable {
     private static JSONObject status() {
         DedicatedHost game = SolarSimServer.game;
         boolean running = game != null && game.isRunning();
-        return new JSONObject()
+        JSONObject result = new JSONObject()
                 .put("running",running)
                 .put("name",running ? game.galaxyName() : SolarSimServer.opts.name)
                 .put("players",running ? game.players() : 0)
                 .put("max",SolarSimServer.opts.maxPlayers)
                 .put("gameMode",SolarSimServer.opts.gameMode)
                 .put("accountMode",SolarSimServer.opts.accountRequired ? "online" : "offline");
+        try { result.put("settings",ServerSettingsEditor.read(SolarSimServer.configFile)); }
+        catch (Exception e) { result.put("settingsError","Settings cannot be read"); }
+        return result;
     }
 
     private static String command(String line) {
-        if (!line.equals("status") && !line.equals("players") &&
+        if (!line.equals("reset-galaxy") && !line.equals("status") && !line.equals("players") &&
                 !line.equals("start") && !line.equals("stop") &&
                 !line.equals("pause") && !line.equals("resume") &&
                 !line.equals("save") && !line.matches("speed [0-6]")) {
             return "Refused: command not allowed via server panel.";
         }
-        return SolarSimServer.command(line);
+        return SolarSimServer.command("reset-galaxy".equals(line) ? "reset confirm" : line);
     }
 
     @Override public void run() {
@@ -185,7 +188,8 @@ public final class ServerPanelAgent implements Runnable {
             try {
                 JSONObject body = new JSONObject().put("name",SolarSimServer.opts.name)
                         .put("version",BuildConfig.VERSION_NAME)
-                        .put("status",status());
+                        .put("status",status())
+                        .put("logs",net.notaglitch.SolarSim.SolarSimLog.tail(100,6000));
                 if (pendingResultId > 0) {
                     body.put("result",new JSONObject().put("id",pendingResultId).put("output",pendingResult));
                 }
@@ -197,7 +201,17 @@ public final class ServerPanelAgent implements Runnable {
                     String verb = next.getString("verb");
                     if (id > 0) {
                         String output;
-                        try { output = command(verb); }
+                        try {
+                            if ("settings-update".equals(verb)) {
+                                JSONObject updates = new JSONObject(next.getString("payload_json"));
+                                output = ServerSettingsEditor.apply(SolarSimServer.configFile,updates);
+                                net.notaglitch.SolarSim.SolarSimLog.log("Config","INFO",
+                                        "Server panel saved "+updates.length()+" setting(s); restart required");
+                            } else {
+                                output = command(verb);
+                                net.notaglitch.SolarSim.SolarSimLog.log("Admin","INFO","Website command: "+verb);
+                            }
+                        }
                         catch (Exception e) { output = "Command error: " + e.getMessage(); }
                         pendingResultId = id;
                         pendingResult = output == null ? "" : output.substring(0,Math.min(1000,output.length()));

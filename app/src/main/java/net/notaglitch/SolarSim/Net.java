@@ -32,7 +32,7 @@ final class Net {
     static final int DISC_PORT = 47615, GAME_PORT = 47616;
     static final String MAGIC = "SSCIV1";
     /** co-op protocol version: players on different versions are refused (bump whenever the shared save changes shape) */
-    static final int PROTO = 63; // 0.8.8c2: NAG online-mode admission + explicit host-only persistence
+    static final int PROTO = 64; // 0.8.8c6.3: consented friend-nearby VS spawn options
     static final String UPDATE_MSG = "Your friend needs to update";
     /** the version this app announces when joining (tests lower it to play an older app) */
     static int helloVersion = PROTO;
@@ -345,6 +345,12 @@ final class Net {
 
     static Net joinRelay(String relay, String code, String myName, String password,
                          String token, int species, String nagAccessToken) throws IOException {
+        return joinRelay(relay,code,myName,password,token,species,nagAccessToken,"",false);
+    }
+
+    static Net joinRelay(String relay, String code, String myName, String password,
+                         String token, int species, String nagAccessToken,
+                         String nearFriend, boolean allowNearbySpawns) throws IOException {
         Socket s = relayDial(relay, "SSCIVR1 JOIN " + code);
         s.setSoTimeout(20000);
         String l = readLine(s.getInputStream());
@@ -360,7 +366,7 @@ final class Net {
         g.code = code;
         g.name = "the host's galaxy";
         g.hostName = "the host";
-        return joinSocket(s, g, myName, password, token, species, nagAccessToken);
+        return joinSocket(s, g, myName, password, token, species, nagAccessToken,nearFriend,allowNearbySpawns);
     }
 
     static boolean isRelayCode(String c) {
@@ -398,6 +404,8 @@ final class Net {
         volatile int proto = 1;    // host: the joiner's protocol version (1 = from before versions were sent)
         volatile String pass = ""; // host: the password the joiner typed
         volatile String token = "";
+        volatile String spawnNearName = "";
+        volatile boolean allowNearbySpawns;
         volatile boolean nagPending, nagAuthenticated, greeted;
         volatile boolean offlinePending, offlineRegister, offlineAuthenticated, cheatsEnabled;
         volatile String accountId = "";
@@ -872,9 +880,14 @@ final class Net {
     }
 
     static Net join(Found g, String myName, String token, int species, String nagAccessToken) throws IOException {
+        return join(g,myName,token,species,nagAccessToken,"",false);
+    }
+
+    static Net join(Found g, String myName, String token, int species, String nagAccessToken,
+                    String nearFriend, boolean allowNearbySpawns) throws IOException {
         Socket s = new Socket();
         s.connect(new InetSocketAddress(g.addr, g.port), 5000);
-        return joinSocket(s, g, myName, "", token, species, nagAccessToken);
+        return joinSocket(s, g, myName, "", token, species, nagAccessToken,nearFriend,allowNearbySpawns);
     }
 
     static boolean relaySocketAddr0() {
@@ -895,6 +908,12 @@ final class Net {
 
     static Net joinSocket(Socket s, Found g, String myName, String password,
                           String token, int species, String nagAccessToken) throws IOException {
+        return joinSocket(s,g,myName,password,token,species,nagAccessToken,"",false);
+    }
+
+    static Net joinSocket(Socket s, Found g, String myName, String password,
+                          String token, int species, String nagAccessToken,
+                          String nearFriend, boolean allowNearbySpawns) throws IOException {
         final Net n = new Net(false, g.code, myName);
         n.mySpecies = Math.max(0, Math.min(Civ.NSPECIES - 1, species));
         n.pendingNagAccessToken = nagAccessToken;
@@ -907,7 +926,8 @@ final class Net {
         cur = n;
         hostIsServer = false; // until the host's WELCOME says otherwise
         p.send("HELLO", clean(myName) + "\t" + helloVersion + "\t" + clean(password == null ? "" : password)
-                + "\t" + clean(token == null ? "" : token) + "\t" + n.mySpecies);
+                + "\t" + clean(token == null ? "" : token) + "\t" + n.mySpecies
+                + "\t" + clean(nearFriend == null ? "" : nearFriend) + "\t" + (allowNearbySpawns ? 1 : 0));
         thread("net-link", new Runnable() {
             public void run() {
                 n.readLoop(p, false);
@@ -984,6 +1004,7 @@ final class Net {
                         p.name = clean(profile.username).trim();
                         if (p.name.length() > 40) p.name = p.name.substring(0, 40);
                         p.nagAuthenticated = true;
+                        SolarSimLog.log("Auth","INFO","Verified Not a Glitch player "+p.name);
                     } catch (NagApi.ApiException invalid) {
                         System.err.println("[SolarSim Online Mode] Accounts verification HTTP " + invalid.code
                                 + " (public " + NagApi.ORIGIN + "/oauth/userinfo)");
@@ -1027,6 +1048,9 @@ final class Net {
                     p.token = hf.length > 3 ? hf[3].trim() : "";
                     try { p.species = hf.length > 4 ? Math.max(0, Math.min(Civ.NSPECIES - 1, Integer.parseInt(hf[4].trim()))) : Civ.SP_TERRESTRIAL; }
                     catch (NumberFormatException ignored) { p.species = Civ.SP_TERRESTRIAL; }
+                    String requested = hf.length > 5 ? clean(hf[5]).trim() : "";
+                    p.spawnNearName = requested.matches("[A-Za-z0-9_-]{3,32}") ? requested : "";
+                    p.allowNearbySpawns = hf.length > 6 && "1".equals(hf[6]);
                     // a wrong password is refused before it takes a seat (another version gets its VERSION reply instead)
                     if (p.proto == PROTO && password.length() > 0 && !password.equals(p.pass)) {
                         p.send("WRONGPASS", "");

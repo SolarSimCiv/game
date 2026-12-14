@@ -154,10 +154,10 @@ for tool in java unzip bash; do
 done
 fetch SolarSimServer.jar
 fetch solarsim-install.sh
-for artifact in solarsim update-linux.sh auto-update-on-start.sh; do
+for artifact in solarsim update-linux.sh auto-update-on-start.sh solarsim-agent.py; do
   fetch "$artifact"
 done
-for artifact in SolarSimServer.jar solarsim-install.sh solarsim update-linux.sh auto-update-on-start.sh; do
+for artifact in SolarSimServer.jar solarsim-install.sh solarsim update-linux.sh auto-update-on-start.sh solarsim-agent.py; do
   sum=$(checksum_for "$artifact")
   [[ $sum =~ ^[0-9a-fA-F]{64}$ ]] || {
     echo "Missing/invalid checksum for $artifact" >&2; exit 1;
@@ -200,10 +200,12 @@ if [[ $cli_only == true ]]; then
     install -m 0755 "$tmp/solarsim" /usr/local/bin/solarsim
     install -m 0755 "$tmp/solarsim" /opt/solarsim-java/solarsim
     install -m 0755 "$tmp/update-linux.sh" /opt/solarsim-java/update-linux.sh
+    install -m 0700 "$tmp/solarsim-agent.py" /opt/solarsim-java/solarsim-agent.py
   else
     sudo install -m 0755 "$tmp/solarsim" /usr/local/bin/solarsim
     sudo install -m 0755 "$tmp/solarsim" /opt/solarsim-java/solarsim
     sudo install -m 0755 "$tmp/update-linux.sh" /opt/solarsim-java/update-linux.sh
+    sudo install -m 0700 "$tmp/solarsim-agent.py" /opt/solarsim-java/solarsim-agent.py
   fi
   echo "Linux CLI installed. No game service restart needed."
 else

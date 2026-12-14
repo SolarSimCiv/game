@@ -408,6 +408,9 @@ public final class DedicatedHost {
         return status;
     }
 
+    /** Wire protocol advertised by this server's local direct-connect gateway. */
+    public int protocol() { return Net.PROTO; }
+
     public String code() {
         Net n = net;
         return n == null || n.relayCode == null ? "" : n.relayCode;
