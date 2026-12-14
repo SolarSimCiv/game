@@ -1,0 +1,182 @@
+package net.notaglitch.SolarSim;
+
+import java.util.ArrayList;
+
+/**
+ * Browser's first deterministic N-body physics layer.
+ *
+ * The force law, softening, circular orbit initialization, zero-momentum
+ * correction, and velocity-Verlet integration are ported from the original
+ * SimView.computeAccelerations(), SimView.circularSpeed(), SimView.step()
+ * and SimView.zeroMomentum(). This is a subset: destructive collision,
+ * black-hole accretion, wind, surface materials, and extra notable
+ * objects still require the native Body/SimView port.
+ */
+final class WebOrbitalPhysics {
+    static final double G=1.0;
+    static final double EPS2=0.010000000000000002;
+    static final double DT=0.02;
+    static final int MAX_STEPS=150;
+    static final double PHYSICS_PER_CIV_DAY=0.32;
+
+    static final class Body {
+        final String name;
+        final int color, type, planet, moon;
+        final boolean star;
+        final double m, radius;
+        double x,y,vx,vy,ax,ay;
+        Body(String name,int color,int type,int planet,int moon,boolean star,
+             double m,double radius,double x,double y,double vx,double vy){
+            this.name=name;this.color=color;this.type=type;
+            this.planet=planet;this.moon=moon;this.star=star;
+            this.m=m;this.radius=radius;
+            this.x=x;this.y=y;this.vx=vx;this.vy=vy;
+        }
+    }
+
+    final ArrayList<Body> bodies=new ArrayList<>();
+    final int systemIndex;
+    double time;
+    private WebOrbitalPhysics(int systemIndex){this.systemIndex=systemIndex;}
+
+    static double circularSpeed(double mass,double distance) {
+        double r2=distance*distance+EPS2;
+        return Math.sqrt((G*mass*distance*distance)/(r2*Math.sqrt(r2)));
+    }
+
+    private Body add(String name,int color,int type,int planet,int moon,
+                     boolean star,double mass,double radius,double x,double y,double vx,double vy){
+        Body b=new Body(name,color,type,planet,moon,star,
+            Math.max(0.0000001,mass),Math.max(0.01,radius),x,y,vx,vy);
+        bodies.add(b);
+        return b;
+    }
+
+    private Body orbiter(Body host,String name,int color,int type,int planet,int moon,
+                         double distance,double mass,double angle,boolean isMoon){
+        double speed=circularSpeed(host.m+mass,distance);
+        Body b=add(name,color,type,planet,moon,false,mass,
+            Math.max(isMoon?0.3:0.4,Math.cbrt(Math.max(0.001,mass))*(type==7?1.5:type==8?1.2:0.5)),
+            host.x+Math.cos(angle)*distance,host.y+Math.sin(angle)*distance,
+            host.vx-Math.sin(angle)*speed,host.vy+Math.cos(angle)*speed);
+        return b;
+    }
+
+    static WebOrbitalPhysics create(Galaxy.StarSys s) {
+        WebOrbitalPhysics state=new WebOrbitalPhysics(s.index);
+        JavaRandom random=new JavaRandom(s.seed ^ 2685821657736338717L);
+        double total=Math.max(.001,s.totalMass());
+        if(s.kind==4&&s.sep>0&&s.m2>0) {
+            double v=Math.sqrt(G*total/s.sep);
+            state.add(s.name+" A",s.color,0,-1,-1,true,s.m1,
+                Galaxy.genStarRadius(s.kind,s.m1),-s.sep*s.m2/total,0,
+                0,-v*s.m2/total);
+            state.add(s.name+" B",s.color,0,-1,-1,true,s.m2,
+                Galaxy.genStarRadius(s.kind,s.m2),s.sep*s.m1/total,0,
+                0,v*s.m1/total);
+        }else {
+            state.add(s.name,s.color,0,-1,-1,true,s.m1,
+                Galaxy.starRadius(s.kind,s.m1),0,0,0,0);
+        }
+        ArrayList<Body> companions=new ArrayList<>();
+        for(Galaxy.Planet companion:s.sStars) {
+            double angle=random.nextDouble()*Math.PI*2;
+            double speed=circularSpeed(companion.m+total,companion.a);
+            Body b=state.add(companion.name,companion.color,0,-1,-1,true,
+                companion.m,Galaxy.genStarRadius(2,companion.m),
+                companion.a*Math.cos(angle),companion.a*Math.sin(angle),
+                -Math.sin(angle)*speed,Math.cos(angle)*speed);
+            companions.add(b);
+        }
+        for(int i=0;i<s.planets.size();i++){
+            Galaxy.Planet p=s.planets.get(i);
+            Body host=p.host>=0&&p.host<companions.size()?companions.get(p.host):null;
+            double angle=random.nextDouble()*Math.PI*2;
+            Body planet;
+            if(host!=null)planet=state.orbiter(host,p.name,p.color,p.type,i,-1,
+                p.a,p.m,angle,false);
+            else {
+                double speed=circularSpeed(p.m+total,p.a);
+                planet=state.add(p.name,p.color,p.type,i,-1,false,p.m,
+                    Math.max(.4,Math.cbrt(Math.max(.001,p.m))*(p.type==7?1.5:p.type==8?1.2:.5)),
+                    Math.cos(angle)*p.a,Math.sin(angle)*p.a,
+                    -Math.sin(angle)*speed,Math.cos(angle)*speed);
+            }
+            for(int j=0;j<p.moons.size();j++){
+                Galaxy.Moon moon=p.moons.get(j);
+                double moonAngle=random.nextDouble()*Math.PI*2;
+                state.orbiter(planet,moon.name,moon.color,moon.type,i,j,
+                    moon.d,moon.m,moonAngle,true);
+            }
+        }
+        state.zeroMomentum();
+        state.computeAccelerations();
+        return state;
+    }
+
+    void zeroMomentum(){
+        double mass=0,mx=0,my=0;
+        for(Body b:bodies){mass+=b.m;mx+=b.m*b.vx;my+=b.m*b.vy;}
+        if(mass<=0)return;
+        for(Body b:bodies){b.vx-=mx/mass;b.vy-=my/mass;}
+    }
+
+    void computeAccelerations(){
+        for(Body b:bodies){b.ax=0;b.ay=0;}
+        int n=bodies.size();
+        for(int i=0;i<n;i++){
+            Body a=bodies.get(i);
+            for(int j=i+1;j<n;j++){
+                Body b=bodies.get(j);
+                double dx=b.x-a.x,dy=b.y-a.y;
+                double rr=dx*dx+dy*dy+EPS2;
+                double factor=G/(rr*Math.sqrt(rr));
+                a.ax+=dx*b.m*factor;a.ay+=dy*b.m*factor;
+                b.ax-=dx*a.m*factor;b.ay-=dy*a.m*factor;
+            }
+        }
+    }
+
+    void step(double dt){
+        if(!(dt>0)||!Double.isFinite(dt))return;
+        for(Body b:bodies){
+            b.vx+=.5*dt*b.ax;b.vy+=.5*dt*b.ay;
+            b.x+=b.vx*dt;b.y+=b.vy*dt;
+        }
+        computeAccelerations();
+        for(Body b:bodies){b.vx+=.5*dt*b.ax;b.vy+=.5*dt*b.ay;}
+        time+=dt;
+    }
+
+    void advance(double civDays){
+        if(!Double.isFinite(civDays)||civDays<=0)return;
+        double remain=Math.min(30,civDays)*PHYSICS_PER_CIV_DAY;
+        int iterations=0;
+        while(remain>1e-9&&iterations<MAX_STEPS){
+            double dt=Math.min(DT,remain);
+            step(dt);
+            remain-=dt;
+            iterations++;
+        }
+    }
+
+    double momentum(){
+        double x=0,y=0;
+        for(Body b:bodies){x+=b.m*b.vx;y+=b.m*b.vy;}
+        return Math.hypot(x,y);
+    }
+
+    double energy(){
+        double energy=0;
+        for(int i=0;i<bodies.size();i++){
+            Body a=bodies.get(i);
+            energy+=.5*a.m*(a.vx*a.vx+a.vy*a.vy);
+            for(int j=i+1;j<bodies.size();j++){
+                Body b=bodies.get(j);
+                energy-=G*a.m*b.m/Math.sqrt(
+                    Math.pow(a.x-b.x,2)+Math.pow(a.y-b.y,2)+EPS2);
+            }
+        }
+        return energy;
+    }
+}

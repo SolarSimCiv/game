@@ -24,9 +24,16 @@ and strategic warship fleets. The game now enters a **star-system view** by
 default, built from original native Galaxy planet and moon orbit records,
 with a separate strategic galaxy overlay, planet selection, pan, adjustable
 zoom and real-time browser-paced Civ ticking (one day per 60 seconds).
-The system orbit positions are an interim deterministic approximation;
-the exact native SimView leapfrog gravitational integrator, collisions,
-and spacecraft simulation have not been ported yet. It is **not yet** a real full SimView/CivView port: body physics,
+The browser system now advances bodies with the original SimView softened
+Newtonian gravitational interaction (`G=1`, `EPS2=.01`) and two half-kick
+velocity-Verlet integration. It initializes the same native generated star,
+companion, planet and moon records, uses zero-momentum correction and physics
+substeps, and runs in JVM and TeaVM. The first body physics tests cover binary
+stars, moons, determinism, total momentum and energy conservation. This remains
+a **subset** of SimView: native adaptive substep budgeting, body collisions,
+accretion, black-hole effects, winds, special system extras and spacecraft
+simulation are not yet connected; physics positions are regenerated when a
+Civ-only save is loaded. It is **not yet** a real full SimView/CivView port: body physics,
 orbital piloting, station launch/drop, complete menus, frame-integrated
 simulation, sound, native save-file equivalence beyond Civ, and live
 cross-platform multiplayer are still missing. Only the title galaxy
