@@ -151,3 +151,118 @@ jobs:
         shell: bash
         run: |
           gh release upload "${GITHUB_REF_NAME}" dist/SolarSimRelay.jar dist/SolarSimRelay.exe dist/SolarSimServer.jar --clobber || (gh release create "${GITHUB_REF_NAME}" dist/SolarSimRelay.jar dist/SolarSimRelay.exe dist/SolarSimServer.jar --title "${GITHUB_REF_NAME}" --generate-notes || gh release upload "${GITHUB_REF_NAME}" dist/SolarSimRelay.jar dist/SolarSimRelay.exe dist/SolarSimServer.jar --clobber)
+
+  # The standalone Windows dedicated server is a single console EXE.
+  # The JAR and a minimal Java runtime are embedded inside it and cached at launch.
+  build-server-windows:
+    needs: build-relay
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Download standalone SolarSimRelay.exe for Windows validation
+        uses: actions/download-artifact@v4
+        with:
+          name: solarsim-relay-exe
+          path: dist
+
+      - name: Smoke-test standalone Windows relay EXE
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = (Resolve-Path -LiteralPath 'dist/SolarSimRelay.exe').Path
+          $log = Join-Path $env:RUNNER_TEMP 'solarsim-relay-win.stdout.log'
+          $err = Join-Path $env:RUNNER_TEMP 'solarsim-relay-win.stderr.log'
+          $relay = Start-Process -FilePath $exe -ArgumentList @('47743', '--no-browser', '--no-upnp') -RedirectStandardOutput $log -RedirectStandardError $err -PassThru -NoNewWindow
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 80; $i++) {
+              try {
+                $response = Invoke-WebRequest -Uri 'http://127.0.0.1:47744/' -TimeoutSec 2 -UseBasicParsing
+                if ($response.StatusCode -eq 200) { $ready = $true; break }
+              } catch { }
+              if ($relay.HasExited) { throw "Windows relay exited early with $($relay.ExitCode)" }
+              Start-Sleep -Milliseconds 350
+            }
+            if (!$ready) { throw 'SolarSimRelay.exe did not serve its panel on Windows' }
+            Write-Output 'Verified native SolarSimRelay.exe runs independently on Windows.'
+          } finally {
+            if (!$relay.HasExited) { & taskkill.exe /PID $relay.Id /T /F | Out-Null }
+          }
+
+      - name: Download tested SolarSimServer.jar from relay job
+        uses: actions/download-artifact@v4
+        with:
+          name: solarsim-server-jar
+          path: dist
+
+      - name: Assemble embedded Java 21 server runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $jar = 'dist/SolarSimServer.jar'
+          if (!(Test-Path -LiteralPath $jar -PathType Leaf)) { throw "Tested server JAR not found" }
+          $payload = 'server-launcher/payload'
+          New-Item -ItemType Directory -Force -Path $payload | Out-Null
+          Copy-Item -LiteralPath $jar -Destination (Join-Path $payload 'SolarSimServer.jar')
+          $runtime = Join-Path $payload 'runtime'
+          $jlink = Join-Path $env:JAVA_HOME 'bin/jlink.exe'
+          & $jlink --module-path (Join-Path $env:JAVA_HOME 'jmods') --add-modules 'java.base,java.desktop,java.logging,java.management,java.prefs,java.net.http,jdk.httpserver,jdk.crypto.ec' --strip-debug --no-header-files --no-man-pages --output $runtime
+          if ($LASTEXITCODE -ne 0) { throw "jlink failed" }
+          $java = Join-Path $runtime 'bin/java.exe'
+          if (!(Test-Path -LiteralPath $java)) { throw "Embedded Windows java.exe missing" }
+          & $java -version
+          if ($LASTEXITCODE -ne 0) { throw "Bundled Java runtime failed" }
+          Compress-Archive -Path (Join-Path $payload '*') -DestinationPath 'server-launcher/payload.zip' -CompressionLevel Optimal
+          if (!(Test-Path -LiteralPath 'server-launcher/payload.zip')) { throw "Server payload ZIP missing" }
+          Write-Output "Embedded server payload assembled successfully."
+
+      - name: Compile self-contained SolarSimServer.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Push-Location server-launcher
+          try {
+            go build -trimpath -ldflags '-s -w' -o '../dist/SolarSimServer.exe' .
+            if ($LASTEXITCODE -ne 0) { throw "Go launcher build failed" }
+          } finally { Pop-Location }
+          $exe = 'dist/SolarSimServer.exe'
+          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Server EXE missing" }
+          if ((Get-Item -LiteralPath $exe).Length -lt 12000000) {
+            throw "Server EXE is too small to include the Java server and runtime"
+          }
+          Get-FileHash -Algorithm SHA256 -LiteralPath $exe | Format-List
+
+      - name: Smoke-test dedicated Windows EXE and public server discovery
+        shell: pwsh
+        run: |
+          & ./server-launcher/smoke-windows.ps1 -ExePath 'dist/SolarSimServer.exe'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload SolarSimServer.exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: solarsim-server-exe
+          path: dist/SolarSimServer.exe
+          if-no-files-found: error
+
+      - name: Attach SolarSimServer.exe to tag release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release upload $env:GITHUB_REF_NAME dist/SolarSimServer.exe --clobber
+          if ($LASTEXITCODE -ne 0) { throw "Could not attach Windows dedicated server EXE to release" }
