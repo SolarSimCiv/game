@@ -241,6 +241,7 @@ public final class CdnUpdate {
                     }
                 }
             }
+            if (e.size() == 0 && !Files.exists(partial)) Files.createFile(partial);
             if (!verified(partial, e)) {
                 Files.deleteIfExists(partial);
                 throw new IOException("SHA-256 verification failed for " + e.path());
