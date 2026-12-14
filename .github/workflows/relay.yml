@@ -119,7 +119,7 @@ jobs:
             pwsh -NoProfile -File .github/scripts/retry-network.ps1 ./gradlew :server:test :server:jar
           fi
           cp server/build/libs/SolarSimServer.jar dist/SolarSimServer.jar
-          printf 'skip\\n' | java -jar dist/SolarSimServer.jar auth --data build/ci-panel-data | grep -qi 'registration skipped'
+          printf 'skip\n' | java -jar dist/SolarSimServer.jar auth --data build/ci-panel-data | grep -qi 'registration skipped'
           java -jar dist/SolarSimServer.jar panel-status --data build/ci-panel-data | grep -qi 'unlinked'
 
           # Smoke test opt-in public discovery. Alpha 0.8.8c2 relays default private:
