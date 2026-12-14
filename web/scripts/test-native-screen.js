@@ -52,9 +52,20 @@ async function run() {
   await call('NATIVE|TAP|1240,375');
   assert.ok(Math.abs((await frame()).zoom-startingZoom)<.01,'On-canvas zoom minus did not work');
   const dayBefore=(await frame()).day;
-  await call('NATIVE|TICK|0.3');await call('NATIVE|TICK|0.3');
+  for(let i=0;i<10;i++)await call('NATIVE|TICK|0.1');
   const running=await frame();
-  assert.ok(running.day>dayBefore,'Real-time native Civ economy loop did not tick');
+  assert.ok(Math.abs((running.day-dayBefore)-1)<.06,'Native clock default must progress 1 day/s, got '+(running.day-dayBefore));
+  assert.ok(running.commands.some(c=>c[0]==='text'&&String(c[1]).includes('Year 1')),'Native calendar missing');
+  // Speed controls use SimView's original 7-step Civ speed table.
+  await call('NATIVE|TAP|850,690'); // + time speed, not +7 manual days.
+  await frame();
+  const fastBefore=(await frame()).day;
+  for(let i=0;i<10;i++)await call('NATIVE|TICK|0.1');
+  const fastAfter=(await frame()).day;
+  console.log('SPEED_CHECK',fastBefore,fastAfter,fastAfter-fastBefore);
+  assert.ok(Math.abs(fastAfter-fastBefore-1.5)<.07,'1.5 days/s native speed mismatch');
+  await call('NATIVE|TAP|755,690'); // - returns to the native default.
+  await frame();
   await call('NATIVE|TAP|975,690'); // Pause the continuous simulation.
   const paused=await frame();
   assert.equal(paused.paused,true,'Pause button did not stop game loop');
@@ -76,9 +87,10 @@ async function run() {
   let fleet=await frame();
   assert.ok(fleet.commands.some(c=>c[0]==='text'&&c[1]==='FLEET'),'Fleet panel failed to open');
   assert.ok(fleet.commands.some(c=>c[0]==='text'&&c[1].includes('Strategic warships')),'Original War fleet state absent');
-  await call('NATIVE|TAP|790,690');await frame(); // Advance the actual Civ, not a JS counter.
+  for(let i=0;i<10;i++)await call('NATIVE|TICK|0.1');
+  await frame();
   const after=frames.at(-1).commands.find(c=>c[0]==='text'&&c[1].startsWith('Day '))[1];
-  assert.notEqual(before,after,'Native economy did not advance through canvas action');
+  assert.notEqual(before,after,'Native economy did not advance automatically');
   const mobile=await frame(390,844);
   assert.ok(mobile.commands.some(c=>c[0]==='text'&&c[1]==='FLEET'),'Mobile HUD draw failed');
   assert.ok(mobile.drawCount>20,'Mobile star system rendering incomplete');

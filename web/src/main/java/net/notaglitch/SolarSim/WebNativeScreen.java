@@ -44,6 +44,10 @@ final class WebNativeScreen {
     private static float systemZoom=1f;
     private static double simDays=0;
     private static double pendingCivDays=0;
+    // Exact SimView.CIV_SPEEDS and default, shared with the original game.
+    private static final double[] CIV_SPEEDS={.25,.5,.75,1,1.5,2,4};
+    private static int speedIdx=3;
+    private static double currentSpeed(){return CIV_SPEEDS[speedIdx];}
     private static WebOrbitalPhysics physics;
     private static void initPhysics(){
         Galaxy.StarSys s=currentSystem();
@@ -52,9 +56,9 @@ final class WebNativeScreen {
     private static void advancePhysics(double days){
         if(physics!=null&&days>0)physics.advance(days);
     }
-    // Transitional browser pacing: one Civ day per 60 real seconds.
-    // Physics uses SimView's softened gravity and velocity-Verlet substeps;
-    // collisions, black-hole effects and spacecraft still require porting.
+    // SimView's 60 Hz advance: eco=speed()*0.16 per frame;
+    // CivView.tick divides by SimView.DAY=9.6, producing speed() days/s.
+    // Physics uses the separate native physMul() factor (.02).
     private static final String[] SHAPES={"Spiral","Barred spiral","Elliptical","Ring","Irregular"};
     private static final String[] SPECIES={"Aquatic","Terrestrial","Robotic"};
     static final class Hit {
@@ -523,9 +527,14 @@ final class WebNativeScreen {
         Galaxy g=WebCivGame.galaxy;
         if(galaxyMap)drawGalaxyMap();else drawSystem();
         fill(0xd90a0c28,0,0,width,u(66));
-        label(g.name,u(20),u(27),20,TEXT,true,Paint.Align.LEFT);
-        if(WebCivGame.civ!=null)
-            label("Day "+Math.round(WebCivGame.civ.day)+" · "+SPECIES[WebCivGame.civ.species]+" civilization",u(20),u(49),11,MUTED,false,Paint.Align.LEFT);
+        label(fit(g.name,20,true,width-u(120)),u(20),u(27),20,TEXT,true,Paint.Align.LEFT);
+        if(WebCivGame.civ!=null){
+            long day=(long)WebCivGame.civ.day;
+            String date="Year "+(day/360+1)+", Month "+((day%360)/30+1)+", Day "+(day%30+1);
+            String pace=paused?"Paused":Double.toString(CIV_SPEEDS[speedIdx])+" days/s";
+            label(fit("Day "+day+" · "+date+" · "+pace,11,false,width-u(120)),
+                u(20),u(49),11,MUTED,false,Paint.Align.LEFT);
+        }
         drawCivilizationPanel();
         button("MENU","Menu",null,width-u(95),u(9),u(82),u(45),false,true);
         boolean compact=width<u(760);
@@ -541,12 +550,21 @@ final class WebNativeScreen {
         float controlsLeft=compact?left:width-u(538);
         float controlsW=compact?(width-u(20)-gap*4)/5:u(98);
         float controlsY=height-u(57);
-        String[] actions={"DAY","WEEK","PAUSE","SAVE","GALAXY"};
-        String[] titles={compact?"+1d":"+1 day",compact?"+7d":"+7 days",
-            paused?"Play":"Pause","Save",galaxyMap?"System":"Galaxy"};
+        String[] actions={"SPEED_DOWN","SPEED_UP","PAUSE","SAVE","GALAXY"};
+        String[] titles={"−", "+",paused?"Play":"Pause","Save",galaxyMap?"System":"Galaxy"};
         for(int i=0;i<actions.length;i++){
             button(actions[i],titles[i],null,controlsLeft+i*(controlsW+gap),
                 controlsY,controlsW,u(43),false,true);
+        }
+        // Always expose the selected native clock speed on portrait phones.
+        if(!galaxyMap&&focusedPlanet>=0){
+            // Selected body description occupies the same position; native
+            // clock readout remains visible above the touch controls.
+            label(fit((paused?"Paused · ":"Time · ")+currentSpeed()+" days/s",10,false,width-u(30)),
+                width*.5f,height-u(90),10,MUTED,false,Paint.Align.CENTER);
+        }else{
+            label(fit((paused?"Paused · ":"Time · ")+currentSpeed()+" days/s",10,false,width-u(30)),
+                width*.5f,height-u(71),10,MUTED,false,Paint.Align.CENTER);
         }
         // Explicit zoom controls complement iOS pinch events and accessibility.
         if(panel==0){
@@ -628,7 +646,7 @@ final class WebNativeScreen {
                 case "START":
                     WebCivGame.newGame(galaxyName,seed,shape,GalaxySnapshot.DEFAULT_STARS,species);
                     selected=WebCivGame.civ.homeSys;screen=GAME;galaxyMap=false;
-                    zoom=1f;systemZoom=1f;panX=panY=0;focusedPlanet=-1;paused=false;
+                    zoom=1f;systemZoom=1f;panX=panY=0;focusedPlanet=-1;paused=false;speedIdx=3;
                     simDays=WebCivGame.civ.day;pendingCivDays=0;focusHomeWorld();initPhysics();
                     panel=0;researchPage=rivalPage=0;rivalId=-1;
                     notice="Native Java Civ founded: "+WebCivGame.civ.homeBody;
@@ -636,6 +654,8 @@ final class WebNativeScreen {
                 case "MENU":screen=TITLE;panel=0;break;
                 case "PANEL_CLOSE":panel=0;break;
                 case "DAY":notice=WebCivGame.command("advance","1");simDays+=1;advancePhysics(1);break;
+                case "SPEED_DOWN":speedIdx=Math.max(0,speedIdx-1);notice="Time speed: "+CIV_SPEEDS[speedIdx]+" days/s";break;
+                case "SPEED_UP":speedIdx=Math.min(CIV_SPEEDS.length-1,speedIdx+1);notice="Time speed: "+CIV_SPEEDS[speedIdx]+" days/s";break;
                 case "WEEK":notice=WebCivGame.command("advance","7");simDays+=7;advancePhysics(7);break;
                 case "PAUSE":paused=!paused;notice=paused?"Simulation paused":"Simulation running";break;
                 case "ZOOM_IN":zoom(1.25f);break;
@@ -708,12 +728,16 @@ final class WebNativeScreen {
     static void simulate(float seconds){
         if(screen!=GAME||WebCivGame.civ==null||paused)return;
         if(!Float.isFinite(seconds)||seconds<=0)return;
-        // Cap large jumps on tab resume, rather than fast-forwarding while idle.
-        double dt=Math.min(.3,seconds)/60.0;
-        simDays+=dt;
-        advancePhysics(dt);
-        pendingCivDays+=dt;
-        if(pendingCivDays>=.01){
+        // Native SimView: eco = speed()*0.16 per 60 Hz frame, then
+        // CivView.tick: days=eco/SimView.DAY (9.6). This gives precisely
+        // CIV_SPEEDS[speedIdx] civilization days per real second.
+        double days=Math.min(.3,seconds)*CIV_SPEEDS[speedIdx];
+        simDays+=days;
+        advancePhysics(days);
+        pendingCivDays+=days;
+        // Native CivView accumulates 0.02 days for economy updates and
+        // runs Rivals/Logistics exactly at crossed day boundaries.
+        if(pendingCivDays>=.02){
             WebCivGame.command("advance",Double.toString(pendingCivDays));
             pendingCivDays=0;
         }
@@ -722,7 +746,7 @@ final class WebNativeScreen {
         if(value!=null&&!value.trim().isEmpty()&&value.length()<=60&&value.indexOf('|')<0)
             galaxyName=value.trim();
     }
-    static void loaded(){screen=GAME;selected=WebCivGame.civ==null?-1:WebCivGame.civ.homeSys;zoom=1f;systemZoom=1f;panX=panY=0;panel=0;galaxyMap=false;focusedPlanet=-1;paused=false;simDays=WebCivGame.civ==null?0:WebCivGame.civ.day;pendingCivDays=0;focusHomeWorld();initPhysics();}
+    static void loaded(){screen=GAME;selected=WebCivGame.civ==null?-1:WebCivGame.civ.homeSys;zoom=1f;systemZoom=1f;panX=panY=0;panel=0;galaxyMap=false;focusedPlanet=-1;paused=false;speedIdx=3;simDays=WebCivGame.civ==null?0:WebCivGame.civ.day;pendingCivDays=0;focusHomeWorld();initPhysics();}
     static void back(){if(screen==GAME&&panel!=0)panel=0;else if(screen==GAME&&galaxyMap){galaxyMap=false;panX=panY=0;}else {screen=TITLE;panel=0;}}
     private WebNativeScreen(){}
 }

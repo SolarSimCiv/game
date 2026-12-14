@@ -23,7 +23,10 @@ for the native Java Civ economy, technology research, diplomatic actions,
 and strategic warship fleets. The game now enters a **star-system view** by
 default, built from original native Galaxy planet and moon orbit records,
 with a separate strategic galaxy overlay, planet selection, pan, adjustable
-zoom and real-time browser-paced Civ ticking (one day per 60 seconds).
+zoom and native civilization clock pacing (0.25–4 days per second; 1 day per second
+by default). The five-button bottom HUD now uses native speed-down/speed-up,
+pause, save, and galaxy/system controls rather than temporary day-skip buttons.
+The calendar follows native SimView's 30-day months and 360-day years.
 The browser system now advances bodies with the original SimView softened
 Newtonian gravitational interaction (`G=1`, `EPS2=.01`) and two half-kick
 velocity-Verlet integration. It initializes the same native generated star,
