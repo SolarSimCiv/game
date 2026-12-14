@@ -56,12 +56,16 @@ public class MainActivity extends Activity implements SimView.Host {
         if (crash != null) {
             CrashReport.show(this, crash, new Runnable() {
                 public void run() {
-                    startGame(bundle);
+                    showLauncher(bundle);
                 }
             });
             return;
         }
-        startGame(bundle);
+        showLauncher(bundle);
+    }
+
+    private void showLauncher(final Bundle bundle) {
+        AndroidLauncherScreen.show(this, () -> startGame(bundle));
     }
 
     private void startGame(Bundle bundle) {

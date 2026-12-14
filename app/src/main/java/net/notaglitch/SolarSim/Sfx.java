@@ -37,7 +37,11 @@ final class Sfx {
             } else {
                 s.pool = new SoundPool(4, AudioManager.STREAM_MUSIC, 0);
             }
-            for (int i = 0; i < FILES.length; i++) s.ids[i] = s.pool.load(ctx.getAssets().openFd(FILES[i]), 1);
+            for (int i = 0; i < FILES.length; i++) {
+                java.io.File downloaded=AndroidLauncherScreen.asset(ctx,FILES[i]);
+                s.ids[i] = downloaded.isFile() ? s.pool.load(downloaded.getAbsolutePath(),1)
+                        : s.pool.load(ctx.getAssets().openFd(FILES[i]),1);
+            }
             inst = s;
         } catch (Throwable t) {
             inst = null;
