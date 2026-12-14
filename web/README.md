@@ -15,10 +15,12 @@ Android draw calls for replay on a browser Canvas2D. This is the first
 step toward mounting **SimView** and **CivView** as the sole browser UI
 instead of recreating them in HTML.
 
-The separate private `/play/native` experiment currently demonstrates
-the original animated title galaxy, familiar native menu layout, native
-galaxy setup, native Civ economy and galaxy visualization on a fullscreen
-canvas. It is **not yet** a real full SimView/CivView port: body physics,
+The private `/play` experiment now opens the fullscreen Canvas by default
+(`/play/native` is an alias, `/play/legacy` retains the old dashboard).
+It demonstrates the original animated title galaxy, a transitional native-style
+menu layout and galaxy creation, plus directly interactive Canvas HUD panels
+for the native Java Civ economy, technology research, diplomatic actions,
+and strategic warship fleets. It is **not yet** a real full SimView/CivView port: body physics,
 orbital piloting, station launch/drop, complete menus, frame-integrated
 simulation, sound, native save-file equivalence beyond Civ, and live
 cross-platform multiplayer are still missing. Only the title galaxy

@@ -16,7 +16,7 @@ context.self=context.window;
 vm.runInNewContext(js,context,{timeout:50000});
 async function run() {
   const call=async command=>{context.window.solarsimWebConfig=command;let result;context.window.solarsimWebMain([],r=>{result=r});if(result!=null)throw Error('TeaVM native error: '+String(result));};
-  const frame=async()=>{await call('NATIVE|FRAME|1280,720');return frames.at(-1);};
+  const frame=async(w=1280,h=720)=>{await call('NATIVE|FRAME|'+w+','+h);return frames.at(-1);};
   let first=await frame();
   assert.ok(first,'Native frame was not returned');
   assert.equal(first.screen,1);
@@ -41,9 +41,26 @@ async function run() {
   assert.ok(game.commands.some(c=>c[0]==='text'&&c[1].includes('Day ')),'Native Civ time was not displayed');
   assert.ok(game.drawCount>330,'Game galaxy not rendered');
   const before=game.commands.find(c=>c[0]==='text'&&c[1].startsWith('Day '))[1];
-  await call('NATIVE|TAP|45,690');await frame();
+  await call('NATIVE|TAP|45,690'); // Open Economy HUD on the native Canvas.
+  let economy=await frame();
+  assert.ok(economy.commands.some(c=>c[0]==='text'&&c[1]==='ECONOMY'),'Economy panel failed to open');
+  assert.ok(economy.commands.some(c=>c[0]==='text'&&c[1]==='Build farm'),'Native Civ farm action absent');
+  assert.ok(economy.commands.some(c=>c[0]==='text'&&c[1]==='Credits'),'Native Civ resource rows absent');
+  await call('NATIVE|TAP|200,690'); // Research HUD.
+  let research=await frame();
+  assert.ok(research.commands.some(c=>c[0]==='text'&&c[1]==='RESEARCH'),'Research panel failed to open');
+  assert.ok(research.commands.some(c=>c[0]==='text'&&c[1].includes('science')),'Native science costs not shown');
+  await call('NATIVE|TAP|470,690'); // Fleet HUD.
+  let fleet=await frame();
+  assert.ok(fleet.commands.some(c=>c[0]==='text'&&c[1]==='FLEET'),'Fleet panel failed to open');
+  assert.ok(fleet.commands.some(c=>c[0]==='text'&&c[1].includes('Strategic warships')),'Original War fleet state absent');
+  await call('NATIVE|TAP|850,690');await frame(); // Advance the actual Civ, not a JS counter.
   const after=frames.at(-1).commands.find(c=>c[0]==='text'&&c[1].startsWith('Day '))[1];
   assert.notEqual(before,after,'Native economy did not advance through canvas action');
-  console.log('NATIVE_CANVAS_BRIDGE_OK',first.drawCount,'title draw calls',game.drawCount,'game draw calls',before,'=>',after);
+  const mobile=await frame(390,844);
+  assert.ok(mobile.commands.some(c=>c[0]==='text'&&c[1]==='FLEET'),'Mobile HUD draw failed');
+  assert.ok(mobile.drawCount>330,'Mobile canvas rendering incomplete');
+  console.log('NATIVE_CANVAS_BRIDGE_OK',first.drawCount,'title draw calls',game.drawCount,
+      'game draw calls with Economy/Research/Fleet HUDs',before,'=>',after);
 }
 run().catch(error=>{console.error(error);process.exitCode=1});

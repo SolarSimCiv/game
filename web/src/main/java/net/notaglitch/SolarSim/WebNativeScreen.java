@@ -32,6 +32,10 @@ final class WebNativeScreen {
     private static String galaxyName="SolarSim Galaxy",notice="";
     private static float unit=1f, zoom=1f, panX=0,panY=0;
     private static int frameCount=0;
+    // The underlying Civ and diplomacy state remain the actual Java game models.
+    // These are transitional Canvas HUD panels until original CivView is ported.
+    private static int panel=0, researchPage=0, rivalPage=0, rivalId=-1;
+    private static float panelX=0,panelY=0,panelW=0,panelH=0;
     private static final String[] SHAPES={"Spiral","Barred spiral","Elliptical","Ring","Irregular"};
     private static final String[] SPECIES={"Aquatic","Terrestrial","Robotic"};
     static final class Hit {
@@ -141,6 +145,185 @@ final class WebNativeScreen {
         if(WebCivGame.civ!=null)button("SAVE","Save civilization","Native civ23 world format",x,height*.43f+u(72),w,u(60),false,true);
         button("BACK","Back",null,x,height*.43f+u(145),w,u(55),false,true);
     }
+    private static String number(double value) {
+        if (!Double.isFinite(value)) return "--";
+        double abs=Math.abs(value);
+        if(abs>=1000000) return String.format(Locale.US,"%.1fM",value/1000000);
+        if(abs>=1000) return String.format(Locale.US,"%.1fK",value/1000);
+        return String.format(Locale.US,abs<10?"%.1f":"%.0f",value);
+    }
+    private static String shortText(String value,int max) {
+        return value.length()<=max?value:value.substring(0,Math.max(1,max-1))+"...";
+    }
+    private static void panelText(String value,float x,float y,float size,int color,boolean bold) {
+        label(shortText(value,Math.max(12,(int)(panelW/(u(size)*.56f))-4)),
+            x,y,size,color,bold,Paint.Align.LEFT);
+    }
+    private static void panelButton(String action,String name,float y,boolean active) {
+        button(action,shortText(name,30),null,panelX+u(18),y,panelW-u(36),u(48),false,active);
+    }
+    private static void drawEconomyPanel(Civ civ,float y) {
+        panelText(civ.homeBody+" - home civilization",panelX+u(17),y,13,MUTED,false);
+        y+=u(29);
+        for(int i=0;i<Civ.NRES;i++){
+            panelText(civ.resNames()[i],panelX+u(19),y,12,civ.resColor(i),true);
+            label(number(civ.res[i]),panelX+panelW-u(17),y,13,TEXT,true,Paint.Align.RIGHT);
+            panelText((civ.rate[i]>=0?"+":"")+number(civ.rate[i])+"/day",panelX+u(19),y+u(15),10,MUTED,false);
+            y+=u(42);
+        }
+        Civ.Colony home=civ.colony(civ.homeSys,civ.homeBody);
+        if(home!=null) {
+            panelText("Population "+number(home.pop)+"M  ·  Farm "+home.farm+"  ·  Mine "+home.mine,
+                panelX+u(17),y,11,MUTED,false);
+            y+=u(17);
+        }
+        float half=(panelW-u(48))/2;
+        boolean canFarm=home!=null&&home.farm<civ.maxFarm(home);
+        boolean canMine=home!=null&&home.mine>0&&home.mine<civ.maxMine(home);
+        button("FARM","Build farm",null,panelX+u(18),y,half,u(45),false,canFarm);
+        button("MINE","Upgrade mine",null,panelX+u(30)+half,y,half,u(45),false,canMine);
+        y+=u(61);
+        panelText("Native Civ economy · costs and production are simulated in Java.",
+            panelX+u(16),y,10,MUTED,false);
+    }
+    private static void drawResearchPanel(Civ civ,float y) {
+        int known=0,available=0;
+        java.util.ArrayList<Civ.Tech> choices=new java.util.ArrayList<>();
+        for(Civ.Tech t:Civ.TECHS) {
+            if(!civ.forMe(t))continue;
+            if(civ.tech[t.id]) {known++;continue;}
+            if(civ.techShown(t)) { choices.add(t); if(civ.canResearch(t))available++; }
+        }
+        panelText("Known "+known+" · "+available+" available · "+civ.researchSlots()+" slots",
+            panelX+u(16),y,12,MUTED,false);
+        y+=u(35);
+        int pageSize=5;
+        int pages=Math.max(1,(choices.size()+pageSize-1)/pageSize);
+        researchPage=Math.max(0,Math.min(researchPage,pages-1));
+        int start=researchPage*pageSize;
+        for(int i=start;i<Math.min(start+pageSize,choices.size());i++) {
+            Civ.Tech t=choices.get(i);
+            boolean ok=civ.canResearch(t);
+            button("RESEARCH:"+t.id,shortText(civ.techName(t),26),
+                "Tier "+t.tier+" · "+number(civ.techSci(t))+" science"+(ok?"":" · locked"),
+                panelX+u(18),y,panelW-u(36),u(57),false,ok);
+            y+=u(63);
+        }
+        if(choices.isEmpty()) panelText("All visible technologies researched.",
+                panelX+u(18),y,12,TEXT,false);
+        if(pages>1) {
+            float half=(panelW-u(48))/2;
+            button("TECH_PREV","Previous",null,panelX+u(18),y,half,u(44),false,researchPage>0);
+            button("TECH_NEXT","Next",null,panelX+u(30)+half,y,half,u(44),false,researchPage<pages-1);
+            panelText("Page "+(researchPage+1)+" / "+pages,panelX+u(18),y+u(60),11,MUTED,false);
+        }
+    }
+    private static void drawDiplomacyPanel(Civ civ,float y) {
+        java.util.ArrayList<Civ.Rival> known=new java.util.ArrayList<>();
+        for(Civ.Rival r:civ.rivals)if(r.met&&!r.gone)known.add(r);
+        if(known.isEmpty()) {
+            panelText("No rival civilizations contacted.",panelX+u(18),y,13,TEXT,false);
+            panelText("Explore and advance the simulation to make first contact.",
+                panelX+u(18),y+u(36),11,MUTED,false);
+            return;
+        }
+        Civ.Rival selectedRival=civ.rival(rivalId);
+        if(selectedRival==null||!selectedRival.met||selectedRival.gone)rivalId=-1;
+        if(rivalId<0) {
+            panelText(known.size()+" contacted civilizations",panelX+u(18),y,12,MUTED,false);
+            y+=u(40);
+            int pages=Math.max(1,(known.size()+4)/5);
+            rivalPage=Math.max(0,Math.min(rivalPage,pages-1));
+            for(int i=rivalPage*5;i<Math.min(known.size(),rivalPage*5+5);i++) {
+                Civ.Rival r=known.get(i);
+                button("RIVAL:"+r.id,shortText(r.full(),25),
+                    r.war?"At war":r.trade?"Trade agreement":Civ.moodName(r.mood),
+                    panelX+u(18),y,panelW-u(36),u(58),false,true);
+                y+=u(64);
+            }
+            if(pages>1) {
+                float half=(panelW-u(48))/2;
+                button("RIVAL_PREV","Previous",null,panelX+u(18),y,half,u(43),false,rivalPage>0);
+                button("RIVAL_NEXT","Next",null,panelX+u(30)+half,y,half,u(43),false,rivalPage<pages-1);
+            }
+            return;
+        }
+        Civ.Rival r=civ.rival(rivalId);
+        panelText(shortText(r.full(),31),panelX+u(18),y,15,TEXT,true);
+        y+=u(25);
+        panelText(Civ.moodName(r.mood)+" · "+(r.war?"At war":"Peace")+" · "+civ.rivalWorlds(r.id)+" worlds",
+            panelX+u(18),y,11,MUTED,false);
+        y+=u(28);
+        int items=0;
+        String[] labels={"Trade agreement","Cohabitation treaty","Share star charts","Right of passage","Send gift","Joint research","Welcome migrants","Return to contacts"};
+        String[] actions={"trade","cohab","charts","passage","gift","institute","migrants","back"};
+        for(int i=0;i<actions.length;i++) {
+            String act=actions[i],blocked=null;
+            if(act.equals("trade"))blocked=r.trade?null:Diplomacy.tradeBlock(civ,r);
+            else if(act.equals("cohab"))blocked=r.cohab?null:Diplomacy.cohabBlock(civ,r);
+            else if(act.equals("charts"))blocked=Diplomacy.chartsBlock(civ,r);
+            else if(act.equals("passage"))blocked=Diplomacy.passageBlock(civ,r);
+            else if(act.equals("gift"))blocked=Diplomacy.giftBlock(civ,r);
+            else if(act.equals("institute"))blocked=Diplomacy.instituteBlock(civ,r);
+            else if(act.equals("migrants"))blocked=Diplomacy.welcomeBlock(civ,r);
+            String name=labels[i];
+            if(i==0&&r.trade){name="End trade agreement";act="endTrade";}
+            if(i==1&&r.cohab){name="End cohabitation treaty";act="endCohab";}
+            if(i==2&&r.charts)name="Star charts shared";
+            if(i==3&&r.passage)name="Right of passage signed";
+            if(i==5&&r.institute)name="Joint research established";
+            boolean already=(i==2&&r.charts)||(i==3&&r.passage)||(i==5&&r.institute);
+            button("DIP:"+act,shortText(name,30),null,panelX+u(18),y,
+                panelW-u(36),u(39),false,!already&&blocked==null);
+            y+=u(43);
+            items++;
+        }
+    }
+    private static void drawFleetPanel(Civ civ,float y) {
+        panelText("Strategic warships: "+civ.fleet,panelX+u(18),y,18,TEXT,true);
+        panelText("Diplomatic reputation: "+number(civ.reputation)+"/100",
+            panelX+u(18),y+u(37),13,MUTED,false);
+        y+=u(88);
+        String blocked=War.buildBlock(civ);
+        panelButton("FLEET_BUILD","Build native warship",y,blocked==null);
+        if(blocked!=null)panelText(shortText(blocked,35),panelX+u(18),y+u(65),10,MUTED,false);
+        y+=u(92);
+        panelButton("FLEET_SCRAP","Scrap warship",y,civ.fleet>0);
+        y+=u(77);
+        panelText("This is the native strategic War fleet model, not the",
+            panelX+u(18),y,10,MUTED,false);
+        panelText("orbital spacecraft flight system (still being ported).",
+            panelX+u(18),y+u(17),10,MUTED,false);
+    }
+    private static void drawCivilizationPanel() {
+        Civ civ=WebCivGame.civ;
+        if(panel==0||civ==null)return;
+        panelW=Math.min(width-u(24),u(448));
+        panelY=width<u(720)?u(135):u(82);
+        panelH=height-panelY-u(71);
+        panelX=width<u(720)?(width-panelW)*.5f:width-panelW-u(15);
+        if(panelH<u(140))return;
+        ink.setStyle(Paint.Style.FILL);
+        ink.setShader(null);ink.setColor(0xf00a0c28);
+        canvas.drawRoundRect(panelX,panelY,panelX+panelW,panelY+panelH,u(16),u(16),ink);
+        ink.setStyle(Paint.Style.STROKE);ink.setStrokeWidth(u(1));
+        ink.setColor(BORDER);
+        canvas.drawRoundRect(panelX,panelY,panelX+panelW,panelY+panelH,u(16),u(16),ink);
+        ink.setStyle(Paint.Style.FILL);
+        label(new String[]{"","ECONOMY","RESEARCH","DIPLOMACY","FLEET"}[panel],
+            panelX+u(18),panelY+u(32),17,TEXT,true,Paint.Align.LEFT);
+        button("PANEL_CLOSE","Close",null,panelX+panelW-u(96),panelY+u(8),u(80),u(43),false,true);
+        canvas.save();
+        canvas.clipRect(panelX+u(7),panelY+u(53),panelX+panelW-u(7),panelY+panelH-u(7));
+        float contentY=panelY+u(74);
+        switch(panel) {
+            case 1:drawEconomyPanel(civ,contentY);break;
+            case 2:drawResearchPanel(civ,contentY);break;
+            case 3:drawDiplomacyPanel(civ,contentY);break;
+            case 4:drawFleetPanel(civ,contentY);break;
+        }
+        canvas.restore();
+    }
     private static void drawGame(){
         canvas.drawColor(0xff080f1d);
         if(WebCivGame.galaxy==null){screen=TITLE;return;}
@@ -183,12 +366,26 @@ final class WebNativeScreen {
         label(g.name,u(20),u(27),20,TEXT,true,Paint.Align.LEFT);
         if(WebCivGame.civ!=null)
             label("Day "+Math.round(WebCivGame.civ.day)+" · "+SPECIES[WebCivGame.civ.species]+" civilization",u(20),u(49),11,MUTED,false,Paint.Align.LEFT);
-        float bh=u(45),gap=u(8);
-        button("MENU","Menu",null,width-u(95),u(9),u(82),bh,false,true);
-        button("DAY","Advance 1 day",null,u(12),height-u(59),u(158),bh,false,true);
-        button("WEEK","+7 days",null,u(179),height-u(59),u(116),bh,false,true);
-        button("SAVE","Save",null,width-u(204),height-u(59),u(90),bh,false,true);
-        button("GALAXY","Reset map",null,width-u(105),height-u(59),u(94),bh,false,true);
+        drawCivilizationPanel();
+        button("MENU","Menu",null,width-u(95),u(9),u(82),u(45),false,true);
+        boolean compact=width<u(760);
+        float gap=u(6),left=u(10),navWidth=(width-u(20)-gap*3)/4;
+        float navY=compact?u(75):height-u(57);
+        float navButtonW=compact?navWidth:Math.min(u(135),navWidth);
+        for(int i=1;i<=4;i++) {
+            String title=compact?new String[]{"","Eco","Tech","Talk","Fleet"}[i]:
+                new String[]{"","Economy","Research","Diplomacy","Fleet"}[i];
+            button("PANEL:"+i,title,null,left+(i-1)*(navButtonW+gap),
+                navY,navButtonW,u(43),panel==i,true);
+        }
+        float controlsLeft=compact?left:width-(u(410)+gap*3+u(15));
+        float controlsW=compact?navWidth:u(102.5f);
+        float controlsY=height-u(57);
+        button("DAY",compact?"+1d":"+1 day",null,controlsLeft,controlsY,controlsW,u(43),false,true);
+        button("WEEK",compact?"+7d":"+7 days",null,controlsLeft+controlsW+gap,controlsY,controlsW,u(43),false,true);
+        button("SAVE","Save",null,controlsLeft+2*(controlsW+gap),controlsY,controlsW,u(43),false,true);
+        button("GALAXY",compact?"Center":"Center map",null,controlsLeft+3*(controlsW+gap),
+            controlsY,controlsW,u(43),false,true);
         if(selected>=0&&selected<g.systems.size()){
             Galaxy.StarSys s=g.systems.get(selected);
             label("Selected: "+s.name+" · "+s.planets.size()+" planets",width*.5f,height-u(74),12,TEXT,false,Paint.Align.CENTER);
@@ -247,16 +444,40 @@ final class WebNativeScreen {
                 case "START":
                     WebCivGame.newGame(galaxyName,seed,shape,GalaxySnapshot.DEFAULT_STARS,species);
                     selected=WebCivGame.civ.homeSys;screen=GAME;zoom=1f;panX=panY=0;
+                    panel=0;researchPage=rivalPage=0;rivalId=-1;
                     notice="Native Java Civ founded: "+WebCivGame.civ.homeBody;
                     break;
-                case "MENU":screen=TITLE;break;
-                case "DAY":WebCivGame.command("advance","1");break;
-                case "WEEK":WebCivGame.command("advance","7");break;
+                case "MENU":screen=TITLE;panel=0;break;
+                case "PANEL_CLOSE":panel=0;break;
+                case "DAY":notice=WebCivGame.command("advance","1");break;
+                case "WEEK":notice=WebCivGame.command("advance","7");break;
+                case "FARM":notice=WebCivGame.command("farm","");break;
+                case "MINE":notice=WebCivGame.command("mine","");break;
+                case "TECH_PREV":researchPage=Math.max(0,researchPage-1);break;
+                case "TECH_NEXT":researchPage++;break;
+                case "RIVAL_PREV":rivalPage=Math.max(0,rivalPage-1);break;
+                case "RIVAL_NEXT":rivalPage++;break;
+                case "FLEET_BUILD":notice=WebCivGame.command("fleet","build");break;
+                case "FLEET_SCRAP":notice=WebCivGame.command("fleet","scrap");break;
                 case "GALAXY":panX=panY=0;zoom=1f;break;
-                default:notice="Action is not yet available.";
+                default:
+                    if(id.startsWith("PANEL:")) {
+                        int chosen=Integer.parseInt(id.substring(6));
+                        panel=panel==chosen?0:chosen;
+                    } else if(id.startsWith("RESEARCH:")) {
+                        notice=WebCivGame.command("research",id.substring(9));
+                    } else if(id.startsWith("RIVAL:")) {
+                        rivalId=Integer.parseInt(id.substring(6));
+                    } else if(id.equals("DIP:back")) {
+                        rivalId=-1;
+                    } else if(id.startsWith("DIP:")) {
+                        notice=WebCivGame.command("diplomacy",rivalId+","+id.substring(4));
+                    } else notice="Action is not yet available.";
             }
             return id;
         }
+        if(panel!=0&&screen==GAME&&x>=panelX&&x<=panelX+panelW&&
+            y>=panelY&&y<=panelY+panelH)return "PANEL_BACKGROUND";
         if(screen==GAME&&WebCivGame.galaxy!=null) {
             Galaxy g=WebCivGame.galaxy;
             float scale=(Math.min(width,height)*.42f)/(1000f*(float)g.scale)*zoom;
@@ -276,7 +497,7 @@ final class WebNativeScreen {
         if(value!=null&&!value.trim().isEmpty()&&value.length()<=60&&value.indexOf('|')<0)
             galaxyName=value.trim();
     }
-    static void loaded(){screen=GAME;selected=WebCivGame.civ==null?-1:WebCivGame.civ.homeSys;zoom=1f;panX=panY=0;}
-    static void back(){screen=TITLE;}
+    static void loaded(){screen=GAME;selected=WebCivGame.civ==null?-1:WebCivGame.civ.homeSys;zoom=1f;panX=panY=0;panel=0;}
+    static void back(){if(screen==GAME&&panel!=0)panel=0;else {screen=TITLE;panel=0;}}
     private WebNativeScreen(){}
 }
