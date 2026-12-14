@@ -30,6 +30,12 @@ std::string g_refreshPending;
 bool g_authorizing = false;
 uint64_t g_appId = 0;
 
+constexpr bool acceptableRefreshLength(std::size_t n) {
+    return n >= 16 && n <= 4096;
+}
+// Unlike OAuth access tokens, Discord refresh tokens can be only 30 bytes.
+static_assert(acceptableRefreshLength(30), "Discord refresh token must survive restart");
+
 void socialStatus(const std::string& state) {
     std::lock_guard<std::mutex> lock(g_socialMutex);
     g_socialStatus = state;
@@ -107,7 +113,9 @@ Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativeInit(
     if (appId <= 0) return JNI_FALSE;
     std::string cmd = jstrToUtf8(env, launchCommand);
     std::string cachedRefresh = jstrToUtf8(env, storedRefresh);
-    if (cachedRefresh.size() < 43 || cachedRefresh.size() > 4096)
+    // Discord refresh tokens are not OAuth access tokens: the SDK currently
+    // issues refresh credentials as short as 30 characters.
+    if (!acceptableRefreshLength(cachedRefresh.size()))
         cachedRefresh.clear();
 
     try {
@@ -159,14 +167,17 @@ Java_net_notaglitch_SolarSim_discord_SocialSdkBackend_nativeInit(
         g_client = client;
         if (!cachedRefresh.empty()) {
             std::weak_ptr<discordpp::Client> weak = client;
-            client->RefreshToken(uid, cachedRefresh,
-                [weak](discordpp::ClientResult result, std::string token,
+            // Preserve the string for the entire async SDK exchange, even if
+            // the SDK temporarily holds a reference to its original buffer.
+            auto retainedRefresh = std::make_shared<std::string>(std::move(cachedRefresh));
+            client->RefreshToken(uid, *retainedRefresh,
+                [weak, retainedRefresh](discordpp::ClientResult result, std::string token,
                        std::string refresh, discordpp::AuthorizationTokenType type,
                        int32_t, std::string) {
+                    std::fill(retainedRefresh->begin(), retainedRefresh->end(), '\0');
                     acceptDiscordTokens(weak, result, std::move(token),
                                        std::move(refresh), type, true);
                 });
-            std::fill(cachedRefresh.begin(), cachedRefresh.end(), '\0');
         }
         return JNI_TRUE;
     } catch (const std::exception& e) {
