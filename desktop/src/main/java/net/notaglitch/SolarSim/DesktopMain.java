@@ -439,6 +439,9 @@ public final class DesktopMain implements SimView.Host {
     @Override public boolean drawNagAvatar(Canvas canvas, android.graphics.RectF bounds) {
         return nagAvatar.draw(canvas, bounds);
     }
+    @Override public String nagAccessToken() {
+        return nag == null ? null : nag.activeAccessToken();
+    }
     @Override public boolean nagLogin() { return nag != null && nag.signIn(); }
     @Override public void nagLogout() { if (nag != null) nag.signOut(); }
     @Override public void nagSearch(String username) {
