@@ -271,7 +271,8 @@ public final class SolarSimServer {
         try {
             g.start();
             game = g;
-            SolarSimRelay.log("Dedicated game started: " + g.galaxyName() + (g.locked() ? " (password on)" : ""));
+            SolarSimRelay.log("Dedicated server started: " + o.name + (g.locked() ? " (password on)" : ""));
+            SolarSimRelay.log("Loaded saved galaxy: " + g.galaxyName());
             return "ok";
         } catch (Exception e) {
             SolarSimRelay.log("The dedicated game couldn't start: " + e);
@@ -380,6 +381,13 @@ public final class SolarSimServer {
         });
     }
 
+    /** The advertised dedicated server name is independent of the persisted galaxy title. */
+    static String configuredServerName() {
+        DedicatedHost g = game;
+        return g != null && g.isRunning() && !g.serverName().isBlank()
+                ? g.serverName() : opts.name;
+    }
+
     static void status(HttpExchange x) throws IOException {
         if (!SolarSimRelay.local(x) || !x.getRequestURI().getPath().equals("/api/server")) {
             SolarSimRelay.reply(x, 404, "text/plain", "no");
@@ -390,7 +398,8 @@ public final class SolarSimServer {
         boolean running = g != null && g.isRunning();
         SolarSimRelay.kv(sb, "running", running).append(',');
         SolarSimRelay.kv(sb, "status", g == null ? "Not started" : g.status()).append(',');
-        SolarSimRelay.kv(sb, "name", g == null ? "" : g.galaxyName()).append(',');
+        SolarSimRelay.kv(sb, "name", configuredServerName()).append(',');
+        SolarSimRelay.kv(sb, "galaxyName", g == null ? "" : g.galaxyName()).append(',');
         SolarSimRelay.kv(sb, "code", running ? g.code() : "").append(',');
         SolarSimRelay.kv(sb, "players", running ? g.players() : 0).append(',');
         SolarSimRelay.kv(sb, "max", opts.maxPlayers).append(',');

@@ -416,6 +416,11 @@ public final class DedicatedHost {
         return n == null || n.relayCode == null ? "" : n.relayCode;
     }
 
+    /** Configured server display name; the saved galaxy title is a separate property. */
+    public String serverName() {
+        return opt.name == null ? "" : opt.name;
+    }
+
     public String galaxyName() {
         return sim == null || sim.galaxy == null ? "" : sim.galaxy.name;
     }
