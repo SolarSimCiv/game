@@ -101,11 +101,12 @@ jobs:
         run: chmod +x gradlew
 
       # Proprietary licensed Discord SDK must remain private, never committed to this repo.
-      # Repository secret: DISCORD_SOCIAL_SDK_URL (private signed HTTPS ZIP URL).
+      # Repository secrets: DISCORD_SOCIAL_SDK_URL (protected HTTPS ZIP URL) and optional DISCORD_SOCIAL_SDK_AUTH_HEADER.
       - name: Load licensed Discord Social SDK
         shell: bash
         env:
           DISCORD_SOCIAL_SDK_URL: ${{ secrets.DISCORD_SOCIAL_SDK_URL }}
+          DISCORD_SOCIAL_SDK_AUTH_HEADER: ${{ secrets.DISCORD_SOCIAL_SDK_AUTH_HEADER }}
         run: |
           set -euo pipefail
           if [[ -z "${DISCORD_SOCIAL_SDK_URL:-}" ]]; then
@@ -121,7 +122,11 @@ jobs:
             exit 1
           fi
           mkdir -p "$RUNNER_TEMP/solarsim-discord-archive"
-          curl --fail --show-error --silent --location --retry 3             --connect-timeout 20 --max-time 900 "$DISCORD_SOCIAL_SDK_URL"             -o "$RUNNER_TEMP/solarsim-discord-sdk.zip"
+          curl_args=(--fail --show-error --silent --location --retry 3 --connect-timeout 20 --max-time 900)
+          if [[ -n "${DISCORD_SOCIAL_SDK_AUTH_HEADER:-}" ]]; then
+            curl_args+=(--header "Authorization: ${DISCORD_SOCIAL_SDK_AUTH_HEADER}")
+          fi
+          curl "${curl_args[@]}" "$DISCORD_SOCIAL_SDK_URL" -o "$RUNNER_TEMP/solarsim-discord-sdk.zip"
           unzip -q "$RUNNER_TEMP/solarsim-discord-sdk.zip"             -d "$RUNNER_TEMP/solarsim-discord-archive"
           header=$(find "$RUNNER_TEMP/solarsim-discord-archive" -name discordpp.h -type f -print -quit)
           if [[ -z "$header" ]]; then
