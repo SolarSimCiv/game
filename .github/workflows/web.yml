@@ -1,0 +1,47 @@
+name: Experimental browser Java build
+
+on:
+  push:
+    branches: [web]
+    paths:
+      - 'web/**'
+      - 'app/src/main/java/net/notaglitch/SolarSim/Galaxy.java'
+      - 'app/src/main/java/net/notaglitch/SolarSim/Notables.java'
+      - 'app/src/main/java/net/notaglitch/SolarSim/Magnetars.java'
+      - 'app/src/main/java/net/notaglitch/SolarSim/Body.java'
+      - 'app/src/main/java/net/notaglitch/SolarSim/SimView.java'
+      - 'app/src/main/java/net/notaglitch/SolarSim/Hazard.java'
+      - '.github/workflows/web.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile-browser-generator:
+    name: TeaVM Java-to-JavaScript smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Extract original Java world-generation helpers
+        run: python3 web/scripts/make-shims.py
+      - name: Compile original Java galaxy generator to browser JavaScript
+        run: ./gradlew -p web generateJavaScript --no-daemon --console=plain
+      - name: TeaVM execution smoke test
+        run: node web/scripts/test-generated.js
+      - name: Upload experimental browser bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: solarsim-web-galaxy-experimental
+          path: |
+            web/build/generated/teavm/js/solarsim-galaxy.js
+            web/build/generated/teavm/js/solarsim-galaxy.js.map
+          if-no-files-found: error

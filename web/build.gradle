@@ -1,0 +1,38 @@
+plugins {
+    id 'java'
+    id 'org.teavm' version '0.17.1'
+}
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.register('copyOriginalGalaxy', Copy) {
+    from('../app/src/main/java/net/notaglitch/SolarSim') {
+        include 'Galaxy.java', 'Notables.java', 'Magnetars.java'
+    }
+    into "$buildDir/generated/original/java/net/notaglitch/SolarSim"
+    filter { line -> line.replaceAll('Random', 'JavaRandom').replace('import java.util.JavaRandom;', 'import net.notaglitch.SolarSim.JavaRandom;') }
+}
+sourceSets.main.java.srcDir("$buildDir/generated/original/java")
+tasks.named('compileJava') { dependsOn tasks.named('copyOriginalGalaxy') }
+
+dependencies {
+    implementation teavm.libs.jso
+}
+
+teavm {
+    js {
+        mainClass = 'net.notaglitch.SolarSim.WebMain'
+        targetFileName = 'solarsim-galaxy.js'
+        entryPointName = 'solarsimWebMain'
+        obfuscated = false
+        sourceMap = true
+    }
+}
+
+tasks.register('browserBundle', Copy) {
+    dependsOn tasks.named('generateJavaScript')
+    from "$buildDir/generated/teavm/js"
+    into 'site'
+}

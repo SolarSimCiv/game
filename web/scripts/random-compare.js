@@ -1,0 +1,10 @@
+'use strict';
+const fs=require('node:fs');
+const vm=require('node:vm');
+const path=require('node:path');
+const script=fs.readFileSync(path.join(__dirname,'../build/generated/teavm/js/solarsim-galaxy.js'),'utf8');
+let browser;
+const w={solarsimWebConfig:'RANDTEST',solarsimGalaxyReady:json=>browser=json,solarsimGalaxyError:e=>{throw Error(e)}};
+vm.runInNewContext(script,{window:w,self:w,console},{timeout:30000});
+w.solarsimWebMain();
+console.log('TEAVM_RANDOM',browser);
