@@ -15723,18 +15723,23 @@ final class CivView {
                 y += (v.sY(b) - y) * t;
                 ang = (float) Math.atan2(v.sY(b) - v.sY(a), v.sX(b) - v.sX(a));
             }
-            float rr = (s.kind == RivalSupply.SETTLE ? 4.5f : 3.2f) * dp, cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(0xCC000000 | (r.color & 0xFFFFFF));
-            if (s.kind == RivalSupply.BUILD) c.drawRect(x - rr * 0.8f, y - rr * 0.8f, x + rr * 0.8f, y + rr * 0.8f, p);
+            float rr = (s.kind == RivalSupply.SETTLE ? 5f : 4f) * dp, cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
+            android.graphics.Path path = new android.graphics.Path();
+            if (s.kind == RivalSupply.BUILD) path.addRect(x - rr * 0.8f, y - rr * 0.8f, x + rr * 0.8f, y + rr * 0.8f, android.graphics.Path.Direction.CW);
             else {
-                android.graphics.Path path = new android.graphics.Path();
                 path.moveTo(x + cs * rr * 1.4f, y + sn * rr * 1.4f);
                 path.lineTo(x - cs * rr + sn * rr * 0.8f, y - sn * rr - cs * rr * 0.8f);
                 path.lineTo(x - cs * rr - sn * rr * 0.8f, y - sn * rr + cs * rr * 0.8f);
                 path.close();
-                c.drawPath(path, p);
             }
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xEE000000 | (r.color & 0xFFFFFF));
+            c.drawPath(path, p);
+            p.setStyle(Paint.Style.STROKE); // a pale rim: a rival in a dark colour still reads on the dark map, over the trade lanes
+            p.setStrokeWidth(1.1f * dp);
+            p.setColor(0xCCE8EEF8);
+            c.drawPath(path, p);
+            p.setStyle(Paint.Style.FILL);
         }
         for (Civ.Rival r : civ.rivals) {
             if (r.gone || !r.met || r.homeSys < 0 || r.homeSys >= n || !(r.megaDone || RivalSupply.building(civ, r))) continue;
@@ -15824,8 +15829,8 @@ final class CivView {
             int col = cargoColor(s);
             if (drawn.add(((long) Math.min(s.sys, s.to) << 32) | Math.max(s.sys, s.to))) {
                 p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(1.6f * dp);
-                p.setColor((col & 0xFFFFFF) | 0x55000000);
+                p.setStrokeWidth(1.2f * dp);
+                p.setColor((col & 0xFFFFFF) | 0x2A000000); // quiet: warships, raiders and rivals' ships stand out above the trade
                 c.drawLine(v.sX(a), v.sY(a), v.sX(b), v.sY(b), p);
                 p.setStyle(Paint.Style.FILL);
             }
@@ -15844,22 +15849,23 @@ final class CivView {
                 x += -(by - ay) / len * off;
                 y += (bx - ax) / len * off;
             }
-            // a light with a short trail along the lane, as in a system: a busy route reads as a stream
+            // a faint light with a short trail along the lane, as in a system: a busy route reads as a soft stream, and
+            // stays in the background under warships, raiders and rivals' ships, which are drawn over it at full strength
             boolean full = loaded(s);
-            int rgb = col & 0xFFFFFF, headA = s.kind == Logistics.V_ESCORT ? 0x80 : full ? 0xF8 : 0x70;
+            int rgb = col & 0xFFFFFF, headA = s.kind == Logistics.V_ESCORT ? 0x50 : full ? 0x9C : 0x48;
             float len = (float) Math.max(1, Math.hypot(bx - ax, by - ay)), back = s.state == Logistics.BACK ? 1 : -1;
             float tl = Math.min(len * 0.18f, 22 * dp), tx = x + (bx - ax) / len * tl * back, ty = y + (by - ay) / len * tl * back;
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeCap(Paint.Cap.ROUND);
-            p.setStrokeWidth((full ? 2.2f : 1.5f) * dp);
-            p.setShader(new android.graphics.LinearGradient(tx, ty, x, y, rgb, rgb | ((full ? 0xB0 : 0x50) << 24), Shader.TileMode.CLAMP));
+            p.setStrokeWidth((full ? 1.4f : 1.0f) * dp);
+            p.setShader(new android.graphics.LinearGradient(tx, ty, x, y, rgb, rgb | ((full ? 0x60 : 0x2C) << 24), Shader.TileMode.CLAMP));
             c.drawLine(tx, ty, x, y, p);
             p.setShader(null);
             p.setStyle(Paint.Style.FILL);
-            p.setColor(rgb | ((headA / 3) << 24));
-            c.drawCircle(x, y, (full ? 4.2f : 3.2f) * dp, p);
+            p.setColor(rgb | ((headA / 4) << 24));
+            c.drawCircle(x, y, (full ? 3.0f : 2.4f) * dp, p);
             p.setColor(rgb | (headA << 24));
-            c.drawCircle(x, y, (full ? 2.0f : 1.5f) * dp, p);
+            c.drawCircle(x, y, (full ? 1.4f : 1.1f) * dp, p);
         }
     }
 

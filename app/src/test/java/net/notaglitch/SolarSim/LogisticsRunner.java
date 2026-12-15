@@ -287,7 +287,13 @@ public class LogisticsRunner {
         Body dockW=c.find(lv.dock); v.camX=dockW.x; v.camY=dockW.y; v.zoom=v.getWidth()/(1.1*farS); p.frames(1); p.shot("show_2_dock_closeup");
         v.camX=sunS.x+(dockW.x-sunS.x)*0.5; v.camY=sunS.y+(dockW.y-sunS.y)*0.5; v.zoom=v.getWidth()/(1.8*farS); p.frames(1); p.shot("show_3_inner");
         for (Logistics.Vessel x: extra) { double fh=0.15+0.7*rr.nextDouble(); x.eta=x.state==Logistics.OUT? x.total*(1-fh) : x.total*fh; } // out between the stars, for the map
+        // over the trade: a pirate raider and a rival's ships on the same lanes, which must stand out above it
+        Pirates.Raider rdS=new Pirates.Raider(); rdS.id=990; rdS.sys=near.get(0).index; rdS.next=d.sys; rdS.eta=2; civ.raiders.add(rdS);
+        Civ.Rival rvS=null; for (Civ.Rival x: civ.rivals) if (!x.gone) { rvS=x; break; }
+        ArrayList<RivalSupply.Ship> rsS=new ArrayList<>();
+        if (rvS!=null) { rvS.met=true; for (int r=1;r<3;r++) { RivalSupply.Ship x=new RivalSupply.Ship(); x.rival=rvS.id; x.kind=r==1?RivalSupply.SETTLE:RivalSupply.SUPPLY; x.sys=d.sys; x.next=near.get(r).index; x.eta=0.5; rsS.add(x); civ.rships.add(x); } }
         v.openGalaxy(); v.gzoom=Math.max(v.gzoom, 3.0); v.gcx=v.rX(hs0.x,hs0.y); v.gcy=v.rY(hs0.x,hs0.y); v.gSel=null; p.frames(2); p.shot("show_4_galaxy"); v.galaxyOpen=false;
+        civ.raiders.remove(rdS); civ.rships.removeAll(rsS);
         // arriving at a neighbour: tankers come home loaded, so look at a far end where freighters arrive
         Galaxy.StarSys fe=near.get(0); for (Logistics.Vessel x: extra) if (x.to==fe.index) { x.state=x.trips%2==0?Logistics.OUT:Logistics.BACK; double fh=0.012+0.1*rr.nextDouble(); x.eta=x.state==Logistics.OUT? x.total*fh : x.total*(1-fh); }
         v.storeCurrentSystem(); v.loadSystem(fe); v.galaxyOpen=false; c.newsQ.clear(); v.toastText.clear();
