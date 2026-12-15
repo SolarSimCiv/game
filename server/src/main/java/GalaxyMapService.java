@@ -345,6 +345,10 @@ final class GalaxyMapService implements AutoCloseable {
         if (session == null) {
             respond(x,401,"application/json","{\"error\":\"Sign in with Not a Glitch first\"}",null);return;
         }
+        // Prevent private-message cookies and content from crossing public HTTP.
+        if (!secureCookie) {
+            respond(x,503,"application/json","{\"error\":\"Private messages require an HTTPS galaxy viewer\"}",null);return;
+        }
         DedicatedHost host = SolarSimServer.game;
         if (host == null) {
             respond(x,503,"application/json","{\"error\":\"Game server offline\"}",null);return;
