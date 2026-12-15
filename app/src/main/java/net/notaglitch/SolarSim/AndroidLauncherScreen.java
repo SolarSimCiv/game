@@ -28,7 +28,7 @@ import java.util.zip.ZipInputStream;
 
 /** Native Android pre-play launcher. All executable game code remains inside the APK. */
 final class AndroidLauncherScreen {
-    static final String VERSION="0.8.8c6.3";
+    static final String VERSION=BuildConfig.VERSION_NAME.replace("Alpha ","");
     // Game builds change; the verified c6.2 audio pack is unchanged and reused.
     private static final String ASSET_VERSION="0.8.8c6.2";
     private static final String PACK_NAME="solarsim-android-audio-0.8.8c6.2.zip";
@@ -70,6 +70,7 @@ final class AndroidLauncherScreen {
         t.setGravity(Gravity.CENTER_VERTICAL);return t;
     }
     interface ProgressListener {void progress(long bytes,long total);}
+    interface UpdateListener {void onUpdateStatus(String title,String detail,boolean updateAvailable);}
 
     /** One proportional 960x600 scene matches the Windows launcher rather than reflowing with DPI. */
     static void show(Activity activity,Runnable startGame){
@@ -161,6 +162,11 @@ final class AndroidLauncherScreen {
         activity.setContentView(host);
         activity.getWindow().getDecorView().setSystemUiVisibility(5894);
         play.setOnClickListener(v->startGame.run());
+        UpdateListener updateListener=(titleText,detailText,updateAvailable)->UI.post(()->{
+            if(activity.isFinishing()||activity.isDestroyed())return;
+            status.setText(titleText);
+            detail.setText(detailText);
+        });
 
         Runnable attempt=()->{
             retry.setVisibility(View.GONE);
@@ -180,6 +186,9 @@ final class AndroidLauncherScreen {
                         status.setText("Ready to play");
                         detail.setText("All game content verified · "+VERSION);
                         play.setText("Play");play.setEnabled(true);
+                        // Unlike the old audio-only check, this checks packaged game code
+                        // AND launcher APK updates against the Android CDN release manifest.
+                        PlatformServicesFactory.checkUpdates(activity,false,updateListener);
                     });
                 }catch(Exception exception){
                     UI.post(()->{
@@ -193,7 +202,10 @@ final class AndroidLauncherScreen {
             },"SolarSim-Content-Installer").start();
         };
         retry.setOnClickListener(v->attempt.run());
-        nav[0].setOnClickListener(v->attempt.run());
+        nav[0].setOnClickListener(v->{
+            if(ready(activity))PlatformServicesFactory.checkUpdates(activity,true,updateListener);
+            else attempt.run();
+        });
         nav[1].setOnClickListener(v->attempt.run());
         attempt.run();
     }
@@ -223,10 +235,46 @@ final class AndroidLauncherScreen {
             p.setColor(0x668073BE);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(12);
             c.drawOval(542,116,878,224,p);
             c.restore();
+            // Solid, opaque purple bio-world: violet seas, living lavender land,
+            // atmosphere and soft cloud belts. Stars and back ring never bleed through.
             p.setStyle(Paint.Style.FILL);
-            p.setShader(new RadialGradient(681,117,215,
-                new int[]{0xFFA99BE0,0xFF665594,0xFF272149},null,Shader.TileMode.CLAMP));
+            p.setShader(new RadialGradient(680,110,190,
+                new int[]{0xFFB19BE8,0xFF6546A1,0xFF20153F},null,Shader.TileMode.CLAMP));
             c.drawCircle(715,164,104,p);p.setShader(null);
+            c.save();
+            android.graphics.Path globe=new android.graphics.Path();
+            globe.addCircle(715,164,104,android.graphics.Path.Direction.CW);
+            c.clipPath(globe);
+            android.graphics.Path land=new android.graphics.Path();
+            land.moveTo(610,120);land.cubicTo(642,96,655,120,675,103);
+            land.cubicTo(695,88,703,111,692,131);
+            land.cubicTo(670,146,674,158,646,169);
+            land.cubicTo(622,179,634,206,611,202);land.close();
+            p.setColor(0xFF9C79CE);c.drawPath(land,p);
+            land.reset();land.moveTo(748,66);
+            land.cubicTo(774,82,770,103,799,111);
+            land.cubicTo(830,138,798,144,806,169);
+            land.cubicTo(790,187,772,167,763,146);
+            land.cubicTo(747,125,722,116,732,91);land.close();
+            p.setColor(0xFFC2A7E8);c.drawPath(land,p);
+            land.reset();land.moveTo(678,194);
+            land.cubicTo(700,173,723,199,747,194);
+            land.cubicTo(756,209,784,209,786,244);
+            land.cubicTo(747,267,700,274,686,254);
+            land.cubicTo(679,238,667,219,678,194);land.close();
+            p.setColor(0xFF8060B2);c.drawPath(land,p);
+            p.setColor(0x55F5DEFF);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(4);
+            android.graphics.Path clouds=new android.graphics.Path();
+            clouds.moveTo(603,157);clouds.cubicTo(659,139,697,157,753,140);
+            clouds.cubicTo(790,128,817,147,833,148);c.drawPath(clouds,p);
+            clouds.reset();clouds.moveTo(617,203);
+            clouds.cubicTo(662,188,696,204,743,193);
+            clouds.cubicTo(773,186,798,194,817,202);c.drawPath(clouds,p);
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new android.graphics.LinearGradient(645,70,815,265,
+                new int[]{0x00E0D2FF,0x22352A6F,0xBB0F0B2C},null,Shader.TileMode.CLAMP));
+            c.drawCircle(715,164,104,p);p.setShader(null);
+            c.restore();
             p.setColor(0xD0AD9BE2);p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(8);p.setStrokeCap(Paint.Cap.ROUND);
             android.graphics.Path ring=new android.graphics.Path();

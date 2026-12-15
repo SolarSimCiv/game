@@ -61,7 +61,7 @@ android {
         applicationId = "net.notaglitch.SolarSim"
         minSdk = 21
         targetSdk = 36
-        versionCode = 261215101 // Alpha 0.8.8c7.1: newer than 0.8.8c7
+        versionCode = 261215201 // Alpha 0.8.8c7.1: incremented above c7 and earlier prerelease builds
         versionName = "Alpha 0.8.8c7.1"
         buildConfigField("boolean", "DISCORD_SOCIAL_ENABLED", discordSocialEnabled.toString())
         buildConfigField("String", "DISCORD_SOCIAL_APP_ID", "\"$discordAppId\"")
@@ -141,7 +141,11 @@ android {
     sourceSets {
         getByName("test") { java.directories.add("../relay") }
         listOf("standaloneDebug","standaloneRelease","combined").forEach { variant ->
-            getByName(variant).java.directories.add("src/standalone/java")
+            getByName(variant).apply {
+                java.directories.add("src/standalone/java")
+                res.directories.add("src/standalone/res")
+                manifest.srcFile("src/standalone/AndroidManifest.xml")
+            }
         }
         listOf("playDebug","playRelease").forEach { variant ->
             getByName(variant).apply {
@@ -179,12 +183,13 @@ android {
 }
 
 dependencies {
+    // FileProvider allows Android's system package installer to read the verified APK.
+    implementation("androidx.core:core:1.13.1")
     "playDebugImplementation"(libs.play.games.v2)
     "playReleaseImplementation"(libs.play.games.v2)
     if (discordSocialEnabled) {
         implementation(files(discordAar!!))
         implementation("androidx.browser:browser:1.8.0")
-        implementation("androidx.core:core:1.13.1")
     }
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

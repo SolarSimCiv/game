@@ -99,7 +99,6 @@ public class MainActivity extends Activity implements SimView.Host {
         handleDiscordIntent(getIntent());
         if (this.started) this.sim.setRunning(true); // started from the crash screen: onResume has already run
         hideBars();
-        if (bundle == null) PlatformServicesFactory.checkUpdates(this);
     }
 
     private boolean started;

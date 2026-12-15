@@ -8,7 +8,10 @@ final class PlatformServicesFactory {
     }
 
     /** Google Play handles store updates. No sideload update prompt here. */
-    static void checkUpdates(Activity activity) {}
+    static void checkUpdates(Activity activity, boolean manual, AndroidLauncherScreen.UpdateListener listener) {
+        if (manual) listener.onUpdateStatus("Google Play manages updates",
+                "Install launcher and game updates through Google Play.", false);
+    }
 
     static PlatformServices create(Activity activity) {
         try {

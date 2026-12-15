@@ -11,7 +11,7 @@ final class PlatformServicesFactory {
         return PlatformServices.NONE;
     }
 
-    static void checkUpdates(Activity activity) {
-        StandaloneUpdate.check(activity);
+    static void checkUpdates(Activity activity, boolean manual, AndroidLauncherScreen.UpdateListener listener) {
+        StandaloneUpdate.check(activity, manual, listener);
     }
 }
