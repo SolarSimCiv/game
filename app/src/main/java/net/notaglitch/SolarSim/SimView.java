@@ -236,6 +236,22 @@ public class SimView extends View {
     boolean nagShowInvitations;
     boolean nagShowSearch;
     boolean socialMenu;
+    /** Dedicated-game native inbox; contents are host-authenticated, never stored in the UI. */
+    boolean nativeMessagesOpen;
+    boolean nativeMessagesFromGame;
+    String nativeMessageSelected="";
+    org.json.JSONObject nativeMessageSnapshot=new org.json.JSONObject();
+    org.json.JSONObject nativeMessageCurrent=new org.json.JSONObject();
+    int nativeMessagesPage;
+    int nativeMessageContactsPage;
+    long nativeMessagesNextRefresh;
+    boolean nativeMessagesRefreshList;
+    int nativeMessagesPressed=-1;
+    static final int U_DM_BACK=12900,U_DM_PREV=12901,U_DM_NEXT=12902,
+            U_DM_REFRESH=12903,U_DM_CREATE=12904,U_DM_ACCEPT=12905,
+            U_DM_DECLINE=12906,U_DM_SEND=12907,U_DM_CLOSE=12908,
+            U_DM_CONTACT_BASE=12920,U_DM_CONVO_BASE=12950,
+            U_DM_GROUP=12980,U_DM_LEAVE=12981,U_DM_INVITE=12982;
     int socialNagFirst, socialDiscordFirst;
     int socialNagCount, socialDiscordCount, socialNagRows, socialDiscordRows;
     int socialOverlayFirst, socialPressedId = -1, socialDragSection;
@@ -3691,7 +3707,8 @@ public class SimView extends View {
             return;
         }
         if (this.frameKind == FRAME_GALAXY) {
-            if(gamePauseMenu) drawGamePauseMenu(canvas);
+            if(nativeMessagesOpen) drawNativeMessages(canvas);
+            else if(gamePauseMenu) drawGamePauseMenu(canvas);
             return; // drawGalaxy() already drew the map's own panels
         }
         if (civActive() && !this.menuOpen) {
@@ -3700,7 +3717,8 @@ public class SimView extends View {
             if (!civActive()) this.viewShiftX = 0;
             drawUi(canvas);
         }
-        if (gamePauseMenu) drawGamePauseMenu(canvas);
+        if (nativeMessagesOpen) drawNativeMessages(canvas);
+        else if (gamePauseMenu) drawGamePauseMenu(canvas);
     }
 
     void drawBackground(Canvas canvas) {
@@ -4324,6 +4342,7 @@ public class SimView extends View {
 
     @Override // android.view.View
     public boolean onTouchEvent(MotionEvent motionEvent) {
+        if (nativeMessagesOpen) return nativeMessagesTouch(motionEvent);
         if (screen==0 && gamePauseMenu) return gamePauseTouch(motionEvent);
         if (socialTouch(motionEvent)) return true;
         String str;
@@ -9714,6 +9733,9 @@ public class SimView extends View {
     }
 
     void leaveCoop() {
+        closeNativeMessages();
+        nativeMessageSnapshot=new org.json.JSONObject();
+        nativeMessageCurrent=new org.json.JSONObject();
         if (this.coop != null) {
             saveGame();
             boolean wasHost = this.coop.host();
@@ -10047,6 +10069,7 @@ public class SimView extends View {
     }
 
     public boolean onBack() {
+        if(nativeMessagesOpen) {closeNativeMessages();return true;}
         if (screen == 0 && gamePauseMenu) {
             if(gamePausePlayers) gamePausePlayers=false;
             else closeGamePauseMenu();
@@ -11544,8 +11567,7 @@ public class SimView extends View {
                 this.socialMenu = false;
                 break;
             case U_T_SOCIAL_MESSAGES:
-                if (this.host == null || !this.host.openUrl("https://solarsim.fun/servers"))
-                    toast("Opening the server message directory is unavailable");
+                openNativeMessages();
                 break;
             case U_T_SOCIAL_FRIENDS:
                 if (this.host != null && !this.host.openUrl("https://solarsim.fun/friends.html"))
@@ -12094,6 +12116,333 @@ public class SimView extends View {
         }
     }
 
+    /** Native inbox for the current verified dedicated multiplayer session. */
+    void openNativeMessages() {
+        if (coop == null || coop.net == null || !coop.net.remoteDedicated || !coop.started ||
+            host == null || !host.nagSnapshot().profile.signedIn()) {
+            toast("Join a NAG-authenticated dedicated galaxy to use Messages");
+            return;
+        }
+        nativeMessagesFromGame=screen==0;
+        nativeMessagesOpen=true;
+        socialMenu=false;
+        nativeMessageSelected="";
+        nativeMessagesPage=0;
+        nativeMessageContactsPage=0;
+        nativeMessageSnapshot=new org.json.JSONObject();
+        nativeMessageCurrent=new org.json.JSONObject();
+        nativeMessagesNextRefresh=0;
+        nativeMessagesRefreshList=false;
+        requestNativeMessages(false);
+    }
+
+    void requestNativeMessages(boolean force) {
+        if (!nativeMessagesOpen || coop==null || coop.net==null ||
+            coop.net.host || !coop.net.remoteDedicated) return;
+        long now=System.currentTimeMillis();
+        if (!force && now<nativeMessagesNextRefresh) return;
+        nativeMessagesNextRefresh=now+4500L;
+        coop.net.send("DM_GET",nativeMessageSelected);
+    }
+
+    /** The dedicated server supplied the response for our current account. */
+    void receiveNativeMessages(String body) {
+        if (!nativeMessagesOpen || body==null || body.length()>65535) return;
+        try {
+            org.json.JSONObject data=new org.json.JSONObject(body);
+            if (data.has("error")) {
+                toast(data.optString("error","Messaging unavailable"));
+            } else if(data.has("conversations")) {
+                nativeMessageSnapshot=data;
+                nativeMessagesRefreshList=false;
+                if(!nativeMessageSelected.isEmpty())requestNativeMessages(true);
+            } else if(data.has("messages") || data.has("pending")) {
+                nativeMessageCurrent=data;
+            } else if(data.optBoolean("ok",false)) {
+                String created=data.optString("id","");
+                if(created.matches("[0-9a-f-]{36}"))nativeMessageSelected=created;
+                // Request list first, so the contact directory reflects newly
+                // created conversations; read the selected conversation next.
+                nativeMessagesRefreshList=true;
+                if(coop!=null && coop.net!=null)coop.net.send("DM_GET","");
+                return;
+            }
+        } catch(Exception ignored) {
+            toast("Invalid message reply from server");
+        }
+        // New conversations and requests appear without waiting for the next poll.
+        nativeMessagesNextRefresh=System.currentTimeMillis()+4500L;
+    }
+
+    void closeNativeMessages() {
+        nativeMessagesOpen=false;
+        nativeMessageSelected="";
+        nativeMessagesNextRefresh=0;
+        nativeMessagesRefreshList=false;
+    }
+
+    /** Build JSON safely on Android, whose JSONObject.put is checked. */
+    private static org.json.JSONObject nativePayload(Object... fields) {
+        org.json.JSONObject payload=new org.json.JSONObject();
+        try {
+            for(int i=0;i+1<fields.length;i+=2)
+                payload.put((String)fields[i],fields[i+1]);
+        } catch(org.json.JSONException invalid) {
+            return new org.json.JSONObject();
+        }
+        return payload;
+    }
+
+    void postNativeMessage(org.json.JSONObject data) {
+        if(coop!=null && coop.net!=null && nativeMessagesOpen && coop.net.remoteDedicated &&
+            !coop.net.host && data.toString().length()<=4096)
+            coop.net.send("DM_POST",data.toString());
+    }
+
+    /** Open either a direct conversation or a group whose members are NAG ids. */
+    void createNativeMessage(boolean group) {
+        org.json.JSONArray players=nativeMessageSnapshot.optJSONArray("players");
+        if(players==null || players.length()==0) {toast("No eligible players on this server");return;}
+        if(host==null)return;
+        String prompt=group?"Group member usernames (comma separated)":"Player username";
+        host.editText(prompt,"",input-> {
+            if(input==null)return;
+            String[] names=input.split(",");
+            if(!group && names.length!=1){toast("Choose one player");return;}
+            org.json.JSONArray members=new org.json.JSONArray();
+            java.util.HashSet<String> ids=new java.util.HashSet<>();
+            for(String name:names) {
+                String wanted=name.trim();
+                if(wanted.isEmpty())continue;
+                String id="";
+                for(int i=0;i<players.length();i++){
+                    org.json.JSONObject player=players.optJSONObject(i);
+                    if(player!=null && wanted.equalsIgnoreCase(player.optString("name")))
+                        id=player.optString("id");
+                }
+                if(id.isEmpty() || !ids.add(id)) {
+                    toast("Unknown or duplicate player: "+wanted);return;
+                }
+                members.put(id);
+            }
+            if(members.length()==0 || members.length()>7) {
+                toast("Select between 1 and 7 players");return;
+            }
+            Runnable send=()->postNativeMessage(
+                    nativePayload("action","create","members",members));
+            if(group && members.length()>1)
+                host.editText("Group conversation title","",title->{
+                    if(title!=null)postNativeMessage(nativePayload("action","create","members",members,"title",title));
+                });
+            else send.run();
+        });
+    }
+
+    private void nativeMessageAction(int id) {
+        switch(id) {
+            case U_DM_CLOSE: closeNativeMessages();break;
+            case U_DM_BACK:
+                nativeMessageSelected="";
+                nativeMessagesPage=0;
+                nativeMessageCurrent=new org.json.JSONObject();
+                requestNativeMessages(true);
+                break;
+            case U_DM_PREV: nativeMessagesPage=Math.max(0,nativeMessagesPage-1);break;
+            case U_DM_NEXT: nativeMessagesPage++;break;
+            case U_DM_REFRESH: requestNativeMessages(true);break;
+            case U_DM_CREATE: createNativeMessage(false);break;
+            case U_DM_GROUP: createNativeMessage(true);break;
+            case U_DM_ACCEPT:
+            case U_DM_DECLINE:
+            case U_DM_LEAVE:
+                postNativeMessage(nativePayload("action",
+                    id==U_DM_ACCEPT?"accept":id==U_DM_DECLINE?"decline":"leave",
+                    "id",nativeMessageSelected));
+                if(id!=U_DM_ACCEPT)nativeMessageSelected="";
+                requestNativeMessages(true);
+                break;
+            case U_DM_SEND:
+                if(host!=null)host.editText("Message","",message->{
+                    if(message!=null && !message.trim().isEmpty() && message.length()<=160)
+                        postNativeMessage(nativePayload("action","send","id",nativeMessageSelected,"text",message));
+                    else toast("Message must be 1-160 characters");
+                });
+                break;
+            case U_DM_INVITE:
+                if(host!=null)host.editText("Invite player by username","",name->{
+                    org.json.JSONArray players=nativeMessageSnapshot.optJSONArray("players");
+                    if(name==null || players==null)return;
+                    for(int i=0;i<players.length();i++){
+                        org.json.JSONObject player=players.optJSONObject(i);
+                        if(player!=null && name.trim().equalsIgnoreCase(player.optString("name"))) {
+                            postNativeMessage(nativePayload("action","invite","id",nativeMessageSelected,
+                                "member",player.optString("id")));
+                            return;
+                        }
+                    }
+                    toast("Player is not eligible for this conversation");
+                });
+                break;
+            default:
+                if(id>=U_DM_CONVO_BASE && id<U_DM_CONVO_BASE+12) {
+                    org.json.JSONArray all=nativeMessageSnapshot.optJSONArray("conversations");
+                    int index=nativeMessagesPage*6+id-U_DM_CONVO_BASE;
+                    if(all!=null && index<all.length()) {
+                        String selected=all.optJSONObject(index).optString("id");
+                        if(selected.matches("[0-9a-f-]{36}")) {
+                            nativeMessageSelected=selected;
+                            nativeMessageCurrent=new org.json.JSONObject();
+                            requestNativeMessages(true);
+                        }
+                    }
+                }
+        }
+    }
+
+    /** Direct conversations display the other player's NAG username, not a generic label. */
+    static String nativeConversationTitle(org.json.JSONObject conversation,String self) {
+        if(conversation==null)return "Conversation";
+        String title=conversation.optString("title","Conversation");
+        if(!"direct".equals(conversation.optString("type")))return title;
+        org.json.JSONArray members=conversation.optJSONArray("members");
+        if(members!=null)for(int i=0;i<members.length();i++) {
+            org.json.JSONObject player=members.optJSONObject(i);
+            if(player!=null && !self.equals(player.optString("id","")))
+                return player.optString("name","Player");
+        }
+        return title;
+    }
+
+    void drawNativeMessages(Canvas canvas) {
+        if(!nativeMessagesOpen)return;
+        requestNativeMessages(false);
+        float ww=getWidth(),hh=getHeight(),pad=14.0f*dp;
+        float w=Math.min(ww-2*pad,530.0f*dp);
+        float left=(ww-w)/2.0f;
+        float top=Math.max(9*dp,(hh-Math.min(hh-18*dp,620*dp))/2.0f);
+        float bottom=hh-top;
+        RectF panelRect=new RectF(left,top,left+w,bottom);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xDB080C19);
+        canvas.drawRect(0,0,ww,hh,paint);
+        panel(canvas,panelRect,14*dp,SolarSimTheme.SURFACE);
+        uiN=0;
+        float bx=left+12*dp,bw=w-24*dp,rowH=Math.min(42*dp,
+                Math.max(26*dp,(panelRect.height()-178*dp)/8.0f));
+        btn(U_DM_CLOSE,11,Icons.CLOSE,"Close",false,
+                left+w-98*dp,top+10*dp,left+w-12*dp,top+45*dp);
+        text.setTextAlign(Paint.Align.LEFT);
+        text.setColor(SolarSimTheme.TEXT);
+        text.setFakeBoldText(true);
+        String currentTitle=nativeMessageSelected.isEmpty()?"MESSAGES":
+            nativeConversationTitle(nativeMessageCurrent,nativeMessageSnapshot.optString("self",""));
+        fitText(currentTitle,w-118*dp,18*dp);
+        canvas.drawText(currentTitle,
+            left+16*dp,top+35*dp,text);
+        text.setFakeBoldText(false);
+        float y=top+60*dp;
+        if(nativeMessageSelected.isEmpty()) {
+            org.json.JSONArray conversations=nativeMessageSnapshot.optJSONArray("conversations");
+            int count=conversations==null?0:conversations.length();
+            int pages=Math.max(1,(count+5)/6);
+            nativeMessagesPage=Math.min(nativeMessagesPage,pages-1);
+            for(int i=0;i<6 && nativeMessagesPage*6+i<count;i++){
+                org.json.JSONObject chat=conversations.optJSONObject(nativeMessagesPage*6+i);
+                String title=nativeConversationTitle(chat,nativeMessageSnapshot.optString("self",""));
+                boolean pending=chat!=null && chat.optBoolean("pending");
+                Btn item=btn(U_DM_CONVO_BASE+i,11,0,
+                        (pending?"Request: ":"")+title,false,
+                        bx,y,bx+bw,y+rowH);
+                item.sub=chat==null?"":chat.optString("type","direct");
+                y+=rowH+5*dp;
+            }
+            if(count==0) {
+                text.setColor(SolarSimTheme.SECONDARY_TEXT);
+                text.setTextSize(13*dp);
+                canvas.drawText("No conversations yet",bx,y+23*dp,text);
+            }
+            float footer=bottom-104*dp;
+            btn(U_DM_PREV,11,0,"Previous",false,bx,footer,bx+bw*.30f,footer+38*dp)
+                .off=nativeMessagesPage==0;
+            btn(U_DM_NEXT,11,0,"Next",false,bx+bw*.34f,footer,
+                bx+bw*.64f,footer+38*dp).off=nativeMessagesPage>=pages-1;
+            btn(U_DM_REFRESH,11,0,"Refresh",false,bx+bw*.68f,footer,
+                bx+bw,footer+38*dp);
+            btn(U_DM_CREATE,11,0,"New direct message",false,
+                bx,bottom-55*dp,bx+bw*.48f,bottom-15*dp);
+            btn(U_DM_GROUP,11,0,"New group",false,
+                bx+bw*.52f,bottom-55*dp,bx+bw,bottom-15*dp);
+        } else {
+            boolean pending=nativeMessageCurrent.optBoolean("pending");
+            org.json.JSONArray messages=nativeMessageCurrent.optJSONArray("messages");
+            int count=messages==null?0:messages.length();
+            int visible=Math.max(1,(int)((panelRect.height()-174*dp)/(32*dp)));
+            int start=Math.max(0,count-visible);
+            float lineY=top+77*dp;
+            for(int i=start;i<count;i++){
+                org.json.JSONObject m=messages.optJSONObject(i);
+                if(m==null)continue;
+                String line=m.optString("name")+": "+m.optString("text");
+                text.setColor(SolarSimTheme.TEXT);
+                String safe=fitLine(line,bw-14*dp,12.2f*dp);
+                canvas.drawText(safe,bx+7*dp,lineY,text);
+                lineY+=30*dp;
+            }
+            if(pending) {
+                text.setTextSize(12*dp);
+                text.setColor(SolarSimTheme.SECONDARY_TEXT);
+                canvas.drawText("Accept this invitation to view messages",bx,top+81*dp,text);
+                btn(U_DM_ACCEPT,11,0,"Accept",true,bx,bottom-103*dp,
+                    bx+bw*.48f,bottom-62*dp);
+                btn(U_DM_DECLINE,11,0,"Decline",false,
+                    bx+bw*.52f,bottom-103*dp,bx+bw,bottom-62*dp);
+            } else {
+                btn(U_DM_SEND,11,0,"Send message",true,bx,bottom-103*dp,
+                    bx+bw*.48f,bottom-62*dp);
+                btn(U_DM_INVITE,11,0,"Invite player",false,
+                    bx+bw*.52f,bottom-103*dp,bx+bw,bottom-62*dp)
+                    .off=!"group".equals(nativeMessageCurrent.optString("type")) ||
+                         !nativeMessageCurrent.optBoolean("canManage");
+            }
+            btn(U_DM_BACK,11,0,"All messages",false,bx,bottom-54*dp,
+                bx+bw*.48f,bottom-15*dp);
+            btn(U_DM_LEAVE,11,0,"Leave conversation",false,
+                bx+bw*.52f,bottom-54*dp,bx+bw,bottom-15*dp);
+        }
+        // Hit targets are only the visible buttons over this modal.
+        for(int i=0;i<uiN;i++)drawBtn(canvas,ui.get(i));
+    }
+
+    boolean nativeMessagesTouch(MotionEvent event) {
+        if(!nativeMessagesOpen)return false;
+        float x=event.getX(),y=event.getY();
+        switch(event.getActionMasked()){
+            case MotionEvent.ACTION_DOWN:{
+                nativeMessagesPressed=-1;
+                for(int i=uiN-1;i>=0;i--) {
+                    Btn item=ui.get(i);
+                    if(!item.off && item.r.contains(x,y)) {
+                        nativeMessagesPressed=item.id;break;
+                    }
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_UP:{
+                int selected=nativeMessagesPressed;
+                nativeMessagesPressed=-1;
+                for(int i=uiN-1;i>=0 && selected>=0;i--) {
+                    Btn item=ui.get(i);
+                    if(!item.off && item.id==selected && item.r.contains(x,y)) {
+                        nativeMessageAction(selected);break;
+                    }
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_CANCEL:nativeMessagesPressed=-1;return true;
+            default:return true;
+        }
+    }
+
     void drawScreen(Canvas canvas) {
         int i = 0;
         float width = getWidth();
@@ -12167,6 +12516,7 @@ public class SimView extends View {
             canvas.drawText("SolarSim Civ " + BuildConfig.VERSION_NAME, width / 2.0f, height - (16.0f * this.dp), this.text);
         }
         if (this.screen == 1) drawSocialOverlay(canvas);
+        if(nativeMessagesOpen) drawNativeMessages(canvas);
         if (this.screen != SCREEN_GUIDE) drawToasts(canvas); // the book reads better without game messages on top
     }
 
