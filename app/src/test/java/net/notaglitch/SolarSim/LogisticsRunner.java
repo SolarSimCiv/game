@@ -184,7 +184,7 @@ public class LogisticsRunner {
     es.to=far.index; Logistics.day(civ, g, 1);
     check(p, es.convoy==f0.convoy && Logistics.groupEscorts(civ, f0)==1, "the escort joins the convoy within the window ("+Logistics.status(civ, g, f0)+")");
     // a war: the far system holds an enemy colony
-    Civ.Rival foe; if (civ.rivals.isEmpty()) { foe=new Civ.Rival(); foe.id=91; foe.name="Testari"; foe.polity="Union"; civ.rivals.add(foe); } else foe=civ.rivals.get(0);
+    Civ.Rival foe; if (civ.rivals.isEmpty()) { foe=new Civ.Rival(); foe.id=91; foe.name="Testari"; foe.polity="Union"; foe.color=Civ.RIVAL_COLORS[foe.id % Civ.RIVAL_COLORS.length]; civ.rivals.add(foe); } else foe=civ.rivals.get(0);
     boolean war0=foe.war; foe.war=true; foe.gone=false;
     Civ.RCol enemy=new Civ.RCol(); enemy.rival=foe.id; enemy.sys=far.index; enemy.body="Enemy Hold"; enemy.ptype=3; enemy.pop=100; enemy.cap=200; civ.rcols.add(enemy);
     int[] ex=Logistics.exposure(civ, g, d.sys, far.index);
