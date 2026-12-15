@@ -116,6 +116,18 @@ final class CivView {
         double mu = h.m;
         elements(rx, ry, vx, vy, mu, o);
         if (!o.bound) return;
+        if (!h.star && o.a * (1 - o.e) < h.r * 1.12) { // its orbit dips into the world (a small moon's tight Hill sphere): lift it clear
+            double d = Math.max(1e-9, Math.hypot(rx, ry)), R = h.r * 1.5, vc = Math.sqrt(mu / R), sg = rx * vy - ry * vx >= 0 ? 1 : -1;
+            rx = rx / d * R;
+            ry = ry / d * R;
+            vx = -ry / R * vc * sg;
+            vy = rx / R * vc * sg;
+            b.x = h.x + rx;
+            b.y = h.y + ry;
+            b.vx = h.vx + vx;
+            b.vy = h.vy + vy;
+            elements(rx, ry, vx, vy, mu, o);
+        }
         o.railHost = h;
         o.rmu = mu;
         o.ra = o.a;
@@ -4727,7 +4739,7 @@ final class CivView {
         }
         Approach ap = new Approach();
         ap.host = best;
-        ap.R = Math.min(R, hillR * 0.3);
+        ap.R = Math.max(best.r * 1.5, Math.min(R, hillR * 0.3)); // never inside the world, however small its Hill sphere
         ap.ang = new Random(k.name.hashCode() * 31L).nextDouble() * Math.PI * 2;
         ap.w = Math.sqrt(best.m / (ap.R * ap.R * ap.R));
         return ap;
@@ -4752,14 +4764,14 @@ final class CivView {
                 double mr = Body.MOON_K * Math.cbrt(mo.m);
                 if (mo.d < hillR && mo.d - mr * 2 < R * 2) R = Math.max(pr * 1.6, Math.min(R, (mo.d - mr * 2) * 0.5));
             }
-            R = Math.min(R, hillR * 0.3);
+            R = Math.max(pr * 1.5, Math.min(R, hillR * 0.3));
             double clim = p.a / Math.max(1e-9, Galaxy.habitableZone(st, p.host));
             double sc = remoteScore(st, p.name, p.type, false, p.m, p.tag, clim);
             if (sc > bs) { bs = sc; bestName = p.name; bestType = p.type; bestRings = p.rings; bestR = R; bestM = p.m; }
             for (Galaxy.Moon mo : p.moons) {
                 double mr = Body.MOON_K * Math.cbrt(mo.m);
                 double mh = mo.d * Math.cbrt(mo.m / (3 * p.m));
-                double mR = Math.min(Math.max(mr * 3.0, mr + 0.3), mh * 0.3);
+                double mR = Math.max(mr * 1.5, Math.min(Math.max(mr * 3.0, mr + 0.3), mh * 0.3)); // a small moon close to its giant has a tight Hill sphere: still outside it
                 double msc = remoteScore(st, mo.name, mo.type, true, mo.m, mo.tag, clim);
                 if (msc > bs) { bs = msc; bestName = mo.name; bestType = mo.type; bestRings = false; bestR = mR; bestM = mo.m; }
             }
@@ -9440,6 +9452,14 @@ final class CivView {
             if (b == null || !b.alive || k.sys != cur) continue;
             Orbit o = orbits.get(k);
             float sx = v.wx(b.x), sy = v.wy(b.y);
+            if (k.orbit && o != null && o.host != null && !o.host.star && o.host.alive) { // a world drawn bigger than it is (zoomed out) never swallows the craft orbiting it
+                float hx = v.wx(o.host.x), hy = v.wy(o.host.y), dd = (float) Math.hypot(sx - hx, sy - hy), need = v.screenRadius(o.host) + 6 * dp;
+                if (dd < need) {
+                    float ux = dd > 0.5f ? (sx - hx) / dd : 1, uy = dd > 0.5f ? (sy - hy) / dd : 0;
+                    sx = hx + ux * need;
+                    sy = hy + uy * need;
+                }
+            }
             if (o != null && o.host != null && o.bound && (k.orbit || b == v.selected)) {
                 drawEllipseAt(c, o, o.host.x, o.host.y, k.orbit ? (KIND_COLOR[k.kind] & 0xFFFFFF) | 0x70000000 : 0x70FFC857, b);
             }
