@@ -321,6 +321,22 @@ final class Net {
         return out;
     }
 
+    /** Probe the relay LIST protocol even when no public games are hosted. */
+    static boolean probeRelay(String relay, int timeoutMs) {
+        java.net.InetSocketAddress addr = relaySocketAddr(relay);
+        if (addr == null || addr.isUnresolved()) return false;
+        try (java.net.Socket socket = new java.net.Socket()) {
+            socket.connect(addr, timeoutMs);
+            socket.setSoTimeout(timeoutMs);
+            socket.getOutputStream().write("SSCIVR1 LIST\n".getBytes(UTF8));
+            socket.getOutputStream().flush();
+            String response = readLine(socket.getInputStream());
+            return "END".equals(response) || response.startsWith("GAME ");
+        } catch (java.io.IOException ex) {
+            return false;
+        }
+    }
+
     private static int parseInt(String v, int dflt) {
         try {
             return Integer.parseInt(v.trim());

@@ -206,8 +206,15 @@ public class SimView extends View {
     static final int U_T_HOST_LOAD = 597;
     static final int U_T_SRV_REFRESH = 598;
     static final int U_T_SRV = 570; // 570..573: a game found on the Wi-Fi or a relay
-    static final int U_T_SRV_PREV = 574, U_T_SRV_NEXT = 575, U_T_HOST_PUBLIC = 578, U_T_HOST_PASS = 579, U_T_BROWSE_RELAYS = 589, U_T_ADD_PRIVATE_SERVER = 12140;
+    static final int U_T_SRV_PREV = 574, U_T_SRV_NEXT = 575, U_T_HOST_PUBLIC = 578, U_T_HOST_PASS = 579, U_T_BROWSE_RELAYS = 589, U_T_ADD_PRIVATE_SERVER = 12140,
+            U_T_ADDRESS_IP = 12141, U_T_ADDRESS_PORT = 12142, U_T_ADDRESS_SAVE = 12143,
+            U_T_RELAY_PREV = 12144, U_T_RELAY_NEXT = 12145, U_T_RELAY_REFRESH = 12146,
+            U_T_ADD_PRIVATE_RELAY = 12147, U_T_RELAY_TOGGLE_BASE = 12150;
     boolean hostMenu, serverMenu, hostNext, searching;
+    boolean relayMenu, addressMenu, addressIsRelay, addressSaving, directoryLoading;
+    String addressHost = "", addressPort = "47620", directoryStatus = "";
+    int relayPage;
+    final java.util.List<RelayDirectory.Entry> publicRelayDirectory = new java.util.ArrayList<>();
     /** the Servers screen's page, and the password last typed to join a game */
     int serverPage;
     String coopPassword = "";
@@ -369,7 +376,7 @@ public class SimView extends View {
     }
 
     // ---- relay server setting ----
-    static final String DEFAULT_RELAY = "srv.solarsim.fun"; // Google Cloud relay; players can still change it
+    static final String DEFAULT_RELAY = "srv.spacesim.fun"; // Google Cloud relay; players can still change it
 
     String relaySetting() {
         try {
@@ -523,10 +530,15 @@ public class SimView extends View {
         } catch (RuntimeException ignored) {
         }
         for (String a : extra.split("[,\\s]+")) all.add(a);
+        java.util.HashSet<String> disabled = new java.util.HashSet<>();
+        String disabledRaw = prefs().getString("browseRelaysDisabled", "");
+        for (String d : disabledRaw.split(",")) {
+            String address = normalizePrivateServer(d);
+            if (address != null) disabled.add(address);
+        }
         for (String a : all) {
-            String c = a == null ? "" : a.trim().replace("http://", "").replace("https://", "");
-            if (c.endsWith("/")) c = c.substring(0, c.length() - 1);
-            if (c.length() > 0) m.put(c.toLowerCase(java.util.Locale.US), c);
+            String normalized = normalizePrivateServer(a);
+            if (normalized != null && !disabled.contains(normalized)) m.put(normalized, normalized);
         }
         return new java.util.ArrayList<>(m.values());
     }
@@ -561,57 +573,138 @@ public class SimView extends View {
         return new java.util.ArrayList<>(out);
     }
 
+    /** Address editor uses in-game controls for separate hostname and port fields. */
+    void beginAddressEntry(boolean relay) {
+        addressIsRelay = relay;
+        addressHost = "";
+        addressPort = "47620";
+        addressSaving = false;
+        addressMenu = true;
+        invalidate();
+    }
+
     void askPrivateServer() {
-        if (host == null || searching) return;
-        host.editText("Add private server (host or IP, optional :port; default 47620)",
-                "", address -> {
-                    String normalized = normalizePrivateServer(address);
-                    if (normalized == null) {
-                        toast("Enter a valid server address, such as example.com:47620");
-                        return;
-                    }
-                    if (privateServers().contains(normalized)) {
-                        toast("Private server already saved: " + normalized);
-                        return;
-                    }
-                    searching = true;
-                    toast("Checking private server " + normalized + "...");
-                    Net.thread("private-server-check", () -> {
-                        java.util.List<Net.Found> found = Net.listRelay(normalized, 4000);
-                        post(() -> {
-                            searching = false;
-                            if (found.isEmpty()) {
-                                toast("No SolarSim dedicated server responded at " + normalized);
-                                return;
-                            }
-                            java.util.List<String> saved = privateServers();
-                            if (saved.size() >= 32) {
-                                toast("Private server list is full (32 entries)");
-                                return;
-                            }
-                            saved.add(normalized);
-                            prefs().edit().putString("privateServers", String.join(",", saved)).apply();
-                            toast("Private server saved: " + normalized);
-                            if (serverMenu) findServers();
-                        });
-                    });
+        beginAddressEntry(false);
+    }
+
+    java.util.List<RelayDirectory.Entry> relayRows() {
+        java.util.LinkedHashMap<String, RelayDirectory.Entry> rows = new java.util.LinkedHashMap<>();
+        for (RelayDirectory.Entry entry : publicRelayDirectory) rows.put(entry.address, entry);
+        for (String address : browseRelays()) {
+            if (!rows.containsKey(address))
+                rows.put(address, new RelayDirectory.Entry("Saved relay", address, ""));
+        }
+        return new java.util.ArrayList<>(rows.values());
+    }
+
+    void fetchPublicRelays() {
+        if (directoryLoading) return;
+        directoryLoading = true;
+        directoryStatus = "Checking public relays...";
+        Net.thread("solar-relay-directory", () -> {
+            try {
+                java.util.List<RelayDirectory.Entry> result = RelayDirectory.fetch();
+                post(() -> {
+                    directoryLoading = false;
+                    publicRelayDirectory.clear();
+                    publicRelayDirectory.addAll(result);
+                    relayPage = 0;
+                    directoryStatus = result.isEmpty() ? "No public relays are online" :
+                            result.size() + " public relays online";
+                    invalidate();
                 });
+            } catch (Exception e) {
+                post(() -> {
+                    directoryLoading = false;
+                    directoryStatus = "Directory unavailable; saved relays still available";
+                    invalidate();
+                });
+            }
+        });
+    }
+
+    void toggleRelay(String endpoint) {
+        String normalized = normalizePrivateServer(endpoint);
+        if (normalized == null) return;
+        boolean subscribed = browseRelays().contains(normalized);
+        java.util.LinkedHashSet<String> extras = new java.util.LinkedHashSet<>();
+        java.util.LinkedHashSet<String> disabled = new java.util.LinkedHashSet<>();
+        for (String entry : prefs().getString("browseRelays", "").split("[,\\s]+")) {
+            String n = normalizePrivateServer(entry);
+            if (n != null) extras.add(n);
+        }
+        for (String entry : prefs().getString("browseRelaysDisabled", "").split(",")) {
+            String n = normalizePrivateServer(entry);
+            if (n != null) disabled.add(n);
+        }
+        if (subscribed) {
+            extras.remove(normalized);
+            disabled.add(normalized);
+        } else {
+            disabled.remove(normalized);
+            extras.add(normalized);
+        }
+        prefs().edit().putString("browseRelays", String.join(",", extras))
+                .putString("browseRelaysDisabled", String.join(",", disabled)).apply();
+        toast(subscribed ? "Removed relay: " + normalized : "Added relay: " + normalized);
+        invalidate();
+    }
+
+    void saveAddressEntry() {
+        if (addressSaving) return;
+        String endpoint = normalizePrivateServer(addressHost + ":" + addressPort);
+        if (endpoint == null) {
+            toast("Enter a valid IP/hostname and a port between 1 and 65535");
+            return;
+        }
+        if (addressIsRelay && browseRelays().contains(endpoint)) {
+            toast("Relay already added: " + endpoint);
+            addressMenu = false;
+            return;
+        }
+        if (!addressIsRelay && privateServers().contains(endpoint)) {
+            toast("Private server already saved: " + endpoint);
+            addressMenu = false;
+            return;
+        }
+        final boolean relay = addressIsRelay;
+        addressSaving = true;
+        toast("Connecting to " + endpoint + "...");
+        Net.thread("verify-private-endpoint", () -> {
+            boolean valid = relay ? Net.probeRelay(endpoint, 4000) :
+                    !Net.listRelay(endpoint, 4000).isEmpty();
+            post(() -> {
+                addressSaving = false;
+                if (!valid) {
+                    toast((relay ? "Relay" : "Dedicated server") +
+                            " is unreachable or failed the SolarSim handshake");
+                    invalidate();
+                    return;
+                }
+                if (relay) {
+                    if (!browseRelays().contains(endpoint)) toggleRelay(endpoint);
+                } else {
+                    java.util.List<String> saved = privateServers();
+                    if (saved.size() >= 32) {
+                        toast("Private server list is full (32 entries)");
+                        return;
+                    }
+                    saved.add(endpoint);
+                    prefs().edit().putString("privateServers", String.join(",", saved)).apply();
+                    toast("Saved private server: " + endpoint);
+                }
+                addressMenu = false;
+                if (!relay && serverMenu) findServers();
+                invalidate();
+            });
+        });
     }
 
     void askBrowseRelays() {
-        if (this.host == null) return;
-        String cur = "";
-        try {
-            cur = prefs().getString("browseRelays", "");
-        } catch (RuntimeException ignored) {
-        }
-        this.host.editText("More relay servers to look for games on, separated by commas (" + DEFAULT_RELAY + " is always included)", cur, new TextCallback() {
-            public void done(String str) {
-                prefs().edit().putString("browseRelays", str.trim()).apply();
-                int n = browseRelays().size();
-                toast("Servers now looks on " + n + " relay" + (n == 1 ? "" : "s"));
-            }
-        });
+        relayMenu = true;
+        relayPage = 0;
+        fetchPublicRelays();
+        invalidate();
     }
 
     void askHostPassword() {
@@ -915,6 +1008,7 @@ public class SimView extends View {
     }
     /** title screen is showing the Single-player / Multi-player choice after New Galaxy */
     boolean newChoice;
+    boolean singleMenu;
     static final double WIND_A = 3.0d;
     int activeButton;
     int activeSlider;
@@ -3409,6 +3503,11 @@ public class SimView extends View {
     @Override // android.view.View: mouse wheel
     public boolean onGenericMotionEvent(MotionEvent e) {
         if (socialWheel(e)) { invalidate(); return true; }
+        if (screen == 0 && civActive() && civView.overlay == CivView.O_RESEARCH
+                && civView.researchMap && civView.techTree.wheel(e)) {
+            invalidate();
+            return true;
+        }
         if (pc.generic(e)) {
             invalidate();
             return true;
@@ -9548,7 +9647,7 @@ public class SimView extends View {
         this.galaxyOpen = false;
         this.menuOpen = false;
         this.helpOpen = false;
-        this.newChoice = this.multiMenu = this.hostMenu = this.serverMenu = this.rosterMenu = false;
+        this.newChoice = this.singleMenu = this.multiMenu = this.hostMenu = this.serverMenu = this.rosterMenu = this.relayMenu = this.addressMenu = false;
         this.screen = 1;
         refreshSlots();
         if (hasLiveCoop()) {
@@ -9602,12 +9701,24 @@ public class SimView extends View {
                 else this.rosterMenu = false;
                 return true;
             }
+            if (this.addressMenu) {
+                this.addressMenu = false;
+                return true;
+            }
+            if (this.relayMenu) {
+                this.relayMenu = false;
+                return true;
+            }
             if (this.serverMenu || this.hostMenu) {
                 this.serverMenu = this.hostMenu = false;
                 return true;
             }
             if (this.multiMenu) {
                 this.multiMenu = false;
+                return true;
+            }
+            if (this.singleMenu) {
+                this.singleMenu = false;
                 return true;
             }
             if (this.newChoice) {
@@ -9760,14 +9871,19 @@ public class SimView extends View {
             f3 = fMin4;
             f4 = fMin;
         }
-        // Hosting and multiplayer setup have more options than the six-row main layout.
-        // Recompute row heights so the Back button remains visible on phone portraits.
+        // Fit every menu row inside the usable viewport. Multiplayer has nine
+        // buttons (including Back), not eight: counting eight clipped the final
+        // button against Android's navigation edge at 2560 x 1440 landscape.
+        // Use scaled gaps so shorter windows can still display the full menu.
         if (this.hostMenu || this.multiMenu) {
-            int rowCount = this.multiMenu ? 8 : (discordJoin ? 8 : 7);
-            float usable = height - 32.0f * this.dp - (rowCount - 1) * f5;
-            f3 = Math.min(54.0f * this.dp, Math.max(28.0f * this.dp, usable / rowCount));
-            f2 = Math.max(8.0f * this.dp,
-                    (height - (rowCount * f3 + (rowCount - 1) * f5)) / 2.0f);
+            int rowCount = this.multiMenu ? 9 : (discordJoin ? 9 : 8);
+            float edge = 24.0f * this.dp;
+            float available = Math.max(0.0f, height - 2.0f * edge);
+            f5 = Math.min(f5, Math.max(2.0f * this.dp, available / (rowCount * 9.0f)));
+            f3 = Math.min(54.0f * this.dp,
+                    Math.max(1.0f * this.dp, (available - (rowCount - 1) * f5) / rowCount));
+            float usedHeight = rowCount * f3 + (rowCount - 1) * f5;
+            f2 = Math.max(edge, (height - usedHeight) / 2.0f);
         }
         SlotInfo slotInfo = null;
         int i = prefs().getInt("lastSlot", -1);
@@ -9868,6 +9984,81 @@ public class SimView extends View {
             btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, y, f + f4, y + f3);
             return;
         }
+        if (this.addressMenu) {
+            float y = f2;
+            Btn title = btn(0, 11, 16, addressIsRelay ? "Add private relay" : "Add private server",
+                    false, f, y, f + f4, y + f3);
+            title.sub = "Enter an IP address / hostname and port separately";
+            title.off = true;
+            y += f3 + f5;
+            Btn ip = btn(U_T_ADDRESS_IP, 11, 16,
+                    "IP / Hostname: " + (addressHost.isEmpty() ? "Tap to enter" : addressHost),
+                    false, f, y, f + f4, y + f3);
+            ip.sub = "Domain name or IPv4 address";
+            y += f3 + f5;
+            Btn port = btn(U_T_ADDRESS_PORT, 11, 16,
+                    "Port: " + addressPort, false, f, y, f + f4, y + f3);
+            port.sub = "TCP port number · default 47620";
+            y += f3 + f5;
+            Btn save = btn(U_T_ADDRESS_SAVE, 11, U_GEN_SHAPE_NEXT,
+                    addressSaving ? "Connecting..." : "Connect & Add",
+                    false, f, y, f + f4, y + f3);
+            save.sub = "Verify the endpoint before saving it";
+            save.off = addressSaving;
+            y += f3 + f5;
+            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Cancel",
+                    false, f, y, f + f4, y + f3);
+            return;
+        }
+        if (this.relayMenu) {
+            float y = f2;
+            Btn title = btn(0, 11, 16, "Browse Relays", false, f, y, f + f4, y + f3);
+            title.sub = directoryStatus + " · + to add, - to remove";
+            title.off = true;
+            y += f3 + f5;
+            java.util.List<RelayDirectory.Entry> rows = relayRows();
+            int per = 3;
+            int pages = Math.max(1, (rows.size() + per - 1) / per);
+            relayPage = Math.max(0, Math.min(relayPage, pages - 1));
+            for (int k = 0; k < per; k++) {
+                int idx = relayPage * per + k;
+                if (idx >= rows.size()) break;
+                RelayDirectory.Entry relay = rows.get(idx);
+                float actionW = Math.min(68 * dp, f4 * 0.18f);
+                Btn entry = btn(0, 11, 16, relay.name, false, f, y,
+                        f + f4 - actionW - f5, y + f3);
+                entry.sub = relay.address + (relay.region.isEmpty() ? "" : " - " + relay.region);
+                entry.off = true;
+                boolean added = browseRelays().contains(relay.address);
+                Btn toggle = btn(U_T_RELAY_TOGGLE_BASE + k, 11, 16,
+                        added ? "-" : "+", false,
+                        f + f4 - actionW, y, f + f4, y + f3);
+                toggle.sub = added ? "Remove relay" : "Add relay";
+                y += f3 + f5;
+            }
+            if (pages > 1) {
+                float half = (f4 - f5) * 0.5f;
+                Btn prev = btn(U_T_RELAY_PREV, 11, U_GAL_BACK,
+                        "Previous", false, f, y, f + half, y + f3);
+                prev.off = relayPage == 0;
+                Btn next = btn(U_T_RELAY_NEXT, 11, U_GEN_SHAPE_NEXT,
+                        "Next", false, f + half + f5, y, f + f4, y + f3);
+                next.off = relayPage >= pages - 1;
+                y += f3 + f5;
+            }
+            btn(U_T_ADD_PRIVATE_RELAY, 11, U_GEN_SHAPE_NEXT,
+                    "Add private relay", false, f, y, f + f4, y + f3)
+                    .sub = "IP/hostname and port";
+            y += f3 + f5;
+            Btn refresh = btn(U_T_RELAY_REFRESH, 11, 2,
+                    directoryLoading ? "Refreshing..." : "Refresh public relays",
+                    false, f, y, f + f4, y + f3);
+            refresh.off = directoryLoading;
+            y += f3 + f5;
+            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back to Multiplayer",
+                    false, f, y, f + f4, y + f3);
+            return;
+        }
         if (this.serverMenu) {
             float y = f2;
             int per = this.servers.size() > 4 ? 3 : 4; // a page of three leaves a row for Prev / Next
@@ -9966,7 +10157,7 @@ public class SimView extends View {
             btn(U_T_RELAY, 11, U_GEN_SHAPE_NEXT, "Relay server", false, f, h3, f + f4, h3 + f3).sub = ra.length() == 0 ? "Not set · needed for mobile data and strict networks" : ra;
             float h4 = h3 + f3 + f5;
             int nr = browseRelays().size();
-            btn(U_T_BROWSE_RELAYS, 11, 2, "Browse relays", false, f, h4, f + f4, h4 + f3).sub = "Servers looks on " + nr + " relay" + (nr == 1 ? "" : "s") + " · tap to add more";
+            btn(U_T_BROWSE_RELAYS, 11, 2, "Browse relays", false, f, h4, f + f4, h4 + f3).sub =  "Manage " + nr + " selected relays (+/-), or add a private relay";
             float h5 = h4 + f3 + f5;
             Btn sp = btn(U_T_VS_SPECIES, 11, 16,
                     "VS. species: " + Civ.SPECIES_NAMES[vsSpecies()], false, f, h5, f + f4, h5 + f3);
@@ -9986,60 +10177,66 @@ public class SimView extends View {
             btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, h5, f + f4, h5 + f3);
             return;
         }
-        if (this.newChoice) {
-            btn(U_T_SINGLE, 11, U_GEN_SHAPE_NEXT, "Single-player", true, f, f2, f + f4, f2 + f3).sub = "Found your own spacefaring civilisation";
-            float m1 = f2 + f3 + f5;
-            Btn mb = btn(U_T_MULTI, 11, 16, "Multi-player", false, f, m1, f + f4, m1 + f3);
-            mb.sub = "Co-op with friends anywhere · shared resources";
-            float m2 = m1 + f3 + f5;
-            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, m2, f + f4, m2 + f3);
+        if (this.singleMenu) {
+            // Position the complete singleplayer group, not the old six-row menu.
+            int rows = slotInfo3 == null ? 4 : 5;
+            float groupHeight = rows * f3 + (rows - 1) * f5;
+            float y = Math.max(8.0f * dp, (height - groupHeight) / 2.0f);
+            if (slotInfo3 != null) {
+                Btn cont = btn(U_T_CONTINUE, 11, 11, "Continue Galaxy", true,
+                        f, y, f + f4, y + f3);
+                cont.sub = slotInfo3.name + " - " + slotInfo3.currentName;
+                y += f3 + f5;
+            }
+            btn(U_T_SINGLE, 11, U_GEN_SHAPE_NEXT, "New Galaxy",
+                    slotInfo3 == null, f, y, f + f4, y + f3)
+                    .sub = "Create a new singleplayer civilization";
+            y += f3 + f5;
+            btn(U_T_SAVES, 11, 16, "Saved Galaxies", false,
+                    f, y, f + f4, y + f3)
+                    .sub = this.slots.size() + " saved galaxies";
+            y += f3 + f5;
+            btn(U_T_SANDBOX, 11, 2, "Sandbox", false,
+                    f, y, f + f4, y + f3)
+                    .sub = "Creative mode";
+            y += f3 + f5;
+            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back to main menu",
+                    false, f, y, f + f4, y + f3);
             return;
         }
-        // the main menu: your last game up front, a new galaxy next, the rest in a compact grid
-        float big = 64.0f * this.dp, row = 54.0f * this.dp, gap = f5;
-        boolean liveCoop = hasLiveCoop();
-        boolean has = liveCoop || slotInfo3 != null;
-        boolean awards = platformHooks.services().hasAchievementsUi();
-        float total = big + gap + (has ? row + gap : 0) + 2 * row + gap
-                + (liveCoop ? row + gap : 0) + (awards ? row + gap : 0);
-        float y = z ? (height - total) / 2.0f : height - (30.0f * this.dp) - total;
-        float half = (f4 - gap) / 2.0f;
-        if (liveCoop) {
-            Btn cb = btn(U_T_CONTINUE, 11, 11,
-                    this.coop.vsMode() ? "Continue VS." : "Continue Co-op", true, f, y, f + f4, y + big);
-            cb.sub = this.coop.host()
-                    ? "Hosting · " + this.coop.net.players() + "/" + this.coop.net.maxPlayers + " · " + (this.coop.net.relayCode != null ? "code " + Net.showRelay(this.coop.net.relayCode) : "Wi-Fi " + this.coop.net.code)
-                    : "Connected to " + this.coop.net.hostName + " · " + this.galaxy.name;
-            y += big + gap;
-            Btn playersButton = btn(U_T_ROSTER, 11, 16,
-                    "Players (" + this.coop.net.roster().size() + " / " + this.coop.net.maxPlayers + ")",
-                    false, f, y, f + f4, y + row);
-            playersButton.sub = "View everyone currently connected";
-            y += row + gap;
-            btn(U_T_LEAVE_COOP, 11, U_GAL_BACK, this.coop.host() ? "Stop Hosting"
-                    : this.coop.vsMode() ? "Leave VS." : "Leave Co-op", false, f, y, f + half, y + row).sub = this.coop.host() ? "Close room & save" : "Disconnect (host keeps the save)";
-            btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "New Galaxy", false, f + half + gap, y, f + f4, y + row).sub = "Starts a new game";
-            y += row + gap;
-        } else if (has) {
-            Btn cb = btn(U_T_CONTINUE, 11, 11, "Continue", true, f, y, f + f4, y + big);
-            cb.sub = slotInfo3.name + " · " + slotInfo3.currentName;
-            y += big + gap;
-            btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "New Galaxy", false, f, y, f + f4, y + row).sub = "Found a spacefaring civilisation";
-            y += row + gap;
-        } else {
-            btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "New Galaxy", true, f, y, f + f4, y + big).sub = "Found a spacefaring civilisation";
-            y += big + gap;
+        // Center the entire menu group vertically even when Resume or
+        // achievements add optional rows. Keep landscape and portrait aligned.
+        int mainRows = 3 + (hasLiveCoop() ? 1 : 0)
+                + (platformHooks.services().hasAchievementsUi() ? 1 : 0);
+        float mainGroupHeight = mainRows * f3 + (mainRows - 1) * f5;
+        float y = Math.max(8.0f * dp, (height - mainGroupHeight) / 2.0f);
+        if (hasLiveCoop()) {
+            Btn resume = btn(U_T_CONTINUE, 11, 11,
+                    this.coop.vsMode() ? "Resume VS." : "Resume Multiplayer",
+                    true, f, y, f + f4, y + f3);
+            resume.sub = "Return to your connected session";
+            y += f3 + f5;
         }
-        Btn sv = btn(U_T_SAVES, 11, 16, "Saved Games", false, f, y, f + half, y + row);
-        sv.sub = this.slots.isEmpty() ? "None yet" : this.slots.size() + " galax" + (this.slots.size() == 1 ? "y" : "ies");
-        btn(U_T_SANDBOX, 11, 2, "Sandbox", false, f + half + gap, y, f + f4, y + row).sub = "Creative play";
-        y += row + gap;
-        btn(U_T_OPTIONS, 11, U_CARD_CLOSE, "Options", false, f, y, f + half, y + row).sub = "Sound, display";
-        btn(U_T_QUIT, 11, U_GAL_BACK, "Quit", false, f + half + gap, y, f + f4, y + row).sub = "Saves first";
-        if (awards) {
-            y += row + gap;
-            btn(U_T_ACHIEVEMENTS, 11, Icons.FLAG, "Achievements", false, f, y, f + half, y + row).sub = "Goals you've reached";
-            btn(U_T_LEADERBOARDS, 11, Icons.STAR, "Leaderboards", false, f + half + gap, y, f + f4, y + row).sub = "Fastest Ascension, records";
+        btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "Singleplayer", true,
+                f, y, f + f4, y + f3)
+                .sub = slotInfo3 == null ? "New Galaxy, Saved Galaxies, Sandbox" :
+                        "Continue Galaxy, New Galaxy, Saved Galaxies, Sandbox";
+        y += f3 + f5;
+        btn(U_T_MULTI, 11, U_GEN_SHAPE_NEXT, "Multiplayer", false,
+                f, y, f + f4, y + f3)
+                .sub = "Host, join, browse servers, manage relays";
+        y += f3 + f5;
+        float half = (f4 - f5) / 2f;
+        btn(U_T_OPTIONS, 11, U_CARD_CLOSE, "Options", false,
+                f, y, f + half, y + f3).sub = "Sound, display";
+        btn(U_T_QUIT, 11, U_GAL_BACK, "Quit", false,
+                f + half + f5, y, f + f4, y + f3).sub = "Saves first";
+        if (platformHooks.services().hasAchievementsUi()) {
+            y += f3 + f5;
+            btn(U_T_ACHIEVEMENTS, 11, Icons.FLAG, "Achievements", false,
+                    f, y, f + half, y + f3);
+            btn(U_T_LEADERBOARDS, 11, Icons.STAR, "Leaderboards", false,
+                    f + half + f5, y, f + f4, y + f3);
         }
     }
 
@@ -10960,14 +11157,18 @@ public class SimView extends View {
             case U_T_NEW /* 500 */:
                 this.screen = 1;
                 this.multiMenu = this.hostMenu = this.serverMenu = false;
-                this.newChoice = true;
+                this.newChoice = false;
+                this.singleMenu = true;
                 break;
             case U_T_SINGLE:
+                this.singleMenu = false;
                 this.newChoice = false;
                 this.hostNext = false;
                 openCreate();
                 break;
             case U_T_MULTI:
+                this.singleMenu = false;
+                this.newChoice = false;
                 this.multiMenu = true;
                 break;
             case U_T_HOST:
@@ -11083,6 +11284,37 @@ public class SimView extends View {
             case U_T_BROWSE_RELAYS:
                 askBrowseRelays();
                 break;
+            case U_T_ADD_PRIVATE_RELAY:
+                beginAddressEntry(true);
+                break;
+            case U_T_ADDRESS_IP:
+                if (host != null) host.editText("IP address / hostname", addressHost,
+                        input -> { addressHost = input == null ? "" : input.trim(); invalidate(); });
+                break;
+            case U_T_ADDRESS_PORT:
+                if (host != null) host.editNumber("Port (1-65535)", addressPort,
+                        input -> { addressPort = input == null ? "" : input.trim(); invalidate(); });
+                break;
+            case U_T_ADDRESS_SAVE:
+                saveAddressEntry();
+                break;
+            case U_T_RELAY_PREV:
+                relayPage = Math.max(0, relayPage - 1);
+                break;
+            case U_T_RELAY_NEXT:
+                relayPage++;
+                break;
+            case U_T_RELAY_REFRESH:
+                fetchPublicRelays();
+                break;
+            case U_T_RELAY_TOGGLE_BASE:
+            case U_T_RELAY_TOGGLE_BASE + 1:
+            case U_T_RELAY_TOGGLE_BASE + 2: {
+                int relayCandidateIndex = relayPage * 3 + i - U_T_RELAY_TOGGLE_BASE;
+                java.util.List<RelayDirectory.Entry> candidates = relayRows();
+                if (relayCandidateIndex >= 0 && relayCandidateIndex < candidates.size()) toggleRelay(candidates.get(relayCandidateIndex).address);
+                break;
+            }
             case U_T_SRV:
             case U_T_SRV + 1:
             case U_T_SRV + 2:
@@ -11095,15 +11327,18 @@ public class SimView extends View {
             case U_T_NEW_BACK:
                 if (this.rosterMenu && this.diplomacyTarget >= 0) this.diplomacyTarget = -1;
                 else if (this.rosterMenu) this.rosterMenu = false;
+                else if (this.addressMenu) this.addressMenu = false;
+                else if (this.relayMenu) this.relayMenu = false;
                 else if (this.serverMenu) this.serverMenu = false;
                 else if (this.hostMenu) this.hostMenu = false;
                 else if (this.vsSpawnMenu) this.vsSpawnMenu = false;
                 else if (this.multiMenu) this.multiMenu = false;
+                else if (this.singleMenu) this.singleMenu = false;
                 else this.newChoice = false;
                 break;
             case U_T_CONTINUE /* 501 */:
                 if (hasLiveCoop()) {
-                    this.newChoice = this.multiMenu = this.hostMenu = this.serverMenu = this.rosterMenu = false;
+                    this.newChoice = this.singleMenu = this.multiMenu = this.hostMenu = this.serverMenu = this.rosterMenu = false;
                     this.screen = 0;
                     break;
                 }
