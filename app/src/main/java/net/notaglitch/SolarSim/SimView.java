@@ -5668,7 +5668,8 @@ public class SimView extends View {
                 this.toastTime.remove(size);
             }
         }
-        float width = this.toastW > 0 ? this.toastW : getWidth();
+        // Notifications are viewport overlays: center them on the full screen, not the world panel.
+        float width = getWidth();
         float f = this.uiHidden ? 60.0f * this.dp : this.topBarH + (10.0f * this.dp);
         this.text.setTextAlign(Paint.Align.CENTER);
         int i = 0;

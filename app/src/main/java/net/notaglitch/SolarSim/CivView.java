@@ -10947,15 +10947,16 @@ final class CivView {
             String cl = v.coop.hud();
             v.text.setTextAlign(Paint.Align.CENTER);
             v.text.setFakeBoldText(true);
-            v.fitText(cl, ww - 40 * dp, 10.5f * dp);
+            // Multiplayer badge is centered on the viewport, not the world area beside a side panel.
+            v.fitText(cl, w - 40 * dp, 10.5f * dp);
             float cy = ry + rh + (alert != null ? 30 : 15) * dp;
             float tw2 = v.text.measureText(cl) + 22 * dp;
-            tmp.set(ww / 2 - tw2 / 2, cy - 12 * dp, ww / 2 + tw2 / 2, cy + 5 * dp);
+            tmp.set(w / 2 - tw2 / 2, cy - 12 * dp, w / 2 + tw2 / 2, cy + 5 * dp);
             paint.setColor(0xCC2A1F4D);
             c.drawRoundRect(tmp, 9 * dp, 9 * dp, paint);
             v.btn(C_COOP, 4, 0, null, false, tmp.left, tmp.top - 4 * dp, tmp.right, tmp.bottom + 4 * dp);
             v.text.setColor(0xFFD9C8FF);
-            c.drawText(cl, ww / 2, cy, v.text);
+            c.drawText(cl, w / 2, cy, v.text);
             v.text.setFakeBoldText(false);
         }
         trackHome();
