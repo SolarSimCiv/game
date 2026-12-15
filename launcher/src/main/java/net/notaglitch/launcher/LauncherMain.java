@@ -59,6 +59,7 @@ public final class LauncherMain {
     private JLabel detail;
     private JLabel installLabel;
     private JLabel versionLabel;
+    private JLabel launcherVersion,latestGameVersion,installedGameVersion;
     private JProgressBar progress;
     private JButton primary;
     private JButton check;
@@ -160,6 +161,9 @@ public final class LauncherMain {
         detail = view.detail;
         installLabel = view.installLabel;
         versionLabel = view.versionLabel;
+        launcherVersion=view.launcherVersion;
+        latestGameVersion=view.latestGameVersion;
+        installedGameVersion=view.installedGameVersion;
         progress = view.progress;
         primary = view.primary;
         check = view.check;
@@ -220,12 +224,49 @@ public final class LauncherMain {
         });
     }
 
+    /** Short SHA-256 prefix of the actual build file, not a commit hash. */
+    static String buildTip(String version,String fullHash) {
+        if(fullHash==null || !fullHash.matches("(?i)[a-f0-9]{64}"))
+            return "Alpha "+version+" · SHA-256: unavailable";
+        return "Alpha "+version+" · SHA-256: "+fullHash.substring(0,4).toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private static String executableHash(Path path) {
+        try {
+            if(!Files.isRegularFile(path,LinkOption.NOFOLLOW_LINKS))return null;
+            return CdnUpdate.digest(path);
+        } catch(Exception e) {return null;}
+    }
+
+    private static String latestExeHash(CdnUpdate.Manifest manifest) {
+        if(manifest!=null)for(CdnUpdate.Entry entry:manifest.files()) {
+            if(entry.path().equalsIgnoreCase("SolarSimCiv.exe"))return entry.sha256();
+        }
+        return null;
+    }
+
+    private void showBuildVersions(CdnUpdate.Manifest manifest) {
+        String installed=CdnUpdate.installedVersion(gameDirectory);
+        launcherVersion.setText("Alpha "+VERSION);
+        latestGameVersion.setText(manifest==null?"  · Windows channel":
+                "  · Latest Windows game: Alpha "+manifest.version());
+        installedGameVersion.setText(installed.isBlank()?"":"  · Installed: Alpha "+installed);
+        String launcherHash=executableHash(
+            Path.of(ProcessHandle.current().info().command().orElse("missing-launcher.exe")));
+        launcherVersion.setToolTipText("Launcher: "+buildTip(VERSION,launcherHash));
+        latestGameVersion.setToolTipText(manifest==null?"Latest game SHA-256 unavailable":
+            "Latest game executable: "+buildTip(manifest.version(),latestExeHash(manifest)));
+        installedGameVersion.setToolTipText(installed.isBlank()?null:
+            "Installed game executable: "+buildTip(installed,
+                executableHash(gameDirectory.resolve("SolarSimCiv.exe"))));
+    }
+
     private void refresh(boolean repair) {
         if (busy || (game != null && game.isAlive())) return;
         busy = true;
         updateControls();
         setStatus("Contacting the SolarSim CDN…", "Checking game files and available updates.");
-        versionLabel.setText("Alpha " + VERSION + " · Windows channel · checking");
+        showBuildVersions(null);
         progress.setIndeterminate(true);
         Thread checkThread = new Thread(() -> {
             try {
@@ -238,9 +279,7 @@ public final class LauncherMain {
                     progress.setIndeterminate(false);
                     progress.setValue(dirty.isEmpty() ? 1000 : 0);
                     progress.setString(dirty.isEmpty() ? "Verified" : "Ready to download");
-                    versionLabel.setText("Alpha " + VERSION + " · Latest Windows game: Alpha " + manifest.version()
-                            + (CdnUpdate.installedVersion(gameDirectory).isBlank() ? "" :
-                            "   •   Installed: Alpha " + CdnUpdate.installedVersion(gameDirectory)));
+                    showBuildVersions(manifest);
                     if (dirty.isEmpty()) {
                         setStatus("Ready to play", "All " + manifest.files().size()
                                 + " official game files passed SHA-256 verification.");
@@ -260,7 +299,7 @@ public final class LauncherMain {
                     changed = List.of();
                     progress.setIndeterminate(false);
                     progress.setString("Offline");
-                    versionLabel.setText("Alpha " + VERSION + " · Windows channel · offline");
+                    showBuildVersions(null);
                     setStatus(installed() ? "CDN unavailable — offline play is available" :
                             "Unable to contact the CDN",
                             readable(error) + (installed() ? " · Existing game files have not been changed." :
@@ -294,8 +333,7 @@ public final class LauncherMain {
                 SwingUtilities.invokeLater(() -> {
                     busy = false;
                     changed = List.of();
-                    versionLabel.setText("Alpha " + VERSION + " · Latest Windows game: Alpha " + manifest.version()
-                            + "   •   Installed: Alpha " + manifest.version());
+                    showBuildVersions(manifest);
                     progress.setValue(1000);
                     progress.setString("Complete");
                     setStatus("Installation complete", "Game files were verified and installed from the CDN. Ready to play.");

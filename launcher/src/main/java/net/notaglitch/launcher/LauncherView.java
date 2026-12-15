@@ -27,6 +27,7 @@ public final class LauncherView {
     private static final Font UI=new Font("Segoe UI",Font.PLAIN,13);
     public JPanel rootPanel,titleBar,banner,body,navigation,info;
     public JLabel versionLabel,status,detail,installLabel;
+    public JLabel launcherVersion,latestGameVersion,installedGameVersion;
     public JButton primary,check,verify,folder,openFolder,minimize,close,profile;
     public JProgressBar progress;
     private final JLabel stateLabel=label("Preparing installation",12,MUTED);
@@ -308,10 +309,18 @@ public final class LauncherView {
         info=panel(new GridLayout(0,1,0,4),BG);
         versionLabel=label("Alpha 0.8.8c7.1 · Checking Windows game version",17,TEXT);
         versionLabel.setFont(new Font("Segoe UI",Font.BOLD,17));
+        JPanel versions=panel(new FlowLayout(FlowLayout.LEFT,0,0),BG);
+        launcherVersion=label("",17,TEXT);
+        latestGameVersion=label("",17,TEXT);
+        installedGameVersion=label("",17,TEXT);
+        for(JLabel part:new JLabel[]{launcherVersion,latestGameVersion,installedGameVersion}) {
+            part.setFont(new Font("Segoe UI",Font.BOLD,17));
+            versions.add(part);
+        }
         status=label("Looking for the latest release",13,TEXT);
         detail=label("Downloading release metadata",12,MUTED);
         installLabel=label("",11,MUTED);
-        info.add(versionLabel);info.add(status);info.add(detail);info.add(installLabel);
+        info.add(versions);info.add(status);info.add(detail);info.add(installLabel);
         statusAndPlay.add(info,BorderLayout.CENTER);
         primary=button("Install",true);primary.setPreferredSize(new Dimension(170,64));
         statusAndPlay.add(primary,BorderLayout.EAST);
