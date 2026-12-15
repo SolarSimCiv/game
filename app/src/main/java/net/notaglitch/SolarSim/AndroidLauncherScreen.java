@@ -238,11 +238,61 @@ final class AndroidLauncherScreen {
             final String published=latest;
             UI.post(()->{
                 if(activity.isFinishing()||activity.isDestroyed())return;
-                new AlertDialog.Builder(activity)
-                    .setTitle("SolarSim Civ build information")
-                    .setMessage("Installed launcher + game APK\nAlpha "+VERSION+
-                        " · SHA-256: "+installedPrefix+"\n\nLatest published Android APK\n"+published)
-                    .setPositiveButton("Close",null).show();
+                // Custom SolarSim dialog, not Android's grey system button bar.
+                LinearLayout content=new LinearLayout(activity);
+                content.setOrientation(LinearLayout.VERTICAL);
+                content.setPadding(dp(activity,26),dp(activity,18),
+                        dp(activity,26),dp(activity,20));
+                content.setBackground(rounded(0xFF191A32,dp(activity,18)));
+
+                TextView heading=text(activity,"BUILD INFORMATION",18,Color.WHITE,true);
+                content.addView(heading,new LinearLayout.LayoutParams(-1,dp(activity,43)));
+                View divider=new View(activity);
+                divider.setBackgroundColor(0xFF504575);
+                LinearLayout.LayoutParams dividerParams=new LinearLayout.LayoutParams(-1,dp(activity,1));
+                dividerParams.bottomMargin=dp(activity,15);
+                content.addView(divider,dividerParams);
+
+                TextView installedHeading=text(activity,"INSTALLED LAUNCHER + GAME",11,PALE,true);
+                content.addView(installedHeading);
+                TextView installedValue=text(activity,
+                        "Alpha "+VERSION+" · SHA-256: "+installedPrefix,
+                        15,0xFFF1EDFF,true);
+                LinearLayout.LayoutParams installedParams=new LinearLayout.LayoutParams(-1,-2);
+                installedParams.topMargin=dp(activity,5);
+                installedParams.bottomMargin=dp(activity,18);
+                content.addView(installedValue,installedParams);
+
+                TextView publishedHeading=text(activity,"LATEST PUBLISHED ANDROID APK",
+                        11,PALE,true);
+                content.addView(publishedHeading);
+                TextView publishedValue=text(activity,published,15,0xFFE7E0FA,false);
+                LinearLayout.LayoutParams publishedParams=new LinearLayout.LayoutParams(-1,-2);
+                publishedParams.topMargin=dp(activity,5);
+                publishedParams.bottomMargin=dp(activity,19);
+                content.addView(publishedValue,publishedParams);
+
+                Button close=new Button(activity);
+                close.setAllCaps(false);
+                close.setText("Close");
+                close.setTextSize(14);
+                close.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+                close.setTextColor(Color.WHITE);
+                close.setBackground(rounded(PURPLE,dp(activity,10)));
+                content.addView(close,new LinearLayout.LayoutParams(-1,dp(activity,46)));
+
+                AlertDialog dialog=new AlertDialog.Builder(activity).create();
+                dialog.setView(content,0,0,0,0);
+                dialog.setOnShowListener(ignored->{
+                    if(dialog.getWindow()!=null) {
+                        dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
+                        int maxWidth=dp(activity,420);
+                        int available=activity.getResources().getDisplayMetrics().widthPixels-dp(activity,32);
+                        dialog.getWindow().setLayout(Math.min(maxWidth,available),-2);
+                    }
+                });
+                close.setOnClickListener(ignored->dialog.dismiss());
+                dialog.show();
             });
         },"SolarSim-Build-Fingerprint").start();
     }
