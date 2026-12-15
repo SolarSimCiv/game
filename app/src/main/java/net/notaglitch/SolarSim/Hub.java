@@ -171,7 +171,7 @@ final class Hub {
         if (watching() && !ChatChannels.KEYS[chatChannelIndex].equals(channel)) unread++;
         if (who != myId()) {
             if (!watching() || !ChatChannels.KEYS[chatChannelIndex].equals(channel))
-                v.toast("[" + channel + "] " + pname(who) + ": " + text);
+                v.toast("[" + channel + "] " + displayPlayer(who) + ": " + text);
             Sfx.play(Sfx.ORBIT);
         }
     }
@@ -200,9 +200,9 @@ final class Hub {
         m.who = who;
         m.start = android.os.SystemClock.uptimeMillis();
         marks.add(m);
-        add(F_MARK, who, sys, null, (who == myId() ? "You" : pname(who)) + " pinged " + st.name);
+        add(F_MARK, who, sys, null, (who == myId() ? "You" : displayPlayer(who)) + " pinged " + st.name);
         if (who != myId()) {
-            if (!watching()) v.toast(pname(who) + " pinged " + st.name + (v.galaxyOpen ? "" : " · see the galaxy map"));
+            if (!watching()) v.toast(displayPlayer(who) + " pinged " + st.name + (v.galaxyOpen ? "" : " · see the galaxy map"));
             Sfx.play(Sfx.ORBIT);
         }
     }
@@ -412,7 +412,7 @@ final class Hub {
         int first = Math.max(0, messages.size() - 32);
         for (int i = messages.size() - 1; i >= first; i--) {
             Feed f = messages.get(i);
-            String author = f.author != null ? f.author : f.who == myId() ? "You" : pname(f.who);
+            String author = f.author != null ? f.author : f.who == myId() ? "You" : displayPlayer(f.who);
             t.setTextAlign(Paint.Align.LEFT);
             t.setTextSize(10.5f * dp);
             ArrayList<String> wrapped = v.wrap(author + ": " + f.text, textWidth);
@@ -613,9 +613,9 @@ final class Hub {
             int col;
             String tag;
             switch (f.kind) {
-                case F_CHAT: col = pcol(f.who); tag = f.author != null ? f.author : f.who == myId() ? "You" : pname(f.who); break;
+                case F_CHAT: col = pcol(f.who); tag = f.author != null ? f.author : f.who == myId() ? "You" : displayPlayer(f.who); break;
                 case F_MARK: col = pcol(f.who); tag = "Ping"; break;
-                case F_EVENT: col = f.who >= 0 ? pcol(f.who) : 0xFF8CF08C; tag = f.who >= 0 ? (f.who == myId() ? "You" : pname(f.who)) : "Players"; break;
+                case F_EVENT: col = f.who >= 0 ? pcol(f.who) : 0xFF8CF08C; tag = f.who >= 0 ? (f.who == myId() ? "You" : displayPlayer(f.who)) : "Players"; break;
                 case F_DIP: {
                     Civ.Rival r = cv.civ.rival(f.who);
                     col = r != null ? r.color | 0xFF000000 : 0xFFFFD27A;
@@ -907,7 +907,7 @@ final class Hub {
             v.text.setTextAlign(Paint.Align.CENTER);
             v.text.setFakeBoldText(true);
             v.text.setTextSize(10.5f * dp);
-            String who = m.who == me ? "Your ping" : pname(m.who);
+            String who = m.who == me ? "Your ping" : displayPlayer(m.who);
             float tw = v.text.measureText(who) + 12 * dp;
             tmp.set(x - tw / 2, py - 26 * dp, x + tw / 2, py - 9 * dp);
             p.setColor(((int) (210 * fade) << 24) | 0x0D1326);
