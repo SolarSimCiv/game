@@ -31,6 +31,7 @@ final class CivView {
             C_DROPT = 20000, C_COOP = 2150, C_SEND = 2600, C_CONTINUE = 2610, C_SCRAP_YES = 2611, C_FREIGHT = 3000;
     static final int M_NONE = 0, M_LAUNCH = 1, M_BURN = 2;
     static final int O_NONE = 0, O_RESEARCH = 1, O_ECON = 2, O_COLONIES = 3, O_MARKET = 4, O_GOALS = 5, O_DROP = 6, O_VICTORY = 7;
+    static final int O_PLANS = 13, C_PLANS = 2991, C_PLAN_ADD = 2992, C_PLAN_CANCEL = 36000;
 
     static final int GREEN = 0xFF5BE37D, AMBER = 0xFFFFC857, RED = 0xFFFF5A5A, CYAN = 0xFF66C8FF, ACCENT = 0xFF5B4BFF;
     static final int[] KIND_COLOR = {0, 0xFFE8EEF8, 0xFF9AD8FF, 0xFFB79CFF, 0xFF7CF0D0, 0xFFFFB066, 0xFFFFF08A,
@@ -51,6 +52,10 @@ final class CivView {
     boolean wonShown = false;
     boolean trackOn = false;
     long scrapArmedAt = 0;
+    int planSystem = -1, planKind;
+    String planSite, planDestination;
+    double planDueDay;
+    final ArrayList<Integer> planRowIds = new ArrayList<>();
     double ecoAccum = 0;
 
     // prediction
@@ -8067,6 +8072,25 @@ final class CivView {
         return false;
     }
 
+    /** Capture the proposed order before opening the overlay closes the launch controls. */
+    void captureLaunchPlan() {
+        planSystem = -1;
+        planSite = null;
+        planDestination = null;
+        if (mode != M_LAUNCH || !autopilot() || aimTarget == null || v.currentSystem == null) return;
+        Body s = site();
+        if (s == null) return;
+        double[] window = nextWindow(s, aimTarget);
+        if (window == null) return;
+        double days = calDays(Math.max(0, window[0]));
+        if (!Double.isFinite(days)) return;
+        planSystem = v.currentSystem.index;
+        planSite = s.name;
+        planDestination = aimTarget.name;
+        planKind = launchKind;
+        planDueDay = civ.day + Math.max(0.05, days);
+    }
+
     void openOverlay(int o) {
         overlay = o;
         scroll = 0;
@@ -8080,6 +8104,26 @@ final class CivView {
             return;
         }
         if (hub.ui(id)) return;
+        if (id == C_PLANS) {
+            captureLaunchPlan();
+            openOverlay(O_PLANS);
+            return;
+        }
+        if (id == C_PLAN_ADD) {
+            LaunchQueue.Plan order = LaunchQueue.add(civ, planSystem, planSite, planKind, planDestination, planDueDay);
+            if (order == null) v.toast("Unable to queue launch - select a valid transfer window");
+            else {
+                v.toast("Queued " + Civ.KIND_NAMES[order.kind] + " for game day " + String.format(Locale.US, "%.1f", order.dueDay));
+                planSystem = -1;
+            }
+            return;
+        }
+        if (id >= C_PLAN_CANCEL && id < C_PLAN_CANCEL + LaunchQueue.MAX_PLANS) {
+            int row = id - C_PLAN_CANCEL;
+            if (row < planRowIds.size() && LaunchQueue.cancel(civ, planRowIds.get(row)))
+                v.toast("Launch order cancelled");
+            return;
+        }
         if (id == C_REGIONS) {
             regionLens = !regionLens;
             v.toast(regionLens ? "Regions: what each stretch of wild space gives the worlds settled in it" : "Regions hidden: back to the peoples' borders");
@@ -10893,6 +10937,10 @@ final class CivView {
             v.btn(C_GOALS, 5, Icons.FLAG, "Goals", overlay == O_GOALS, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
             x -= bw;
             v.btn(SimView.U_GUIDE, 5, Icons.BOOK, "Guide", false, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
+            if (w >= 450 * dp) {
+                x -= bw;
+                v.btn(C_PLANS, 5, Icons.ROCKET, "Scheduled launches", overlay == O_PLANS, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
+            }
             x -= bw;
             // title
             float tw = x - 20 * dp;
@@ -11003,7 +11051,7 @@ final class CivView {
         v.btn(0, 4, 0, null, false, 0, 0, ww, ry + rh + 2 * dp);
         // buttons, icons only, from the right
         float bs = rh - 10 * dp, x = r - 5 * dp;
-        int[][] bb = {{SimView.U_MENU_GAME, 31}, {SimView.U_GALAXY, 33}, {C_GOALS, Icons.FLAG}, {SimView.U_GUIDE, Icons.BOOK}};
+        int[][] bb = {{SimView.U_MENU_GAME, 31}, {SimView.U_GALAXY, 33}, {C_GOALS, Icons.FLAG}, {C_PLANS, Icons.ROCKET}, {SimView.U_GUIDE, Icons.BOOK}};
         for (int[] b : bb) {
             v.btn(b[0], 1, b[1], null, b[0] == C_GOALS && overlay == O_GOALS, x - bs, ry + 5 * dp, x, ry + 5 * dp + bs);
             x -= bs + 4 * dp;
@@ -11759,7 +11807,11 @@ final class CivView {
                     y += autoH - rowH;
                 } else {
                     y += autoH + g;
-                    v.btn(C_AUTO, 2, Icons.ROCKET, al, autoPhase != 0, x0, y, x1, y + autoBtnH);
+                    if (w < 450 * dp) {
+                        float half = (x0 + x1) / 2;
+                        v.btn(C_AUTO, 2, Icons.ROCKET, al, autoPhase != 0, x0, y, half - g / 2, y + autoBtnH);
+                        v.btn(C_PLANS, 2, Icons.ROCKET, "Schedule", false, half + g / 2, y, x1, y + autoBtnH);
+                    } else v.btn(C_AUTO, 2, Icons.ROCKET, al, autoPhase != 0, x0, y, x1, y + autoBtnH);
                     y += autoBtnH - rowH;
                 }
             }
@@ -13279,6 +13331,7 @@ final class CivView {
             case O_DIPLO: title = "Diplomacy"; break;
             case O_ARMS: title = "Weapons"; break;
             case O_GOALS: title = "Goals"; break;
+            case O_PLANS: title = "Scheduled launches"; break;
             case O_DROP: title = "Drop from orbit"; break;
             default: title = "Ascension"; break;
         }
@@ -13325,6 +13378,7 @@ final class CivView {
             case O_DIPLO: diplomacy(); break;
             case O_ARMS: armsPage(); break;
             case O_GOALS: goals(); break;
+            case O_PLANS: plans(); break;
             case O_DROP: drop(); break;
             default: victory(); break;
         }
@@ -13871,6 +13925,46 @@ final class CivView {
             text(a + " ⇄ " + b + " · " + f.jumps + (f.jumps == 1 ? " jump" : " jumps") + " · " + Civ.fmt(0.5 * f.jumps) + " cr/day", 11.5f, 0xCC66C8FF, false);
         }
         text("A line costs 60 cr, 80 structurals, 60 volatiles.", 10.5f, 0x77FFFFFF, false);
+    }
+
+    /** C7 launch plan list; automatic launch execution is a separate server milestone. */
+    void plans() {
+        float dp = v.dp;
+        heading("Launch schedule");
+        text("Saved with the civilization and synchronized across devices. Automatic execution is not active yet.", 11.5f, AMBER, false);
+        oy += 8 * dp;
+        if (planSystem >= 0 && planSite != null && planDestination != null) {
+            RectF r = rowCard(84 * dp, 0x225B4BFF);
+            rowText(r, Civ.KIND_NAMES[planKind] + " from " + planSite, 12 * dp, 20 * dp, 12f,
+                    0xFFFFFFFF, true, r.width() - 24 * dp);
+            rowText(r, "To " + planDestination + " - day " + String.format(Locale.US, "%.1f", planDueDay),
+                    12 * dp, 38 * dp, 10.5f, CYAN, false, r.width() - 24 * dp);
+            obtn(C_PLAN_ADD, "Add to queue", Icons.ROCKET, false, true,
+                    r.left + 12 * dp, r.top + 47 * dp, r.right - 12 * dp, r.bottom - 6 * dp);
+        } else text("Open Launch and select a destination with a transfer window, then open this screen to queue it.", 11f, 0xAAFFFFFF, false);
+        heading("Queued orders");
+        planRowIds.clear();
+        java.util.List<LaunchQueue.Plan> orders = LaunchQueue.pending(civ);
+        if (orders.isEmpty()) text("No scheduled launches.", 11.5f, 0x99FFFFFF, false);
+        for (LaunchQueue.Plan order : orders) {
+            RectF r = rowCard(63 * dp, 0x18FFFFFF);
+            rowText(r, Civ.KIND_NAMES[order.kind] + " - " + order.destination,
+                    12 * dp, 22 * dp, 11.5f, 0xFFFFFFFF, true, r.width() - 112 * dp);
+            rowText(r, order.site + " - day " + String.format(Locale.US, "%.1f", order.dueDay),
+                    12 * dp, 41 * dp, 10.5f, CYAN, false, r.width() - 112 * dp);
+            int row = planRowIds.size();
+            planRowIds.add(order.id);
+            obtn(C_PLAN_CANCEL + row, "Cancel", Icons.CLOSE, false, true,
+                    r.right - 100 * dp, r.top + 13 * dp, r.right - 8 * dp, r.bottom - 12 * dp);
+        }
+        int history = 0;
+        for (int i = civ.launchPlans.size() - 1; i >= 0 && history < 8; i--) {
+            LaunchQueue.Plan order = civ.launchPlans.get(i);
+            if (order.state == LaunchQueue.QUEUED) continue;
+            if (history++ == 0) heading("Recent history");
+            text(Civ.KIND_NAMES[order.kind] + " to " + order.destination + " - " +
+                    LaunchQueue.STATUS[order.state], 10.5f, 0x99FFFFFF, false);
+        }
     }
 
     // ---- goals ----
