@@ -8517,7 +8517,9 @@ public class SimView extends View {
         }
         if (this.galaxy != null && this.currentSystem != null && this.currentSystem.owner == this.galaxy && !this.bodies.isEmpty()) {
             Galaxy.StarSys starSys = this.currentSystem;
-            if (this.sceneDirty || starSys.saved != null || !matchesOriginal(starSys)) {
+            // your craft here count as a change: craft are saved where they are against the worlds as they are now, so a
+            // rebuilt system (worlds back where they were made) would put the two out of step
+            if (this.sceneDirty || starSys.saved != null || !matchesOriginal(starSys) || craftHere(starSys)) {
                 starSys.saved = snapshot();
                 summarize(starSys);
                 if (this.coop != null) this.coop.onSystemStored(starSys);
@@ -8538,6 +8540,13 @@ public class SimView extends View {
                 }
             }
         }
+    }
+
+    /** any of your craft in this system */
+    boolean craftHere(Galaxy.StarSys starSys) {
+        if (!civActive()) return false;
+        for (Civ.CraftRec k : this.civ.crafts) if (k.sys == starSys.index) return true;
+        return false;
     }
 
     boolean matchesOriginal(Galaxy.StarSys starSys) {
