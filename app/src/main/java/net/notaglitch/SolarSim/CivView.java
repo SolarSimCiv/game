@@ -13745,13 +13745,13 @@ final class CivView {
 
     /**
      * the size ladder every map object sits on. zoomed out, things are symbols at a fixed screen size, in this order:
-     * a star 9-16dp across its radius, a planet 2.6-7dp, a craft glyph about 11dp long, a warship about 9dp and a cargo ship
-     * 7dp, each in a soft glow of its colour so it's findable. zoomed in, worlds grow to their true size but ships stay symbols: a warship tops out at under half its
+     * a star 9-16dp across its radius, a planet 2.6-7dp, a craft glyph about 11dp long, a warship about 6dp and a cargo ship
+     * 5dp, each in a small soft glow of its colour so it's findable. zoomed in, worlds grow to their true size but ships stay symbols: a warship tops out at under a third of its
      * world's drawn radius, so no ship is ever drawn bigger than a world or a star.
      */
     float fleetScale(Body near) {
         float r = near == null ? 7 * v.dp : v.screenRadius(near);
-        return Math.max(0.26f, Math.min(1.0f, r * 0.45f / (30 * v.dp)));
+        return Math.max(0.18f, Math.min(0.75f, r * 0.32f / (30 * v.dp)));
     }
 
     /** on the galaxy map: smaller than a star's dot */
@@ -13861,7 +13861,7 @@ final class CivView {
     /** a soft halo round a ship too small to read, the way the old dots were findable */
     void speckGlow(Canvas c, int col, int a) {
         Paint p = v.paint;
-        float gr = 8 * v.dp;
+        float gr = 5.5f * v.dp;
         p.setStyle(Paint.Style.FILL);
         p.setShader(new RadialGradient(0, 0, gr, new int[]{wa(col, a), wa(col, a / 3), 0}, new float[]{0, 0.5f, 1}, Shader.TileMode.CLAMP));
         c.drawCircle(0, 0, gr, p);
@@ -13894,7 +13894,7 @@ final class CivView {
         Path h = hullPath(hull, u, path);
         if (34 * u < SHIP_DETAIL_PX) { // a speck: a glow of its colour, shape, stripe or cargo, drive glow
             speckGlow(c, fighter ? tint : cargoCol, fighter ? 0x55 : (int) (0x40 + 0x40 * fill));
-            plume(c, aft, 0, 14 * u * flick + 3 * v.dp, 2.6f * u + 1.2f * v.dp, glow, wa(mix(glow, 0xFFFFFF, 0.6f), 0xE0));
+            plume(c, aft, 0, 14 * u * flick + 1.5f * v.dp, 2.6f * u + 0.8f * v.dp, glow, wa(mix(glow, 0xFFFFFF, 0.6f), 0xE0));
             p.setStyle(Paint.Style.FILL);
             p.setColor(pc[1]);
             c.drawPath(h, p);
@@ -16956,7 +16956,7 @@ final class CivView {
 
     /** a hostile ship's scale: by the world nearest it, but never smaller than a readable threat */
     float hostileScale(float x, float y) {
-        return Math.max(0.42f, shipScaleScreen(x, y));
+        return Math.max(0.3f, shipScaleScreen(x, y));
     }
 
     /**
