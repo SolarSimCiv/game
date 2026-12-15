@@ -993,14 +993,14 @@ final class Net {
                         String access = MultiplayerAccountCrypto.reveal(accountKey, m.body);
                         NagSocial.Profile profile = accountVerifier.verify(access);
                         if (profile == null || !profile.signedIn()
+                                || profile.id == null || profile.id.isBlank()
                                 || profile.username == null || profile.username.isBlank()) {
                             p.send("NAG_INVALID", "");
                             p.closeAfterSend();
                             return;
                         }
                         p.accountId = profile.id;
-                        p.token = java.util.UUID.nameUUIDFromBytes(
-                                ("nag:" + profile.id).getBytes(UTF8)).toString();
+                        p.token = NagIdentity.token(profile.id);
                         p.name = clean(profile.username).trim();
                         if (p.name.length() > 40) p.name = p.name.substring(0, 40);
                         p.nagAuthenticated = true;
