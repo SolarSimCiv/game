@@ -1504,10 +1504,13 @@ public class SimView extends View {
                 } else {
                     double dSxToWorld = SimView.this.sxToWorld(scaleGestureDetector.getFocusX());
                     double dSyToWorld = SimView.this.syToWorld(scaleGestureDetector.getFocusY());
-                    SimView.this.zoom = SimView.clamp(SimView.this.zoom * ((double) scaleGestureDetector.getScaleFactor()), 0.02d, 300.0d);
-                    SimView.this.camX = dSxToWorld - ((((double) scaleGestureDetector.getFocusX()) - (((double) SimView.this.getWidth()) / 2.0d) - SimView.this.viewShiftX) / SimView.this.zoom);
-                    SimView.this.camY = dSyToWorld - ((((double) scaleGestureDetector.getFocusY()) - (((double) SimView.this.getHeight()) / 2.0d)) / SimView.this.zoom);
+                    // Clamp synthetic emulator pinches so a single noisy
+                    // Ctrl+wheel event cannot jerk the camera across the map.
+                    double factor = SimView.clamp(scaleGestureDetector.getScaleFactor(), 0.80d, 1.25d);
+                    SimView.this.zoom = SimView.clamp(SimView.this.zoom * factor, 0.02d, 300.0d);
                     if (!SimView.this.follow) {
+                        SimView.this.camX = dSxToWorld - ((((double) scaleGestureDetector.getFocusX()) - (((double) SimView.this.getWidth()) / 2.0d) - SimView.this.viewShiftX) / SimView.this.zoom);
+                        SimView.this.camY = dSyToWorld - ((((double) scaleGestureDetector.getFocusY()) - (((double) SimView.this.getHeight()) / 2.0d)) / SimView.this.zoom);
                         SimView.access$1226(SimView.this, ((double) (scaleGestureDetector.getFocusX() - this.fx)) / SimView.this.zoom);
                         SimView.access$1326(SimView.this, ((double) (scaleGestureDetector.getFocusY() - this.fy)) / SimView.this.zoom);
                     }

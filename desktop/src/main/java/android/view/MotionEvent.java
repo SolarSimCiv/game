@@ -10,6 +10,7 @@ public class MotionEvent {
     public static final int ACTION_POINTER_UP = 6;
 
     public static final int AXIS_VSCROLL = 9;
+    public static final int AXIS_HSCROLL = 10;
 
     private final int action;
     private final float x;
