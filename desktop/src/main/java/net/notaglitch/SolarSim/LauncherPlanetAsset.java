@@ -21,7 +21,7 @@ public final class LauncherPlanetAsset {
         }
         Body planet = new Body("Launcher Bio World", 0, 0, 0, 0, 1,
                 0xFF6546A1, false).type(Body.P_BIO);
-        planet.seed = 42L;
+        planet.seed = 1L;
         planet.rings = false;
         int pixels = 300;
         BufferedImage out = new BufferedImage(pixels, pixels, BufferedImage.TYPE_INT_ARGB);
