@@ -15821,7 +15821,7 @@ final class CivView {
         for (Logistics.Vessel s : civ.vessels) {
             if (s.to < 0 || s.to == s.sys || s.to >= g.systems.size() || s.sys >= g.systems.size()) continue;
             Galaxy.StarSys a = g.systems.get(s.sys), b = g.systems.get(s.to);
-            int col = s.kind == Logistics.V_TANKER ? 0xFF7FE0A0 : s.kind == Logistics.V_MINER ? 0xFFB8C8E0 : s.kind == Logistics.V_ESCORT ? 0xFFFF8A80 : 0xFFFFC857;
+            int col = cargoColor(s);
             if (drawn.add(((long) Math.min(s.sys, s.to) << 32) | Math.max(s.sys, s.to))) {
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(1.6f * dp);
@@ -15844,13 +15844,8 @@ final class CivView {
                 y += (bx - ax) / len * off;
             }
             float ang = (float) Math.atan2(by - ay, bx - ax) + (s.state == Logistics.BACK ? (float) Math.PI : 0);
-            drawVesselMark(c, x, y, ang, col, 5.5f * dp);
+            drawVesselMark(c, x, y, ang, loaded(s) ? col : (col & 0xFFFFFF) | 0x99000000, 5.5f * dp);
         }
-    }
-
-    /** the colour a cargo ship is drawn in, by kind */
-    static int vesselColor(Logistics.Vessel s) {
-        return s.kind == Logistics.V_TANKER ? 0xFF7FE0A0 : s.kind == Logistics.V_MINER ? 0xFFB8C8E0 : s.kind == Logistics.V_ESCORT ? 0xFFFF8A80 : s.kind == Design.WARSHIP ? 0xFFFF6A6A : 0xFFFFC857;
     }
 
     /** how far along its route (0 at its home dock's system, 1 at the far end) a ship is now, smooth between the daily steps */
@@ -15921,82 +15916,239 @@ final class CivView {
 
     /** cargo ships in the system on screen: leaving their dock for the edge (toward their destination star), coming in from
      *  the edge to the world they serve, running between two worlds of one system, working a belt, or waiting at the dock */
-    /** ships drawn in the system view last frame (tests) */
+    /** ships drawn in the system view last frame, docked ones included (tests) */
     int vesselsDrawn;
 
+    /** the colour of what a ship carries: credits for a freighter's goods, volatiles for a tanker's fuel, structurals for a miner's ore */
+    static int cargoColor(Logistics.Vessel s) {
+        return s.kind == Logistics.V_TANKER ? Civ.RES_COLORS[Civ.FUEL] : s.kind == Logistics.V_MINER ? Civ.RES_COLORS[Civ.METAL]
+                : s.kind == Logistics.V_ESCORT ? 0xFFFF8A80 : Civ.RES_COLORS[Civ.CR];
+    }
+
+    /** a full hold: a freighter carries goods both ways; a tanker and a miner only on the way home; an escort carries nothing */
+    static boolean loaded(Logistics.Vessel s) {
+        if (s.dented || s.kind == Logistics.V_ESCORT) return false;
+        if (s.kind == Logistics.V_TANKER || s.kind == Logistics.V_MINER) return s.state == Logistics.BACK;
+        return true;
+    }
+
+    /** one leg of a run inside the system on screen: a coasting path in the star's gravity, star-relative, even in time */
+    static final class Leg {
+        String key;
+        Body from, to;      // the worlds at either end (null: the system's edge)
+        double[] a0, b0;    // where the ends were when it was solved
+        double[] px, py;    // the path
+    }
+
+    final HashMap<Logistics.Vessel, Leg> legs = new HashMap<>();
+
+    /** the direction, as drawn on the galaxy map, from this system to another: a ship to or from there crosses the edge on that side */
+    double mapDir(Galaxy.StarSys here, Galaxy.StarSys other) {
+        return Math.atan2(v.rY(other.x, other.y) - v.rY(here.x, here.y), v.rX(other.x, other.y) - v.rX(here.x, here.y));
+    }
+
+    /**
+     * the coasting path from p to q (star-relative) in the star's gravity: the launch direction and speed whose path passes
+     * closest to q soonest, found by a coarse search and then refined. Returns {xs, ys} evenly spaced in time.
+     */
+    static double[][] coast(double[] p, double[] q, double M, double rStar) {
+        double rp = Math.max(1e-6, Math.hypot(p[0], p[1])), dPQ = Math.max(1e-6, Math.hypot(q[0] - p[0], q[1] - p[1]));
+        double vEsc = Math.sqrt(2 * M / rp), base = Math.atan2(q[1] - p[1], q[0] - p[0]);
+        double bestS = 1e18, bestA = base, bestF = 1, bestT = dPQ / vEsc;
+        double[] out = new double[2];
+        for (int i = 0; i < 40; i++) {
+            double ang = base + (i / 40.0 - 0.5) * Math.PI * 1.6;
+            for (int j = 0; j < 12; j++) {
+                double f = 0.15 + j * 0.16;
+                double sc = coastScore(p, q, M, rStar, ang, f * vEsc, dPQ, vEsc, out);
+                if (sc < bestS) { bestS = sc; bestA = ang; bestF = f; bestT = out[0]; }
+            }
+        }
+        double da = Math.PI * 0.04, df = 0.08;
+        for (int it = 0; it < 14; it++) {
+            boolean moved = false;
+            double[][] tries = {{da, 0}, {-da, 0}, {0, df}, {0, -df}};
+            for (double[] t : tries) {
+                double a = bestA + t[0], f = Math.max(0.05, bestF + t[1]);
+                double sc = coastScore(p, q, M, rStar, a, f * vEsc, dPQ, vEsc, out);
+                if (sc < bestS) { bestS = sc; bestA = a; bestF = f; bestT = out[0]; moved = true; }
+            }
+            if (!moved) { da *= 0.5; df *= 0.5; }
+        }
+        int n = 72;
+        double[] xs = new double[n + 1], ys = new double[n + 1], st = {p[0], p[1], Math.cos(bestA) * bestF * vEsc, Math.sin(bestA) * bestF * vEsc};
+        xs[0] = p[0];
+        ys[0] = p[1];
+        for (int k = 1; k <= n; k++) {
+            kepler(st, M, bestT / n);
+            xs[k] = st[0];
+            ys[k] = st[1];
+        }
+        return new double[][]{xs, ys};
+    }
+
+    /** how good a launch is: how close it passes to q (as a share of the distance), with a little weight on taking less time; out[0] = when */
+    static double coastScore(double[] p, double[] q, double M, double rStar, double ang, double sp, double dPQ, double vEsc, double[] out) {
+        double[] st = {p[0], p[1], Math.cos(ang) * sp, Math.sin(ang) * sp};
+        double tRef = dPQ / vEsc, dt = tRef / 40, t = 0, best = 1e18, bt = 0;
+        for (int k = 0; k < 240; k++) {
+            kepler(st, M, dt);
+            t += dt;
+            double r = Math.hypot(st[0], st[1]);
+            if (r < rStar * 2.5) return 1e9; // never through the star
+            double d = Math.hypot(st[0] - q[0], st[1] - q[1]);
+            if (d < best) { best = d; bt = t; }
+            else if (d > best * 1.5 && best < dPQ * 0.5) break; // past its closest
+        }
+        out[0] = bt;
+        return best / dPQ + 0.04 * bt / tRef;
+    }
+
+    /** the point of a leg at progress u (0..1), following its path, with each end kept on its world as the world moves on */
+    double[] legAt(Leg L, double u, Body star) {
+        int n = L.px.length - 1;
+        double f = Math.max(0, Math.min(1, u)) * n;
+        int i = Math.min(n - 1, (int) f);
+        double w = f - i, x = L.px[i] + (L.px[i + 1] - L.px[i]) * w, y = L.py[i] + (L.py[i + 1] - L.py[i]) * w;
+        double e = u * u * (3 - 2 * u);
+        if (L.from != null && L.from.alive) {
+            x += (L.from.x - star.x - L.a0[0]) * (1 - e);
+            y += (L.from.y - star.y - L.a0[1]) * (1 - e);
+        }
+        if (L.to != null && L.to.alive) {
+            x += (L.to.x - star.x - L.px[n]) * e;
+            y += (L.to.y - star.y - L.py[n]) * e;
+        }
+        return new double[]{star.x + x, star.y + y};
+    }
+
+    /** the leg a ship is flying in this system and how far along it is ({@code prog[0]}), or null when it is not here */
+    Leg legOf(Logistics.Vessel s, int cur, Body star, double edge, double[] prog) {
+        boolean home = s.sys == cur, away = s.to == cur && s.to != s.sys;
+        if (!home && !away || s.state == Logistics.DOCKED || s.state == Logistics.MINING) return null;
+        if (s.to < 0 || s.to >= v.galaxy.systems.size()) return null;
+        double t = runT(s);
+        Body from, to;
+        boolean edgeFrom = false, edgeTo = false;
+        double p;
+        if (s.to == s.sys) { // a run between two worlds of this system
+            Body dock = vesselEnd(s, cur, false), far = vesselEnd(s, cur, true);
+            if (dock == null || far == null || dock == far) return null;
+            if (s.state == Logistics.OUT) { from = dock; to = far; p = t; }
+            else { from = far; to = dock; p = 1 - t; }
+        } else {
+            Body w = vesselEnd(s, cur);
+            if (w == null) return null;
+            boolean leaving = home == (s.state == Logistics.OUT);
+            double fromHome = home ? t : 1 - t; // how far from this system's end of the run
+            if (fromHome > VESSEL_LEG) return null; // out between the stars
+            if (leaving) { from = w; to = null; edgeTo = true; p = fromHome / VESSEL_LEG; }
+            else { from = null; to = w; edgeFrom = true; p = 1 - fromHome / VESSEL_LEG; }
+        }
+        Galaxy.StarSys here = v.currentSystem, other = v.galaxy.systems.get(s.to == cur ? s.sys : s.to);
+        double dir = mapDir(here, other);
+        double[] ep = {Math.cos(dir) * edge, Math.sin(dir) * edge};
+        String key = cur + "|" + s.state + "|" + s.to + "|" + s.trips + "|" + (from == null ? "edge" : from.name) + "|" + (to == null ? "edge" : to.name); // the edge side is fixed when a leg starts: the galaxy's slow turn never makes a ship jump
+        Leg L = legs.get(s);
+        if (L == null || !key.equals(L.key)) {
+            L = new Leg();
+            L.key = key;
+            L.from = from;
+            L.to = to;
+            L.a0 = edgeFrom ? ep : new double[]{from.x - star.x, from.y - star.y};
+            L.b0 = edgeTo ? ep : new double[]{to.x - star.x, to.y - star.y};
+            double[][] path = coast(L.a0, L.b0, star.m, star.r);
+            L.px = path[0];
+            L.py = path[1];
+            legs.put(s, L);
+        }
+        prog[0] = Math.max(0, Math.min(1, p));
+        return L;
+    }
+
+    /** the outer edge where ships enter and leave: just past the outermost world, so their legs show at the zoom the system is seen at */
+    double vesselEdge(Body star) {
+        double edge = 0;
+        for (Body b : v.bodies) if (b.alive && !b.star && !b.debris && b.craft == 0 && !b.moon) edge = Math.max(edge, Math.hypot(b.x - star.x, b.y - star.y));
+        return edge > 0 ? edge * 1.25 : SimView.sysRadius(v.currentSystem) * 0.6;
+    }
+
+    /**
+     * cargo ships in the system on screen, as streams of light in the colour of what they carry (bright with a full hold,
+     * faint when empty): each coasts along its path in the star's gravity, entering and leaving on the side its other star
+     * lies on the galaxy map. One ship is a faint spark; a busy network shows as streams. Docked ships are a count at the dock.
+     */
     void drawVesselsSystem(Canvas c, int cur) {
         vesselsDrawn = 0;
         if (civ.vessels.isEmpty() || v.galaxy == null) return;
         float dp = v.dp;
+        Paint p = v.paint;
         Body star = v.anchorBody();
         if (star == null) return;
-        double edge = 0; // just past the outermost world, so the legs show at the zoom the system is viewed at
-        for (Body b : v.bodies) if (b.alive && !b.star && !b.debris && b.craft == 0 && !b.moon) edge = Math.max(edge, Math.hypot(b.x - star.x, b.y - star.y));
-        edge = edge > 0 ? edge * 1.25 : SimView.sysRadius(v.currentSystem) * 0.6;
-        HashMap<String, Integer> docked = new HashMap<>(), convoyK = new HashMap<>();
-        Galaxy.StarSys here = v.currentSystem;
+        double edge = vesselEdge(star);
+        HashMap<String, Integer> docked = new HashMap<>();
+        double[] prog = new double[1];
         for (Logistics.Vessel s : civ.vessels) {
-            boolean home = s.sys == cur, away = s.to == cur && s.to != s.sys;
-            if (!home && !away) continue;
-            int col = vesselColor(s);
-            Body a = vesselEnd(s, cur);
-            if (a == null) continue;
-            double ax = a.x, ay = a.y, bx, by;
-            double u; // 0 at the world, 1 at the far point
-            if (s.state == Logistics.MINING && !away && s.to != s.sys) continue; // working a belt in another system
-            if (s.state == Logistics.DOCKED) {
-                if (!home) continue;
-                int n = docked.merge(s.dock == null ? "" : s.dock, 1, Integer::sum) - 1;
-                float wx = v.wx(ax), wy = v.wy(ay), rr = v.screenRadius(a) + 9 * dp;
-                float an = (float) (-Math.PI / 2 + n * 0.55);
-                drawVesselMark(c, wx + (float) Math.cos(an) * rr, wy + (float) Math.sin(an) * rr, an + (float) Math.PI / 2, (col & 0xFFFFFF) | 0xAA000000, 3.6f * dp);
+            if (s.sys == cur && s.state == Logistics.DOCKED && s.dock != null) {
+                docked.merge(s.dock, 1, Integer::sum);
                 vesselsDrawn++;
                 continue;
             }
-            double t = runT(s);
-            if (s.to == s.sys) { // a run inside this one system: from its dock to the world it serves
-                Body far = vesselEnd(s, cur, true);
-                if (far == null || far == a) continue;
-                bx = far.x;
-                by = far.y;
-                u = t;
-            } else {
-                Galaxy.StarSys other = s.to < 0 || s.to >= v.galaxy.systems.size() ? null : v.galaxy.systems.get(home ? s.to : s.sys);
-                if (other == null) continue;
-                double dir = Math.atan2(other.y - here.y, other.x - here.x);
-                bx = star.x + Math.cos(dir) * edge;
-                by = star.y + Math.sin(dir) * edge;
-                if (s.state == Logistics.MINING) u = 0; // at the rocks
-                else if (home) u = t / VESSEL_LEG;
-                else u = (1 - t) / VESSEL_LEG;
-                if (u > 1) continue; // out between the stars
+            if (s.state == Logistics.MINING && s.to == cur && s.to != s.sys) { // at its rock
+                Body r = vesselEnd(s, cur, true);
+                if (r == null) continue;
+                float x = v.wx(r.x), y = v.wy(r.y);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor((cargoColor(s) & 0xFFFFFF) | 0x50000000);
+                c.drawCircle(x, y, 3.2f * dp, p);
+                p.setColor((cargoColor(s) & 0xFFFFFF) | 0xC0000000);
+                c.drawCircle(x, y, 1.3f * dp, p);
+                vesselsDrawn++;
+                continue;
             }
-            u = Math.max(0, Math.min(1, u));
-            double e = u * u * (3 - 2 * u); // eases off the world and onto the lane
-            float x = v.wx(ax + (bx - ax) * e), y = v.wy(ay + (by - ay) * e);
-            float ux = v.wx(bx) - v.wx(ax), uy = v.wy(by) - v.wy(ay), len = (float) Math.max(1, Math.hypot(ux, uy));
-            boolean outward = s.to == s.sys ? s.state == Logistics.OUT : (home == (s.state == Logistics.OUT));
-            float ang = (float) Math.atan2(uy, ux) + (outward ? 0 : (float) Math.PI);
-            if (u < 1e-3) { // at the world: just off its rim
-                float rr = v.screenRadius(a) + 8 * dp;
-                x += ux / len * rr;
-                y += uy / len * rr;
+            Leg L = legOf(s, cur, star, edge, prog);
+            if (L == null) continue;
+            double u = prog[0];
+            boolean full = loaded(s);
+            int col = cargoColor(s) & 0xFFFFFF;
+            int headA = s.kind == Logistics.V_ESCORT ? 0x70 : full ? 0xF0 : 0x58, tailA = full ? 0x90 : 0x38;
+            // the trail: the stretch of path just flown, fading out behind
+            float lx = Float.NaN, ly = 0;
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            int segs = 10;
+            for (int k = 0; k <= segs; k++) {
+                double uk = u - 0.12 * (segs - k) / segs;
+                if (uk < 0) continue;
+                double[] q = legAt(L, uk, star);
+                float x = v.wx(q[0]), y = v.wy(q[1]);
+                if (!Float.isNaN(lx)) {
+                    p.setStrokeWidth((full ? 1.8f : 1.2f) * dp);
+                    p.setColor(col | ((int) (tailA * (float) k / segs) << 24));
+                    c.drawLine(lx, ly, x, y, p);
+                }
+                lx = x;
+                ly = y;
             }
-            if (s.convoy != 0) { // a convoy keeps formation
-                int k = convoyK.merge(s.convoy + "", 1, Integer::sum) - 1;
-                float off = (k % 2 == 0 ? 1 : -1) * ((k + 1) / 2) * 8 * dp;
-                x += -uy / len * off;
-                y += ux / len * off;
-            }
+            p.setStyle(Paint.Style.FILL);
+            double[] q = legAt(L, u, star);
+            float x = v.wx(q[0]), y = v.wy(q[1]);
             if (x < -40 || y < -40 || x > v.getWidth() + 40 || y > v.getHeight() + 40) continue;
-            drawVesselMark(c, x, y, ang, col, 5 * dp);
+            p.setColor(col | ((headA / 3) << 24));
+            c.drawCircle(x, y, (full ? 3.6f : 2.6f) * dp, p);
+            p.setColor(col | (headA << 24));
+            c.drawCircle(x, y, (full ? 1.6f : 1.1f) * dp, p);
             vesselsDrawn++;
-            if (s.name != null && (v.zoom > 0.6 || v.selected == null) && v.labelRoom(s.name, x + 9 * dp, y + 4 * dp, 9 * dp)) {
-                v.text.setTextAlign(Paint.Align.LEFT);
-                v.text.setTextSize(9 * dp);
-                v.text.setColor((col & 0xFFFFFF) | 0xBB000000);
-                c.drawText(s.name, x + 9 * dp, y + 4 * dp, v.text);
-            }
+        }
+        // docked ships: a count beside their dockyard world
+        for (java.util.Map.Entry<String, Integer> e : docked.entrySet()) {
+            Body w = find(e.getKey());
+            if (w == null || !w.alive) continue;
+            float sx = v.wx(w.x), sy = v.wy(w.y), sr = v.screenRadius(w);
+            v.text.setTextAlign(Paint.Align.LEFT);
+            v.text.setTextSize(8.5f * dp);
+            v.text.setColor(0x99FFFFFF);
+            c.drawText(e.getValue() + " docked", sx + sr + 6 * dp, sy + 3 * dp, v.text);
         }
     }
 

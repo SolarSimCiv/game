@@ -249,6 +249,31 @@ public class LogisticsRunner {
       p.log("SHIPS home system: "+inHome+" drawn of "+civ.vessels.size()+" ("+lv.name+" leaving, "+bk.name+" coming home)");
       int mine=0; for (Logistics.Vessel s: civ.vessels) { if (s.sys==d.sys) mine++; p.log("SHIP "+s.name+" kind "+s.kind+" sys "+s.sys+" dock "+s.dock+" to "+s.to+" state "+s.state); }
       check(p, inHome==mine, "every ship of this system's docks shows in it ("+inHome+"/"+mine+")");
+      // gravity paths: leaving and coming home cross the edge on the side the far star lies on the galaxy map
+      { Body sun0=v.anchorBody(); double edge=c.vesselEdge(sun0); double[] pr=new double[1];
+        Galaxy.StarSys hereS=g.systems.get(d.sys), farS=g.systems.get(lv.to); double dir=c.mapDir(hereS, farS);
+        for (Logistics.Vessel s: new Logistics.Vessel[]{lv, bk}) {
+          CivView.Leg L=c.legOf(s, d.sys, sun0, edge, pr);
+          check(p, L!=null, s.name+" has a leg in its home system");
+          if (L==null) continue;
+          double[] e = L.to==null ? L.b0 : L.a0; // its edge end
+          double ang=Math.atan2(e[1], e[0]), off=Math.abs(Math.IEEEremainder(ang-dir, 2*Math.PI));
+          int n=L.px.length-1; double chord=Math.hypot(L.px[n]-L.px[0], L.py[n]-L.py[0]), bend=0, inner=1e18;
+          for (int k=0;k<=n;k++) { double cx=L.px[k]-L.px[0], cy=L.py[k]-L.py[0]; bend=Math.max(bend, Math.abs(cx*(L.py[n]-L.py[0])-cy*(L.px[n]-L.px[0]))/Math.max(1e-9,chord)); inner=Math.min(inner, Math.hypot(L.px[k],L.py[k])); }
+          double miss=Math.hypot(L.px[n]-L.b0[0], L.py[n]-L.b0[1]);
+          p.log(String.format("PATH %s %s: edge side off the map direction by %.1f deg, bends %.1f%% of its length, ends %.2f%% off, nearest the star %.1f (star r %.1f)", s.name, L.to==null?"leaving":"coming in", Math.toDegrees(off), 100*bend/chord, 100*miss/chord, inner, sun0.r));
+          check(p, off<1e-6, s.name+" crosses the edge on its far star's side");
+          check(p, bend>chord*0.01, s.name+" follows a path bent by gravity, not a straight line");
+          check(p, miss<chord*0.08, s.name+"'s path reaches the other end");
+          check(p, inner>sun0.r*2, s.name+" never flies through the star");
+        } }
+      p.shot("log_07b_ships_home_after");
+      // a busy network: many ships on the route, both ways, at every stage
+      { ArrayList<Logistics.Vessel> extra=new ArrayList<>();
+        for (int i=0;i<14;i++) { Logistics.Vessel x=new Logistics.Vessel(); x.name="Traffic "+i; x.kind=new int[]{Logistics.V_FREIGHTER,Logistics.V_FREIGHTER,Logistics.V_TANKER,Logistics.V_MINER}[i%4]; x.sys=d.sys; x.dock=lv.dock; x.to=lv.to; x.total=20; x.trips=i;
+          x.state=i%2==0?Logistics.OUT:Logistics.BACK; double fh=0.01+0.0075*i; x.eta=x.state==Logistics.OUT? x.total*(1-fh) : x.total*fh; extra.add(x); civ.vessels.add(x); }
+        p.frames(1); p.shot("log_09_traffic"); p.log("TRAFFIC drawn "+c.vesselsDrawn);
+        civ.vessels.removeAll(extra); }
       // out between the stars: not in either system
       lv.eta=10; bk.eta=10; p.frames(1);
       check(p, c.vesselsDrawn==mine-2, "ships out between the stars are not in the system ("+c.vesselsDrawn+")");
