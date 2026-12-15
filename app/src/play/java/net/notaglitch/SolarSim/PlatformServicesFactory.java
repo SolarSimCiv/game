@@ -13,6 +13,12 @@ final class PlatformServicesFactory {
                 "Install launcher and game updates through Google Play.", false);
     }
 
+    static String latestBuildHash() {
+        // Play-distributed APKs/AABs are signed and distributed by Google Play,
+        // not the standalone CDN; there is no comparable CDN artifact hash.
+        return null;
+    }
+
     static PlatformServices create(Activity activity) {
         try {
             return PlayGamesServices.configured(activity) ? new PlayGamesServices(activity) : PlatformServices.NONE;

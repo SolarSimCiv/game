@@ -1,6 +1,7 @@
 package net.notaglitch.SolarSim;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
@@ -159,6 +160,11 @@ final class AndroidLauncherScreen {
             navigation.addView(item,new LinearLayout.LayoutParams(0,-1,1f));
         }
         lower.addView(navigation,new LinearLayout.LayoutParams(-1,dp(activity,46)));
+        TextView info=text(activity,"ⓘ",17,0xFFE2DDEF,true);
+        info.setGravity(Gravity.CENTER);
+        info.setContentDescription("Build information and SHA-256 fingerprints");
+        navigation.addView(info,new LinearLayout.LayoutParams(dp(activity,44),-1));
+        info.setOnClickListener(v->showBuildInformation(activity));
         activity.setContentView(host);
         activity.getWindow().getDecorView().setSystemUiVisibility(5894);
         play.setOnClickListener(v->startGame.run());
@@ -208,6 +214,37 @@ final class AndroidLauncherScreen {
         });
         nav[1].setOnClickListener(v->attempt.run());
         attempt.run();
+    }
+
+    /**
+     * Fingerprint the actual installed APK, not the app version or Git SHA.
+     * This runs off the UI thread because the file can be large.
+     * The published hash is read only from the standalone CDN release manifest.
+     */
+    private static void showBuildInformation(Activity activity) {
+        new Thread(()->{
+            String installed="unavailable";
+            try {
+                String path=activity.getApplicationInfo().sourceDir;
+                if(path!=null)installed=sha256(new File(path)).substring(0,4);
+            } catch(Exception ignored) {}
+            final String installedPrefix=installed;
+            String latest="Not available (offline or store-managed)";
+            try {
+                String value=PlatformServicesFactory.latestBuildHash();
+                if(value!=null && value.matches("[0-9a-f]{64}"))
+                    latest="SHA-256: "+value.substring(0,4);
+            } catch(Exception ignored) {}
+            final String published=latest;
+            UI.post(()->{
+                if(activity.isFinishing()||activity.isDestroyed())return;
+                new AlertDialog.Builder(activity)
+                    .setTitle("SolarSim Civ build information")
+                    .setMessage("Installed launcher + game APK\nAlpha "+VERSION+
+                        " · SHA-256: "+installedPrefix+"\n\nLatest published Android APK\n"+published)
+                    .setPositiveButton("Close",null).show();
+            });
+        },"SolarSim-Build-Fingerprint").start();
     }
 
     /** Same relative planet composition, gradient and small scattered stars as desktop design. */

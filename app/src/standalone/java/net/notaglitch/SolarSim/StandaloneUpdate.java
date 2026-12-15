@@ -123,6 +123,17 @@ final class StandaloneUpdate {
         } finally {conn.disconnect();}
     }
 
+    /** CDN artifact hash for the most recently published standalone APK.
+     * Only used by the launcher info popup, never for bypassing validation.
+     */
+    static String latestBuildHash() {
+        try {
+            return fetch().sha;
+        } catch(Exception ignored) {
+            return null;
+        }
+    }
+
     static int compare(String a,String b) {
         Matcher x=VERSION.matcher(a==null?"":a),y=VERSION.matcher(b==null?"":b);
         if(!x.matches() || !y.matches())return 0;

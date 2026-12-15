@@ -7,6 +7,10 @@ final class PlatformServicesFactory {
     private PlatformServicesFactory() {
     }
 
+    static String latestBuildHash() {
+        return StandaloneUpdate.latestBuildHash();
+    }
+
     static PlatformServices create(Activity activity) {
         return PlatformServices.NONE;
     }
