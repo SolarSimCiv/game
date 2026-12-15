@@ -3023,7 +3023,7 @@ final class Civ {
 
     String newCraftName(int kind) {
         craftCounter++;
-        String[] pre = {"", "Station", "Survey", "Lab", "Relay", "Harvester", "Mirror", "Ring", "Terra", "Dyson", "Gate", "Ark", "Prism", "Imager", "Ringscan", "Radar", "Starbase"};
+        String[] pre = {"", "Station", "Survey", "Lab", "Relay", "Harvester", "Mirror", "Ring", "Terra", "Dyson", "Gate", "Ark", "Prism", "Imager", "Ringscan", "Radar", "Starbase", "Defence"};
         return pre[kind] + " " + craftCounter + craftTag;
     }
 

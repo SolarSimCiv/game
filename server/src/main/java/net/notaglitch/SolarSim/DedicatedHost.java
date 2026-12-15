@@ -43,6 +43,8 @@ public final class DedicatedHost {
     private volatile String status = "Stopped";
     private boolean pausedForEmpty;
     private long lastSave;
+    private long tickFailures;
+    private long lastFailureLogMs;
     private ServerOperators serverOperators;
     private ServerChatHistory chatHistory;
     /** Temporary idle-only scene routing for unattended due launch orders. */
@@ -155,13 +157,18 @@ public final class DedicatedHost {
         String savedCode = sim.prefs().getString("server.code", "");
         try {
             while (running) {
-                tickOnce();
-                Net n = net;
-                if (n != null && n.relayCode != null && !n.relayCode.equals(savedCode)) {
-                    savedCode = n.relayCode;
-                    sim.prefs().edit().putString("server.code", savedCode).apply();
+                // A simulation error must not unwind the host and disconnect everyone.
+                try {
+                    tickOnce();
+                    Net n = net;
+                    if (n != null && n.relayCode != null && !n.relayCode.equals(savedCode)) {
+                        savedCode = n.relayCode;
+                        sim.prefs().edit().putString("server.code", savedCode).apply();
+                    }
+                    if (System.currentTimeMillis() - lastSave > opt.autosaveSeconds * 1000L) save();
+                } catch (RuntimeException failure) {
+                    recordTickFailure("simulation tick", failure);
                 }
-                if (System.currentTimeMillis() - lastSave > opt.autosaveSeconds * 1000L) save();
                 next += TICK_NS;
                 long wait = next - System.nanoTime();
                 if (wait > 0) Thread.sleep(wait / 1_000_000L, (int) (wait % 1_000_000L));
@@ -180,10 +187,28 @@ public final class DedicatedHost {
         }
     }
 
+    long tickFailuresForTest() { return tickFailures; }
+    boolean loopAliveForTest() { return running && loop != null && loop.isAlive(); }
+
+    private void recordTickFailure(String phase, RuntimeException failure) {
+        tickFailures++;
+        // Keep diagnostic stack traces without flooding logs if a state is persistently bad.
+        long now = System.currentTimeMillis();
+        if (tickFailures == 1 || now - lastFailureLogMs >= 5000) {
+            lastFailureLogMs = now;
+            System.err.println("[dedicated-host] " + phase + " failed (total=" + tickFailures
+                    + "); server continues; inspect galaxy state: " + failure);
+            failure.printStackTrace(System.err);
+        }
+    }
+
     /** one game tick: what the joiners sent, then the simulation (the same steps as an XR host) */
     void tickOnce() {
         Runnable r;
-        while ((r = posted.poll()) != null) r.run();
+        while ((r = posted.poll()) != null) {
+            try { r.run(); }
+            catch (RuntimeException failure) { recordTickFailure("queued game action", failure); }
+        }
         Net n = net;
         int people = n == null ? 0 : n.players();
         if (opt.pauseWhenEmpty && people == 0 && !sim.paused) { // nobody to play for: hold the galaxy still
