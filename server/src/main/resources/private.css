@@ -1,0 +1,20 @@
+.private-layout{grid-template-columns:minmax(260px,340px) minmax(0,1fr)}
+.private-sidebar{overflow:auto;max-height:85vh}
+.private-sidebar h2:not(:first-child){margin-top:22px}
+.private-sidebar label{display:block;margin:8px 0;color:#c5d5e9}
+.private-sidebar input[type=text],.private-sidebar #group-title{width:100%;padding:10px;border-radius:8px;border:1px solid #48618a;background:#081729;color:#fff}
+.private-sidebar button{margin-top:8px}
+.privacy-row,.participant{display:flex!important;align-items:center;gap:10px}
+.player-select{max-height:195px;overflow:auto;padding:5px;border:1px solid #324761;border-radius:10px}
+.conversation-list{display:flex;flex-direction:column;gap:6px;max-height:290px;overflow:auto}
+.conversation-link{width:100%;text-align:left}
+.conversation-row.selected .conversation-link{background:#385c8d;border-color:#9bc7ff}
+.private-chat{min-height:70vh}
+.private-heading{padding:16px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid #334860}
+.private-heading h2{margin:0}.conversation-actions{display:flex;gap:7px;align-items:center}
+.members{display:flex;flex-wrap:wrap;padding:8px 15px;gap:8px;border-bottom:1px solid #334860}
+.member{display:flex;gap:8px;align-items:center;border:1px solid #324761;border-radius:8px;padding:4px 8px;font-size:.85rem}
+.member-remove{font-size:.8rem;padding:3px 7px}
+.member-invite{background:#0d223d;color:#fff;border:1px solid #56708f}
+.privacy-note{font-size:.83rem;line-height:1.5}
+@media(max-width:850px){.private-layout{grid-template-columns:1fr}.private-sidebar{max-height:none}.private-chat{min-height:60vh}}

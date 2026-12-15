@@ -77,11 +77,15 @@ final class GalaxyMapService implements AutoCloseable {
         server=HttpServer.create(new InetSocketAddress(port),32);
         server.createContext("/api/galaxy",this::galaxy);
         server.createContext("/api/chat",this::chat);
+        server.createContext("/api/messages",this::privateMessages);
         server.createContext("/api/me",this::me);
         server.createContext("/auth/start",this::startLogin);
         server.createContext("/auth/logout",this::logout);
         server.createContext("/map.js",x->resource(x,"/map.js","text/javascript; charset=utf-8"));
         server.createContext("/chat",x->resource(x,"/chat.html","text/html; charset=utf-8"));
+        server.createContext("/messages",x->resource(x,"/private.html","text/html; charset=utf-8"));
+        server.createContext("/private.js",x->resource(x,"/private.js","text/javascript; charset=utf-8"));
+        server.createContext("/private.css",x->resource(x,"/private.css","text/css; charset=utf-8"));
         server.createContext("/chat.js",x->resource(x,"/chat.js","text/javascript; charset=utf-8"));
         server.createContext("/chat.css",x->resource(x,"/chat.css","text/css; charset=utf-8"));
         server.createContext("/map.css",x->resource(x,"/map.css","text/css; charset=utf-8"));
@@ -324,6 +328,61 @@ final class GalaxyMapService implements AutoCloseable {
             respond(x,accepted?200:400,"application/json",answer,null);
         }catch(RuntimeException invalid){
             respond(x,400,"application/json","{\"error\":\"Invalid chat request\"}",null);
+        }
+    }
+
+    /** Private NAG conversations have no public/guest route and live on this dedicated server. */
+    private void privateMessages(HttpExchange x) throws IOException {
+        if (!x.getRequestURI().getPath().equals("/api/messages")) {
+            respond(x,404,"application/json","{\"error\":\"Not found\"}",null); return;
+        }
+        String verb = x.getRequestMethod();
+        if (!"GET".equals(verb) && !"POST".equals(verb)) {
+            x.getResponseHeaders().set("Allow","GET, POST");
+            respond(x,405,"application/json","{\"error\":\"Method not allowed\"}",null);return;
+        }
+        Session session = verifiedSession(x);
+        if (session == null) {
+            respond(x,401,"application/json","{\"error\":\"Sign in with Not a Glitch first\"}",null);return;
+        }
+        DedicatedHost host = SolarSimServer.game;
+        if (host == null) {
+            respond(x,503,"application/json","{\"error\":\"Game server offline\"}",null);return;
+        }
+        if ("GET".equals(verb)) {
+            String query = x.getRequestURI().getRawQuery();
+            String id = query == null || query.isBlank() ? null
+                    : query.startsWith("id=") ? query.substring(3) : "";
+            if (id != null && !id.matches("[0-9a-f-]{36}")) {
+                respond(x,400,"application/json","{\"error\":\"Invalid conversation ID\"}",null);return;
+            }
+            String data = host.privateMessagesSnapshot(session.id,id);
+            JSONObject result = new JSONObject(data);
+            respond(x,result.has("error")?400:200,"application/json",data,null);return;
+        }
+        // Defend authenticated cookie sessions against cross-site POST requests.
+        String origin = x.getRequestHeaders().getFirst("Origin");
+        String hostname = x.getRequestHeaders().getFirst("Host");
+        String expected = (secureCookie?"https://":"http://")+(hostname==null?"":hostname);
+        if (!"1".equals(x.getRequestHeaders().getFirst("X-SolarSim-Chat")) ||
+                origin == null || !origin.equals(expected)) {
+            respond(x,403,"application/json","{\"error\":\"Cross-origin request rejected\"}",null);return;
+        }
+        String type = x.getRequestHeaders().getFirst("Content-Type");
+        if (type == null || !type.toLowerCase(Locale.ROOT).startsWith("application/json")) {
+            respond(x,415,"application/json","{\"error\":\"JSON required\"}",null);return;
+        }
+        byte[] data = x.getRequestBody().readNBytes(4097);
+        if (data.length > 4096) {
+            respond(x,413,"application/json","{\"error\":\"Conversation request too large\"}",null);return;
+        }
+        try {
+            JSONObject payload = new JSONObject(new String(data,StandardCharsets.UTF_8));
+            String response = host.postPrivateMessage(session.id,session.username,payload);
+            boolean ok = new JSONObject(response).optBoolean("ok",false);
+            respond(x,ok?200:400,"application/json",response,null);
+        } catch (RuntimeException invalid) {
+            respond(x,400,"application/json","{\"error\":\"Invalid conversation request\"}",null);
         }
     }
 
