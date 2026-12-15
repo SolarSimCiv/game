@@ -162,7 +162,9 @@ jobs:
           chmod +x dist/solarsim dist/*.sh
           tar -czf "dist/SolarSimCiv-Linux-Server-$version.tar.gz" -C dist \
             SolarSimServer.jar solarsim solarsim-agent.py update-linux.sh auto-update-on-start.sh solarsim-install.sh install-linux.sh Server-Panel.md
-          tar -tzf "dist/SolarSimCiv-Linux-Server-$version.tar.gz" | grep -q '^solarsim$'
+          # Read the entire archive listing under pipefail: grep -q can close the pipe
+          # early and cause tar to fail with SIGPIPE even for a valid package.
+          tar -tzf "dist/SolarSimCiv-Linux-Server-$version.tar.gz" | grep -x 'solarsim' >/dev/null
           ( cd dist && sha256sum SolarSimServer.jar solarsim solarsim-agent.py update-linux.sh auto-update-on-start.sh \
             solarsim-install.sh install-linux.sh Server-Panel.md \
             "SolarSimCiv-Linux-Server-$version.tar.gz" > Linux-SHA256SUMS )
