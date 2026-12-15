@@ -147,6 +147,25 @@ public final class DedicatedHost {
         net = Net.startHost("Server", opt.name != null && !opt.name.isBlank() ? opt.name : sim.galaxy.name, o);
         sim.coop = new Coop(sim, net);
         sim.coop.acceptedChat = this::recordAcceptedChat;
+        sim.coop.privateMessageHandler = (peer,content,mutate) -> {
+            if (privateMessages == null || peer == null || !peer.nagAuthenticated ||
+                !VsGame.validToken(peer.token)) return "{\"error\":\"Not a Glitch authentication required\"}";
+            java.util.Map<String,String> members=privateMessageMembers();
+            if (!members.containsKey(peer.token))
+                return "{\"error\":\"Join the galaxy with Not a Glitch first\"}";
+            try {
+                org.json.JSONObject response;
+                if (mutate) response=privateMessages.mutate(peer.token,peer.name,
+                        new org.json.JSONObject(content),members);
+                else if (content == null || content.isBlank()) response=privateMessages.list(peer.token,members);
+                else if (content.matches("[0-9a-f-]{36}"))
+                    response=privateMessages.read(peer.token,content,members);
+                else response=new org.json.JSONObject().put("error","Invalid conversation ID");
+                return response.toString();
+            } catch(RuntimeException invalid) {
+                return "{\"error\":\"Invalid conversation request\"}";
+            }
+        };
         sim.civ.craftTag = "";
         lastSave = System.currentTimeMillis();
         status = "Waiting for the relay";

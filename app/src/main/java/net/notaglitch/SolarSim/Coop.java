@@ -482,6 +482,33 @@ final class Coop {
                 }
                 break;
             }
+            case "DM_GET":
+            case "DM_POST": {
+                // A verified network identity is mandatory. The request carries
+                // NO account id, sender name, or authority claim.
+                if (p == null || !p.nagAuthenticated || !VsGame.validToken(p.token) ||
+                    (vsMode() && (vsGame == null || vsGame.forPeer(p) == null))) {
+                    if (p != null) p.send("DM_RESULT",
+                            "{\"error\":\"Sign in with Not a Glitch first\"}");
+                    break;
+                }
+                if (m.body.length() > 4096) {
+                    p.send("DM_RESULT","{\"error\":\"Conversation request too large\"}");
+                    break;
+                }
+                if (privateMessageHandler == null) {
+                    p.send("DM_RESULT","{\"error\":\"Private messaging requires a dedicated server\"}");
+                    break;
+                }
+                try {
+                    p.send("DM_RESULT",privateMessageHandler.apply(p,
+                        "DM_GET".equals(m.type) ? m.body.trim() : m.body,
+                        "DM_POST".equals(m.type)));
+                } catch(RuntimeException error) {
+                    p.send("DM_RESULT","{\"error\":\"Invalid conversation request\"}");
+                }
+                break;
+            }
             case "VS_STATE":
                 if (vsGame != null && p != null) vsGame.receiveState(p, m.body);
                 break;
@@ -797,6 +824,11 @@ final class Coop {
             case "EV":
                 v.toast(m.body);
                 v.civView.hub.event(m.body);
+                break;
+            case "DM_RESULT":
+                // The client renders only snapshots explicitly sent by its host.
+                if (net.remoteDedicated && started && m.body.length() <= 65535)
+                    v.receiveNativeMessages(m.body);
                 break;
             case "CHAT":
             case "CHAT2":
@@ -1700,6 +1732,12 @@ final class Coop {
     /** The host selects the sender and audience; alliance messages are never global. */
     /** Optional dedicated-server persistence listener; called only after sender verification. */
     java.util.function.Consumer<ChatChannels.Packet> acceptedChat;
+    /** Dedicated host supplies a verified, persistent conversation store. */
+    interface PrivateMessageHandler {
+        String apply(Net.Peer authenticatedPeer,String content,boolean mutate);
+    }
+    PrivateMessageHandler privateMessageHandler;
+
 
     void relayChat(int sender, String channel, String message, Net.Peer except) {
         String wire = ChatChannels.hostWire(sender, channel, message);
