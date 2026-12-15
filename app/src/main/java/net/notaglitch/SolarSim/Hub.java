@@ -25,6 +25,7 @@ final class Hub {
             C_HUB_QUICK = 5120, C_HUB_FIND = 5130, C_HUB_TALK = 5200, C_HUB_CIV = 5400, C_HUB_ROW = 5600, C_HUB_HAZ = 5700, C_HUB_HAZ_SHOW = 6050, C_HUB_HAZ_OPEN = 6060;
     static final int HAZ_ROWS = 300;
     static final int C_HUB_CHANNEL = 63000;
+    static final int C_CHAT_TOGGLE = 64000, C_CHAT_CLOSE = 64001, C_CHAT_SAY = 64002, C_CHAT_CHANNEL = 64010;
     /** the hazard list as last drawn (rows point into it) */
     private ArrayList<Galaxy.StarSys> hazList = new ArrayList<>();
     /** which hazard stars to list: 0 all, 1 charted, 2 mining */
@@ -49,6 +50,8 @@ final class Hub {
     final ArrayList<Feed> feed = new ArrayList<>();
     final ArrayList<Mark> marks = new ArrayList<>();
     boolean open;
+    boolean floatingChatOpen;
+    final RectF floatingChatRect = new RectF();
     int tab;
     int chatChannelIndex;
     int unread;
@@ -79,6 +82,7 @@ final class Hub {
         chatChannelIndex = 0;
         marks.clear();
         open = false;
+        floatingChatOpen = false;
         unread = 0;
         scroll = 0;
     }
@@ -123,7 +127,7 @@ final class Hub {
 
     /** the feed is on screen right now */
     boolean watching() {
-        return open && v.galaxyOpen && tab == T_FEED;
+        return (open && v.galaxyOpen && tab == T_FEED) || (floatingChatOpen && !v.galaxyOpen);
     }
 
     void news(String title, String body, int sys) {
@@ -240,6 +244,31 @@ final class Hub {
     }
 
     boolean ui(int id) {
+        if (id == C_CHAT_TOGGLE) {
+            floatingChatOpen = !floatingChatOpen;
+            if (floatingChatOpen) unread = 0;
+            return true;
+        }
+        if (id == C_CHAT_CLOSE) {
+            floatingChatOpen = false;
+            return true;
+        }
+        if (id >= C_CHAT_CHANNEL && id < C_CHAT_CHANNEL + ChatChannels.KEYS.length) {
+            chatChannelIndex = id - C_CHAT_CHANNEL;
+            unread = 0;
+            return true;
+        }
+        if (id == C_CHAT_SAY) {
+            if (v.host != null && coop()) {
+                String channel = ChatChannels.KEYS[chatChannelIndex];
+                v.host.editText("Message to " + ChatChannels.NAMES[chatChannelIndex], "", new SimView.TextCallback() {
+                    @Override public void done(String message) {
+                        if (v.coop != null) v.coop.chat(channel, message);
+                    }
+                });
+            }
+            return true;
+        }
         if (id == C_HUB) {
             if (open) open = false;
             else openHub();
@@ -313,6 +342,73 @@ final class Hub {
             return true;
         }
         return false;
+    }
+
+    /** An in-game chat panel that does not require the full galaxy map. */
+    void drawFloatingChat(Canvas c, float w, float h) {
+        if (!floatingChatOpen || !coop() || v.galaxyOpen) return;
+        float dp = v.dp;
+        float width = Math.min(w - 20 * dp, 380 * dp);
+        float height = Math.min(h - 100 * dp, 320 * dp);
+        if (width < 180 * dp || height < 140 * dp) return;
+        float left = 10 * dp;
+        float top = Math.max(v.topBarH + 28 * dp, h - height - 10 * dp);
+        if (top + height > h - 8 * dp) top = h - height - 8 * dp;
+        floatingChatRect.set(left, top, left + width, top + height);
+        v.panel(c, floatingChatRect, 14 * dp, 0xF20D1326);
+        v.btn(0, 4, 0, null, false, floatingChatRect.left, floatingChatRect.top,
+                floatingChatRect.right, floatingChatRect.bottom);
+        Paint t = v.text;
+        t.setTextAlign(Paint.Align.LEFT);
+        t.setTextSize(13 * dp);
+        t.setFakeBoldText(true);
+        t.setColor(0xFFFFFFFF);
+        c.drawText("Galaxy chat", left + 12 * dp, top + 21 * dp, t);
+        t.setFakeBoldText(false);
+        SimView.Btn close = v.btn(C_CHAT_CLOSE, 1, Icons.CLOSE, null, false,
+                left + width - 35 * dp, top + 5 * dp,
+                left + width - 7 * dp, top + 33 * dp);
+        cv.drawButton(c, close);
+        float tabTop = top + 37 * dp, gap = 5 * dp;
+        float tabWidth = (width - 24 * dp - 2 * gap) / 3;
+        for (int i = 0; i < ChatChannels.KEYS.length; i++) {
+            float x = left + 12 * dp + i * (tabWidth + gap);
+            SimView.Btn channel = v.btn(C_CHAT_CHANNEL + i, 2, 0,
+                    ChatChannels.NAMES[i], chatChannelIndex == i,
+                    x, tabTop, x + tabWidth, tabTop + 30 * dp);
+            channel.icon = -1;
+            cv.drawButton(c, channel);
+        }
+        float feedTop = tabTop + 38 * dp, feedBottom = top + height - 53 * dp;
+        c.save();
+        c.clipRect(left + 9 * dp, feedTop, left + width - 9 * dp, feedBottom);
+        ArrayList<Feed> messages = new ArrayList<>();
+        for (Feed f : feed)
+            if (f.kind == F_CHAT && ChatChannels.KEYS[chatChannelIndex].equals(f.channel))
+                messages.add(f);
+        float y = feedBottom - 5 * dp;
+        float textWidth = width - 31 * dp;
+        int first = Math.max(0, messages.size() - 32);
+        for (int i = messages.size() - 1; i >= first; i--) {
+            Feed f = messages.get(i);
+            String author = f.who == myId() ? "You" : pname(f.who);
+            t.setTextAlign(Paint.Align.LEFT);
+            t.setTextSize(10.5f * dp);
+            ArrayList<String> wrapped = v.wrap(author + ": " + f.text, textWidth);
+            y -= wrapped.size() * 14 * dp + 5 * dp;
+            if (y < feedTop - 50 * dp) break;
+            t.setColor(f.who == myId() ? 0xFFB6CEFF : 0xFFFFFFFF);
+            for (int line = 0; line < wrapped.size(); line++)
+                c.drawText(wrapped.get(line), left + 16 * dp,
+                        y + (line + 1) * 14 * dp, t);
+        }
+        c.restore();
+        SimView.Btn say = v.btn(C_CHAT_SAY, 2, 0,
+                "Message " + ChatChannels.NAMES[chatChannelIndex] + "...",
+                false, left + 12 * dp, top + height - 45 * dp,
+                left + width - 12 * dp, top + height - 8 * dp);
+        say.icon = -1;
+        cv.drawButton(c, say);
     }
 
     /** the hub takes this drag (scrolls its list) */
