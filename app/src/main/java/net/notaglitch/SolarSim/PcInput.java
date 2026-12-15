@@ -38,6 +38,8 @@ final class PcInput {
     // ---- mouse wheel ----
     boolean generic(MotionEvent e) {
         if (e.getActionMasked() != MotionEvent.ACTION_SCROLL) return false;
+        // Do not zoom or scroll a covered galaxy through the game menu.
+        if (v.gamePauseMenu) return true;
         // Android mouse drivers (including MuMu) may expose the wheel on the
         // horizontal axis. Prefer vertical when both axes are present.
         float d = e.getAxisValue(MotionEvent.AXIS_VSCROLL);
@@ -82,6 +84,11 @@ final class PcInput {
 
     // ---- keys ----
     boolean key(int code, KeyEvent e, boolean pressed) {
+        if (v.gamePauseMenu) {
+            if (pressed && (code == KeyEvent.KEYCODE_ESCAPE || code == KeyEvent.KEYCODE_DEL)
+                    && (e == null || e.getRepeatCount() == 0)) v.onBack();
+            return true; // prevent shortcuts from firing through the pause overlay
+        }
         switch (code) { // held pan keys work on key up too
             case KeyEvent.KEYCODE_W: case KeyEvent.KEYCODE_DPAD_UP: up = pressed; return v.screen == 0;
             case KeyEvent.KEYCODE_S: case KeyEvent.KEYCODE_DPAD_DOWN: down = pressed; return v.screen == 0;
@@ -152,6 +159,7 @@ final class PcInput {
 
     /** once per frame: held keys pan the view */
     void tick() {
+        if (v.gamePauseMenu) return;
         if (v.screen != 0 || !(up || down || left || right)) return;
         if (v.civActive() && v.civView.overlay != CivView.O_NONE && !v.galaxyOpen) return;
         float px = 9 * v.dp;
