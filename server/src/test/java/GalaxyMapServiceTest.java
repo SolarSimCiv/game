@@ -37,6 +37,13 @@ public class GalaxyMapServiceTest {
             assertEquals(200,js.statusCode());
             assertTrue(js.body().contains("api/galaxy"));
             assertEquals(200,send(mapPort,"/map.css","GET").statusCode());
+            HttpResponse<String> chatPage=send(mapPort,"/chat","GET");
+            assertEquals(200,chatPage.statusCode());
+            assertTrue(chatPage.body().contains("Galaxy chat"));
+            assertEquals(200,send(mapPort,"/chat.js","GET").statusCode());
+            assertEquals(200,send(mapPort,"/chat.css","GET").statusCode());
+            assertEquals(401,send(mapPort,"/api/chat?channel=global","GET").statusCode());
+            assertEquals(401,send(mapPort,"/api/chat","POST").statusCode());
             assertEquals(200,send(mapPort,"/health","GET").statusCode());
             HttpResponse<String> mapResponse=send(mapPort,"/api/galaxy","GET");
             assertEquals(200,mapResponse.statusCode());

@@ -305,6 +305,11 @@ final class VsGame {
         }
     }
 
+    /** Host-only snapshot of the full, transitive alliance at message time. */
+    HashSet<String> factionTokens(String token) {
+        return new HashSet<>(faction(token));
+    }
+
     /** Full transitive alliance component, not merely direct allied pairs. */
     boolean sameFaction(int a, int b) {
         Profile left = bySeat(a), right = bySeat(b);

@@ -76,10 +76,14 @@ final class GalaxyMapService implements AutoCloseable {
             ?testBroker:BROKER_URL;
         server=HttpServer.create(new InetSocketAddress(port),32);
         server.createContext("/api/galaxy",this::galaxy);
+        server.createContext("/api/chat",this::chat);
         server.createContext("/api/me",this::me);
         server.createContext("/auth/start",this::startLogin);
         server.createContext("/auth/logout",this::logout);
         server.createContext("/map.js",x->resource(x,"/map.js","text/javascript; charset=utf-8"));
+        server.createContext("/chat",x->resource(x,"/chat.html","text/html; charset=utf-8"));
+        server.createContext("/chat.js",x->resource(x,"/chat.js","text/javascript; charset=utf-8"));
+        server.createContext("/chat.css",x->resource(x,"/chat.css","text/css; charset=utf-8"));
         server.createContext("/map.css",x->resource(x,"/map.css","text/css; charset=utf-8"));
         server.createContext("/health",x->{
             if(!method(x,"GET"))return;
@@ -261,6 +265,68 @@ final class GalaxyMapService implements AutoCloseable {
             host.galaxyMapSnapshot(session==null?null:session.id);
         respond(x,200,"application/json",json,null);
     }
+    /** Read-only, NAG-authenticated chat on the dedicated server, never on Pluto. */
+    private void chat(HttpExchange x)throws IOException{
+        if(!x.getRequestURI().getPath().equals("/api/chat")){
+            respond(x,404,"text/plain","Not found",null);return;
+        }
+        String method=x.getRequestMethod();
+        if(!"GET".equals(method)&&!"POST".equals(method)){
+            x.getResponseHeaders().set("Allow","GET, POST");
+            respond(x,405,"text/plain","Method not allowed",null);return;
+        }
+        Session session=verifiedSession(x);
+        if(session==null){
+            respond(x,401,"application/json","{\"error\":\"Sign in with Not a Glitch first\"}",null);
+            return;
+        }
+        DedicatedHost host=SolarSimServer.game;
+        if(host==null){
+            respond(x,503,"application/json","{\"error\":\"Game server offline\"}",null);
+            return;
+        }
+        if("GET".equals(method)){
+            String query=x.getRequestURI().getRawQuery();
+            String channel=query==null?"global":query.startsWith("channel=")?query.substring(8):"";
+            if(!channel.equals("global")&&!channel.equals("trading")&&!channel.equals("alliance")){
+                respond(x,400,"application/json","{\"error\":\"Unknown chat channel\"}",null);
+                return;
+            }
+            respond(x,200,"application/json",host.chatHistorySnapshot(session.id,channel),null);
+            return;
+        }
+        // Same-origin XHR header and Origin are required: no cross-site form or
+        // cookie-only request may submit a server chat message.
+        String origin=x.getRequestHeaders().getFirst("Origin");
+        String hostname=x.getRequestHeaders().getFirst("Host");
+        String expected=(secureCookie?"https://":"http://")+(hostname==null?"":hostname);
+        if(!"1".equals(x.getRequestHeaders().getFirst("X-SolarSim-Chat")) ||
+           origin==null || !origin.equals(expected)){
+            respond(x,403,"application/json","{\"error\":\"Cross-origin chat request rejected\"}",null);
+            return;
+        }
+        String contentType=x.getRequestHeaders().getFirst("Content-Type");
+        if(contentType==null || !contentType.toLowerCase(Locale.ROOT).startsWith("application/json")){
+            respond(x,415,"application/json","{\"error\":\"JSON required\"}",null);
+            return;
+        }
+        byte[] input=x.getRequestBody().readNBytes(2049);
+        if(input.length>2048){
+            respond(x,413,"application/json","{\"error\":\"Message too large\"}",null);
+            return;
+        }
+        try{
+            JSONObject body=new JSONObject(new String(input,StandardCharsets.UTF_8));
+            String channel=body.optString("channel","");
+            String message=body.optString("text","");
+            String answer=host.postWebsiteChat(session.id,session.username,channel,message);
+            boolean accepted=new JSONObject(answer).optBoolean("ok",false);
+            respond(x,accepted?200:400,"application/json",answer,null);
+        }catch(RuntimeException invalid){
+            respond(x,400,"application/json","{\"error\":\"Invalid chat request\"}",null);
+        }
+    }
+
     private void logout(HttpExchange x)throws IOException{
         if(!method(x,"POST"))return;
         Session session=sessions.remove(readCookie(x,"ssmap_sid"));

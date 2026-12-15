@@ -863,6 +863,17 @@ final class Coop {
                 v.toast("Offline usernames must be 3-24 letters, digits or underscores");
                 end();
                 break;
+            case "CHAT_WEB": {
+                // Only the dedicated host may originate website-authenticated messages.
+                if (!net.remoteDedicated || !started) break;
+                String[] parts = m.body.split("\t", 3);
+                if (parts.length != 3) break;
+                if (ChatChannels.channel(parts[1]) != null &&
+                    ChatChannels.clean(parts[0]) != null &&
+                    ChatChannels.clean(parts[2]) != null)
+                    v.civView.hub.chatNamed(parts[0], parts[1], parts[2]);
+                break;
+            }
             case "ADMIN_FEEDBACK":
                 v.toast(m.body);
                 break;
@@ -1673,9 +1684,18 @@ final class Coop {
 
     /** a chat line or a ping from player "id\t..." reaches the hub */
     /** The host selects the sender and audience; alliance messages are never global. */
+    /** Optional dedicated-server persistence listener; called only after sender verification. */
+    java.util.function.Consumer<ChatChannels.Packet> acceptedChat;
+
     void relayChat(int sender, String channel, String message, Net.Peer except) {
         String wire = ChatChannels.hostWire(sender, channel, message);
         boolean alliance = ChatChannels.ALLIANCE.equals(channel) && vsMode();
+        if (acceptedChat != null) {
+            try { acceptedChat.accept(new ChatChannels.Packet(sender, channel, message)); }
+            catch (RuntimeException error) {
+                System.err.println("[chat-history] Failed to record game chat: " + error.getMessage());
+            }
+        }
         if (!alliance || vsGame != null && vsGame.sameFaction(sender, 0))
             social("CHAT2", wire);
         for (Net.Peer target : net.peers) {

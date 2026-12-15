@@ -44,6 +44,9 @@ public final class DedicatedHost {
     private boolean pausedForEmpty;
     private long lastSave;
     private ServerOperators serverOperators;
+    private ServerChatHistory chatHistory;
+    /** Per NAG identity; all accesses on the host game thread. */
+    private final java.util.HashMap<String,Long> lastWebsiteChatAt = new java.util.HashMap<>();
 
     public DedicatedHost(Options opt) {
         this.opt = opt;
@@ -117,6 +120,7 @@ public final class DedicatedHost {
         java.nio.file.Path data=java.nio.file.Path.of(
             System.getProperty("solarsim.data.dir","solarsim-server-data"));
         serverOperators=new ServerOperators(data);
+        chatHistory=new ServerChatHistory(data.resolve("chat-history.jsonl"));
         sim.speedIdx = opt.speedIndex;
         sim.paused = false;
         Net.relayAddr = opt.relay;
@@ -136,6 +140,7 @@ public final class DedicatedHost {
         o.relayCode = p.getString("server.code", "");
         net = Net.startHost("Server", opt.name != null && !opt.name.isBlank() ? opt.name : sim.galaxy.name, o);
         sim.coop = new Coop(sim, net);
+        sim.coop.acceptedChat = this::recordAcceptedChat;
         sim.civ.craftTag = "";
         lastSave = System.currentTimeMillis();
         status = "Waiting for the relay";
@@ -210,6 +215,144 @@ public final class DedicatedHost {
      * Never exposes a Civ instance, player continuity token or unpublished enemy colonies.
      * Not a Glitch profile ids map to the very same UUID used by Net.AUTH.
      */
+    /** Called only on the host game thread, after game-client sender verification. */
+    private void recordAcceptedChat(ChatChannels.Packet message) {
+        if (chatHistory == null || net == null) return;
+        VsGame vs = sim.coop == null ? null : sim.coop.vsGame;
+        String senderToken = null;
+        String senderName = net.myName;
+        java.util.Collection<String> audience = null;
+        if (vs != null) {
+            VsGame.Profile profile = vs.bySeat(message.sender);
+            if (profile == null) return;
+            senderToken = profile.token;
+            senderName = profile.name;
+            if (ChatChannels.ALLIANCE.equals(message.channel))
+                audience = vs.factionTokens(profile.token);
+        } else {
+            if (message.sender > 0) {
+                Net.Peer sender = null;
+                for (Net.Peer peer : net.peers) if (peer.id == message.sender && peer.alive) {
+                    sender = peer;
+                    break;
+                }
+                if (sender == null) return;
+                senderToken = sender.token;
+                senderName = sender.name;
+            }
+            if (ChatChannels.ALLIANCE.equals(message.channel)) {
+                java.util.HashSet<String> members = new java.util.HashSet<>();
+                if (senderToken != null && VsGame.validToken(senderToken)) members.add(senderToken);
+                for (Net.Peer peer : net.peers)
+                    if (peer.alive && VsGame.validToken(peer.token)) members.add(peer.token);
+                audience = members;
+            }
+        }
+        chatHistory.record(senderToken, senderName, message.channel, message.text, audience);
+    }
+
+    /** Authenticated, audience-filtered chat history for the server's own viewer. */
+    public String chatHistorySnapshot(String accountId, String channel) {
+        if (!running || loop == null || accountId == null || accountId.isBlank())
+            return "{\"error\":\"Authentication required\"}";
+        java.util.concurrent.CompletableFuture<String> answer = new java.util.concurrent.CompletableFuture<>();
+        posted.add(() -> {
+            try {
+                if (chatHistory == null) {
+                    answer.complete("{\"channel\":\"global\",\"messages\":[]}");
+                    return;
+                }
+                String verifiedToken = NagIdentity.token(accountId);
+                answer.complete(chatHistory.read(channel, verifiedToken, 100).toString());
+            } catch (Throwable failure) {
+                answer.complete("{\"error\":\"Chat history unavailable\"}");
+            }
+        });
+        try { return answer.get(5, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (Exception unavailable) { return "{\"error\":\"Chat history unavailable\"}"; }
+    }
+
+    /** Authenticated web chat. Identity, membership, recipients and sender are decided by the game host. */
+    public String postWebsiteChat(String accountId, String accountName, String channel, String text) {
+        if (!running || loop == null || accountId == null || accountId.isBlank())
+            return "{\"error\":\"Authentication required\"}";
+        java.util.concurrent.CompletableFuture<String> answer = new java.util.concurrent.CompletableFuture<>();
+        posted.add(() -> {
+            try {
+                String key = ChatChannels.channel(channel);
+                String message = ChatChannels.clean(text);
+                if (key == null || message == null || text == null ||
+                    text.length() > ChatChannels.MAX_CHARS) {
+                    answer.complete("{\"error\":\"Invalid chat message\"}");
+                    return;
+                }
+                if (chatHistory == null || net == null || sim.coop == null) {
+                    answer.complete("{\"error\":\"Server chat unavailable\"}");
+                    return;
+                }
+                String token = NagIdentity.token(accountId);
+                VsGame vs = sim.coop.vsGame;
+                String memberName = null;
+                java.util.Collection<String> audience = null;
+                if (vs != null) {
+                    VsGame.Profile profile = vs.profiles.get(token);
+                    if (profile == null) {
+                        answer.complete("{\"error\":\"Join this galaxy before posting chat\"}");
+                        return;
+                    }
+                    memberName = profile.name;
+                    if (ChatChannels.ALLIANCE.equals(key))
+                        audience = vs.factionTokens(token);
+                } else {
+                    boolean member = false;
+                    java.util.HashSet<String> members = new java.util.HashSet<>();
+                    for (Net.Peer peer : net.peers) {
+                        if (!peer.alive || !peer.nagAuthenticated) continue;
+                        if (VsGame.validToken(peer.token)) members.add(peer.token);
+                        if (accountId.equals(peer.accountId)) {
+                            member = true;
+                            memberName = peer.name;
+                        }
+                    }
+                    if (!member) {
+                        answer.complete("{\"error\":\"Join this co-op server before posting chat\"}");
+                        return;
+                    }
+                    if (ChatChannels.ALLIANCE.equals(key)) audience = members;
+                }
+                String sender = ChatChannels.clean(accountName);
+                if (sender == null) sender = ChatChannels.clean(memberName);
+                if (sender == null) sender = "Player";
+                if (sender.length() > 40) sender = sender.substring(0,40);
+                long now = System.currentTimeMillis();
+                Long last = lastWebsiteChatAt.get(token);
+                if (last != null && now - last < 1500L) {
+                    answer.complete("{\"error\":\"Please slow down\"}");
+                    return;
+                }
+                if (!chatHistory.record(token, sender, key, message, audience)) {
+                    answer.complete("{\"error\":\"Could not save this message\"}");
+                    return;
+                }
+                lastWebsiteChatAt.put(token, now);
+                if (lastWebsiteChatAt.size() > 2048)
+                    lastWebsiteChatAt.entrySet().removeIf(e -> now - e.getValue() > 120_000L);
+                String wire = sender + "\t" + key + "\t" + message;
+                for (Net.Peer peer : net.peers) {
+                    if (!peer.alive || peer.id <= 0) continue;
+                    if (ChatChannels.ALLIANCE.equals(key) && audience != null &&
+                        !audience.contains(peer.token)) continue;
+                    peer.send("CHAT_WEB", wire);
+                }
+                answer.complete(new org.json.JSONObject().put("ok",true).put("channel",key).toString());
+            } catch (Throwable failure) {
+                answer.complete("{\"error\":\"Unable to post server chat\"}");
+            }
+        });
+        try { return answer.get(5, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (Exception unavailable) { return "{\"error\":\"Server chat unavailable\"}"; }
+    }
+
     public String galaxyMapSnapshot(String accountId) {
         if (!running || loop == null) return "{\"running\":false}";
         java.util.concurrent.CompletableFuture<String> answer = new java.util.concurrent.CompletableFuture<>();
