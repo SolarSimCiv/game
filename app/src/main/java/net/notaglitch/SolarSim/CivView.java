@@ -10609,77 +10609,259 @@ final class CivView {
         p.setStyle(Paint.Style.FILL);
     }
 
+    /** what a star's swarm has grown into, by tier (see swarmTier) */
+    static final String[] SWARM_TIER = {"", "Dyson rings", "Dyson swarm", "Dyson shell", "Dyson sphere"};
+
     /**
-     * Dyson swarms: a tilted shell of collectors close around the star. The near half passes in front of the star's
-     * disc, the far half slips behind it. One band per collector (up to four), each at its own tilt.
+     * a star's swarm grows with the collectors round it: 1-3 a few rings, 4-7 a swarm, 8-14 a shell (needs Swarm
+     * Logistics), 15 or more a closed sphere (needs Matrioshka Shells). Without the tech it stays a tier below.
+     */
+    static int swarmTier(int n, boolean swarmTech, boolean shellTech) {
+        if (n <= 0) return 0;
+        int t = n <= 3 ? 1 : n <= 7 ? 2 : n <= 14 ? 3 : 4;
+        if (t >= 4 && !shellTech) t = 3;
+        if (t >= 3 && !swarmTech) t = 2;
+        return t;
+    }
+
+    /** the view's tilt over a swarm: we look a little down on its equator */
+    static final float SWARM_VT = 0.32f;
+    private final float[] swq = new float[3];
+
+    /** a point on a ring round the star (inclination, node, angle; unit radius) as seen: x, y (screen, up), depth (> 0 is nearer than the star) */
+    private float[] ringPt(double inc, double om, double th) {
+        float ct = (float) Math.cos(th), st = (float) Math.sin(th);
+        float x = ct, y = -st * (float) Math.sin(inc), z = st * (float) Math.cos(inc);
+        float co = (float) Math.cos(om), so = (float) Math.sin(om);
+        float x2 = x * co + z * so, z2 = -x * so + z * co;
+        float cv = (float) Math.cos(SWARM_VT), sv = (float) Math.sin(SWARM_VT);
+        swq[0] = x2;
+        swq[1] = y * cv - z2 * sv;
+        swq[2] = y * sv + z2 * cv;
+        return swq;
+    }
+
+    /** a point on a sphere round the star (latitude, longitude; unit radius) as seen, the same way */
+    private float[] spherePt(double lat, double lon) {
+        float cl = (float) Math.cos(lat);
+        float x = cl * (float) Math.cos(lon), y = (float) Math.sin(lat), z = cl * (float) Math.sin(lon);
+        float cv = (float) Math.cos(SWARM_VT), sv = (float) Math.sin(SWARM_VT);
+        swq[0] = x;
+        swq[1] = y * cv - z * sv;
+        swq[2] = y * sv + z * cv;
+        return swq;
+    }
+
+    /**
+     * Dyson swarms, in tiers by how many collectors circle the star (swarmTier): a few rings of panels; then a swarm,
+     * many rings at every tilt and a cloud of loose collectors; then a shell, rings packed close with struts between
+     * them, veiling the star; then a closed sphere, a dark lattice lit from inside along its seams, light leaking
+     * through gaps, its waste heat glowing behind. The near half of everything passes in front of the star's disc,
+     * the far half behind it. Collectors without power (a flare's outage) go dark; a flare's extra light brightens it.
      */
     void drawSwarms(Canvas c, boolean front) {
         Paint p = v.paint;
         float dp = v.dp;
-        HashMap<Body, int[]> stars = new HashMap<>(); // star -> {bands, lit bands, boosted}
+        HashMap<Body, int[]> stars = new HashMap<>(); // star -> {collectors, lit, boosted}
         for (Civ.CraftRec k : civ.crafts) {
             if (k.kind != Civ.K_DYSON || !k.orbit || k.sys != v.currentSystem.index) continue;
             Orbit o = orbits.get(k);
             if (o == null || o.host == null || !o.host.star) continue;
             int[] n = stars.get(o.host);
             if (n == null) stars.put(o.host, n = new int[3]);
-            if (n[0] >= 4) continue;
             n[0]++;
             if (k.blackout <= 0) n[1]++;
             if (k.boost > 0 && k.blackout <= 0) n[2]++;
         }
         for (java.util.Map.Entry<Body, int[]> e : stars.entrySet()) {
             Body star = e.getKey();
-            int bands = e.getValue()[0], lit = e.getValue()[1];
+            int n = e.getValue()[0], lit = e.getValue()[1];
             boolean boosted = e.getValue()[2] > 0;
+            int tier = swarmTier(n, civ.tech[Civ.T_SWARM], civ.tech[Civ.T_MATRIOSHKA]);
             float cx = v.wx(star.x), cy = v.wy(star.y);
             float R = Math.max(v.screenRadius(star), 4 * dp);
             float t = v.frame;
-            for (int bnd = 0; bnd < bands; bnd++) {
-                boolean on = bnd < lit;
-                float rb = R * (1.45f + 0.22f * bnd);
-                float tilt = 0.22f + 0.08f * bnd;
-                double rot = Math.toRadians(-18 + bnd * 52 + t * 0.01);
-                float cr = (float) Math.cos(rot), sr = (float) Math.sin(rot);
-                // the band's faint path
-                stroke(p, Math.max(0.6f * dp, R * 0.02f), on ? (boosted ? 0x40FFD166 : 0x26FFD166) : 0x18888888);
-                c.save();
-                c.translate(cx, cy);
-                c.rotate((float) Math.toDegrees(rot));
-                tmp.set(-rb, -rb * tilt, rb, rb * tilt);
-                c.drawArc(tmp, front ? 0 : 180, 180, false, p);
-                if (front && on) { // the near side shades the star's face
-                    stroke(p, Math.max(1.5f * dp, R * 0.09f), 0x38000000);
-                    c.drawArc(tmp, 0, 180, false, p);
-                }
-                c.restore();
+            float lit01 = lit / (float) n;
+            if (tier == 4) drawSphere(c, cx, cy, R, front, lit01, boosted, t, star.name.hashCode());
+            else drawSwarmRings(c, cx, cy, R, front, tier, n, lit01, boosted, t, star.name.hashCode());
+            if (front && R * 1.5f > 16 * dp) { // what it has become, above it
+                v.text.setTextAlign(Paint.Align.CENTER);
+                v.text.setTextSize(9.5f * dp);
+                v.text.setColor(boosted ? 0xEEFFE8B0 : 0xCCFFD58A);
+                float top = cy - R * (tier == 4 ? 1.55f : tier == 1 ? 1.45f + 0.22f * Math.min(3, n) * SWARM_VT : 2.0f) - 10 * dp;
+                c.drawText(SWARM_TIER[tier] + "  ·  " + n + (n == 1 ? " collector" : " collectors"), cx, top, v.text);
+            }
+        }
+    }
+
+    /** tiers 1-3: rings of collector panels round the star */
+    private void drawSwarmRings(Canvas c, float cx, float cy, float R, boolean front, int tier, int n, float lit01, boolean boosted, float t, int seed) {
+        Paint p = v.paint;
+        float dp = v.dp;
+        Random rnd = new Random(seed * 31L + 7);
+        int rings = tier == 1 ? n : tier == 2 ? Math.min(12, 3 + 2 * (n - 3)) : Math.min(28, 12 + 2 * (n - 7));
+        int per = tier == 1 ? 84 : tier == 2 ? 72 : 60;
+        int litRings = Math.round(rings * lit01);
+        float size = Math.max(0.8f * dp, R * (tier == 3 ? 0.036f : 0.042f));
+        for (int j = 0; j < rings; j++) {
+            boolean on = j < litRings;
+            double inc, om;
+            float rb;
+            if (tier == 1) { // a few neat bands, each at its own tilt
+                inc = 0.12 + 0.55 * j;
+                om = Math.toRadians(-18 + j * 52);
+                rb = R * (1.45f + 0.22f * j);
+            } else { // every tilt: the swarm closes round the star
+                inc = rnd.nextDouble() * Math.PI;
+                om = rnd.nextDouble() * Math.PI * 2;
+                rb = R * (tier == 3 ? 1.36f + 0.1f * rnd.nextFloat() : 1.38f + 0.5f * rnd.nextFloat());
+            }
+            double spin = t * (0.005 + 0.002 * (j % 3)) * (j % 2 == 0 ? 1 : -1);
+            // the ring's faint path
+            stroke(p, Math.max(0.6f * dp, R * 0.018f), on ? (boosted ? 0x40FFD166 : tier == 3 ? 0x30FFC857 : 0x24FFD166) : 0x18888888);
+            float lx = 0, ly = 0;
+            boolean had = false;
+            for (int s = 0; s <= 48; s++) {
+                float[] q = ringPt(inc, om, s * Math.PI * 2 / 48);
+                float x = cx + rb * q[0], y = cy - rb * q[1];
+                boolean near = q[2] > 0;
+                if (had && near == front) c.drawLine(lx, ly, x, y, p);
+                lx = x;
+                ly = y;
+                had = true;
+            }
+            p.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < per; i++) {
+                double th = i * Math.PI * 2 / per + spin;
+                float[] q = ringPt(inc, om, th);
+                if ((q[2] > 0) != front) continue;
+                swarmPanel(c, cx + rb * q[0], cy - rb * q[1], size, Math.abs(q[2]), front, on, boosted, (i + j * 7 + (int) (t / 12)) % 9 != 0);
+            }
+        }
+        if (tier == 2) { // loose collectors between the rings
+            for (int i = 0; i < 90 + 20 * n; i++) {
+                double inc = rnd.nextDouble() * Math.PI, om = rnd.nextDouble() * Math.PI * 2, th0 = rnd.nextDouble() * Math.PI * 2;
+                float rb = R * (1.3f + 0.9f * rnd.nextFloat());
+                float[] q = ringPt(inc, om, th0 + t * 0.004 * (i % 2 == 0 ? 1 : -1));
+                if ((q[2] > 0) != front) continue;
+                swarmPanel(c, cx + rb * q[0], cy - rb * q[1], size * 0.7f, Math.abs(q[2]), front, rnd.nextFloat() < lit01, boosted, i % 5 != 0);
+            }
+        }
+        if (tier == 3) { // struts: a frame of great circles holding the packed rings, and a veil over the star
+            if (front) {
                 p.setStyle(Paint.Style.FILL);
-                int n = 72;
-                float size = Math.max(0.8f * dp, R * 0.042f);
-                for (int i = 0; i < n; i++) {
-                    double th = i * Math.PI * 2 / n + t * (0.006 + bnd * 0.0015) * (bnd % 2 == 0 ? 1 : -1);
-                    double sn = Math.sin(th);
-                    if ((sn > 0) != front) continue; // near half drawn over the star, far half under it
-                    float lx = (float) Math.cos(th) * rb, ly = (float) sn * rb * tilt;
-                    float px = cx + lx * cr - ly * sr, py = cy + lx * sr + ly * cr;
-                    if (front) {
-                        // a dark panel against the glare, with a glint on its edge
-                        // panels face the star: seen edge-on at the band's ends, full-on in the middle
-                        float face = (float) Math.abs(Math.cos(th)) * 0.7f + 0.3f;
-                        float w2 = size * (1.6f - face * 0.6f), h2 = size * face * 0.7f;
-                        p.setColor(on ? 0xF0181206 : 0xF0141414);
-                        c.drawRect(px - w2, py - h2, px + w2, py + h2, p);
-                        if (on && ((i + (int) (t / 12)) % 9 != 0)) {
-                            p.setColor(boosted ? 0xFFFFEDB0 : 0xD0FFC857);
-                            c.drawRect(px - w2, py - h2, px + w2, py - h2 * 0.45f, p);
-                        }
-                    } else {
-                        p.setColor(on ? (boosted ? 0xCCFFE08A : 0x99D8A840) : 0x55666666);
-                        c.drawRect(px - size * 0.8f, py - size * 0.45f, px + size * 0.8f, py + size * 0.45f, p);
-                    }
+                p.setColor(((int) (0x50 * lit01 + 0x30) << 24) | 0x0A0704);
+                c.drawCircle(cx, cy, R * 1.36f, p);
+            }
+            stroke(p, Math.max(0.7f * dp, R * 0.014f), front ? (boosted ? 0x90FFE0A0 : 0x70D8A050) : 0x40D8A050);
+            for (int g = 0; g < 6; g++) {
+                double inc = Math.PI * g / 6 + 0.3, om = g * 1.1 + t * 0.002;
+                float lx = 0, ly = 0;
+                boolean had = false;
+                for (int s = 0; s <= 48; s++) {
+                    float[] q = ringPt(inc, om, s * Math.PI * 2 / 48);
+                    float x = cx + R * 1.4f * q[0], y = cy - R * 1.4f * q[1];
+                    if (had && (q[2] > 0) == front) c.drawLine(lx, ly, x, y, p);
+                    lx = x;
+                    ly = y;
+                    had = true;
                 }
             }
         }
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    /** one collector panel: near ones dark against the glare with a lit edge, far ones lit by the star */
+    private void swarmPanel(Canvas c, float px, float py, float size, float depth, boolean front, boolean on, boolean boosted, boolean glint) {
+        Paint p = v.paint;
+        float face = 0.3f + 0.7f * Math.min(1, depth * 1.4f); // edge-on at the sides, face-on in the middle
+        if (front) {
+            float w2 = size * (1.6f - face * 0.6f), h2 = size * face * 0.7f;
+            p.setColor(on ? 0xF0181206 : 0xF0141414);
+            c.drawRect(px - w2, py - h2, px + w2, py + h2, p);
+            if (on && glint) {
+                p.setColor(boosted ? 0xFFFFEDB0 : 0xD0FFC857);
+                c.drawRect(px - w2, py - h2, px + w2, py - h2 * 0.45f, p);
+            }
+        } else {
+            p.setColor(on ? (boosted ? 0xCCFFE08A : 0x99D8A840) : 0x55666666);
+            c.drawRect(px - size * 0.8f, py - size * 0.45f, px + size * 0.8f, py + size * 0.45f, p);
+        }
+    }
+
+    /** tier 4: the closed sphere */
+    private void drawSphere(Canvas c, float cx, float cy, float R, boolean front, float lit01, boolean boosted, float t, int seed) {
+        Paint p = v.paint;
+        float dp = v.dp;
+        float rs = R * 1.42f;
+        if (!front) { // its waste heat, glowing warm behind it
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFF000000);
+            int a = (int) (0x70 * (0.3f + 0.7f * lit01));
+            p.setShader(new RadialGradient(cx, cy, rs * 2.3f, new int[]{(a << 24) | 0xFF7A30, ((a / 3) << 24) | 0xFF5020, 0}, new float[]{0.42f, 0.62f, 1}, Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, rs * 2.3f, p);
+            p.setShader(null);
+            return;
+        }
+        double spin = t * 0.0025;
+        // the shell: dark outside, lit from within
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF000000); // a shader is drawn at the paint's alpha
+        p.setShader(new RadialGradient(cx - rs * 0.25f, cy - rs * 0.3f, rs * 1.3f, new int[]{0xFF34261A, 0xFF1C140C, 0xFF0C0805}, new float[]{0, 0.6f, 1}, Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, rs, p);
+        p.setShader(null);
+        // the lattice: seams glowing with the light inside
+        int seam = boosted ? 0xFFFFE6A8 : 0xFFFFB347;
+        int sa = (int) (0xC0 * (0.25f + 0.75f * lit01));
+        float sw = Math.max(0.7f * dp, rs * 0.011f);
+        for (int pass = 0; pass < 2; pass++) { // a soft glow, then the bright line
+            stroke(p, pass == 0 ? sw * 4 : sw, ((pass == 0 ? sa / 5 : sa) << 24) | (seam & 0xFFFFFF));
+            for (int la = -5; la <= 5; la++) { // parallels
+                double lat = la * Math.PI / 12;
+                float lx = 0, ly = 0, lz = -1;
+                for (int s = 0; s <= 48; s++) {
+                    float[] q = spherePt(lat, s * Math.PI * 2 / 48 + spin);
+                    float x = cx + rs * q[0], y = cy - rs * q[1], z = q[2];
+                    if (s > 0 && z > 0 && lz > 0) c.drawLine(lx, ly, x, y, p);
+                    lx = x;
+                    ly = y;
+                    lz = z;
+                }
+            }
+            for (int lo = 0; lo < 24; lo++) { // meridians
+                double lon = lo * Math.PI / 12 + spin;
+                float lx = 0, ly = 0, lz = -1;
+                for (int s = 0; s <= 24; s++) {
+                    float[] q = spherePt(-Math.PI / 2 + s * Math.PI / 24, lon);
+                    float x = cx + rs * q[0], y = cy - rs * q[1], z = q[2];
+                    if (s > 0 && z > 0 && lz > 0) c.drawLine(lx, ly, x, y, p);
+                    lx = x;
+                    ly = y;
+                    lz = z;
+                }
+            }
+        }
+        // light leaking through gaps in the shell, flickering
+        Random rnd = new Random(seed * 17L + 3);
+        p.setStyle(Paint.Style.FILL);
+        for (int i = 0; i < 70; i++) {
+            double lat = Math.asin(rnd.nextDouble() * 2 - 1), lon = rnd.nextDouble() * Math.PI * 2;
+            float ph = rnd.nextFloat() * 6.28f;
+            float[] q = spherePt(lat, lon + spin);
+            if (q[2] <= 0.05f || rnd.nextFloat() > lit01) continue;
+            float fl = 0.5f + 0.5f * (float) Math.sin(t * 0.05f + ph);
+            float rr = rs * (0.018f + 0.02f * fl) * (0.5f + 0.5f * q[2]);
+            p.setColor(((int) (0x60 + 0x9F * fl) << 24) | (boosted ? 0xFFF4D0 : 0xFFE0A0));
+            c.drawCircle(cx + rs * q[0], cy - rs * q[1], rr, p);
+        }
+        // the rim, lit by the star behind its edge
+        stroke(p, Math.max(1.2f * dp, rs * 0.035f), ((int) (0x90 * (0.3f + 0.7f * lit01)) << 24) | 0xFFC857);
+        c.drawCircle(cx, cy, rs, p);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF000000); // a shader is drawn at the paint's alpha
+        p.setShader(new RadialGradient(cx, cy, rs * 1.18f, new int[]{0, 0, ((int) (0x50 * lit01) << 24) | 0xFFC060, 0}, new float[]{0, 0.84f, 0.88f, 1}, Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, rs * 1.18f, p);
+        p.setShader(null);
     }
 
     void drawAim(Canvas c) {
