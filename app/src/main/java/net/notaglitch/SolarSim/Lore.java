@@ -3,7 +3,6 @@ package net.notaglitch.SolarSim;
 import java.util.ArrayList;
 import java.util.Random;
 
-/* JADX INFO: loaded from: /tmp/claude-0/s/898699046461/scratchpad/tools/jadxproj/../../apk/x/classes.dex */
 final class Lore {
     private static final String[] BH_DETAIL;
     private static final String[] BH_OPEN;

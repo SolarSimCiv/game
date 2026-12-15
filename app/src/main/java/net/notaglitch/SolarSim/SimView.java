@@ -24,7 +24,6 @@ import java.util.Iterator;
 import java.util.Locale;
 import java.util.Random;
 
-/* JADX INFO: loaded from: /tmp/claude-0/s/898699046461/scratchpad/tools/jadxproj/../../apk/x/classes.dex */
 public class SimView extends View {
     static final double AIM_SLOWMO = 0.12d;
     static final int A_DETONATE = 8;

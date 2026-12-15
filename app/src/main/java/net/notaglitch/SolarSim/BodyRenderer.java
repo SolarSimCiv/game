@@ -14,7 +14,6 @@ import android.graphics.Shader;
 import android.graphics.SweepGradient;
 import java.util.Random;
 
-/* JADX INFO: loaded from: /tmp/claude-0/s/898699046461/scratchpad/tools/jadxproj/../../apk/x/classes.dex */
 final class BodyRenderer {
     private static final int K_BIO = 3;
     private static final int K_CITY = 2;
