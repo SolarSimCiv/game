@@ -24,6 +24,7 @@ final class Hub {
     static final int C_HUB = 5100, C_HUB_CLOSE = 5101, C_HUB_SAY = 5102, C_HUB_PING = 5103, C_HUB_TAB = 5110,
             C_HUB_QUICK = 5120, C_HUB_FIND = 5130, C_HUB_TALK = 5200, C_HUB_CIV = 5400, C_HUB_ROW = 5600, C_HUB_HAZ = 5700, C_HUB_HAZ_SHOW = 6050, C_HUB_HAZ_OPEN = 6060;
     static final int HAZ_ROWS = 300;
+    static final int C_HUB_CHANNEL = 63000;
     /** the hazard list as last drawn (rows point into it) */
     private ArrayList<Galaxy.StarSys> hazList = new ArrayList<>();
     /** which hazard stars to list: 0 all, 1 charted, 2 mining */
@@ -36,6 +37,7 @@ final class Hub {
     static final class Feed {
         int kind, who = -1, sys = -1;
         String title, text;
+        String channel = ChatChannels.GLOBAL;
         double day;
     }
 
@@ -48,6 +50,7 @@ final class Hub {
     final ArrayList<Mark> marks = new ArrayList<>();
     boolean open;
     int tab;
+    int chatChannelIndex;
     int unread;
     float scroll, maxScroll;
     final RectF rect = new RectF(), content = new RectF(), tmp = new RectF();
@@ -73,6 +76,7 @@ final class Hub {
 
     void reset() {
         feed.clear();
+        chatChannelIndex = 0;
         marks.clear();
         open = false;
         unread = 0;
@@ -148,9 +152,16 @@ final class Hub {
     }
 
     void chat(int who, String text) {
-        add(F_CHAT, who, -1, null, text);
+        chat(who, ChatChannels.GLOBAL, text);
+    }
+
+    void chat(int who, String channel, String text) {
+        Feed message = add(F_CHAT, who, -1, null, text);
+        message.channel = channel;
+        if (watching() && !ChatChannels.KEYS[chatChannelIndex].equals(channel)) unread++;
         if (who != myId()) {
-            if (!watching()) v.toast(pname(who) + ": " + text);
+            if (!watching() || !ChatChannels.KEYS[chatChannelIndex].equals(channel))
+                v.toast("[" + channel + "] " + pname(who) + ": " + text);
             Sfx.play(Sfx.ORBIT);
         }
     }
@@ -177,7 +188,7 @@ final class Hub {
         String t = Net.clean(text).trim();
         if (t.length() == 0 || !coop()) return;
         if (t.length() > 160) t = t.substring(0, 160);
-        v.coop.chat(t);
+        v.coop.chat(ChatChannels.KEYS[chatChannelIndex], t);
     }
 
     void openHub() {
@@ -258,9 +269,15 @@ final class Hub {
             if (tab == T_FEED) unread = 0;
             return true;
         }
+        if (id >= C_HUB_CHANNEL && id < C_HUB_CHANNEL + ChatChannels.KEYS.length) {
+            chatChannelIndex = id - C_HUB_CHANNEL;
+            scroll = 0;
+            if (tab == T_FEED) unread = 0;
+            return true;
+        }
         if (id == C_HUB_SAY) {
             if (v.host == null) return true;
-            v.host.editText("Message to everyone in the galaxy", "", new SimView.TextCallback() {
+            v.host.editText("Message to " + ChatChannels.NAMES[chatChannelIndex], "", new SimView.TextCallback() {
                 @Override
                 public void done(String s) {
                     say(s);
@@ -439,7 +456,14 @@ final class Hub {
         float dp = v.dp;
         if (coop()) {
             float x0 = content.left + 4 * dp, x1 = content.right - 4 * dp;
-            btn(C_HUB_SAY, "Say something to everyone…", 0, true, true, x0, oy, x1, oy + 38 * dp);
+            float channelW = (x1 - x0 - 12 * dp) / ChatChannels.KEYS.length;
+            for (int i = 0; i < ChatChannels.KEYS.length; i++)
+                btn(C_HUB_CHANNEL + i, ChatChannels.NAMES[i], 0,
+                        chatChannelIndex == i, true, x0 + i * (channelW + 6 * dp),
+                        oy, x0 + i * (channelW + 6 * dp) + channelW, oy + 32 * dp);
+            oy += 38 * dp;
+            btn(C_HUB_SAY, "Message " + ChatChannels.NAMES[chatChannelIndex] + "...",
+                    0, true, true, x0, oy, x1, oy + 38 * dp);
             oy += 44 * dp;
             // quick phrases: as many as fit on two rows
             float gap = 6 * dp, bh = 30 * dp, x = x0;
@@ -468,6 +492,7 @@ final class Hub {
         float tx = content.left + 18 * dp, tw = content.width() - 36 * dp;
         for (int i = feed.size() - 1; i >= 0; i--) {
             Feed f = feed.get(i);
+            if (f.kind == F_CHAT && !ChatChannels.KEYS[chatChannelIndex].equals(f.channel)) continue;
             int col;
             String tag;
             switch (f.kind) {

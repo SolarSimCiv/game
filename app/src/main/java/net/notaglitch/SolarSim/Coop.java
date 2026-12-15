@@ -557,6 +557,13 @@ final class Coop {
                 net.broadcast("CHAT",body,p);
                 break;
             }
+            case "CHAT2": {
+                ChatChannels.Packet incoming = ChatChannels.fromClient(m.body);
+                if (incoming == null || p == null) break;
+                if (vsMode() && vsGame != null && vsGame.forPeer(p) == null) break;
+                relayChat(p.id, incoming.channel, incoming.text, p);
+                break;
+            }
             case "MARK": {
                 String body = p.id + "\t" + rest(m.body);
                 social(m.type, body);
@@ -782,6 +789,7 @@ final class Coop {
                 v.civView.hub.event(m.body);
                 break;
             case "CHAT":
+            case "CHAT2":
             case "MARK":
                 social(m.type, m.body);
                 break;
@@ -1664,7 +1672,25 @@ final class Coop {
     }
 
     /** a chat line or a ping from player "id\t..." reaches the hub */
+    /** The host selects the sender and audience; alliance messages are never global. */
+    void relayChat(int sender, String channel, String message, Net.Peer except) {
+        String wire = ChatChannels.hostWire(sender, channel, message);
+        boolean alliance = ChatChannels.ALLIANCE.equals(channel) && vsMode();
+        if (!alliance || vsGame != null && vsGame.sameFaction(sender, 0))
+            social("CHAT2", wire);
+        for (Net.Peer target : net.peers) {
+            if (target == except || !target.alive || target.id <= 0) continue;
+            if (alliance && (vsGame == null || !vsGame.sameFaction(sender, target.id))) continue;
+            target.send("CHAT2", wire);
+        }
+    }
+
     void social(String type, String body) {
+        if ("CHAT2".equals(type)) {
+            ChatChannels.Packet packet = ChatChannels.fromHost(body);
+            if (packet != null) v.civView.hub.chat(packet.sender, packet.channel, packet.text);
+            return;
+        }
         int t = body.indexOf('\t');
         if (t < 0) return;
         int who;
@@ -1685,11 +1711,27 @@ final class Coop {
         }
     }
 
+    void chat(String channel, String text) {
+        if (net.closed) return;
+        String key = ChatChannels.channel(channel);
+        String clean = ChatChannels.clean(text);
+        if (key == null || clean == null) return;
+        if (clean.startsWith("/")) {
+            net.send("CHAT", net.myId + "\t" + clean);
+            return;
+        }
+        if (net.host) relayChat(net.myId, key, clean, null);
+        else {
+            v.civView.hub.chat(net.myId, key, clean);
+            net.send("CHAT2", ChatChannels.clientWire(key, clean));
+        }
+    }
+
     void chat(String text) {
         if (net.closed) return;
         String t = Net.clean(text);
-        if(!t.startsWith("/"))v.civView.hub.chat(net.myId, t);
-        net.send("CHAT", net.myId + "\t" + t);
+        chat(ChatChannels.GLOBAL, t);
+        // Explicit channel routing above also preserves the operator command path.
     }
 
     private void sendOfflineSecret(String publicKey,String password){
