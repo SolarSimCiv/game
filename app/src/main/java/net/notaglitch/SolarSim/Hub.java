@@ -88,6 +88,11 @@ final class Hub {
         scroll = 0;
     }
 
+    /** The host supplies verified account names, distinct from civilization names. */
+    String displayPlayer(int id) {
+        return coop() ? v.coop.net.playerName(id) : pname(id);
+    }
+
     /** a player's name: with a dedicated server (which isn't a player) the seats count from 1 */
     static String pname(int id) {
         return "Player " + (Net.hostIsServer ? id : id + 1);
@@ -684,7 +689,8 @@ final class Hub {
             v.text.setFakeBoldText(true);
             v.text.setTextSize(13.5f * dp);
             v.text.setColor(pcol(id));
-            String nm = pname(id) + (id == me ? " (you)" : "") + (id == 0 ? " · host" : "");
+            String nm = displayPlayer(id) + (id == me ? " (you)" : "") + (id == 0 ? " · host" : "");
+            v.fitText(nm, r.width() - 140 * dp, 13.5f * dp);
             oc.drawText(nm, r.left + 18 * dp, r.top + 24 * dp, v.text);
             v.text.setFakeBoldText(false);
             String where = st != null ? "Looking at " + st.name + (st == v.currentSystem && id != me ? " · same system as you" : "") : "On the galaxy map";
@@ -832,7 +838,7 @@ final class Hub {
                 p.setColor((0xCC << 24) | (col & 0xFFFFFF));
                 c.drawCircle(x, y, 9 * dp, p);
                 p.setStyle(Paint.Style.FILL);
-                String tag = "P" + (pl[0] + 1);
+                String tag = displayPlayer(pl[0]);
                 v.text.setTextAlign(Paint.Align.CENTER);
                 v.text.setFakeBoldText(true);
                 v.text.setTextSize(10 * dp);

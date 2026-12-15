@@ -62,7 +62,10 @@ final class CivView {
 
     void openTab(int t) {
         if (TAB_O[t] == CivView.O_DIPLO) openDiplomacy(-1);
-        else openOverlay(TAB_O[t]);
+        else {
+            if (TAB_O[t] == O_RESEARCH) researchMap = true;
+            openOverlay(TAB_O[t]);
+        }
     }
 
     static final int GREEN = 0xFF5BE37D, AMBER = 0xFFFFC857, RED = 0xFFFF5A5A, CYAN = 0xFF66C8FF, ACCENT = 0xFF5B4BFF;
@@ -77,6 +80,9 @@ final class CivView {
     Body burnCraft;
     int overlay = O_NONE;
     int researchTab = 0;
+    /** Full-size spatial research atlas with species-specific discoveries. */
+    boolean researchMap = true;
+    final TechTreeMap techTree = new TechTreeMap(this);
     /** the research tab that gathers the recommended next steps (after the branches and Doctrines) */
     static final int TAB_REC = Civ.NBRANCH + 1;
     float scroll = 0, maxScroll = 0;
@@ -8152,6 +8158,7 @@ final class CivView {
     // =====================================================================================
 
     boolean touch(MotionEvent e) {
+        if (overlay == O_RESEARCH && researchMap) return techTree.touch(e);
         float x = e.getX(), y = e.getY();
         int act = e.getActionMasked();
         if (overlay == O_NONE) {
@@ -8346,6 +8353,7 @@ final class CivView {
     }
 
     void openOverlay(int o) {
+        if (o == O_RESEARCH) researchMap = true;
         overlay = o;
         scroll = 0;
         maxScroll = 0;
@@ -8353,6 +8361,11 @@ final class CivView {
     }
 
     void onUi(int id) {
+        if (id >= 51000 && id < TechTreeMap.NODE + Civ.TECHS.length) {
+            if (id == TechTreeMap.ATLAS) researchMap = true;
+            else techTree.onUi(id);
+            return;
+        }
         if (id < 2000) {
             v.onUi(id);
             return;
@@ -8420,7 +8433,7 @@ final class CivView {
                     v.toast(freeNow() ? "Free aim: drag back and release · press on the world to pick the side it leaves from · the path follows your drag exactly" : "Drag back and release · press on the world to pick the side it leaves from. Green path = stable orbit · inside the green band it snaps into orbit");
                 }
                 return;
-            case C_RESEARCH: openOverlay(O_RESEARCH); return;
+            case C_RESEARCH: researchMap = true; openOverlay(O_RESEARCH); return;
             case C_COLONIES: openOverlay(O_COLONIES); return;
             case C_MARKET: openOverlay(O_MARKET); return;
             case C_DIPLOMACY: openDiplomacy(-1); return;
@@ -8814,6 +8827,7 @@ final class CivView {
         }
         if (id >= C_TAB && id < C_TAB + Civ.NBRANCH + 2) {
             researchTab = id - C_TAB;
+            researchMap = researchTab < Civ.NBRANCH;
             scroll = 0;
             return;
         }
@@ -13605,6 +13619,10 @@ final class CivView {
     Canvas oc;
 
     void drawOverlay(Canvas c, float w, float h) {
+        if (overlay == O_RESEARCH && researchMap) {
+            techTree.draw(c, w, h);
+            return;
+        }
         float dp = v.dp;
         Paint p = v.paint;
         p.setStyle(Paint.Style.FILL);
@@ -13639,6 +13657,13 @@ final class CivView {
         v.text.setFakeBoldText(false);
         SimView.Btn close = v.btn(overlay == O_VICTORY ? C_CONTINUE : C_CLOSE, 1, 25, null, false, card.right - 46 * dp, card.top + 10 * dp, card.right - 12 * dp, card.top + 44 * dp);
         drawButton(c, close);
+        if (overlay == O_RESEARCH) {
+            SimView.Btn atlas = v.btn(TechTreeMap.ATLAS, 11, 0,
+                    "Spiral tech tree", false,
+                    card.right - 215 * dp, card.top + 10 * dp,
+                    card.right - 53 * dp, card.top + 44 * dp);
+            drawButton(c, atlas);
+        }
         float top = card.top + 52 * dp;
         int tab = tabOf(overlay);
         if (tab >= 0) { // Phase U: the tab strip, so you move between tabs without closing the panel
