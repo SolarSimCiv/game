@@ -9385,6 +9385,7 @@ final class CivView {
     void drawBehindBodies(Canvas c) {
         if (civ == null || v.currentSystem == null) return;
         drawSwarms(c, false);
+        drawVesselTrails(c, v.currentSystem.index);
     }
 
     void drawWorld(Canvas c) {
@@ -17730,6 +17731,87 @@ final class CivView {
      * faint when empty): each coasts along its path in the star's gravity, entering and leaving on the side its other star
      * lies on the galaxy map. One ship is a faint spark; a busy network shows as streams. Docked ships are a count at the dock.
      */
+    /** under the worlds and their labels: each cargo ship's route, faint and dashed, and a short tapered exhaust in its drive's colour */
+    void drawVesselTrails(Canvas c, int cur) {
+        if (civ.vessels.isEmpty() || v.galaxy == null) return;
+        Body star = v.anchorBody();
+        if (star == null) return;
+        float dp = v.dp;
+        Paint p = v.paint;
+        double edge = vesselEdge(star);
+        double[] prog = new double[1];
+        java.util.HashSet<Long> routes = new java.util.HashSet<>();
+        p.setStrokeCap(Paint.Cap.ROUND);
+        for (Logistics.Vessel s : civ.vessels) {
+            if (s.sys == cur && s.state == Logistics.DOCKED) continue;
+            if (s.state == Logistics.MINING && s.to == cur && s.to != s.sys) continue;
+            Leg L = legOf(s, cur, star, edge, prog);
+            if (L == null) L = transitLeg(s, cur, star, edge, prog);
+            if (L == null) continue;
+            double u = prog[0];
+            boolean fighting = false;
+            for (ClashFx f : clashFx) if (s.name.equals(f.c.ship)) fighting = true; // its skirmish draws it
+            if (fighting) continue;
+            int col = cargoColor(s) & 0xFFFFFF;
+            // the route, once per lane: a dim dashed line in the cargo's colour
+            double[] a0 = legAt(L, 0, star), a1 = legAt(L, 1, star);
+            long key = ((long) Math.round(v.wx(a0[0]) / 4) * 73856093L) ^ ((long) Math.round(v.wy(a0[1]) / 4) * 19349663L)
+                    ^ ((long) Math.round(v.wx(a1[0]) / 4) * 83492791L) ^ ((long) Math.round(v.wy(a1[1]) / 4) * 2654435761L) ^ col;
+            if (routes.add(key)) {
+                path2.reset();
+                int segs = 24;
+                for (int k = 0; k <= segs; k++) {
+                    double[] q = legAt(L, (double) k / segs, star);
+                    if (k == 0) path2.moveTo(v.wx(q[0]), v.wy(q[1]));
+                    else path2.lineTo(v.wx(q[0]), v.wy(q[1]));
+                }
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(0.8f * dp);
+                p.setColor(col | 0x1E000000);
+                p.setPathEffect(new android.graphics.DashPathEffect(new float[]{2 * dp, 6 * dp}, 0));
+                c.drawPath(path2, p);
+                p.setPathEffect(null);
+            }
+            double[] q = legAt(L, u, star);
+            float x = v.wx(q[0]), y = v.wy(q[1]);
+            if (x < -60 || y < -60 || x > v.getWidth() + 60 || y > v.getHeight() + 60) continue;
+            double[] ah = legAt(L, Math.min(1, u + 0.004), star);
+            float hx = v.wx(ah[0]) - x, hy = v.wy(ah[1]) - y;
+            if (hx * hx + hy * hy < 1e-4f) {
+                double[] bh = legAt(L, Math.max(0, u - 0.004), star);
+                hx = x - v.wx(bh[0]);
+                hy = y - v.wy(bh[1]);
+            }
+            float hl = (float) Math.hypot(hx, hy);
+            if (hl < 1e-3f) continue;
+            float ux = hx / hl, uy = hy / hl;
+            // the exhaust: a short tapered jet behind the ship, a fixed size on screen
+            boolean full = loaded(s);
+            int dr = s.drive >= 0 ? s.drive : s.used;
+            int glow = DRIVE_GLOW[Math.max(0, Math.min(DRIVE_GLOW.length - 1, dr))] & 0xFFFFFF;
+            float sc = shipScaleAt(q[0], q[1]);
+            float len = (full ? 22 : 15) * dp * Math.max(0.8f, Math.min(1.6f, 0.6f + sc));
+            float flick = 0.9f + 0.1f * (float) Math.sin(v.frame * 0.35f + (s.name.hashCode() & 63));
+            len *= flick;
+            float back = 4 * dp * Math.max(0.6f, sc); // starts just behind the hull
+            float bx = x - ux * back, by = y - uy * back;
+            int n = 6;
+            p.setStyle(Paint.Style.STROKE);
+            for (int k = 0; k < n; k++) {
+                float t0 = (float) k / n, t1 = (float) (k + 1) / n;
+                float w = (full ? 2.2f : 1.6f) * dp * (1 - t0);
+                p.setStrokeWidth(Math.max(0.5f * dp, w));
+                p.setColor(glow | ((int) ((full ? 0xB0 : 0x80) * (1 - t0) * (1 - t0)) << 24));
+                c.drawLine(bx - ux * len * t0, by - uy * len * t0, bx - ux * len * t1, by - uy * len * t1, p);
+            }
+            // a hot core right at the nozzle
+            p.setStrokeWidth(0.9f * dp);
+            p.setColor(0xA0FFFFFF);
+            c.drawLine(bx, by, bx - ux * len * 0.25f, by - uy * len * 0.25f, p);
+        }
+        p.setStyle(Paint.Style.FILL);
+    }
+
     void drawVesselsSystem(Canvas c, int cur) {
         vesselsDrawn = 0;
         vesselAt.clear();
@@ -17762,28 +17844,6 @@ final class CivView {
             if (L == null) L = transitLeg(s, cur, star, edge, prog); // passing through on its way
             if (L == null) continue;
             double u = prog[0];
-            boolean full = loaded(s);
-            int col = cargoColor(s) & 0xFFFFFF;
-            int tailA = full ? 0x90 : 0x38;
-            // the trail: the stretch of path just flown, fading out behind
-            float lx = Float.NaN, ly = 0;
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeCap(Paint.Cap.ROUND);
-            int segs = 10;
-            for (int k = 0; k <= segs; k++) {
-                double uk = u - 0.12 * (segs - k) / segs;
-                if (uk < 0) continue;
-                double[] q = legAt(L, uk, star);
-                float x = v.wx(q[0]), y = v.wy(q[1]);
-                if (!Float.isNaN(lx)) {
-                    p.setStrokeWidth((full ? 1.8f : 1.2f) * dp);
-                    p.setColor(col | ((int) (tailA * (float) k / segs) << 24));
-                    c.drawLine(lx, ly, x, y, p);
-                }
-                lx = x;
-                ly = y;
-            }
-            p.setStyle(Paint.Style.FILL);
             double[] q = legAt(L, u, star);
             vesselAt.put(s.name, new double[]{q[0] - star.x, q[1] - star.y});
             float x = v.wx(q[0]), y = v.wy(q[1]);
@@ -17797,7 +17857,7 @@ final class CivView {
             // the ship itself, built from its parts, nose along its path
             double[] ah = legAt(L, Math.min(1, u + 0.004), star);
             float hx = v.wx(ah[0]) - x, hy = v.wy(ah[1]) - y;
-            if (hx * hx + hy * hy < 1e-4f && !Float.isNaN(lx)) {
+            if (hx * hx + hy * hy < 1e-4f) {
                 double[] bh = legAt(L, Math.max(0, u - 0.004), star);
                 hx = x - v.wx(bh[0]);
                 hy = y - v.wy(bh[1]);
