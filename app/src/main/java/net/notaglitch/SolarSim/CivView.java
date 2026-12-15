@@ -1433,12 +1433,14 @@ final class CivView {
                 if (burn <= 0 && t.days > 0) t.days = 0;
             }
             if (burn <= 0) {
-                if (t.mode == Arms.TUG_RAISE || eps > 0) { // done (a free push carries on until it is truly loose)
+                if (t.mode == Arms.TUG_RAISE) { // done
                     civ.tugs.remove(i);
-                    if (t.mode == Arms.TUG_RAISE) civ.events.add(t.r0 > 0 ? String.format(Locale.US, "%s now circles %s %.1f times as far out as before", b.name, h.name, r / t.r0) : b.name + "'s new orbit is set");
+                    civ.events.add(t.r0 > 0 ? String.format(Locale.US, "%s now circles %s %.1f times as far out as before", b.name, h.name, r / t.r0) : b.name + "'s new orbit is set");
                     continue;
                 }
-                burn = dt; // still bound: keep pushing
+                // a free push carries on until the moon has truly left the planet's Hill sphere (tugHost above):
+                // positive energy against the planet alone does not free it while the planet still pulls hardest
+                burn = dt;
                 if (t.days < -t.total) {
                     civ.tugs.remove(i);
                     civ.events.add("The engines on " + b.name + " burned out: it is still bound to " + h.name);
