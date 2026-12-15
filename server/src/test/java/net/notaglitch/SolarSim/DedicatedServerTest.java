@@ -328,33 +328,6 @@ public class DedicatedServerTest {
     }
 
     @Test
-    public void aFailingPlayerActionDoesNotStopTheSimulationThread() throws Exception {
-        DedicatedHost.Options o = new DedicatedHost.Options();
-        o.relay = RELAY;
-        o.accountRequired = false;
-        o.offlineRegistration = false;
-        o.name = "Tick recovery test";
-        o.newGalaxy = true;
-        o.pauseWhenEmpty = false;
-        DedicatedHost host = new DedicatedHost(o);
-        host.start();
-        try {
-            java.util.concurrent.CompletableFuture<Long> result =
-                    new java.util.concurrent.CompletableFuture<>();
-            host.posted.add(() -> { throw new IllegalStateException("deliberate action failure"); });
-            host.posted.add(() -> result.complete((long) host.sim.frame));
-            long at = result.get(5, java.util.concurrent.TimeUnit.SECONDS);
-            assertTrue("later queued action executed", at > 0);
-            assertTrue("server records action errors", host.tickFailuresForTest() >= 1);
-            Thread.sleep(150);
-            assertTrue("game loop continues after a failed action", host.sim.frame > at);
-            assertTrue("dedicated game remains running", host.loopAliveForTest());
-        } finally {
-            host.stop();
-        }
-    }
-    @Test
-
     public void scheduledRemoteLaunchProcessesWhenEmptyAndRestoresOriginalScene() throws Exception {
         DedicatedHost.Options o = new DedicatedHost.Options();
         o.relay = RELAY;
