@@ -218,14 +218,44 @@ public final class LauncherView {
             g.setStroke(new BasicStroke(12f));
             g.draw(new Ellipse2D.Double(542,116,336,108));
             g.setTransform(originalTx);
-            // Planet body with an off-center light source and curved shadow.
+            // Opaque purple bio-world: same continents and lighting as Android.
             Shape globe=new Ellipse2D.Double(612,61,207,207);
-            g.setPaint(new RadialGradientPaint(688,117,210,new float[]{0f,.46f,1f},
-                new Color[]{new Color(169,155,224),new Color(95,82,150),new Color(37,33,77)}));
+            Shape beforeClip=g.getClip();
+            g.setPaint(new RadialGradientPaint(680,110,190,new float[]{0f,.50f,1f},
+                new Color[]{new Color(177,155,232),new Color(101,70,161),new Color(32,21,63)}));
             g.fill(globe);
-            g.setPaint(new LinearGradientPaint(0,70,0,290,new float[]{0,.7f,1},
-                new Color[]{new Color(201,184,255,16),new Color(60,46,110,8),new Color(3,3,19,92)}));
+            g.setClip(globe);
+            Path2D.Double land=new Path2D.Double();
+            land.moveTo(610,120);land.curveTo(642,96,655,120,675,103);
+            land.curveTo(695,88,703,111,692,131);
+            land.curveTo(670,146,674,158,646,169);
+            land.curveTo(622,179,634,206,611,202);land.closePath();
+            g.setColor(new Color(156,121,206));g.fill(land);
+            land.reset();land.moveTo(748,66);
+            land.curveTo(774,82,770,103,799,111);
+            land.curveTo(830,138,798,144,806,169);
+            land.curveTo(790,187,772,167,763,146);
+            land.curveTo(747,125,722,116,732,91);land.closePath();
+            g.setColor(new Color(194,167,232));g.fill(land);
+            land.reset();land.moveTo(678,194);
+            land.curveTo(700,173,723,199,747,194);
+            land.curveTo(756,209,784,209,786,244);
+            land.curveTo(747,267,700,274,686,254);
+            land.curveTo(679,238,667,219,678,194);land.closePath();
+            g.setColor(new Color(128,96,178));g.fill(land);
+            g.setColor(new Color(245,222,255,85));
+            g.setStroke(new BasicStroke(4f,BasicStroke.CAP_ROUND,BasicStroke.JOIN_ROUND));
+            Path2D.Double clouds=new Path2D.Double();
+            clouds.moveTo(603,157);clouds.curveTo(659,139,697,157,753,140);
+            clouds.curveTo(790,128,817,147,833,148);g.draw(clouds);
+            clouds.reset();clouds.moveTo(617,203);
+            clouds.curveTo(662,188,696,204,743,193);
+            clouds.curveTo(773,186,798,194,817,202);g.draw(clouds);
+            g.setPaint(new LinearGradientPaint(645,70,815,265,
+                new float[]{0f,.50f,1f},
+                new Color[]{new Color(224,210,255,0),new Color(53,42,111,34),new Color(15,11,44,187)}));
             g.fill(globe);
+            g.setClip(beforeClip);
             // Front arc over the bottom of the planet.
             g.setColor(new Color(162,146,213,190));
             g.setStroke(new BasicStroke(8,BasicStroke.CAP_ROUND,BasicStroke.JOIN_ROUND));
