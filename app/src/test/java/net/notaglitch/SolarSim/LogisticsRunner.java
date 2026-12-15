@@ -273,7 +273,30 @@ public class LogisticsRunner {
         for (int i=0;i<14;i++) { Logistics.Vessel x=new Logistics.Vessel(); x.name="Traffic "+i; x.kind=new int[]{Logistics.V_FREIGHTER,Logistics.V_FREIGHTER,Logistics.V_TANKER,Logistics.V_MINER}[i%4]; x.sys=d.sys; x.dock=lv.dock; x.to=lv.to; x.total=20; x.trips=i;
           x.state=i%2==0?Logistics.OUT:Logistics.BACK; double fh=0.01+0.0075*i; x.eta=x.state==Logistics.OUT? x.total*(1-fh) : x.total*fh; extra.add(x); civ.vessels.add(x); }
         p.frames(1); p.shot("log_09_traffic"); p.log("TRAFFIC drawn "+c.vesselsDrawn);
-        civ.vessels.removeAll(extra); }
+        civ.vessels.removeAll(extra);
+        // showcase: four routes to the nearest stars, every kind, both ways, at every stage of the leg
+        Galaxy.StarSys hs0=g.systems.get(d.sys); ArrayList<Galaxy.StarSys> near=new ArrayList<>();
+        for (Galaxy.StarSys x: g.systems) if (x.index!=d.sys && !x.planets.isEmpty()) near.add(x);
+        near.sort((q1,q2)->Double.compare(Math.hypot(q1.x-hs0.x,q1.y-hs0.y), Math.hypot(q2.x-hs0.x,q2.y-hs0.y)));
+        int[] kinds={Logistics.V_FREIGHTER,Logistics.V_TANKER,Logistics.V_MINER,Logistics.V_FREIGHTER};
+        java.util.Random rr=new java.util.Random(3);
+        for (int r=0;r<4;r++) for (int i=0;i<9;i++) { Logistics.Vessel x=new Logistics.Vessel(); x.name="Show "+r+"."+i; x.kind=i==4?Logistics.V_ESCORT:kinds[r]; x.sys=d.sys; x.dock=lv.dock; x.to=near.get(r).index; x.total=20; x.trips=100+r*10+i;
+          x.state=i%2==0?Logistics.OUT:Logistics.BACK; double fh=0.012+0.1*rr.nextDouble(); x.eta=x.state==Logistics.OUT? x.total*(1-fh) : x.total*fh; extra.add(x); civ.vessels.add(x); }
+        Body sunS=v.anchorBody(); double farS=0; for (Body b: v.bodies) if (b.alive && !b.star && !b.debris && b.craft==0 && !b.moon) farS=Math.max(farS, Math.hypot(b.x-sunS.x,b.y-sunS.y));
+        v.camX=sunS.x; v.camY=sunS.y; v.zoom=v.getWidth()/(3.0*farS); p.frames(1); p.shot("show_1_network");
+        Body dockW=c.find(lv.dock); v.camX=dockW.x; v.camY=dockW.y; v.zoom=v.getWidth()/(1.1*farS); p.frames(1); p.shot("show_2_dock_closeup");
+        v.camX=sunS.x+(dockW.x-sunS.x)*0.5; v.camY=sunS.y+(dockW.y-sunS.y)*0.5; v.zoom=v.getWidth()/(1.8*farS); p.frames(1); p.shot("show_3_inner");
+        for (Logistics.Vessel x: extra) { double fh=0.15+0.7*rr.nextDouble(); x.eta=x.state==Logistics.OUT? x.total*(1-fh) : x.total*fh; } // out between the stars, for the map
+        v.openGalaxy(); v.gzoom=Math.max(v.gzoom, 3.0); v.gcx=v.rX(hs0.x,hs0.y); v.gcy=v.rY(hs0.x,hs0.y); v.gSel=null; p.frames(2); p.shot("show_4_galaxy"); v.galaxyOpen=false;
+        // arriving at a neighbour: tankers come home loaded, so look at a far end where freighters arrive
+        Galaxy.StarSys fe=near.get(0); for (Logistics.Vessel x: extra) if (x.to==fe.index) { x.state=x.trips%2==0?Logistics.OUT:Logistics.BACK; double fh=0.012+0.1*rr.nextDouble(); x.eta=x.state==Logistics.OUT? x.total*fh : x.total*(1-fh); }
+        v.storeCurrentSystem(); v.loadSystem(fe); v.galaxyOpen=false; c.newsQ.clear(); v.toastText.clear();
+        Body sunF=v.anchorBody(); double farF=0; for (Body b: v.bodies) if (b.alive && !b.star && !b.debris && b.craft==0 && !b.moon) farF=Math.max(farF, Math.hypot(b.x-sunF.x,b.y-sunF.y));
+        v.selected=null; v.follow=false; v.camX=sunF.x; v.camY=sunF.y; v.zoom=v.getWidth()/(3.0*farF); p.frames(2); c.newsQ.clear(); v.toastText.clear(); p.frames(1); p.shot("show_5_far_end");
+        p.log("SHOWCASE "+near.get(0).name+", "+near.get(1).name+", "+near.get(2).name+", "+near.get(3).name+" · far end drawn "+c.vesselsDrawn);
+        civ.vessels.removeAll(extra);
+        v.storeCurrentSystem(); v.loadSystem(g.systems.get(d.sys)); v.galaxyOpen=false; c.newsQ.clear(); v.toastText.clear();
+        v.camX=sunS.x; v.camY=sunS.y; v.zoom=v.getWidth()/(2.8*farS); p.frames(1); }
       // out between the stars: not in either system
       lv.eta=10; bk.eta=10; p.frames(1);
       check(p, c.vesselsDrawn==mine-2, "ships out between the stars are not in the system ("+c.vesselsDrawn+")");

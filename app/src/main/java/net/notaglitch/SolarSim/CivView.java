@@ -15831,6 +15831,7 @@ final class CivView {
             }
             if (s.state == Logistics.DOCKED) continue;
             float t = (float) runT(s);
+            if (s.state != Logistics.MINING && (t < VESSEL_LEG || t > 1 - VESSEL_LEG)) continue; // still inside a system: it is drawn there
             float ax = v.sX(a), ay = v.sY(a), bx = v.sX(b), by = v.sY(b);
             float x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
             if (s.convoy != 0) { // a convoy flies as a formation: each ship a little beside the last
@@ -15843,8 +15844,22 @@ final class CivView {
                 x += -(by - ay) / len * off;
                 y += (bx - ax) / len * off;
             }
-            float ang = (float) Math.atan2(by - ay, bx - ax) + (s.state == Logistics.BACK ? (float) Math.PI : 0);
-            drawVesselMark(c, x, y, ang, loaded(s) ? col : (col & 0xFFFFFF) | 0x99000000, 5.5f * dp);
+            // a light with a short trail along the lane, as in a system: a busy route reads as a stream
+            boolean full = loaded(s);
+            int rgb = col & 0xFFFFFF, headA = s.kind == Logistics.V_ESCORT ? 0x80 : full ? 0xF8 : 0x70;
+            float len = (float) Math.max(1, Math.hypot(bx - ax, by - ay)), back = s.state == Logistics.BACK ? 1 : -1;
+            float tl = Math.min(len * 0.18f, 22 * dp), tx = x + (bx - ax) / len * tl * back, ty = y + (by - ay) / len * tl * back;
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeWidth((full ? 2.2f : 1.5f) * dp);
+            p.setShader(new android.graphics.LinearGradient(tx, ty, x, y, rgb, rgb | ((full ? 0xB0 : 0x50) << 24), Shader.TileMode.CLAMP));
+            c.drawLine(tx, ty, x, y, p);
+            p.setShader(null);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(rgb | ((headA / 3) << 24));
+            c.drawCircle(x, y, (full ? 4.2f : 3.2f) * dp, p);
+            p.setColor(rgb | (headA << 24));
+            c.drawCircle(x, y, (full ? 2.0f : 1.5f) * dp, p);
         }
     }
 
@@ -15855,28 +15870,6 @@ final class CivView {
         double eta = Math.max(0, s.eta - Math.max(0, Math.min(1, flareAccum)));
         double t = s.state == Logistics.OUT ? 1 - eta / s.total : eta / s.total;
         return Math.max(0, Math.min(1, t));
-    }
-
-    /** a cargo ship: an arrowhead with a soft glow and a dark rim, so it reads against stars, worlds and routes */
-    void drawVesselMark(Canvas c, float x, float y, float ang, int col, float r) {
-        Paint p = v.paint;
-        p.setStyle(Paint.Style.FILL);
-        p.setColor((col & 0xFFFFFF) | 0x30000000);
-        c.drawCircle(x, y, r * 2.1f, p);
-        float cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
-        android.graphics.Path path = new android.graphics.Path();
-        path.moveTo(x + cs * r * 1.4f, y + sn * r * 1.4f);
-        path.lineTo(x - cs * r + sn * r * 0.8f, y - sn * r - cs * r * 0.8f);
-        path.lineTo(x - cs * r * 0.45f, y - sn * r * 0.45f);
-        path.lineTo(x - cs * r - sn * r * 0.8f, y - sn * r + cs * r * 0.8f);
-        path.close();
-        p.setColor(col);
-        c.drawPath(path, p);
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(Math.max(1, r * 0.22f));
-        p.setColor(0xCC0A0E18);
-        c.drawPath(path, p);
-        p.setStyle(Paint.Style.FILL);
     }
 
     /** share of an interstellar run flown inside each end's system: out from (or in to) the world, to (or from) the system's edge */
@@ -15911,7 +15904,10 @@ final class CivView {
             if (best == null || (col.port && !best.port) || (col.port == best.port && col.pop > best.pop)) best = col;
         }
         Body b = best != null ? find(best.body) : null;
-        return b != null && b.alive ? b : v.anchorBody();
+        if (b != null && b.alive) return b;
+        Body big = null; // none of yours there: its biggest world, never into the star
+        for (Body w : v.bodies) if (w.alive && !w.star && !w.debris && w.craft == 0 && (big == null || w.m > big.m)) big = w;
+        return big != null ? big : v.anchorBody();
     }
 
     /** cargo ships in the system on screen: leaving their dock for the edge (toward their destination star), coming in from
