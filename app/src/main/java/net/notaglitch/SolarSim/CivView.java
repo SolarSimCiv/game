@@ -76,6 +76,8 @@ final class CivView {
     Body burnCraft;
     int overlay = O_NONE;
     int researchTab = 0;
+    /** the research tab that gathers the recommended next steps (after the branches and Doctrines) */
+    static final int TAB_REC = Civ.NBRANCH + 1;
     float scroll = 0, maxScroll = 0;
     boolean overlayDrag = false;
     boolean aimDown = false;
@@ -8759,7 +8761,7 @@ final class CivView {
             }
             return;
         }
-        if (id >= C_TAB && id < C_TAB + Civ.NBRANCH + 1) {
+        if (id >= C_TAB && id < C_TAB + Civ.NBRANCH + 2) {
             researchTab = id - C_TAB;
             scroll = 0;
             return;
@@ -13477,14 +13479,15 @@ final class CivView {
             top += 38 * dp;
         }
         if (overlay == O_RESEARCH) {
-            int nb = Civ.NBRANCH + 1, cols = 4;
+            int nb = Civ.NBRANCH + 2, cols = 4;
             float tw = (card.width() - 36 * dp - (cols - 1) * 5 * dp) / cols;
             int pend = Doctrine.pending(civ);
-            for (int i = 0; i < nb; i++) {
-                float bx = card.left + 18 * dp + (i % cols) * (tw + 5 * dp), by = top + (i / cols) * 39 * dp;
-                String nm = i < Civ.NBRANCH ? Civ.BRANCH_NAMES[i] : "Doctrines" + (pend > 0 ? " (" + pend + ")" : "");
+            for (int pos = 0; pos < nb; pos++) {
+                int i = pos == 0 ? TAB_REC : pos - 1; // Recommended comes first
+                float bx = card.left + 18 * dp + (pos % cols) * (tw + 5 * dp), by = top + (pos / cols) * 39 * dp;
+                String nm = i < Civ.NBRANCH ? Civ.BRANCH_NAMES[i] : i == TAB_REC ? "Recommended" : "Doctrines" + (pend > 0 ? " (" + pend + ")" : "");
                 SimView.Btn b = v.btn(C_TAB + i, 2, 0, nm, researchTab == i, bx, by, bx + tw, by + 30 * dp);
-                b.icon = tw > 100 * dp ? new int[]{Icons.ROCKET, Icons.STATION, Icons.ORBIT, Icons.PICK, Icons.FARM, Icons.FLASK, Icons.BOOK}[i] : -1;
+                b.icon = tw > 100 * dp ? new int[]{Icons.ROCKET, Icons.STATION, Icons.ORBIT, Icons.PICK, Icons.FARM, Icons.FLASK, Icons.BOOK, Icons.FLAG}[i] : -1;
                 drawButton(c, b);
             }
             top += ((nb + cols - 1) / cols - 1) * 39 * dp;
@@ -13585,6 +13588,142 @@ final class CivView {
         v.text.setFakeBoldText(false);
     }
 
+    // ---- tech icons: a vehicle shows the craft itself; everything else gets a glyph for what it does ----
+
+    /** colour of each research branch's icons: spacecraft, stations, orbiters, industry, biology, research */
+    static final int[] BRANCH_TINT = {0xFFFFC857, 0xFF66C8FF, 0xFFB79CFF, 0xFFFFA45C, 0xFF5BE37D, 0xFF8AB4FF};
+    /** vehicles that are not launchable craft kinds */
+    static final int VEH_WARSHIP = -100, VEH_TUG = -101;
+    /** glyphs by what a tech's name says, first match wins */
+    static final Object[][] TECH_WORDS = {
+            {Icons.FLAG, "age"},
+            {Icons.FARM, "crop", "farm", "food", "soil", "hydropon", "aquacult", "fertilis", "pest", "meat", "nutrition", "mycolog", "drought", "terrace"},
+            {Icons.MEDIC, "medic", "vaccin", "health", "pharma", "sanitation", "longevity", "childcare", "cloning", "bionic"},
+            {Icons.BIO, "gene", "bio", "ecosys", "xeno", "uplift", "panspermia", "neural", "consciousness", "symbiot"},
+            {Icons.SHIELD, "shield", "harden", "defenc", "defens", "shelter", "faraday", "sweeper", "composite hull"},
+            {Icons.DETONATE, "bombard", "destabil", "antimatter", "strange matter", "nuclear pulse"},
+            {Icons.CHART, "logistic", "supply", "schedul"},
+            {Icons.CHIP, "comput", "software", "artilect", "station ai", " ai ", "ai research", "avionics", "data", "mind", "compiler", "overclock", "simulation", "singularity", "omniscience", "information"},
+            {Icons.BOOK, "universit", "journal", "review", "academy", "archive", "education", "patent", "method", "theory"},
+            {Icons.FLASK, "lab", "research", "science", "institut", "grant", "think tank", "particle", "experiment", "field station", "calibrat", "safety", "collaborat", "tech transfer", "unified", "accelerat"},
+            {Icons.COINS, "commerce", "bank", "account", "guild", "market", "mint", "futures", "exchange", "economy", "scarcity", "census"},
+            {Icons.PICK, "mining", "mine", "drill", "ore ", "ore", "smelt", "furnace", "foundr", "prospect", "extraction", "refin", "isotope", "assay", "asteroid", "starlift"},
+            {Icons.GEAR, "automation", "manufactur", "factor", "assembl", "fabricat", "robot", "printing", "replicat", "recycl", "truss", "lean"},
+            {Icons.SHOCK, "power", "fusion grid", "reactor", "grid", "supercond", "zero-point", "tidal power"},
+            {Icons.WELL, "grav"},
+            {Icons.GALAXY, "jump", "gate", "galactic", "slipstream"},
+            {Icons.FOLLOW, "autopilot", "guidance", "avoidance", "hazard nav", "docking", "attitude", "navigation", "tracking", "radar", "vectoring"},
+            {Icons.SCENE, "sensor", "imaging", "hyperspectral", "subsurface", "plume", "telescope", "observ", "interfero", "lens", "survey", "mapping", "monitor", "weather", "storm", "magnetosphere", "tidal model"},
+            {Icons.NOVA, "relay", "signal", "comm", "network", "booster"},
+            {Icons.STAR, "stellar", "star", "dyson", "matrioshka", "solar", "collector"},
+            {Icons.PLANET, "terraform", "climate", "planetary", "ocean"},
+            {Icons.DOME, "habitat", "dome", "arcolog", "urban", "housing", "megacit", "city", "rotation", "spin", "berth", "torus", "ringworld", "modular", "deep hab"},
+            {Icons.FLING, "elevator", "skyhook", "mass driver", "launch", "antigravity", "catapult"},
+            {Icons.BRAKE, "aerobrak", "damper"},
+            {Icons.MOON, "cryo-sleep", "dormant"},
+            {Icons.WIND, "sail", "beamed", "plasma"},
+            {Icons.ROCKET, "rocket", "engine", "thruster", "drive", "torch", "turbopump", "stag", "methalox", "propul", "fairing", "cryogenic", "propellant", "refuel", "heavy lift"},
+    };
+
+    /** what a tech's icon shows: a craft kind as -(kind + 1), a vehicle (VEH_*), or an Icons glyph */
+    static int techIcon(Civ.Tech t) {
+        int fam = Civ.FAM_OF[t.id];
+        for (int k = 1; k < Civ.KIND_TECH.length; k++) {
+            int kt = Civ.KIND_TECH[k];
+            if (kt < 0) continue;
+            if (kt == t.id || (fam >= 0 && Civ.FAM_OF[kt] == fam)) return -(k + 1);
+        }
+        if (t.id == Civ.T_WARSHIP) return VEH_WARSHIP;
+        if (t.id == Civ.T_TUGS) return VEH_TUG;
+        if (t.id == Civ.T_SP_LIVESHIP) return -(Civ.K_STARSHIP + 1);
+        String n = " " + (fam >= 0 ? Civ.FAM_NAME[fam] : t.name).toLowerCase(Locale.US) + " ";
+        for (Object[] w : TECH_WORDS) for (int i = 1; i < w.length; i++) if (n.contains((String) w[i])) return (Integer) w[0];
+        return new int[]{Icons.ROCKET, Icons.STATION, Icons.ORBIT, Icons.GEAR, Icons.BIO, Icons.FLASK}[Math.max(0, Math.min(5, t.branch))];
+    }
+
+    /** a tech's icon in a tile at the left of its card */
+    void drawTechIcon(Canvas c, Civ.Tech t, float cx, float cy, float size, boolean done, boolean avail) {
+        float dp = v.dp;
+        Paint p = v.paint;
+        int tint = done ? GREEN : BRANCH_TINT[Math.max(0, Math.min(BRANCH_TINT.length - 1, t.branch))];
+        int a = done || avail ? 0xFF : 0x80;
+        tmp.set(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0x22000000 | (tint & 0xFFFFFF));
+        c.drawRoundRect(tmp, 10 * dp, 10 * dp, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1 * dp);
+        p.setColor(0x55000000 | (tint & 0xFFFFFF));
+        c.drawRoundRect(tmp, 10 * dp, 10 * dp, p);
+        p.setStyle(Paint.Style.FILL);
+        int ic = techIcon(t);
+        if (ic >= 0) {
+            v.icons.draw(c, ic, cx, cy, size * 0.3f, (a << 24) | (tint & 0xFFFFFF));
+            return;
+        }
+        // a vehicle: the craft itself, drawn bigger, tilted as if under way
+        c.save();
+        c.clipRect(tmp);
+        float s = size / (22 * dp);
+        c.scale(s, s, cx, cy);
+        if (ic == VEH_WARSHIP) drawWarshipHull(c, cx, cy, (float) -Math.PI / 5, a);
+        else if (ic == VEH_TUG) drawTugHull(c, cx, cy, (float) -Math.PI / 5, a);
+        else drawCraft(c, -ic - 1, cx, cy, (float) -Math.PI / 5, false);
+        c.restore();
+        if (a < 0xFF) { // locked: dimmed
+            p.setColor(0x66101420);
+            c.drawRoundRect(tmp, 10 * dp, 10 * dp, p);
+        }
+    }
+
+    /** your warship: a long armoured hull with a drive glow and turrets */
+    void drawWarshipHull(Canvas c, float x, float y, float ang, int a) {
+        float dp = v.dp;
+        Paint p = v.paint;
+        c.save();
+        c.translate(x, y);
+        c.rotate((float) Math.toDegrees(ang));
+        p.setStyle(Paint.Style.FILL);
+        p.setColor((a / 3 << 24) | 0x66C8FF); // drive glow
+        c.drawCircle(-6.5f * dp, 0, 3 * dp, p);
+        Path h = new Path();
+        h.moveTo(8 * dp, 0);
+        h.lineTo(2 * dp, -2.6f * dp);
+        h.lineTo(-6 * dp, -2.2f * dp);
+        h.lineTo(-6 * dp, 2.2f * dp);
+        h.lineTo(2 * dp, 2.6f * dp);
+        h.close();
+        p.setColor((a << 24) | 0xC8D4E4);
+        c.drawPath(h, p);
+        p.setColor((a << 24) | 0x5A6A80); // turrets
+        c.drawCircle(1 * dp, -1 * dp, 0.9f * dp, p);
+        c.drawCircle(-2.5f * dp, 1 * dp, 0.9f * dp, p);
+        p.setColor((a << 24) | 0xFFFFFF);
+        c.drawCircle(-6.3f * dp, 0, 1 * dp, p);
+        c.restore();
+    }
+
+    /** an orbital tug: a stubby frame with grapples forward and a big engine */
+    void drawTugHull(Canvas c, float x, float y, float ang, int a) {
+        float dp = v.dp;
+        Paint p = v.paint;
+        c.save();
+        c.translate(x, y);
+        c.rotate((float) Math.toDegrees(ang));
+        p.setStyle(Paint.Style.FILL);
+        p.setColor((a / 3 << 24) | 0xFFB066);
+        c.drawCircle(-5 * dp, 0, 3 * dp, p);
+        p.setColor((a << 24) | 0xE0B070);
+        c.drawRoundRect(new RectF(-4.5f * dp, -2.4f * dp, 2.5f * dp, 2.4f * dp), 1 * dp, 1 * dp, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.1f * dp);
+        p.setColor((a << 24) | 0xC8D4E4);
+        c.drawLine(2.5f * dp, -1.8f * dp, 6 * dp, -2.8f * dp, p);
+        c.drawLine(2.5f * dp, 1.8f * dp, 6 * dp, 2.8f * dp, p);
+        p.setStyle(Paint.Style.FILL);
+        c.restore();
+    }
+
     // ---- research ----
 
     /** one technology row: name, description, missing requirements and its research button */
@@ -13593,7 +13732,7 @@ final class CivView {
     }
 
     void techCard(Civ.Tech t, double speed, String badge, int badgeColor) {
-        float dp = v.dp;
+        float dp = v.dp, ICON_W = 50 * dp;
         boolean done = civ.tech[t.id];
         boolean avail = civ.techAvailable(t);
         boolean can = civ.canResearch(t);
@@ -13609,10 +13748,10 @@ final class CivView {
             badge = "Your people only";
             badgeColor = 0xFFB98CFF;
         }
-        ArrayList<String> desc = wrapW(dtext, content.width() - 150 * dp, 11 * dp);
+        ArrayList<String> desc = wrapW(dtext, content.width() - 150 * dp - ICON_W, 11 * dp);
         String imp = done ? null : civ.techImpact(t);
         boolean impBad = imp != null && imp.startsWith("!");
-        ArrayList<String> impact = imp == null ? new ArrayList<String>() : wrapW(impBad ? imp.substring(1) : imp, content.width() - 150 * dp, 10 * dp);
+        ArrayList<String> impact = imp == null ? new ArrayList<String>() : wrapW(impBad ? imp.substring(1) : imp, content.width() - 150 * dp - ICON_W, 10 * dp);
         ArrayList<String> needs = new ArrayList<>();
         boolean inProg = civ.slotOf(t.id) >= 0;
         if (!avail && !done && !inProg) {
@@ -13633,11 +13772,11 @@ final class CivView {
                 sb.append(civ.techLabel(Civ.TECHS[rq]));
                 first = false;
             }
-            needs = wrapW(sb.toString(), content.width() - 150 * dp, 10 * dp);
+            needs = wrapW(sb.toString(), content.width() - 150 * dp - ICON_W, 10 * dp);
         }
         float hh = Math.max(64 * dp, 30 * dp + desc.size() * 15 * dp + impact.size() * 14 * dp + needs.size() * 14 * dp);
         RectF r = rowCard(hh, done ? 0x2A5BE37D : inProg ? 0x2A66C8FF : avail ? 0x1FFFFFFF : 0x0FFFFFFF);
-        rowText(r, name, 14 * dp, 22 * dp, 14, done ? GREEN : inProg ? 0xFF66C8FF : avail ? 0xFFFFFFFF : 0x88FFFFFF, true, r.width() - 150 * dp);
+        rowText(r, name, 14 * dp + ICON_W, 22 * dp, 14, done ? GREEN : inProg ? 0xFF66C8FF : avail ? 0xFFFFFFFF : 0x88FFFFFF, true, r.width() - 150 * dp - ICON_W);
         if (badge != null) {
             // badge pill right after the name
             v.text.setFakeBoldText(true);
@@ -13645,7 +13784,7 @@ final class CivView {
             v.text.setFakeBoldText(false);
             v.text.setTextSize(10 * dp);
             float bw = v.text.measureText(badge) + 14 * dp;
-            float bx = r.left + 14 * dp + nameW + 8 * dp, by = r.top + 9 * dp;
+            float bx = r.left + 14 * dp + ICON_W + nameW + 8 * dp, by = r.top + 9 * dp;
             if (bx + bw > r.right - 140 * dp) { // no room beside the name: put it above the button
                 bx = r.right - 10 * dp - bw;
                 by = r.top + 6 * dp;
@@ -13661,17 +13800,18 @@ final class CivView {
             v.text.setFakeBoldText(false);
             v.text.setTextAlign(Paint.Align.LEFT);
         }
+        drawTechIcon(oc, t, r.left + 10 * dp + 21 * dp, r.top + Math.min(hh / 2, 34 * dp), 42 * dp, done, avail || inProg);
         float ty = 40 * dp;
         for (String l : desc) {
-            rowText(r, l, 14 * dp, ty, 11, 0xAAFFFFFF, false, r.width() - 150 * dp);
+            rowText(r, l, 14 * dp + ICON_W, ty, 11, 0xAAFFFFFF, false, r.width() - 150 * dp - ICON_W);
             ty += 15 * dp;
         }
         for (String l : impact) {
-            rowText(r, l, 14 * dp, ty, 10, impBad ? 0xFFFFB070 : 0xFF66C8FF, false, r.width() - 150 * dp);
+            rowText(r, l, 14 * dp + ICON_W, ty, 10, impBad ? 0xFFFFB070 : 0xFF66C8FF, false, r.width() - 150 * dp - ICON_W);
             ty += 14 * dp;
         }
         for (String l : needs) {
-            rowText(r, l, 14 * dp, ty, 10, AMBER, false, r.width() - 150 * dp);
+            rowText(r, l, 14 * dp + ICON_W, ty, 10, AMBER, false, r.width() - 150 * dp - ICON_W);
             ty += 14 * dp;
         }
         int sl = civ.slotOf(t.id);
@@ -13682,6 +13822,10 @@ final class CivView {
 
     void research() {
         float dp = v.dp;
+        if (researchTab == TAB_REC) {
+            recommended();
+            return;
+        }
         if (researchTab >= Civ.NBRANCH) {
             doctrines();
             return;
@@ -13689,23 +13833,11 @@ final class CivView {
         int open = civ.researchSlots(), shown = open;
         for (int i = open; i < Civ.RESEARCH_SLOTS; i++) if (civ.slotTech[i] >= 0) shown = i + 1;
         double speed = civ.researchSpeed();
-        if (!civ.tech[Civ.T_GATE]) {
-            heading("Recommended next");
-            int path = civ.recommendPath();
-            if (path >= 0) techCard(Civ.TECHS[path], speed, "★ Next step", AMBER);
-            {
-                String why = civ.pathBlockText();
-                if (why != null && (path < 0 || Civ.TECHS[path].tier >= civ.age())) {
-                    ArrayList<String> ls = wrapW(why, content.width() - 28 * dp, 11 * dp);
-                    RectF r = rowCard(Math.max(44 * dp, 20 * dp + ls.size() * 15 * dp), 0x14FFC857);
-                    float ty = 24 * dp;
-                    for (String l : ls) {
-                        rowText(r, l, 14 * dp, ty, 11, AMBER, false, r.width() - 28 * dp);
-                        ty += 15 * dp;
-                    }
-                }
-            }
-            for (int b : civ.recommendBuffs(civ.buffsWanted(), path)) techCard(Civ.TECHS[b], speed, "✦ Good buff", GREEN);
+        // the tutorial's first research: pinned at the top of Spacecraft until it's done
+        boolean pinAuto = researchTab == Civ.BR_CRAFT && !civ.tech[Civ.T_AUTOPILOT] && civ.techShown(Civ.TECHS[Civ.T_AUTOPILOT]);
+        if (pinAuto) {
+            heading("Start here");
+            techCard(Civ.TECHS[Civ.T_AUTOPILOT], speed, "★ Next step", AMBER);
         }
         {
             RectF r = rowCard(64 * dp, 0x1A66C8FF);
@@ -13753,9 +13885,40 @@ final class CivView {
             heading(Civ.ERA_NAMES[tier] + (tier > civ.age() ? " · locked" : ""));
             for (Civ.Tech t : Civ.TECHS) {
                 if (t.branch != researchTab || t.tier != tier || Civ.isAge(t.id) || !civ.techShown(t)) continue;
-                if (t.id == Civ.T_AUTOPILOT && !civ.tech[t.id]) continue; // pinned at the top until researched
+                if (pinAuto && t.id == Civ.T_AUTOPILOT) continue; // pinned at the top
                 techCard(t, speed);
             }
+        }
+    }
+
+    /** the Recommended tab: the next step on the main road through the game, and good all-round buffs */
+    void recommended() {
+        float dp = v.dp;
+        double speed = civ.researchSpeed();
+        text("The research that moves you toward the Ascension Gate fastest, and buffs that help everywhere. Every tech also sits in its own branch.", 11, 0x99FFFFFF, false);
+        if (civ.tech[Civ.T_GATE]) {
+            text("The Ascension Gate is researched: nothing left to recommend. Every branch is open to finish as you like.", 11, 0xCCFFFFFF, false);
+            return;
+        }
+        {
+            heading("Next step on the main road");
+            int path = civ.recommendPath();
+            if (path >= 0) techCard(Civ.TECHS[path], speed, "★ Next step", AMBER);
+            {
+                String why = civ.pathBlockText();
+                if (why != null && (path < 0 || Civ.TECHS[path].tier >= civ.age())) {
+                    ArrayList<String> ls = wrapW(why, content.width() - 28 * dp, 11 * dp);
+                    RectF r = rowCard(Math.max(44 * dp, 20 * dp + ls.size() * 15 * dp), 0x14FFC857);
+                    float ty = 24 * dp;
+                    for (String l : ls) {
+                        rowText(r, l, 14 * dp, ty, 11, AMBER, false, r.width() - 28 * dp);
+                        ty += 15 * dp;
+                    }
+                }
+            }
+            int[] buffs = civ.recommendBuffs(civ.buffsWanted(), path);
+            if (buffs.length > 0) heading("Good buffs along the way");
+            for (int b : buffs) techCard(Civ.TECHS[b], speed, "✦ Good buff", GREEN);
         }
     }
 
