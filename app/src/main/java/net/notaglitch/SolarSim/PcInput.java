@@ -38,8 +38,11 @@ final class PcInput {
     // ---- mouse wheel ----
     boolean generic(MotionEvent e) {
         if (e.getActionMasked() != MotionEvent.ACTION_SCROLL) return false;
+        // Android mouse drivers (including MuMu) may expose the wheel on the
+        // horizontal axis. Prefer vertical when both axes are present.
         float d = e.getAxisValue(MotionEvent.AXIS_VSCROLL);
-        if (d == 0) return false;
+        if (d == 0f) d = e.getAxisValue(MotionEvent.AXIS_HSCROLL);
+        if (d == 0f) return false;
         float x = e.getX(), y = e.getY();
         float step = 60 * v.dp * d;
         if (v.screen != 0) {
@@ -52,7 +55,8 @@ final class PcInput {
             c.scroll = (float) SimView.clamp(c.scroll - step, 0, c.maxScroll);
             return true;
         }
-        zoomAt((float) Math.pow(1.15, d), x, y);
+        // Cap giant wheel deltas from high-resolution emulator drivers.
+        zoomAt((float) Math.pow(1.15, Math.max(-5f, Math.min(5f,d))), x, y);
         return true;
     }
 
@@ -64,9 +68,12 @@ final class PcInput {
             v.gcx = wx - (fx - w2) / v.gzoom;
             v.gcy = wy - (fy - h2) / v.gzoom;
         } else {
+            // Unfollowed systems zoom around the cursor. Followed systems
+            // retain their tracked-body center even if the cursor is over a
+            // side panel; simulation updates continue tracking the body.
             double wx = v.sxToWorld(fx), wy = v.syToWorld(fy);
             v.zoom = SimView.clamp(v.zoom * f, 0.02, 300.0);
-            if (!v.follow) { // keep the point under the cursor still; when following, zoom on the followed body
+            if (!v.follow) {
                 v.camX = wx - (fx - w2 - v.viewShiftX) / v.zoom;
                 v.camY = wy - (fy - h2) / v.zoom;
             }

@@ -660,13 +660,74 @@ final class TechTreeMap {
     }
 
     private String nameOf(Civ.Tech t){return view.civ.techLabel(t);}
+    /** User-visible, game-authoritative progress on every research requirement. */
+    private static final class Requirement {
+        final boolean met;
+        final String description;
+        Requirement(boolean met,String description) {
+            this.met=met;
+            this.description=description;
+        }
+    }
+
+    private java.util.ArrayList<Requirement> requirements(Civ.Tech tech) {
+        Civ civ=view.civ;
+        java.util.ArrayList<Requirement> all=new java.util.ArrayList<>();
+        if(Civ.isAge(tech.id)) {
+            int age=tech.tier;
+            if(age>0 && age<Civ.AGE_GOALS.length) {
+                for(int goal:Civ.AGE_GOALS[age])
+                    all.add(new Requirement(civ.goals[goal],Civ.GOALS[goal]));
+                int count=civ.techsInTier(age-1);
+                int needed=Civ.AGE_TECHS[age];
+                if(needed>0)
+                    all.add(new Requirement(count>=needed,
+                            Civ.ERA_NAMES[age-1]+" technologies: "+count+" / "+needed));
+            }
+        } else {
+            if(tech.tier>civ.age()) {
+                all.add(new Requirement(false,
+                        "Reach "+Civ.ERA_NAMES[tech.tier]));
+            }
+            if(tech.id==Civ.T_AUTOPILOT) {
+                all.add(new Requirement(civ.goals[Civ.G_HOMESETUP],
+                        Civ.GOALS[Civ.G_HOMESETUP]));
+            }
+        }
+        for(int dep:tech.req) {
+            all.add(new Requirement(civ.tech[dep],
+                    "Research "+civ.techLabel(Civ.TECHS[dep])));
+        }
+        if(!civ.forMe(tech))
+            all.add(new Requirement(false,"Not available to your species"));
+        if(!civ.tech[tech.id] && civ.slotOf(tech.id)<0) {
+            all.add(new Requirement(civ.freeSlot()>=0,"Free research slot"));
+            all.add(new Requirement(civ.res[Civ.SCI]>=civ.techSci(tech),
+                    String.format(Locale.US,"Science: %s / %s",
+                            Civ.fmt(civ.res[Civ.SCI]),Civ.fmt(civ.techSci(tech)))));
+            if(tech.exo>0)
+                all.add(new Requirement(civ.res[Civ.EXO]>=tech.exo,
+                        String.format(Locale.US,"Exotics: %s / %s",
+                                Civ.fmt(civ.res[Civ.EXO]),Civ.fmt(tech.exo))));
+        }
+        return all;
+    }
+
     private void drawSelection(Canvas c,float w,float h){
         int id=selected;
         if(id<0||id>=Civ.TECHS.length)return;
         Civ.Tech t=Civ.TECHS[id];
-        float margin=10*density, high=166*density;
-        tmp.set(margin,h-high-margin,w-margin,h-margin);
-        paint(c,0xF3131B34);c.drawRoundRect(tmp,14*density,14*density,view.v.paint);
+        java.util.ArrayList<Requirement> needs=requirements(t);
+        boolean done=view.civ.tech[id], active=view.civ.slotOf(id)>=0;
+        float margin=10*density;
+        float row=17*density;
+        // Give every prerequisite its own checkable line. The card expands
+        // upward instead of truncating the list or hiding goals in a toast.
+        float cardH=Math.min(h-70*density,
+                Math.max(166*density,(120+needs.size()*17)*density));
+        tmp.set(margin,h-cardH-margin,w-margin,h-margin);
+        paint(c,0xF3131B34);
+        c.drawRoundRect(tmp,14*density,14*density,view.v.paint);
         view.v.paint.setStyle(Paint.Style.STROKE);
         view.v.paint.setStrokeWidth(1*density);
         view.v.paint.setColor(0xFF5F5A9E);
@@ -676,38 +737,69 @@ final class TechTreeMap {
         view.v.text.setTextAlign(Paint.Align.LEFT);
         view.v.fitText(view.civ.techLabel(t),Math.max(180*density,w-260*density),18*density);
         view.v.text.setColor(0xFFFFFFFF);
-        c.drawText(view.civ.techLabel(t),left,tmp.top+29*density,view.v.text);
+        c.drawText(view.civ.techLabel(t),left,tmp.top+25*density,view.v.text);
         String desc=view.civ.techDesc(t);
         if(desc.length()>145)desc=desc.substring(0,142)+"...";
-        view.v.fitText(desc,w-42*density,12*density);
+        view.v.fitText(desc,w-42*density,11*density);
         view.v.text.setColor(0xFFBDCCEB);
-        c.drawText(desc,left,tmp.top+52*density,view.v.text);
-        String status;
-        if(view.civ.tech[t.id])status="Research complete";
-        else if(view.civ.slotOf(t.id)>=0)status="In progress - tap to cancel";
-        else if(!view.civ.techAvailable(t)) {
-            StringBuilder b=new StringBuilder("Locked");
-            if(t.tier>view.civ.age())b.append(" - ").append(Civ.ERA_NAMES[t.tier]);
-            for(int req:t.req)if(!view.civ.tech[req])b.append(" / ").append(view.civ.techLabel(Civ.TECHS[req]));
-            status=b.toString();
-        } else status=String.format(Locale.US,"%.0f science, %.0f exotics - %.0f days",
-                view.civ.techSci(t),t.exo,view.civ.researchDaysNow(t));
-        if(status.length()>175)status=status.substring(0,172)+"...";
-        view.v.fitText(status,w-42*density,11*density);
-        view.v.text.setColor(view.civ.tech[t.id]?0xFF78E0AC:0xFFFFCF7B);
-        c.drawText(status,left,tmp.top+76*density,view.v.text);
-        String progress="Research slots: "+view.civ.researchSlots()+" / "+Civ.RESEARCH_SLOTS +
-                "     Science: "+Civ.fmt(view.civ.res[Civ.SCI])+
-                "     Exotics: "+Civ.fmt(view.civ.res[Civ.EXO]);
-        view.v.fitText(progress,w-42*density,11*density);
+        c.drawText(desc,left,tmp.top+45*density,view.v.text);
+
+        float y=tmp.top+65*density;
+        if(done) {
+            labelLeft(c,"Research complete",left,y,11,0xFF78E0AC,true);
+            y+=row;
+        } else if(active) {
+            labelLeft(c,"Research in progress",left,y,11,0xFF78C9FF,true);
+            y+=row;
+        } else {
+            labelLeft(c,"Requirements ("+countMet(needs)+" / "+needs.size()+" met)",
+                    left,y,11,0xFFE6E8F8,true);
+            y+=row;
+        }
+        for(Requirement requirement:needs) {
+            if(y>tmp.bottom-64*density) break;
+            labelLeft(c,(requirement.met?"[OK] ":"[ ] ")+requirement.description,
+                    left+6*density,y,10,
+                    requirement.met?0xFF8BE1AF:0xFFFFCB81,false);
+            y+=row;
+        }
+        String resources="Research slots: "+view.civ.researchSlots()+" / "+Civ.RESEARCH_SLOTS;
+        float rightText=w-25*density;
+        view.v.text.setTextAlign(Paint.Align.RIGHT);
+        view.v.text.setTextSize(10*density);
+        view.v.text.setFakeBoldText(false);
         view.v.text.setColor(0xFF9BACD0);
-        c.drawText(progress,left,tmp.top+98*density,view.v.text);
+        c.drawText(resources,rightText,tmp.top+25*density,view.v.text);
+        view.v.text.setTextAlign(Paint.Align.LEFT);
         float bw=Math.min(230*density,(w-46*density)/2);
-        boolean done=view.civ.tech[id], active=view.civ.slotOf(id)>=0;
-        button(c,RESEARCH,done?"Researched":active?"Cancel research":
-                view.civ.canResearch(t)?"Start research":"Check requirements",
-                w-24*density-bw,tmp.bottom-53*density,bw,42*density);
-        button(c,RESET,"Center tree",left,tmp.bottom-53*density,Math.min(150*density,bw),42*density);
+        // Disabled/locked research is explained on the card, not a misleading
+        // "Check requirements" button that triggers another generic toast.
+        if(done)
+            button(c,RESEARCH,"Researched",w-24*density-bw,tmp.bottom-53*density,bw,42*density);
+        else if(active)
+            button(c,RESEARCH,"Cancel research",w-24*density-bw,tmp.bottom-53*density,bw,42*density);
+        else if(view.civ.canResearch(t))
+            button(c,RESEARCH,"Start research",w-24*density-bw,tmp.bottom-53*density,bw,42*density);
+        button(c,RESET,"Center tree",left,tmp.bottom-53*density,
+                Math.min(150*density,bw),42*density);
+    }
+
+    private int countMet(java.util.ArrayList<Requirement> needs) {
+        int met=0;
+        for(Requirement r:needs) if(r.met)met++;
+        return met;
+    }
+
+    private void labelLeft(Canvas c,String text,float x,float y,float size,
+                           int color,boolean bold) {
+        Paint p=view.v.text;
+        p.setShader(null);
+        p.setTextAlign(Paint.Align.LEFT);
+        p.setTextSize(size*density);
+        p.setFakeBoldText(bold);
+        p.setColor(color);
+        c.drawText(text,x,y,p);
+        p.setFakeBoldText(false);
     }
 
     void onUi(int id) {
