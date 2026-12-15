@@ -305,6 +305,12 @@ final class VsGame {
         }
     }
 
+    /** Full transitive alliance component, not merely direct allied pairs. */
+    boolean sameFaction(int a, int b) {
+        Profile left = bySeat(a), right = bySeat(b);
+        return left != null && right != null && faction(left.token).contains(right.token);
+    }
+
     boolean allied(int a, int b) {
         Profile p = bySeat(a), q = bySeat(b);
         return p != null && q != null && alliances.contains(key(p.token, q.token));
