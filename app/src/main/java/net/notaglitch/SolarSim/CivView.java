@@ -219,6 +219,7 @@ final class CivView {
     final RectF content = new RectF();
     final RectF tmp = new RectF();
     final Path path = new Path();
+    final Path path2 = new Path();
     final Paint p2 = new Paint(1);
 
     CivView(SimView v) {
@@ -13724,6 +13725,745 @@ final class CivView {
         c.restore();
     }
 
+    // ---- your warships, drawn from their parts (prototype: the look, before the fleet has a place in the rules) ----
+
+    /** your fleet's colour */
+    static final int FLEET_TINT = 0xFF66C8FF;
+
+    static int mix(int a, int b, float t) {
+        int ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255, br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+        return 0xFF000000 | ((int) (ar + (br - ar) * t) << 16) | ((int) (ag + (bg - ag) * t) << 8) | (int) (ab + (bb - ab) * t);
+    }
+
+    /** a colour at an alpha 0..255 */
+    static int wa(int col, int a) {
+        return (col & 0xFFFFFF) | (Math.max(0, Math.min(255, a)) << 24);
+    }
+
+    /**
+     * the size ladder every map object sits on. zoomed out, things are symbols at a fixed screen size, in this order:
+     * a star 9-16dp across its radius, a planet 2.6-7dp, a craft glyph about 11dp long, a warship about 9dp and a cargo ship
+     * 7dp, each in a soft glow of its colour so it's findable. zoomed in, worlds grow to their true size but ships stay symbols: a warship tops out at under half its
+     * world's drawn radius, so no ship is ever drawn bigger than a world or a star.
+     */
+    float fleetScale(Body near) {
+        float r = near == null ? 7 * v.dp : v.screenRadius(near);
+        return Math.max(0.26f, Math.min(1.0f, r * 0.45f / (30 * v.dp)));
+    }
+
+    /** on the galaxy map: smaller than a star's dot */
+    static final float FLEET_GALAXY_SCALE = 0.17f;
+
+    /** under this many pixels long a warship is drawn as a silhouette: its hull's shape, your stripe and its drive's glow */
+    static final float SHIP_DETAIL_PX = 26;
+
+    // hulls: each material has its own build. top-half outlines, nose to stern, in hull units (null: drawn with curves)
+    static final float[][] HULL_EDGE = {
+            {13, 0, 11, -2.6f, 6, -2.6f, 5, -4.2f, -4, -4.2f, -5, -3.4f, -9, -3.4f, -10, -4.8f, -13, -4.8f, -13, -2.8f}, // iron: welded box sections
+            {17, 0, 8, -2.2f, -5, -3.4f, -9, -6.6f, -12.5f, -6.4f, -11, -3, -13, -2.6f}, // titanium: a long needle, swept fins
+            null, // composite: a smooth lifting body on two outrigger pods
+            {15, 0, 10, -3.2f, 4, -5.4f, -3, -6.6f, -7, -4.8f, -11, -7, -14, -4.4f, -14, -2.8f}, // rare metal: heavy faceted plates
+    };
+    /** stern x, deck front and back x, half-width amidships */
+    static final float[] HULL_AFT = {-13, -13, -12, -14}, DECK_F = {8, 9, 8, 9}, DECK_B = {-8, -8, -7, -9}, HULL_W = {4.2f, 3.4f, 4f, 5.4f};
+    /** light, mid, dark, keel */
+    static final int[][] HULL_PAINT = {
+            {0xFFA89C8C, 0xFF6E655A, 0xFF3C3631, 0xFF221E1B}, // iron: weathered grey-brown
+            {0xFFE4ECF6, 0xFF8E9CB2, 0xFF46526A, 0xFF1C2432}, // titanium: bright silver-blue
+            {0xFF626A78, 0xFF383E4A, 0xFF1E222A, 0xFF101318}, // composite: matte charcoal
+            {0xFFF2D896, 0xFFA884BE, 0xFF4C3668, 0xFF1E1428}, // rare metal: gold over violet
+    };
+    /** each drive's flame, so even a speck of a ship shows what drives it */
+    static final int[] DRIVE_GLOW = {0xFFFF9A40, 0xFF70B8FF, 0xFF9FE8FF, 0xFFFF70D0, 0xFFC8A8FF, 0xFFFF9A40};
+
+    Path hullPath(int hull, float u, Path out) {
+        out.reset();
+        if (hull == Hull.COMPOSITE) {
+            out.moveTo(15 * u, 0);
+            out.cubicTo(10 * u, -3.6f * u, 0, -4.4f * u, -6 * u, -4 * u);
+            out.cubicTo(-9 * u, -3.8f * u, -11 * u, -3 * u, -12 * u, -2.2f * u);
+            out.lineTo(-12 * u, 2.2f * u);
+            out.cubicTo(-11 * u, 3 * u, -9 * u, 3.8f * u, -6 * u, 4 * u);
+            out.cubicTo(0, 4.4f * u, 10 * u, 3.6f * u, 15 * u, 0);
+            out.close();
+            for (int sd = -1; sd <= 1; sd += 2) { // outrigger pods
+                tmp.set(-11 * u, sd * 6.6f * u - 1.1f * u, 3 * u, sd * 6.6f * u + 1.1f * u);
+                out.addRoundRect(tmp, 1.1f * u, 1.1f * u, Path.Direction.CW);
+            }
+            return out;
+        }
+        float[] e = HULL_EDGE[hull];
+        out.moveTo(e[0] * u, e[1] * u);
+        for (int i = 2; i < e.length; i += 2) out.lineTo(e[i] * u, e[i + 1] * u);
+        for (int i = e.length - 2; i >= 0; i -= 2) out.lineTo(e[i] * u, -e[i + 1] * u);
+        out.close();
+        return out;
+    }
+
+    /** an engine flame trailing back (toward -x) from x,y: a soft glow len long and wid wide round a hot core */
+    void plume(Canvas c, float x, float y, float len, float wid, int glow, int core) {
+        Paint p = v.paint;
+        p.setStyle(Paint.Style.FILL);
+        c.save();
+        c.translate(x - len * 0.42f, y);
+        c.scale(len / (2 * wid), 1);
+        p.setShader(new RadialGradient(0, 0, wid, new int[]{wa(glow, 0xB0), wa(glow, 0x40), 0}, new float[]{0, 0.5f, 1}, Shader.TileMode.CLAMP));
+        c.drawCircle(0, 0, wid, p);
+        p.setShader(null);
+        c.restore();
+        p.setColor(core);
+        tmp.set(x - len * 0.32f, y - wid * 0.28f, x, y + wid * 0.28f);
+        c.drawOval(tmp, p);
+    }
+
+    /** a turret: a ring with barrels of length len pointing rel (radians, from the bow) */
+    void turret(Canvas c, float x, float y, float r, int barrels, float len, float rel, float u, int light, int dark) {
+        Paint p = v.paint;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(dark);
+        c.drawCircle(x, y, r, p);
+        p.setColor(light);
+        c.drawCircle(x - r * 0.15f, y - r * 0.15f, r * 0.68f, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.BUTT);
+        p.setStrokeWidth(Math.max(0.6f, (barrels > 2 ? 0.22f : 0.4f) * u));
+        p.setColor(0xFFD0DAE8);
+        float ca = (float) Math.cos(rel), sa = (float) Math.sin(rel), gap = barrels > 2 ? 0.28f * u : 0.4f * u;
+        for (int b = 0; b < barrels; b++) {
+            float o = (b - (barrels - 1) / 2f) * gap;
+            c.drawLine(x - sa * o, y + ca * o, x + ca * len - sa * o, y + sa * len + ca * o, p);
+        }
+        p.setStyle(Paint.Style.FILL);
+        p.setStrokeCap(Paint.Cap.ROUND);
+    }
+
+    /** a warship's length in hull units, nose to the end of its drive */
+    static float shipLength(Design d, boolean flag) {
+        int dr = d.drive < 0 ? Drive.CHEM : d.drive;
+        float aft = -HULL_AFT[d.hull] + (dr == Drive.AM ? 8 : dr == Drive.NTR ? 5.6f : dr == Drive.FUSION ? 2.5f : 2);
+        float nose = d.hull == Hull.TITANIUM ? 17 : d.hull == Hull.COMPOSITE ? 15 : d.hull == Hull.RARE ? 15 : 13;
+        return (nose + aft + (d.weapon == Weapon.RAIL ? 4 : 0)) * (flag ? 1.2f : 1);
+    }
+
+    /**
+     * one warship built from its design, nose along ang, s the scale (a hull unit is s dp): the hull's material sets its
+     * build and paint, the drive what's bolted on the stern and the colour of its flame, the weapon what's on its deck. a
+     * stripe in your colour down the spine, a bridge aft, running lights. aim: where the guns point (radians, NaN: the bow).
+     * flag: the flagship, a size up with a pennant on the bridge.
+     */
+    void drawWarship(Canvas c, float x, float y, float ang, float s, int tint, float aim, Design d, boolean flag, float time) {
+        drawShip(c, x, y, ang, s, tint, aim, Design.WARSHIP, d.hull, d.drive, d.weapon, flag, time, 0, 0);
+    }
+
+    /** a soft halo round a ship too small to read, the way the old dots were findable */
+    void speckGlow(Canvas c, int col, int a) {
+        Paint p = v.paint;
+        float gr = 8 * v.dp;
+        p.setStyle(Paint.Style.FILL);
+        p.setShader(new RadialGradient(0, 0, gr, new int[]{wa(col, a), wa(col, a / 3), 0}, new float[]{0, 0.5f, 1}, Shader.TileMode.CLAMP));
+        c.drawCircle(0, 0, gr, p);
+        p.setShader(null);
+    }
+
+    /** a working ship's size against a warship's: cargo ships are a little smaller, escorts a warship's size */
+    static float roleSize(int role) {
+        return role == Design.WARSHIP || role == Logistics.V_ESCORT ? 1 : 0.85f;
+    }
+
+    /**
+     * any of your ships, built from its parts. role: Design.WARSHIP or a Logistics kind. A warship or an escort carries its
+     * weapon on deck; a freighter carries container racks, a tanker tanks, a miner a drill and an ore hopper, all in the
+     * colour of what they haul (cargoCol), full by fill 0..1, with a small mount for any weapon fitted.
+     */
+    void drawShip(Canvas c, float x, float y, float ang, float s, int tint, float aim, int role, int hull, int drive, int wp, boolean flag, float time, int cargoCol, float fill) {
+        int dr = drive < 0 || drive >= Drive.N ? Drive.CHEM : drive;
+        hull = hull < 0 || hull >= Hull.N ? Hull.IRON : hull;
+        boolean fighter = role == Design.WARSHIP || role == Logistics.V_ESCORT;
+        float u = v.dp * s * (flag ? 1.2f : 1) * roleSize(role);
+        int[] pc = HULL_PAINT[hull];
+        int glow = DRIVE_GLOW[dr];
+        Paint p = v.paint;
+        float aft = HULL_AFT[hull] * u, w = HULL_W[hull] * u, df = DECK_F[hull] * u, db = DECK_B[hull] * u;
+        float flick = 1 + 0.15f * (float) Math.sin(time * 23 + x * 0.1f);
+        c.save();
+        c.translate(x, y);
+        c.rotate((float) Math.toDegrees(ang));
+        Path h = hullPath(hull, u, path);
+        if (34 * u < SHIP_DETAIL_PX) { // a speck: a glow of its colour, shape, stripe or cargo, drive glow
+            speckGlow(c, fighter ? tint : cargoCol, fighter ? 0x55 : (int) (0x40 + 0x40 * fill));
+            plume(c, aft, 0, 14 * u * flick + 3 * v.dp, 2.6f * u + 1.2f * v.dp, glow, wa(mix(glow, 0xFFFFFF, 0.6f), 0xE0));
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(pc[1]);
+            c.drawPath(h, p);
+            if (fighter) {
+                p.setColor(tint);
+                c.drawRect(db, -0.9f * u, df + 2 * u, 0.9f * u, p);
+            } else { // what it hauls, bright when full
+                p.setColor(wa(cargoCol, (int) (0x70 + 0x8F * fill)));
+                c.drawRect(db + 3 * u, -w * 0.7f, df, w * 0.7f, p);
+            }
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(0.7f);
+            p.setColor(wa(mix(tint, 0xFFFFFF, 0.5f), 0x99));
+            c.drawPath(h, p);
+            p.setStyle(Paint.Style.FILL);
+            c.restore();
+            return;
+        }
+        // ---- the drive, behind the hull
+        drawDrive(c, dr, aft, w, u, glow, flick, time, pc);
+        // ---- the hull: keel, then the armour deck lit from above, then the material's own detail
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(pc[3]);
+        c.drawPath(h, p);
+        c.save();
+        c.scale(0.9f, 0.8f);
+        p.setShader(new LinearGradient(0, -w, 0, w, new int[]{pc[0], pc[1], pc[2]}, new float[]{0, 0.5f, 1}, Shader.TileMode.CLAMP));
+        c.drawPath(h, p);
+        p.setShader(null);
+        c.restore();
+        hullDetail(c, hull, u, w, pc, tint);
+        // the stripe in your colour down the spine
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(tint);
+        Path st = new Path();
+        st.moveTo(df + 3 * u, 0);
+        st.lineTo(df - 1 * u, -0.7f * u);
+        st.lineTo(db - 2 * u, -0.7f * u);
+        st.lineTo(db - 2 * u, 0.7f * u);
+        st.lineTo(df - 1 * u, 0.7f * u);
+        st.close();
+        c.drawPath(st, p);
+        // ---- the weapons on deck, or the hold
+        float rel = Float.isNaN(aim) ? 0 : aim - ang;
+        if (fighter) drawArmament(c, wp, u, w, df, db, rel, pc, tint, time, flag);
+        else drawHold(c, role, wp, u, w, df, db, rel, pc, cargoCol, fill, time);
+        // ---- the bridge, aft, with a row of lit windows
+        p.setColor(mix(pc[2], 0xFF000000, 0.2f));
+        tmp.set(db + 0.6f * u, -1.8f * u, db + 4.4f * u, 1.8f * u);
+        c.drawRoundRect(tmp, 0.6f * u, 0.6f * u, p);
+        p.setColor(pc[0]);
+        tmp.set(db + 1.6f * u, -1.5f * u, db + 4.0f * u, -0.5f * u);
+        c.drawRect(tmp, p);
+        p.setColor(0xFFFFE6A0);
+        for (int i = 0; i < 4; i++) c.drawCircle(db + 1.2f * u + i * 0.85f * u, 1.0f * u, 0.22f * u, p);
+        if (flag) { // the flagship's pennant
+            p.setColor(tint);
+            Path pen = new Path();
+            pen.moveTo(db + 2.4f * u, 0);
+            pen.lineTo(db - 0.6f * u, -1.2f * u);
+            pen.lineTo(db - 0.6f * u, 1.2f * u);
+            pen.close();
+            c.drawPath(pen, p);
+        }
+        // running lights: port red, starboard green, a strobe at the nose
+        boolean blink = ((int) (time * 1.4f + x * 0.01f)) % 2 == 0;
+        float lx = aft + 1.5f * u, ly = (hull == Hull.COMPOSITE ? 7.4f : hull == Hull.TITANIUM ? 6.2f : w / u + 0.2f) * u;
+        p.setColor(blink ? 0xFFFF4A4A : 0x66FF4A4A);
+        c.drawCircle(lx, -ly, 0.45f * u, p);
+        p.setColor(blink ? 0xFF4AFF7A : 0x664AFF7A);
+        c.drawCircle(lx, ly, 0.45f * u, p);
+        if (((int) (time * 2.1f)) % 3 == 0) {
+            p.setColor(0xCCFFFFFF);
+            c.drawCircle(df + 4 * u, 0, 0.5f * u, p);
+        }
+        // a thin rim in your colour, so the hull reads against anything
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(0.7f, 0.2f * u));
+        p.setColor(wa(mix(tint, 0xFFFFFF, 0.6f), 0x80));
+        c.drawPath(h, p);
+        p.setStyle(Paint.Style.FILL);
+        c.restore();
+    }
+
+    /** the material's look: iron's welded seams and rivets, titanium's sheen, composite's struts and glowing seams, rare metal's facets */
+    void hullDetail(Canvas c, int hull, float u, float w, int[] pc, int tint) {
+        Paint p = v.paint;
+        switch (hull) {
+            case Hull.IRON: {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Math.max(0.6f, 0.25f * u));
+                p.setColor(wa(pc[3], 0xB0));
+                for (float sx : new float[]{6, 0, -5, -9.5f}) c.drawLine(sx * u, -3.9f * u, sx * u, 3.9f * u, p);
+                // a cross-braced girder bay between the drive and the hull
+                p.setColor(wa(pc[0], 0x90));
+                c.drawLine(-9.5f * u, -3 * u, -12.5f * u, 3 * u, p);
+                c.drawLine(-9.5f * u, 3 * u, -12.5f * u, -3 * u, p);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(wa(pc[0], 0xC0)); // rivets
+                for (float sx : new float[]{6, 0, -5})
+                    for (float sy = -3.2f; sy <= 3.2f; sy += 1.6f) c.drawCircle(sx * u + 0.5f * u, sy * u, 0.18f * u, p);
+                break;
+            }
+            case Hull.TITANIUM: {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Math.max(0.6f, 0.35f * u));
+                p.setColor(0x88FFFFFF); // a polished glint along the upper deck
+                c.drawLine(15 * u, -0.3f * u, -6 * u, -2.6f * u, p);
+                p.setStrokeWidth(Math.max(0.5f, 0.15f * u));
+                p.setColor(wa(pc[2], 0x90)); // chevron panel lines
+                for (float sx : new float[]{9, 3, -3}) {
+                    c.drawLine(sx * u, 0, sx * u - 2 * u, -2.6f * u, p);
+                    c.drawLine(sx * u, 0, sx * u - 2 * u, 2.6f * u, p);
+                }
+                p.setStyle(Paint.Style.FILL);
+                break;
+            }
+            case Hull.COMPOSITE: {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(pc[2]); // struts out to the pods
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    c.drawRect(-8 * u, sd * 3.6f * u - (sd < 0 ? 2 * u : 0), -6.6f * u, sd * 3.6f * u + (sd > 0 ? 2 * u : 0), p);
+                    c.drawRect(-1 * u, sd * 3.8f * u - (sd < 0 ? 1.8f * u : 0), 0.4f * u, sd * 3.8f * u + (sd > 0 ? 1.8f * u : 0), p);
+                    p.setColor(pc[1]);
+                    tmp.set(-11 * u, sd * 6.6f * u - 0.8f * u, 3 * u, sd * 6.6f * u + 0.8f * u);
+                    c.drawRoundRect(tmp, 0.8f * u, 0.8f * u, p);
+                    p.setColor(wa(tint, 0xC0)); // a glowing seam on each pod
+                    c.drawRect(-9 * u, sd * 6.6f * u - 0.15f * u, 1.5f * u, sd * 6.6f * u + 0.15f * u, p);
+                    p.setColor(pc[2]);
+                }
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Math.max(0.5f, 0.16f * u));
+                p.setColor(wa(tint, 0x80)); // seams in your colour curving along the body
+                path2.reset();
+                path2.moveTo(12 * u, -1.2f * u);
+                path2.quadTo(2 * u, -3.4f * u, -10 * u, -2.2f * u);
+                path2.moveTo(12 * u, 1.2f * u);
+                path2.quadTo(2 * u, 3.4f * u, -10 * u, 2.2f * u);
+                c.drawPath(path2, p);
+                p.setStyle(Paint.Style.FILL);
+                break;
+            }
+            default: { // rare metal: facets, alternately catching the light
+                float[] e = HULL_EDGE[Hull.RARE];
+                p.setStyle(Paint.Style.FILL);
+                for (int sd = -1; sd <= 1; sd += 2)
+                    for (int i = 0; i + 3 < e.length; i += 2) {
+                        path2.reset();
+                        path2.moveTo(e[i] * u * 0.9f, 0);
+                        path2.lineTo(e[i] * u * 0.9f, -sd * e[i + 1] * u * 0.8f);
+                        path2.lineTo(e[i + 2] * u * 0.9f, -sd * e[i + 3] * u * 0.8f);
+                        path2.close();
+                        p.setColor((i / 2 + (sd < 0 ? 0 : 1)) % 2 == 0 ? 0x30FFFFFF : 0x40000000);
+                        c.drawPath(path2, p);
+                    }
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Math.max(0.5f, 0.14f * u));
+                p.setColor(0x70FFF0C0);
+                c.drawLine(13 * u, 0, -12 * u, 0, p);
+                p.setStyle(Paint.Style.FILL);
+            }
+        }
+    }
+
+    /** what the drive bolts to the stern, and its flame */
+    void drawDrive(Canvas c, int dr, float aft, float w, float u, int glow, float flick, float time, int[] pc) {
+        Paint p = v.paint;
+        int core = 0xF0FFFFFF & (mix(glow, 0xFFFFFF, 0.75f) | 0xFF000000);
+        p.setStyle(Paint.Style.FILL);
+        switch (dr) {
+            case Drive.CHEM: // two big bells, a roaring orange flame
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    float ny = sd * 1.9f * u;
+                    plume(c, aft - 2.2f * u, ny, 13 * u * flick, 2.4f * u, glow, core);
+                    bell(c, aft, ny, 2.2f * u, 1.0f * u, 1.6f * u, pc);
+                }
+                break;
+            case Drive.ION: { // a grid of small emitters and long faint blue beams
+                p.setColor(pc[3]);
+                c.drawRect(aft - 1.2f * u, -3.2f * u, aft + 0.4f * u, 3.2f * u, p);
+                for (int i = 0; i < 4; i++) {
+                    float ny = (-2.4f + i * 1.6f) * u;
+                    plume(c, aft - 1.2f * u, ny, 20 * u * (0.95f + 0.05f * flick), 0.8f * u, glow, core);
+                    p.setColor(core);
+                    c.drawRect(aft - 1.4f * u, ny - 0.5f * u, aft - 1.0f * u, ny + 0.5f * u, p);
+                }
+                break;
+            }
+            case Drive.NTR: { // a boom aft to a shadow shield, red-hot radiators on the boom, a pale cyan jet
+                p.setColor(pc[2]);
+                c.drawRect(aft - 5 * u, -0.5f * u, aft + 0.5f * u, 0.5f * u, p);
+                p.setColor(0xFFFF6A40);
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    path2.reset();
+                    path2.moveTo(aft - 0.5f * u, sd * 0.5f * u);
+                    path2.lineTo(aft - 1.5f * u, sd * 3.4f * u);
+                    path2.lineTo(aft - 3.6f * u, sd * 3.4f * u);
+                    path2.lineTo(aft - 4.2f * u, sd * 0.5f * u);
+                    path2.close();
+                    p.setColor(0xFF5A3A34);
+                    c.drawPath(path2, p);
+                    p.setColor(wa(0xFFFF6A40, 0x90 + (int) (40 * Math.sin(time * 2))));
+                    c.drawRect(aft - 3.4f * u, sd * 1.2f * u - 0.2f * u, aft - 1.4f * u, sd * 1.2f * u + 0.2f * u, p);
+                    c.drawRect(aft - 3.2f * u, sd * 2.4f * u - 0.2f * u, aft - 1.7f * u, sd * 2.4f * u + 0.2f * u, p);
+                }
+                p.setColor(pc[1]);
+                tmp.set(aft - 5.4f * u, -2.4f * u, aft - 4.6f * u, 2.4f * u);
+                c.drawOval(tmp, p);
+                plume(c, aft - 6.6f * u, 0, 15 * u * flick, 2 * u, glow, core);
+                bell(c, aft - 5 * u, 0, 1.6f * u, 0.6f * u, 1.4f * u, pc);
+                break;
+            }
+            case Drive.FUSION: { // a magnetic ring nozzle on struts, a long violet-pink plasma jet
+                plume(c, aft - 1.6f * u, 0, 20 * u * flick, 2.4f * u, glow, core);
+                p.setColor(pc[2]);
+                c.drawRect(aft - 1.8f * u, -2.8f * u, aft + 0.4f * u, -2.2f * u, p);
+                c.drawRect(aft - 1.8f * u, 2.2f * u, aft + 0.4f * u, 2.8f * u, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(0.7f * u);
+                p.setColor(mix(glow, 0xFF303040, 0.45f));
+                tmp.set(aft - 2.4f * u, -3.2f * u, aft - 1.2f * u, 3.2f * u);
+                c.drawOval(tmp, p);
+                p.setStrokeWidth(0.25f * u);
+                p.setColor(wa(glow, 0xE0));
+                c.drawOval(tmp, p);
+                p.setStyle(Paint.Style.FILL);
+                break;
+            }
+            case Drive.AM: { // a long boom, two containment rings, a white-hot jet with a violet halo
+                p.setColor(pc[2]);
+                c.drawRect(aft - 8 * u, -0.45f * u, aft + 0.5f * u, 0.45f * u, p);
+                for (float rx : new float[]{-3, -6.5f}) {
+                    p.setColor(pc[1]);
+                    tmp.set(aft + rx * u - 0.5f * u, -2.2f * u, aft + rx * u + 0.5f * u, 2.2f * u);
+                    c.drawRoundRect(tmp, 0.4f * u, 0.4f * u, p);
+                    p.setColor(wa(glow, 0xD0));
+                    c.drawRect(aft + rx * u - 0.12f * u, -2 * u, aft + rx * u + 0.12f * u, 2 * u, p);
+                }
+                plume(c, aft - 8.4f * u, 0, 26 * u * flick, 1.9f * u, glow, 0xFFFFFFFF);
+                p.setShader(new RadialGradient(aft - 8.4f * u, 0, 2.6f * u, new int[]{0xFFFFFFFF, wa(glow, 0x80), 0}, new float[]{0, 0.4f, 1}, Shader.TileMode.CLAMP));
+                c.drawCircle(aft - 8.4f * u, 0, 2.6f * u, p);
+                p.setShader(null);
+                break;
+            }
+            default: { // kick + ion: an ion block in the middle, two strap-on chemical boosters on the flanks
+                p.setColor(pc[3]);
+                c.drawRect(aft - 1 * u, -1.6f * u, aft + 0.4f * u, 1.6f * u, p);
+                for (int i = -1; i <= 1; i += 2) {
+                    plume(c, aft - 1 * u, i * 0.8f * u, 17 * u, 0.8f * u, DRIVE_GLOW[Drive.ION], 0xFFE0F2FF);
+                }
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    float by = sd * (w + 0.9f * u);
+                    plume(c, aft - 0.6f * u, by, 11 * u * flick, 1.8f * u, glow, core);
+                    p.setColor(0xFFDCD6CC);
+                    tmp.set(aft + 0.2f * u, by - 1.0f * u, aft + 7 * u, by + 1.0f * u);
+                    c.drawRoundRect(tmp, 1 * u, 1 * u, p);
+                    p.setColor(0xFFB84A3A);
+                    c.drawRect(aft + 5 * u, by - 1.0f * u, aft + 5.6f * u, by + 1.0f * u, p);
+                    bell(c, aft + 0.2f * u, by, 0.8f * u, 0.6f * u, 1.0f * u, pc);
+                }
+            }
+        }
+    }
+
+    /** an engine bell flaring back from x: throat half-width th, mouth half-width mo, len long */
+    void bell(Canvas c, float x, float y, float len, float th, float mo, int[] pc) {
+        Paint p = v.paint;
+        path2.reset();
+        path2.moveTo(x + 0.3f * len, y - th);
+        path2.lineTo(x - len, y - mo);
+        path2.lineTo(x - len, y + mo);
+        path2.lineTo(x + 0.3f * len, y + th);
+        path2.close();
+        p.setStyle(Paint.Style.FILL);
+        p.setShader(new LinearGradient(0, y - mo, 0, y + mo, new int[]{pc[0], pc[2]}, null, Shader.TileMode.CLAMP));
+        c.drawPath(path2, p);
+        p.setShader(null);
+    }
+
+    /** the deck guns: point-defence domes, a spinal railgun with turrets, missile cells and box launchers */
+    void drawArmament(Canvas c, int wp, float u, float w, float df, float db, float rel, int[] pc, int tint, float time, boolean flag) {
+        Paint p = v.paint;
+        int lt = mix(pc[0], 0xFFD8E0EA, 0.4f), dk = pc[3];
+        switch (wp) {
+            case Weapon.PD: { // a ring of small quad-gun domes covering every side, and a sensor dish
+                float[][] at = {{df - 1.5f * u, -w * 0.45f}, {df - 1.5f * u, w * 0.45f}, {db + 6 * u, -w * 0.62f}, {db + 6 * u, w * 0.62f}, {0, -w * 0.55f}, {0, w * 0.55f}};
+                for (int i = 0; i < at.length; i++) {
+                    float r = rel + (float) Math.sin(time * 3 + i) * 0.5f; // they sweep, hunting
+                    turret(c, at[i][0], at[i][1], 0.9f * u, 4, 1.8f * u, r, u, lt, dk);
+                }
+                p.setColor(lt);
+                c.drawCircle(df + 1 * u, 0, 0.9f * u, p);
+                p.setColor(dk);
+                c.drawCircle(df + 1.2f * u, 0, 0.45f * u, p);
+                break;
+            }
+            case Weapon.RAIL: { // a spinal rail the length of the ship, coils along it, and turrets either side
+                float back = db + 5 * u, front = df + 9 * u;
+                p.setColor(pc[3]);
+                c.drawRect(back, -0.75f * u, front, 0.75f * u, p);
+                p.setColor(0xFFB8C4D4);
+                c.drawRect(back, -0.65f * u, front, -0.3f * u, p);
+                c.drawRect(back, 0.3f * u, front, 0.65f * u, p);
+                p.setColor(wa(tint, 0xE0));
+                for (float cx = back + 1 * u; cx < front - 1 * u; cx += 2.2f * u) c.drawRect(cx, -0.95f * u, cx + 0.7f * u, 0.95f * u, p);
+                p.setColor(wa(mix(tint, 0xFFFFFF, 0.6f), 0xA0 + (int) (60 * Math.sin(time * 4)))); // the muzzle, charged
+                c.drawCircle(front, 0, 0.6f * u, p);
+                float[] tx = flag ? new float[]{df - 4 * u, -1.5f * u, db + 6.5f * u} : new float[]{df - 4 * u, db + 6.5f * u};
+                for (float t0 : tx)
+                    for (int sd = -1; sd <= 1; sd += 2) turret(c, t0, sd * w * 0.5f, 1.3f * u, 2, 3.6f * u, rel, u, lt, dk);
+                break;
+            }
+            case Weapon.MISSILE: { // vertical launch cells, capped in your colour, and box launchers on the flanks
+                for (int col = 0; col < (flag ? 5 : 4); col++)
+                    for (int sd = -1; sd <= 1; sd += 2) {
+                        float cx = df - 1.5f * u - col * 1.6f * u;
+                        p.setColor(dk);
+                        c.drawRect(cx - 0.65f * u, sd * 1.15f * u - 0.65f * u, cx + 0.65f * u, sd * 1.15f * u + 0.65f * u, p);
+                        p.setColor(((col + (sd < 0 ? 0 : 2)) * 7 + (int) time) % 5 == 0 ? 0xFF2A3040 : mix(tint, pc[1], 0.35f)); // a cell or two open
+                        c.drawRect(cx - 0.45f * u, sd * 1.15f * u - 0.45f * u, cx + 0.45f * u, sd * 1.15f * u + 0.45f * u, p);
+                    }
+                for (int sd = -1; sd <= 1; sd += 2) {
+                    float by = sd * (w * 0.78f);
+                    p.setColor(pc[2]);
+                    tmp.set(db + 5 * u, by - 0.9f * u, db + 9 * u, by + 0.9f * u);
+                    c.drawRoundRect(tmp, 0.3f * u, 0.3f * u, p);
+                    p.setColor(0xFFFF7040);
+                    for (int k = 0; k < 3; k++) c.drawCircle(db + 8.6f * u, by - 0.5f * u + k * 0.5f * u, 0.18f * u, p);
+                }
+                break;
+            }
+            default: { // unarmed: a clean deck and a sensor dome
+                p.setColor(lt);
+                c.drawCircle(df - 2 * u, 0, 1.2f * u, p);
+                p.setColor(wa(tint, 0xC0));
+                c.drawCircle(df - 2.2f * u, -0.2f * u, 0.5f * u, p);
+            }
+        }
+    }
+
+    /** a working ship's hold: container racks, tanks or a drill and hopper, in its cargo's colour; a small mount for a weapon */
+    void drawHold(Canvas c, int role, int wp, float u, float w, float df, float db, float rel, int[] pc, int cargoCol, float fill, float time) {
+        Paint p = v.paint;
+        p.setStyle(Paint.Style.FILL);
+        int full = mix(cargoCol, 0xFF000000, 0.1f), dim = mix(cargoCol, pc[3], 0.78f);
+        float back = db + 5 * u, front = df - 0.5f * u;
+        switch (role) {
+            case Logistics.V_TANKER: { // a row of round tanks along the spine, lit on top
+                int n = 3;
+                float r = Math.min(w * 0.82f, 2.5f * u), step = (front - back) / n;
+                for (int i = 0; i < n; i++) {
+                    float cx = back + step * (i + 0.5f);
+                    boolean on = i < Math.round(fill * n + 0.01f);
+                    int col = on ? full : dim;
+                    p.setShader(new RadialGradient(cx - r * 0.35f, -r * 0.35f, r * 1.3f, new int[]{mix(col, 0xFFFFFFFF, 0.45f), col, mix(col, 0xFF000000, 0.55f)}, new float[]{0, 0.5f, 1}, Shader.TileMode.CLAMP));
+                    c.drawCircle(cx, 0, r, p);
+                    p.setShader(null);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(Math.max(0.5f, 0.2f * u));
+                    p.setColor(pc[3]);
+                    c.drawCircle(cx, 0, r, p);
+                    c.drawLine(cx - r, 0, cx + r, 0, p);
+                    p.setStyle(Paint.Style.FILL);
+                }
+                break;
+            }
+            case Logistics.V_MINER: { // a drill on the nose, grab arms, and an open hopper of ore
+                float nose = df + 4.5f * u;
+                p.setColor(0xFF8A8F98);
+                path2.reset();
+                path2.moveTo(nose + 5 * u, 0);
+                path2.lineTo(nose, -1.6f * u);
+                path2.lineTo(nose, 1.6f * u);
+                path2.close();
+                c.drawPath(path2, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Math.max(0.5f, 0.22f * u));
+                p.setColor(0xFF3A3E46);
+                float spin = (time * 6) % 1f;
+                for (int k = 0; k < 3; k++) {
+                    float gx = nose + (k + spin) * 1.5f * u, hw = 1.6f * u * (1 - (k + spin) * 1.5f / 5f);
+                    c.drawLine(gx, -hw, gx + 0.8f * u, hw, p);
+                }
+                p.setStrokeWidth(Math.max(0.6f, 0.45f * u));
+                p.setColor(pc[0]);
+                for (int sd = -1; sd <= 1; sd += 2) { // the grab arms, folded forward
+                    c.drawLine(df - 1 * u, sd * w * 0.7f, nose - 0.5f * u, sd * 2.8f * u, p);
+                    c.drawLine(nose - 0.5f * u, sd * 2.8f * u, nose + 2 * u, sd * 2.2f * u, p);
+                }
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(pc[3]); // the hopper
+                tmp.set(back, -w * 0.7f, front, w * 0.7f);
+                c.drawRoundRect(tmp, 0.6f * u, 0.6f * u, p);
+                int chunks = Math.round(fill * 9);
+                for (int i = 0; i < 9; i++) {
+                    float cx = back + 1.2f * u + (i % 3) * (front - back - 2.4f * u) / 2, cy = (i / 3 - 1) * w * 0.42f;
+                    p.setColor(i < chunks ? mix(full, (i * 37) % 2 == 0 ? 0xFFFFFFFF : 0xFF000000, 0.2f) : dim);
+                    c.drawCircle(cx, cy, (0.75f + (i * 13 % 5) * 0.08f) * u, p);
+                }
+                break;
+            }
+            default: { // freighter: racks of containers, two abreast, filled from the bow
+                int cols = Math.max(2, (int) ((front - back) / (2.3f * u)));
+                float cw = (front - back) / cols;
+                int on = Math.round(fill * cols * 2);
+                for (int i = 0; i < cols; i++)
+                    for (int sd = -1; sd <= 1; sd += 2) {
+                        float cx = front - cw * (i + 1);
+                        int k = i * 2 + (sd < 0 ? 0 : 1);
+                        boolean got = k < on;
+                        p.setColor(got ? mix(full, (i + (sd < 0 ? 0 : 1)) % 2 == 0 ? 0xFFFFFFFF : 0xFF000000, 0.12f) : dim);
+                        c.drawRect(cx + 0.2f * u, sd < 0 ? -w * 0.78f : 0.15f * u, cx + cw - 0.2f * u, sd < 0 ? -0.15f * u : w * 0.78f, p);
+                        if (got) {
+                            p.setColor(0x40000000);
+                            c.drawRect(cx + cw * 0.45f, sd < 0 ? -w * 0.78f : 0.15f * u, cx + cw * 0.55f, sd < 0 ? -0.15f * u : w * 0.78f, p);
+                        }
+                    }
+            }
+        }
+        // a weapon fitted to a working ship: one mount behind the hold
+        int lt = mix(pc[0], 0xFFD8E0EA, 0.4f);
+        float mx = db + 3.6f * u;
+        if (wp == Weapon.PD) turret(c, mx, 0, 0.9f * u, 4, 1.8f * u, rel + (float) Math.sin(time * 3) * 0.5f, u, lt, pc[3]);
+        else if (wp == Weapon.RAIL) turret(c, mx, 0, 1.2f * u, 2, 3.2f * u, rel, u, lt, pc[3]);
+        else if (wp == Weapon.MISSILE) {
+            p.setColor(pc[2]);
+            tmp.set(mx - 1.4f * u, -0.9f * u, mx + 1.4f * u, 0.9f * u);
+            c.drawRoundRect(tmp, 0.3f * u, 0.3f * u, p);
+            p.setColor(0xFFFF7040);
+            for (int k = 0; k < 3; k++) c.drawCircle(mx + 1.1f * u, -0.5f * u + k * 0.5f * u, 0.18f * u, p);
+        }
+    }
+
+    /** how big a ship is drawn at a place in the system: by the world nearest it (see fleetScale) */
+    float shipScaleAt(double x, double y) {
+        Body best = null;
+        double bd = Double.MAX_VALUE;
+        for (Body b : v.bodies) {
+            if (!b.alive || b.star || b.debris || b.craft != 0) continue;
+            double d = (b.x - x) * (b.x - x) + (b.y - y) * (b.y - y);
+            if (d < bd) {
+                bd = d;
+                best = b;
+            }
+        }
+        return fleetScale(best);
+    }
+
+    /** the same, for a point on screen */
+    float shipScaleScreen(float sx, float sy) {
+        return shipScaleAt(v.camX + (sx - v.getWidth() / 2.0 - v.viewShiftX) / v.zoom, v.camY + (sy - v.getHeight() / 2.0) / v.zoom);
+    }
+
+    /** one of your Logistics ships, drawn from its parts: hull, the drive it's flying on, weapon, and its hold */
+    void drawVessel(Canvas c, Logistics.Vessel s, float x, float y, float ang, float sc, float time) {
+        drawShip(c, x, y, ang, sc, FLEET_TINT, Float.NaN, s.kind, Hull.of(s), s.drive >= 0 ? s.drive : s.used, Weapon.of(s), false, time, cargoColor(s), loaded(s) ? 1 : 0);
+    }
+
+    /**
+     * a squadron in formation: the flagship (ships[0]) leads, the rest in a V behind, spaced by their length, each with an
+     * exhaust trail in its drive's colour. Mixed designs fly together, each drawn from its own parts.
+     */
+    void drawSquadron(Canvas c, float x, float y, float ang, float s, int tint, Design[] ships, float aim, float time, boolean trails) {
+        float u = v.dp * s, ca = (float) Math.cos(ang), sa = (float) Math.sin(ang);
+        float span = 0;
+        for (Design d : ships) span = Math.max(span, shipLength(d, false));
+        ArrayList<float[]> at = new ArrayList<>();
+        at.add(new float[]{x, y});
+        for (int i = 1; i < ships.length; i++) {
+            int row = (i + 1) / 2, side = i % 2 == 0 ? 1 : -1;
+            float back = row * span * 0.75f * u, out = row * span * 0.55f * u * side;
+            float bob = (float) Math.sin(time * 1.3f + i * 1.9f) * 1.2f * u;
+            at.add(new float[]{x - ca * back - sa * (out + bob), y - sa * back + ca * (out + bob)});
+        }
+        Paint p = v.paint;
+        if (s < 0.45f) { // small: a soft halo in your colour round the formation, so it's findable like any craft
+            float cx = 0, cy = 0;
+            for (float[] q : at) {
+                cx += q[0];
+                cy += q[1];
+            }
+            cx /= at.size();
+            cy /= at.size();
+            float gr = 16 * v.dp + span * 0.8f * u;
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new RadialGradient(cx, cy, gr, new int[]{wa(tint, 0x88), wa(tint, 0x30), 0}, new float[]{0, 0.5f, 1}, Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, gr, p);
+            p.setShader(null);
+        }
+        if (trails) {
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            for (int i = 0; i < at.size(); i++) {
+                float[] q = at.get(i);
+                int g = DRIVE_GLOW[ships[i].drive < 0 ? Drive.CHEM : ships[i].drive];
+                float tx = q[0] - ca * span * 0.5f * u, ty = q[1] - sa * span * 0.5f * u, ex = tx - ca * span * 1.6f * u, ey = ty - sa * span * 1.6f * u;
+                p.setShader(new LinearGradient(tx, ty, ex, ey, wa(g, 0x60), 0, Shader.TileMode.CLAMP));
+                p.setStrokeWidth(2.2f * u);
+                c.drawLine(tx, ty, ex, ey, p);
+                p.setShader(null);
+            }
+            p.setStyle(Paint.Style.FILL);
+        }
+        for (int i = at.size() - 1; i >= 0; i--) {
+            float[] q = at.get(i);
+            drawWarship(c, q[0], q[1], ang, s, tint, aim, ships[i], i == 0, time + i * 0.37f);
+        }
+    }
+
+    /** the fleet's banner beside it: a pennant in your colour, the count and strength, and what it's doing */
+    void drawFleetBanner(Canvas c, float x, float y, String title, String sub, int tint) {
+        float dp = v.dp;
+        Paint p = v.paint;
+        v.text.setTextSize(11 * dp);
+        v.text.setFakeBoldText(true);
+        float w = Math.max(v.text.measureText(title), 0) + 26 * dp;
+        v.text.setFakeBoldText(false);
+        v.text.setTextSize(9.5f * dp);
+        w = Math.max(w, v.text.measureText(sub) + 26 * dp);
+        tmp.set(x, y, x + w, y + 34 * dp);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xCC0B1020);
+        c.drawRoundRect(tmp, 8 * dp, 8 * dp, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1 * dp);
+        p.setColor(wa(tint, 0x99));
+        c.drawRoundRect(tmp, 8 * dp, 8 * dp, p);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(tint); // the pennant
+        Path pen = new Path();
+        pen.moveTo(x + 8 * dp, y + 7 * dp);
+        pen.lineTo(x + 16 * dp, y + 10.5f * dp);
+        pen.lineTo(x + 8 * dp, y + 14 * dp);
+        pen.close();
+        c.drawPath(pen, p);
+        c.drawRect(x + 7 * dp, y + 6 * dp, x + 8.2f * dp, y + 28 * dp, p);
+        v.text.setTextAlign(Paint.Align.LEFT);
+        v.text.setTextSize(11 * dp);
+        v.text.setFakeBoldText(true);
+        v.text.setColor(0xFFE8F6FF);
+        c.drawText(title, x + 20 * dp, y + 15 * dp, v.text);
+        v.text.setFakeBoldText(false);
+        v.text.setTextSize(9.5f * dp);
+        v.text.setColor(0xFF9AB8D0);
+        c.drawText(sub, x + 20 * dp, y + 28 * dp, v.text);
+    }
+
+    /** a broadside: each ship fires what it carries, in a rippling volley: rail slugs, point-defence tracers, missile spreads */
+    void drawBroadside(Canvas c, float x, float y, float ang, float s, Design[] ships, float tx, float ty, float t, int tint) {
+        float u = v.dp * s, ca = (float) Math.cos(ang), sa = (float) Math.sin(ang);
+        float span = 0;
+        for (Design d : ships) span = Math.max(span, shipLength(d, false));
+        for (int i = 0; i < ships.length; i++) {
+            int row = (i + 1) / 2, side = i % 2 == 0 ? 1 : -1;
+            float back = i == 0 ? 0 : row * span * 0.75f * u, out = i == 0 ? 0 : row * span * 0.55f * u * side;
+            float sx = x - ca * back - sa * out, sy = y - sa * back + ca * out;
+            float ox = tx + (i - 2) * 3 * v.dp, oy = ty + (i % 3 - 1) * 3 * v.dp;
+            switch (ships[i].weapon) {
+                case Weapon.RAIL:
+                    fireRail(c, sx + ca * 8 * u, sy + sa * 8 * u, ox, oy, t - i * 0.11f, 0.3f, 2.2f, mix(tint, 0xFFFFFF, 0.6f), 1.5f);
+                    break;
+                case Weapon.MISSILE:
+                    fireMissiles(c, sx, sy, ox, oy, t - i * 0.15f, 0.2f, 1.8f, i + 1);
+                    break;
+                case Weapon.PD:
+                    firePD(c, sx, sy, ox, oy, t - i * 0.07f, 0.1f, 2.4f);
+                    break;
+                default:
+            }
+        }
+    }
+
     // ---- research ----
 
     /** one technology row: name, description, missing requirements and its research button */
@@ -13835,10 +14575,13 @@ final class CivView {
         double speed = civ.researchSpeed();
         // the tutorial's first research: pinned at the top of Spacecraft until it's done
         boolean pinAuto = researchTab == Civ.BR_CRAFT && !civ.tech[Civ.T_AUTOPILOT] && civ.techShown(Civ.TECHS[Civ.T_AUTOPILOT]);
-        if (pinAuto) {
+        // the pin leads, unless a new age is ready to unlock: that button moves the whole game on, so it goes first
+        boolean ageNow = civ.age() < Civ.MAX_TIER && civ.ageReady(civ.age() + 1);
+        if (pinAuto && !ageNow) {
             heading("Start here");
             techCard(Civ.TECHS[Civ.T_AUTOPILOT], speed, "★ Next step", AMBER);
         }
+        if (ageNow) ageCard(speed);
         {
             RectF r = rowCard(64 * dp, 0x1A66C8FF);
             rowText(r, civ.rawResearchSpeed() > Civ.SOFT_RSPEED ? String.format(Locale.US, "Research speed ×%.2f · nearing the ×%.0f limit: bonuses help less now", speed, Civ.MAX_RSPEED)
@@ -13875,7 +14618,11 @@ final class CivView {
             RectF r = rowCard(46 * dp, 0x08FFFFFF);
             rowText(r, "Slot " + (open + 1) + " locked · settle another ocean, terran or bio world", 14 * dp, 28 * dp, 12, AMBER, false, r.width() - 28 * dp);
         }
-        ageCard(speed);
+        if (!ageNow) ageCard(speed);
+        if (pinAuto && ageNow) { // the age came first: the pin follows it
+            heading("Start here");
+            techCard(Civ.TECHS[Civ.T_AUTOPILOT], speed, "★ Next step", AMBER);
+        }
         double bc = Civ.BRANCH_COST[Math.max(0, Math.min(Civ.NSPECIES - 1, civ.species))][researchTab];
         if (Math.abs(bc - 1) > 1e-6) text(String.format(Locale.US, "Your people find %s research %s: science costs %s%.0f%%", Civ.BRANCH_NAMES[researchTab], bc < 1 ? "natural" : "hard", bc < 1 ? "−" : "+", Math.abs(bc - 1) * 100), 11, bc < 1 ? GREEN : 0xFFFFB070, false);
         for (int tier = 0; tier <= Civ.MAX_TIER; tier++) {
@@ -16204,26 +16951,206 @@ final class CivView {
         }
     }
 
-    /** a raider's hull: a barbed arrowhead with a dark rim */
+    /** a hostile ship's scale: by the world nearest it, but never smaller than a readable threat */
+    float hostileScale(float x, float y) {
+        return Math.max(0.42f, shipScaleScreen(x, y));
+    }
+
+    /**
+     * a pirate raider: a patched-together barbed hull in dark rust, mismatched armour plates, forward spikes, a grapple
+     * claw slung on one side, a stripe of its colour and one sputtering chemical flame
+     */
     void drawRaiderShip(Canvas c, float x, float y, float ang, int col, float alpha) {
-        float dp = v.dp, r = 6 * dp, cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
-        Path path = new Path();
-        path.moveTo(x + cs * r * 1.5f, y + sn * r * 1.5f);
-        path.lineTo(x - cs * r + sn * r, y - sn * r - cs * r);
-        path.lineTo(x - cs * r * 0.3f + sn * r * 0.35f, y - sn * r * 0.3f - cs * r * 0.35f);
-        path.lineTo(x - cs * r * 0.3f - sn * r * 0.35f, y - sn * r * 0.3f + cs * r * 0.35f);
-        path.lineTo(x - cs * r - sn * r, y - sn * r + cs * r);
-        path.close();
+        drawRaiderShip(c, x, y, ang, col, alpha, hostileScale(x, y));
+    }
+
+    void drawRaiderShip(Canvas c, float x, float y, float ang, int col, float alpha, float scale) {
+        float u = v.dp * scale;
         Paint p = v.paint;
         int a = (int) (255 * Math.max(0, Math.min(1, alpha)));
+        if (a <= 0) return;
+        boolean layer = a < 250;
+        if (layer) c.saveLayerAlpha(x - 40 * u, y - 40 * u, x + 40 * u, y + 40 * u, a);
+        c.save();
+        c.translate(x, y);
+        c.rotate((float) Math.toDegrees(ang));
+        float time = v.frame / 60f, sput = 0.7f + 0.3f * (float) Math.abs(Math.sin(time * 17 + x));
+        plume(c, -10 * u, 0.8f * u, 10 * u * sput, 2 * u, 0xFFFF8A30, 0xF0FFE0A0);
+        path2.reset(); // a barbed arrowhead, lopsided
+        path2.moveTo(14 * u, 0);
+        path2.lineTo(4 * u, -3 * u);
+        path2.lineTo(-2 * u, -7.5f * u);
+        path2.lineTo(-4 * u, -3.4f * u);
+        path2.lineTo(-10 * u, -3 * u);
+        path2.lineTo(-10 * u, 3.4f * u);
+        path2.lineTo(-5 * u, 3.8f * u);
+        path2.lineTo(-7 * u, 8.5f * u);
+        path2.lineTo(3 * u, 3.4f * u);
+        path2.close();
+        if (34 * u < SHIP_DETAIL_PX) {
+            speckGlow(c, col, 0x60);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(col);
+            c.drawPath(path2, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1);
+            p.setColor(0xCC1A0606);
+            c.drawPath(path2, p);
+        } else {
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new LinearGradient(0, -6 * u, 0, 6 * u, new int[]{0xFF7A5446, 0xFF4A2E26, 0xFF22140F}, new float[]{0, 0.5f, 1}, Shader.TileMode.CLAMP));
+            c.drawPath(path2, p);
+            p.setShader(null);
+            // mismatched plates bolted over holes
+            p.setColor(0xFF8C8478);
+            c.drawRect(-3 * u, -2.6f * u, 1 * u, -0.6f * u, p);
+            p.setColor(0xFF5E6A70);
+            c.drawRect(-8 * u, 0.8f * u, -4.5f * u, 2.8f * u, p);
+            p.setColor(0xFF2A1C18);
+            for (float[] r : new float[][]{{-2.4f, -2.1f}, {0.4f, -2.1f}, {-7.4f, 1.3f}, {-5.1f, 2.3f}}) c.drawCircle(r[0] * u, r[1] * u, 0.2f * u, p);
+            // the stripe of its colour, and spikes on the bow
+            p.setColor(col);
+            path.reset();
+            path.moveTo(12 * u, 0);
+            path.lineTo(2 * u, -1.1f * u);
+            path.lineTo(-9 * u, -0.6f * u);
+            path.lineTo(-9 * u, 0.6f * u);
+            path.lineTo(2 * u, 1.1f * u);
+            path.close();
+            c.drawPath(path, p);
+            p.setColor(0xFFB8B0A4);
+            for (int sd = -1; sd <= 1; sd += 2) {
+                path.reset();
+                path.moveTo(6 * u, sd * 2.2f * u);
+                path.lineTo(10.5f * u, sd * 3.4f * u);
+                path.lineTo(7 * u, sd * 1.2f * u);
+                path.close();
+                c.drawPath(path, p);
+            }
+            // a grapple claw slung under the starboard barb
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(0.6f, 0.4f * u));
+            p.setColor(0xFF9A9088);
+            c.drawLine(-3 * u, 5 * u, 2 * u, 6.6f * u, p);
+            c.drawLine(2 * u, 6.6f * u, 3.6f * u, 5.6f * u, p);
+            c.drawLine(2 * u, 6.6f * u, 3.4f * u, 7.8f * u, p);
+            // a red glow in the cockpit, and a rim
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFFFF5A3A);
+            c.drawCircle(5 * u, 0, 0.7f * u, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(0.7f, 0.2f * u));
+            p.setColor(wa(col, 0xB0));
+            c.drawPath(path2, p);
+        }
         p.setStyle(Paint.Style.FILL);
-        p.setColor((a << 24) | (col & 0xFFFFFF));
-        c.drawPath(path, p);
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(1.1f * dp);
-        p.setColor(((a * 3 / 4) << 24) | 0x1A0606);
-        c.drawPath(path, p);
+        c.restore();
+        if (layer) c.restore();
+    }
+
+    /**
+     * a rival's warship, in that rival's colour: each people builds its own way (one of three styles by its colour) -
+     * a crescent, a trident, or a ringed disc - dark hulls with glowing lines and drives of their colour
+     */
+    void drawRivalHull(Canvas c, float x, float y, float ang, int col, float alpha) {
+        drawRivalHull(c, x, y, ang, col, alpha, hostileScale(x, y));
+    }
+
+    void drawRivalHull(Canvas c, float x, float y, float ang, int col, float alpha, float scale) {
+        float u = v.dp * scale;
+        Paint p = v.paint;
+        int a = (int) (255 * Math.max(0, Math.min(1, alpha)));
+        if (a <= 0) return;
+        boolean layer = a < 250;
+        if (layer) c.saveLayerAlpha(x - 40 * u, y - 40 * u, x + 40 * u, y + 40 * u, a);
+        c.save();
+        c.translate(x, y);
+        c.rotate((float) Math.toDegrees(ang));
+        int style = ((col * 0x9E3779B1) >>> 16) % 3;
+        for (int i = 0; i < Civ.RIVAL_COLORS.length; i++) if ((Civ.RIVAL_COLORS[i] | 0xFF000000) == (col | 0xFF000000)) style = i % 3;
+        float time = v.frame / 60f;
+        int body = mix(col, 0xFF141820, 0.72f), lit = mix(col, 0xFF9AA4B4, 0.55f), glow = mix(col, 0xFFFFFFFF, 0.35f);
+        path2.reset();
+        if (style == 0) { // crescent: two horns sweeping forward round a central pod
+            path2.moveTo(12 * u, -7 * u);
+            path2.quadTo(2 * u, -8 * u, -6 * u, -3 * u);
+            path2.lineTo(-10 * u, -2 * u);
+            path2.lineTo(-10 * u, 2 * u);
+            path2.lineTo(-6 * u, 3 * u);
+            path2.quadTo(2 * u, 8 * u, 12 * u, 7 * u);
+            path2.quadTo(2 * u, 4.4f * u, -1 * u, 0);
+            path2.quadTo(2 * u, -4.4f * u, 12 * u, -7 * u);
+            path2.close();
+            tmp.set(-4 * u, -2.2f * u, 7 * u, 2.2f * u);
+            path2.addOval(tmp, Path.Direction.CW);
+        } else if (style == 1) { // trident: three prongs on a long spine, a tail fin
+            path2.moveTo(15 * u, 0);
+            path2.lineTo(4 * u, -1.2f * u);
+            path2.lineTo(3 * u, -4.5f * u);
+            path2.lineTo(11 * u, -5 * u);
+            path2.lineTo(2 * u, -6.4f * u);
+            path2.lineTo(-4 * u, -2 * u);
+            path2.lineTo(-9 * u, -5 * u);
+            path2.lineTo(-11 * u, -1.4f * u);
+            path2.lineTo(-11 * u, 1.4f * u);
+            path2.lineTo(-9 * u, 5 * u);
+            path2.lineTo(-4 * u, 2 * u);
+            path2.lineTo(2 * u, 6.4f * u);
+            path2.lineTo(11 * u, 5 * u);
+            path2.lineTo(3 * u, 4.5f * u);
+            path2.lineTo(4 * u, 1.2f * u);
+            path2.close();
+        } else { // a disc with a forward spike
+            path2.addCircle(-1 * u, 0, 6.5f * u, Path.Direction.CW);
+            path2.moveTo(13 * u, 0);
+            path2.lineTo(4 * u, -1.6f * u);
+            path2.lineTo(4 * u, 1.6f * u);
+            path2.close();
+        }
+        if (34 * u < SHIP_DETAIL_PX) {
+            speckGlow(c, col, 0x60);
+            plume(c, -10 * u, 0, 9 * u + 2 * v.dp, 1.8f * u + v.dp, col, wa(glow, 0xE0));
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(mix(col, 0xFFFFFFFF, 0.15f));
+            c.drawPath(path2, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1);
+            p.setColor(wa(col, 0xFF));
+            c.drawPath(path2, p);
+        } else {
+            for (int sd = -1; sd <= 1; sd += 2) plume(c, -10.5f * u, sd * 1.1f * u, 12 * u * (1 + 0.1f * (float) Math.sin(time * 19 + sd)), 1.4f * u, col, wa(glow, 0xF0));
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new LinearGradient(0, -7 * u, 0, 7 * u, new int[]{lit, body, mix(body, 0xFF000000, 0.5f)}, new float[]{0, 0.5f, 1}, Shader.TileMode.CLAMP));
+            c.drawPath(path2, p);
+            p.setShader(null);
+            // glowing lines in their colour, pulsing
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(0.5f, 0.25f * u));
+            p.setColor(wa(glow, 0x90 + (int) (60 * Math.sin(time * 2.4))));
+            if (style == 0) {
+                tmp.set(-2 * u, -1.2f * u, 5.5f * u, 1.2f * u);
+                c.drawOval(tmp, p);
+                c.drawLine(-6 * u, -2.6f * u, 9 * u, -6.4f * u, p);
+                c.drawLine(-6 * u, 2.6f * u, 9 * u, 6.4f * u, p);
+            } else if (style == 1) {
+                c.drawLine(13 * u, 0, -10 * u, 0, p);
+                c.drawLine(3 * u, -4.8f * u, 9 * u, -5 * u, p);
+                c.drawLine(3 * u, 4.8f * u, 9 * u, 5 * u, p);
+            } else {
+                c.drawCircle(-1 * u, 0, 4.6f * u, p);
+                c.drawCircle(-1 * u, 0, 2 * u, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(glow);
+            c.drawCircle(style == 2 ? -1 * u : 3 * u, 0, 0.9f * u, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(0.7f, 0.2f * u));
+            p.setColor(wa(col, 0xC0));
+            c.drawPath(path2, p);
+        }
         p.setStyle(Paint.Style.FILL);
+        c.restore();
+        if (layer) c.restore();
     }
 
     static float ease(float t) {
@@ -16310,7 +17237,12 @@ final class CivView {
                 gx = shx + (float) Math.cos(an) * 15 * dp;
                 gy = shy + (float) Math.sin(an) * 15 * dp;
                 ring++;
-                drawEscortMark(c, gx, gy, fade);
+                // a convoy mate: an escort ship built to carry that gun, turned to the foe
+                float es = shipScaleScreen(gx, gy);
+                int ea = (int) (255 * fade);
+                if (ea < 250) c.saveLayerAlpha(gx - 60 * dp, gy - 60 * dp, gx + 60 * dp, gy + 60 * dp, ea);
+                drawShip(c, gx, gy, (float) Math.atan2(fy - gy, fx - gx), es, FLEET_TINT, (float) Math.atan2(fy - gy, fx - gx), Logistics.V_ESCORT, Hull.IRON, Drive.CHEM, g, false, t + i, 0, 0);
+                if (ea < 250) c.restore();
             }
             guns.add(new float[]{g, gx, gy, i});
         }
@@ -16349,12 +17281,23 @@ final class CivView {
         // the ship: bright while it fights, dim once its hold is gone, red once it is taken
         if (!(shipDies && t > 2.1f)) {
             boolean dimmed = (k.outcome == Clash.PLUNDERED && t > 2.4f) || (k.outcome == Clash.STRUCK && t > 1.8f);
-            int sc = shipTaken && t > 2.4f ? RED : cargo;
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(((int) ((dimmed ? 0x30 : 0x60) * fade) << 24) | (sc & 0xFFFFFF));
-            c.drawCircle(shx, shy, 5 * dp, p);
-            p.setColor(((int) ((dimmed ? 0x80 : 0xFF) * fade) << 24) | (sc & 0xFFFFFF));
-            c.drawCircle(shx, shy, 2.2f * dp, p);
+            // the ship itself, from its parts: your colour, or the raider's once it's taken; its hold emptied once plundered
+            Logistics.Vessel ves = null;
+            if (k.ship != null) for (Logistics.Vessel o : civ.vessels) if (k.ship.equals(o.name)) ves = o;
+            if (ves == null && k.kind >= 0) ves = fakeVessel(k.kind);
+            if (ves != null) {
+                int sa2 = (int) ((dimmed ? 0x90 : 0xFF) * fade);
+                if (sa2 < 250) c.saveLayerAlpha(shx - 80 * dp, shy - 80 * dp, shx + 80 * dp, shy + 80 * dp, sa2);
+                float face = shipFlees && t > 2.2f ? (float) Math.atan2(-sa, -ca) : (float) Math.atan2(fy - shy, fx - shx) + 1.2f;
+                boolean emptied = k.outcome == Clash.PLUNDERED && t > 2.4f;
+                drawShip(c, shx, shy, face, shipScaleScreen(shx, shy), shipTaken && t > 2.4f ? RED : FLEET_TINT, (float) Math.atan2(fy - shy, fx - shx), ves.kind, Hull.of(ves), ves.drive >= 0 ? ves.drive : ves.used, Weapon.of(ves), false, t, cargo, emptied ? 0 : 1);
+                if (sa2 < 250) c.restore();
+            } else {
+                int sc = shipTaken && t > 2.4f ? RED : cargo;
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(((int) ((dimmed ? 0x80 : 0xFF) * fade) << 24) | (sc & 0xFFFFFF));
+                c.drawCircle(shx, shy, 2.2f * dp, p);
+            }
         }
         if (shipDies) blast(c, shx, shy, t - 2.05f, cargo, 1.0f, rnd);
         if (k.outcome == Clash.STRUCK) blast(c, shx, shy, t - 1.8f, 0xFFE8D8C0, 0.55f, rnd);
@@ -16404,25 +17347,6 @@ final class CivView {
         c.drawCircle(x, y, 4 * dp, p);
         p.setColor(((int) (0xE0 * alpha) << 24) | 0xFFD0C8);
         c.drawCircle(x, y, 1.8f * dp, p);
-    }
-
-    void drawRivalHull(Canvas c, float x, float y, float ang, int col, float alpha) {
-        float dp = v.dp, r = 5.5f * dp, cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
-        Path path = new Path();
-        path.moveTo(x + cs * r * 1.4f, y + sn * r * 1.4f);
-        path.lineTo(x - cs * r + sn * r * 0.8f, y - sn * r - cs * r * 0.8f);
-        path.lineTo(x - cs * r - sn * r * 0.8f, y - sn * r + cs * r * 0.8f);
-        path.close();
-        Paint p = v.paint;
-        int a = (int) (255 * Math.max(0, Math.min(1, alpha)));
-        p.setStyle(Paint.Style.FILL);
-        p.setColor((a << 24) | (col & 0xFFFFFF));
-        c.drawPath(path, p);
-        p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(1.1f * dp);
-        p.setColor(((a * 4 / 5) << 24) | 0xE8EEF8);
-        c.drawPath(path, p);
-        p.setStyle(Paint.Style.FILL);
     }
 
     /** point defence: bursts of fast tracers, fanned a little, sparking where they land */
@@ -16825,11 +17749,10 @@ final class CivView {
                 Body r = vesselEnd(s, cur, true);
                 if (r == null) continue;
                 float x = v.wx(r.x), y = v.wy(r.y);
-                p.setStyle(Paint.Style.FILL);
-                p.setColor((cargoColor(s) & 0xFFFFFF) | 0x50000000);
-                c.drawCircle(x, y, 3.2f * dp, p);
-                p.setColor((cargoColor(s) & 0xFFFFFF) | 0xC0000000);
-                c.drawCircle(x, y, 1.3f * dp, p);
+                // parked against its rock, drill to the surface
+                float sc = shipScaleAt(r.x, r.y), off = v.screenRadius(r) + 15 * v.dp * sc * roleSize(s.kind) + 1.5f * dp;
+                double pa = (s.name.hashCode() & 1023) / 1023.0 * Math.PI * 2;
+                drawVessel(c, s, x + (float) Math.cos(pa) * off, y + (float) Math.sin(pa) * off, (float) (pa + Math.PI), sc, v.frame / 60f);
                 vesselsDrawn++;
                 continue;
             }
@@ -16839,7 +17762,7 @@ final class CivView {
             double u = prog[0];
             boolean full = loaded(s);
             int col = cargoColor(s) & 0xFFFFFF;
-            int headA = s.kind == Logistics.V_ESCORT ? 0x70 : full ? 0xF0 : 0x58, tailA = full ? 0x90 : 0x38;
+            int tailA = full ? 0x90 : 0x38;
             // the trail: the stretch of path just flown, fading out behind
             float lx = Float.NaN, ly = 0;
             p.setStyle(Paint.Style.STROKE);
@@ -16862,11 +17785,22 @@ final class CivView {
             double[] q = legAt(L, u, star);
             vesselAt.put(s.name, new double[]{q[0] - star.x, q[1] - star.y});
             float x = v.wx(q[0]), y = v.wy(q[1]);
+            boolean fighting = false;
+            for (ClashFx f : clashFx) if (s.name.equals(f.c.ship)) fighting = true; // its skirmish draws it
+            if (fighting) {
+                vesselsDrawn++;
+                continue;
+            }
             if (x < -40 || y < -40 || x > v.getWidth() + 40 || y > v.getHeight() + 40) continue;
-            p.setColor(col | ((headA / 3) << 24));
-            c.drawCircle(x, y, (full ? 3.6f : 2.6f) * dp, p);
-            p.setColor(col | (headA << 24));
-            c.drawCircle(x, y, (full ? 1.6f : 1.1f) * dp, p);
+            // the ship itself, built from its parts, nose along its path
+            double[] ah = legAt(L, Math.min(1, u + 0.004), star);
+            float hx = v.wx(ah[0]) - x, hy = v.wy(ah[1]) - y;
+            if (hx * hx + hy * hy < 1e-4f && !Float.isNaN(lx)) {
+                double[] bh = legAt(L, Math.max(0, u - 0.004), star);
+                hx = x - v.wx(bh[0]);
+                hy = y - v.wy(bh[1]);
+            }
+            drawVessel(c, s, x, y, (float) Math.atan2(hy, hx), shipScaleAt(q[0], q[1]), v.frame / 60f + (s.name.hashCode() & 63));
             vesselsDrawn++;
         }
         // docked ships: a count beside their dockyard world
