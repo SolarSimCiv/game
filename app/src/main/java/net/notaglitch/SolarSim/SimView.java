@@ -206,7 +206,7 @@ public class SimView extends View {
     static final int U_T_HOST_LOAD = 597;
     static final int U_T_SRV_REFRESH = 598;
     static final int U_T_SRV = 570; // 570..573: a game found on the Wi-Fi or a relay
-    static final int U_T_SRV_PREV = 574, U_T_SRV_NEXT = 575, U_T_HOST_PUBLIC = 578, U_T_HOST_PASS = 579, U_T_BROWSE_RELAYS = 589;
+    static final int U_T_SRV_PREV = 574, U_T_SRV_NEXT = 575, U_T_HOST_PUBLIC = 578, U_T_HOST_PASS = 579, U_T_BROWSE_RELAYS = 589, U_T_ADD_PRIVATE_SERVER = 12140;
     boolean hostMenu, serverMenu, hostNext, searching;
     /** the Servers screen's page, and the password last typed to join a game */
     int serverPage;
@@ -531,6 +531,73 @@ public class SimView extends View {
         return new java.util.ArrayList<>(m.values());
     }
 
+    /** Private servers use the direct dedicated-server gateway, not the relay subscription list. */
+    static String normalizePrivateServer(String input) {
+        String a = input == null ? "" : input.trim();
+        if (a.isEmpty() || a.length() > 253 || a.contains("/") || a.contains("\\")
+                || a.contains("@") || a.contains("?") || a.contains("#")
+                || a.indexOf(' ') >= 0 || a.indexOf((char)9) >= 0) return null;
+        if (a.startsWith("[") || a.contains("://")) return null;
+        int colon = a.indexOf(':');
+        if (colon != a.lastIndexOf(':')) return null; // IPv6 syntax isn't supported by the existing gateway.
+        String host = colon < 0 ? a : a.substring(0, colon);
+        String port = colon < 0 ? "47620" : a.substring(colon + 1);
+        if (!host.matches("(?i)[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?")
+                || host.contains("..") || !port.matches("[0-9]{1,5}")) return null;
+        int n;
+        try { n = Integer.parseInt(port); } catch (NumberFormatException e) { return null; }
+        if (n < 1 || n > 65535) return null;
+        return host.toLowerCase(java.util.Locale.US) + ":" + n;
+    }
+
+    java.util.List<String> privateServers() {
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
+        String raw = prefs().getString("privateServers", "");
+        for (String entry : raw.split(",")) {
+            String normalized = normalizePrivateServer(entry);
+            if (normalized != null) out.add(normalized);
+            if (out.size() == 32) break;
+        }
+        return new java.util.ArrayList<>(out);
+    }
+
+    void askPrivateServer() {
+        if (host == null || searching) return;
+        host.editText("Add private server (host or IP, optional :port; default 47620)",
+                "", address -> {
+                    String normalized = normalizePrivateServer(address);
+                    if (normalized == null) {
+                        toast("Enter a valid server address, such as example.com:47620");
+                        return;
+                    }
+                    if (privateServers().contains(normalized)) {
+                        toast("Private server already saved: " + normalized);
+                        return;
+                    }
+                    searching = true;
+                    toast("Checking private server " + normalized + "...");
+                    Net.thread("private-server-check", () -> {
+                        java.util.List<Net.Found> found = Net.listRelay(normalized, 4000);
+                        post(() -> {
+                            searching = false;
+                            if (found.isEmpty()) {
+                                toast("No SolarSim dedicated server responded at " + normalized);
+                                return;
+                            }
+                            java.util.List<String> saved = privateServers();
+                            if (saved.size() >= 32) {
+                                toast("Private server list is full (32 entries)");
+                                return;
+                            }
+                            saved.add(normalized);
+                            prefs().edit().putString("privateServers", String.join(",", saved)).apply();
+                            toast("Private server saved: " + normalized);
+                            if (serverMenu) findServers();
+                        });
+                    });
+                });
+    }
+
     void askBrowseRelays() {
         if (this.host == null) return;
         String cur = "";
@@ -647,6 +714,7 @@ public class SimView extends View {
         this.servers = new java.util.ArrayList<>();
         this.serverPage = 0;
         final java.util.List<String> relays = browseRelays();
+        final java.util.List<String> privateAddresses = privateServers();
         Net.thread("net-list", new Runnable() {
             public void run() {
                 final java.util.List<java.util.List<Net.Found>> parts = java.util.Collections.synchronizedList(new java.util.ArrayList<java.util.List<Net.Found>>());
@@ -656,6 +724,10 @@ public class SimView extends View {
                         parts.add(Net.find("*", 2500));
                     }
                 }));
+                for (final String r : privateAddresses) {
+                    if (relays.contains(r)) continue;
+                    ts.add(Net.thread("net-list-private-server", () -> parts.add(Net.listRelay(r, 4000))));
+                }
                 for (final String r : relays) {
                     ts.add(Net.thread("net-list-relay", new Runnable() {
                         public void run() {
@@ -9821,8 +9893,11 @@ public class SimView extends View {
                 y += f3 + f5;
             }
             Btn rb = btn(U_T_SRV_REFRESH, 11, 2, this.searching ? "Searching..." : "Search again", this.servers.isEmpty(), f, y, f + f4, y + f3);
-            rb.sub = this.searching ? "Looking on this Wi-Fi and the relay servers" : this.servers.isEmpty() ? "No games found yet" : this.servers.size() + " game" + (this.servers.size() == 1 ? "" : "s") + " found";
+            rb.sub = this.searching ? "Looking on Wi-Fi, public relays and private servers" : this.servers.isEmpty() ? "No games found yet" : this.servers.size() + " game" + (this.servers.size() == 1 ? "" : "s") + " found";
             rb.off = this.searching;
+            y += f3 + f5;
+            btn(U_T_ADD_PRIVATE_SERVER, 11, U_GEN_SHAPE_NEXT, "Add private server", false, f, y, f + f4, y + f3)
+                    .sub = privateServers().size() + " saved; direct connection without public relay listing";
             y += f3 + f5;
             btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, y, f + f4, y + f3);
             return;
@@ -10958,6 +11033,9 @@ public class SimView extends View {
                     else this.coop.warAction(this.diplomacyTarget, i == U_T_DIP_ALLIANCE_WAR);
                     this.diplomacyTarget = -1;
                 }
+                break;
+            case U_T_ADD_PRIVATE_SERVER:
+                askPrivateServer();
                 break;
             case U_T_SRV_REFRESH:
                 findServers();
