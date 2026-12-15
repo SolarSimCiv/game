@@ -50,6 +50,9 @@ val releaseSigning = releaseStoreFile != null && file(releaseStoreFile).isFile &
     signingSetting("signing.keyPassword", "SIGNING_KEY_PASSWORD") != null
 
 android {
+    // AGP 9 creates local unit tests only for testBuildType by default;
+    // the stock debug variant is disabled in this app.
+    testBuildType = "standaloneDebug"
     namespace = "net.notaglitch.SolarSim"
     compileSdk = 36
 
