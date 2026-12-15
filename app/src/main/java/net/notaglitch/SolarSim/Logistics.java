@@ -601,6 +601,21 @@ final class Logistics {
         return new int[]{belts, enemy};
     }
 
+    /** the system on a ship's route held by the enemy at war, where its raiders strike (its destination if none) */
+    static int enemyOn(Civ civ, Galaxy g, Vessel s) {
+        Civ.Rival foe = War.atWar(civ);
+        int[] path = g == null || s.to < 0 ? null : s.sys == s.to ? new int[]{s.sys} : War.route(g, civ, s.sys, s.to);
+        if (path != null && foe != null) for (int sys : path) for (Civ.RCol rc : civ.rcols) if (rc.rival == foe.id && rc.sys == sys) return sys;
+        return s.to;
+    }
+
+    /** the system on a ship's route with an asteroid belt (its destination if none) */
+    static int beltOn(Galaxy g, Vessel s) {
+        int[] path = g == null || s.to < 0 ? null : new int[]{s.to, s.sys};
+        if (path != null) for (int sys : path) if (sys >= 0 && sys < g.systems.size() && Galaxy.beltRich(g.systems.get(sys)) > 0) return sys;
+        return s.to;
+    }
+
     /** chance this ship is {struck by a rock, raided} on one leg, flying as it is now */
     static double[] legRisk(Civ civ, Galaxy g, Vessel s) {
         int[] ex = exposure(civ, g, s.sys, s.to);
@@ -623,12 +638,15 @@ final class Logistics {
         String where = g != null && s.to >= 0 && s.to < g.systems.size() ? g.systems.get(s.to).name : "its route";
         if (r[1] > 0 && rnd.nextDouble() < r[1]) {
             Civ.Rival foe = War.atWar(civ);
+            Clash c = Clash.add(civ, enemyOn(civ, g, s), Clash.RIVAL, Clash.LOST, s, Clash.guns(civ, s, enemyOn(civ, g, s)));
+            if (foe != null) c.color = foe.color;
             civ.events.add(s.name + " was lost to " + (foe != null ? foe.name : "enemy") + " raiders on the " + where + " run" + (groupSize(civ, s) < CONVOY_MIN ? " · ships in convoys, with escorts, are far safer" : ""));
             civ.shipsLost++;
             return true;
         }
         if (s.kind != V_ESCORT && r[0] > 0 && rnd.nextDouble() < r[0]) {
             boolean out = s.state == OUT;
+            Clash.add(civ, beltOn(g, s), Clash.ROCK, Clash.STRUCK, s, Clash.guns(civ, s, -1));
             s.dented = true;
             if (!out) s.cargo = 0;
             civ.events.add(s.name + " was struck by a rock in a belt on the " + where + " run · " + (out ? "it limps on and will be " + Civ.fmt(STRIKE_DELAY) + " days late home" : "its hold is lost"));

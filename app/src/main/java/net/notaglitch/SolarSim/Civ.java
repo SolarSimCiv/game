@@ -1381,6 +1381,9 @@ final class Civ {
     int pbase = -1, raiderSeq, piratesSunk, piratesBases;
     double pbaseHp, pirateClock, pirateRebuild, pirateHoard, assaultWait;
     final ArrayList<Pirates.Raider> raiders = new ArrayList<>();
+    /** encounters on your routes, for the views to play out (Clash): transient, never saved */
+    final transient ArrayList<Clash> clashes = new ArrayList<>();
+    transient int clashSeq;
     /** Phase L: dockyards and the ships they send (Logistics) */
     final ArrayList<Logistics.Dock> docks = new ArrayList<>();
     final ArrayList<Logistics.Vessel> vessels = new ArrayList<>();

@@ -9446,7 +9446,9 @@ final class CivView {
             // above the world when you live there too (your badges sit below it)
             c.drawText(r.name + " · " + Civ.fmtPop(rc.pop), sx, civ.colony(cur, rc.body) != null ? sy - sr - 8 * dp : sy + sr + 14 * dp, v.text);
         }
+        pollClashes();
         drawVesselsSystem(c, cur);
+        drawRaidersSystem(c, cur);
         // craft
         for (Civ.CraftRec k : civ.crafts) {
             Body b = (Body) k.body;
@@ -9489,6 +9491,7 @@ final class CivView {
             paint.setColor(0xFFFFF0D0);
             c.drawCircle(sx, sy, 2.2f * dp, paint);
         }
+        drawClashes(c);
         if (mode == M_LAUNCH || mode == M_BURN) drawZones(c);
         // aim prediction
         if (aimDown && v.moved && (mode == M_LAUNCH || mode == M_BURN)) {
@@ -15524,6 +15527,8 @@ final class CivView {
         drawPiratesGalaxy(c, g);
         drawRivalShipsGalaxy(c, g);
         drawSitesGalaxy(c, g);
+        pollClashes();
+        drawClashPulses(c, g);
         for (Civ.Starship s : civ.transit) {
             Galaxy.StarSys a = g.systems.get(s.from), b = g.systems.get(s.to);
             float t = (float) (1 - s.eta / Math.max(1, s.total));
@@ -15878,6 +15883,562 @@ final class CivView {
         return Math.max(0, Math.min(1, t));
     }
 
+    // ---- encounters on your routes, played out in the system view where they happen: on the lane a ship flies, or at
+    // ---- the platforms that fire. The fire depends on the weapons fighting (Clash records them; the rules decide them)
+
+    /** the wall clock the skirmishes run on (tests pin it) */
+    long clashNow = -1;
+
+    long clashMs() {
+        return clashNow >= 0 ? clashNow : System.currentTimeMillis();
+    }
+
+    static final long CLASH_MS = 3400, PULSE_MS = 5000;
+
+    static final class ClashFx {
+        Clash c;
+        long t0;
+        double[] at;      // the meeting point (star-relative), for when the ship is no longer drawn
+        double raiderAng; // the side the foe comes from (screen angle)
+        int seed;
+    }
+
+    final java.util.IdentityHashMap<Clash, Boolean> clashSeen = new java.util.IdentityHashMap<>();
+    final ArrayList<ClashFx> clashFx = new ArrayList<>();
+    /** galaxy-map pulses: {sys, t0, colour} */
+    final ArrayList<long[]> clashPulses = new ArrayList<>();
+    /** where each ship was drawn this frame in the system on screen (star-relative), for a skirmish to follow it */
+    final HashMap<String, double[]> vesselAt = new HashMap<>();
+    /** each ship's hops (Pirates.path), by its route */
+    final HashMap<String, int[]> hopCache = new HashMap<>();
+
+    /** new encounters: a pulse on the galaxy map, and a skirmish when it is in the system on screen */
+    void pollClashes() {
+        if (civ == null) return;
+        long now = clashMs();
+        for (Clash c : civ.clashes) {
+            if (clashSeen.put(c, Boolean.TRUE) != null) continue;
+            int col = c.foe == Clash.RIVAL ? (c.color | 0xFF000000) : c.foe == Clash.ROCK ? 0xFFE8C080 : RED;
+            clashPulses.add(new long[]{c.sys, now, col});
+            if (v.currentSystem == null || v.currentSystem.index != c.sys || v.galaxyOpen) continue;
+            Body star = v.anchorBody();
+            if (star == null) continue;
+            ClashFx f = new ClashFx();
+            f.c = c;
+            f.t0 = now;
+            f.seed = c.id * 7919;
+            double[] amb = ambushPoint(c.sys, star);
+            double[] w = c.ship != null ? vesselAt.get(c.ship) : null;
+            f.at = w != null ? w.clone() : amb.clone();
+            double dx = v.wx(star.x + amb[0]) - v.wx(star.x + f.at[0]), dy = v.wy(star.y + amb[1]) - v.wy(star.y + f.at[1]);
+            f.raiderAng = Math.hypot(dx, dy) < 4 * v.dp ? new Random(f.seed).nextDouble() * Math.PI * 2 : Math.atan2(dy, dx);
+            clashFx.add(f);
+        }
+        if (clashSeen.size() > 200) clashSeen.keySet().retainAll(new HashSet<>(civ.clashes));
+        for (int i = clashPulses.size() - 1; i >= 0; i--) if (now - clashPulses.get(i)[1] > PULSE_MS) clashPulses.remove(i);
+        for (int i = clashFx.size() - 1; i >= 0; i--) {
+            ClashFx f = clashFx.get(i);
+            if (now - f.t0 > CLASH_MS || v.currentSystem == null || v.currentSystem.index != f.c.sys) clashFx.remove(i);
+        }
+    }
+
+    /** where raiders lie in wait in a system: out on the busiest lane through it, short of the edge (toward the pirates'
+     *  base when none of your ships pass) */
+    double[] ambushPoint(int sys, Body star) {
+        HashMap<Integer, Integer> lanes = new HashMap<>();
+        for (Logistics.Vessel s : civ.vessels) {
+            int[] p = hops(s);
+            if (p == null) continue;
+            for (int k = 0; k < p.length; k++) if (p[k] == sys) {
+                if (k > 0) lanes.merge(p[k - 1], 1, Integer::sum);
+                if (k + 1 < p.length) lanes.merge(p[k + 1], 1, Integer::sum);
+            }
+        }
+        int best = -1, bn = 0;
+        for (java.util.Map.Entry<Integer, Integer> e : lanes.entrySet())
+            if (e.getValue() > bn || (e.getValue() == bn && e.getKey() < best)) { best = e.getKey(); bn = e.getValue(); }
+        if (best < 0) best = civ.pbase;
+        double edge = vesselEdge(star);
+        double dir = best >= 0 && best < v.galaxy.systems.size() && best != sys ? mapDir(v.galaxy.systems.get(sys), v.galaxy.systems.get(best)) : 0.7;
+        return new double[]{Math.cos(dir) * edge * 0.72, Math.sin(dir) * edge * 0.72};
+    }
+
+    /** the systems a ship's current leg passes through, as the pirates see it (cached by route) */
+    int[] hops(Logistics.Vessel s) {
+        if (s.to < 0 || s.to == s.sys || (s.state != Logistics.OUT && s.state != Logistics.BACK) || v.galaxy == null) return null;
+        String key = s.state + ":" + s.sys + ">" + s.to;
+        int[] p = hopCache.get(key);
+        if (p == null) {
+            p = s.state == Logistics.OUT ? Pirates.path(civ, v.galaxy, s.sys, s.to) : Pirates.path(civ, v.galaxy, s.to, s.sys);
+            if (hopCache.size() > 400) hopCache.clear();
+            hopCache.put(key, p);
+        }
+        return p;
+    }
+
+    /** a ship passing through a system on its way (neither end of its run): in on the lane from the system it came
+     *  from, past the star, out on the lane to the next */
+    Leg transitLeg(Logistics.Vessel s, int cur, Body star, double edge, double[] prog) {
+        int[] p = hops(s);
+        if (p == null || p.length < 3 || s.total <= 0) return null;
+        double eta = Math.max(0, s.eta - Math.max(0, Math.min(1, flareAccum)));
+        double run = Math.max(0, Math.min(1, (s.total - eta) / s.total)) * p.length;
+        int k = Math.min(p.length - 1, (int) run);
+        if (k <= 0 || k >= p.length - 1 || p[k] != cur) return null;
+        Galaxy.StarSys here = v.galaxy.systems.get(cur);
+        double din = mapDir(here, v.galaxy.systems.get(p[k - 1])), dout = mapDir(here, v.galaxy.systems.get(p[k + 1]));
+        String key = "transit|" + cur + "|" + s.state + "|" + s.to + "|" + s.trips + "|" + p[k - 1] + ">" + p[k + 1];
+        Leg L = legs.get(s);
+        if (L == null || !key.equals(L.key)) {
+            L = new Leg();
+            L.key = key;
+            L.a0 = new double[]{Math.cos(din) * edge, Math.sin(din) * edge};
+            L.b0 = new double[]{Math.cos(dout) * edge, Math.sin(dout) * edge};
+            double[][] path = coast(L.a0, L.b0, star.m, star.r);
+            L.px = path[0];
+            L.py = path[1];
+            legs.put(s, L);
+        }
+        prog[0] = run - k;
+        return L;
+    }
+
+    /** pirate raiders in the system on screen, lying in wait out on the lane they watch */
+    void drawRaidersSystem(Canvas c, int cur) {
+        if (civ.raiders.isEmpty()) return;
+        Body star = v.anchorBody();
+        if (star == null) return;
+        float dp = v.dp;
+        long now = clashMs();
+        double[] amb = null;
+        int n = 0;
+        for (Pirates.Raider r : civ.raiders) {
+            if (Pirates.at(r) != cur) continue;
+            boolean busy = false;
+            for (ClashFx f : clashFx) if (f.c.raider == r.id) busy = true; // the skirmish draws it
+            if (busy) continue;
+            if (amb == null) amb = ambushPoint(cur, star);
+            double ph = now / 2400.0 + r.id * 1.7;
+            float x = v.wx(star.x + amb[0]) + (float) Math.cos(ph) * 7 * dp + n * 18 * dp, y = v.wy(star.y + amb[1]) + (float) Math.sin(ph * 1.3) * 5 * dp;
+            n++;
+            Paint p = v.paint;
+            float pulse = (float) (0.5 + 0.5 * Math.sin(now / 420.0 + r.id));
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.2f * dp);
+            p.setColor((((int) (60 + 80 * pulse)) << 24) | (RED & 0xFFFFFF));
+            c.drawCircle(x, y, (14 + 3 * pulse) * dp, p);
+            p.setStyle(Paint.Style.FILL);
+            drawRaiderShip(c, x, y, (float) (ph * 0.3), RED, 1f);
+            String label = r.state == Pirates.LURK ? "Pirate raider · lying in wait" : r.state == Pirates.HOME ? "Pirate raider · heading home" : "Pirate raider";
+            v.text.setTextSize(9 * dp);
+            boolean left = x + 18 * dp + v.text.measureText(label) > v.getWidth() - 8 * dp; // no room on the right: the label goes left
+            float lx = left ? x - 18 * dp - v.text.measureText(label) : x + 18 * dp;
+            if (v.labelRoom(label, lx, y + 4 * dp, 9 * dp)) {
+                v.text.setTextAlign(Paint.Align.LEFT);
+                v.text.setColor(0xCCFF8A80);
+                c.drawText(label, lx, y + 4 * dp, v.text);
+            }
+        }
+    }
+
+    /** a raider's hull: a barbed arrowhead with a dark rim */
+    void drawRaiderShip(Canvas c, float x, float y, float ang, int col, float alpha) {
+        float dp = v.dp, r = 6 * dp, cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
+        Path path = new Path();
+        path.moveTo(x + cs * r * 1.5f, y + sn * r * 1.5f);
+        path.lineTo(x - cs * r + sn * r, y - sn * r - cs * r);
+        path.lineTo(x - cs * r * 0.3f + sn * r * 0.35f, y - sn * r * 0.3f - cs * r * 0.35f);
+        path.lineTo(x - cs * r * 0.3f - sn * r * 0.35f, y - sn * r * 0.3f + cs * r * 0.35f);
+        path.lineTo(x - cs * r - sn * r, y - sn * r + cs * r);
+        path.close();
+        Paint p = v.paint;
+        int a = (int) (255 * Math.max(0, Math.min(1, alpha)));
+        p.setStyle(Paint.Style.FILL);
+        p.setColor((a << 24) | (col & 0xFFFFFF));
+        c.drawPath(path, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.1f * dp);
+        p.setColor(((a * 3 / 4) << 24) | 0x1A0606);
+        c.drawPath(path, p);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    static float ease(float t) {
+        t = Math.max(0, Math.min(1, t));
+        return t * t * (3 - 2 * t);
+    }
+
+    /** the skirmishes in the system on screen */
+    void drawClashes(Canvas c) {
+        if (clashFx.isEmpty()) return;
+        Body star = v.anchorBody();
+        if (star == null) return;
+        long now = clashMs();
+        for (ClashFx f : clashFx) drawClash(c, f, star, (now - f.t0) / 1000f);
+    }
+
+    /**
+     * one skirmish, around the meeting point (the ship on its lane, or where the raider waits). 0-0.5 s the foe closes;
+     * 0.5-2.3 s the exchange of fire, each of your weapons with its own (point defence: bursts of fast tracers; railgun:
+     * a charge, then an instant slug-line; missiles: smoke-trailed missiles curving in to a blast; defence platforms:
+     * heavy twin rail bolts from the platforms themselves), the foe with its own (pirates: red plasma; a rival: bolts in
+     * its colour; a rock: none, it just comes); then the end: the foe blown apart or driven off, a boarding tether
+     * hauling cargo away, the ship led off, breaking away, blown apart, or struck.
+     */
+    void drawClash(Canvas c, ClashFx f, Body star, float t) {
+        float dp = v.dp;
+        Paint p = v.paint;
+        Clash k = f.c;
+        Random rnd = new Random(f.seed);
+        double[] w = k.ship != null ? vesselAt.get(k.ship) : null;
+        double[] at = w != null ? w : f.at;
+        float sx = v.wx(star.x + at[0]), sy = v.wy(star.y + at[1]);
+        int cargo = k.kind >= 0 ? cargoColor(fakeVessel(k.kind)) : 0xFFFFC857;
+        int foeCol = k.foe == Clash.RIVAL ? (k.color | 0xFF000000) : k.foe == Clash.ROCK ? 0xFFB8A890 : RED;
+        boolean foeDies = k.outcome == Clash.SUNK;
+        boolean foeLeaves = !foeDies && k.foe != Clash.ROCK;
+        boolean shipDies = k.outcome == Clash.LOST, shipTaken = k.outcome == Clash.SEIZED, shipFlees = k.outcome == Clash.ESCAPED;
+        float ca = (float) Math.cos(f.raiderAng), sa = (float) Math.sin(f.raiderAng);
+        // the foe: closes in, fights, then dies or leaves; a rock keeps coming, into the ship
+        float dist = k.foe == Clash.ROCK ? 90 * dp * (1 - ease((t - 0.2f) / 1.6f)) : 62 * dp * (1.8f - 0.8f * ease(t / 0.5f));
+        float fx = sx + ca * dist, fy = sy + sa * dist;
+        float leave = foeLeaves ? ease((t - 2.4f) / 1.0f) : 0;
+        fx += ca * 120 * dp * leave;
+        fy += sa * 120 * dp * leave;
+        // the ship: jinks under fire when it has no guns, breaks away, or is led off
+        float shx = sx, shy = sy;
+        if (k.guns.length == 0 && k.foe != Clash.ROCK && t > 0.5f && t < 2.4f) {
+            shx += (float) Math.sin(t * 9) * 4 * dp;
+            shy += (float) Math.cos(t * 7) * 3 * dp;
+        }
+        if (shipFlees) {
+            float e = ease((t - 2.2f) / 1.0f);
+            shx -= ca * 110 * dp * e;
+            shy -= sa * 110 * dp * e;
+        }
+        if (shipTaken) {
+            float e = ease((t - 2.4f) / 1.0f);
+            shx += (fx - ca * 16 * dp - shx) * e;
+            shy += (fy - sa * 16 * dp - shy) * e;
+        }
+        float fade = 1 - ease((t - 2.9f) / 0.5f);
+        // your shooters: the ship's own gun from the ship, escorts in a ring around it, platforms where they really are
+        ArrayList<float[]> guns = new ArrayList<>();
+        ArrayList<Body> plats = new ArrayList<>();
+        for (Civ.CraftRec cr : civ.crafts) if (cr.kind == Civ.K_DEFENSE && cr.orbit && cr.sys == k.sys && cr.body instanceof Body && ((Body) cr.body).alive) plats.add((Body) cr.body);
+        int ring = 0, pi = 0;
+        for (int i = 0; i < k.guns.length; i++) {
+            int g = k.guns[i];
+            float gx, gy;
+            if (g == Clash.PLATFORM) {
+                if (pi < plats.size()) {
+                    Body b = plats.get(pi++);
+                    gx = v.wx(b.x);
+                    gy = v.wy(b.y);
+                } else {
+                    gx = sx - ca * 70 * dp + (pi++) * 12 * dp;
+                    gy = sy - sa * 70 * dp;
+                }
+            } else if (i == 0 && k.own) {
+                gx = shx;
+                gy = shy;
+            } else {
+                double an = f.raiderAng + Math.PI * (0.55 + 0.15 * ring) * (ring % 2 == 0 ? 1 : -1);
+                gx = shx + (float) Math.cos(an) * 15 * dp;
+                gy = shy + (float) Math.sin(an) * 15 * dp;
+                ring++;
+                drawEscortMark(c, gx, gy, fade);
+            }
+            guns.add(new float[]{g, gx, gy, i});
+        }
+        float fireEnd = foeDies ? 2.25f : 2.35f;
+        if (k.foe == Clash.ROCK) fireEnd = 1.75f;
+        // your fire
+        for (float[] g : guns) {
+            int wpn = (int) g[0];
+            float lag = g[3] * 0.23f;
+            if (wpn == Clash.PLATFORM) {
+                fireRail(c, g[1], g[2], fx, fy, t - lag, 0.5f, fireEnd, 0xFFFFC98A, 2.6f);
+                fireRail(c, g[1], g[2], fx, fy, t - lag - 0.12f, 0.5f, fireEnd, 0xFFFFC98A, 2.6f);
+            } else if (wpn == Weapon.PD || k.foe == Clash.ROCK) firePD(c, g[1], g[2], fx, fy, t - lag, 0.5f, fireEnd);
+            else if (wpn == Weapon.RAIL) fireRail(c, g[1], g[2], fx, fy, t - lag, 0.55f, fireEnd, 0xFFCFF6FF, 1.6f);
+            else if (wpn == Weapon.MISSILE) fireMissiles(c, g[1], g[2], fx, fy, t - lag, 0.5f, fireEnd, (int) g[3]);
+        }
+        // the foe's fire
+        if (k.foe != Clash.ROCK && !(foeDies && t > 2.3f)) firePlasma(c, fx, fy, shx, shy, t, 0.55f, shipDies ? 2.0f : 2.3f, foeCol, k.foe == Clash.RIVAL);
+        // plundered: a boarding tether, and the cargo hauled along it
+        if (k.outcome == Clash.PLUNDERED && t > 1.3f && t < 2.6f) {
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.2f * dp);
+            p.setColor(0xAAFF8A80);
+            float seg = 6 * dp, len = (float) Math.hypot(fx - shx, fy - shy);
+            for (float d = 0; d < len; d += seg * 2) {
+                float a1 = d / len, a2 = Math.min(1, (d + seg) / len);
+                c.drawLine(shx + (fx - shx) * a1, shy + (fy - shy) * a1, shx + (fx - shx) * a2, shy + (fy - shy) * a2, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(cargo);
+            for (int i = 0; i < 4; i++) {
+                float u = ((t - 1.3f) * 1.4f + i * 0.25f) % 1f;
+                c.drawCircle(shx + (fx - shx) * u, shy + (fy - shy) * u, 1.8f * dp, p);
+            }
+        }
+        // the ship: bright while it fights, dim once its hold is gone, red once it is taken
+        if (!(shipDies && t > 2.1f)) {
+            boolean dimmed = (k.outcome == Clash.PLUNDERED && t > 2.4f) || (k.outcome == Clash.STRUCK && t > 1.8f);
+            int sc = shipTaken && t > 2.4f ? RED : cargo;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(((int) ((dimmed ? 0x30 : 0x60) * fade) << 24) | (sc & 0xFFFFFF));
+            c.drawCircle(shx, shy, 5 * dp, p);
+            p.setColor(((int) ((dimmed ? 0x80 : 0xFF) * fade) << 24) | (sc & 0xFFFFFF));
+            c.drawCircle(shx, shy, 2.2f * dp, p);
+        }
+        if (shipDies) blast(c, shx, shy, t - 2.05f, cargo, 1.0f, rnd);
+        if (k.outcome == Clash.STRUCK) blast(c, shx, shy, t - 1.8f, 0xFFE8D8C0, 0.55f, rnd);
+        // the foe
+        if (k.foe == Clash.ROCK) {
+            if (t < 1.85f) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(0xFF8C8070);
+                Path rock = new Path();
+                for (int i = 0; i < 7; i++) {
+                    double an = i * Math.PI * 2 / 7 + t * 2, rr = (4 + 1.6 * ((i * 37 + f.seed) % 5) / 5.0) * dp;
+                    float px = fx + (float) (Math.cos(an) * rr), py = fy + (float) (Math.sin(an) * rr);
+                    if (i == 0) rock.moveTo(px, py);
+                    else rock.lineTo(px, py);
+                }
+                rock.close();
+                c.drawPath(rock, p);
+            }
+        } else if (!foeDies || t < 2.3f) {
+            float face = (float) Math.atan2(shy - fy, shx - fx) + (leave > 0.2f ? (float) Math.PI : 0);
+            if (k.foe == Clash.RIVAL) drawRivalHull(c, fx, fy, face, foeCol, fade * (1 - leave * 0.6f));
+            else drawRaiderShip(c, fx, fy, face, foeCol, fade * (1 - leave * 0.6f));
+        }
+        if (foeDies) blast(c, fx, fy, t - 2.25f, foeCol, 1.3f, rnd);
+        // what happened, under the meeting point
+        if (t > 1.0f) {
+            String line = (k.ship != null ? k.ship + " · " : "") + Clash.OUTCOME[k.outcome];
+            boolean good = foeDies || k.outcome == Clash.DROVE_OFF || k.outcome == Clash.TURNED_BACK;
+            v.text.setTextAlign(Paint.Align.CENTER);
+            v.text.setTextSize(9.5f * dp);
+            v.text.setColor(((int) (0xDD * fade * ease((t - 1.0f) / 0.4f)) << 24) | (good ? 0x9BE89B : 0xFF9A8A));
+            c.drawText(line, sx, sy + 26 * dp, v.text);
+        }
+    }
+
+    static Logistics.Vessel fakeVessel(int kind) {
+        Logistics.Vessel s = new Logistics.Vessel();
+        s.kind = kind;
+        return s;
+    }
+
+    void drawEscortMark(Canvas c, float x, float y, float alpha) {
+        Paint p = v.paint;
+        float dp = v.dp;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(((int) (0x50 * alpha) << 24) | 0xFF8A80);
+        c.drawCircle(x, y, 4 * dp, p);
+        p.setColor(((int) (0xE0 * alpha) << 24) | 0xFFD0C8);
+        c.drawCircle(x, y, 1.8f * dp, p);
+    }
+
+    void drawRivalHull(Canvas c, float x, float y, float ang, int col, float alpha) {
+        float dp = v.dp, r = 5.5f * dp, cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
+        Path path = new Path();
+        path.moveTo(x + cs * r * 1.4f, y + sn * r * 1.4f);
+        path.lineTo(x - cs * r + sn * r * 0.8f, y - sn * r - cs * r * 0.8f);
+        path.lineTo(x - cs * r - sn * r * 0.8f, y - sn * r + cs * r * 0.8f);
+        path.close();
+        Paint p = v.paint;
+        int a = (int) (255 * Math.max(0, Math.min(1, alpha)));
+        p.setStyle(Paint.Style.FILL);
+        p.setColor((a << 24) | (col & 0xFFFFFF));
+        c.drawPath(path, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.1f * dp);
+        p.setColor(((a * 4 / 5) << 24) | 0xE8EEF8);
+        c.drawPath(path, p);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    /** point defence: bursts of fast tracers, fanned a little, sparking where they land */
+    void firePD(Canvas c, float x, float y, float tx, float ty, float t, float from, float to) {
+        if (t < from || t > to + 0.2f) return;
+        float dp = v.dp, ang = (float) Math.atan2(ty - y, tx - x), len = (float) Math.hypot(tx - x, ty - y);
+        Paint p = v.paint;
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(1.3f * dp);
+        for (int b = 0; b < 10; b++) {
+            float bt = from + b * 0.2f;
+            if (bt > to) break;
+            for (int i = 0; i < 5; i++) {
+                float u = (t - bt - i * 0.03f) / 0.16f;
+                if (u < 0 || u > 1) continue;
+                float a2 = ang + ((i * 53 + b * 31) % 9 - 4) * 0.025f, d = len * u, d0 = Math.max(0, d - 7 * dp);
+                float x1 = x + (float) Math.cos(a2) * d, y1 = y + (float) Math.sin(a2) * d;
+                p.setStyle(Paint.Style.STROKE);
+                p.setColor(0xEEFFF2B0);
+                c.drawLine(x + (float) Math.cos(a2) * d0, y + (float) Math.sin(a2) * d0, x1, y1, p);
+                if (u > 0.85f) {
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(0xAAFFE080);
+                    c.drawCircle(x1, y1, 1.6f * dp, p);
+                }
+            }
+        }
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    /** railgun: a charge glow at the muzzle, then an instant bright slug-line to the target that fades, every 0.7 s */
+    void fireRail(Canvas c, float x, float y, float tx, float ty, float t, float from, float to, int col, float width) {
+        if (t < from - 0.2f || t > to + 0.3f) return;
+        float dp = v.dp;
+        Paint p = v.paint;
+        for (float shot = from; shot <= to; shot += 0.7f) {
+            float u = t - shot;
+            if (u > -0.18f && u < 0) { // charging
+                float q = (u + 0.18f) / 0.18f;
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(((int) (0xC0 * q) << 24) | (col & 0xFFFFFF));
+                c.drawCircle(x, y, (1 + 3 * q) * dp, p);
+            } else if (u >= 0 && u < 0.28f) { // the slug: there at once, fading
+                float q = 1 - u / 0.28f;
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                p.setStrokeWidth(width * dp * 3);
+                p.setColor(((int) (0x30 * q) << 24) | (col & 0xFFFFFF));
+                c.drawLine(x, y, tx, ty, p);
+                p.setStrokeWidth(width * dp * (0.6f + 0.6f * q));
+                p.setColor(((int) (0xFF * q) << 24) | (col & 0xFFFFFF));
+                c.drawLine(x, y, tx, ty, p);
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(((int) (0xE0 * q) << 24) | 0xFFFFFF);
+                c.drawCircle(tx, ty, (2 + 4 * (1 - q)) * dp, p);
+                c.drawCircle(x, y, 2.5f * q * dp, p);
+            }
+        }
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    /** missiles: launched in turn, each curving in on a smoke trail to a blast */
+    void fireMissiles(Canvas c, float x, float y, float tx, float ty, float t, float from, float to, int salt) {
+        float dp = v.dp;
+        Paint p = v.paint;
+        float nx = -(ty - y), ny = tx - x, nl = (float) Math.max(1, Math.hypot(nx, ny));
+        nx /= nl;
+        ny /= nl;
+        p.setStyle(Paint.Style.FILL);
+        for (int m = 0; m < 4; m++) {
+            float launch = from + m * 0.45f;
+            if (launch > to) break;
+            float u = (t - launch) / 0.7f;
+            float side = ((m + salt) % 2 == 0 ? 1 : -1) * 38 * dp;
+            float cx = (x + tx) / 2 + nx * side, cy = (y + ty) / 2 + ny * side;
+            if (u > 0 && u < 1) {
+                for (int s = 8; s >= 0; s--) {
+                    float uu = Math.max(0, u - s * 0.035f);
+                    p.setColor(((int) (0x70 * (1 - s / 9f)) << 24) | 0xB8B0A8);
+                    c.drawCircle(bez(x, cx, tx, uu), bez(y, cy, ty, uu), (1.0f + s * 0.25f) * dp, p);
+                }
+                p.setColor(0xFFFFE0A0);
+                c.drawCircle(bez(x, cx, tx, u), bez(y, cy, ty, u), 1.8f * dp, p);
+            } else if (u >= 1 && u < 1.45f) {
+                float q = (u - 1) / 0.45f;
+                p.setColor(((int) (0xC0 * (1 - q)) << 24) | 0xFFB060);
+                c.drawCircle(tx, ty, (3 + 9 * q) * dp, p);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(1.4f * dp);
+                p.setColor(((int) (0xE0 * (1 - q)) << 24) | 0xFFE0A0);
+                c.drawCircle(tx, ty, (5 + 14 * q) * dp, p);
+                p.setStyle(Paint.Style.FILL);
+            }
+        }
+    }
+
+    static float bez(float a, float b, float c, float u) {
+        return (1 - u) * (1 - u) * a + 2 * (1 - u) * u * b + u * u * c;
+    }
+
+    /** the foe's fire: slow, glowing plasma blobs (pirates) or bright bolts in its colour (a rival's raiders) */
+    void firePlasma(Canvas c, float x, float y, float tx, float ty, float t, float from, float to, int col, boolean bolts) {
+        float dp = v.dp;
+        Paint p = v.paint;
+        float bx = tx - x, by = ty - y, bl = (float) Math.max(1, Math.hypot(bx, by));
+        for (float shot = from; shot <= to; shot += 0.38f) {
+            float u = (t - shot) / 0.34f;
+            if (u < 0 || u > 1.25f) continue;
+            if (u <= 1) {
+                float px = x + bx * u, py = y + by * u;
+                if (bolts) {
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeCap(Paint.Cap.ROUND);
+                    p.setStrokeWidth(2f * dp);
+                    p.setColor(0xF0000000 | (col & 0xFFFFFF));
+                    c.drawLine(px - bx / bl * 6 * dp, py - by / bl * 6 * dp, px, py, p);
+                    p.setStyle(Paint.Style.FILL);
+                } else {
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(0x50000000 | (col & 0xFFFFFF));
+                    c.drawCircle(px, py, 4.2f * dp, p);
+                    p.setColor(0xF0FFD0C0);
+                    c.drawCircle(px, py, 1.7f * dp, p);
+                }
+            } else {
+                float q = (u - 1) / 0.25f;
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(((int) (0x90 * (1 - q)) << 24) | (col & 0xFFFFFF));
+                c.drawCircle(tx, ty, (3 + 4 * q) * dp, p);
+            }
+        }
+    }
+
+    /** blown apart: a flash, an expanding ring and debris flying out */
+    void blast(Canvas c, float x, float y, float t, int col, float size, Random rnd) {
+        if (t < 0 || t > 1.1f) return;
+        float dp = v.dp, q = t / 1.1f;
+        Paint p = v.paint;
+        p.setStyle(Paint.Style.FILL);
+        if (t < 0.25f) {
+            p.setColor(((int) (0xF0 * (1 - t / 0.25f)) << 24) | 0xFFFFFF);
+            c.drawCircle(x, y, (4 + 10 * t / 0.25f) * dp * size, p);
+        }
+        p.setColor(((int) (0x70 * (1 - q)) << 24) | 0xFFB060);
+        c.drawCircle(x, y, (6 + 16 * q) * dp * size, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.5f * dp);
+        p.setColor(((int) (0xD0 * (1 - q)) << 24) | 0xFFE0B0);
+        c.drawCircle(x, y, (8 + 26 * q) * dp * size, p);
+        p.setStyle(Paint.Style.FILL);
+        for (int i = 0; i < 12; i++) {
+            double an = i * Math.PI * 2 / 12 + (rnd.nextDouble() - 0.5) * 0.5;
+            float sp = (18 + 22 * rnd.nextFloat()) * dp * size;
+            p.setColor(((int) (0xE0 * (1 - q)) << 24) | ((i % 3 == 0 ? col : 0xFFD8A0) & 0xFFFFFF));
+            c.drawCircle(x + (float) Math.cos(an) * sp * q, y + (float) Math.sin(an) * sp * q, (1.6f - q) * dp * size + 0.3f, p);
+        }
+    }
+
+    /** the galaxy map: a pulse where something happened on your routes, in the foe's colour */
+    void drawClashPulses(Canvas c, Galaxy g) {
+        if (clashPulses.isEmpty()) return;
+        float dp = v.dp;
+        Paint p = v.paint;
+        long now = clashMs();
+        p.setStyle(Paint.Style.STROKE);
+        for (long[] e : clashPulses) {
+            int sys = (int) e[0];
+            if (sys < 0 || sys >= g.systems.size()) continue;
+            float q = (now - e[1]) / (float) PULSE_MS, x = v.sX(g.systems.get(sys)), y = v.sY(g.systems.get(sys));
+            for (int ring = 0; ring < 2; ring++) {
+                float kk = (q * 2.5f + ring * 0.5f) % 1f;
+                p.setStrokeWidth(2 * dp * (1 - kk));
+                p.setColor(((int) (0xD0 * (1 - kk) * (1 - q)) << 24) | ((int) e[2] & 0xFFFFFF));
+                c.drawCircle(x, y, (8 + 22 * kk) * dp, p);
+            }
+        }
+        p.setStyle(Paint.Style.FILL);
+    }
+
     /** share of an interstellar run flown inside each end's system: out from (or in to) the world, to (or from) the system's edge */
     static final double VESSEL_LEG = 0.12;
 
@@ -16082,6 +16643,7 @@ final class CivView {
      */
     void drawVesselsSystem(Canvas c, int cur) {
         vesselsDrawn = 0;
+        vesselAt.clear();
         if (civ.vessels.isEmpty() || v.galaxy == null) return;
         float dp = v.dp;
         Paint p = v.paint;
@@ -16109,6 +16671,7 @@ final class CivView {
                 continue;
             }
             Leg L = legOf(s, cur, star, edge, prog);
+            if (L == null) L = transitLeg(s, cur, star, edge, prog); // passing through on its way
             if (L == null) continue;
             double u = prog[0];
             boolean full = loaded(s);
@@ -16134,6 +16697,7 @@ final class CivView {
             }
             p.setStyle(Paint.Style.FILL);
             double[] q = legAt(L, u, star);
+            vesselAt.put(s.name, new double[]{q[0] - star.x, q[1] - star.y});
             float x = v.wx(q[0]), y = v.wy(q[1]);
             if (x < -40 || y < -40 || x > v.getWidth() + 40 || y > v.getHeight() + 40) continue;
             p.setColor(col | ((headA / 3) << 24));

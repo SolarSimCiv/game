@@ -286,6 +286,60 @@ public class LogisticsRunner {
         v.camX=sunS.x; v.camY=sunS.y; v.zoom=v.getWidth()/(3.0*farS); p.frames(1); p.shot("show_1_network");
         Body dockW=c.find(lv.dock); v.camX=dockW.x; v.camY=dockW.y; v.zoom=v.getWidth()/(1.1*farS); p.frames(1); p.shot("show_2_dock_closeup");
         v.camX=sunS.x+(dockW.x-sunS.x)*0.5; v.camY=sunS.y+(dockW.y-sunS.y)*0.5; v.zoom=v.getWidth()/(1.8*farS); p.frames(1); p.shot("show_3_inner");
+        // encounters, played out where they happen: one skirmish per weapon, each shot mid-fight and at its end
+        {
+          p.frames(1); Logistics.Vessel cx0=null; for (Logistics.Vessel x: extra) if (civ.vessels.contains(x) && x.kind==Logistics.V_FREIGHTER && x.state==Logistics.OUT && c.vesselAt.containsKey(x.name)) { cx0=x; break; }
+          double[] at0=cx0==null?null:c.vesselAt.get(cx0.name);
+          check(p, at0!=null, "a ship near home is placed on its lane for a skirmish");
+          if (at0!=null) {
+            v.selected=null; v.follow=false; v.camX=sunS.x+at0[0]; v.camY=sunS.y+at0[1]; v.zoom=v.getWidth()/(0.9*farS);
+            civ.res[Civ.METAL]+=50; civ.res[Civ.FUEL]+=50;
+            Logistics.Vessel esc=null; for (Logistics.Vessel x: extra) if (x.kind==Logistics.V_ESCORT) { esc=x; break; }
+            Civ.Rival rvC=null; for (Civ.Rival x: civ.rivals) if (!x.gone) { rvC=x; break; }
+            Object[][] cases={
+              {"clash_1_pd", Weapon.PD, Clash.PIRATE, Clash.SUNK, 0},
+              {"clash_2_rail", Weapon.RAIL, Clash.PIRATE, Clash.DROVE_OFF, 0},
+              {"clash_3_missiles", Weapon.MISSILE, Clash.PIRATE, Clash.SUNK, 0},
+              {"clash_4_convoy", Weapon.RAIL, Clash.PIRATE, Clash.SUNK, 2},
+              {"clash_5_plundered", Weapon.NONE, Clash.PIRATE, Clash.PLUNDERED, 0},
+              {"clash_6_seized", Weapon.NONE, Clash.PIRATE, Clash.SEIZED, 0},
+              {"clash_7_rival", Weapon.PD, Clash.RIVAL, Clash.LOST, 0},
+              {"clash_8_rock", Weapon.PD, Clash.ROCK, Clash.STRUCK, 0}};
+            int oldConvoy=cx0.convoy;
+            for (Object[] k: cases) {
+              civ.clashes.clear(); c.clashFx.clear(); c.clashPulses.clear();
+              cx0.weapon=(Integer) k[1];
+              ArrayList<Logistics.Vessel> mates=new ArrayList<>();
+              if ((Integer) k[4]>0) { cx0.convoy=777; for (int i=0;i<(Integer) k[4];i++) { Logistics.Vessel e2=new Logistics.Vessel(); e2.name="Guard "+i; e2.kind=Logistics.V_ESCORT; e2.weapon=i==0?Weapon.MISSILE:Weapon.PD; e2.convoy=777; e2.sys=cx0.sys; e2.to=cx0.to; e2.state=Logistics.OUT; e2.total=cx0.total; e2.eta=cx0.eta; e2.dock=cx0.dock; e2.trips=cx0.trips; mates.add(e2); civ.vessels.add(e2); } }
+              Clash cl=Clash.add(civ, d.sys, (Integer) k[2], (Integer) k[3], cx0, Clash.guns(civ, cx0, d.sys));
+              if (rvC!=null) cl.color=rvC.color;
+              c.clashNow=1_000_000; p.frames(1);
+              check(p, c.clashFx.size()==1, k[0]+": the skirmish plays in the system on screen");
+              check(p, (Integer) k[1]==Weapon.NONE && (Integer) k[4]==0 ? cl.guns.length==0 : cl.guns.length>=1+(Integer) k[4], k[0]+": its guns are recorded ("+cl.guns.length+")");
+              c.clashNow=1_000_000+1500; p.shot(k[0]+"_a");
+              c.clashNow=1_000_000+2500; p.shot(k[0]+"_b");
+              civ.vessels.removeAll(mates); cx0.convoy=oldConvoy;
+            }
+            cx0.weapon=Weapon.NONE; civ.clashes.clear(); c.clashFx.clear(); c.clashPulses.clear();
+            // platforms alone against a raider coming in
+            Clash.add(civ, d.sys, Clash.PIRATE, Clash.SUNK, null, new int[]{Clash.PLATFORM, Clash.PLATFORM});
+            c.clashNow=2_000_000; p.frames(1); c.clashNow=2_000_000+1400; p.shot("clash_9_platforms");
+            civ.clashes.clear(); c.clashFx.clear(); c.clashPulses.clear();
+            // a raider lying in wait on the lane
+            Pirates.Raider lurk=new Pirates.Raider(); lurk.id=991; lurk.sys=d.sys; lurk.state=Pirates.LURK; lurk.lurk=40; civ.raiders.add(lurk);
+            v.camX=sunS.x; v.camY=sunS.y; v.zoom=v.getWidth()/(3.0*farS); c.clashNow=3_000_000; p.shot("clash_10_lurking");
+            // the rules record what they decide: a raider meeting an unguarded ship
+            int before=civ.clashes.size();
+            Pirates.raidShip(civ, g, lurk, cx0, d.sys);
+            check(p, civ.clashes.size()==before+1 && cx0.name.equals(civ.clashes.get(civ.clashes.size()-1).ship), "a raid is recorded as a clash for the view");
+            p.frames(1); check(p, c.clashFx.size()==1, "the raid plays out in the system on screen");
+            // the galaxy map pulses where it happened
+            v.openGalaxy(); v.gzoom=Math.max(v.gzoom, 3.0); v.gcx=v.rX(hs0.x,hs0.y); v.gcy=v.rY(hs0.x,hs0.y); v.gSel=null; c.clashNow=3_000_000+900; p.frames(1);
+            check(p, c.clashPulses.size()>=1, "the galaxy map shows a pulse where it happened"); p.shot("clash_11_galaxy_pulse"); v.galaxyOpen=false;
+            civ.raiders.remove(lurk); civ.clashes.clear(); c.clashFx.clear(); c.clashPulses.clear(); c.clashNow=-1;
+            civ.res[Civ.METAL]-=50; civ.res[Civ.FUEL]-=50;
+          }
+        }
         for (Logistics.Vessel x: extra) { double fh=0.15+0.7*rr.nextDouble(); x.eta=x.state==Logistics.OUT? x.total*(1-fh) : x.total*fh; } // out between the stars, for the map
         // over the trade: a pirate raider and a rival's ships on the same lanes, which must stand out above it
         Pirates.Raider rdS=new Pirates.Raider(); rdS.id=990; rdS.sys=near.get(0).index; rdS.next=d.sys; rdS.eta=2; civ.raiders.add(rdS);
