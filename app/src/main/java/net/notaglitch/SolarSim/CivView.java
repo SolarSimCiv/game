@@ -10937,6 +10937,10 @@ final class CivView {
             v.btn(C_GOALS, 5, Icons.FLAG, "Goals", overlay == O_GOALS, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
             x -= bw;
             v.btn(SimView.U_GUIDE, 5, Icons.BOOK, "Guide", false, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
+            if (v.coop != null) {
+                x -= bw;
+                v.btn(Hub.C_CHAT_TOGGLE, 5, Icons.FLAG, "Chat", hub.floatingChatOpen, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
+            }
             if (w >= 450 * dp) {
                 x -= bw;
                 v.btn(C_PLANS, 5, Icons.ROCKET, "Scheduled launches", overlay == O_PLANS, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
@@ -11028,6 +11032,7 @@ final class CivView {
             for (int i = baseN; i < v.uiN; i++) drawButton(c, v.ui.get(i));
         }
         if (overlay != O_NONE) drawOverlay(c, w, h);
+        else hub.drawFloatingChat(c, w, h);
         if (civ.tutStep >= 1 || civ.famineLesson == 1) tutorialCoach(c);
         // Shared account avatar and friend popover in the active civilization HUD.
         v.drawSocialOverlay(c);
@@ -11051,7 +11056,7 @@ final class CivView {
         v.btn(0, 4, 0, null, false, 0, 0, ww, ry + rh + 2 * dp);
         // buttons, icons only, from the right
         float bs = rh - 10 * dp, x = r - 5 * dp;
-        int[][] bb = {{SimView.U_MENU_GAME, 31}, {SimView.U_GALAXY, 33}, {C_GOALS, Icons.FLAG}, {C_PLANS, Icons.ROCKET}, {SimView.U_GUIDE, Icons.BOOK}};
+        int[][] bb = {{SimView.U_MENU_GAME, 31}, {SimView.U_GALAXY, 33}, {C_GOALS, Icons.FLAG}, {C_PLANS, Icons.ROCKET}, {Hub.C_CHAT_TOGGLE, Icons.FLAG}, {SimView.U_GUIDE, Icons.BOOK}};
         for (int[] b : bb) {
             v.btn(b[0], 1, b[1], null, b[0] == C_GOALS && overlay == O_GOALS, x - bs, ry + 5 * dp, x, ry + 5 * dp + bs);
             x -= bs + 4 * dp;
