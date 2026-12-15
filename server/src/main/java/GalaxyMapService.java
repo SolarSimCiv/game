@@ -1,73 +1,83 @@
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import net.notaglitch.SolarSim.DedicatedHost;
-import net.notaglitch.SolarSim.NagApi;
-import net.notaglitch.SolarSim.NagSocial;
 import org.json.JSONObject;
 import java.io.*;
 import java.net.*;
 import java.net.http.*;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
+import java.nio.file.*;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 
 /**
- * Independent, strictly read-only HTTP map on the relay's port - 1.
- * Guests may inspect galaxy topology; personal discovery/colonies/events
- * require a real Not a Glitch OAuth session, verified at Accounts.
+ * Read-only dedicated galaxy viewer. The SolarSim website owns Not a Glitch OAuth.
+ * This server proves it is registered using its existing private server-panel token.
+ * The website issues a single-use, per-server, read-only viewer grant after the
+ * user's normal website login. Neither NAG tokens nor SolarSim website cookies
+ * are sent to the game server.
  *
- * Deploy browser OAuth behind HTTPS with a registered redirect:
- * SOLARSIM_MAP_PUBLIC_URL=https://map.example.com
- * SOLARSIM_MAP_NAG_CLIENT_ID=<registered client>
- * SOLARSIM_MAP_NAG_CLIENT_SECRET=<registered secret>
- * callback: https://map.example.com/auth/callback
- * No bearer tokens or continuity tokens are accepted from map clients.
+ * The viewer's own cookie is limited to this one host, 30 minutes, and read-only
+ * map access; a verified website session is required while the grant is valid.
+ * Use HTTPS reverse-proxying when exposing personal map data over the internet.
  */
 final class GalaxyMapService implements AutoCloseable {
     private static final SecureRandom RANDOM=new SecureRandom();
-    private static final String ACCOUNT_URL="https://accounts.notaglitch.net";
-    private static final long FLOW_TTL=600_000L,SESSION_TTL=86_400_000L;
+    private static final long FLOW_TTL=300_000L, SESSION_TTL=1_800_000L;
+    private static final String BROKER_URL="https://solarsim.fun/api/map-auth/";
     private final HttpServer server;
-    private final String publicUrl,clientId,clientSecret,redirect;
-    private final boolean oauth;
+    private final String serverId,registrationToken,brokerUrl;
+    private final boolean linked,secureCookie;
     private final ConcurrentHashMap<String,Flow> flows=new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String,Session> sessions=new ConcurrentHashMap<>();
-    private final HttpClient client=HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(8)).build();
-    private volatile boolean running=true;
+    private final HttpClient client=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
 
-    static final class Flow {
-        final String verifier;
-        final long expires;
-        Flow(String v){verifier=v;expires=System.currentTimeMillis()+FLOW_TTL;}
+    private static final class Flow {
+        final String remoteFlow;
+        final long expires=System.currentTimeMillis()+FLOW_TTL;
+        volatile long lastPoll;
+        Flow(String flow){remoteFlow=flow;}
     }
-    static final class Session {
-        volatile String access,refresh,id,username;
-        volatile long accessExpires,verifyAfter;
+    private static final class Session {
+        final String id,username,grant;
         final long expires=System.currentTimeMillis()+SESSION_TTL;
-        Session(String a,String r,long ttl,NagSocial.Profile user) {
-            access=a;refresh=r;accessExpires=System.currentTimeMillis()+ttl*1000L;
-            id=user.id;username=user.username;verifyAfter=System.currentTimeMillis()+120_000L;
+        volatile long verifyAfter=System.currentTimeMillis()+90_000L;
+        Session(String id,String username,String grant){
+            this.id=id;this.username=username;this.grant=grant;
         }
     }
 
-    GalaxyMapService(int relayPort) throws IOException {
+    GalaxyMapService(int relayPort,Path dataDir)throws IOException {
+        this(relayPort,dataDir,null);
+    }
+
+    // Package-private loopback injection for integration tests; production uses HTTPS.
+    GalaxyMapService(int relayPort,Path dataDir,String localBroker)throws IOException {
         int port=relayPort-1;
         if(port<1024)throw new IllegalArgumentException("Map port must be >= 1024");
-        publicUrl=env("SOLARSIM_MAP_PUBLIC_URL").replaceAll("/+$","");
-        clientId=env("SOLARSIM_MAP_NAG_CLIENT_ID");
-        clientSecret=env("SOLARSIM_MAP_NAG_CLIENT_SECRET");
-        oauth=publicUrl.startsWith("https://")&&!clientId.isBlank()&&!clientSecret.isBlank();
-        redirect=publicUrl+"/auth/callback";
-        // Bind independently from relay (N) and loopback-only admin panel (N+1).
+        Properties registered=new Properties();
+        Path credentialPath=dataDir.resolve(".server-panel.properties");
+        try {
+            if(Files.isRegularFile(credentialPath))
+                try(InputStream in=Files.newInputStream(credentialPath)){registered.load(in);}
+        } catch(IOException e) {
+            System.err.println("[galaxy-map] Server registration cannot be read: "+e.getMessage());
+        }
+        serverId=registered.getProperty("serverId","");
+        registrationToken=registered.getProperty("token","");
+        linked=serverId.matches("[a-f0-9-]{36}")&&registrationToken.matches("[A-Za-z0-9_-]{43}");
+        secureCookie=System.getenv().getOrDefault("SOLARSIM_MAP_PUBLIC_URL","")
+            .trim().startsWith("https://");
+        String testBroker=localBroker==null?"":localBroker.trim();
+        // Only loopback test brokers can override the production HTTPS website.
+        brokerUrl=testBroker.matches("http://(?:localhost|127[.]0[.]0[.]1):[0-9]{2,5}/api/map-auth/")
+            ?testBroker:BROKER_URL;
         server=HttpServer.create(new InetSocketAddress(port),32);
         server.createContext("/api/galaxy",this::galaxy);
         server.createContext("/api/me",this::me);
         server.createContext("/auth/start",this::startLogin);
-        server.createContext("/auth/callback",this::callback);
         server.createContext("/auth/logout",this::logout);
         server.createContext("/map.js",x->resource(x,"/map.js","text/javascript; charset=utf-8"));
         server.createContext("/map.css",x->resource(x,"/map.css","text/css; charset=utf-8"));
@@ -77,7 +87,9 @@ final class GalaxyMapService implements AutoCloseable {
         });
         server.createContext("/",x->{
             if(!method(x,"GET"))return;
-            if(!x.getRequestURI().getPath().equals("/")){respond(x,404,"text/plain","Not found",null);return;}
+            if(!x.getRequestURI().getPath().equals("/")){
+                respond(x,404,"text/plain","Not found",null);return;
+            }
             resource(x,"/map.html","text/html; charset=utf-8");
         });
         server.setExecutor(Executors.newFixedThreadPool(4,r->{
@@ -85,15 +97,13 @@ final class GalaxyMapService implements AutoCloseable {
         }));
         server.start();
         System.out.println("Read-only galaxy map: http://127.0.0.1:"+port+
-            (oauth?" (NAG OAuth configured)":" (NAG OAuth not configured; guest mode only)"));
+            (linked?" (NAG account check via SolarSim website)":
+                " (guest mode; link server at https://solarsim.fun/server-panel to enable NAG sign-in)"));
     }
-    private String home(){return oauth?publicUrl+"/":"/";}
-    private static String env(String key){return System.getenv().getOrDefault(key,"").trim();}
     private static String random(int bytes){
         byte[] b=new byte[bytes];RANDOM.nextBytes(b);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(b);
     }
-    private static String enc(String s){return URLEncoder.encode(s,StandardCharsets.UTF_8);}
     private static boolean method(HttpExchange x,String expected)throws IOException{
         if(!x.getRequestMethod().equals(expected)){
             x.getResponseHeaders().set("Allow",expected);
@@ -122,10 +132,10 @@ final class GalaxyMapService implements AutoCloseable {
         x.sendResponseHeaders(302,-1);x.close();
     }
     private String cookie(String name,String value,long age){
-        // All credential-bearing cookies are secure: browsers only send them
-        // over HTTPS (except the browser's special localhost behavior).
+        // In production use a HTTPS reverse proxy and SOLARSIM_MAP_PUBLIC_URL=https://...
+        // Direct HTTP remains supported for LAN and localhost read-only viewers.
         return name+"="+value+"; Path=/; Max-Age="+age+
-            "; HttpOnly; SameSite=Lax; Secure";
+            "; HttpOnly; SameSite=Lax"+(secureCookie?"; Secure":"");
     }
     private static String readCookie(HttpExchange x,String name){
         String raw=x.getRequestHeaders().getFirst("Cookie");
@@ -136,127 +146,130 @@ final class GalaxyMapService implements AutoCloseable {
         }
         return "";
     }
-    private static String query(HttpExchange x,String name){
-        String raw=x.getRequestURI().getRawQuery();
-        if(raw==null||raw.length()>4096)return "";
-        for(String pair:raw.split("&")){
-            int i=pair.indexOf('=');
-            if(i>0&&pair.substring(0,i).equals(name))
-                return URLDecoder.decode(pair.substring(i+1),StandardCharsets.UTF_8);
-        }
-        return "";
-    }
-    private static String tokenBody(JSONObject json,String field){return json.optString(field,"");}
-    private JSONObject tokenRequest(Map<String,String> form)throws IOException,InterruptedException{
-        StringJoiner body=new StringJoiner("&");
-        for(Map.Entry<String,String> item:form.entrySet())
-            body.add(enc(item.getKey())+"="+enc(item.getValue()));
-        String basic=Base64.getEncoder().encodeToString(
-            (enc(clientId)+":"+enc(clientSecret)).getBytes(StandardCharsets.UTF_8));
-        HttpRequest req=HttpRequest.newBuilder(URI.create(ACCOUNT_URL+"/oauth/token"))
+    private JSONObject broker(String action,JSONObject values)throws IOException {
+        if(!linked)throw new IOException("Server is not linked to the SolarSim website.");
+        JSONObject body=new JSONObject(values.toString()).put("serverId",serverId);
+        HttpRequest request=HttpRequest.newBuilder(URI.create(brokerUrl+action))
             .timeout(Duration.ofSeconds(10))
-            .header("Authorization","Basic "+basic)
-            .header("Content-Type","application/x-www-form-urlencoded")
+            .header("Authorization","Bearer "+registrationToken)
+            .header("Content-Type","application/json")
             .header("Accept","application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
-        HttpResponse<String> res=client.send(req,HttpResponse.BodyHandlers.ofString());
-        if(res.statusCode()!=200||res.body().length()>32_000)
-            throw new IOException("NAG OAuth token request failed ("+res.statusCode()+")");
-        return new JSONObject(res.body());
+            .POST(HttpRequest.BodyPublishers.ofString(body.toString(),StandardCharsets.UTF_8))
+            .build();
+        try{
+            HttpResponse<String> response=client.send(request,HttpResponse.BodyHandlers.ofString());
+            if(response.body().length()>8192)
+                throw new IOException("Invalid map auth reply");
+            if(response.statusCode()<200||response.statusCode()>=300)
+                throw new IOException("Map authorization rejected (HTTP "+response.statusCode()+")");
+            return new JSONObject(response.body());
+        }catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException("Map authorization interrupted",e);}
+        catch(IllegalArgumentException e){throw new IOException("Invalid map authorization response",e);}
     }
     private Session verifiedSession(HttpExchange x){
         String key=readCookie(x,"ssmap_sid");
-        Session s=sessions.get(key);
-        if(s==null||s.expires<System.currentTimeMillis()){sessions.remove(key);return null;}
-        synchronized(s){
-            try {
-                long now=System.currentTimeMillis();
-                if(s.accessExpires<now+30_000L){
-                    if(s.refresh==null||s.refresh.isEmpty())throw new IOException("No refresh token");
-                    JSONObject t=tokenRequest(Map.of("grant_type","refresh_token",
-                        "refresh_token",s.refresh));
-                    s.access=t.getString("access_token");
-                    s.refresh=t.optString("refresh_token",s.refresh);
-                    s.accessExpires=now+Math.max(30,Math.min(900,t.optLong("expires_in",900)))*1000L;
-                    s.verifyAfter=0;
-                }
-                if(s.verifyAfter<now){
-                    NagSocial.Profile identity=NagApi.userInfo(s.access);
-                    if(identity==null||!identity.signedIn()||!identity.id.equals(s.id))
-                        throw new IOException("Invalid account session");
-                    s.username=identity.username;s.verifyAfter=now+120_000L;
-                }
-                return s;
-            }catch(Exception invalid){sessions.remove(key);return null;}
+        if(key.isEmpty())return null;
+        Session session=sessions.get(key);
+        if(session==null)return null;
+        if(session.expires<=System.currentTimeMillis()){
+            sessions.remove(key);return null;
+        }
+        synchronized(session){
+            long now=System.currentTimeMillis();
+            if(now>=session.verifyAfter){
+                try{
+                    JSONObject verified=broker("verify",new JSONObject().put("grant",session.grant));
+                    JSONObject user=verified.getJSONObject("user");
+                    if(!session.id.equals(user.getString("id")))
+                        throw new IOException("Map account identity changed");
+                    session.verifyAfter=now+90_000L;
+                }catch(Exception invalid){sessions.remove(key);return null;}
+            }
+            return session;
         }
     }
     private void startLogin(HttpExchange x)throws IOException{
         if(!method(x,"GET"))return;
-        if(!oauth){respond(x,503,"text/plain",
-            "Map login is unavailable until a NAG OAuth client and HTTPS public URL are configured.",null);return;}
+        if(!linked){
+            respond(x,503,"text/plain",
+                "Link this dedicated server at https://solarsim.fun/server-panel to enable viewer sign-in.",null);
+            return;
+        }
         flows.entrySet().removeIf(e->e.getValue().expires<System.currentTimeMillis());
-        if(flows.size()>1000){respond(x,429,"text/plain","Too many sign-in requests",null);return;}
-        String state=random(24),verifier=random(32);
-        flows.put(state,new Flow(verifier));
-        String challenge;
-        try{
-            byte[] bytes=MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII));
-            challenge=Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-        }catch(Exception e){throw new IOException("SHA-256 unavailable",e);}
-        String url=ACCOUNT_URL+"/oauth/authorize?response_type=code&client_id="+enc(clientId)
-            +"&redirect_uri="+enc(redirect)+"&state="+enc(state)
-            +"&code_challenge="+enc(challenge)+"&code_challenge_method=S256";
-        redirect(x,url,cookie("ssmap_flow",state,600));
-    }
-    private void callback(HttpExchange x)throws IOException{
-        if(!method(x,"GET"))return;
-        String state=query(x,"state"),bound=readCookie(x,"ssmap_flow");
-        Flow flow=flows.remove(state);
-        if(!oauth||flow==null||flow.expires<System.currentTimeMillis()||
-            !state.equals(bound)||query(x,"error").length()>0){
-            redirect(x,home()+"?signin=expired",cookie("ssmap_flow","",0));return;
+        if(flows.size()>=1000){
+            respond(x,429,"text/plain","Too many sign-in requests",null);return;
         }
-        String code=query(x,"code");
-        if(code.isBlank()||code.length()>256){redirect(x,home()+"?signin=failed",null);return;}
         try{
-            JSONObject token=tokenRequest(Map.of(
-                "grant_type","authorization_code","code",code,
-                "redirect_uri",redirect,"code_verifier",flow.verifier));
-            String access=token.getString("access_token");
-            NagSocial.Profile identity=NagApi.userInfo(access);
-            if(identity==null||!identity.signedIn())throw new IOException("NAG profile unavailable");
-            Session s=new Session(access,token.optString("refresh_token",""),
-                Math.max(30,Math.min(900,token.optLong("expires_in",900))),identity);
-            String id=random(32);
-            sessions.put(id,s);
-            redirect(x,home(),cookie("ssmap_sid",id,86400));
-        }catch(Exception failed){
-            redirect(x,home()+"?signin=failed",cookie("ssmap_flow","",0));
+            JSONObject request=broker("create",new JSONObject());
+            String remote=request.getString("flow"),url=request.getString("loginUrl");
+            if(!remote.matches("[A-Za-z0-9_-]{43}")||
+                !url.startsWith("https://solarsim.fun/map-connect?flow="+remote))
+                throw new IOException("Invalid map sign-in destination");
+            String state=random(32);
+            flows.put(state,new Flow(remote));
+            redirect(x,url,cookie("ssmap_pending",state,300));
+        }catch(Exception e){
+            respond(x,503,"text/plain","Map login is temporarily unavailable. Try again.",null);
         }
     }
-    private void logout(HttpExchange x)throws IOException{
-        if(!method(x,"POST"))return;
-        sessions.remove(readCookie(x,"ssmap_sid"));
-        respond(x,200,"application/json","{\"ok\":true}",cookie("ssmap_sid","",0));
+    private Session pendingSession(HttpExchange x){
+        String state=readCookie(x,"ssmap_pending");
+        Flow flow=flows.get(state);
+        if(flow==null)return null;
+        long now=System.currentTimeMillis();
+        if(now>=flow.expires){flows.remove(state);return null;}
+        synchronized(flow){
+            if(now-flow.lastPoll<1800)return null;
+            flow.lastPoll=now;
+            try{
+                JSONObject answer=broker("claim",new JSONObject().put("flow",flow.remoteFlow));
+                if(!"approved".equals(answer.optString("status")))return null;
+                JSONObject user=answer.getJSONObject("user");
+                String grant=answer.getString("grant");
+                if(!grant.matches("[A-Za-z0-9_-]{43}"))return null;
+                Session session=new Session(user.getString("id"),user.optString("username"),grant);
+                String sessionKey=random(32);
+                sessions.put(sessionKey,session);
+                flows.remove(state);
+                x.getResponseHeaders().add("Set-Cookie",cookie("ssmap_pending","",0));
+                x.getResponseHeaders().add("Set-Cookie",cookie("ssmap_sid",sessionKey,1800));
+                return session;
+            }catch(Exception error){
+                // Pending or expired requests remain guests; the website controls approval.
+                return null;
+            }
+        }
     }
     private void me(HttpExchange x)throws IOException{
         if(!method(x,"GET"))return;
-        Session s=verifiedSession(x);
-        JSONObject obj=new JSONObject();
-        obj.put("loginAvailable",oauth);
-        obj.put("user",s==null?JSONObject.NULL:
-            new JSONObject().put("id",s.id).put("username",s.username));
-        respond(x,200,"application/json",obj.toString(),null);
+        Session session=verifiedSession(x);
+        if(session==null)session=pendingSession(x);
+        JSONObject result=new JSONObject()
+            .put("loginAvailable",linked)
+            .put("user",session==null?JSONObject.NULL:
+                new JSONObject().put("id",session.id).put("username",session.username));
+        respond(x,200,"application/json",result.toString(),null);
     }
     private void galaxy(HttpExchange x)throws IOException{
         if(!method(x,"GET"))return;
         if(!x.getRequestURI().getPath().equals("/api/galaxy")){
             respond(x,404,"text/plain","Not found",null);return;
         }
-        Session s=verifiedSession(x);
+        Session session=verifiedSession(x);
         DedicatedHost host=SolarSimServer.game;
-        String json=host==null?"{\"running\":false}":host.galaxyMapSnapshot(s==null?null:s.id);
+        String json=host==null?"{\"running\":false}":
+            host.galaxyMapSnapshot(session==null?null:session.id);
         respond(x,200,"application/json",json,null);
+    }
+    private void logout(HttpExchange x)throws IOException{
+        if(!method(x,"POST"))return;
+        Session session=sessions.remove(readCookie(x,"ssmap_sid"));
+        if(session!=null){
+            try{broker("revoke",new JSONObject().put("grant",session.grant));}
+            catch(Exception ignored){/* Session is already removed locally. */}
+        }
+        x.getResponseHeaders().add("Set-Cookie",cookie("ssmap_pending","",0));
+        respond(x,200,"application/json","{\"ok\":true}",cookie("ssmap_sid","",0));
     }
     private static void resource(HttpExchange x,String path,String type)throws IOException{
         if(!method(x,"GET"))return;
@@ -267,5 +280,5 @@ final class GalaxyMapService implements AutoCloseable {
             respond(x,200,type,new String(data,StandardCharsets.UTF_8),null);
         }
     }
-    @Override public void close(){running=false;server.stop(0);}
+    @Override public void close(){server.stop(0);}
 }

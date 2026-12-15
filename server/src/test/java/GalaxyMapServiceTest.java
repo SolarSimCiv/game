@@ -24,7 +24,7 @@ public class GalaxyMapServiceTest {
             mapPort=free.getLocalPort();
         }
         if(mapPort>65533||mapPort<1024)return;
-        try(GalaxyMapService map=new GalaxyMapService(mapPort+1)){
+        try(GalaxyMapService map=new GalaxyMapService(mapPort+1,java.nio.file.Files.createTempDirectory("ss-map-test"))){
             HttpResponse<String> home=send(mapPort,"/","GET");
             assertEquals(200,home.statusCode());
             assertTrue(home.body().contains("SolarSim"));
