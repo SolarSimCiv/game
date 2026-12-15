@@ -399,7 +399,7 @@ final class Coop {
                     }
                 }
                 p.send("WELCOME", p.id + "\t" + Net.PROTO + "\t" + (net.dedicated ? 1 : 0)
-                        + "\t" + net.mode + "\t" + Net.clean(net.myName) + "\n"
+                        + "\t" + net.mode + "\t" + Net.clean(net.myName) + "\t" + net.maxPlayers + "\n"
                         + galaxyLine() + "\n" + v.galState());
                 sendInitialSystems(p);
                 sendSnapshot(p, vsProfile != null ? vsProfile.civ.save() : snapshotText());
@@ -728,6 +728,16 @@ final class Coop {
                 net.mode = head.length > 3 && "vs".equals(head[3].trim()) ? "vs" : "coop";
                 if (Net.hostIsServer) net.hostName = "the server";
                 else if (head.length > 4 && !head[4].isBlank()) net.hostName = Net.clean(head[4]);
+                // The relay's asynchronous LIST/INFO update may arrive after
+                // the authenticated WELCOME. Always use the host's own capacity.
+                if (head.length > 5) {
+                    try {
+                        int capacity = Integer.parseInt(head[5].trim());
+                        int lower = net.remoteDedicated ? 1 : 2;
+                        int upper = net.remoteDedicated ? Net.MAX_DEDICATED_PLAYERS : Net.MAX_HOST_PLAYERS;
+                        if (capacity >= lower && capacity <= upper) net.maxPlayers = capacity;
+                    } catch (NumberFormatException ignored) { }
+                }
                 welcome = m.body.substring(nl + 1);
                 break;
             }
