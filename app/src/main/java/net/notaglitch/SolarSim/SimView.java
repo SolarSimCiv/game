@@ -9280,7 +9280,7 @@ public class SimView extends View {
         }
         if (this.galaxy != null && this.currentSystem != null && this.currentSystem.owner == this.galaxy && !this.bodies.isEmpty()) {
             Galaxy.StarSys starSys = this.currentSystem;
-            if (this.sceneDirty || starSys.saved != null || !matchesOriginal(starSys)) {
+            if (this.sceneDirty || starSys.saved != null || !matchesOriginal(starSys) || craftHere(starSys)) {
                 starSys.saved = snapshot();
                 summarize(starSys);
                 if (this.coop != null) this.coop.onSystemStored(starSys);
@@ -9301,6 +9301,14 @@ public class SimView extends View {
                 }
             }
         }
+    }
+
+    /** Preserve systems that contain any of our spacecraft at their actual orbital epoch. */
+    boolean craftHere(Galaxy.StarSys starSys) {
+        if (!civActive()) return false;
+        for (Civ.CraftRec craft : this.civ.crafts)
+            if (craft.sys == starSys.index) return true;
+        return false;
     }
 
     boolean matchesOriginal(Galaxy.StarSys starSys) {
@@ -9901,7 +9909,7 @@ public class SimView extends View {
     private void drawGamePauseMenu(Canvas canvas) {
         paint.setShader(null);
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xC9000716);
+        paint.setColor(0xBD04050F);
         canvas.drawRect(0,0,getWidth(),getHeight(),paint);
         if(gamePausePlayers) {
             drawGamePausePlayers(canvas);
@@ -9909,31 +9917,41 @@ public class SimView extends View {
         }
         boolean multiplayer=hasLiveCoop();
         RectF rect=gamePauseBounds();
-        paint.setColor(0xFF171A33);
-        canvas.drawRoundRect(rect,18.0f*dp,18.0f*dp,paint);
+        panel(canvas,rect,16.0f*dp,SolarSimTheme.SURFACE);
         text.setTextAlign(Paint.Align.CENTER);
         text.setFakeBoldText(true);
-        text.setColor(0xFFF8F4FF);
+        text.setColor(SolarSimTheme.TEXT);
         text.setTextSize(24.0f*dp);
         canvas.drawText(multiplayer?"MULTIPLAYER":"GAME PAUSED",
                 rect.centerX(),rect.top+34.0f*dp,text);
         text.setFakeBoldText(false);
-        text.setColor(0xFFB6ADC9);
+        text.setColor(SolarSimTheme.SECONDARY_TEXT);
         String subtitle=multiplayer
                 ? "The server continues running while this menu is open"
                 : "Your galaxy is paused until you resume";
         fitText(subtitle,rect.width()-36.0f*dp,12.0f*dp);
         canvas.drawText(subtitle,rect.centerX(),rect.top+57.0f*dp,text);
-        paint.setColor(0xFF4A426B);
+        paint.setColor(SolarSimTheme.BORDER);
         canvas.drawRect(rect.left+20.0f*dp,rect.top+69.0f*dp,
                 rect.right-20.0f*dp,rect.top+70.0f*dp,paint);
         for(int i=0;i<gamePauseActions();i++) {
             RectF button=gamePauseActionBounds(i);
             boolean emphasis=i==0;
             boolean exit=multiplayer?i==5:i==3;
-            paint.setColor(emphasis?0xFF7258C5:exit?0xFF55324D:0xFF262C4D);
-            canvas.drawRoundRect(button,10.0f*dp,10.0f*dp,paint);
-            text.setColor(exit?0xFFFFD7E1:0xFFF5F1FF);
+            paint.setColor(emphasis?SolarSimTheme.SOLAR:SolarSimTheme.CARD);
+            if(emphasis) paint.setShader(SolarSimTheme.primary(
+                    button.left,button.top,button.right,button.bottom));
+            canvas.drawRoundRect(button,12.0f*dp,12.0f*dp,paint);
+            paint.setShader(null);
+            if(!emphasis) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(1.0f*dp);
+                paint.setColor(exit?SolarSimTheme.SOLAR:SolarSimTheme.BORDER);
+                canvas.drawRoundRect(button,12.0f*dp,12.0f*dp,paint);
+                paint.setStyle(Paint.Style.FILL);
+            }
+            text.setColor(emphasis?SolarSimTheme.NAVY:
+                    exit?SolarSimTheme.SOLAR_LIGHT:SolarSimTheme.TEXT);
             text.setFakeBoldText(emphasis);
             text.setTextAlign(Paint.Align.CENTER);
             String label=gamePauseActionLabel(i);
@@ -9946,11 +9964,10 @@ public class SimView extends View {
     private void drawGamePausePlayers(Canvas canvas) {
         RectF rect=gamePauseRosterBounds();
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xFF171A33);
-        canvas.drawRoundRect(rect,18.0f*dp,18.0f*dp,paint);
+        panel(canvas,rect,16.0f*dp,SolarSimTheme.SURFACE);
         text.setTextAlign(Paint.Align.CENTER);
         text.setFakeBoldText(true);
-        text.setColor(0xFFF8F4FF);
+        text.setColor(SolarSimTheme.TEXT);
         text.setTextSize(21.0f*dp);
         canvas.drawText(coop!=null && coop.vsMode()?"PLAYERS & ALLIANCES":"CONNECTED PLAYERS",
                 rect.centerX(),rect.top+32.0f*dp,text);
@@ -9960,23 +9977,23 @@ public class SimView extends View {
         int count=players.size(),size=gamePauseRosterPageSize();
         int maxPage=Math.max(0,(count-1)/size);
         gamePauseRosterPage=Math.min(gamePauseRosterPage,maxPage);
-        text.setColor(0xFFB6ADC9);
+        text.setColor(SolarSimTheme.SECONDARY_TEXT);
         text.setTextSize(12.0f*dp);
         canvas.drawText(count+" online   ·   Page "+(gamePauseRosterPage+1)+"/"+(maxPage+1),
                 rect.centerX(),rect.top+54.0f*dp,text);
-        paint.setColor(0xFF4A426B);
+        paint.setColor(SolarSimTheme.BORDER);
         canvas.drawRect(rect.left+20.0f*dp,rect.top+63.0f*dp,
                 rect.right-20.0f*dp,rect.top+64.0f*dp,paint);
         text.setTextAlign(Paint.Align.LEFT);
         if(count==0) {
-            text.setColor(0xFFBCC1D7);
+            text.setColor(SolarSimTheme.MUTED_TEXT);
             text.setTextSize(14.0f*dp);
             canvas.drawText("Waiting for the server's player list...",
                     rect.left+24.0f*dp,rect.top+98.0f*dp,text);
         } else {
             for(int i=gamePauseRosterPage*size;i<Math.min(count,(gamePauseRosterPage+1)*size);i++) {
                 float y=rect.top+(96.0f+(i%size)*29.0f)*dp;
-                text.setColor(0xFFEEE9FF);
+                text.setColor(SolarSimTheme.TEXT);
                 String label=gamePausePlayerName(players.get(i));
                 fitText(label,rect.width()-48.0f*dp,14.0f*dp);
                 canvas.drawText(label,rect.left+24.0f*dp,y,text);
@@ -9984,10 +10001,20 @@ public class SimView extends View {
         }
         for(int i=0;i<3;i++) {
             RectF button=gamePauseRosterButton(i);
-            paint.setColor(i==0?0xFF7258C5:0xFF262C4D);
-            canvas.drawRoundRect(button,9.0f*dp,9.0f*dp,paint);
+            paint.setColor(i==0?SolarSimTheme.SOLAR:SolarSimTheme.CARD);
+            if(i==0) paint.setShader(SolarSimTheme.primary(
+                    button.left,button.top,button.right,button.bottom));
+            canvas.drawRoundRect(button,12.0f*dp,12.0f*dp,paint);
+            paint.setShader(null);
+            if(i!=0) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(1.0f*dp);
+                paint.setColor(SolarSimTheme.BORDER);
+                canvas.drawRoundRect(button,12.0f*dp,12.0f*dp,paint);
+                paint.setStyle(Paint.Style.FILL);
+            }
             text.setTextAlign(Paint.Align.CENTER);
-            text.setColor(0xFFF5F1FF);
+            text.setColor(i==0?SolarSimTheme.NAVY:SolarSimTheme.TEXT);
             String label=i==0?"Back":i==1?"Previous":"Next";
             fitText(label,button.width()-10.0f*dp,13.0f*dp);
             canvas.drawText(label,button.centerX(),button.centerY()+text.getTextSize()*0.35f,text);
