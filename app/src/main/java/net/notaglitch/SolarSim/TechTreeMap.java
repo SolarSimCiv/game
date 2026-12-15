@@ -491,7 +491,7 @@ final class TechTreeMap {
         c.drawCircle(centerX,centerY,rootRadius,p);
         p.setStyle(Paint.Style.FILL);
         drawPlanetPlaceholder(c,centerX,centerY,rootRadius*0.81f);
-        label(c,Civ.ERA_NAMES[0],centerX,centerY+rootRadius+
+        if (zoom >= 0.66f) label(c,Civ.ERA_NAMES[0],centerX,centerY+rootRadius+
                 17f*zoom*density,Math.max(7.8f,10.8f*zoom),
                 0xFFE4E9F9,true);
         view.v.btn(CENTER,11,0,"Research eras",false,
