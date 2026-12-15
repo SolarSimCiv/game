@@ -7413,6 +7413,86 @@ public class SimView extends View {
         return starSys.color | (-16777216);
     }
 
+    // ---- hyperlanes on the galaxy map ----
+    /** which galaxy (and lane count) the lane stats below were worked out for */
+    private Galaxy laneStatsOf;
+    private int laneStatsN = -1;
+    /** the median lane length, galaxy units: the local star spacing along an arm */
+    private float laneMed;
+    /** a lane well over the usual length: a bridge between arms, or into the core (the choke points) */
+    private boolean[] laneBridge = new boolean[0];
+
+    private void laneStats() {
+        Galaxy g = this.galaxy;
+        if (g == laneStatsOf && g.laneCount == laneStatsN) return;
+        laneStatsOf = g;
+        laneStatsN = g.laneCount;
+        int n = g.laneCount;
+        float[] len = new float[n];
+        for (int i = 0; i < n; i++) {
+            Galaxy.StarSys a = g.systems.get(g.laneA[i]), b = g.systems.get(g.laneB[i]);
+            len[i] = (float) Math.hypot(a.x - b.x, a.y - b.y);
+        }
+        float[] sorted = len.clone();
+        java.util.Arrays.sort(sorted);
+        laneMed = n == 0 ? 1 : Math.max(1e-3f, sorted[n / 2]);
+        laneBridge = new boolean[n];
+        for (int i = 0; i < n; i++) laneBridge[i] = len[i] > 2.2f * laneMed;
+    }
+
+    /** how big a star's halo may be drawn: under 40% of the usual gap between stars, so neighbours' halos never merge over their lane */
+    float galHaloCap() {
+        laneStats();
+        return (float) Math.max(2.0f * this.dp, 0.4 * laneMed * this.gzoom);
+    }
+
+    /** the soft halo round each star (the old halo, capped by the star spacing) */
+    void drawStarHalos(Canvas canvas, float width, float height, float cap) {
+        this.paint.setStyle(Paint.Style.FILL);
+        for (Galaxy.StarSys st : this.galaxy.systems) {
+            if (st.merged || st.hz >= 0 || st.kind >= 7) continue;
+            float x = sX(st), y = sY(st);
+            if (x < -30 || y < -30 || x > width + 30 || y > height + 30) continue;
+            boolean known = charted(st);
+            if (this.lifeOnly && !(known && st.habitable)) continue;
+            float core = (st.kind == 3 ? 3.6f : st.kind == 0 ? 2.2f : 2.8f) * this.dp;
+            this.paint.setColor((kindColor(st) & 0xFFFFFF) | (known ? 0x40000000 : 0x18000000));
+            canvas.drawCircle(x, y, Math.min(2.6f * core, Math.max(1.3f * core, cap)), this.paint);
+        }
+    }
+
+    /**
+     * the hyperlanes, over the halos: a clear line between each pair of linked stars, a dark edge under it so it reads
+     * over a bright arm. Bridge lanes (between arms, into the core: the choke points) are drawn brighter and wider.
+     */
+    void drawLanes(Canvas canvas, float width, float height) {
+        laneStats();
+        Galaxy g = this.galaxy;
+        float w = (float) Math.max(1.0f * this.dp, Math.min(2.0f * this.dp, this.gzoom * 1.5d));
+        int base = this.lifeOnly ? 0x308FB8FF : 0x808FB8FF, bridge = this.lifeOnly ? 0x40B8E0FF : 0xC0B8E0FF;
+        this.paint.setStyle(Paint.Style.STROKE);
+        this.paint.setStrokeCap(Paint.Cap.ROUND);
+        for (int pass = 0; pass < 3; pass++) { // 0: a dark edge under every lane, 1: ordinary lanes, 2: bridges on top
+            for (int i = 0; i < g.laneCount; i++) {
+                boolean br = i < laneBridge.length && laneBridge[i];
+                if (pass == 1 && br || pass == 2 && !br) continue;
+                Galaxy.StarSys a = g.systems.get(g.laneA[i]), b = g.systems.get(g.laneB[i]);
+                float x1 = sX(a), y1 = sY(a), x2 = sX(b), y2 = sY(b);
+                if (Math.max(x1, x2) < 0 || Math.min(x1, x2) > width || Math.max(y1, y2) < 0 || Math.min(y1, y2) > height) continue;
+                if (pass == 0) {
+                    this.paint.setStrokeWidth((br ? 1.5f : 1) * w + 2 * this.dp);
+                    this.paint.setColor(this.lifeOnly ? 0x30020408 : 0x90020408);
+                } else {
+                    this.paint.setStrokeWidth(br ? 1.5f * w : w);
+                    this.paint.setColor(br ? bridge : base);
+                }
+                canvas.drawLine(x1, y1, x2, y2, this.paint);
+            }
+        }
+        this.paint.setStrokeCap(Paint.Cap.BUTT);
+        this.paint.setStyle(Paint.Style.FILL);
+    }
+
     void drawGalaxy(Canvas canvas) {
         float f;
         float f2;
@@ -7445,26 +7525,10 @@ public class SimView extends View {
             civView.drawNebulaeGalaxy(canvas);
         }
         updateRoute();
-        this.paint.setStyle(Paint.Style.STROKE);
-        this.paint.setStrokeWidth(Math.max(0.8f * this.dp, (float) Math.min(1.6d * ((double) this.dp), this.gzoom * 1.2d)));
-        this.paint.setColor(this.lifeOnly ? 479181055 : 948943103);
-        int i3 = 0;
-        while (true) {
-            int i4 = i3;
-            if (i4 >= this.galaxy.laneCount) {
-                break;
-            }
-            Galaxy.StarSys starSys = this.galaxy.systems.get(this.galaxy.laneA[i4]);
-            Galaxy.StarSys starSys2 = this.galaxy.systems.get(this.galaxy.laneB[i4]);
-            float fSX = sX(starSys);
-            float fSY = sY(starSys);
-            float fSX2 = sX(starSys2);
-            float fSY2 = sY(starSys2);
-            if (Math.max(fSX, fSX2) >= 0.0f && Math.min(fSX, fSX2) <= width && Math.max(fSY, fSY2) >= 0.0f && Math.min(fSY, fSY2) <= height) {
-                canvas.drawLine(fSX, fSY, fSX2, fSY2, this.paint);
-            }
-            i3 = i4 + 1;
-        }
+        // star halos first, then the hyperlanes over them, then the stars: a lane stays visible all the way into a crowded arm
+        float haloCap = galHaloCap();
+        drawStarHalos(canvas, width, height, haloCap);
+        drawLanes(canvas, width, height);
         drawWormholes(canvas, width, height);
         this.paint.setStyle(Paint.Style.FILL);
         if (this.route.length > 1) {
@@ -7534,9 +7598,6 @@ public class SimView extends View {
                         } else {
                             drawHole(canvas, fSX3, fSY3, fClamp, z3);
                         }
-                    } else if (!z2) {
-                        this.paint.setColor((16777215 & iKindColor) | (known7 ? 1073741824 : 0x18000000));
-                        canvas.drawCircle(fSX3, fSY3, 2.6f * fClamp, this.paint);
                     }
                     this.paint.setColor(z2 ? (16777215 & iKindColor) | 1342177280 : known7 ? iKindColor : (16777215 & iKindColor) | 0x73000000); // uncharted: a faint point of light
                     canvas.drawCircle(fSX3, fSY3, fClamp, this.paint);

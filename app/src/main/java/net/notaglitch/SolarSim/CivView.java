@@ -16254,9 +16254,12 @@ final class CivView {
         path.close();
     }
 
+    /** tests: false hides the influence map (peoples' territories and the wild regions) to show the bare lanes */
+    static boolean territoriesOn = true;
+
     /** galaxy map, under the lanes and stars */
     void drawTerritories(Canvas c) {
-        if (civ == null || v.galaxy == null) return;
+        if (civ == null || v.galaxy == null || !territoriesOn) return;
         buildTerritories();
         float z = (float) v.gzoom, dp = v.dp;
         terrM.setValues(new float[]{v.gRotC * z, -v.gRotS * z, (float) (-v.gcx * z + v.getWidth() / 2.0), v.gRotS * z, v.gRotC * z, (float) (-v.gcy * z + v.getHeight() / 2.0), 0, 0, 1});
