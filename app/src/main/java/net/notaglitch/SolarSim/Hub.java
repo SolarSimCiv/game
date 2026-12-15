@@ -39,6 +39,7 @@ final class Hub {
         int kind, who = -1, sys = -1;
         String title, text;
         String channel = ChatChannels.GLOBAL;
+        String author;
         double day;
     }
 
@@ -168,6 +169,21 @@ final class Hub {
                 v.toast("[" + channel + "] " + pname(who) + ": " + text);
             Sfx.play(Sfx.ORBIT);
         }
+    }
+
+    /** Chat sent from a NAG-authenticated website session by an offline or online member. */
+    void chatNamed(String author, String channel, String text) {
+        String key = ChatChannels.channel(channel);
+        String clean = ChatChannels.clean(text);
+        String name = ChatChannels.clean(author);
+        if (key == null || clean == null || name == null) return;
+        Feed item = add(F_CHAT, -1, -1, null, clean);
+        item.channel = key;
+        item.author = name;
+        if (watching() && !ChatChannels.KEYS[chatChannelIndex].equals(key)) unread++;
+        if (!watching() || !ChatChannels.KEYS[chatChannelIndex].equals(key))
+            v.toast("[" + key + "] " + name + ": " + clean);
+        Sfx.play(Sfx.ORBIT);
     }
 
     void mark(int who, int sys) {
@@ -391,7 +407,7 @@ final class Hub {
         int first = Math.max(0, messages.size() - 32);
         for (int i = messages.size() - 1; i >= first; i--) {
             Feed f = messages.get(i);
-            String author = f.who == myId() ? "You" : pname(f.who);
+            String author = f.author != null ? f.author : f.who == myId() ? "You" : pname(f.who);
             t.setTextAlign(Paint.Align.LEFT);
             t.setTextSize(10.5f * dp);
             ArrayList<String> wrapped = v.wrap(author + ": " + f.text, textWidth);
@@ -592,7 +608,7 @@ final class Hub {
             int col;
             String tag;
             switch (f.kind) {
-                case F_CHAT: col = pcol(f.who); tag = f.who == myId() ? "You" : pname(f.who); break;
+                case F_CHAT: col = pcol(f.who); tag = f.author != null ? f.author : f.who == myId() ? "You" : pname(f.who); break;
                 case F_MARK: col = pcol(f.who); tag = "Ping"; break;
                 case F_EVENT: col = f.who >= 0 ? pcol(f.who) : 0xFF8CF08C; tag = f.who >= 0 ? (f.who == myId() ? "You" : pname(f.who)) : "Players"; break;
                 case F_DIP: {

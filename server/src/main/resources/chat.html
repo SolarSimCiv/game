@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark"><title>SolarSim Civ | Server chat</title>
+<link rel="stylesheet" href="chat.css"></head>
+<body>
+<header><div><p class="eyebrow">SOLARSIM CIV · DEDICATED SERVER</p><h1>Galaxy chat</h1><p>Live Global, Trading and Alliance conversations.</p></div>
+<nav><a href="/">Galaxy map</a> <a id="signin" href="auth/start" target="_blank" rel="noopener noreferrer">Sign in with Not a Glitch</a><span id="identity" hidden></span></nav></header>
+<main><section class="chat">
+<div class="channels" role="tablist" aria-label="Chat channels">
+<button class="selected" role="tab" aria-selected="true" data-channel="global">Global</button>
+<button role="tab" aria-selected="false" data-channel="trading">Trading</button>
+<button role="tab" aria-selected="false" data-channel="alliance">Alliance</button></div>
+<div id="status" class="status" role="status">Checking your Not a Glitch session…</div>
+<div id="messages" class="messages" role="log" aria-label="Server messages" aria-live="polite"></div>
+<form id="composer" class="composer"><label for="message">Message</label>
+<textarea id="message" maxlength="512" rows="2" placeholder="Sign in to post messages" disabled></textarea>
+<button type="submit" id="send" disabled>Send</button></form></section>
+<aside><h2>Chat channels</h2>
+<p><strong>Global</strong> is available to the galaxy. <strong>Trading</strong> is for economic discussions.</p>
+<p><strong>Alliance</strong> is limited to the players authorized when each message is sent.</p>
+<p>Sign in with Not a Glitch to read chat. You must have joined the galaxy through the game to post.</p>
+<p>Messages are stored on this dedicated server, not on the main SolarSim website.</p>
+<a href="/">Back to live galaxy map</a></aside></main>
+<footer>Server-authoritative · NAG authentication · No browser game simulation</footer>
+<script defer src="chat.js"></script></body></html>
