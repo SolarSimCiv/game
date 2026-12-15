@@ -10798,6 +10798,112 @@ final class CivView {
         return Math.round(p[0] * 1e4) + "," + Math.round(p[1] * 1e4) + "," + Math.round(p[2] * 1e4);
     }
 
+    /** how much of the frame is up (0-1): it rises strut by strut from 8 collectors to 14 */
+    static float swarmFrame(int n, int tier) {
+        return tier >= 4 ? 1f : tier == 3 ? Math.min(1f, (n - 7) / 7f) : 0f;
+    }
+
+    /** how much of the sphere's panelling is in (0-1 of SPHERE_FULL): a few panels on the frame, then filling in until 30 collectors */
+    static float swarmFill(int n, int tier) {
+        if (tier < 3) return 0f;
+        if (tier == 3) return 0.1f * swarmFrame(n, tier);
+        return 0.2f + 0.8f * Math.min(1f, (n - 15) / 15f);
+    }
+
+    /** the share of panel places a finished sphere fills: the rest stay open, so its light still shows through */
+    static final float SPHERE_FULL = 0.88f;
+
+    // the geodesic frame: an icosahedron, each face cut into 9 triangular cells (180), each cell into 4 panel places (720).
+    // Struts are the cells' edges (270). Struts go up from the equator outward, panels fill in the same way, a little
+    // scattered, so the frame and its panelling grow as a belt that widens toward the poles.
+    static final float[][] GEO_SUB; // panel places: 9 floats, three unit corners
+    static final float[][] GEO_EDGE; // struts: 6 floats, two unit ends
+    static final int[] GEO_SUB_ORDER, GEO_EDGE_ORDER;
+
+    static {
+        float g = (float) ((1 + Math.sqrt(5)) / 2);
+        float[][] iv = {{-1, g, 0}, {1, g, 0}, {-1, -g, 0}, {1, -g, 0}, {0, -1, g}, {0, 1, g}, {0, -1, -g}, {0, 1, -g}, {g, 0, -1}, {g, 0, 1}, {-g, 0, -1}, {-g, 0, 1}};
+        int[][] faces = {{0, 11, 5}, {0, 5, 1}, {0, 1, 7}, {0, 7, 10}, {0, 10, 11}, {1, 5, 9}, {5, 11, 4}, {11, 10, 2}, {10, 7, 6}, {7, 1, 8},
+                {3, 9, 4}, {3, 4, 2}, {3, 2, 6}, {3, 6, 8}, {3, 8, 9}, {4, 9, 5}, {2, 4, 11}, {6, 2, 10}, {8, 6, 7}, {9, 8, 1}};
+        ArrayList<float[]> cells = new ArrayList<>();
+        int fq = 3;
+        for (int[] f : faces) {
+            float[] a = iv[f[0]], b = iv[f[1]], cc = iv[f[2]];
+            float[][][] pt = new float[fq + 1][fq + 1][];
+            for (int i = 0; i <= fq; i++)
+                for (int j = 0; i + j <= fq; j++) {
+                    float[] q = new float[3];
+                    for (int d = 0; d < 3; d++) q[d] = a[d] + (b[d] - a[d]) * i / fq + (cc[d] - a[d]) * j / fq;
+                    pt[i][j] = unit(q);
+                }
+            for (int i = 0; i < fq; i++)
+                for (int j = 0; i + j < fq; j++) {
+                    cells.add(tri(pt[i][j], pt[i + 1][j], pt[i][j + 1]));
+                    if (i + j < fq - 1) cells.add(tri(pt[i + 1][j], pt[i + 1][j + 1], pt[i][j + 1]));
+                }
+        }
+        ArrayList<float[]> subs = new ArrayList<>();
+        HashMap<String, float[]> edges = new HashMap<>();
+        for (float[] t : cells) {
+            float[] a = {t[0], t[1], t[2]}, b = {t[3], t[4], t[5]}, cc = {t[6], t[7], t[8]};
+            float[] ab = unit(mid(a, b)), bc = unit(mid(b, cc)), ca = unit(mid(cc, a));
+            subs.add(tri(a, ab, ca));
+            subs.add(tri(ab, b, bc));
+            subs.add(tri(ca, bc, cc));
+            subs.add(tri(ab, bc, ca));
+            float[][] cn = {a, b, cc};
+            for (int e = 0; e < 3; e++) {
+                float[] p = cn[e], q = cn[(e + 1) % 3];
+                String kp = key(p), kq = key(q);
+                String k = kp.compareTo(kq) < 0 ? kp + "|" + kq : kq + "|" + kp;
+                if (!edges.containsKey(k)) edges.put(k, new float[]{p[0], p[1], p[2], q[0], q[1], q[2]});
+            }
+        }
+        GEO_SUB = subs.toArray(new float[0][]);
+        ArrayList<String> ek = new ArrayList<>(edges.keySet());
+        Collections.sort(ek); // a fixed order before the shuffle-by-latitude, whatever the map did
+        GEO_EDGE = new float[ek.size()][];
+        for (int i = 0; i < ek.size(); i++) GEO_EDGE[i] = edges.get(ek.get(i));
+        Random rnd = new Random(0xD750);
+        GEO_SUB_ORDER = byBelt(GEO_SUB.length, i -> (GEO_SUB[i][1] + GEO_SUB[i][4] + GEO_SUB[i][7]) / 3, rnd, 0.35f);
+        GEO_EDGE_ORDER = byBelt(GEO_EDGE.length, i -> (GEO_EDGE[i][1] + GEO_EDGE[i][4]) / 2, rnd, 0.12f);
+    }
+
+    private interface Lat {
+        float of(int i);
+    }
+
+    /** indices from the equator toward the poles, scattered by up to jit */
+    private static int[] byBelt(int n, Lat y, Random rnd, float jit) {
+        Integer[] ix = new Integer[n];
+        float[] k = new float[n];
+        for (int i = 0; i < n; i++) {
+            ix[i] = i;
+            k[i] = Math.abs(y.of(i)) + jit * rnd.nextFloat();
+        }
+        java.util.Arrays.sort(ix, (p, q) -> Float.compare(k[p], k[q]));
+        int[] out = new int[n];
+        for (int i = 0; i < n; i++) out[i] = ix[i];
+        return out;
+    }
+
+    private static float[] unit(float[] q) {
+        float l = (float) Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
+        return new float[]{q[0] / l, q[1] / l, q[2] / l};
+    }
+
+    private static float[] mid(float[] a, float[] b) {
+        return new float[]{(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2};
+    }
+
+    private static float[] tri(float[] a, float[] b, float[] c) {
+        return new float[]{a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]};
+    }
+
+    private static String key(float[] p) {
+        return Math.round(p[0] * 1e4) + "," + Math.round(p[1] * 1e4) + "," + Math.round(p[2] * 1e4);
+    }
+
     /** the view's tilt over a swarm: we look a little down on its equator */
     static final float SWARM_VT = 0.32f;
     private final float[] swq = new float[3];
@@ -10888,93 +10994,193 @@ final class CivView {
         p.setStyle(Paint.Style.FILL);
     }
 
-    /** one collector panel: near ones dark against the glare with a lit edge, far ones lit by the star */
-    private void swarmPanel(Canvas c, float px, float py, float size, float depth, boolean front, boolean on, boolean boosted, boolean glint) {
-        Paint p = v.paint;
-        float face = 0.3f + 0.7f * Math.min(1, depth * 1.4f); // edge-on at the sides, face-on in the middle
-        if (front) {
-            float w2 = size * (1.6f - face * 0.6f), h2 = size * face * 0.7f;
-            p.setColor(on ? 0xF0181206 : 0xF0141414);
-            c.drawRect(px - w2, py - h2, px + w2, py + h2, p);
-            if (on && glint) {
-                p.setColor(boosted ? 0xFFFFEDB0 : 0xD0FFC857);
-                c.drawRect(px - w2, py - h2, px + w2, py - h2 * 0.45f, p);
-            }
-        } else {
-            p.setColor(on ? (boosted ? 0xCCFFE08A : 0x99D8A840) : 0x55666666);
-            c.drawRect(px - size * 0.8f, py - size * 0.45f, px + size * 0.8f, py + size * 0.45f, p);
+    /** loose panels drifting round the star between rmin and rmax */
+    private void drawShards(Canvas c, float cx, float cy, float rmin, float rmax, int count, float size, boolean front, float lit01, boolean boosted, float t, Random rnd) {
+        for (int i = 0; i < count; i++) {
+            double inc = rnd.nextDouble() * Math.PI, om = rnd.nextDouble() * Math.PI * 2, th0 = rnd.nextDouble() * Math.PI * 2;
+            float rb = rmin + (rmax - rmin) * rnd.nextFloat();
+            boolean on = rnd.nextFloat() < lit01;
+            float[] q = ringPt(inc, om, th0 + t * 0.004 * (i % 2 == 0 ? 1 : -1));
+            if ((q[2] > 0) != front) continue;
+            swarmPanel(c, cx + rb * q[0], cy - rb * q[1], size, Math.abs(q[2]), front, on, boosted, i % 5 != 0, (i & 1) == 0);
         }
     }
 
-    /**
-     * tier 4: the closed sphere, tiled from the same collector panels as the swarm below it: dark against the glare
-     * with a gold glint on each top edge, starlight showing through the narrow gaps between them, a thin lit rim and a soft warm glow behind
-     */
-    private final Path sphPath = new Path();
+    /** one collector panel, a small triangle: near ones dark against the glare with a lit edge, far ones lit by the star */
+    private void swarmPanel(Canvas c, float px, float py, float size, float depth, boolean front, boolean on, boolean boosted, boolean glint, boolean up) {
+        Paint p = v.paint;
+        float face = 0.3f + 0.7f * Math.min(1, depth * 1.4f); // edge-on at the sides, face-on in the middle
+        float w2 = size * (1.5f - face * 0.5f), h2 = size * (0.35f + 0.65f * face) * 0.9f;
+        float s = up ? 1 : -1;
+        sphPath.reset();
+        sphPath.moveTo(px - w2, py + s * h2);
+        sphPath.lineTo(px + w2, py + s * h2);
+        sphPath.lineTo(px, py - s * h2);
+        sphPath.close();
+        p.setStyle(Paint.Style.FILL);
+        if (front) {
+            p.setColor(on ? 0xF0181206 : 0xF0141414);
+            c.drawPath(sphPath, p);
+            if (on && glint) { // the edge that catches the light
+                stroke(p, Math.max(0.6f * v.dp, h2 * 0.45f), boosted ? 0xFFFFEDB0 : 0xD0FFC857);
+                if (up) c.drawLine(px - w2 * 0.5f, py, px, py - h2, p);
+                else c.drawLine(px - w2, py - h2, px + w2, py - h2, p);
+                p.setStyle(Paint.Style.FILL);
+            }
+        } else {
+            p.setColor(on ? (boosted ? 0xCCFFE08A : 0x99D8A840) : 0x55666666);
+            c.drawPath(sphPath, p);
+        }
+    }
 
-    private void drawSphere(Canvas c, float cx, float cy, float R, boolean front, float lit01, boolean boosted, float t, int seed) {
+    private final Path sphPath = new Path();
+    private float[] geoXY = new float[0];
+
+    /**
+     * stages 3-4: the geodesic frame and its panels. Behind the star: the frame's far side and the panels set in it,
+     * their inner faces lit by the star; the far halves of the rings; a soft warm glow. In front: the near panels, dark
+     * with a lit edge; the near struts over them, dark with a gold edge; the near halves of the rings and their spokes;
+     * the star's hot core glaring through the middle; shards drifting; a new collector flying in.
+     */
+    private void drawGeoSphere(Canvas c, float cx, float cy, float R, boolean front, int tier, int n, float lit01, boolean boosted, float t, int seed, float fly) {
         Paint p = v.paint;
         float dp = v.dp;
-        float rs = R * 1.4f;
-        if (!front) { // the light it can't hold in: a soft warm glow behind
+        float rs = R * 2.0f;
+        float frame = swarmFrame(n, tier), fill = swarmFill(n, tier);
+        int struts = Math.round(frame * GEO_EDGE.length);
+        int panels = Math.round(fill * SPHERE_FULL * GEO_SUB.length);
+        int before = n > 1 ? Math.round(swarmFill(n - 1, swarmTier(n - 1, true, true)) * SPHERE_FULL * GEO_SUB.length) : 0;
+        boolean flying = fly >= 0 && fly < 1 && panels > before;
+        // the newest collector's panels are still on their way: they spread out from where it lands as it arrives
+        int settled = flying ? before + Math.round((panels - before) * Math.max(0f, Math.min(1f, (fly - 0.6f) / 0.4f))) : panels;
+        float spin = t * 0.0018f, cs = (float) Math.cos(spin), ss = (float) Math.sin(spin);
+        if (!front) { // the light it can't hold in: a soft warm glow behind, stronger as it closes
             p.setStyle(Paint.Style.FILL);
             p.setColor(0xFF000000); // a shader is drawn at the paint's alpha
-            int a = (int) (0x38 * (0.3f + 0.7f * lit01));
-            p.setShader(new RadialGradient(cx, cy, rs * 1.7f, new int[]{(a << 24) | 0xFFD166, ((a / 3) << 24) | 0xFFC857, 0}, new float[]{0.55f, 0.72f, 1}, Shader.TileMode.CLAMP));
-            c.drawCircle(cx, cy, rs * 1.7f, p);
+            int a = (int) (0x30 * (0.3f + 0.7f * lit01) * (0.4f + 0.6f * fill));
+            p.setShader(new RadialGradient(cx, cy, rs * 1.6f, new int[]{(a << 24) | 0xFFD166, ((a / 3) << 24) | 0xFFC857, 0}, new float[]{0.5f, 0.7f, 1}, Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, rs * 1.6f, p);
             p.setShader(null);
-            return;
         }
-        double spin = t * 0.0025;
-        // starlight between the panels, brightest where we look straight through
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(0xFF000000);
-        int g = (int) (0xE0 * (0.25f + 0.75f * lit01));
-        p.setShader(new RadialGradient(cx, cy, rs, new int[]{(g << 24) | (boosted ? 0xFFFBE8 : 0xFFF1D0), ((g * 3 / 4) << 24) | 0xF0C878, ((g / 3) << 24) | 0x8A6020}, new float[]{0, 0.55f, 1}, Shader.TileMode.CLAMP));
-        c.drawCircle(cx, cy, rs, p);
-        p.setShader(null);
-        // the panels: rows of quads from pole to pole, each shrunk a little so the light shows round it
-        int rows = 20;
-        Random rnd = new Random(seed * 13L + 9);
-        double dLat = Math.PI / rows;
-        for (int r = 0; r < rows; r++) {
-            double la0 = -Math.PI / 2 + r * dLat, la1 = la0 + dLat, lam = (la0 + la1) / 2;
-            int cols = Math.max(5, (int) Math.round(44 * Math.cos(lam)));
-            double dLon = Math.PI * 2 / cols, shift = (r & 1) * dLon / 2 + spin;
-            for (int k = 0; k < cols; k++) {
-                float gap = 0.62f + 0.3f * rnd.nextFloat(); // collectors of every size, not bricks
-                boolean hole = rnd.nextFloat() < 0.07f; // a few still missing: the star shows through
-                double jl = (rnd.nextFloat() - 0.5f) * 0.3f * dLon, jn = (rnd.nextFloat() - 0.5f) * 0.25f * dLat; // a little off the row
-                double lo0 = shift + k * dLon + jl, lom = lo0 + dLon / 2;
-                float[] m = spherePt(lam + jn, lom);
-                if (m[2] <= 0.02f || hole) continue;
-                float mx = m[0], my = m[1], depth = m[2];
-                sphPath.reset();
-                double[][] cn = {{la0 + jn, lo0}, {la0 + jn, lo0 + dLon}, {la1 + jn, lo0 + dLon}, {la1 + jn, lo0}};
-                float tx0 = 0, ty0 = 0, tx1 = 0, ty1 = 0;
-                for (int q = 0; q < 4; q++) {
-                    float[] e = spherePt(cn[q][0], cn[q][1]);
-                    float ex = mx + (e[0] - mx) * gap, ey = my + (e[1] - my) * gap;
-                    float sx = cx + rs * ex, sy = cy - rs * ey;
-                    if (q == 0) sphPath.moveTo(sx, sy);
-                    else sphPath.lineTo(sx, sy);
-                    if (q == 2) { tx0 = sx; ty0 = sy; }
-                    if (q == 3) { tx1 = sx; ty1 = sy; }
-                }
-                sphPath.close();
-                boolean on = ((k * 7 + r * 13) % 100) < lit01 * 100;
-                p.setStyle(Paint.Style.FILL);
-                p.setColor(on ? 0xF0181206 : 0xF0141414);
-                c.drawPath(sphPath, p);
-                if (on && ((k + r * 5 + (int) (t / 12)) % 3 == 0)) { // the lit edge, as on every collector
-                    stroke(p, Math.max(0.6f * dp, rs * 0.012f * depth), boosted ? 0xFFFFEDB0 : 0xD0FFC857);
-                    c.drawLine(tx0, ty0, tx1, ty1, p);
-                }
+        // the two great rings, round it on spokes: the wide band at the equator and a big tilted one
+        Random rr = new Random(seed * 19L + 5);
+        double[][] rings = {{0.13, 0.35, 1.32}, {1.0, 0.9 + rr.nextDouble(), 1.6}};
+        for (int j = 0; j < 2; j++) {
+            double inc = rings[j][0], om = rings[j][1];
+            float rb = rs * (float) rings[j][2];
+            swarmRing(c, cx, cy, R, rb, inc, om, t * 0.0018 * (j == 0 ? 1 : -0.7), front, j < Math.round(2 * lit01) || lit01 > 0.5f, boosted, t, j, j == 0 ? 150 : 110, Math.max(0.8f * dp, R * 0.042f), 0x30FFD166);
+            stroke(p, Math.max(0.7f * dp, R * 0.02f), front ? 0xB0100C08 : 0x50D8A050);
+            for (int k = 0; k < 4; k++) { // spokes from the frame out to the ring
+                float[] q = ringPt(inc, om, k * Math.PI / 2 + j * 0.6);
+                if ((q[2] > 0) != front) continue;
+                c.drawLine(cx + rs * q[0], cy - rs * q[1], cx + rb * q[0], cy - rb * q[1], p);
             }
         }
-        // the rim, lit by the star behind its edge
-        stroke(p, Math.max(0.8f * dp, rs * 0.016f), ((int) (0x70 * (0.3f + 0.7f * lit01)) << 24) | 0xFFC857);
-        c.drawCircle(cx, cy, rs, p);
+        // project every panel place once
+        if (geoXY.length != GEO_SUB.length * 9) geoXY = new float[GEO_SUB.length * 9];
+        for (int i = 0; i < GEO_SUB.length; i++) {
+            float[] s = GEO_SUB[i];
+            for (int k = 0; k < 3; k++) {
+                float[] q = geoPt(s[k * 3], s[k * 3 + 1], s[k * 3 + 2], cs, ss);
+                geoXY[i * 9 + k * 3] = cx + rs * q[0];
+                geoXY[i * 9 + k * 3 + 1] = cy - rs * q[1];
+                geoXY[i * 9 + k * 3 + 2] = q[2];
+            }
+        }
+        // panels, each a little inside its place so the light shows round it
+        float inset = 0.8f;
+        int glintTick = (int) (t / 12);
+        for (int oi = 0; oi < settled; oi++) {
+            int i = GEO_SUB_ORDER[oi];
+            int b = i * 9;
+            float depth = (geoXY[b + 2] + geoXY[b + 5] + geoXY[b + 8]) / 3;
+            if ((depth > 0) != front) continue;
+            float mx = (geoXY[b] + geoXY[b + 3] + geoXY[b + 6]) / 3, my = (geoXY[b + 1] + geoXY[b + 4] + geoXY[b + 7]) / 3;
+            sphPath.reset();
+            for (int k = 0; k < 3; k++) {
+                float x = mx + (geoXY[b + k * 3] - mx) * inset, y = my + (geoXY[b + k * 3 + 1] - my) * inset;
+                if (k == 0) sphPath.moveTo(x, y);
+                else sphPath.lineTo(x, y);
+            }
+            sphPath.close();
+            boolean on = ((oi * 37) % 100) < lit01 * 100;
+            p.setStyle(Paint.Style.FILL);
+            if (front) {
+                p.setColor(on ? 0xF0181206 : 0xF0141414);
+                c.drawPath(sphPath, p);
+                if (on && (oi * 7 + glintTick) % 9 == 0) { // its top edge catches the light
+                    int top = geoXY[b + 1] < geoXY[b + 4] ? (geoXY[b + 1] < geoXY[b + 7] ? 0 : 2) : (geoXY[b + 4] < geoXY[b + 7] ? 1 : 2);
+                    int nx = (top + 1) % 3;
+                    stroke(p, Math.max(0.5f * dp, rs * 0.005f), boosted ? 0xE0FFEDB0 : 0x90FFC857);
+                    c.drawLine(mx + (geoXY[b + top * 3] - mx) * inset, my + (geoXY[b + top * 3 + 1] - my) * inset,
+                            mx + (geoXY[b + nx * 3] - mx) * inset, my + (geoXY[b + nx * 3 + 1] - my) * inset, p);
+                }
+            } else { // the far side's inner face, lit by the star; dimmer toward the rim
+                float lift = Math.min(1f, -depth * 1.3f);
+                int a = (int) ((on ? 0xA0 : 0x50) * (0.45f + 0.55f * lift));
+                p.setColor((a << 24) | (on ? (boosted ? 0xFFE8B0 : 0xE0BC78) : 0x707070));
+                c.drawPath(sphPath, p);
+            }
+        }
+        // struts: the far side thin and lit, the near side dark with a gold edge
+        for (int pass = 0; pass < (front ? 2 : 1); pass++) {
+            if (front) stroke(p, pass == 0 ? Math.max(1.2f * dp, rs * 0.016f) : Math.max(0.5f * dp, rs * 0.005f), pass == 0 ? 0xF00C0906 : (boosted ? 0x90FFE6A8 : 0x60FFC857));
+            else stroke(p, Math.max(0.6f * dp, rs * 0.007f), 0x70C89850);
+            for (int oi = 0; oi < struts; oi++) {
+                float[] e = GEO_EDGE[GEO_EDGE_ORDER[oi]];
+                float[] q = geoPt(e[0], e[1], e[2], cs, ss);
+                float x0 = cx + rs * q[0], y0 = cy - rs * q[1], z0 = q[2];
+                q = geoPt(e[3], e[4], e[5], cs, ss);
+                if ((z0 + q[2] > 0) != front) continue;
+                c.drawLine(x0, y0, cx + rs * q[0], cy - rs * q[1], p);
+            }
+        }
+        if (front) {
+            // the star's hot core, glaring through the middle: fiercest while the frame is open
+            float open = 1f - 0.55f * fill;
+            int a = (int) (0xB0 * open * (0.35f + 0.65f * lit01) * (boosted ? 1.25f : 1f));
+            a = Math.min(255, a);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xFF000000);
+            p.setShader(new RadialGradient(cx, cy, R * 0.9f, new int[]{(a << 24) | 0xFFF4DC, ((a / 2) << 24) | 0xFFB050, 0}, new float[]{0, 0.35f, 1}, Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, R * 0.9f, p);
+            p.setShader(null);
+            p.setShader(new LinearGradient(cx - rs * 1.3f, cy, cx + rs * 1.3f, cy, new int[]{0, ((a / 2) << 24) | 0xFFC060, 0}, null, Shader.TileMode.CLAMP));
+            c.drawRect(cx - rs * 1.3f, cy - Math.max(0.6f * dp, R * 0.025f), cx + rs * 1.3f, cy + Math.max(0.6f * dp, R * 0.025f), p);
+            p.setShader(null);
+            // the rim of the frame, lit from behind
+            stroke(p, Math.max(0.7f * dp, rs * 0.008f), ((int) (0x50 * (0.3f + 0.7f * lit01) * (0.3f + 0.7f * frame)) << 24) | 0xFFC857);
+            c.drawCircle(cx, cy, rs, p);
+        }
+        // shards: while the frame goes up, panels waiting to be set; once it's built, a few stragglers
+        Random sr = new Random(seed * 23L + 1);
+        drawShards(c, cx, cy, rs * 1.08f, rs * 1.7f, tier == 3 ? 46 : Math.max(6, Math.round(30 * (1 - fill))), Math.max(0.8f * dp, R * 0.045f), front, lit01, boosted, t, sr);
+        if (flying && fly < 0.85f) { // the newest collector flies in from outside to the near side, where its panels unfold
+            int i = GEO_SUB_ORDER[before];
+            float best = -2;
+            for (int oi = before; oi < panels; oi++) { // land where we can see it
+                int b = GEO_SUB_ORDER[oi] * 9;
+                float d = geoXY[b + 2] + geoXY[b + 5] + geoXY[b + 8];
+                if (d > best) {
+                    best = d;
+                    i = GEO_SUB_ORDER[oi];
+                }
+            }
+            float[] s = GEO_SUB[i];
+            float ux = (s[0] + s[3] + s[6]) / 3, uy = (s[1] + s[4] + s[7]) / 3, uz = (s[2] + s[5] + s[8]) / 3;
+            float e = 1 - (float) Math.pow(1 - Math.min(1f, fly / 0.7f), 3); // eases in to a stop
+            float far = 1 + 1.6f * (1 - e), side = 0.9f * (1 - e);
+            float px = ux * far + uz * side, py = uy * far + 0.3f * (1 - e), pz = uz * far - ux * side;
+            float[] q = geoPt(px, py, pz, cs, ss);
+            float qd = q[2];
+            if ((qd > 0) == front) {
+                float sx = cx + rs * q[0], sy = cy - rs * q[1];
+                stroke(p, Math.max(0.7f * dp, R * 0.02f), ((int) (0x90 * (1 - e)) << 24) | 0xFFD166); // its drive's last burn
+                float[] q2 = geoPt(px + uz * 0.25f, py, pz - ux * 0.25f, cs, ss);
+                c.drawLine(sx, sy, cx + rs * q2[0], cy - rs * q2[1], p);
+                swarmPanel(c, sx, sy, Math.max(1.2f * dp, R * 0.09f), Math.abs(qd), front, true, boosted, true, true);
+            }
+        }
         p.setStyle(Paint.Style.FILL);
     }
 
