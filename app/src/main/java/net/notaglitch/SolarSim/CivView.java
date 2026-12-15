@@ -10906,79 +10906,76 @@ final class CivView {
         }
     }
 
-    /** tier 4: the closed sphere */
+    /**
+     * tier 4: the closed sphere, tiled from the same collector panels as the swarm below it: dark against the glare
+     * with a gold glint on each top edge, starlight showing through the narrow gaps between them, a thin lit rim and a soft warm glow behind
+     */
+    private final Path sphPath = new Path();
+
     private void drawSphere(Canvas c, float cx, float cy, float R, boolean front, float lit01, boolean boosted, float t, int seed) {
         Paint p = v.paint;
         float dp = v.dp;
-        float rs = R * 1.42f;
-        if (!front) { // its waste heat, glowing warm behind it
+        float rs = R * 1.4f;
+        if (!front) { // the light it can't hold in: a soft warm glow behind
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0xFF000000);
-            int a = (int) (0x70 * (0.3f + 0.7f * lit01));
-            p.setShader(new RadialGradient(cx, cy, rs * 2.3f, new int[]{(a << 24) | 0xFF7A30, ((a / 3) << 24) | 0xFF5020, 0}, new float[]{0.42f, 0.62f, 1}, Shader.TileMode.CLAMP));
-            c.drawCircle(cx, cy, rs * 2.3f, p);
+            p.setColor(0xFF000000); // a shader is drawn at the paint's alpha
+            int a = (int) (0x38 * (0.3f + 0.7f * lit01));
+            p.setShader(new RadialGradient(cx, cy, rs * 1.7f, new int[]{(a << 24) | 0xFFD166, ((a / 3) << 24) | 0xFFC857, 0}, new float[]{0.55f, 0.72f, 1}, Shader.TileMode.CLAMP));
+            c.drawCircle(cx, cy, rs * 1.7f, p);
             p.setShader(null);
             return;
         }
         double spin = t * 0.0025;
-        // the shell: dark outside, lit from within
+        // starlight between the panels, brightest where we look straight through
         p.setStyle(Paint.Style.FILL);
-        p.setColor(0xFF000000); // a shader is drawn at the paint's alpha
-        p.setShader(new RadialGradient(cx - rs * 0.25f, cy - rs * 0.3f, rs * 1.3f, new int[]{0xFF34261A, 0xFF1C140C, 0xFF0C0805}, new float[]{0, 0.6f, 1}, Shader.TileMode.CLAMP));
+        p.setColor(0xFF000000);
+        int g = (int) (0xE0 * (0.25f + 0.75f * lit01));
+        p.setShader(new RadialGradient(cx, cy, rs, new int[]{(g << 24) | (boosted ? 0xFFFBE8 : 0xFFF1D0), ((g * 3 / 4) << 24) | 0xF0C878, ((g / 3) << 24) | 0x8A6020}, new float[]{0, 0.55f, 1}, Shader.TileMode.CLAMP));
         c.drawCircle(cx, cy, rs, p);
         p.setShader(null);
-        // the lattice: seams glowing with the light inside
-        int seam = boosted ? 0xFFFFE6A8 : 0xFFFFB347;
-        int sa = (int) (0xC0 * (0.25f + 0.75f * lit01));
-        float sw = Math.max(0.7f * dp, rs * 0.011f);
-        for (int pass = 0; pass < 2; pass++) { // a soft glow, then the bright line
-            stroke(p, pass == 0 ? sw * 4 : sw, ((pass == 0 ? sa / 5 : sa) << 24) | (seam & 0xFFFFFF));
-            for (int la = -5; la <= 5; la++) { // parallels
-                double lat = la * Math.PI / 12;
-                float lx = 0, ly = 0, lz = -1;
-                for (int s = 0; s <= 48; s++) {
-                    float[] q = spherePt(lat, s * Math.PI * 2 / 48 + spin);
-                    float x = cx + rs * q[0], y = cy - rs * q[1], z = q[2];
-                    if (s > 0 && z > 0 && lz > 0) c.drawLine(lx, ly, x, y, p);
-                    lx = x;
-                    ly = y;
-                    lz = z;
+        // the panels: rows of quads from pole to pole, each shrunk a little so the light shows round it
+        int rows = 20;
+        Random rnd = new Random(seed * 13L + 9);
+        double dLat = Math.PI / rows;
+        for (int r = 0; r < rows; r++) {
+            double la0 = -Math.PI / 2 + r * dLat, la1 = la0 + dLat, lam = (la0 + la1) / 2;
+            int cols = Math.max(5, (int) Math.round(44 * Math.cos(lam)));
+            double dLon = Math.PI * 2 / cols, shift = (r & 1) * dLon / 2 + spin;
+            for (int k = 0; k < cols; k++) {
+                float gap = 0.62f + 0.3f * rnd.nextFloat(); // collectors of every size, not bricks
+                boolean hole = rnd.nextFloat() < 0.07f; // a few still missing: the star shows through
+                double jl = (rnd.nextFloat() - 0.5f) * 0.3f * dLon, jn = (rnd.nextFloat() - 0.5f) * 0.25f * dLat; // a little off the row
+                double lo0 = shift + k * dLon + jl, lom = lo0 + dLon / 2;
+                float[] m = spherePt(lam + jn, lom);
+                if (m[2] <= 0.02f || hole) continue;
+                float mx = m[0], my = m[1], depth = m[2];
+                sphPath.reset();
+                double[][] cn = {{la0 + jn, lo0}, {la0 + jn, lo0 + dLon}, {la1 + jn, lo0 + dLon}, {la1 + jn, lo0}};
+                float tx0 = 0, ty0 = 0, tx1 = 0, ty1 = 0;
+                for (int q = 0; q < 4; q++) {
+                    float[] e = spherePt(cn[q][0], cn[q][1]);
+                    float ex = mx + (e[0] - mx) * gap, ey = my + (e[1] - my) * gap;
+                    float sx = cx + rs * ex, sy = cy - rs * ey;
+                    if (q == 0) sphPath.moveTo(sx, sy);
+                    else sphPath.lineTo(sx, sy);
+                    if (q == 2) { tx0 = sx; ty0 = sy; }
+                    if (q == 3) { tx1 = sx; ty1 = sy; }
+                }
+                sphPath.close();
+                boolean on = ((k * 7 + r * 13) % 100) < lit01 * 100;
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(on ? 0xF0181206 : 0xF0141414);
+                c.drawPath(sphPath, p);
+                if (on && ((k + r * 5 + (int) (t / 12)) % 3 == 0)) { // the lit edge, as on every collector
+                    stroke(p, Math.max(0.6f * dp, rs * 0.012f * depth), boosted ? 0xFFFFEDB0 : 0xD0FFC857);
+                    c.drawLine(tx0, ty0, tx1, ty1, p);
                 }
             }
-            for (int lo = 0; lo < 24; lo++) { // meridians
-                double lon = lo * Math.PI / 12 + spin;
-                float lx = 0, ly = 0, lz = -1;
-                for (int s = 0; s <= 24; s++) {
-                    float[] q = spherePt(-Math.PI / 2 + s * Math.PI / 24, lon);
-                    float x = cx + rs * q[0], y = cy - rs * q[1], z = q[2];
-                    if (s > 0 && z > 0 && lz > 0) c.drawLine(lx, ly, x, y, p);
-                    lx = x;
-                    ly = y;
-                    lz = z;
-                }
-            }
-        }
-        // light leaking through gaps in the shell, flickering
-        Random rnd = new Random(seed * 17L + 3);
-        p.setStyle(Paint.Style.FILL);
-        for (int i = 0; i < 70; i++) {
-            double lat = Math.asin(rnd.nextDouble() * 2 - 1), lon = rnd.nextDouble() * Math.PI * 2;
-            float ph = rnd.nextFloat() * 6.28f;
-            float[] q = spherePt(lat, lon + spin);
-            if (q[2] <= 0.05f || rnd.nextFloat() > lit01) continue;
-            float fl = 0.5f + 0.5f * (float) Math.sin(t * 0.05f + ph);
-            float rr = rs * (0.018f + 0.02f * fl) * (0.5f + 0.5f * q[2]);
-            p.setColor(((int) (0x60 + 0x9F * fl) << 24) | (boosted ? 0xFFF4D0 : 0xFFE0A0));
-            c.drawCircle(cx + rs * q[0], cy - rs * q[1], rr, p);
         }
         // the rim, lit by the star behind its edge
-        stroke(p, Math.max(1.2f * dp, rs * 0.035f), ((int) (0x90 * (0.3f + 0.7f * lit01)) << 24) | 0xFFC857);
+        stroke(p, Math.max(0.8f * dp, rs * 0.016f), ((int) (0x70 * (0.3f + 0.7f * lit01)) << 24) | 0xFFC857);
         c.drawCircle(cx, cy, rs, p);
         p.setStyle(Paint.Style.FILL);
-        p.setColor(0xFF000000); // a shader is drawn at the paint's alpha
-        p.setShader(new RadialGradient(cx, cy, rs * 1.18f, new int[]{0, 0, ((int) (0x50 * lit01) << 24) | 0xFFC060, 0}, new float[]{0, 0.84f, 0.88f, 1}, Shader.TileMode.CLAMP));
-        c.drawCircle(cx, cy, rs * 1.18f, p);
-        p.setShader(null);
     }
 
     /** one ring of collector panels round the star, its faint path behind them */
