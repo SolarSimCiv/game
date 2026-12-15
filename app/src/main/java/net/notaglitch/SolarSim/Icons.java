@@ -26,6 +26,10 @@ final class Icons {
     static final int NOTE = 49;
     static final int BOOK = 50;
     static final int REGIONS = 51;
+    static final int GEAR = 52;
+    static final int SHIELD = 53;
+    static final int MEDIC = 54;
+    static final int CHIP = 55;
     static final int CLOSE = 25;
     static final int COMET = 5;
     static final int DETONATE = 8;
@@ -544,6 +548,53 @@ final class Icons {
                 this.path.lineTo((0.75f * f3) + f, f2 - (0.6f * f3));
                 canvas.drawPath(this.path, this.p);
                 break;
+            case GEAR: { // a cog: eight teeth round a ring with a hub
+                stroke();
+                canvas.drawCircle(f, f2, 0.45f * f3, this.p);
+                canvas.drawCircle(f, f2, 0.15f * f3, this.p);
+                this.p.setStrokeWidth(Math.max(1.5f, 0.2f * f3));
+                for (int k = 0; k < 8; k++) {
+                    double a = k * Math.PI / 4;
+                    float cs = (float) Math.cos(a), sn = (float) Math.sin(a);
+                    canvas.drawLine(f + cs * 0.5f * f3, f2 + sn * 0.5f * f3, f + cs * 0.75f * f3, f2 + sn * 0.75f * f3, this.p);
+                }
+                break;
+            }
+            case SHIELD: { // a heater shield with a ridge down the middle
+                stroke();
+                this.path.reset();
+                this.path.moveTo(f, f2 - 0.8f * f3);
+                this.path.lineTo(f + 0.65f * f3, f2 - 0.55f * f3);
+                this.path.quadTo(f + 0.65f * f3, f2 + 0.45f * f3, f, f2 + 0.85f * f3);
+                this.path.quadTo(f - 0.65f * f3, f2 + 0.45f * f3, f - 0.65f * f3, f2 - 0.55f * f3);
+                this.path.close();
+                canvas.drawPath(this.path, this.p);
+                canvas.drawLine(f, f2 - 0.55f * f3, f, f2 + 0.55f * f3, this.p);
+                break;
+            }
+            case MEDIC: { // a rounded cross
+                stroke();
+                this.p.setStrokeWidth(Math.max(2f, 0.36f * f3));
+                this.p.setStrokeCap(Paint.Cap.ROUND);
+                canvas.drawLine(f, f2 - 0.6f * f3, f, f2 + 0.6f * f3, this.p);
+                canvas.drawLine(f - 0.6f * f3, f2, f + 0.6f * f3, f2, this.p);
+                break;
+            }
+            case CHIP: { // a chip: a square core with pins on every side
+                stroke();
+                this.rf.set(f - 0.45f * f3, f2 - 0.45f * f3, f + 0.45f * f3, f2 + 0.45f * f3);
+                canvas.drawRoundRect(this.rf, 0.1f * f3, 0.1f * f3, this.p);
+                this.rf.set(f - 0.18f * f3, f2 - 0.18f * f3, f + 0.18f * f3, f2 + 0.18f * f3);
+                canvas.drawRect(this.rf, this.p);
+                for (int k = -1; k <= 1; k++) {
+                    float o = k * 0.25f * f3;
+                    canvas.drawLine(f + o, f2 - 0.45f * f3, f + o, f2 - 0.75f * f3, this.p);
+                    canvas.drawLine(f + o, f2 + 0.45f * f3, f + o, f2 + 0.75f * f3, this.p);
+                    canvas.drawLine(f - 0.45f * f3, f2 + o, f - 0.75f * f3, f2 + o, this.p);
+                    canvas.drawLine(f + 0.45f * f3, f2 + o, f + 0.75f * f3, f2 + o, this.p);
+                }
+                break;
+            }
             case REGIONS: // two soft regions meeting along a curve
                 stroke();
                 this.path.reset();

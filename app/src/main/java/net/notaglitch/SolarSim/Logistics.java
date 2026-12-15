@@ -247,11 +247,23 @@ final class Logistics {
         if (err != null) return err;
         int hull = Hull.has(civ, civ.shipHull) ? civ.shipHull : Hull.IRON; // D2
         int weapon = Weapon.has(civ, civ.shipWeapon) ? civ.shipWeapon : Weapon.NONE; // D3
-        double[] cost = V_COST[kind].clone();
-        for (int i = 0; i < cost.length; i++) cost[i] += Weapon.COST[weapon][i];
+        return build(civ, d, kind, hull, weapon, Drive.AUTO);
+    }
+
+    /** builds a ship to a saved design at a dockyard; returns why not, or null */
+    static String buildDesign(Civ civ, Dock d, Design ds) {
+        if (ds == null) return "Pick a design";
+        if (ds.kind == Design.WARSHIP) return "Warships are built in the War room (Diplomacy)";
+        String err = shipBlock(civ, ds.kind);
+        if (err == null) err = ds.block(civ);
+        if (err != null) return err;
+        return build(civ, d, ds.kind, ds.hull, ds.weapon, ds.drive);
+    }
+
+    private static String build(Civ civ, Dock d, int kind, int hull, int weapon, int drive) {
+        double[] cost = Design.cost(kind, weapon);
         if (!civ.afford(cost)) return civ.missing(cost, 0);
-        double[] mats = Hull.mats(civ, kind, hull);
-        for (int i = 0; i < mats.length; i++) mats[i] += Weapon.MATS[weapon][i];
+        double[] mats = Design.mats(civ, kind, hull, weapon);
         if (!civ.affordMats(d.sys, mats)) return civ.needMats(d.sys, mats);
         civ.pay(cost, 0);
         civ.payMats(d.sys, mats);
@@ -259,10 +271,32 @@ final class Logistics {
         s.kind = kind;
         s.hull = hull;
         s.weapon = weapon;
+        s.drive = drive;
         s.name = newName(civ, kind);
         s.sys = d.sys;
         s.dock = d.body;
         civ.vessels.add(s);
+        return null;
+    }
+
+    /** why this ship can't be refitted to a design now, or null (a drive-only change needs no refit) */
+    static String refitDesignBlock(Civ civ, Vessel s, Design ds) {
+        if (ds == null) return "Pick a design";
+        if (ds.kind != s.kind) return "A " + Design.kindName(ds.kind).toLowerCase(java.util.Locale.US) + " design can't refit a " + V_NAME[s.kind].toLowerCase(java.util.Locale.US);
+        if (ds.drive != Drive.AUTO && !Drive.has(civ, ds.drive)) return Drive.NAME[ds.drive] + " needs " + Drive.need(ds.drive);
+        if (ds.hull == Hull.of(s) && ds.weapon == Weapon.of(s)) return ds.drive == s.drive ? s.name + " is already built to " + ds.name : null;
+        return refitBlock(civ, s, ds.hull, ds.weapon);
+    }
+
+    /** refits a docked ship to a design of its kind: the parts as refit() prices them; a new drive setting is free */
+    static String refitDesign(Civ civ, Vessel s, Design ds) {
+        String err = refitDesignBlock(civ, s, ds);
+        if (err != null) return err;
+        if (ds.hull != Hull.of(s) || ds.weapon != Weapon.of(s)) {
+            err = refit(civ, s, ds.hull, ds.weapon);
+            if (err != null) return err;
+        }
+        s.drive = ds.drive;
         return null;
     }
 
@@ -422,7 +456,7 @@ final class Logistics {
                 s.used = dr;
                 s.wait = null;
                 s.state = OUT;
-                s.total = Drive.trip(dr, j, au);
+                s.total = Drive.trip(civ, dr, j, au);
                 s.eta = s.total;
                 s.dented = false;
                 join(civ, s);
@@ -567,6 +601,21 @@ final class Logistics {
         return new int[]{belts, enemy};
     }
 
+    /** the system on a ship's route held by the enemy at war, where its raiders strike (its destination if none) */
+    static int enemyOn(Civ civ, Galaxy g, Vessel s) {
+        Civ.Rival foe = War.atWar(civ);
+        int[] path = g == null || s.to < 0 ? null : s.sys == s.to ? new int[]{s.sys} : War.route(g, civ, s.sys, s.to);
+        if (path != null && foe != null) for (int sys : path) for (Civ.RCol rc : civ.rcols) if (rc.rival == foe.id && rc.sys == sys) return sys;
+        return s.to;
+    }
+
+    /** the system on a ship's route with an asteroid belt (its destination if none) */
+    static int beltOn(Galaxy g, Vessel s) {
+        int[] path = g == null || s.to < 0 ? null : new int[]{s.to, s.sys};
+        if (path != null) for (int sys : path) if (sys >= 0 && sys < g.systems.size() && Galaxy.beltRich(g.systems.get(sys)) > 0) return sys;
+        return s.to;
+    }
+
     /** chance this ship is {struck by a rock, raided} on one leg, flying as it is now */
     static double[] legRisk(Civ civ, Galaxy g, Vessel s) {
         int[] ex = exposure(civ, g, s.sys, s.to);
@@ -589,12 +638,15 @@ final class Logistics {
         String where = g != null && s.to >= 0 && s.to < g.systems.size() ? g.systems.get(s.to).name : "its route";
         if (r[1] > 0 && rnd.nextDouble() < r[1]) {
             Civ.Rival foe = War.atWar(civ);
+            Clash c = Clash.add(civ, enemyOn(civ, g, s), Clash.RIVAL, Clash.LOST, s, Clash.guns(civ, s, enemyOn(civ, g, s)));
+            if (foe != null) c.color = foe.color;
             civ.events.add(s.name + " was lost to " + (foe != null ? foe.name : "enemy") + " raiders on the " + where + " run" + (groupSize(civ, s) < CONVOY_MIN ? " · ships in convoys, with escorts, are far safer" : ""));
             civ.shipsLost++;
             return true;
         }
         if (s.kind != V_ESCORT && r[0] > 0 && rnd.nextDouble() < r[0]) {
             boolean out = s.state == OUT;
+            Clash.add(civ, beltOn(g, s), Clash.ROCK, Clash.STRUCK, s, Clash.guns(civ, s, -1));
             s.dented = true;
             if (!out) s.cargo = 0;
             civ.events.add(s.name + " was struck by a rock in a belt on the " + where + " run · " + (out ? "it limps on and will be " + Civ.fmt(STRIKE_DELAY) + " days late home" : "its hold is lost"));
@@ -769,6 +821,7 @@ final class Logistics {
         sb.append("vseq\t").append(civ.vesselSeq).append('\n');
         if (civ.shipHull != Hull.IRON) sb.append("vhull\t").append(civ.shipHull).append('\n');
         if (civ.shipWeapon != Weapon.NONE) sb.append("vweap\t").append(civ.shipWeapon).append('\n');
+        Design.save(civ, sb);
         for (double[] e : civ.supply) sb.append("supply\t").append(e[0]).append('\t').append((int) e[1]).append('\t').append((int) e[2]).append('\n');
     }
 
@@ -825,6 +878,8 @@ final class Logistics {
             case "vweap":
                 c.shipWeapon = Integer.parseInt(f[1]);
                 return true;
+            case "design":
+                return Design.load(c, f);
             default:
                 return false;
         }

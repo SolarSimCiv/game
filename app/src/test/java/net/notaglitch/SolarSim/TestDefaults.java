@@ -16,6 +16,8 @@ final class TestDefaults {
         CivView.flaresOn = true;
         CivView.starEventsOn = true;
         CivView.visitorsOn = true;
+        CivView.COMET_P = 1 / 40.0;
+        CivView.ROCK_P = 1 / 120.0;
         CivView.collisionsOn = true;
         CivView.tradersOn = true;
         CivView.sistersOn = true;

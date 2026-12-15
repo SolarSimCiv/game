@@ -235,6 +235,140 @@ public class LogisticsRunner {
     for (Logistics.Vessel s: civ.vessels) if (s.state==Logistics.OUT) s.eta=s.total*0.5;
     v.openGalaxy(); Galaxy.StarSys hs=g.systems.get(d.sys); v.gzoom=Math.max(v.gzoom, 3.5); p.frames(3); p.shot("log_05_convoy");
     v.galaxyOpen=false; c.openOverlay(CivView.O_COLONIES); c.scroll=0; p.frames(2); for (int k=0;k<12;k++){ c.scroll+=600; p.frames(1);} p.shot("log_06_fleet_convoy"); c.overlay=CivView.O_NONE; p.frames(1);
+    // the ships seen in their systems: one leaving home for the edge, one coming home, the rest waiting at the dock
+    { Logistics.Vessel lv=null, bk=null; boolean paused0=v.paused; v.paused=true;
+      for (Logistics.Vessel s: civ.vessels) if (s.sys==d.sys && s.to>=0 && s.to!=s.sys) { if (lv==null) lv=s; else if (bk==null) bk=s; }
+      HashMap<Logistics.Vessel,double[]> keep=new HashMap<>(); for (Logistics.Vessel s: civ.vessels) keep.put(s, new double[]{s.state, s.eta, s.total, s.convoy});
+      for (Logistics.Vessel s: civ.vessels) { s.state=Logistics.DOCKED; s.convoy=0; }
+      lv.state=Logistics.OUT; lv.total=20; lv.eta=19.2; lv.convoy=0;
+      bk.state=Logistics.BACK; bk.total=20; bk.eta=1.4; bk.convoy=0;
+      v.galaxyOpen=false; v.storeCurrentSystem(); v.loadSystem(g.systems.get(d.sys)); v.galaxyOpen=false; c.newsQ.clear(); v.toastText.clear();
+      Body sun=v.anchorBody(); double far2=0; for (Body b: v.bodies) if (b.alive && !b.star && !b.debris && b.craft==0 && !b.moon) far2=Math.max(far2, Math.hypot(b.x-sun.x,b.y-sun.y));
+      v.selected=null; v.follow=false; v.camX=sun.x; v.camY=sun.y; v.zoom=v.getWidth()/(2.8*far2); p.frames(3); c.newsQ.clear(); v.toastText.clear(); p.frames(1);
+      int inHome=c.vesselsDrawn; p.shot("log_07_ships_home");
+      p.log("SHIPS home system: "+inHome+" drawn of "+civ.vessels.size()+" ("+lv.name+" leaving, "+bk.name+" coming home)");
+      int mine=0; for (Logistics.Vessel s: civ.vessels) { if (s.sys==d.sys) mine++; p.log("SHIP "+s.name+" kind "+s.kind+" sys "+s.sys+" dock "+s.dock+" to "+s.to+" state "+s.state); }
+      check(p, inHome==mine, "every ship of this system's docks shows in it ("+inHome+"/"+mine+")");
+      // gravity paths: leaving and coming home cross the edge on the side the far star lies on the galaxy map
+      { Body sun0=v.anchorBody(); double edge=c.vesselEdge(sun0); double[] pr=new double[1];
+        Galaxy.StarSys hereS=g.systems.get(d.sys), farS=g.systems.get(lv.to); double dir=c.mapDir(hereS, farS);
+        for (Logistics.Vessel s: new Logistics.Vessel[]{lv, bk}) {
+          CivView.Leg L=c.legOf(s, d.sys, sun0, edge, pr);
+          check(p, L!=null, s.name+" has a leg in its home system");
+          if (L==null) continue;
+          double[] e = L.to==null ? L.b0 : L.a0; // its edge end
+          double ang=Math.atan2(e[1], e[0]), off=Math.abs(Math.IEEEremainder(ang-dir, 2*Math.PI));
+          int n=L.px.length-1; double chord=Math.hypot(L.px[n]-L.px[0], L.py[n]-L.py[0]), bend=0, inner=1e18;
+          for (int k=0;k<=n;k++) { double cx=L.px[k]-L.px[0], cy=L.py[k]-L.py[0]; bend=Math.max(bend, Math.abs(cx*(L.py[n]-L.py[0])-cy*(L.px[n]-L.px[0]))/Math.max(1e-9,chord)); inner=Math.min(inner, Math.hypot(L.px[k],L.py[k])); }
+          double miss=Math.hypot(L.px[n]-L.b0[0], L.py[n]-L.b0[1]);
+          p.log(String.format("PATH %s %s: edge side off the map direction by %.1f deg, bends %.1f%% of its length, ends %.2f%% off, nearest the star %.1f (star r %.1f)", s.name, L.to==null?"leaving":"coming in", Math.toDegrees(off), 100*bend/chord, 100*miss/chord, inner, sun0.r));
+          check(p, off<1e-6, s.name+" crosses the edge on its far star's side");
+          check(p, bend>chord*0.01, s.name+" follows a path bent by gravity, not a straight line");
+          check(p, miss<chord*0.08, s.name+"'s path reaches the other end");
+          check(p, inner>sun0.r*2, s.name+" never flies through the star");
+        } }
+      p.shot("log_07b_ships_home_after");
+      // a busy network: many ships on the route, both ways, at every stage
+      { ArrayList<Logistics.Vessel> extra=new ArrayList<>();
+        for (int i=0;i<14;i++) { Logistics.Vessel x=new Logistics.Vessel(); x.name="Traffic "+i; x.kind=new int[]{Logistics.V_FREIGHTER,Logistics.V_FREIGHTER,Logistics.V_TANKER,Logistics.V_MINER}[i%4]; x.sys=d.sys; x.dock=lv.dock; x.to=lv.to; x.total=20; x.trips=i;
+          x.state=i%2==0?Logistics.OUT:Logistics.BACK; double fh=0.01+0.0075*i; x.eta=x.state==Logistics.OUT? x.total*(1-fh) : x.total*fh; extra.add(x); civ.vessels.add(x); }
+        p.frames(1); p.shot("log_09_traffic"); p.log("TRAFFIC drawn "+c.vesselsDrawn);
+        civ.vessels.removeAll(extra);
+        // showcase: four routes to the nearest stars, every kind, both ways, at every stage of the leg
+        Galaxy.StarSys hs0=g.systems.get(d.sys); ArrayList<Galaxy.StarSys> near=new ArrayList<>();
+        for (Galaxy.StarSys x: g.systems) if (x.index!=d.sys && !x.planets.isEmpty()) near.add(x);
+        near.sort((q1,q2)->Double.compare(Math.hypot(q1.x-hs0.x,q1.y-hs0.y), Math.hypot(q2.x-hs0.x,q2.y-hs0.y)));
+        int[] kinds={Logistics.V_FREIGHTER,Logistics.V_TANKER,Logistics.V_MINER,Logistics.V_FREIGHTER};
+        java.util.Random rr=new java.util.Random(3);
+        for (int r=0;r<4;r++) for (int i=0;i<9;i++) { Logistics.Vessel x=new Logistics.Vessel(); x.name="Show "+r+"."+i; x.kind=i==4?Logistics.V_ESCORT:kinds[r]; x.sys=d.sys; x.dock=lv.dock; x.to=near.get(r).index; x.total=20; x.trips=100+r*10+i;
+          x.state=i%2==0?Logistics.OUT:Logistics.BACK; double fh=0.012+0.1*rr.nextDouble(); x.eta=x.state==Logistics.OUT? x.total*(1-fh) : x.total*fh; extra.add(x); civ.vessels.add(x); }
+        Body sunS=v.anchorBody(); double farS=0; for (Body b: v.bodies) if (b.alive && !b.star && !b.debris && b.craft==0 && !b.moon) farS=Math.max(farS, Math.hypot(b.x-sunS.x,b.y-sunS.y));
+        v.camX=sunS.x; v.camY=sunS.y; v.zoom=v.getWidth()/(3.0*farS); p.frames(1); p.shot("show_1_network");
+        Body dockW=c.find(lv.dock); v.camX=dockW.x; v.camY=dockW.y; v.zoom=v.getWidth()/(1.1*farS); p.frames(1); p.shot("show_2_dock_closeup");
+        v.camX=sunS.x+(dockW.x-sunS.x)*0.5; v.camY=sunS.y+(dockW.y-sunS.y)*0.5; v.zoom=v.getWidth()/(1.8*farS); p.frames(1); p.shot("show_3_inner");
+        // encounters, played out where they happen: one skirmish per weapon, each shot mid-fight and at its end
+        {
+          p.frames(1); Logistics.Vessel cx0=null; for (Logistics.Vessel x: extra) if (civ.vessels.contains(x) && x.kind==Logistics.V_FREIGHTER && x.state==Logistics.OUT && c.vesselAt.containsKey(x.name)) { cx0=x; break; }
+          double[] at0=cx0==null?null:c.vesselAt.get(cx0.name);
+          check(p, at0!=null, "a ship near home is placed on its lane for a skirmish");
+          if (at0!=null) {
+            v.selected=null; v.follow=false; v.camX=sunS.x+at0[0]; v.camY=sunS.y+at0[1]; v.zoom=v.getWidth()/(0.9*farS);
+            civ.res[Civ.METAL]+=50; civ.res[Civ.FUEL]+=50;
+            Logistics.Vessel esc=null; for (Logistics.Vessel x: extra) if (x.kind==Logistics.V_ESCORT) { esc=x; break; }
+            Civ.Rival rvC=null; for (Civ.Rival x: civ.rivals) if (!x.gone) { rvC=x; break; }
+            Object[][] cases={
+              {"clash_1_pd", Weapon.PD, Clash.PIRATE, Clash.SUNK, 0},
+              {"clash_2_rail", Weapon.RAIL, Clash.PIRATE, Clash.DROVE_OFF, 0},
+              {"clash_3_missiles", Weapon.MISSILE, Clash.PIRATE, Clash.SUNK, 0},
+              {"clash_4_convoy", Weapon.RAIL, Clash.PIRATE, Clash.SUNK, 2},
+              {"clash_5_plundered", Weapon.NONE, Clash.PIRATE, Clash.PLUNDERED, 0},
+              {"clash_6_seized", Weapon.NONE, Clash.PIRATE, Clash.SEIZED, 0},
+              {"clash_7_rival", Weapon.PD, Clash.RIVAL, Clash.LOST, 0},
+              {"clash_8_rock", Weapon.PD, Clash.ROCK, Clash.STRUCK, 0}};
+            int oldConvoy=cx0.convoy;
+            for (Object[] k: cases) {
+              civ.clashes.clear(); c.clashFx.clear(); c.clashPulses.clear();
+              cx0.weapon=(Integer) k[1];
+              ArrayList<Logistics.Vessel> mates=new ArrayList<>();
+              if ((Integer) k[4]>0) { cx0.convoy=777; for (int i=0;i<(Integer) k[4];i++) { Logistics.Vessel e2=new Logistics.Vessel(); e2.name="Guard "+i; e2.kind=Logistics.V_ESCORT; e2.weapon=i==0?Weapon.MISSILE:Weapon.PD; e2.convoy=777; e2.sys=cx0.sys; e2.to=cx0.to; e2.state=Logistics.OUT; e2.total=cx0.total; e2.eta=cx0.eta; e2.dock=cx0.dock; e2.trips=cx0.trips; mates.add(e2); civ.vessels.add(e2); } }
+              Clash cl=Clash.add(civ, d.sys, (Integer) k[2], (Integer) k[3], cx0, Clash.guns(civ, cx0, d.sys));
+              if (rvC!=null) cl.color=rvC.color;
+              c.clashNow=1_000_000; p.frames(1);
+              check(p, c.clashFx.size()==1, k[0]+": the skirmish plays in the system on screen");
+              check(p, (Integer) k[1]==Weapon.NONE && (Integer) k[4]==0 ? cl.guns.length==0 : cl.guns.length>=1+(Integer) k[4], k[0]+": its guns are recorded ("+cl.guns.length+")");
+              c.clashNow=1_000_000+1500; p.shot(k[0]+"_a");
+              c.clashNow=1_000_000+2500; p.shot(k[0]+"_b");
+              civ.vessels.removeAll(mates); cx0.convoy=oldConvoy;
+            }
+            cx0.weapon=Weapon.NONE; civ.clashes.clear(); c.clashFx.clear(); c.clashPulses.clear();
+            // platforms alone against a raider coming in
+            Clash.add(civ, d.sys, Clash.PIRATE, Clash.SUNK, null, new int[]{Clash.PLATFORM, Clash.PLATFORM});
+            c.clashNow=2_000_000; p.frames(1); c.clashNow=2_000_000+1400; p.shot("clash_9_platforms");
+            civ.clashes.clear(); c.clashFx.clear(); c.clashPulses.clear();
+            // a raider lying in wait on the lane
+            Pirates.Raider lurk=new Pirates.Raider(); lurk.id=991; lurk.sys=d.sys; lurk.state=Pirates.LURK; lurk.lurk=40; civ.raiders.add(lurk);
+            v.camX=sunS.x; v.camY=sunS.y; v.zoom=v.getWidth()/(3.0*farS); c.clashNow=3_000_000; p.shot("clash_10_lurking");
+            // the rules record what they decide: a raider meeting an unguarded ship
+            int before=civ.clashes.size();
+            Pirates.raidShip(civ, g, lurk, cx0, d.sys);
+            check(p, civ.clashes.size()==before+1 && cx0.name.equals(civ.clashes.get(civ.clashes.size()-1).ship), "a raid is recorded as a clash for the view");
+            p.frames(1); check(p, c.clashFx.size()==1, "the raid plays out in the system on screen");
+            // the galaxy map pulses where it happened
+            v.openGalaxy(); v.gzoom=Math.max(v.gzoom, 3.0); v.gcx=v.rX(hs0.x,hs0.y); v.gcy=v.rY(hs0.x,hs0.y); v.gSel=null; c.clashNow=3_000_000+900; p.frames(1);
+            check(p, c.clashPulses.size()>=1, "the galaxy map shows a pulse where it happened"); p.shot("clash_11_galaxy_pulse"); v.galaxyOpen=false;
+            civ.raiders.remove(lurk); civ.clashes.clear(); c.clashFx.clear(); c.clashPulses.clear(); c.clashNow=-1;
+            civ.res[Civ.METAL]-=50; civ.res[Civ.FUEL]-=50;
+          }
+        }
+        for (Logistics.Vessel x: extra) { double fh=0.15+0.7*rr.nextDouble(); x.eta=x.state==Logistics.OUT? x.total*(1-fh) : x.total*fh; } // out between the stars, for the map
+        // over the trade: a pirate raider and a rival's ships on the same lanes, which must stand out above it
+        Pirates.Raider rdS=new Pirates.Raider(); rdS.id=990; rdS.sys=near.get(0).index; rdS.next=d.sys; rdS.eta=2; civ.raiders.add(rdS);
+        Civ.Rival rvS=null; for (Civ.Rival x: civ.rivals) if (!x.gone) { rvS=x; break; }
+        ArrayList<RivalSupply.Ship> rsS=new ArrayList<>();
+        if (rvS!=null) { rvS.met=true; for (int r=1;r<3;r++) { RivalSupply.Ship x=new RivalSupply.Ship(); x.rival=rvS.id; x.kind=r==1?RivalSupply.SETTLE:RivalSupply.SUPPLY; x.sys=d.sys; x.next=near.get(r).index; x.eta=0.5; rsS.add(x); civ.rships.add(x); } }
+        v.openGalaxy(); v.gzoom=Math.max(v.gzoom, 3.0); v.gcx=v.rX(hs0.x,hs0.y); v.gcy=v.rY(hs0.x,hs0.y); v.gSel=null; p.frames(2); p.shot("show_4_galaxy"); v.galaxyOpen=false;
+        civ.raiders.remove(rdS); civ.rships.removeAll(rsS);
+        // arriving at a neighbour: tankers come home loaded, so look at a far end where freighters arrive
+        Galaxy.StarSys fe=near.get(0); for (Logistics.Vessel x: extra) if (x.to==fe.index) { x.state=x.trips%2==0?Logistics.OUT:Logistics.BACK; double fh=0.012+0.1*rr.nextDouble(); x.eta=x.state==Logistics.OUT? x.total*fh : x.total*(1-fh); }
+        v.storeCurrentSystem(); v.loadSystem(fe); v.galaxyOpen=false; c.newsQ.clear(); v.toastText.clear();
+        Body sunF=v.anchorBody(); double farF=0; for (Body b: v.bodies) if (b.alive && !b.star && !b.debris && b.craft==0 && !b.moon) farF=Math.max(farF, Math.hypot(b.x-sunF.x,b.y-sunF.y));
+        v.selected=null; v.follow=false; v.camX=sunF.x; v.camY=sunF.y; v.zoom=v.getWidth()/(3.0*farF); p.frames(2); c.newsQ.clear(); v.toastText.clear(); p.frames(1); p.shot("show_5_far_end");
+        p.log("SHOWCASE "+near.get(0).name+", "+near.get(1).name+", "+near.get(2).name+", "+near.get(3).name+" · far end drawn "+c.vesselsDrawn);
+        civ.vessels.removeAll(extra);
+        v.storeCurrentSystem(); v.loadSystem(g.systems.get(d.sys)); v.galaxyOpen=false; c.newsQ.clear(); v.toastText.clear();
+        v.camX=sunS.x; v.camY=sunS.y; v.zoom=v.getWidth()/(2.8*farS); p.frames(1); }
+      // out between the stars: not in either system
+      lv.eta=10; bk.eta=10; p.frames(1);
+      check(p, c.vesselsDrawn==mine-2, "ships out between the stars are not in the system ("+c.vesselsDrawn+")");
+      // arriving at the far end
+      lv.eta=0.8; lv.state=Logistics.OUT;
+      v.storeCurrentSystem(); v.loadSystem(g.systems.get(lv.to)); v.galaxyOpen=false; c.newsQ.clear(); v.toastText.clear();
+      sun=v.anchorBody(); far2=0; for (Body b: v.bodies) if (b.alive && !b.star && !b.debris && b.craft==0 && !b.moon) far2=Math.max(far2, Math.hypot(b.x-sun.x,b.y-sun.y));
+      v.camX=sun.x; v.camY=sun.y; v.zoom=v.getWidth()/(2.8*far2); p.frames(3); c.newsQ.clear(); v.toastText.clear(); p.frames(1);
+      p.shot("log_08_ship_arriving");
+      check(p, c.vesselsDrawn>=1, lv.name+" shows coming in at "+g.systems.get(lv.to).name+" ("+c.vesselsDrawn+")");
+      for (Logistics.Vessel s: civ.vessels) { double[] k=keep.get(s); s.state=(int)k[0]; s.eta=k[1]; s.total=k[2]; s.convoy=(int)k[3]; }
+      v.storeCurrentSystem(); v.loadSystem(g.systems.get(d.sys)); v.galaxyOpen=false; v.paused=paused0; }
     foe.war=war0; civ.rcols.remove(enemy);
     // the belt the miner works, seen in its system
     v.galaxyOpen=false; v.storeCurrentSystem(); v.loadSystem(bs); v.galaxyOpen=false;

@@ -37,6 +37,12 @@ public class VisitRunner {
     p.log("ROCK "+rock.name+" m="+String.format("%.3f",rock.m)+" debris="+rock.debris+" | "+String.join(" / ", civ.events)); civ.events.clear();
     pop0=hc.pop; fly(p, rock, home, "visit_rock", 60000);
     p.log("AFTER ROCK pop "+Civ.fmtPop(pop0)+" -> "+Civ.fmtPop(hc.pop));
+    // 2b. a comet that crosses the system on its own path: it passes nowhere near home
+    c.visRnd.setSeed(6);
+    Body wide=c.spawnVisitor(1, false, home, true);
+    p.log("WIDE "+wide.name+" | "+String.join(" / ", civ.events)); civ.events.clear();
+    pop0=hc.pop; fly(p, wide, home, null, 60000);
+    p.log("AFTER WIDE pop "+Civ.fmtPop(pop0)+" -> "+Civ.fmtPop(hc.pop));
     // 3. a big interstellar object aimed at home: several tries, report hits
     int hits=0, tries=0;
     for (int t=0;t<4;t++) { c.visRnd.setSeed(100+t); Body b=c.spawnVisitor(2, true, home); tries++; double pp=hc.pop; fly(p, b, home, null, 60000); if (hc.pop<pp) hits++; p.log("TRY "+t+" m="+String.format("%.3f",b.m)+" pop "+Civ.fmtPop(pp)+" -> "+Civ.fmtPop(hc.pop)+" | "+String.join(" / ", civ.events)); civ.events.clear(); c.newsQ.clear(); }
@@ -51,7 +57,7 @@ public class VisitRunner {
     for (String e: civ.events) p.log("EV "+e); civ.events.clear();
     for (String[] n: c.newsQ) p.log("NEWS "+n[0]+": "+n[1]);
     // 5. remote visitors over a few years
-    c.newsQ.clear(); CivView.starEventsOn=true; CivView.COMET_P=1/20.0; CivView.ROCK_P=1/40.0;
+    c.newsQ.clear(); CivView.starEventsOn=true; CivView.COMET_P=2.5; CivView.ROCK_P=1.25; // per day of motion: 1/20 and 1/40 a calendar day
     Civ.Deposits dep=new Civ.Deposits(){ public double[] of(Civ.Colony cc){ return c.deposits(cc.sys,cc.body,cc.ptype);} };
     v.currentSystem=null;
     for (int d=0; d<200; d++) c.rollVisitors();

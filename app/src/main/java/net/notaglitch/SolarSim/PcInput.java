@@ -26,7 +26,7 @@ final class PcInput {
             {"G  or  Tab", "Galaxy map"},
             {"L", "Launch a craft"},
             {"B", "Burn (selected craft)"},
-            {"R  C  T  E  O", "Research · Colonies · Trade · Economy · Goals"},
+            {"E  C  T  R  P  O", "Empire · Fleet (craft) · Supply (trade) · Research · Diplomacy (peoples) · Goals"},
             {"H", "Home world"},
             {"J", "Guidebook"},
             {"F", "Follow the selected body"},
@@ -131,6 +131,7 @@ final class PcInput {
             case KeyEvent.KEYCODE_C: toggle(c, CivView.O_COLONIES, CivView.C_COLONIES); return true;
             case KeyEvent.KEYCODE_T: toggle(c, CivView.O_MARKET, CivView.C_MARKET); return true;
             case KeyEvent.KEYCODE_E: toggle(c, CivView.O_ECON, CivView.C_ECON); return true;
+            case 44: toggle(c, CivView.O_DIPLO, CivView.C_DIPLOMACY); return true; // Android key P, server shim omits alias
             case KeyEvent.KEYCODE_O: toggle(c, CivView.O_GOALS, CivView.C_GOALS); return true;
             case KeyEvent.KEYCODE_H: c.onUi(CivView.C_HOME); return true;
         }

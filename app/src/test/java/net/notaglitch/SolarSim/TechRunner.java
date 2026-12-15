@@ -70,6 +70,23 @@ public class TechRunner {
     civ.res[Civ.SCI]=3000;
     p.tap(CivView.C_RESEARCH); p.frames(2); p.shot("tech_craft");
     p.tap(CivView.C_TAB+Civ.BR_BIO); p.frames(2); p.shot("tech_bio"); c.scroll=700*v.dp; p.frames(2); p.shot("tech_bio2"); p.tap(CivView.C_TAB+Civ.BR_IMPROVE); c.scroll=1400*v.dp; p.frames(2); p.shot("tech_ind2");
+    p.tap(CivView.C_TAB+CivView.TAB_REC); c.scroll=0; p.frames(2); p.shot("tech_recommended");
+    check(p, c.researchTab==CivView.TAB_REC, "the Recommended tab opens");
+    v.toastText.clear(); c.newsQ.clear();
+    p.tap(CivView.C_TAB+Civ.BR_STATION); c.scroll=560*v.dp; v.toastText.clear(); p.frames(2); p.shot("tech_stations");
+    p.tap(CivView.C_TAB+Civ.BR_ORBITER); c.scroll=560*v.dp; v.toastText.clear(); p.frames(2); p.shot("tech_orbiters");
+    p.tap(CivView.C_TAB+Civ.BR_CRAFT); c.scroll=560*v.dp; v.toastText.clear(); p.frames(2); p.shot("tech_craft_icons");
+    p.tap(CivView.C_TAB+Civ.BR_BIO); c.scroll=560*v.dp; v.toastText.clear(); p.frames(2); p.shot("tech_bio_icons");
+    // mid-game: the Recommended tab with a next step and buffs
+    civ.tech[Civ.T_AGE1]=true; civ.tech[Civ.T_AGE2]=true; java.util.Arrays.fill(civ.goals, true);
+    p.tap(CivView.C_TAB+CivView.TAB_REC); c.scroll=0; v.toastText.clear(); p.frames(2); p.shot("tech_recommended_mid");
+    // every tech has an icon; a tech that brings a vehicle shows the vehicle
+    for (int k=1;k<Civ.KIND_TECH.length;k++) if (Civ.KIND_TECH[k]>=0) check(p, CivView.techIcon(Civ.TECHS[Civ.KIND_TECH[k]])==-(k+1), Civ.KIND_NAMES[k]+" shows the craft");
+    check(p, CivView.techIcon(Civ.TECHS[Civ.T_WARSHIP])==CivView.VEH_WARSHIP, "Warships show a warship");
+    check(p, CivView.techIcon(Civ.TECHS[Civ.T_AUTOPILOT])==Icons.FOLLOW, "Transfer Autopilot shows a guidance crosshair");
+    StringBuilder fall=new StringBuilder(); int[] fb={Icons.ROCKET, Icons.STATION, Icons.ORBIT, Icons.GEAR, Icons.BIO, Icons.FLASK};
+    for (Civ.Tech t: Civ.TECHS) { int ic=CivView.techIcon(t); if (ic>=0 && ic==fb[t.branch]) fall.append(t.name).append(", "); }
+    p.log("ICON fallback: "+fall);
     p.tap(CivView.C_TAB+Civ.NBRANCH); p.frames(2); p.shot("tech_doctrines");
     c.scroll=900*v.dp; p.frames(2); p.shot("tech_doctrines2");
     p.tap(CivView.C_CLOSE);

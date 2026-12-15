@@ -160,6 +160,47 @@ public class DriveTest {
     }
 
     @Test
+    public void upgradesFoldIntoTheDrives() {
+        double chem = Drive.trip(civ, Drive.CHEM, 0, 1), ion = Drive.trip(civ, Drive.ION, 1, 0), kick = Drive.trip(civ, Drive.KICK, 1, 0);
+        double fuel = Drive.fuel(civ, Drive.CHEM, 1, 0, 1);
+        assertEquals("no upgrades: as before", Drive.trip(Drive.CHEM, 0, 1), chem, 1e-9);
+        civ.tech[Civ.T_XTURBOPUMPS1] = civ.tech[Civ.T_XTURBOPUMPS2] = civ.tech[Civ.T_XENGINECLUSTERS1] = true;
+        assertEquals(1.15, Drive.chemThrust(civ), 1e-9);
+        assertTrue("turbopumps and clusters shorten a chemical hop", Drive.trip(civ, Drive.CHEM, 0, 1) < chem);
+        assertTrue("and a kick stage's climb", Drive.trip(civ, Drive.KICK, 1, 0) < kick);
+        assertEquals("but not an ion drive", ion, Drive.trip(civ, Drive.ION, 1, 0), 1e-9);
+        civ.tech[Civ.T_XIONGRIDS1] = civ.tech[Civ.T_PLASMA] = true;
+        assertEquals(1.2, Drive.ionEff(civ), 1e-9);
+        assertTrue("ion grids and plasma thrusters shorten the ion cruise", Drive.trip(civ, Drive.ION, 1, 0) < ion);
+        civ.tech[Civ.T_XCRYOGENICTANKS1] = civ.tech[Civ.T_XPROPELLANTDEPO1] = civ.tech[Civ.T_XPROPELLANTDEPO2] = true;
+        assertEquals("tanks and depots save fuel", fuel * 0.88, Drive.fuel(civ, Drive.CHEM, 1, 0, 1), 1e-9);
+        for (int t = Civ.T_XCRYOGENICTANKS1; t < Civ.T_XCRYOGENICTANKS1 + 3; t++) civ.tech[t] = true;
+        for (int t = Civ.T_XPROPELLANTDEPO1; t < Civ.T_XPROPELLANTDEPO1 + 3; t++) civ.tech[t] = true;
+        assertEquals("at most 24% off", 0.76, Drive.fuelMul(civ), 1e-9);
+    }
+
+    @Test
+    public void aBetterFreighterDesignCarriesBiggerSupplyLoads() {
+        Civ.Freight f = new Civ.Freight(); f.a = HOME; f.b = VEL; f.jumps = 1;
+        civ.freight.add(f);
+        civ.vessels.clear();
+        stock(HOME)[Materials.K_IRON] = 500;
+        stock(HOME)[Materials.K_WATER] = 1000;
+        assertEquals(Supply.HOLD, Supply.hold(civ), 1e-9);
+        civ.tech[Civ.T_FOUNDRY] = true;
+        assertNull(Design.add(civ, "Ti hauler", Logistics.V_FREIGHTER, Hull.TITANIUM, Weapon.NONE, Drive.AUTO));
+        assertEquals("the roomiest freighter design's hull", Supply.HOLD * Hull.CARGO[Hull.TITANIUM], Supply.hold(civ), 1e-9);
+        civ.tech[Civ.T_FOUNDRY] = false;
+        assertEquals("not researched any more: an iron frame", Supply.HOLD, Supply.hold(civ), 1e-9);
+        civ.tech[Civ.T_FOUNDRY] = true;
+        Supply.request(civ, VEL, Materials.K_IRON, Supply.P_MANUAL, -1, 100, false);
+        day();
+        assertFalse(civ.loads.isEmpty());
+        assertEquals("the first load is a titanium hull's worth", Supply.hold(civ), civ.loads.get(0).amount, 1e-9);
+        assertTrue("and per unit it burns less than an iron frame's", Supply.loadMass(civ, 40) < Drive.LOAD_MASS);
+    }
+
+    @Test
     public void drivesAreSaved() {
         civ.tech[Civ.T_ION] = true;
         ship.drive = Drive.ION;

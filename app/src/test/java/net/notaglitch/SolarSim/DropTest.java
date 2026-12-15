@@ -1,6 +1,7 @@
 package net.notaglitch.SolarSim;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -292,8 +293,13 @@ public class DropTest {
         assertNotNull(find(CivView.C_SUPKEEP + Materials.K_IRON));
         assertNotNull(find(CivView.C_SUPORDER + Materials.K_IRON));
         shot("c_supply_page");
-        // tapping a keep level steps it; an order goes onto the needs
+        // Keep opens the stock-level picker (Phase U); a level is set on its button; an order goes onto the needs
         c.onUi(CivView.C_SUPKEEP + Materials.K_WATER);
+        assertEquals(Picker.KEEP, c.picker.kind);
+        assertEquals(0, Supply.keepOf(civ, nb.index, Materials.K_WATER), 1e-9);
+        c.picker.choose(0, 25);
+        c.onUi(Picker.C_OK);
+        assertFalse(c.picker.open());
         assertEquals(25, Supply.keepOf(civ, nb.index, Materials.K_WATER), 1e-9);
         c.onUi(CivView.C_SUPORDER + Materials.K_TITANIUM);
         assertNotNull(Supply.find(civ, nb.index, Materials.K_TITANIUM, Supply.P_MANUAL, -1));

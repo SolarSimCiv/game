@@ -798,6 +798,7 @@ public class SimView extends View {
             this.rogues.clear();
             this.laneSys = null;
             loadGalState(parts.length > 1 ? parts[1] : null);
+            seedDice();
             if (this.coop != null) this.coop.applyPendingSaved();
             // A remote session does not allocate any local save slot.
             this.orbitRate = g.length > 7 ? validatedOrbitRate(Double.parseDouble(g[7])) : PHYS_MUL;
@@ -5678,20 +5679,41 @@ public class SimView extends View {
             String str = this.toastText.get(i);
             long jLongValue = jCurrentTimeMillis - this.toastTime.get(i).longValue();
             float fMax = jLongValue < 200 ? jLongValue / 200.0f : jLongValue > 3200 ? Math.max(0.0f, (3800 - jLongValue) / 600.0f) : 1.0f;
-            fitText(str, width - (64.0f * this.dp), 13.0f * this.dp);
-            float fMeasureText = this.text.measureText(str);
-            float f3 = 32.0f * this.dp;
+            // one line, shrunk a little if need be; a long message wraps onto more lines instead of running off the screen
+            float maxW = width - (64.0f * this.dp);
+            fitText(str, maxW, 13.0f * this.dp);
+            ArrayList<String> lines;
+            if (this.text.getTextSize() < 11.0f * this.dp - 0.01f) {
+                this.text.setTextSize(11.0f * this.dp);
+                lines = wrap(str, maxW);
+                if (lines.size() > 4) { // very long: the fourth line ends with "…"
+                    while (lines.size() > 4) lines.remove(lines.size() - 1);
+                    lines.set(3, lines.get(3) + " …");
+                }
+            } else {
+                lines = new ArrayList<>();
+                lines.add(str);
+            }
+            float fMeasureText = 0;
+            for (String ln : lines) fMeasureText = Math.max(fMeasureText, Math.min(maxW, this.text.measureText(ln)));
+            float lineH = this.text.getTextSize() * 1.3f;
+            float f3 = lines.size() == 1 ? 32.0f * this.dp : lines.size() * lineH + 14.0f * this.dp;
+            float rad = Math.min(f3 / 2.0f, 16.0f * this.dp);
             this.tmpRect.set(((width / 2.0f) - (fMeasureText / 2.0f)) - (16.0f * this.dp), f2, (fMeasureText / 2.0f) + (width / 2.0f) + (16.0f * this.dp), f2 + f3);
             this.paint.setStyle(Paint.Style.FILL);
             this.paint.setColor((((int) (224.0f * fMax)) << U_GALAXY) | 1055283);
-            canvas.drawRoundRect(this.tmpRect, f3 / 2.0f, f3 / 2.0f, this.paint);
+            canvas.drawRoundRect(this.tmpRect, rad, rad, this.paint);
             this.paint.setStyle(Paint.Style.STROKE);
             this.paint.setStrokeWidth(1.0f * this.dp);
             this.paint.setColor((((int) (112.0f * fMax)) << U_GALAXY) | 5944575);
-            canvas.drawRoundRect(this.tmpRect, f3 / 2.0f, f3 / 2.0f, this.paint);
+            canvas.drawRoundRect(this.tmpRect, rad, rad, this.paint);
             this.paint.setStyle(Paint.Style.FILL);
             this.text.setColor((((int) (fMax * 255.0f)) << U_GALAXY) | 16777215);
-            canvas.drawText(str, width / 2.0f, (f3 / 2.0f) + f2 + (this.text.getTextSize() * 0.35f), this.text);
+            float ty = f2 + f3 / 2.0f - (lines.size() - 1) * lineH / 2.0f + this.text.getTextSize() * 0.35f;
+            for (String ln : lines) {
+                canvas.drawText(ln, width / 2.0f, ty, this.text);
+                ty += lineH;
+            }
             i++;
             f2 += (6.0f * this.dp) + f3;
         }
@@ -8217,6 +8239,7 @@ public class SimView extends View {
         while (true) {
             int i12 = i11;
             if (i12 >= this.uiN) {
+                if (this.civ != null && civView.picker.open()) civView.picker.draw(canvas, getWidth(), getHeight()); // the satellite picker
                 drawToasts(canvas);
                 return;
             } else {
@@ -9307,7 +9330,7 @@ public class SimView extends View {
 
     /** a civilization save written by this version of the game */
     static boolean oldSaveOk(String civText) {
-        return civText != null && civText.startsWith(Civ.SAVE_TAG + "\n");
+        return Civ.isCurrent(civText); // civ23 and civ24 open as they are (Civ.DIRECT_TAGS)
     }
 
     void confirmUpgrade() {
@@ -9386,6 +9409,7 @@ public class SimView extends View {
                 }
             }
             loadGalState(prefs().getString("gstate." + i, null));
+            seedDice(); // a loaded game rolls on from its own clock
             this.currentSystem = (slotInfoSlotById.current < 0 || slotInfoSlotById.current >= this.galaxy.systems.size()) ? null : this.galaxy.systems.get(slotInfoSlotById.current);
             this.currentSlot = i;
             // A world converted before this repair also needs a pre-physics-adjustment backup.
@@ -9478,6 +9502,10 @@ public class SimView extends View {
                 this.menuOpen = false;
                 return true;
             }
+            if (this.galaxyOpen && civActive() && civView.picker.open()) {
+                civView.picker.close();
+                return true;
+            }
             if (this.galaxyOpen) {
                 this.galaxyOpen = false;
                 return true;
@@ -9558,6 +9586,15 @@ public class SimView extends View {
         this.cDirty = false;
     }
 
+    /** the game's dice (visitors, flares, star and great events, debris, names) are seeded from the galaxy and its clock,
+     *  so a game plays out the same from the same start. Unseeded, each run rolled its own comets and debris, and the
+     *  same start reached a transfer window days apart from one run to the next */
+    void seedDice() {
+        long s = (this.galaxy != null ? this.galaxy.seed : 0) * 0x9E3779B97F4A7C15L + Double.doubleToLongBits(this.galTime);
+        this.rnd.setSeed(s);
+        civView.seedDice(s);
+    }
+
     void createGalaxy() {
         if (this.cDirty || this.cPreview == null) {
             regenPreview();
@@ -9568,6 +9605,7 @@ public class SimView extends View {
         this.galaxy = this.cPreview;
         this.cPreview = null;
         this.galTime = 0.0d;
+        seedDice();
         this.rogues.clear();
         this.laneSys = null;
         int i = prefs().getInt("nextSlot", 1);
