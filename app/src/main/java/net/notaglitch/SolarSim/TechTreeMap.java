@@ -724,7 +724,7 @@ final class TechTreeMap {
         // Give every prerequisite its own checkable line. The card expands
         // upward instead of truncating the list or hiding goals in a toast.
         float cardH=Math.min(h-70*density,
-                Math.max(166*density,(120+needs.size()*17)*density));
+                Math.max(186*density,(140+needs.size()*17)*density));
         tmp.set(margin,h-cardH-margin,w-margin,h-margin);
         paint(c,0xF3131B34);
         c.drawRoundRect(tmp,14*density,14*density,view.v.paint);
@@ -757,7 +757,8 @@ final class TechTreeMap {
             y+=row;
         }
         for(Requirement requirement:needs) {
-            if(y>tmp.bottom-64*density) break;
+            // Keep a full line-height of breathing room above the action buttons.
+            if(y>tmp.bottom-82*density) break;
             labelLeft(c,(requirement.met?"[OK] ":"[ ] ")+requirement.description,
                     left+6*density,y,10,
                     requirement.met?0xFF8BE1AF:0xFFFFCB81,false);
