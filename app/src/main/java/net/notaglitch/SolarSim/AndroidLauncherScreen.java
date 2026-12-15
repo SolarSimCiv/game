@@ -281,8 +281,11 @@ final class AndroidLauncherScreen {
                 close.setBackground(rounded(PURPLE,dp(activity,10)));
                 content.addView(close,new LinearLayout.LayoutParams(-1,dp(activity,46)));
 
-                AlertDialog dialog=new AlertDialog.Builder(activity).create();
-                dialog.setView(content,0,0,0,0);
+                // A plain Dialog avoids AlertDialog's rectangular inset panel and
+                // its system-drawn border around our custom rounded content.
+                android.app.Dialog dialog=new android.app.Dialog(activity);
+                dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+                dialog.setContentView(content);
                 dialog.setOnShowListener(ignored->{
                     if(dialog.getWindow()!=null) {
                         dialog.getWindow().setBackgroundDrawableResource(android.R.color.transparent);
