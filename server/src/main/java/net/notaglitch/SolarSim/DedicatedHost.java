@@ -45,6 +45,8 @@ public final class DedicatedHost {
     private long lastSave;
     private ServerOperators serverOperators;
     private ServerChatHistory chatHistory;
+    /** All private conversations belong to this server, never the public website. */
+    private PrivateMessageStore privateMessages;
     /** Temporary idle-only scene routing for unattended due launch orders. */
     private int launchReturnSystem = -1, launchRemoteOrder = -1;
     private long launchRoutedFrame, lastLaunchRouteFrame;
@@ -124,6 +126,7 @@ public final class DedicatedHost {
             System.getProperty("solarsim.data.dir","solarsim-server-data"));
         serverOperators=new ServerOperators(data);
         chatHistory=new ServerChatHistory(data.resolve("chat-history.jsonl"));
+        privateMessages=new PrivateMessageStore(data.resolve("private-conversations.json"));
         sim.speedIdx = opt.speedIndex;
         sim.paused = false;
         Net.relayAddr = opt.relay;
@@ -419,6 +422,70 @@ public final class DedicatedHost {
         });
         try { return answer.get(5, java.util.concurrent.TimeUnit.SECONDS); }
         catch (Exception unavailable) { return "{\"error\":\"Server chat unavailable\"}"; }
+    }
+
+    /** Only current VS members or NAG-authenticated co-op members may use private messages. */
+    private java.util.Map<String,String> privateMessageMembers() {
+        java.util.LinkedHashMap<String,String> known = new java.util.LinkedHashMap<>();
+        if (sim == null || sim.coop == null || net == null) return known;
+        VsGame vs = sim.coop.vsGame;
+        if (vs != null) {
+            for (VsGame.Profile profile : vs.profiles.values())
+                if (VsGame.validToken(profile.token)) known.put(profile.token, profile.name);
+        } else {
+            for (Net.Peer peer : net.peers) {
+                if (peer.alive && peer.nagAuthenticated && VsGame.validToken(peer.token))
+                    known.put(peer.token, peer.name);
+            }
+        }
+        return known;
+    }
+
+    /** The website authenticates the caller; the game thread decides membership. */
+    public String privateMessagesSnapshot(String accountId, String conversationId) {
+        if (!running || loop == null || accountId == null || accountId.isBlank())
+            return "{\"error\":\"Authentication required\"}";
+        java.util.concurrent.CompletableFuture<String> answer = new java.util.concurrent.CompletableFuture<>();
+        posted.add(() -> {
+            try {
+                if (privateMessages == null) {
+                    answer.complete("{\"error\":\"Private messages are unavailable\"}");
+                    return;
+                }
+                String viewer = NagIdentity.token(accountId);
+                java.util.Map<String,String> members = privateMessageMembers();
+                org.json.JSONObject payload = conversationId == null || conversationId.isBlank()
+                        ? privateMessages.list(viewer, members)
+                        : privateMessages.read(viewer, conversationId, members);
+                answer.complete(payload.toString());
+            } catch (RuntimeException invalid) {
+                answer.complete("{\"error\":\"Unable to read conversations\"}");
+            }
+        });
+        try { return answer.get(5, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (Exception unavailable) { return "{\"error\":\"Conversations unavailable\"}"; }
+    }
+
+    /** Mutations have no sender field; NAG identity comes from the verified viewer session. */
+    public String postPrivateMessage(String accountId, String accountName, org.json.JSONObject request) {
+        if (!running || loop == null || accountId == null || accountId.isBlank())
+            return "{\"error\":\"Authentication required\"}";
+        java.util.concurrent.CompletableFuture<String> answer = new java.util.concurrent.CompletableFuture<>();
+        posted.add(() -> {
+            try {
+                if (privateMessages == null) {
+                    answer.complete("{\"error\":\"Private messages are unavailable\"}");
+                    return;
+                }
+                String viewer = NagIdentity.token(accountId);
+                answer.complete(privateMessages.mutate(viewer, accountName, request,
+                        privateMessageMembers()).toString());
+            } catch (RuntimeException invalid) {
+                answer.complete("{\"error\":\"Invalid private conversation request\"}");
+            }
+        });
+        try { return answer.get(5, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (Exception unavailable) { return "{\"error\":\"Conversations unavailable\"}"; }
     }
 
     public String galaxyMapSnapshot(String accountId) {

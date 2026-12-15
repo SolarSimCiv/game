@@ -219,7 +219,7 @@ public class SimView extends View {
     /** Profile-anchored social popover, available on the title and during gameplay. */
     static final int U_T_SOCIAL = 12200, U_T_SOCIAL_CLOSE = 12201;
     static final int U_T_SOCIAL_FRIENDS = 12202, U_T_SOCIAL_ACCOUNT = 12203;
-    static final int U_T_SOCIAL_DISCORD = 12204, U_T_SOCIAL_PAGE = 12205;
+    static final int U_T_SOCIAL_DISCORD = 12204, U_T_SOCIAL_PAGE = 12205, U_T_SOCIAL_MESSAGES = 12206;
     static final int U_T_SOCIAL_INVITE_BASE = 12220;
     static final int U_T_NAG_LOGIN = 12300, U_T_NAG_LOGOUT = 12301;
     static final int U_T_NAG_FIND = 12302, U_T_NAG_PAGE = 12303;
@@ -10167,11 +10167,8 @@ public class SimView extends View {
                 insideLeft, y, insideLeft + third, y + row);
         else btn(0, ST_SOCIAL, 0, "Discord linked", false,
                 insideLeft, y, insideLeft + third, y + row).off = true;
-        btn(0, ST_SOCIAL, 0, socialDiscordCount > socialDiscordRows
-                ? (socialDiscordFirst + 1) + "-" + Math.min(socialDiscordCount,
-                socialDiscordFirst + socialDiscordRows) + "/" + socialDiscordCount
-                : "Friends", false,
-                insideLeft + third + gap, y, insideLeft + 2 * third + gap, y + row).off = true;
+        btn(U_T_SOCIAL_MESSAGES, ST_SOCIAL, 0, "Messages", false,
+                insideLeft + third + gap, y, insideLeft + 2 * third + gap, y + row).off = !data.profile.signedIn();
         btn(U_T_SOCIAL_CLOSE, ST_SOCIAL, Icons.CLOSE, "Close", false,
                 insideLeft + 2 * (third + gap), y, insideRight, y + row);
     }
@@ -10872,6 +10869,10 @@ public class SimView extends View {
                 break;
             case U_T_SOCIAL_CLOSE:
                 this.socialMenu = false;
+                break;
+            case U_T_SOCIAL_MESSAGES:
+                if (this.host == null || !this.host.openUrl("https://solarsim.fun/servers"))
+                    toast("Opening the server message directory is unavailable");
                 break;
             case U_T_SOCIAL_FRIENDS:
                 if (this.host != null && !this.host.openUrl("https://solarsim.fun/friends.html"))
