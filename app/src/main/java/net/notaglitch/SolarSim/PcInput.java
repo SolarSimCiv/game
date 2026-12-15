@@ -67,7 +67,7 @@ final class PcInput {
             double wx = v.sxToWorld(fx), wy = v.syToWorld(fy);
             v.zoom = SimView.clamp(v.zoom * f, 0.02, 300.0);
             if (!v.follow) { // keep the point under the cursor still; when following, zoom on the followed body
-                v.camX = wx - (fx - w2) / v.zoom;
+                v.camX = wx - (fx - w2 - v.viewShiftX) / v.zoom;
                 v.camY = wy - (fy - h2) / v.zoom;
             }
         }
