@@ -235,6 +235,32 @@ public class LogisticsRunner {
     for (Logistics.Vessel s: civ.vessels) if (s.state==Logistics.OUT) s.eta=s.total*0.5;
     v.openGalaxy(); Galaxy.StarSys hs=g.systems.get(d.sys); v.gzoom=Math.max(v.gzoom, 3.5); p.frames(3); p.shot("log_05_convoy");
     v.galaxyOpen=false; c.openOverlay(CivView.O_COLONIES); c.scroll=0; p.frames(2); for (int k=0;k<12;k++){ c.scroll+=600; p.frames(1);} p.shot("log_06_fleet_convoy"); c.overlay=CivView.O_NONE; p.frames(1);
+    // the ships seen in their systems: one leaving home for the edge, one coming home, the rest waiting at the dock
+    { Logistics.Vessel lv=null, bk=null; boolean paused0=v.paused; v.paused=true;
+      for (Logistics.Vessel s: civ.vessels) if (s.sys==d.sys && s.to>=0 && s.to!=s.sys) { if (lv==null) lv=s; else if (bk==null) bk=s; }
+      HashMap<Logistics.Vessel,double[]> keep=new HashMap<>(); for (Logistics.Vessel s: civ.vessels) keep.put(s, new double[]{s.state, s.eta, s.total, s.convoy});
+      for (Logistics.Vessel s: civ.vessels) { s.state=Logistics.DOCKED; s.convoy=0; }
+      lv.state=Logistics.OUT; lv.total=20; lv.eta=19.2; lv.convoy=0;
+      bk.state=Logistics.BACK; bk.total=20; bk.eta=1.4; bk.convoy=0;
+      v.galaxyOpen=false; v.storeCurrentSystem(); v.loadSystem(g.systems.get(d.sys)); v.galaxyOpen=false; c.newsQ.clear(); v.toastText.clear();
+      Body sun=v.anchorBody(); double far2=0; for (Body b: v.bodies) if (b.alive && !b.star && !b.debris && b.craft==0 && !b.moon) far2=Math.max(far2, Math.hypot(b.x-sun.x,b.y-sun.y));
+      v.selected=null; v.follow=false; v.camX=sun.x; v.camY=sun.y; v.zoom=v.getWidth()/(2.8*far2); p.frames(3); c.newsQ.clear(); v.toastText.clear(); p.frames(1);
+      int inHome=c.vesselsDrawn; p.shot("log_07_ships_home");
+      p.log("SHIPS home system: "+inHome+" drawn of "+civ.vessels.size()+" ("+lv.name+" leaving, "+bk.name+" coming home)");
+      int mine=0; for (Logistics.Vessel s: civ.vessels) { if (s.sys==d.sys) mine++; p.log("SHIP "+s.name+" kind "+s.kind+" sys "+s.sys+" dock "+s.dock+" to "+s.to+" state "+s.state); }
+      check(p, inHome==mine, "every ship of this system's docks shows in it ("+inHome+"/"+mine+")");
+      // out between the stars: not in either system
+      lv.eta=10; bk.eta=10; p.frames(1);
+      check(p, c.vesselsDrawn==mine-2, "ships out between the stars are not in the system ("+c.vesselsDrawn+")");
+      // arriving at the far end
+      lv.eta=0.8; lv.state=Logistics.OUT;
+      v.storeCurrentSystem(); v.loadSystem(g.systems.get(lv.to)); v.galaxyOpen=false; c.newsQ.clear(); v.toastText.clear();
+      sun=v.anchorBody(); far2=0; for (Body b: v.bodies) if (b.alive && !b.star && !b.debris && b.craft==0 && !b.moon) far2=Math.max(far2, Math.hypot(b.x-sun.x,b.y-sun.y));
+      v.camX=sun.x; v.camY=sun.y; v.zoom=v.getWidth()/(2.8*far2); p.frames(3); c.newsQ.clear(); v.toastText.clear(); p.frames(1);
+      p.shot("log_08_ship_arriving");
+      check(p, c.vesselsDrawn>=1, lv.name+" shows coming in at "+g.systems.get(lv.to).name+" ("+c.vesselsDrawn+")");
+      for (Logistics.Vessel s: civ.vessels) { double[] k=keep.get(s); s.state=(int)k[0]; s.eta=k[1]; s.total=k[2]; s.convoy=(int)k[3]; }
+      v.storeCurrentSystem(); v.loadSystem(g.systems.get(d.sys)); v.galaxyOpen=false; v.paused=paused0; }
     foe.war=war0; civ.rcols.remove(enemy);
     // the belt the miner works, seen in its system
     v.galaxyOpen=false; v.storeCurrentSystem(); v.loadSystem(bs); v.galaxyOpen=false;

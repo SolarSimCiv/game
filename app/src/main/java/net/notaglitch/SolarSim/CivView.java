@@ -9446,6 +9446,7 @@ final class CivView {
             // above the world when you live there too (your badges sit below it)
             c.drawText(r.name + " · " + Civ.fmtPop(rc.pop), sx, civ.colony(cur, rc.body) != null ? sy - sr - 8 * dp : sy + sr + 14 * dp, v.text);
         }
+        drawVesselsSystem(c, cur);
         // craft
         for (Civ.CraftRec k : civ.crafts) {
             Body b = (Body) k.body;
@@ -15829,8 +15830,7 @@ final class CivView {
                 p.setStyle(Paint.Style.FILL);
             }
             if (s.state == Logistics.DOCKED) continue;
-            float t = (float) (s.state == Logistics.MINING ? 1 : s.total <= 0 ? 0 : s.state == Logistics.OUT ? 1 - s.eta / s.total : s.eta / s.total);
-            t = Math.max(0, Math.min(1, t));
+            float t = (float) runT(s);
             float ax = v.sX(a), ay = v.sY(a), bx = v.sX(b), by = v.sY(b);
             float x = ax + (bx - ax) * t, y = ay + (by - ay) * t;
             if (s.convoy != 0) { // a convoy flies as a formation: each ship a little beside the last
@@ -15844,14 +15844,159 @@ final class CivView {
                 y += (bx - ax) / len * off;
             }
             float ang = (float) Math.atan2(by - ay, bx - ax) + (s.state == Logistics.BACK ? (float) Math.PI : 0);
-            float r = 4.5f * dp, cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
-            android.graphics.Path path = new android.graphics.Path();
-            path.moveTo(x + cs * r * 1.4f, y + sn * r * 1.4f);
-            path.lineTo(x - cs * r + sn * r * 0.8f, y - sn * r - cs * r * 0.8f);
-            path.lineTo(x - cs * r - sn * r * 0.8f, y - sn * r + cs * r * 0.8f);
-            path.close();
-            p.setColor(col);
-            c.drawPath(path, p);
+            drawVesselMark(c, x, y, ang, col, 5.5f * dp);
+        }
+    }
+
+    /** the colour a cargo ship is drawn in, by kind */
+    static int vesselColor(Logistics.Vessel s) {
+        return s.kind == Logistics.V_TANKER ? 0xFF7FE0A0 : s.kind == Logistics.V_MINER ? 0xFFB8C8E0 : s.kind == Logistics.V_ESCORT ? 0xFFFF8A80 : s.kind == Design.WARSHIP ? 0xFFFF6A6A : 0xFFFFC857;
+    }
+
+    /** how far along its route (0 at its home dock's system, 1 at the far end) a ship is now, smooth between the daily steps */
+    double runT(Logistics.Vessel s) {
+        if (s.state == Logistics.MINING) return 1;
+        if (s.state == Logistics.DOCKED || s.total <= 0) return 0;
+        double eta = Math.max(0, s.eta - Math.max(0, Math.min(1, flareAccum)));
+        double t = s.state == Logistics.OUT ? 1 - eta / s.total : eta / s.total;
+        return Math.max(0, Math.min(1, t));
+    }
+
+    /** a cargo ship: an arrowhead with a soft glow and a dark rim, so it reads against stars, worlds and routes */
+    void drawVesselMark(Canvas c, float x, float y, float ang, int col, float r) {
+        Paint p = v.paint;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor((col & 0xFFFFFF) | 0x30000000);
+        c.drawCircle(x, y, r * 2.1f, p);
+        float cs = (float) Math.cos(ang), sn = (float) Math.sin(ang);
+        android.graphics.Path path = new android.graphics.Path();
+        path.moveTo(x + cs * r * 1.4f, y + sn * r * 1.4f);
+        path.lineTo(x - cs * r + sn * r * 0.8f, y - sn * r - cs * r * 0.8f);
+        path.lineTo(x - cs * r * 0.45f, y - sn * r * 0.45f);
+        path.lineTo(x - cs * r - sn * r * 0.8f, y - sn * r + cs * r * 0.8f);
+        path.close();
+        p.setColor(col);
+        c.drawPath(path, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1, r * 0.22f));
+        p.setColor(0xCC0A0E18);
+        c.drawPath(path, p);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    /** share of an interstellar run flown inside each end's system: out from (or in to) the world, to (or from) the system's edge */
+    static final double VESSEL_LEG = 0.12;
+
+    /** the world a ship serves in a system: a miner's rock, a tanker's harvester, else your biggest port (or colony) there */
+    Body vesselEnd(Logistics.Vessel s, int sys) {
+        return vesselEnd(s, sys, sys != s.sys);
+    }
+
+    /** far: the end it runs to (not its own dock) */
+    Body vesselEnd(Logistics.Vessel s, int sys, boolean far) {
+        if (!far && s.dock != null) {
+            Body d = find(s.dock);
+            if (d != null && d.alive) return d;
+        }
+        if (s.kind == Logistics.V_MINER && far) {
+            ArrayList<Body> rocks = new ArrayList<>();
+            for (Body b : v.bodies) if (b.alive && b.debris && "Asteroid".equals(b.name)) rocks.add(b);
+            if (!rocks.isEmpty()) return rocks.get(Math.floorMod(s.name.hashCode(), rocks.size()));
+        }
+        if (s.kind == Logistics.V_TANKER && far) {
+            for (Civ.CraftRec k : civ.crafts) {
+                if (k.kind != Civ.K_HARVEST || k.sys != sys || !(k.body instanceof Body)) continue;
+                Body b = (Body) k.body;
+                if (b.alive) return b;
+            }
+        }
+        Civ.Colony best = null;
+        for (Civ.Colony col : civ.colonies) {
+            if (col.sys != sys || (far && sys == s.sys && col.body.equals(s.dock))) continue;
+            if (best == null || (col.port && !best.port) || (col.port == best.port && col.pop > best.pop)) best = col;
+        }
+        Body b = best != null ? find(best.body) : null;
+        return b != null && b.alive ? b : v.anchorBody();
+    }
+
+    /** cargo ships in the system on screen: leaving their dock for the edge (toward their destination star), coming in from
+     *  the edge to the world they serve, running between two worlds of one system, working a belt, or waiting at the dock */
+    /** ships drawn in the system view last frame (tests) */
+    int vesselsDrawn;
+
+    void drawVesselsSystem(Canvas c, int cur) {
+        vesselsDrawn = 0;
+        if (civ.vessels.isEmpty() || v.galaxy == null) return;
+        float dp = v.dp;
+        Body star = v.anchorBody();
+        if (star == null) return;
+        double edge = 0; // just past the outermost world, so the legs show at the zoom the system is viewed at
+        for (Body b : v.bodies) if (b.alive && !b.star && !b.debris && b.craft == 0 && !b.moon) edge = Math.max(edge, Math.hypot(b.x - star.x, b.y - star.y));
+        edge = edge > 0 ? edge * 1.25 : SimView.sysRadius(v.currentSystem) * 0.6;
+        HashMap<String, Integer> docked = new HashMap<>(), convoyK = new HashMap<>();
+        Galaxy.StarSys here = v.currentSystem;
+        for (Logistics.Vessel s : civ.vessels) {
+            boolean home = s.sys == cur, away = s.to == cur && s.to != s.sys;
+            if (!home && !away) continue;
+            int col = vesselColor(s);
+            Body a = vesselEnd(s, cur);
+            if (a == null) continue;
+            double ax = a.x, ay = a.y, bx, by;
+            double u; // 0 at the world, 1 at the far point
+            if (s.state == Logistics.MINING && !away && s.to != s.sys) continue; // working a belt in another system
+            if (s.state == Logistics.DOCKED) {
+                if (!home) continue;
+                int n = docked.merge(s.dock == null ? "" : s.dock, 1, Integer::sum) - 1;
+                float wx = v.wx(ax), wy = v.wy(ay), rr = v.screenRadius(a) + 9 * dp;
+                float an = (float) (-Math.PI / 2 + n * 0.55);
+                drawVesselMark(c, wx + (float) Math.cos(an) * rr, wy + (float) Math.sin(an) * rr, an + (float) Math.PI / 2, (col & 0xFFFFFF) | 0xAA000000, 3.6f * dp);
+                vesselsDrawn++;
+                continue;
+            }
+            double t = runT(s);
+            if (s.to == s.sys) { // a run inside this one system: from its dock to the world it serves
+                Body far = vesselEnd(s, cur, true);
+                if (far == null || far == a) continue;
+                bx = far.x;
+                by = far.y;
+                u = t;
+            } else {
+                Galaxy.StarSys other = s.to < 0 || s.to >= v.galaxy.systems.size() ? null : v.galaxy.systems.get(home ? s.to : s.sys);
+                if (other == null) continue;
+                double dir = Math.atan2(other.y - here.y, other.x - here.x);
+                bx = star.x + Math.cos(dir) * edge;
+                by = star.y + Math.sin(dir) * edge;
+                if (s.state == Logistics.MINING) u = 0; // at the rocks
+                else if (home) u = t / VESSEL_LEG;
+                else u = (1 - t) / VESSEL_LEG;
+                if (u > 1) continue; // out between the stars
+            }
+            u = Math.max(0, Math.min(1, u));
+            double e = u * u * (3 - 2 * u); // eases off the world and onto the lane
+            float x = v.wx(ax + (bx - ax) * e), y = v.wy(ay + (by - ay) * e);
+            float ux = v.wx(bx) - v.wx(ax), uy = v.wy(by) - v.wy(ay), len = (float) Math.max(1, Math.hypot(ux, uy));
+            boolean outward = s.to == s.sys ? s.state == Logistics.OUT : (home == (s.state == Logistics.OUT));
+            float ang = (float) Math.atan2(uy, ux) + (outward ? 0 : (float) Math.PI);
+            if (u < 1e-3) { // at the world: just off its rim
+                float rr = v.screenRadius(a) + 8 * dp;
+                x += ux / len * rr;
+                y += uy / len * rr;
+            }
+            if (s.convoy != 0) { // a convoy keeps formation
+                int k = convoyK.merge(s.convoy + "", 1, Integer::sum) - 1;
+                float off = (k % 2 == 0 ? 1 : -1) * ((k + 1) / 2) * 8 * dp;
+                x += -uy / len * off;
+                y += ux / len * off;
+            }
+            if (x < -40 || y < -40 || x > v.getWidth() + 40 || y > v.getHeight() + 40) continue;
+            drawVesselMark(c, x, y, ang, col, 5 * dp);
+            vesselsDrawn++;
+            if (s.name != null && (v.zoom > 0.6 || v.selected == null) && v.labelRoom(s.name, x + 9 * dp, y + 4 * dp, 9 * dp)) {
+                v.text.setTextAlign(Paint.Align.LEFT);
+                v.text.setTextSize(9 * dp);
+                v.text.setColor((col & 0xFFFFFF) | 0xBB000000);
+                c.drawText(s.name, x + 9 * dp, y + 4 * dp, v.text);
+            }
         }
     }
 
