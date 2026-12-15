@@ -48,7 +48,7 @@ android {
         applicationId = "net.notaglitch.SolarSim"
         minSdk = 21
         targetSdk = 36
-        versionCode = 261215101 // Alpha 0.8.8c7.1, synchronized with Android
+        versionCode = 261215201 // Alpha 0.8.8c7.1, synchronized with Android standalone APK
         versionName = "0.8.8c7.1"
     }
 
@@ -367,7 +367,7 @@ val collectCombinedBundles = tasks.register("collectCombinedBundles") {
                 check(source.isFile) { "Missing AAB: $source" }
                 val filename = solarSimBundleOutputNames[sourceVariant]
                     ?: error("Missing AAB filename for $sourceVariant")
-                val versionCode = Regex("SolarSimCiv-v[0-9]+\\.[0-9]+\\.[0-9]+(?:c[0-9]+)?-([0-9]+)")
+                val versionCode = Regex("SolarSimCiv-v[0-9]+\\.[0-9]+\\.[0-9]+(?:c[0-9]+(?:\\.[0-9]+)?)?-([0-9]+)")
                     .find(filename)?.groupValues?.get(1) ?: error("Invalid filename $filename")
                 codes.add(versionCode)
                 ready.add(source to filename)
