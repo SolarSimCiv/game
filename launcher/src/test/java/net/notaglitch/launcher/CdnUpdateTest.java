@@ -43,7 +43,7 @@ public class CdnUpdateTest {
     }
     private String manifest() throws Exception {
         StringBuilder text = new StringBuilder("# SolarSim Windows game files\n");
-        for (String path : new String[] {"SolarSimCiv.exe", "app/game.jar"}) {
+        for (String path : new java.util.TreeSet<>(files.keySet())) {
             byte[] bytes = files.get(path);
             text.append(sha(bytes)).append("\t").append(bytes.length).append("\t").append(path).append("\n");
         }
@@ -147,6 +147,16 @@ public class CdnUpdateTest {
                 "app/.jpackage.xml/malicious", "runtime/.hidden", "app/../.jpackage.xml"}) {
             assertFalse("Must reject unsafe hidden path " + bad, CdnUpdate.validPath(bad));
         }
+    }
+
+    @Test public void downloadsAndInstallsJpackageMetadata() throws Exception {
+        files.put("app/.jpackage.xml", "<jpackage/>".getBytes(StandardCharsets.UTF_8));
+        Path root = temp.newFolder("metadata").toPath();
+        CdnUpdate.Manifest release = cdn.latest();
+        cdn.install(release, root, cdn.scan(release, root, null), null);
+        assertEquals("<jpackage/>", Files.readString(root.resolve("app/.jpackage.xml")));
+        assertTrue(cdn.scan(release, root, null).isEmpty());
+        assertFalse(CdnUpdate.validPath("app/.jpackage.xml.part"));
     }
 
     @Test public void rejectsBadHashBeforeOverwritingGame() throws Exception {

@@ -126,6 +126,15 @@ public final class CdnUpdate {
 
     static Path safeTarget(Path root, String relative) throws IOException {
         if (!validPath(relative)) throw new IOException("Unsafe manifest filename: " + relative);
+        return checkedTarget(root, relative);
+    }
+
+    private static Path partialTarget(Path root, String relative) throws IOException {
+        if (!validPath(relative)) throw new IOException("Unsafe manifest filename: " + relative);
+        return checkedTarget(root, relative + ".part");
+    }
+
+    private static Path checkedTarget(Path root, String relative) throws IOException {
         root = root.toAbsolutePath().normalize();
         Path target = root.resolve(relative.replace('/', java.io.File.separatorChar)).normalize();
         if (!target.startsWith(root) || target.equals(root))
@@ -198,7 +207,7 @@ public final class CdnUpdate {
                 continue;
             }
             Files.createDirectories(staged.getParent());
-            Path partial = safeTarget(stage, e.path() + ".part");
+            Path partial = partialTarget(stage, e.path());
             long already = Files.isRegularFile(partial) ? Files.size(partial) : 0;
             if (already > e.size()) {
                 Files.delete(partial);
