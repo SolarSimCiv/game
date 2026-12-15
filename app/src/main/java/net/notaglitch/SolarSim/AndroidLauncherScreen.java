@@ -213,13 +213,23 @@ final class AndroidLauncherScreen {
     /** Same relative planet composition, gradient and small scattered stars as desktop design. */
     private static final class BannerScene extends View {
         final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        final BodyRenderer renderer = new BodyRenderer(1f);
+        final Body world = launcherWorld();
         BannerScene(Context ctx){super(ctx);}
         @Override protected void onDraw(Canvas original){
             super.onDraw(original);
             Canvas c=original;
             float w=getWidth(),h=getHeight();
             if(w<=0||h<=0)return;
-            c.save();c.scale(w/960f,h/355f);
+            // Preserve the 960x355 artwork aspect ratio; independent X/Y scaling
+            // squashed the 240px planet into an ellipse on Android landscape.
+            // Fit inside the banner, centering any spare space rather than stretching.
+            float scale=Math.min(w/960f,h/355f);
+            float sceneWidth=960f*scale, sceneHeight=355f*scale;
+            c.save();
+            c.drawColor(0xFF17152E);
+            c.translate((w-sceneWidth)*0.5f,(h-sceneHeight)*0.5f);
+            c.scale(scale,scale);
             p.setStyle(Paint.Style.FILL);
             p.setShader(new RadialGradient(660,145,650,
                 new int[]{0xFF49346F,0xFF211B40,0xFF101322},null,Shader.TileMode.CLAMP));
@@ -230,56 +240,7 @@ final class AndroidLauncherScreen {
                 float x=rng.nextFloat()*960,y=rng.nextFloat()*355;
                 c.drawCircle(x,y,(i%10==0?1.15f:.55f),p);
             }
-            // Back half-ring
-            c.save();c.rotate(-26,710,170);
-            p.setColor(0x668073BE);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(12);
-            c.drawOval(542,116,878,224,p);
-            c.restore();
-            // Solid, opaque purple bio-world: violet seas, living lavender land,
-            // atmosphere and soft cloud belts. Stars and back ring never bleed through.
-            p.setStyle(Paint.Style.FILL);
-            p.setShader(new RadialGradient(680,110,190,
-                new int[]{0xFFB19BE8,0xFF6546A1,0xFF20153F},null,Shader.TileMode.CLAMP));
-            c.drawCircle(715,164,104,p);p.setShader(null);
-            c.save();
-            android.graphics.Path globe=new android.graphics.Path();
-            globe.addCircle(715,164,104,android.graphics.Path.Direction.CW);
-            c.clipPath(globe);
-            android.graphics.Path land=new android.graphics.Path();
-            land.moveTo(610,120);land.cubicTo(642,96,655,120,675,103);
-            land.cubicTo(695,88,703,111,692,131);
-            land.cubicTo(670,146,674,158,646,169);
-            land.cubicTo(622,179,634,206,611,202);land.close();
-            p.setColor(0xFF9C79CE);c.drawPath(land,p);
-            land.reset();land.moveTo(748,66);
-            land.cubicTo(774,82,770,103,799,111);
-            land.cubicTo(830,138,798,144,806,169);
-            land.cubicTo(790,187,772,167,763,146);
-            land.cubicTo(747,125,722,116,732,91);land.close();
-            p.setColor(0xFFC2A7E8);c.drawPath(land,p);
-            land.reset();land.moveTo(678,194);
-            land.cubicTo(700,173,723,199,747,194);
-            land.cubicTo(756,209,784,209,786,244);
-            land.cubicTo(747,267,700,274,686,254);
-            land.cubicTo(679,238,667,219,678,194);land.close();
-            p.setColor(0xFF8060B2);c.drawPath(land,p);
-            p.setColor(0x55F5DEFF);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(4);
-            android.graphics.Path clouds=new android.graphics.Path();
-            clouds.moveTo(603,157);clouds.cubicTo(659,139,697,157,753,140);
-            clouds.cubicTo(790,128,817,147,833,148);c.drawPath(clouds,p);
-            clouds.reset();clouds.moveTo(617,203);
-            clouds.cubicTo(662,188,696,204,743,193);
-            clouds.cubicTo(773,186,798,194,817,202);c.drawPath(clouds,p);
-            p.setStyle(Paint.Style.FILL);
-            p.setShader(new android.graphics.LinearGradient(645,70,815,265,
-                new int[]{0x00E0D2FF,0x22352A6F,0xBB0F0B2C},null,Shader.TileMode.CLAMP));
-            c.drawCircle(715,164,104,p);p.setShader(null);
-            c.restore();
-            p.setColor(0xD0AD9BE2);p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(8);p.setStrokeCap(Paint.Cap.ROUND);
-            android.graphics.Path ring=new android.graphics.Path();
-            ring.moveTo(528,252);ring.quadTo(714,273,917,91);
-            c.drawPath(ring,p);
+            renderer.drawPlanet(c, world, 715, 164, 120, -0.6f, -0.8f, 0);
             p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));
             p.setTextSize(47);c.drawText("SolarSim Civ",38,112,p);
             p.setColor(0xFFBDAEEB);p.setTextSize(12);
@@ -385,23 +346,23 @@ final class AndroidLauncherScreen {
         if(!dir.delete())throw new IOException("Cannot replace content folder");
     }
 
-    /** Original ringed-planet rendering in the game's color palette. */
+    private static Body launcherWorld() {
+        Body world = new Body("Launcher Bio World", 0, 0, 0, 0, 1, 0xFF6546A1, false).type(Body.P_BIO);
+        world.seed = 42L;
+        world.rings = false;
+        return world;
+    }
+    /** Shared game planet renderer. */
     static final class Orb extends View {
-        final Paint paint=new Paint(3);
+        final BodyRenderer renderer = new BodyRenderer(1f);
+        final Body world = launcherWorld();
         Orb(Context context){super(context);}
         @Override protected void onDraw(Canvas canvas){
             super.onDraw(canvas);
             float w=getWidth(),h=getHeight(),r=Math.min(w,h)*.33f;
             float cx=w*.49f,cy=h*.5f;
-            paint.setStyle(Paint.Style.FILL);
-            paint.setShader(new RadialGradient(cx-r*.3f,cy-r*.35f,r*1.7f,
-                new int[]{0xFFB3A0F5,0xFF5B477F,0xFF31274E},null,Shader.TileMode.CLAMP));
-            canvas.drawCircle(cx,cy,r,paint);paint.setShader(null);
-            canvas.save();canvas.rotate(-28,cx,cy);
-            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(Math.max(4,r*.13f));
-            paint.setColor(0xFF9782D3);
-            canvas.drawOval(cx-r*1.49f,cy-r*.48f,cx+r*1.49f,cy+r*.48f,paint);
-            canvas.restore();paint.setStyle(Paint.Style.FILL);
+            renderer.drawPlanet(canvas, world, cx, cy, r, -0.6f, -0.8f, 0);
+
         }
     }
 }
