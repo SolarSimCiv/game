@@ -328,6 +328,79 @@ public class DedicatedServerTest {
     }
 
     @Test
+    public void scheduledRemoteLaunchProcessesWhenEmptyAndRestoresOriginalScene() throws Exception {
+        DedicatedHost.Options o = new DedicatedHost.Options();
+        o.relay = RELAY;
+        o.accountRequired = false;
+        o.offlineRegistration = false;
+        o.gameMode = "coop";
+        o.name = "Unattended launch test";
+        o.seed = 556177;
+        o.newGalaxy = true;
+        o.pauseWhenEmpty = false;
+        DedicatedHost host = new DedicatedHost(o);
+        host.start();
+        try {
+            java.util.concurrent.CompletableFuture<Object[]> setup =
+                new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(() -> {
+                int original = host.sim.currentSystem.index;
+                Galaxy.StarSys remote = null;
+                for (Galaxy.StarSys system : host.sim.galaxy.systems)
+                    if (system.index != original && !system.planets.isEmpty()) {
+                        remote = system; break;
+                    }
+                if (remote == null) {
+                    setup.completeExceptionally(new AssertionError("No remote system with planets"));
+                    return;
+                }
+                LaunchQueue.Plan order = LaunchQueue.add(host.sim.civ, remote.index,
+                        "No Such Spaceport", Civ.K_SURVEY, remote.planets.get(0).name,
+                        host.sim.civ.day);
+                if (order == null) {
+                    setup.completeExceptionally(new AssertionError("Couldn't enqueue order"));
+                    return;
+                }
+                setup.complete(new Object[]{original, order.id, host.sim.civ.crafts.size()});
+            });
+            Object[] created = setup.get(5, java.util.concurrent.TimeUnit.SECONDS);
+            int original = (Integer) created[0], planId = (Integer) created[1];
+            int initialCrafts = (Integer) created[2];
+            boolean completed = false;
+            long deadline = System.currentTimeMillis() + 12000;
+            while (System.currentTimeMillis() < deadline) {
+                java.util.concurrent.CompletableFuture<Object[]> answer =
+                    new java.util.concurrent.CompletableFuture<>();
+                host.posted.add(() -> {
+                    LaunchQueue.Plan order = null;
+                    for (LaunchQueue.Plan p : host.sim.civ.launchPlans)
+                        if (p.id == planId) { order = p; break; }
+                    answer.complete(new Object[]{
+                        order == null ? -1 : order.state,
+                        host.sim.currentSystem.index, host.sim.civ.crafts.size(),
+                        order == null ? "" : order.note
+                    });
+                });
+                Object[] state = answer.get(3, java.util.concurrent.TimeUnit.SECONDS);
+                if ((Integer)state[0] == LaunchQueue.BLOCKED &&
+                    (Integer)state[1] == original) {
+                    // A failed unattended launch does not spend resources or leave the
+                    // host on a different star system while players reconnect.
+                    assertEquals("blocked launch must not create or charge for a craft",
+                            initialCrafts, ((Integer)state[2]).intValue());
+                    assertTrue(((String)state[3]).contains("Launch site"));
+                    completed = true;
+                    break;
+                }
+                Thread.sleep(60);
+            }
+            assertTrue("remote scheduled order should run and restore the host scene", completed);
+        } finally {
+            host.stop();
+        }
+    }
+
+    @Test
     public void galaxyMapShowsPublicTerritoryButProtectsInteriorsAndPeacefulVisitation() throws Exception {
         DedicatedHost.Options o = new DedicatedHost.Options();
         o.relay=RELAY;o.accountRequired=false;o.offlineRegistration=false;o.gameMode="vs";o.newGalaxy=true;

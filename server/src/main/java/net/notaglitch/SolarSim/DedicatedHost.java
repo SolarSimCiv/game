@@ -45,6 +45,9 @@ public final class DedicatedHost {
     private long lastSave;
     private ServerOperators serverOperators;
     private ServerChatHistory chatHistory;
+    /** Temporary idle-only scene routing for unattended due launch orders. */
+    private int launchReturnSystem = -1, launchRemoteOrder = -1;
+    private long launchRoutedFrame, lastLaunchRouteFrame;
     /** Per NAG identity; all accesses on the host game thread. */
     private final java.util.HashMap<String,Long> lastWebsiteChatAt = new java.util.HashMap<>();
 
@@ -166,6 +169,10 @@ public final class DedicatedHost {
             }
         } catch (InterruptedException ignored) {
         } finally {
+            try { if (launchReturnSystem >= 0) restoreOriginalLaunchScene(); }
+            catch (RuntimeException failure) {
+                System.err.println("[scheduled-launch] Shutdown scene restore failed: " + failure);
+            }
             save();
             Net n = net;
             if (n != null) n.close();
@@ -187,8 +194,69 @@ public final class DedicatedHost {
             pausedForEmpty = false;
         }
         int kind = sim.tickSimulation();
+        routeIdleLaunchOrders(n == null ? 0 : n.players());
         if (kind == SimView.FRAME_SYSTEM && sim.civView != null && sim.civActive()) sim.civView.updateShuttles();
         if (n != null) status = n.closed ? "Closed" : n.relayCode == null ? (n.relayStatus.length() > 0 ? n.relayStatus : "Waiting for the relay") : "Running";
+    }
+
+    /** Visit remote launch sites only while the co-op galaxy has no connected players.
+     * Save both scenes before switching; NEVER overwrite the user's server configuration.
+     * VS player-specific queues are not processed by the shared co-op simulation. */
+    private void routeIdleLaunchOrders(int people) {
+        if (sim == null || sim.galaxy == null || sim.civ == null ||
+            sim.currentSystem == null || sim.coop == null || sim.coop.vsMode()) return;
+        if (launchReturnSystem >= 0) {
+            LaunchQueue.Plan current = null;
+            for (LaunchQueue.Plan order : sim.civ.launchPlans)
+                if (order.id == launchRemoteOrder) { current = order; break; }
+            boolean completed = current == null || current.state != LaunchQueue.QUEUED;
+            boolean timeout = sim.frame - launchRoutedFrame > 1200;
+            if (!completed && people == 0 && !sim.paused && !timeout) return;
+            if (timeout && current != null && current.state == LaunchQueue.QUEUED)
+                LaunchQueue.finish(sim.civ, current, false, "Remote trajectory planner timed out; no resources spent");
+            try { restoreOriginalLaunchScene(); }
+            catch (RuntimeException failure) {
+                System.err.println("[scheduled-launch] Scene restore error: " + failure);
+                launchReturnSystem = launchRemoteOrder = -1;
+            }
+            return;
+        }
+        if (people != 0 || sim.paused || sim.frame - lastLaunchRouteFrame < 180 ||
+            sim.civView == null || sim.civView.scheduledLaunches.busy()) return;
+        LaunchQueue.Plan next = null;
+        for (LaunchQueue.Plan order : sim.civ.launchPlans) {
+            if (order.state != LaunchQueue.QUEUED || order.dueDay > sim.civ.day ||
+                order.system == sim.currentSystem.index || order.system < 0 ||
+                order.system >= sim.galaxy.systems.size()) continue;
+            if (next == null || order.dueDay < next.dueDay ||
+                (order.dueDay == next.dueDay && order.id < next.id)) next = order;
+        }
+        if (next == null) return;
+        int original = sim.currentSystem.index;
+        launchReturnSystem = original;
+        launchRemoteOrder = next.id;
+        launchRoutedFrame = lastLaunchRouteFrame = sim.frame;
+        try {
+            sim.storeCurrentSystem();
+            sim.enterSystem(sim.galaxy.systems.get(next.system));
+        } catch (RuntimeException failure) {
+            System.err.println("[scheduled-launch] Unable to enter remote system: " + failure);
+            try { restoreOriginalLaunchScene(); }
+            catch (RuntimeException restoreFailure) {
+                System.err.println("[scheduled-launch] Could not restore system: " + restoreFailure);
+                launchReturnSystem = launchRemoteOrder = -1;
+            }
+        }
+    }
+
+    private void restoreOriginalLaunchScene() {
+        if (launchReturnSystem < 0 || sim == null || sim.galaxy == null) return;
+        int original = launchReturnSystem;
+        launchReturnSystem = launchRemoteOrder = -1;
+        lastLaunchRouteFrame = sim.frame;
+        sim.storeCurrentSystem();
+        if (original >= 0 && original < sim.galaxy.systems.size())
+            sim.enterSystem(sim.galaxy.systems.get(original));
     }
 
     void save() {
@@ -764,15 +832,21 @@ public final class DedicatedHost {
     public java.nio.file.Path backup() throws java.io.IOException {
         java.nio.file.Path data = java.nio.file.Path.of(System.getProperty("solarsim.data.dir")).toAbsolutePath().normalize();
         if (!java.nio.file.Files.isDirectory(data)) throw new java.io.IOException("Data directory missing: " + data);
-        java.nio.file.Path dest = data.resolveSibling("backups");
+        // The data folder is owned by the unprivileged game service, while its
+        // parent may be root-owned (as on Centauri). Keep backups inside the
+        // service-owned folder and exclude them from subsequent archives.
+        java.nio.file.Path dest = data.resolve("backups");
         java.nio.file.Files.createDirectories(dest);
+        if (java.nio.file.Files.isSymbolicLink(dest))
+            throw new java.io.IOException("Backup directory may not be a symlink: " + dest);
         // Backups contain private account-registration and world files. Never expose them
         // through the default group/world-readable file permissions on Linux.
         try { java.nio.file.Files.setPosixFilePermissions(dest,
                 java.nio.file.attribute.PosixFilePermissions.fromString("rwx------")); }
         catch (UnsupportedOperationException ignored) { /* Windows uses directory ACLs */ }
         String name = "galaxy-" + java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS")
-                .withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.now()) + ".zip";
+                .withZone(java.time.ZoneOffset.UTC).format(java.time.Instant.now()) + "-"
+                + java.util.UUID.randomUUID().toString().substring(0, 8) + ".zip";
         java.nio.file.Path output = dest.resolve(name);
         try { java.nio.file.Files.createFile(output,
                 java.nio.file.attribute.PosixFilePermissions.asFileAttribute(
@@ -782,12 +856,22 @@ public final class DedicatedHost {
                 java.nio.file.Files.newOutputStream(output, java.nio.file.StandardOpenOption.WRITE));
              java.util.stream.Stream<java.nio.file.Path> entries = java.nio.file.Files.walk(data)) {
             for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) entries::iterator) {
-                if (!java.nio.file.Files.isRegularFile(p) || java.nio.file.Files.isSymbolicLink(p)) continue;
+                if (p.startsWith(dest) || !java.nio.file.Files.isRegularFile(p) ||
+                        java.nio.file.Files.isSymbolicLink(p)) continue;
                 String path = data.relativize(p).toString().replace('\\', '/');
                 zip.putNextEntry(new java.util.zip.ZipEntry(path));
                 java.nio.file.Files.copy(p, zip);
                 zip.closeEntry();
             }
+        } catch (java.io.IOException ex) {
+            java.nio.file.Files.deleteIfExists(output);
+            throw ex;
+        }
+        // A successful reset requires a readable, nonempty backup, never just
+        // a zero-byte file that happens to exist at the destination.
+        try (java.util.zip.ZipFile verify = new java.util.zip.ZipFile(output.toFile())) {
+            if (!verify.entries().hasMoreElements())
+                throw new java.io.IOException("Backup has no files: " + output);
         } catch (java.io.IOException ex) {
             java.nio.file.Files.deleteIfExists(output);
             throw ex;

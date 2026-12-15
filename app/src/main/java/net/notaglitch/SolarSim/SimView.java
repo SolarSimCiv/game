@@ -8845,6 +8845,8 @@ public class SimView extends View {
             if (starSys.x != starSys.hx || starSys.y != starSys.hy || starSys.merged) {
                 sbAppend.append("o\t").append(starSys.index).append('\t').append(starSys.x - starSys.hx).append('\t').append(starSys.y - starSys.hy).append('\t').append(starSys.merged ? 1 : 0).append('\t').append(starSys.mergedInto).append('\n');
             }
+            if (starSys.seedOverride)
+                sbAppend.append("h\t").append(starSys.index).append('\t').append(starSys.seed).append('\n');
             Iterator<String> it = starSys.arrivals.iterator();
             while (it.hasNext()) {
                 sbAppend.append("a\t").append(starSys.index).append('\t').append(it.next()).append('\n');
@@ -8895,6 +8897,14 @@ public class SimView extends View {
                         starSys.merged = merged;
                         starSys.mergedInto = mergedInto;
                         z = z2 || merged || mergedInto >= 0 || Math.hypot(dx, dy) > 2.5d;
+                    } else if (str2.startsWith("h\t")) {
+                        String[] seedParts = str2.split("\t", 3);
+                        int index = Integer.parseInt(seedParts[1]);
+                        if (index >= 0 && index < galaxy.systems.size()) {
+                            Galaxy.StarSys target = galaxy.systems.get(index);
+                            Galaxy.applyHomeSeed(target, Long.parseLong(seedParts[2]));
+                        }
+                        z = z2;
                     } else if (str2.startsWith("a\t")) {
                         String[] strArrSplit2 = str2.split("\t", 3);
                         this.galaxy.systems.get(Integer.parseInt(strArrSplit2[1])).arrivals.add(strArrSplit2[2]);
@@ -8954,6 +8964,14 @@ public class SimView extends View {
                     starSys.y = ny;
                     starSys.merged = m;
                     starSys.mergedInto = mi;
+                } else if (line.startsWith("h\t")) {
+                    String[] seedParts = line.split("\t", 3);
+                    int index = Integer.parseInt(seedParts[1]);
+                    if (index >= 0 && index < galaxy.systems.size()) {
+                        Galaxy.StarSys target = galaxy.systems.get(index);
+                        if (target.seedOverride || (target.saved == null && !target.visited))
+                            Galaxy.applyHomeSeed(target, Long.parseLong(seedParts[2]));
+                    }
                 } else if (line.startsWith("a\t")) {
                     String[] f = line.split("\t", 3);
                     this.galaxy.systems.get(Integer.parseInt(f[1])).arrivals.add(f[2]);

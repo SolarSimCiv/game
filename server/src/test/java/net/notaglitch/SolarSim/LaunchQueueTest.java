@@ -33,6 +33,30 @@ public class LaunchQueueTest {
         assertFalse(LaunchQueue.cancel(c, p.id));
         assertTrue(LaunchQueue.pending(c).isEmpty());
     }
+    @Test public void dueOrdersUseSystemAndTerminalTransitionsCannotRepeat() {
+        Civ c = civ();
+        c.day = 10;
+        LaunchQueue.Plan remote = LaunchQueue.add(c, 1, "Remote port", Civ.K_SURVEY, "Moon", 11);
+        LaunchQueue.Plan current = LaunchQueue.add(c, 2, "Home Planet", Civ.K_SURVEY, "Moon", 11);
+        LaunchQueue.Plan later = LaunchQueue.add(c, 2, "Home Planet", Civ.K_SURVEY, "Inner", 12);
+        assertNull(LaunchQueue.nextInSystem(c, 10.5, 2));
+        assertSame(current, LaunchQueue.nextInSystem(c, 11, 2));
+        assertTrue(LaunchQueue.finish(c, current, true, "Launch completed"));
+        assertFalse(LaunchQueue.finish(c, current, false, "Cannot charge twice"));
+        assertEquals(LaunchQueue.LAUNCHED, current.state);
+        assertEquals("Launch completed", current.note);
+        assertNull(LaunchQueue.nextInSystem(c, 11, 2));
+        assertSame(later, LaunchQueue.nextInSystem(c, 12, 2));
+        assertTrue(LaunchQueue.finish(c, later, false, "No suitable trajectory"));
+        assertFalse(LaunchQueue.cancel(c, later.id));
+        assertSame(remote, LaunchQueue.nextInSystem(c, 12, 1));
+        Civ restored = Civ.load(c.save());
+        assertNotNull(restored);
+        assertEquals(LaunchQueue.LAUNCHED, restored.launchPlans.get(1).state);
+        assertEquals(LaunchQueue.BLOCKED, restored.launchPlans.get(2).state);
+        assertEquals("No suitable trajectory", restored.launchPlans.get(2).note);
+    }
+
     @Test public void rejectsInvalidAndAcceptsLegacySaves() {
         Civ c = civ();
         assertNull(LaunchQueue.add(c, -1, "Home", Civ.K_STATION, "Moon", 5));
