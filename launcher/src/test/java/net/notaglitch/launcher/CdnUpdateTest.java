@@ -136,6 +136,19 @@ public class CdnUpdateTest {
         } catch (IOException expected) {}
     }
 
+    @Test public void acceptsOfficialJpackageMetadataButRejectsOtherHiddenPaths() throws Exception {
+        byte[] data = "<jpackage/>".getBytes(StandardCharsets.UTF_8);
+        String entry = sha(data) + "\t" + data.length + "\t";
+        String manifest = entry + "SolarSimCiv.exe\n" + entry + "app/.jpackage.xml\n";
+        CdnUpdate.Manifest accepted = CdnUpdate.parseManifest("0.8.8c7", manifest);
+        assertEquals(2, accepted.files().size());
+        assertTrue(CdnUpdate.validPath("app/.jpackage.xml"));
+        for (String bad : new String[] {".jpackage.xml", "app/.env", "app/.previous/file",
+                "app/.jpackage.xml/malicious", "runtime/.hidden", "app/../.jpackage.xml"}) {
+            assertFalse("Must reject unsafe hidden path " + bad, CdnUpdate.validPath(bad));
+        }
+    }
+
     @Test public void rejectsBadHashBeforeOverwritingGame() throws Exception {
         CdnUpdate.Manifest release = cdn.latest();
         Path root = temp.newFolder("failed").toPath();

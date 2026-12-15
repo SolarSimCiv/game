@@ -104,7 +104,10 @@ public final class CdnUpdate {
         if (path == null || !FILE.matcher(path).matches() || path.length() > 240)
             return false;
         for (String segment : path.split("/")) {
-            if (segment.startsWith(".") || segment.endsWith(".") || segment.endsWith(" ") ||
+            // jpackage adds app/.jpackage.xml to Windows app-images. Allow only
+            // this exact metadata filename; all other hidden/dot segments remain blocked.
+            if ((segment.startsWith(".") && !path.equals("app/.jpackage.xml")) ||
+                    segment.endsWith(".") || segment.endsWith(" ") ||
                     segment.matches("(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\\..*") ||
                     segment.equalsIgnoreCase("CON") || segment.equalsIgnoreCase("NUL") ||
                     segment.equalsIgnoreCase("PRN") || segment.equalsIgnoreCase("AUX") ||
