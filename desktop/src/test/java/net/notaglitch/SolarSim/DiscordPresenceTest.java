@@ -170,7 +170,7 @@ public class DiscordPresenceTest {
         // 4. Verify Host menu & Create menu Discord Join toggle UI (Invite Only default -> Open -> Invite Only)
         v.toTitle();
         drawFrames(v, img, 2);
-        tap(v, SimView.U_T_NEW);
+        // c7.1 exposes Multiplayer directly on the main menu.
         tap(v, SimView.U_T_MULTI);
         tap(v, SimView.U_T_HOST);
         Assert.assertFalse(v.coopOpenJoin);

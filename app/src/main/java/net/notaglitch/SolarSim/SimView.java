@@ -1096,6 +1096,13 @@ public class SimView extends View {
     int menuFirst;
     float menuMaxScroll;
     boolean menuOpen;
+    /** Minecraft-like game menu is independent of the Powers inventory. */
+    boolean gamePauseMenu;
+    boolean gamePauseWasPaused;
+    boolean gamePausePlayers;
+    boolean gamePauseReturnFromOptions;
+    int gamePausePressed = -1;
+    int gamePauseRosterPage;
     float menuScroll;
     final RectF menuSheet;
     double minStep2;
@@ -3683,13 +3690,17 @@ public class SimView extends View {
             drawScreen(canvas);
             return;
         }
-        if (this.frameKind == FRAME_GALAXY) return; // drawGalaxy() already drew the map's own panels
+        if (this.frameKind == FRAME_GALAXY) {
+            if(gamePauseMenu) drawGamePauseMenu(canvas);
+            return; // drawGalaxy() already drew the map's own panels
+        }
         if (civActive() && !this.menuOpen) {
             civView.drawUi(canvas);
         } else {
             if (!civActive()) this.viewShiftX = 0;
             drawUi(canvas);
         }
+        if (gamePauseMenu) drawGamePauseMenu(canvas);
     }
 
     void drawBackground(Canvas canvas) {
@@ -4313,6 +4324,7 @@ public class SimView extends View {
 
     @Override // android.view.View
     public boolean onTouchEvent(MotionEvent motionEvent) {
+        if (screen==0 && gamePauseMenu) return gamePauseTouch(motionEvent);
         if (socialTouch(motionEvent)) return true;
         String str;
         Btn btnHitUi;
@@ -5476,7 +5488,7 @@ public class SimView extends View {
                             openGalaxy();
                             break;
                         case U_MENU_GAME /* 40 */:
-                            openTitleMenu();
+                            openGamePauseMenu();
                             break;
                         case U_GUIDE:
                             openGuide();
@@ -8121,6 +8133,86 @@ public class SimView extends View {
         return starSys.color | (-16777216);
     }
 
+    // ---- hyperlanes on the galaxy map ----
+    /** which galaxy (and lane count) the lane stats below were worked out for */
+    private Galaxy laneStatsOf;
+    private int laneStatsN = -1;
+    /** the median lane length, galaxy units: the local star spacing along an arm */
+    private float laneMed;
+    /** a lane well over the usual length: a bridge between arms, or into the core (the choke points) */
+    private boolean[] laneBridge = new boolean[0];
+
+    private void laneStats() {
+        Galaxy g = this.galaxy;
+        if (g == laneStatsOf && g.laneCount == laneStatsN) return;
+        laneStatsOf = g;
+        laneStatsN = g.laneCount;
+        int n = g.laneCount;
+        float[] len = new float[n];
+        for (int i = 0; i < n; i++) {
+            Galaxy.StarSys a = g.systems.get(g.laneA[i]), b = g.systems.get(g.laneB[i]);
+            len[i] = (float) Math.hypot(a.x - b.x, a.y - b.y);
+        }
+        float[] sorted = len.clone();
+        java.util.Arrays.sort(sorted);
+        laneMed = n == 0 ? 1 : Math.max(1e-3f, sorted[n / 2]);
+        laneBridge = new boolean[n];
+        for (int i = 0; i < n; i++) laneBridge[i] = len[i] > 2.2f * laneMed;
+    }
+
+    /** how big a star's halo may be drawn: under 40% of the usual gap between stars, so neighbours' halos never merge over their lane */
+    float galHaloCap() {
+        laneStats();
+        return (float) Math.max(2.0f * this.dp, 0.4 * laneMed * this.gzoom);
+    }
+
+    /** the soft halo round each star (the old halo, capped by the star spacing) */
+    void drawStarHalos(Canvas canvas, float width, float height, float cap) {
+        this.paint.setStyle(Paint.Style.FILL);
+        for (Galaxy.StarSys st : this.galaxy.systems) {
+            if (st.merged || st.hz >= 0 || st.kind >= 7) continue;
+            float x = sX(st), y = sY(st);
+            if (x < -30 || y < -30 || x > width + 30 || y > height + 30) continue;
+            boolean known = charted(st);
+            if (this.lifeOnly && !(known && st.habitable)) continue;
+            float core = (st.kind == 3 ? 3.6f : st.kind == 0 ? 2.2f : 2.8f) * this.dp;
+            this.paint.setColor((kindColor(st) & 0xFFFFFF) | (known ? 0x40000000 : 0x18000000));
+            canvas.drawCircle(x, y, Math.min(2.6f * core, Math.max(1.3f * core, cap)), this.paint);
+        }
+    }
+
+    /**
+     * the hyperlanes, over the halos: a clear line between each pair of linked stars, a dark edge under it so it reads
+     * over a bright arm. Bridge lanes (between arms, into the core: the choke points) are drawn brighter and wider.
+     */
+    void drawLanes(Canvas canvas, float width, float height) {
+        laneStats();
+        Galaxy g = this.galaxy;
+        float w = (float) Math.max(1.0f * this.dp, Math.min(2.0f * this.dp, this.gzoom * 1.5d));
+        int base = this.lifeOnly ? 0x308FB8FF : 0x808FB8FF, bridge = this.lifeOnly ? 0x40B8E0FF : 0xC0B8E0FF;
+        this.paint.setStyle(Paint.Style.STROKE);
+        this.paint.setStrokeCap(Paint.Cap.ROUND);
+        for (int pass = 0; pass < 3; pass++) { // 0: a dark edge under every lane, 1: ordinary lanes, 2: bridges on top
+            for (int i = 0; i < g.laneCount; i++) {
+                boolean br = i < laneBridge.length && laneBridge[i];
+                if (pass == 1 && br || pass == 2 && !br) continue;
+                Galaxy.StarSys a = g.systems.get(g.laneA[i]), b = g.systems.get(g.laneB[i]);
+                float x1 = sX(a), y1 = sY(a), x2 = sX(b), y2 = sY(b);
+                if (Math.max(x1, x2) < 0 || Math.min(x1, x2) > width || Math.max(y1, y2) < 0 || Math.min(y1, y2) > height) continue;
+                if (pass == 0) {
+                    this.paint.setStrokeWidth((br ? 1.5f : 1) * w + 2 * this.dp);
+                    this.paint.setColor(this.lifeOnly ? 0x30020408 : 0x90020408);
+                } else {
+                    this.paint.setStrokeWidth(br ? 1.5f * w : w);
+                    this.paint.setColor(br ? bridge : base);
+                }
+                canvas.drawLine(x1, y1, x2, y2, this.paint);
+            }
+        }
+        this.paint.setStrokeCap(Paint.Cap.BUTT);
+        this.paint.setStyle(Paint.Style.FILL);
+    }
+
     void drawGalaxy(Canvas canvas) {
         float f;
         float f2;
@@ -8153,26 +8245,10 @@ public class SimView extends View {
             civView.drawNebulaeGalaxy(canvas);
         }
         updateRoute();
-        this.paint.setStyle(Paint.Style.STROKE);
-        this.paint.setStrokeWidth(Math.max(0.8f * this.dp, (float) Math.min(1.6d * ((double) this.dp), this.gzoom * 1.2d)));
-        this.paint.setColor(this.lifeOnly ? 479181055 : 948943103);
-        int i3 = 0;
-        while (true) {
-            int i4 = i3;
-            if (i4 >= this.galaxy.laneCount) {
-                break;
-            }
-            Galaxy.StarSys starSys = this.galaxy.systems.get(this.galaxy.laneA[i4]);
-            Galaxy.StarSys starSys2 = this.galaxy.systems.get(this.galaxy.laneB[i4]);
-            float fSX = sX(starSys);
-            float fSY = sY(starSys);
-            float fSX2 = sX(starSys2);
-            float fSY2 = sY(starSys2);
-            if (Math.max(fSX, fSX2) >= 0.0f && Math.min(fSX, fSX2) <= width && Math.max(fSY, fSY2) >= 0.0f && Math.min(fSY, fSY2) <= height) {
-                canvas.drawLine(fSX, fSY, fSX2, fSY2, this.paint);
-            }
-            i3 = i4 + 1;
-        }
+        // Development: halos underneath, hyperlanes and bright bridges above.
+        float haloCap = galHaloCap();
+        drawStarHalos(canvas,width,height,haloCap);
+        drawLanes(canvas,width,height);
         drawWormholes(canvas, width, height);
         this.paint.setStyle(Paint.Style.FILL);
         if (this.route.length > 1) {
@@ -8242,9 +8318,6 @@ public class SimView extends View {
                         } else {
                             drawHole(canvas, fSX3, fSY3, fClamp, z3);
                         }
-                    } else if (!z2) {
-                        this.paint.setColor((16777215 & iKindColor) | (known7 ? 1073741824 : 0x18000000));
-                        canvas.drawCircle(fSX3, fSY3, 2.6f * fClamp, this.paint);
                     }
                     this.paint.setColor(z2 ? (16777215 & iKindColor) | 1342177280 : known7 ? iKindColor : (16777215 & iKindColor) | 0x73000000); // uncharted: a faint point of light
                     canvas.drawCircle(fSX3, fSY3, fClamp, this.paint);
@@ -9642,7 +9715,288 @@ public class SimView extends View {
         }
     }
 
+    /** Menu key opens an in-world dialog, rather than changing to the title. */
+    void openGamePauseMenu() {
+        if (screen != 0 || gamePauseMenu) return;
+        cancelAim();
+        menuOpen = false; // Powers menu must never catch the pause menu's taps.
+        helpOpen = false;
+        socialMenu = false;
+        gamePauseWasPaused = paused;
+        if (!hasLiveCoop()) paused = true; // Multiplayer time stays host-authoritative.
+        gamePauseMenu = true;
+        gamePausePlayers = false;
+        gamePausePressed = -1;
+        gamePauseRosterPage = 0;
+    }
+
+    void closeGamePauseMenu() {
+        if (!gamePauseMenu) return;
+        if (!hasLiveCoop()) paused = gamePauseWasPaused;
+        gamePauseMenu = false;
+        gamePausePlayers = false;
+        gamePausePressed = -1;
+    }
+
+    /** Return to the in-game menu after opening the normal Options page. */
+    void openGameOptionsFromPause() {
+        closeGamePauseMenu();
+        gamePauseReturnFromOptions = true;
+        showCredits = false;
+        showKeys = false;
+        listScroll = 0;
+        screen = 4;
+    }
+
+    private int gamePauseActions() {
+        return hasLiveCoop() ? 6 : 4;
+    }
+
+    private RectF gamePauseBounds() {
+        int count = gamePauseActions();
+        float ww = Math.min(getWidth() - 28.0f * dp, 432.0f * dp);
+        float available = Math.max(1.0f, getHeight() - 24.0f * dp);
+        float rowHeight = Math.min(50.0f * dp, Math.max(24.0f * dp,
+                (available - 112.0f * dp - (count - 1) * 7.0f * dp) / count));
+        float hh = 112.0f * dp + count * rowHeight + (count - 1) * 7.0f * dp;
+        return new RectF((getWidth() - ww) / 2.0f, (getHeight() - hh) / 2.0f,
+                (getWidth() + ww) / 2.0f, (getHeight() + hh) / 2.0f);
+    }
+
+    RectF gamePauseActionBounds(int action) {
+        RectF panel = gamePauseBounds();
+        int count = gamePauseActions();
+        float rowHeight = (panel.height() - 112.0f * dp - (count - 1) * 7.0f * dp) / count;
+        float y = panel.top + 84.0f * dp + action * (rowHeight + 7.0f * dp);
+        return new RectF(panel.left + 20.0f * dp, y,
+                panel.right - 20.0f * dp, y + rowHeight);
+    }
+
+    private String gamePauseActionLabel(int action) {
+        if (!hasLiveCoop()) {
+            switch(action) {
+                case 0: return "Back to Game";
+                case 1: return "Galaxy Map";
+                case 2: return "Options";
+                case 3: return "Save & Quit to Title";
+                default: return "";
+            }
+        }
+        switch(action) {
+            case 0: return "Back to Game";
+            case 1: return "Galaxy Map";
+            case 2: return coop.vsMode() ? "Players & Alliances" : "Players";
+            case 3: return "Options";
+            case 4: return "Return to Title (stay connected)";
+            case 5: return "Disconnect";
+            default: return "";
+        }
+    }
+
+    /** Keep the multiplayer roster on top of the world, including server-managed players. */
+    private int gamePauseRosterPageSize() {
+        return Math.max(3,Math.min(8,(int)((getHeight() / dp - 190.0f) / 29.0f)));
+    }
+
+    private RectF gamePauseRosterBounds() {
+        float ww = Math.min(getWidth()-28.0f*dp,432.0f*dp);
+        // Leave room between the final player entry and the navigation buttons.
+        float hh = (160.0f+gamePauseRosterPageSize()*29.0f)*dp;
+        hh = Math.min(hh,getHeight()-24.0f*dp);
+        return new RectF((getWidth()-ww)/2.0f,(getHeight()-hh)/2.0f,
+                (getWidth()+ww)/2.0f,(getHeight()+hh)/2.0f);
+    }
+
+    private RectF gamePauseRosterButton(int action) {
+        RectF panel=gamePauseRosterBounds();
+        float gap=8.0f*dp, pad=20.0f*dp;
+        float buttonWidth=(panel.width()-pad*2.0f-gap*2.0f)/3.0f;
+        float left=panel.left+pad+action*(buttonWidth+gap);
+        return new RectF(left,panel.bottom-58.0f*dp,left+buttonWidth,panel.bottom-15.0f*dp);
+    }
+
+    private static String gamePausePlayerName(String rosterLine) {
+        if (rosterLine==null) return "Unknown player";
+        String name=rosterLine.substring(Math.min(rosterLine.length(),rosterLine.indexOf('\t')+1)).trim();
+        if(name.isEmpty()) return "Unknown player";
+        return name.length()>40 ? name.substring(0,40)+"..." : name;
+    }
+
+    private void gamePauseAction(int action) {
+        boolean multiplayer=hasLiveCoop();
+        if(gamePausePlayers) {
+            java.util.List<String> players=multiplayer && coop.net!=null
+                    ? coop.net.roster():java.util.Collections.emptyList();
+            int maxPage=Math.max(0,(players.size()-1)/gamePauseRosterPageSize());
+            if(action==0) gamePausePlayers=false;
+            if(action==1) gamePauseRosterPage=Math.max(0,gamePauseRosterPage-1);
+            if(action==2) gamePauseRosterPage=Math.min(maxPage,gamePauseRosterPage+1);
+            return;
+        }
+        switch(action) {
+            case 0:
+                closeGamePauseMenu();
+                break;
+            case 1:
+                closeGamePauseMenu();
+                if(galaxy!=null) openGalaxy();
+                else toast("Start or load a galaxy first");
+                break;
+            case 2:
+                if(multiplayer) {
+                    gamePausePlayers=true;
+                    gamePauseRosterPage=0;
+                } else openGameOptionsFromPause();
+                break;
+            case 3:
+                if(multiplayer) openGameOptionsFromPause();
+                else {
+                    closeGamePauseMenu();
+                    openTitleMenu(); // Saves singleplayer, including the existing slot.
+                }
+                break;
+            case 4:
+                if(multiplayer) {
+                    closeGamePauseMenu();
+                    openTitleMenu(); // Leaves host/guest connected in the background.
+                }
+                break;
+            case 5:
+                if(multiplayer) {
+                    closeGamePauseMenu();
+                    leaveCoop();
+                    openTitleMenu(); // Explicit disconnect, never an implicit save reset.
+                }
+                break;
+        }
+    }
+
+    /** The pause menu owns all touch input; taps cannot fire a button behind it. */
+    boolean gamePauseTouch(MotionEvent e) {
+        float x=e.getX(),y=e.getY();
+        switch(e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN: {
+                gamePausePressed=-1;
+                int count=gamePausePlayers?3:gamePauseActions();
+                for(int i=0;i<count;i++) {
+                    RectF rect=gamePausePlayers?gamePauseRosterButton(i):gamePauseActionBounds(i);
+                    if(rect.contains(x,y)) {gamePausePressed=i;break;}
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_UP: {
+                int pressed=gamePausePressed;
+                gamePausePressed=-1;
+                if(pressed>=0) {
+                    RectF rect=gamePausePlayers?gamePauseRosterButton(pressed):gamePauseActionBounds(pressed);
+                    if(rect.contains(x,y)) gamePauseAction(pressed);
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_CANCEL: gamePausePressed=-1;return true;
+            default: return true;
+        }
+    }
+
+    private void drawGamePauseMenu(Canvas canvas) {
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xC9000716);
+        canvas.drawRect(0,0,getWidth(),getHeight(),paint);
+        if(gamePausePlayers) {
+            drawGamePausePlayers(canvas);
+            return;
+        }
+        boolean multiplayer=hasLiveCoop();
+        RectF rect=gamePauseBounds();
+        paint.setColor(0xFF171A33);
+        canvas.drawRoundRect(rect,18.0f*dp,18.0f*dp,paint);
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setFakeBoldText(true);
+        text.setColor(0xFFF8F4FF);
+        text.setTextSize(24.0f*dp);
+        canvas.drawText(multiplayer?"MULTIPLAYER":"GAME PAUSED",
+                rect.centerX(),rect.top+34.0f*dp,text);
+        text.setFakeBoldText(false);
+        text.setColor(0xFFB6ADC9);
+        String subtitle=multiplayer
+                ? "The server continues running while this menu is open"
+                : "Your galaxy is paused until you resume";
+        fitText(subtitle,rect.width()-36.0f*dp,12.0f*dp);
+        canvas.drawText(subtitle,rect.centerX(),rect.top+57.0f*dp,text);
+        paint.setColor(0xFF4A426B);
+        canvas.drawRect(rect.left+20.0f*dp,rect.top+69.0f*dp,
+                rect.right-20.0f*dp,rect.top+70.0f*dp,paint);
+        for(int i=0;i<gamePauseActions();i++) {
+            RectF button=gamePauseActionBounds(i);
+            boolean emphasis=i==0;
+            boolean exit=multiplayer?i==5:i==3;
+            paint.setColor(emphasis?0xFF7258C5:exit?0xFF55324D:0xFF262C4D);
+            canvas.drawRoundRect(button,10.0f*dp,10.0f*dp,paint);
+            text.setColor(exit?0xFFFFD7E1:0xFFF5F1FF);
+            text.setFakeBoldText(emphasis);
+            text.setTextAlign(Paint.Align.CENTER);
+            String label=gamePauseActionLabel(i);
+            fitText(label,button.width()-20.0f*dp,15.0f*dp);
+            canvas.drawText(label,button.centerX(),button.centerY()+text.getTextSize()*0.35f,text);
+        }
+        text.setFakeBoldText(false);
+    }
+
+    private void drawGamePausePlayers(Canvas canvas) {
+        RectF rect=gamePauseRosterBounds();
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(0xFF171A33);
+        canvas.drawRoundRect(rect,18.0f*dp,18.0f*dp,paint);
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setFakeBoldText(true);
+        text.setColor(0xFFF8F4FF);
+        text.setTextSize(21.0f*dp);
+        canvas.drawText(coop!=null && coop.vsMode()?"PLAYERS & ALLIANCES":"CONNECTED PLAYERS",
+                rect.centerX(),rect.top+32.0f*dp,text);
+        text.setFakeBoldText(false);
+        java.util.List<String> players=coop!=null&&coop.net!=null
+                ? coop.net.roster():java.util.Collections.emptyList();
+        int count=players.size(),size=gamePauseRosterPageSize();
+        int maxPage=Math.max(0,(count-1)/size);
+        gamePauseRosterPage=Math.min(gamePauseRosterPage,maxPage);
+        text.setColor(0xFFB6ADC9);
+        text.setTextSize(12.0f*dp);
+        canvas.drawText(count+" online   ·   Page "+(gamePauseRosterPage+1)+"/"+(maxPage+1),
+                rect.centerX(),rect.top+54.0f*dp,text);
+        paint.setColor(0xFF4A426B);
+        canvas.drawRect(rect.left+20.0f*dp,rect.top+63.0f*dp,
+                rect.right-20.0f*dp,rect.top+64.0f*dp,paint);
+        text.setTextAlign(Paint.Align.LEFT);
+        if(count==0) {
+            text.setColor(0xFFBCC1D7);
+            text.setTextSize(14.0f*dp);
+            canvas.drawText("Waiting for the server's player list...",
+                    rect.left+24.0f*dp,rect.top+98.0f*dp,text);
+        } else {
+            for(int i=gamePauseRosterPage*size;i<Math.min(count,(gamePauseRosterPage+1)*size);i++) {
+                float y=rect.top+(96.0f+(i%size)*29.0f)*dp;
+                text.setColor(0xFFEEE9FF);
+                String label=gamePausePlayerName(players.get(i));
+                fitText(label,rect.width()-48.0f*dp,14.0f*dp);
+                canvas.drawText(label,rect.left+24.0f*dp,y,text);
+            }
+        }
+        for(int i=0;i<3;i++) {
+            RectF button=gamePauseRosterButton(i);
+            paint.setColor(i==0?0xFF7258C5:0xFF262C4D);
+            canvas.drawRoundRect(button,9.0f*dp,9.0f*dp,paint);
+            text.setTextAlign(Paint.Align.CENTER);
+            text.setColor(0xFFF5F1FF);
+            String label=i==0?"Back":i==1?"Previous":"Next";
+            fitText(label,button.width()-10.0f*dp,13.0f*dp);
+            canvas.drawText(label,button.centerX(),button.centerY()+text.getTextSize()*0.35f,text);
+        }
+    }
+
     void openTitleMenu() {
+        closeGamePauseMenu();
+        gamePauseReturnFromOptions = false;
         saveGame();
         cancelAim();
         this.wellActive = false;
@@ -9666,6 +10020,11 @@ public class SimView extends View {
     }
 
     public boolean onBack() {
+        if (screen == 0 && gamePauseMenu) {
+            if(gamePausePlayers) gamePausePlayers=false;
+            else closeGamePauseMenu();
+            return true;
+        }
         if (upgradeSlot >= 0) { upgradeSlot = -1; return true; }
         if (this.screen == 0) {
             if (this.helpOpen) {
@@ -9687,7 +10046,7 @@ public class SimView extends View {
             if (civActive() && civView.onBack()) {
                 return true;
             }
-            openTitleMenu();
+            openGamePauseMenu();
             return true;
         }
         if (this.screen == 2) {
@@ -9736,6 +10095,12 @@ public class SimView extends View {
         }
         if (this.screen == 4 && (this.showCredits || this.showKeys)) {
             this.showCredits = this.showKeys = false;
+            return true;
+        }
+        if (this.screen == 4 && gamePauseReturnFromOptions) {
+            gamePauseReturnFromOptions=false;
+            screen=0;
+            openGamePauseMenu();
             return true;
         }
         this.screen = 1;
@@ -10209,7 +10574,7 @@ public class SimView extends View {
         }
         // Center the entire menu group vertically even when Resume or
         // achievements add optional rows. Keep landscape and portrait aligned.
-        int mainRows = 3 + (hasLiveCoop() ? 1 : 0)
+        int mainRows = 3 + (hasLiveCoop() ? 2 : 0)
                 + (platformHooks.services().hasAchievementsUi() ? 1 : 0);
         float mainGroupHeight = mainRows * f3 + (mainRows - 1) * f5;
         float y = Math.max(8.0f * dp, (height - mainGroupHeight) / 2.0f);
@@ -10218,6 +10583,12 @@ public class SimView extends View {
                     this.coop.vsMode() ? "Resume VS." : "Resume Multiplayer",
                     true, f, y, f + f4, y + f3);
             resume.sub = "Return to your connected session";
+            y += f3 + f5;
+        }
+        if (hasLiveCoop()) {
+            Btn leave = btn(U_T_LEAVE_COOP, 11, U_GAL_BACK,
+                    "Leave Multiplayer", false,f,y,f+f4,y+f3);
+            leave.sub = "Disconnect safely; your local worlds remain saved";
             y += f3 + f5;
         }
         btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "Singleplayer", true,

@@ -1378,31 +1378,45 @@ final class BodyRenderer {
                 p.setColor((i & 1) == 0 ? ((int) (14 * boil * depth) << 24) | 0xFFFFFF : ((int) (11 * boil * depth) << 24));
                 c.drawOval(rect, p);
             }
-            // faculae: bright patches near the limb
+            // faculae: bright patches near the limb (their own stream, so the granulation's count can't move them)
+            Random frnd = new Random(seed * 13L + 5);
             for (int i = 0; i < 8; i++) {
-                float lon = rnd.nextFloat() * 6.283f + spin, lat = (rnd.nextFloat() * 2 - 1) * 1.0f;
+                float lon = frnd.nextFloat() * 6.283f + spin, lat = (frnd.nextFloat() * 2 - 1) * 1.0f;
                 float cl = (float) Math.cos(lat), depth = cl * (float) Math.cos(lon);
                 if (depth < 0.05f || depth > 0.5f) continue;
                 float sx = x + (float) Math.sin(lon) * cl * R, sy = y + (float) Math.sin(lat) * R;
-                float sz = (0.06f + 0.06f * rnd.nextFloat()) * R;
+                float sz = (0.06f + 0.06f * frnd.nextFloat()) * R;
                 p.setColor(((int) (40 * (1 - depth)) << 24) | 0xFFFFFF);
                 rect.set(sx - sz * depth * 1.4f, sy - sz, sx + sz * depth * 1.4f, sy + sz);
                 c.drawOval(rect, p);
             }
-            // spots: dark umbra in a lighter penumbra, foreshortened toward the limb
-            int spots = red ? (R < 15 * dp ? 0 : 5) : R < 30 * dp ? 0 : giant || white ? 0 : 2;
-            for (int i = 0; i < spots; i++) {
-                float lon = rnd.nextFloat() * 6.283f + spin, lat = (rnd.nextFloat() * 2 - 1) * 0.6f;
-                float cl = (float) Math.cos(lat), depth = cl * (float) Math.cos(lon);
-                if (depth < 0.1f) continue;
-                float sx = x + (float) Math.sin(lon) * cl * R, sy = y + (float) Math.sin(lat) * R;
-                float sz = (depth * 0.6f + 0.4f) * 0.07f * R, sq = 0.3f + 0.7f * depth;
-                p.setColor(0x50402010);
-                rect.set(sx - 1.9f * sz * sq, sy - 1.9f * sz, sx + 1.9f * sz * sq, sy + 1.9f * sz);
-                c.drawOval(rect, p);
-                p.setColor(0xA0200C04);
-                rect.set(sx - sz * sq, sy - sz, sx + sz * sq, sy + sz);
-                c.drawOval(rect, p);
+            // spots: groups of a big leading spot and a smaller follower, dark umbra in a lighter penumbra, foreshortened
+            // toward the limb. Each star keeps its own pattern at every zoom (their own random stream), the groups are
+            // spread evenly round it so about half always face us, and they fade in with size and out at the limb.
+            Random srnd = new Random(seed * 31L + 11);
+            int groups = red ? 5 : giant || white ? 3 : 4;
+            float show = Math.max(0f, Math.min(1f, (R - 9 * dp) / (12 * dp)));
+            float big = red ? 0.085f : giant || white ? 0.05f : 0.07f; // hotter stars: fewer, smaller, paler spots
+            float ink = giant || white ? 0.55f : 1f;
+            float off = srnd.nextFloat() * 6.283f;
+            for (int i = 0; i < groups && show > 0; i++) {
+                float lon0 = off + i * 6.283f / groups + (srnd.nextFloat() - 0.5f) * 0.6f + spin;
+                float lat0 = ((i & 1) == 0 ? 1 : -1) * (0.18f + 0.35f * srnd.nextFloat()); // the active bands either side of the equator
+                float sz0 = big * (0.8f + 0.5f * srnd.nextFloat()) * R;
+                for (int j = 0; j < 2; j++) {
+                    float lon = lon0 - j * 0.2f, lat = lat0 + j * 0.04f * Math.signum(lat0);
+                    float cl = (float) Math.cos(lat), depth = cl * (float) Math.cos(lon);
+                    if (depth <= 0) continue;
+                    float fade = show * ink * Math.min(1f, depth / 0.3f);
+                    float sx = x + (float) Math.sin(lon) * cl * R, sy = y + (float) Math.sin(lat) * R;
+                    float sz = sz0 * (j == 0 ? 1f : 0.6f), sq = 0.25f + 0.75f * depth;
+                    p.setColor(((int) (0x50 * fade) << 24) | 0x402010);
+                    rect.set(sx - 1.9f * sz * sq, sy - 1.9f * sz, sx + 1.9f * sz * sq, sy + 1.9f * sz);
+                    c.drawOval(rect, p);
+                    p.setColor(((int) (0xA0 * fade) << 24) | 0x200C04);
+                    rect.set(sx - sz * sq, sy - sz, sx + sz * sq, sy + sz);
+                    c.drawOval(rect, p);
+                }
             }
             // limb darkening
             p.setShader(new RadialGradient(x, y, R, new int[]{0, 0, 0x80000000 | (darkenTo(body.color, 0.35f) & 0xFFFFFF)}, new float[]{0.0f, 0.62f, 1.0f}, Shader.TileMode.CLAMP));

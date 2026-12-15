@@ -143,6 +143,14 @@ public class DesktopSmokeTest {
         assertNotNull(v.civ);
         assertNotNull(v.galaxy);
         assertFalse(v.bodies.isEmpty());
+        // Emit a screenshot from a disposable test galaxy for UI review.
+        v.openGamePauseMenu();
+        drawFrames(v,img,2);
+        File singlePreview=new File("build/test-output/screens/singleplayer-pause.png");
+        singlePreview.getParentFile().mkdirs();
+        javax.imageio.ImageIO.write(img,"png",singlePreview);
+        assertTrue(v.gamePauseMenu);
+        v.closeGamePauseMenu();
         v.saveGame();
         assertTrue("Saved slot missing after saveGame()", v.prefs().contains("slot." + v.currentSlot));
         v.toTitle();
@@ -178,7 +186,8 @@ public class DesktopSmokeTest {
         try {
             drawFrames(host, imgA, 2);
             drawFrames(joiner, imgB, 2);
-            tap(host, SimView.U_T_NEW);
+            // c7.1 main menu has a direct Multiplayer button; entering
+            // Singleplayer first hides it.
             tap(host, SimView.U_T_MULTI);
             tap(host, SimView.U_T_HOST);
             tap(host, SimView.U_T_HOST_NEW);
@@ -214,23 +223,35 @@ public class DesktopSmokeTest {
             assertEquals(host.civ.homeBody, joiner.civ.homeBody);
             assertEquals(host.bodies.size(), joiner.bodies.size());
 
-            // Clicking Menu keeps co-op room running in background; Continue Co-op returns; Leave Co-op disconnects
+            // c7.1 Menu opens the in-world pause overlay. Returning to the
+            // title keeps multiplayer connected, while Disconnect ends it.
             host.uiHidden = false;
             joiner.uiHidden = false;
             drawFrames(host, imgA, 2);
             drawFrames(joiner, imgB, 2);
             tap(host, SimView.U_MENU_GAME);
-            assertEquals(1, host.screen);
+            assertEquals(0, host.screen);
+            assertTrue(host.gamePauseMenu);
+            drawFrames(host,imgA,2);
+            File multiPreview=new File("build/test-output/screens/multiplayer-pause.png");
+            multiPreview.getParentFile().mkdirs();
+            javax.imageio.ImageIO.write(imgA,"png",multiPreview);
+            assertFalse("Multiplayer cannot be paused by one player's menu",host.paused);
             assertNotNull("Host Menu should keep co-op room alive", host.coop);
+            assertEquals(2, host.coop.net.players());
+            tapPause(host,4);
+            assertEquals(1, host.screen);
+            assertFalse(host.gamePauseMenu);
             assertEquals(2, host.coop.net.players());
             tap(host, SimView.U_T_CONTINUE);
             assertEquals(0, host.screen);
             assertEquals(2, host.coop.net.players());
 
             tap(joiner, SimView.U_MENU_GAME);
-            assertEquals(1, joiner.screen);
+            assertTrue(joiner.gamePauseMenu);
             assertNotNull("Joiner Menu should stay connected", joiner.coop);
-            tap(joiner, SimView.U_T_LEAVE_COOP);
+            tapPause(joiner,5);
+            assertEquals(1,joiner.screen);
             for (int i = 0; i < 30; i++) {
                 drawFrames(host, imgA, 1);
                 drawFrames(joiner, imgB, 1);
@@ -265,6 +286,13 @@ public class DesktopSmokeTest {
         } finally {
             g.dispose();
         }
+    }
+
+    private static void tapPause(SimView v, int action) {
+        android.graphics.RectF hit=v.gamePauseActionBounds(action);
+        float x=hit.centerX(),y=hit.centerY();
+        v.onTouchEvent(MotionEvent.obtainPointer(MotionEvent.ACTION_DOWN,x,y));
+        v.onTouchEvent(MotionEvent.obtainPointer(MotionEvent.ACTION_UP,x,y));
     }
 
     private static void tap(SimView v, int id) {
