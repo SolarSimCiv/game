@@ -235,8 +235,7 @@ public final class DedicatedHost {
         VsGame vs = sim.coop == null ? null : sim.coop.vsGame;
         VsGame.Profile me = null;
         if (accountId != null && !accountId.isBlank() && vs != null) {
-            String identity = java.util.UUID.nameUUIDFromBytes(
-                ("nag:" + accountId).getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
+            String identity = NagIdentity.token(accountId);
             me = vs.profiles.get(identity);
         }
         boolean coopMember=false;
