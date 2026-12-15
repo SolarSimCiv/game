@@ -176,7 +176,7 @@ public final class SolarSimServer {
         }, externalHosting ? "direct-gateway" : "relay");
         relay.start();
         waitForPort(port);
-        final GalaxyMapService map = config.mapEnabled ? new GalaxyMapService(port) : null;
+        final GalaxyMapService map = config.mapEnabled ? new GalaxyMapService(port,java.nio.file.Path.of(data)) : null;
         if (map != null) Runtime.getRuntime().addShutdownHook(new Thread(map::close));
         // Interactive stdin for terminals; systemd administrators use the localhost console endpoint.
         Thread console = new Thread(() -> {

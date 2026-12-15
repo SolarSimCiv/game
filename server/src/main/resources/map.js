@@ -1,5 +1,6 @@
 'use strict';
 const canvas=document.getElementById('galaxy'),g=canvas.getContext('2d');
+let lastIdentity=null;
 let snapshot=null,selected=-1,zoom=1,panX=0,panY=0,homeX=0,homeY=0,fit=1,dragged=false;
 const pointers=new Map();
 const el=id=>document.getElementById(id);
@@ -133,7 +134,9 @@ async function identity(){
   const r=await fetch('api/me',{cache:'no-store'}),info=await r.json();
   el('signin').hidden=!!info.user||!info.loginAvailable;
   el('logout').hidden=!info.user;
-  text('account',info.user?'Signed in: '+info.user.username:info.loginAvailable?'Guest overview':'NAG sign-in unavailable: server OAuth setup required');
+  text('account',info.user?'Signed in: '+info.user.username:info.loginAvailable?'Guest overview · Sign in to see your discoveries':'Guest overview · Link the dedicated server at solarsim.fun/server-panel');
+  const userId=info.user?.id||null;
+  if(lastIdentity!==userId){lastIdentity=userId;await update();}
  }catch(e){text('account','Account status unavailable')}
 }
 function moveTo(s){selected=s.id;const [x,y]=xy(s);panX+=canvas.width/2-x;panY+=canvas.height/2-y;detail();draw()}
@@ -190,4 +193,4 @@ el('logout').addEventListener('click',async()=>{
  await fetch('auth/logout',{method:'POST'});location.href='./';
 });
 new ResizeObserver(()=>{resize();if(snapshot&&!fit)calcFit()}).observe(canvas);
-resize();identity();update();setInterval(update,5000);setInterval(identity,120000);
+resize();identity();update();setInterval(update,5000);setInterval(identity,2500);
