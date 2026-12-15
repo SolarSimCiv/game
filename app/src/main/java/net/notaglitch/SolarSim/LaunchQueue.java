@@ -51,6 +51,26 @@ final class LaunchQueue {
         }
         return next;
     }
+    /** Due orders for one simulated system; other systems cannot starve this queue. */
+    static Plan nextInSystem(Civ c, double day, int system) {
+        if (c == null || system < 0 || !Double.isFinite(day)) return null;
+        Plan best = null;
+        for (Plan p : c.launchPlans)
+            if (p.state == QUEUED && p.system == system && p.dueDay <= day &&
+                (best == null || p.dueDay < best.dueDay ||
+                 (p.dueDay == best.dueDay && p.id < best.id))) best = p;
+        return best;
+    }
+
+    /** Exactly-once terminal transition, persisted with the corresponding civilization. */
+    static boolean finish(Civ c, Plan p, boolean launched, String note) {
+        if (c == null || p == null || p.state != QUEUED || !c.launchPlans.contains(p)) return false;
+        p.state = launched ? LAUNCHED : BLOCKED;
+        p.note = note == null ? "" : note.replace('\t', ' ').replace('\n', ' ');
+        if (p.note.length() > 240) p.note = p.note.substring(0, 240);
+        return true;
+    }
+
     static List<Plan> pending(Civ c) {
         ArrayList<Plan> out = new ArrayList<>();
         if (c != null) for (Plan p : c.launchPlans) if (p.state == QUEUED) out.add(p);

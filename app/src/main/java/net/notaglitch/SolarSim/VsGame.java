@@ -124,23 +124,50 @@ final class VsGame {
                 break;
             }
         }
+        int nearbyCount = candidates.size();
         int start = Math.floorMod(token.hashCode(), count);
         for (int i = 0; i < count; i++) {
             int index = (start + i) % count;
             if (!candidates.contains(index)) candidates.add(index);
         }
-        for (int index : candidates) {
-            if (occupied.contains(index)) continue;
-            Galaxy.StarSys star = v.galaxy.systems.get(index);
-            Galaxy.Planet planet = CivView.ensureHome(star, null, species);
-            if (planet == null) continue;
-            Civ c = Civ.found(index, star.name, planet.name, planet.type, species);
-            c.day = v.civ != null ? v.civ.day : 0;
-            c.fog = true;
-            c.seen.add(index);
-            return c;
+        // Natural worlds first. Then, if necessary, reroll one pristine system.
+        // The friend-assisted 6-12-hop area retains priority within each pass.
+        for (int phase = 0; phase < 4; phase++) {
+            boolean reroll = phase == 1 || phase == 3;
+            boolean near = phase < 2;
+            int begin = near ? 0 : nearbyCount;
+            int end = near ? nearbyCount : candidates.size();
+            for (int i = begin; i < end; i++) {
+                int index = candidates.get(i);
+                if (occupied.contains(index)) continue;
+                Galaxy.StarSys star = v.galaxy.systems.get(index);
+                Galaxy.Planet natural = Galaxy.naturalSpawnHome(star);
+                if (natural == null && reroll && canReseed(star, occupied) &&
+                        Galaxy.seedHomeInPristineSystem(star, token.hashCode(), 128))
+                    natural = Galaxy.naturalSpawnHome(star);
+                if (natural == null) continue;
+                Galaxy.Planet prepared = CivView.ensureHome(star, natural.name, species);
+                if (prepared == null) continue;
+                Civ c = Civ.found(index, star.name, prepared.name, prepared.type, species);
+                c.day = v.civ != null ? v.civ.day : 0;
+                c.fog = true;
+                c.seen.add(index);
+                return c;
+            }
         }
         return null;
+    }
+
+    /** No existing, explored, occupied or player-modified system may be rerolled. */
+    private boolean canReseed(Galaxy.StarSys star, HashSet<Integer> occupied) {
+        if (star == null || !Galaxy.safeCivilizationSpawn(star) ||
+                star.visited || star.saved != null || star.seedOverride ||
+                !star.arrivals.isEmpty() || occupied.contains(star.index)) return false;
+        for (Profile p : profiles.values())
+            if (p.civ.seen.contains(star.index) || p.civ.visited.contains(star.index))
+                return false;
+        return v.civ == null || (!v.civ.seen.contains(star.index) &&
+                !v.civ.visited.contains(star.index));
     }
 
     Profile join(Net.Peer peer) {

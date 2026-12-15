@@ -56,6 +56,7 @@ final class CivView {
     String planSite, planDestination;
     double planDueDay;
     final ArrayList<Integer> planRowIds = new ArrayList<>();
+    final ScheduledLaunchExecutor scheduledLaunches = new ScheduledLaunchExecutor(this);
     double ecoAccum = 0;
 
     // prediction
@@ -4432,6 +4433,7 @@ final class CivView {
     }
 
     void onSystemLoaded() {
+        scheduledLaunches.reset();
         flights.clear();
         bodyVel.clear();
         // pods still falling in the system you just left touch down now (they were paid for)
@@ -5284,6 +5286,8 @@ final class CivView {
             }
             return;
         }
+        // Execute scheduled launches on the authoritative simulation clock.
+        scheduledLaunches.tick();
         tickTraders(simDt / SimView.DAY);
         ecoAccum += simDt / SimView.DAY;
         if (ecoAccum > 0.02) {
