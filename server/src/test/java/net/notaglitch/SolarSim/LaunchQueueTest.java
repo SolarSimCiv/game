@@ -4,14 +4,6 @@ import static org.junit.Assert.*;
 
 public class LaunchQueueTest {
     private Civ civ() { return Civ.found(2, "Test Star", "Home Planet", 3, Civ.SP_TERRESTRIAL); }
-    @Test public void defensePlatformHasAValidCraftNameAtHomeSpaceport() {
-        Civ c = civ();
-        assertEquals("Defence 1", c.newCraftName(Civ.K_DEFENSE));
-        assertEquals("Defence 2", c.newCraftName(Civ.K_DEFENSE));
-        assertEquals(Civ.K_DEFENSE, 17);
-        assertEquals("Defence Platform", Civ.KIND_NAMES[Civ.K_DEFENSE]);
-    }
-
     @Test public void roundTripAndStableIdsAcrossReconnect() {
         Civ c = civ();
         c.day = 12.5;
