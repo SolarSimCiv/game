@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 final class StandaloneUpdate {
     private static final String ENDPOINT="https://solarsim.fun/api/updates/latest";
     private static final Pattern STRING=Pattern.compile("\\\"([^\\\"]+)\\\"\\s*:\\s*\\\"([^\\\"]*)\\\"");
-    private static final Pattern VERSION=Pattern.compile("^(\\d+)\\.(\\d+)\\.(\\d+)(?:c(\\d+))?$");
+    private static final Pattern VERSION=Pattern.compile("^(\\d+)\\.(\\d+)\\.(\\d+)(?:c(\\d+))?(?:\\.(\\d+))?(?:-(\\d+))?$");
     private StandaloneUpdate(){}
     static void check(Activity activity){
         new Thread(()->{
@@ -39,7 +39,7 @@ final class StandaloneUpdate {
                 java.util.Map<String,String> fields=new java.util.HashMap<>();
                 Matcher m=STRING.matcher(result);
                 while(m.find())fields.put(m.group(1),m.group(2));
-                String current=BuildConfig.VERSION_NAME;
+                String current=BuildConfig.VERSION_NAME.replaceFirst("(?i)^Alpha\\s+", "").trim();
                 String offered=fields.get("version"),url=fields.get("androidUrl");
                 if(offered==null||url==null || !url.startsWith("https://github.com/SolarSimCiv/game/releases/"))return;
                 if(compare(offered,current)<=0)return;
@@ -58,9 +58,11 @@ final class StandaloneUpdate {
         },"solarsim-standalone-update").start();
     }
     static int compare(String a,String b){
-        Matcher one=VERSION.matcher(a==null?"":a),two=VERSION.matcher(b==null?"":b);
+        String left=a==null?"":a.replaceFirst("(?i)^Alpha\\s+", "").trim();
+        String right=b==null?"":b.replaceFirst("(?i)^Alpha\\s+", "").trim();
+        Matcher one=VERSION.matcher(left),two=VERSION.matcher(right);
         if(!one.matches()||!two.matches())return 0;
-        for(int i=1;i<=4;i++){
+        for(int i=1;i<=6;i++){
             int x=one.group(i)==null?0:Integer.parseInt(one.group(i));
             int y=two.group(i)==null?0:Integer.parseInt(two.group(i));
             if(x!=y)return Integer.compare(x,y);

@@ -61,8 +61,8 @@ android {
         applicationId = "net.notaglitch.SolarSim"
         minSdk = 21
         targetSdk = 36
-        versionCode = 261215001 // Alpha 0.8.8c7: newer than all c6.x client builds
-        versionName = "Alpha 0.8.8c7"
+        versionCode = 261215101 // Alpha 0.8.8c7.1: newer than 0.8.8c7
+        versionName = "Alpha 0.8.8c7.1"
         buildConfigField("boolean", "DISCORD_SOCIAL_ENABLED", discordSocialEnabled.toString())
         buildConfigField("String", "DISCORD_SOCIAL_APP_ID", "\"$discordAppId\"")
         manifestPlaceholders["discordRedirectScheme"] = "discord-$discordAppId"
