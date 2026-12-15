@@ -1355,6 +1355,9 @@ final class Civ {
     static final double[] BASE_PRICE = {1, 2, 3, 3, 15, 0};
     final ArrayList<Colony> colonies = new ArrayList<>();
     final ArrayList<CraftRec> crafts = new ArrayList<>();
+    /** C7 per-civilization launch plans, persisted with the galaxy. */
+    final ArrayList<LaunchQueue.Plan> launchPlans = new ArrayList<>();
+    int launchPlanSeq;
     final ArrayList<Starship> transit = new ArrayList<>();
     final ArrayList<Freight> freight = new ArrayList<>();
     /** Phase C: what places need (Supply.Req), loads on their way (Supply.Load), stock levels kept per system */
@@ -4078,6 +4081,7 @@ final class Civ {
                     .append('\t').append(k.origin == null ? "" : esc(k.origin)).append('\t').append(k.originParent == null ? "" : esc(k.originParent))
                     .append('\t').append(k.autoTarget == null ? "" : esc(k.autoTarget)).append('\n');
         }
+        LaunchQueue.save(this, sb);
         for (Starship s : transit) {
             sb.append("ship\t").append(s.from).append('\t').append(s.to).append('\t').append(s.eta).append('\t').append(s.total).append('\t').append(esc(s.name)).append('\t').append(esc(s.toName)).append('\t').append(s.kind).append('\t').append(s.crew).append('\t').append(s.hz).append('\t').append(s.job).append('\n');
         }
@@ -4362,6 +4366,10 @@ final class Civ {
                         c.crafts.add(k);
                         break;
                     }
+                    case "launchseq":
+                    case "launchplan":
+                        LaunchQueue.load(c, f);
+                        break;
                     case "ship": {
                         Starship k = new Starship();
                         k.from = Integer.parseInt(f[1]);
