@@ -49,17 +49,52 @@ final class Drive {
         }
     }
 
-    /** days one way: the two wells plus the cruise ({@code au}: distance inside a system, for a trip of no jumps) */
+    /** days one way: the two wells plus the cruise ({@code au}: distance inside a system, for a trip of no jumps),
+     *  with no upgrades */
     static double trip(int d, int jumps, double au) {
-        double well = WELL / THRUST_OUT[d] + WELL / THRUST_IN[d];
-        double cruise = (Math.max(0, jumps) * JUMP_DAYS + (jumps <= 0 ? Math.max(0.05, au) : 0) * AU_DAYS) / EFF[d];
+        return trip(d, jumps, au, 1, 1, 1);
+    }
+
+    /** days one way with your engine upgrades */
+    static double trip(Civ civ, int d, int jumps, double au) {
+        return trip(d, jumps, au, chemThrust(civ), d == ION || d == KICK ? ionEff(civ) : 1, d == CHEM ? chemThrust(civ) : 1);
+    }
+
+    private static double trip(int d, int jumps, double au, double outMul, double effMul, double inMul) {
+        double out = THRUST_OUT[d] * (d == CHEM || d == KICK ? outMul : 1), in = THRUST_IN[d] * inMul;
+        double well = WELL / out + WELL / in;
+        double cruise = (Math.max(0, jumps) * JUMP_DAYS + (jumps <= 0 ? Math.max(0.05, au) : 0) * AU_DAYS) / (EFF[d] * effMul);
         return well + cruise;
+    }
+
+    // ---- the tech folds: upgrades that already exist raise what the drives do (no new tech list)
+
+    /** ranks researched in a three-rank family (I, II, III) */
+    static int ranks(Civ civ, int first) {
+        int n = 0;
+        for (int i = 0; i < 3; i++) if (civ.tech[first + i]) n++;
+        return n;
+    }
+
+    /** Turbopumps and Engine Clusters: each rank adds 5% to chemical thrust (a kick stage's too), up to +30% */
+    static double chemThrust(Civ civ) {
+        return 1 + 0.05 * (ranks(civ, Civ.T_XTURBOPUMPS1) + ranks(civ, Civ.T_XENGINECLUSTERS1));
+    }
+
+    /** Ion Grids (10% a rank) and Plasma Thrusters (10%) raise ion efficiency, up to +40% */
+    static double ionEff(Civ civ) {
+        return 1 + 0.1 * ranks(civ, Civ.T_XIONGRIDS1) + (civ.tech[Civ.T_PLASMA] ? 0.1 : 0);
+    }
+
+    /** Cryogenic Tanks and Propellant Depots: each rank cuts the fuel of a trip by 4%, to 76% at most */
+    static double fuelMul(Civ civ) {
+        return 1 - 0.04 * (ranks(civ, Civ.T_XCRYOGENICTANKS1) + ranks(civ, Civ.T_XPROPELLANTDEPO1));
     }
 
     /** fuel one way for a hull of {@code mass} */
     static double fuel(Civ civ, int d, int jumps, double au, double mass) {
         double dist = jumps <= 0 ? 0.5 * Math.max(0.05, au) : jumps;
-        return RATE[d] * mass * Logistics.FUEL_PER_JUMP * dist * Math.max(0.3, civ.keep(Civ.E_LFUEL));
+        return RATE[d] * mass * Logistics.FUEL_PER_JUMP * dist * Math.max(0.3, civ.keep(Civ.E_LFUEL)) * fuelMul(civ);
     }
 
     static double stock(Civ civ, int sys, int key) {
@@ -87,7 +122,7 @@ final class Drive {
         int best = -1;
         for (int d = 0; d < N; d++) {
             if (!has(civ, d) || !fuelled(civ, d, sys, fuel(civ, d, jumps, au, mass), sk, spoken)) continue;
-            if (best < 0 || trip(d, jumps, au) < trip(best, jumps, au) - 1e-9) best = d;
+            if (best < 0 || trip(civ, d, jumps, au) < trip(civ, best, jumps, au) - 1e-9) best = d;
         }
         return best;
     }
@@ -107,7 +142,7 @@ final class Drive {
 
     /** a line for a panel: "Ion · 12 days · 4 water" */
     static String line(Civ civ, int d, int jumps, double au, double mass) {
-        return SHORT[d] + " · " + Math.max(1, Math.round(trip(d, jumps, au))) + " days · " + Civ.fmt(Math.ceil(fuel(civ, d, jumps, au, mass))) + " "
+        return SHORT[d] + " · " + Math.max(1, Math.round(trip(civ, d, jumps, au))) + " days · " + Civ.fmt(Math.ceil(fuel(civ, d, jumps, au, mass))) + " "
                 + Materials.KEY_NAMES[FUEL_KEY[d]].toLowerCase(Locale.US);
     }
 

@@ -212,10 +212,12 @@ final class Pirates {
         double power = n * War.PLATFORM;
         if (Logistics.rnd.nextDouble() < power / (power + RAIDER * 2)) {
             sunk(civ, g, r, "Defence platforms at " + name(g, at(r)));
+            Clash.add(civ, at(r), Clash.PIRATE, Clash.SUNK, null, Clash.platformsOnly(civ, at(r), false)).raider = r.id;
             return true;
         }
         r.state = HOME; // it turns back
         r.target = -1;
+        Clash.add(civ, at(r), Clash.PIRATE, Clash.TURNED_BACK, null, Clash.platformsOnly(civ, at(r), false)).raider = r.id;
         return false;
     }
 
@@ -278,33 +280,45 @@ final class Pirates {
 
     /** a fight: true if the guards won (the raider is destroyed or driven off), false if the raider gets through */
     static boolean fight(Civ civ, Galaxy g, Raider r, double guard, int sys, String who) {
-        if (guard <= 0) return false;
+        return fightOutcome(civ, g, r, guard, sys, who) >= 0;
+    }
+
+    /** the fight's end: Clash.SUNK or Clash.DROVE_OFF if the guards won, -1 if the raider gets through */
+    static int fightOutcome(Civ civ, Galaxy g, Raider r, double guard, int sys, String who) {
+        if (guard <= 0) return -1;
         double x = Logistics.rnd.nextDouble(), win = guard / (guard + RAIDER * 2);
         if (x < win * 0.6) {
             civ.raiders.remove(r);
             sunk(civ, g, r, who + " near " + name(g, sys));
-            return true;
+            return Clash.SUNK;
         }
         if (x < win) {
             r.state = HOME;
             civ.events.add(who + " drove off a pirate raider near " + name(g, sys) + " · the cargo is safe");
-            return true;
+            return Clash.DROVE_OFF;
         }
-        return false;
+        return -1;
     }
 
     static void raidLoad(Civ civ, Galaxy g, Raider r, Supply.Load l, int sys) {
         String run = name(g, l.from) + "–" + name(g, l.to) + " run", what = Materials.KEY_NAMES[l.key].toLowerCase(Locale.US);
         if (!civ.raiders.contains(r) || r.state == HOME) return;
         boolean esc = Supply.escorted(civ, l.from, l.to);
-        if (fight(civ, g, r, guard(civ, sys, esc ? 1 : 0, false), sys, esc ? "The escort on the " + run : "Defence platforms")) return;
+        int[] guns = Clash.platformsOnly(civ, sys, esc);
+        int won = fightOutcome(civ, g, r, guard(civ, sys, esc ? 1 : 0, false), sys, esc ? "The escort on the " + run : "Defence platforms");
+        if (won >= 0) {
+            Clash.add(civ, sys, Clash.PIRATE, won, null, guns).raider = r.id;
+            return;
+        }
         double[] log = Supply.routeLog(civ, l.from, l.to);
         double want = Math.round(l.amount * (TAKE_MIN + (TAKE_MAX - TAKE_MIN) * Logistics.rnd.nextDouble()));
         double lost = Math.min(want, Math.floor(Math.max(0, PIRATE_CAP * log[1] - log[2])));
         if (lost < 1) {
             civ.events.add("A pirate raider chased a freighter on the " + run + " near " + name(g, sys) + " · it got away");
+            Clash.add(civ, sys, Clash.PIRATE, Clash.ESCAPED, null, guns).raider = r.id;
             return;
         }
+        Clash.add(civ, sys, Clash.PIRATE, Clash.PLUNDERED, null, guns).raider = r.id;
         l.amount -= lost;
         log[2] += lost;
         civ.supplyLost += lost;
@@ -321,11 +335,17 @@ final class Pirates {
         if (!civ.raiders.contains(r) || r.state == HOME) return false;
         int esc = Logistics.groupEscorts(civ, s);
         boolean convoy = Logistics.groupSize(civ, s) >= Logistics.CONVOY_MIN;
-        if (fight(civ, g, r, guard(civ, sys, esc, convoy), sys, esc > 0 ? s.name + "'s escorts" : convoy ? s.name + "'s convoy" : "Defence platforms")) return false;
+        int[] guns = Clash.guns(civ, s, sys);
+        int won = fightOutcome(civ, g, r, guard(civ, sys, esc, convoy), sys, esc > 0 ? s.name + "'s escorts" : convoy ? s.name + "'s convoy" : "Defence platforms");
+        if (won >= 0) {
+            Clash.add(civ, sys, Clash.PIRATE, won, s, guns).raider = r.id;
+            return false;
+        }
         if (!convoy && esc == 0 && Logistics.rnd.nextDouble() < CAPTURE / Hull.TOUGH[Hull.of(s)] / (Weapon.armed(civ, Weapon.of(s)) ? Weapon.FIGHT[Weapon.of(s)] : 1)) { // D2: a tougher hull is harder to take; D3: and an armed one
             civ.shipsLost++;
             r.loot += 30;
             civ.events.add("Pirates near " + name(g, sys) + " seized " + s.name + " · ships in convoys, with escorts, are far safer");
+            Clash.add(civ, sys, Clash.PIRATE, Clash.SEIZED, s, guns).raider = r.id;
             return true;
         }
         double took;
@@ -337,6 +357,7 @@ final class Pirates {
             s.cargo -= took;
         }
         r.loot += took;
+        Clash.add(civ, sys, Clash.PIRATE, Clash.PLUNDERED, s, guns).raider = r.id;
         civ.events.add("Pirates near " + name(g, sys) + " plundered " + s.name + (s.kind == Logistics.V_FREIGHTER ? " · its goods are gone, the run earns half" : took > 0 ? " · " + Civ.fmt(took) + " of its cargo taken" : " · its hold was empty"));
         if (r.loot >= HOLD) r.state = HOME;
         return false;

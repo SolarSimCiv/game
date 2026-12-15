@@ -59,7 +59,7 @@ final class War {
     }
 
     static double yourStrength(Civ civ) {
-        return civ.fleet * yourMul(civ) * Doctrine.fleet(civ) + lentStrength(civ);
+        return civ.fleet * civ.fleetAvg * yourMul(civ) * Doctrine.fleet(civ) + lentStrength(civ);
     }
 
     /** ships your backers lend you while you are at war */
@@ -150,25 +150,63 @@ final class War {
         return SHIP_UPKEEP_CR * Doctrine.shipUpkeep(civ);
     }
 
+    /** what a warship of this design costs you (credits, food, structurals, volatiles, exotics): your doctrine scales it */
+    static double[] cost(Civ civ, Design d) {
+        double[] c = d.cost();
+        for (int i = 0; i < c.length; i++) c[i] = Math.round(c[i] * Doctrine.shipCost(civ));
+        return c;
+    }
+
+    /** key materials a warship of this design takes from your home system (none for the iron-frame railgun one) */
+    static double[] mats(Civ civ, Design d) {
+        double[] m = d.mats(civ);
+        for (double x : m) if (x > 0) return m;
+        return null;
+    }
+
     static String buildBlock(Civ civ) {
+        return buildBlock(civ, Design.firstOf(civ, Design.WARSHIP));
+    }
+
+    /** why you can't build any warship (research, doctrine), or null */
+    static String fleetBlock(Civ civ) {
         if (!civ.tech[Civ.T_WARSHIP]) return "Research Warships first (Stations branch)";
         if (Doctrine.is(civ, Doctrine.D_MILITARY, Doctrine.PACIFISM)) return "Your doctrine of Pacifism forbids warships";
-        if (civ.res[Civ.CR] < shipCr(civ)) return "Needs " + Civ.fmt(shipCr(civ)) + " credits";
-        if (civ.res[Civ.METAL] < shipMetal(civ)) return "Needs " + Civ.fmt(shipMetal(civ)) + " structurals";
-        if (civ.res[Civ.FUEL] < shipFuel(civ)) return "Needs " + Civ.fmt(shipFuel(civ)) + " volatiles";
         return null;
     }
 
+    static String buildBlock(Civ civ, Design d) {
+        String f = fleetBlock(civ);
+        if (f != null) return f;
+        if (d == null || d.kind != Design.WARSHIP) return "Pick a warship design";
+        String err = d.block(civ);
+        if (err != null) return err;
+        double[] c = cost(civ, d);
+        if (!civ.afford(c)) return civ.missing(c, 0);
+        double[] m = mats(civ, d);
+        if (m != null && !civ.affordMats(civ.homeSys, m)) return civ.needMats(civ.homeSys, m);
+        return null;
+    }
+
+    /** builds one warship of your first warship design */
     static String buildShip(Civ civ) {
-        String b = buildBlock(civ);
+        return buildShip(civ, Design.firstOf(civ, Design.WARSHIP));
+    }
+
+    /** builds one warship of a design: it joins the fleet, and the fleet's average strength moves toward its power */
+    static String buildShip(Civ civ, Design d) {
+        String b = buildBlock(civ, d);
         if (b != null) return b;
-        civ.res[Civ.CR] -= shipCr(civ);
-        civ.res[Civ.METAL] -= shipMetal(civ);
-        civ.res[Civ.FUEL] -= shipFuel(civ);
-        civ.fleet = Math.floor(civ.fleet + 1e-6) + 1;
+        civ.pay(cost(civ, d), 0);
+        double[] m = mats(civ, d);
+        if (m != null) civ.payMats(civ.homeSys, m);
+        double n = Math.floor(civ.fleet + 1e-6);
+        civ.fleetAvg = n <= 0 ? d.power() : (n * civ.fleetAvg + d.power()) / (n + 1);
+        civ.fleet = n + 1;
         return null;
     }
 
+    /** scraps an average warship (the fleet's strength a ship stays the same) */
     static String scrapShip(Civ civ) {
         if (civ.fleet < 1) return "No warships to scrap";
         civ.fleet -= 1;
@@ -541,7 +579,7 @@ final class War {
             }
             // losses: each side loses ships in proportion to the strength it faces
             double hitYou = r.warAgg ? D : A, hitThem = r.warAgg ? A : D;
-            double yourLoss = Math.min(civ.fleet, 0.006 * hitYou / yourMul(civ) * dt);
+            double yourLoss = Math.min(civ.fleet, 0.006 * hitYou / (yourMul(civ) * civ.fleetAvg) * dt); // tougher ships: fewer lost for the same blow
             double theirLoss = Math.min(r.fleet, 0.006 * hitThem / theirMul(r) * dt);
             civ.fleet -= yourLoss;
             r.fleet -= theirLoss;
