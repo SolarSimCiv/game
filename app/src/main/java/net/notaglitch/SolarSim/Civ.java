@@ -200,6 +200,8 @@ final class Civ {
     /** tech required to launch each kind (-1 = none) */
     static final int[] KIND_TECH = {-1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
     /** order of the launch menu: sensors right after the survey satellite */
+    /** the short name each craft is called by (Station 4, Defence 12): one for every kind, K_DEFENSE included */
+    static final String[] CRAFT_PREFIX = {"", "Station", "Survey", "Lab", "Relay", "Harvester", "Mirror", "Ring", "Terra", "Dyson", "Gate", "Ark", "Prism", "Imager", "Ringscan", "Radar", "Starbase", "Defence"};
     static final int[] LAUNCH_ORDER = {1, 2, 12, 13, 14, 15, 3, 4, 5, 6, 7, 16, 17, 8, 9, 10};
 
     // ---- world studies: sensor satellites must study a world before a station can work it ----
@@ -3016,8 +3018,7 @@ final class Civ {
 
     String newCraftName(int kind) {
         craftCounter++;
-        String[] pre = {"", "Station", "Survey", "Lab", "Relay", "Harvester", "Mirror", "Ring", "Terra", "Dyson", "Gate", "Ark", "Prism", "Imager", "Ringscan", "Radar", "Starbase"};
-        return pre[kind] + " " + craftCounter + craftTag;
+        return CRAFT_PREFIX[kind] + " " + craftCounter + craftTag;
     }
 
     // ================= economy =================
