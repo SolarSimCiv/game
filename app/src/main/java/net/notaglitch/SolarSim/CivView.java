@@ -15575,13 +15575,18 @@ final class CivView {
             mine.put(r.sys, Math.max(had == null ? 0 : had, (int) (INF_RIG * 10)));
         }
         if (!mine.isEmpty()) out.add(flat(0xFF7BE0A8, mine));
+        // a system two peoples share counts for whoever is listed first (you, then rivals in the order met): their pushes
+        // from the same star would tie, the split between them would be flat zero, and the outline would wander the grid
+        java.util.HashSet<Integer> held = new java.util.HashSet<>(mine.keySet());
         for (Civ.Rival r : civ.rivals) {
             if (!r.met || r.gone) continue;
             java.util.TreeMap<Integer, Integer> m = new java.util.TreeMap<>();
             for (Civ.RCol rc : civ.rcols) {
                 if (rc.rival != r.id || rc.sys < 0 || rc.sys >= g.systems.size() || !v.charted(g.systems.get(rc.sys))) continue;
+                if (held.contains(rc.sys) && !m.containsKey(rc.sys)) continue;
                 m.put(rc.sys, (int) ((rc.sys == r.homeSys ? INF_HOME : INF_R) * 10));
             }
+            held.addAll(m.keySet());
             if (!m.isEmpty()) out.add(flat(r.color, m));
         }
         return out;
