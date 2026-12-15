@@ -499,7 +499,7 @@ final class BodyRenderer {
         if (look.atmo != 0 && f3 > 3.0f * this.dp) { // worlds with air carry a coloured halo, even as dots
             float f6 = f3 * (body.ptype == 5 ? 1.4f : 1.28f);
             this.paint.setStyle(Paint.Style.FILL);
-            this.paint.setColor(0xFF000000); this.paint.setShader(new RadialGradient(f + (f4 * f3 * 0.12f), f2 + (f5 * f3 * 0.12f), f6, new int[]{0, 0, a(look.atmo, 96), 0}, new float[]{0.0f, (f3 / f6) * 0.94f, (f3 / f6) * 1.02f, 1.0f}, Shader.TileMode.CLAMP));
+            this.paint.setColor(0xFF000000); this.paint.setShader(new RadialGradient(f, f2, f6, new int[]{0, 0, a(look.atmo, 96), 0}, new float[]{0.0f, (f3 / f6) * 0.94f, (f3 / f6) * 1.02f, 1.0f}, Shader.TileMode.CLAMP));
             canvas.drawCircle(f, f2, f6, this.paint);
             this.paint.setShader(null);
         }

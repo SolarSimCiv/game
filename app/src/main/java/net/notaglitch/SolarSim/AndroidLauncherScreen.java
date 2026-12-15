@@ -114,7 +114,7 @@ final class AndroidLauncherScreen {
         mainRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout labels=new LinearLayout(activity);
         labels.setOrientation(LinearLayout.VERTICAL);
-        TextView version=text(activity,"Alpha "+VERSION+" · Android",16,Color.WHITE,true);
+        TextView version=text(activity,"Alpha "+VERSION+" - Android",16,Color.WHITE,true);
         TextView status=text(activity,"Checking game content...",12,0xFFE6E0F4,false);
         TextView detail=text(activity,"The game downloads its audio assets on first launch.",11,0xFFBBB6D0,false);
         labels.addView(version);
@@ -151,8 +151,8 @@ final class AndroidLauncherScreen {
         LinearLayout navigation=new LinearLayout(activity);
         navigation.setGravity(Gravity.CENTER);
         TextView[] nav=new TextView[]{
-            text(activity,"↻   Check updates",12,0xFFE2DDEF,false),
-            text(activity,"✓   Verify files",12,0xFFE2DDEF,false)
+            text(activity,"Check updates",12,0xFFE2DDEF,false),
+            text(activity,"Verify files",12,0xFFE2DDEF,false)
         };
         for(TextView item:nav){
             item.setGravity(Gravity.CENTER);
@@ -184,7 +184,7 @@ final class AndroidLauncherScreen {
                     UI.post(()->{
                         progress.setProgress(1000);
                         status.setText("Ready to play");
-                        detail.setText("All game content verified · "+VERSION);
+                        detail.setText("All game content verified - "+VERSION);
                         play.setText("Play");play.setEnabled(true);
                         // Unlike the old audio-only check, this checks packaged game code
                         // AND launcher APK updates against the Android CDN release manifest.
@@ -221,25 +221,28 @@ final class AndroidLauncherScreen {
             Canvas c=original;
             float w=getWidth(),h=getHeight();
             if(w<=0||h<=0)return;
-            // Preserve the 960x355 artwork aspect ratio; independent X/Y scaling
-            // squashed the 240px planet into an ellipse on Android landscape.
-            // Fit inside the banner, centering any spare space rather than stretching.
+            // Cover the complete banner with background stars (without stretching
+            // them), but scale the planet and wordmark uniformly at their designed
+            // 960x355 proportions. The halo is centered at the planet's actual
+            // displayed position, including when the banner letterboxes.
             float scale=Math.min(w/960f,h/355f);
-            float sceneWidth=960f*scale, sceneHeight=355f*scale;
-            c.save();
-            c.drawColor(0xFF17152E);
-            c.translate((w-sceneWidth)*0.5f,(h-sceneHeight)*0.5f);
-            c.scale(scale,scale);
+            float dx=(w-960f*scale)*0.5f,dy=(h-355f*scale)*0.5f;
+            float planetX=dx+715f*scale,planetY=dy+164f*scale;
             p.setStyle(Paint.Style.FILL);
-            p.setShader(new RadialGradient(660,145,650,
-                new int[]{0xFF49346F,0xFF211B40,0xFF101322},null,Shader.TileMode.CLAMP));
-            c.drawRect(0,0,960,355,p);p.setShader(null);
+            p.setShader(new RadialGradient(planetX,planetY,
+                    Math.max(w,h)*0.68f,
+                    new int[]{0xFF49346F,0xFF211B40,0xFF101322},
+                    null,Shader.TileMode.CLAMP));
+            c.drawRect(0,0,w,h,p);p.setShader(null);
             java.util.Random rng=new java.util.Random(640221);
             p.setColor(0x88D8CBFE);
-            for(int i=0;i<94;i++){
-                float x=rng.nextFloat()*960,y=rng.nextFloat()*355;
-                c.drawCircle(x,y,(i%10==0?1.15f:.55f),p);
+            for(int i=0;i<150;i++) {
+                float x=rng.nextFloat()*w,y=rng.nextFloat()*h;
+                c.drawCircle(x,y,(i%10==0?1.15f:.55f)*Math.max(0.8f,scale),p);
             }
+            c.save();
+            c.translate(dx,dy);
+            c.scale(scale,scale);
             renderer.drawPlanet(c, world, 715, 164, 120, -0.6f, -0.8f, 0);
             p.setStyle(Paint.Style.FILL);p.setColor(Color.WHITE);p.setTypeface(Typeface.create("sans-serif",Typeface.BOLD));
             p.setTextSize(47);c.drawText("SolarSim Civ",38,112,p);
@@ -348,7 +351,7 @@ final class AndroidLauncherScreen {
 
     private static Body launcherWorld() {
         Body world = new Body("Launcher Bio World", 0, 0, 0, 0, 1, 0xFF6546A1, false).type(Body.P_BIO);
-        world.seed = 42L;
+        world.seed = 1L;
         world.rings = false;
         return world;
     }
