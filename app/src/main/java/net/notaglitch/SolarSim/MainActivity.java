@@ -6,7 +6,6 @@ import android.content.DialogInterface;
 import android.os.Bundle;
 import android.widget.EditText;
 
-/* JADX INFO: loaded from: /tmp/claude-0/s/898699046461/scratchpad/tools/jadxproj/../../apk/x/classes.dex */
 public class MainActivity extends Activity implements SimView.Host {
     private SimView sim;
     private AndroidDiscordSocial discordSocial;
