@@ -232,6 +232,13 @@ What went in:
 - **Tutorial:** while it runs, Research opens the card list, where its steps point (age card, Spacecraft, Transfer Autopilot). Afterwards Research opens the atlas; "Tech atlas" in the card list switches back.
 - Tech cards: a badge that sits above the cost button no longer overlaps it.
 
+### Atlas as a spiral galaxy (2026-12-16)
+Decided from screenshot mock-ups with the user.
+- **Arms:** each research family winds into one arm of a logarithmic spiral (`TWIST` 1.2; looser 0.6 and tighter 1.3 were compared, and 1.6 makes nodes overlap). Techs sit 1.8× further apart (`SPREAD`).
+- **Levels as moons:** a family's levels orbit its tech, each on its own ring, level 1 innermost. A moon is lit in the branch colour once researched and blue while in progress. Moons orbit with play time, inner ones faster, so they stop while paused.
+- **Labels** sit outside a tech's outer moon ring and avoid other techs' rings.
+- **Galaxy look:** about 4200 stars, thinning exponentially from a yellow bulge, mostly along blue arms. All stars show when zoomed out; zoomed in, only those clear of the techs (worked out once per layout). The glow (disc, arm gas, bulge) is drawn once into a bitmap and scaled each frame.
+
 ## Step 5d: Weapons of physics
 ### Done (2026-12-09)
 Three war techs in the Stations branch. Each works through the real simulation of the system on screen, and each is an atrocity whatever the reason for the war.
