@@ -3990,7 +3990,7 @@ final class CivView {
             // thruster plume opposite the thrust, in the ship's frame
             if (am > f.amax * 0.08 && f.phase != 1) {
                 float ta = (float) (Math.atan2(f.ay, f.ax) - ang);
-                float len = (float) (5 + 9 * Math.min(1, am / f.amax)) * dp * (0.85f + 0.3f * (float) Math.random());
+                float len = (float) (5 + 9 * Math.min(1, am / f.amax)) * dp * (0.85f + 0.3f * (0.5f + 0.5f * (float) Math.sin(v.playFrame * 1.7 + System.identityHashCode(f) % 64))); // flickers only while the game runs
                 p.setStyle(Paint.Style.FILL);
                 p.setColor(0xCCFF9A3C);
                 float fx = (float) -Math.cos(ta), fy = (float) -Math.sin(ta);
@@ -9741,7 +9741,7 @@ final class CivView {
         switch (kind) {
             case Civ.K_STARSHIP: { // a long colony ship: drive section, radiators, ring of habitat pods, a glazed bridge
                 c.rotate((float) Math.toDegrees(ang));
-                float fl = (3.2f + 0.9f * (float) Math.sin(t * 0.5)) * dp; // engine plume: a soft outer flame round a hot core
+                float fl = (3.2f + 0.9f * (float) Math.sin(v.playFrame * 0.5)) * dp; // engine plume (still while paused): a soft outer flame round a hot core
                 path.reset();
                 path.moveTo(-5.4f * dp, -1.3f * dp);
                 path.quadTo(-5.4f * dp - fl * 0.7f, -0.9f * dp, -5.4f * dp - fl * 1.25f, 0);
@@ -13370,7 +13370,7 @@ final class CivView {
 
     /** n ships flying both ways between a craft (fromR: its size on screen, in dp) and a world. pull: the craft's main attractor */
     void shuttleRun(Canvas c, int seed, Body from, float fromR, Body w, int n, Body pull, double turn) {
-        long now = android.os.SystemClock.uptimeMillis();
+        long now = v.playMs;
         double z = v.zoom;
         End A = end(from, fromR * v.dp / z, now);
         A.turn = turn;
@@ -13410,7 +13410,7 @@ final class CivView {
             v.dashPaint.setColor(0x308BE38B);
             polyOffset(c, path, -lane);
         }
-        long now = android.os.SystemClock.uptimeMillis();
+        long now = v.playMs;
         Paint p = v.paint;
         for (int i = 0; i < n; i++) {
             long id = key * 16 + i;
@@ -16239,7 +16239,7 @@ final class CivView {
             float ux = (float) Math.cos(ang), uy = (float) Math.sin(ang);
             Body mb = (Body) k.body;
             if (mb != null) {
-                long now = android.os.SystemClock.uptimeMillis();
+                long now = v.playMs;
                 End A = end(mb, 11 * dp / v.zoom, now);
                 End B = new End(); // a point off toward the other base: ships there are out of sight
                 double far = v.coop != null ? 90.0 : (14 * dp + reach) / v.zoom;
@@ -17672,11 +17672,11 @@ final class CivView {
     // ---- encounters on your routes, played out in the system view where they happen: on the lane a ship flies, or at
     // ---- the platforms that fire. The fire depends on the weapons fighting (Clash records them; the rules decide them)
 
-    /** the wall clock the skirmishes run on (tests pin it) */
+    /** the clock the skirmishes run on: the play clock, which stops while paused (tests pin it) */
     long clashNow = -1;
 
     long clashMs() {
-        return clashNow >= 0 ? clashNow : System.currentTimeMillis();
+        return clashNow >= 0 ? clashNow : v.playMs;
     }
 
     static final long CLASH_MS = 3400, PULSE_MS = 5000;
@@ -17850,7 +17850,7 @@ final class CivView {
         c.save();
         c.translate(x, y);
         c.rotate((float) Math.toDegrees(ang));
-        float time = v.frame / 60f, sput = 0.7f + 0.3f * (float) Math.abs(Math.sin(time * 17 + x));
+        float time = v.playFrame / 60f, sput = 0.7f + 0.3f * (float) Math.abs(Math.sin(time * 17 + x));
         plume(c, -10 * u, 0.8f * u, 10 * u * sput, 2 * u, 0xFFFF8A30, 0xF0FFE0A0);
         path2.reset(); // a barbed arrowhead, lopsided
         path2.moveTo(14 * u, 0);
@@ -17944,7 +17944,7 @@ final class CivView {
         c.rotate((float) Math.toDegrees(ang));
         int style = ((col * 0x9E3779B1) >>> 16) % 3;
         for (int i = 0; i < Civ.RIVAL_COLORS.length; i++) if ((Civ.RIVAL_COLORS[i] | 0xFF000000) == (col | 0xFF000000)) style = i % 3;
-        float time = v.frame / 60f;
+        float time = v.playFrame / 60f;
         int body = mix(col, 0xFF141820, 0.72f), lit = mix(col, 0xFF9AA4B4, 0.55f), glow = mix(col, 0xFFFFFFFF, 0.35f);
         path2.reset();
         if (style == 0) { // crescent: two horns sweeping forward round a central pod
@@ -18699,7 +18699,7 @@ final class CivView {
             int glow = DRIVE_GLOW[Math.max(0, Math.min(DRIVE_GLOW.length - 1, dr))] & 0xFFFFFF;
             float sc = shipScaleAt(q[0], q[1]);
             float len = (full ? 22 : 15) * dp * Math.max(0.8f, Math.min(1.6f, 0.6f + sc));
-            float flick = 0.9f + 0.1f * (float) Math.sin(v.frame * 0.35f + (s.name.hashCode() & 63));
+            float flick = 0.9f + 0.1f * (float) Math.sin(v.playFrame * 0.35f + (s.name.hashCode() & 63));
             len *= flick;
             float back = 4 * dp * Math.max(0.6f, sc); // starts just behind the hull
             float bx = x - ux * back, by = y - uy * back;
@@ -18744,7 +18744,7 @@ final class CivView {
                 // parked against its rock, drill to the surface
                 float sc = shipScaleAt(r.x, r.y), off = v.screenRadius(r) + 15 * v.dp * sc * roleSize(s.kind) + 1.5f * dp;
                 double pa = (s.name.hashCode() & 1023) / 1023.0 * Math.PI * 2;
-                drawVessel(c, s, x + (float) Math.cos(pa) * off, y + (float) Math.sin(pa) * off, (float) (pa + Math.PI), sc, v.frame / 60f);
+                drawVessel(c, s, x + (float) Math.cos(pa) * off, y + (float) Math.sin(pa) * off, (float) (pa + Math.PI), sc, v.playFrame / 60f);
                 vesselsDrawn++;
                 continue;
             }
@@ -18770,7 +18770,7 @@ final class CivView {
                 hx = x - v.wx(bh[0]);
                 hy = y - v.wy(bh[1]);
             }
-            drawVessel(c, s, x, y, (float) Math.atan2(hy, hx), shipScaleAt(q[0], q[1]), v.frame / 60f + (s.name.hashCode() & 63));
+            drawVessel(c, s, x, y, (float) Math.atan2(hy, hx), shipScaleAt(q[0], q[1]), v.playFrame / 60f + (s.name.hashCode() & 63));
             vesselsDrawn++;
         }
         // docked ships: a count beside their dockyard world
