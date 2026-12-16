@@ -9854,7 +9854,7 @@ public class SimView extends View {
     }
 
     private int gamePauseActions() {
-        return hasLiveCoop() ? 6 : 4;
+        return hasLiveCoop() ? 5 : 4;
     }
 
     private RectF gamePauseBounds() {
@@ -9892,8 +9892,7 @@ public class SimView extends View {
             case 1: return "Galaxy Map";
             case 2: return coop.vsMode() ? "Players & Alliances" : "Players";
             case 3: return "Options";
-            case 4: return "Return to Title (stay connected)";
-            case 5: return "Disconnect";
+            case 4: return "Disconnect";
             default: return "";
         }
     }
@@ -9961,12 +9960,6 @@ public class SimView extends View {
                 }
                 break;
             case 4:
-                if(multiplayer) {
-                    closeGamePauseMenu();
-                    openTitleMenu(); // Leaves host/guest connected in the background.
-                }
-                break;
-            case 5:
                 if(multiplayer) {
                     closeGamePauseMenu();
                     leaveCoop();
