@@ -76,6 +76,9 @@ final class CivView {
     Body burnCraft;
     int overlay = O_NONE;
     int researchTab = 0;
+    /** Full-size spatial research atlas, separate from the legacy recommendations/doctrines cards. */
+    boolean researchMap = true;
+    final TechTreeMap techTree = new TechTreeMap(this);
     /** the research tab that gathers the recommended next steps (after the branches and Doctrines) */
     static final int TAB_REC = Civ.NBRANCH + 1;
     float scroll = 0, maxScroll = 0;
@@ -8150,6 +8153,7 @@ final class CivView {
     // =====================================================================================
 
     boolean touch(MotionEvent e) {
+        if (overlay == O_RESEARCH && researchMap) return techTree.touch(e);
         float x = e.getX(), y = e.getY();
         int act = e.getActionMasked();
         if (overlay == O_NONE) {
@@ -8324,7 +8328,14 @@ final class CivView {
         return false;
     }
 
+    /** while the tutorial runs, Research opens the card list: its steps glow on the age card,
+     *  the Spacecraft tab and Transfer Autopilot there. Afterwards it opens the Technology Atlas. */
+    boolean tutResearchCards() {
+        return civ != null && civ.tutStep >= 1;
+    }
+
     void openOverlay(int o) {
+        if (o == O_RESEARCH) researchMap = !tutResearchCards();
         overlay = o;
         scroll = 0;
         maxScroll = 0;
@@ -8332,6 +8343,12 @@ final class CivView {
     }
 
     void onUi(int id) {
+        if (id >= 51000 && id < TechTreeMap.NODE + Civ.TECHS.length) {
+            if (id == TechTreeMap.ATLAS) {
+                researchMap = true;
+            } else techTree.onUi(id);
+            return;
+        }
         if (id < 2000) {
             v.onUi(id);
             return;
@@ -8773,6 +8790,7 @@ final class CivView {
         }
         if (id >= C_TAB && id < C_TAB + Civ.NBRANCH + 2) {
             researchTab = id - C_TAB;
+            researchMap = researchTab < Civ.NBRANCH && !tutResearchCards();
             scroll = 0;
             return;
         }
@@ -11559,7 +11577,7 @@ final class CivView {
         if (detail != null) drawDetail(c, w, h);
         if (civ.tutStep >= 1 || civ.famineLesson == 1) tutorialCoach(c);
         float tb = v.topBarH;
-        v.topBarH = picker.open() || detail != null ? 4 * dp : overlay != O_NONE ? h - 150 * dp : ry + rh + (alert != null ? 16 : 2) * dp + (tutH > 0 ? tutH + 6 * dp : 0);
+        v.topBarH = picker.open() || detail != null ? 4 * dp : overlay == O_RESEARCH && researchMap ? techTree.headerH() + 8 * dp : overlay != O_NONE ? h - 150 * dp : ry + rh + (alert != null ? 16 : 2) * dp + (tutH > 0 ? tutH + 6 * dp : 0);
         v.toastW = overlay == O_NONE ? ww : 0;
         v.drawToasts(c);
         v.toastW = 0;
@@ -13811,7 +13829,24 @@ final class CivView {
     float oy;
     Canvas oc;
 
+    /** Phase U: Empire / Fleet / Supply / Research / Diplomacy, 34dp tall from y; used by the panels and the Technology Atlas */
+    void tabStrip(Canvas c, int tab, float left, float right, float y) {
+        float dp = v.dp;
+        int nt = TAB_NAME.length;
+        float g5 = 5 * dp, tw = (right - left - (nt - 1) * g5) / nt;
+        for (int i = 0; i < nt; i++) {
+            float bx = left + i * (tw + g5);
+            SimView.Btn b = v.btn(C_UTAB + i, 2, tw > 96 * dp ? TAB_ICON[i] : -1, TAB_NAME[i], tab == i, bx, y, bx + tw, y + 34 * dp);
+            hold(C_UTAB + i, TAB_NAME[i], TAB_HELP[i]);
+            drawButton(c, b);
+        }
+    }
+
     void drawOverlay(Canvas c, float w, float h) {
+        if (overlay == O_RESEARCH && researchMap) {
+            techTree.draw(c, w, h);
+            return;
+        }
         float dp = v.dp;
         Paint p = v.paint;
         p.setStyle(Paint.Style.FILL);
@@ -13845,17 +13880,17 @@ final class CivView {
         v.text.setFakeBoldText(false);
         SimView.Btn close = v.btn(overlay == O_VICTORY ? C_CONTINUE : C_CLOSE, 1, 25, null, false, card.right - 46 * dp, card.top + 10 * dp, card.right - 12 * dp, card.top + 44 * dp);
         drawButton(c, close);
+        if (overlay == O_RESEARCH) {
+            SimView.Btn atlas = v.btn(TechTreeMap.ATLAS, 11, Icons.GALAXY,
+                    "Tech atlas", false,
+                    card.right - 215 * dp, card.top + 10 * dp,
+                    card.right - 53 * dp, card.top + 44 * dp);
+            drawButton(c, atlas);
+        }
         float top = card.top + 52 * dp;
         int tab = tabOf(overlay);
         if (tab >= 0) { // Phase U: the tab strip, so you move between tabs without closing the panel
-            int nt = TAB_NAME.length;
-            float g5 = 5 * dp, tw = (card.width() - 36 * dp - (nt - 1) * g5) / nt;
-            for (int i = 0; i < nt; i++) {
-                float bx = card.left + 18 * dp + i * (tw + g5);
-                SimView.Btn b = v.btn(C_UTAB + i, 2, tw > 96 * dp ? TAB_ICON[i] : -1, TAB_NAME[i], tab == i, bx, top - 6 * dp, bx + tw, top + 28 * dp);
-                hold(C_UTAB + i, TAB_NAME[i], TAB_HELP[i]);
-                drawButton(c, b);
-            }
+            tabStrip(c, tab, card.left + 18 * dp, card.right - 18 * dp, top - 6 * dp);
             top += 38 * dp;
         }
         if (overlay == O_RESEARCH) {
@@ -14894,6 +14929,18 @@ final class CivView {
             needs = wrapW(sb.toString(), content.width() - 150 * dp - ICON_W, 10 * dp);
         }
         float hh = Math.max(64 * dp, 30 * dp + desc.size() * 15 * dp + impact.size() * 14 * dp + needs.size() * 14 * dp);
+        // a badge with no room beside the name sits above the button: the button then starts below it
+        boolean badgeAbove = false;
+        if (badge != null) {
+            v.text.setTextSize(14 * dp);
+            v.text.setFakeBoldText(true);
+            float nw = v.text.measureText(name);
+            v.text.setFakeBoldText(false);
+            v.text.setTextSize(10 * dp);
+            float bw0 = v.text.measureText(badge) + 14 * dp;
+            badgeAbove = 14 * dp + ICON_W + nw + 8 * dp + bw0 > content.width() - 148 * dp; // r.width() - 140dp
+            if (badgeAbove) hh = Math.max(hh, 28 * dp + 38 * dp + 8 * dp);
+        }
         RectF r = rowCard(hh, done ? 0x2A5BE37D : inProg ? 0x2A66C8FF : avail ? 0x1FFFFFFF : 0x0FFFFFFF);
         rowText(r, name, 14 * dp + ICON_W, 22 * dp, 14, done ? GREEN : inProg ? 0xFF66C8FF : avail ? 0xFFFFFFFF : 0x88FFFFFF, true, r.width() - 150 * dp - ICON_W);
         if (badge != null) {
@@ -14904,7 +14951,7 @@ final class CivView {
             v.text.setTextSize(10 * dp);
             float bw = v.text.measureText(badge) + 14 * dp;
             float bx = r.left + 14 * dp + ICON_W + nameW + 8 * dp, by = r.top + 9 * dp;
-            if (bx + bw > r.right - 140 * dp) { // no room beside the name: put it above the button
+            if (badgeAbove) { // no room beside the name: put it above the button
                 bx = r.right - 10 * dp - bw;
                 by = r.top + 6 * dp;
             }
@@ -14934,9 +14981,10 @@ final class CivView {
             ty += 14 * dp;
         }
         int sl = civ.slotOf(t.id);
+        float bTop = Math.max((hh - 38 * dp) / 2, badgeAbove ? 28 * dp : 0);
         String lab = done ? "Researched" : sl >= 0 ? String.format(Locale.US, "%.0fd left · cancel", Math.ceil(civ.slotLeft[sl] / speed))
                 : Civ.fmt(civ.techSci(t)) + " sci" + (t.exo > 0 ? " · " + Civ.fmt(t.exo) + " exo" : "") + String.format(Locale.US, " · %.0fd", Math.ceil(civ.researchDaysNow(t)));
-        obtn(C_TECH + t.id, lab, done ? Icons.FLAG : Icons.FLASK, done || sl >= 0, can || sl >= 0, r.right - 132 * dp, r.top + (hh - 38 * dp) / 2, r.right - 10 * dp, r.top + (hh + 38 * dp) / 2);
+        obtn(C_TECH + t.id, lab, done ? Icons.FLAG : Icons.FLASK, done || sl >= 0, can || sl >= 0, r.right - 132 * dp, r.top + bTop, r.right - 10 * dp, r.top + bTop + 38 * dp);
     }
 
     void research() {

@@ -2940,6 +2940,11 @@ public class SimView extends View {
 
     @Override // android.view.View: mouse wheel
     public boolean onGenericMotionEvent(MotionEvent e) {
+        if (screen == 0 && civActive() && civView.overlay == CivView.O_RESEARCH
+                && civView.researchMap && civView.techTree.wheel(e)) {
+            invalidate();
+            return true;
+        }
         if (pc.generic(e)) {
             invalidate();
             return true;
