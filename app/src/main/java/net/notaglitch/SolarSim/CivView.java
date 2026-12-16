@@ -18246,6 +18246,9 @@ final class CivView {
      *  the map (Materials.mapColor: its own colour if that stands out against space, else an idealised one). A tanker
      *  brings home the volatile its harvesters' world is richest in, a miner the belt's ore (mostly iron), a freighter
      *  the biggest supply load on its line, or trade goods (credits' gold) when none is */
+    /** trade goods on a lane: a clear lemon gold, kept apart from fuel orange and silicate cream */
+    static final int TRADE_LANE = 0xFFFFE34A;
+
     int cargoTint(Logistics.Vessel s) {
         if (s.kind == Logistics.V_ESCORT) return cargoColor(s);
         if (s.kind == Logistics.V_MINER) return Materials.KEY_MAP_COLORS[Materials.K_IRON];
@@ -18271,7 +18274,7 @@ final class CivView {
         for (Supply.Load l : civ.loads)
             if (((l.from == s.sys && l.to == s.to) || (l.from == s.to && l.to == s.sys)) && (best == null || l.amount > best.amount)) best = l;
         if (best != null && best.key >= 0 && best.key < Materials.NKEY) return Materials.KEY_MAP_COLORS[best.key];
-        return cargoColor(s);
+        return TRADE_LANE;
     }
 
     /** a full hold: a freighter carries goods both ways; a tanker and a miner only on the way home; an escort carries nothing */
@@ -18463,7 +18466,7 @@ final class CivView {
                 }
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(1.4f * dp);
-                p.setColor(col | 0x40000000); // a smooth translucent line: the cargo's colour reads, still under the ships
+                p.setColor(col | 0x8C000000); // a smooth, lightly translucent line: the cargo's colour reads, still under the ships
                 p.setPathEffect(null);
                 c.drawPath(path2, p);
                 p.setPathEffect(null);
