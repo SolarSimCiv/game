@@ -159,9 +159,24 @@ final class LauncherMessages implements AutoCloseable {
                 if(!fingerprint.equals(displayedData)) {
                     displayedData=fingerprint;
                     renderConversation(data);
+                    markDisplayedRead(conversation,data);
                 }
             }
         });
+    }
+
+    /** Mark only the most recently displayed message, never an undelivered invitation. */
+    private void markDisplayedRead(String id,JSONObject data) {
+        if(data.optBoolean("pending") || data.optInt("unreadCount",0)<=0) return;
+        JSONArray messages=data.optJSONArray("messages");
+        if(messages==null || messages.isEmpty()) return;
+        JSONObject last=messages.optJSONObject(messages.length()-1);
+        if(last==null) return;
+        long through=last.optLong("id",0);
+        if(through<=0 || !id.equals(selected)) return;
+        runIO(access->NagApi.request("POST",PATH,access,
+                new JSONObject().put("action","read").put("id",id).put("through",through)),
+                response->{if(id.equals(selected))lastRefresh=0;});
     }
 
     private void showInbox() {
@@ -241,6 +256,8 @@ final class LauncherMessages implements AutoCloseable {
             if(!validConversation(id)) continue;
             String title=conversationTitle(conversation,self);
             if(conversation.optBoolean("pending")) title="Invitation: "+title;
+            int unread=conversation.optInt("unreadCount",0);
+            if(unread>0)title+=" ("+unread+" unread)";
             JButton row=button(title,()->showConversation(id));
             row.setToolTipText(conversation.optString("type","direct")+" conversation");
             row.setMaximumSize(new Dimension(Integer.MAX_VALUE,40));
