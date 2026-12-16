@@ -10832,9 +10832,9 @@ final class CivView {
     /**
      * Dyson swarms, in stages by how many collectors circle the star (swarmTier), each growing out of the last: a few
      * rings of triangular panels; then a swarm, more rings at every tilt and loose panels drifting between them; then a
-     * geodesic frame going up strut by strut from the equator, the first panels set in it, two great rings round it on
-     * spokes; then the frame filling in with panels until only cracks of light remain. Through the open cells you see
-     * the frame's far side lit by the star, and the star's hot core glares through the middle. The near half of
+     * geodesic frame going up strut by strut from the equator, the first panels set in it; then the frame filling in
+     * with panels until only cracks of light remain. Through the open cells you see the frame's far side lit by the
+     * star, and the star's hot core glares through the middle. The near half of
      * everything passes in front of the star's disc, the far half behind it. Collectors without power go dark; a flare's
      * extra light brightens them. A newly launched collector flies in and settles into its cell.
      */
@@ -10976,9 +10976,9 @@ final class CivView {
 
     /**
      * stages 3-4: the geodesic frame and its panels. Behind the star: the frame's far side and the panels set in it,
-     * their inner faces lit by the star; the far halves of the rings; a soft warm glow. In front: the near panels, dark
-     * with a lit edge; the near struts over them, dark with a gold edge; the near halves of the rings and their spokes;
-     * the star's hot core glaring through the middle; shards drifting; a new collector flying in.
+     * their inner faces lit by the star; a soft warm glow. In front: the near panels, dark with a lit edge; the near
+     * struts over them, dark with a gold edge; the star's hot core glaring through the middle; shards drifting; a new
+     * collector flying in.
      */
     private void drawGeoSphere(Canvas c, float cx, float cy, float R, boolean front, int tier, int n, float lit01, boolean boosted, float t, int seed, float fly) {
         Paint p = v.paint;
@@ -10999,20 +10999,6 @@ final class CivView {
             p.setShader(new RadialGradient(cx, cy, rs * 1.6f, new int[]{(a << 24) | 0xFFD166, ((a / 3) << 24) | 0xFFC857, 0}, new float[]{0.5f, 0.7f, 1}, Shader.TileMode.CLAMP));
             c.drawCircle(cx, cy, rs * 1.6f, p);
             p.setShader(null);
-        }
-        // the two great rings, round it on spokes: the wide band at the equator and a big tilted one
-        Random rr = new Random(seed * 19L + 5);
-        double[][] rings = {{0.13, 0.35, 1.32}, {1.0, 0.9 + rr.nextDouble(), 1.6}};
-        for (int j = 0; j < 2; j++) {
-            double inc = rings[j][0], om = rings[j][1];
-            float rb = rs * (float) rings[j][2];
-            swarmRing(c, cx, cy, R, rb, inc, om, t * 0.0018 * (j == 0 ? 1 : -0.7), front, j < Math.round(2 * lit01) || lit01 > 0.5f, boosted, t, j, j == 0 ? 150 : 110, Math.max(0.8f * dp, R * 0.042f), 0x30FFD166);
-            stroke(p, Math.max(0.7f * dp, R * 0.02f), front ? 0xB0100C08 : 0x50D8A050);
-            for (int k = 0; k < 4; k++) { // spokes from the frame out to the ring
-                float[] q = ringPt(inc, om, k * Math.PI / 2 + j * 0.6);
-                if ((q[2] > 0) != front) continue;
-                c.drawLine(cx + rs * q[0], cy - rs * q[1], cx + rb * q[0], cy - rb * q[1], p);
-            }
         }
         // project every panel place once
         if (geoXY.length != GEO_SUB.length * 9) geoXY = new float[GEO_SUB.length * 9];
