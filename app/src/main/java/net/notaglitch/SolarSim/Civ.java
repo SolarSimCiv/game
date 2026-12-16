@@ -1415,6 +1415,8 @@ final class Civ {
     final ArrayList<String> events = new ArrayList<>();
     int homeSys;
     String homeBody;
+    /** Civilization display name; never an account identity or login username. */
+    String civName = "";
     double day;
     boolean inDebt;
     boolean won;
@@ -4043,6 +4045,7 @@ final class Civ {
         sb.append("home\t").append(homeSys).append('\t').append(esc(homeBody)).append('\t').append(day).append('\t')
                 .append(won ? 1 : 0).append('\t').append(craftCounter).append('\t').append(gateFed).append('\n');
         sb.append("species\t").append(species).append('\n');
+        sb.append("civname\t").append(esc(CivName.safe(civName))).append('\n');
         sb.append("res");
         for (double v : res) sb.append('\t').append(v);
         sb.append('\n').append("price");
@@ -4252,6 +4255,9 @@ final class Civ {
                         break;
                     case "species":
                         c.species = Math.max(0, Math.min(NSPECIES - 1, Integer.parseInt(f[1])));
+                        break;
+                    case "civname":
+                        c.civName = f.length > 1 ? CivName.safe(f[1]) : "";
                         break;
                     case "res":
                         for (int i = 0; i < NRES && i + 1 < f.length; i++) c.res[i] = Double.parseDouble(f[i + 1]);

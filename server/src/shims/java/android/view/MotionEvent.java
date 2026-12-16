@@ -6,8 +6,11 @@ public class MotionEvent {
     public static final int ACTION_MOVE = 2;
     public static final int ACTION_CANCEL = 3;
     public static final int ACTION_SCROLL = 8;
+    public static final int ACTION_POINTER_DOWN = 5;
+    public static final int ACTION_POINTER_UP = 6;
 
     public static final int AXIS_VSCROLL = 9;
+    public static final int AXIS_HSCROLL = 10;
 
     private final int action;
     private final float x;
@@ -50,7 +53,16 @@ public class MotionEvent {
         return x;
     }
 
+    /** Desktop events carry one pointer; indexed coordinates are a compatibility shim. */
+    public float getX(int pointerIndex) {
+        return x;
+    }
+
     public float getY() {
+        return y;
+    }
+
+    public float getY(int pointerIndex) {
         return y;
     }
 

@@ -236,6 +236,73 @@ public class SimView extends View {
     boolean nagShowInvitations;
     boolean nagShowSearch;
     boolean socialMenu;
+    final java.util.Map<Integer,String> remoteCivilizationNames=new java.util.HashMap<>();
+    String civilizationName(int playerId) {
+        if(coop!=null && coop.vsMode() && coop.net!=null) {
+            if(coop.net.host && coop.vsGame!=null) {
+                VsGame.Profile p=coop.vsGame.bySeat(playerId);
+                if(p!=null && !p.civ.civName.isEmpty())return p.civ.civName;
+            }
+            String remote=remoteCivilizationNames.get(playerId);
+            if(remote!=null && !remote.isEmpty())return remote;
+        }
+        return civ!=null && playerId==(coop!=null&&coop.net!=null?coop.net.myId:0)
+            && !civ.civName.isEmpty()?civ.civName:"Unnamed Civilization";
+    }
+
+    void receiveCivilizationNames(String body) {
+        remoteCivilizationNames.clear();
+        if(body==null)return;
+        for(String row:body.split("\n")) {
+            String[] fields=row.split("\t",2);
+            if(fields.length!=2)continue;
+            try {
+                int id=Integer.parseInt(fields[0]);
+                if(id>=0&&id<=Net.MAX_DEDICATED_PLAYERS) {
+                    String safe=CivName.safe(fields[1]);
+                    remoteCivilizationNames.put(id,safe);
+                    if(coop!=null && coop.net!=null && id==coop.net.myId
+                            && civ!=null && !safe.isEmpty())civ.civName=safe;
+                }
+            } catch(NumberFormatException ignored){}
+        }
+    }
+
+    void askCivilizationName() {
+        if(civ==null||host==null)return;
+        if(coop!=null && coop.vsMode() && coop.net!=null && coop.net.host
+                && coop.net.dedicated) {
+            toast("Civilization renaming requires an authenticated client");
+            return;
+        }
+        host.editText("Civilization name (3–32 letters, separate from NAG username)",
+            civ.civName==null?"":civ.civName,proposed->{
+                if(!CivName.valid(proposed)) {
+                    toast("Use 3–32 letters, numbers, spaces, hyphens or apostrophes");
+                    return;
+                }
+                if(coop!=null && coop.vsMode() && coop.net!=null) {
+                    if(coop.net.host) {
+                        if(coop.vsGame!=null) {
+                            VsGame.Profile p=coop.vsGame.bySeat(0);
+                            if(p!=null) {
+                                p.civ.civName=CivName.safe(proposed);
+                                civ.civName=p.civ.civName;
+                                coop.vsGame.persist();
+                                coop.vsGame.publishCivilizationNames();
+                                saveGame();
+                                toast("Civilization renamed");
+                            }
+                        }
+                    } else coop.net.send("CIV_RENAME",CivName.safe(proposed));
+                } else {
+                    civ.civName=CivName.safe(proposed);
+                    saveGame();
+                    toast("Civilization renamed");
+                }
+            });
+    }
+
     /** Dedicated-game native inbox; contents are host-authenticated, never stored in the UI. */
     boolean nativeMessagesOpen;
     boolean nativeMessagesFromGame;
@@ -273,6 +340,7 @@ public class SimView extends View {
         }
     }
     static final int U_T_ROSTER = 12100, U_T_ROSTER_PREV = 12101, U_T_ROSTER_NEXT = 12102;
+    static final int U_T_RENAME_CIV = 12104;
     static final int U_O_ORBIT_RATE = 12103;
     static final int U_T_HOST_CAPACITY = 12110;
     static final int U_T_HOST_MODE = 12111, U_T_VS_SPECIES = 12112, U_T_PLAYER_NAME = 12113;
@@ -9739,6 +9807,7 @@ public class SimView extends View {
         if (this.coop != null) {
             saveGame();
             boolean wasHost = this.coop.host();
+            remoteCivilizationNames.clear();
             this.coop.end();
             toast(wasHost ? "Stopped hosting. The host's galaxy is saved"
                     : "Disconnected. Only the host keeps the multiplayer save");
@@ -10398,6 +10467,12 @@ public class SimView extends View {
                 Btn next = btn(U_T_ROSTER_NEXT, 11, U_GEN_SHAPE_NEXT, "Next", false, f + half + f5, y, f + f4, y + f3);
                 next.off = rosterPage >= pages - 1;
                 y += f3 + f5;
+            }
+            if(this.coop.vsMode()) {
+                Btn name=btn(U_T_RENAME_CIV,11,16,"Rename my civilization",
+                    false,f,y,f+f4,y+f3);
+                name.sub="Current: "+civilizationName(this.coop.net.myId);
+                y+=f3+f5;
             }
             btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, y, f + f4, y + f3);
             return;
@@ -11628,6 +11703,9 @@ public class SimView extends View {
                     this.diplomacyTarget = -1;
                     this.rosterMenu = true;
                 }
+                break;
+            case U_T_RENAME_CIV:
+                askCivilizationName();
                 break;
             case U_T_ROSTER_PREV:
                 this.rosterPage = Math.max(0, this.rosterPage - 1);

@@ -199,9 +199,39 @@ final class VsGame {
         for (double n : incoming.res) if (!Double.isFinite(n) || n < -0.001 || n > 1e16) return;
         incoming.seen.addAll(p.civ.seen);
         incoming.visited.addAll(p.civ.visited);
+        // Civilization names are host-authoritative. VS_STATE is not a rename API:
+        // never accept a forged name in a client-controlled economy snapshot.
+        incoming.civName=p.civ.civName;
         p.civ = incoming;
         shareDiscovery(p);
         if (System.currentTimeMillis() - lastPersist >= 30_000L) persist();
+    }
+
+    /** Authoritative rename: the caller is derived from the live authenticated peer. */
+    boolean renameCiv(Net.Peer peer,String proposed) {
+        Profile player=forPeer(peer);
+        if(player==null || !CivName.valid(proposed))return false;
+        player.civ.civName=CivName.safe(proposed);
+        persist();
+        publishCivilizationNames();
+        return true;
+    }
+
+    String civilizationRoster() {
+        StringBuilder out=new StringBuilder();
+        for(Profile p:profiles.values()) {
+            if(p.seat()<0)continue;
+            if(out.length()>0)out.append('\n');
+            out.append(p.seat()).append('\t').append(CivName.safe(p.civ.civName));
+        }
+        return out.toString();
+    }
+
+    void publishCivilizationNames() {
+        if(!net.host)return;
+        String names=civilizationRoster();
+        net.broadcast("CIV_NAMES",names,null);
+        v.receiveCivilizationNames(names); // Host is also a player.
     }
 
     void left(Net.Peer peer) {
@@ -212,6 +242,7 @@ final class VsGame {
         persist();
         publishAlliances();
         publishWars();
+        publishCivilizationNames();
     }
 
     boolean atWar(int a, int b) {
