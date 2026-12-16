@@ -1807,6 +1807,7 @@ final class CivView {
 
     // ---- Phase U: tap and hold for details ----
     static final int C_INFO = 32800, C_DETAIL = 32799;
+    static final int C_RENAME_CIV = 32801;
     static final long HOLD_MS = 450;
     /** what holding a button shows, {title, text}, filled as the frame is drawn */
     final java.util.HashMap<Integer, String[]> holdInfo = new java.util.HashMap<>();
@@ -8440,6 +8441,7 @@ final class CivView {
             case C_DIPLOMACY: openDiplomacy(-1); return;
             case C_GOALS: openOverlay(O_GOALS); return;
             case C_ECON: openOverlay(O_ECON); return;
+            case C_RENAME_CIV: v.askCivilizationName(); return;
             case C_MATBACK: matKey = -1; scroll = 0; return;
             case C_COOP: if (v.coop != null) v.toast(v.coop.details()); return;
             case C_CLOSE: overlay = O_NONE; return;
@@ -15347,6 +15349,16 @@ final class CivView {
 
     void economy() {
         float dp = v.dp;
+        heading("Civilization identity");
+        RectF identity=rowCard(67*dp,0x1AFFFFFF);
+        rowText(identity,civ.civName==null||civ.civName.isEmpty()?"Unnamed Civilization":civ.civName,
+                15*dp,23*dp,15,0xFFFFFFFF,true,identity.width()-166*dp);
+        rowText(identity,"Player: "+(v.coop!=null&&v.coop.net!=null?
+                v.coop.net.playerName(v.coop.net.myId):"Singleplayer"),
+                15*dp,44*dp,11,0xFFB9C2D6,false,identity.width()-166*dp);
+        obtn(C_RENAME_CIV,"Rename",Icons.PICK,false,true,
+                identity.right-142*dp,identity.top+12*dp,
+                identity.right-10*dp,identity.bottom-10*dp);
         boolean hungry = civ.famine || (civ.unrest > 0.02 && civ.crowdUnrest() < 0.02 && War.unrest(civ) < 0.02); // unrest from hunger, not crowding or war
         if (hungry && civ.robotic()) text(String.format(Locale.US, "Blackout and unrest: your worlds get %.0f%% of the power they need. Units power down to wait it out, and the rest work less, so everything except energy is down %.0f%%. Dormant units wake once there's power to spare. Buy energy at the Market for now, and build or upgrade Power plants for good.", civ.foodSupply * 100, Civ.UNREST_HIT * civ.unrest * 100), 12, RED, false);
         else if (hungry) text(String.format(Locale.US, "Famine and unrest: your worlds get %.0f%% of the food they need. Starving people work less, so everything except food is down %.0f%%. The population shrinks until the harvest feeds it. Buy food at the Market for now, and build or upgrade Farms for good.", civ.foodSupply * 100, Civ.UNREST_HIT * civ.unrest * 100), 12, RED, false);

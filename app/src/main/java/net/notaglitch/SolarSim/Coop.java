@@ -404,6 +404,7 @@ final class Coop {
                 sendInitialSystems(p);
                 sendSnapshot(p, vsProfile != null ? vsProfile.civ.save() : snapshotText());
                 if (vsProfile != null) {
+                    vsGame.publishCivilizationNames();
                     vsGame.shareDiscovery(vsProfile);
                     vsGame.publishAlliances();
                     vsGame.publishWars();
@@ -509,6 +510,13 @@ final class Coop {
                 }
                 break;
             }
+            case "CIV_RENAME":
+                if(vsGame!=null && p!=null) {
+                    boolean accepted=vsGame.renameCiv(p,m.body);
+                    p.send("CIV_RENAME_RESULT",accepted?"OK\t"+CivName.safe(m.body):
+                            "Invalid civilization name");
+                }
+                break;
             case "VS_STATE":
                 if (vsGame != null && p != null) vsGame.receiveState(p, m.body);
                 break;
@@ -715,6 +723,19 @@ final class Coop {
         switch (m.type) {
             case "ROSTER":
                 net.receiveRoster(m.body);
+                break;
+            case "CIV_NAMES":
+                if(vsMode())v.receiveCivilizationNames(m.body);
+                break;
+            case "CIV_RENAME_RESULT":
+                if(m.body.startsWith("OK\t")) {
+                    String renamed=CivName.safe(m.body.substring(3));
+                    if(v.civ!=null && !renamed.isEmpty()) {
+                        v.civ.civName=renamed;
+                        v.saveGame();
+                    }
+                    v.toast("Civilization renamed");
+                } else v.toast(m.body);
                 break;
             case "ALLY_STATE":
                 if (vsMode()) applyAllianceState(m.body);
