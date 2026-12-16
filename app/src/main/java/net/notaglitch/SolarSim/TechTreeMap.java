@@ -682,6 +682,9 @@ final class TechTreeMap {
         }
         float half = glowExtent * zoom * density;
         tmpGlow.set(cx - half, cy - half, cx + half, cy + half);
+        // The glow is for seeing the galaxy from afar: it fades as you zoom in,
+        // so the close views (the atlas opens on the core) stay a clear dark sky.
+        glowPaint.setAlpha((int)(255 * Math.max(0.3f, Math.min(1f, 1.35f - zoom * 1.2f))));
         c.drawBitmap(glow, null, tmpGlow, glowPaint);
     }
     private final RectF tmpGlow = new RectF();
