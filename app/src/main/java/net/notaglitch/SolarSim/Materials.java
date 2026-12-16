@@ -215,9 +215,9 @@ final class Materials {
         IDEAL.put("Iron oxide", 0xFFD9573B);
         IDEAL.put("Molten metals", 0xFFFF6A2B);
         IDEAL.put("Titanium", 0xFF5FE0C8); // anodised teal
-        IDEAL.put("Silicates", 0xFFE8C887); // sand
-        IDEAL.put("Basalt", 0xFFE8C887);
-        IDEAL.put("Dust", 0xFFE8C887);
+        IDEAL.put("Silicates", 0xFFF3E6C4); // pale cream sand: kept clear of trade gold and fuel orange
+        IDEAL.put("Basalt", 0xFFF3E6C4);
+        IDEAL.put("Dust", 0xFFF3E6C4);
         IDEAL.put("Rare metals", 0xFFFF7FE0); // rare-earth glow
         IDEAL.put("Platinum", 0xFFFF7FE0);
         IDEAL.put("Iridium", 0xFFFF7FE0);
@@ -225,8 +225,8 @@ final class Materials {
         IDEAL.put("Water", 0xFF7FB8FF);
         IDEAL.put("Water ice", 0xFF9FD8FF);
         IDEAL.put("Helium-3", 0xFFB98CFF); // exotic violet
-        IDEAL.put("Hydrogen", 0xFFFFB35C); // fuel orange
-        IDEAL.put("Deuterium", 0xFFFFB35C);
+        IDEAL.put("Hydrogen", 0xFFFF8A2E); // deep fuel orange
+        IDEAL.put("Deuterium", 0xFFFF8A2E);
         IDEAL.put("Helium", 0xFFFFE066);
         IDEAL.put("Magnesium", 0xFFF2F2A0);
         IDEAL.put("Nickel", 0xFF9FC77A);
