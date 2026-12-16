@@ -99,7 +99,7 @@ final class Civ {
             "Orbiter: around a settled world, +30% food there",
             "Station: around a settled world, +400M population cap there",
             "Orbiter: around a settled world, raises its population cap by 60%",
-            "Megastructure: must orbit a star, +30 credits and +6 science/day",
+            "Megastructure: must orbit a star, +30 credits and +6 science/day at a Sun-like star (brighter stars give more)",
             "Megaproject: orbit a star in a settled system, then feed it 2,500 exotics and 12,500 structurals to ascend",
             "Interstellar colony ship. Burn into a stable orbit, then drop colonies",
             "Sensor: reads a world's chemistry from its light. Studies lava, gas, ice-giant and toxic worlds",
@@ -459,7 +459,7 @@ final class Civ {
             new Tech(T_HARVEST, BR_STATION, 1, "Gas Harvester", "Stations that skim fuel from gas and ice giants", 90, 0, T_STATION),
             new Tech(T_SHIPYARD, BR_STATION, 2, "Orbital Shipyard", "Launch new craft from any station in stable orbit", 280, 0, T_LAB),
             new Tech(T_RING, BR_STATION, 2, "Ring Habitat", "Huge rotating habitats: +400M population cap", 450, 0, T_SHIPYARD),
-            new Tech(T_DYSON, BR_STATION, 3, "Dyson Collector", "Star-orbiting collectors: +30 credits, +6 science/day", 1300, 40, T_RING),
+            new Tech(T_DYSON, BR_STATION, 3, "Dyson Collector", "Star-orbiting collectors: +30 credits, +6 science/day at a Sun-like star, up to 3x at a blue giant", 1300, 40, T_RING),
             new Tech(T_GATE, BR_STATION, 4, "Ascension Gate", "The final megaproject. Build it to win the game", 60000, 4000, T_DYSON, T_FUSION, T_MATRIOSHKA, T_COMPUTRONIUM, T_GRAVDRIVE, T_UPLIFT, T_STELLARENG),
 
             new Tech(T_SURVEY, BR_ORBITER, 1, "Survey Satellites", "Map the deposits of a whole star system from orbit, +1 science/day", 30, 0),
@@ -2427,7 +2427,9 @@ final class Civ {
                 case E_DYSON: {
                     int n = craftCount(K_DYSON);
                     if (n == 0) return "!You have no Dyson collectors yet: this pays off once you build them";
-                    return String.format(Locale.US, "For you now: about +%s credits and +%s science a day from %d collector%s", fmt1(30 * n * v), fmt1(6 * n * v * sciMulNow()), n, n == 1 ? "" : "s");
+                    double light = 0;
+                    for (CraftRec k : crafts) if (k.kind == K_DYSON && k.orbit) light += dysonLight(k.sys);
+                    return String.format(Locale.US, "For you now: about +%s credits and +%s science a day from %d collector%s", fmt1(DYSON_CR * light * v), fmt1(DYSON_SCI * light * v * sciMulNow()), n, n == 1 ? "" : "s");
                 }
                 case E_MINE:
                     return "Mines upgrade to level " + (maxMine() + 1);
@@ -3134,6 +3136,103 @@ final class Civ {
     static final String[] STAR_HAB_NOTE = {"dim, flare-prone light", "long, steady calm", "gentle, familiar light", "harsh ultraviolet glare",
             "two suns, uneven seasons", "faint, cooling ember", "lethal radiation beams", "no warmth, only tides", "a furnace of falling stars"};
 
+    // ---- Phase Y: Dyson collectors live on their star's light ----
+    /** a Dyson collector's daily credits and science at a Sun-like star, and robots' energy */
+    static final double DYSON_CR = 30, DYSON_SCI = 6, DYSON_ENERGY = 4;
+    /** light a collector catches, by Galaxy.KIND_* (1 = Sun-like): black holes give only their disc's glow, the galactic core's furnace a lot */
+    static final double[] STAR_LIGHT = {0.35, 0.65, 1.0, 3.0, 1.5, 0.3, 0.5, 0.15, 2.0};
+
+    /** how much light a collector in this system catches (any kind of star unknown: 1) */
+    double starLight(int sys) {
+        if (specials == null) return 1.0;
+        int k = specials.starKind(sys);
+        return k >= 0 && k < STAR_LIGHT.length ? STAR_LIGHT[k] : 1.0;
+    }
+
+    /** a collector's output factor in this system before techs and flares: the star's light, doubled at a Dyson Relic */
+    double dysonLight(int sys) {
+        double relic = specials != null && specials.special(sys) == Galaxy.S_RELIC ? 2.0 : 1.0;
+        return starLight(sys) * relic;
+    }
+
+    /** swarm stages by collectors at one star: 0 none, 1 rings, 2 swarm, 3 frame, 4 sphere (Swarm Logistics for a frame, Matrioshka Shells for a sphere) */
+    static final int[] STAGE_AT = {0, 1, 4, 8, 15};
+    static final String[] STAGE_NAME = {"", "Dyson rings", "Dyson swarm", "Dyson frame", "Dyson sphere"};
+
+    static int swarmStage(int n, boolean swarmTech, boolean shellTech) {
+        if (n <= 0) return 0;
+        int t = n < STAGE_AT[2] ? 1 : n < STAGE_AT[3] ? 2 : n < STAGE_AT[4] ? 3 : 4;
+        if (t >= 4 && !shellTech) t = 3;
+        if (t >= 3 && !swarmTech) t = 2;
+        return t;
+    }
+
+    /** collectors of yours orbiting this system's star (scorched ones too: they are still part of the swarm) */
+    int collectorsAt(int sys) {
+        int n = 0;
+        for (CraftRec k : crafts) if (k.kind == K_DYSON && k.orbit && k.sys == sys) n++;
+        return n;
+    }
+
+    int swarmStage(int sys) {
+        return swarmStage(collectorsAt(sys), tech[T_SWARM], tech[T_MATRIOSHKA]);
+    }
+
+    // ---- Y2: what a swarm does for its system ----
+    /** a swarm (stage 2+) powers its system: sites build faster, mines dig more */
+    static final double HUB_SITE = 1.5, HUB_MINE = 1.25;
+    /** a frame (stage 3+) lifts from its star, a day at a Sun-like star (a sphere lifts twice as much): helium-3,
+     *  exotics, and metal for robots' repairs */
+    static final double LIFT_HE3 = 2, LIFT_EXO = 0.5, LIFT_METAL = 4;
+    /** what each stage adds, for the star card */
+    static final String[] STAGE_GIVES = {"", "credits and science", "power hub: ion drives leave without water, sites build 1.5× faster, mines dig 25% more",
+            "star lifting: helium-3 and exotics from the star", "beamed power and more lifting"};
+
+    /** whether this system is powered by a swarm of yours */
+    boolean hub(int sys) {
+        return swarmStage(sys) >= 2;
+    }
+
+    /** how hard a frame lifts here: 0 below a frame, its light at a frame, twice that at a sphere */
+    double lift(int sys) {
+        int st = swarmStage(sys);
+        return st < 3 ? 0 : dysonLight(sys) * (st >= 4 ? 2 : 1);
+    }
+
+    /** star lifting for one day ({@code dt}): helium-3 into the system's stock, exotics (and robots' metal) to the treasury */
+    void liftStars(double dt) {
+        HashSet<Integer> done = new HashSet<>();
+        for (CraftRec k : crafts) {
+            if (k.kind != K_DYSON || !k.orbit || !done.add(k.sys)) continue;
+            double f = lift(k.sys);
+            if (f <= 0) continue;
+            addMat(k.sys, Materials.K_HE3, LIFT_HE3 * f * dt);
+            prod[EXO] += LIFT_EXO * f;
+            if (robotic()) prod[METAL] += LIFT_METAL * f;
+        }
+    }
+
+    /** the star card's swarm lines: how bright the star is for collectors, what each earns here, the stage and the next one */
+    ArrayList<String> swarmCard(int sys) {
+        ArrayList<String> out = new ArrayList<>();
+        double f = mul(E_DYSON) * dysonLight(sys);
+        String each = String.format(Locale.US, "+%s credits, +%s science", fmt1(DYSON_CR * f), fmt1(DYSON_SCI * f * sciMulNow()))
+                + (robotic() ? String.format(Locale.US, ", +%s energy", fmt1(DYSON_ENERGY * f)) : "");
+        out.add(String.format(Locale.US, "Light for collectors ×%s · each earns %s a day", fmt1(dysonLight(sys)), each));
+        int n = collectorsAt(sys), st = swarmStage(sys);
+        String now = n == 0 ? "No collectors here yet" : n + " collector" + (n == 1 ? "" : "s") + " · " + STAGE_NAME[st];
+        if (st < 4) {
+            int need = STAGE_AT[st + 1] - n;
+            String lack = st == 2 && !tech[T_SWARM] ? "Swarm Logistics" : st == 3 && !tech[T_MATRIOSHKA] ? "Matrioshka Shells" : null;
+            if (need > 0) now += String.format(Locale.US, " · %d more → %s", need, STAGE_NAME[st + 1]) + (lack != null ? " (needs " + lack + ")" : "");
+            else if (lack != null) now += " · a " + STAGE_NAME[st + 1].substring(6) + " needs " + lack;
+        }
+        out.add(now);
+        if (st >= 2) out.add("Now: " + STAGE_GIVES[Math.min(st, 3)] + (st >= 3 ? String.format(Locale.US, " (+%s helium-3 a day)", fmt1(LIFT_HE3 * lift(sys))) : ""));
+        if (st < 4) out.add("Next, " + STAGE_NAME[st + 1] + ": " + STAGE_GIVES[st + 1]);
+        return out;
+    }
+
     double starHab(int sys) {
         if (sys == homeSys || specials == null) return 1.0;
         int k = specials.starKind(sys);
@@ -3320,14 +3419,15 @@ final class Civ {
                     break;
                 }
                 case K_DYSON: {
-                    double relic = specials != null && specials.special(k.sys) == Galaxy.S_RELIC ? 2.0 : 1.0;
                     double flare = 1;
                     if (k.boost > 0) {
                         flare = k.boostMul;
                         k.boost = Math.max(0, k.boost - dt);
                     }
-                    prod[CR] += 30 * dysonMul * relic * flare;
-                    prod[SCI] += 6 * sciMul * dysonMul * relic * flare;
+                    double out = dysonMul * dysonLight(k.sys) * flare;
+                    prod[CR] += DYSON_CR * out;
+                    prod[SCI] += DYSON_SCI * sciMul * out;
+                    if (robotic()) prod[FOOD] += DYSON_ENERGY * out; // Y1: robots run on the swarm's power directly
                     break;
                 }
                 default:
@@ -3392,6 +3492,7 @@ final class Civ {
             use[FUEL] += fleet * War.SHIP_UPKEEP_FUEL;
         }
         use[FOOD] += baseFood;
+        liftStars(dt); // Y2: frames lift from their stars
 
         double[] netLinked = new double[NRES];
         double popMetal = 0; // robots: metal the linked population needs for repairs
@@ -3486,7 +3587,7 @@ final class Civ {
                 cp[FUEL] += 0.12 * pw * d[2] * fuelMul * (tg == Galaxy.TG_GLACIER ? 2.0 : 1.0);
             }
             if (c.mine > 0) {
-                double eff = idle ? 0 : focusMul(c, F_MINE);
+                double eff = idle ? 0 : focusMul(c, F_MINE) * (hub(c.sys) ? HUB_MINE : 1);
                 int ml = Math.min(c.mine, maxMine(c)); // home mines stop at HOME_MINE_CAP
                 double sm = tg == Galaxy.TG_NURSERY ? 2.0 : tg == Galaxy.TG_SWARM ? 1.5 : tg == Galaxy.TG_OREVEIN ? 1.6 : 1.0;
                 double sf = tg == Galaxy.TG_NURSERY || tg == Galaxy.TG_SWARM || tg == Galaxy.TG_GLACIER ? 2.0 : 1.0;
@@ -3662,7 +3763,7 @@ final class Civ {
             if (c.starving) {
                 // deaths in proportion to the shortfall: the population shrinks until the food it grows feeds it.
                 // robots don't die: units power down and wait, drawing nothing, until there's energy to wake them
-                double lost = 0.08 * (1 - sc) * c.pop * dt;
+                double lost = robotic() && hub(c.sys) ? 0 : 0.08 * (1 - sc) * c.pop * dt; // Y2: a swarm keeps its own system's units lit
                 c.pop -= lost;
                 if (robotic()) c.dormant += lost;
                 c.foodLimited = false;
@@ -3684,7 +3785,7 @@ final class Civ {
                 }
                 if (c.dormant > 0) { // robots: with power to spare, dormant units come back online
                     double wake = Math.min(c.dormant, Math.max(0, c.cap - c.pop) * 0.5);
-                    wake = Math.min(wake, (0.06 * c.dormant + 0.5) * gf * dt);
+                    wake = Math.min(wake, (0.06 * c.dormant + 0.5) * gf * (hub(c.sys) ? 2 : 1) * dt); // a swarm's system wakes first
                     c.dormant -= wake;
                     c.pop += wake;
                 }

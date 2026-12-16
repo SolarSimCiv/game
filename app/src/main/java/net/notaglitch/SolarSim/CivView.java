@@ -10617,11 +10617,7 @@ final class CivView {
      * Swarm Logistics), 15 or more a sphere filling in (needs Matrioshka Shells). Without the tech it stays a tier below.
      */
     static int swarmTier(int n, boolean swarmTech, boolean shellTech) {
-        if (n <= 0) return 0;
-        int t = n <= 3 ? 1 : n <= 7 ? 2 : n <= 14 ? 3 : 4;
-        if (t >= 4 && !shellTech) t = 3;
-        if (t >= 3 && !swarmTech) t = 2;
-        return t;
+        return Civ.swarmStage(n, swarmTech, shellTech); // the stages the game plays by (Phase Y)
     }
 
     /** how much of the frame is up (0-1): it rises strut by strut from 8 collectors to 14 */
@@ -12741,6 +12737,7 @@ final class CivView {
                 line(civ.canSettle(b.ptype) ? "Unclaimed · settle it from an orbiting station" : Civ.solid(b.ptype) ? "Unclaimed · drop a mining rig from orbit" : "Gas world · orbit it with a Gas Harvester", 0x99FFFFFF);
             } else {
                 line("Star · mass " + Civ.fmt(b.m) + (civ.tech[Civ.T_DYSON] ? " · Dyson collectors can orbit here" : ""), 0x99FFFFFF);
+                if (civ.tech[Civ.T_DYSON] && v.currentSystem != null) for (String s : civ.swarmCard(v.currentSystem.index)) line(s, 0x99FFFFFF);
             }
         }
         if (armsKnown() && b.craft == 0 && !b.debris && b.impactor == 0 && !b.blackHole) {
