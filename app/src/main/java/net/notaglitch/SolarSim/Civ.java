@@ -1180,6 +1180,10 @@ final class Civ {
         double giftIn, migrateIn;
         /** your colony systems close to their worlds (border tension) */
         int near;
+        /** Y3: your frames (1 each) and spheres (2) near their worlds, as last counted (not saved: recounted each day) */
+        transient int swarmSeen;
+        /** swarmSeen has been counted since the game loaded (so a reload doesn't repeat the news) */
+        transient boolean swarmCounted;
         /** their proposal waiting for your answer (Diplomacy.OF_*, 0 = none), where, how much, days left; a new one every so often */
         int offer, offerSys = -1, offerSeq;
         String offerBody = "";
@@ -3188,6 +3192,27 @@ final class Civ {
     static final String[] STAGE_GIVES = {"", "credits and science", "power hub: ion drives leave without water, sites build 1.5× faster, mines dig 25% more",
             "star lifting: helium-3 and exotics from the star", "beamed power and more lifting"};
 
+    /** Y3: how much a frame (stage 3) or sphere (4) shades its system: the share of sunlight lost to living worlds.
+     *  Robots grow nothing, so it costs them nothing */
+    static final double DIM_FRAME = 0.25, DIM_SPHERE = 0.6;
+
+    double dimming(int sys) {
+        if (robotic()) return 0;
+        int st = swarmStage(sys);
+        return st >= 4 ? DIM_SPHERE : st == 3 ? DIM_FRAME : 0;
+    }
+
+    /** Y3: the systems where you have a frame or a sphere, with its stage */
+    java.util.LinkedHashMap<Integer, Integer> megaSwarms() {
+        java.util.LinkedHashMap<Integer, Integer> out = new java.util.LinkedHashMap<>();
+        for (CraftRec k : crafts) {
+            if (k.kind != K_DYSON || !k.orbit || out.containsKey(k.sys)) continue;
+            int st = swarmStage(k.sys);
+            if (st >= 3) out.put(k.sys, st);
+        }
+        return out;
+    }
+
     /** whether this system is powered by a swarm of yours */
     boolean hub(int sys) {
         return swarmStage(sys) >= 2;
@@ -3230,6 +3255,9 @@ final class Civ {
         out.add(now);
         if (st >= 2) out.add("Now: " + STAGE_GIVES[Math.min(st, 3)] + (st >= 3 ? String.format(Locale.US, " (+%s helium-3 a day)", fmt1(LIFT_HE3 * lift(sys))) : ""));
         if (st < 4) out.add("Next, " + STAGE_NAME[st + 1] + ": " + STAGE_GIVES[st + 1]);
+        if (st >= 2 && !robotic()) out.add(st >= 3 ? String.format(Locale.US, "The star is dimmed %d%% · open fields here grow less · neighbours notice", Math.round(dimming(sys) * 100))
+                : String.format(Locale.US, "A frame will dim the star %d%%, a sphere %d%%: open fields here will grow less", Math.round(DIM_FRAME * 100), Math.round(DIM_SPHERE * 100)));
+        else if (st >= 3) out.add("The star is dimmed · your units don't mind · neighbours notice");
         return out;
     }
 
@@ -3573,9 +3601,10 @@ final class Civ {
                 // the land yields a fixed harvest: a small population lives off it, a big one needs farms.
                 // (so a famine ends once the population falls to what the harvest feeds, instead of running to zero)
                 double landFood = 0.2 * fert * (c.cap / 100.0);
-                cp[FOOD] += Math.min(foodPerPop() * pw, landFood) * foodMul * mirror;
+                double sky = 1 - dimming(c.sys); // Y3: a frame or sphere shades the land and the open fields (domes are lit)
+                cp[FOOD] += Math.min(foodPerPop() * pw, landFood) * foodMul * mirror * sky;
                 if (c.farm > 0) {
-                    cp[FOOD] += c.farm * farmYield(c, farmRich(c, d)) * mirror * (tg == Galaxy.TG_TIDAL ? 1.4 : 1.0) * focusMul(c, F_FARM);
+                    cp[FOOD] += c.farm * farmYield(c, farmRich(c, d)) * mirror * (tg == Galaxy.TG_TIDAL ? 1.4 : 1.0) * focusMul(c, F_FARM) * (openFarm(c) ? sky : 1);
                     cu[CR] += c.farm * farmUpkeep(c);
                 }
                 cu[FOOD] += foodPerPop() * p; // food for organics, energy for robots

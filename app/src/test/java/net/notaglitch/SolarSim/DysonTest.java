@@ -207,6 +207,75 @@ public class DysonTest {
         assertEquals("but stay lit in a swarm's system", 0, dormant[1], 1e-9);
     }
 
+    /** a frame (or, with {@code sphere}, a sphere) of yours at this star */
+    static void frame(Civ civ, int sys, boolean sphere) {
+        civ.tech[Civ.T_SWARM] = true;
+        civ.tech[Civ.T_MATRIOSHKA] |= sphere;
+        collectors(civ, sys, sphere ? 15 : 8);
+    }
+
+    @Test
+    public void aFrameShadesOrganicFields() {
+        Civ civ = civ(Civ.SP_TERRESTRIAL);
+        civ.homeColony().farm = 3;
+        civ.tick(1, NONE);
+        double food = civ.prod[Civ.FOOD];
+        assertTrue(food > 0);
+        frame(civ, HOME, false);
+        civ.tick(1, NONE);
+        assertEquals("a frame takes a quarter of the open fields' harvest", 0.75 * food, civ.prod[Civ.FOOD], 0.01 * food);
+        collectors(civ, HOME, 7);
+        civ.tech[Civ.T_MATRIOSHKA] = true;
+        civ.tick(1, NONE);
+        assertEquals("a sphere takes 60%", 0.4 * food, civ.prod[Civ.FOOD], 0.01 * food);
+        assertEquals("another system's sky is untouched", 0, civ.dimming(BLUE), 1e-9);
+        Civ robots = civ(Civ.SP_ROBOTIC);
+        frame(robots, HOME, true);
+        assertEquals("robots grow nothing and lose nothing", 0, robots.dimming(HOME), 1e-9);
+    }
+
+    static Civ.Rival rival(Civ civ, int species, int sys) {
+        Civ.Rival r = new Civ.Rival();
+        r.id = civ.rivals.size() + 1;
+        r.name = "Velari";
+        r.species = species;
+        r.met = true;
+        civ.rivals.add(r);
+        Civ.RCol c = new Civ.RCol();
+        c.rival = r.id;
+        c.sys = sys;
+        c.body = "Their world";
+        civ.rcols.add(c);
+        return r;
+    }
+
+    @Test
+    public void neighboursFearADarkenedStarAndRobotsCovetIt() {
+        Civ civ = civ(Civ.SP_TERRESTRIAL);
+        Civ.Rival r = rival(civ, Civ.SP_TERRESTRIAL, BLUE);
+        assertEquals("no swarm, no tension", 0, Diplomacy.swarmTension(civ, null, r), 1e-9);
+        collectors(civ, BLUE, 7);
+        assertEquals("a swarm doesn't darken the sky", 0, Diplomacy.swarmTension(civ, null, r), 1e-9);
+        civ.events.clear();
+        double mood = r.mood;
+        collector(civ, BLUE);
+        civ.tech[Civ.T_SWARM] = true;
+        assertEquals("a frame", Diplomacy.FRAME_TENSION, Diplomacy.swarmTension(civ, null, r), 1e-9);
+        assertTrue("it's in the news once", civ.events.size() == 1 && civ.events.get(0).contains("alarmed"));
+        assertTrue("and a first shock", r.mood < mood);
+        Diplomacy.swarmTension(civ, null, r);
+        assertEquals("only once", 1, civ.events.size());
+        assertTrue(Diplomacy.wants(civ, r).contains("frightens"));
+        collectors(civ, BLUE, 7);
+        civ.tech[Civ.T_MATRIOSHKA] = true;
+        assertEquals("a sphere weighs more", Diplomacy.SPHERE_TENSION, Diplomacy.swarmTension(civ, null, r), 1e-9);
+        assertEquals("and is news again", 2, civ.events.size());
+        assertEquals("one far away isn't felt", 0, Diplomacy.swarmTension(civ, null, rival(civ, Civ.SP_TERRESTRIAL, RED)), 1e-9);
+        Civ.Rival bots = rival(civ, Civ.SP_ROBOTIC, BLUE);
+        assertEquals("robots want it more", Diplomacy.SPHERE_TENSION * Diplomacy.ROBOT_ENVY, Diplomacy.swarmTension(civ, null, bots), 1e-9);
+        assertTrue(Diplomacy.wants(civ, bots).contains("covet"));
+    }
+
     @Test
     public void starCardShowsStageAndNext() {
         Civ civ = civ(Civ.SP_TERRESTRIAL);
