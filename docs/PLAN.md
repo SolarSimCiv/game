@@ -212,6 +212,17 @@ What went in:
 - **Doctrines:** a separate tree of 7 big decisions with 3 ways each, covering growth, economy, foreign policy, military, people, knowledge and destiny. Each decision opens with an age. The first choice is free; a reform costs credits and reputation, and there is a 720-day wait between reforms. Each species has native ways that give +3% output each. The effects hook into growth, the economy, diplomacy, migration, war, rival tech and the Gate.
 - Save tag `civ4`, `Net.PROTO = 19`.
 
+### c7.1 Technology Atlas - galaxy-style research branches (2026-12-15)
+- Keep six color-coded research families radiating from Planetary Age, but
+  replace their spiral paths with **forked hyperlane-like research networks**.
+- Each family gets a main route with side branches and secondary offshoots.
+  Node spacing is designed to prevent overlaps while panning and zooming.
+- The connections group technologies visually; actual prerequisites still appear
+  on selection. Preserve research costs, levels, ages, saved progress, species
+  variation, circular icons, and green/gray completion rings.
+- Deterministic coordinates for each branch with collision/regression tests.
+  Presentation-only: no save or multiplayer protocol change.
+
 ## Step 5d: Weapons of physics
 ### Done (2026-12-09)
 Three war techs in the Stations branch. Each works through the real simulation of the system on screen, and each is an atrocity whatever the reason for the war.
