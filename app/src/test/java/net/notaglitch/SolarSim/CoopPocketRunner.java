@@ -3,7 +3,7 @@ public class CoopPocketRunner {
   static String names(Galaxy g){ StringBuilder s=new StringBuilder(); for (int i=g.base();i<g.systems.size();i++) s.append(g.systems.get(i).name).append(','); return s.toString(); }
   static void run(CoopPocketTest p) throws Exception {
     SimView a=p.va, b=p.vb; CivView.starEventsOn=false;
-    p.tap(a, SimView.U_T_NEW); p.tap(a, SimView.U_T_MULTI); p.tap(a, SimView.U_T_HOST); p.tap(a, SimView.U_T_HOST_NEW);
+    p.tap(a, SimView.U_T_MULTI); p.tap(a, SimView.U_T_HOST); p.tap(a, SimView.U_T_HOST_NEW);
     a.cSeed=7919*4; a.cDirty=true; p.tap(a, SimView.U_C_CREATE); p.frames(5); p.tap(a, CivView.C_TUT_SKIP); a.selected=null; p.frames(2);
     a.civView.uncoverPocket(0, true); p.frames(2);
     p.log("HOST before join stars="+a.galaxy.systems.size()+" pockets="+a.galaxy.pockets.size());

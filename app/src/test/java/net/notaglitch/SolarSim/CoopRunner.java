@@ -4,13 +4,13 @@ public class CoopRunner {
   static void run(CoopTest p) throws Exception {
     SimView a=p.va, b=p.vb; CivView.starEventsOn=false;
     // host: New Galaxy > Multi-player > Host a game > Host a new galaxy > Create
-    p.tap(a, SimView.U_T_NEW); p.tap(a, SimView.U_T_MULTI); p.tap(a, SimView.U_T_HOST); p.shot(a,p.ba,"coop_hostmenu");
+    p.tap(a, SimView.U_T_MULTI); p.tap(a, SimView.U_T_HOST); p.shot(a,p.ba,"coop_hostmenu");
     p.tap(a, SimView.U_T_HOST_NEW);
     a.cSeed=7919*4; a.cDirty=true; p.tap(a, SimView.U_C_CREATE); p.frames(5); p.tap(a, CivView.C_TUT_SKIP); a.selected=null; p.frames(2);
     p.log("host coop="+(a.coop!=null)+" code="+(a.coop!=null?a.coop.net.code:null)+" hud="+(a.coop!=null?a.coop.hud():null));
     String code=a.coop.net.code;
     // servers list on the joiner
-    p.tap(b, SimView.U_T_NEW); p.tap(b, SimView.U_T_MULTI); p.tap(b, SimView.U_T_SERVERS); p.pump(3500);
+    p.tap(b, SimView.U_T_MULTI); p.tap(b, SimView.U_T_SERVERS); p.pump(3500);
     p.log("servers found="+b.servers.size()+(b.servers.isEmpty()?"":" first="+b.servers.get(0).name+" code="+b.servers.get(0).code));
     p.shot(b,p.bb,"coop_servers");
     p.tap(b, SimView.U_T_NEW_BACK);

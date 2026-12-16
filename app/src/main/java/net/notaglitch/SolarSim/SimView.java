@@ -5408,6 +5408,8 @@ public class SimView extends View {
 
         for (int i = this.uiN - 1; i >= 0; i--) {
             Btn btn = this.ui.get(i);
+            // The NAG account popover handles its own input, and must not shadow other UI.
+            if (btn.id == U_T_SOCIAL || (socialMenu && i >= socialOverlayFirst)) continue;
             if (btn.r.contains(f, f2)) {
                 return btn;
             }
@@ -12756,7 +12758,7 @@ public class SimView extends View {
         if (this.titleArt == null) this.titleArt = new TitleGalaxy();
         // the galaxy fills the space under the subtitle: down to the buttons in portrait, to the bottom edge in landscape
         float gTop = topY + 40.0f * this.dp, gBottom = z ? height - 24.0f * this.dp : f;
-        float gHalf = Math.min(z ? 0.45f * width : width * 0.9f, 1.05f * (gBottom - gTop)) * 0.5f;
+        float gHalf = Math.max(1.0f, Math.min(z ? 0.45f * width : width * 0.9f, 1.05f * (gBottom - gTop)) * 0.5f);
         this.titleArt.draw(this, canvas, f2, (gTop + gBottom) / 2.0f, gHalf, (float) TitleGalaxy.turn(System.nanoTime()));
         float fMax = z ? 0.2f * height : Math.max(64.0f * this.dp, 0.22f * f);
         this.text.setTextAlign(Paint.Align.CENTER);

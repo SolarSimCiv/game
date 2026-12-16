@@ -135,7 +135,9 @@ final class StandaloneUpdate {
     }
 
     static int compare(String a,String b) {
-        Matcher x=VERSION.matcher(a==null?"":a),y=VERSION.matcher(b==null?"":b);
+        String left = a == null ? "" : a.trim().replaceFirst("(?i)^Alpha\\s+", "");
+        String right = b == null ? "" : b.trim().replaceFirst("(?i)^Alpha\\s+", "");
+        Matcher x=VERSION.matcher(left),y=VERSION.matcher(right);
         if(!x.matches() || !y.matches())return 0;
         for(int i=1;i<=6;i++){
             long one=x.group(i)==null?0:Long.parseLong(x.group(i));
