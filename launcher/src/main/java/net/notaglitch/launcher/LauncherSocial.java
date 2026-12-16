@@ -63,6 +63,7 @@ final class LauncherSocial implements AutoCloseable {
     private final WindowListener windowListener;
     private JPanel dropdownPanel, dropdownBlocker, friendRows;
     private JScrollPane friendScroll;
+    private LauncherMessages messages;
     private String section="account";
     private String avatarUrl="", currentFriendFingerprint="";
     private final Map<String,BufferedImage> images=new ConcurrentHashMap<>();
@@ -80,6 +81,7 @@ final class LauncherSocial implements AutoCloseable {
                 "Invitation accepted. Open SolarSim Civ to join the session.")),
            "windows", UUID.randomUUID().toString(),LauncherMain.VERSION);
         callbackReady=NagWindowsCallback.attach(nag);
+        messages=new LauncherMessages(nag,io);
         profileListener=e -> {
             if(dropdownPanel!=null)hideMenu();
             else openMenu("account");
@@ -147,7 +149,9 @@ final class LauncherSocial implements AutoCloseable {
 
     private void refreshState() {
         if(closing)return;
+        if(messages!=null)messages.poll();
         NagSocial.Snapshot state=nag.snapshot();
+        if(dropdownPanel!=null && "messages".equals(section) && !state.profile.signedIn()){openMenu("account");return;}
         view.profile.setToolTipText(state.profile.signedIn()?
             state.profile.username+" · "+state.status:"Accounts and friends");
         String avatar=state.profile.signedIn()?state.profile.avatarUrl:"";
@@ -216,7 +220,7 @@ final class LauncherSocial implements AutoCloseable {
             bar.add(avatar,BorderLayout.WEST);
         }
         JPanel names=panel(new GridLayout(2,1,0,3));
-        JLabel a=label(back?"Friends":state.profile.signedIn()?state.profile.username:"Your account",16,TEXT);
+        JLabel a=label(back?("messages".equals(section)?"Messages":"Friends"):state.profile.signedIn()?state.profile.username:"Your account",16,TEXT);
         a.setFont(new Font("Segoe UI",Font.BOLD,16));
         names.add(a);
         names.add(label(back?"Not a Glitch & Discord":state.profile.signedIn()?
@@ -232,6 +236,7 @@ final class LauncherSocial implements AutoCloseable {
         layer.remove(dropdownPanel);
         if(dropdownBlocker!=null)layer.remove(dropdownBlocker);
         dropdownPanel=null;dropdownBlocker=null;friendRows=null;friendScroll=null;
+        if(messages!=null)messages.detach();
         layer.revalidate();layer.repaint();
     }
     private void openMenu(String page){
@@ -251,7 +256,7 @@ final class LauncherSocial implements AutoCloseable {
         content.setLayout(new BoxLayout(content,BoxLayout.Y_AXIS));
         content.setOpaque(false);
         content.setBorder(new EmptyBorder(15,14,15,14));
-        header(content,state,page.equals("friends"));
+        header(content,state,!page.equals("account"));
         if(page.equals("account")){
             if(state.profile.signedIn()){
                 content.add(entry("Manage my account",() -> {
@@ -261,12 +266,15 @@ final class LauncherSocial implements AutoCloseable {
                 content.add(entry("Sign in with Not a Glitch",() -> {hideMenu();signIn();}));
             }
             content.add(entry("Friends",() -> SwingUtilities.invokeLater(() -> openMenu("friends"))));
+            content.add(entry("Messages",() -> SwingUtilities.invokeLater(() -> openMenu("messages"))));
             content.add(Box.createVerticalGlue());
             line(content);
             if(state.profile.signedIn())
                 content.add(entry("Sign out",() -> {hideMenu();nag.signOut();}));
             else
                 content.add(label("Sign in to sync your friends and account.",11,MUTED));
+        }else if(page.equals("messages")){
+            messages.attach(content,state.profile.signedIn());
         }else{
             // Friends are an actual subpage, not another window.
             friendRows=column();
@@ -469,6 +477,7 @@ final class LauncherSocial implements AutoCloseable {
         closing=true;
         hideMenu();
         refreshTimer.stop();
+        messages.close();
         view.profile.removeActionListener(profileListener);
         frame.removeWindowListener(windowListener);
         NagWindowsCallback.detach();
