@@ -68,6 +68,7 @@ final class Sites {
     static String start(Civ civ, Galaxy g, int sys, int kind) {
         if (!isSiteKind(kind)) return null;
         if (Strand.stranded(civ, sys)) return "Stranded: out of fuel · nothing is built here until water arrives";
+        if (kind == Civ.K_GATE && civ.gateBlock(sys) != null) return civ.gateBlock(sys); // Y4
         Site old = at(civ, sys, kind);
         if (old != null) return status(civ, old);
         Site s = new Site();
