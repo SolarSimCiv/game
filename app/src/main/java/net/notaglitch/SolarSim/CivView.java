@@ -18205,7 +18205,7 @@ final class CivView {
                 }
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(1.4f * dp);
-                p.setColor(col | 0x8C000000); // a smooth, lightly translucent line: the cargo's colour reads, still under the ships
+                p.setColor(col | 0x40000000); // a smooth translucent line: the cargo's colour reads, still under the ships: the cargo's colour reads, still under the ships
                 p.setPathEffect(null);
                 c.drawPath(path2, p);
                 p.setPathEffect(null);
