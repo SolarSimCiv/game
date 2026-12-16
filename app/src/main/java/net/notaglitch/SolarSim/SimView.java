@@ -756,7 +756,7 @@ public class SimView extends View {
         toast("Connecting to " + endpoint + "...");
         Net.thread("verify-private-endpoint", () -> {
             boolean valid = relay ? Net.probeRelay(endpoint, 4000) :
-                    !Net.listRelay(endpoint, 4000).isEmpty();
+                    Net.probePrivateServer(endpoint, 4000);
             post(() -> {
                 addressSaving = false;
                 if (!valid) {
@@ -903,7 +903,7 @@ public class SimView extends View {
                 }));
                 for (final String r : privateAddresses) {
                     if (relays.contains(r)) continue;
-                    ts.add(Net.thread("net-list-private-server", () -> parts.add(Net.listRelay(r, 4000))));
+                    ts.add(Net.thread("net-list-private-server", () -> parts.add(Net.listPrivateServer(r, 4000))));
                 }
                 for (final String r : relays) {
                     ts.add(Net.thread("net-list-relay", new Runnable() {
@@ -986,6 +986,8 @@ public class SimView extends View {
     }
 
     String serverRowSub(Net.Found g) {
+        if (g.direct) return "Private dedicated server · "+g.players+"/"+g.max+
+            " players · "+g.pingMs+" ms · "+g.relay+" · direct IP";
         if (g.relay == null) return "Code " + g.code + " · " + g.players + " player" + (g.players == 1 ? "" : "s") + " · this Wi-Fi · tap to join";
         final String region = g.regionCode == null || g.regionCode.isEmpty() ? "" : g.regionCode + " / ";
         final String latency = g.pingMs < 0 ? "" : g.pingMs + " ms / ";

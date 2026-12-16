@@ -321,7 +321,48 @@ final class Net {
         return out;
     }
 
-    /** Probe the relay LIST protocol even when no public games are hosted. */
+    /** Query one explicitly saved private dedicated gateway. Unlike relay
+     * directory discovery, this never depends on public server registration. */
+    static java.util.List<Found> listPrivateServer(String endpoint,int timeoutMs) {
+        java.util.ArrayList<Found> out=new java.util.ArrayList<>();
+        java.net.InetSocketAddress address=relaySocketAddr(endpoint);
+        if(address==null || address.isUnresolved())return out;
+        try(java.net.Socket socket=new java.net.Socket()) {
+            long started=System.nanoTime();
+            socket.connect(address,timeoutMs);
+            socket.setSoTimeout(timeoutMs);
+            socket.getOutputStream().write("SSCIVR1 LIST\n".getBytes(UTF8));
+            socket.getOutputStream().flush();
+            String response=readLine(socket.getInputStream());
+            if(!response.startsWith("GAME "))return out;
+            String[] f=response.substring(5).split("\\|",-1);
+            if(f.length<8 || !isRelayCode(f[0]) || !f[7].contains("D"))return out;
+            Found g=new Found();
+            g.relay=endpoint;
+            g.direct=true;
+            g.relayCode=f[0];
+            g.code=f[0];
+            g.name=f[1].isEmpty()?"Private dedicated server":f[1];
+            g.hostName=f[2];
+            g.players=parseInt(f[3],0);
+            g.max=parseInt(f[4],MAX_DEDICATED_PLAYERS);
+            g.proto=parseInt(f[5],0);
+            g.mode=f[6];
+            g.dedicated=true;
+            g.locked=f[7].contains("L");
+            g.accountRequired=f[7].contains("O");
+            g.pingMs=(int)Math.min(9999L,(System.nanoTime()-started)/1000000L);
+            out.add(g);
+        }catch(IOException ignored){
+            // Offline private entries are retained in preferences for retry.
+        }
+        return out;
+    }
+
+    static boolean probePrivateServer(String endpoint,int timeoutMs) {
+        return !listPrivateServer(endpoint,timeoutMs).isEmpty();
+    }
+
     static boolean probeRelay(String relay, int timeoutMs) {
         java.net.InetSocketAddress addr = relaySocketAddr(relay);
         if (addr == null || addr.isUnresolved()) return false;
@@ -806,7 +847,7 @@ final class Net {
         String relay, relayCode, mode = "", regionCode = "";
         int pingMs = -1;
         int max = DEFAULT_HOST_PLAYERS, proto = PROTO;
-        boolean dedicated, locked, accountRequired;
+        boolean dedicated, locked, accountRequired, direct;
     }
 
     /** Broadcasts a code query on every network for up to {@code ms}; "*" lists every game. Blocking: call off the UI thread. */
