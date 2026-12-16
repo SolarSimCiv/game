@@ -67,6 +67,12 @@ public class MainActivity extends Activity implements SimView.Host {
     }
 
     private void showLauncher(final Bundle bundle) {
+        // Robolectric unit tests exercise the game view directly, without the pre-play CDN launcher.
+        // Physical Android devices never use this fingerprint; release builds also disable the bypass.
+        if (BuildConfig.DEBUG && "robolectric".equals(android.os.Build.FINGERPRINT)) {
+            startGame(bundle);
+            return;
+        }
         AndroidLauncherScreen.show(this, () -> startGame(bundle));
     }
 
