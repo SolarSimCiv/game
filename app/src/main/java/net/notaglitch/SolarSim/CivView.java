@@ -18194,16 +18194,16 @@ final class CivView {
                     ^ ((long) Math.round(v.wx(a1[0]) / 4) * 83492791L) ^ ((long) Math.round(v.wy(a1[1]) / 4) * 2654435761L) ^ col;
             if (routes.add(key)) {
                 path2.reset();
-                int segs = 24;
+                int segs = 96; // enough that a route bending round the star shows no corners
                 for (int k = 0; k <= segs; k++) {
                     double[] q = legAt(L, (double) k / segs, star);
                     if (k == 0) path2.moveTo(v.wx(q[0]), v.wy(q[1]));
                     else path2.lineTo(v.wx(q[0]), v.wy(q[1]));
                 }
                 p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(1.2f * dp);
-                p.setColor(col | 0x5A000000); // bright enough that the cargo's colour reads, still under the ships
-                p.setPathEffect(new android.graphics.DashPathEffect(new float[]{3 * dp, 5 * dp}, 0));
+                p.setStrokeWidth(1.4f * dp);
+                p.setColor(col | 0x40000000); // a smooth translucent line: the cargo's colour reads, still under the ships
+                p.setPathEffect(null);
                 c.drawPath(path2, p);
                 p.setPathEffect(null);
             }
