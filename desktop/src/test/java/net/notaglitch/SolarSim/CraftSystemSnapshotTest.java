@@ -52,6 +52,8 @@ public class CraftSystemSnapshotTest {
             tap(v,SimView.U_T_NEW);
             tap(v,SimView.U_T_SINGLE);
             tap(v,SimView.U_C_CREATE);
+            // Keep natural bodies at their starting epoch for the control assertion.
+            v.paused=true;
             frames(v,5);
             assertNotNull(v.civ);
             assertNotNull(v.galaxy);
