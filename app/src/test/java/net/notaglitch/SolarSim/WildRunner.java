@@ -84,6 +84,22 @@ public class WildRunner {
         int dg=diff.apply(ga,gb); p.log("DISCGLOW zoom x"+zf+": "+dg+" px differ");
         check(p, dg<=W*H/2000, "the galaxy glow from a reused gradient matches one made for the spot (x"+zf+": "+dg+" px)");
       } }
+    // the background nebulae drawn from a stored low-resolution tile look like the gradients drawn each frame: soft, so
+    // only a few levels apart anywhere, at the camera as it is and after it moves
+    { int W=v.getWidth(), H=v.getHeight();
+      for (int step=0; step<2; step++) {
+        if (step==1) { v.camX+=4000/v.zoom; v.camY-=2500/v.zoom; }
+        android.graphics.Bitmap na=android.graphics.Bitmap.createBitmap(W,H,android.graphics.Bitmap.Config.ARGB_8888), nb=android.graphics.Bitmap.createBitmap(W,H,android.graphics.Bitmap.Config.ARGB_8888);
+        for (int pass=0; pass<2; pass++) { android.graphics.Bitmap bm=pass==0?na:nb; android.graphics.Canvas cc=new android.graphics.Canvas(bm);
+          SimView.nebTileOn = pass==1; v.paint.setColor(0xFF000000); cc.drawColor(-16579573); v.drawBackground(cc, -16579573); }
+        SimView.nebTileOn=true;
+        int[] a1=new int[W*H], b1=new int[W*H]; na.getPixels(a1,0,W,0,0,W,H); nb.getPixels(b1,0,W,0,0,W,H);
+        int worst=0, over4=0; long lit=0; for (int i=0;i<a1.length;i++){ int q=a1[i], r=b1[i]; if (q!=0xFF040A0B && (q&0xFFFFFF)!=(-16579573&0xFFFFFF)) lit++;
+          int d=Math.max(Math.abs(((q>>16)&255)-((r>>16)&255)), Math.max(Math.abs(((q>>8)&255)-((r>>8)&255)), Math.abs((q&255)-(r&255)))); worst=Math.max(worst,d); if (d>4) over4++; }
+        p.log("NEBTILE step "+step+": "+lit+" px not plain background, "+over4+" px more than 4 levels apart, worst "+worst);
+        check(p, lit>W*H/10, "the background shows nebulae to compare (step "+step+")");
+        check(p, over4<=W*H/500, "nebulae from the stored tile match drawing them each frame (step "+step+": "+over4+" px)");
+      } }
     p.log("WILDTEST fails="+fails);
   }
 }
