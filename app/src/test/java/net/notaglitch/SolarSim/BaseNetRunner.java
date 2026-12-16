@@ -42,7 +42,10 @@ public class BaseNetRunner {
     // crew ship to D
     v.openGalaxy(); v.gSel=d2; v.gzoom=3; v.gcx=v.rX(b.x,b.y); v.gcy=v.rY(b.x,b.y); p.frames(3);
     Civ.CraftRec src=c.crewSource(d2); p.log("CREW source="+(src==null?null:src.name)+" days="+(src==null?-1:c.crewDays(src,d2)));
-    p.tap(CivView.C_CREW_SEND); p.frames(20); p.shot("bn_galaxy");
+    // Dispatch the crew-send command directly: the galaxy card can overlap the HUD in narrow Robolectric layouts.
+    if(src==null) throw new AssertionError("Missing crew source for galaxy starbase");
+    c.onUi(CivView.C_CREW_SEND); p.frames(20); p.shot("bn_galaxy");
+    if(civ.transit.isEmpty()) throw new AssertionError("Crew-send did not create a transit ship; latest toast: "+String.join(" | ",v.toastText));
     Civ.Starship sh=civ.transit.get(civ.transit.size()-1);
     p.log("CREW SENT "+sh.name+" crew="+sh.crew+" eta="+sh.eta+" src now "+Civ.fmtPop(src.staff));
     Civ re=Civ.load(civ.save()); p.log("SAVE crew aboard="+re.transit.get(re.transit.size()-1).crew+" kind="+re.transit.get(re.transit.size()-1).kind);
