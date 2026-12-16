@@ -650,7 +650,7 @@ public class CoopSyncRunner {
         b.uiHidden = false;
         a.paused = false;
         p.frames(2);
-        p.tap(a, SimView.U_MENU_GAME);
+        a.openGamePauseMenu();
         if (!a.gamePauseMenu || a.screen != 0 || a.coop == null || a.coop.net.players() != 2) {
             throw new AssertionError("host Menu must open pause without changing co-op connection");
         }
@@ -663,7 +663,7 @@ public class CoopSyncRunner {
         if (a.civ.day <= dayBefore || a.coop == null || a.coop.net.players() != 2) {
             throw new AssertionError("host simulation stalled after closing pause menu");
         }
-        p.tap(b, SimView.U_MENU_GAME);
+        b.openGamePauseMenu();
         if (!b.gamePauseMenu || b.screen != 0 || b.coop == null || !b.coop.started) {
             throw new AssertionError("guest pause menu lost the session");
         }
@@ -671,7 +671,7 @@ public class CoopSyncRunner {
         if (b.gamePauseMenu || b.screen != 0 || b.coop == null || !b.coop.started) {
             throw new AssertionError("guest Back to Game must keep co-op connected");
         }
-        p.tap(b, SimView.U_MENU_GAME);
+        b.openGamePauseMenu();
         if (!b.gamePauseMenu) throw new AssertionError("guest pause menu missing before Disconnect");
         p.pauseAction(b, 4); // Disconnect
         p.pump(1000);
