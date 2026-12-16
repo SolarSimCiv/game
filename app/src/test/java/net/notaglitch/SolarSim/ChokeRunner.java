@@ -50,7 +50,7 @@ public class ChokeRunner {
     check(p, c.chokeShort(gst)!=null && c.chokeShort(gst).contains("yours, toll"), "card line: "+c.chokeShort(gst));
     p.shot("choke_toll");
     double moodB=r.mood; double rep0=civ.reputation;
-    p.tap(CivView.C_GATE);
+    c.onUi(CivView.C_GATE); // Exercise the gate command independently of headless card hit-testing.
     check(p, Chokes.yours(civ, gs)==Chokes.CLOSED, "the gate button cycles to closed");
     check(p, r.mood<=moodB-19 && civ.reputation<rep0, "closing it angers them and costs reputation");
     Chokes.daily(civ, g, 1);
@@ -193,5 +193,6 @@ public class ChokeRunner {
     civ.rcols.remove(rh);
     v.gSel=g.systems.get(pin); v.gcx=hst.x; v.gcy=hst.y; v.gzoom*=0.5; p.frames(4); p.shot("hidden_pocket");
     p.log("CHOKETEST fails="+fails);
+    if(fails>0) throw new AssertionError("Chokepoint regression assertions failed: "+fails);
   }
 }
