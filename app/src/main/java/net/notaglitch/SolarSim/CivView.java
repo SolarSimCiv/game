@@ -724,8 +724,9 @@ final class CivView {
         double reach = Math.max(60, Galaxy.genHz(st) * (st.kind == 4 ? 2.5 : 1.8) * strength);
         int hit = 0;
         double longest = 0;
+        boolean shield = civ.shielded(st.index); // Y4: a sphere catches the flare before it reaches anything
         for (Civ.CraftRec k : civ.crafts) {
-            if (k.sys != st.index || !k.orbit || Civ.flareProof(k.kind)) continue;
+            if (shield || k.sys != st.index || !k.orbit || Civ.flareProof(k.kind)) continue;
             double d = starDist(k, st);
             if (d >= reach) continue;
             double days = civ.flareDays((5 + 12 * strength) * (1 - 0.6 * d / reach));
@@ -756,7 +757,9 @@ final class CivView {
             k.boost = Math.max(k.boost, bd);
             dys++;
         }
-        if (dys > 0 && !great) {
+        if (dys > 0 && !great && shield) {
+            civ.events.add(String.format(Locale.US, "Flare from %s! Your Dyson sphere catches it all: nothing loses power, and the shells drink it in (+%.0f%% for %.0f days)", st.name, (bm - 1) * 100, bd));
+        } else if (dys > 0 && !great) {
             civ.events.add(String.format(Locale.US, "Flare from %s! Your Dyson swarm drinks it in: +%.0f%% output for %.0f days", st.name, (bm - 1) * 100, bd));
         }
         if (great) galGlow(st.index, 0xFFFFB347, 30, 22f, false);
@@ -6326,6 +6329,10 @@ final class CivView {
             return null;
         }
         int here = v.currentSystem.index;
+        if (kind == Civ.K_GATE && civ.gateBlock(here) != null) { // Y4: only beside a finished sphere
+            v.toast(civ.gateBlock(here));
+            return null;
+        }
         Sites.Site built = null;
         double[] mats = civ.kindMats(kind);
         if (Sites.isSiteKind(kind)) { // C6: built at a construction site first, then launched for credits and fuel

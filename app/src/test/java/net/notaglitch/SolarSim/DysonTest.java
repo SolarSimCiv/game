@@ -40,7 +40,7 @@ public class DysonTest {
         }
 
         public int jumps(int a, int b) {
-            return 1;
+            return Math.abs(a - b); // systems on a line: 0, 1, 2, ...
         }
     };
 
@@ -274,6 +274,82 @@ public class DysonTest {
         Civ.Rival bots = rival(civ, Civ.SP_ROBOTIC, BLUE);
         assertEquals("robots want it more", Diplomacy.SPHERE_TENSION * Diplomacy.ROBOT_ENVY, Diplomacy.swarmTension(civ, null, bots), 1e-9);
         assertTrue(Diplomacy.wants(civ, bots).contains("covet"));
+    }
+
+    static final int FAR = 9;
+
+    @Test
+    public void aSphereBeamsPowerThreeJumps() {
+        Civ civ = civ(Civ.SP_TERRESTRIAL);
+        civ.addMat(FAR, Materials.K_WATER, 1);
+        civ.addMat(RELIC, Materials.K_WATER, 1);
+        frame(civ, BLUE, false);
+        assertTrue("a frame powers only its own system", civ.hub(BLUE) && !civ.hub(HOME));
+        collectors(civ, BLUE, 7);
+        civ.tech[Civ.T_MATRIOSHKA] = true;
+        civ.day += 1; // the beam is worked out again each day
+        assertTrue("a sphere reaches home, 2 jumps away", civ.hub(HOME) && civ.beamed(HOME));
+        assertTrue("and 2 jumps the other way", civ.hub(RELIC));
+        assertTrue("but not 7 jumps", !civ.hub(FAR));
+        civ.tech[Civ.T_ION] = true;
+        assertEquals("an ion drive leaves home without water now", 0, Drive.powered(civ, Drive.ION, HOME, 5), 1e-9);
+    }
+
+    @Test
+    public void aSphereDoublesScienceAndShields() {
+        Civ civ = civ(Civ.SP_TERRESTRIAL);
+        frame(civ, HOME, false);
+        civ.tick(1, NONE);
+        double sci = civ.homeColony().net[Civ.SCI];
+        assertTrue(sci > 0);
+        assertTrue("a frame doesn't shield", !civ.shielded(HOME));
+        collectors(civ, HOME, 7);
+        civ.tech[Civ.T_MATRIOSHKA] = true;
+        civ.tick(1, NONE);
+        assertEquals("a sphere doubles the science made in its system", 2 * sci, civ.homeColony().net[Civ.SCI], 0.02 * sci);
+        assertTrue("and catches its star's flares", civ.shielded(HOME));
+        Civ far = civ(Civ.SP_TERRESTRIAL); // measured away from home: a sphere at home dims the fields, and the unrest would blur it
+        frame(far, BLUE, true);
+        double[] g = gain(far, BLUE);
+        assertEquals("one more collector there thinks twice as hard", 2 * Civ.DYSON_SCI * 3 * far.sciMulNow() * far.mul(Civ.E_DYSON) * Civ.SCI_RATE, g[Civ.SCI], 0.01);
+    }
+
+    @Test
+    public void robotsLiveOnTheShell() {
+        Civ civ = civ(Civ.SP_ROBOTIC);
+        frame(civ, HOME, false);
+        civ.tick(1, NONE);
+        double cap = civ.homeColony().cap;
+        collectors(civ, HOME, 7);
+        civ.tech[Civ.T_MATRIOSHKA] = true;
+        civ.tick(1, NONE);
+        assertTrue("room for about 3B more units", civ.homeColony().cap > cap + 0.5 * Civ.SPHERE_CAP);
+        Civ organics = civ(Civ.SP_TERRESTRIAL);
+        frame(organics, HOME, false);
+        organics.tick(1, NONE);
+        double oc = organics.homeColony().cap;
+        collectors(organics, HOME, 7);
+        organics.tech[Civ.T_MATRIOSHKA] = true;
+        organics.tick(1, NONE);
+        assertEquals("organics don't live on it", oc, organics.homeColony().cap, 1e-6);
+    }
+
+    @Test
+    public void theGateNeedsASphere() {
+        Civ civ = civ(Civ.SP_TERRESTRIAL);
+        civ.tech[Civ.T_GATE] = true;
+        assertTrue(civ.gateBlock(BLUE).startsWith("The Ascension Gate draws on a whole star"));
+        String msg = Sites.start(civ, null, BLUE, Civ.K_GATE);
+        assertEquals("no site without a sphere", civ.gateBlock(BLUE), msg);
+        assertTrue(Sites.at(civ, BLUE, Civ.K_GATE) == null);
+        frame(civ, BLUE, false);
+        assertTrue("it says how far along you are", civ.gateBlock(BLUE).contains("8 of 15 collectors, and Matrioshka Shells"));
+        collectors(civ, BLUE, 7);
+        civ.tech[Civ.T_MATRIOSHKA] = true;
+        assertEquals(null, civ.gateBlock(BLUE));
+        Sites.start(civ, null, BLUE, Civ.K_GATE);
+        assertTrue("a sphere's system takes a Gate site", Sites.at(civ, BLUE, Civ.K_GATE) != null);
+        assertTrue("but not the system next door", civ.gateBlock(SUNLIKE) != null);
     }
 
     @Test
