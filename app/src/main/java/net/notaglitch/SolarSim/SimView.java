@@ -590,6 +590,11 @@ public class SimView extends View {
     Body panSel;
     final RectF panelRect;
     boolean paused;
+    /** a clock (ms) and frame count that run only while the game does: shuttles, ship exhausts and skirmishes are
+     *  timed by them, so pausing freezes them. Star glow, wormholes and selection rings keep the real frame count */
+    long playMs = android.os.SystemClock.uptimeMillis();
+    int playFrame;
+    private long playReal = -1;
     final int[] pcol;
     /** a particle that glows blue instead of the usual hot orange (a Type Ia supernova's sparks) */
     final boolean[] pcool;
@@ -2955,6 +2960,12 @@ public class SimView extends View {
     @Override // android.view.View
     protected void onDraw(Canvas canvas) {
         this.frame++;
+        long real = android.os.SystemClock.uptimeMillis();
+        if (!this.paused) {
+            if (this.playReal >= 0) this.playMs += real - this.playReal;
+            this.playFrame++;
+        }
+        this.playReal = real;
         if (this.coop != null) this.coop.poll();
         if (this.running) {
             music.update(musicHere());
