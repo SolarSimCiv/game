@@ -10681,11 +10681,7 @@ final class CivView {
      * Swarm Logistics), 15 or more a sphere filling in (needs Matrioshka Shells). Without the tech it stays a tier below.
      */
     static int swarmTier(int n, boolean swarmTech, boolean shellTech) {
-        if (n <= 0) return 0;
-        int t = n <= 3 ? 1 : n <= 7 ? 2 : n <= 14 ? 3 : 4;
-        if (t >= 4 && !shellTech) t = 3;
-        if (t >= 3 && !swarmTech) t = 2;
-        return t;
+        return Civ.swarmStage(n, swarmTech, shellTech); // the stages the game plays by (Phase Y)
     }
 
     /** how much of the frame is up (0-1): it rises strut by strut from 8 collectors to 14 */
@@ -12904,6 +12900,7 @@ final class CivView {
                 line(civ.canSettle(b.ptype) ? "Unclaimed · settle it from an orbiting station" : Civ.solid(b.ptype) ? "Unclaimed · drop a mining rig from orbit" : "Gas world · orbit it with a Gas Harvester", 0x99FFFFFF);
             } else {
                 line("Star · mass " + Civ.fmt(b.m) + (civ.tech[Civ.T_DYSON] ? " · Dyson collectors can orbit here" : ""), 0x99FFFFFF);
+                if (civ.tech[Civ.T_DYSON] && v.currentSystem != null) for (String s : civ.swarmCard(v.currentSystem.index)) line(s, 0x99FFFFFF);
             }
         }
         if (armsKnown() && b.craft == 0 && !b.debris && b.impactor == 0 && !b.blackHole) {
@@ -17031,6 +17028,25 @@ final class CivView {
             p.setStrokeWidth(1.3f * dp);
             p.setColor(s == civ.homeSys ? 0xE0FFD166 : 0xB08BE38B);
             c.drawCircle(x, y, 6.5f * dp, p);
+            p.setStyle(Paint.Style.FILL);
+        }
+        // Y3: your frames and spheres, seen across the galaxy: a darkened star in a dull infrared glow
+        for (java.util.Map.Entry<Integer, Integer> e : civ.megaSwarms().entrySet()) {
+            int s = e.getKey();
+            if (s < 0 || s >= g.systems.size()) continue;
+            Galaxy.StarSys ss = g.systems.get(s);
+            float x = v.sX(ss), y = v.sY(ss);
+            boolean sphere = e.getValue() >= 4;
+            float r0 = (sphere ? 15f : 11f) * dp;
+            p.setStyle(Paint.Style.FILL);
+            for (int i = 3; i >= 1; i--) { // a soft halo, brightest near the star
+                p.setColor(((sphere ? 0x30 : 0x22) * i / 3 << 24) | 0xC0442A);
+                c.drawCircle(x, y, r0 * (0.5f + 0.25f * i), p);
+            }
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.2f * dp);
+            p.setColor(sphere ? 0xC0E0703A : 0x90E0703A);
+            c.drawCircle(x, y, r0 * 0.6f, p);
             p.setStyle(Paint.Style.FILL);
         }
         // rivals you've met: their systems ringed in their colour, the homeworld's twice, with the people's name

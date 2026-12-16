@@ -686,6 +686,48 @@ The panels grew one phase at a time and nobody went back to reorganize them: fre
 
 **After Phase U: satellites and launch pads.** The galaxy map's satellite kind button opens the picker: every satellite kind with what it studies and its cost, greyed with the research it needs, the star base it leaves from and the days to arrive, and Send. A launch can start from a press anywhere; pressing on the world picks the side it leaves from. A tap or a short brush (under 12% of a full pull) launches nothing, and each launch ends launch mode, so stray touches can't send more. No aim is bent or refused: the craft leaves exactly as aimed, from the pad on the world's side where that direction runs along the surface. The side is set by where you press (or the first drag) and the pad slides round the world as the drag turns. Near the world, the path is drawn as the world sees it, so a path that leaves it isn't drawn across it.
 
+### Phase Y: Dyson swarms worth building (decided 2026-12-15, before Phase E)
+Today a Dyson Collector is a flat income building: 600 credits, 500 metal, 60 exotics plus glass and wiring, for +30 credits and +6 science a day around any star. The swarm grows on screen (rings at 1–3 collectors, swarm at 4–7, frame at 8–14, sphere at 15+, `CivView.swarmTier`), but no stage changes anything, and the Ascension Gate needs only the tech, not a swarm. The baseline puts one collector at about 840 days of exploring for its materials. Fix: every stage you can see unlocks something, which star you pick matters, a sphere has a real cost, and each species gets there its own way.
+
+**Stages and what they unlock**
+
+| Stage (collectors at one star) | Organics (aquatic, terrestrial) | Robots |
+|---|---|---|
+| Solar Mirror (exists) | The cheap early taste: a small energy bonus to one world | Same |
+| Rings (1–3) | Credits and science as now, times the star's brightness | **Energy** into the system's stock, like a large power plant |
+| Swarm (4–7) | **Power hub:** ion drives leaving the system need no water; dockyards, mines and sites there work faster | Same, and dormant units in this system wake first |
+| Frame (8–14), needs Swarm Logistics | **Star lifting:** helium-3 and a little exotics from the star into the system's stock | Star lifting, plus metal for robot repair upkeep |
+| Sphere (15+), needs Matrioshka Shells | **Beamed power** to your worlds 2–3 jumps away; science in the system doubled | The sphere counts as living space (a colony with a rock zone), and beamed energy keeps far colonies running |
+| Ascension Gate | Needs a finished sphere at the star it's built beside | Same; for robots, a finished sphere plus Matrioshka Shells is also a thinking star whose compute counts as population |
+
+**Star choice.** Collector output scales with the star's brightness, roughly from 0.3× for a red dwarf to 3× for a bright star (numbers set with the balance test). The Dyson Relic's ×2 stays. Magnetars and black-hole systems get their own rule or none, decided at Y1.
+
+**Costs.**
+- A sphere dims its star: worlds in that system get colder and grow less food. Organics wrap empty bright stars, not their own sun. Robots grow nothing and lose nothing, so they can wrap their home star early: their head start.
+- A sphere is seen across the galaxy (a dimmed star with an infrared glow on the galaxy map). Organic rivals within a few jumps grow tense; robot rivals want the star, so they ask for a share of its output or name it as a war goal. In a war, a frame or sphere is a target worth raiding.
+- Stellar events keep hitting it: flares boost, gamma bursts scorch collectors. A sphere also shields the worlds inside it from flares.
+- Robots' weak spot is depending on it: if a sphere powers the empire and is scorched or raided, units go dormant on every world it feeds. Spreading over several stars, or keeping power plants, is the answer.
+- Robots only: dismantle a barren world to build collectors much faster (from IDEAS.md, "stripping gives robots room"). Slow, one-way, and the world is gone.
+
+**Showing it.** A news item and a goal at each stage ("Your swarm at Vega is now a frame: star lifting begins"). The star card shows the next stage and what it unlocks ("4 more collectors → star lifting, +X helium-3 a day"). The galaxy map shows every civ's frames and spheres.
+
+**Later, with Phase E:** allies or a guild build one sphere together and share its output by collectors paid for.
+
+**Build order** (each a working, tested build; bump SAVE_TAG and PROTO whenever the save or co-op format changes):
+1. **Y1:** output by star brightness; robots' collectors give energy; the star card shows the stage and the next unlock. MatsBalanceTest measures payback days for a full sphere at a median and a bright star.
+2. **Y2:** stage bonuses: power hub (swarm), then star lifting (frame).
+3. **Y3:** dimming, the galaxy-map glow, rival tension and robot rivals' interest.
+4. **Y4:** the sphere: beamed power, doubled science, the robot sphere colony, and the Gate needing a finished sphere.
+5. **Y5:** robots dismantling a world.
+
+**Y1 done (PROTO 70, no save change).** Civ.starLight by star kind: red dwarf 0.35, orange 0.65, Sun-like 1, blue giant 3, binary 1.5, white dwarf 0.3, pulsar 0.5, black hole 0.15 (its disc's glow), supermassive black hole 2 (the core's furnace); unknown stars count as 1. Civ.dysonLight is that times the Dyson Relic's 2. A collector earns DYSON_CR 30 credits and DYSON_SCI 6 science a day times its light, techs and flares; robots also get DYSON_ENERGY 4 energy (enough for about 400M units at a Sun-like star). The stage rule moved to Civ.swarmStage (rings 1, swarm 4, frame 8 with Swarm Logistics, sphere 15 with Matrioshka Shells); CivView.swarmTier draws by it. The star card (system view) shows "Light for collectors ×3 · each earns …" and "5 collectors · Dyson swarm · 3 more → Dyson frame (needs Swarm Logistics)". Tech and craft descriptions and the research hint use the light. DysonTest. Still open from Y1: payback days in MatsBalanceTest; the card names the next stage but not yet what it unlocks (that comes with Y2's bonuses).
+
+**Y2 done (PROTO 70 with Y1, no save change: stages are worked out from the collectors).** Civ.hub(sys) is a swarm (stage 2+) of yours. In a hub system: an ion drive leaving it needs no water and a kick + ion burns only its kick stage (Drive.powered, used by fuelled and burn, so pick and supply runs follow); construction sites build 1.5× faster (Sites.day, HUB_SITE); mines dig 25% more (HUB_MINE); robot worlds don't power down in a blackout, and dormant units there wake twice as fast. Civ.lift(sys): a frame lifts at its light, a sphere at twice that. Civ.liftStars (each tick): LIFT_HE3 2 helium-3 a day into the system's stock (the home system too: a frame is late enough not to undercut the tier-4 rule), LIFT_EXO 0.5 exotics, and robots LIFT_METAL 4 metal, all times the lift. The star card adds "Now: …" and "Next, Dyson frame: star lifting …" (STAGE_GIVES). DysonTest: ion leaves a hub dry, a kick stage burns its share, a hub site builds 1.5×, a frame at a blue giant lifts 6 helium-3 a day and a sphere 12, no lifting without Swarm Logistics, robots in a scorched swarm's system stay lit while others power down. Not done: dockyards working faster (no clear rule for "faster" yet: ask when L-phase dockyards are revisited).
+
+**Y3 done (PROTO 71, no save change).** Civ.dimming(sys): a frame shades its system 25% (DIM_FRAME), a sphere 60% (DIM_SPHERE); robots 0. It cuts the land's own harvest and open farms in that system; dome farms are lit and unchanged. Diplomacy.swarmTension, in each rival's day: your frames (FRAME_TENSION 4) and spheres (SPHERE_TENSION 10) within SWARM_JUMPS 3 of their worlds lower the attitude they settle to; robot rivals feel 1.5× (ROBOT_ENVY) and the news reads as envy ("covet the power of your swarm … want a share of that star") rather than fear ("alarmed … darkening a star near their worlds"). News and a one-off mood drop come when a frame first comes in reach or grows into a sphere; the count (Rival.swarmSeen) isn't saved, and a reload doesn't repeat the news. "What they want" names the swarm, before trade. The star card warns before a frame ("A frame will dim the star 25%, a sphere 60%") and after ("The star is dimmed 25% · open fields here grow less · neighbours notice"). Galaxy map: your frames and spheres glow in dull infrared (CivView.drawGalaxyCivInfo), a sphere larger and brighter. DysonTest: a frame takes 25% and a sphere 60% of an organic home's harvest, robots lose nothing; tension for a frame, a sphere, robots' 1.5×, none from far away; news once. Not done: robot rivals asking for a share of the output as a deal, a swarm as a war goal, and a sphere shielding its worlds from flares (all to Y4 or later). The glow is drawn but not yet checked in a screenshot.
+
+- Tests: a bright star out-earns a red dwarf; a robot collector ends a blackout; stages unlock at 4, 8 and 15 (and not without their tech); star lifting fills helium-3; dimming cuts an organic world's food but not a robot's; beamed power reaches 2–3 jumps and no further; the Gate refuses without a sphere; a scorched sphere starts a robot blackout; save round trip and co-op sync for each new field.
+
 ### Phase E: the MMO
 - Protect offline players: sieges on construction sites and colonies take time, and defences hold for a set period.
 - Server-checked manual flights (Steps 6–8 notes already say launches aren't verified yet); daily cap on the reward.

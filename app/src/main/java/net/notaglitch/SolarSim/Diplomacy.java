@@ -527,6 +527,47 @@ final class Diplomacy {
         return best;
     }
 
+    /** Y3: how far a darkened star is felt, and what it weighs on a neighbour's attitude (a frame, a sphere) */
+    static final int SWARM_JUMPS = 3;
+    static final double FRAME_TENSION = 4, SPHERE_TENSION = 10;
+    /** robots don't fear a darkened star, they want it: the same weight, read as envy */
+    static final double ROBOT_ENVY = 1.5;
+
+    /** the attitude a rival loses to your frames and spheres within SWARM_JUMPS of their worlds; the first time one
+     *  comes in reach (or grows into a sphere) it's in the news */
+    static double swarmTension(Civ civ, Galaxy g, Civ.Rival r) {
+        java.util.LinkedHashMap<Integer, Integer> mega = civ.megaSwarms();
+        if (mega.isEmpty()) {
+            r.swarmSeen = 0;
+            r.swarmCounted = true;
+            return 0;
+        }
+        ArrayList<Integer> theirs = new ArrayList<>();
+        for (Civ.RCol c : civ.rcols) if (c.rival == r.id) theirs.add(c.sys);
+        int[] d = g == null ? null : Rivals.bfs(g, theirs, SWARM_JUMPS);
+        double t = 0;
+        int seen = 0;
+        String where = null;
+        for (java.util.Map.Entry<Integer, Integer> e : mega.entrySet()) {
+            int s = e.getKey();
+            boolean close = d != null ? s < d.length && d[s] >= 0 : theirs.contains(s);
+            if (!close) continue;
+            t += e.getValue() >= 4 ? SPHERE_TENSION : FRAME_TENSION;
+            seen += e.getValue() >= 4 ? 2 : 1;
+            where = g != null && s < g.systems.size() ? g.systems.get(s).name : "a nearby star";
+        }
+        if (r.species == Civ.SP_ROBOTIC) t *= ROBOT_ENVY;
+        if (seen > r.swarmSeen && r.swarmCounted) {
+            mood(r, -t / 2);
+            civ.events.add(r.species == Civ.SP_ROBOTIC
+                    ? "The " + r.name + " covet the power of your swarm at " + where + ": they want a share of that star"
+                    : "The " + r.name + " are alarmed: your swarm at " + where + " is darkening a star near their worlds");
+        }
+        r.swarmSeen = seen;
+        r.swarmCounted = true;
+        return t;
+    }
+
     /** one rival's day: attitude drift, the pull of deals and borders, leases paid, and now and then a proposal */
     static void daily(Civ civ, Galaxy g, Civ.Rival r, Rivals.Zoner z, double dt, Random rnd) {
         if (r.gone) return;
@@ -553,6 +594,7 @@ final class Diplomacy {
             r.near = near;
             t -= 5 * near * Doctrine.border(civ);
         }
+        t -= swarmTension(civ, g, r);
         mood(r, (t - r.mood) * Math.min(1, 0.01 * dt));
         // kept treaties slowly build a good name
         if ((r.trade || r.cohab) && civ.reputation < Doctrine.repCap(civ)) civ.reputation = Math.min(Doctrine.repCap(civ), civ.reputation + 0.004 * dt);
@@ -659,6 +701,7 @@ final class Diplomacy {
     static String wants(Civ civ, Civ.Rival r) {
         if (r.war) return "They are at war with you";
         if (crowded(civ, r)) return "Their worlds are full: they want room for their people";
+        if (r.swarmSeen > 0) return r.species == Civ.SP_ROBOTIC ? "They covet the power of your Dyson swarm" : "Your Dyson swarm darkens a star near them: it frightens them";
         if (!r.trade) return "They would welcome trade";
         if (!r.cohab && r.mood >= COHAB_MOOD) return "They are open to sharing worlds";
         if (r.near > 0) return "They want you to keep your distance from their borders";

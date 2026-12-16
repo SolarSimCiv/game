@@ -138,7 +138,7 @@ final class Sites {
     static void day(Civ civ, Galaxy g, double dt) {
         for (Site s : civ.sites) {
             if (s.ready() || Strand.stranded(civ, s.sys)) continue;
-            double rate = dt / (s.kind == Civ.K_GATE ? GATE_DAYS : BUILD_DAYS);
+            double rate = dt / (s.kind == Civ.K_GATE ? GATE_DAYS : BUILD_DAYS) * (civ.hub(s.sys) ? Civ.HUB_SITE : 1); // Y2: a swarm powers the build
             double[] m = civ.matStock.get(s.sys);
             for (int k = 0; k < s.need.length; k++) {
                 double rem = s.need[k] - s.got[k];

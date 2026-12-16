@@ -97,6 +97,13 @@ final class Drive {
         return RATE[d] * mass * Logistics.FUEL_PER_JUMP * dist * Math.max(0.3, civ.keep(Civ.E_LFUEL)) * fuelMul(civ);
     }
 
+    /** Y2: leaving a swarm's system, an ion drive runs on beamed power and needs no water; a kick + ion still
+     *  burns its kick stage */
+    static double powered(Civ civ, int d, int sys, double fuel) {
+        if ((d != ION && d != KICK) || !civ.hub(sys)) return fuel;
+        return d == ION ? 0 : fuel * (RATE[KICK] - RATE[ION]) / RATE[KICK];
+    }
+
     static double stock(Civ civ, int sys, int key) {
         double[] m = civ.matStock.get(sys);
         return m == null ? 0 : m[key];
@@ -105,11 +112,15 @@ final class Drive {
     /** whether a drive can be fuelled in {@code sys} for {@code fuel} ({@code spoken} of material {@code sk} is
      *  already set aside there) */
     static boolean fuelled(Civ civ, int d, int sys, double fuel, int sk, double spoken) {
+        fuel = powered(civ, d, sys, fuel);
+        if (fuel <= 0) return true;
         if (stock(civ, sys, FUEL_KEY[d]) - (sk == FUEL_KEY[d] ? spoken : 0) >= fuel) return true;
         return d == CHEM && civ.res[Civ.FUEL] >= fuel; // a chemical drive burns volatiles when there's no water
     }
 
     static void burn(Civ civ, int d, int sys, double fuel, int sk, double spoken) {
+        fuel = powered(civ, d, sys, fuel);
+        if (fuel <= 0) return;
         double[] m = civ.matStock.get(sys);
         if (m != null && m[FUEL_KEY[d]] - (sk == FUEL_KEY[d] ? spoken : 0) >= fuel) m[FUEL_KEY[d]] -= fuel;
         else civ.res[Civ.FUEL] -= fuel;
