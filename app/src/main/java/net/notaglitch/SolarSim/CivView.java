@@ -9501,11 +9501,30 @@ final class CivView {
             if (k.kind == Civ.K_STARBASE || k.kind == Civ.K_STATION) drawShuttles(c, k, sx, sy);
             if (k.kind == Civ.K_STARBASE) drawBaseConvoys(c, k, sx, sy);
             drawCraft(c, k.kind, sx, sy, (float) Math.atan2(b.vy, b.vx), b == v.selected);
-            if (b == v.selected || (v.zoom > 1.2 && v.labelRoom(k.name, sx + 8 * dp, sy - 6 * dp, 9 * dp))) { // only where it has room
+            // The name goes up and to the right of the craft, unless that would put it on the
+            // world it orbits (a station in low orbit): then just outside that world's disc, on the craft's side.
+            v.text.setTextSize(9 * dp);
+            float lw = v.text.measureText(k.name), lx = sx + 8 * dp, ly = sy - 6 * dp;
+            boolean onHost = false;
+            Body hb = o != null ? o.host : null;
+            if (hb != null && hb.alive) {
+                float hx = v.wx(hb.x), hy = v.wy(hb.y), hr = v.screenRadius(hb) + 3 * dp;
+                if (boxHitsDisc(lx, ly - 9 * dp, lx + lw, ly + 3 * dp, hx, hy, hr)) {
+                    float dx = sx - hx, dy = sy - hy, d = Math.max(1f, (float) Math.hypot(dx, dy));
+                    dx /= d; dy /= d;
+                    // past the craft itself as well as the world, so the craft's icon doesn't cover the name
+                    float out = Math.max(hr + 4 * dp, d + 10 * dp);
+                    float ax = hx + dx * out, ay = hy + dy * out;
+                    lx = dx >= 0 ? ax : ax - lw;
+                    ly = ay + 3 * dp + dy * 7 * dp;
+                    onHost = boxHitsDisc(lx, ly - 9 * dp, lx + lw, ly + 3 * dp, hx, hy, hr);
+                }
+            }
+            if (b == v.selected || (v.zoom > 1.2 && !onHost && v.labelRoom(k.name, lx, ly, 9 * dp))) { // only where it has room
                 v.text.setTextAlign(Paint.Align.LEFT);
                 v.text.setTextSize(9 * dp);
                 v.text.setColor(0xBBFFFFFF);
-                c.drawText(k.name, sx + 8 * dp, sy - 6 * dp, v.text);
+                c.drawText(k.name, lx, ly, v.text);
             }
         }
         drawSites(c, cur); // C6: construction sites, half built
@@ -9670,6 +9689,12 @@ final class CivView {
     float craftGlowDp;
     Shader gateCore;
     float gateCoreDp;
+
+    /** whether a screen box touches a disc (a world as drawn) */
+    static boolean boxHitsDisc(float l, float t, float r, float bt, float cx, float cy, float rad) {
+        float nx = Math.max(l, Math.min(cx, r)), ny = Math.max(t, Math.min(cy, bt));
+        return (nx - cx) * (nx - cx) + (ny - cy) * (ny - cy) < rad * rad;
+    }
 
     void drawCraft(Canvas c, int kind, float x, float y, float ang, boolean sel) {
         float dp = v.dp;
@@ -11484,11 +11509,34 @@ final class CivView {
             v.fitText(v.sceneName, tw, 17 * dp);
             v.text.setColor(0xFFFFFFFF);
             c.drawText(v.sceneName, 14 * dp, 24 * dp, v.text);
+            float nameEnd = 14 * dp + v.text.measureText(v.sceneName);
             v.text.setFakeBoldText(false);
-            String sub = Civ.ERA_NAMES[civ.era()] + "  ·  " + v.calendar() + (v.paused ? "  ·  PAUSED" : "");
+            // PAUSED goes beside the system's name when there is room, so the date line keeps its length
+            boolean pausedUp = false;
+            if (v.paused) {
+                v.text.setTextSize(11 * dp);
+                v.text.setFakeBoldText(true);
+                if (nameEnd + 10 * dp + v.text.measureText("PAUSED") <= 14 * dp + tw) {
+                    v.text.setColor(0xFFFFC870);
+                    c.drawText("PAUSED", nameEnd + 10 * dp, 24 * dp, v.text);
+                    pausedUp = true;
+                }
+                v.text.setFakeBoldText(false);
+            }
+            boolean pausedSub = v.paused && !pausedUp;
+            String sub = Civ.ERA_NAMES[civ.era()] + "  ·  " + v.calendar() + (pausedSub ? "  ·  PAUSED" : "");
             v.fitText(sub, tw, 11.5f * dp);
-            v.text.setColor(v.paused ? 0xFFFFC870 : 0x99FFFFFF);
+            // fitText stops shrinking at 8dp, so on narrow phones the line could still run under
+            // Guide: drop the age (the Research tab shows it) before PAUSED or the date.
+            if (v.text.getTextSize() <= 8.01f * dp && v.text.measureText(sub) > tw + 0.5f * dp) {
+                sub = v.calendar() + (pausedSub ? "  ·  PAUSED" : "");
+                v.fitText(sub, tw, 11.5f * dp);
+            }
+            v.text.setColor(pausedSub ? 0xFFFFC870 : 0x99FFFFFF);
+            c.save();
+            c.clipRect(0, 0, 14 * dp + tw, v.topBarH); // and never past Guide, whatever the width
             c.drawText(sub, 14 * dp, 42 * dp, v.text);
+            c.restore();
             // resource strip
             ry = v.topBarH + 2 * dp;
             rh = 34 * dp;
@@ -16957,7 +17005,7 @@ final class CivView {
             p.setStyle(Paint.Style.FILL);
             if (home) {
                 v.text.setColor(r.color);
-                c.drawText(r.name, x, y - (ss == v.currentSystem ? 30 : 13) * dp, v.text); // clear of "YOU ARE HERE"
+                c.drawText(r.name, x, y - (ss == v.currentSystem ? 48 : 13) * dp, v.text); // clear of "YOU ARE HERE"
             }
         }
         // unique systems: a gold sparkle
