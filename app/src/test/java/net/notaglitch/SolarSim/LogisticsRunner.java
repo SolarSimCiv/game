@@ -23,10 +23,13 @@ public class LogisticsRunner {
     check(p, Logistics.dockBlock(civ, home, false)!=null, "no dockyard before the Jump Drive: "+Logistics.dockBlock(civ, home, false));
     for (int t: new int[]{Civ.T_AGE1, Civ.T_JUMP, Civ.T_STATION, Civ.T_SHIPYARD}) civ.tech[t]=true;
     civ.res[Civ.CR]+=1e5; civ.res[Civ.METAL]+=1e5; civ.res[Civ.FUEL]+=2000; civ.res[Civ.FOOD]+=1e4;
+    // Stockpiles are local after the materials update; global resources alone no longer build dockyards.
+    for(int k=0;k<Materials.NKEY;k++) civ.addMat(civ.homeSys,k,500);
     boolean rec=civ.recipesOn; civ.recipesOn=false;
     // the home body card offers a dockyard
     v.selected=c.find(civ.homeBody); p.frames(2); boolean offer=false; for (int i=0;i<v.uiN;i++) if (v.ui.get(i).id==CivView.C_DOCK) offer=true;
     check(p, offer, "the home world's card offers a dockyard"); p.shot("log_01_body_card");
+    v.socialMenu=false; // Dismiss popover after drawing the body card; it intercepts taps beneath it.
     p.tap(CivView.C_DOCK); p.log("TOAST "+String.join(" / ", v.toastText));
     check(p, civ.docks.size()==1 && !civ.docks.get(0).orbit && Logistics.capacity(civ)==2, "surface dockyard Lv1 holds 2 ships in flight (cap "+Logistics.capacity(civ)+")");
     v.selected=null;
@@ -34,6 +37,7 @@ public class LogisticsRunner {
     Galaxy.StarSys far=null; int fj=0;
     for (Galaxy.StarSys st: g.systems) { if (st.index==civ.homeSys || st.planets.isEmpty()) continue; int j=Logistics.jumps(civ,g,civ.homeSys,st.index); if (j>=1 && j<=2) { far=st; fj=j; break; } }
     Civ.Colony fc=new Civ.Colony(); fc.sys=far.index; fc.body=far.planets.get(0).name; fc.ptype=far.planets.get(0).type; fc.settled=true; fc.pop=50; fc.port=true; fc.sysName=far.name; civ.colonies.add(fc);
+    for(int k=0;k<Materials.NKEY;k++) civ.addMat(fc.sys,k,500);
     p.log("FAR "+far.name+" "+fj+" jumps");
     Logistics.Dock d=civ.docks.get(0);
     for (int i=0;i<3;i++) check(p, Logistics.buildShip(civ, d, Logistics.V_FREIGHTER)==null, "build freighter "+(i+1));

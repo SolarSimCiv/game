@@ -6,7 +6,7 @@ public class RelayRunner {
     Thread rt=new Thread(() -> { try { Class.forName("SolarSimRelay").getMethod("main", String[].class).invoke(null, (Object)new String[]{"47699"}); } catch (Exception e) { e.printStackTrace(); } });
     rt.setDaemon(true); if (System.getProperty("relay.external")==null) rt.start(); Thread.sleep(500);
     a.prefs().edit().putString("relay","127.0.0.1:47699").commit();
-    p.tap(a, SimView.U_T_NEW); p.tap(a, SimView.U_T_MULTI); p.frames(2); p.shot(a,p.ba,"relay_menu");
+    p.tap(a, SimView.U_T_MULTI); p.frames(2); p.shot(a,p.ba,"relay_menu");
     p.tap(a, SimView.U_T_HOST); p.tap(a, SimView.U_T_HOST_NEW);
     a.cSeed=7919*4; a.cDirty=true; p.tap(a, SimView.U_C_CREATE); p.frames(5); p.tap(a, CivView.C_TUT_SKIP); a.selected=null; p.frames(2);
     long t0=System.currentTimeMillis();
