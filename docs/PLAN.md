@@ -237,7 +237,7 @@ Decided from screenshot mock-ups with the user.
 - **Arms:** each research family winds into one arm of a logarithmic spiral (`TWIST` 1.2; looser 0.6 and tighter 1.3 were compared, and 1.6 makes nodes overlap). Techs sit 1.8× further apart (`SPREAD`).
 - **Levels as moons:** a family's levels orbit its tech, each on its own ring, level 1 innermost. A moon is lit in the branch colour once researched and blue while in progress. Moons orbit with play time, inner ones faster, so they stop while paused.
 - **Labels** sit outside a tech's outer moon ring and avoid other techs' rings.
-- **Galaxy look:** about 4200 stars, thinning exponentially from a yellow bulge, mostly along blue arms. All stars show when zoomed out; zoomed in, only those clear of the techs (worked out once per layout). The glow (disc, arm gas, bulge) is drawn once into a bitmap and scaled each frame.
+- **Galaxy look:** about 4200 stars, thinning exponentially from a yellow bulge, mostly along blue arms. All stars show when zoomed out; zoomed in, only those clear of the techs (worked out once per layout). The glow (disc, arm gas, bulge) is drawn once into a bitmap and scaled each frame. It fades as you zoom in (to 30% at close zoom), so the opening view on the core is not washed out; the user picked this over a smaller or cooler core.
 
 ## Step 5d: Weapons of physics
 ### Done (2026-12-09)
