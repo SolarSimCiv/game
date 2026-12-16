@@ -3098,7 +3098,7 @@ public class SimView extends View {
             updatePlacement(false);
         }
         canvas.drawColor(-16579573);
-        drawBackground(canvas);
+        drawBackground(canvas, -16579573);
         if (civActive()) civView.drawNebulaTint(canvas); // inside a nebula: its glow behind everything
         drawRemnants(canvas);
         drawLocalWormhole(canvas);
@@ -3139,7 +3139,60 @@ public class SimView extends View {
         }
     }
 
+    /** the background nebulae: they only slide (a slow parallax) and repeat every nebPeriod, so they are drawn once into a
+     *  small repeating tile over the background colour, at 1/NEB_DOWN of the screen's resolution (they are soft gradients, so
+     *  nothing is lost), and the screen is filled from it. The gradients were redrawn every frame, overlapping */
+    static boolean nebTileOn = true;
+    static final int NEB_DOWN = 8;
+    android.graphics.Bitmap nebTile;
+    int nebTileBg, nebTileW, nebTileH;
+    android.graphics.BitmapShader nebTileShader;
+    final android.graphics.Matrix nebTileM = new android.graphics.Matrix();
+    final Paint nebTilePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+    boolean drawNebTile(Canvas canvas, int bg, int width, int height, float period, float f, float f2) {
+        if (width <= 0 || height <= 0 || this.nebShader == null || this.nebShader[0] == null) return false;
+        int t = Math.max(8, (int) Math.ceil(period / NEB_DOWN));
+        float sc = period / t;
+        if (this.nebTile == null || this.nebTileBg != bg || this.nebTileW != width || this.nebTileH != height || this.nebTile.getWidth() != t) {
+            if (this.nebTile != null) this.nebTile.recycle();
+            this.nebTile = android.graphics.Bitmap.createBitmap(t, t, android.graphics.Bitmap.Config.ARGB_8888);
+            Canvas tc = new Canvas(this.nebTile);
+            tc.drawColor(bg);
+            tc.scale(1 / sc, 1 / sc);
+            Paint np = new Paint(Paint.ANTI_ALIAS_FLAG);
+            np.setStyle(Paint.Style.FILL);
+            np.setColor(0xFF000000);
+            for (int k = 0; k < 6; k++)
+                for (int a = -1; a <= 1; a++)
+                    for (int b = -1; b <= 1; b++) {
+                        float x = this.nebX[k] + a * period, y = this.nebY[k] + b * period, r = this.nebR[k];
+                        if (x + r < 0 || y + r < 0 || x - r > period || y - r > period) continue;
+                        tc.save();
+                        tc.translate(x, y);
+                        np.setShader(this.nebShader[k]);
+                        tc.drawCircle(0.0f, 0.0f, r, np);
+                        tc.restore();
+                    }
+            this.nebTileShader = new android.graphics.BitmapShader(this.nebTile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+            this.nebTileBg = bg;
+            this.nebTileW = width;
+            this.nebTileH = height;
+        }
+        this.nebTileM.setScale(sc, sc);
+        this.nebTileM.postTranslate(-mod(f, period), -mod(f2, period));
+        this.nebTileShader.setLocalMatrix(this.nebTileM);
+        this.nebTilePaint.setShader(this.nebTileShader);
+        canvas.drawRect(0.0f, 0.0f, width, height, this.nebTilePaint);
+        return true;
+    }
+
     void drawBackground(Canvas canvas) {
+        drawBackground(canvas, -16579573);
+    }
+
+    /** bg: the colour the screen was just cleared to (the nebula tile is drawn over it) */
+    void drawBackground(Canvas canvas, int bg) {
         if (this.bgStars != null) {
             int width = getWidth();
             int height = getHeight();
@@ -3147,6 +3200,9 @@ public class SimView extends View {
             float f = (float) (this.camX * this.zoom * 0.015d);
             float f2 = (float) (this.camY * this.zoom * 0.015d);
             float fNebPeriod = nebPeriod(width, height);
+            if (nebTileOn && drawNebTile(canvas, bg, width, height, fNebPeriod, f, f2)) {
+                // drawn from the stored tile
+            } else {
             int i = 0;
             while (true) {
                 int i2 = i;
@@ -3175,6 +3231,7 @@ public class SimView extends View {
                     } else { break; }
                 }
                 i = i2 + 1;
+            }
             }
             this.paint.setShader(null);
             float f6 = (float) (this.camX * this.zoom * 0.05d);
@@ -7552,7 +7609,7 @@ public class SimView extends View {
         float width = getWidth();
         float height = getHeight();
         canvas.drawColor(-16645366);
-        drawBackground(canvas);
+        drawBackground(canvas, -16645366);
         float fGsx = gsx(0.0d);
         float fGsy = gsy(0.0d);
         float f3 = (float) (1000.0d * this.galaxy.scale * this.gzoom);
@@ -10109,7 +10166,7 @@ public class SimView extends View {
         float width = getWidth();
         float height = getHeight();
         canvas.drawColor(-16645366);
-        drawBackground(canvas);
+        drawBackground(canvas, -16645366);
         switch (this.screen) {
             case 1:
                 buildTitleUi();
