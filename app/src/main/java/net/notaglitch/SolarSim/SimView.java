@@ -1294,6 +1294,8 @@ public class SimView extends View {
     float viewOffX;
     float viewOffY;
     RadialGradient vignette;
+    /** the size the vignette was made for: it is clear inside 0.6 of its radius, so only the bands outside that are drawn */
+    int vigW, vigH;
     boolean wellActive;
     double wellMass;
     double wellX;
@@ -3596,6 +3598,8 @@ public class SimView extends View {
                 i8 = i9 + 1;
             } else {
                 this.vignette = new RadialGradient(i / 2.0f, i2 / 2.0f, ((float) Math.hypot(i, i2)) * 0.6f, new int[]{0, 0, -1728053248}, new float[]{0.0f, 0.6f, 1.0f}, Shader.TileMode.CLAMP);
+                this.vigW = i;
+                this.vigH = i2;
                 return;
             }
         }
@@ -3778,9 +3782,7 @@ public class SimView extends View {
         drawAim(canvas);
         if (this.vignette != null) {
             this.paint.setStyle(Paint.Style.FILL);
-            this.paint.setShader(this.vignette);
-            canvas.drawRect(0.0f, 0.0f, getWidth(), getHeight(), this.paint);
-            this.paint.setShader(null);
+            drawVignette(canvas, getWidth(), getHeight());
         }
     }
 
@@ -8331,11 +8333,14 @@ public class SimView extends View {
         float fGsy = gsy(0.0d);
         float f3 = (float) (1000.0d * this.galaxy.scale * this.gzoom);
         this.paint.setStyle(Paint.Style.FILL);
-        this.paint.setShader(new RadialGradient(fGsx, fGsy, 1.15f * f3, new int[]{1077561984, 405418080, 0}, new float[]{0.0f, 0.6f, 1.0f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(fGsx, fGsy, 1.15f * f3, this.paint);
-        this.paint.setShader(new RadialGradient(fGsx, fGsy, 0.32f * f3, new int[]{-1056968496, 1358938240, 0}, new float[]{0.0f, 0.35f, 1.0f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(fGsx, fGsy, 0.32f * f3, this.paint);
-        this.paint.setShader(null);
+        // the disc's glow and its bright core: gradients made once at unit size and moved into place, not made anew each frame,
+        // and drawn only where they meet the screen
+        if (this.discGlow == null) {
+            this.discGlow = new RadialGradient(0.0f, 0.0f, 1.0f, new int[]{1077561984, 405418080, 0}, new float[]{0.0f, 0.6f, 1.0f}, Shader.TileMode.CLAMP);
+            this.discCore = new RadialGradient(0.0f, 0.0f, 1.0f, new int[]{-1056968496, 1358938240, 0}, new float[]{0.0f, 0.35f, 1.0f}, Shader.TileMode.CLAMP);
+        }
+        discLayer(canvas, this.discGlow, fGsx, fGsy, 1.15f * f3, width, height);
+        discLayer(canvas, this.discCore, fGsx, fGsy, 0.32f * f3, width, height);
         float[] fArr = this.galaxy.dust;
         float fMax = (float) Math.max(0.7d, Math.min(2.5d, this.gzoom * 1.5d));
         for (int i2 = 0; i2 < fArr.length; i2 += 4) {
@@ -8533,11 +8538,7 @@ public class SimView extends View {
             canvas.drawLine(fSX5, (fSY5 + f8) - (4.0f * this.dp), fSX5, fSY5 + f8 + (8.0f * this.dp), this.paint);
             this.paint.setStyle(Paint.Style.FILL);
         }
-        if (this.vignette != null) {
-            this.paint.setShader(this.vignette);
-            canvas.drawRect(0.0f, 0.0f, width, height, this.paint);
-            this.paint.setShader(null);
-        }
+        if (this.vignette != null) drawVignette(canvas, width, height);
         if (this.civ != null) {
             civView.drawGalGlows(canvas);
             civView.hub.drawMap(canvas);
