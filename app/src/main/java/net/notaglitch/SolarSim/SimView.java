@@ -7270,6 +7270,25 @@ public class SimView extends View {
         canvas.drawRect((14.0f * this.dp) + this.text.measureText(btn.label.toUpperCase(Locale.US)) + btn.r.left, btn.r.bottom - (13.0f * this.dp), btn.r.right, btn.r.bottom - (this.dp * 12.0f), this.paint);
     }
 
+    /**
+     * "YOU ARE HERE" over the current system: drawn after the lanes and colony glows,
+     * on a dark plate so no lane or star shows through it, and above the selection
+     * reticle (which reaches about 27dp up) so its tick never cuts the text.
+     */
+    private void drawYouAreHere(Canvas canvas) {
+        if (this.currentSystem == null || this.currentSystem.owner != this.galaxy) return;
+        float x = sX(this.currentSystem), base = sY(this.currentSystem) - 32.0f * this.dp;
+        this.text.setTextAlign(Paint.Align.CENTER);
+        this.text.setTextSize(10.0f * this.dp);
+        float hw = this.text.measureText("YOU ARE HERE") / 2 + 5 * this.dp;
+        this.tmpRect.set(x - hw, base - 11.0f * this.dp, x + hw, base + 4.0f * this.dp);
+        this.paint.setStyle(Paint.Style.FILL);
+        this.paint.setColor(0xD00A1020);
+        canvas.drawRoundRect(this.tmpRect, 7 * this.dp, 7 * this.dp, this.paint);
+        this.text.setColor(ACCENT);
+        canvas.drawText("YOU ARE HERE", x, base, this.text);
+    }
+
     void openGalaxy() {
         if (this.galaxy != null) {
             if (civActive()) civView.refreshSeen();
@@ -8577,9 +8596,6 @@ public class SimView extends View {
                 i9 = i10 + 1;
             }
             this.paint.setStyle(Paint.Style.FILL);
-            this.text.setColor(ACCENT);
-            this.text.setTextSize(10.0f * this.dp);
-            canvas.drawText("YOU ARE HERE", fSX4, fSY4 - (18.0f * this.dp), this.text);
         }
         if (this.gSel != null) {
             float fSX5 = sX(this.gSel);
@@ -8601,6 +8617,7 @@ public class SimView extends View {
             civView.hub.drawMap(canvas);
             civView.drawGalaxyCivInfo(canvas);
         }
+        drawYouAreHere(canvas);
         buildGalaxyUi();
         if (this.topGradH != this.topBarH) {
             this.topGradH = this.topBarH;
