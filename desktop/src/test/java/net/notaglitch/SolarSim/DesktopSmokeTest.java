@@ -223,8 +223,7 @@ public class DesktopSmokeTest {
             assertEquals(host.civ.homeBody, joiner.civ.homeBody);
             assertEquals(host.bodies.size(), joiner.bodies.size());
 
-            // c7.1 Menu opens the in-world pause overlay. Returning to the
-            // title keeps multiplayer connected, while Disconnect ends it.
+            // c7.1 Menu is an in-game pause overlay; only Disconnect leaves multiplayer.
             host.uiHidden = false;
             joiner.uiHidden = false;
             drawFrames(host, imgA, 2);
@@ -239,18 +238,21 @@ public class DesktopSmokeTest {
             assertFalse("Multiplayer cannot be paused by one player's menu",host.paused);
             assertNotNull("Host Menu should keep co-op room alive", host.coop);
             assertEquals(2, host.coop.net.players());
-            tapPause(host,4);
-            assertEquals(1, host.screen);
-            assertFalse(host.gamePauseMenu);
-            assertEquals(2, host.coop.net.players());
-            tap(host, SimView.U_T_CONTINUE);
+            tapPause(host,0); // Back to Game
             assertEquals(0, host.screen);
+            assertFalse(host.gamePauseMenu);
             assertEquals(2, host.coop.net.players());
 
             tap(joiner, SimView.U_MENU_GAME);
             assertTrue(joiner.gamePauseMenu);
             assertNotNull("Joiner Menu should stay connected", joiner.coop);
-            tapPause(joiner,5);
+            tapPause(joiner,0); // Back to Game
+            assertEquals(0,joiner.screen);
+            assertFalse(joiner.gamePauseMenu);
+            assertEquals(2, host.coop.net.players());
+            tap(joiner, SimView.U_MENU_GAME);
+            assertTrue(joiner.gamePauseMenu);
+            tapPause(joiner,4); // Disconnect and return to title
             assertEquals(1,joiner.screen);
             for (int i = 0; i < 30; i++) {
                 drawFrames(host, imgA, 1);
@@ -258,8 +260,7 @@ public class DesktopSmokeTest {
                 Thread.sleep(20);
             }
             assertNull(joiner.coop);
-            assertEquals(1, host.coop.net.players());
-        } finally {
+            assertEquals(1, host.coop.net.players());        } finally {
             joiner.toTitle();
             host.toTitle();
             Net.stop();
