@@ -14936,7 +14936,7 @@ final class CivView {
 
     /** one of your Logistics ships, drawn from its parts: hull, the drive it's flying on, weapon, and its hold */
     void drawVessel(Canvas c, Logistics.Vessel s, float x, float y, float ang, float sc, float time) {
-        drawShip(c, x, y, ang, sc, FLEET_TINT, Float.NaN, s.kind, Hull.of(s), s.drive >= 0 ? s.drive : s.used, Weapon.of(s), false, time, cargoColor(s), loaded(s) ? 1 : 0);
+        drawShip(c, x, y, ang, sc, FLEET_TINT, Float.NaN, s.kind, Hull.of(s), s.drive >= 0 ? s.drive : s.used, Weapon.of(s), false, time, cargoTint(s), loaded(s) ? 1 : 0);
     }
 
     /**
@@ -17405,7 +17405,7 @@ final class CivView {
         for (Logistics.Vessel s : civ.vessels) {
             if (s.to < 0 || s.to == s.sys || s.to >= g.systems.size() || s.sys >= g.systems.size()) continue;
             Galaxy.StarSys a = g.systems.get(s.sys), b = g.systems.get(s.to);
-            int col = cargoColor(s);
+            int col = cargoTint(s);
             if (drawn.add(((long) Math.min(s.sys, s.to) << 32) | Math.max(s.sys, s.to))) {
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(1.2f * dp);
@@ -18239,6 +18239,38 @@ final class CivView {
                 : s.kind == Logistics.V_ESCORT ? 0xFFFF8A80 : Civ.RES_COLORS[Civ.CR];
     }
 
+    /** the colour a ship's hold, light and trail are drawn in: what it is actually carrying, in its material's colour on
+     *  the map (Materials.mapColor: its own colour if that stands out against space, else an idealised one). A tanker
+     *  brings home the volatile its harvesters' world is richest in, a miner the belt's ore (mostly iron), a freighter
+     *  the biggest supply load on its line, or trade goods (credits' gold) when none is */
+    int cargoTint(Logistics.Vessel s) {
+        if (s.kind == Logistics.V_ESCORT) return cargoColor(s);
+        if (s.kind == Logistics.V_MINER) return Materials.KEY_MAP_COLORS[Materials.K_IRON];
+        if (s.kind == Logistics.V_TANKER) {
+            Galaxy g = v.galaxy;
+            if (g != null && s.to >= 0 && s.to < g.systems.size()) {
+                for (Civ.CraftRec k : civ.crafts) {
+                    if (!k.orbit || k.kind != Civ.K_HARVEST || k.sys != s.to || k.host == null) continue;
+                    int pt = -1;
+                    for (Galaxy.Planet p : g.systems.get(s.to).planets) {
+                        if (k.host.equals(p.name)) pt = p.type;
+                        for (Galaxy.Moon mo : p.moons) if (k.host.equals(mo.name)) pt = mo.type;
+                    }
+                    if (pt < 0) continue;
+                    Materials.Comp cp = compOf(s.to, k.host, pt);
+                    int i = Materials.topVolatile(cp);
+                    if (i >= 0) return Materials.mapColor(cp.name.get(i), cp.color.get(i));
+                }
+            }
+            return Materials.mapColor("Hydrogen", 0xFFFFD9A0);
+        }
+        Supply.Load best = null;
+        for (Supply.Load l : civ.loads)
+            if (((l.from == s.sys && l.to == s.to) || (l.from == s.to && l.to == s.sys)) && (best == null || l.amount > best.amount)) best = l;
+        if (best != null && best.key >= 0 && best.key < Materials.NKEY) return Materials.KEY_MAP_COLORS[best.key];
+        return cargoColor(s);
+    }
+
     /** a full hold: a freighter carries goods both ways; a tanker and a miner only on the way home; an escort carries nothing */
     static boolean loaded(Logistics.Vessel s) {
         if (s.dented || s.kind == Logistics.V_ESCORT) return false;
@@ -18413,7 +18445,7 @@ final class CivView {
             boolean fighting = false;
             for (ClashFx f : clashFx) if (s.name.equals(f.c.ship)) fighting = true; // its skirmish draws it
             if (fighting) continue;
-            int col = cargoColor(s) & 0xFFFFFF;
+            int col = cargoTint(s) & 0xFFFFFF;
             // the route, once per lane: a dim dashed line in the cargo's colour
             double[] a0 = legAt(L, 0, star), a1 = legAt(L, 1, star);
             long key = ((long) Math.round(v.wx(a0[0]) / 4) * 73856093L) ^ ((long) Math.round(v.wy(a0[1]) / 4) * 19349663L)
@@ -18427,9 +18459,9 @@ final class CivView {
                     else path2.lineTo(v.wx(q[0]), v.wy(q[1]));
                 }
                 p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(0.8f * dp);
-                p.setColor(col | 0x1E000000);
-                p.setPathEffect(new android.graphics.DashPathEffect(new float[]{2 * dp, 6 * dp}, 0));
+                p.setStrokeWidth(1.2f * dp);
+                p.setColor(col | 0x5A000000); // bright enough that the cargo's colour reads, still under the ships
+                p.setPathEffect(new android.graphics.DashPathEffect(new float[]{3 * dp, 5 * dp}, 0));
                 c.drawPath(path2, p);
                 p.setPathEffect(null);
             }
