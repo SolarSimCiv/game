@@ -2443,7 +2443,7 @@ final class Civ {
                     if (n == 0) return "!You have no Dyson collectors yet: this pays off once you build them";
                     double light = 0;
                     for (CraftRec k : crafts) if (k.kind == K_DYSON && k.orbit) light += dysonLight(k.sys);
-                    return String.format(Locale.US, "For you now: about +%s credits and +%s science a day from %d collector%s", fmt1(DYSON_CR * light * v), fmt1(DYSON_SCI * light * v * sciMulNow()), n, n == 1 ? "" : "s");
+                    return String.format(Locale.US, "For you now: about +%s credits and +%s science a day from %d collector%s", fmt1(DYSON_CR * light * v), fmt1(DYSON_SCI * light * v * sciMulNow() * SCI_RATE), n, n == 1 ? "" : "s");
                 }
                 case E_MINE:
                     return "Mines upgrade to level " + (maxMine() + 1);
@@ -3193,6 +3193,13 @@ final class Civ {
         return swarmStage(collectorsAt(sys), tech[T_SWARM], tech[T_MATRIOSHKA]);
     }
 
+    /** settled worlds of yours in this system */
+    int coloniesIn(int sys) {
+        int n = 0;
+        for (Colony c : colonies) if (c.sys == sys && c.settled) n++;
+        return n;
+    }
+
     // ---- Y2: what a swarm does for its system ----
     /** a swarm (stage 2+) powers its system: sites build faster, mines dig more */
     static final double HUB_SITE = 1.5, HUB_MINE = 1.25;
@@ -3201,7 +3208,8 @@ final class Civ {
     static final double LIFT_HE3 = 2, LIFT_EXO = 0.5, LIFT_METAL = 4;
     /** what each stage adds, for the star card */
     static final String[] STAGE_GIVES = {"", "credits and science", "power hub: ion drives leave without water, sites build 1.5× faster, mines dig 25% more",
-            "star lifting: helium-3 and exotics from the star", "beamed power and more lifting"};
+            "star lifting: helium-3 and exotics from the star",
+            "beamed power to your systems 3 jumps out, double science here, twice the lifting, no flares, room for the Gate"};
 
     /** Y3: how much a frame (stage 3) or sphere (4) shades its system: the share of sunlight lost to living worlds.
      *  Robots grow nothing, so it costs them nothing */
@@ -3224,9 +3232,61 @@ final class Civ {
         return out;
     }
 
-    /** whether this system is powered by a swarm of yours */
+    /** whether this system is powered by a swarm of yours, or by a sphere's beam (Y4) */
     boolean hub(int sys) {
-        return swarmStage(sys) >= 2;
+        return swarmStage(sys) >= 2 || beamed(sys);
+    }
+
+    // ---- Y4: the sphere ----
+    /** a sphere beams power this many jumps: every system in reach works as a swarm's own */
+    static final int BEAM_JUMPS = 3;
+    /** robots: room on a sphere's inner shell, added to your worlds in its system (shared among them) */
+    static final double SPHERE_CAP = 3000;
+    /** science made in a sphere's system is doubled (its shells think) */
+    static final double SPHERE_SCI = 2;
+
+    private transient java.util.HashSet<Integer> beamMemo;
+    private transient String beamKey;
+
+    /** the systems a sphere of yours powers from afar (its own system counts too), worked out once a day or when
+     *  the swarms change */
+    java.util.HashSet<Integer> beamedSystems() {
+        java.util.LinkedHashMap<Integer, Integer> mega = megaSwarms();
+        StringBuilder key = new StringBuilder().append(day).append('/');
+        for (java.util.Map.Entry<Integer, Integer> e : mega.entrySet()) if (e.getValue() >= 4) key.append(e.getKey()).append(',');
+        if (beamMemo != null && key.toString().equals(beamKey)) return beamMemo;
+        java.util.HashSet<Integer> out = new java.util.HashSet<>();
+        java.util.HashSet<Integer> known = new java.util.HashSet<>(matStock.keySet()); // every system you have anything in
+        for (Colony c : colonies) known.add(c.sys);
+        for (CraftRec k : crafts) known.add(k.sys);
+        for (java.util.Map.Entry<Integer, Integer> e : mega.entrySet()) {
+            if (e.getValue() < 4) continue;
+            int s = e.getKey();
+            out.add(s);
+            if (specials == null) continue;
+            for (int o : known) if (specials.jumps(s, o) <= BEAM_JUMPS) out.add(o);
+        }
+        beamMemo = out;
+        beamKey = key.toString();
+        return out;
+    }
+
+    boolean beamed(int sys) {
+        return beamedSystems().contains(sys);
+    }
+
+    /** Y4: a sphere catches its star's flares before they reach anything in the system */
+    boolean shielded(int sys) {
+        return swarmStage(sys) >= 4;
+    }
+
+    /** Y4: the Ascension Gate draws on a whole star, so it is built only where a Dyson sphere of yours stands */
+    String gateBlock(int sys) {
+        int st = swarmStage(sys);
+        if (st >= 4) return null;
+        int n = collectorsAt(sys);
+        return "The Ascension Gate draws on a whole star: build a Dyson sphere in this system first"
+                + (n > 0 ? " (" + n + " of " + STAGE_AT[4] + " collectors" + (tech[T_MATRIOSHKA] ? "" : ", and Matrioshka Shells") + ")" : "");
     }
 
     /** how hard a frame lifts here: 0 below a frame, its light at a frame, twice that at a sphere */
@@ -3252,7 +3312,7 @@ final class Civ {
     ArrayList<String> swarmCard(int sys) {
         ArrayList<String> out = new ArrayList<>();
         double f = mul(E_DYSON) * dysonLight(sys);
-        String each = String.format(Locale.US, "+%s credits, +%s science", fmt1(DYSON_CR * f), fmt1(DYSON_SCI * f * sciMulNow()))
+        String each = String.format(Locale.US, "+%s credits, +%s science", fmt1(DYSON_CR * f), fmt1(DYSON_SCI * f * sciMulNow() * SCI_RATE * (swarmStage(sys) >= 4 ? SPHERE_SCI : 1)))
                 + (robotic() ? String.format(Locale.US, ", +%s energy", fmt1(DYSON_ENERGY * f)) : "");
         out.add(String.format(Locale.US, "Light for collectors ×%s · each earns %s a day", fmt1(dysonLight(sys)), each));
         int n = collectorsAt(sys), st = swarmStage(sys);
@@ -3465,7 +3525,7 @@ final class Civ {
                     }
                     double out = dysonMul * dysonLight(k.sys) * flare;
                     prod[CR] += DYSON_CR * out;
-                    prod[SCI] += DYSON_SCI * sciMul * out;
+                    prod[SCI] += DYSON_SCI * sciMul * out * (swarmStage(k.sys) >= 4 ? SPHERE_SCI : 1);
                     if (robotic()) prod[FOOD] += DYSON_ENERGY * out; // Y1: robots run on the swarm's power directly
                     break;
                 }
@@ -3584,6 +3644,7 @@ final class Civ {
                         if (k.kind == K_RING && k.blackout <= 0) cap += 400;
                     }
                 }
+                if (robotic() && swarmStage(c.sys) >= 4) cap += SPHERE_CAP / Math.max(1, coloniesIn(c.sys)); // Y4: units live on the shell
                 double terra = 1.0;
                 for (CraftRec k : crafts) {
                     if (k.orbit && k.sys == c.sys && c.body.equals(k.host) && k.kind == K_TERRA && k.blackout <= 0) terra = 1.6;
@@ -3666,6 +3727,7 @@ final class Civ {
             else if (pk == Galaxy.PK_SHIMMER) cp[EXO] *= 1.6;
             else if (pk == Galaxy.PK_GARDEN) cp[FOOD] *= 1.2;
             if (!mods.isEmpty()) for (int i = 0; i < NRES; i++) cp[i] *= modOf(c.sys, i);
+            if (swarmStage(c.sys) >= 4) cp[SCI] *= SPHERE_SCI; // Y4
             if (stationOver(c) != null) for (int i = 0; i < NRES; i++) cp[i] *= 1 + STATION_BUFF;
             if (c.settled && c.otherPop > 0) for (int i = 0; i < NRES; i++) cp[i] *= c.share();
             // restless people work less, but farmers keep farming (and robots keep their power plants and ore lines running)
