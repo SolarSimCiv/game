@@ -671,6 +671,8 @@ public class SimView extends View {
     float viewOffX;
     float viewOffY;
     RadialGradient vignette;
+    /** the size the vignette was made for: it is clear inside 0.6 of its radius, so only the bands outside that are drawn */
+    int vigW, vigH;
     boolean wellActive;
     double wellMass;
     double wellX;
@@ -2926,6 +2928,8 @@ public class SimView extends View {
                 i8 = i9 + 1;
             } else {
                 this.vignette = new RadialGradient(i / 2.0f, i2 / 2.0f, ((float) Math.hypot(i, i2)) * 0.6f, new int[]{0, 0, -1728053248}, new float[]{0.0f, 0.6f, 1.0f}, Shader.TileMode.CLAMP);
+                this.vigW = i;
+                this.vigH = i2;
                 return;
             }
         }
@@ -2955,6 +2959,45 @@ public class SimView extends View {
     boolean atBlackHole() {
         return this.screen == 0 && this.currentSystem != null && this.galaxy != null && this.currentSystem.owner == this.galaxy
                 && (this.currentSystem.kind == 7 || this.currentSystem.kind == 8);
+    }
+
+    /** the darkening toward the screen's edges. Its gradient is clear out to 0.6 of its radius, a circle that on a phone
+     *  held upright spans the whole width: only the bands above and below that circle (or beside it, held sideways) can
+     *  darken anything, so only they are filled. Same picture, about a third of the screen to paint */
+    void drawVignette(Canvas canvas, float w, float h) {
+        this.paint.setShader(this.vignette);
+        float cx = this.vigW / 2.0f, cy = this.vigH / 2.0f, clear = (float) Math.hypot(this.vigW, this.vigH) * 0.6f * 0.6f - 1;
+        if (this.vigW != (int) w || this.vigH != (int) h || clear <= 0) {
+            canvas.drawRect(0.0f, 0.0f, w, h, this.paint);
+        } else if (clear * clear >= cx * cx + cy * cy) {
+            // nothing on screen is far enough out to darken
+        } else if (clear > cx) { // upright: bands at the top and bottom
+            float half = (float) Math.sqrt(clear * clear - cx * cx);
+            canvas.drawRect(0.0f, 0.0f, w, cy - half, this.paint);
+            canvas.drawRect(0.0f, cy + half, w, h, this.paint);
+        } else if (clear > cy) { // sideways: bands at the left and right
+            float half = (float) Math.sqrt(clear * clear - cy * cy);
+            canvas.drawRect(0.0f, 0.0f, cx - half, h, this.paint);
+            canvas.drawRect(cx + half, 0.0f, w, h, this.paint);
+        } else {
+            canvas.drawRect(0.0f, 0.0f, w, h, this.paint);
+        }
+        this.paint.setShader(null);
+    }
+
+    RadialGradient discGlow, discCore;
+    final android.graphics.Matrix discM = new android.graphics.Matrix();
+
+    /** a unit-radius gradient scaled to r at (x, y), filled over the part of its circle on the screen */
+    void discLayer(Canvas canvas, RadialGradient g, float x, float y, float r, float w, float h) {
+        if (r <= 0 || x + r < 0 || y + r < 0 || x - r > w || y - r > h) return;
+        this.discM.setScale(r, r);
+        this.discM.postTranslate(x, y);
+        g.setLocalMatrix(this.discM);
+        this.paint.setShader(g);
+        if (x - r <= 0 && y - r <= 0 && x + r >= w && y + r >= h) canvas.drawRect(0.0f, 0.0f, w, h, this.paint); // covers the screen
+        else canvas.drawCircle(x, y, r, this.paint);
+        this.paint.setShader(null);
     }
 
     @Override // android.view.View
@@ -3083,9 +3126,7 @@ public class SimView extends View {
         drawAim(canvas);
         if (this.vignette != null) {
             this.paint.setStyle(Paint.Style.FILL);
-            this.paint.setShader(this.vignette);
-            canvas.drawRect(0.0f, 0.0f, getWidth(), getHeight(), this.paint);
-            this.paint.setShader(null);
+            drawVignette(canvas, getWidth(), getHeight());
         }
         if (civActive() && !this.menuOpen) {
             civView.drawUi(canvas);
@@ -7516,11 +7557,14 @@ public class SimView extends View {
         float fGsy = gsy(0.0d);
         float f3 = (float) (1000.0d * this.galaxy.scale * this.gzoom);
         this.paint.setStyle(Paint.Style.FILL);
-        this.paint.setShader(new RadialGradient(fGsx, fGsy, 1.15f * f3, new int[]{1077561984, 405418080, 0}, new float[]{0.0f, 0.6f, 1.0f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(fGsx, fGsy, 1.15f * f3, this.paint);
-        this.paint.setShader(new RadialGradient(fGsx, fGsy, 0.32f * f3, new int[]{-1056968496, 1358938240, 0}, new float[]{0.0f, 0.35f, 1.0f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(fGsx, fGsy, 0.32f * f3, this.paint);
-        this.paint.setShader(null);
+        // the disc's glow and its bright core: gradients made once at unit size and moved into place, not made anew each frame,
+        // and drawn only where they meet the screen
+        if (this.discGlow == null) {
+            this.discGlow = new RadialGradient(0.0f, 0.0f, 1.0f, new int[]{1077561984, 405418080, 0}, new float[]{0.0f, 0.6f, 1.0f}, Shader.TileMode.CLAMP);
+            this.discCore = new RadialGradient(0.0f, 0.0f, 1.0f, new int[]{-1056968496, 1358938240, 0}, new float[]{0.0f, 0.35f, 1.0f}, Shader.TileMode.CLAMP);
+        }
+        discLayer(canvas, this.discGlow, fGsx, fGsy, 1.15f * f3, width, height);
+        discLayer(canvas, this.discCore, fGsx, fGsy, 0.32f * f3, width, height);
         float[] fArr = this.galaxy.dust;
         float fMax = (float) Math.max(0.7d, Math.min(2.5d, this.gzoom * 1.5d));
         for (int i2 = 0; i2 < fArr.length; i2 += 4) {
@@ -7718,11 +7762,7 @@ public class SimView extends View {
             canvas.drawLine(fSX5, (fSY5 + f8) - (4.0f * this.dp), fSX5, fSY5 + f8 + (8.0f * this.dp), this.paint);
             this.paint.setStyle(Paint.Style.FILL);
         }
-        if (this.vignette != null) {
-            this.paint.setShader(this.vignette);
-            canvas.drawRect(0.0f, 0.0f, width, height, this.paint);
-            this.paint.setShader(null);
-        }
+        if (this.vignette != null) drawVignette(canvas, width, height);
         if (this.civ != null) {
             civView.drawGalGlows(canvas);
             civView.hub.drawMap(canvas);
