@@ -211,25 +211,25 @@ final class Materials {
     private static final java.util.HashMap<String, Integer> IDEAL = new java.util.HashMap<>();
 
     static {
-        IDEAL.put("Iron", 0xFFD9573B); // rust
+        IDEAL.put("Iron", 0xFF8E959E); // metals in shades of grey: iron a dark steel
         IDEAL.put("Iron oxide", 0xFFD9573B);
-        IDEAL.put("Molten metals", 0xFFFF6A2B);
-        IDEAL.put("Titanium", 0xFF5FE0C8); // anodised teal
+        IDEAL.put("Molten metals", 0xFF8E959E);
+        IDEAL.put("Titanium", 0xFFBEC4CC); // titanium a light silver-grey
         IDEAL.put("Silicates", 0xFFF3E6C4); // pale cream sand: kept clear of trade gold and fuel orange
         IDEAL.put("Basalt", 0xFFF3E6C4);
         IDEAL.put("Dust", 0xFFF3E6C4);
-        IDEAL.put("Rare metals", 0xFFFF7FE0); // rare-earth glow
-        IDEAL.put("Platinum", 0xFFFF7FE0);
-        IDEAL.put("Iridium", 0xFFFF7FE0);
-        IDEAL.put("Rare earths", 0xFFFF7FE0);
+        IDEAL.put("Rare metals", 0xFFF4F6FA); // rare metals a bright platinum white
+        IDEAL.put("Platinum", 0xFFF4F6FA);
+        IDEAL.put("Iridium", 0xFFF4F6FA);
+        IDEAL.put("Rare earths", 0xFFF4F6FA);
         IDEAL.put("Water", 0xFF7FB8FF);
         IDEAL.put("Water ice", 0xFF9FD8FF);
         IDEAL.put("Helium-3", 0xFFB98CFF); // exotic violet
         IDEAL.put("Hydrogen", 0xFFFF8A2E); // deep fuel orange
         IDEAL.put("Deuterium", 0xFFFF8A2E);
         IDEAL.put("Helium", 0xFFFFE066);
-        IDEAL.put("Magnesium", 0xFFF2F2A0);
-        IDEAL.put("Nickel", 0xFF9FC77A);
+        IDEAL.put("Magnesium", 0xFFD6DAE0);
+        IDEAL.put("Nickel", 0xFFA6ACB4);
     }
 
     /** the colour each key material's cargo is drawn in (KEY_NAMES order) */
