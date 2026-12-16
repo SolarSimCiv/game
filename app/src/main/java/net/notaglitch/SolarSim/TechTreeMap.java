@@ -10,7 +10,7 @@ import java.util.Locale;
 /**
  * Dedicated research atlas. This is a view on the existing Civ.Tech graph:
  * it never changes technology IDs, prerequisites, costs or serialized saves.
- * Six technology branches start near the origin and spiral out through later tiers.
+ * Six technology families radiate from Planetary Age along forked galaxy-like research routes.
  */
 final class TechTreeMap {
     static final int NODE = 52000, ATLAS = 51008, CENTER = 51000, RECOMMENDED = 51001,
@@ -22,7 +22,7 @@ final class TechTreeMap {
     private final float[] nx = new float[Civ.TECHS.length];
     private final float[] ny = new float[Civ.TECHS.length];
     private final boolean[] positioned = new boolean[Civ.TECHS.length];
-    /** Each distinct visible technology location has one step along its branch spiral. */
+    /** Stable order of visible technology locations along this branch's forks. */
     private final int[] sequence = new int[Civ.TECHS.length];
     private final int[] predecessor = new int[Civ.TECHS.length];
     private final int[] branchCount = new int[Civ.NBRANCH];
@@ -53,12 +53,10 @@ final class TechTreeMap {
     }
 
     /**
-     * Six separate Archimedean spirals are rooted at the same central START.
-     * The first technology in every branch is closest to the center. Each next
-     * technology follows the previous one along a smoothly curving arm, rather
-     * than creating a web of crossing prerequisites.
-     *
-     * Research prerequisites are still checked by Civ and remain unchanged.
+     * Six research families radiate from Planetary Age as forked hyperlanes,
+     * rather than spiraling. Each main trunk sprouts two side branches, with
+     * alternating second-level offshoots. These are visual progression lanes;
+     * actual prerequisites still appear in the selected technology panel.
      */
     private void layout() {
         java.util.Arrays.fill(positioned, false);
@@ -75,7 +73,7 @@ final class TechTreeMap {
                 place(t, branchCount[t.branch]++);
             }
         }
-        // Species technologies follow the same branch's outer spiral, but only
+        // Species technologies follow their family's outer forks, but only
         // for the civilization's species. A species change recalculates the atlas.
         for (int tier = 0; tier <= Civ.MAX_TIER; tier++) {
             for (Civ.Tech t : Civ.TECHS) {
@@ -103,24 +101,54 @@ final class TechTreeMap {
         }
     }
 
+    /** Earlier index of this branch's visual parent, or -1 for START. */
+    static int parentStep(int index) {
+        if (index <= 0) return -1;
+        int slot = index % 4, group = index / 4;
+        if (slot == 0) return index - 4;
+        if (slot == 1 || slot == 2) return index - slot;
+        return (group & 1) == 0 ? index - 2 : index - 1;
+    }
+
+    /** Deterministic node positions within one 60-degree family sector. */
+    static float[] branchPoint(int branch, int index) {
+        int group = index / 4, slot = index % 4;
+        float forward = 172f + group * 310f;
+        float wave = (float)Math.sin((group + 1) * 0.78 +
+                branch * 0.83) * 16f;
+        float radial = forward + (slot == 0 ? 0f : slot == 3 ? 275f : 150f);
+        float lateral;
+        switch (slot) {
+            case 1: lateral = 118f + wave * 0.6f; break;
+            case 2: lateral = -118f + wave * 0.6f; break;
+            case 3: lateral = ((group & 1) == 0 ? 157f : -157f)
+                    + wave * 0.7f; break;
+            default: lateral = wave; break;
+        }
+        double bearing = branch * (Math.PI * 2.0 / Civ.NBRANCH);
+        float ca = (float)Math.cos(bearing), sa = (float)Math.sin(bearing);
+        return new float[]{radial * ca - lateral * sa,
+                radial * sa + lateral * ca};
+    }
+
     private void place(Civ.Tech t, int index) {
         int branch = t.branch;
+        int parentIndex = parentStep(index);
         int previous = -1;
-        for (Civ.Tech other : Civ.TECHS) {
-            if (other.branch == branch && positioned[other.id] &&
-                    !Civ.isAge(other.id) && sequence[other.id] == index - 1) {
-                previous = other.id;
-                break;
+        if (parentIndex >= 0) {
+            for (Civ.Tech other : Civ.TECHS) {
+                if (other.branch == branch && positioned[other.id] &&
+                        !Civ.isAge(other.id) &&
+                        sequence[other.id] == parentIndex) {
+                    previous = other.id;
+                    break;
+                }
             }
         }
-        // Spacing leaves room for cards at normal zoom and a distinct
-        // first step immediately outside the START disc.
-        double theta = branch * (Math.PI * 2.0 / Civ.NBRANCH) + index * 0.105;
-        double radius = 172.0 + index * 166.0;
-        float x = (float)(radius * Math.cos(theta));
-        float y = (float)(radius * Math.sin(theta));
+        float[] xy = branchPoint(branch, index);
+        float x = xy[0], y = xy[1];
         farthestTechnologyRadius = Math.max(farthestTechnologyRadius,
-                (float)radius + NODE_RADIUS);
+                (float)Math.hypot(x,y) + NODE_RADIUS);
         int family = Civ.FAM_OF[t.id];
         if (family >= 0) {
             for (int id : Civ.FAM_RANKS[family]) {
@@ -157,11 +185,8 @@ final class TechTreeMap {
         p.setStyle(Paint.Style.FILL);
     }
 
-    private float tangent(int branch,int step) {
-        double theta = branch * (Math.PI*2.0/Civ.NBRANCH) + step*0.105;
-        double r = 172.0 + step*166.0;
-        return (float)Math.atan2(166.0*Math.sin(theta)+r*0.105*Math.cos(theta),
-                                 166.0*Math.cos(theta)-r*0.105*Math.sin(theta));
+    private float laneAngle(float ax, float ay, float bx, float by) {
+        return (float)Math.atan2(by-ay, bx-ax);
     }
 
     /** Fit the farthest nodes inside the available canvas, with ~12% border. */
@@ -372,7 +397,7 @@ final class TechTreeMap {
         p.setStyle(Paint.Style.FILL);
         // Branch titles are persistent legend labels rather than objects at
         // the center of the atlas; that avoids collisions with START and the
-        // first spiral nodes at every zoom level.
+        // first forked nodes at every zoom level.
         for(int branch=0;branch<Civ.NBRANCH;branch++) {
             p.setColor(COLORS[branch]);
             float markerRadius=Math.max(2.5f,3.5f*zoom)*density;
@@ -381,9 +406,8 @@ final class TechTreeMap {
             float by=cy+(float)Math.sin(startAngle)*112*zoom*density;
             c.drawCircle(bx,by,markerRadius,p);
         }
-        // Draw exactly one curved progression edge per visible technology:
-        // START -> first step -> next step -> ... along each spiral arm.
-        // Other actual prerequisites are shown in the selected node's details.
+        // Draw one hyperlane-like route per visible technology. The real
+        // prerequisites are highlighted separately when a node is selected.
         for (Civ.Tech t : Civ.TECHS) {
             if (!positioned[t.id] || Civ.isAge(t.id) ||
                     !view.civ.techShown(t)) continue;
@@ -404,13 +428,11 @@ final class TechTreeMap {
             float bx=sx(t.id),by=sy(t.id);
             if (Math.max(ax,bx)<0 || Math.min(ax,bx)>w ||
                     Math.max(ay,by)<top || Math.min(ay,by)>bottom) continue;
-            int step=sequence[t.id];
             p.setColor(view.civ.tech[t.id] ?
                     (COLORS[t.branch]&0x00FFFFFF)|0x8A000000 :
                     (COLORS[t.branch]&0x00FFFFFF)|0x44000000);
-            float fromAngle = parent < 0 ? (float)(t.branch*Math.PI*2/Civ.NBRANCH) :
-                    tangent(t.branch,step-1);
-            curvedLink(c,ax,ay,bx,by,fromAngle,tangent(t.branch,step),2.0f);
+            float angle=laneAngle(ax,ay,bx,by);
+            curvedLink(c,ax,ay,bx,by,angle+0.10f,angle-0.10f,2.0f);
         }
         // A selected technology can have additional real prerequisites in
         // other arms. Don't draw the whole graph by default.
@@ -430,9 +452,9 @@ final class TechTreeMap {
                 }
                 if (parent==selected)continue;
                 p.setColor(0x99E3D0FF);
+                float angle=laneAngle(sx(parent),sy(parent),sx(selected),sy(selected));
                 curvedLink(c,sx(parent),sy(parent),sx(selected),sy(selected),
-                        tangent(Civ.TECHS[parent].branch,sequence[parent]),
-                        tangent(t.branch,sequence[selected]),1.5f);
+                        angle+0.10f,angle-0.10f,1.5f);
             }
         }
         p.setStyle(Paint.Style.FILL);
