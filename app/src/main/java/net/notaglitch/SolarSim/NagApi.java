@@ -255,6 +255,14 @@ public final class NagApi {
                 object == null ? "" : object.optString("avatarUrl", ""));
     }
 
+    /** Account-wide messages: exact NAG username lookup, no per-galaxy directory. */
+    public static JSONObject messageUserByName(String access,String username) throws IOException {
+        if(username==null || !username.matches("[A-Za-z0-9_.-]{3,20}"))
+            throw new IOException("Invalid account username");
+        return request("GET","/api/social/messages/users?q="+enc(username).replace(".","%2E"),
+                access,null);
+    }
+
     public static JSONObject request(String method, String path, String access, JSONObject payload) throws IOException {
         if (!path.startsWith("/") || path.startsWith("//") || path.contains(".."))
             throw new IOException("Invalid API route");
