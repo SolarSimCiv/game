@@ -63,6 +63,8 @@ public final class LauncherMain {
     private JProgressBar progress;
     private JButton primary;
     private JButton check;
+    /** Set until the launcher has had its own update check, which waits for the game's check or install. */
+    private boolean launcherCheckDue;
     private JButton verify;
     private JButton folder;
     private JButton openFolder;
@@ -86,8 +88,7 @@ public final class LauncherMain {
             catch (Exception ignored) {}
             LauncherMain app = new LauncherMain();
             app.show();
-            app.refresh(false);
-            LauncherSelfUpdate.check(app.frame);
+            app.checkUpdates();
         });
     }
 
@@ -171,7 +172,7 @@ public final class LauncherMain {
         folder = view.folder;
         openFolder = view.openFolder;
         primary.addActionListener(e -> primaryAction());
-        check.addActionListener(e -> refresh(false));
+        check.addActionListener(e -> checkUpdates());
         verify.addActionListener(e -> refresh(true));
         folder.addActionListener(e -> changeInstallFolder());
         openFolder.addActionListener(e -> openGameFolder());
@@ -261,6 +262,28 @@ public final class LauncherMain {
                 executableHash(gameDirectory.resolve("SolarSimCiv.exe"))));
     }
 
+    /** Game updates first, then the launcher itself. */
+    private void checkUpdates() {
+        launcherCheckDue = true;
+        refresh(false);
+    }
+
+    private void checkLauncherIfDue() {
+        if (!launcherCheckDue || busy || (game != null && game.isAlive())) return;
+        launcherCheckDue = false;
+        LauncherSelfUpdate.check(frame, () -> {
+            boolean free = !busy && (game == null || !game.isAlive());
+            if (!free) launcherCheckDue = true; // never interrupt a game download; ask afterwards
+            return free;
+        }, updating -> {
+            busy = updating;
+            if (updating) setStatus("Updating the launcher…", "It will restart by itself when the download finishes.");
+            else setStatus("Launcher update failed", "Nothing was changed. Try again later.");
+            progress.setIndeterminate(updating);
+            updateControls();
+        });
+    }
+
     private void refresh(boolean repair) {
         if (busy || (game != null && game.isAlive())) return;
         busy = true;
@@ -291,6 +314,7 @@ public final class LauncherMain {
                     }
                     updateControls();
                     if (repair && !dirty.isEmpty()) performInstall();
+                    checkLauncherIfDue();
                 });
             } catch (Exception error) {
                 SwingUtilities.invokeLater(() -> {
@@ -305,6 +329,7 @@ public final class LauncherMain {
                             readable(error) + (installed() ? " · Existing game files have not been changed." :
                                     " · Check your connection and retry."));
                     updateControls();
+                    checkLauncherIfDue();
                 });
             }
         }, "solarsim-release-check");
@@ -338,6 +363,7 @@ public final class LauncherMain {
                     progress.setString("Complete");
                     setStatus("Installation complete", "Game files were verified and installed from the CDN. Ready to play.");
                     updateControls();
+                    checkLauncherIfDue();
                 });
             } catch (Exception error) {
                 SwingUtilities.invokeLater(() -> {

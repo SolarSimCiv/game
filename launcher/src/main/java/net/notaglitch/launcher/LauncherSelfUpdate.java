@@ -7,6 +7,9 @@ import java.nio.file.*;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.HexFormat;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import javax.swing.*;
 
 final class LauncherSelfUpdate {
@@ -34,7 +37,14 @@ final class LauncherSelfUpdate {
         return HexFormat.of().formatHex(digest.digest());
     }
 
-    static void check(JFrame frame) {
+    private static final AtomicBoolean CHECKING = new AtomicBoolean();
+
+    /**
+     * Offers a newer launcher, if there is one. Both callbacks run on the UI thread: {@code ready} says whether
+     * now is a good time to ask, and {@code updating} hears true when the download starts and false if it fails.
+     */
+    static void check(JFrame frame, BooleanSupplier ready, Consumer<Boolean> updating) {
+        if (!CHECKING.compareAndSet(false, true)) return;
         Thread.ofVirtual().start(() -> {
             Path download = null;
             try {
@@ -51,7 +61,10 @@ final class LauncherSelfUpdate {
                 Release release = Release.parse(response.body());
                 if (release.matches(hash(exe),hash(jar))) return;
                 boolean[] accepted = {false};
-                SwingUtilities.invokeAndWait(() -> accepted[0] = LauncherUpdateDialog.confirm(frame, release.version()));
+                SwingUtilities.invokeAndWait(() -> {
+                    accepted[0] = ready.getAsBoolean() && LauncherUpdateDialog.confirm(frame, release.version());
+                    if (accepted[0]) updating.accept(true);
+                });
                 if (!accepted[0]) return;
                 download = Files.createTempFile("SolarSimLauncher-update-", ".exe");
                 URI url = BASE.resolve("releases/"+release.version()+"/SolarSimCiv-Launcher-Setup-x64-"+release.version()+".exe");
@@ -68,8 +81,13 @@ final class LauncherSelfUpdate {
                 System.err.println("Launcher update: "+e);
                 if (download != null) {
                     try { Files.deleteIfExists(download); } catch (IOException ignored) {}
-                    SwingUtilities.invokeLater(() -> LauncherUpdateDialog.failed(frame));
+                    SwingUtilities.invokeLater(() -> {
+                        updating.accept(false);
+                        LauncherUpdateDialog.failed(frame);
+                    });
                 }
+            } finally {
+                CHECKING.set(false);
             }
         });
     }
