@@ -9564,7 +9564,12 @@ final class CivView {
                 c.restore();
                 continue;
             }
-            drawCraft(c, k.kind, sx, sy, (float) Math.atan2(b.vy, b.vx), b == v.selected);
+            if (k.kind == Civ.K_DYSON) { // a collector in flight: smaller, so it doesn't cover the world it leaves
+                c.save();
+                c.scale(DYSON_FLIGHT_SCALE, DYSON_FLIGHT_SCALE, sx, sy);
+                drawCraft(c, k.kind, sx, sy, (float) Math.atan2(b.vy, b.vx), b == v.selected);
+                c.restore();
+            } else drawCraft(c, k.kind, sx, sy, (float) Math.atan2(b.vy, b.vx), b == v.selected);
             // The name tries a few spots round the craft (up-right first, then outward from the world
             // it orbits, then left, then below) and takes the first that is clear of that world, other
             // names, the colony's numbers and the HUD. Without room it is left out, unless the craft is
