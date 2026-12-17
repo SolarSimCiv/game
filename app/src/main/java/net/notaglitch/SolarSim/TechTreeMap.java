@@ -457,7 +457,10 @@ final class TechTreeMap {
                 // zoomed in, only those clear of the techs, so they stay legible.
                 if (zoom >= 0.3f && !starClear[branch][i]) continue;
                 int opacity = zoom < 0.3f ? (i%7==0 ? 0xC0 : 0x70) : (i%9==0 ? 0x55 : 0x30);
-                p.setColor((opacity<<24)|(starColor[branch][i]&0x00FFFFFF));
+                // each arm's stars start grey and faint, and light up as you research its branch
+                float litF=branchLit[branch];
+                opacity=Math.min(0xE0,(int)(opacity*(0.45f+0.9f*litF)));
+                p.setColor((opacity<<24)|(mix(0xFF7C8290,starColor[branch][i],0.25f+0.75f*litF)&0x00FFFFFF));
                 c.drawCircle(x,y,starSize[branch][i]*density*Math.max(0.4f,Math.min(1f,zoom*4f)),p);
             }
         }
@@ -551,7 +554,7 @@ final class TechTreeMap {
                     drawMoons(c, t, x, y, radius, t.only>=0 ? 0xFFFFD47B : COLORS[t.branch]);
                 continue;
             }
-            boolean done = view.civ.tech[t.id];
+            boolean done = lit(t);
             boolean busy = view.civ.slotOf(t.id)>=0;
             boolean ready = view.civ.techAvailable(t);
             boolean active = selected==t.id;
@@ -668,7 +671,7 @@ final class TechTreeMap {
             boolean done = view.civ.tech[ranks[k]], busy = view.civ.slotOf(ranks[k]) >= 0;
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(Math.max(0.7f, 1.2f*zoom)*density);
-            p.setColor((color & 0x00FFFFFF) | (done ? 0x70000000 : 0x3A000000));
+            p.setColor(done ? (color & 0x00FFFFFF) | 0x70000000 : UNLIT_LANE); // grey until that level is researched
             c.drawCircle(x, y, orbit, p);
             // Golden-angle starts, so the moons never line up.
             double a = phase + k * 2.39996
