@@ -9091,38 +9091,116 @@ final class CivView {
         }
     }
 
-    /** a place on the surface for each structure, {lon, lat} pairs, on ground that suits it and apart from the
-     *  others; the same structures on the same world always stand in the same places */
+    /** the heart of the first city on this world, {lon, lat}, or null when nobody lives here. It never moves: the
+     *  first city's centre and lights don't depend on how many people there are */
+    float[] capitalAt(Body b) {
+        for (Civ.Colony col : civ.colonies) {
+            if (!col.settled || !b.name.equals(col.body) || col.sys != v.currentSystem.index) continue;
+            float[] s = citySites(b, CITY_LIGHTS, waterCities(b));
+            float lon = 0, lat = 0;
+            for (int i = 0; i < CITY_LIGHTS; i++) { lon += s[2 * i]; lat += s[2 * i + 1]; }
+            return new float[]{lon / CITY_LIGHTS, lat / CITY_LIGHTS};
+        }
+        return null;
+    }
+
+    /** the order structures are placed in: the one-offs (spaceport, farm, telescope) first, then the kinds that
+     *  come in growing numbers, so another mine or refinery never moves what is already standing */
+    static int placeOrder(int glyph) {
+        switch (glyph) {
+            case G_DOME: return 0;
+            case G_PORT: return 1;
+            case G_FARM: return 2;
+            case G_SCOPE: return 3;
+            case G_REFINE: return 4;
+            case G_SKIM: return 5;
+            case G_RIG: return 6;
+            case G_MAGMA: return 7;
+            case G_ICEDRILL: return 8;
+            default: return 9;
+        }
+    }
+
+    /** how far from the capital each kind of structure likes to stand, in radians: farms and the port on its
+     *  edge, refineries and mines further out, telescopes well away from the city's lights */
+    static float nearCap(int glyph) {
+        switch (glyph) {
+            case G_PORT: return 0.16f;
+            case G_FARM: return 0.24f;
+            case G_REFINE: return 0.38f;
+            case G_SCOPE: return 0.9f;
+            default: return 0.6f;
+        }
+    }
+
+    static float arc(float lon1, float lat1, float lon2, float lat2) {
+        double cosd = Math.sin(lat1) * Math.sin(lat2) + Math.cos(lat1) * Math.cos(lat2) * Math.cos(lon1 - lon2);
+        return (float) Math.acos(Math.max(-1, Math.min(1, cosd)));
+    }
+
+    /**
+     * a place on the surface for each structure, {lon, lat} pairs. Each stands on ground that suits it (mines and
+     * telescopes on bare rock, farms, spaceports and refineries on land, ice drills toward the poles), at the distance from the capital that suits it (farms round its edge, telescopes far from its
+     * lights), and apart from the others. Each kind is placed in a fixed order from its own random stream, so
+     * building one more mine doesn't shuffle the farms and the port; the same structures on the same world always
+     * stand in the same places.
+     */
     float[] buildSites(Body b, int[] glyphs) {
-        StringBuilder sb = new StringBuilder(b.name).append('|').append(b.seed);
-        for (int g : glyphs) sb.append(',').append(g);
+        float[] cap = capitalAt(b);
+        StringBuilder sb = new StringBuilder(b.name).append('|').append(b.seed).append('|').append(cap != null);
+        for (int g : glyphs) sb.append(',').append(Math.abs(g));
         String key = sb.toString();
         float[] got = buildSiteCache.get(key);
         if (got != null) return got;
-        float[] out = new float[glyphs.length * 2];
-        for (int i = 0; i < glyphs.length; i++) {
-            Random r = new Random(b.seed * 131L + i * 977L + glyphs[i]);
-            int want = zoneWant(glyphs[i]);
-            float bestLon = 0, bestLat = 0, bestScore = -1;
-            for (int tries = 0; tries < 160; tries++) {
-                float lon = r.nextFloat() * 6.2832f, lat = (float) Math.asin(r.nextFloat() * 1.5f - 0.75f);
-                float gap = 9;
-                for (int j = 0; j < i; j++) {
-                    double cosd = Math.sin(lat) * Math.sin(out[2 * j + 1]) + Math.cos(lat) * Math.cos(out[2 * j + 1]) * Math.cos(lon - out[2 * j]);
-                    gap = Math.min(gap, (float) Math.acos(Math.max(-1, Math.min(1, cosd))));
+        int n = glyphs.length;
+        Integer[] order = new Integer[n];
+        for (int i = 0; i < n; i++) order[i] = i;
+        java.util.Arrays.sort(order, (x, y) -> {
+            int px = placeOrder(Math.abs(glyphs[x])), py = placeOrder(Math.abs(glyphs[y]));
+            return px != py ? px - py : x - y;
+        });
+        float[] out = new float[n * 2];
+        boolean[] done = new boolean[n];
+        int[] seen = new int[16];
+        for (int oi = 0; oi < n; oi++) {
+            int i = order[oi], g = Math.abs(glyphs[i]), nth = seen[Math.min(15, g)]++; // offline or not, the same place
+            Random r = new Random(b.seed * 131L + g * 7841L + nth * 977L);
+            int want = zoneWant(g);
+            float bearing = (float) (6.2832 * ((b.seed * 31 + g * 0x9E3779B1L) & 0xFFFF) / 65536.0) + nth * 2.4f;
+            float bestLon = 0, bestLat = 0, bestScore = -9;
+            for (int tries = 0; tries < 240; tries++) {
+                float lon, lat;
+                if (cap != null && tries % 2 == 0) { // half the tries out from the capital, in this kind's direction
+                    float d = nearCap(g) * (0.6f + 0.8f * r.nextFloat());
+                    float a = bearing + (float) r.nextGaussian() * 0.9f;
+                    lat = cap[1] + (float) Math.sin(a) * d;
+                    lon = cap[0] + (float) Math.cos(a) * d / Math.max(0.2f, (float) Math.cos(cap[1]));
+                    lat = Math.max(-1.4f, Math.min(1.4f, lat));
+                } else {
+                    lon = r.nextFloat() * 6.2832f;
+                    lat = (float) Math.asin(r.nextFloat() * 1.8f - 0.9f);
                 }
+                float gap = 9;
+                for (int j = 0; j < n; j++) if (done[j]) gap = Math.min(gap, arc(lon, lat, out[2 * j], out[2 * j + 1]));
                 int z = v.renderer.zoneAt(b, lon, lat);
                 boolean fits = want < 0 || z == want || (want == Civ.Z_ROCK && z == Civ.Z_LAND);
-                float score = Math.min(gap, 0.5f) + (fits ? 1 : 0) + (want < 0 || z == want ? 0.5f : 0);
+                float score = Math.min(gap, 0.5f) * 2 + (fits ? 1 : 0) + (want < 0 || z == want ? (want == Civ.Z_ROCK ? 1.5f : 0.5f) : 0);
+                if (gap < 0.3f) score -= 1; // crowding another structure
+                if (g == G_ICEDRILL) score += Math.abs(lat);
+                if (cap != null) {
+                    float dc = arc(lon, lat, cap[0], cap[1]);
+                    score += 1 - Math.min(1, Math.abs(dc - nearCap(g)) / Math.max(0.15f, nearCap(g)));
+                    if (dc < 0.1f && g != G_DOME) score -= 1; // not on top of the city itself
+                }
                 if (score > bestScore) {
                     bestScore = score;
                     bestLon = lon;
                     bestLat = lat;
                 }
-                if (score >= 2) break;
             }
             out[2 * i] = bestLon;
             out[2 * i + 1] = bestLat;
+            done[i] = g != G_DOME; // domes stand on the cities, not here: they crowd nothing
         }
         if (buildSiteCache.size() > 200) buildSiteCache.clear();
         buildSiteCache.put(key, out);
@@ -9307,6 +9385,14 @@ final class CivView {
             for (int i = 0; i < gs.length; i++) gs[i] = gl.get(i);
             float[] at = buildSites(b, gs);
             float s = Math.max(3 * dp, Math.min(12 * dp, R * 0.06f));
+            float[] cap = cityLon != null ? new float[]{cityLon[0], cityLat[0]} : null;
+            for (int i = domeN; i < gs.length; i++) { // fields round each farm, and roads from the capital out to its works
+                int g = Math.abs(gs[i]);
+                if (g == G_FARM) fields(c, cx, cy, R, at[2 * i] + rot, at[2 * i + 1], sx, sy, (int) (at[2 * i] * 1000));
+                if (cap != null && R > 40 * dp && (g == G_FARM || g == G_PORT || g == G_REFINE || g == G_RIG || g == G_MAGMA)
+                        && arc(at[2 * i], at[2 * i + 1], cap[0], cap[1]) < 0.8f)
+                    road(c, cx, cy, R, cap[0] + rot, cap[1], at[2 * i] + rot, at[2 * i + 1], sx, sy, gs[i] < 0);
+            }
             for (int i = 0; i < gs.length; i++) {
                 float lon = at[2 * i], lat = at[2 * i + 1];
                 if (i < domeN && cityLon != null) { // domes cover the cities
@@ -9324,6 +9410,65 @@ final class CivView {
         int h = i * 0x9E3779B1;
         h ^= h >>> 15;
         return (h & 0xFFFF) / 65535f;
+    }
+
+    /** a road along the surface between two places (already turned), bending with the curve of the world: pale
+     *  by day, a thread of faint lights by night; dim when what it leads to is offline */
+    void road(Canvas c, float cx, float cy, float R, float lon1, float lat1, float lon2, float lat2, float sx, float sy, boolean off) {
+        Paint p = v.paint;
+        float dp = v.dp;
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(Math.max(0.7f * dp, R * 0.006f));
+        float px = 0, py = 0, dl = (float) Math.IEEEremainder(lon2 - lon1, Math.PI * 2);
+        boolean had = false;
+        for (int k = 0; k <= 12; k++) {
+            float f = k / 12f;
+            float lon = lon1 + dl * f, lat = lat1 + (lat2 - lat1) * f; // short hops: close enough to the arc
+            float cl = (float) Math.cos(lat), z = (float) Math.cos(lon) * cl;
+            float x = (float) Math.sin(lon) * cl, y = (float) Math.sin(lat);
+            float nx = cx + x * R, ny = cy + y * R;
+            if (z > 0.05f && had) {
+                float lit = x * sx + y * sy;
+                float day = Math.max(0, Math.min(1, (lit + 0.25f) * 2.5f)), night = Math.max(0, Math.min(1, (0.15f - lit) * 2.2f));
+                float edge = Math.min(1, z * 4) * (off ? 0.45f : 1);
+                int a = (int) (edge * (130 * day + 90 * night));
+                p.setColor((a << 24) | (day >= night ? 0x9A9384 : 0xFFC866));
+                c.drawLine(px, py, nx, ny, p);
+            }
+            had = z > 0.05f;
+            px = nx;
+            py = ny;
+        }
+        p.setStrokeCap(Paint.Cap.BUTT);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    /** a patchwork of fields lying flat round a farm (already turned): green and gold plots, by day only */
+    void fields(Canvas c, float cx, float cy, float R, float lon, float lat, float sx, float sy, int seed) {
+        float cl = (float) Math.cos(lat), z = (float) Math.cos(lon) * cl;
+        if (z < 0.08f) return;
+        float x = (float) Math.sin(lon) * cl, y = (float) Math.sin(lat);
+        float day = Math.max(0, Math.min(1, (x * sx + y * sy + 0.25f) * 2.5f));
+        if (day < 0.02f) return;
+        float cell = R * 0.03f;
+        if (cell < 1.2f * v.dp) return;
+        Paint p = v.paint;
+        p.setStyle(Paint.Style.FILL);
+        c.save();
+        c.translate(cx + x * R, cy + y * R);
+        c.rotate((float) Math.toDegrees(Math.atan2(y, x)));
+        c.scale(Math.max(0.15f, z), 1);
+        c.rotate(30 * lightJit(seed * 7 + 3) - 15);
+        int[] cols = {0x6FBF5A, 0x9CCB55, 0xC9B455, 0x58A65A};
+        int a = (int) (200 * day * Math.min(1, z * 4));
+        for (int gx = -2; gx <= 1; gx++) for (int gy = -2; gy <= 1; gy++) {
+            int h = (gx + 7) * 31 + (gy + 7) * 17 + seed * 101;
+            if (lightJit(h) < 0.2f) continue; // a gap in the patchwork
+            p.setColor((a << 24) | cols[(int) (lightJit(h + 5) * 3.99f)]);
+            c.drawRect(gx * cell + cell * 0.08f, gy * cell + cell * 0.08f, (gx + 1) * cell - cell * 0.08f, (gy + 1) * cell - cell * 0.08f, p);
+        }
+        c.restore();
     }
 
     /** a structure standing on the surface at (lon, lat), already turned: upright along the ground's normal, seen from
