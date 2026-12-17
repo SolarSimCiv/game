@@ -458,6 +458,9 @@ public class DedicatedServerTest {
                 host.sim.galaxy.systems.get(target).name);
             assertFalse("No planets leaked to guest",guest.has("planets"));
             assertFalse("No stellar details leaked to guest",guest.has("kind"));
+            assertTrue("A star's light can be seen by anyone",guest.getString("color").matches("#[0-9a-f]{6}"));
+            assertEquals("A home world reaches furthest, as on the game's map",CivView.INF_HOME,
+                guest.getJSONArray("territory").getJSONObject(0).getFloat("reach"),0f);
             org.json.JSONObject unknown=system.apply("some-other-nag-account");
             assertFalse(unknown.getBoolean("known"));
             org.json.JSONObject owner=system.apply(betaId);
@@ -515,7 +518,41 @@ public class DedicatedServerTest {
             assertEquals("allied",system.apply(alphaId).getString("visibility"));
             assertFalse("Allies still cannot see secret colony statistics",
                 system.apply(alphaId).has("colonies"));
+            mapKeepsToWhatEachPlayerMayKnow(host,host.sim.coop.vsGame,betaToken,betaId);
         } finally {host.stop();}
+    }
+
+    /** outposts and rigs, and the wormholes someone found, are on their own map only; merged and hazard stars on all */
+    private static void mapKeepsToWhatEachPlayerMayKnow(DedicatedHost host,VsGame vs,String token,String account) throws Exception {
+        Galaxy g=host.sim.galaxy;
+        java.util.concurrent.CompletableFuture<int[]> set=new java.util.concurrent.CompletableFuture<>();
+        host.posted.add(()->{
+            try{
+                Civ civ=vs.profiles.get(token).civ;
+                int[] at=new int[4]; int n=0;
+                java.util.HashSet<Integer> homes=new java.util.HashSet<>();
+                for(VsGame.Profile p:vs.profiles.values())homes.add(p.civ.homeSys);
+                for(Galaxy.StarSys s:g.systems)
+                    if(n<4&&!homes.contains(s.index)&&!s.merged&&s.hz<0&&!civ.seen.contains(s.index)&&!civ.visited.contains(s.index))at[n++]=s.index;
+                Civ.Colony outpost=new Civ.Colony();outpost.sys=at[0];outpost.body="Outpost";civ.colonies.add(outpost);
+                Civ.HzRig rig=new Civ.HzRig();rig.sys=at[1];civ.hzRigs.add(rig);
+                g.systems.get(at[1]).hz=Hazard.MAGNETAR;
+                g.systems.get(at[2]).merged=true;
+                g.wormA=new int[]{civ.homeSys,at[2]};g.wormB=new int[]{at[3],at[3]};
+                set.complete(at);
+            }catch(Throwable e){set.completeExceptionally(e);}
+        });
+        int[] at=set.get(10,java.util.concurrent.TimeUnit.SECONDS);
+        org.json.JSONObject guest=new org.json.JSONObject(host.galaxyMapSnapshot(null)),own=new org.json.JSONObject(host.galaxyMapSnapshot(account));
+        for(int i=0;i<2;i++){
+            assertEquals(0,guest.getJSONArray("systems").getJSONObject(at[i]).getJSONArray("territory").length());
+            assertEquals(i==0?CivView.INF_R:CivView.INF_RIG,own.getJSONArray("systems").getJSONObject(at[i])
+                .getJSONArray("territory").getJSONObject(0).getFloat("reach"),0f);
+        }
+        assertEquals(2,guest.getJSONArray("systems").getJSONObject(at[1]).getInt("hazard"));
+        assertTrue(guest.getJSONArray("systems").getJSONObject(at[2]).getBoolean("merged"));
+        assertEquals("Undiscovered wormholes stay secret",0,guest.getJSONArray("wormholes").length());
+        assertEquals("Only the one whose mouth was found",1,own.getJSONArray("wormholes").length());
     }
 
     @Test public void operatorSandboxRequiresVerifiedIdentityAndPersonalCheatOptIn()throws Exception{

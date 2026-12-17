@@ -34,6 +34,7 @@ galaxy:
   reveal_map: false
 map:
   # Read-only interactive galaxy map, server port minus one (47619 by default).
+  # A public server also shows its public map on solarsim.fun/servers/map/<code>, through the server port itself.
   enabled: true
 relay:
   # Enable public room discovery (LIST) on this relay. Explicit opt-in.

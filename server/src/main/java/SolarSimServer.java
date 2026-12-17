@@ -178,7 +178,13 @@ public final class SolarSimServer {
         relay.start();
         waitForPort(port);
         final GalaxyMapService map = config.mapEnabled ? new GalaxyMapService(port,java.nio.file.Path.of(data)) : null;
-        if (map != null) Runtime.getRuntime().addShutdownHook(new Thread(map::close));
+        if (map != null) {
+            Runtime.getRuntime().addShutdownHook(new Thread(map::close));
+            // solarsim.fun shows a public server's galaxy, and asks for it through the game port: the map's own port is
+            // often closed to the internet
+            SolarSimRelay.mapJson = SolarSimServer::publicMap;
+            SolarSimRelay.mapCode = SolarSimServer::publicMapCode;
+        }
         // Interactive stdin for terminals; systemd administrators use the localhost console endpoint.
         Thread console = new Thread(() -> {
             try (java.io.BufferedReader in = new java.io.BufferedReader(
@@ -202,6 +208,31 @@ public final class SolarSimServer {
         config.dataDir = data;
         ServerPanelAgent.start(config);
         relay.join();
+    }
+
+    /** the game whose map anyone may look at: a running one that is listed publicly */
+    static String publicMapCode() {
+        DedicatedHost g = game;
+        return g != null && g.isHosted() && g.isListed() ? g.code() : "";
+    }
+
+    private static final Object MAP_LOCK = new Object();
+    private static DedicatedHost publicMapOf;
+    private static byte[] publicMap;
+    private static long publicMapAt;
+
+    /** what a visitor who isn't signed in sees of the galaxy, made at most every few seconds however many ask */
+    static byte[] publicMap() {
+        synchronized (MAP_LOCK) {
+            DedicatedHost g = game;
+            if (g == null || !g.isRunning()) return null;
+            if (publicMapOf != g || System.nanoTime() - publicMapAt > 5_000_000_000L) {
+                publicMap = g.galaxyMapSnapshot(null).getBytes(StandardCharsets.UTF_8);
+                publicMapAt = System.nanoTime();
+                publicMapOf = g;
+            }
+            return publicMap;
+        }
     }
 
     static void waitForPort(int port) throws InterruptedException {
@@ -237,8 +268,9 @@ public final class SolarSimServer {
         opts.galaxyHyperlanes = c.galaxyHyperlanes;
         opts.galaxyHazards = c.galaxyHazards;
         opts.galaxyReveal = c.galaxyReveal;
-        opts.relay = c.relayAddress.isBlank()
-                ? "127.0.0.1:" + c.port : c.relayAddress;
+        // Not the relay address or port: the relay (or the gateway to an external one) that this process already runs
+        // can't change under it. Taking them here left the game registering with a gateway that hosts nothing, so it
+        // was listed but nobody could join until the program was restarted.
     }
 
     static synchronized String startGame(boolean fresh, String name) {
