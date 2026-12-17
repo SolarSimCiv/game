@@ -9541,12 +9541,22 @@ final class CivView {
                     sy = hy + uy * need;
                 }
             }
-            if (o != null && o.host != null && o.bound && (k.orbit || b == v.selected)) {
+            // a collector round a star is part of its swarm, which the swarm art already shows: draw it small and quiet,
+            // with no orbit line or name, unless it is the one selected
+            boolean swarmUnit = k.kind == Civ.K_DYSON && k.orbit && o != null && o.host != null && o.host.star && b != v.selected;
+            if (o != null && o.host != null && o.bound && (k.orbit || b == v.selected) && !swarmUnit) {
                 drawEllipseAt(c, o, o.host.x, o.host.y, k.orbit ? (KIND_COLOR[k.kind] & 0xFFFFFF) | 0x70000000 : 0x70FFC857, b);
             }
             drawCraftFx(c, k, b, k.orbit && o != null ? o.host : null, sx, sy);
             if (k.kind == Civ.K_STARBASE || k.kind == Civ.K_STATION) drawShuttles(c, k, sx, sy);
             if (k.kind == Civ.K_STARBASE) drawBaseConvoys(c, k, sx, sy);
+            if (swarmUnit) {
+                c.save();
+                c.scale(SWARM_UNIT_SCALE, SWARM_UNIT_SCALE, sx, sy);
+                drawCraft(c, k.kind, sx, sy, (float) Math.atan2(b.vy, b.vx), false);
+                c.restore();
+                continue;
+            }
             drawCraft(c, k.kind, sx, sy, (float) Math.atan2(b.vy, b.vx), b == v.selected);
             if (b == v.selected || (v.zoom > 1.2 && v.labelRoom(k.name, sx + 8 * dp, sy - 6 * dp, 9 * dp))) { // only where it has room
                 v.text.setTextAlign(Paint.Align.LEFT);
@@ -10682,6 +10692,8 @@ final class CivView {
     }
 
     /** what a star's swarm has grown into, by tier (see swarmTier) */
+    /** how big a collector circling a star is drawn, next to its full size */
+    static final float SWARM_UNIT_SCALE = 0.5f;
     static final String[] SWARM_TIER = {"", "Dyson rings", "Dyson swarm", "Dyson frame", "Dyson sphere"};
 
     /**
