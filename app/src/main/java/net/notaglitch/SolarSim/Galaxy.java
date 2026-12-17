@@ -2147,7 +2147,7 @@ final class Galaxy {
         preview.m2 = st.m2;
         preview.sep = st.sep;
         preview.habitable = true;
-        buildPlanets(preview, GEN);
+        buildPlanets(preview, st.owner != null ? st.owner.gen : GEN); // the rules its own galaxy was made with: older saves stay as they were
         fitMoons(preview);
         if (naturalSpawnHome(preview) == null) return false;
         st.seed = seed;

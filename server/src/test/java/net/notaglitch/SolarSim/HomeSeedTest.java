@@ -112,4 +112,31 @@ public class HomeSeedTest {
         assertEquals(seed, live.galaxy.systems.get(target).seed);
         assertNotNull(Galaxy.naturalSpawnHome(live.galaxy.systems.get(target)));
     }
+
+    /** A galaxy saved by 0.8.8c7.1 (GEN 15) must rebuild its seeded homes with its own rules, not the newest ones. */
+    @Test public void olderGalaxyRebuildsSeededHomeWithItsOwnGeneration() {
+        Galaxy old = new Galaxy("Old Save", 4321L, Galaxy.T_SPIRAL, 200, 40, 1, 15);
+        int checked = 0;
+        for (Galaxy.StarSys s : old.systems) {
+            if (Galaxy.naturalSpawnHome(s) == null || s.kind > Galaxy.K_BINARY) continue;
+            Galaxy.StarSys copy = make(s.name, s.kind);
+            copy.owner = old;
+            copy.m1 = s.m1; copy.m2 = s.m2; copy.sep = s.sep;
+            assertTrue(s.name + " lost its home world", Galaxy.applyHomeSeed(copy, s.seed));
+            assertEquals(s.name, s.planets.size(), copy.planets.size());
+            for (int i = 0; i < s.planets.size(); i++) {
+                assertEquals(s.planets.get(i).name, s.planets.get(i).type, copy.planets.get(i).type);
+                assertEquals(s.planets.get(i).name, s.planets.get(i).a, copy.planets.get(i).a, 0);
+                assertEquals(s.planets.get(i).name, s.planets.get(i).moons.size(), copy.planets.get(i).moons.size());
+            }
+            checked++;
+        }
+        assertTrue("Expected several systems with home worlds, got " + checked, checked >= 5);
+    }
+
+    /** GEN 16 changed what worlds a galaxy has, so 0.8.8c7.1 (protocol 72) players must be refused, not desynced. */
+    @Test public void newGalaxyGenerationHasItsOwnProtocol() {
+        assertEquals(16, Galaxy.GEN);
+        assertTrue(Net.PROTO >= 73);
+    }
 }
