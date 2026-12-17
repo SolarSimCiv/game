@@ -31,7 +31,7 @@ The server's private credential is stored in its configured data directory as `.
 
 ## What can be controlled
 
-The page shows connectivity, player count, game mode, capacity and reported version. Its remote game command allowlist is `status`, `players`, `pause`, `resume`, `save`, and `speed 0` through `speed 6`. No arbitrary console, filesystem, or shell execution is available from the website.
+The live console accepts every game command and can chat to players as `[Server]`. The panel also has players, settings, backups, galaxy reset and, on Linux, updates. See `Server-Panel.md`. Nothing on the website can reach the server's files or shell.
 
 The Java dedicated server makes outbound HTTPS requests; the website does not open connections to its IP or admin port. Keep the existing local-only management port private. Remote administration works only while the dedicated server is online.
 

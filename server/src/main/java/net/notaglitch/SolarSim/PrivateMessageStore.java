@@ -130,7 +130,8 @@ final class PrivateMessageStore {
         JSONArray records = state.getJSONArray("conversations");
         for (int i = records.length() - 1; i >= 0; i--) {
             JSONObject conversation = records.optJSONObject(i);
-            if (conversation != null && contains(conversation.getJSONArray("members"), viewer))
+            if (conversation != null && contains(conversation.getJSONArray("members"), viewer)
+                    && !contains(conversation.optJSONArray("hidden"), viewer))
                 chats.put(publicConversation(conversation, viewer, known));
         }
         JSONObject preferences = state.getJSONObject("preferences").optJSONObject(viewer);
@@ -219,14 +220,18 @@ final class PrivateMessageStore {
                 long last = lastCreateAt.getOrDefault(viewer, 0L);
                 if (now - last < 2000L) return failed("Please slow down");
                 String kind = audience.size() == 2 ? "direct" : "group";
+                JSONObject existing = null;
                 if ("direct".equals(kind)) for (int i = 0; i < chats.length(); i++) {
                     JSONObject other = chats.getJSONObject(i);
                     if (!"direct".equals(other.optString("type"))) continue;
                     JSONArray current = other.getJSONArray("members");
                     if (current.length() == 2 &&
-                            contains(current, viewer) && contains(current, recipients.getString(0))) {
-                        return new JSONObject().put("ok", true).put("id", other.getString("id"));
-                    }
+                            contains(current, viewer) && contains(current, recipients.getString(0))) existing = other;
+                }
+                if (existing != null) {
+                    existing.put("hidden", without(existing.optJSONArray("hidden"), viewer));
+                    result = new JSONObject().put("ok", true).put("id", existing.getString("id"));
+                    break;
                 }
                 String conversationId = UUID.randomUUID().toString();
                 JSONObject created = new JSONObject()
@@ -246,15 +251,20 @@ final class PrivateMessageStore {
                 if (conversation == null || !contains(conversation.getJSONArray("members"), viewer))
                     return failed("Conversation not found");
                 if ("accept".equals(action)) {
+                    conversation.put("hidden", without(conversation.optJSONArray("hidden"), viewer));
                     if (!contains(conversation.getJSONArray("accepted"), viewer))
                         conversation.getJSONArray("accepted").put(viewer);
+                } else if ("direct".equals(conversation.optString("type"))) {
+                    // Only off this person's list: the other side keeps the history.
+                    JSONArray hidden = without(conversation.optJSONArray("hidden"), viewer);
+                    conversation.put("hidden", hidden.put(viewer));
                 } else {
                     JSONArray members = without(conversation.getJSONArray("members"), viewer);
                     conversation.put("members", members);
                     conversation.put("accepted", without(conversation.getJSONArray("accepted"), viewer));
                     if (viewer.equals(conversation.optString("owner")) && members.length() != 0)
                         conversation.put("owner", members.getString(0));
-                    if (members.length() < 2) {
+                    if (members.length() == 0) {
                         JSONArray filtered = new JSONArray();
                         for (int i = 0; i < chats.length(); i++)
                             if (!conversation.getString("id").equals(chats.getJSONObject(i).getString("id")))
@@ -308,6 +318,8 @@ final class PrivateMessageStore {
                     String recipient = accepted.getString(i);
                     if (!blocked(next, recipient, viewer)) audience.put(recipient);
                 }
+                for (int i = 0; i < audience.length(); i++)
+                    conversation.put("hidden", without(conversation.optJSONArray("hidden"), audience.getString(i)));
                 JSONArray messages = conversation.getJSONArray("messages");
                 messages.put(new JSONObject().put("time", now)
                         .put("by", viewer).put("name", cleanedName(verifiedName))

@@ -15,6 +15,7 @@ server:
   relay_address: ""
   name: "SolarSim Galaxy"
   password: ""
+  visibility: public
   data_dir: "/opt/solarsim-java/data"
   port: 47620
   max_players: 256
@@ -51,6 +52,7 @@ Settings are parsed as a restricted, safe YAML subset: two-space-indented scalar
 | `server.max_players` | 1–256 | Authoritative dedicated room capacity. |
 | `server.pause_when_empty` | `false` / `true` | By default the galaxy keeps running without connected players. |
 | `server.speed_index` | 0–6 | Startup fixed speed: 0=0.25×, 1=0.5×, 2=0.75×, **3=1×**, 4=1.5×, 5=2×, 6=4×. |
+| `server.visibility` | `public`, `private` | Private servers stay out of the server list; players join with the server code. |
 | `server.autosave_seconds` | 30–86400 | Save interval, default five minutes. |
 | `galaxy.seed` | `random` or 0–999999 | Deterministic generation seed, applied only on new/reset. |
 | `galaxy.shape` | `spiral`, `barred_spiral`, `elliptical`, `ring`, `irregular` | Same shape options as the game. |

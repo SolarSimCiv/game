@@ -52,6 +52,13 @@ public class ServerSettingsEditorTest {
         assertEquals("Original Galaxy",ServerConfig.load(configDir.resolve("settings.yml.bak")).name);
         assertEquals("keep",Files.readString(save));
     }
+    @Test public void serversArePublicUntilMadePrivate() throws Exception {
+        Path config=settings();
+        assertEquals("public",ServerSettingsEditor.read(config).getString("server.visibility"));
+        ServerSettingsEditor.apply(config,new JSONObject().put("server.visibility","private"));
+        assertFalse(ServerConfig.load(config).listed);
+        assertThrows(Exception.class,()->ServerSettingsEditor.apply(config,new JSONObject().put("server.visibility","secret")));
+    }
     @Test public void identifiesSettingsThatNeedProcessRestart() {
         assertFalse(ServerSettingsEditor.requiresServiceRestart(new JSONObject().put("server.name","Centauri Galaxy")));
         assertFalse(ServerSettingsEditor.requiresServiceRestart(new JSONObject().put("server.max_players",48)));

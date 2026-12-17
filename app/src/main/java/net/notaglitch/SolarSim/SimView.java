@@ -343,6 +343,7 @@ public class SimView extends View {
         }
     }
     static final int U_T_ROSTER = 12100, U_T_ROSTER_PREV = 12101, U_T_ROSTER_NEXT = 12102;
+    static final int U_T_ROSTER_CODE = 12105;
     static final int U_T_RENAME_CIV = 12104;
     static final int U_O_ORBIT_RATE = 12103;
     static final int U_T_HOST_CAPACITY = 12110;
@@ -425,8 +426,8 @@ public class SimView extends View {
             this.coop = new Coop(this, n);
             this.civ.craftTag = "";
             netLock(true);
-            toast("Hosting " + ("vs".equals(o.mode) ? "VS." : "Co-op") + " · code " + n.code + (o.listed ? " · listed in Servers" : "") + (o.password.length() > 0 ? " · password on" : "")
-                    + " · friends on the same Wi-Fi tap Multi-player, Join a host");
+            toast("Hosting " + ("vs".equals(o.mode) ? "VS." : "Co-op") + (o.listed ? " · listed in Servers" : "") + (o.password.length() > 0 ? " · password on" : "")
+                    + " · your code is in " + this.coop.codePlace());
         } catch (java.io.IOException e) {
             toast("Couldn't start hosting on this network");
         }
@@ -448,7 +449,7 @@ public class SimView extends View {
                 }
                 java.net.InetSocketAddress a = Online.decode(code);
                 if (a == null) {
-                    toast("That isn't a code. The host sees theirs by tapping the co-op bar at the top of their screen");
+                    toast("That isn't a code. Anyone in the game finds it in Menu > Players");
                     return;
                 }
                 Net.Found g = new Net.Found();
@@ -836,7 +837,7 @@ public class SimView extends View {
         final int species = vsSpecies();
         final String displayName = multiplayerName();
         final String accountToken = host == null ? null : host.nagAccessToken();
-        toast("Joining " + (gameName != null ? gameName : "game " + Net.showRelay(code)) + "...");
+        toast("Joining " + (gameName != null ? gameName : "the game") + "...");
         netLock(true);
         Net.thread("net-join", new Runnable() {
             public void run() {
@@ -868,7 +869,7 @@ public class SimView extends View {
         leaveCoop();
         this.searching = true;
         netLock(true);
-        toast("Looking for game " + code + " on this Wi-Fi...");
+        toast("Looking for that game on this Wi-Fi...");
         Net.thread("net-find", new Runnable() {
             public void run() {
                 final java.util.List<Net.Found> got = Net.find(code, 5000);
@@ -877,7 +878,7 @@ public class SimView extends View {
                         SimView.this.searching = false;
                         if (got.isEmpty()) {
                             netLock(false);
-                            toast("No game with code " + code + " found. Both phones need to be on the same Wi-Fi");
+                            toast("No game with that code found. Both phones need to be on the same Wi-Fi");
                         } else {
                             joinFound(got.get(0));
                         }
@@ -991,7 +992,7 @@ public class SimView extends View {
     String serverRowSub(Net.Found g) {
         if (g.direct) return "Private dedicated server · "+g.players+"/"+g.max+
             " players · "+g.pingMs+" ms · "+g.relay+" · direct IP";
-        if (g.relay == null) return "Code " + g.code + " · " + g.players + " player" + (g.players == 1 ? "" : "s") + " · this Wi-Fi · tap to join";
+        if (g.relay == null) return g.players + " player" + (g.players == 1 ? "" : "s") + " · this Wi-Fi · tap to join";
         final String region = g.regionCode == null || g.regionCode.isEmpty() ? "" : g.regionCode + " / ";
         final String latency = g.pingMs < 0 ? "" : g.pingMs + " ms / ";
         if (g.proto != Net.PROTO) return region + latency + "Needs update · " + g.relay;
@@ -1192,6 +1193,8 @@ public class SimView extends View {
     boolean gamePauseReturnFromOptions;
     int gamePausePressed = -1;
     int gamePauseRosterPage;
+    /** whether the player lists show the server code; hidden again each time one is opened */
+    boolean codeShown;
     float menuScroll;
     final RectF menuSheet;
     double minStep2;
@@ -5812,6 +5815,10 @@ public class SimView extends View {
     }
 
     void drawBtn(Canvas canvas, Btn btn) {
+        if (btn.id == U_T_ROSTER_CODE) {
+            drawCodeEye(canvas, btn.r);
+            return;
+        }
         if (btn.id == U_T_SOCIAL) {
             RectF r = btn.r;
             float cx = r.centerX(), cy = r.centerY(), radius = Math.min(r.width(), r.height()) * 0.5f;
@@ -10084,20 +10091,31 @@ public class SimView extends View {
 
     /** Keep the multiplayer roster on top of the world, including server-managed players. */
     private int gamePauseRosterPageSize() {
-        return Math.max(3,Math.min(8,(int)((getHeight() / dp - 190.0f) / 29.0f)));
+        return Math.max(3,Math.min(8,(int)((getHeight() / dp - 230.0f) / 29.0f)));
     }
 
     private RectF gamePauseRosterBounds() {
         float ww = Math.min(getWidth()-28.0f*dp,432.0f*dp);
         // Leave room between the final player entry and the navigation buttons.
-        float hh = (160.0f+gamePauseRosterPageSize()*29.0f)*dp;
+        float hh = (200.0f+gamePauseRosterPageSize()*29.0f)*dp;
         hh = Math.min(hh,getHeight()-24.0f*dp);
         return new RectF((getWidth()-ww)/2.0f,(getHeight()-hh)/2.0f,
                 (getWidth()+ww)/2.0f,(getHeight()+hh)/2.0f);
     }
 
-    private RectF gamePauseRosterButton(int action) {
+    /** the server code as the player lists show it: ###-### until the eye is tapped */
+    String serverCodeText() {
+        Net n=coop==null?null:coop.net;
+        if(n==null) return "";
+        String code=n.shareCode(), wifi=n.wifiCode();
+        if(!codeShown) {code=Net.maskCode(code);wifi=Net.maskCode(wifi);}
+        return code+(wifi.isEmpty()?"":"  ·  Wi-Fi "+wifi);
+    }
+
+    /** 0 back, 1 previous page, 2 next page, 3 the eye that shows or hides the server code */
+    RectF gamePauseRosterButton(int action) {
         RectF panel=gamePauseRosterBounds();
+        if(action==3) return new RectF(panel.right-56.0f*dp,panel.top+68.0f*dp,panel.right-20.0f*dp,panel.top+104.0f*dp);
         float gap=8.0f*dp, pad=20.0f*dp;
         float buttonWidth=(panel.width()-pad*2.0f-gap*2.0f)/3.0f;
         float left=panel.left+pad+action*(buttonWidth+gap);
@@ -10117,6 +10135,7 @@ public class SimView extends View {
             java.util.List<String> players=multiplayer && coop.net!=null
                     ? coop.net.roster():java.util.Collections.emptyList();
             int maxPage=Math.max(0,(players.size()-1)/gamePauseRosterPageSize());
+            if(action==3) codeShown=!codeShown;
             if(action==0) gamePausePlayers=false;
             if(action==1) gamePauseRosterPage=Math.max(0,gamePauseRosterPage-1);
             if(action==2) gamePauseRosterPage=Math.min(maxPage,gamePauseRosterPage+1);
@@ -10133,6 +10152,7 @@ public class SimView extends View {
                 break;
             case 2:
                 if(multiplayer) {
+                    codeShown=false;
                     gamePausePlayers=true;
                     gamePauseRosterPage=0;
                 } else openGameOptionsFromPause();
@@ -10160,7 +10180,7 @@ public class SimView extends View {
         switch(e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN: {
                 gamePausePressed=-1;
-                int count=gamePausePlayers?3:gamePauseActions();
+                int count=gamePausePlayers?4:gamePauseActions();
                 for(int i=0;i<count;i++) {
                     RectF rect=gamePausePlayers?gamePauseRosterButton(i):gamePauseActionBounds(i);
                     if(rect.contains(x,y)) {gamePausePressed=i;break;}
@@ -10236,6 +10256,28 @@ public class SimView extends View {
         text.setFakeBoldText(false);
     }
 
+    /** the button that shows or hides the server code: an eye, struck through while the code is showing (tap to hide) */
+    private void drawCodeEye(Canvas canvas,RectF r) {
+        float cx=r.centerX(),cy=r.centerY(),radius=Math.min(r.width(),r.height())/2.0f;
+        paint.setShader(null);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(SolarSimTheme.CARD);
+        canvas.drawCircle(cx,cy,radius,paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(1.0f*dp);
+        paint.setColor(codeShown?SolarSimTheme.SOLAR:SolarSimTheme.BORDER);
+        canvas.drawCircle(cx,cy,radius,paint);
+        int col=codeShown?SolarSimTheme.SOLAR_LIGHT:SolarSimTheme.TEXT;
+        icons.draw(canvas,16,cx,cy,radius*0.5f,col);
+        if(codeShown) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.8f*dp);
+            paint.setColor(col);
+            canvas.drawLine(cx-radius*0.5f,cy+radius*0.5f,cx+radius*0.5f,cy-radius*0.5f,paint);
+        }
+        paint.setStyle(Paint.Style.FILL);
+    }
+
     private void drawGamePausePlayers(Canvas canvas) {
         RectF rect=gamePauseRosterBounds();
         paint.setStyle(Paint.Style.FILL);
@@ -10259,15 +10301,31 @@ public class SimView extends View {
         paint.setColor(SolarSimTheme.BORDER);
         canvas.drawRect(rect.left+20.0f*dp,rect.top+63.0f*dp,
                 rect.right-20.0f*dp,rect.top+64.0f*dp,paint);
+        RectF eye=gamePauseRosterButton(3);
+        text.setTextAlign(Paint.Align.LEFT);
+        text.setColor(SolarSimTheme.SECONDARY_TEXT);
+        text.setTextSize(13.0f*dp);
+        float codeY=eye.centerY()+5.0f*dp, codeLeft=rect.left+24.0f*dp;
+        canvas.drawText("Server code",codeLeft,codeY,text);
+        codeLeft+=text.measureText("Server code")+14.0f*dp;
+        String codeText=serverCodeText();
+        if(codeText.isEmpty()) codeText="Not ready yet";
+        text.setTextAlign(Paint.Align.RIGHT);
+        text.setFakeBoldText(true);
+        text.setColor(codeShown?SolarSimTheme.SOLAR_LIGHT:SolarSimTheme.TEXT);
+        fitText(codeText,eye.left-12.0f*dp-codeLeft,16.0f*dp);
+        canvas.drawText(codeText,eye.left-12.0f*dp,codeY,text);
+        text.setFakeBoldText(false);
+        drawCodeEye(canvas,eye);
         text.setTextAlign(Paint.Align.LEFT);
         if(count==0) {
             text.setColor(SolarSimTheme.MUTED_TEXT);
             text.setTextSize(14.0f*dp);
             canvas.drawText("Waiting for the server's player list...",
-                    rect.left+24.0f*dp,rect.top+98.0f*dp,text);
+                    rect.left+24.0f*dp,rect.top+138.0f*dp,text);
         } else {
             for(int i=gamePauseRosterPage*size;i<Math.min(count,(gamePauseRosterPage+1)*size);i++) {
-                float y=rect.top+(96.0f+(i%size)*29.0f)*dp;
+                float y=rect.top+(136.0f+(i%size)*29.0f)*dp;
                 text.setColor(SolarSimTheme.TEXT);
                 String label=gamePausePlayerName(players.get(i));
                 fitText(label,rect.width()-48.0f*dp,14.0f*dp);
@@ -10611,9 +10669,12 @@ public class SimView extends View {
             int pages = Math.max(1, (members.size() + per - 1) / per);
             this.rosterPage = Math.max(0, Math.min(this.rosterPage, pages - 1));
             float y = f2;
-            Btn heading = btn(0, 11, 16, "Connected players", false, f, y, f + f4, y + f3);
+            float eyeW = Math.min(f3, 48.0f * this.dp);
+            btn(U_T_ROSTER_CODE, 1, 16, null, false, f + f4 - eyeW, y + (f3 - eyeW) / 2, f + f4, y + (f3 + eyeW) / 2);
+            Btn heading = btn(0, 11, 16, "Connected players", false, f, y, f + f4 - eyeW - f5, y + f3);
             heading.sub = members.size() + " / " + this.coop.net.maxPlayers
-                    + (this.coop.net.dedicated || this.coop.net.remoteDedicated ? "  · Dedicated server" : "  · Co-op");
+                    + (this.coop.net.dedicated || this.coop.net.remoteDedicated ? "  · Dedicated server" : "  · Co-op")
+                    + (serverCodeText().isEmpty() ? "" : "  · Code " + serverCodeText());
             heading.off = true;
             y += f3 + f5;
             if (members.isEmpty()) {
@@ -11884,9 +11945,13 @@ public class SimView extends View {
             case U_T_ROSTER:
                 if (hasLiveCoop()) {
                     this.rosterPage = 0;
+                    this.codeShown = false;
                     this.diplomacyTarget = -1;
                     this.rosterMenu = true;
                 }
+                break;
+            case U_T_ROSTER_CODE:
+                this.codeShown = !this.codeShown;
                 break;
             case U_T_RENAME_CIV:
                 askCivilizationName();
@@ -12392,7 +12457,14 @@ public class SimView extends View {
         nativeMessageChannel=-1;
         nativeMessagesPage=0;
         nativeMessageContactsPage=0;
-        nativeMessageSnapshot=new org.json.JSONObject();
+        // Keep this account's list on screen while it reloads.
+        String account=host.nagSnapshot().profile.id;
+        if(!account.equals(nativeMessagesAccount)) {
+            nativeMessagesAccount=account;
+            nativeMessageSnapshot=new org.json.JSONObject();
+        }
+        nativeMessagesProblem="";
+        nativeMessageLeaveArmed=0;
         nativeMessageCurrent=new org.json.JSONObject();
         nativeMessagesNextRefresh=0;
         nativeMessagesRefreshList=false;
@@ -12400,12 +12472,23 @@ public class SimView extends View {
         requestNativeMessages(true);
     }
 
+    /** Which account nativeMessageSnapshot belongs to, and why it could not be loaded ("" = no problem). */
+    private String nativeMessagesAccount="",nativeMessagesProblem="";
+    private long nativeMessageLeaveArmed;
+
+    /** What an empty list says: one that hasn't loaded must never look like there are no conversations. */
+    static String nativeMessagesEmptyText(boolean loaded,String problem) {
+        return loaded?"No Direct or Group conversations yet":
+            problem.isEmpty()?"Loading your conversations...":problem;
+    }
+
     /** Never run HTTPS on Android's draw thread or the desktop render thread. */
     private void nativeAccountRequest(String path, org.json.JSONObject payload) {
         if(!nativeMessagesOpen || nativeMessagesRequesting || host==null)return;
         String access=host.nagAccessToken();
         if(access==null || access.isEmpty()) {
-            toast("NAG session expired; sign in again");
+            nativeMessagesProblem="Connecting to your account...";
+            if(payload!=null)toast("Connecting to your account; try again in a moment");
             return;
         }
         String account=host.nagSnapshot().profile.id;
@@ -12426,7 +12509,9 @@ public class SimView extends View {
                 post(()->{
                     if(epoch!=nativeMessagesEpoch)return;
                     nativeMessagesRequesting=false;
-                    if(nativeMessagesOpen)toast("Account messages unavailable: "+error.getMessage());
+                    if(nativeMessagesOpen && nativeMessagesProblem.isEmpty())
+                        toast("Account messages unavailable: "+error.getMessage());
+                    nativeMessagesProblem="Could not load your messages. They are safe; trying again...";
                 });
             }
         },"solarsim-nag-messages").start();
@@ -12451,6 +12536,7 @@ public class SimView extends View {
                 toast(data.optString("error","Messages unavailable"));
             } else if(data.has("conversations")) {
                 nativeMessageSnapshot=data;
+                nativeMessagesProblem="";
                 nativeMessagesRefreshList=false;
                 if(!nativeMessageSelected.isEmpty() && nativeMessageChannel<0)
                     requestNativeMessages(true);
@@ -12585,6 +12671,11 @@ public class SimView extends View {
             case U_DM_ACCEPT:
             case U_DM_DECLINE:
             case U_DM_LEAVE:
+                if(id==U_DM_LEAVE && System.currentTimeMillis()-nativeMessageLeaveArmed>4000L) {
+                    nativeMessageLeaveArmed=System.currentTimeMillis();
+                    break;
+                }
+                nativeMessageLeaveArmed=0;
                 postNativeMessage(nativePayload("action",
                     id==U_DM_ACCEPT?"accept":id==U_DM_DECLINE?"decline":"leave",
                     "id",nativeMessageSelected));
@@ -12745,7 +12836,7 @@ public class SimView extends View {
             if(count==0) {
                 text.setColor(SolarSimTheme.SECONDARY_TEXT);
                 text.setTextSize(12*dp);
-                canvas.drawText("No Direct or Group conversations yet",
+                canvas.drawText(nativeMessagesEmptyText(conversations!=null,nativeMessagesProblem),
                     bx,y+18*dp,text);
             }
             float footer=bottom-104*dp;
@@ -12793,7 +12884,9 @@ public class SimView extends View {
             }
             btn(U_DM_BACK,11,0,"All messages",false,bx,bottom-54*dp,
                 bx+bw*.48f,bottom-15*dp);
-            btn(U_DM_LEAVE,11,0,"Leave conversation",false,
+            btn(U_DM_LEAVE,11,0,System.currentTimeMillis()-nativeMessageLeaveArmed<4000L
+                    ?"Tap again to confirm":"direct".equals(nativeMessageCurrent.optString("type"))
+                    ?"Hide chat":"Leave group",false,
                 bx+bw*.52f,bottom-54*dp,bx+bw,bottom-15*dp);
         }
         // Hit targets are only the visible buttons over this modal.

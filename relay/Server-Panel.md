@@ -47,23 +47,40 @@ server data directory and is not shared with game clients. On Windows,
 restrict the data directory to the account running the server.
 
 **After linking a running server, restart its Java process once.** The server
-then initiates its own outbound HTTPS heartbeat every six seconds. No public
+then keeps its own outbound HTTPS connection to the website. No public
 admin port, inbound firewall rule, or Linux-only dependency is required.
 
 The website checks Not a Glitch ownership before showing server information or
 accepting commands. The browser never chooses an arbitrary host or port.
-Supported remote game commands: start, stop, pause, resume, save, status,
-players, speed 0–6, and a backup-first galaxy reset requiring typed confirmation.
-Filesystem access and arbitrary shell commands are forbidden. Stop is **stop the hosted game and save**, not stop the Java
+The console accepts the same commands as the server's own console; type `help`
+for the list. It controls the game only: files and the computer's shell can't be
+reached from it. Stop is **stop the hosted game and save**, not stop the Java
 daemon. You can revoke a server's management credential at any time on the
 website; this does not delete a world or stop the game.
 
-## Website maintenance, settings, and logs
+## What's in the panel
 
-The authenticated server panel contains **Overview**, **Settings**, **Relay**,
-**Console & Logs**, and **Maintenance** tabs. Validated changes to `settings.yml`
-are written with an on-disk backup and take effect after restarting the server.
-Secrets such as passwords are write-only in the website interface.
+**Start**, **Restart** and **Stop** are at the top of every page.
+
+- **Console/Chat**: the live console, with uptime, server code, players, CPU,
+  memory and saved data. Switch the box to **Chat** to message everyone as
+  `[Server]`, or use `say <message>`. Players' Global and Trading chat shows in
+  the console; Alliance chat never does.
+- **Players**: kick players, and make or remove operators.
+- **Settings**: each one says when it applies. Visibility, password, autosave and
+  pausing when empty apply at once. Passwords can be changed but never read back.
+- **Galaxy**: options for the next new galaxy, and reset.
+- **Backups**: recent backups, and a button to make one.
+- **Maintenance**: update or restart the server program, and unlink it.
+
+Servers older than this version keep the basic commands (start, stop, restart,
+status, players, pause, resume, save and speed) until they are updated.
+
+## Galaxy chat on the website
+
+Players who have joined a linked server can read and write its Global, Trading and
+Alliance channels at [solarsim.fun/messages](https://solarsim.fun/messages).
+The messages stay on the server, which also decides who may read what.
 
 A Linux server installed with the official script also installs the separate
 `solarsim-management.service`, which uses the existing server's revocable NAG
@@ -82,7 +99,7 @@ server name, settings, or account registration. The panel requires typing
 New Minecraft-style logs are recorded under `logs/latest.log`, archived as
 compressed session files on restart, and retained for 30 days by default. Set
 `server.log_retention_days` (1–365) to change that period. The server panel
-shows an owner-only recent log tail with filtering, search and download.
+shows recent lines to its owner, with search and download.
 
 On VS/PvP servers, **VS spawn placement** can request a first home system
 6–12 hyperlane jumps from a player who opted in to nearby spawns. The host

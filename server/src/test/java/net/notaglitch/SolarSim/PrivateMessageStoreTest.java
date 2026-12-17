@@ -36,6 +36,29 @@ public class PrivateMessageStoreTest {
         assertTrue(out.toString(),out.optBoolean("ok"));
     }
 
+    @Test public void leavingADirectChatNeverErasesIt() throws Exception {
+        Path dir=Files.createTempDirectory("solar-private-dm");
+        try {
+            Path file=dir.resolve("messages.json");
+            PrivateMessageStore store=new PrivateMessageStore(file);
+            String id=create(store,ALICE,BOB);
+            accept(store,BOB,id);
+            send(store,ALICE,id,"one");
+            assertTrue(store.mutate(BOB,"Bob",op("leave").put("id",id),PLAYERS).optBoolean("ok"));
+            store=new PrivateMessageStore(file);
+            assertEquals(0,store.list(BOB,PLAYERS).getJSONArray("conversations").length());
+            assertEquals(1,store.list(ALICE,PLAYERS).getJSONArray("conversations").length());
+            assertEquals(1,read(store,ALICE,id).getJSONArray("messages").length());
+            send(store,ALICE,id,"two");
+            assertEquals(1,store.list(BOB,PLAYERS).getJSONArray("conversations").length());
+            assertEquals(2,read(store,BOB,id).getJSONArray("messages").length());
+            store.mutate(ALICE,"Alice",op("leave").put("id",id),PLAYERS);
+            store=new PrivateMessageStore(file);
+            assertEquals(id,create(store,ALICE,BOB));
+            assertEquals(1,store.list(ALICE,PLAYERS).getJSONArray("conversations").length());
+        } finally { cleanup(dir); }
+    }
+
     @Test public void directMessagesRequireAcceptanceAndNeverLeakToOutsiders() throws Exception {
         Path dir=Files.createTempDirectory("solar-private-dm");
         try {

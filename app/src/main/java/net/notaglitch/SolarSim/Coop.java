@@ -246,27 +246,32 @@ final class Coop {
         if (net.host) {
             int n = net.players();
             Online.Result r = net.online;
-            String on = net.relayCode != null ? " · code " + Net.showRelay(net.relayCode)
-                    : !net.onlineDone ? " · going online..." : r != null && r.code != null ? " · online " + r.code : " · Wi-Fi only";
-            return (vsMode() ? "VS. host" : "Co-op host") + " · Wi-Fi " + net.code + on + " · " + n + " player" + (n == 1 ? "" : "s");
+            String on = net.relayCode != null ? " · online"
+                    : !net.onlineDone ? " · going online..." : r != null && r.code != null ? " · online" : " · Wi-Fi only";
+            return (vsMode() ? "VS. host" : "Co-op host") + on + " · " + n + " player" + (n == 1 ? "" : "s");
         }
         String modeName = vsMode() ? "VS." : "Co-op";
         return Net.hostIsServer ? modeName + " · " + net.playerName(net.myId) + " on " + net.gameName
                 : modeName + " · " + net.playerName(net.myId) + " in " + net.hostName + "'s game";
     }
 
-    /** tapping the co-op bar */
+    /** where the game's code is: it is kept out of the HUD and messages, so a stream or screenshot doesn't give it away */
+    String codePlace() {
+        return vsMode() ? "Menu > Players & Alliances" : "Menu > Players";
+    }
+
+    /** tapping the co-op bar: how friends can join. Never the code itself */
     String details() {
         if (!net.host) return vsMode()
-                ? "VS. with " + net.hostName + " · each civilization has its own species, resources and research; alliances share exploration. Use Menu > Players for diplomacy"
-                : "Co-op with " + net.hostName + " · resources and research are shared. Use Menu > Leave Co-op to leave";
+                ? "VS. with " + net.hostName + " · each civilization has its own species, resources and research; alliances share exploration. The server code is in " + codePlace()
+                : "Co-op with " + net.hostName + " · resources and research are shared. The server code is in " + codePlace() + ". Use Menu > Disconnect to leave";
         Online.Result r = net.online;
-        String s = "Same Wi-Fi: code " + net.code + ".";
-        if (net.relayCode != null) return "Friends anywhere: code " + Net.showRelay(net.relayCode) + " (via your relay server). " + s;
+        String s = "Your codes are in " + codePlace() + ".";
+        if (net.relayCode != null) return "Friends anywhere can join through your relay server. " + s;
         else if (Net.relaySocketAddr0()) s = (net.relayStatus.length() > 0 ? "Relay: " + net.relayStatus + ". " : "Connecting to the relay... ") + s;
         if (!net.onlineDone) return s + " Still checking whether friends elsewhere can join...";
         if (r == null || r.code == null) return s + " " + (r == null ? "Online play isn't available on this network" : r.status);
-        return s + " Anywhere: online code " + r.code + (r.forwarded ? "" : " (forward TCP port " + Net.GAME_PORT + " to this phone first)");
+        return "Friends anywhere can join. " + s + (r.forwarded ? "" : " (Forward TCP port " + Net.GAME_PORT + " to this phone first.)");
     }
 
     // =========================================================== per frame
@@ -362,14 +367,14 @@ final class Coop {
     void hostMsg(Net.Msg m) {
         Net.Peer p = m.from;
         if (m.type.equals("RELAY")) {
-            if (net.relayCode != null && net.relayStatus.length() == 0) v.toast("Your game code is " + Net.showRelay(net.relayCode) + " · friends on any network can join with it");
+            if (net.relayCode != null && net.relayStatus.length() == 0) v.toast("Friends on any network can join now · your code is in " + codePlace());
             else if (net.relayStatus.length() > 0) v.toast("Relay server: " + net.relayStatus + " · retrying");
             return;
         }
         if (m.type.equals("ONLINE")) {
             if (net.relayCode != null) return; // the relay code is the one to share
             Online.Result r = net.online;
-            if (r != null && r.code != null) v.toast("Online code " + r.code + " · friends anywhere can join with it" + (r.forwarded ? "" : ". " + r.status));
+            if (r != null && r.code != null) v.toast("Friends anywhere can join now · your code is in " + codePlace() + (r.forwarded ? "" : ". " + r.status));
             else if (r != null) v.toast(r.status);
             return;
         }

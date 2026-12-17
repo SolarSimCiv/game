@@ -272,7 +272,7 @@ jobs:
           Copy-Item -LiteralPath $jar -Destination (Join-Path $payload 'SolarSimServer.jar')
           $runtime = Join-Path $payload 'runtime'
           $jlink = Join-Path $env:JAVA_HOME 'bin/jlink.exe'
-          & $jlink --module-path (Join-Path $env:JAVA_HOME 'jmods') --add-modules 'java.base,java.desktop,java.logging,java.management,java.prefs,java.net.http,jdk.httpserver,jdk.crypto.ec' --strip-debug --no-header-files --no-man-pages --output $runtime
+          & $jlink --module-path (Join-Path $env:JAVA_HOME 'jmods') --add-modules 'java.base,java.desktop,java.logging,java.management,jdk.management,java.prefs,java.net.http,jdk.httpserver,jdk.crypto.ec' --strip-debug --no-header-files --no-man-pages --output $runtime
           if ($LASTEXITCODE -ne 0) { throw "jlink failed" }
           $java = Join-Path $runtime 'bin/java.exe'
           if (!(Test-Path -LiteralPath $java)) { throw "Embedded Windows java.exe missing" }
