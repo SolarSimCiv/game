@@ -61,6 +61,36 @@ public class Matrix {
         return true;
     }
 
+
+    public boolean postTranslate(float dx, float dy) {
+        java.awt.geom.AffineTransform x = java.awt.geom.AffineTransform.getTranslateInstance(dx, dy);
+        x.concatenate(at);
+        at.setTransform(x);
+        return true;
+    }
+
+    public boolean postConcat(Matrix other) {
+        if (other == null) return false;
+        java.awt.geom.AffineTransform x = other.toAffineTransform();
+        x.concatenate(at);
+        at.setTransform(x);
+        return true;
+    }
+
+    public boolean invert(Matrix inverse) {
+        if (inverse == null) return false;
+        try { inverse.at.setTransform(at.createInverse()); return true; }
+        catch (java.awt.geom.NoninvertibleTransformException e) { return false; }
+    }
+
+    public void getValues(float[] values) {
+        if (values == null || values.length < 9) throw new IllegalArgumentException("Android Matrix requires 9 values");
+        double[] a = new double[6];
+        at.getMatrix(a);
+        values[0] = (float)a[0]; values[1] = (float)a[2]; values[2] = (float)a[4];
+        values[3] = (float)a[1]; values[4] = (float)a[3]; values[5] = (float)a[5];
+        values[6] = 0f; values[7] = 0f; values[8] = 1f;
+    }
     public void setValues(float[] values) {
         // Android 3x3 row-major: [MSCALE_X, MSKEW_X, MTRANS_X, MSKEW_Y, MSCALE_Y, MTRANS_Y, MPERSP_0..2]
         at.setTransform(values[0], values[3], values[1], values[4], values[2], values[5]);
