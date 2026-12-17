@@ -4001,11 +4001,18 @@ final class CivView {
             p.setColor(0xFF66C8FF);
             c.drawCircle(4 * dp, 0, 1.6f * dp, p);
             c.restore();
-            if (f.phase != 1) {
-                v.text.setTextAlign(Paint.Align.CENTER);
+            if (f.phase != 1) { // the merchant's name over it, or under it, wherever it is clear of other names and numbers
                 v.text.setTextSize(8 * dp);
-                v.text.setColor(0xAAFFC857);
-                c.drawText(f.t.name, x, y - 6.5f * dp, v.text);
+                float hw = v.text.measureText(f.t.name) / 2;
+                for (float ny : new float[]{y - 6.5f * dp, y + 14 * dp}) {
+                    if (v.labelRoom(f.t.name, x - hw, ny, 8 * dp)) {
+                        v.text.setTextAlign(Paint.Align.CENTER);
+                        v.text.setTextSize(8 * dp);
+                        v.text.setColor(0xAAFFC857);
+                        c.drawText(f.t.name, x, ny, v.text);
+                        break;
+                    }
+                }
             }
         }
     }
@@ -9501,30 +9508,68 @@ final class CivView {
             if (k.kind == Civ.K_STARBASE || k.kind == Civ.K_STATION) drawShuttles(c, k, sx, sy);
             if (k.kind == Civ.K_STARBASE) drawBaseConvoys(c, k, sx, sy);
             drawCraft(c, k.kind, sx, sy, (float) Math.atan2(b.vy, b.vx), b == v.selected);
-            // The name goes up and to the right of the craft, unless that would put it on the
-            // world it orbits (a station in low orbit): then just outside that world's disc, on the craft's side.
+            // The name tries a few spots round the craft (up-right first, then outward from the world
+            // it orbits, then left, then below) and takes the first that is clear of that world, other
+            // names, the colony's numbers and the HUD. Without room it is left out, unless the craft is
+            // selected: then it goes in the first spot off the world.
             v.text.setTextSize(9 * dp);
-            float lw = v.text.measureText(k.name), lx = sx + 8 * dp, ly = sy - 6 * dp;
-            boolean onHost = false;
+            float lw = v.text.measureText(k.name);
             Body hb = o != null ? o.host : null;
+            float hx = 0, hy = 0, hr = -1, ox = 0, oy = 0;
             if (hb != null && hb.alive) {
-                float hx = v.wx(hb.x), hy = v.wy(hb.y), hr = v.screenRadius(hb) + 3 * dp;
-                if (boxHitsDisc(lx, ly - 9 * dp, lx + lw, ly + 3 * dp, hx, hy, hr)) {
-                    float dx = sx - hx, dy = sy - hy, d = Math.max(1f, (float) Math.hypot(dx, dy));
-                    dx /= d; dy /= d;
-                    // past the craft itself as well as the world, so the craft's icon doesn't cover the name
-                    float out = Math.max(hr + 4 * dp, d + 10 * dp);
-                    float ax = hx + dx * out, ay = hy + dy * out;
-                    lx = dx >= 0 ? ax : ax - lw;
-                    ly = ay + 3 * dp + dy * 7 * dp;
-                    onHost = boxHitsDisc(lx, ly - 9 * dp, lx + lw, ly + 3 * dp, hx, hy, hr);
+                hx = v.wx(hb.x); hy = v.wy(hb.y); hr = v.screenRadius(hb) + 3 * dp;
+                float dx = sx - hx, dy = sy - hy, d = Math.max(1f, (float) Math.hypot(dx, dy));
+                dx /= d; dy /= d;
+                float out = Math.max(hr + 4 * dp, d + 10 * dp); // past the craft as well as the world
+                float ax = hx + dx * out, ay = hy + dy * out;
+                ox = dx >= 0 ? ax : ax - lw;
+                oy = ay + 3 * dp + dy * 7 * dp;
+            }
+            float[][] spots = hr > 0
+                    ? new float[][]{{sx + 8 * dp, sy - 6 * dp}, {ox, oy}, {sx - 8 * dp - lw, sy - 6 * dp}, {sx + 8 * dp, sy + 14 * dp}, {sx - 8 * dp - lw, sy + 14 * dp}}
+                    : new float[][]{{sx + 8 * dp, sy - 6 * dp}, {sx - 8 * dp - lw, sy - 6 * dp}, {sx + 8 * dp, sy + 14 * dp}, {sx - 8 * dp - lw, sy + 14 * dp}};
+            float[] at = null;
+            if (b == v.selected || v.zoom > 1.2) {
+                for (float[] sp : spots) {
+                    if (hr > 0 && boxHitsDisc(sp[0], sp[1] - 9 * dp, sp[0] + lw, sp[1] + 3 * dp, hx, hy, hr)) continue;
+                    RectF room = v.labelFits(k.name, sp[0], sp[1], 9 * dp);
+                    if (room != null) { at = sp; v.labelBoxes.add(room); break; }
+                }
+                if (at == null && b == v.selected) {
+                    // the selected craft is always named: nothing clear close by, so the same spots pushed further
+                    // out; failing those, the spot that covers least of the other names and numbers
+                    float best = Float.MAX_VALUE;
+                    float[] leastBad = null;
+                    RectF cut = new RectF();
+                    search:
+                    for (int far = 1; far <= 3; far++) {
+                        for (float[] sp : spots) {
+                            float px = sp[0] + (sp[0] >= sx ? 1 : -1) * (far - 1) * 10 * dp, py = sy + (sp[1] - sy) * far;
+                            if (py - 9 * dp < v.hudTop || px < 0 || px + lw > v.getWidth()) continue;
+                            if (hr > 0 && boxHitsDisc(px, py - 9 * dp, px + lw, py + 3 * dp, hx, hy, hr)) continue;
+                            RectF room = v.labelFits(k.name, px, py, 9 * dp);
+                            if (room != null) {
+                                at = new float[]{px, py};
+                                v.labelBoxes.add(room);
+                                break search;
+                            }
+                            RectF me = new RectF(px - 2 * dp, py - 9 * dp, px + lw + 2 * dp, py + 2.7f * dp);
+                            float cover = 0;
+                            for (RectF ob : v.labelBoxes) if (cut.setIntersect(ob, me)) cover += cut.width() * cut.height();
+                            if (cover < best) {
+                                best = cover;
+                                leastBad = new float[]{px, py};
+                            }
+                        }
+                    }
+                    if (at == null) at = leastBad;
                 }
             }
-            if (b == v.selected || (v.zoom > 1.2 && !onHost && v.labelRoom(k.name, lx, ly, 9 * dp))) { // only where it has room
+            if (at != null) {
                 v.text.setTextAlign(Paint.Align.LEFT);
                 v.text.setTextSize(9 * dp);
                 v.text.setColor(0xBBFFFFFF);
-                c.drawText(k.name, lx, ly, v.text);
+                c.drawText(k.name, at[0], at[1], v.text);
             }
         }
         drawSites(c, cur); // C6: construction sites, half built
@@ -9600,6 +9645,15 @@ final class CivView {
         int cur = v.currentSystem != null ? v.currentSystem.index : -1;
         if (cur < 0) return;
         float dp = v.dp;
+        for (Civ.Rival r : civ.rivals) { // a siege's "SIEGE 40%" over its world (drawBattles)
+            if (!r.war || r.gone || r.frontSys != cur) continue;
+            Body b = find(r.frontBody);
+            if (b == null) continue;
+            float sx = v.wx(b.x), sy = v.wy(b.y), R = Math.max(v.screenRadius(b), 6 * dp) + 26 * dp;
+            v.text.setTextSize(10 * dp);
+            float hw = v.text.measureText("SIEGE 100%") / 2 + 2 * dp, ty = sy - R - 6 * dp;
+            v.labelBoxes.add(new RectF(sx - hw, ty - 10 * dp, sx + hw, ty + 3 * dp));
+        }
         for (Civ.Colony col : civ.colonies) {
             if (col.sys != cur) continue;
             Body b = find(col.body);
@@ -11625,6 +11679,8 @@ final class CivView {
         if (detail != null) drawDetail(c, w, h);
         if (civ.tutStep >= 1 || civ.famineLesson == 1) tutorialCoach(c);
         float tb = v.topBarH;
+        // names in the world (drawn next frame, before this HUD) keep out from under the bar, the strip and the tutorial card
+        v.hudTop = ry + rh + (alert != null ? 16 : 2) * dp + (tutH > 0 ? tutH + 6 * dp : 0);
         v.topBarH = picker.open() || detail != null ? 4 * dp : overlay == O_RESEARCH && researchMap ? techTree.headerH() + 8 * dp : overlay != O_NONE ? h - 150 * dp : ry + rh + (alert != null ? 16 : 2) * dp + (tutH > 0 ? tutH + 6 * dp : 0);
         v.toastW = overlay == O_NONE ? ww : 0;
         v.drawToasts(c);
@@ -14046,6 +14102,7 @@ final class CivView {
         v.text.setTextAlign(Paint.Align.LEFT);
         v.text.setFakeBoldText(bold);
         v.fitText(s, maxW, size * v.dp);
+        s = v.ellipsize(s, maxW); // fitText stops shrinking at 8dp: past that, end the line with "…" rather than run into what's beside it
         v.text.setColor(col);
         oc.drawText(s, r.left + dx, r.top + dy, v.text);
         v.text.setFakeBoldText(false);
@@ -17003,9 +17060,10 @@ final class CivView {
             p.setColor((r.color & 0xFFFFFF) | (home ? 0xE0000000 : 0x90000000));
             c.drawCircle(x, y, (home ? 7.5f : 5.5f) * dp, p);
             p.setStyle(Paint.Style.FILL);
-            if (home) {
+            float ny = y - (ss == v.currentSystem ? 48 : 13) * dp; // clear of "YOU ARE HERE"
+            if (home && ny - 10 * dp > v.topBarH * 1.2f) { // not under the galaxy's title bar, where it would show through
                 v.text.setColor(r.color);
-                c.drawText(r.name, x, y - (ss == v.currentSystem ? 48 : 13) * dp, v.text); // clear of "YOU ARE HERE"
+                c.drawText(r.name, x, ny, v.text);
             }
         }
         // unique systems: a gold sparkle
