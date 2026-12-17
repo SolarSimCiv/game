@@ -4134,6 +4134,7 @@ public class SimView extends View {
         // back to front: stars and their glow, then dust and rubble, then planets (biggest first), then moons
         labelBoxes.clear();
         if (civActive()) civView.reserveLabelSpace(); // colony badges, site frames and rival names first, so names go round them
+        reserveWormholeLabel();
         drawOrder.clear();
         drawOrder.addAll(this.bodies);
         java.util.Collections.sort(drawOrder, DRAW_ORDER);
@@ -4218,12 +4219,23 @@ public class SimView extends View {
 
     /** first come (stars, then the biggest planets) keeps its name; a later label that would sit on top of it is skipped this frame */
     boolean labelRoom(String name, float x, float y, float size) {
+        RectF r = labelFits(name, x, y, size);
+        if (r == null) return false;
+        labelBoxes.add(r);
+        return true;
+    }
+
+    /** bottom of the bar, resource strip and tutorial card over the world (set each frame by the HUD) */
+    float hudTop = 0;
+
+    /** the box a name would take at (x, y), or null if it would hit another name, a reserved spot, or the HUD over the world */
+    RectF labelFits(String name, float x, float y, float size) {
         this.text.setTextSize(size);
         float w = this.text.measureText(name);
         RectF r = new RectF(x - 2 * this.dp, y - size, x + w + 2 * this.dp, y + 0.3f * size);
-        for (RectF o : labelBoxes) if (RectF.intersects(o, r)) return false;
-        labelBoxes.add(r);
-        return true;
+        if (r.top < hudTop || r.left < 0 || r.right > getWidth()) return null;
+        for (RectF o : labelBoxes) if (RectF.intersects(o, r)) return null;
+        return r;
     }
 
     /** names only where they help: planets and stars while they are small on screen, moons only once they sit clear of their planet */
@@ -5742,6 +5754,13 @@ public class SimView extends View {
         return str.substring(0, Math.max(0, n)).trim() + "…";
     }
 
+    /** the string cut to fit maxW at the current text size, ending in "…" if it had to be cut */
+    String ellipsize(String str, float maxW) {
+        if (maxW <= 0 || this.text.measureText(str) <= maxW) return str;
+        int n = this.text.breakText(str, true, Math.max(0, maxW - this.text.measureText("…")), null);
+        return str.substring(0, Math.max(0, n)).trim() + "…";
+    }
+
     void fitText(String str, float f, float f2) {
         this.text.setTextSize(f2);
         float fMeasureText = this.text.measureText(str);
@@ -6051,11 +6070,14 @@ public class SimView extends View {
             float rad = Math.min(f3 / 2.0f, 16.0f * this.dp);
             this.tmpRect.set(((width / 2.0f) - (fMeasureText / 2.0f)) - (16.0f * this.dp), f2, (fMeasureText / 2.0f) + (width / 2.0f) + (16.0f * this.dp), f2 + f3);
             this.paint.setStyle(Paint.Style.FILL);
-            this.paint.setColor((((int) (224.0f * fMax)) << U_GALAXY) | 1055283);
+            // the plate turns solid well before its text does (and stays solid until the text has gone),
+            // so whatever is under a toast never shows through it while it fades
+            float plate = Math.min(1f, fMax * 4f);
+            this.paint.setColor((((int) (238.0f * plate)) << U_GALAXY) | 1055283);
             canvas.drawRoundRect(this.tmpRect, rad, rad, this.paint);
             this.paint.setStyle(Paint.Style.STROKE);
             this.paint.setStrokeWidth(1.0f * this.dp);
-            this.paint.setColor((((int) (112.0f * fMax)) << U_GALAXY) | 5944575);
+            this.paint.setColor((((int) (112.0f * plate)) << U_GALAXY) | 5944575);
             canvas.drawRoundRect(this.tmpRect, rad, rad, this.paint);
             this.paint.setStyle(Paint.Style.FILL);
             this.text.setColor((((int) (fMax * 255.0f)) << U_GALAXY) | 16777215);
@@ -7579,6 +7601,18 @@ public class SimView extends View {
         return Math.max(4, Math.min(22, orbit * 0.05));
     }
 
+    /** the wormhole's label (from last frame's mouth), so planet names step round it */
+    void reserveWormholeLabel() {
+        Body w = this.wormBody;
+        if (w == null || this.currentSystem == null) return;
+        float x = wx(w.x), y = wy(w.y);
+        float r = (float) Math.max(12 * this.dp, w.r * this.zoom);
+        this.text.setTextSize(11 * this.dp);
+        float hw = this.text.measureText(w.name + (civActive() ? " · fly a craft in" : "")) / 2 + 3 * this.dp;
+        float base = y + r * 2.1f + 12 * this.dp;
+        labelBoxes.add(new RectF(x - hw, base - 11 * this.dp, x + hw, base + 4 * this.dp));
+    }
+
     /** inside a system: the wormhole mouth, labelled with where it leads */
     void drawLocalWormhole(Canvas canvas) {
         updateWormBody();
@@ -8632,6 +8666,7 @@ public class SimView extends View {
         this.text.setFakeBoldText(true);
         String str = Galaxy.TYPE_NAMES[this.galaxy.type] + " galaxy";
         fitText(str, f10, 18.0f * this.dp);
+        str = ellipsize(str, f10);
         this.text.setColor(-1);
         canvas.drawText(str, f9, 25.0f * this.dp, this.text);
         this.text.setFakeBoldText(false);
@@ -8646,6 +8681,10 @@ public class SimView extends View {
             str2 = this.galaxy.systems.size() + " stars  ·  " + ch + " charted  ·  " + lf + (this.civ != null ? " life" : " with life found");
         }
         fitText(str2, f10, 11.5f * this.dp);
+        if (this.text.measureText(str2) > f10) { // still too wide at the smallest size: tighter spacing, then "…" before the buttons
+            str2 = str2.replace("  ·  ", " · ");
+            str2 = ellipsize(str2, f10);
+        }
         this.text.setColor(-6488120);
         canvas.drawText(str2, f9, 43.0f * this.dp, this.text);
         panel(canvas, this.galCard, 18.0f * this.dp, -301264862);
