@@ -175,7 +175,10 @@ public class Canvas {
     public void drawRect(float left, float top, float right, float bottom, Paint paint) {
         float w = right - left, h = bottom - top;
         if (w <= 0f || h <= 0f) return;
-        renderShape(new Rectangle2D.Float(left, top, w, h), paint);
+        Rectangle2D rect = new Rectangle2D.Float(left, top, w, h);
+        if (paint != null && paint.getStyle() == Paint.Style.FILL && paint.getShader() instanceof BitmapShader
+                && ((BitmapShader) paint.getShader()).fillRect(g, rect)) return;
+        renderShape(rect, paint);
     }
 
     public void drawRect(RectF rect, Paint paint) {
