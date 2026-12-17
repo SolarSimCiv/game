@@ -1,5 +1,6 @@
 package net.notaglitch.SolarSim;
 
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
@@ -84,5 +85,27 @@ public class SurfaceTurnTest {
         }
         System.out.println("SITE closest pair " + Math.toDegrees(closest) + " degrees apart");
         assertTrue("apart from each other: " + Math.toDegrees(closest), closest > Math.toRadians(15));
+    }
+
+    @Test
+    public void buildingsGatherRoundTheCapitalAndStayPutAsMoreAreBuilt() {
+        setUp();
+        int[] gs = {CivView.G_RIG, CivView.G_RIG, CivView.G_FARM, CivView.G_PORT, CivView.G_SCOPE};
+        float[] at = c.buildSites(home, gs);
+        float[] cap = c.capitalAt(home);
+        assertNotNull("the home world has a capital", cap);
+        float farm = CivView.arc(at[4], at[5], cap[0], cap[1]), port = CivView.arc(at[6], at[7], cap[0], cap[1]);
+        float scope = CivView.arc(at[8], at[9], cap[0], cap[1]);
+        System.out.println("SITE farm " + farm + " port " + port + " scope " + scope + " from the capital");
+        assertTrue("the farm by the capital: " + farm, farm < 0.5f);
+        assertTrue("the port by the capital: " + port, port < 0.5f);
+        assertTrue("the telescope away from the city lights: " + scope, scope > farm && scope > port);
+        // one more mine, and the telescope offline: the rest stay where they were
+        int[] more = {CivView.G_RIG, CivView.G_RIG, CivView.G_RIG, CivView.G_FARM, CivView.G_PORT, -CivView.G_SCOPE};
+        float[] at2 = c.buildSites(home, more);
+        assertEquals("first mine stays", at[0], at2[0], 0f);
+        assertEquals("farm stays", at[4], at2[6], 0f);
+        assertEquals("port stays", at[6], at2[8], 0f);
+        assertEquals("telescope stays, offline or not", at[8], at2[10], 0f);
     }
 }
