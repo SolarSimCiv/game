@@ -46,35 +46,21 @@ import java.util.regex.Pattern;
  *   host control:  "SSCIVR1 HOST [wanted-code]"  -> "ROOM <code>"   then "CONN <id>" per joiner, "PING" to keep alive
  *   joiner:        "SSCIVR1 JOIN <code>"          -> "OK" then piped to the host, or "NOROOM" / "FULL" / "TIMEOUT"
  *   host data:     "SSCIVR1 ACCEPT <id>"          -> "OK" then piped to that joiner
- *   server list:   "SSCIVR1 LIST"                 -> "GAME code|name|host|players|max|proto|flags" per listed game, "END"
- *
- * A host that adds PUBLIC ("SSCIVR1 HOST [code] PUBLIC") is listed for the in-game server browser, and describes its
- * game on the control connection with "INFO key=value<TAB>key=value..." lines (name, host, players, max, proto, mode,
- * dedicated, locked). Older relays treat INFO as a keepalive, and older apps never send it, so both still work.
- * Flags in a GAME line: D = a dedicated server (always on), L = needs a password.
  */
 public final class SolarSimRelay {
     static final String ALPHA = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; // no 0/O/1/I/L
-    static final int CODE_LEN = 6, MAX_ROOMS = 2000, MAX_WAITING = 32, MAX_PER_IP = 24, LINE_MAX = 120;
-    /** INFO lines from a host, the games one LIST answer holds, and LIST asks per address per minute */
-    static final int INFO_MAX = 480, LIST_MAX = 200, LISTS_PER_MIN = 30, INFO_FIELD_MAX = 40;
-    static final String[] INFO_KEYS = {"name", "host", "players", "max", "proto", "mode", "dedicated", "locked", "auth"};
+    static final int CODE_LEN = 6, MAX_ROOMS = 2000, MAX_WAITING = 4, MAX_PER_IP = 24, LINE_MAX = 120;
     static final int JOIN_WAIT_MS = 15000, HELLO_MS = 10000, PING_MS = 20000, IDLE_MS = 120000;
     static final SecureRandom RNG = new SecureRandom();
     static final long STARTED = System.currentTimeMillis();
 
     static int port = 47620, panelPort = 47621;
-    // 256 guests behind the same NAT must be allowed if the operator opts in.
-    static volatile int connectionsPerIp = 24;
-    /** Relay operators explicitly opt in to public room discovery; invite-by-code remains possible. */
-    static volatile boolean publicRelay = false;
 
     static final class Room {
         final String code;
         final Socket control;
         final OutputStream out;
         final String hostIp;
-        volatile String hostRegion = ""; // optional ninth LIST field, never the host IP
         final long opened = System.currentTimeMillis();
         final AtomicInteger players = new AtomicInteger();
         final AtomicInteger joinedTotal = new AtomicInteger();
@@ -82,9 +68,6 @@ public final class SolarSimRelay {
         volatile long lastActive = System.currentTimeMillis();
         final List<Socket> links = new java.util.concurrent.CopyOnWriteArrayList<>();
         final Map<Long, Waiting> waiting = new ConcurrentHashMap<>();
-        /** listed in the server browser, and what the host says about its game (only the INFO_KEYS, cleaned) */
-        volatile boolean listed;
-        volatile Map<String, String> info = java.util.Collections.emptyMap();
 
         Room(String code, Socket control) throws IOException {
             this.code = code;
@@ -126,18 +109,10 @@ public final class SolarSimRelay {
 
     public static void main(String[] args) throws IOException {
         boolean browser = true, upnp = true;
-        for (int i = 0; i < args.length; i++) {
-            String a = args[i];
+        for (String a : args) {
             if (a.equals("--no-browser")) browser = false;
-            else if (a.equals("--public-relay")) publicRelay = true;
             else if (a.equals("--no-upnp")) upnp = false;
-            else if (a.equals("--max-per-ip")) {
-                if (++i >= args.length) throw new IOException("--max-per-ip requires a number");
-                try { connectionsPerIp = Integer.parseInt(args[i]); }
-                catch (NumberFormatException ex) { throw new IOException("Invalid --max-per-ip value", ex); }
-                if (connectionsPerIp < 8 || connectionsPerIp > 1024)
-                    throw new IOException("--max-per-ip must be 8..1024");
-            } else if (a.matches("[0-9]+")) {
+            else if (a.matches("[0-9]+")) {
                 port = Integer.parseInt(a);
                 panelPort = port + 1;
             }
@@ -161,7 +136,7 @@ public final class SolarSimRelay {
             Socket s = ss.accept();
             String ip = s.getInetAddress().getHostAddress();
             AtomicInteger n = perIp.computeIfAbsent(ip, k -> new AtomicInteger());
-            if (n.incrementAndGet() > connectionsPerIp) {
+            if (n.incrementAndGet() > MAX_PER_IP) {
                 n.decrementAndGet();
                 quiet(s);
                 continue;
@@ -197,18 +172,8 @@ public final class SolarSimRelay {
             return;
         }
         switch (w[1]) {
-            case "HOST": {
-                String wanted = null;
-                boolean listed = false;
-                for (int i = 2; i < w.length; i++) {
-                    if (w[i].equals("PUBLIC")) listed = true;
-                    else if (wanted == null) wanted = w[i];
-                }
-                host(s, wanted, listed);
-                break;
-            }
-            case "LIST":
-                list(s);
+            case "HOST":
+                host(s, w.length > 2 ? w[2] : null);
                 break;
             case "JOIN":
                 join(s, w.length > 2 ? w[2] : "");
@@ -223,7 +188,7 @@ public final class SolarSimRelay {
 
     // ---------------------------------------------------------------- host control connection
 
-    static void host(Socket s, String wanted, boolean listed) throws IOException {
+    static void host(Socket s, String wanted) throws IOException {
         if (rooms.size() >= MAX_ROOMS) {
             say(s, "BUSY");
             quiet(s);
@@ -246,18 +211,15 @@ public final class SolarSimRelay {
             quiet(s);
             return;
         }
-        r.listed = listed;
-        HostRegion.resolve(r); // asynchronous IP geolocation, no LIST blocking
         gamesTotal.incrementAndGet();
-        log("Game " + show(r.code) + " opened by " + mask(r.hostIp) + (code != null ? " (reconnected)" : "") + (listed ? ", listed publicly" : ""));
+        log("Game " + show(r.code) + " opened by " + mask(r.hostIp) + (code != null ? " (reconnected)" : ""));
         r.say("ROOM " + r.code);
         s.setSoTimeout(IDLE_MS); // the host pings us too; silence this long means it is gone
         InputStream in = s.getInputStream();
         try {
             while (true) {
-                String l = readLine(in, INFO_MAX);
+                String l = readLine(in);
                 if (l == null) break; // PINGs and anything else just keep it alive
-                if (l.startsWith("INFO ")) r.info = parseInfo(l.substring(5));
             }
         } catch (IOException ignored) {
         } finally {
@@ -270,86 +232,6 @@ public final class SolarSimRelay {
             quiet(s);
             log("Game " + show(r.code) + " closed");
         }
-    }
-
-    /** a host's INFO line: only the known keys, each value cleaned and cut short */
-    static Map<String, String> parseInfo(String line) {
-        Map<String, String> m = new java.util.LinkedHashMap<>();
-        for (String part : line.split("\t")) {
-            int eq = part.indexOf('=');
-            if (eq <= 0) continue;
-            String k = part.substring(0, eq).trim();
-            for (String known : INFO_KEYS) {
-                if (known.equals(k) && !m.containsKey(k)) m.put(k, cleanInfo(part.substring(eq + 1)));
-            }
-        }
-        return java.util.Collections.unmodifiableMap(m);
-    }
-
-    /** printable, no separators of the LIST line, at most INFO_FIELD_MAX characters */
-    static String cleanInfo(String v) {
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < v.length() && sb.length() < INFO_FIELD_MAX; i++) {
-            char c = v.charAt(i);
-            if (c < 32 || c == 127 || c == '|') continue;
-            sb.append(c);
-        }
-        return sb.toString().trim();
-    }
-
-    static int infoInt(Map<String, String> info, String key, int dflt) {
-        try {
-            return Integer.parseInt(info.getOrDefault(key, ""));
-        } catch (NumberFormatException e) {
-            return dflt;
-        }
-    }
-
-    static final Map<String, long[]> listAsks = new ConcurrentHashMap<>(); // ip -> {minute, asks}
-
-    // ---------------------------------------------------------------- server list
-
-    /** the games hosts chose to list, for the in-game server browser; never their addresses */
-    static void list(Socket s) throws IOException {
-        if (!publicRelay) {
-            say(s, "PRIVATE");
-            quiet(s);
-            return;
-        }
-        String ip = s.getInetAddress().getHostAddress();
-        long minute = System.currentTimeMillis() / 60000;
-        long[] a = listAsks.compute(ip, (k, old) -> old == null || old[0] != minute ? new long[]{minute, 1} : new long[]{minute, old[1] + 1});
-        if (a[1] > LISTS_PER_MIN) {
-            say(s, "BUSY");
-            quiet(s);
-            return;
-        }
-        if (listAsks.size() > 4096) listAsks.entrySet().removeIf(e -> e.getValue()[0] != minute);
-        List<Room> listed = new ArrayList<>();
-        for (Room r : rooms.values()) if (r.listed && !r.control.isClosed()) listed.add(r);
-        listed.sort((x, y) -> Long.compare(x.opened, y.opened));
-        StringBuilder sb = new StringBuilder();
-        int n = 0;
-        for (Room r : listed) {
-            if (n++ >= LIST_MAX) break;
-            Map<String, String> in = r.info;
-            int players = infoInt(in, "players", r.players.get() + 1);
-            int max = infoInt(in, "max", 4);
-            String flags = ("1".equals(in.get("dedicated")) ? "D" : "")
-                    + ("1".equals(in.get("locked")) ? "L" : "")
-                    + ("online".equals(in.get("auth")) ? "O" : "");
-            sb.append("GAME ").append(r.code).append('|').append(in.getOrDefault("name", "Co-op game")).append('|')
-              .append(in.getOrDefault("host", "")).append('|').append(players).append('|').append(max).append('|')
-              .append(infoInt(in, "proto", 0)).append('|').append(in.getOrDefault("mode", "")).append('|').append(flags).append('|').append(r.hostRegion).append('\n');
-        }
-        sb.append("END\n");
-        try {
-            OutputStream o = s.getOutputStream();
-            o.write(sb.toString().getBytes(StandardCharsets.UTF_8));
-            o.flush();
-        } catch (IOException ignored) {
-        }
-        quiet(s);
     }
 
     // ---------------------------------------------------------------- joiner
@@ -538,14 +420,9 @@ public final class SolarSimRelay {
 
     // ---------------------------------------------------------------- the panel (http://localhost:47621)
 
-    /** lets SolarSimServer (the relay with its own dedicated game) add its /api/server pages to the panel */
-    static volatile java.util.function.Consumer<HttpServer> panelHook;
-
     static void startPanel() {
         try {
             HttpServer h = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), panelPort), 16);
-            java.util.function.Consumer<HttpServer> hook = panelHook;
-            if (hook != null) hook.accept(h);
             h.createContext("/", SolarSimRelay::panelPage);
             h.createContext("/api/status", SolarSimRelay::panelStatus);
             h.createContext("/api/close", SolarSimRelay::panelClose);
@@ -628,10 +505,6 @@ public final class SolarSimRelay {
             kv(sb, "host", mask(r.hostIp)).append(',');
             kv(sb, "age", (now - r.opened) / 1000).append(',');
             kv(sb, "players", r.players.get() + 1).append(',');
-            kv(sb, "listed", r.listed).append(',');
-            kv(sb, "name", r.info.getOrDefault("name", "")).append(',');
-            kv(sb, "dedicated", "1".equals(r.info.get("dedicated"))).append(',');
-            kv(sb, "locked", "1".equals(r.info.get("locked"))).append(',');
             kv(sb, "joined", r.joinedTotal.get()).append(',');
             kv(sb, "bytes", r.bytes.get()).append(',');
             kv(sb, "idle", (now - r.lastActive) / 1000);
@@ -770,19 +643,11 @@ public final class SolarSimRelay {
             +             "  <h2>Games running</h2>\n"
             +             "  <div class=\"scroll\">\n"
             +             "  <table>\n"
-            +             "    <thead><tr><th>Code</th><th>Game</th><th>Host from</th><th>Players</th><th>Running</th><th>Data</th><th>Last activity</th><th></th></tr></thead>\n"
+            +             "    <thead><tr><th>Code</th><th>Host from</th><th>Players</th><th>Running</th><th>Data</th><th>Last activity</th><th></th></tr></thead>\n"
             +             "    <tbody id=\"games\"></tbody>\n"
             +             "  </table>\n"
             +             "  </div>\n"
             +             "  <div class=\"empty\" id=\"empty\">No games right now. When someone hosts with this relay, their game shows up here.</div>\n"
-            +             "</section>\n"
-            +             "\n"
-            +             "<section class=\"card\" id=\"srv\" style=\"margin-top:14px;display:none\">\n"
-            +             "  <h2>Dedicated game</h2>\n"
-            +             "  <div class=\"row\"><b id=\"srvName\"></b><span id=\"srvText\" style=\"color:var(--dim)\"></span></div>\n"
-            +             "  <div class=\"row\" style=\"margin-top:10px\"><button id=\"srvStart\">Start</button><button id=\"srvNew\">New galaxy</button><button id=\"srvStop\" class=\"danger\">Stop</button><button id=\"srvPass\">Password</button></div>\n"
-            +             "  <div class=\"row\" style=\"margin-top:12px\"><input id=\"srvCommand\" placeholder=\"Admin command: help, status, save, backup, speed 1...\" style=\"flex:1;min-width:240px\"><button id=\"srvExec\">Run command</button></div>\n  <pre id=\"srvOutput\" style=\"white-space:pre-wrap;max-height:180px;overflow:auto\"></pre>\n"
-            +             "  <table style=\"margin-top:10px\"><thead><tr><th>Seat</th><th>Player</th><th></th></tr></thead><tbody id=\"srvPlayers\"></tbody></table>\n"
             +             "</section>\n"
             +             "\n"
             +             "<section class=\"card\" style=\"margin-top:14px\">\n"
@@ -815,7 +680,7 @@ public final class SolarSimRelay {
             +             "  const tb=$('games'); tb.replaceChildren();\n"
             +             "  for(const g of s.games){\n"
             +             "    const tr=document.createElement('tr');\n"
-            +             "    cell(tr,g.code,'code'); cell(tr,(g.name||'')+(g.listed?' \\u00b7 public':'')+(g.dedicated?' \\u00b7 dedicated':'')+(g.locked?' \\u00b7 password':'')); cell(tr,g.host); cell(tr,g.players+(g.players===1?' (host)':''));\n"
+            +             "    cell(tr,g.code,'code'); cell(tr,g.host); cell(tr,g.players+(g.players===1?' (host)':''));\n"
             +             "    cell(tr,dur(g.age)); cell(tr,size(g.bytes)); cell(tr,g.idle<5?'now':dur(g.idle)+' ago');\n"
             +             "    const td=cell(tr,''); const b=document.createElement('button'); b.className='danger'; b.textContent='Close';\n"
             +             "    b.onclick=async()=>{ if(confirm('Close game '+g.code+'? Everyone in it is disconnected.')){ await post('/api/close?code='+encodeURIComponent(g.code)); tick(); } };\n"
@@ -823,24 +688,7 @@ public final class SolarSimRelay {
             +             "  }\n"
             +             "  $('empty').style.display=s.games.length?'none':'block';\n"
             +             "  $('log').textContent=s.log.join('\\n');\n"
-            +             "  srvTick();\n"
             +             "}\n"
-            +             "async function srvTick(){\n"
-            +             "  let r; try { r = await fetch('/api/server',{cache:'no-store'}); } catch(e){ return; }\n"
-            +             "  if(!r.ok){ $('srv').style.display='none'; return; }\n"
-            +             "  const g=await r.json(); $('srv').style.display='block';\n"
-            +             "  $('srvName').textContent=g.name||'No galaxy yet';\n"
-            +             "  $('srvText').textContent=' \\u00b7 '+g.status+(g.code?' \\u00b7 code '+g.code.slice(0,3)+'-'+g.code.slice(3):'')+' \\u00b7 '+g.players+'/'+(g.max||4)+' players'+(g.idle?' \\u00b7 paused while empty':'')+(g.locked?' \\u00b7 password on':'');\n"
-            +             "  $('srvStart').disabled=g.running; $('srvStop').disabled=!g.running; $('srvPass').disabled=!g.running;\n"
-            +             "  const tb=$('srvPlayers'); tb.replaceChildren();\n"
-            +             "  for(const p of g.roster){ const tr=document.createElement('tr'); cell(tr,p.id); cell(tr,p.name);\n"
-            +             "    const td=cell(tr,''); const b=document.createElement('button'); b.className='danger'; b.textContent='Kick';\n"
-            +             "    b.onclick=async()=>{ if(confirm('Send '+p.name+' out of the game?')){ await post('/api/server/kick?id='+p.id); tick(); } }; td.appendChild(b); tb.appendChild(tr); }\n"
-            +             "}\n"
-            +             "$('srvStart').onclick=async()=>{ await post('/api/server/start'); tick(); };\n"
-            +             "async function srvCmd(cmd){ const r=await fetch('/api/server/command',{method:'POST',headers:{'X-Relay-Panel':'1'},body:cmd}); $('srvOutput').textContent=await r.text(); tick(); }\n$('srvExec').onclick=async()=>{ const c=$('srvCommand').value.trim(); if(!c) return; if(c==='reset confirm'&&!confirm('BACK UP and RESET this active galaxy? Everyone will be disconnected.'))return; await srvCmd(c); };\n$('srvCommand').onkeydown=e=>{ if(e.key==='Enter') $('srvExec').click(); };\n$('srvNew').textContent='Reset galaxy'; $('srvNew').onclick=async()=>{ if(confirm('Back up and RESET the active galaxy? This disconnects all players.')) await srvCmd('reset confirm'); };\n"
-            +             "$('srvStop').onclick=async()=>{ if(confirm('Stop the dedicated game? It is saved, and players are disconnected.')){ await post('/api/server/stop'); tick(); } };\n"
-            +             "$('srvPass').onclick=async()=>{ const p=prompt('Password players must type (empty = none)',''); if(p===null) return; await fetch('/api/server/password',{method:'POST',headers:{'X-Relay-Panel':'1'},body:p}); tick(); };\n"
             +             "$('copy').onclick=()=>{ navigator.clipboard && navigator.clipboard.writeText(addrText); $('copy').textContent='Copied'; setTimeout(()=>$('copy').textContent='Copy',1200); };\n"
             +             "$('recheck').onclick=async()=>{ await post('/api/recheck'); tick(); };\n"
             +             "tick(); setInterval(tick,2000);\n"
@@ -903,16 +751,12 @@ public final class SolarSimRelay {
 
     /** reads one line byte by byte, so nothing after it is swallowed */
     static String readLine(InputStream in) throws IOException {
-        return readLine(in, LINE_MAX);
-    }
-
-    static String readLine(InputStream in, int max) throws IOException {
         StringBuilder sb = new StringBuilder();
         while (true) {
             int b = in.read();
             if (b < 0) return sb.length() > 0 ? sb.toString() : null;
             if (b == '\n') return sb.toString().replace("\r", "");
-            if (sb.length() >= max) throw new IOException("line too long");
+            if (sb.length() >= LINE_MAX) throw new IOException("line too long");
             sb.append((char) b);
         }
     }

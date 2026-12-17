@@ -31,6 +31,7 @@ public class ShuttleRunner {
     p.log("station-home dist="+Math.hypot(sx-hx,sy-hy)+" home r="+hr+" path points="+path.length/2+" min clearance straight="+clear(new float[]{sx,sy,mx,my},hx,hy)+" avoided="+clear(path,hx,hy));
     // the station's shuttles now fly real orbits (CivView.Ship in c.ships): they exist, move, dock, and never pass through the planet
     int fails=0;
+    v.paused=false; // shuttles run on the play clock: they fly only while the game runs
     java.util.HashMap<Long,double[]> first=new java.util.HashMap<>();
     double minClear=1e9, maxMove=0; int flying=0, docked=0;
     for (int f=0; f<120; f++){
@@ -46,6 +47,14 @@ public class ShuttleRunner {
     if (maxMove < 0.5*home.r) { fails++; p.log("SHUTFAIL shuttles don't move"); }
     if (flying==0 || docked==0) { fails++; p.log("SHUTFAIL shuttles never both fly and dock"); }
     if (minClear < -0.02) { fails++; p.log("SHUTFAIL a shuttle flew through the planet"); }
+    // paused, nothing that shows the game running moves: shuttles hold still, and so do the play clock (exhausts) and skirmish clock
+    v.paused=true; p.frames(1);
+    java.util.HashMap<Long,double[]> held=new java.util.HashMap<>(); for (java.util.Map.Entry<Long,CivView.Ship> e: c.ships.entrySet()) held.put(e.getKey(), new double[]{e.getValue().x, e.getValue().y});
+    long ms0=v.playMs, cl0=c.clashMs(); int pf0=v.playFrame;
+    p.frames(60);
+    double drift=0; for (java.util.Map.Entry<Long,CivView.Ship> e: c.ships.entrySet()) { double[] h=held.get(e.getKey()); if (h!=null) drift=Math.max(drift, Math.hypot(e.getValue().x-h[0], e.getValue().y-h[1])); }
+    p.log("PAUSED ships="+held.size()+" drift="+drift/home.r+" home radii, play clock "+ms0+"->"+v.playMs+", frame "+pf0+"->"+v.playFrame+", skirmish clock "+cl0+"->"+c.clashMs());
+    if (held.isEmpty() || drift > 1e-9 || v.playMs!=ms0 || v.playFrame!=pf0 || c.clashMs()!=cl0) { fails++; p.log("SHUTFAIL something kept moving while paused"); }
     p.log("SHUTTEST fails="+fails);
     if (fails>0) throw new AssertionError("shuttle fails "+fails);
   }

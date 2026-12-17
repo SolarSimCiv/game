@@ -1,11 +1,11 @@
-name: Build Relay
+name: Build Relay (Development)
 
 on:
   push:
-    branches: [android]
+    branches: [development]
     tags: ['v*']
   pull_request:
-    branches: [android]
+    branches: [development]
   workflow_dispatch:
 
 jobs:
@@ -29,7 +29,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p build/relay-classes dist
-          javac --release 11 -d build/relay-classes relay/SolarSimRelay.java relay/HostRegion.java
+          javac --release 11 -d build/relay-classes relay/SolarSimRelay.java
           jar cfe dist/SolarSimRelay.jar SolarSimRelay -C build/relay-classes .
           test -s dist/SolarSimRelay.jar
 
@@ -54,12 +54,11 @@ jobs:
         run: |
           mkdir -p dist
           cd relay-go
-          pwsh -NoProfile -File "$GITHUB_WORKSPACE/.github/scripts/retry-network.ps1" go vet ./...
-          pwsh -NoProfile -File "$GITHUB_WORKSPACE/.github/scripts/retry-network.ps1" go test ./...
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 pwsh -NoProfile -File "$GITHUB_WORKSPACE/.github/scripts/retry-network.ps1" go build -trimpath -ldflags="-s -w" -o ../dist/SolarSimRelay.exe .
+          go vet ./...
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../dist/SolarSimRelay.exe .
           test -s ../dist/SolarSimRelay.exe
 
-          pwsh -NoProfile -File "$GITHUB_WORKSPACE/.github/scripts/retry-network.ps1" go build -o /tmp/solarsim-relay-test .
+          go build -o /tmp/solarsim-relay-test .
           /tmp/solarsim-relay-test 47713 --no-browser --no-upnp &
           PID=$!
           trap 'kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true; rm -f /tmp/solarsim-relay-test' EXIT
@@ -89,234 +88,10 @@ jobs:
           name: solarsim-relay-exe
           path: dist/SolarSimRelay.exe
 
-      # the relay plus its own dedicated co-op game (Gradle module :server, the game's shared code on headless shims)
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          build-scan-publish: true
-          build-scan-terms-of-use-url: "https://gradle.com/help/legal-terms-of-use"
-          build-scan-terms-of-use-agree: "yes"
-
-      - name: Validate Linux server installer and updater
-        shell: bash
-        run: |
-          python3 -m py_compile relay/solarsim-agent.py
-          python3 -m unittest discover -s relay -p 'test_agent.py'
-          sudo bash relay/test_config_repair.sh
-          for script in relay/install-linux.sh relay/migrate-linux.sh relay/solarsim-install.sh relay/update-linux.sh relay/auto-update-on-start.sh relay/solarsim; do
-            bash -n "$script"
-          done
-          bash relay/solarsim help | grep -q 'solarsim auth'
-          bash relay/update-linux.sh --help >/dev/null
-          if bash relay/update-linux.sh --version ../invalid --check; then
-            echo "Updater accepted an invalid version" >&2
-            exit 1
-          fi
-
-      - name: Test and build SolarSimServer.jar
-        shell: bash
-        run: |
-          chmod +x gradlew
-          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?-[0-9]+$ ]]; then
-            pwsh -NoProfile -File .github/scripts/retry-network.ps1 ./gradlew :server:test :server:jar "-PserverVersion=${GITHUB_REF_NAME#v}"
-          else
-            pwsh -NoProfile -File .github/scripts/retry-network.ps1 ./gradlew :server:test :server:jar
-          fi
-          cp server/build/libs/SolarSimServer.jar dist/SolarSimServer.jar
-          printf 'skip\n' | java -jar dist/SolarSimServer.jar auth --data build/ci-panel-data | grep -qi 'registration skipped'
-          java -jar dist/SolarSimServer.jar panel-status --data build/ci-panel-data | grep -qi 'unlinked'
-
-          # Smoke test opt-in public discovery. Alpha 0.8.8c2 relays default private:
-          # without --public-relay, SSCIVR1 LIST returns PRIVATE by design.
-          java -jar dist/SolarSimServer.jar 47715 --no-browser --no-upnp --public-relay --game --name "CI Galaxy" --data build/ci-server-data &
-          PID=$!
-          trap 'kill "$PID" 2>/dev/null || true; wait "$PID" 2>/dev/null || true' EXIT
-          ok=0
-          for _ in $(seq 1 120); do
-            if printf 'SSCIVR1 LIST\n' | timeout 3 nc -q 2 127.0.0.1 47715 2>/dev/null | grep -q '|CI Galaxy|'; then
-              ok=1
-              break
-            fi
-            sleep 0.5
-          done
-          test "$ok" -eq 1
-          kill "$PID"
-          wait "$PID" 2>/dev/null || true
-          trap - EXIT
-
-      - name: Upload server test report on failure
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: server-test-reports
-          path: server/build/reports/tests/test/
-
-      - name: Package Linux server distribution and management CLI
-        shell: bash
-        run: |
-          set -euo pipefail
-          for file in solarsim solarsim-agent.py update-linux.sh auto-update-on-start.sh solarsim-install.sh install-linux.sh Server-Panel.md; do
-            cp "relay/$file" "dist/$file"
-          done
-          version=$(unzip -p dist/SolarSimServer.jar META-INF/MANIFEST.MF | sed -n 's/^Implementation-Version: //p' | tr -d '\r')
-          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?(-[0-9]+)?$ ]] || exit 1
-          chmod +x dist/solarsim dist/*.sh
-          tar -czf "dist/SolarSimCiv-Linux-Server-$version.tar.gz" -C dist \
-            SolarSimServer.jar solarsim solarsim-agent.py update-linux.sh auto-update-on-start.sh solarsim-install.sh install-linux.sh Server-Panel.md
-          # Read the entire archive listing under pipefail: grep -q can close the pipe
-          # early and cause tar to fail with SIGPIPE even for a valid package.
-          tar -tzf "dist/SolarSimCiv-Linux-Server-$version.tar.gz" | grep -x 'solarsim' >/dev/null
-          ( cd dist && sha256sum SolarSimServer.jar solarsim solarsim-agent.py update-linux.sh auto-update-on-start.sh \
-            solarsim-install.sh install-linux.sh Server-Panel.md \
-            "SolarSimCiv-Linux-Server-$version.tar.gz" > Linux-SHA256SUMS )
-
-      - name: Upload SolarSimServer.jar
-        uses: actions/upload-artifact@v4
-        with:
-          name: solarsim-server-jar
-          path: dist/SolarSimServer.jar
-
-      - name: Upload SolarSim Linux management tools
-        uses: actions/upload-artifact@v4
-        with:
-          name: solarsim-linux-server-distribution
-          path: |
-            dist/SolarSimCiv-Linux-Server-*.tar.gz
-            dist/Linux-SHA256SUMS
-            dist/solarsim
-            dist/solarsim-agent.py
-            dist/update-linux.sh
-            dist/auto-update-on-start.sh
-            dist/solarsim-install.sh
-            dist/install-linux.sh
-            dist/Server-Panel.md
-
-      - name: Attach Linux server distribution to tag release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          gh release upload "${GITHUB_REF_NAME}" dist/SolarSimCiv-Linux-Server-*.tar.gz dist/Linux-SHA256SUMS dist/solarsim dist/solarsim-agent.py dist/install-linux.sh dist/update-linux.sh dist/solarsim-install.sh dist/auto-update-on-start.sh --clobber
-
       - name: Attach SolarSimRelay to tag release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          gh release upload "${GITHUB_REF_NAME}" dist/SolarSimRelay.jar dist/SolarSimRelay.exe dist/SolarSimServer.jar --clobber || (gh release create "${GITHUB_REF_NAME}" dist/SolarSimRelay.jar dist/SolarSimRelay.exe dist/SolarSimServer.jar --title "${GITHUB_REF_NAME}" --generate-notes || gh release upload "${GITHUB_REF_NAME}" dist/SolarSimRelay.jar dist/SolarSimRelay.exe dist/SolarSimServer.jar --clobber)
-
-  # The standalone Windows dedicated server is a single console EXE.
-  # The JAR and a minimal Java runtime are embedded inside it and cached at launch.
-  build-server-windows:
-    needs: build-relay
-    runs-on: windows-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version: '1.22'
-
-      - name: Download standalone SolarSimRelay.exe for Windows validation
-        uses: actions/download-artifact@v4
-        with:
-          name: solarsim-relay-exe
-          path: dist
-
-      - name: Smoke-test standalone Windows relay EXE
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $exe = (Resolve-Path -LiteralPath 'dist/SolarSimRelay.exe').Path
-          $log = Join-Path $env:RUNNER_TEMP 'solarsim-relay-win.stdout.log'
-          $err = Join-Path $env:RUNNER_TEMP 'solarsim-relay-win.stderr.log'
-          $relay = Start-Process -FilePath $exe -ArgumentList @('47743', '--no-browser', '--no-upnp') -RedirectStandardOutput $log -RedirectStandardError $err -PassThru -NoNewWindow
-          try {
-            $ready = $false
-            for ($i = 0; $i -lt 80; $i++) {
-              try {
-                $response = Invoke-WebRequest -Uri 'http://127.0.0.1:47744/' -TimeoutSec 2 -UseBasicParsing
-                if ($response.StatusCode -eq 200) { $ready = $true; break }
-              } catch { }
-              if ($relay.HasExited) { throw "Windows relay exited early with $($relay.ExitCode)" }
-              Start-Sleep -Milliseconds 350
-            }
-            if (!$ready) { throw 'SolarSimRelay.exe did not serve its panel on Windows' }
-            Write-Output 'Verified native SolarSimRelay.exe runs independently on Windows.'
-          } finally {
-            if (!$relay.HasExited) { & taskkill.exe /PID $relay.Id /T /F | Out-Null }
-          }
-
-      - name: Download tested SolarSimServer.jar from relay job
-        uses: actions/download-artifact@v4
-        with:
-          name: solarsim-server-jar
-          path: dist
-
-      - name: Assemble embedded Java 21 server runtime
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $jar = 'dist/SolarSimServer.jar'
-          if (!(Test-Path -LiteralPath $jar -PathType Leaf)) { throw "Tested server JAR not found" }
-          $payload = 'server-launcher/payload'
-          New-Item -ItemType Directory -Force -Path $payload | Out-Null
-          Copy-Item -LiteralPath $jar -Destination (Join-Path $payload 'SolarSimServer.jar')
-          $runtime = Join-Path $payload 'runtime'
-          $jlink = Join-Path $env:JAVA_HOME 'bin/jlink.exe'
-          & $jlink --module-path (Join-Path $env:JAVA_HOME 'jmods') --add-modules 'java.base,java.desktop,java.logging,java.management,java.prefs,java.net.http,jdk.httpserver,jdk.crypto.ec' --strip-debug --no-header-files --no-man-pages --output $runtime
-          if ($LASTEXITCODE -ne 0) { throw "jlink failed" }
-          $java = Join-Path $runtime 'bin/java.exe'
-          if (!(Test-Path -LiteralPath $java)) { throw "Embedded Windows java.exe missing" }
-          & $java -version
-          if ($LASTEXITCODE -ne 0) { throw "Bundled Java runtime failed" }
-          Compress-Archive -Path (Join-Path $payload '*') -DestinationPath 'server-launcher/payload.zip' -CompressionLevel Optimal
-          if (!(Test-Path -LiteralPath 'server-launcher/payload.zip')) { throw "Server payload ZIP missing" }
-          Write-Output "Embedded server payload assembled successfully."
-
-      - name: Compile self-contained SolarSimServer.exe
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Push-Location server-launcher
-          try {
-            go build -trimpath -ldflags '-s -w' -o '../dist/SolarSimServer.exe' .
-            if ($LASTEXITCODE -ne 0) { throw "Go launcher build failed" }
-          } finally { Pop-Location }
-          $exe = 'dist/SolarSimServer.exe'
-          if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Server EXE missing" }
-          if ((Get-Item -LiteralPath $exe).Length -lt 12000000) {
-            throw "Server EXE is too small to include the Java server and runtime"
-          }
-          Get-FileHash -Algorithm SHA256 -LiteralPath $exe | Format-List
-
-      - name: Smoke-test dedicated Windows EXE and public server discovery
-        shell: pwsh
-        run: |
-          & ./server-launcher/smoke-windows.ps1 -ExePath 'dist/SolarSimServer.exe'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Upload SolarSimServer.exe
-        uses: actions/upload-artifact@v4
-        with:
-          name: solarsim-server-exe
-          path: dist/SolarSimServer.exe
-          if-no-files-found: error
-
-      - name: Attach SolarSimServer.exe to tag release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: pwsh
-        run: |
-          gh release upload $env:GITHUB_REF_NAME dist/SolarSimServer.exe --clobber
-          if ($LASTEXITCODE -ne 0) { throw "Could not attach Windows dedicated server EXE to release" }
+          gh release upload "${GITHUB_REF_NAME}" dist/SolarSimRelay.jar dist/SolarSimRelay.exe --clobber || (gh release create "${GITHUB_REF_NAME}" dist/SolarSimRelay.jar dist/SolarSimRelay.exe --title "${GITHUB_REF_NAME}" --generate-notes || gh release upload "${GITHUB_REF_NAME}" dist/SolarSimRelay.jar dist/SolarSimRelay.exe --clobber)

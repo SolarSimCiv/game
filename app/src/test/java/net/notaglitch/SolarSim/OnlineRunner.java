@@ -22,7 +22,7 @@ public class OnlineRunner {
     hs.start();
     Online.testLocation="http://127.0.0.1:"+rp+"/desc.xml";
     // host
-    p.tap(a, SimView.U_T_MULTI); p.tap(a, SimView.U_T_HOST); p.tap(a, SimView.U_T_HOST_NEW);
+    p.tap(a, SimView.U_T_NEW); p.tap(a, SimView.U_T_MULTI); p.tap(a, SimView.U_T_HOST); p.tap(a, SimView.U_T_HOST_NEW);
     a.cSeed=7919*4; a.cDirty=true; p.tap(a, SimView.U_C_CREATE); p.frames(5); p.tap(a, CivView.C_TUT_SKIP); a.selected=null;
     long t0=System.currentTimeMillis(); while (!a.coop.net.onlineDone && System.currentTimeMillis()-t0<20000) p.pump(100);
     Online.Result r=a.coop.net.online;
@@ -31,7 +31,7 @@ public class OnlineRunner {
     p.log("details: "+a.coop.details());
     p.frames(2); a.toastText.clear(); p.frames(1); p.shot(a,p.ba,"online_host");
     // joiner types an address in the join box (as with a hand-forwarded router)
-    p.tap(b, SimView.U_T_MULTI); p.tap(b, SimView.U_T_JOIN);
+    p.tap(b, SimView.U_T_NEW); p.tap(b, SimView.U_T_MULTI); p.tap(b, SimView.U_T_JOIN);
     android.app.AlertDialog d=(android.app.AlertDialog)org.robolectric.shadows.ShadowDialog.getLatestDialog();
     android.widget.EditText et=findEdit(d.getWindow().getDecorView());
     p.log("dialog title: "+org.robolectric.Shadows.shadowOf(d).getTitle());

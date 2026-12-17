@@ -216,8 +216,10 @@ final class Ledgers {
             String pop = c.settled ? Civ.fmtPop(c.pop) : "outpost";
             cv.rowText(r, c.body, 24 * dp, 22 * dp, 13, 0xFFFFFFFF, true, r.width() * 0.42f);
             cv.rowText(r, pop + " · " + Civ.fmtRate(c.net[Civ.CR]) + " cr" + (c.sys == civ.homeSys ? " · home" : " · " + cv.sysName(c.sys)), r.width() * 0.46f, 22 * dp, 11, 0xCCFFFFFF, false, r.width() * 0.52f);
-            cv.rowText(r, worldStatus(c), 24 * dp, 42 * dp, 10.5f, lv == 2 ? BAD : lv == 1 ? WARN : 0x99FFFFFF, false, r.width() * 0.42f);
             float bw = Math.min(74 * dp, r.width() * 0.17f), g = 5 * dp, y0 = r.top + 30 * dp, y1 = r.bottom - 6 * dp;
+            // the status line shares its row with the three buttons: it stops short of them
+            float btnLeft = r.right - 8 * dp - 3 * bw - 2 * g;
+            cv.rowText(r, worldStatus(c), 24 * dp, 42 * dp, 10.5f, lv == 2 ? BAD : lv == 1 ? WARN : 0x99FFFFFF, false, btnLeft - r.left - 30 * dp);
             float x = r.right - 8 * dp - bw;
             cv.obtn(CivView.C_GO + i, "Go", -1, false, true, x, y0, x + bw, y1);
             x -= bw + g;

@@ -343,8 +343,7 @@ public class PhaseURunner {
       tapLast(p, CivView.TAB_C[i]);
       check(p, CivView.tabOf(c.overlay)==i, want[i]+" opens its tab (overlay "+c.overlay+")");
       boolean strip=true; for (int k=0;k<want.length;k++) if (btn(v, CivView.C_UTAB+k)==null) strip=false;
-      if(i==3 && c.researchMap) check(p, c.techTree!=null && c.overlay==CivView.O_RESEARCH, "Research uses the branching Technology Atlas instead of the legacy tab strip");
-      else check(p, strip && btn(v, CivView.C_UTAB+i).on, want[i]+" shows the tab strip with itself lit");
+      check(p, strip && btn(v, CivView.C_UTAB+i).on, want[i]+" shows the tab strip with itself lit");
       p.shot("u_tab_"+want[i].toLowerCase());
     }
     // the strip moves between tabs without closing the panel
@@ -378,7 +377,6 @@ public class PhaseURunner {
   static void step1(PhaseUTest p, SimView v, CivView c, Civ civ, Galaxy g, Galaxy.StarSys far, Logistics.Vessel s0, Logistics.Vessel s1) throws Exception {
     boolean wasPaused=v.paused; v.paused=true; // the ships stay docked while their sheets are checked (a day would send them off)
     c.openOverlay(CivView.O_COLONIES); p.frames(2);
-    v.socialMenu=false; // The tutorial skip tap can overlap the profile avatar in the narrow UI.
     // the designs sheet: no cycling; nothing changes until the button
     tapS(p, CivView.C_VDESIGN);
     Design fr=Design.find(civ, "Freighter");

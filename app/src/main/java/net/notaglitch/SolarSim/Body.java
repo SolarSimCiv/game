@@ -3,7 +3,6 @@ package net.notaglitch.SolarSim;
 import android.graphics.Color;
 import java.util.Random;
 
-/* JADX INFO: loaded from: /tmp/claude-0/s/898699046461/scratchpad/tools/jadxproj/../../apk/x/classes.dex */
 public class Body {
     public static final double BH_MASS = 60000.0d;
     public static final int P_BIO = 10;

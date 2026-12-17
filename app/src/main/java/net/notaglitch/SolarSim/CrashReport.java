@@ -37,7 +37,6 @@ final class CrashReport {
                             + " (API " + android.os.Build.VERSION.SDK_INT + ") · " + android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL
                             + "\nthread: " + t.getName() + "\n\n" + sw;
                     if (text.length() > 12000) text = text.substring(0, 12000);
-                    SolarSimLog.log("Crash","ERROR",text);
                     ctx.getSharedPreferences(PREFS, 0).edit().putString(KEY, text).commit();
                 } catch (Throwable ignored) {
                 }

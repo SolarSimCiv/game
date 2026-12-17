@@ -6,7 +6,6 @@ import android.media.AudioAttributes;
 import android.media.MediaPlayer;
 
 import java.util.ArrayList;
-import java.io.File;
 
 /**
  * Location music. Each song is three Ogg Vorbis pieces cut from one sample timeline:
@@ -280,14 +279,13 @@ final class AmbientMusic {
     }
 
     private MediaPlayer make(String asset, final Voice owner) throws Exception {
-        File downloaded = AudioAssets.asset(ctx,asset);
-        AssetFileDescriptor fd = downloaded.isFile() ? null : ctx.getAssets().openFd(asset);
+        AssetFileDescriptor fd = ctx.getAssets().openFd(asset);
         MediaPlayer p = new MediaPlayer();
         if (android.os.Build.VERSION.SDK_INT >= 21) {
             p.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build());
         }
-        if(downloaded.isFile())p.setDataSource(downloaded.getAbsolutePath());
-        else {p.setDataSource(fd.getFileDescriptor(),fd.getStartOffset(),fd.getLength());fd.close();}
+        p.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
+        fd.close();
         p.prepare();
         p.setVolume(0, 0);
         p.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {

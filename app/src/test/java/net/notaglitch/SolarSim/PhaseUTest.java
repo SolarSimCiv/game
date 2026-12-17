@@ -29,7 +29,7 @@ public class PhaseUTest {
     b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
     frames(3);
     tap(SimView.U_T_NEW); tap(SimView.U_T_SINGLE);
-
+    
 
     PhaseURunner.run(this);
   }

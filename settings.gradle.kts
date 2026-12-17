@@ -25,4 +25,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "SolarSimCiv"
 include(":app")
-include(":server")

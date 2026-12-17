@@ -24,8 +24,6 @@ final class Hub {
     static final int C_HUB = 5100, C_HUB_CLOSE = 5101, C_HUB_SAY = 5102, C_HUB_PING = 5103, C_HUB_TAB = 5110,
             C_HUB_QUICK = 5120, C_HUB_FIND = 5130, C_HUB_TALK = 5200, C_HUB_CIV = 5400, C_HUB_ROW = 5600, C_HUB_HAZ = 5700, C_HUB_HAZ_SHOW = 6050, C_HUB_HAZ_OPEN = 6060;
     static final int HAZ_ROWS = 300;
-    static final int C_HUB_CHANNEL = 63000;
-    static final int C_CHAT_TOGGLE = 64000, C_CHAT_CLOSE = 64001, C_CHAT_SAY = 64002, C_CHAT_CHANNEL = 64010;
     /** the hazard list as last drawn (rows point into it) */
     private ArrayList<Galaxy.StarSys> hazList = new ArrayList<>();
     /** which hazard stars to list: 0 all, 1 charted, 2 mining */
@@ -38,8 +36,6 @@ final class Hub {
     static final class Feed {
         int kind, who = -1, sys = -1;
         String title, text;
-        String channel = ChatChannels.GLOBAL;
-        String author;
         double day;
     }
 
@@ -51,10 +47,7 @@ final class Hub {
     final ArrayList<Feed> feed = new ArrayList<>();
     final ArrayList<Mark> marks = new ArrayList<>();
     boolean open;
-    boolean floatingChatOpen;
-    final RectF floatingChatRect = new RectF();
     int tab;
-    int chatChannelIndex;
     int unread;
     float scroll, maxScroll;
     final RectF rect = new RectF(), content = new RectF(), tmp = new RectF();
@@ -80,22 +73,14 @@ final class Hub {
 
     void reset() {
         feed.clear();
-        chatChannelIndex = 0;
         marks.clear();
         open = false;
-        floatingChatOpen = false;
         unread = 0;
         scroll = 0;
     }
 
-    /** The host supplies verified account names, distinct from civilization names. */
-    String displayPlayer(int id) {
-        return coop() ? v.coop.net.playerName(id) : pname(id);
-    }
-
-    /** a player's name: with a dedicated server (which isn't a player) the seats count from 1 */
     static String pname(int id) {
-        return "Player " + (Net.hostIsServer ? id : id + 1);
+        return "Player " + (id + 1);
     }
 
     static int pcol(int id) {
@@ -133,7 +118,7 @@ final class Hub {
 
     /** the feed is on screen right now */
     boolean watching() {
-        return (open && v.galaxyOpen && tab == T_FEED) || (floatingChatOpen && !v.galaxyOpen);
+        return open && v.galaxyOpen && tab == T_FEED;
     }
 
     void news(String title, String body, int sys) {
@@ -162,33 +147,11 @@ final class Hub {
     }
 
     void chat(int who, String text) {
-        chat(who, ChatChannels.GLOBAL, text);
-    }
-
-    void chat(int who, String channel, String text) {
-        Feed message = add(F_CHAT, who, -1, null, text);
-        message.channel = channel;
-        if (watching() && !ChatChannels.KEYS[chatChannelIndex].equals(channel)) unread++;
+        add(F_CHAT, who, -1, null, text);
         if (who != myId()) {
-            if (!watching() || !ChatChannels.KEYS[chatChannelIndex].equals(channel))
-                v.toast("[" + channel + "] " + displayPlayer(who) + ": " + text);
+            if (!watching()) v.toast(pname(who) + ": " + text);
             Sfx.play(Sfx.ORBIT);
         }
-    }
-
-    /** Chat sent from a NAG-authenticated website session by an offline or online member. */
-    void chatNamed(String author, String channel, String text) {
-        String key = ChatChannels.channel(channel);
-        String clean = ChatChannels.clean(text);
-        String name = ChatChannels.clean(author);
-        if (key == null || clean == null || name == null) return;
-        Feed item = add(F_CHAT, -1, -1, null, clean);
-        item.channel = key;
-        item.author = name;
-        if (watching() && !ChatChannels.KEYS[chatChannelIndex].equals(key)) unread++;
-        if (!watching() || !ChatChannels.KEYS[chatChannelIndex].equals(key))
-            v.toast("[" + key + "] " + name + ": " + clean);
-        Sfx.play(Sfx.ORBIT);
     }
 
     void mark(int who, int sys) {
@@ -200,9 +163,9 @@ final class Hub {
         m.who = who;
         m.start = android.os.SystemClock.uptimeMillis();
         marks.add(m);
-        add(F_MARK, who, sys, null, (who == myId() ? "You" : displayPlayer(who)) + " pinged " + st.name);
+        add(F_MARK, who, sys, null, (who == myId() ? "You" : pname(who)) + " pinged " + st.name);
         if (who != myId()) {
-            if (!watching()) v.toast(displayPlayer(who) + " pinged " + st.name + (v.galaxyOpen ? "" : " · see the galaxy map"));
+            if (!watching()) v.toast(pname(who) + " pinged " + st.name + (v.galaxyOpen ? "" : " · see the galaxy map"));
             Sfx.play(Sfx.ORBIT);
         }
     }
@@ -213,7 +176,7 @@ final class Hub {
         String t = Net.clean(text).trim();
         if (t.length() == 0 || !coop()) return;
         if (t.length() > 160) t = t.substring(0, 160);
-        v.coop.chat(ChatChannels.KEYS[chatChannelIndex], t);
+        v.coop.chat(t);
     }
 
     void openHub() {
@@ -265,31 +228,6 @@ final class Hub {
     }
 
     boolean ui(int id) {
-        if (id == C_CHAT_TOGGLE) {
-            floatingChatOpen = !floatingChatOpen;
-            if (floatingChatOpen) unread = 0;
-            return true;
-        }
-        if (id == C_CHAT_CLOSE) {
-            floatingChatOpen = false;
-            return true;
-        }
-        if (id >= C_CHAT_CHANNEL && id < C_CHAT_CHANNEL + ChatChannels.KEYS.length) {
-            chatChannelIndex = id - C_CHAT_CHANNEL;
-            unread = 0;
-            return true;
-        }
-        if (id == C_CHAT_SAY) {
-            if (v.host != null && coop()) {
-                String channel = ChatChannels.KEYS[chatChannelIndex];
-                v.host.editText("Message to " + ChatChannels.NAMES[chatChannelIndex], "", new SimView.TextCallback() {
-                    @Override public void done(String message) {
-                        if (v.coop != null) v.coop.chat(channel, message);
-                    }
-                });
-            }
-            return true;
-        }
         if (id == C_HUB) {
             if (open) open = false;
             else openHub();
@@ -319,15 +257,9 @@ final class Hub {
             if (tab == T_FEED) unread = 0;
             return true;
         }
-        if (id >= C_HUB_CHANNEL && id < C_HUB_CHANNEL + ChatChannels.KEYS.length) {
-            chatChannelIndex = id - C_HUB_CHANNEL;
-            scroll = 0;
-            if (tab == T_FEED) unread = 0;
-            return true;
-        }
         if (id == C_HUB_SAY) {
             if (v.host == null) return true;
-            v.host.editText("Message to " + ChatChannels.NAMES[chatChannelIndex], "", new SimView.TextCallback() {
+            v.host.editText("Message to everyone in the galaxy", "", new SimView.TextCallback() {
                 @Override
                 public void done(String s) {
                     say(s);
@@ -363,73 +295,6 @@ final class Hub {
             return true;
         }
         return false;
-    }
-
-    /** An in-game chat panel that does not require the full galaxy map. */
-    void drawFloatingChat(Canvas c, float w, float h) {
-        if (!floatingChatOpen || !coop() || v.galaxyOpen) return;
-        float dp = v.dp;
-        float width = Math.min(w - 20 * dp, 380 * dp);
-        float height = Math.min(h - 100 * dp, 320 * dp);
-        if (width < 180 * dp || height < 140 * dp) return;
-        float left = 10 * dp;
-        float top = Math.max(v.topBarH + 28 * dp, h - height - 10 * dp);
-        if (top + height > h - 8 * dp) top = h - height - 8 * dp;
-        floatingChatRect.set(left, top, left + width, top + height);
-        v.panel(c, floatingChatRect, 14 * dp, 0xF20D1326);
-        v.btn(0, 4, 0, null, false, floatingChatRect.left, floatingChatRect.top,
-                floatingChatRect.right, floatingChatRect.bottom);
-        Paint t = v.text;
-        t.setTextAlign(Paint.Align.LEFT);
-        t.setTextSize(13 * dp);
-        t.setFakeBoldText(true);
-        t.setColor(0xFFFFFFFF);
-        c.drawText("Galaxy chat", left + 12 * dp, top + 21 * dp, t);
-        t.setFakeBoldText(false);
-        SimView.Btn close = v.btn(C_CHAT_CLOSE, 1, Icons.CLOSE, null, false,
-                left + width - 35 * dp, top + 5 * dp,
-                left + width - 7 * dp, top + 33 * dp);
-        cv.drawButton(c, close);
-        float tabTop = top + 37 * dp, gap = 5 * dp;
-        float tabWidth = (width - 24 * dp - 2 * gap) / 3;
-        for (int i = 0; i < ChatChannels.KEYS.length; i++) {
-            float x = left + 12 * dp + i * (tabWidth + gap);
-            SimView.Btn channel = v.btn(C_CHAT_CHANNEL + i, 2, 0,
-                    ChatChannels.NAMES[i], chatChannelIndex == i,
-                    x, tabTop, x + tabWidth, tabTop + 30 * dp);
-            channel.icon = -1;
-            cv.drawButton(c, channel);
-        }
-        float feedTop = tabTop + 38 * dp, feedBottom = top + height - 53 * dp;
-        c.save();
-        c.clipRect(left + 9 * dp, feedTop, left + width - 9 * dp, feedBottom);
-        ArrayList<Feed> messages = new ArrayList<>();
-        for (Feed f : feed)
-            if (f.kind == F_CHAT && ChatChannels.KEYS[chatChannelIndex].equals(f.channel))
-                messages.add(f);
-        float y = feedBottom - 5 * dp;
-        float textWidth = width - 31 * dp;
-        int first = Math.max(0, messages.size() - 32);
-        for (int i = messages.size() - 1; i >= first; i--) {
-            Feed f = messages.get(i);
-            String author = f.author != null ? f.author : f.who == myId() ? "You" : displayPlayer(f.who);
-            t.setTextAlign(Paint.Align.LEFT);
-            t.setTextSize(10.5f * dp);
-            ArrayList<String> wrapped = v.wrap(author + ": " + f.text, textWidth);
-            y -= wrapped.size() * 14 * dp + 5 * dp;
-            if (y < feedTop - 50 * dp) break;
-            t.setColor(f.who == myId() ? 0xFFB6CEFF : 0xFFFFFFFF);
-            for (int line = 0; line < wrapped.size(); line++)
-                c.drawText(wrapped.get(line), left + 16 * dp,
-                        y + (line + 1) * 14 * dp, t);
-        }
-        c.restore();
-        SimView.Btn say = v.btn(C_CHAT_SAY, 2, 0,
-                "Message " + ChatChannels.NAMES[chatChannelIndex] + "...",
-                false, left + 12 * dp, top + height - 45 * dp,
-                left + width - 12 * dp, top + height - 8 * dp);
-        say.icon = -1;
-        cv.drawButton(c, say);
     }
 
     /** the hub takes this drag (scrolls its list) */
@@ -573,14 +438,7 @@ final class Hub {
         float dp = v.dp;
         if (coop()) {
             float x0 = content.left + 4 * dp, x1 = content.right - 4 * dp;
-            float channelW = (x1 - x0 - 12 * dp) / ChatChannels.KEYS.length;
-            for (int i = 0; i < ChatChannels.KEYS.length; i++)
-                btn(C_HUB_CHANNEL + i, ChatChannels.NAMES[i], 0,
-                        chatChannelIndex == i, true, x0 + i * (channelW + 6 * dp),
-                        oy, x0 + i * (channelW + 6 * dp) + channelW, oy + 32 * dp);
-            oy += 38 * dp;
-            btn(C_HUB_SAY, "Message " + ChatChannels.NAMES[chatChannelIndex] + "...",
-                    0, true, true, x0, oy, x1, oy + 38 * dp);
+            btn(C_HUB_SAY, "Say something to everyone…", 0, true, true, x0, oy, x1, oy + 38 * dp);
             oy += 44 * dp;
             // quick phrases: as many as fit on two rows
             float gap = 6 * dp, bh = 30 * dp, x = x0;
@@ -609,13 +467,12 @@ final class Hub {
         float tx = content.left + 18 * dp, tw = content.width() - 36 * dp;
         for (int i = feed.size() - 1; i >= 0; i--) {
             Feed f = feed.get(i);
-            if (f.kind == F_CHAT && !ChatChannels.KEYS[chatChannelIndex].equals(f.channel)) continue;
             int col;
             String tag;
             switch (f.kind) {
-                case F_CHAT: col = pcol(f.who); tag = f.author != null ? f.author : f.who == myId() ? "You" : displayPlayer(f.who); break;
+                case F_CHAT: col = pcol(f.who); tag = f.who == myId() ? "You" : pname(f.who); break;
                 case F_MARK: col = pcol(f.who); tag = "Ping"; break;
-                case F_EVENT: col = f.who >= 0 ? pcol(f.who) : 0xFF8CF08C; tag = f.who >= 0 ? (f.who == myId() ? "You" : displayPlayer(f.who)) : "Players"; break;
+                case F_EVENT: col = f.who >= 0 ? pcol(f.who) : 0xFF8CF08C; tag = f.who >= 0 ? (f.who == myId() ? "You" : pname(f.who)) : "Players"; break;
                 case F_DIP: {
                     Civ.Rival r = cv.civ.rival(f.who);
                     col = r != null ? r.color | 0xFF000000 : 0xFFFFD27A;
@@ -689,8 +546,7 @@ final class Hub {
             v.text.setFakeBoldText(true);
             v.text.setTextSize(13.5f * dp);
             v.text.setColor(pcol(id));
-            String nm = displayPlayer(id) + (id == me ? " (you)" : "") + (id == 0 ? " · host" : "");
-            v.fitText(nm, r.width() - 140 * dp, 13.5f * dp);
+            String nm = pname(id) + (id == me ? " (you)" : "") + (id == 0 ? " · host" : "");
             oc.drawText(nm, r.left + 18 * dp, r.top + 24 * dp, v.text);
             v.text.setFakeBoldText(false);
             String where = st != null ? "Looking at " + st.name + (st == v.currentSystem && id != me ? " · same system as you" : "") : "On the galaxy map";
@@ -838,7 +694,7 @@ final class Hub {
                 p.setColor((0xCC << 24) | (col & 0xFFFFFF));
                 c.drawCircle(x, y, 9 * dp, p);
                 p.setStyle(Paint.Style.FILL);
-                String tag = displayPlayer(pl[0]);
+                String tag = "P" + (pl[0] + 1);
                 v.text.setTextAlign(Paint.Align.CENTER);
                 v.text.setFakeBoldText(true);
                 v.text.setTextSize(10 * dp);
@@ -907,7 +763,7 @@ final class Hub {
             v.text.setTextAlign(Paint.Align.CENTER);
             v.text.setFakeBoldText(true);
             v.text.setTextSize(10.5f * dp);
-            String who = m.who == me ? "Your ping" : displayPlayer(m.who);
+            String who = m.who == me ? "Your ping" : pname(m.who);
             float tw = v.text.measureText(who) + 12 * dp;
             tmp.set(x - tw / 2, py - 26 * dp, x + tw / 2, py - 9 * dp);
             p.setColor(((int) (210 * fade) << 24) | 0x0D1326);

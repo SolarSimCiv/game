@@ -11,15 +11,9 @@ public class CoopAwayTest {
   static final String D = "build/test-output/shots/";
   SimView va, vb; Bitmap ba, bb; long t = 0;
   java.util.HashSet<String> told=new java.util.HashSet<>();
-  SimView make() throws Exception {
+  SimView make() {
     MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
-    // The c7.1 Android Activity starts on the launcher, not the game view.
-    // Enter the game explicitly as the launcher Play action would.
-    java.lang.reflect.Method start=MainActivity.class.getDeclaredMethod("startGame",android.os.Bundle.class);
-    start.setAccessible(true);
-    start.invoke(a,(Object)null);
-    SimView v=a.game();
-    org.junit.Assert.assertNotNull("Launch Play must create SimView",v);
+    SimView v = (SimView) ((android.view.ViewGroup)a.findViewById(android.R.id.content)).getChildAt(0);
     v.measure(android.view.View.MeasureSpec.makeMeasureSpec(1080, 1073741824), android.view.View.MeasureSpec.makeMeasureSpec(2340, 1073741824));
     v.layout(0,0,1080,2340); return v;
   }

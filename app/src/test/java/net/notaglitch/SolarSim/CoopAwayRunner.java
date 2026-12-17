@@ -7,7 +7,7 @@ package net.notaglitch.SolarSim;
 public class CoopAwayRunner {
   static void run(CoopAwayTest p) throws Exception {
     SimView a=p.va, b=p.vb; CivView.starEventsOn=false; CivView.flaresOn=false; CivView.tradersOn=false;
-    p.tap(a, SimView.U_T_MULTI); p.tap(a, SimView.U_T_HOST); p.tap(a, SimView.U_T_HOST_NEW);
+    p.tap(a, SimView.U_T_NEW); p.tap(a, SimView.U_T_MULTI); p.tap(a, SimView.U_T_HOST); p.tap(a, SimView.U_T_HOST_NEW);
     a.cSeed=7919*4; a.cDirty=true; p.tap(a, SimView.U_C_CREATE); p.frames(5); p.tap(a, CivView.C_TUT_SKIP); a.selected=null; p.frames(2);
     b.joinCode(a.coop.net.code);
     long t0=System.currentTimeMillis();

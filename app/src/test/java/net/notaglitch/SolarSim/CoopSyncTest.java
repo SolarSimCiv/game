@@ -144,15 +144,6 @@ public class CoopSyncTest {
         frames(1);
     }
 
-    void pauseAction(SimView v, int action) {
-        if (!v.gamePauseMenu) throw new AssertionError("pause menu is not open");
-        frames(1);
-        android.graphics.RectF rect = v.gamePauseActionBounds(action);
-        ev(v, 0, rect.centerX(), rect.centerY());
-        ev(v, 1, rect.centerX(), rect.centerY());
-        frames(1);
-    }
-
     void log(String s) {
         System.out.println("SYNC: " + s);
     }

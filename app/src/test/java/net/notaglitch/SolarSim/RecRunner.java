@@ -4,7 +4,7 @@ public class RecRunner {
     SimView v=p.v; CivView.tradersOn=false; CivView.flaresOn=false; CivView.starEventsOn=false;
     v.cSeed=7919*4; v.cDirty=true; p.tap(519); p.frames(5); p.tap(CivView.C_TUT_SKIP); v.selected=null; p.frames(1);
     CivView c=v.civView; Civ civ=v.civ;
-    civ.res[Civ.SCI]=200; p.tap(CivView.C_RESEARCH); p.frames(2); p.shot("rec_start"); p.tap(CivView.C_CLOSE);
+    civ.res[Civ.SCI]=200; p.tap(CivView.C_RESEARCH); p.tap(TechTreeMap.RECOMMENDED); p.frames(2); p.shot("rec_start"); p.tap(CivView.C_CLOSE);
     StringBuilder seq=new StringBuilder();
     for (int step=0; step<500 && !civ.tech[Civ.T_GATE]; step++) {
       int r=civ.recommendPath();
@@ -19,7 +19,7 @@ public class RecRunner {
         if (!goalMissing) { if (b.length==0) { p.log("REC no buff to fill tech count"); break; } civ.tech[b[0]]=true; seq.append("+").append(Civ.TECHS[b[0]].name).append(", "); }
         continue;
       }
-      if (step==8) { civ.res[Civ.SCI]=500; p.tap(CivView.C_RESEARCH); p.frames(2); p.shot("rec_mid"); p.tap(CivView.C_CLOSE); }
+      if (step==8) { civ.res[Civ.SCI]=500; p.tap(CivView.C_RESEARCH); p.tap(TechTreeMap.RECOMMENDED); p.frames(2); p.shot("rec_mid"); p.tap(CivView.C_CLOSE); }
       p.log("REC next="+Civ.TECHS[r].name+" | buffs: "+bs);
       civ.tech[r]=true; seq.append(Civ.TECHS[r].name).append(", ");
       if (r==Civ.T_AUTOPILOT) {}

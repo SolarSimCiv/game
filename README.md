@@ -1,11 +1,5 @@
 # SolarSimCiv
 
-[![Build Relay Server](https://github.com/SolarSimCiv/game/actions/workflows/relay.yml/badge.svg?branch=android)](https://github.com/SolarSimCiv/game/actions/workflows/relay.yml?query=branch%3Aandroid)
-[![Build Android](https://github.com/SolarSimCiv/game/actions/workflows/android.yml/badge.svg?branch=android)](https://github.com/SolarSimCiv/game/actions/workflows/android.yml?query=branch%3Aandroid)
-[![Build Desktop](https://github.com/SolarSimCiv/game/actions/workflows/windows.yml/badge.svg?branch=windows)](https://github.com/SolarSimCiv/game/actions/workflows/windows.yml?query=branch%3Awindows)
-[![Build Quest & Android XR](https://github.com/SolarSimCiv/game/actions/workflows/ovr-android.yml/badge.svg?branch=ovr-android)](https://github.com/SolarSimCiv/game/actions/workflows/ovr-android.yml?query=branch%3Aovr-android)
-[![Build PCVR](https://github.com/SolarSimCiv/game/actions/workflows/ovr-desktop.yml/badge.svg?branch=ovr-desktop)](https://github.com/SolarSimCiv/game/actions/workflows/ovr-desktop.yml?query=branch%3Aovr-desktop)
-
 Android application, relay servers, and simulation test suite for **SolarSim Civ**.
 
 ## Project Structure

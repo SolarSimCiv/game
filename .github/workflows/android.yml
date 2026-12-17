@@ -1,18 +1,12 @@
-name: Build Android
+name: Build Android (Development Ver)
 
 on:
   push:
-    branches: [android]
-    # Server-only maintenance tags must never publish a client APK.
-    tags: ['v*', '!v*-*']
+    branches: [development]
+    tags: ['v*']
   pull_request:
-    branches: [android]
+    branches: [development]
   workflow_dispatch:
-    inputs:
-      release_tag:
-        description: 'Attach signed Alpha Android APKs/AABs to existing release v0.8.8c6.2'
-        required: false
-        type: string
 
 jobs:
   build-android:
@@ -35,109 +29,12 @@ jobs:
           fi
 
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          # a Gradle Build Scan for every build, linked from the job summary (scans.gradle.com, public)
-          build-scan-publish: true
-          build-scan-terms-of-use-url: "https://gradle.com/help/legal-terms-of-use"
-          build-scan-terms-of-use-agree: "yes"
 
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      # Proprietary licensed Discord SDK must remain private, never committed to this repo.
-      # Repository secrets: DISCORD_SOCIAL_SDK_URL (protected HTTPS ZIP URL) and optional DISCORD_SOCIAL_SDK_AUTH_HEADER.
-      - name: Load licensed Discord Social SDK
-        shell: bash
-        env:
-          DISCORD_SOCIAL_SDK_URL: ${{ secrets.DISCORD_SOCIAL_SDK_URL }}
-          DISCORD_SOCIAL_SDK_AUTH_HEADER: ${{ secrets.DISCORD_SOCIAL_SDK_AUTH_HEADER }}
-        run: |
-          set -euo pipefail
-          if [[ -z "${DISCORD_SOCIAL_SDK_URL:-}" ]]; then
-            if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-              echo "::error::A tagged release needs the licensed Discord Social SDK. Configure DISCORD_SOCIAL_SDK_URL."
-              exit 1
-            fi
-            echo "::warning::Discord SDK URL is not configured; this branch build has Discord sign-in disabled."
-            exit 0
-          fi
-          if [[ "$DISCORD_SOCIAL_SDK_URL" != https://* ]]; then
-            echo "::error::Discord Social SDK download must use HTTPS"
-            exit 1
-          fi
-          mkdir -p "$RUNNER_TEMP/solarsim-discord-archive"
-          curl_args=(--fail --show-error --silent --location --retry 3 --connect-timeout 20 --max-time 900)
-          if [[ -n "${DISCORD_SOCIAL_SDK_AUTH_HEADER:-}" ]]; then
-            curl_args+=(--header "Authorization: ${DISCORD_SOCIAL_SDK_AUTH_HEADER}")
-          fi
-          curl "${curl_args[@]}" "$DISCORD_SOCIAL_SDK_URL" -o "$RUNNER_TEMP/solarsim-discord-sdk.zip"
-          unzip -q "$RUNNER_TEMP/solarsim-discord-sdk.zip"             -d "$RUNNER_TEMP/solarsim-discord-archive"
-          header=$(find "$RUNNER_TEMP/solarsim-discord-archive" -name discordpp.h -type f -print -quit)
-          if [[ -z "$header" ]]; then
-            echo "::error::Downloaded archive is missing discordpp.h"
-            exit 1
-          fi
-          sdk_root=$(dirname "$(dirname "$header")")
-          test -f "$sdk_root/lib/release/discord_partner_sdk.aar"
-          test -f "$sdk_root/jni/arm64-v8a/libdiscord_partner_sdk.so"
-          echo "DISCORD_SOCIAL_SDK_DIR=$sdk_root" >> "$GITHUB_ENV"
-          echo "Licensed Discord SDK ready for this build."
-
-      # release signing: the keystore comes from repository secrets (without them the release APKs stay unsigned and
-      # Android won't install them). SIGNING_KEYSTORE_BASE64 is the .jks file in base64
-      - name: Unpack the release keystore
-        env:
-          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
-        shell: bash
-        run: |
-          if [ -n "$SIGNING_KEYSTORE_BASE64" ]; then
-            echo "$SIGNING_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-          else
-            echo "::warning::No SIGNING_KEYSTORE_BASE64 secret: the release APKs will be unsigned and won't install"
-          fi
-
-      # two store flavors: "standalone" (no Google services, for GitHub releases and sideloading) and "play" (Play Games)
-      - name: Build all versioned Android APKs (Release + Debug)
-        env:
-          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        # TODO: Restore testStandaloneDebugUnitTest for the new build-type variants.
-        run: pwsh -NoProfile -File .github/scripts/retry-network.ps1 ./gradlew :app:assembleCombined --no-daemon --max-workers=1 --no-parallel
-
-      - name: Check four named APKs and standalone dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          count=$(find dist/combined -maxdepth 1 -type f -name 'SolarSimCiv-v*.apk' | wc -l)
-          [ "$count" -eq 4 ] || { echo "::error::Expected four Android APKs; found $count"; exit 1; }
-          # Classify exact distributions: *-debug.apk also matches *-gplay-debug.apk,
-          # so counting that glob directly incorrectly fails a successful four-APK build.
-          declare -A seen=()
-          for apk in dist/combined/SolarSimCiv-v*.apk; do
-            file=${apk##*/}
-            if ! [[ "$file" =~ ^SolarSimCiv-v[0-9]+\.[0-9]+\.[0-9]+(c[0-9]+(\.[0-9]+)?)?-[0-9]+(-gplay)?(-debug)?\.apk$ ]]; then
-              echo "::error::Unexpected APK name: $file"; exit 1
-            fi
-            case "$file" in
-              *-gplay-debug.apk) variant=gplay-debug ;;
-              *-gplay.apk) variant=gplay ;;
-              *-debug.apk) variant=standalone-debug ;;
-              *) variant=standalone ;;
-            esac
-            [ -z "${seen[$variant]:-}" ] || { echo "::error::Duplicate $variant APK"; exit 1; }
-            seen[$variant]=1
-          done
-          for variant in standalone standalone-debug gplay gplay-debug; do
-            [ "${seen[$variant]:-}" = 1 ] || { echo "::error::Missing $variant APK"; exit 1; }
-          done
-          for apk in app/build/outputs/apk/standaloneDebug/*.apk app/build/outputs/apk/standaloneRelease/*.apk; do
-            if unzip -l "$apk" | grep -q 'com/google/android/gms\|play-services'; then
-              echo "::error::$apk contains Google Play services"; exit 1
-            fi
-          done
+      - name: Run co-op test and build Android APKs
+        run: ./gradlew :app:testDebugUnitTest --tests net.notaglitch.SolarSim.CoopSyncTest :app:assembleDebug :app:assembleRelease
 
       - name: Upload Android test report on failure
         if: failure()
@@ -145,135 +42,23 @@ jobs:
         with:
           name: android-test-reports
           path: |
-            app/build/reports/tests/testStandaloneDebugUnitTest/
-            app/build/test-results/testStandaloneDebugUnitTest/
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
 
-      - name: Resolve exact APK paths
-        id: apk_paths
-        shell: bash
-        run: |
-          set -euo pipefail
-          for apk in dist/combined/SolarSimCiv-v*.apk; do
-            case "$apk" in
-              *-meta-debug.apk) key=quest_debug ;;
-              *-meta.apk) key=quest_release ;;
-              *-gplay-debug.apk) key=gplay_debug ;;
-              *-gplay.apk) key=gplay_release ;;
-              *-debug.apk) key=standalone_debug ;;
-              *) key=standalone_release ;;
-            esac
-            echo "$key=$apk" >> "$GITHUB_OUTPUT"
-          done
-
-      - name: Require Discord Social SDK in standalone release
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: bash
-        run: |
-          set -euo pipefail
-          apk="${{ steps.apk_paths.outputs.standalone_release }}"
-          for library in libdiscord_partner_sdk.so libsolarsim_discord_jni.so; do
-            if ! unzip -Z1 "$apk" | grep -Fx "lib/arm64-v8a/$library" >/dev/null; then
-              echo "::error::Standalone APK lacks $library. Provide a privately licensed Discord Social SDK at build time; do not publish a build with Discord sign-in disabled."
-              exit 1
-            fi
-          done
-
-      - name: Verify release APK signatures and Discord SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-          apksigner=$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -type f -name apksigner | sort -V | tail -1)
-          [ -n "$apksigner" ] || { echo "::error::apksigner not found"; exit 1; }
-          for apk in "${{ steps.apk_paths.outputs.standalone_release }}" "${{ steps.apk_paths.outputs.gplay_release }}"; do
-            "$apksigner" verify "$apk" || { echo "::error::Unsigned release APK: $apk"; exit 1; }
-            for library in libdiscord_partner_sdk.so libsolarsim_discord_jni.so; do
-              unzip -Z1 "$apk" | grep -Fx "lib/arm64-v8a/$library" >/dev/null || {
-                echo "::error::Release APK missing Discord SDK $library: $apk"; exit 1;
-              }
-            done
-          done
-          echo "Signed release APK and Discord SDK verified."
-
-      - name: Upload android-standalone-release APK
+      - name: Upload Android APKs
         uses: actions/upload-artifact@v4
         with:
-          name: android-standalone-release
-          path: ${{ steps.apk_paths.outputs.standalone_release }}
-          if-no-files-found: error
-          compression-level: 0
+          name: android-apks
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/release/*.apk
 
-      - name: Upload android-standalone-debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-standalone-debug
-          path: ${{ steps.apk_paths.outputs.standalone_debug }}
-          if-no-files-found: error
-          compression-level: 0
-
-      - name: Upload android-gplay-release APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-gplay-release
-          path: ${{ steps.apk_paths.outputs.gplay_release }}
-          if-no-files-found: error
-          compression-level: 0
-
-      - name: Upload android-gplay-debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-gplay-debug
-          path: ${{ steps.apk_paths.outputs.gplay_debug }}
-          if-no-files-found: error
-          compression-level: 0
-
-      - name: Build all Android AABs
-        env:
-          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
-          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
-          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: pwsh -NoProfile -File .github/scripts/retry-network.ps1 ./gradlew :app:bundleCombined --no-daemon --max-workers=1 --no-parallel
-
-      - name: Verify four Android bundles
-        shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          bundles=(dist/combined/SolarSimCiv-v*.aab)
-          [ "${#bundles[@]}" -eq 4 ] || { echo "::error::Expected four AABs, found ${#bundles[@]}"; exit 1; }
-          for bundle in "${bundles[@]}"; do
-            unzip -tqq "$bundle"
-            if [[ "$bundle" != *-debug.aab ]]; then
-              jarsigner -verify "$bundle" >/dev/null || { echo "::error::Unsigned AAB $bundle"; exit 1; }
-            fi
-          done
-
-      - name: Upload all four Android AABs as workflow artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: android-all-bundles
-          path: dist/combined/SolarSimCiv-v*.aab
-          if-no-files-found: error
-          compression-level: 0
-
-      - name: Attach all Android builds to the Alpha GitHub release
-        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
-        shell: bash
+      - name: Attach Android APKs to tag release
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
-          set -euo pipefail
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?$ ]] || {
-            echo "::error::Invalid Alpha release tag"; exit 1;
-          }
-          gh release view "$RELEASE_TAG" >/dev/null || {
-            echo "::error::Release $RELEASE_TAG not found"; exit 1;
-          }
-          shopt -s nullglob
-          apks=(dist/combined/SolarSimCiv-v*.apk)
-          bundles=(dist/combined/SolarSimCiv-v*.aab)
-          [ "${#apks[@]}" -eq 4 ] && [ "${#bundles[@]}" -eq 4 ] || {
-            echo "::error::Missing APK/AAB outputs"; exit 1;
-          }
-          gh release upload "$RELEASE_TAG" "${apks[@]}" "${bundles[@]}" --clobber
-          echo "Uploaded four APKs and four AABs to $RELEASE_TAG."
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/
+          cp app/build/outputs/apk/release/*.apk dist/
+          gh release upload "${GITHUB_REF_NAME}" dist/* --clobber || (gh release create "${GITHUB_REF_NAME}" dist/* --title "${GITHUB_REF_NAME}" --generate-notes || gh release upload "${GITHUB_REF_NAME}" dist/* --clobber)

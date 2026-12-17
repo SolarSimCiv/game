@@ -9,7 +9,6 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Random;
 
-/* JADX INFO: loaded from: /tmp/claude-0/s/898699046461/scratchpad/tools/jadxproj/../../apk/x/classes.dex */
 final class Galaxy {
     static final int GEN = 15; // 15: rare-metal finds in lore can be plentiful, so some worlds are rich in them (B6); 14: titanium shows up in more rocky worlds' lore (B2); 13: moons that don't fit round their world are left out (Galaxy.fitMoons); 12: belts keep clear of each world's feeding zone; 11: asteroid belts in ordinary systems, giants spaced by Hill radii; 10: believable sizes, heavier gas giants, moons farther out; 9: tighter arms, fewer stars between them; 8: 8: hazard stars off the lanes, 300 deep-space site kinds; 6: wormholes scale with the star count and are placed strategically; 7: 300 notables, denser arms, deep-space sites
     static final int K_BH = 7;
@@ -141,8 +140,6 @@ final class Galaxy {
         Galaxy owner;
         String saved;
         long seed;
-        /** Persistent server-local planetary seed override. */
-        boolean seedOverride;
         double sep;
         boolean visited;
         float x;
@@ -2101,65 +2098,10 @@ final class Galaxy {
         return random.nextInt(3) == 0 ? "The " + ((Object) sb) + " " + str : ((Object) sb) + " " + str;
     }
 
-    /**
-     * Only used for founding a NEW civilization. Hazard stars, magnetars,
-     * black holes and special systems still exist with their original worlds;
-     * this never deletes a planet, edits a save, or relocates existing homes.
-     */
-    static boolean safeCivilizationSpawn(StarSys system) {
-        return system != null && !system.merged && !system.remnant
-                && !system.newborn && system.hz < 0 && system.mag < 0
-                && system.special < 0 && (system.kind <= K_SUN || system.kind == K_BINARY);
-    }
-
-    /** Natural bioworld suitable for founding, without altering the solar system. */
-    static Planet naturalSpawnHome(StarSys st) {
-        if (!safeCivilizationSpawn(st)) return null;
-        for (Planet p : st.planets)
-            if (p.host < 0 && p.type == 10 && p.m > 0 && p.a > 0 && Double.isFinite(p.a)) return p;
-        return null;
-    }
-
-    /** Bounded planetary seed search; changes a pristine star only after a valid preview exists. */
-    static boolean seedHomeInPristineSystem(StarSys st, long key, int tries) {
-        if (!safeCivilizationSpawn(st) || st.visited || st.saved != null ||
-                !st.arrivals.isEmpty() || st.seedOverride || st.kind > K_BINARY) return false;
-        long state = st.seed ^ key ^ 0x9E3779B97F4A7C15L;
-        for (int attempt = 0; attempt < Math.min(128, tries); attempt++) {
-            state += 0x9E3779B97F4A7C15L;
-            long seed = state ^ (state >>> 30);
-            if (applyHomeSeed(st, seed)) return true;
-        }
-        return false;
-    }
-
-    /** Rebuild a single system from its local seed (also used by client save loading). */
-    static boolean applyHomeSeed(StarSys st, long seed) {
-        if (!safeCivilizationSpawn(st) || st.kind > K_BINARY) return false;
-        // Repeated state packets must not regenerate or erase an active home system.
-        if (st.seedOverride) return st.seed == seed;
-        StarSys preview = new StarSys();
-        preview.name = st.name;
-        preview.seed = seed;
-        preview.kind = st.kind;
-        preview.m1 = st.m1;
-        preview.m2 = st.m2;
-        preview.sep = st.sep;
-        preview.habitable = true;
-        buildPlanets(preview);
-        fitMoons(preview);
-        if (naturalSpawnHome(preview) == null) return false;
-        st.seed = seed;
-        st.seedOverride = true;
-        st.habitable = true;
-        st.planets.clear();
-        st.planets.addAll(preview.planets);
-        return true;
-    }
     StarSys randomHabitable(Random random, StarSys starSys) {
         ArrayList arrayList = new ArrayList();
         for (StarSys starSys2 : this.systems) {
-            if (starSys2.habitable && starSys2 != starSys && naturalSpawnHome(starSys2) != null) {
+            if (starSys2.habitable && starSys2 != starSys && starSys2.special < 0) {
                 arrayList.add(starSys2);
             }
         }

@@ -38,13 +38,8 @@ final class PcInput {
     // ---- mouse wheel ----
     boolean generic(MotionEvent e) {
         if (e.getActionMasked() != MotionEvent.ACTION_SCROLL) return false;
-        // Do not zoom or scroll a covered galaxy through the game menu.
-        if (v.gamePauseMenu || v.nativeMessagesOpen) return true;
-        // Android mouse drivers (including MuMu) may expose the wheel on the
-        // horizontal axis. Prefer vertical when both axes are present.
         float d = e.getAxisValue(MotionEvent.AXIS_VSCROLL);
-        if (d == 0f) d = e.getAxisValue(MotionEvent.AXIS_HSCROLL);
-        if (d == 0f) return false;
+        if (d == 0) return false;
         float x = e.getX(), y = e.getY();
         float step = 60 * v.dp * d;
         if (v.screen != 0) {
@@ -57,8 +52,7 @@ final class PcInput {
             c.scroll = (float) SimView.clamp(c.scroll - step, 0, c.maxScroll);
             return true;
         }
-        // Cap giant wheel deltas from high-resolution emulator drivers.
-        zoomAt((float) Math.pow(1.15, Math.max(-5f, Math.min(5f,d))), x, y);
+        zoomAt((float) Math.pow(1.15, d), x, y);
         return true;
     }
 
@@ -70,13 +64,10 @@ final class PcInput {
             v.gcx = wx - (fx - w2) / v.gzoom;
             v.gcy = wy - (fy - h2) / v.gzoom;
         } else {
-            // Unfollowed systems zoom around the cursor. Followed systems
-            // retain their tracked-body center even if the cursor is over a
-            // side panel; simulation updates continue tracking the body.
             double wx = v.sxToWorld(fx), wy = v.syToWorld(fy);
             v.zoom = SimView.clamp(v.zoom * f, 0.02, 300.0);
-            if (!v.follow) {
-                v.camX = wx - (fx - w2 - v.viewShiftX) / v.zoom;
+            if (!v.follow) { // keep the point under the cursor still; when following, zoom on the followed body
+                v.camX = wx - (fx - w2) / v.zoom;
                 v.camY = wy - (fy - h2) / v.zoom;
             }
         }
@@ -84,11 +75,6 @@ final class PcInput {
 
     // ---- keys ----
     boolean key(int code, KeyEvent e, boolean pressed) {
-        if (v.gamePauseMenu || v.nativeMessagesOpen) {
-            if (pressed && (code == KeyEvent.KEYCODE_ESCAPE || code == KeyEvent.KEYCODE_DEL)
-                    && (e == null || e.getRepeatCount() == 0)) v.onBack();
-            return true; // prevent shortcuts from firing through the pause overlay
-        }
         switch (code) { // held pan keys work on key up too
             case KeyEvent.KEYCODE_W: case KeyEvent.KEYCODE_DPAD_UP: up = pressed; return v.screen == 0;
             case KeyEvent.KEYCODE_S: case KeyEvent.KEYCODE_DPAD_DOWN: down = pressed; return v.screen == 0;
@@ -145,7 +131,7 @@ final class PcInput {
             case KeyEvent.KEYCODE_C: toggle(c, CivView.O_COLONIES, CivView.C_COLONIES); return true;
             case KeyEvent.KEYCODE_T: toggle(c, CivView.O_MARKET, CivView.C_MARKET); return true;
             case KeyEvent.KEYCODE_E: toggle(c, CivView.O_ECON, CivView.C_ECON); return true;
-            case 44: toggle(c, CivView.O_DIPLO, CivView.C_DIPLOMACY); return true; // Android KEYCODE_P (missing in server test shim)
+            case KeyEvent.KEYCODE_P: toggle(c, CivView.O_DIPLO, CivView.C_DIPLOMACY); return true;
             case KeyEvent.KEYCODE_O: toggle(c, CivView.O_GOALS, CivView.C_GOALS); return true;
             case KeyEvent.KEYCODE_H: c.onUi(CivView.C_HOME); return true;
         }
@@ -159,7 +145,6 @@ final class PcInput {
 
     /** once per frame: held keys pan the view */
     void tick() {
-        if (v.gamePauseMenu || v.nativeMessagesOpen) return;
         if (v.screen != 0 || !(up || down || left || right)) return;
         if (v.civActive() && v.civView.overlay != CivView.O_NONE && !v.galaxyOpen) return;
         float px = 9 * v.dp;

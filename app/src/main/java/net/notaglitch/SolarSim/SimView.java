@@ -3,7 +3,6 @@ package net.notaglitch.SolarSim;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Canvas;
-import android.graphics.Typeface;
 import android.graphics.Color;
 import android.graphics.DashPathEffect;
 import android.graphics.LinearGradient;
@@ -25,7 +24,6 @@ import java.util.Iterator;
 import java.util.Locale;
 import java.util.Random;
 
-/* JADX INFO: loaded from: /tmp/claude-0/s/898699046461/scratchpad/tools/jadxproj/../../apk/x/classes.dex */
 public class SimView extends View {
     static final double AIM_SLOWMO = 0.12d;
     static final int A_DETONATE = 8;
@@ -87,8 +85,6 @@ public class SimView extends View {
     static final int ST_SLIDER = 12;
     /** a plain rounded card behind other controls (no label, not tappable) */
     static final int ST_PANEL = 18;
-    // Popover controls never reserve room for the old menu-style leading icon.
-    static final int ST_SOCIAL = 23, ST_SOCIAL_FRIEND = 24;
     static final int ST_SLOT = 16;
     static final int ST_SPEED = 7;
     static final int ST_STACK = 5;
@@ -205,159 +201,13 @@ public class SimView extends View {
     static final int U_T_HOST_NEW = 596;
     static final int U_T_HOST_LOAD = 597;
     static final int U_T_SRV_REFRESH = 598;
-    static final int U_T_SRV = 570; // 570..573: a game found on the Wi-Fi or a relay
-    static final int U_T_SRV_PREV = 574, U_T_SRV_NEXT = 575, U_T_HOST_PUBLIC = 578, U_T_HOST_PASS = 579, U_T_BROWSE_RELAYS = 589, U_T_ADD_PRIVATE_SERVER = 12140,
-            U_T_ADDRESS_IP = 12141, U_T_ADDRESS_PORT = 12142, U_T_ADDRESS_SAVE = 12143,
-            U_T_RELAY_PREV = 12144, U_T_RELAY_NEXT = 12145, U_T_RELAY_REFRESH = 12146,
-            U_T_ADD_PRIVATE_RELAY = 12147, U_T_RELAY_TOGGLE_BASE = 12150;
+    static final int U_T_SRV = 570; // 570..573: a game found on the Wi-Fi
     boolean hostMenu, serverMenu, hostNext, searching;
-    boolean relayMenu, addressMenu, addressIsRelay, addressSaving, directoryLoading;
-    String addressHost = "", addressPort = "47620", directoryStatus = "";
-    int relayPage;
-    final java.util.List<RelayDirectory.Entry> publicRelayDirectory = new java.util.ArrayList<>();
-    /** the Servers screen's page, and the password last typed to join a game */
-    int serverPage;
-    String coopPassword = "";
     java.util.List<Net.Found> servers = new java.util.ArrayList<>();
     static final int U_C_MAP_PREV = 580, U_C_MAP_NEXT = 581;
     static final int U_C_SPEC_PREV = 582, U_C_SPEC_NEXT = 583;
     static final int U_C_PRIV_PREV = 584, U_C_PRIV_NEXT = 585, U_T_HOST_PRIVACY = 586;
     static final int U_T_LEAVE_COOP = 587;
-    /** Profile-anchored social popover, available on the title and during gameplay. */
-    static final int U_T_SOCIAL = 12200, U_T_SOCIAL_CLOSE = 12201;
-    static final int U_T_SOCIAL_FRIENDS = 12202, U_T_SOCIAL_ACCOUNT = 12203;
-    static final int U_T_SOCIAL_DISCORD = 12204, U_T_SOCIAL_PAGE = 12205, U_T_SOCIAL_MESSAGES = 12206;
-    static final int U_T_SOCIAL_INVITE_BASE = 12220;
-    static final int U_T_NAG_LOGIN = 12300, U_T_NAG_LOGOUT = 12301;
-    static final int U_T_NAG_FIND = 12302, U_T_NAG_PAGE = 12303;
-    static final int U_T_NAG_INVITES = 12304, U_T_NAG_DISCORD_SHARE = 12305;
-    static final int U_T_NAG_ACTION_BASE = 12310;
-    static final int U_T_NAG_INVITE_BASE = 12320;
-    boolean nagShowInvitations;
-    boolean nagShowSearch;
-    boolean socialMenu;
-    final java.util.Map<Integer,String> remoteCivilizationNames=new java.util.HashMap<>();
-    String civilizationName(int playerId) {
-        if(coop!=null && coop.vsMode() && coop.net!=null) {
-            if(coop.net.host && coop.vsGame!=null) {
-                VsGame.Profile p=coop.vsGame.bySeat(playerId);
-                if(p!=null && !p.civ.civName.isEmpty())return p.civ.civName;
-            }
-            String remote=remoteCivilizationNames.get(playerId);
-            if(remote!=null && !remote.isEmpty())return remote;
-        }
-        return civ!=null && playerId==(coop!=null&&coop.net!=null?coop.net.myId:0)
-            && !civ.civName.isEmpty()?civ.civName:"Unnamed Civilization";
-    }
-
-    void receiveCivilizationNames(String body) {
-        remoteCivilizationNames.clear();
-        if(body==null)return;
-        for(String row:body.split("\n")) {
-            String[] fields=row.split("\t",2);
-            if(fields.length!=2)continue;
-            try {
-                int id=Integer.parseInt(fields[0]);
-                if(id>=0&&id<=Net.MAX_DEDICATED_PLAYERS) {
-                    String safe=CivName.safe(fields[1]);
-                    remoteCivilizationNames.put(id,safe);
-                    if(coop!=null && coop.net!=null && id==coop.net.myId
-                            && civ!=null && !safe.isEmpty())civ.civName=safe;
-                }
-            } catch(NumberFormatException ignored){}
-        }
-    }
-
-    void askCivilizationName() {
-        if(civ==null||host==null)return;
-        if(coop!=null && coop.vsMode() && coop.net!=null && coop.net.host
-                && coop.net.dedicated) {
-            toast("Civilization renaming requires an authenticated client");
-            return;
-        }
-        host.editText("Civilization name (3–32 letters, separate from NAG username)",
-            civ.civName==null?"":civ.civName,proposed->{
-                if(!CivName.valid(proposed)) {
-                    toast("Use 3–32 letters, numbers, spaces, hyphens or apostrophes");
-                    return;
-                }
-                if(coop!=null && coop.vsMode() && coop.net!=null) {
-                    if(coop.net.host) {
-                        if(coop.vsGame!=null) {
-                            VsGame.Profile p=coop.vsGame.bySeat(0);
-                            if(p!=null) {
-                                p.civ.civName=CivName.safe(proposed);
-                                civ.civName=p.civ.civName;
-                                coop.vsGame.persist();
-                                coop.vsGame.publishCivilizationNames();
-                                saveGame();
-                                toast("Civilization renamed");
-                            }
-                        }
-                    } else coop.net.send("CIV_RENAME",CivName.safe(proposed));
-                } else {
-                    civ.civName=CivName.safe(proposed);
-                    saveGame();
-                    toast("Civilization renamed");
-                }
-            });
-    }
-
-    /** Dedicated-game native inbox; contents are host-authenticated, never stored in the UI. */
-    boolean nativeMessagesOpen;
-    boolean nativeMessagesFromGame;
-    String nativeMessageSelected="";
-    org.json.JSONObject nativeMessageSnapshot=new org.json.JSONObject();
-    org.json.JSONObject nativeMessageCurrent=new org.json.JSONObject();
-    int nativeMessagesPage;
-    int nativeMessageContactsPage;
-    long nativeMessagesNextRefresh;
-    boolean nativeMessagesRefreshList;
-    boolean nativeMessagesRequesting;
-    long nativeMessagesEpoch;
-    int nativeMessageChannel=-1;
-    int nativeMessagesPressed=-1;
-    static final int U_DM_BACK=12900,U_DM_PREV=12901,U_DM_NEXT=12902,
-            U_DM_REFRESH=12903,U_DM_CREATE=12904,U_DM_ACCEPT=12905,
-            U_DM_DECLINE=12906,U_DM_SEND=12907,U_DM_CLOSE=12908,
-            U_DM_CONTACT_BASE=12920,U_DM_CONVO_BASE=12950,
-            U_DM_GROUP=12980,U_DM_LEAVE=12981,U_DM_INVITE=12982,
-            U_DM_CHANNEL_BASE=12930;
-    int socialNagFirst, socialDiscordFirst;
-    int socialNagCount, socialDiscordCount, socialNagRows, socialDiscordRows;
-    int socialOverlayFirst, socialPressedId = -1, socialDragSection;
-    boolean socialTouchCaptured, socialDragging, socialScrollbarDragging;
-    float socialDownY, socialRowHeight;
-    int socialScrollStart;
-    final RectF socialAvatarRect = new RectF();
-    final RectF socialPopupRect = new RectF();
-    final RectF socialNagListRect = new RectF();
-    final RectF socialDiscordListRect = new RectF();
-    final java.util.List<SocialAvatarRow> socialAvatarRows = new java.util.ArrayList<>();
-
-    static final class SocialAvatarRow {
-        final SocialFriend friend;
-        final RectF bounds;
-        SocialAvatarRow(SocialFriend friend, RectF bounds) {
-            this.friend = friend;
-            this.bounds = bounds;
-        }
-    }
-    static final int U_T_ROSTER = 12100, U_T_ROSTER_PREV = 12101, U_T_ROSTER_NEXT = 12102;
-    static final int U_T_RENAME_CIV = 12104;
-    static final int U_O_ORBIT_RATE = 12103;
-    static final int U_T_HOST_CAPACITY = 12110;
-    static final int U_T_HOST_MODE = 12111, U_T_VS_SPECIES = 12112, U_T_PLAYER_NAME = 12113;
-    static final int U_T_HOST_ACCOUNT = 12114;
-    static final int U_T_VS_SPAWN_OPTIONS = 12115, U_T_VS_SPAWN_FRIEND = 12116, U_T_VS_SPAWN_ALLOW = 12117;
-    static final int U_T_ROSTER_ALLY = 12120; // 12120..12122
-    static final int U_T_DIP_ALLY = 12130, U_T_DIP_WAR = 12131;
-    static final int U_T_DIP_ALLIANCE_WAR = 12132, U_T_DIP_PEACE = 12133;
-    int diplomacyTarget = -1;
-    boolean rosterMenu;
-    boolean vsSpawnMenu;
-    int rosterPage;
-    static final int U_T_ACHIEVEMENTS = 576, U_T_LEADERBOARDS = 577;
     /** the species of a new civilisation (Civ.SP_*) */
     int cSpecies = Civ.SP_TERRESTRIAL;
     /** create screen: a civilisation galaxy with no fog of war */
@@ -366,7 +216,6 @@ public class SimView extends View {
     boolean coopOpenJoin;
     /** set by the desktop launcher when Discord can be used (no Discord options on phones) */
     static boolean discordJoin;
-
 
     boolean hasLiveCoop() {
         return this.coop != null && (this.coop.host() || this.coop.started) && this.galaxy != null && this.currentSystem != null;
@@ -386,8 +235,6 @@ public class SimView extends View {
 
     /** the co-op session (hosting or joined), or null */
     Coop coop;
-    /** A visitor's server galaxy is never an owned local save, even after disconnect. */
-    boolean multiplayerGuest;
 
     void netLock(boolean on) {
         if (this.host != null) this.host.netLock(on);
@@ -409,25 +256,11 @@ public class SimView extends View {
         if (this.civ == null || this.galaxy == null) return;
         loadRelay();
         try {
-            Net.HostOptions o = new Net.HostOptions();
-            o.listed = hostPublic();
-            o.password = hostPassword();
-            o.maxPlayers = hostCapacity();
-            o.mode = hostGameMode();
-            o.accountRequired = hostOnlineMode();
-            if (o.accountRequired && (host == null || !host.nagSnapshot().profile.signedIn())) {
-                toast("Online mode requires signing in to your Not a Glitch account");
-                return;
-            }
-            if ("vs".equals(o.mode)) { this.speedIdx = CIV_SPEED_DEFAULT; this.paused = false; }
-            o.species = this.civ.species;
-            String name = o.accountRequired ? host.nagSnapshot().profile.username : multiplayerName();
-            Net n = Net.startHost(name, this.galaxy.name, o);
+            Net n = Net.startHost("Player 1", this.galaxy.name);
             this.coop = new Coop(this, n);
             this.civ.craftTag = "";
             netLock(true);
-            toast("Hosting " + ("vs".equals(o.mode) ? "VS." : "Co-op") + " · code " + n.code + (o.listed ? " · listed in Servers" : "") + (o.password.length() > 0 ? " · password on" : "")
-                    + " · friends on the same Wi-Fi tap Multi-player, Join a host");
+            toast("Hosting co-op · code " + n.code + " · friends on the same Wi-Fi tap Multi-player, Join a host");
         } catch (java.io.IOException e) {
             toast("Couldn't start hosting on this network");
         }
@@ -491,362 +324,19 @@ public class SimView extends View {
         });
     }
 
-    String hostGameMode() {
-        return "vs".equals(prefs().getString("coopGameMode", "coop")) ? "vs" : "coop";
-    }
-
-    /** NAG account identity takes precedence over any locally persisted nickname. */
-    String authenticatedPlayerName() {
-        if (host == null) return null;
-        NagSocial.Profile profile = host.nagSnapshot().profile;
-        if (!profile.signedIn() || profile.username == null) return null;
-        String verifiedName = Net.clean(profile.username).trim();
-        return verifiedName.isEmpty() ? null : verifiedName.substring(0, Math.min(32, verifiedName.length()));
-    }
-
-    /** Optional friend-nearby placement is used only when creating a VS civilization. */
-    String vsSpawnFriend() {
-        String name = Net.clean(prefs().getString("vsSpawnFriend","")).trim();
-        return name.matches("[A-Za-z0-9_-]{3,32}") ? name : "";
-    }
-
-    boolean allowVsNearbySpawns() {
-        return prefs().getBoolean("allowVsNearbySpawns",false);
-    }
-
-    void askVsSpawnFriend() {
-        if(host==null)return;
-        host.editText("Friend username for VS spawn (blank = random)",vsSpawnFriend(),name->{
-            String candidate=Net.clean(name==null?"":name).trim();
-            if(!candidate.isEmpty() && !candidate.matches("[A-Za-z0-9_-]{3,32}")){
-                toast("Enter a 3–32 character username, or leave blank for random.");
-                return;
-            }
-            prefs().edit().putString("vsSpawnFriend",candidate).apply();
-            toast(candidate.isEmpty()?"VS spawn will be random":"Requested VS spawn near "+candidate+" (friend must opt in)");
-        });
-    }
-
-    String multiplayerName() {
-        String verified = authenticatedPlayerName();
-        if (verified != null) return verified;
-        String text = Net.clean(prefs().getString("multiplayerName", "Player")).trim();
-        return text.isEmpty() ? "Player" : text.substring(0, Math.min(32, text.length()));
-    }
-
-    void askPlayerName() {
-        if (this.host == null) return;
-        if (authenticatedPlayerName() != null) {
-            toast("Player name is locked to your Not a Glitch username while signed in");
-            return;
-        }
-        this.host.editText("Player name (up to 32 characters)", multiplayerName(), new TextCallback() {
-            public void done(String name) {
-                String clean = Net.clean(name).trim();
-                if (clean.isEmpty()) clean = "Player";
-                prefs().edit().putString("multiplayerName", clean.substring(0, Math.min(32, clean.length()))).apply();
-            }
-        });
-    }
-
-    int vsSpecies() {
-        return Math.max(0, Math.min(Civ.NSPECIES - 1, prefs().getInt("vsSpecies", Civ.SP_TERRESTRIAL)));
-    }
-
-    String vsIdentity() {
-        String id = prefs().getString("vs.identity", "");
-        if (!VsGame.validToken(id)) {
-            id = java.util.UUID.randomUUID().toString();
-            prefs().edit().putString("vs.identity", id).commit();
-        }
-        return id;
-    }
-
-    int hostCapacity() {
-        return Math.max(2, Math.min(Net.MAX_HOST_PLAYERS, prefs().getInt("coopMaxPlayers", Net.DEFAULT_HOST_PLAYERS)));
-    }
-
-    void askHostCapacity() {
-        if (this.host == null) return;
-        this.host.editNumber("Maximum players (2 to 32, including host)", String.valueOf(hostCapacity()), new TextCallback() {
-            public void done(String number) {
-                try {
-                    int count = Integer.parseInt(number.trim());
-                    if (count < 2 || count > Net.MAX_HOST_PLAYERS) {
-                        toast("Choose a player count from 2 to 32");
-                        return;
-                    }
-                    prefs().edit().putInt("coopMaxPlayers", count).apply();
-                    toast("Room capacity set to " + count + " players");
-                } catch (NumberFormatException e) {
-                    toast("Enter a whole number between 2 and 32");
-                }
-            }
-        });
-    }
-
-    /** Dedicated server defaults online; a game hosted by a player defaults offline. */
-    boolean hostOnlineMode() {
-        return prefs().getBoolean("coopAccountOnline", false);
-    }
-
-    boolean hostPublic() {
-        try {
-            return prefs().getBoolean("coopPublic", false);
-        } catch (RuntimeException e) {
-            return false;
-        }
-    }
-
-    String hostPassword() {
-        try {
-            return prefs().getString("coopPassword", "");
-        } catch (RuntimeException e) {
-            return "";
-        }
-    }
-
-    /** the relays the Servers screen asks: the default one, this player's relay, and any they added */
-    java.util.List<String> browseRelays() {
-        java.util.LinkedHashMap<String, String> m = new java.util.LinkedHashMap<>();
-        java.util.ArrayList<String> all = new java.util.ArrayList<>();
-        all.add(DEFAULT_RELAY);
-        all.add(relaySetting());
-        String extra = "";
-        try {
-            extra = prefs().getString("browseRelays", "");
-        } catch (RuntimeException ignored) {
-        }
-        for (String a : extra.split("[,\\s]+")) all.add(a);
-        java.util.HashSet<String> disabled = new java.util.HashSet<>();
-        String disabledRaw = prefs().getString("browseRelaysDisabled", "");
-        for (String d : disabledRaw.split(",")) {
-            String address = normalizePrivateServer(d);
-            if (address != null) disabled.add(address);
-        }
-        for (String a : all) {
-            String normalized = normalizePrivateServer(a);
-            if (normalized != null && !disabled.contains(normalized)) m.put(normalized, normalized);
-        }
-        return new java.util.ArrayList<>(m.values());
-    }
-
-    /** Private servers use the direct dedicated-server gateway, not the relay subscription list. */
-    static String normalizePrivateServer(String input) {
-        String a = input == null ? "" : input.trim();
-        if (a.isEmpty() || a.length() > 253 || a.contains("/") || a.contains("\\")
-                || a.contains("@") || a.contains("?") || a.contains("#")
-                || a.indexOf(' ') >= 0 || a.indexOf((char)9) >= 0) return null;
-        if (a.startsWith("[") || a.contains("://")) return null;
-        int colon = a.indexOf(':');
-        if (colon != a.lastIndexOf(':')) return null; // IPv6 syntax isn't supported by the existing gateway.
-        String host = colon < 0 ? a : a.substring(0, colon);
-        String port = colon < 0 ? "47620" : a.substring(colon + 1);
-        if (!host.matches("(?i)[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?")
-                || host.contains("..") || !port.matches("[0-9]{1,5}")) return null;
-        int n;
-        try { n = Integer.parseInt(port); } catch (NumberFormatException e) { return null; }
-        if (n < 1 || n > 65535) return null;
-        return host.toLowerCase(java.util.Locale.US) + ":" + n;
-    }
-
-    java.util.List<String> privateServers() {
-        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>();
-        String raw = prefs().getString("privateServers", "");
-        for (String entry : raw.split(",")) {
-            String normalized = normalizePrivateServer(entry);
-            if (normalized != null) out.add(normalized);
-            if (out.size() == 32) break;
-        }
-        return new java.util.ArrayList<>(out);
-    }
-
-    /** Address editor uses in-game controls for separate hostname and port fields. */
-    void beginAddressEntry(boolean relay) {
-        addressIsRelay = relay;
-        addressHost = "";
-        addressPort = "47620";
-        addressSaving = false;
-        addressMenu = true;
-        invalidate();
-    }
-
-    void askPrivateServer() {
-        beginAddressEntry(false);
-    }
-
-    java.util.List<RelayDirectory.Entry> relayRows() {
-        java.util.LinkedHashMap<String, RelayDirectory.Entry> rows = new java.util.LinkedHashMap<>();
-        for (RelayDirectory.Entry entry : publicRelayDirectory) rows.put(entry.address, entry);
-        for (String address : browseRelays()) {
-            if (!rows.containsKey(address))
-                rows.put(address, new RelayDirectory.Entry("Saved relay", address, ""));
-        }
-        return new java.util.ArrayList<>(rows.values());
-    }
-
-    void fetchPublicRelays() {
-        if (directoryLoading) return;
-        directoryLoading = true;
-        directoryStatus = "Checking public relays...";
-        Net.thread("solar-relay-directory", () -> {
-            try {
-                java.util.List<RelayDirectory.Entry> result = RelayDirectory.fetch();
-                post(() -> {
-                    directoryLoading = false;
-                    publicRelayDirectory.clear();
-                    publicRelayDirectory.addAll(result);
-                    relayPage = 0;
-                    directoryStatus = result.isEmpty() ? "No public relays are online" :
-                            result.size() + " public relays online";
-                    invalidate();
-                });
-            } catch (Exception e) {
-                post(() -> {
-                    directoryLoading = false;
-                    directoryStatus = "Directory unavailable; saved relays still available";
-                    invalidate();
-                });
-            }
-        });
-    }
-
-    void toggleRelay(String endpoint) {
-        String normalized = normalizePrivateServer(endpoint);
-        if (normalized == null) return;
-        boolean subscribed = browseRelays().contains(normalized);
-        java.util.LinkedHashSet<String> extras = new java.util.LinkedHashSet<>();
-        java.util.LinkedHashSet<String> disabled = new java.util.LinkedHashSet<>();
-        for (String entry : prefs().getString("browseRelays", "").split("[,\\s]+")) {
-            String n = normalizePrivateServer(entry);
-            if (n != null) extras.add(n);
-        }
-        for (String entry : prefs().getString("browseRelaysDisabled", "").split(",")) {
-            String n = normalizePrivateServer(entry);
-            if (n != null) disabled.add(n);
-        }
-        if (subscribed) {
-            extras.remove(normalized);
-            disabled.add(normalized);
-        } else {
-            disabled.remove(normalized);
-            extras.add(normalized);
-        }
-        prefs().edit().putString("browseRelays", String.join(",", extras))
-                .putString("browseRelaysDisabled", String.join(",", disabled)).apply();
-        toast(subscribed ? "Removed relay: " + normalized : "Added relay: " + normalized);
-        invalidate();
-    }
-
-    void saveAddressEntry() {
-        if (addressSaving) return;
-        String endpoint = normalizePrivateServer(addressHost + ":" + addressPort);
-        if (endpoint == null) {
-            toast("Enter a valid IP/hostname and a port between 1 and 65535");
-            return;
-        }
-        if (addressIsRelay && browseRelays().contains(endpoint)) {
-            toast("Relay already added: " + endpoint);
-            addressMenu = false;
-            return;
-        }
-        if (!addressIsRelay && privateServers().contains(endpoint)) {
-            toast("Private server already saved: " + endpoint);
-            addressMenu = false;
-            return;
-        }
-        final boolean relay = addressIsRelay;
-        addressSaving = true;
-        toast("Connecting to " + endpoint + "...");
-        Net.thread("verify-private-endpoint", () -> {
-            boolean valid = relay ? Net.probeRelay(endpoint, 4000) :
-                    Net.probePrivateServer(endpoint, 4000);
-            post(() -> {
-                addressSaving = false;
-                if (!valid) {
-                    toast((relay ? "Relay" : "Dedicated server") +
-                            " is unreachable or failed the SolarSim handshake");
-                    invalidate();
-                    return;
-                }
-                if (relay) {
-                    if (!browseRelays().contains(endpoint)) toggleRelay(endpoint);
-                } else {
-                    java.util.List<String> saved = privateServers();
-                    if (saved.size() >= 32) {
-                        toast("Private server list is full (32 entries)");
-                        return;
-                    }
-                    saved.add(endpoint);
-                    prefs().edit().putString("privateServers", String.join(",", saved)).apply();
-                    toast("Saved private server: " + endpoint);
-                }
-                addressMenu = false;
-                if (!relay && serverMenu) findServers();
-                invalidate();
-            });
-        });
-    }
-
-    void askBrowseRelays() {
-        relayMenu = true;
-        relayPage = 0;
-        fetchPublicRelays();
-        invalidate();
-    }
-
-    void askHostPassword() {
-        if (this.host == null) return;
-        this.host.editText("Password friends must type to join (leave empty for none)", hostPassword(), new TextCallback() {
-            public void done(String str) {
-                String pw = Net.clean(str.trim());
-                if (pw.length() > 40) pw = pw.substring(0, 40);
-                prefs().edit().putString("coopPassword", pw).apply();
-                toast(pw.length() == 0 ? "No password · anyone with the code can join" : "Password set for games you host");
-            }
-        });
-    }
-
-    /**
-     * A host whose SimView has no window (the XR builds) sets this: post() then runs through it. A detached View's own
-     * post() waits for a window that never comes, so network replies (joining a co-op room...) would never land.
-     */
-    java.util.concurrent.Executor poster;
-
-    @Override
-    public boolean post(Runnable action) {
-        java.util.concurrent.Executor p = this.poster;
-        if (p == null) return super.post(action);
-        p.execute(action);
-        return true;
-    }
-
     void joinRelay(final String code) {
         if (Net.relayAddr == null || Net.relayAddr.trim().length() == 0) {
             toast("Set the relay server first (Multi-player > Relay server), the same one the host uses");
             return;
         }
-        joinRelayAt(Net.relayAddr, code, "", null);
-    }
-
-    /** joins a room on a given relay (one from the Servers list), with a password if the game has one */
-    void joinRelayAt(final String relay, final String code, final String password, final String gameName) {
         leaveCoop();
-        this.coopPassword = password == null ? "" : password;
-        final String identity = vsIdentity();
-        final int species = vsSpecies();
-        final String displayName = multiplayerName();
-        final String accountToken = host == null ? null : host.nagAccessToken();
-        toast("Joining " + (gameName != null ? gameName : "game " + Net.showRelay(code)) + "...");
+        toast("Joining game " + Net.showRelay(code) + "...");
         netLock(true);
         Net.thread("net-join", new Runnable() {
             public void run() {
                 try {
-                    final Net n = Net.joinRelay(relay, code, displayName,
-                            password == null ? "" : password, identity, species, accountToken,
-                            vsSpawnFriend(), allowVsNearbySpawns());
-                    n.hostName = "the host";
-                    if (gameName != null) n.gameName = gameName;
+                    final Net n = Net.joinRelay(code, "");
+                    n.hostName = "Player 1";
                     post(new Runnable() {
                         public void run() {
                             SimView.this.coop = new Coop(SimView.this, n);
@@ -893,42 +383,14 @@ public class SimView extends View {
         this.searching = true;
         netLock(true);
         this.servers = new java.util.ArrayList<>();
-        this.serverPage = 0;
-        final java.util.List<String> relays = browseRelays();
-        final java.util.List<String> privateAddresses = privateServers();
         Net.thread("net-list", new Runnable() {
             public void run() {
-                final java.util.List<java.util.List<Net.Found>> parts = java.util.Collections.synchronizedList(new java.util.ArrayList<java.util.List<Net.Found>>());
-                java.util.ArrayList<Thread> ts = new java.util.ArrayList<>();
-                ts.add(Net.thread("net-list-wifi", new Runnable() {
-                    public void run() {
-                        parts.add(Net.find("*", 2500));
-                    }
-                }));
-                for (final String r : privateAddresses) {
-                    if (relays.contains(r)) continue;
-                    ts.add(Net.thread("net-list-private-server", () -> parts.add(Net.listPrivateServer(r, 4000))));
-                }
-                for (final String r : relays) {
-                    ts.add(Net.thread("net-list-relay", new Runnable() {
-                        public void run() {
-                            parts.add(Net.listRelay(r, 4000));
-                        }
-                    }));
-                }
-                for (Thread t : ts) {
-                    try {
-                        t.join(6000);
-                    } catch (InterruptedException e) {
-                        break;
-                    }
-                }
-                final java.util.List<Net.Found> got = mergeServers(parts);
+                final java.util.List<Net.Found> got = Net.find("*", 2500);
                 post(new Runnable() {
                     public void run() {
                         SimView.this.searching = false;
                         SimView.this.servers = got;
-                        if (got.isEmpty()) toast("No games found on this Wi-Fi or the relay servers right now");
+                        if (got.isEmpty()) toast("No games hosted on this Wi-Fi right now");
                         invalidate();
                     }
                 });
@@ -936,88 +398,15 @@ public class SimView extends View {
         });
     }
 
-    /** one list: dedicated servers first, then games on this Wi-Fi, then the rest; one row per game */
-    static java.util.List<Net.Found> mergeServers(java.util.List<java.util.List<Net.Found>> parts) {
-        java.util.LinkedHashMap<String, Net.Found> m = new java.util.LinkedHashMap<>();
-        synchronized (parts) {
-            for (java.util.List<Net.Found> l : parts) {
-                for (Net.Found g : l) {
-                    String key = g.relay != null ? "r:" + g.relay.toLowerCase(java.util.Locale.US) + "/" + g.relayCode : "w:" + g.addr + ":" + g.port;
-                    if (!m.containsKey(key)) m.put(key, g);
-                }
-            }
-        }
-        java.util.ArrayList<Net.Found> out = new java.util.ArrayList<>(m.values());
-        java.util.Collections.sort(out, new java.util.Comparator<Net.Found>() {
-            public int compare(Net.Found a, Net.Found b) {
-                return Integer.compare(rank(a), rank(b));
-            }
-
-            int rank(Net.Found g) {
-                return g.proto != Net.PROTO ? 3 : g.dedicated ? 0 : g.relay == null ? 1 : 2;
-            }
-        });
-        return out;
-    }
-
-    /** a game picked on the Servers screen */
-    void joinListed(final Net.Found g) {
-        if (g.relay == null) {
-            joinFound(g);
-            return;
-        }
-        if (g.proto != Net.PROTO) {
-            toast(g.proto < Net.PROTO ? "That game runs an older version of SolarSimCiv" : "That game needs a newer version · update the app to join");
-            return;
-        }
-        if (g.accountRequired && (host == null || host.nagAccessToken() == null)) {
-            toast("Online Mode: sign into your Not a Glitch account to join this server");
-            return;
-        }
-        if (g.players >= g.max) {
-            toast("That game is full (" + g.max + " players at most)");
-            return;
-        }
-        if (g.locked && this.host != null) {
-            this.host.editText("Password for " + g.name, "", new TextCallback() {
-                public void done(String str) {
-                    joinRelayAt(g.relay, g.relayCode, str.trim(), g.name);
-                }
-            });
-            return;
-        }
-        joinRelayAt(g.relay, g.relayCode, "", g.name);
-    }
-
-    String serverRowSub(Net.Found g) {
-        if (g.direct) return "Private dedicated server · "+g.players+"/"+g.max+
-            " players · "+g.pingMs+" ms · "+g.relay+" · direct IP";
-        if (g.relay == null) return "Code " + g.code + " · " + g.players + " player" + (g.players == 1 ? "" : "s") + " · this Wi-Fi · tap to join";
-        final String region = g.regionCode == null || g.regionCode.isEmpty() ? "" : g.regionCode + " / ";
-        final String latency = g.pingMs < 0 ? "" : g.pingMs + " ms / ";
-        if (g.proto != Net.PROTO) return region + latency + "Needs update · " + g.relay;
-        return region + latency + ("vs".equals(g.mode) ? "VS. · " : "Co-op · ") + (g.dedicated ? "Dedicated server · " : g.hostName.length() > 0 ? g.hostName + " · " : "") + g.players + "/" + g.max
-                + (g.accountRequired ? " - NAG required" : " - guests allowed") + (g.locked ? " · password" : "") + (g.players >= g.max ? " · full" : "") + " · " + g.relay;
-    }
-
     void joinFound(final Net.Found g) {
-        final String identity = vsIdentity();
-        final int species = vsSpecies();
-        final String displayName = multiplayerName();
-        final String accountToken = host == null ? null : host.nagAccessToken();
-        if (g.accountRequired && (accountToken == null || accountToken.isBlank())) {
-            toast("This server is Online Mode: sign into Not a Glitch before joining");
-            return;
-        }
         leaveCoop();
         toast("Joining " + g.name + "...");
         netLock(true);
         Net.thread("net-join", new Runnable() {
             public void run() {
                 try {
-                    final Net n = Net.join(g, displayName, identity, species, accountToken,
-                            vsSpawnFriend(), allowVsNearbySpawns());
-                    if (g.hostName.equals("the host")) n.hostName = "the host";
+                    final Net n = Net.join(g, "");
+                    if (g.hostName.equals("the host")) n.hostName = "Player 1";
                     post(new Runnable() {
                         public void run() {
                             SimView.this.coop = new Coop(SimView.this, n);
@@ -1044,9 +433,7 @@ public class SimView extends View {
             String[] g = parts[0].split("\t", -1);
             Civ c = Civ.load(civText);
             if (c == null) return false;
-            saveGame(); // persist any owned solo galaxy before entering a remote session
-            this.multiplayerGuest = true;
-            this.currentSlot = -1;
+            saveGame();
             this.galaxy = new Galaxy(g[0], Long.parseLong(g[1]), Integer.parseInt(g[2]), Integer.parseInt(g[3]), Integer.parseInt(g[4]), Integer.parseInt(g[5]),
                     Math.max(3, Math.min(Integer.parseInt(g[6]), Galaxy.GEN)));
             this.galTime = 0.0d;
@@ -1055,8 +442,9 @@ public class SimView extends View {
             loadGalState(parts.length > 1 ? parts[1] : null);
             seedDice();
             if (this.coop != null) this.coop.applyPendingSaved();
-            // A remote session does not allocate any local save slot.
-            this.orbitRate = g.length > 7 ? validatedOrbitRate(Double.parseDouble(g[7])) : PHYS_MUL;
+            int i = prefs().getInt("nextSlot", 1);
+            prefs().edit().putInt("nextSlot", i + 1).apply();
+            this.currentSlot = i;
             this.lifeOnly = false;
             this.guide = new Guide();
             this.civ = c;
@@ -1064,9 +452,7 @@ public class SimView extends View {
             civView.wonShown = c.won;
             civView.overlay = 0;
             int myId = this.coop != null ? this.coop.net.myId : 1;
-            // Every dedicated-server seat needs its own craft suffix (not just four letters).
-            c.craftTag = (this.coop != null && this.coop.net.remoteDedicated) || myId > 3 ? "p" + myId
-                    : String.valueOf((char) ('a' + Math.max(1, Math.min(3, myId))));
+            c.craftTag = String.valueOf((char) ('a' + Math.max(1, Math.min(3, myId))));
             Galaxy.StarSys homeSys = c.homeSys >= 0 && c.homeSys < this.galaxy.systems.size() ? this.galaxy.systems.get(c.homeSys) : homeSystem();
             CivView.ensureHome(homeSys, c.homeBody, c.species);
             this.speedIdx = CIV_SPEED_DEFAULT;
@@ -1088,9 +474,7 @@ public class SimView extends View {
                 this.zoom = clamp((0.42d * Math.min(getWidth(), getHeight())) / Math.max(2.5d, civView.focusRadius(hb)), 0.02d, 300.0d);
             }
             saveGame();
-            toast("Joined " + this.galaxy.name + (this.coop != null && this.coop.vsMode()
-                    ? " · VS.: your species has independent resources and research"
-                    : " · resources and research are shared"));
+            toast("Joined " + this.galaxy.name + " · resources and research are shared");
             return true;
         } catch (RuntimeException e) {
             return false;
@@ -1098,7 +482,6 @@ public class SimView extends View {
     }
     /** title screen is showing the Single-player / Multi-player choice after New Galaxy */
     boolean newChoice;
-    boolean singleMenu;
     static final double WIND_A = 3.0d;
     int activeButton;
     int activeSlider;
@@ -1186,13 +569,6 @@ public class SimView extends View {
     int menuFirst;
     float menuMaxScroll;
     boolean menuOpen;
-    /** Minecraft-like game menu is independent of the Powers inventory. */
-    boolean gamePauseMenu;
-    boolean gamePauseWasPaused;
-    boolean gamePausePlayers;
-    boolean gamePauseReturnFromOptions;
-    int gamePausePressed = -1;
-    int gamePauseRosterPage;
     float menuScroll;
     final RectF menuSheet;
     double minStep2;
@@ -1214,6 +590,11 @@ public class SimView extends View {
     Body panSel;
     final RectF panelRect;
     boolean paused;
+    /** a clock (ms) and frame count that run only while the game does: shuttles, ship exhausts and skirmishes are
+     *  timed by them, so pausing freezes them. Star glow, wormholes and selection rings keep the real frame count */
+    long playMs = android.os.SystemClock.uptimeMillis();
+    int playFrame;
+    private long playReal = -1;
     final int[] pcol;
     /** a particle that glows blue instead of the usual hot orange (a Type Ia supernova's sparks) */
     final boolean[] pcool;
@@ -1290,6 +671,8 @@ public class SimView extends View {
     float viewOffX;
     float viewOffY;
     RadialGradient vignette;
+    /** the size the vignette was made for: it is clear inside 0.6 of its radius, so only the bands outside that are drawn */
+    int vigW, vigH;
     boolean wellActive;
     double wellMass;
     double wellX;
@@ -1336,7 +719,7 @@ public class SimView extends View {
     static final int[] ACT_MODE = {-1, 1, 3, 2, 4, -1, -1, -1, -1, -1, -1, 12, -1};
     static final String[][] CATEGORY_NAMES = {new String[]{"Observe"}, new String[]{"Create"}, new String[]{"Move"}, new String[]{"Destroy"}, new String[]{"Star Powers"}};
     static final int[][] CATEGORIES = {new int[]{0}, new int[]{2, 3, 4, 5}, new int[]{1, 9, 6}, new int[]{7, 8}, new int[]{10, 11, 12}};
-    static final int ACCENT = SolarSimTheme.SOLAR;
+    static final int ACCENT = -10832641;
     static final int[] CATEGORY_COLORS = {-6641464, ACCENT, -8585296, -30118, -12192};
     static final String[] QUALITY_NAMES = {"Fast", "Balanced", "Precise"};
     static final double[] QUALITY_BUDGET = {0.45d, G, 2.2d};
@@ -1346,42 +729,9 @@ public class SimView extends View {
 
         void editNumber(String str, String str2, TextCallback textCallback);
 
-        /** Platform implementations should mask credentials on screen. */
-        default void editPassword(String prompt, TextCallback callback) { editText(prompt,"",callback); }
-
         void netLock(boolean on);
 
         void quit();
-
-        /** Optional platform URL opener. Browsing never exposes OAuth tokens to the game. */
-        default boolean openUrl(String url) { return false; }
-
-        /** All social data is read-only until a provider has authenticated the user. */
-        default java.util.List<SocialFriend> discordFriends() {
-            return java.util.Collections.emptyList();
-        }
-        default String discordStatus() { return "Not connected on this platform"; }
-        default boolean connectDiscord() { return false; }
-        default boolean inviteDiscord(String userId) { return false; }
-        default NagSocial.Snapshot nagSnapshot() {
-            return NagSocial.Snapshot.signedOut("Not signed in");
-        }
-        default boolean nagLogin() { return false; }
-        default void nagLogout() { }
-        default void nagSearch(String username) { }
-        default void nagAdd(String username) { }
-        default void nagAcceptFriend(String id) { }
-        default void nagInvite(String userId, String sessionId) { }
-        default void nagAcceptInvite(String id) { }
-        default void nagDeclineInvite(String id) { }
-        default void nagDiscordShare(String sessionId) { }
-        default java.util.List<SocialFriend> nagSearchResults() {
-            return java.util.Collections.emptyList();
-        }
-        default boolean drawNagAvatar(Canvas canvas, RectF bounds) { return false; }
-        default boolean drawSocialFriendAvatar(Canvas canvas, RectF bounds, SocialFriend friend) { return false; }
-        /** Short-lived OAuth access token is read only at join time, never persisted with a galaxy. */
-        default String nagAccessToken() { return null; }
     }
 
     public interface TextCallback {
@@ -1558,10 +908,6 @@ public class SimView extends View {
         this.rogues = new ArrayList<>();
         this.dp = context.getResources().getDisplayMetrics().density;
         this.text.setColor(-1);
-        // Website SST Typewriter, with a fallback for platforms missing the bundled font.
-        this.text.setTypeface(SolarSimTheme.font(context));
-        this.text.setSubpixelText(true);
-        this.text.setLinearText(true);
         this.text.setTextSize(13.0f * this.dp);
         this.trailPaint.setStrokeWidth(1.5f * this.dp);
         this.trailPaint.setStyle(Paint.Style.STROKE);
@@ -1601,13 +947,10 @@ public class SimView extends View {
                 } else {
                     double dSxToWorld = SimView.this.sxToWorld(scaleGestureDetector.getFocusX());
                     double dSyToWorld = SimView.this.syToWorld(scaleGestureDetector.getFocusY());
-                    // Clamp synthetic emulator pinches so a single noisy
-                    // Ctrl+wheel event cannot jerk the camera across the map.
-                    double factor = SimView.clamp(scaleGestureDetector.getScaleFactor(), 0.80d, 1.25d);
-                    SimView.this.zoom = SimView.clamp(SimView.this.zoom * factor, 0.02d, 300.0d);
+                    SimView.this.zoom = SimView.clamp(SimView.this.zoom * ((double) scaleGestureDetector.getScaleFactor()), 0.02d, 300.0d);
+                    SimView.this.camX = dSxToWorld - ((((double) scaleGestureDetector.getFocusX()) - (((double) SimView.this.getWidth()) / 2.0d) - SimView.this.viewShiftX) / SimView.this.zoom);
+                    SimView.this.camY = dSyToWorld - ((((double) scaleGestureDetector.getFocusY()) - (((double) SimView.this.getHeight()) / 2.0d)) / SimView.this.zoom);
                     if (!SimView.this.follow) {
-                        SimView.this.camX = dSxToWorld - ((((double) scaleGestureDetector.getFocusX()) - (((double) SimView.this.getWidth()) / 2.0d) - SimView.this.viewShiftX) / SimView.this.zoom);
-                        SimView.this.camY = dSyToWorld - ((((double) scaleGestureDetector.getFocusY()) - (((double) SimView.this.getHeight()) / 2.0d)) / SimView.this.zoom);
                         SimView.access$1226(SimView.this, ((double) (scaleGestureDetector.getFocusX() - this.fx)) / SimView.this.zoom);
                         SimView.access$1326(SimView.this, ((double) (scaleGestureDetector.getFocusY() - this.fy)) / SimView.this.zoom);
                     }
@@ -3156,15 +2499,8 @@ public class SimView extends View {
     }
 
     void toast(String str) {
-        long now = System.currentTimeMillis();
-        for (int i = this.toastText.size() - 1; i >= 0; i--) {
-            if (str.equals(this.toastText.get(i))) {
-                this.toastText.remove(i);
-                this.toastTime.remove(i);
-            }
-        }
         this.toastText.add(str);
-        this.toastTime.add(Long.valueOf(now));
+        this.toastTime.add(Long.valueOf(System.currentTimeMillis()));
         while (this.toastText.size() > 3) {
             this.toastText.remove(0);
             this.toastTime.remove(0);
@@ -3592,6 +2928,8 @@ public class SimView extends View {
                 i8 = i9 + 1;
             } else {
                 this.vignette = new RadialGradient(i / 2.0f, i2 / 2.0f, ((float) Math.hypot(i, i2)) * 0.6f, new int[]{0, 0, -1728053248}, new float[]{0.0f, 0.6f, 1.0f}, Shader.TileMode.CLAMP);
+                this.vigW = i;
+                this.vigH = i2;
                 return;
             }
         }
@@ -3602,7 +2940,6 @@ public class SimView extends View {
 
     @Override // android.view.View: mouse wheel
     public boolean onGenericMotionEvent(MotionEvent e) {
-        if (socialWheel(e)) { invalidate(); return true; }
         if (screen == 0 && civActive() && civView.overlay == CivView.O_RESEARCH
                 && civView.researchMap && civView.techTree.wheel(e)) {
             invalidate();
@@ -3629,27 +2966,54 @@ public class SimView extends View {
                 && (this.currentSystem.kind == 7 || this.currentSystem.kind == 8);
     }
 
-    // ---- frame pipeline: tickSimulation() -> renderWorld2D() -> renderHud2D(). The XR host calls tickSimulation() on its own
-    //      fixed-rate thread and renders the world in 3D instead, so nothing in the tick may depend on a Canvas ----
-    /** what the last tick prepared: a full-screen menu, the galaxy map, or a star system */
-    static final int FRAME_SYSTEM = 0, FRAME_SCREEN = 1, FRAME_GALAXY = 2;
-    int frameKind = FRAME_SYSTEM;
-    /** platform achievements, leaderboards and co-op presence (Play Games, Meta Horizon, Discord...): a no-op by default */
-    final PlatformHooks platformHooks = new PlatformHooks(this);
+    /** the darkening toward the screen's edges. Its gradient is clear out to 0.6 of its radius, a circle that on a phone
+     *  held upright spans the whole width: only the bands above and below that circle (or beside it, held sideways) can
+     *  darken anything, so only they are filled. Same picture, about a third of the screen to paint */
+    void drawVignette(Canvas canvas, float w, float h) {
+        this.paint.setShader(this.vignette);
+        float cx = this.vigW / 2.0f, cy = this.vigH / 2.0f, clear = (float) Math.hypot(this.vigW, this.vigH) * 0.6f * 0.6f - 1;
+        if (this.vigW != (int) w || this.vigH != (int) h || clear <= 0) {
+            canvas.drawRect(0.0f, 0.0f, w, h, this.paint);
+        } else if (clear * clear >= cx * cx + cy * cy) {
+            // nothing on screen is far enough out to darken
+        } else if (clear > cx) { // upright: bands at the top and bottom
+            float half = (float) Math.sqrt(clear * clear - cx * cx);
+            canvas.drawRect(0.0f, 0.0f, w, cy - half, this.paint);
+            canvas.drawRect(0.0f, cy + half, w, h, this.paint);
+        } else if (clear > cy) { // sideways: bands at the left and right
+            float half = (float) Math.sqrt(clear * clear - cy * cy);
+            canvas.drawRect(0.0f, 0.0f, cx - half, h, this.paint);
+            canvas.drawRect(cx + half, 0.0f, w, h, this.paint);
+        } else {
+            canvas.drawRect(0.0f, 0.0f, w, h, this.paint);
+        }
+        this.paint.setShader(null);
+    }
+
+    RadialGradient discGlow, discCore;
+    final android.graphics.Matrix discM = new android.graphics.Matrix();
+
+    /** a unit-radius gradient scaled to r at (x, y), filled over the part of its circle on the screen */
+    void discLayer(Canvas canvas, RadialGradient g, float x, float y, float r, float w, float h) {
+        if (r <= 0 || x + r < 0 || y + r < 0 || x - r > w || y - r > h) return;
+        this.discM.setScale(r, r);
+        this.discM.postTranslate(x, y);
+        g.setLocalMatrix(this.discM);
+        this.paint.setShader(g);
+        if (x - r <= 0 && y - r <= 0 && x + r >= w && y + r >= h) canvas.drawRect(0.0f, 0.0f, w, h, this.paint); // covers the screen
+        else canvas.drawCircle(x, y, r, this.paint);
+        this.paint.setShader(null);
+    }
 
     @Override // android.view.View
     protected void onDraw(Canvas canvas) {
-        tickSimulation();
-        renderWorld2D(canvas);
-        renderHud2D(canvas);
-        if (this.running) {
-            postInvalidateOnAnimation();
-        }
-    }
-
-    /** one frame of game state: co-op, music, physics, civilization, events and the camera. Draws nothing. Returns frameKind */
-    int tickSimulation() {
         this.frame++;
+        long real = android.os.SystemClock.uptimeMillis();
+        if (!this.paused) {
+            if (this.playReal >= 0) this.playMs += real - this.playReal;
+            this.playFrame++;
+        }
+        this.playReal = real;
         if (this.coop != null) this.coop.poll();
         if (this.running) {
             music.update(musicHere());
@@ -3659,7 +3023,6 @@ public class SimView extends View {
                 guideScan();
             }
         }
-        platformHooks.tick();
         if (this.screen != 0) {
             if (hasLiveCoop()) {
                 advance();
@@ -3671,7 +3034,12 @@ public class SimView extends View {
                     this.selected = null;
                 }
             }
-            return this.frameKind = FRAME_SCREEN;
+            drawScreen(canvas);
+            if (this.running) {
+                postInvalidateOnAnimation();
+                return;
+            }
+            return;
         }
         if (this.galaxyOpen) {
             if (this.aimBody != null && !this.aimBody.alive) {
@@ -3682,7 +3050,12 @@ public class SimView extends View {
                 this.selected = null;
             }
             announceEvents();
-            return this.frameKind = FRAME_GALAXY;
+            drawGalaxy(canvas);
+            if (this.running) {
+                postInvalidateOnAnimation();
+                return;
+            }
+            return;
         }
         if (this.aimBody != null && !this.aimBody.alive) {
             cancelAim();
@@ -3729,18 +3102,8 @@ public class SimView extends View {
         if (this.spawnAim && placing()) {
             updatePlacement(false);
         }
-        return this.frameKind = FRAME_SYSTEM;
-    }
-
-    /** the world under the HUD: the star system, or the whole galaxy map (which draws its own overlays) */
-    void renderWorld2D(Canvas canvas) {
-        if (this.frameKind == FRAME_SCREEN) return;
-        if (this.frameKind == FRAME_GALAXY) {
-            drawGalaxy(canvas);
-            return;
-        }
         canvas.drawColor(-16579573);
-        drawBackground(canvas);
+        drawBackground(canvas, -16579573);
         if (civActive()) civView.drawNebulaTint(canvas); // inside a nebula: its glow behind everything
         drawRemnants(canvas);
         drawLocalWormhole(canvas);
@@ -3768,22 +3131,7 @@ public class SimView extends View {
         drawAim(canvas);
         if (this.vignette != null) {
             this.paint.setStyle(Paint.Style.FILL);
-            this.paint.setShader(this.vignette);
-            canvas.drawRect(0.0f, 0.0f, getWidth(), getHeight(), this.paint);
-            this.paint.setShader(null);
-        }
-    }
-
-    /** menus, panels and cards: what the XR host shows on its flat HUD panel */
-    void renderHud2D(Canvas canvas) {
-        if (this.frameKind == FRAME_SCREEN) {
-            drawScreen(canvas);
-            return;
-        }
-        if (this.frameKind == FRAME_GALAXY) {
-            if(nativeMessagesOpen) drawNativeMessages(canvas);
-            else if(gamePauseMenu) drawGamePauseMenu(canvas);
-            return; // drawGalaxy() already drew the map's own panels
+            drawVignette(canvas, getWidth(), getHeight());
         }
         if (civActive() && !this.menuOpen) {
             civView.drawUi(canvas);
@@ -3791,11 +3139,65 @@ public class SimView extends View {
             if (!civActive()) this.viewShiftX = 0;
             drawUi(canvas);
         }
-        if (nativeMessagesOpen) drawNativeMessages(canvas);
-        else if (gamePauseMenu) drawGamePauseMenu(canvas);
+        if (this.running) {
+            postInvalidateOnAnimation();
+        }
+    }
+
+    /** the background nebulae: they only slide (a slow parallax) and repeat every nebPeriod, so they are drawn once into a
+     *  small repeating tile over the background colour, at 1/NEB_DOWN of the screen's resolution (they are soft gradients, so
+     *  nothing is lost), and the screen is filled from it. The gradients were redrawn every frame, overlapping */
+    static boolean nebTileOn = true;
+    static final int NEB_DOWN = 8;
+    android.graphics.Bitmap nebTile;
+    int nebTileBg, nebTileW, nebTileH;
+    android.graphics.BitmapShader nebTileShader;
+    final android.graphics.Matrix nebTileM = new android.graphics.Matrix();
+    final Paint nebTilePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+    boolean drawNebTile(Canvas canvas, int bg, int width, int height, float period, float f, float f2) {
+        if (width <= 0 || height <= 0 || this.nebShader == null || this.nebShader[0] == null) return false;
+        int t = Math.max(8, (int) Math.ceil(period / NEB_DOWN));
+        float sc = period / t;
+        if (this.nebTile == null || this.nebTileBg != bg || this.nebTileW != width || this.nebTileH != height || this.nebTile.getWidth() != t) {
+            if (this.nebTile != null) this.nebTile.recycle();
+            this.nebTile = android.graphics.Bitmap.createBitmap(t, t, android.graphics.Bitmap.Config.ARGB_8888);
+            Canvas tc = new Canvas(this.nebTile);
+            tc.drawColor(bg);
+            tc.scale(1 / sc, 1 / sc);
+            Paint np = new Paint(Paint.ANTI_ALIAS_FLAG);
+            np.setStyle(Paint.Style.FILL);
+            np.setColor(0xFF000000);
+            for (int k = 0; k < 6; k++)
+                for (int a = -1; a <= 1; a++)
+                    for (int b = -1; b <= 1; b++) {
+                        float x = this.nebX[k] + a * period, y = this.nebY[k] + b * period, r = this.nebR[k];
+                        if (x + r < 0 || y + r < 0 || x - r > period || y - r > period) continue;
+                        tc.save();
+                        tc.translate(x, y);
+                        np.setShader(this.nebShader[k]);
+                        tc.drawCircle(0.0f, 0.0f, r, np);
+                        tc.restore();
+                    }
+            this.nebTileShader = new android.graphics.BitmapShader(this.nebTile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+            this.nebTileBg = bg;
+            this.nebTileW = width;
+            this.nebTileH = height;
+        }
+        this.nebTileM.setScale(sc, sc);
+        this.nebTileM.postTranslate(-mod(f, period), -mod(f2, period));
+        this.nebTileShader.setLocalMatrix(this.nebTileM);
+        this.nebTilePaint.setShader(this.nebTileShader);
+        canvas.drawRect(0.0f, 0.0f, width, height, this.nebTilePaint);
+        return true;
     }
 
     void drawBackground(Canvas canvas) {
+        drawBackground(canvas, -16579573);
+    }
+
+    /** bg: the colour the screen was just cleared to (the nebula tile is drawn over it) */
+    void drawBackground(Canvas canvas, int bg) {
         if (this.bgStars != null) {
             int width = getWidth();
             int height = getHeight();
@@ -3803,6 +3205,9 @@ public class SimView extends View {
             float f = (float) (this.camX * this.zoom * 0.015d);
             float f2 = (float) (this.camY * this.zoom * 0.015d);
             float fNebPeriod = nebPeriod(width, height);
+            if (nebTileOn && drawNebTile(canvas, bg, width, height, fNebPeriod, f, f2)) {
+                // drawn from the stored tile
+            } else {
             int i = 0;
             while (true) {
                 int i2 = i;
@@ -3831,6 +3236,7 @@ public class SimView extends View {
                     } else { break; }
                 }
                 i = i2 + 1;
+            }
             }
             this.paint.setShader(null);
             float f6 = (float) (this.camX * this.zoom * 0.05d);
@@ -4065,6 +3471,7 @@ public class SimView extends View {
         // back to front: stars and their glow, then dust and rubble, then planets (biggest first), then moons
         labelBoxes.clear();
         if (civActive()) civView.reserveLabelSpace(); // colony badges, site frames and rival names first, so names go round them
+        reserveWormholeLabel();
         drawOrder.clear();
         drawOrder.addAll(this.bodies);
         java.util.Collections.sort(drawOrder, DRAW_ORDER);
@@ -4149,12 +3556,23 @@ public class SimView extends View {
 
     /** first come (stars, then the biggest planets) keeps its name; a later label that would sit on top of it is skipped this frame */
     boolean labelRoom(String name, float x, float y, float size) {
+        RectF r = labelFits(name, x, y, size);
+        if (r == null) return false;
+        labelBoxes.add(r);
+        return true;
+    }
+
+    /** bottom of the bar, resource strip and tutorial card over the world (set each frame by the HUD) */
+    float hudTop = 0;
+
+    /** the box a name would take at (x, y), or null if it would hit another name, a reserved spot, or the HUD over the world */
+    RectF labelFits(String name, float x, float y, float size) {
         this.text.setTextSize(size);
         float w = this.text.measureText(name);
         RectF r = new RectF(x - 2 * this.dp, y - size, x + w + 2 * this.dp, y + 0.3f * size);
-        for (RectF o : labelBoxes) if (RectF.intersects(o, r)) return false;
-        labelBoxes.add(r);
-        return true;
+        if (r.top < hudTop || r.left < 0 || r.right > getWidth()) return null;
+        for (RectF o : labelBoxes) if (RectF.intersects(o, r)) return null;
+        return r;
     }
 
     /** names only where they help: planets and stars while they are small on screen, moons only once they sit clear of their planet */
@@ -4361,41 +3779,6 @@ public class SimView extends View {
         }
     }
 
-    // ---- world-space input, for 3D pointers (an XR controller or hand ray hitting the ecliptic plane) ----
-    /** true while a world-point event is being handled: the HUD's buttons are skipped */
-    boolean worldInput;
-    long worldDownTime;
-
-    /** can a world point be acted on now? (a star system is open, no menu or full-screen card on top) */
-    boolean acceptsWorldInput() {
-        return this.screen == 0 && !this.galaxyOpen && !this.menuOpen;
-    }
-
-    /**
-     * A pointer at world point (worldX, worldY) on the ecliptic: action is MotionEvent.ACTION_DOWN, ACTION_MOVE, ACTION_UP
-     * or ACTION_CANCEL. It drives the same gestures as a finger on the flat screen (aim and launch, burns, sandbox tools,
-     * selection), but never the HUD. Returns false when the world can't take input right now.
-     */
-    boolean updateAimWorldPoint(double worldX, double worldY, int action) {
-        if (!acceptsWorldInput()) return false;
-        long now = android.os.SystemClock.uptimeMillis();
-        if (action == MotionEvent.ACTION_DOWN) this.worldDownTime = now;
-        MotionEvent e = MotionEvent.obtain(this.worldDownTime, now, action, wx(worldX), wy(worldY), 0);
-        this.worldInput = true;
-        try {
-            return onTouchEvent(e);
-        } finally {
-            this.worldInput = false;
-            e.recycle();
-        }
-    }
-
-    /** a click on the world at (worldX, worldY): selects the body there (or uses the current tool on it) */
-    boolean selectWorldPoint(double worldX, double worldY) {
-        if (!updateAimWorldPoint(worldX, worldY, MotionEvent.ACTION_DOWN)) return false;
-        return updateAimWorldPoint(worldX, worldY, MotionEvent.ACTION_UP);
-    }
-
     Body bodyAt(float f, float f2) {
         Body body = null;
         float f3 = 30.0f * this.dp;
@@ -4416,9 +3799,6 @@ public class SimView extends View {
 
     @Override // android.view.View
     public boolean onTouchEvent(MotionEvent motionEvent) {
-        if (nativeMessagesOpen) return nativeMessagesTouch(motionEvent);
-        if (screen==0 && gamePauseMenu) return gamePauseTouch(motionEvent);
-        if (socialTouch(motionEvent)) return true;
         String str;
         Btn btnHitUi;
         if (this.screen != 0) {
@@ -5399,17 +4779,13 @@ public class SimView extends View {
     }
 
     Btn hitUi(float f, float f2) {
-        if (this.worldInput) return null; // a 3D pointer on the world never lands on the flat HUD's buttons
         // Back is drawn over the scrolling lists (rows scrolled under the top bar are clipped), so it wins the tap
         for (int i = 0; i < this.uiN; i++) {
             Btn btn = this.ui.get(i);
             if (btn.id == U_S_BACK && btn.r.contains(f, f2)) return btn;
         }
-
         for (int i = this.uiN - 1; i >= 0; i--) {
             Btn btn = this.ui.get(i);
-            // The NAG account popover handles its own input, and must not shadow other UI.
-            if (btn.id == U_T_SOCIAL || (socialMenu && i >= socialOverlayFirst)) continue;
             if (btn.r.contains(f, f2)) {
                 return btn;
             }
@@ -5418,10 +4794,6 @@ public class SimView extends View {
     }
 
     void onUi(int i) {
-        if (i >= 1 && i <= 3 && coop != null && (coop.vsMode() || (!coop.host() && coop.net.remoteDedicated))) {
-            toast("Time controls are locked in this multiplayer mode");
-            return;
-        }
         boolean z;
         boolean z2 = true;
         z2 = true;
@@ -5583,7 +4955,7 @@ public class SimView extends View {
                             openGalaxy();
                             break;
                         case U_MENU_GAME /* 40 */:
-                            openGamePauseMenu();
+                            openTitleMenu();
                             break;
                         case U_GUIDE:
                             openGuide();
@@ -5645,7 +5017,6 @@ public class SimView extends View {
         if (this.menuOpen) {
             drawMenu(canvas);
         }
-        drawSocialOverlay(canvas);
         drawToasts(canvas);
         if (this.helpOpen) {
             drawHelp(canvas);
@@ -5658,7 +5029,7 @@ public class SimView extends View {
         canvas.drawRoundRect(rectF, f, f, this.paint);
         this.paint.setStyle(Paint.Style.STROKE);
         this.paint.setStrokeWidth(1.0f * this.dp);
-        this.paint.setColor(SolarSimTheme.BORDER);
+        this.paint.setColor(822083583);
         canvas.drawRoundRect(rectF, f, f, this.paint);
         this.paint.setStyle(Paint.Style.FILL);
     }
@@ -5673,40 +5044,23 @@ public class SimView extends View {
         return str.substring(0, Math.max(0, n)).trim() + "…";
     }
 
+    /** the string cut to fit maxW at the current text size, ending in "…" if it had to be cut */
+    String ellipsize(String str, float maxW) {
+        if (maxW <= 0 || this.text.measureText(str) <= maxW) return str;
+        int n = this.text.breakText(str, true, Math.max(0, maxW - this.text.measureText("…")), null);
+        return str.substring(0, Math.max(0, n)).trim() + "…";
+    }
+
     void fitText(String str, float f, float f2) {
         this.text.setTextSize(f2);
         float fMeasureText = this.text.measureText(str);
         if (fMeasureText <= f || fMeasureText <= 0.0f) {
             return;
         }
-        // The old 8dp minimum made long labels physically wider than
-        // narrow buttons, so adjacent texts collided. Use the measured
-        // width rather than forcing a minimum larger than its container.
-        this.text.setTextSize(Math.max(1.0f * this.dp, (f2 * f) / fMeasureText));
+        this.text.setTextSize(Math.max(8.0f * this.dp, (f2 * f) / fMeasureText));
     }
 
     void drawBtn(Canvas canvas, Btn btn) {
-        if (btn.id == U_T_SOCIAL) {
-            RectF r = btn.r;
-            float cx = r.centerX(), cy = r.centerY(), radius = Math.min(r.width(), r.height()) * 0.5f;
-            this.paint.setStyle(Paint.Style.FILL);
-            boolean paintedAvatar = this.host != null && this.host.drawNagAvatar(canvas, r);
-            if (!paintedAvatar) {
-                this.paint.setColor(SolarSimTheme.SURFACE);
-                canvas.drawCircle(cx, cy, radius, this.paint);
-            this.paint.setColor(SolarSimTheme.PLANET_BLUE);
-            canvas.drawCircle(cx, cy - radius * 0.23f, radius * 0.27f, this.paint);
-            this.tmpRect.set(cx - radius * 0.52f, cy + radius * 0.10f,
-                    cx + radius * 0.52f, cy + radius * 0.85f);
-            canvas.drawOval(this.tmpRect, this.paint);
-            }
-            this.paint.setStyle(Paint.Style.STROKE);
-            this.paint.setColor(this.activeButton == btn.id ? SolarSimTheme.SOLAR_LIGHT : SolarSimTheme.BORDER);
-            this.paint.setStrokeWidth(Math.max(dp, radius * 0.09f));
-            canvas.drawCircle(cx, cy, radius * 0.95f, this.paint);
-            this.paint.setStyle(Paint.Style.FILL);
-            return;
-        }
         float f;
         ArrayList<String> arrayListWrap;
         int i;
@@ -5882,42 +5236,6 @@ public class SimView extends View {
             case 17:
                 drawResChip(canvas, btn);
                 break;
-            case ST_SOCIAL:
-            case ST_SOCIAL_FRIEND:
-                drawSocialPopoverButton(canvas, btn, z);
-                break;
-        }
-    }
-
-    /** A compact, accessible social button: no phantom icon taking 54dp of width. */
-    void drawSocialPopoverButton(Canvas canvas, Btn btn, boolean hovered) {
-        RectF r = btn.r;
-        float d = dp, radius = Math.min(12.0f * d, r.height() * 0.3f);
-        this.paint.setStyle(Paint.Style.FILL);
-        this.paint.setColor(btn.off ? 0xa014193e : hovered ? 0xe0344169 : 0xc0202a52);
-        canvas.drawRoundRect(r, radius, radius, this.paint);
-        this.paint.setStyle(Paint.Style.STROKE);
-        this.paint.setColor(btn.off ? 0x40576b99 : 0x8c6685c0);
-        this.paint.setStrokeWidth(d);
-        canvas.drawRoundRect(r, radius, radius, this.paint);
-        this.paint.setStyle(Paint.Style.FILL);
-        boolean friend = btn.style == ST_SOCIAL_FRIEND;
-        float left = friend ? r.left + 51.0f * d : r.centerX();
-        float width = friend ? Math.max(12.0f * d, r.right - left - 8.0f * d)
-                : Math.max(12.0f * d, r.width() - 16.0f * d);
-        boolean subtitle = btn.sub != null && r.height() >= 35.0f * d;
-        this.text.setTextAlign(friend ? Paint.Align.LEFT : Paint.Align.CENTER);
-        this.text.setFakeBoldText(false);
-        fitText(btn.label == null ? "" : btn.label, width,
-                Math.min(13.0f * d, r.height() * 0.35f));
-        this.text.setColor(btn.off ? SolarSimTheme.MUTED_TEXT : SolarSimTheme.TEXT);
-        canvas.drawText(btn.label == null ? "" : btn.label, left,
-                subtitle ? r.centerY() - 1.0f * d : r.centerY() + this.text.getTextSize() * 0.33f,
-                this.text);
-        if (subtitle) {
-            fitText(btn.sub, width, Math.min(10.5f * d, r.height() * 0.25f));
-            this.text.setColor(btn.off ? SolarSimTheme.MUTED_TEXT : SolarSimTheme.SECONDARY_TEXT);
-            canvas.drawText(btn.sub, left, r.centerY() + 13.0f * d, this.text);
         }
     }
 
@@ -5950,8 +5268,7 @@ public class SimView extends View {
                 this.toastTime.remove(size);
             }
         }
-        // Notifications are viewport overlays: center them on the full screen, not the world panel.
-        float width = getWidth();
+        float width = this.toastW > 0 ? this.toastW : getWidth();
         float f = this.uiHidden ? 60.0f * this.dp : this.topBarH + (10.0f * this.dp);
         this.text.setTextAlign(Paint.Align.CENTER);
         int i = 0;
@@ -5982,11 +5299,14 @@ public class SimView extends View {
             float rad = Math.min(f3 / 2.0f, 16.0f * this.dp);
             this.tmpRect.set(((width / 2.0f) - (fMeasureText / 2.0f)) - (16.0f * this.dp), f2, (fMeasureText / 2.0f) + (width / 2.0f) + (16.0f * this.dp), f2 + f3);
             this.paint.setStyle(Paint.Style.FILL);
-            this.paint.setColor((((int) (224.0f * fMax)) << U_GALAXY) | 1055283);
+            // the plate turns solid well before its text does (and stays solid until the text has gone),
+            // so whatever is under a toast never shows through it while it fades
+            float plate = Math.min(1f, fMax * 4f);
+            this.paint.setColor((((int) (238.0f * plate)) << U_GALAXY) | 1055283);
             canvas.drawRoundRect(this.tmpRect, rad, rad, this.paint);
             this.paint.setStyle(Paint.Style.STROKE);
             this.paint.setStrokeWidth(1.0f * this.dp);
-            this.paint.setColor((((int) (112.0f * fMax)) << U_GALAXY) | 5944575);
+            this.paint.setColor((((int) (112.0f * plate)) << U_GALAXY) | 5944575);
             canvas.drawRoundRect(this.tmpRect, rad, rad, this.paint);
             this.paint.setStyle(Paint.Style.FILL);
             this.text.setColor((((int) (fMax * 255.0f)) << U_GALAXY) | 16777215);
@@ -7201,6 +6521,25 @@ public class SimView extends View {
         canvas.drawRect((14.0f * this.dp) + this.text.measureText(btn.label.toUpperCase(Locale.US)) + btn.r.left, btn.r.bottom - (13.0f * this.dp), btn.r.right, btn.r.bottom - (this.dp * 12.0f), this.paint);
     }
 
+    /**
+     * "YOU ARE HERE" over the current system: drawn after the lanes and colony glows,
+     * on a dark plate so no lane or star shows through it, and above the selection
+     * reticle (which reaches about 27dp up) so its tick never cuts the text.
+     */
+    private void drawYouAreHere(Canvas canvas) {
+        if (this.currentSystem == null || this.currentSystem.owner != this.galaxy) return;
+        float x = sX(this.currentSystem), base = sY(this.currentSystem) - 32.0f * this.dp;
+        this.text.setTextAlign(Paint.Align.CENTER);
+        this.text.setTextSize(10.0f * this.dp);
+        float hw = this.text.measureText("YOU ARE HERE") / 2 + 5 * this.dp;
+        this.tmpRect.set(x - hw, base - 11.0f * this.dp, x + hw, base + 4.0f * this.dp);
+        this.paint.setStyle(Paint.Style.FILL);
+        this.paint.setColor(0xD00A1020);
+        canvas.drawRoundRect(this.tmpRect, 7 * this.dp, 7 * this.dp, this.paint);
+        this.text.setColor(ACCENT);
+        canvas.drawText("YOU ARE HERE", x, base, this.text);
+    }
+
     void openGalaxy() {
         if (this.galaxy != null) {
             if (civActive()) civView.refreshSeen();
@@ -7489,6 +6828,18 @@ public class SimView extends View {
     /** the mouth's radius: big enough to aim a craft into */
     static double wormSize(double orbit) {
         return Math.max(4, Math.min(22, orbit * 0.05));
+    }
+
+    /** the wormhole's label (from last frame's mouth), so planet names step round it */
+    void reserveWormholeLabel() {
+        Body w = this.wormBody;
+        if (w == null || this.currentSystem == null) return;
+        float x = wx(w.x), y = wy(w.y);
+        float r = (float) Math.max(12 * this.dp, w.r * this.zoom);
+        this.text.setTextSize(11 * this.dp);
+        float hw = this.text.measureText(w.name + (civActive() ? " · fly a craft in" : "")) / 2 + 3 * this.dp;
+        float base = y + r * 2.1f + 12 * this.dp;
+        labelBoxes.add(new RectF(x - hw, base - 11 * this.dp, x + hw, base + 4 * this.dp));
     }
 
     /** inside a system: the wormhole mouth, labelled with where it leads */
@@ -8316,16 +7667,19 @@ public class SimView extends View {
         float width = getWidth();
         float height = getHeight();
         canvas.drawColor(-16645366);
-        drawBackground(canvas);
+        drawBackground(canvas, -16645366);
         float fGsx = gsx(0.0d);
         float fGsy = gsy(0.0d);
         float f3 = (float) (1000.0d * this.galaxy.scale * this.gzoom);
         this.paint.setStyle(Paint.Style.FILL);
-        this.paint.setShader(new RadialGradient(fGsx, fGsy, 1.15f * f3, new int[]{1077561984, 405418080, 0}, new float[]{0.0f, 0.6f, 1.0f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(fGsx, fGsy, 1.15f * f3, this.paint);
-        this.paint.setShader(new RadialGradient(fGsx, fGsy, 0.32f * f3, new int[]{-1056968496, 1358938240, 0}, new float[]{0.0f, 0.35f, 1.0f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(fGsx, fGsy, 0.32f * f3, this.paint);
-        this.paint.setShader(null);
+        // the disc's glow and its bright core: gradients made once at unit size and moved into place, not made anew each frame,
+        // and drawn only where they meet the screen
+        if (this.discGlow == null) {
+            this.discGlow = new RadialGradient(0.0f, 0.0f, 1.0f, new int[]{1077561984, 405418080, 0}, new float[]{0.0f, 0.6f, 1.0f}, Shader.TileMode.CLAMP);
+            this.discCore = new RadialGradient(0.0f, 0.0f, 1.0f, new int[]{-1056968496, 1358938240, 0}, new float[]{0.0f, 0.35f, 1.0f}, Shader.TileMode.CLAMP);
+        }
+        discLayer(canvas, this.discGlow, fGsx, fGsy, 1.15f * f3, width, height);
+        discLayer(canvas, this.discCore, fGsx, fGsy, 0.32f * f3, width, height);
         float[] fArr = this.galaxy.dust;
         float fMax = (float) Math.max(0.7d, Math.min(2.5d, this.gzoom * 1.5d));
         for (int i2 = 0; i2 < fArr.length; i2 += 4) {
@@ -8340,10 +7694,10 @@ public class SimView extends View {
             civView.drawNebulaeGalaxy(canvas);
         }
         updateRoute();
-        // Development: halos underneath, hyperlanes and bright bridges above.
+        // star halos first, then the hyperlanes over them, then the stars: a lane stays visible all the way into a crowded arm
         float haloCap = galHaloCap();
-        drawStarHalos(canvas,width,height,haloCap);
-        drawLanes(canvas,width,height);
+        drawStarHalos(canvas, width, height, haloCap);
+        drawLanes(canvas, width, height);
         drawWormholes(canvas, width, height);
         this.paint.setStyle(Paint.Style.FILL);
         if (this.route.length > 1) {
@@ -8505,9 +7859,6 @@ public class SimView extends View {
                 i9 = i10 + 1;
             }
             this.paint.setStyle(Paint.Style.FILL);
-            this.text.setColor(ACCENT);
-            this.text.setTextSize(10.0f * this.dp);
-            canvas.drawText("YOU ARE HERE", fSX4, fSY4 - (18.0f * this.dp), this.text);
         }
         if (this.gSel != null) {
             float fSX5 = sX(this.gSel);
@@ -8523,16 +7874,13 @@ public class SimView extends View {
             canvas.drawLine(fSX5, (fSY5 + f8) - (4.0f * this.dp), fSX5, fSY5 + f8 + (8.0f * this.dp), this.paint);
             this.paint.setStyle(Paint.Style.FILL);
         }
-        if (this.vignette != null) {
-            this.paint.setShader(this.vignette);
-            canvas.drawRect(0.0f, 0.0f, width, height, this.paint);
-            this.paint.setShader(null);
-        }
+        if (this.vignette != null) drawVignette(canvas, width, height);
         if (this.civ != null) {
             civView.drawGalGlows(canvas);
             civView.hub.drawMap(canvas);
             civView.drawGalaxyCivInfo(canvas);
         }
+        drawYouAreHere(canvas);
         buildGalaxyUi();
         if (this.topGradH != this.topBarH) {
             this.topGradH = this.topBarH;
@@ -8547,6 +7895,7 @@ public class SimView extends View {
         this.text.setFakeBoldText(true);
         String str = Galaxy.TYPE_NAMES[this.galaxy.type] + " galaxy";
         fitText(str, f10, 18.0f * this.dp);
+        str = ellipsize(str, f10);
         this.text.setColor(-1);
         canvas.drawText(str, f9, 25.0f * this.dp, this.text);
         this.text.setFakeBoldText(false);
@@ -8561,6 +7910,10 @@ public class SimView extends View {
             str2 = this.galaxy.systems.size() + " stars  ·  " + ch + " charted  ·  " + lf + (this.civ != null ? " life" : " with life found");
         }
         fitText(str2, f10, 11.5f * this.dp);
+        if (this.text.measureText(str2) > f10) { // still too wide at the smallest size: tighter spacing, then "…" before the buttons
+            str2 = str2.replace("  ·  ", " · ");
+            str2 = ellipsize(str2, f10);
+        }
         this.text.setColor(-6488120);
         canvas.drawText(str2, f9, 43.0f * this.dp, this.text);
         panel(canvas, this.galCard, 18.0f * this.dp, -301264862);
@@ -8842,11 +8195,6 @@ public class SimView extends View {
     }
 
     void saveGame() {
-        // Only the host/dedicated server persists a multiplayer galaxy. A visitor may never
-        // overwrite a single-player slot or create a new slot from a remote snapshot.
-        if (multiplayerGuest || (this.coop != null && !this.coop.host())) return;
-        if (this.coop != null && this.coop.host() && this.coop.vsGame != null)
-            this.coop.vsGame.persist();
         if (this.currentSlot >= 0 && this.galaxy != null) {
             try {
                 StringBuilder sb = new StringBuilder();
@@ -8859,7 +8207,7 @@ public class SimView extends View {
                     }
                 }
                 boolean z = this.currentSystem != null && this.currentSystem.owner == this.galaxy;
-                prefs().edit().putString("slot." + this.currentSlot, esc(this.galaxy.name) + "\t" + this.galaxy.type + "\t" + this.galaxy.genStars + "\t" + this.galaxy.habPct + "\t" + this.galaxy.lanesArg + "\t" + this.galaxy.seed + "\t" + (z ? this.currentSystem.index : -1) + "\t" + esc(z ? this.currentSystem.name : this.sceneName) + "\t" + System.currentTimeMillis() + "\t" + ((Object) sb) + "\t" + (this.lifeOnly ? 1 : 0) + "\t" + this.galaxy.gen).putString("state." + this.currentSlot, snapshot()).putString("gstate." + this.currentSlot, galState()).putString("guide." + this.currentSlot, this.guide.save()).putInt("lastSlot", this.currentSlot).putFloat("orbit.rate." + this.currentSlot, (float) this.orbitRate).apply();
+                prefs().edit().putString("slot." + this.currentSlot, esc(this.galaxy.name) + "\t" + this.galaxy.type + "\t" + this.galaxy.genStars + "\t" + this.galaxy.habPct + "\t" + this.galaxy.lanesArg + "\t" + this.galaxy.seed + "\t" + (z ? this.currentSystem.index : -1) + "\t" + esc(z ? this.currentSystem.name : this.sceneName) + "\t" + System.currentTimeMillis() + "\t" + ((Object) sb) + "\t" + (this.lifeOnly ? 1 : 0) + "\t" + this.galaxy.gen).putString("state." + this.currentSlot, snapshot()).putString("gstate." + this.currentSlot, galState()).putString("guide." + this.currentSlot, this.guide.save()).putInt("lastSlot", this.currentSlot).apply();
                 if (z) {
                     storeCurrentSystem();
                 }
@@ -8911,30 +8259,11 @@ public class SimView extends View {
         }
     }
 
-    /** Standard orbit integration pace in civilization mode. Economy time stays independent. */
     static final double PHYS_MUL = 0.02d;
-    /** A reversible, per-save compatibility pace for older worlds whose orbits appear immobile. */
-    static final double LEGACY_PHYS_MUL = 0.20d;
-    double orbitRate = PHYS_MUL;
 
-    /** Reject malformed saved or network values rather than corrupting a galaxy's physics clock. */
-    static double validatedOrbitRate(double value) {
-        return Double.isFinite(value) && value >= PHYS_MUL - 0.000001d
-                && value <= LEGACY_PHYS_MUL + 0.000001d ? value : PHYS_MUL;
-    }
-
-    /** Existing converted saves have civ.backup.N but no orbit rate. Pick up the fix on load. */
-    static double slotOrbitRate(android.content.SharedPreferences preferences, int slot) {
-        String key = "orbit.rate." + slot;
-        if (preferences.contains(key))
-            return validatedOrbitRate(preferences.getFloat(key, (float) PHYS_MUL));
-        String old = preferences.getString("civ.backup." + slot, null);
-        return Civ.canUpgrade(old) ? LEGACY_PHYS_MUL : PHYS_MUL;
-    }
-
-    /** Real orbital integration pace, independent from economy/calendar progression. */
+    /** civ mode: celestial motion runs slower than the economy clock (1d moves bodies like 0.02d used to) */
     double physMul() {
-        return orbitRate;
+        return PHYS_MUL;
     }
 
     String calendar() {
@@ -9210,8 +8539,6 @@ public class SimView extends View {
             if (starSys.x != starSys.hx || starSys.y != starSys.hy || starSys.merged) {
                 sbAppend.append("o\t").append(starSys.index).append('\t').append(starSys.x - starSys.hx).append('\t').append(starSys.y - starSys.hy).append('\t').append(starSys.merged ? 1 : 0).append('\t').append(starSys.mergedInto).append('\n');
             }
-            if (starSys.seedOverride)
-                sbAppend.append("h\t").append(starSys.index).append('\t').append(starSys.seed).append('\n');
             Iterator<String> it = starSys.arrivals.iterator();
             while (it.hasNext()) {
                 sbAppend.append("a\t").append(starSys.index).append('\t').append(it.next()).append('\n');
@@ -9262,14 +8589,6 @@ public class SimView extends View {
                         starSys.merged = merged;
                         starSys.mergedInto = mergedInto;
                         z = z2 || merged || mergedInto >= 0 || Math.hypot(dx, dy) > 2.5d;
-                    } else if (str2.startsWith("h\t")) {
-                        String[] seedParts = str2.split("\t", 3);
-                        int index = Integer.parseInt(seedParts[1]);
-                        if (index >= 0 && index < galaxy.systems.size()) {
-                            Galaxy.StarSys target = galaxy.systems.get(index);
-                            Galaxy.applyHomeSeed(target, Long.parseLong(seedParts[2]));
-                        }
-                        z = z2;
                     } else if (str2.startsWith("a\t")) {
                         String[] strArrSplit2 = str2.split("\t", 3);
                         this.galaxy.systems.get(Integer.parseInt(strArrSplit2[1])).arrivals.add(strArrSplit2[2]);
@@ -9329,14 +8648,6 @@ public class SimView extends View {
                     starSys.y = ny;
                     starSys.merged = m;
                     starSys.mergedInto = mi;
-                } else if (line.startsWith("h\t")) {
-                    String[] seedParts = line.split("\t", 3);
-                    int index = Integer.parseInt(seedParts[1]);
-                    if (index >= 0 && index < galaxy.systems.size()) {
-                        Galaxy.StarSys target = galaxy.systems.get(index);
-                        if (target.seedOverride || (target.saved == null && !target.visited))
-                            Galaxy.applyHomeSeed(target, Long.parseLong(seedParts[2]));
-                    }
                 } else if (line.startsWith("a\t")) {
                     String[] f = line.split("\t", 3);
                     this.galaxy.systems.get(Integer.parseInt(f[1])).arrivals.add(f[2]);
@@ -9375,6 +8686,8 @@ public class SimView extends View {
         }
         if (this.galaxy != null && this.currentSystem != null && this.currentSystem.owner == this.galaxy && !this.bodies.isEmpty()) {
             Galaxy.StarSys starSys = this.currentSystem;
+            // your craft here count as a change: craft are saved where they are against the worlds as they are now, so a
+            // rebuilt system (worlds back where they were made) would put the two out of step
             if (this.sceneDirty || starSys.saved != null || !matchesOriginal(starSys) || craftHere(starSys)) {
                 starSys.saved = snapshot();
                 summarize(starSys);
@@ -9398,11 +8711,10 @@ public class SimView extends View {
         }
     }
 
-    /** Preserve systems that contain any of our spacecraft at their actual orbital epoch. */
+    /** any of your craft in this system */
     boolean craftHere(Galaxy.StarSys starSys) {
         if (!civActive()) return false;
-        for (Civ.CraftRec craft : this.civ.crafts)
-            if (craft.sys == starSys.index) return true;
+        for (Civ.CraftRec k : this.civ.crafts) if (k.sys == starSys.index) return true;
         return false;
     }
 
@@ -9544,9 +8856,7 @@ public class SimView extends View {
             }
         }
         prefs().edit().remove("syslist." + i).apply();
-        prefs().edit().remove("slot." + i).remove("state." + i).remove("gstate." + i)
-                .remove("civ." + i).remove("civ.backup." + i).remove("state.backup." + i)
-                .remove("orbit.rate." + i).apply();
+        prefs().edit().remove("slot." + i).remove("state." + i).remove("gstate." + i).remove("civ." + i).apply();
         for (int size = this.slots.size() - 1; size >= 0; size--) {
             if (this.slots.get(size).id == i) {
                 this.slots.remove(size);
@@ -9674,56 +8984,21 @@ public class SimView extends View {
         }
     }
 
-    static final String OLD_SAVE = "Older save - conversion required";
-    int upgradeSlot = -1;
-    static final int U_UPGRADE_YES = 588, U_UPGRADE_NO = 569;
+    static final String OLD_SAVE = "This save is from an older version and can't be loaded";
 
     /** a civilization save written by this version of the game */
     static boolean oldSaveOk(String civText) {
         return Civ.isCurrent(civText); // civ23 and civ24 open as they are (Civ.DIRECT_TAGS)
     }
 
-    void confirmUpgrade() {
-        int i = upgradeSlot;
-        upgradeSlot = -1;
-        if (i < 0) return;
-        String original = prefs().getString("civ." + i, null);
-        Civ converted = Civ.upgrade(original);
-        SlotInfo slot = slotById(i);
-        if (converted == null || slot == null || converted.homeSys >= slot.n) {
-            toast("Conversion failed. Your original save is unchanged.");
-            return;
-        }
-        android.content.SharedPreferences.Editor edit = prefs().edit();
-        // Preserve the earliest source save for future migrations; also store a per-version snapshot.
-        if (!prefs().contains("civ.backup." + i)) edit.putString("civ.backup." + i, original);
-        int legacyVersion = Civ.upgradeVersion(original);
-        if (legacyVersion > 0) edit.putString("civ.backup.v" + legacyVersion + "." + i, original);
-        // Keep the original orbit state too, so a legacy conversion can always be reviewed.
-        if (!prefs().contains("state.backup." + i))
-            edit.putString("state.backup." + i, prefs().getString("state." + i, ""));
-        edit.putFloat("orbit.rate." + i, (float) LEGACY_PHYS_MUL);
-        if (!edit.putString("civ." + i, converted.save()).commit()) {
-            toast("Could not save conversion");
-            return;
-        }
-        slot.old = false;
-        loadSlot(i);
-    }
-
     void loadSlot(int i) {
         SlotInfo slotInfoSlotById = slotById(i);
         if (slotInfoSlotById != null && slotInfoSlotById.old) {
-            if (!Civ.canUpgrade(prefs().getString("civ." + i, null))) {
-                toast("This save format is not supported for conversion");
-                return;
-            }
-            upgradeSlot = i;
+            toast(OLD_SAVE);
             return;
         }
         if (slotInfoSlotById != null) {
             leaveCoop();
-            multiplayerGuest = false;
             this.galaxy = new Galaxy(slotInfoSlotById.name, slotInfoSlotById.seed, slotInfoSlotById.type, slotInfoSlotById.n, slotInfoSlotById.hab, slotInfoSlotById.lanes, slotInfoSlotById.creative ? Galaxy.GEN : Math.max(3, Math.min(slotInfoSlotById.gen, Galaxy.GEN))); // creative saves regenerate with today's rules; a civilization keeps the galaxy it was founded in
             revealSavedPockets(prefs().getString("gstate." + i, null)); // uncovered stars exist before their visits and saved states load
             for (String str : slotInfoSlotById.visited.split(",")) {
@@ -9762,13 +9037,6 @@ public class SimView extends View {
             seedDice(); // a loaded game rolls on from its own clock
             this.currentSystem = (slotInfoSlotById.current < 0 || slotInfoSlotById.current >= this.galaxy.systems.size()) ? null : this.galaxy.systems.get(slotInfoSlotById.current);
             this.currentSlot = i;
-            // A world converted before this repair also needs a pre-physics-adjustment backup.
-            if (Civ.canUpgrade(prefs().getString("civ.backup." + i, null))
-                    && !prefs().contains("state.backup." + i)) {
-                String oldState = prefs().getString("state." + i, null);
-                if (oldState != null) prefs().edit().putString("state.backup." + i, oldState).commit();
-            }
-            this.orbitRate = slotOrbitRate(prefs(), i);
             if (!restore(prefs().getString("state." + i, null))) {
                 if (this.currentSystem != null) {
                     enterSystem(this.currentSystem);
@@ -9809,313 +9077,15 @@ public class SimView extends View {
     }
 
     void leaveCoop() {
-        closeNativeMessages();
-        nativeMessageSnapshot=new org.json.JSONObject();
-        nativeMessageCurrent=new org.json.JSONObject();
         if (this.coop != null) {
             saveGame();
             boolean wasHost = this.coop.host();
-            remoteCivilizationNames.clear();
             this.coop.end();
-            toast(wasHost ? "Stopped hosting. The host's galaxy is saved"
-                    : "Disconnected. Only the host keeps the multiplayer save");
-        }
-    }
-
-    /** Menu key opens an in-world dialog, rather than changing to the title. */
-    void openGamePauseMenu() {
-        if (screen != 0 || gamePauseMenu) return;
-        cancelAim();
-        menuOpen = false; // Powers menu must never catch the pause menu's taps.
-        helpOpen = false;
-        socialMenu = false;
-        gamePauseWasPaused = paused;
-        if (!hasLiveCoop()) paused = true; // Multiplayer time stays host-authoritative.
-        gamePauseMenu = true;
-        gamePausePlayers = false;
-        gamePausePressed = -1;
-        gamePauseRosterPage = 0;
-    }
-
-    void closeGamePauseMenu() {
-        if (!gamePauseMenu) return;
-        if (!hasLiveCoop()) paused = gamePauseWasPaused;
-        gamePauseMenu = false;
-        gamePausePlayers = false;
-        gamePausePressed = -1;
-    }
-
-    /** Return to the in-game menu after opening the normal Options page. */
-    void openGameOptionsFromPause() {
-        closeGamePauseMenu();
-        gamePauseReturnFromOptions = true;
-        showCredits = false;
-        showKeys = false;
-        listScroll = 0;
-        screen = 4;
-    }
-
-    private int gamePauseActions() {
-        return hasLiveCoop() ? 5 : 4;
-    }
-
-    private RectF gamePauseBounds() {
-        int count = gamePauseActions();
-        float ww = Math.min(getWidth() - 28.0f * dp, 432.0f * dp);
-        float available = Math.max(1.0f, getHeight() - 24.0f * dp);
-        float rowHeight = Math.min(50.0f * dp, Math.max(24.0f * dp,
-                (available - 112.0f * dp - (count - 1) * 7.0f * dp) / count));
-        float hh = 112.0f * dp + count * rowHeight + (count - 1) * 7.0f * dp;
-        return new RectF((getWidth() - ww) / 2.0f, (getHeight() - hh) / 2.0f,
-                (getWidth() + ww) / 2.0f, (getHeight() + hh) / 2.0f);
-    }
-
-    RectF gamePauseActionBounds(int action) {
-        RectF panel = gamePauseBounds();
-        int count = gamePauseActions();
-        float rowHeight = (panel.height() - 112.0f * dp - (count - 1) * 7.0f * dp) / count;
-        float y = panel.top + 84.0f * dp + action * (rowHeight + 7.0f * dp);
-        return new RectF(panel.left + 20.0f * dp, y,
-                panel.right - 20.0f * dp, y + rowHeight);
-    }
-
-    private String gamePauseActionLabel(int action) {
-        if (!hasLiveCoop()) {
-            switch(action) {
-                case 0: return "Back to Game";
-                case 1: return "Galaxy Map";
-                case 2: return "Options";
-                case 3: return "Save & Quit to Title";
-                default: return "";
-            }
-        }
-        switch(action) {
-            case 0: return "Back to Game";
-            case 1: return "Galaxy Map";
-            case 2: return coop.vsMode() ? "Players & Alliances" : "Players";
-            case 3: return "Options";
-            case 4: return "Disconnect";
-            default: return "";
-        }
-    }
-
-    /** Keep the multiplayer roster on top of the world, including server-managed players. */
-    private int gamePauseRosterPageSize() {
-        return Math.max(3,Math.min(8,(int)((getHeight() / dp - 190.0f) / 29.0f)));
-    }
-
-    private RectF gamePauseRosterBounds() {
-        float ww = Math.min(getWidth()-28.0f*dp,432.0f*dp);
-        // Leave room between the final player entry and the navigation buttons.
-        float hh = (160.0f+gamePauseRosterPageSize()*29.0f)*dp;
-        hh = Math.min(hh,getHeight()-24.0f*dp);
-        return new RectF((getWidth()-ww)/2.0f,(getHeight()-hh)/2.0f,
-                (getWidth()+ww)/2.0f,(getHeight()+hh)/2.0f);
-    }
-
-    private RectF gamePauseRosterButton(int action) {
-        RectF panel=gamePauseRosterBounds();
-        float gap=8.0f*dp, pad=20.0f*dp;
-        float buttonWidth=(panel.width()-pad*2.0f-gap*2.0f)/3.0f;
-        float left=panel.left+pad+action*(buttonWidth+gap);
-        return new RectF(left,panel.bottom-58.0f*dp,left+buttonWidth,panel.bottom-15.0f*dp);
-    }
-
-    private static String gamePausePlayerName(String rosterLine) {
-        if (rosterLine==null) return "Unknown player";
-        String name=rosterLine.substring(Math.min(rosterLine.length(),rosterLine.indexOf('\t')+1)).trim();
-        if(name.isEmpty()) return "Unknown player";
-        return name.length()>40 ? name.substring(0,40)+"..." : name;
-    }
-
-    private void gamePauseAction(int action) {
-        boolean multiplayer=hasLiveCoop();
-        if(gamePausePlayers) {
-            java.util.List<String> players=multiplayer && coop.net!=null
-                    ? coop.net.roster():java.util.Collections.emptyList();
-            int maxPage=Math.max(0,(players.size()-1)/gamePauseRosterPageSize());
-            if(action==0) gamePausePlayers=false;
-            if(action==1) gamePauseRosterPage=Math.max(0,gamePauseRosterPage-1);
-            if(action==2) gamePauseRosterPage=Math.min(maxPage,gamePauseRosterPage+1);
-            return;
-        }
-        switch(action) {
-            case 0:
-                closeGamePauseMenu();
-                break;
-            case 1:
-                closeGamePauseMenu();
-                if(galaxy!=null) openGalaxy();
-                else toast("Start or load a galaxy first");
-                break;
-            case 2:
-                if(multiplayer) {
-                    gamePausePlayers=true;
-                    gamePauseRosterPage=0;
-                } else openGameOptionsFromPause();
-                break;
-            case 3:
-                if(multiplayer) openGameOptionsFromPause();
-                else {
-                    closeGamePauseMenu();
-                    openTitleMenu(); // Saves singleplayer, including the existing slot.
-                }
-                break;
-            case 4:
-                if(multiplayer) {
-                    closeGamePauseMenu();
-                    leaveCoop();
-                    openTitleMenu(); // Explicit disconnect, never an implicit save reset.
-                }
-                break;
-        }
-    }
-
-    /** The pause menu owns all touch input; taps cannot fire a button behind it. */
-    boolean gamePauseTouch(MotionEvent e) {
-        float x=e.getX(),y=e.getY();
-        switch(e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN: {
-                gamePausePressed=-1;
-                int count=gamePausePlayers?3:gamePauseActions();
-                for(int i=0;i<count;i++) {
-                    RectF rect=gamePausePlayers?gamePauseRosterButton(i):gamePauseActionBounds(i);
-                    if(rect.contains(x,y)) {gamePausePressed=i;break;}
-                }
-                return true;
-            }
-            case MotionEvent.ACTION_UP: {
-                int pressed=gamePausePressed;
-                gamePausePressed=-1;
-                if(pressed>=0) {
-                    RectF rect=gamePausePlayers?gamePauseRosterButton(pressed):gamePauseActionBounds(pressed);
-                    if(rect.contains(x,y)) gamePauseAction(pressed);
-                }
-                return true;
-            }
-            case MotionEvent.ACTION_CANCEL: gamePausePressed=-1;return true;
-            default: return true;
-        }
-    }
-
-    private void drawGamePauseMenu(Canvas canvas) {
-        paint.setShader(null);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xBD04050F);
-        canvas.drawRect(0,0,getWidth(),getHeight(),paint);
-        if(gamePausePlayers) {
-            drawGamePausePlayers(canvas);
-            return;
-        }
-        boolean multiplayer=hasLiveCoop();
-        RectF rect=gamePauseBounds();
-        panel(canvas,rect,16.0f*dp,SolarSimTheme.SURFACE);
-        text.setTextAlign(Paint.Align.CENTER);
-        text.setFakeBoldText(true);
-        text.setColor(SolarSimTheme.TEXT);
-        text.setTextSize(24.0f*dp);
-        canvas.drawText(multiplayer?"MULTIPLAYER":"GAME PAUSED",
-                rect.centerX(),rect.top+34.0f*dp,text);
-        text.setFakeBoldText(false);
-        text.setColor(SolarSimTheme.SECONDARY_TEXT);
-        String subtitle=multiplayer
-                ? "The server continues running while this menu is open"
-                : "Your galaxy is paused until you resume";
-        fitText(subtitle,rect.width()-36.0f*dp,12.0f*dp);
-        canvas.drawText(subtitle,rect.centerX(),rect.top+57.0f*dp,text);
-        paint.setColor(SolarSimTheme.BORDER);
-        canvas.drawRect(rect.left+20.0f*dp,rect.top+69.0f*dp,
-                rect.right-20.0f*dp,rect.top+70.0f*dp,paint);
-        for(int i=0;i<gamePauseActions();i++) {
-            RectF button=gamePauseActionBounds(i);
-            boolean emphasis=i==0;
-            boolean exit=multiplayer?i==5:i==3;
-            paint.setColor(emphasis?SolarSimTheme.SOLAR:SolarSimTheme.CARD);
-            if(emphasis) paint.setShader(SolarSimTheme.primary(
-                    button.left,button.top,button.right,button.bottom));
-            canvas.drawRoundRect(button,12.0f*dp,12.0f*dp,paint);
-            paint.setShader(null);
-            if(!emphasis) {
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(1.0f*dp);
-                paint.setColor(exit?SolarSimTheme.SOLAR:SolarSimTheme.BORDER);
-                canvas.drawRoundRect(button,12.0f*dp,12.0f*dp,paint);
-                paint.setStyle(Paint.Style.FILL);
-            }
-            text.setColor(emphasis?SolarSimTheme.NAVY:
-                    exit?SolarSimTheme.SOLAR_LIGHT:SolarSimTheme.TEXT);
-            text.setFakeBoldText(emphasis);
-            text.setTextAlign(Paint.Align.CENTER);
-            String label=gamePauseActionLabel(i);
-            fitText(label,button.width()-20.0f*dp,15.0f*dp);
-            canvas.drawText(label,button.centerX(),button.centerY()+text.getTextSize()*0.35f,text);
-        }
-        text.setFakeBoldText(false);
-    }
-
-    private void drawGamePausePlayers(Canvas canvas) {
-        RectF rect=gamePauseRosterBounds();
-        paint.setStyle(Paint.Style.FILL);
-        panel(canvas,rect,16.0f*dp,SolarSimTheme.SURFACE);
-        text.setTextAlign(Paint.Align.CENTER);
-        text.setFakeBoldText(true);
-        text.setColor(SolarSimTheme.TEXT);
-        text.setTextSize(21.0f*dp);
-        canvas.drawText(coop!=null && coop.vsMode()?"PLAYERS & ALLIANCES":"CONNECTED PLAYERS",
-                rect.centerX(),rect.top+32.0f*dp,text);
-        text.setFakeBoldText(false);
-        java.util.List<String> players=coop!=null&&coop.net!=null
-                ? coop.net.roster():java.util.Collections.emptyList();
-        int count=players.size(),size=gamePauseRosterPageSize();
-        int maxPage=Math.max(0,(count-1)/size);
-        gamePauseRosterPage=Math.min(gamePauseRosterPage,maxPage);
-        text.setColor(SolarSimTheme.SECONDARY_TEXT);
-        text.setTextSize(12.0f*dp);
-        canvas.drawText(count+" online   ·   Page "+(gamePauseRosterPage+1)+"/"+(maxPage+1),
-                rect.centerX(),rect.top+54.0f*dp,text);
-        paint.setColor(SolarSimTheme.BORDER);
-        canvas.drawRect(rect.left+20.0f*dp,rect.top+63.0f*dp,
-                rect.right-20.0f*dp,rect.top+64.0f*dp,paint);
-        text.setTextAlign(Paint.Align.LEFT);
-        if(count==0) {
-            text.setColor(SolarSimTheme.MUTED_TEXT);
-            text.setTextSize(14.0f*dp);
-            canvas.drawText("Waiting for the server's player list...",
-                    rect.left+24.0f*dp,rect.top+98.0f*dp,text);
-        } else {
-            for(int i=gamePauseRosterPage*size;i<Math.min(count,(gamePauseRosterPage+1)*size);i++) {
-                float y=rect.top+(96.0f+(i%size)*29.0f)*dp;
-                text.setColor(SolarSimTheme.TEXT);
-                String label=gamePausePlayerName(players.get(i));
-                fitText(label,rect.width()-48.0f*dp,14.0f*dp);
-                canvas.drawText(label,rect.left+24.0f*dp,y,text);
-            }
-        }
-        for(int i=0;i<3;i++) {
-            RectF button=gamePauseRosterButton(i);
-            paint.setColor(i==0?SolarSimTheme.SOLAR:SolarSimTheme.CARD);
-            if(i==0) paint.setShader(SolarSimTheme.primary(
-                    button.left,button.top,button.right,button.bottom));
-            canvas.drawRoundRect(button,12.0f*dp,12.0f*dp,paint);
-            paint.setShader(null);
-            if(i!=0) {
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(1.0f*dp);
-                paint.setColor(SolarSimTheme.BORDER);
-                canvas.drawRoundRect(button,12.0f*dp,12.0f*dp,paint);
-                paint.setStyle(Paint.Style.FILL);
-            }
-            text.setTextAlign(Paint.Align.CENTER);
-            text.setColor(i==0?SolarSimTheme.NAVY:SolarSimTheme.TEXT);
-            String label=i==0?"Back":i==1?"Previous":"Next";
-            fitText(label,button.width()-10.0f*dp,13.0f*dp);
-            canvas.drawText(label,button.centerX(),button.centerY()+text.getTextSize()*0.35f,text);
+            toast(wasHost ? "Stopped hosting. The game is saved" : "You left the co-op game. Your copy is saved");
         }
     }
 
     void openTitleMenu() {
-        closeGamePauseMenu();
-        gamePauseReturnFromOptions = false;
         saveGame();
         cancelAim();
         this.wellActive = false;
@@ -10123,7 +9093,7 @@ public class SimView extends View {
         this.galaxyOpen = false;
         this.menuOpen = false;
         this.helpOpen = false;
-        this.newChoice = this.singleMenu = this.multiMenu = this.hostMenu = this.serverMenu = this.rosterMenu = this.relayMenu = this.addressMenu = false;
+        this.newChoice = this.multiMenu = this.hostMenu = this.serverMenu = false;
         this.screen = 1;
         refreshSlots();
         if (hasLiveCoop()) {
@@ -10139,13 +9109,6 @@ public class SimView extends View {
     }
 
     public boolean onBack() {
-        if(nativeMessagesOpen) {closeNativeMessages();return true;}
-        if (screen == 0 && gamePauseMenu) {
-            if(gamePausePlayers) gamePausePlayers=false;
-            else closeGamePauseMenu();
-            return true;
-        }
-        if (upgradeSlot >= 0) { upgradeSlot = -1; return true; }
         if (this.screen == 0) {
             if (this.helpOpen) {
                 this.helpOpen = false;
@@ -10166,7 +9129,7 @@ public class SimView extends View {
             if (civActive() && civView.onBack()) {
                 return true;
             }
-            openGamePauseMenu();
+            openTitleMenu();
             return true;
         }
         if (this.screen == 2) {
@@ -10174,33 +9137,12 @@ public class SimView extends View {
             return true;
         }
         if (this.screen == 1) {
-            if (this.socialMenu) {
-                this.socialMenu = false;
-                return true;
-            }
-            if (this.rosterMenu) {
-                if (this.diplomacyTarget >= 0) this.diplomacyTarget = -1;
-                else this.rosterMenu = false;
-                return true;
-            }
-            if (this.addressMenu) {
-                this.addressMenu = false;
-                return true;
-            }
-            if (this.relayMenu) {
-                this.relayMenu = false;
-                return true;
-            }
             if (this.serverMenu || this.hostMenu) {
                 this.serverMenu = this.hostMenu = false;
                 return true;
             }
             if (this.multiMenu) {
                 this.multiMenu = false;
-                return true;
-            }
-            if (this.singleMenu) {
-                this.singleMenu = false;
                 return true;
             }
             if (this.newChoice) {
@@ -10215,12 +9157,6 @@ public class SimView extends View {
         }
         if (this.screen == 4 && (this.showCredits || this.showKeys)) {
             this.showCredits = this.showKeys = false;
-            return true;
-        }
-        if (this.screen == 4 && gamePauseReturnFromOptions) {
-            gamePauseReturnFromOptions=false;
-            screen=0;
-            openGamePauseMenu();
             return true;
         }
         this.screen = 1;
@@ -10272,7 +9208,6 @@ public class SimView extends View {
         }
         leaveCoop();
         saveGame();
-        multiplayerGuest = false;
         this.galaxy = this.cPreview;
         this.cPreview = null;
         this.galTime = 0.0d;
@@ -10282,7 +9217,6 @@ public class SimView extends View {
         int i = prefs().getInt("nextSlot", 1);
         prefs().edit().putInt("nextSlot", i + 1).apply();
         this.currentSlot = i;
-        this.orbitRate = PHYS_MUL; // a new galaxy is not a converted legacy world
         this.lifeOnly = false;
         this.guide = new Guide(); // a new run starts a new guidebook
         Galaxy.StarSys homeSys = homeSystem();
@@ -10359,20 +9293,6 @@ public class SimView extends View {
             f3 = fMin4;
             f4 = fMin;
         }
-        // Fit every menu row inside the usable viewport. Multiplayer has nine
-        // buttons (including Back), not eight: counting eight clipped the final
-        // button against Android's navigation edge at 2560 x 1440 landscape.
-        // Use scaled gaps so shorter windows can still display the full menu.
-        if (this.hostMenu || this.multiMenu) {
-            int rowCount = this.multiMenu ? 9 : (discordJoin ? 9 : 8);
-            float edge = 24.0f * this.dp;
-            float available = Math.max(0.0f, height - 2.0f * edge);
-            f5 = Math.min(f5, Math.max(2.0f * this.dp, available / (rowCount * 9.0f)));
-            f3 = Math.min(54.0f * this.dp,
-                    Math.max(1.0f * this.dp, (available - (rowCount - 1) * f5) / rowCount));
-            float usedHeight = rowCount * f3 + (rowCount - 1) * f5;
-            f2 = Math.max(edge, (height - usedHeight) / 2.0f);
-        }
         SlotInfo slotInfo = null;
         int i = prefs().getInt("lastSlot", -1);
         for (SlotInfo slotInfo2 : this.slots) {
@@ -10382,207 +9302,18 @@ public class SimView extends View {
             slotInfo = slotInfo2;
         }
         SlotInfo slotInfo3 = (slotInfo != null || this.slots.isEmpty()) ? slotInfo : this.slots.get(0);
-        if (this.rosterMenu && !hasLiveCoop()) this.rosterMenu = false;
-        if (this.rosterMenu) {
-            if (this.diplomacyTarget >= 0 && this.coop.vsMode()) {
-                int target = this.diplomacyTarget;
-                float y = f2;
-                String targetName = "Player " + target;
-                for (String member : this.coop.net.roster()) {
-                    String[] pair = member.split("\t", 2);
-                    try {
-                        if (Integer.parseInt(pair[0]) == target) targetName = pair.length > 1 ? pair[1] : targetName;
-                    } catch (NumberFormatException ignored) { }
-                }
-                Btn title = btn(0, 11, 16, "Diplomacy: " + targetName,
-                        false, f, y, f + f4, y + f3);
-                title.sub = this.coop.warringSeats.contains(target) ? "At war" :
-                        this.coop.alliedSeats.contains(target) ? "Allied" : "Neutral";
-                title.off = true;
-                y += f3 + f5;
-                Btn alliance = btn(U_T_DIP_ALLY, 11, 16,
-                        this.coop.allianceActionText(target), false, f, y, f + f4, y + f3);
-                alliance.off = this.coop.warringSeats.contains(target);
-                y += f3 + f5;
-                if (this.coop.warringSeats.contains(target)) {
-                    btn(U_T_DIP_PEACE, 11, 16,
-                            this.coop.warActionText(target), false, f, y, f + f4, y + f3);
-                    y += f3 + f5;
-                } else {
-                    Btn individual = btn(U_T_DIP_WAR, 11, 16, "Declare civilization war",
-                            false, f, y, f + f4, y + f3);
-                    individual.off = this.coop.alliedSeats.contains(target);
-                    y += f3 + f5;
-                    Btn collective = btn(U_T_DIP_ALLIANCE_WAR, 11, 16,
-                            "Declare alliance war", false, f, y, f + f4, y + f3);
-                    collective.sub = "Both alliances participate";
-                    collective.off = this.coop.alliedSeats.contains(target);
-                    y += f3 + f5;
-                }
-                btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back to player list",
-                        false, f, y, f + f4, y + f3);
-                return;
-            }
-            java.util.List<String> members = this.coop.net.roster();
-            int per = 3;
-            int pages = Math.max(1, (members.size() + per - 1) / per);
-            this.rosterPage = Math.max(0, Math.min(this.rosterPage, pages - 1));
-            float y = f2;
-            Btn heading = btn(0, 11, 16, "Connected players", false, f, y, f + f4, y + f3);
-            heading.sub = members.size() + " / " + this.coop.net.maxPlayers
-                    + (this.coop.net.dedicated || this.coop.net.remoteDedicated ? "  · Dedicated server" : "  · Co-op");
-            heading.off = true;
-            y += f3 + f5;
-            if (members.isEmpty()) {
-                Btn empty = btn(0, 11, 16, "Waiting for the player list...", false, f, y, f + f4, y + f3);
-                empty.off = true;
-                y += f3 + f5;
-            }
-            for (int k = 0; k < per; k++) {
-                int idx = this.rosterPage * per + k;
-                if (idx >= members.size()) break;
-                String row = members.get(idx);
-                String[] parts = row.split("\t", 2);
-                int peerId;
-                try { peerId = Integer.parseInt(parts[0]); }
-                catch (NumberFormatException ex) { continue; }
-                String name = parts.length > 1 ? parts[1] : "Player " + peerId;
-                boolean me = peerId == this.coop.net.myId;
-                boolean canAlly = this.coop.vsMode() && !me;
-                float actionWidth = canAlly ? Math.min(f4 * 0.30f, 94.0f * this.dp) : 0;
-                Btn item = btn(0, 11, 16, name + (me ? " (You)" : ""), false,
-                        f, y, f + f4 - (canAlly ? actionWidth + f5 : 0), y + f3);
-                item.sub = peerId == 0 ? "Host" : "Player " + peerId;
-                item.off = true;
-                if (canAlly) {
-                    btn(U_T_ROSTER_ALLY + k, 11, 16, "Diplomacy",
-                            false, f + f4 - actionWidth, y, f + f4, y + f3);
-                }
-                y += f3 + f5;
-            }
-            if (pages > 1) {
-                float half = (f4 - f5) / 2;
-                Btn prev = btn(U_T_ROSTER_PREV, 11, U_GAL_BACK, "Previous", false, f, y, f + half, y + f3);
-                prev.off = rosterPage == 0;
-                prev.sub = "Page " + (rosterPage + 1) + " / " + pages;
-                Btn next = btn(U_T_ROSTER_NEXT, 11, U_GEN_SHAPE_NEXT, "Next", false, f + half + f5, y, f + f4, y + f3);
-                next.off = rosterPage >= pages - 1;
-                y += f3 + f5;
-            }
-            if(this.coop.vsMode()) {
-                Btn name=btn(U_T_RENAME_CIV,11,16,"Rename my civilization",
-                    false,f,y,f+f4,y+f3);
-                name.sub="Current: "+civilizationName(this.coop.net.myId);
-                y+=f3+f5;
-            }
-            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, y, f + f4, y + f3);
-            return;
-        }
-        if (this.addressMenu) {
-            float y = f2;
-            Btn title = btn(0, 11, 16, addressIsRelay ? "Add private relay" : "Add private server",
-                    false, f, y, f + f4, y + f3);
-            title.sub = "Enter an IP address / hostname and port separately";
-            title.off = true;
-            y += f3 + f5;
-            Btn ip = btn(U_T_ADDRESS_IP, 11, 16,
-                    "IP / Hostname: " + (addressHost.isEmpty() ? "Tap to enter" : addressHost),
-                    false, f, y, f + f4, y + f3);
-            ip.sub = "Domain name or IPv4 address";
-            y += f3 + f5;
-            Btn port = btn(U_T_ADDRESS_PORT, 11, 16,
-                    "Port: " + addressPort, false, f, y, f + f4, y + f3);
-            port.sub = "TCP port number · default 47620";
-            y += f3 + f5;
-            Btn save = btn(U_T_ADDRESS_SAVE, 11, U_GEN_SHAPE_NEXT,
-                    addressSaving ? "Connecting..." : "Connect & Add",
-                    false, f, y, f + f4, y + f3);
-            save.sub = "Verify the endpoint before saving it";
-            save.off = addressSaving;
-            y += f3 + f5;
-            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Cancel",
-                    false, f, y, f + f4, y + f3);
-            return;
-        }
-        if (this.relayMenu) {
-            float y = f2;
-            Btn title = btn(0, 11, 16, "Browse Relays", false, f, y, f + f4, y + f3);
-            title.sub = directoryStatus + " · + to add, - to remove";
-            title.off = true;
-            y += f3 + f5;
-            java.util.List<RelayDirectory.Entry> rows = relayRows();
-            int per = 3;
-            int pages = Math.max(1, (rows.size() + per - 1) / per);
-            relayPage = Math.max(0, Math.min(relayPage, pages - 1));
-            for (int k = 0; k < per; k++) {
-                int idx = relayPage * per + k;
-                if (idx >= rows.size()) break;
-                RelayDirectory.Entry relay = rows.get(idx);
-                float actionW = Math.min(68 * dp, f4 * 0.18f);
-                Btn entry = btn(0, 11, 16, relay.name, false, f, y,
-                        f + f4 - actionW - f5, y + f3);
-                entry.sub = relay.address + (relay.region.isEmpty() ? "" : " - " + relay.region);
-                entry.off = true;
-                boolean added = browseRelays().contains(relay.address);
-                Btn toggle = btn(U_T_RELAY_TOGGLE_BASE + k, 11, 16,
-                        added ? "-" : "+", false,
-                        f + f4 - actionW, y, f + f4, y + f3);
-                toggle.sub = added ? "Remove relay" : "Add relay";
-                y += f3 + f5;
-            }
-            if (pages > 1) {
-                float half = (f4 - f5) * 0.5f;
-                Btn prev = btn(U_T_RELAY_PREV, 11, U_GAL_BACK,
-                        "Previous", false, f, y, f + half, y + f3);
-                prev.off = relayPage == 0;
-                Btn next = btn(U_T_RELAY_NEXT, 11, U_GEN_SHAPE_NEXT,
-                        "Next", false, f + half + f5, y, f + f4, y + f3);
-                next.off = relayPage >= pages - 1;
-                y += f3 + f5;
-            }
-            btn(U_T_ADD_PRIVATE_RELAY, 11, U_GEN_SHAPE_NEXT,
-                    "Add private relay", false, f, y, f + f4, y + f3)
-                    .sub = "IP/hostname and port";
-            y += f3 + f5;
-            Btn refresh = btn(U_T_RELAY_REFRESH, 11, 2,
-                    directoryLoading ? "Refreshing..." : "Refresh public relays",
-                    false, f, y, f + f4, y + f3);
-            refresh.off = directoryLoading;
-            y += f3 + f5;
-            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back to Multiplayer",
-                    false, f, y, f + f4, y + f3);
-            return;
-        }
         if (this.serverMenu) {
             float y = f2;
-            int per = this.servers.size() > 4 ? 3 : 4; // a page of three leaves a row for Prev / Next
-            int pages = Math.max(1, (this.servers.size() + per - 1) / per);
-            this.serverPage = Math.max(0, Math.min(this.serverPage, pages - 1));
-            for (int k = 0; k < per; k++) {
-                int idx = this.serverPage * per + k;
-                if (idx >= this.servers.size()) break;
-                Net.Found g = this.servers.get(idx);
-                Btn sb = btn(U_T_SRV + k, 11, U_GEN_SHAPE_NEXT, g.name, idx == 0, f, y, f + f4, y + f3);
-                sb.sub = serverRowSub(g);
-                sb.off = g.relay != null && g.proto != Net.PROTO;
+            int shown = 0;
+            for (int k = 0; k < this.servers.size() && k < 4; k++) {
+                Net.Found g = this.servers.get(k);
+                btn(U_T_SRV + k, 11, U_GEN_SHAPE_NEXT, g.name, k == 0, f, y, f + f4, y + f3).sub = "Code " + g.code + " · " + g.players + " player" + (g.players == 1 ? "" : "s") + " · tap to join";
                 y += f3 + f5;
-            }
-            if (pages > 1) {
-                float half = (f4 - f5) / 2.0f;
-                Btn pb = btn(U_T_SRV_PREV, 11, U_GAL_BACK, "Previous", false, f, y, f + half, y + f3);
-                pb.sub = "Page " + (this.serverPage + 1) + " of " + pages;
-                pb.off = this.serverPage == 0;
-                Btn nb = btn(U_T_SRV_NEXT, 11, U_GEN_SHAPE_NEXT, "Next", false, f + half + f5, y, f + f4, y + f3);
-                nb.sub = (this.servers.size() - Math.min(this.servers.size(), (this.serverPage + 1) * per)) + " more";
-                nb.off = this.serverPage >= pages - 1;
-                y += f3 + f5;
+                shown++;
             }
             Btn rb = btn(U_T_SRV_REFRESH, 11, 2, this.searching ? "Searching..." : "Search again", this.servers.isEmpty(), f, y, f + f4, y + f3);
-            rb.sub = this.searching ? "Looking on Wi-Fi, public relays and private servers" : this.servers.isEmpty() ? "No games found yet" : this.servers.size() + " game" + (this.servers.size() == 1 ? "" : "s") + " found";
+            rb.sub = this.searching ? "Looking for games on this Wi-Fi" : this.servers.isEmpty() ? "No games found on this Wi-Fi yet" : this.servers.size() + " game" + (this.servers.size() == 1 ? "" : "s") + " on this Wi-Fi";
             rb.off = this.searching;
-            y += f3 + f5;
-            btn(U_T_ADD_PRIVATE_SERVER, 11, U_GEN_SHAPE_NEXT, "Add private server", false, f, y, f + f4, y + f3)
-                    .sub = privateServers().size() + " saved; direct connection without public relay listing";
             y += f3 + f5;
             btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, y, f + f4, y + f3);
             return;
@@ -10595,49 +9326,13 @@ public class SimView extends View {
             lb.sub = ls != null ? ls.name + " · " + ls.currentName : "No civilisation saved yet";
             lb.off = ls == null;
             float h2 = h1 + f3 + f5;
-            boolean pub = hostPublic();
-            Btn pb = btn(U_T_HOST_PUBLIC, 11, 2, pub ? "List publicly: On" : "List publicly: Off", false, f, h2, f + f4, h2 + f3);
-            pb.sub = pub ? "Anyone can find your game in Servers" : "Only people you give the code to can join";
-            pb.on = pub;
-            float h3 = h2 + f3 + f5;
-            String pw = hostPassword();
-            btn(U_T_HOST_PASS, 11, 16, pw.length() > 0 ? "Password: On" : "Password: Off", false, f, h3, f + f4, h3 + f3).sub = pw.length() > 0 ? "Joiners must type it · tap to change" : "Tap to set one";
-            float h4 = h3 + f3 + f5;
-            Btn capacity = btn(U_T_HOST_CAPACITY, 11, 16,
-                    "Players: " + hostCapacity() + " / 32 max", false, f, h4, f + f4, h4 + f3);
-            capacity.sub = "Set any room size from 2 to 32, including yourself";
-            h4 += f3 + f5;
-            Btn mode = btn(U_T_HOST_MODE, 11, 16,
-                    "Game mode: " + ("vs".equals(hostGameMode()) ? "VS." : "Co-op"), false, f, h4, f + f4, h4 + f3);
-            mode.sub = "Co-op: one shared species. VS.: independent species and alliances.";
-            h4 += f3 + f5;
-            Btn online = btn(U_T_HOST_ACCOUNT, 11, 2,
-                    hostOnlineMode() ? "Account mode: Online (NAG required)" : "Account mode: Offline (guests)",
-                    false, f, h4, f + f4, h4 + f3);
-            online.sub = hostOnlineMode() ? "Only verified Not a Glitch accounts may join"
-                    : "Friends can join without an account";
-            h4 += f3 + f5;
+            float h3 = h2;
             if (discordJoin) {
-                Btn privacy = btn(U_T_HOST_PRIVACY, 11, 2, this.coopOpenJoin ? "Discord Join: Open" : "Discord Join: Invite Only", false, f, h4, f + f4, h4 + f3);
-                privacy.sub = this.coopOpenJoin ? "Friends on Discord can join straight from your status" : "Ask to Join only - players must request or be invited";
-                h4 += f3 + f5;
+                Btn pb = btn(U_T_HOST_PRIVACY, 11, 2, this.coopOpenJoin ? "Discord Join: Open" : "Discord Join: Invite Only", false, f, h2, f + f4, h2 + f3);
+                pb.sub = this.coopOpenJoin ? "Friends on Discord can join straight from your status" : "Ask to Join only · players must request or be invited";
+                h3 = h2 + f3 + f5;
             }
-            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, h4, f + f4, h4 + f3);
-
-            return;
-        }
-        if (this.vsSpawnMenu) {
-            float y=f2;
-            Btn target=btn(U_T_VS_SPAWN_FRIEND,11,16,
-                    "Spawn near: "+(vsSpawnFriend().isEmpty()?"Random":vsSpawnFriend()),true,f,y,f+f4,y+f3);
-            target.sub="Host will place you 6–12 hyperlane jumps away if that friend opted in";
-            y+=f3+f5;
-            Btn allow=btn(U_T_VS_SPAWN_ALLOW,11,2,
-                    "Allow nearby spawns: "+(allowVsNearbySpawns()?"Yes":"No"),false,f,y,f+f4,y+f3);
-            allow.sub="Opt in to let other players requesting your username spawn 6–12 jumps away";
-            y+=f3+f5;
-            Btn back=btn(U_T_NEW_BACK,11,U_GAL_BACK,"Back to Multiplayer",false,f,y,f+f4,y+f3);
-            back.sub="Changes take effect the next time you join a VS game";
+            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, h3, f + f4, h3 + f3);
             return;
         }
         if (this.multiMenu) {
@@ -10645,471 +9340,55 @@ public class SimView extends View {
             float h1 = f2 + f3 + f5;
             btn(U_T_JOIN, 11, 16, "Join a host", false, f, h1, f + f4, h1 + f3).sub = "Type the host's online code (or Wi-Fi 4-digit code)";
             float h2 = h1 + f3 + f5;
-            btn(U_T_SERVERS, 11, 2, "Servers", false, f, h2, f + f4, h2 + f3).sub = "Browse public games, dedicated servers and this Wi-Fi";
+            btn(U_T_SERVERS, 11, 2, "Servers", false, f, h2, f + f4, h2 + f3).sub = "Find games on this Wi-Fi";
             float h3 = h2 + f3 + f5;
             String ra = relaySetting();
             btn(U_T_RELAY, 11, U_GEN_SHAPE_NEXT, "Relay server", false, f, h3, f + f4, h3 + f3).sub = ra.length() == 0 ? "Not set · needed for mobile data and strict networks" : ra;
             float h4 = h3 + f3 + f5;
-            int nr = browseRelays().size();
-            btn(U_T_BROWSE_RELAYS, 11, 2, "Browse relays", false, f, h4, f + f4, h4 + f3).sub =  "Manage " + nr + " selected relays (+/-), or add a private relay";
-            float h5 = h4 + f3 + f5;
-            Btn sp = btn(U_T_VS_SPECIES, 11, 16,
-                    "VS. species: " + Civ.SPECIES_NAMES[vsSpecies()], false, f, h5, f + f4, h5 + f3);
-            sp.sub = "Choose the species for your civilization when joining VS.";
-            h5 += f3 + f5;
-            Btn spawn=btn(U_T_VS_SPAWN_OPTIONS,11,16,"VS spawn placement",false,f,h5,f+f4,h5+f3);
-            spawn.sub=vsSpawnFriend().isEmpty()?"Random (default). Ask to spawn near a friend instead"
-                    :"Near "+vsSpawnFriend()+" if they opted in; otherwise random";
-            h5 += f3 + f5;
-            Btn playerName = btn(U_T_PLAYER_NAME, 11, 16, "Player name: " + multiplayerName(),
-                    false, f, h5, f + f4, h5 + f3);
-            if (authenticatedPlayerName() != null) {
-                playerName.sub = "Locked to your Not a Glitch account";
-                playerName.off = true;
-            }
-            h5 += f3 + f5;
-            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, h5, f + f4, h5 + f3);
+            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, h4, f + f4, h4 + f3);
             return;
         }
-        if (this.singleMenu) {
-            // Position the complete singleplayer group, not the old six-row menu.
-            int rows = slotInfo3 == null ? 4 : 5;
-            float groupHeight = rows * f3 + (rows - 1) * f5;
-            float y = Math.max(8.0f * dp, (height - groupHeight) / 2.0f);
-            if (slotInfo3 != null) {
-                Btn cont = btn(U_T_CONTINUE, 11, 11, "Continue Galaxy", true,
-                        f, y, f + f4, y + f3);
-                cont.sub = slotInfo3.name + " - " + slotInfo3.currentName;
-                y += f3 + f5;
-            }
-            btn(U_T_SINGLE, 11, U_GEN_SHAPE_NEXT, "New Galaxy",
-                    slotInfo3 == null, f, y, f + f4, y + f3)
-                    .sub = "Create a new singleplayer civilization";
-            y += f3 + f5;
-            btn(U_T_SAVES, 11, 16, "Saved Galaxies", false,
-                    f, y, f + f4, y + f3)
-                    .sub = this.slots.size() + " saved galaxies";
-            y += f3 + f5;
-            btn(U_T_SANDBOX, 11, 2, "Sandbox", false,
-                    f, y, f + f4, y + f3)
-                    .sub = "Creative mode";
-            y += f3 + f5;
-            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back to main menu",
-                    false, f, y, f + f4, y + f3);
+        if (this.newChoice) {
+            btn(U_T_SINGLE, 11, U_GEN_SHAPE_NEXT, "Single-player", true, f, f2, f + f4, f2 + f3).sub = "Found your own spacefaring civilisation";
+            float m1 = f2 + f3 + f5;
+            Btn mb = btn(U_T_MULTI, 11, 16, "Multi-player", false, f, m1, f + f4, m1 + f3);
+            mb.sub = "Co-op with friends anywhere · shared resources";
+            float m2 = m1 + f3 + f5;
+            btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, m2, f + f4, m2 + f3);
             return;
         }
-        // Center the entire menu group vertically even when Resume or
-        // achievements add optional rows. Keep landscape and portrait aligned.
-        int mainRows = 3 + (hasLiveCoop() ? 2 : 0)
-                + (platformHooks.services().hasAchievementsUi() ? 1 : 0);
-        float mainGroupHeight = mainRows * f3 + (mainRows - 1) * f5;
-        float y = Math.max(8.0f * dp, (height - mainGroupHeight) / 2.0f);
-        if (hasLiveCoop()) {
-            Btn resume = btn(U_T_CONTINUE, 11, 11,
-                    this.coop.vsMode() ? "Resume VS." : "Resume Multiplayer",
-                    true, f, y, f + f4, y + f3);
-            resume.sub = "Return to your connected session";
-            y += f3 + f5;
-        }
-        if (hasLiveCoop()) {
-            Btn leave = btn(U_T_LEAVE_COOP, 11, U_GAL_BACK,
-                    "Leave Multiplayer", false,f,y,f+f4,y+f3);
-            leave.sub = "Disconnect safely; your local worlds remain saved";
-            y += f3 + f5;
-        }
-        btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "Singleplayer", true,
-                f, y, f + f4, y + f3)
-                .sub = slotInfo3 == null ? "New Galaxy, Saved Galaxies, Sandbox" :
-                        "Continue Galaxy, New Galaxy, Saved Galaxies, Sandbox";
-        y += f3 + f5;
-        btn(U_T_MULTI, 11, U_GEN_SHAPE_NEXT, "Multiplayer", false,
-                f, y, f + f4, y + f3)
-                .sub = "Host, join, browse servers, manage relays";
-        y += f3 + f5;
-        float half = (f4 - f5) / 2f;
-        btn(U_T_OPTIONS, 11, U_CARD_CLOSE, "Options", false,
-                f, y, f + half, y + f3).sub = "Sound, display";
-        btn(U_T_QUIT, 11, U_GAL_BACK, "Quit", false,
-                f + half + f5, y, f + f4, y + f3).sub = "Saves first";
-        if (platformHooks.services().hasAchievementsUi()) {
-            y += f3 + f5;
-            btn(U_T_ACHIEVEMENTS, 11, Icons.FLAG, "Achievements", false,
-                    f, y, f + half, y + f3);
-            btn(U_T_LEADERBOARDS, 11, Icons.STAR, "Leaderboards", false,
-                    f + half + f5, y, f + f4, y + f3);
-        }
-    }
-
-    /** The drawer is built after the underlying screen, so its hit targets always win. */
-    void drawSocialOverlay(Canvas canvas) {
-        if (screen != 1 && screen != 0) {
-            socialMenu = false;
-            return;
-        }
-        if (screen == 0 && uiHidden) {
-            socialMenu = false;
-            return;
-        }
-        socialOverlayFirst = uiN;
-        socialAvatarRows.clear();
-        float d = dp;
-        float size = 42.0f * d;
-        float right = getWidth() - 12.0f * d;
-        // Gameplay has a second toolbar row immediately below topBarH; keep its
-        // Menu / Galaxy / Goals / Guide buttons unobstructed.
-        float top = screen == 1 ? 10.0f * d : topBarH + 44.0f * d;
-        socialAvatarRect.set(right - size, top, right, top + size);
-        btn(U_T_SOCIAL, 1, 0, null, false,
-                socialAvatarRect.left, socialAvatarRect.top,
-                socialAvatarRect.right, socialAvatarRect.bottom);
-        if (socialMenu) buildSocialUi();
-        for (int i = socialOverlayFirst; i < uiN; i++) drawBtn(canvas, ui.get(i));
-        if (socialMenu) {
-            for (SocialAvatarRow avatar : socialAvatarRows) drawSocialFriendAvatar(canvas, avatar);
-            drawSocialScrollbar(canvas, socialNagListRect, socialNagFirst, socialNagCount, socialNagRows);
-            drawSocialScrollbar(canvas, socialDiscordListRect, socialDiscordFirst,
-                    socialDiscordCount, socialDiscordRows);
-        }
-    }
-
-    void buildSocialUi() {
-        NagSocial.Snapshot data = host == null
-                ? NagSocial.Snapshot.signedOut("Unavailable") : host.nagSnapshot();
-        java.util.List<SocialFriend> discord = host == null
-                ? java.util.Collections.emptyList() : host.discordFriends();
-        if (discord == null) discord = java.util.Collections.emptyList();
-        java.util.List<NagSocial.Relationship> nagFriends = data.friends;
-        java.util.List<NagSocial.Invitation> nagInvites = new java.util.ArrayList<>();
-        for (NagSocial.Invitation invite : data.invites) {
-            if ("direct".equals(invite.kind) && "pending".equals(invite.status)
-                    && data.profile.id.equals(invite.recipientId)
-                    && invite.expiresAt > System.currentTimeMillis()) nagInvites.add(invite);
-        }
-        java.util.List<SocialFriend> matches = host == null
-                ? java.util.Collections.emptyList() : host.nagSearchResults();
-        if (matches == null) matches = java.util.Collections.emptyList();
-        float d = dp, gap = 3.0f * d, pad = 6.0f * d;
-        float popupTop = socialAvatarRect.bottom + 6.0f * d;
-        float available = getHeight() - popupTop - 10.0f * d;
-        float width = Math.min(400.0f * d, getWidth() - 18.0f * d);
-        float right = getWidth() - 12.0f * d;
-        float left = Math.max(6.0f * d, right - width);
-        float row = Math.max(26.0f * d, Math.min(42.0f * d,
-                (available - 16.0f * d) / 12.0f));
-        float desired = Math.min(620.0f * d, available);
-        int listRows = Math.max(2, (int) ((desired - 2 * pad - 6 * row - 5 * gap) / (row + gap)));
-        socialNagRows = Math.max(1, Math.min(3, (listRows + 1) / 3));
-        socialDiscordRows = Math.max(1, Math.min(8, listRows - socialNagRows));
-        socialRowHeight = row + gap;
-        float contentHeight = 2 * pad + (6 + socialNagRows + socialDiscordRows) * row
-                + (5 + socialNagRows + socialDiscordRows) * gap;
-        socialPopupRect.set(left, popupTop, right, popupTop + contentHeight);
-        btn(0, ST_PANEL, 0, null, false,
-                socialPopupRect.left, socialPopupRect.top,
-                socialPopupRect.right, socialPopupRect.bottom);
-        float inset = 6 * d, insideLeft = left + inset;
-        float insideRight = right - inset - 8 * d; // room for scrollbar
-        float usable = insideRight - insideLeft;
-        float y = popupTop + pad;
-        Btn profile = btn(0, ST_SOCIAL, 0, data.profile.signedIn()
-                ? data.profile.username : "Not a Glitch account", false,
-                insideLeft, y, insideRight, y + row);
-        profile.sub = data.status;
-        profile.off = true;
-        y += row + gap;
-        float third = (usable - 2 * gap) / 3.0f;
-        if (data.profile.signedIn()) {
-            btn(U_T_NAG_LOGOUT, ST_SOCIAL, 0, "Sign out", false,
-                    insideLeft, y, insideLeft + third, y + row);
-            btn(U_T_NAG_FIND, ST_SOCIAL, 0, "Find friends", false,
-                    insideLeft + third + gap, y, insideLeft + third * 2 + gap, y + row);
-            btn(U_T_NAG_INVITES, ST_SOCIAL, 0, "Invites (" + nagInvites.size() + ")", false,
-                    insideLeft + 2 * (third + gap), y, insideRight, y + row);
+        // the main menu: your last game up front, a new galaxy next, the rest in a compact grid
+        float big = 64.0f * this.dp, row = 54.0f * this.dp, gap = f5;
+        boolean liveCoop = hasLiveCoop();
+        boolean has = liveCoop || slotInfo3 != null;
+        float total = big + gap + (has ? row + gap : 0) + 2 * row + gap;
+        float y = z ? (height - total) / 2.0f : height - (30.0f * this.dp) - total;
+        float half = (f4 - gap) / 2.0f;
+        if (liveCoop) {
+            Btn cb = btn(U_T_CONTINUE, 11, 11, "Continue Co-op", true, f, y, f + f4, y + big);
+            cb.sub = this.coop.host()
+                    ? "Hosting · " + this.coop.net.players() + "/4 · " + (this.coop.net.relayCode != null ? "code " + Net.showRelay(this.coop.net.relayCode) : "Wi-Fi " + this.coop.net.code)
+                    : "Connected to " + this.coop.net.hostName + " · " + this.galaxy.name;
+            y += big + gap;
+            btn(U_T_LEAVE_COOP, 11, U_GAL_BACK, this.coop.host() ? "Stop Hosting" : "Leave Co-op", false, f, y, f + half, y + row).sub = this.coop.host() ? "Close room & save" : "Disconnect & save";
+            btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "New Galaxy", false, f + half + gap, y, f + f4, y + row).sub = "Starts a new game";
+            y += row + gap;
+        } else if (has) {
+            Btn cb = btn(U_T_CONTINUE, 11, 11, "Continue", true, f, y, f + f4, y + big);
+            cb.sub = slotInfo3.name + " · " + slotInfo3.currentName;
+            y += big + gap;
+            btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "New Galaxy", false, f, y, f + f4, y + row).sub = "Found a spacefaring civilisation";
+            y += row + gap;
         } else {
-            btn(U_T_NAG_LOGIN, ST_SOCIAL, 0, "Sign in with Not a Glitch", false,
-                    insideLeft, y, insideRight, y + row);
+            btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "New Galaxy", true, f, y, f + f4, y + big).sub = "Found a spacefaring civilisation";
+            y += big + gap;
         }
+        Btn sv = btn(U_T_SAVES, 11, 16, "Saved Games", false, f, y, f + half, y + row);
+        sv.sub = this.slots.isEmpty() ? "None yet" : this.slots.size() + " galax" + (this.slots.size() == 1 ? "y" : "ies");
+        btn(U_T_SANDBOX, 11, 2, "Sandbox", false, f + half + gap, y, f + f4, y + row).sub = "Creative play";
         y += row + gap;
-        socialNagCount = nagShowSearch ? matches.size() :
-                nagShowInvitations ? nagInvites.size() : nagFriends.size();
-        Btn nagHeader = btn(0, ST_SOCIAL, 0,
-                nagShowSearch ? "NAG USER SEARCH (" + socialNagCount + ")" :
-                nagShowInvitations ? "NAG INVITATIONS (" + socialNagCount + ")" :
-                "NOT A GLITCH FRIENDS (" + socialNagCount + ")", false,
-                insideLeft, y, insideRight, y + row);
-        nagHeader.off = true;
-        y += row + gap;
-        socialNagFirst = Math.max(0, Math.min(socialNagFirst,
-                Math.max(0, socialNagCount - socialNagRows)));
-        socialNagListRect.set(insideLeft, y, insideRight + 8 * d,
-                y + socialNagRows * row + (socialNagRows - 1) * gap);
-        for (int i = 0; i < socialNagRows; i++) {
-            int index = socialNagFirst + i;
-            if (index < socialNagCount) {
-                SocialFriend friend;
-                String description;
-                boolean canAct;
-                String actionLabel;
-                if (nagShowSearch) {
-                    friend = matches.get(index);
-                    description = friend.status;
-                    canAct = "none".equals(friend.status);
-                    actionLabel = "Request";
-                } else if (nagShowInvitations) {
-                    NagSocial.Invitation invitation = nagInvites.get(index);
-                    friend = new SocialFriend("", "Invitation " + (index + 1),
-                            "Join a multiplayer galaxy", "");
-                    description = friend.status;
-                    canAct = true;
-                    actionLabel = "Accept";
-                } else {
-                    NagSocial.Relationship rel = nagFriends.get(index);
-                    friend = rel.friend;
-                    description = "accepted".equals(rel.status) ? friend.status : rel.status;
-                    canAct = data.profile.signedIn() &&
-                            ("incoming".equals(rel.status)
-                             || ("accepted".equals(rel.status) && socialRoomCode() != null));
-                    actionLabel = "incoming".equals(rel.status) ? "Accept" : "Invite";
-                }
-                float actionWidth = Math.min(92 * d, usable * 0.28f);
-                Btn person = btn(0, ST_SOCIAL_FRIEND, 0, friend.name, false,
-                        insideLeft, y, insideRight - actionWidth - gap, y + row);
-                person.sub = description;
-                person.off = true;
-                addSocialAvatar(friend, person.r);
-                Btn action = btn(U_T_NAG_ACTION_BASE + i, ST_SOCIAL, 0, actionLabel, false,
-                        insideRight - actionWidth, y, insideRight, y + row);
-                action.off = !canAct;
-            } else if (i == 0 && socialNagCount == 0) {
-                Btn empty = btn(0, ST_SOCIAL, 0,
-                        nagShowInvitations ? "No incoming invitations" :
-                        nagShowSearch ? "No matching accounts" :
-                        "No Not a Glitch friends yet", false,
-                        insideLeft, y, insideRight, y + row);
-                empty.off = true;
-            }
-            y += row + gap;
-        }
-        btn(U_T_NAG_DISCORD_SHARE, ST_SOCIAL, 0, "Share invite", false,
-                insideLeft, y, insideLeft + third, y + row)
-                .off = !data.profile.signedIn() || socialRoomCode() == null;
-        btn(U_T_SOCIAL_FRIENDS, ST_SOCIAL, 0, "Manage online", false,
-                insideLeft + third + gap, y, insideLeft + 2 * third + gap, y + row);
-        btn(0, ST_SOCIAL, 0, socialNagCount > socialNagRows
-                ? (socialNagFirst + 1) + "-" + Math.min(socialNagCount,
-                socialNagFirst + socialNagRows) + "/" + socialNagCount : "NAG friends",
-                false, insideLeft + 2 * (third + gap), y, insideRight, y + row).off = true;
-        y += row + gap;
-        String status = host == null ? "Unavailable" : host.discordStatus();
-        boolean connected = status != null &&
-                (status.toLowerCase(java.util.Locale.ROOT).contains("connected to discord")
-                 || status.toLowerCase(java.util.Locale.ROOT).startsWith("connected"));
-        if (!discord.isEmpty()) connected = true;
-        Btn discordHeader = btn(0, ST_SOCIAL, 0, "DISCORD FRIENDS (" + discord.size() + ")",
-                false, insideLeft, y, insideRight, y + row);
-        discordHeader.sub = status;
-        discordHeader.off = true;
-        y += row + gap;
-        socialDiscordCount = discord.size();
-        socialDiscordFirst = Math.max(0, Math.min(socialDiscordFirst,
-                Math.max(0, socialDiscordCount - socialDiscordRows)));
-        socialDiscordListRect.set(insideLeft, y, insideRight + 8 * d,
-                y + socialDiscordRows * row + (socialDiscordRows - 1) * gap);
-        for (int i = 0; i < socialDiscordRows; i++) {
-            int index = socialDiscordFirst + i;
-            if (index < discord.size()) {
-                SocialFriend friend = discord.get(index);
-                float actionWidth = Math.min(82 * d, usable * 0.27f);
-                Btn person = btn(0, ST_SOCIAL_FRIEND, 0, friend.name, false,
-                        insideLeft, y, insideRight - actionWidth - gap, y + row);
-                person.sub = friend.status;
-                person.off = true;
-                addSocialAvatar(friend, person.r);
-                btn(U_T_SOCIAL_INVITE_BASE + i, ST_SOCIAL, 0, "Invite", false,
-                        insideRight - actionWidth, y, insideRight, y + row)
-                        .off = socialRoomCode() == null;
-            } else if (i == 0 && discord.isEmpty()) {
-                Btn empty = btn(0, ST_SOCIAL, 0, "No Discord friends loaded", false,
-                        insideLeft, y, insideRight, y + row);
-                empty.off = true;
-            }
-            y += row + gap;
-        }
-        if (!connected) btn(U_T_SOCIAL_DISCORD, ST_SOCIAL, 0, "Authorize Discord", false,
-                insideLeft, y, insideLeft + third, y + row);
-        else btn(0, ST_SOCIAL, 0, "Discord linked", false,
-                insideLeft, y, insideLeft + third, y + row).off = true;
-        btn(U_T_SOCIAL_MESSAGES, ST_SOCIAL, 0, "Messages", false,
-                insideLeft + third + gap, y, insideLeft + 2 * third + gap, y + row).off = !data.profile.signedIn();
-        btn(U_T_SOCIAL_CLOSE, ST_SOCIAL, Icons.CLOSE, "Close", false,
-                insideLeft + 2 * (third + gap), y, insideRight, y + row);
-    }
-
-    private void addSocialAvatar(SocialFriend friend, RectF row) {
-        float radius = Math.min(14.0f * dp, row.height() * 0.3f);
-        float cx = row.left + 28.0f * dp;
-        socialAvatarRows.add(new SocialAvatarRow(friend,
-                new RectF(cx - radius, row.centerY() - radius,
-                          cx + radius, row.centerY() + radius)));
-    }
-
-    private void drawSocialFriendAvatar(Canvas canvas, SocialAvatarRow row) {
-        RectF r = row.bounds;
-        boolean image = host != null && host.drawSocialFriendAvatar(canvas, r, row.friend);
-        if (!image) {
-            this.paint.setStyle(Paint.Style.FILL);
-            this.paint.setColor(0xff344c78);
-            canvas.drawCircle(r.centerX(), r.centerY(), r.width() * 0.5f, this.paint);
-            this.text.setTextAlign(Paint.Align.CENTER);
-            this.text.setFakeBoldText(true);
-            this.text.setTextSize(12.0f * dp);
-            this.text.setColor(0xffeaf2ff);
-            String name = row.friend.name.trim();
-            String initial = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(java.util.Locale.ROOT);
-            canvas.drawText(initial, r.centerX(), r.centerY() + 4.0f * dp, this.text);
-            this.text.setFakeBoldText(false);
-        }
-        int dot = ("Online".equalsIgnoreCase(row.friend.status) ||
-                row.friend.status.startsWith("online ")) ? 0xff43c78d :
-                "Away".equalsIgnoreCase(row.friend.status) ? 0xfff3c75d :
-                "Do not disturb".equalsIgnoreCase(row.friend.status) ? 0xffee6469 : 0xff8490ab;
-        this.paint.setColor(dot);
-        canvas.drawCircle(r.right - 1.0f * dp, r.bottom - 1.0f * dp, 3.5f * dp, this.paint);
-    }
-
-    private void drawSocialScrollbar(Canvas canvas, RectF r, int first, int count, int visible) {
-        if (count <= visible || r.isEmpty()) return;
-        float x = r.right - 4.0f * dp;
-        float top = r.top, height = r.height();
-        float thumb = Math.max(20.0f * dp, height * visible / count);
-        float offset = (height - thumb) * first / (float)(count - visible);
-        this.paint.setStyle(Paint.Style.FILL);
-        this.paint.setColor(0x664c5c89);
-        canvas.drawRoundRect(x - 2.0f * dp, top, x + 2.0f * dp, top + height,
-                2.0f * dp, 2.0f * dp, this.paint);
-        this.paint.setColor(0xff8aa6e2);
-        canvas.drawRoundRect(x - 3.0f * dp, top + offset, x + 3.0f * dp,
-                top + offset + thumb, 3.0f * dp, 3.0f * dp, this.paint);
-    }
-
-    /** Wheel scrolling stays inside the popover and never zooms the galaxy behind it. */
-    boolean socialWheel(MotionEvent e) {
-        if (!socialMenu || (screen != 0 && screen != 1)) return false;
-        if (e.getActionMasked() != MotionEvent.ACTION_SCROLL) return true;
-        int step = Math.max(1, Math.round(Math.abs(e.getAxisValue(MotionEvent.AXIS_VSCROLL)) * 2));
-        int direction = e.getAxisValue(MotionEvent.AXIS_VSCROLL) < 0 ? step : -step;
-        if (socialNagListRect.contains(e.getX(), e.getY())) {
-            socialNagFirst = Math.max(0, Math.min(socialNagFirst + direction,
-                    Math.max(0, socialNagCount - socialNagRows)));
-        } else if (socialDiscordListRect.contains(e.getX(), e.getY())) {
-            socialDiscordFirst = Math.max(0, Math.min(socialDiscordFirst + direction,
-                    Math.max(0, socialDiscordCount - socialDiscordRows)));
-        }
-        return true;
-    }
-
-    private Btn socialHit(float x, float y) {
-        for (int i = uiN - 1; i >= socialOverlayFirst; i--) {
-            Btn b = ui.get(i);
-            if (b.r.contains(x, y)) return b;
-        }
-        return null;
-    }
-
-    private void scrollSocialTo(int section, float y, boolean track) {
-        RectF r = section == 1 ? socialNagListRect : socialDiscordListRect;
-        int max = section == 1 ? Math.max(0, socialNagCount - socialNagRows) :
-                Math.max(0, socialDiscordCount - socialDiscordRows);
-        float thumb = Math.max(20.0f * dp, r.height() *
-                (section == 1 ? socialNagRows : socialDiscordRows) /
-                Math.max(1, section == 1 ? socialNagCount : socialDiscordCount));
-        int next = track ? Math.round(max * Math.max(0, Math.min(1,
-                (y - r.top - thumb * 0.5f) / Math.max(1, r.height() - thumb)))) :
-                Math.round(socialScrollStart + (socialDownY - y) / Math.max(1, socialRowHeight));
-        next = Math.max(0, Math.min(max, next));
-        if (section == 1) socialNagFirst = next;
-        else socialDiscordFirst = next;
-    }
-
-    /** Consume popover events before gameplay can pan, select, or activate a covered button. */
-    boolean socialTouch(MotionEvent event) {
-        if ((screen != 0 && screen != 1) || (screen == 0 && uiHidden)) return false;
-        float x = event.getX(), y = event.getY();
-        switch (event.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN: {
-                if (!socialMenu && !socialAvatarRect.contains(x, y)) return false;
-                socialTouchCaptured = true;
-                socialDragging = false;
-                socialScrollbarDragging = false;
-                socialDragSection = 0;
-                socialDownY = y;
-                activeButton = -1;
-                if (socialAvatarRect.contains(x, y)) {
-                    socialPressedId = U_T_SOCIAL;
-                    return true;
-                }
-                if (!socialPopupRect.contains(x, y)) {
-                    socialMenu = false;
-                    socialPressedId = -1;
-                    return true;
-                }
-                socialDragSection = socialNagListRect.contains(x, y) ? 1 :
-                        socialDiscordListRect.contains(x, y) ? 2 : 0;
-                socialScrollStart = socialDragSection == 1 ? socialNagFirst : socialDiscordFirst;
-                if (socialDragSection != 0) {
-                    RectF rect = socialDragSection == 1 ? socialNagListRect : socialDiscordListRect;
-                    socialScrollbarDragging = x >= rect.right - 14.0f * dp;
-                    if (socialScrollbarDragging) {
-                        socialDragging = true;
-                        scrollSocialTo(socialDragSection, y, true);
-                    }
-                }
-                Btn hit = socialHit(x, y);
-                socialPressedId = hit == null || hit.off ? -1 : hit.id;
-                return true;
-            }
-            case MotionEvent.ACTION_MOVE:
-                if (!socialTouchCaptured) return false;
-                if (socialDragSection != 0 && (socialScrollbarDragging ||
-                        Math.abs(y - socialDownY) > 8.0f * dp)) {
-                    socialDragging = true;
-                    socialPressedId = -1;
-                    scrollSocialTo(socialDragSection, y, socialScrollbarDragging);
-                }
-                return true;
-            case MotionEvent.ACTION_UP:
-                if (!socialTouchCaptured) return false;
-                socialTouchCaptured = false;
-                int action = socialPressedId;
-                socialPressedId = -1;
-                if (!socialDragging) {
-                    if (action == U_T_SOCIAL && socialAvatarRect.contains(x, y)) {
-                        socialMenu = !socialMenu;
-                        if (socialMenu) {
-                            socialNagFirst = socialDiscordFirst = 0;
-                            nagShowSearch = nagShowInvitations = false;
-                        }
-                    } else if (socialMenu && action > 0) {
-                        Btn hit = socialHit(x, y);
-                        if (hit != null && !hit.off && hit.id == action) onScreenUi(action);
-                    }
-                }
-                return true;
-            case MotionEvent.ACTION_CANCEL:
-                if (!socialTouchCaptured) return false;
-                socialTouchCaptured = false;
-                socialPressedId = -1;
-                return true;
-            default:
-                return socialTouchCaptured;
-        }
-    }
-
-    /** Session locator understood by all current game flavors; validation is still handled by relay. */
-    String socialRoomCode() {
-        if (!hasLiveCoop() || coop.net == null || coop.net.relayCode == null
-                || coop.net.players() >= coop.net.maxPlayers) return null;
-        return NagSessionId.encode(SocialJoinSecret.encode(Net.relayAddr, coop.net.relayCode));
+        btn(U_T_OPTIONS, 11, U_CARD_CLOSE, "Options", false, f, y, f + half, y + row).sub = "Sound, display";
+        btn(U_T_QUIT, 11, U_GAL_BACK, "Quit", false, f + half + gap, y, f + f4, y + row).sub = "Saves first";
     }
 
     void buildCreateUi() {
@@ -11440,16 +9719,6 @@ public class SimView extends View {
             selector(U_O_Q_PREV, U_O_Q_NEXT, QUALITY_NAMES[this.quality], null, f + (116.0f * this.dp), y, f2, y + row);
         }
         y += row + gap;
-        if (this.civ != null && this.currentSlot >= 0) {
-            if (vis(y, row)) {
-                Btn rateButton = btn(U_O_ORBIT_RATE, 11, 0,
-                        "Orbital motion: " + (orbitRate > PHYS_MUL + 0.001 ? "Legacy (10x)" : "Standard"),
-                        orbitRate > PHYS_MUL + 0.001, f, y, f2, y + row);
-                rateButton.sub = "Per-world pace; economy time stays unchanged";
-                rateButton.off = this.coop != null && !this.coop.host();
-            }
-            y += row + gap;
-        }
         // more
         y = optHead("MORE", f, f2, y + 4.0f * this.dp, head);
         if (vis(y, row)) btn(U_O_KEYS, 11, Icons.HELP, "Keyboard & mouse", false, f, y, f2, y + row).sub = "Controls for playing on a PC";
@@ -11552,122 +9821,18 @@ public class SimView extends View {
     }
 
     void onScreenUi(int i) {
-        if (upgradeSlot >= 0) { if (i == U_UPGRADE_YES) confirmUpgrade(); else if (i == U_UPGRADE_NO) upgradeSlot = -1; return; }
         switch (i) {
-            case U_T_SOCIAL:
-                this.socialMenu = !this.socialMenu;
-                if (this.socialMenu) {
-                    socialNagFirst = socialDiscordFirst = 0;
-                    this.nagShowInvitations = this.nagShowSearch = false;
-                }
-                break;
-            case U_T_NAG_LOGIN:
-                if (host == null || !host.nagLogin()) toast("NAG sign-in is not configured on this platform");
-                break;
-            case U_T_NAG_LOGOUT:
-                if (host != null) host.nagLogout();
-                break;
-            case U_T_NAG_FIND:
-                if (host != null) host.editText("Search Not a Glitch usernames", "",
-                        username -> {
-                            if (host != null && username != null && !username.isBlank()) {
-                                nagShowSearch = true;
-                                nagShowInvitations = false;
-                                socialNagFirst = 0;
-                                host.nagSearch(username);
-                            }
-                        });
-                break;
-            case U_T_NAG_INVITES:
-                nagShowInvitations = !nagShowInvitations;
-                nagShowSearch = false;
-                socialNagFirst = 0;
-                break;
-            case U_T_NAG_DISCORD_SHARE:
-                if (host != null && socialRoomCode() != null) host.nagDiscordShare(socialRoomCode());
-                break;
-            case U_T_NAG_ACTION_BASE:
-            case U_T_NAG_ACTION_BASE + 1:
-            case U_T_NAG_ACTION_BASE + 2:
-                if (host == null) break;
-                NagSocial.Snapshot state = host.nagSnapshot();
-                int target = socialNagFirst + i - U_T_NAG_ACTION_BASE;
-                if (nagShowSearch) {
-                    java.util.List<SocialFriend> matches = host.nagSearchResults();
-                    if (target >= 0 && target < matches.size() &&
-                            "none".equals(matches.get(target).status))
-                        host.nagAdd(matches.get(target).name);
-                } else if (nagShowInvitations) {
-                    java.util.List<NagSocial.Invitation> incoming = new java.util.ArrayList<>();
-                    for (NagSocial.Invitation invite : state.invites)
-                        if ("direct".equals(invite.kind) && "pending".equals(invite.status)
-                                && state.profile.id.equals(invite.recipientId)
-                                && invite.expiresAt > System.currentTimeMillis()) incoming.add(invite);
-                    if (target >= 0 && target < incoming.size()) host.nagAcceptInvite(incoming.get(target).id);
-                } else if (target >= 0 && target < state.friends.size()) {
-                    NagSocial.Relationship friend = state.friends.get(target);
-                    if ("incoming".equals(friend.status)) host.nagAcceptFriend(friend.friend.id);
-                    else if ("accepted".equals(friend.status) && socialRoomCode() != null)
-                        host.nagInvite(friend.friend.id, socialRoomCode());
-                }
-                break;
-            case U_T_SOCIAL_DISCORD:
-                if (this.host == null || !this.host.connectDiscord())
-                    toast("Discord Social login is unavailable on this platform");
-                else toast("Opening Discord authorization");
-                break;
-            case U_T_SOCIAL_INVITE_BASE:
-            case U_T_SOCIAL_INVITE_BASE + 1:
-            case U_T_SOCIAL_INVITE_BASE + 2:
-            case U_T_SOCIAL_INVITE_BASE + 3:
-            case U_T_SOCIAL_INVITE_BASE + 4:
-            case U_T_SOCIAL_INVITE_BASE + 5:
-            case U_T_SOCIAL_INVITE_BASE + 6:
-            case U_T_SOCIAL_INVITE_BASE + 7:
-                if (this.host == null || !hasLiveCoop()
-                        || this.coop.net.relayCode == null
-                        || this.coop.net.players() >= this.coop.net.maxPlayers) {
-                    toast("Host or join a relay multiplayer room with an available seat first");
-                    break;
-                }
-                java.util.List<SocialFriend> recipients = this.host.discordFriends();
-                int idx = socialDiscordFirst + i - U_T_SOCIAL_INVITE_BASE;
-                if (idx >= 0 && idx < recipients.size()) {
-                    SocialFriend recipient = recipients.get(idx);
-                    if (!this.host.inviteDiscord(recipient.id))
-                        toast("Discord Social is not connected; invite not sent");
-                    else toast("Sending Discord invite to " + recipient.name);
-                }
-                break;
-            case U_T_SOCIAL_CLOSE:
-                this.socialMenu = false;
-                break;
-            case U_T_SOCIAL_MESSAGES:
-                openNativeMessages();
-                break;
-            case U_T_SOCIAL_FRIENDS:
-                if (this.host != null && !this.host.openUrl("https://solarsim.fun/friends.html"))
-                    toast("Opening your browser is unavailable on this platform");
-                break;
-            case U_T_SOCIAL_ACCOUNT:
-                if (this.host != null && !this.host.openUrl("https://accounts.notaglitch.net/account.html"))
-                    toast("Opening your browser is unavailable on this platform");
-                break;
             case U_T_NEW /* 500 */:
                 this.screen = 1;
                 this.multiMenu = this.hostMenu = this.serverMenu = false;
-                this.newChoice = false;
-                this.singleMenu = true;
+                this.newChoice = true;
                 break;
             case U_T_SINGLE:
-                this.singleMenu = false;
                 this.newChoice = false;
                 this.hostNext = false;
                 openCreate();
                 break;
             case U_T_MULTI:
-                this.singleMenu = false;
-                this.newChoice = false;
                 this.multiMenu = true;
                 break;
             case U_T_HOST:
@@ -11698,149 +9863,26 @@ public class SimView extends View {
                 this.serverMenu = true;
                 findServers();
                 break;
-            case U_T_ROSTER:
-                if (hasLiveCoop()) {
-                    this.rosterPage = 0;
-                    this.diplomacyTarget = -1;
-                    this.rosterMenu = true;
-                }
-                break;
-            case U_T_RENAME_CIV:
-                askCivilizationName();
-                break;
-            case U_T_ROSTER_PREV:
-                this.rosterPage = Math.max(0, this.rosterPage - 1);
-                break;
-            case U_T_ROSTER_NEXT:
-                this.rosterPage++;
-                break;
-            case U_T_ROSTER_ALLY:
-            case U_T_ROSTER_ALLY + 1:
-            case U_T_ROSTER_ALLY + 2:
-                if (hasLiveCoop() && this.coop.vsMode()) {
-                    java.util.List<String> members = this.coop.net.roster();
-                    int at = this.rosterPage * 3 + (i - U_T_ROSTER_ALLY);
-                    if (at >= 0 && at < members.size()) {
-                        String[] parts = members.get(at).split("\t", 2);
-                        try { this.diplomacyTarget = Integer.parseInt(parts[0]); }
-                        catch (NumberFormatException ignored) { }
-                    }
-                }
-                break;
-            case U_T_DIP_ALLY:
-            case U_T_DIP_WAR:
-            case U_T_DIP_ALLIANCE_WAR:
-            case U_T_DIP_PEACE:
-                if (hasLiveCoop() && this.coop.vsMode() && this.diplomacyTarget >= 0) {
-                    if (i == U_T_DIP_ALLY) this.coop.allianceAction(this.diplomacyTarget);
-                    else this.coop.warAction(this.diplomacyTarget, i == U_T_DIP_ALLIANCE_WAR);
-                    this.diplomacyTarget = -1;
-                }
-                break;
-            case U_T_ADD_PRIVATE_SERVER:
-                askPrivateServer();
-                break;
             case U_T_SRV_REFRESH:
                 findServers();
                 break;
-            case U_T_SRV_PREV:
-                this.serverPage = Math.max(0, this.serverPage - 1);
-                break;
-            case U_T_SRV_NEXT:
-                this.serverPage++;
-                break;
-            case U_T_HOST_PUBLIC:
-                prefs().edit().putBoolean("coopPublic", !hostPublic()).apply();
-                break;
-            case U_T_HOST_ACCOUNT:
-                prefs().edit().putBoolean("coopAccountOnline", !hostOnlineMode()).apply();
-                toast(hostOnlineMode() ? "Online mode: NAG account required" : "Offline mode: guest accounts accepted");
-                break;
-            case U_T_HOST_PASS:
-                askHostPassword();
-                break;
-            case U_T_HOST_CAPACITY:
-                askHostCapacity();
-                break;
-            case U_T_HOST_MODE:
-                prefs().edit().putString("coopGameMode", "vs".equals(hostGameMode()) ? "coop" : "vs").apply();
-                toast("Host game mode: " + ("vs".equals(hostGameMode()) ? "VS." : "Co-op"));
-                break;
-            case U_T_VS_SPECIES:
-                prefs().edit().putInt("vsSpecies", (vsSpecies() + 1) % Civ.NSPECIES).apply();
-                toast("VS. species: " + Civ.SPECIES_NAMES[vsSpecies()]);
-                break;
-            case U_T_VS_SPAWN_OPTIONS:
-                this.vsSpawnMenu=true;
-                break;
-            case U_T_VS_SPAWN_FRIEND:
-                askVsSpawnFriend();
-                break;
-            case U_T_VS_SPAWN_ALLOW:
-                prefs().edit().putBoolean("allowVsNearbySpawns",!allowVsNearbySpawns()).apply();
-                toast(allowVsNearbySpawns()?"Nearby VS spawns allowed on next join":"Nearby VS spawns disabled on next join");
-                break;
-            case U_T_PLAYER_NAME:
-                askPlayerName();
-                break;
-            case U_T_BROWSE_RELAYS:
-                askBrowseRelays();
-                break;
-            case U_T_ADD_PRIVATE_RELAY:
-                beginAddressEntry(true);
-                break;
-            case U_T_ADDRESS_IP:
-                if (host != null) host.editText("IP address / hostname", addressHost,
-                        input -> { addressHost = input == null ? "" : input.trim(); invalidate(); });
-                break;
-            case U_T_ADDRESS_PORT:
-                if (host != null) host.editNumber("Port (1-65535)", addressPort,
-                        input -> { addressPort = input == null ? "" : input.trim(); invalidate(); });
-                break;
-            case U_T_ADDRESS_SAVE:
-                saveAddressEntry();
-                break;
-            case U_T_RELAY_PREV:
-                relayPage = Math.max(0, relayPage - 1);
-                break;
-            case U_T_RELAY_NEXT:
-                relayPage++;
-                break;
-            case U_T_RELAY_REFRESH:
-                fetchPublicRelays();
-                break;
-            case U_T_RELAY_TOGGLE_BASE:
-            case U_T_RELAY_TOGGLE_BASE + 1:
-            case U_T_RELAY_TOGGLE_BASE + 2: {
-                int relayCandidateIndex = relayPage * 3 + i - U_T_RELAY_TOGGLE_BASE;
-                java.util.List<RelayDirectory.Entry> candidates = relayRows();
-                if (relayCandidateIndex >= 0 && relayCandidateIndex < candidates.size()) toggleRelay(candidates.get(relayCandidateIndex).address);
-                break;
-            }
             case U_T_SRV:
             case U_T_SRV + 1:
             case U_T_SRV + 2:
             case U_T_SRV + 3: {
-                int per = this.servers.size() > 4 ? 3 : 4;
-                int k = this.serverPage * per + (i - U_T_SRV);
-                if (i - U_T_SRV < per && k < this.servers.size()) joinListed(this.servers.get(k));
+                int k = i - U_T_SRV;
+                if (k < this.servers.size()) joinFound(this.servers.get(k));
                 break;
             }
             case U_T_NEW_BACK:
-                if (this.rosterMenu && this.diplomacyTarget >= 0) this.diplomacyTarget = -1;
-                else if (this.rosterMenu) this.rosterMenu = false;
-                else if (this.addressMenu) this.addressMenu = false;
-                else if (this.relayMenu) this.relayMenu = false;
-                else if (this.serverMenu) this.serverMenu = false;
+                if (this.serverMenu) this.serverMenu = false;
                 else if (this.hostMenu) this.hostMenu = false;
-                else if (this.vsSpawnMenu) this.vsSpawnMenu = false;
                 else if (this.multiMenu) this.multiMenu = false;
-                else if (this.singleMenu) this.singleMenu = false;
                 else this.newChoice = false;
                 break;
             case U_T_CONTINUE /* 501 */:
                 if (hasLiveCoop()) {
-                    this.newChoice = this.singleMenu = this.multiMenu = this.hostMenu = this.serverMenu = this.rosterMenu = false;
+                    this.newChoice = this.multiMenu = this.hostMenu = this.serverMenu = false;
                     this.screen = 0;
                     break;
                 }
@@ -11864,12 +9906,6 @@ public class SimView extends View {
             case U_T_OPTIONS /* 503 */:
                 this.listScroll = 0.0f;
                 this.screen = 4;
-                break;
-            case U_T_ACHIEVEMENTS:
-                platformHooks.services().showAchievementsUi();
-                break;
-            case U_T_LEADERBOARDS:
-                platformHooks.services().showLeaderboardsUi();
                 break;
             case U_T_QUIT /* 504 */:
                 leaveCoop();
@@ -12047,14 +10083,6 @@ public class SimView extends View {
                 saveOptions();
                 break;
             }
-            case U_O_ORBIT_RATE:
-                if (this.civ != null && this.currentSlot >= 0
-                        && (this.coop == null || this.coop.host())) {
-                    this.orbitRate = orbitRate > PHYS_MUL + 0.001 ? PHYS_MUL : LEGACY_PHYS_MUL;
-                    prefs().edit().putFloat("orbit.rate." + this.currentSlot, (float) this.orbitRate).apply();
-                    toast("Orbital motion: " + (orbitRate > PHYS_MUL + 0.001 ? "legacy (10x)" : "standard"));
-                }
-                break;
             case U_O_Q_PREV /* 533 */:
             case U_O_Q_NEXT /* 534 */:
                 this.quality = (int) clamp((i != U_O_Q_NEXT ? -1 : 1) + this.quality, 0.0d, 2.0d);
@@ -12126,7 +10154,6 @@ public class SimView extends View {
 
     /* JADX WARN: Can't fix incorrect switch cases order, some code will duplicate */
     boolean screenTouch(MotionEvent motionEvent) {
-        if (socialTouch(motionEvent)) return true;
         Btn btnHitUi;
         int i = -1;
         float x = motionEvent.getX();
@@ -12195,475 +10222,12 @@ public class SimView extends View {
         }
     }
 
-    /** One closable inbox: NAG-wide direct/group messages and galaxy-scoped chat. */
-    void openNativeMessages() {
-        if(host==null || !host.nagSnapshot().profile.signedIn()) {
-            toast("Sign in with Not a Glitch to view Messages");
-            return;
-        }
-        nativeMessagesFromGame=screen==0;
-        nativeMessagesOpen=true;
-        nativeMessagesEpoch++;
-        socialMenu=false;
-        nativeMessageSelected="";
-        nativeMessageChannel=-1;
-        nativeMessagesPage=0;
-        nativeMessageContactsPage=0;
-        nativeMessageSnapshot=new org.json.JSONObject();
-        nativeMessageCurrent=new org.json.JSONObject();
-        nativeMessagesNextRefresh=0;
-        nativeMessagesRefreshList=false;
-        nativeMessagesRequesting=false;
-        requestNativeMessages(true);
-    }
-
-    /** Never run HTTPS on Android's draw thread or the desktop render thread. */
-    private void nativeAccountRequest(String path, org.json.JSONObject payload) {
-        if(!nativeMessagesOpen || nativeMessagesRequesting || host==null)return;
-        String access=host.nagAccessToken();
-        if(access==null || access.isEmpty()) {
-            toast("NAG session expired; sign in again");
-            return;
-        }
-        String account=host.nagSnapshot().profile.id;
-        long epoch=nativeMessagesEpoch;
-        nativeMessagesRequesting=true;
-        new Thread(()->{
-            try {
-                org.json.JSONObject response=NagApi.request(
-                    payload==null?"GET":"POST",path,access,payload);
-                post(()->{
-                    if(epoch!=nativeMessagesEpoch)return;
-                    nativeMessagesRequesting=false;
-                    if(nativeMessagesOpen && host!=null &&
-                        account.equals(host.nagSnapshot().profile.id))
-                        receiveNativeMessages(response.toString());
-                });
-            }catch(java.io.IOException error){
-                post(()->{
-                    if(epoch!=nativeMessagesEpoch)return;
-                    nativeMessagesRequesting=false;
-                    if(nativeMessagesOpen)toast("Account messages unavailable: "+error.getMessage());
-                });
-            }
-        },"solarsim-nag-messages").start();
-    }
-
-    void requestNativeMessages(boolean force) {
-        if(!nativeMessagesOpen || nativeMessageChannel>=0 || nativeMessagesRequesting)return;
-        long now=System.currentTimeMillis();
-        if(!force && now<nativeMessagesNextRefresh)return;
-        nativeMessagesNextRefresh=now+4500L;
-        String id=nativeMessageSelected;
-        String query=id.isEmpty()?"":("?id="+id);
-        nativeAccountRequest("/api/social/messages"+query,null);
-    }
-
-    /** NAG's scoped, verified OAuth API provided this account's response. */
-    void receiveNativeMessages(String body) {
-        if(!nativeMessagesOpen || body==null || body.length()>1048576)return;
-        try {
-            org.json.JSONObject data=new org.json.JSONObject(body);
-            if(data.has("error")) {
-                toast(data.optString("error","Messages unavailable"));
-            } else if(data.has("conversations")) {
-                nativeMessageSnapshot=data;
-                nativeMessagesRefreshList=false;
-                if(!nativeMessageSelected.isEmpty() && nativeMessageChannel<0)
-                    requestNativeMessages(true);
-            } else if(data.has("messages") || data.has("pending")) {
-                nativeMessageCurrent=data;
-            } else if(data.optBoolean("ok",false)) {
-                String created=data.optString("id","");
-                if(created.matches("[0-9a-f-]{36}"))nativeMessageSelected=created;
-                nativeMessagesRefreshList=true;
-                nativeAccountRequest("/api/social/messages",null);
-            }
-        }catch(Exception invalid){
-            toast("Invalid account messaging response");
-        }
-        nativeMessagesNextRefresh=System.currentTimeMillis()+4500L;
-    }
-
-    void closeNativeMessages() {
-        nativeMessagesEpoch++;
-        nativeMessagesOpen=false;
-        nativeMessageSelected="";
-        nativeMessageChannel=-1;
-        nativeMessagesNextRefresh=0;
-        nativeMessagesRefreshList=false;
-        nativeMessagesRequesting=false;
-    }
-
-    /** Build JSON safely on Android, whose JSONObject.put is checked. */
-    private static org.json.JSONObject nativePayload(Object... fields) {
-        org.json.JSONObject payload=new org.json.JSONObject();
-        try {
-            for(int i=0;i+1<fields.length;i+=2)
-                payload.put((String)fields[i],fields[i+1]);
-        } catch(org.json.JSONException invalid) {
-            return new org.json.JSONObject();
-        }
-        return payload;
-    }
-
-    void postNativeMessage(org.json.JSONObject data) {
-        if(!nativeMessagesOpen || data==null || data.toString().length()>4096)return;
-        if(nativeMessagesRequesting) {
-            toast("Messages are refreshing; retry the action");
-            return;
-        }
-        nativeAccountRequest("/api/social/messages",data);
-    }
-
-    /** Exact NAG usernames resolve to server-verified account IDs, on a worker. */
-    private void resolveNativeMessageUsers(String[] names,
-            java.util.function.Consumer<org.json.JSONArray> done) {
-        if(host==null || !host.nagSnapshot().profile.signedIn())return;
-        if(names.length<1 || names.length>7) {
-            toast("Choose 1 to 7 players");return;
-        }
-        String access=host.nagAccessToken();
-        if(access==null || access.isEmpty()) {
-            toast("Sign in with NAG again");return;
-        }
-        String account=host.nagSnapshot().profile.id;
-        long epoch=nativeMessagesEpoch;
-        new Thread(()->{
-            org.json.JSONArray members=new org.json.JSONArray();
-            java.util.HashSet<String> unique=new java.util.HashSet<>();
-            String problem=null;
-            try {
-                for(String entry:names) {
-                    String wanted=entry.trim();
-                    org.json.JSONObject found=NagApi.messageUserByName(access,wanted);
-                    org.json.JSONArray users=found.optJSONArray("users");
-                    org.json.JSONObject user=users==null || users.length()!=1?null:users.optJSONObject(0);
-                    String id=user==null?"":user.optString("id","");
-                    if(!id.matches("[a-f0-9]{32}") || !unique.add(id)) {
-                        problem="Unknown, blocked or duplicate player: "+wanted;
-                        break;
-                    }
-                    members.put(id);
-                }
-            }catch(java.io.IOException unavailable) {
-                problem="Unable to resolve account usernames";
-            }
-            final String error=problem;
-            post(()->{
-                if(epoch!=nativeMessagesEpoch || !nativeMessagesOpen || host==null ||
-                        !account.equals(host.nagSnapshot().profile.id))return;
-                if(error!=null)toast(error);
-                else done.accept(members);
-            });
-        },"solarsim-nag-lookup").start();
-    }
-
-    void createNativeMessage(boolean group) {
-        if(host==null)return;
-        host.editText(group?"Group member usernames (comma separated)":"Player username",
-                "",input->{
-            if(input==null || input.isBlank())return;
-            String[] names=input.split(",");
-            if(!group && names.length!=1){toast("Choose one player");return;}
-            java.util.function.Consumer<String> create=title->
-                resolveNativeMessageUsers(names,members->postNativeMessage(
-                    nativePayload("action","create","members",members,"title",title)));
-            if(group && names.length>1)
-                host.editText("Group conversation title","Group conversation",title->{
-                    if(title!=null)create.accept(title);
-                });
-            else create.accept("Direct messages");
-        });
-    }
-
-    /** Fit NAG conversations below three galaxy channels even in landscape. */
-    private int nativeMessagePageRows() {
-        float h=Math.min(getHeight()-18*dp,620*dp);
-        float rowH=Math.min(42*dp,Math.max(26*dp,(h-178*dp)/8f));
-        return Math.max(1,Math.min(5,(int)((h-210*dp)/(rowH+5*dp))));
-    }
-
-    private void nativeMessageAction(int id) {
-        switch(id) {
-            case U_DM_CLOSE: closeNativeMessages();break;
-            case U_DM_BACK:
-                nativeMessageSelected="";
-                nativeMessageChannel=-1;
-                nativeMessagesPage=0;
-                nativeMessageCurrent=new org.json.JSONObject();
-                requestNativeMessages(true);
-                break;
-            case U_DM_PREV: nativeMessagesPage=Math.max(0,nativeMessagesPage-1);break;
-            case U_DM_NEXT: nativeMessagesPage++;break;
-            case U_DM_REFRESH: requestNativeMessages(true);break;
-            case U_DM_CREATE: createNativeMessage(false);break;
-            case U_DM_GROUP: createNativeMessage(true);break;
-            case U_DM_ACCEPT:
-            case U_DM_DECLINE:
-            case U_DM_LEAVE:
-                postNativeMessage(nativePayload("action",
-                    id==U_DM_ACCEPT?"accept":id==U_DM_DECLINE?"decline":"leave",
-                    "id",nativeMessageSelected));
-                if(id!=U_DM_ACCEPT)nativeMessageSelected="";
-                requestNativeMessages(true);
-                break;
-            case U_DM_SEND:
-                if(host!=null)host.editText(nativeMessageChannel>=0?
-                        "Message to "+ChatChannels.NAMES[nativeMessageChannel]:"Message",
-                        "",message->{
-                    if(message==null || message.trim().isEmpty() || message.length()>512) {
-                        toast("Message must be 1-512 characters");return;
-                    }
-                    if(nativeMessageChannel>=0) {
-                        if(coop!=null && coop.net!=null && coop.started)
-                            coop.chat(ChatChannels.KEYS[nativeMessageChannel],message);
-                        else toast("Join a galaxy to use public chat");
-                    }else {
-                        postNativeMessage(nativePayload("action","send","id",
-                                nativeMessageSelected,"text",message));
-                    }
-                });
-                break;
-            case U_DM_INVITE:
-                if(host!=null)host.editText("Invite account by username","",name->{
-                    if(name==null || !nativeMessageSelected.matches("[0-9a-f-]{36}"))return;
-                    final String conversation=nativeMessageSelected;
-                    resolveNativeMessageUsers(new String[]{name},members->{
-                        if(conversation.equals(nativeMessageSelected))
-                            postNativeMessage(nativePayload("action","invite","id",
-                                    conversation,"member",members.optString(0)));
-                    });
-                });
-                break;
-            default:
-                if(id>=U_DM_CHANNEL_BASE && id<U_DM_CHANNEL_BASE+3) {
-                    if(coop==null || coop.net==null || !coop.started) {
-                        toast("Join a galaxy to use that channel");
-                    }else {
-                        nativeMessageChannel=id-U_DM_CHANNEL_BASE;
-                        nativeMessageSelected="";
-                        nativeMessageCurrent=new org.json.JSONObject();
-                    }
-                    break;
-                }
-                if(id>=U_DM_CONVO_BASE && id<U_DM_CONVO_BASE+12) {
-                    org.json.JSONArray all=nativeMessageSnapshot.optJSONArray("conversations");
-                    int index=nativeMessagesPage*nativeMessagePageRows()+id-U_DM_CONVO_BASE;
-                    if(all!=null && index<all.length()) {
-                        String selected=all.optJSONObject(index).optString("id");
-                        if(selected.matches("[0-9a-f-]{36}")) {
-                            nativeMessageSelected=selected;
-                            nativeMessageChannel=-1;
-                            nativeMessageCurrent=new org.json.JSONObject();
-                            requestNativeMessages(true);
-                        }
-                    }
-                }
-        }
-    }
-
-    /** Direct conversations display the other player's NAG username, not a generic label. */
-    static String nativeConversationTitle(org.json.JSONObject conversation,String self) {
-        if(conversation==null)return "Conversation";
-        String title=conversation.optString("title","Conversation");
-        if(!"direct".equals(conversation.optString("type")))return title;
-        org.json.JSONArray members=conversation.optJSONArray("members");
-        if(members!=null)for(int i=0;i<members.length();i++) {
-            org.json.JSONObject player=members.optJSONObject(i);
-            if(player!=null && !self.equals(player.optString("id","")))
-                return player.optString("name","Player");
-        }
-        return title;
-    }
-
-    void drawNativeMessages(Canvas canvas) {
-        if(!nativeMessagesOpen)return;
-        requestNativeMessages(false);
-        float ww=getWidth(),hh=getHeight(),pad=14.0f*dp;
-        float w=Math.min(ww-2*pad,530.0f*dp);
-        float left=(ww-w)/2.0f;
-        float top=Math.max(9*dp,(hh-Math.min(hh-18*dp,620*dp))/2.0f);
-        float bottom=hh-top;
-        RectF panelRect=new RectF(left,top,left+w,bottom);
-        paint.setStyle(Paint.Style.FILL);
-        paint.setColor(0xDB080C19);
-        canvas.drawRect(0,0,ww,hh,paint);
-        panel(canvas,panelRect,14*dp,SolarSimTheme.SURFACE);
-        uiN=0;
-        float bx=left+12*dp,bw=w-24*dp,rowH=Math.min(42*dp,
-                Math.max(26*dp,(panelRect.height()-178*dp)/8.0f));
-        btn(U_DM_CLOSE,11,Icons.CLOSE,"Close",false,
-                left+w-98*dp,top+10*dp,left+w-12*dp,top+45*dp);
-        text.setTextAlign(Paint.Align.LEFT);
-        text.setColor(SolarSimTheme.TEXT);
-        text.setFakeBoldText(true);
-        String currentTitle=nativeMessageChannel>=0
-            ?ChatChannels.NAMES[nativeMessageChannel]+" - Galaxy"
-            :nativeMessageSelected.isEmpty()?"MESSAGES":
-            nativeConversationTitle(nativeMessageCurrent,nativeMessageSnapshot.optString("self",""));
-        fitText(currentTitle,w-118*dp,18*dp);
-        canvas.drawText(currentTitle,
-            left+16*dp,top+35*dp,text);
-        text.setFakeBoldText(false);
-        float y=top+60*dp;
-        if(nativeMessageChannel>=0) {
-            text.setColor(SolarSimTheme.SECONDARY_TEXT);
-            text.setTextSize(11*dp);
-            canvas.drawText("Server-only channel • NAG-wide DMs stay separate",
-                    bx,y+6*dp,text);
-            y+=22*dp;
-            Hub hub=civView.hub;
-            int lines=0,maxLines=Math.max(2,(int)((bottom-top-175*dp)/(27*dp)));
-            for(int i=hub.feed.size()-1;i>=0 && lines<maxLines;i--) {
-                Hub.Feed item=hub.feed.get(i);
-                if(item.kind!=Hub.F_CHAT ||
-                    !ChatChannels.KEYS[nativeMessageChannel].equals(item.channel))continue;
-                String who=item.author!=null?item.author:
-                    item.who==hub.myId()?"You":hub.displayPlayer(item.who);
-                text.setColor(SolarSimTheme.TEXT);
-                canvas.drawText(fitLine(who+": "+item.text,bw-14*dp,12*dp),
-                    bx+6*dp,y+20*dp+lines*27*dp,text);
-                lines++;
-            }
-            if(lines==0) {
-                text.setColor(SolarSimTheme.SECONDARY_TEXT);
-                canvas.drawText("No recent messages on this server",bx+6*dp,y+22*dp,text);
-            }
-            boolean connected=coop!=null && coop.net!=null && coop.started;
-            btn(U_DM_SEND,11,0,"Message "+ChatChannels.NAMES[nativeMessageChannel],
-                    true,bx,bottom-103*dp,bx+bw,bottom-62*dp).off=!connected;
-            btn(U_DM_BACK,11,0,"All messages",false,
-                    bx,bottom-54*dp,bx+bw,bottom-15*dp);
-        } else if(nativeMessageSelected.isEmpty()) {
-            float tabGap=5*dp,tabW=(bw-2*tabGap)/3f;
-            for(int channel=0;channel<3;channel++) {
-                btn(U_DM_CHANNEL_BASE+channel,11,0,ChatChannels.NAMES[channel],
-                    false,bx+channel*(tabW+tabGap),y,
-                    bx+channel*(tabW+tabGap)+tabW,y+rowH).off=
-                        coop==null || coop.net==null || !coop.started;
-            }
-            y+=rowH+6*dp;
-            org.json.JSONArray conversations=nativeMessageSnapshot.optJSONArray("conversations");
-            int count=conversations==null?0:conversations.length();
-            int rows=nativeMessagePageRows();
-            int pages=Math.max(1,(count+rows-1)/rows);
-            nativeMessagesPage=Math.min(nativeMessagesPage,pages-1);
-            for(int i=0;i<rows && nativeMessagesPage*rows+i<count;i++){
-                org.json.JSONObject chat=conversations.optJSONObject(nativeMessagesPage*rows+i);
-                String title=nativeConversationTitle(chat,nativeMessageSnapshot.optString("self",""));
-                boolean pending=chat!=null && chat.optBoolean("pending");
-                Btn item=btn(U_DM_CONVO_BASE+i,11,0,
-                        (pending?"Request: ":"")+title,false,
-                        bx,y,bx+bw,y+rowH);
-                item.sub=chat==null?"":chat.optString("type","direct");
-                y+=rowH+5*dp;
-            }
-            if(count==0) {
-                text.setColor(SolarSimTheme.SECONDARY_TEXT);
-                text.setTextSize(12*dp);
-                canvas.drawText("No Direct or Group conversations yet",
-                    bx,y+18*dp,text);
-            }
-            float footer=bottom-104*dp;
-            btn(U_DM_PREV,11,0,"Previous",false,bx,footer,bx+bw*.30f,footer+38*dp)
-                .off=nativeMessagesPage==0;
-            btn(U_DM_NEXT,11,0,"Next",false,bx+bw*.34f,footer,
-                bx+bw*.64f,footer+38*dp).off=nativeMessagesPage>=pages-1;
-            btn(U_DM_REFRESH,11,0,"Refresh",false,bx+bw*.68f,footer,
-                bx+bw,footer+38*dp);
-            btn(U_DM_CREATE,11,0,"New direct message",false,
-                bx,bottom-55*dp,bx+bw*.48f,bottom-15*dp);
-            btn(U_DM_GROUP,11,0,"New group",false,
-                bx+bw*.52f,bottom-55*dp,bx+bw,bottom-15*dp);
-        } else {
-            boolean pending=nativeMessageCurrent.optBoolean("pending");
-            org.json.JSONArray messages=nativeMessageCurrent.optJSONArray("messages");
-            int count=messages==null?0:messages.length();
-            int visible=Math.max(1,(int)((panelRect.height()-174*dp)/(32*dp)));
-            int start=Math.max(0,count-visible);
-            float lineY=top+77*dp;
-            for(int i=start;i<count;i++){
-                org.json.JSONObject m=messages.optJSONObject(i);
-                if(m==null)continue;
-                String line=m.optString("name")+": "+m.optString("text");
-                text.setColor(SolarSimTheme.TEXT);
-                String safe=fitLine(line,bw-14*dp,12.2f*dp);
-                canvas.drawText(safe,bx+7*dp,lineY,text);
-                lineY+=30*dp;
-            }
-            if(pending) {
-                text.setTextSize(12*dp);
-                text.setColor(SolarSimTheme.SECONDARY_TEXT);
-                canvas.drawText("Accept this invitation to view messages",bx,top+81*dp,text);
-                btn(U_DM_ACCEPT,11,0,"Accept",true,bx,bottom-103*dp,
-                    bx+bw*.48f,bottom-62*dp);
-                btn(U_DM_DECLINE,11,0,"Decline",false,
-                    bx+bw*.52f,bottom-103*dp,bx+bw,bottom-62*dp);
-            } else {
-                btn(U_DM_SEND,11,0,"Send message",true,bx,bottom-103*dp,
-                    bx+bw*.48f,bottom-62*dp);
-                btn(U_DM_INVITE,11,0,"Invite player",false,
-                    bx+bw*.52f,bottom-103*dp,bx+bw,bottom-62*dp)
-                    .off=!"group".equals(nativeMessageCurrent.optString("type")) ||
-                         !nativeMessageCurrent.optBoolean("canManage");
-            }
-            btn(U_DM_BACK,11,0,"All messages",false,bx,bottom-54*dp,
-                bx+bw*.48f,bottom-15*dp);
-            btn(U_DM_LEAVE,11,0,"Leave conversation",false,
-                bx+bw*.52f,bottom-54*dp,bx+bw,bottom-15*dp);
-        }
-        // Hit targets are only the visible buttons over this modal.
-        for(int i=0;i<uiN;i++)drawBtn(canvas,ui.get(i));
-    }
-
-    boolean nativeMessagesTouch(MotionEvent event) {
-        if(!nativeMessagesOpen)return false;
-        float x=event.getX(),y=event.getY();
-        switch(event.getActionMasked()){
-            case MotionEvent.ACTION_DOWN:{
-                nativeMessagesPressed=-1;
-                for(int i=uiN-1;i>=0;i--) {
-                    Btn item=ui.get(i);
-                    if(!item.off && item.r.contains(x,y)) {
-                        nativeMessagesPressed=item.id;break;
-                    }
-                }
-                return true;
-            }
-            case MotionEvent.ACTION_UP:{
-                int selected=nativeMessagesPressed;
-                nativeMessagesPressed=-1;
-                for(int i=uiN-1;i>=0 && selected>=0;i--) {
-                    Btn item=ui.get(i);
-                    if(!item.off && item.id==selected && item.r.contains(x,y)) {
-                        nativeMessageAction(selected);break;
-                    }
-                }
-                return true;
-            }
-            case MotionEvent.ACTION_CANCEL:nativeMessagesPressed=-1;return true;
-            default:return true;
-        }
-    }
-
     void drawScreen(Canvas canvas) {
         int i = 0;
         float width = getWidth();
         float height = getHeight();
         canvas.drawColor(-16645366);
-        drawBackground(canvas);
-        if (upgradeSlot >= 0) {
-            uiN = 0;
-            float w = Math.min(width - 24 * dp, 540 * dp), x = (width - w) / 2, y = height / 2 - 90 * dp;
-            btn(0, ST_PANEL, 0, null, false, x, y, x + w, y + 180 * dp);
-            btn(0, 14, 0, "Are you sure you want to load this save?", false, x + 8 * dp, y + 8 * dp, x + w - 8 * dp, y + 52 * dp);
-            btn(0, 14, 0, "Conversion will take a moment.", false, x + 8 * dp, y + 52 * dp, x + w - 8 * dp, y + 96 * dp);
-            btn(U_UPGRADE_YES, 11, 0, "Convert and load", true, x + 8 * dp, y + 106 * dp, x + w / 2 - 4 * dp, y + 162 * dp);
-            btn(U_UPGRADE_NO, 11, 0, "Cancel", false, x + w / 2 + 4 * dp, y + 106 * dp, x + w - 8 * dp, y + 162 * dp);
-            for (int k = 0; k < uiN; k++) drawBtn(canvas, ui.get(k));
-            return;
-        }
+        drawBackground(canvas, -16645366);
         switch (this.screen) {
             case 1:
                 buildTitleUi();
@@ -12717,10 +10281,8 @@ public class SimView extends View {
             this.text.setTextAlign(Paint.Align.CENTER);
             this.text.setTextSize(11.0f * this.dp);
             this.text.setColor(1627389951);
-            canvas.drawText("SolarSim Civ " + BuildConfig.VERSION_NAME, width / 2.0f, height - (16.0f * this.dp), this.text);
+            canvas.drawText("SolarSim " + BuildConfig.VERSION_NAME, width / 2.0f, height - (16.0f * this.dp), this.text);
         }
-        if (this.screen == 1) drawSocialOverlay(canvas);
-        if(nativeMessagesOpen) drawNativeMessages(canvas);
         if (this.screen != SCREEN_GUIDE) drawToasts(canvas); // the book reads better without game messages on top
     }
 
@@ -12758,7 +10320,7 @@ public class SimView extends View {
         if (this.titleArt == null) this.titleArt = new TitleGalaxy();
         // the galaxy fills the space under the subtitle: down to the buttons in portrait, to the bottom edge in landscape
         float gTop = topY + 40.0f * this.dp, gBottom = z ? height - 24.0f * this.dp : f;
-        float gHalf = Math.max(1.0f, Math.min(z ? 0.45f * width : width * 0.9f, 1.05f * (gBottom - gTop)) * 0.5f);
+        float gHalf = Math.min(z ? 0.45f * width : width * 0.9f, 1.05f * (gBottom - gTop)) * 0.5f;
         this.titleArt.draw(this, canvas, f2, (gTop + gBottom) / 2.0f, gHalf, (float) TitleGalaxy.turn(System.nanoTime()));
         float fMax = z ? 0.2f * height : Math.max(64.0f * this.dp, 0.22f * f);
         this.text.setTextAlign(Paint.Align.CENTER);
@@ -12778,7 +10340,7 @@ public class SimView extends View {
         this.text.setColor(-1282420481);
         canvas.drawText("Build worlds. Break stars. Explore the galaxy.", f2, fMax + (26.0f * this.dp), this.text);
         this.text.setTextAlign(Paint.Align.CENTER);
-        String foot = "SolarSim Civ " + BuildConfig.VERSION_NAME + " · " + TitleGalaxy.name + ", " + Galaxy.TYPE_NAMES[TitleGalaxy.type].toLowerCase(Locale.ROOT) + " galaxy · seed " + TitleGalaxy.seed + (this.volMaster * this.volMusic > 0.001f ? "" : " · music off");
+        String foot = "SolarSim " + BuildConfig.VERSION_NAME + " · " + TitleGalaxy.name + ", " + Galaxy.TYPE_NAMES[TitleGalaxy.type].toLowerCase(Locale.ROOT) + " galaxy · seed " + TitleGalaxy.seed + (this.volMaster * this.volMusic > 0.001f ? "" : " · music off");
         fitText(foot, getWidth() * (z ? 0.48f : 1f) - 24.0f * this.dp, 10.5f * this.dp);
         this.text.setColor(1627389951);
         canvas.drawText(foot, getWidth() * (z ? 0.76f : 0.5f), height - (12.0f * this.dp), this.text);
@@ -12887,32 +10449,27 @@ public class SimView extends View {
                 float f = this.dp * 16.0f;
                 this.paint.setStyle(Paint.Style.FILL);
                 if (btn.off) {
-                    i = SolarSimTheme.CARD;
+                    i = 1342902306;
                 } else if (btn.on) {
-                    i = SolarSimTheme.SOLAR;
+                    i = z ? -11886608 : -13862704;
                 } else {
-                    i = z ? 0xb81c2466 : SolarSimTheme.CARD;
+                    i = z ? -534104480 : -653586398;
                 }
                 this.paint.setColor(i);
-                if (btn.on && !btn.off)
-                    this.paint.setShader(SolarSimTheme.primary(rectF.left, rectF.top, rectF.right, rectF.bottom));
                 canvas.drawRoundRect(rectF, f, f, this.paint);
-                this.paint.setShader(null);
-                if (!btn.on || btn.off) {
+                if (!btn.on) {
                     this.paint.setStyle(Paint.Style.STROKE);
                     this.paint.setStrokeWidth(1.0f * this.dp);
-                    this.paint.setColor(btn.off ? 0x305a6eaa : btn.on ? SolarSimTheme.SOLAR_LIGHT : SolarSimTheme.BORDER);
+                    this.paint.setColor(btn.off ? 419430399 : 956301311);
                     canvas.drawRoundRect(rectF, f, f, this.paint);
                     this.paint.setStyle(Paint.Style.FILL);
                 }
-                int i3 = btn.off ? SolarSimTheme.MUTED_TEXT : btn.on
-                        ? SolarSimTheme.NAVY : SolarSimTheme.TEXT;
+                int i3 = btn.off ? 1358954495 : -1;
                 float fMin = Math.min(11.0f * this.dp, rectF.height() * 0.2f);
                 Icons icons = this.icons;
                 int i4 = btn.icon;
                 float f2 = (28.0f * this.dp) + rectF.left;
-                int i5 = btn.off ? SolarSimTheme.MUTED_TEXT : btn.on
-                        ? SolarSimTheme.NAVY : SolarSimTheme.PLANET_BLUE;
+                int i5 = (btn.on || btn.off) ? i3 : -4205313;
                 icons.draw(canvas, i4, f2, fCenterY, fMin, i5);
                 float f3 = rectF.left + (54.0f * this.dp);
                 float f4 = (rectF.right - f3) - (12.0f * this.dp);
@@ -12927,9 +10484,9 @@ public class SimView extends View {
                     fitText(btn.sub, f4, 11.0f * this.dp);
                     Paint paint = this.text;
                     if (btn.on) {
-                        i2 = SolarSimTheme.NAVY;
+                        i2 = -855638017;
                     } else {
-                        i2 = btn.off ? SolarSimTheme.MUTED_TEXT : SolarSimTheme.SECONDARY_TEXT;
+                        i2 = btn.off ? 1090519039 : -1711276033;
                     }
                     paint.setColor(i2);
                     canvas.drawText(btn.sub, f3, (15.0f * this.dp) + fCenterY, this.text);
@@ -12977,7 +10534,9 @@ public class SimView extends View {
                 canvas.drawText("EDIT", rectF.right - (10.0f * this.dp), (4.0f * this.dp) + fCenterY, this.text);
                 break;
             case ST_PANEL:
-                panel(canvas, rectF, 14.0f * this.dp, SolarSimTheme.CARD);
+                this.paint.setStyle(Paint.Style.FILL);
+                this.paint.setColor(352321535);
+                canvas.drawRoundRect(rectF, 14.0f * this.dp, 14.0f * this.dp, this.paint);
                 break;
             case 14:
                 this.text.setTextAlign(Paint.Align.LEFT);

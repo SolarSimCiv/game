@@ -1361,9 +1361,6 @@ final class Civ {
     static final double[] BASE_PRICE = {1, 2, 3, 3, 15, 0};
     final ArrayList<Colony> colonies = new ArrayList<>();
     final ArrayList<CraftRec> crafts = new ArrayList<>();
-    /** C7 per-civilization launch plans, persisted with the galaxy. */
-    final ArrayList<LaunchQueue.Plan> launchPlans = new ArrayList<>();
-    int launchPlanSeq;
     final ArrayList<Starship> transit = new ArrayList<>();
     final ArrayList<Freight> freight = new ArrayList<>();
     /** Phase C: what places need (Supply.Req), loads on their way (Supply.Load), stock levels kept per system */
@@ -1413,14 +1410,9 @@ final class Civ {
     boolean fog;
     /** star systems whose details have been seen (sensors, telescopes, visits); grows, never shrinks */
     final HashSet<Integer> seen = new HashSet<>();
-    /** Actual systems physically visited by this civilization. Unlike seen,
-     * this is never shared through alliances or telescope discoveries. */
-    final HashSet<Integer> visited = new HashSet<>();
     final ArrayList<String> events = new ArrayList<>();
     int homeSys;
     String homeBody;
-    /** Civilization display name; never an account identity or login username. */
-    String civName = "";
     double day;
     boolean inDebt;
     boolean won;
@@ -1472,8 +1464,7 @@ final class Civ {
             events.add(s.name + " is mining " + s.toName + " · " + hzYieldText(rigYield(r)) + " a day while it lasts");
             return;
         }
-        visited.add(s.to);
-                if (fog) seen.add(s.to);
+        if (fog) seen.add(s.to);
         if (hzCharted.add(s.to)) {
             double sci = Hazard.SURVEY_SCI[t];
             res[SCI] += sci;
@@ -1592,7 +1583,6 @@ final class Civ {
         h.linked = true;
         c.colonies.add(h);
         c.surveyed.add(key(homeSys, homeBody));
-        c.visited.add(homeSys);
         c.matStock.put(homeSys, START_MATS.clone());
         c.tutStep = 1;
         return c;
@@ -2795,7 +2785,6 @@ final class Civ {
         flySci += r;
         res[SCI] += r;
         flown.put(key(sys, body), day);
-        visited.add(sys);
         return r;
     }
 
@@ -3960,7 +3949,6 @@ final class Civ {
                 k.rx = Double.NaN; // spawn at the system edge when the system is viewed
                 k.inbound = s.kind != K_STARSHIP;
                 crafts.add(k);
-                visited.add(s.to);
                 if (fog) seen.add(s.to);
                 String kit = s.kind == K_STARSHIP ? unloadSettlerKit(s.to) : null;
                 events.add(s.name + " arrived at " + s.toName + (kit != null ? " · unloads a settler kit (" + kit + ")" : ""));
@@ -4237,7 +4225,6 @@ final class Civ {
         sb.append("home\t").append(homeSys).append('\t').append(esc(homeBody)).append('\t').append(day).append('\t')
                 .append(won ? 1 : 0).append('\t').append(craftCounter).append('\t').append(gateFed).append('\n');
         sb.append("species\t").append(species).append('\n');
-        sb.append("civname\t").append(esc(CivName.safe(civName))).append('\n');
         sb.append("res");
         for (double v : res) sb.append('\t').append(v);
         sb.append('\n').append("price");
@@ -4284,7 +4271,6 @@ final class Civ {
                     .append('\t').append(k.origin == null ? "" : esc(k.origin)).append('\t').append(k.originParent == null ? "" : esc(k.originParent))
                     .append('\t').append(k.autoTarget == null ? "" : esc(k.autoTarget)).append('\n');
         }
-        LaunchQueue.save(this, sb);
         for (Starship s : transit) {
             sb.append("ship\t").append(s.from).append('\t').append(s.to).append('\t').append(s.eta).append('\t').append(s.total).append('\t').append(esc(s.name)).append('\t').append(esc(s.toName)).append('\t').append(s.kind).append('\t').append(s.crew).append('\t').append(s.hz).append('\t').append(s.job).append('\n');
         }
@@ -4366,13 +4352,6 @@ final class Civ {
         for (String s : surveyed) {
             sb.append("surv\t").append(esc(s)).append('\n');
         }
-        if (!visited.isEmpty()) {
-            sb.append("visit");
-            java.util.ArrayList<Integer> travels = new java.util.ArrayList<>(visited);
-            java.util.Collections.sort(travels);
-            for (int sys : travels) sb.append('\t').append(sys);
-            sb.append('\n');
-        }
         if (fog) {
             sb.append("fog\t1\n");
             sb.append("seen");
@@ -4382,31 +4361,6 @@ final class Civ {
             sb.append('\n');
         }
         return sb.toString();
-    }
-
-    // Only explicitly supported historical formats are eligible. Add a tested version
-    // migration here when the save format next changes; never accept unknown future versions.
-    static int upgradeVersion(String s) {
-        if (s == null) return -1;
-        int end = s.indexOf('\n');
-        if (end < 0) return -1;
-        String tag = s.substring(0, end);
-        if (!tag.matches("civ(9|1[4-9]|2[0-2])")) return -1;
-        try { return Integer.parseInt(tag.substring(3)); }
-        catch (NumberFormatException ignored) { return -1; }
-    }
-
-    static boolean canUpgrade(String s) {
-        return upgradeVersion(s) > 0;
-    }
-
-    static Civ upgrade(String s) {
-        if (!canUpgrade(s) || !s.contains("\nhome\t") || !s.contains("\nres\t")) return null;
-        Civ c = load(SAVE_TAG + s.substring(s.indexOf('\n')));
-        if (c == null || c.homeSys < 0 || c.homeBody == null || c.homeBody.isEmpty()) return null;
-        // Pre-material saves need the same starter materials as a newly founded civilization.
-        if (s.startsWith("civ9\n") && c.matStock.isEmpty()) c.matStock.put(c.homeSys, START_MATS.clone());
-        return load(c.save());
     }
 
     /** earlier tags this version reads as they are: same physics pace, only optional lines added since
@@ -4447,9 +4401,6 @@ final class Civ {
                         break;
                     case "species":
                         c.species = Math.max(0, Math.min(NSPECIES - 1, Integer.parseInt(f[1])));
-                        break;
-                    case "civname":
-                        c.civName = f.length > 1 ? CivName.safe(f[1]) : "";
                         break;
                     case "res":
                         for (int i = 0; i < NRES && i + 1 < f.length; i++) c.res[i] = Double.parseDouble(f[i + 1]);
@@ -4591,10 +4542,6 @@ final class Civ {
                         c.crafts.add(k);
                         break;
                     }
-                    case "launchseq":
-                    case "launchplan":
-                        LaunchQueue.load(c, f);
-                        break;
                     case "ship": {
                         Starship k = new Starship();
                         k.from = Integer.parseInt(f[1]);
@@ -4865,9 +4812,6 @@ final class Civ {
                     case "fog":
                         c.fog = "1".equals(f[1]);
                         break;
-                    case "visit":
-                        for (int i = 1; i < f.length; i++) if (!f[i].isEmpty()) c.visited.add(Integer.parseInt(f[i]));
-                        break;
                     case "seen":
                         for (int i = 1; i < f.length; i++) if (f[i].length() > 0) c.seen.add(Integer.parseInt(f[i]));
                         break;
@@ -4875,10 +4819,6 @@ final class Civ {
                         break;
                 }
             }
-            // Historic Civ saves predate visit tracking; the homeworld is
-            // always genuinely visited. Other old discoveries remain private
-            // until a verified arrival or a current alliance exposes them.
-            if(c.homeSys>=0)c.visited.add(c.homeSys);
             c.tech[T_ROCKETS] = true;
             c.tech[T_STATION] = true;
             c.tech[T_SCIMETHOD] = true;

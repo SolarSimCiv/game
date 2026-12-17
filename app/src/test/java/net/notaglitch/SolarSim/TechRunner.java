@@ -2,6 +2,27 @@ package net.notaglitch.SolarSim;
 public class TechRunner {
   static int fails=0;
   static void check(TechTest p, boolean ok, String what){ p.log((ok?"OK   ":"FAIL ")+what); if(!ok) fails++; }
+  /** header controls don't overlap each other, the title, or the HUD's own buttons */
+  static void atlasHeaderClear(TechTest p, SimView v, String where) {
+    int[] ids={TechTreeMap.CLOSE,TechTreeMap.RESET,TechTreeMap.ZOOM_IN,TechTreeMap.ZOOM_OUT,TechTreeMap.RECOMMENDED,TechTreeMap.DOCTRINES,
+        CivView.C_UTAB,CivView.C_UTAB+1,CivView.C_UTAB+2,CivView.C_UTAB+3,CivView.C_UTAB+4};
+    android.graphics.Paint tp=new android.graphics.Paint(); tp.setTextSize(18*v.dp); tp.setFakeBoldText(true);
+    android.graphics.RectF title=new android.graphics.RectF(16*v.dp,8*v.dp,16*v.dp+tp.measureText("TECHNOLOGY ATLAS"),48*v.dp);
+    StringBuilder bad=new StringBuilder();
+    for (int i=0;i<ids.length;i++) { SimView.Btn a=p.find(ids[i],null); if (a==null) { bad.append("missing ").append(ids[i]).append(' '); continue; }
+      if (android.graphics.RectF.intersects(a.r,title)) bad.append(a.label).append(" on title ");
+      for (int j=i+1;j<ids.length;j++) { SimView.Btn b=p.find(ids[j],null); if (b!=null && android.graphics.RectF.intersects(a.r,b.r)) bad.append(a.label).append('/').append(b.label).append(' '); } }
+    // HUD buttons hidden under the atlas must not take taps through it
+    java.util.ArrayList<float[]> spots=new java.util.ArrayList<>();
+    for (int i=0;i<v.uiN;i++) { SimView.Btn x=v.ui.get(i); if (x.id>=51000 || (x.id>=CivView.C_UTAB && x.id<CivView.C_UTAB+5) || x.r.width()<=0) continue;
+      SimView.Btn top=v.hitUi(x.r.centerX(),x.r.centerY()); if (top==x) spots.add(new float[]{x.r.centerX(),x.r.centerY(),x.id}); }
+    CivView c=v.civView;
+    for (float[] s: spots) { p.ev(0,s[0],s[1]); p.ev(1,s[0],s[1]); p.frames(1);
+      if (c.overlay!=CivView.O_RESEARCH || !c.researchMap || v.menuOpen || v.galaxyOpen || v.helpOpen) { bad.append("tap through to ").append((int)s[2]).append(' ');
+        v.menuOpen=v.galaxyOpen=v.helpOpen=false; c.openOverlay(CivView.O_RESEARCH); p.frames(1); } }
+    p.log("ATLAS hidden HUD spots tapped: "+spots.size());
+    check(p, bad.length()==0, "Atlas header has nothing overlapping ("+where+") "+bad);
+  }
   static void run(TechTest p) throws Exception {
     SimView v=p.v; CivView.tradersOn=false; CivView.flaresOn=false; CivView.starEventsOn=false;
     v.cSeed=7919*4; v.cDirty=true; p.tap(519); p.frames(5); p.tap(CivView.C_TUT_SKIP); v.selected=null; p.frames(1);
@@ -71,12 +92,13 @@ public class TechRunner {
     c.onUi(CivView.C_RESEARCH); p.frames(2); // Test the Atlas command independent of overlapping HUD hit targets.
     check(p, c.overlay==CivView.O_RESEARCH && c.researchMap,
             "Research opens the galaxy-style Technology Atlas");
-    boolean wideAtlas=v.getWidth()>650*v.dp;
-    check(p, wideAtlas ? (p.find(TechTreeMap.RECOMMENDED,null)!=null &&
-            p.find(TechTreeMap.DOCTRINES,null)!=null) :
-            (p.find(TechTreeMap.RECOMMENDED,null)==null &&
-             p.find(TechTreeMap.DOCTRINES,null)==null),
-            "Atlas adapts its top navigation to viewport width");
+    check(p, p.find(TechTreeMap.RECOMMENDED,null)!=null && p.find(TechTreeMap.DOCTRINES,null)!=null,
+            "Recommended and Doctrines are reachable from the Atlas on a phone");
+    atlasHeaderClear(p, v, "phone");
+    p.tap(CivView.C_UTAB+1); p.frames(1);
+    check(p, c.overlay==CivView.O_COLONIES, "the Atlas's tab strip moves to Fleet");
+    p.tap(CivView.C_UTAB+3); p.frames(1);
+    check(p, c.overlay==CivView.O_RESEARCH && c.researchMap, "and Research brings the Atlas back");
     p.shot("tech_atlas");
     // Selecting a technology reveals its research action without changing IDs or saves.
     c.onUi(TechTreeMap.NODE+Civ.T_HYDRO);

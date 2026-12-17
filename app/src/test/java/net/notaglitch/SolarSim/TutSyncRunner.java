@@ -2,7 +2,7 @@ package net.notaglitch.SolarSim;
 public class TutSyncRunner {
   static void run(TutSyncTest p) throws Exception {
     SimView a=p.va, b=p.vb; CivView.starEventsOn=false;
-    p.tap(a, SimView.U_T_MULTI); p.tap(a, SimView.U_T_HOST); p.tap(a, SimView.U_T_HOST_NEW);
+    p.tap(a, SimView.U_T_NEW); p.tap(a, SimView.U_T_MULTI); p.tap(a, SimView.U_T_HOST); p.tap(a, SimView.U_T_HOST_NEW);
     a.cSeed=7919*4; a.cDirty=true; p.tap(a, SimView.U_C_CREATE); p.frames(5); a.selected=null; p.frames(2);
     String code=a.coop.net.code;
     b.joinCode(code);
