@@ -467,6 +467,7 @@ final class BodyRenderer {
         }
         look.ringCol = a(lighten(i3), 144);
         markLand(look, body.ptype);
+        climate(look, body.ptype);
         Random cr = new Random(body.seed ^ 0x1CEL);
         if (body.ptype == Body.P_TERRAN || body.ptype == Body.P_OCEAN || (body.ptype == Body.P_BIO && body.surf != 2)) {
             look.caps = 0xE6EEF4F8;
@@ -532,6 +533,11 @@ final class BodyRenderer {
                 if (look.kind[i3] == 0) {
                     if (lobes && landy && look.size[i3] > 0.06f) landMass(canvas, f, f2, f3, look.lon[i3] + f7, look.lat[i3], look.size[i3], look.aspect[i3], shelf != 0 && look.land[i3] ? (look.col[i3] | 0xFF000000) : look.col[i3], i3, 0);
                     else feature(canvas, f, f2, f3, look.lon[i3] + f7, look.lat[i3], look.size[i3], look.aspect[i3], look.col[i3]);
+                }
+            }
+            if (lobes && landy && f3 > 24.0f * this.dp) { // mountain ridges along the rock: peaks with a sunlit face
+                for (int i3 = 0; i3 < look.n; i3++) {
+                    if (look.kind[i3] == 0 && look.rock[i3] && look.size[i3] > 0.06f) ridges(canvas, look, i3, f, f2, f3, look.lon[i3] + f7, f4);
                 }
             }
             if (look.caps != 0) iceCaps(canvas, look, f, f2, f3, f7, body.seed);
@@ -646,6 +652,60 @@ final class BodyRenderer {
                 look.allLand = true;
                 look.bare = Civ.Z_ROCK;
         }
+    }
+
+    /**
+     * Colours the land by its climate instead of at random, so a continent reads as one piece of ground shading
+     * from jungle at the equator through a dry belt, grassland and forest to tundra near the ice. Only the colours
+     * change: where the land is, and what is rock, were settled by markLand from the original colours, and the
+     * random draws that shape the world are all done, so the geography and the economy's zone shares stay the same.
+     */
+    private static void climate(Look look, int ptype) {
+        if (ptype == Body.P_TERRAN || ptype == Body.P_OCEAN) {
+            for (int i = 0; i < look.n; i++) {
+                if (!look.land[i] || look.rock[i]) continue;
+                look.col[i] = (look.col[i] & 0xFF000000) | biome(look.lat[i], hash(i, 51), hash(i, 52), ptype == Body.P_OCEAN);
+            }
+        } else if (ptype == Body.P_BIO) {
+            // a living world's own palette, ordered from its brightest colour (the sunlit equator) to its darkest (the poles)
+            int[] pal = new int[8];
+            int m = 0;
+            for (int i = 0; i < look.n && i < 26; i++) {
+                if (!look.land[i] || look.rock[i]) continue;
+                int rgb = look.col[i] & 0xFFFFFF;
+                boolean have = false;
+                for (int q = 0; q < m; q++) if (pal[q] == rgb) have = true;
+                if (!have && m < pal.length) pal[m++] = rgb;
+            }
+            if (m < 2) return;
+            for (int x = 1; x < m; x++) for (int y = x; y > 0 && lum(pal[y]) > lum(pal[y - 1]); y--) { int t = pal[y]; pal[y] = pal[y - 1]; pal[y - 1] = t; }
+            for (int i = 0; i < look.n && i < 26; i++) {
+                if (!look.land[i] || look.rock[i]) continue;
+                float a = Math.abs(look.lat[i]) / 1.0f + (hash(i, 51) - 0.5f) * 0.35f;
+                float pos = Math.max(0, Math.min(m - 1.001f, a * (m - 1)));
+                int k = (int) pos;
+                look.col[i] = (look.col[i] & 0xFF000000) | mix(pal[k], pal[k + 1], pos - k);
+            }
+        }
+    }
+
+    private static float lum(int rgb) {
+        return 0.3f * ((rgb >> 16) & 255) + 0.59f * ((rgb >> 8) & 255) + 0.11f * (rgb & 255);
+    }
+
+    /** the ground at a latitude on an Earthlike world: j shifts the belts a little per landmass, d sets how dry it
+     *  runs in the subtropics (islands in the open sea stay green) */
+    static int biome(float lat, float j, float d, boolean islands) {
+        final int JUNGLE = 0x2C6A3A, GRASS = 0x5A8A48, FOREST = 0x36603F, TUNDRA = 0x8E9C88, DRY = 0xBBA567;
+        float a = Math.abs(lat) + (j - 0.5f) * 0.2f;
+        int c;
+        if (a < 0.2f) c = JUNGLE;
+        else if (a < 0.4f) c = mix(JUNGLE, GRASS, (a - 0.2f) / 0.2f);
+        else if (a < 0.7f) c = mix(GRASS, FOREST, (a - 0.4f) / 0.3f);
+        else if (a < 1.0f) c = mix(FOREST, TUNDRA, (a - 0.7f) / 0.3f);
+        else c = TUNDRA;
+        float arid = (float) Math.exp(-Math.pow((a - 0.42f) / 0.13f, 2)) * (0.25f + 0.75f * d) * (islands ? 0.35f : 1f);
+        return mix(c, DRY, Math.min(0.85f, arid));
     }
 
     /**
@@ -816,6 +876,54 @@ final class BodyRenderer {
         }
         this.paint.setColor(fade >= 1f ? col : a(col, (int) ((col >>> 24) * fade)));
         canvas.drawPath(lobePath, this.paint);
+    }
+
+    /** a range of peaks lying along a rock feature, seen from above at an angle: each a dark triangle with its face
+     *  toward the light picked out, snow on the tallest and on the ranges toward the poles */
+    private void ridges(Canvas canvas, Look look, int i, float cx, float cy, float R, float lon, float lx) {
+        float depth = patch(cx, cy, R, lon, look.lat[i], look.size[i] * 0.75f, look.size[i] * look.aspect[i] * 0.75f);
+        if (depth < 0.1f) return;
+        float fade = Math.min(1f, (depth - 0.1f) / 0.15f);
+        int rockCol = look.col[i] & 0xFFFFFF;
+        int dark = darkenTo(0xFF000000 | rockCol, 0.62f) & 0xFFFFFF, lit = lighten(0xFF000000 | rockCol) & 0xFFFFFF;
+        boolean cold = Math.abs(look.lat[i]) > 0.75f;
+        int peaks = 3 + (int) (hash(i, 61) * 3);
+        float tilt = (hash(i, 62) - 0.5f) * 0.8f;
+        canvas.save();
+        canvas.concat(pm);
+        canvas.rotate((float) Math.toDegrees(tilt));
+        this.paint.setStyle(Paint.Style.FILL);
+        for (int k = 0; k < peaks; k++) {
+            float x = -0.62f + 1.24f * k / (peaks - 1) + (hash(i, 70 + k) - 0.5f) * 0.12f;
+            float y = (hash(i, 80 + k) - 0.5f) * 0.3f + 0.12f;
+            float h = 0.32f + 0.3f * hash(i, 90 + k), w = 0.2f + 0.08f * hash(i, 100 + k);
+            path.reset(); // the whole peak, in shadow
+            path.moveTo(x - w, y);
+            path.lineTo(x, y - h);
+            path.lineTo(x + w, y);
+            path.close();
+            this.paint.setColor(a(dark, (int) (210 * fade)));
+            canvas.drawPath(path, this.paint);
+            float side = lx < 0 ? -1 : 1; // the face toward the star
+            path.reset();
+            path.moveTo(x + side * w, y);
+            path.lineTo(x, y - h);
+            path.lineTo(x + side * w * 0.1f, y);
+            path.close();
+            this.paint.setColor(a(lit, (int) (190 * fade)));
+            canvas.drawPath(path, this.paint);
+            if (cold || h > 0.55f) { // snow on the summit
+                float sh = h * 0.32f;
+                path.reset();
+                path.moveTo(x - w * sh / h, y - h + sh);
+                path.lineTo(x, y - h);
+                path.lineTo(x + w * sh / h, y - h + sh);
+                path.close();
+                this.paint.setColor(a(0xF4F6FA, (int) (220 * fade)));
+                canvas.drawPath(path, this.paint);
+            }
+        }
+        canvas.restore();
     }
 
     /** polar ice: the planet's axis lies across the view, so each cap is a ragged band along the top or bottom of the disc */
