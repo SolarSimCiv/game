@@ -950,7 +950,16 @@ final class TechTreeMap {
         c.restore();
     }
 
-    private String nameOf(Civ.Tech t){return view.civ.techLabel(t);}
+    private String nameOf(Civ.Tech t){return upgradeLabel(t);}
+    /** a tech's name as the atlas says it: level 1 is the tech itself, later levels are its upgrades, as on the moons
+     *  ("Cryogenic Tanks", "Cryogenic Tanks · Upgrade I") */
+    private String upgradeLabel(Civ.Tech t) {
+        int f = Civ.FAM_OF[t.id];
+        if (f < 0) return view.civ.techName(t);
+        int k = 0;
+        for (int i = 0; i < Civ.FAM_RANKS[f].length; i++) if (Civ.FAM_RANKS[f][i] == t.id) k = i;
+        return k == 0 ? Civ.FAM_NAME[f] : Civ.FAM_NAME[f] + " · Upgrade " + ROMAN[Math.min(k - 1, ROMAN.length - 1)];
+    }
     /** User-visible, game-authoritative progress on every research requirement. */
     private static final class Requirement {
         final boolean met;
@@ -987,7 +996,7 @@ final class TechTreeMap {
         }
         for(int dep:tech.req) {
             all.add(new Requirement(civ.tech[dep],
-                    "Research "+civ.techLabel(Civ.TECHS[dep])));
+                    "Research "+upgradeLabel(Civ.TECHS[dep])));
         }
         if(!civ.forMe(tech))
             all.add(new Requirement(false,"Not available to your species"));
@@ -1038,9 +1047,9 @@ final class TechTreeMap {
         float left=tmp.left+18*density;
         view.v.text.setTextAlign(Paint.Align.LEFT);
         float titleW=Math.max(180*density,w-260*density);
-        view.v.fitText(view.civ.techLabel(t),titleW,18*density);
+        view.v.fitText(upgradeLabel(t),titleW,18*density);
         view.v.text.setColor(0xFFFFFFFF);
-        c.drawText(view.v.ellipsize(view.civ.techLabel(t),titleW),left,tmp.top+25*density,view.v.text);
+        c.drawText(view.v.ellipsize(upgradeLabel(t),titleW),left,tmp.top+25*density,view.v.text);
         view.v.text.setTextSize(11*density);
         view.v.text.setColor(0xFFBDCCEB);
         float dy=tmp.top+45*density;
