@@ -2,6 +2,27 @@ package net.notaglitch.SolarSim;
 public class TechRunner {
   static int fails=0;
   static void check(TechTest p, boolean ok, String what){ p.log((ok?"OK   ":"FAIL ")+what); if(!ok) fails++; }
+  /** header controls don't overlap each other, the title, or the HUD's own buttons */
+  static void atlasHeaderClear(TechTest p, SimView v, String where) {
+    int[] ids={TechTreeMap.CLOSE,TechTreeMap.RESET,TechTreeMap.ZOOM_IN,TechTreeMap.ZOOM_OUT,TechTreeMap.RECOMMENDED,TechTreeMap.DOCTRINES,
+        CivView.C_UTAB,CivView.C_UTAB+1,CivView.C_UTAB+2,CivView.C_UTAB+3,CivView.C_UTAB+4};
+    android.graphics.Paint tp=new android.graphics.Paint(); tp.setTextSize(18*v.dp); tp.setFakeBoldText(true);
+    android.graphics.RectF title=new android.graphics.RectF(16*v.dp,8*v.dp,16*v.dp+tp.measureText("TECHNOLOGY ATLAS"),48*v.dp);
+    StringBuilder bad=new StringBuilder();
+    for (int i=0;i<ids.length;i++) { SimView.Btn a=p.find(ids[i],null); if (a==null) { bad.append("missing ").append(ids[i]).append(' '); continue; }
+      if (android.graphics.RectF.intersects(a.r,title)) bad.append(a.label).append(" on title ");
+      for (int j=i+1;j<ids.length;j++) { SimView.Btn b=p.find(ids[j],null); if (b!=null && android.graphics.RectF.intersects(a.r,b.r)) bad.append(a.label).append('/').append(b.label).append(' '); } }
+    // HUD buttons hidden under the atlas must not take taps through it
+    java.util.ArrayList<float[]> spots=new java.util.ArrayList<>();
+    for (int i=0;i<v.uiN;i++) { SimView.Btn x=v.ui.get(i); if (x.id>=51000 || (x.id>=CivView.C_UTAB && x.id<CivView.C_UTAB+5) || x.r.width()<=0) continue;
+      SimView.Btn top=v.hitUi(x.r.centerX(),x.r.centerY()); if (top==x) spots.add(new float[]{x.r.centerX(),x.r.centerY(),x.id}); }
+    CivView c=v.civView;
+    for (float[] s: spots) { p.ev(0,s[0],s[1]); p.ev(1,s[0],s[1]); p.frames(1);
+      if (c.overlay!=CivView.O_RESEARCH || !c.researchMap || v.menuOpen || v.galaxyOpen || v.helpOpen) { bad.append("tap through to ").append((int)s[2]).append(' ');
+        v.menuOpen=v.galaxyOpen=v.helpOpen=false; c.openOverlay(CivView.O_RESEARCH); p.frames(1); } }
+    p.log("ATLAS hidden HUD spots tapped: "+spots.size());
+    check(p, bad.length()==0, "Atlas header has nothing overlapping ("+where+") "+bad);
+  }
   static void run(TechTest p) throws Exception {
     SimView v=p.v; CivView.tradersOn=false; CivView.flaresOn=false; CivView.starEventsOn=false;
     v.cSeed=7919*4; v.cDirty=true; p.tap(519); p.frames(5); p.tap(CivView.C_TUT_SKIP); v.selected=null; p.frames(1);
@@ -66,30 +87,74 @@ public class TechRunner {
     // save round trip
     Civ re=Civ.load(civ.save());
     check(p, java.util.Arrays.equals(re.doctrine, civ.doctrine) && Math.abs(re.reformIn-civ.reformIn)<0.01, "doctrines survive a save");
-    // ---- UI shots
+    // ---- c7.1 UI: the former branch tab strip is now the Technology Atlas.
     civ.res[Civ.SCI]=3000;
-    p.tap(CivView.C_RESEARCH); p.frames(2); p.shot("tech_craft");
-    p.tap(CivView.C_TAB+Civ.BR_BIO); p.frames(2); p.shot("tech_bio"); c.scroll=700*v.dp; p.frames(2); p.shot("tech_bio2"); p.tap(CivView.C_TAB+Civ.BR_IMPROVE); c.scroll=1400*v.dp; p.frames(2); p.shot("tech_ind2");
-    p.tap(CivView.C_TAB+CivView.TAB_REC); c.scroll=0; p.frames(2); p.shot("tech_recommended");
-    check(p, c.researchTab==CivView.TAB_REC, "the Recommended tab opens");
-    v.toastText.clear(); c.newsQ.clear();
-    p.tap(CivView.C_TAB+Civ.BR_STATION); c.scroll=560*v.dp; v.toastText.clear(); p.frames(2); p.shot("tech_stations");
-    p.tap(CivView.C_TAB+Civ.BR_ORBITER); c.scroll=560*v.dp; v.toastText.clear(); p.frames(2); p.shot("tech_orbiters");
-    p.tap(CivView.C_TAB+Civ.BR_CRAFT); c.scroll=560*v.dp; v.toastText.clear(); p.frames(2); p.shot("tech_craft_icons");
-    p.tap(CivView.C_TAB+Civ.BR_BIO); c.scroll=560*v.dp; v.toastText.clear(); p.frames(2); p.shot("tech_bio_icons");
-    // mid-game: the Recommended tab with a next step and buffs
-    civ.tech[Civ.T_AGE1]=true; civ.tech[Civ.T_AGE2]=true; java.util.Arrays.fill(civ.goals, true);
-    p.tap(CivView.C_TAB+CivView.TAB_REC); c.scroll=0; v.toastText.clear(); p.frames(2); p.shot("tech_recommended_mid");
-    // every tech has an icon; a tech that brings a vehicle shows the vehicle
-    for (int k=1;k<Civ.KIND_TECH.length;k++) if (Civ.KIND_TECH[k]>=0) check(p, CivView.techIcon(Civ.TECHS[Civ.KIND_TECH[k]])==-(k+1), Civ.KIND_NAMES[k]+" shows the craft");
-    check(p, CivView.techIcon(Civ.TECHS[Civ.T_WARSHIP])==CivView.VEH_WARSHIP, "Warships show a warship");
-    check(p, CivView.techIcon(Civ.TECHS[Civ.T_AUTOPILOT])==Icons.FOLLOW, "Transfer Autopilot shows a guidance crosshair");
-    StringBuilder fall=new StringBuilder(); int[] fb={Icons.ROCKET, Icons.STATION, Icons.ORBIT, Icons.GEAR, Icons.BIO, Icons.FLASK};
-    for (Civ.Tech t: Civ.TECHS) { int ic=CivView.techIcon(t); if (ic>=0 && ic==fb[t.branch]) fall.append(t.name).append(", "); }
-    p.log("ICON fallback: "+fall);
-    p.tap(CivView.C_TAB+Civ.NBRANCH); p.frames(2); p.shot("tech_doctrines");
+    c.onUi(CivView.C_RESEARCH); p.frames(2); // Test the Atlas command independent of overlapping HUD hit targets.
+    check(p, c.overlay==CivView.O_RESEARCH && c.researchMap,
+            "Research opens the galaxy-style Technology Atlas");
+    check(p, p.find(TechTreeMap.RECOMMENDED,null)!=null && p.find(TechTreeMap.DOCTRINES,null)!=null,
+            "Recommended and Doctrines are reachable from the Atlas on a phone");
+    atlasHeaderClear(p, v, "phone");
+    p.tap(CivView.C_UTAB+1); p.frames(1);
+    check(p, c.overlay==CivView.O_COLONIES, "the Atlas's tab strip moves to Fleet");
+    p.tap(CivView.C_UTAB+3); p.frames(1);
+    check(p, c.overlay==CivView.O_RESEARCH && c.researchMap, "and Research brings the Atlas back");
+    p.shot("tech_atlas");
+    // Selecting a technology reveals its research action without changing IDs or saves.
+    c.onUi(TechTreeMap.NODE+Civ.T_HYDRO);
+    p.frames(2);
+    check(p, !civ.canResearch(Civ.TECHS[Civ.T_HYDRO]) &&
+            p.find(TechTreeMap.RESEARCH,null)==null,
+            "Locked Hydroponics explains prerequisites without a misleading research button");
+    // Seed an affordable, unused slot so the positive button state is exercised too.
+    java.util.Arrays.fill(civ.slotTech,-1);
+    civ.res[Civ.SCI]=100000000; civ.res[Civ.EXO]=100000000;
+    // Unlock this technology's normal prerequisites to test its positive action state.
+    Civ.Tech hydroReady=Civ.TECHS[Civ.T_HYDRO];
+    for(int prerequisite:hydroReady.req) civ.tech[prerequisite]=true;
+    for(int age=1;age<=hydroReady.tier;age++) civ.tech[Civ.AGE_TECH[age]]=true;
+    civ.tech[hydroReady.id]=false;
+    check(p,civ.canResearch(hydroReady),"Hydroponics is researchable with prerequisites, age, resources and a free slot");
+    c.onUi(TechTreeMap.NODE+hydroReady.id); p.frames(2);
+    check(p,p.find(TechTreeMap.RESEARCH,null)!=null,
+          "Researchable Hydroponics exposes a Start research button");    p.shot("tech_hydro_details");
+    c.onUi(TechTreeMap.RESET); p.frames(1);
+    c.onUi(TechTreeMap.ZOOM_IN); p.frames(1);
+    c.onUi(TechTreeMap.ZOOM_OUT); p.frames(1);
+    check(p, c.researchMap && c.overlay==CivView.O_RESEARCH,
+            "Atlas zoom controls preserve research view");
+    c.onUi(TechTreeMap.RECOMMENDED); p.frames(2);
+    check(p, !c.researchMap && c.researchTab==CivView.TAB_REC,
+            "Recommended opens the legacy recommendation cards");
+    p.shot("tech_recommended");
+    // Midgame recommendations continue to render after technology and goal progression.
+    civ.tech[Civ.T_AGE1]=true; civ.tech[Civ.T_AGE2]=true;
+    java.util.Arrays.fill(civ.goals,true);
+    c.scroll=0; p.frames(2); p.shot("tech_recommended_mid");
+    c.onUi(TechTreeMap.ATLAS); p.frames(2);
+    check(p,c.researchMap,"Return to the Atlas from Recommended");
+    c.onUi(TechTreeMap.DOCTRINES); p.frames(2);
+    check(p,!c.researchMap && c.researchTab==Civ.NBRANCH,
+            "Doctrines still open the full doctrine controls");
+    p.shot("tech_doctrines");
     c.scroll=900*v.dp; p.frames(2); p.shot("tech_doctrines2");
-    p.tap(CivView.C_CLOSE);
-    p.log("TECHTEST fails="+fails);
+    // Every vehicle technology still has its specific artwork.
+    for (int k=1;k<Civ.KIND_TECH.length;k++)
+        if (Civ.KIND_TECH[k]>=0)
+            check(p, CivView.techIcon(Civ.TECHS[Civ.KIND_TECH[k]])==-(k+1),
+                    Civ.KIND_NAMES[k]+" shows the craft");
+    check(p, CivView.techIcon(Civ.TECHS[Civ.T_WARSHIP])==CivView.VEH_WARSHIP,
+            "Warships show a warship");
+    check(p, CivView.techIcon(Civ.TECHS[Civ.T_AUTOPILOT])==Icons.FOLLOW,
+            "Transfer Autopilot shows a guidance crosshair");
+    StringBuilder fall=new StringBuilder();
+    int[] fb={Icons.ROCKET, Icons.STATION, Icons.ORBIT, Icons.GEAR, Icons.BIO, Icons.FLASK};
+    for (Civ.Tech t: Civ.TECHS) {
+      int ic=CivView.techIcon(t);
+      if(ic>=0 && ic==fb[t.branch])fall.append(t.name).append(", ");
+    }
+    p.log("ICON fallback: "+fall);
+    c.onUi(CivView.C_CLOSE);    p.log("TECHTEST fails="+fails);
+    if(fails>0) throw new AssertionError("Technology regression assertions failed: "+fails);
   }
 }

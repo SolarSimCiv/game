@@ -205,6 +205,86 @@ final class Materials {
         KEY.put("Helium-3", K_HE3);
     }
 
+    // ---- map colours: how a material reads on a cargo trail against dark space ----
+    /** colours for materials whose real colour is grey, pale or dark (iron, titanium, rock, hydrogen...): the colour
+     *  people picture for them, kept apart from each other and from the trade-goods gold */
+    private static final java.util.HashMap<String, Integer> IDEAL = new java.util.HashMap<>();
+
+    static {
+        IDEAL.put("Iron", 0xFF8E959E); // metals in shades of grey: iron a dark steel
+        IDEAL.put("Iron oxide", 0xFFD9573B);
+        IDEAL.put("Molten metals", 0xFF8E959E);
+        IDEAL.put("Titanium", 0xFFBEC4CC); // titanium a light silver-grey
+        IDEAL.put("Silicates", 0xFFF3E6C4); // pale cream sand: kept clear of trade gold and fuel orange
+        IDEAL.put("Basalt", 0xFFF3E6C4);
+        IDEAL.put("Dust", 0xFFF3E6C4);
+        IDEAL.put("Rare metals", 0xFFF4F6FA); // rare metals a bright platinum white
+        IDEAL.put("Platinum", 0xFFF4F6FA);
+        IDEAL.put("Iridium", 0xFFF4F6FA);
+        IDEAL.put("Rare earths", 0xFFF4F6FA);
+        IDEAL.put("Water", 0xFF7FB8FF);
+        IDEAL.put("Water ice", 0xFF9FD8FF);
+        IDEAL.put("Helium-3", 0xFFB98CFF); // exotic violet
+        IDEAL.put("Hydrogen", 0xFFFF8A2E); // deep fuel orange
+        IDEAL.put("Deuterium", 0xFFFF8A2E);
+        IDEAL.put("Helium", 0xFFFFE066);
+        IDEAL.put("Magnesium", 0xFFD6DAE0);
+        IDEAL.put("Nickel", 0xFFA6ACB4);
+    }
+
+    /** the colour each key material's cargo is drawn in (KEY_NAMES order) */
+    static final int[] KEY_MAP_COLORS = {mapColor("Iron", IRON), mapColor("Titanium", 0xFFC0C4C8), mapColor("Silicates", ROCK),
+            mapColor("Rare metals", 0xFFD8D8E0), mapColor("Water", WATER), mapColor("Helium-3", HE)};
+
+    /** true when a colour would be lost on the map: too grey or pale to tell apart, or too dark to see */
+    static boolean poorContrast(int col) {
+        int r = (col >> 16) & 255, g = (col >> 8) & 255, b = col & 255;
+        int max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b));
+        double sat = max == 0 ? 0 : (max - min) / (double) max;
+        return max < 140 || sat < 0.4;
+    }
+
+    /** how a material is drawn on a cargo trail: its own colour if it stands out against space, else its idealised colour
+     *  (or, for one with none, its own hue pushed bright and strong enough to read) */
+    static int mapColor(String material, int col) {
+        if (!poorContrast(col)) return col | 0xFF000000;
+        Integer ideal = material == null ? null : IDEAL.get(material);
+        if (ideal != null) return ideal;
+        float[] hsv = new float[3];
+        int r = (col >> 16) & 255, g = (col >> 8) & 255, b = col & 255;
+        int max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b));
+        float h = 0;
+        if (max != min) {
+            float d = max - min;
+            h = max == r ? ((g - b) / d) % 6 : max == g ? (b - r) / d + 2 : (r - g) / d + 4;
+            h *= 60;
+            if (h < 0) h += 360;
+        } else h = 200; // a plain grey: a cool steel blue
+        hsv[0] = h;
+        hsv[1] = 0.55f;
+        hsv[2] = 1f;
+        return hsvToRgb(hsv);
+    }
+
+    private static int hsvToRgb(float[] hsv) {
+        float h = hsv[0] / 60f, s = hsv[1], v = hsv[2];
+        int i = (int) Math.floor(h) % 6;
+        float f = h - (float) Math.floor(h), p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+        float r = i == 0 ? v : i == 1 ? q : i == 2 ? p : i == 3 ? p : i == 4 ? t : v;
+        float g = i == 0 ? t : i == 1 ? v : i == 2 ? v : i == 3 ? q : i == 4 ? p : p;
+        float b = i == 0 ? p : i == 1 ? p : i == 2 ? t : i == 3 ? v : i == 4 ? v : q;
+        return 0xFF000000 | Math.round(r * 255) << 16 | Math.round(g * 255) << 8 | Math.round(b * 255);
+    }
+
+    /** the volatile a world gives up most of (what a tanker carries home from its harvesters there), or -1 */
+    static int topVolatile(Comp c) {
+        if (c == null) return -1;
+        int best = -1;
+        for (int i = 0; i < c.size(); i++)
+            if (classOf(c.name.get(i)) == C_VOLATILE && (best < 0 || c.frac.get(i) > c.frac.get(best))) best = i;
+        return best;
+    }
+
     /** which key material a material counts as, or -1 */
     static int keyOf(String material) {
         Integer k = KEY.get(material);

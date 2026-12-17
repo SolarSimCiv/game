@@ -55,5 +55,5 @@ public class SpecRunner { static void run(SpecTest p) throws Exception {
   p.log("ECO ruins second tick sci delta ok (no repeat): "+civ.surveyed.contains("ruins:"+Civ.key(ruin.index, ruin.name+" Ruins")));
   // body panel line
   v.loadSystem(dia); v.galaxyOpen=false; c.computeHill(); v.selected=c.find(dia.name+" Diamond"); civ.surveyed.add(Civ.key(dia.index,dia.name+" Diamond")); p.frames(2); p.shot("53_diamond_panel");
-  v.loadSystem(sage); v.galaxyOpen=false; c.computeHill(); v.selected=null; p.frames(1); p.tap(CivView.C_RESEARCH); p.frames(1); p.shot("54_research_sage"); p.tap(CivView.C_CLOSE);
+  v.loadSystem(sage); v.galaxyOpen=false; c.computeHill(); v.selected=null; p.frames(1); p.tap(CivView.C_RESEARCH); p.frames(1); p.shot("54_research_sage"); p.tap(TechTreeMap.CLOSE);
 }}

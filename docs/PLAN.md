@@ -212,6 +212,33 @@ What went in:
 - **Doctrines:** a separate tree of 7 big decisions with 3 ways each, covering growth, economy, foreign policy, military, people, knowledge and destiny. Each decision opens with an age. The first choice is free; a reform costs credits and reputation, and there is a 720-day wait between reforms. Each species has native ways that give +3% output each. The effects hook into growth, the economy, diplomacy, migration, war, rival tech and the Gate.
 - Save tag `civ4`, `Net.PROTO = 19`.
 
+### c7.1 Technology Atlas - galaxy-style research branches (2026-12-15)
+- Keep six color-coded research families radiating from Planetary Age, but
+  replace their spiral paths with **forked hyperlane-like research networks**.
+- Each family gets a main route with side branches and secondary offshoots.
+  Node spacing is designed to prevent overlaps while panning and zooming.
+- The connections group technologies visually; actual prerequisites still appear
+  on selection. Preserve research costs, levels, ages, saved progress, species
+  variation, circular icons, and green/gray completion rings.
+- Deterministic coordinates for each branch with collision/regression tests.
+  Presentation-only: no save or multiplayer protocol change.
+
+### Atlas brought into development (2026-12-16)
+- Ported from the c7.1 release branches: `TechTreeMap`, the CivView/SimView hooks and its tests. The rest of c7.1 (Dyson phases, protocol 72, Discord, multiplayer menus) is not part of this.
+- **Header without overlaps:** on phones it takes two rows (title + Close, then -, +, Center, Recommended, Doctrines), one row from 760dp. Recommended and Doctrines are reachable on every width. The family legend shows only where it has room (1160dp).
+- **Panel tab strip:** Empire / Fleet / Supply / Research / Diplomacy under the header, as on every other panel.
+- **No tap-through:** the HUD buttons hidden under the atlas no longer take taps.
+- **Toasts** sit under the atlas header, clear of the tech details card.
+- **Tutorial:** while it runs, Research opens the card list, where its steps point (age card, Spacecraft, Transfer Autopilot). Afterwards Research opens the atlas; "Tech atlas" in the card list switches back.
+- Tech cards: a badge that sits above the cost button no longer overlaps it.
+
+### Atlas as a spiral galaxy (2026-12-16)
+Decided from screenshot mock-ups with the user.
+- **Arms:** each research family winds into one arm of a logarithmic spiral (`TWIST` 1.2; looser 0.6 and tighter 1.3 were compared, and 1.6 makes nodes overlap). Techs sit 1.8× further apart (`SPREAD`).
+- **Levels as moons:** a family's levels orbit its tech, each on its own ring, level 1 innermost. A moon is lit in the branch colour once researched and blue while in progress. Moons orbit with play time, inner ones faster, so they stop while paused.
+- **Labels** sit outside a tech's outer moon ring and avoid other techs' rings.
+- **Galaxy look:** about 4200 stars, thinning exponentially from a yellow bulge, mostly along blue arms. All stars show when zoomed out; zoomed in, only those clear of the techs (worked out once per layout). The glow (disc, arm gas, bulge) is drawn once into a bitmap and scaled each frame. It fades as you zoom in (to 30% at close zoom), so the opening view on the core is not washed out; the user picked this over a smaller or cooler core.
+
 ## Step 5d: Weapons of physics
 ### Done (2026-12-09)
 Three war techs in the Stations branch. Each works through the real simulation of the system on screen, and each is an atrocity whatever the reason for the war.

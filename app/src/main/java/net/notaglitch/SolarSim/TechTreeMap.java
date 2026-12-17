@@ -1,0 +1,1084 @@
+package net.notaglitch.SolarSim;
+
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.view.MotionEvent;
+import java.util.Locale;
+
+/**
+ * Dedicated research atlas. This is a view on the existing Civ.Tech graph:
+ * it never changes technology IDs, prerequisites, costs or serialized saves.
+ * Six technology families radiate from Planetary Age along forked galaxy-like research routes.
+ */
+final class TechTreeMap {
+    static final int NODE = 52000, ATLAS = 51008, CENTER = 51000, RECOMMENDED = 51001,
+            DOCTRINES = 51002, RESET = 51003, ZOOM_IN = 51004, ZOOM_OUT = 51005,
+            RESEARCH = 51006, CLOSE = 51007;
+    static final int[] COLORS = {0xFF9F8CFF, 0xFF71CDE9, 0xFFFFC574,
+            0xFFFF9269, 0xFF7CDDA2, 0xFFDE9AEF};
+    private final CivView view;
+    private final float[] nx = new float[Civ.TECHS.length];
+    private final float[] ny = new float[Civ.TECHS.length];
+    private final boolean[] positioned = new boolean[Civ.TECHS.length];
+    /** Stable order of visible technology locations along this branch's forks. */
+    private final int[] sequence = new int[Civ.TECHS.length];
+    private final int[] predecessor = new int[Civ.TECHS.length];
+    private final int[] branchCount = new int[Civ.NBRANCH];
+    private final Path curve = new Path();
+    private final RectF tmp = new RectF();
+    private float zoom = 0.85f, panX, panY, lastX, lastY, lastSpan;
+    private boolean dragging, pinch;
+    private int selected = -1, pressed = -1;
+    private float width, height, density;
+    /** Height of the fixed header (one row on wide screens, two on phones) and of the open detail card. */
+    private float headerH = 55f, cardH = 176f;
+    /** Below this width (dp) the header uses two rows so nothing overlaps. */
+    static final float ONE_ROW_DP = 760f;
+    /** Legend fits beside the title and the buttons only from this width (dp). */
+    static final float LEGEND_DP = 1160f;
+    /** the Empire / Fleet / Supply / Research / Diplomacy strip under the header's own rows */
+    static final float STRIP_H = 42f;
+    private int shownCount;
+    private int laidOutSpecies = -1;
+    private float farthestTechnologyRadius = 172f;
+    private float minimumZoom = 0.16f;
+    private static final int STARS_PER_SEXTANT = 700;
+    private final float[][] starRadius = new float[Civ.NBRANCH][STARS_PER_SEXTANT];
+    private final float[][] starAngle = new float[Civ.NBRANCH][STARS_PER_SEXTANT];
+    private final float[][] starSize = new float[Civ.NBRANCH][STARS_PER_SEXTANT];
+    private final int[][] starColor = new int[Civ.NBRANCH][STARS_PER_SEXTANT];
+    /** Stars well away from every node and lane; only these show once zoomed in. */
+    private final boolean[][] starClear = new boolean[Civ.NBRANCH][STARS_PER_SEXTANT];
+    /** The galaxy's light (disc, arm gas, bulge), drawn once per layout and scaled. */
+    private Bitmap glow;
+    private float glowExtent;
+    private final Paint glowPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    /** How hard the families wind into spiral arms, and how far apart the techs sit. */
+    static final double TWIST = 1.2;
+    static final float SPREAD = 1.8f;
+    /** A tech's levels orbit it like moons: level 1's orbit, then each next one further out (in node radii). */
+    static final float MOON_IN = 1.42f, MOON_STEP = 0.46f, MOON_SIZE = 0.2f;
+    /** One circular art slot per branch; art team can supply individual PNGs later. */
+    private static final String[] ART_FILES = {
+        "tech/spacecraft.png", "tech/stations.png", "tech/orbiters.png",
+        "tech/industry.png", "tech/biology.png", "tech/research.png"
+    };
+    private static final float NODE_RADIUS = 43f;
+    TechTreeMap(CivView view) {
+        // CivView creates the atlas before assigning its civilization. Species-
+        // specific nodes must only be positioned once a Civ actually exists.
+        this.view = view;
+    }
+
+    /**
+     * Six research families radiate from Planetary Age as forked hyperlanes,
+     * each wound into one arm of a spiral galaxy. Each main trunk sprouts two side branches, with
+     * alternating second-level offshoots. These are visual progression lanes;
+     * actual prerequisites still appear in the selected technology panel.
+     */
+    private void layout() {
+        java.util.Arrays.fill(positioned, false);
+        java.util.Arrays.fill(predecessor, -1);
+        java.util.Arrays.fill(branchCount, 0);
+        farthestTechnologyRadius = 172f;
+        for (int tier = 0; tier <= Civ.MAX_TIER; tier++) {
+            for (Civ.Tech t : Civ.TECHS) {
+                if (Civ.isAge(t.id) || t.tier != tier ||
+                        t.branch < 0 || t.branch >= Civ.NBRANCH ||
+                        t.only >= 0) continue;
+                int family = Civ.FAM_OF[t.id];
+                if (family >= 0 && Civ.FAM_RANKS[family][0] != t.id) continue;
+                place(t, branchCount[t.branch]++);
+            }
+        }
+        // Species technologies follow their family's outer forks, but only
+        // for the civilization's species. A species change recalculates the atlas.
+        for (int tier = 0; tier <= Civ.MAX_TIER; tier++) {
+            for (Civ.Tech t : Civ.TECHS) {
+                if (t.only != view.civ.species || t.tier != tier ||
+                        t.branch < 0 || t.branch >= Civ.NBRANCH) continue;
+                place(t, branchCount[t.branch]++);
+            }
+        }
+        // A deterministic starfield shaped like a disc galaxy: stars thin out
+        // exponentially from the core; most ride the arms (wider further out),
+        // the rest fill the disc between them. World-space coordinates preserve
+        // placement while panning/zooming.
+        java.util.Random stars = new java.util.Random(0x51A7BEEF + view.civ.species);
+        float farR = farthestTechnologyRadius;
+        for(int branch=0;branch<Civ.NBRANCH;branch++) {
+            for(int i=0;i<STARS_PER_SEXTANT;i++) {
+                double sr = 60f + farR * Math.min(1.12, -Math.log(1 - stars.nextDouble() * 0.985) * 0.30);
+                starRadius[branch][i] = (float)sr;
+                boolean inArm = stars.nextDouble() < 0.72;
+                double off = stars.nextGaussian() * (50 + 0.11 * sr) / Math.max(sr, 60);
+                starAngle[branch][i] = (float)(inArm ? branch*Math.PI/3.0 + twist(sr/SPREAD) + off
+                        : stars.nextDouble() * Math.PI * 2);
+                starColor[branch][i] = sr / farR < 0.18 ? 0xFFFFE0B0 // old yellow stars in the bulge
+                        : inArm ? (stars.nextDouble() < 0.25 ? 0xFFFFFFFF : 0xFFB8D0FF) // young blue arms
+                        : 0xFFD8CCE8;
+                starSize[branch][i] = 0.5f + (float)Math.pow(stars.nextFloat(), 3)*1.6f;
+                starClear[branch][i] = starClearOfNodes(
+                        (float)(Math.cos(starAngle[branch][i]) * sr), (float)(Math.sin(starAngle[branch][i]) * sr));
+            }
+        }
+        glow = null; // the galaxy's size may have changed
+        for (int age = 1; age <= Civ.MAX_TIER; age++) {
+            int id = Civ.AGE_TECH[age];
+            nx[id] = ny[id] = 0;
+            positioned[id] = true;
+        }
+    }
+
+    /**
+     * Whether a star sits clear of every node (with its moons and label) and
+     * every lane. Positions never change after layout, so this runs once per
+     * layout instead of for every star on every frame.
+     */
+    private boolean starClearOfNodes(float worldX, float worldY) {
+        if (Math.hypot(worldX, worldY) < 110f) return false;
+        float reach = NODE_RADIUS * (MOON_IN + MOON_STEP * 2 + MOON_SIZE) + 40f;
+        for (Civ.Tech tech : Civ.TECHS) {
+            if (Civ.isAge(tech.id) || !positioned[tech.id]) continue;
+            int family = Civ.FAM_OF[tech.id];
+            if (family >= 0 && Civ.FAM_RANKS[family][0] != tech.id) continue;
+            if (Math.hypot(worldX - nx[tech.id], worldY - ny[tech.id]) < reach) return false;
+            int parent = predecessor[tech.id];
+            float x1 = parent < 0 ? 0 : nx[parent], y1 = parent < 0 ? 0 : ny[parent];
+            float dx = nx[tech.id] - x1, dy = ny[tech.id] - y1;
+            float length2 = dx*dx + dy*dy;
+            if (length2 > 1) {
+                float t = Math.max(0f, Math.min(1f, ((worldX-x1)*dx + (worldY-y1)*dy) / length2));
+                if (Math.hypot(worldX - (x1 + t*dx), worldY - (y1 + t*dy)) < 24f) return false;
+            }
+        }
+        return true;
+    }
+
+    /** How far a tech's outermost moon reaches, in node radii (1 when it has no levels). */
+    static float moonReach(int techId) {
+        int family = Civ.FAM_OF[techId];
+        if (family < 0 || Civ.FAM_RANKS[family].length < 2) return 1f;
+        return MOON_IN + MOON_STEP * (Civ.FAM_RANKS[family].length - 1) + MOON_SIZE;
+    }
+
+    /** Spiral winding at a given radius: none inside the first ring, logarithmic beyond. */
+    static double twist(double r) { return r <= 172 ? 0 : TWIST * Math.log(r / 172.0); }
+
+    /** Earlier index of this branch's visual parent, or -1 for START. */
+    static int parentStep(int index) {
+        if (index <= 0) return -1;
+        int slot = index % 4, group = index / 4;
+        if (slot == 0) return index - 4;
+        if (slot == 1 || slot == 2) return index - slot;
+        return (group & 1) == 0 ? index - 2 : index - 1;
+    }
+
+    /** Deterministic node positions within one 60-degree family sector. */
+    static float[] branchPoint(int branch, int index) {
+        int group = index / 4, slot = index % 4;
+        float forward = 172f + group * 310f;
+        float wave = (float)Math.sin((group + 1) * 0.78 +
+                branch * 0.83) * 16f;
+        float radial = forward + (slot == 0 ? 0f : slot == 3 ? 275f : 150f);
+        float lateral;
+        switch (slot) {
+            case 1: lateral = 118f + wave * 0.6f; break;
+            case 2: lateral = -118f + wave * 0.6f; break;
+            case 3: lateral = ((group & 1) == 0 ? 157f : -157f)
+                    + wave * 0.7f; break;
+            default: lateral = wave; break;
+        }
+        double bearing = branch * (Math.PI * 2.0 / Civ.NBRANCH);
+        float ca = (float)Math.cos(bearing), sa = (float)Math.sin(bearing);
+        float x = radial * ca - lateral * sa, y = radial * sa + lateral * ca;
+        // Wind the family into a galaxy arm (a logarithmic spiral), and spread
+        // the techs apart so their orbiting levels have room.
+        double tw = twist(Math.hypot(x, y));
+        float ct = (float)Math.cos(tw), st = (float)Math.sin(tw);
+        return new float[]{(x * ct - y * st) * SPREAD, (x * st + y * ct) * SPREAD};
+    }
+
+    private void place(Civ.Tech t, int index) {
+        int branch = t.branch;
+        int parentIndex = parentStep(index);
+        int previous = -1;
+        if (parentIndex >= 0) {
+            for (Civ.Tech other : Civ.TECHS) {
+                if (other.branch == branch && positioned[other.id] &&
+                        !Civ.isAge(other.id) &&
+                        sequence[other.id] == parentIndex) {
+                    previous = other.id;
+                    break;
+                }
+            }
+        }
+        float[] xy = branchPoint(branch, index);
+        float x = xy[0], y = xy[1];
+        farthestTechnologyRadius = Math.max(farthestTechnologyRadius,
+                (float)Math.hypot(x,y) + NODE_RADIUS);
+        int family = Civ.FAM_OF[t.id];
+        if (family >= 0) {
+            for (int id : Civ.FAM_RANKS[family]) {
+                nx[id] = x;
+                ny[id] = y;
+                positioned[id] = true;
+                predecessor[id] = previous;
+                sequence[id] = index;
+            }
+        } else {
+            nx[t.id] = x;
+            ny[t.id] = y;
+            positioned[t.id] = true;
+            predecessor[t.id] = previous;
+            sequence[t.id] = index;
+        }
+    }
+
+    private void curvedLink(Canvas c, float ax, float ay, float bx, float by,
+                            float angleA, float angleB, float thickness) {
+        float distance = (float)Math.hypot(bx-ax, by-ay);
+        float handle = Math.min(distance * 0.38f, 130.0f * density * zoom);
+        float x1 = ax + (float)Math.cos(angleA)*handle;
+        float y1 = ay + (float)Math.sin(angleA)*handle;
+        float x2 = bx - (float)Math.cos(angleB)*handle;
+        float y2 = by - (float)Math.sin(angleB)*handle;
+        curve.reset();
+        curve.moveTo(ax,ay);
+        curve.cubicTo(x1,y1,x2,y2,bx,by);
+        Paint p=view.v.paint;
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1.1f*density, thickness*zoom*density));
+        c.drawPath(curve,p);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    private float laneAngle(float ax, float ay, float bx, float by) {
+        return (float)Math.atan2(by-ay, bx-ax);
+    }
+
+    /** Fit the farthest nodes inside the available canvas, with ~12% border. */
+    private float calculateMinZoom(float w,float h,float dp) {
+        float fitRadius = Math.min(w/2f, (h-headerH-2f*dp)/2f);
+        return Math.max(0.015f, Math.min(0.85f,
+                fitRadius / (Math.max(172f,farthestTechnologyRadius)*dp*1.12f)));
+    }
+    void reset() { panX = panY = 0; zoom = 0.85f; selected = -1; }
+    void zoomAt(float factor, float x, float y) {
+        float old = zoom;
+        zoom = Math.max(minimumZoom, Math.min(2.3f, old * factor));
+        float factorApplied = zoom / old;
+        panX = x - width / 2 - (x - width / 2 - panX) * factorApplied;
+        panY = y - height / 2 - (y - height / 2 - panY) * factorApplied;
+    }
+    boolean wheel(MotionEvent e) {
+        if (e.getActionMasked() != MotionEvent.ACTION_SCROLL) return false;
+        zoomAt((float)Math.pow(1.16, e.getAxisValue(MotionEvent.AXIS_VSCROLL)),
+                e.getX(), e.getY());
+        return true;
+    }
+    private float sx(int id) { return width / 2 + panX + nx[id] * zoom * density; }
+    private float sy(int id) { return height / 2 + panY + ny[id] * zoom * density; }
+    private void paint(Canvas canvas, int color) {
+        view.v.paint.setShader(null);
+        view.v.paint.setStyle(Paint.Style.FILL);
+        view.v.paint.setColor(color);
+    }
+    private void label(Canvas c, String text, float x, float y, float size, int color, boolean bold) {
+        Paint p = view.v.text;
+        p.setShader(null);
+        p.setTextAlign(Paint.Align.CENTER);
+        p.setTextSize(size * density);
+        p.setFakeBoldText(bold);
+        p.setColor(color);
+        c.drawText(text, x, y, p);
+        p.setFakeBoldText(false);
+    }
+    /** bottom of the atlas header: toasts start below it, clear of the tech details card */
+    float headerH() { return headerH; }
+    private void button(Canvas c, int id, String title, float x, float y, float w, float h) {
+        view.v.btn(id, 11, 0, title, false, x, y, x + w, y + h);
+        // Draw compact text buttons directly; the generic style-11 button is
+        // icon-only and made +/-/Close illegible on the research atlas.
+        tmp.set(x, y, x + w, y + h);
+        paint(c, 0xFF202B47);
+        c.drawRoundRect(tmp, 8*density, 8*density, view.v.paint);
+        view.v.paint.setStyle(Paint.Style.STROKE);
+        view.v.paint.setStrokeWidth(1*density);
+        view.v.paint.setColor(0xFF52648F);
+        c.drawRoundRect(tmp, 8*density, 8*density, view.v.paint);
+        view.v.paint.setStyle(Paint.Style.FILL);
+        // +/- read large; words share one size, shrunk only if the button is too narrow
+        float size=12;
+        if(title.length()<=1) size=17;
+        else {
+            Paint tp=view.v.text; tp.setFakeBoldText(true); tp.setTextSize(12*density);
+            float tw=tp.measureText(title); tp.setFakeBoldText(false);
+            if(tw>w-12*density) size=Math.max(8,12*(w-12*density)/tw);
+        }
+        label(c, title, x+w/2, y+h/2+size*0.35f*density, size, 0xFFE5EBFF, true);
+    }
+    /** A family has one node, representing its next unfinished visible tier. */
+    private boolean nodeRepresentative(Civ.Tech tech) {
+        if (!positioned[tech.id] || !view.civ.techShown(tech)) return false;
+        int family=Civ.FAM_OF[tech.id];
+        if (family < 0) return true;
+        int representative=-1;
+        for (int rank : Civ.FAM_RANKS[family]) {
+            Civ.Tech candidate=Civ.TECHS[rank];
+            if (!view.civ.techShown(candidate)) continue;
+            representative=rank;
+            if (!view.civ.tech[rank]) break;
+        }
+        return tech.id==representative;
+    }
+
+    /**
+     * Names are independent of icon geometry. Hide labels at wide zoom and
+     * reject placements that overlap another circle or accepted label.
+     * Full names remain in the selection panel at any zoom.
+     */
+    private void drawNodeLabels(Canvas c,float top,float bottom) {
+        if (zoom < 0.66f && selected < 0) return;
+        java.util.ArrayList<RectF> accepted=new java.util.ArrayList<>();
+        for (Civ.Tech tech : Civ.TECHS) {
+            if (Civ.isAge(tech.id) || !nodeRepresentative(tech)) continue;
+            if (zoom < 0.66f && selected != tech.id) continue;
+            float x=sx(tech.id),y=sy(tech.id);
+            float radius=NODE_RADIUS*zoom*density;
+            if(x+radius<0 || x-radius>width || y+radius<top || y-radius>bottom) continue;
+            Paint labelPaint=view.v.text;
+            float size=Math.max(7.6f,10.8f*zoom)*density;
+            labelPaint.setTextSize(size);
+            labelPaint.setFakeBoldText(true);
+            String raw=view.civ.techLabel(tech);
+            if(raw==null || raw.isEmpty()) continue;
+            float maxW=Math.min(146f*zoom*density,170f*density);
+            String text=raw;
+            while(text.length()>3 && labelPaint.measureText(text)>maxW)
+                text=text.substring(0,text.length()-2)+"…";
+            float tw=labelPaint.measureText(text);
+            labelPaint.setFakeBoldText(false);
+            float pad=3f*density;
+            float textHeight=size*1.35f;
+            // Clear of this tech's own orbiting levels.
+            float outer=radius*moonReach(tech.id)+3f*density;
+            float[] baselines={y+outer+textHeight,
+                               y-outer-pad};
+            for(float baseline:baselines) {
+                RectF bounds=new RectF(x-tw/2-pad,baseline-textHeight,
+                        x+tw/2+pad,baseline+pad);
+                if(bounds.left<3*density || bounds.right>width-3*density ||
+                        bounds.top<top+2*density || bounds.bottom>bottom-2*density)
+                    continue;
+                boolean collision=false;
+                for(RectF placed:accepted) {
+                    if(bounds.left<placed.right && bounds.right>placed.left &&
+                            bounds.top<placed.bottom && bounds.bottom>placed.top) {
+                        collision=true;break;
+                    }
+                }
+                if(collision) continue;
+                for(Civ.Tech other:Civ.TECHS) {
+                    if(Civ.isAge(other.id)|| !nodeRepresentative(other))continue;
+                    float ox=sx(other.id),oy=sy(other.id);
+                    float nearestX=Math.max(bounds.left,Math.min(ox,bounds.right));
+                    float nearestY=Math.max(bounds.top,Math.min(oy,bounds.bottom));
+                    float clearance=(NODE_RADIUS*zoom*(other.id==tech.id?1f:moonReach(other.id))+3f)*density;
+                    if(Math.hypot(ox-nearestX,oy-nearestY)<clearance) {
+                        collision=true;break;
+                    }
+                }
+                float cx=width/2+panX, cy=height/2+panY;
+                float nearCenterX=Math.max(bounds.left,Math.min(cx,bounds.right));
+                float nearCenterY=Math.max(bounds.top,Math.min(cy,bounds.bottom));
+                if(Math.hypot(cx-nearCenterX,cy-nearCenterY)<(52f*zoom+5f)*density)
+                    collision=true;
+                if(collision)continue;
+                label(c,text,x,baseline,size/density,
+                        view.civ.tech[tech.id]?0xFFB3F6CE:0xFFE3E7F8,true);
+                accepted.add(bounds);
+                break;
+            }
+        }
+    }
+
+    void draw(Canvas c, float w, float h) {
+        width=w; height=h; density=view.v.dp;
+        // one row (title + controls) or two on phones, then the panel tab strip
+        headerH=(w>=ONE_ROW_DP*density?55:100)*density+STRIP_H*density;
+        if(selected<0) cardH=0;
+        if (view.civ == null) {
+            c.drawColor(0xFF060A1A);
+            return;
+        }
+        if (laidOutSpecies != view.civ.species) {
+            layout();
+            laidOutSpecies = view.civ.species;
+        }
+        minimumZoom = calculateMinZoom(w,h,density);
+        if (zoom < minimumZoom) zoom = minimumZoom;
+        Paint p=view.v.paint;
+        paint(c,0xFF060A1A); c.drawColor(0xFF060A1A);
+        // Light radial grid clarifies that the origin is the common research start.
+        c.save();
+        float top = headerH+2*density, bottom=height - (selected>=0 ? cardH+14*density : 20*density);
+        c.clipRect(0,top,width,bottom);
+        drawGalaxyGlow(c, w/2+panX, h/2+panY);
+        // The starfield. Clearance from nodes, moons, labels and lanes was
+        // worked out in world units at layout (starClear), so it holds at every zoom.
+        for(int branch=0;branch<Civ.NBRANCH;branch++) {
+            for(int i=0;i<STARS_PER_SEXTANT;i++) {
+                float angle=starAngle[branch][i];
+                float r=starRadius[branch][i]*zoom*density;
+                float x=w/2+panX+(float)Math.cos(angle)*r;
+                float y=h/2+panY+(float)Math.sin(angle)*r;
+                if(x<0 || x>w || y<top || y>bottom) continue;
+                // Zoomed out, every star shows so the galaxy reads as a whole;
+                // zoomed in, only those clear of the techs, so they stay legible.
+                if (zoom >= 0.3f && !starClear[branch][i]) continue;
+                int opacity = zoom < 0.3f ? (i%7==0 ? 0xC0 : 0x70) : (i%9==0 ? 0x55 : 0x30);
+                p.setColor((opacity<<24)|(starColor[branch][i]&0x00FFFFFF));
+                c.drawCircle(x,y,starSize[branch][i]*density*Math.max(0.4f,Math.min(1f,zoom*4f)),p);
+            }
+        }
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1*density);
+        p.setColor(0x132F7AFF);
+        float cx=w/2+panX, cy=h/2+panY;
+        for(int rad=220;rad<=1200;rad+=220)
+            c.drawCircle(cx,cy,rad*zoom*density,p);
+        p.setStyle(Paint.Style.FILL);
+        // Branch titles are persistent legend labels rather than objects at
+        // the center of the atlas; that avoids collisions with START and the
+        // first forked nodes at every zoom level.
+        for(int branch=0;branch<Civ.NBRANCH;branch++) {
+            p.setColor(COLORS[branch]);
+            float markerRadius=Math.max(2.5f,3.5f*zoom)*density;
+            float startAngle=(float)(branch*Math.PI*2/Civ.NBRANCH);
+            float bx=cx+(float)Math.cos(startAngle)*112*zoom*density;
+            float by=cy+(float)Math.sin(startAngle)*112*zoom*density;
+            c.drawCircle(bx,by,markerRadius,p);
+        }
+        // Draw one hyperlane-like route per visible technology. The real
+        // prerequisites are highlighted separately when a node is selected.
+        for (Civ.Tech t : Civ.TECHS) {
+            if (!positioned[t.id] || Civ.isAge(t.id) ||
+                    !view.civ.techShown(t)) continue;
+            int family=Civ.FAM_OF[t.id];
+            if (family >= 0) {
+                boolean firstVisible=true;
+                for (int rank : Civ.FAM_RANKS[family]) {
+                    if (rank == t.id) break;
+                    if (view.civ.techShown(Civ.TECHS[rank])) {
+                        firstVisible=false; break;
+                    }
+                }
+                if (!firstVisible) continue;
+            }
+            int parent=predecessor[t.id];
+            float ax=parent>=0?sx(parent):cx;
+            float ay=parent>=0?sy(parent):cy;
+            float bx=sx(t.id),by=sy(t.id);
+            if (Math.max(ax,bx)<0 || Math.min(ax,bx)>w ||
+                    Math.max(ay,by)<top || Math.min(ay,by)>bottom) continue;
+            p.setColor(view.civ.tech[t.id] ?
+                    (COLORS[t.branch]&0x00FFFFFF)|0x8A000000 :
+                    (COLORS[t.branch]&0x00FFFFFF)|0x44000000);
+            float angle=laneAngle(ax,ay,bx,by);
+            curvedLink(c,ax,ay,bx,by,angle+0.10f,angle-0.10f,2.0f);
+        }
+        // A selected technology can have additional real prerequisites in
+        // other arms. Don't draw the whole graph by default.
+        if (selected>=0 && selected<Civ.TECHS.length &&
+                positioned[selected] && view.civ.techShown(Civ.TECHS[selected])) {
+            Civ.Tech t=Civ.TECHS[selected];
+            for (int req:t.req) {
+                if (req<0 || req>=positioned.length ||
+                        !positioned[req] || !view.civ.techShown(Civ.TECHS[req]))
+                    continue;
+                if (req==predecessor[selected]) continue;
+                int family=Civ.FAM_OF[req];
+                int parent=req;
+                if (family>=0) {
+                    for (int rank:Civ.FAM_RANKS[family])
+                        if (view.civ.techShown(Civ.TECHS[rank])) {parent=rank;break;}
+                }
+                if (parent==selected)continue;
+                p.setColor(0x99E3D0FF);
+                float angle=laneAngle(sx(parent),sy(parent),sx(selected),sy(selected));
+                curvedLink(c,sx(parent),sy(parent),sx(selected),sy(selected),
+                        angle+0.10f,angle-0.10f,1.5f);
+            }
+        }
+        p.setStyle(Paint.Style.FILL);
+        shownCount=0;
+        // Nodes use circular hit targets and a distinct inset round art slot.
+        // Text is deliberately BELOW the circle, never over future artist assets.
+        for (Civ.Tech t : Civ.TECHS) {
+            if (Civ.isAge(t.id) || !nodeRepresentative(t)) continue;
+            float x = sx(t.id), y = sy(t.id);
+            float radius = NODE_RADIUS * zoom * density;
+            float hitRadius = radius;
+            if (x+radius<0 || x-radius>w || y+radius<top || y-radius>bottom) {
+                // The tech is off screen, but its outer moons may still show.
+                float reach = radius * moonReach(t.id);
+                if (!(x+reach<0 || x-reach>w || y+reach<top || y-reach>bottom))
+                    drawMoons(c, t, x, y, radius, t.only>=0 ? 0xFFFFD47B : COLORS[t.branch]);
+                continue;
+            }
+            boolean done = view.civ.tech[t.id];
+            boolean busy = view.civ.slotOf(t.id)>=0;
+            boolean ready = view.civ.techAvailable(t);
+            boolean active = selected==t.id;
+            int color = t.only>=0 ? 0xFFFFD47B : COLORS[t.branch];
+
+            // Filled circle is the branch color. The only state change on
+            // research completion is the outer rim, gray -> green.
+            paint(c,color);
+            c.drawCircle(x,y,radius,p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth((active ? 3f : 2f)*Math.max(0.6f,zoom)*density);
+            p.setColor(done ? 0xFF6FE1A4 : 0xFF8B91A3);
+            c.drawCircle(x,y,radius,p);
+            p.setStyle(Paint.Style.FILL);
+
+            // Icon fills the circle. Research completion changes only the
+            // outer ring to green; branch artwork retains its original color.
+            if (zoom>0.16f) {
+                drawBranchPlaceholder(c,t.branch,x,y,radius*0.81f,0xFF11182D);
+                // Keep the separate corner progress light for active research.
+                if (busy && !done) {
+                    p.setColor(0xFF75C9F8);
+                    c.drawCircle(x+radius*0.73f,y-radius*0.73f,
+                            Math.max(2.5f,5f*zoom)*density,p);
+                }
+            }
+            drawMoons(c, t, x, y, radius, color);
+            // The generic UI system uses rectangular bounds, but touch() verifies
+            // the true circular radius before accepting a node selection.
+            view.v.btn(NODE+t.id,11,0,nameOf(t),false,
+                    x-hitRadius,y-hitRadius,x+hitRadius,y+hitRadius);
+            shownCount++;
+        }
+        // Planetary Age uses the same full-art circular design as every
+        // technology. Its outline follows the same unlocked/completed rule.
+        float centerX=cx,centerY=cy;
+        float rootRadius=NODE_RADIUS*zoom*density;
+        paint(c,0xFF9475CE); // Planetary research branch surface color.
+        c.drawCircle(centerX,centerY,rootRadius,p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2.5f*Math.max(0.6f,zoom)*density);
+        // Planetary Age is the starting, completed milestone.
+        p.setColor(0xFF6FE1A4);
+        c.drawCircle(centerX,centerY,rootRadius,p);
+        p.setStyle(Paint.Style.FILL);
+        drawPlanetPlaceholder(c,centerX,centerY,rootRadius*0.81f);
+        if (zoom >= 0.66f) label(c,Civ.ERA_NAMES[0],centerX,centerY+rootRadius+
+                17f*zoom*density,Math.max(7.8f,10.8f*zoom),
+                0xFFE4E9F9,true);
+        view.v.btn(CENTER,11,0,"Research eras",false,
+                centerX-rootRadius,centerY-rootRadius,
+                centerX+rootRadius,centerY+rootRadius);
+        drawNodeLabels(c,top,bottom);
+        c.restore();
+        paint(c,0xF0101527);
+        c.drawRect(0,0,w,headerH,p);
+        boolean oneRow=w>=ONE_ROW_DP*density;
+        // Title and hint are left-aligned and get their own space: on phones the
+        // header takes two rows (title + Close, then the controls) so no button
+        // ever sits on the title, and Recommended / Doctrines stay reachable.
+        labelLeft(c,"TECHNOLOGY ATLAS",16*density,25*density,18,0xFFFFFFFF,true);
+        labelLeft(c,"Drag to pan / Pinch or scroll to zoom",16*density,44*density,10,0xFF9EABD0,false);
+        button(c,CLOSE,"Close",w-84*density,7*density,76*density,39*density);
+        if(oneRow) {
+            button(c,RESET,"Center",w-169*density,7*density,79*density,39*density);
+            button(c,ZOOM_IN,"+",w-227*density,7*density,52*density,39*density);
+            button(c,ZOOM_OUT,"-",w-285*density,7*density,52*density,39*density);
+            button(c,DOCTRINES,"Doctrines",w-383*density,7*density,90*density,39*density);
+            button(c,RECOMMENDED,"Recommended",w-510*density,7*density,120*density,39*density);
+        } else {
+            // second row: widths in proportion 44:44:64:96:72, spread over the screen
+            float gap=6*density, x=8*density, y=53*density, bh=39*density;
+            float unit=(w-16*density-4*gap)/320f;
+            button(c,ZOOM_OUT,"-",x,y,44*unit,bh); x+=44*unit+gap;
+            button(c,ZOOM_IN,"+",x,y,44*unit,bh); x+=44*unit+gap;
+            button(c,RESET,"Center",x,y,64*unit,bh); x+=64*unit+gap;
+            button(c,RECOMMENDED,"Recommended",x,y,96*unit,bh); x+=96*unit+gap;
+            button(c,DOCTRINES,"Doctrines",x,y,72*unit,bh);
+        }
+        // Two-row family legend beside the title, only where it has room.
+        float legendW=112*density, rowH=20*density;
+        float legendLeft=230*density,legendTop=20*density;
+        // the panel tab strip, as on every other panel: Research is lit
+        view.tabStrip(c,3,8*density,w-8*density,headerH-STRIP_H*density+2*density);
+        if(w>=LEGEND_DP*density) for(int branch=0;branch<Civ.NBRANCH;branch++) {
+            int row=branch/3,col=branch%3;
+            float lx=legendLeft+col*legendW,ly=legendTop+row*rowH;
+            p.setColor(COLORS[branch]);
+            c.drawCircle(lx,ly-3*density,4*density,p);
+            Paint legendPaint=view.v.text;
+            legendPaint.setTextAlign(Paint.Align.LEFT);
+            legendPaint.setTextSize(10*density);
+            legendPaint.setColor(0xFFE0E6FA);
+            legendPaint.setFakeBoldText(false);
+            c.drawText(Civ.BRANCH_NAMES[branch],lx+11*density,ly,legendPaint);
+        }
+        if(selected>=0) drawSelection(c,w,h);
+    }
+
+    /**
+     * A tech's levels orbit it like moons around a planet, each on its own
+     * orbit, level 1 innermost. A moon is lit in the branch colour once that
+     * level is researched, and blue while it is being researched. Inner moons
+     * go round faster, like real orbits; they move with play time, so they
+     * stop while the game is paused.
+     */
+    private void drawMoons(Canvas c, Civ.Tech t, float x, float y, float radius, int color) {
+        int fam = Civ.FAM_OF[t.id];
+        if (fam < 0 || Civ.FAM_RANKS[fam].length < 2 || zoom <= 0.10f) return;
+        Paint p = view.v.paint;
+        int[] ranks = Civ.FAM_RANKS[fam];
+        float moon = Math.max(2.2f*density, radius * MOON_SIZE);
+        double phase = (t.id * 2.399) % (Math.PI * 2); // each tech's moons start somewhere different
+        for (int k = 0; k < ranks.length; k++) {
+            float orbit = radius * (MOON_IN + MOON_STEP * k);
+            boolean done = view.civ.tech[ranks[k]], busy = view.civ.slotOf(ranks[k]) >= 0;
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(0.7f, 1.2f*zoom)*density);
+            p.setColor((color & 0x00FFFFFF) | (done ? 0x70000000 : 0x3A000000));
+            c.drawCircle(x, y, orbit, p);
+            // Golden-angle starts, so the moons never line up.
+            double a = phase + k * 2.39996
+                    + view.v.playFrame * 0.035 * Math.pow(MOON_IN / (MOON_IN + MOON_STEP * k), 1.5);
+            float mx = x + (float)Math.cos(a) * orbit, my = y + (float)Math.sin(a) * orbit;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(done ? color : busy ? 0xFF75C9F8 : 0xFF1A2238);
+            c.drawCircle(mx, my, moon, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(0.8f, 1.4f*zoom)*density);
+            p.setColor(done ? 0xFF6FE1A4 : 0xFF8B91A3);
+            c.drawCircle(mx, my, moon, p);
+            p.setStyle(Paint.Style.FILL);
+            if (zoom > 0.55f) { // the level number on the moon
+                Paint tp = view.v.text;
+                tp.setTextAlign(Paint.Align.CENTER);
+                tp.setTextSize(moon * 1.05f);
+                tp.setFakeBoldText(true);
+                tp.setColor(done ? 0xFF11182D : 0xFFC8D0E6);
+                c.drawText(String.valueOf(k + 1), mx, my + moon * 0.38f, tp);
+                tp.setFakeBoldText(false);
+            }
+        }
+    }
+
+    /**
+     * The galaxy's light: a soft disc, gas glowing along each arm, and a bright
+     * bulge. It is painted once into a bitmap after each layout and then only
+     * scaled, since the dozens of gradients behind it are too slow per frame.
+     */
+    private void drawGalaxyGlow(Canvas c, float cx, float cy) {
+        float farR = farthestTechnologyRadius;
+        if (glow == null) {
+            int size = 512;
+            glowExtent = farR * 1.05f;
+            glow = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+            Canvas g = new Canvas(glow);
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            float u = size / (2f * glowExtent), o = size / 2f;
+            p.setShader(new RadialGradient(o, o, glowExtent * u,
+                    new int[]{0x2A8C9CFF, 0x128C7CE0, 0x00000000}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            g.drawCircle(o, o, glowExtent * u, p);
+            for (int b = 0; b < Civ.NBRANCH; b++) {
+                for (float r = 150; r < farR * 0.98f; r += 28 + r * 0.035f) {
+                    double a = b * Math.PI / 3.0 + twist(r / SPREAD);
+                    float gx = o + (float)Math.cos(a) * r * u, gy = o + (float)Math.sin(a) * r * u;
+                    float gr = (70 + 0.16f * r) * u;
+                    int al = (int)(0x22 * (1f - r / farR) + 0x06); // arms fade toward the rim
+                    p.setShader(new RadialGradient(gx, gy, gr,
+                            new int[]{(al << 24) | 0x9FB6FF, (al / 3 << 24) | 0xB89CFF, 0}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+                    g.drawCircle(gx, gy, gr, p);
+                }
+            }
+            float bulge = farR * 0.20f * u;
+            p.setShader(new RadialGradient(o, o, bulge,
+                    new int[]{0xC0FFF1D2, 0x70FFD9A0, 0x20FFB870, 0x00000000}, new float[]{0f, 0.25f, 0.6f, 1f}, Shader.TileMode.CLAMP));
+            g.drawCircle(o, o, bulge, p);
+        }
+        float half = glowExtent * zoom * density;
+        tmpGlow.set(cx - half, cy - half, cx + half, cy + half);
+        // The glow is for seeing the galaxy from afar: it fades as you zoom in,
+        // so the close views (the atlas opens on the core) stay a clear dark sky.
+        glowPaint.setAlpha((int)(255 * Math.max(0.3f, Math.min(1f, 1.35f - zoom * 1.2f))));
+        c.drawBitmap(glow, null, tmpGlow, glowPaint);
+    }
+    private final RectF tmpGlow = new RectF();
+
+    /**
+     * Temporary vector artwork fills each research circle. Future round
+     * branch art can be swapped in without changing the interaction geometry.
+     */
+    private void drawBranchPlaceholder(Canvas c,int branch,float x,float y,float r,int color) {
+        Paint p=view.v.paint;
+        p.setShader(null);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1.5f*density, r*0.11f));
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setColor(color);
+        c.save();
+        c.translate(x,y);
+        float s=r;
+        switch(branch) {
+            case 0: { // Spacecraft: rocket with exhaust and fins
+                Path hull=new Path();
+                hull.moveTo(0,-s);hull.cubicTo(-s*.57f,-s*.46f,-s*.37f,s*.33f,0,s*.42f);
+                hull.cubicTo(s*.37f,s*.33f,s*.57f,-s*.46f,0,-s);
+                c.drawPath(hull,p);
+                c.drawCircle(0,-s*.25f,s*.13f,p);
+                c.drawLine(-s*.27f,s*.25f,-s*.6f,s*.58f,p);
+                c.drawLine(s*.27f,s*.25f,s*.6f,s*.58f,p);
+                c.drawLine(0,s*.52f,0,s*.93f,p);
+                break;
+            }
+            case 1: { // Stations: core plus docking modules and solar panels
+                c.drawCircle(0,0,s*.32f,p);
+                c.drawLine(-s*.94f,0,-s*.33f,0,p);
+                c.drawLine(s*.33f,0,s*.94f,0,p);
+                c.drawRect(-s*.87f,-s*.28f,-s*.58f,s*.28f,p);
+                c.drawRect(s*.58f,-s*.28f,s*.87f,s*.28f,p);
+                c.drawLine(0,-s*.32f,0,-s*.75f,p);
+                c.drawCircle(0,-s*.78f,s*.12f,p);
+                break;
+            }
+            case 2: { // Orbiters: satellite dish with wing-like arrays
+                c.drawCircle(0,0,s*.25f,p);
+                c.drawLine(-s*.26f,0,-s*.85f,0,p);
+                c.drawLine(s*.26f,0,s*.85f,0,p);
+                c.drawRect(-s*.94f,-s*.26f,-s*.56f,s*.26f,p);
+                c.drawRect(s*.56f,-s*.26f,s*.94f,s*.26f,p);
+                c.drawLine(0,-s*.25f,0,-s*.68f,p);
+                c.drawLine(-s*.29f,-s*.69f,s*.29f,-s*.69f,p);
+                break;
+            }
+            case 3: { // Industry: gear with central bore and eight teeth
+                c.drawCircle(0,0,s*.48f,p);
+                c.drawCircle(0,0,s*.17f,p);
+                for(int i=0;i<8;i++) {
+                    double a=i*Math.PI/4;
+                    c.drawLine((float)Math.cos(a)*s*.52f,(float)Math.sin(a)*s*.52f,
+                            (float)Math.cos(a)*s*.85f,(float)Math.sin(a)*s*.85f,p);
+                }
+                break;
+            }
+            case 4: { // Biology: helix and paired genetic rungs
+                Path helixA=new Path(),helixB=new Path();
+                for(int i=0;i<=24;i++) {
+                    float yy=-s+i*s/12f, xx=(float)Math.sin(i*Math.PI/8)*s*.40f;
+                    if(i==0){helixA.moveTo(xx,yy);helixB.moveTo(-xx,yy);}
+                    else{helixA.lineTo(xx,yy);helixB.lineTo(-xx,yy);}
+                    if(i%4==0)c.drawLine(xx,yy,-xx,yy,p);
+                }
+                c.drawPath(helixA,p);c.drawPath(helixB,p);
+                break;
+            }
+            case 5: { // Research: atom and central nucleus
+                c.drawCircle(0,0,s*.13f,p);
+                for(int i=0;i<3;i++){
+                    c.save();c.rotate(i*60f);
+                    tmp.set(-s*.88f,-s*.33f,s*.88f,s*.33f);
+                    c.drawOval(tmp,p);
+                    c.restore();
+                }
+                break;
+            }
+        }
+        c.restore();
+        p.setStrokeCap(Paint.Cap.BUTT);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    /**
+     * Clean placeholder globe for Planetary Age. Two filled, rounded continent
+     * silhouettes and a single circular coastline are recognizable even when
+     * the atlas is zoomed out; no intersecting/cracked-looking contour lines.
+     */
+    private void drawPlanetPlaceholder(Canvas c,float x,float y,float r) {
+        Paint p=view.v.paint;
+        p.setShader(null);
+        c.save();
+        c.translate(x,y);
+        // Single solid dark ocean silhouette, separate from the outer green
+        // research-completion rim.
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xFF242448);
+        c.drawCircle(0,0,r*0.94f,p);
+        // North-west landmass with smoothly rounded edges.
+        p.setColor(0xFFE7D8FF);
+        Path west=new Path();
+        west.moveTo(-r*.74f,-r*.28f);
+        west.cubicTo(-r*.78f,-r*.64f,-r*.32f,-r*.80f,-r*.05f,-r*.64f);
+        west.cubicTo(r*.21f,-r*.52f,r*.09f,-r*.24f,-r*.13f,-r*.16f);
+        west.cubicTo(-r*.32f,-r*.09f,-r*.19f,r*.12f,-r*.32f,r*.29f);
+        west.cubicTo(-r*.48f,r*.36f,-r*.66f,r*.04f,-r*.74f,-r*.28f);
+        west.close();
+        c.drawPath(west,p);
+        // South-east continent, visually separate from the first landmass.
+        Path east=new Path();
+        east.moveTo(r*.42f,-r*.38f);
+        east.cubicTo(r*.70f,-r*.30f,r*.77f,-r*.04f,r*.59f,r*.12f);
+        east.cubicTo(r*.47f,r*.28f,r*.55f,r*.57f,r*.28f,r*.72f);
+        east.cubicTo(r*.02f,r*.76f,-r*.07f,r*.53f,r*.08f,r*.30f);
+        east.cubicTo(r*.22f,r*.10f,r*.11f,-r*.27f,r*.42f,-r*.38f);
+        east.close();
+        c.drawPath(east,p);
+        // One smooth border makes it a globe, not a fractured rock.
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(1.2f*density,r*.065f));
+        p.setColor(0xFFE7D8FF);
+        c.drawCircle(0,0,r*.94f,p);
+        p.setStyle(Paint.Style.FILL);
+        c.restore();
+    }
+
+    private String nameOf(Civ.Tech t){return view.civ.techLabel(t);}
+    /** User-visible, game-authoritative progress on every research requirement. */
+    private static final class Requirement {
+        final boolean met;
+        final String description;
+        Requirement(boolean met,String description) {
+            this.met=met;
+            this.description=description;
+        }
+    }
+
+    private java.util.ArrayList<Requirement> requirements(Civ.Tech tech) {
+        Civ civ=view.civ;
+        java.util.ArrayList<Requirement> all=new java.util.ArrayList<>();
+        if(Civ.isAge(tech.id)) {
+            int age=tech.tier;
+            if(age>0 && age<Civ.AGE_GOALS.length) {
+                for(int goal:Civ.AGE_GOALS[age])
+                    all.add(new Requirement(civ.goals[goal],Civ.GOALS[goal]));
+                int count=civ.techsInTier(age-1);
+                int needed=Civ.AGE_TECHS[age];
+                if(needed>0)
+                    all.add(new Requirement(count>=needed,
+                            Civ.ERA_NAMES[age-1]+" technologies: "+count+" / "+needed));
+            }
+        } else {
+            if(tech.tier>civ.age()) {
+                all.add(new Requirement(false,
+                        "Reach "+Civ.ERA_NAMES[tech.tier]));
+            }
+            if(tech.id==Civ.T_AUTOPILOT) {
+                all.add(new Requirement(civ.goals[Civ.G_HOMESETUP],
+                        Civ.GOALS[Civ.G_HOMESETUP]));
+            }
+        }
+        for(int dep:tech.req) {
+            all.add(new Requirement(civ.tech[dep],
+                    "Research "+civ.techLabel(Civ.TECHS[dep])));
+        }
+        if(!civ.forMe(tech))
+            all.add(new Requirement(false,"Not available to your species"));
+        if(!civ.tech[tech.id] && civ.slotOf(tech.id)<0) {
+            all.add(new Requirement(civ.freeSlot()>=0,"Free research slot"));
+            all.add(new Requirement(civ.res[Civ.SCI]>=civ.techSci(tech),
+                    String.format(Locale.US,"Science: %s / %s",
+                            Civ.fmt(civ.res[Civ.SCI]),Civ.fmt(civ.techSci(tech)))));
+            if(tech.exo>0)
+                all.add(new Requirement(civ.res[Civ.EXO]>=tech.exo,
+                        String.format(Locale.US,"Exotics: %s / %s",
+                                Civ.fmt(civ.res[Civ.EXO]),Civ.fmt(tech.exo))));
+        }
+        return all;
+    }
+
+    private void drawSelection(Canvas c,float w,float h){
+        int id=selected;
+        if(id<0||id>=Civ.TECHS.length)return;
+        Civ.Tech t=Civ.TECHS[id];
+        java.util.ArrayList<Requirement> needs=requirements(t);
+        boolean done=view.civ.tech[id], active=view.civ.slotOf(id)>=0;
+        float margin=10*density;
+        float row=17*density;
+        // Give every prerequisite its own checkable line. The card expands
+        // upward instead of truncating the list or hiding goals in a toast.
+        float cardH=Math.min(h-headerH-16*density,
+                Math.max(186*density,(140+needs.size()*17)*density));
+        this.cardH=cardH;
+        tmp.set(margin,h-cardH-margin,w-margin,h-margin);
+        paint(c,0xF3131B34);
+        c.drawRoundRect(tmp,14*density,14*density,view.v.paint);
+        view.v.paint.setStyle(Paint.Style.STROKE);
+        view.v.paint.setStrokeWidth(1*density);
+        view.v.paint.setColor(0xFF5F5A9E);
+        c.drawRoundRect(tmp,14*density,14*density,view.v.paint);
+        view.v.paint.setStyle(Paint.Style.FILL);
+        float left=tmp.left+18*density;
+        view.v.text.setTextAlign(Paint.Align.LEFT);
+        view.v.fitText(view.civ.techLabel(t),Math.max(180*density,w-260*density),18*density);
+        view.v.text.setColor(0xFFFFFFFF);
+        c.drawText(view.civ.techLabel(t),left,tmp.top+25*density,view.v.text);
+        String desc=view.civ.techDesc(t);
+        if(desc.length()>145)desc=desc.substring(0,142)+"...";
+        view.v.fitText(desc,w-42*density,11*density);
+        view.v.text.setColor(0xFFBDCCEB);
+        c.drawText(desc,left,tmp.top+45*density,view.v.text);
+
+        float y=tmp.top+65*density;
+        if(done) {
+            labelLeft(c,"Research complete",left,y,11,0xFF78E0AC,true);
+            y+=row;
+        } else if(active) {
+            labelLeft(c,"Research in progress",left,y,11,0xFF78C9FF,true);
+            y+=row;
+        } else {
+            labelLeft(c,"Requirements ("+countMet(needs)+" / "+needs.size()+" met)",
+                    left,y,11,0xFFE6E8F8,true);
+            y+=row;
+        }
+        for(Requirement requirement:needs) {
+            // Keep a full line-height of breathing room above the action buttons.
+            if(y>tmp.bottom-82*density) break;
+            labelLeft(c,(requirement.met?"[OK] ":"[ ] ")+requirement.description,
+                    left+6*density,y,10,
+                    requirement.met?0xFF8BE1AF:0xFFFFCB81,false);
+            y+=row;
+        }
+        String resources="Research slots: "+view.civ.researchSlots()+" / "+Civ.RESEARCH_SLOTS;
+        float rightText=w-25*density;
+        view.v.text.setTextAlign(Paint.Align.RIGHT);
+        view.v.text.setTextSize(10*density);
+        view.v.text.setFakeBoldText(false);
+        view.v.text.setColor(0xFF9BACD0);
+        c.drawText(resources,rightText,tmp.top+25*density,view.v.text);
+        view.v.text.setTextAlign(Paint.Align.LEFT);
+        float bw=Math.min(230*density,(w-46*density)/2);
+        // button() reuses tmp, so take the row's height from the card first
+        float by=tmp.bottom-53*density;
+        // Disabled/locked research is explained on the card, not a misleading
+        // "Check requirements" button that triggers another generic toast.
+        if(done)
+            button(c,RESEARCH,"Researched",w-24*density-bw,by,bw,42*density);
+        else if(active)
+            button(c,RESEARCH,"Cancel research",w-24*density-bw,by,bw,42*density);
+        else if(view.civ.canResearch(t))
+            button(c,RESEARCH,"Start research",w-24*density-bw,by,bw,42*density);
+        button(c,RESET,"Center tree",left,by,
+                Math.min(150*density,w-24*density-bw-left-8*density),42*density);
+    }
+
+    private int countMet(java.util.ArrayList<Requirement> needs) {
+        int met=0;
+        for(Requirement r:needs) if(r.met)met++;
+        return met;
+    }
+
+    private void labelLeft(Canvas c,String text,float x,float y,float size,
+                           int color,boolean bold) {
+        Paint p=view.v.text;
+        p.setShader(null);
+        p.setTextAlign(Paint.Align.LEFT);
+        p.setTextSize(size*density);
+        p.setFakeBoldText(bold);
+        p.setColor(color);
+        c.drawText(text,x,y,p);
+        p.setFakeBoldText(false);
+    }
+
+    void onUi(int id) {
+        if(id>=NODE&&id<NODE+Civ.TECHS.length){selected=id-NODE;return;}
+        switch(id) {
+            case CENTER:
+                if(view.civ.age()<Civ.MAX_TIER)selected=Civ.AGE_TECH[view.civ.age()+1];
+                break;
+            case RESET: reset();break;
+            case ZOOM_IN: zoomAt(1.35f,width/2,height/2);break;
+            case ZOOM_OUT: zoomAt(1/1.35f,width/2,height/2);break;
+            case CLOSE: view.overlay=CivView.O_NONE;break;
+            case RECOMMENDED:
+                view.researchMap=false;view.researchTab=CivView.TAB_REC;view.scroll=0;break;
+            case DOCTRINES:
+                view.researchMap=false;view.researchTab=Civ.NBRANCH;view.scroll=0;break;
+            case RESEARCH:
+                if(selected>=0)view.onUi(CivView.C_TECH+selected);
+                break;
+            default:break;
+        }
+    }
+
+    private int hitCircle(SimView.Btn button,float x,float y) {
+        if(button==null || button.id==0) return -1;
+        int id=button.id;
+        // The HUD under the atlas still lists its buttons (Menu, Galaxy, Guide...):
+        // the atlas covers them, so only the atlas's own controls take a tap.
+        boolean strip=id>=CivView.C_UTAB && id<CivView.C_UTAB+CivView.TAB_C.length;
+        if(!strip && (id<CENTER || id>=NODE+Civ.TECHS.length)) return -1;
+        if(id>=NODE && id<NODE+Civ.TECHS.length) {
+            int tech=id-NODE;
+            float radius=NODE_RADIUS*zoom*density;
+            if(Math.hypot(x-sx(tech),y-sy(tech))>radius) return -1;
+        }
+        if(id==CENTER && Math.hypot(x-(width/2+panX),y-(height/2+panY))>
+                NODE_RADIUS*zoom*density) return -1;
+        return id;
+    }
+
+    boolean touch(MotionEvent e) {
+        float x=e.getX(),y=e.getY();
+        switch(e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN: {
+                lastX=x;lastY=y;view.v.downX=x;view.v.downY=y;dragging=false;pinch=false;
+                SimView.Btn b=view.v.hitUi(x,y);
+                pressed=hitCircle(b,x,y);
+                view.v.activeButton=pressed;
+                return true;
+            }
+            case MotionEvent.ACTION_POINTER_DOWN:
+                if(e.getPointerCount()>=2) {
+                    lastSpan=(float)Math.hypot(e.getX(0)-e.getX(1),e.getY(0)-e.getY(1));
+                    pinch=true;dragging=true;pressed=-1;view.v.activeButton=-1;
+                }
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                if(e.getPointerCount()>=2) {
+                    float span=(float)Math.hypot(e.getX(0)-e.getX(1),e.getY(0)-e.getY(1));
+                    if(lastSpan>4 && span>4)
+                        zoomAt(span/lastSpan,(e.getX(0)+e.getX(1))/2,(e.getY(0)+e.getY(1))/2);
+                    lastSpan=span;pinch=true;dragging=true;
+                } else if(!pinch) {
+                    if(Math.hypot(x-lastX,y-lastY)>1) {
+                        if(pressed==-1 || Math.hypot(x-view.v.downX,y-view.v.downY)>8*density) {
+                            panX+=x-lastX;panY+=y-lastY;dragging=true;pressed=-1;
+                        }
+                    }
+                }
+                lastX=x;lastY=y;return true;
+            case MotionEvent.ACTION_POINTER_UP:
+                lastX=x;lastY=y;return true;
+            case MotionEvent.ACTION_UP:
+                if(!dragging && !pinch) {
+                    SimView.Btn b=view.v.hitUi(x,y);
+                    int touched=hitCircle(b,x,y);
+                    if(touched!=-1 && touched==pressed) view.onUi(touched);
+                    else if(touched==-1 && pressed==-1 && y>headerH &&
+                            !(selected>=0 && x>=10*density && x<=width-10*density
+                                    && y>=height-cardH-10*density && y<=height-10*density)) {
+                        // Empty-space tap dismisses the research detail popup,
+                        // without leaving the atlas or interfering with gestures.
+                        selected=-1;
+                    }
+                }
+                pressed=-1;view.v.activeButton=-1;dragging=pinch=false;return true;
+            case MotionEvent.ACTION_CANCEL:
+                pressed=-1;view.v.activeButton=-1;dragging=pinch=false;return true;
+            default:return true;
+        }
+    }
+}
