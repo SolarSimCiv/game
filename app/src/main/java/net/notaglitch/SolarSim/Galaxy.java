@@ -2151,7 +2151,7 @@ final class Galaxy {
         preview.m2 = st.m2;
         preview.sep = st.sep;
         preview.habitable = true;
-        buildPlanets(preview);
+        buildPlanets(preview, GEN);
         fitMoons(preview);
         if (naturalSpawnHome(preview) == null) return false;
         st.seed = seed;

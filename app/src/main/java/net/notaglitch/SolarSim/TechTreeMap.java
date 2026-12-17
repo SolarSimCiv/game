@@ -351,10 +351,6 @@ final class TechTreeMap {
         l = Math.max(0, Math.min(255, l));
         return (c & 0xFF000000) | (l<<16) | (l<<8) | l;
     }
-    static int mix(int a, int b, float t) {
-        int r = (int)(((a>>16)&255)*(1-t) + ((b>>16)&255)*t), g = (int)(((a>>8)&255)*(1-t) + ((b>>8)&255)*t), bl = (int)((a&255)*(1-t) + (b&255)*t);
-        return 0xFF000000 | (r<<16) | (g<<8) | bl;
-    }
     private void paint(Canvas canvas, int color) {
         view.v.paint.setShader(null);
         view.v.paint.setStyle(Paint.Style.FILL);

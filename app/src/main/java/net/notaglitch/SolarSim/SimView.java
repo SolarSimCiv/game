@@ -1294,6 +1294,44 @@ public class SimView extends View {
     float viewOffX;
     float viewOffY;
     RadialGradient vignette;
+    RadialGradient discGlow, discCore;
+
+    void discLayer(Canvas canvas, RadialGradient g, float x, float y, float r, float w, float h) {
+        if (r <= 0 || x + r < 0 || y + r < 0 || x - r > w || y - r > h) return;
+        this.discM.setScale(r, r);
+        this.discM.postTranslate(x, y);
+        g.setLocalMatrix(this.discM);
+        this.paint.setShader(g);
+        if (x - r <= 0 && y - r <= 0 && x + r >= w && y + r >= h) canvas.drawRect(0.0f, 0.0f, w, h, this.paint); // covers the screen
+        else canvas.drawCircle(x, y, r, this.paint);
+        this.paint.setShader(null);
+    }
+
+
+    final android.graphics.Matrix discM = new android.graphics.Matrix();
+
+    void drawVignette(Canvas canvas, float w, float h) {
+        this.paint.setShader(this.vignette);
+        float cx = this.vigW / 2.0f, cy = this.vigH / 2.0f, clear = (float) Math.hypot(this.vigW, this.vigH) * 0.6f * 0.6f - 1;
+        if (this.vigW != (int) w || this.vigH != (int) h || clear <= 0) {
+            canvas.drawRect(0.0f, 0.0f, w, h, this.paint);
+        } else if (clear * clear >= cx * cx + cy * cy) {
+            // nothing on screen is far enough out to darken
+        } else if (clear > cx) { // upright: bands at the top and bottom
+            float half = (float) Math.sqrt(clear * clear - cx * cx);
+            canvas.drawRect(0.0f, 0.0f, w, cy - half, this.paint);
+            canvas.drawRect(0.0f, cy + half, w, h, this.paint);
+        } else if (clear > cy) { // sideways: bands at the left and right
+            float half = (float) Math.sqrt(clear * clear - cy * cy);
+            canvas.drawRect(0.0f, 0.0f, cx - half, h, this.paint);
+            canvas.drawRect(cx + half, 0.0f, w, h, this.paint);
+        } else {
+            canvas.drawRect(0.0f, 0.0f, w, h, this.paint);
+        }
+        this.paint.setShader(null);
+    }
+
+
     /** the size the vignette was made for: it is clear inside 0.6 of its radius, so only the bands outside that are drawn */
     int vigW, vigH;
     boolean wellActive;
