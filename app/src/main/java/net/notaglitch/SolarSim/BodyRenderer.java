@@ -501,7 +501,7 @@ final class BodyRenderer {
         if (look.atmo != 0 && f3 > 3.0f * this.dp) { // worlds with air carry a coloured halo, even as dots
             float f6 = f3 * (body.ptype == 5 ? 1.4f : 1.28f);
             this.paint.setStyle(Paint.Style.FILL);
-            this.paint.setColor(0xFF000000); this.paint.setShader(new RadialGradient(f, f2, f6, new int[]{0, 0, a(look.atmo, 96), 0}, new float[]{0.0f, (f3 / f6) * 0.94f, (f3 / f6) * 1.02f, 1.0f}, Shader.TileMode.CLAMP));
+            this.paint.setColor(0xFF000000); this.paint.setShader(new RadialGradient(f + (f4 * f3 * 0.12f), f2 + (f5 * f3 * 0.12f), f6, new int[]{0, 0, a(look.atmo, 96), 0}, new float[]{0.0f, (f3 / f6) * 0.94f, (f3 / f6) * 1.02f, 1.0f}, Shader.TileMode.CLAMP));
             canvas.drawCircle(f, f2, f6, this.paint);
             this.paint.setShader(null);
         }
@@ -610,6 +610,51 @@ final class BodyRenderer {
         }
     }
 
+    private static void markLand(Look look, int ptype) {
+        look.lobed = ptype == Body.P_TERRAN || ptype == Body.P_OCEAN || ptype == Body.P_BIO;
+        switch (ptype) {
+            case Body.P_OCEAN: // islands: green ones are land, sandy ones bare rock
+                look.hasWater = true;
+                for (int i = 0; i < look.n; i++) {
+                    look.land[i] = look.kind[i] == 0 && (look.col[i] == -11564482 || look.col[i] == -3624838);
+                    look.rock[i] = look.land[i] && look.col[i] == -3624838;
+                }
+                break;
+            case Body.P_TERRAN: { // continents: the brown and tan highlands are rock
+                look.hasWater = true;
+                int[] cont = {-12681926, -11564482, -9532859, -7704504, -4875678, -13669836};
+                for (int i = 0; i < look.n; i++) {
+                    if (look.kind[i] != 0) continue;
+                    for (int c : cont) if (look.col[i] == c) look.land[i] = true;
+                    look.rock[i] = look.land[i] && (look.col[i] == -7704504 || look.col[i] == -4875678);
+                }
+                break;
+            }
+            case Body.P_BIO: // the big patches are land, the dark base between them is sea; mineral ranges are rock
+                look.hasWater = true;
+                for (int i = 0; i < look.n && i < 26; i++) look.land[i] = look.kind[i] == 0;
+                for (int i = 26; i < look.n; i++) if (look.rock[i]) look.land[i] = true;
+                break;
+            case Body.P_DESERT: // sand, with dark rocky ground among the dunes
+                look.allLand = true;
+                look.bare = Civ.Z_LAND;
+                for (int i = 0; i < look.n && i < 14; i++) {
+                    look.land[i] = true;
+                    look.rock[i] = (i & 1) == 1;
+                }
+                break;
+            default:
+                look.allLand = true;
+                look.bare = Civ.Z_ROCK;
+        }
+    }
+
+    /**
+     * Colours the land by its climate instead of at random, so a continent reads as one piece of ground shading
+     * from jungle at the equator through a dry belt, grassland and forest to tundra near the ice. Only the colours
+     * change: where the land is, and what is rock, were settled by markLand from the original colours, and the
+     * random draws that shape the world are all done, so the geography and the economy's zone shares stay the same.
+     */
     // =====================================================================================
     // sphere textures for 3D: the same Look as drawPlanet, painted onto an equirectangular map
     // =====================================================================================
@@ -704,7 +749,6 @@ final class BodyRenderer {
         return (oa << 24) | (r << 16) | (g << 8) | b;
     }
 
-    /** an equirectangular map's grid: latitude runs from -pi/2 (row 0, the top of the 2D disc) to pi/2 */
     private static final class Sphere {
         final int w, h;
         final float[] sLat, cLat, sLon, cLon;
@@ -827,51 +871,7 @@ final class BodyRenderer {
         }
     }
 
-    private static void markLand(Look look, int ptype) {
-        look.lobed = ptype == Body.P_TERRAN || ptype == Body.P_OCEAN || ptype == Body.P_BIO;
-        switch (ptype) {
-            case Body.P_OCEAN: // islands: green ones are land, sandy ones bare rock
-                look.hasWater = true;
-                for (int i = 0; i < look.n; i++) {
-                    look.land[i] = look.kind[i] == 0 && (look.col[i] == -11564482 || look.col[i] == -3624838);
-                    look.rock[i] = look.land[i] && look.col[i] == -3624838;
-                }
-                break;
-            case Body.P_TERRAN: { // continents: the brown and tan highlands are rock
-                look.hasWater = true;
-                int[] cont = {-12681926, -11564482, -9532859, -7704504, -4875678, -13669836};
-                for (int i = 0; i < look.n; i++) {
-                    if (look.kind[i] != 0) continue;
-                    for (int c : cont) if (look.col[i] == c) look.land[i] = true;
-                    look.rock[i] = look.land[i] && (look.col[i] == -7704504 || look.col[i] == -4875678);
-                }
-                break;
-            }
-            case Body.P_BIO: // the big patches are land, the dark base between them is sea; mineral ranges are rock
-                look.hasWater = true;
-                for (int i = 0; i < look.n && i < 26; i++) look.land[i] = look.kind[i] == 0;
-                for (int i = 26; i < look.n; i++) if (look.rock[i]) look.land[i] = true;
-                break;
-            case Body.P_DESERT: // sand, with dark rocky ground among the dunes
-                look.allLand = true;
-                look.bare = Civ.Z_LAND;
-                for (int i = 0; i < look.n && i < 14; i++) {
-                    look.land[i] = true;
-                    look.rock[i] = (i & 1) == 1;
-                }
-                break;
-            default:
-                look.allLand = true;
-                look.bare = Civ.Z_ROCK;
-        }
-    }
 
-    /**
-     * Colours the land by its climate instead of at random, so a continent reads as one piece of ground shading
-     * from jungle at the equator through a dry belt, grassland and forest to tundra near the ice. Only the colours
-     * change: where the land is, and what is rock, were settled by markLand from the original colours, and the
-     * random draws that shape the world are all done, so the geography and the economy's zone shares stay the same.
-     */
     private static void climate(Look look, int ptype) {
         if (ptype == Body.P_TERRAN || ptype == Body.P_OCEAN) {
             for (int i = 0; i < look.n; i++) {

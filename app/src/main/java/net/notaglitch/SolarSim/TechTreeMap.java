@@ -35,6 +35,14 @@ final class TechTreeMap {
     private boolean dragging, pinch;
     private int selected = -1, pressed = -1;
     private float width, height, density;
+    /** Height of the fixed header (one row on wide screens, two on phones) and of the open detail card. */
+    private float headerH = 55f, cardH = 176f;
+    /** Below this width (dp) the header uses two rows so nothing overlaps. */
+    static final float ONE_ROW_DP = 760f;
+    /** Legend fits beside the title and the buttons only from this width (dp). */
+    static final float LEGEND_DP = 1160f;
+    /** the Empire / Fleet / Supply / Research / Diplomacy strip under the header's own rows */
+    static final float STRIP_H = 42f;
     private int shownCount;
     private int laidOutSpecies = -1;
     private float farthestTechnologyRadius = 172f;
@@ -73,6 +81,24 @@ final class TechTreeMap {
      * alternating second-level offshoots. These are visual progression lanes;
      * actual prerequisites still appear in the selected technology panel.
      */
+    /** c7.1-safe atlas tabs: use the current CivView IDs and standard buttons. */
+    private void drawC71TabStrip(Canvas c, float w, float top) {
+        int n = CivView.TAB_C.length;
+        float gap = 5*density, bx = 8*density, tile = (w-16*density-(n-1)*gap)/n;
+        for (int i=0; i<n; i++) {
+            int id = CivView.C_UTAB+i;
+            button(c,id,CivView.TAB_NAME[i],bx,top,tile,34*density);
+            bx += tile+gap;
+        }
+    }
+    private String ellipsize(String s,float maxWidth) {
+        if (s==null) return "";
+        Paint p=view.v.text;
+        if(p.measureText(s)<=maxWidth) return s;
+        String dots="…";
+        while(!s.isEmpty() && p.measureText(s+dots)>maxWidth) s=s.substring(0,s.length()-1);
+        return s+dots;
+    }
     private void layout() {
         java.util.Arrays.fill(positioned, false);
         java.util.Arrays.fill(predecessor, -1);
@@ -258,8 +284,8 @@ final class TechTreeMap {
 
     /** Fit the farthest nodes inside the available canvas, with ~12% border. */
     private float calculateMinZoom(float w,float h,float dp) {
-        float fitRadius = Math.min(w/2f, (h-57f*dp)/2f);
-        return Math.max(0.035f, Math.min(0.85f,
+        float fitRadius = Math.min(w/2f, (h-headerH-2f*dp)/2f);
+        return Math.max(0.015f, Math.min(0.85f,
                 fitRadius / (Math.max(172f,farthestTechnologyRadius)*dp*1.12f)));
     }
     void reset() { panX = panY = 0; zoom = 0.85f; selected = -1; }
@@ -357,7 +383,7 @@ final class TechTreeMap {
         view.v.paint.setColor(color);
     }
     /** the grey a technology wears until it is researched */
-    static final int UNLIT = 0xFF4A505E, UNLIT_ICON = 0xFF1A1E28, UNLIT_LANE = 0x38808898;
+    static final int UNLIT_ICON = 0xFF1A1E28, UNLIT_LANE = 0x38808898;
 
     /** researched, for the atlas: a family counts once any of its levels is done */
     private boolean lit(Civ.Tech t) {
@@ -376,17 +402,6 @@ final class TechTreeMap {
         return r;
     }
 
-    /** how much of each branch is researched (0-1): its stars light up with it */
-    private final float[] branchLit = new float[Civ.NBRANCH];
-    private void countLit() {
-        int[] all = new int[Civ.NBRANCH], done = new int[Civ.NBRANCH];
-        for (Civ.Tech t : Civ.TECHS) {
-            if (Civ.isAge(t.id) || t.branch < 0 || t.branch >= Civ.NBRANCH || !view.civ.techShown(t)) continue;
-            all[t.branch]++;
-            if (view.civ.tech[t.id]) done[t.branch]++;
-        }
-        for (int b = 0; b < Civ.NBRANCH; b++) branchLit[b] = all[b] == 0 ? 0 : done[b] / (float) all[b];
-    }
 
     private void label(Canvas c, String text, float x, float y, float size, int color, boolean bold) {
         Paint p = view.v.text;
@@ -398,6 +413,8 @@ final class TechTreeMap {
         c.drawText(text, x, y, p);
         p.setFakeBoldText(false);
     }
+    /** bottom of the atlas header: toasts start below it, clear of the tech details card */
+    float headerH() { return headerH; }
     private void button(Canvas c, int id, String title, float x, float y, float w, float h) {
         view.v.btn(id, 11, 0, title, false, x, y, x + w, y + h);
         // Draw compact text buttons directly; the generic style-11 button is
@@ -410,9 +427,15 @@ final class TechTreeMap {
         view.v.paint.setColor(0xFF52648F);
         c.drawRoundRect(tmp, 8*density, 8*density, view.v.paint);
         view.v.paint.setStyle(Paint.Style.FILL);
-        label(c, title, x+w/2, y+h/2+4*density,
-                w<70*density?15:Math.min(12, Math.max(8, w/density/9)),
-                0xFFE5EBFF, true);
+        // +/- read large; words share one size, shrunk only if the button is too narrow
+        float size=12;
+        if(title.length()<=1) size=17;
+        else {
+            Paint tp=view.v.text; tp.setFakeBoldText(true); tp.setTextSize(12*density);
+            float tw=tp.measureText(title); tp.setFakeBoldText(false);
+            if(tw>w-12*density) size=Math.max(8,12*(w-12*density)/tw);
+        }
+        label(c, title, x+w/2, y+h/2+size*0.35f*density, size, 0xFFE5EBFF, true);
     }
     /** A family has one node, representing its next unfinished visible tier. */
     private boolean nodeRepresentative(Civ.Tech tech) {
@@ -502,6 +525,9 @@ final class TechTreeMap {
 
     void draw(Canvas c, float w, float h) {
         width=w; height=h; density=view.v.dp;
+        // one row (title + controls) or two on phones, then the panel tab strip
+        headerH=(w>=ONE_ROW_DP*density?55:100)*density+STRIP_H*density;
+        if(selected<0) cardH=0;
         if (view.civ == null) {
             c.drawColor(0xFF060A1A);
             return;
@@ -511,13 +537,12 @@ final class TechTreeMap {
             laidOutSpecies = view.civ.species;
         }
         minimumZoom = calculateMinZoom(w,h,density);
-        countLit();
         if (zoom < minimumZoom) zoom = minimumZoom;
         Paint p=view.v.paint;
         paint(c,0xFF060A1A); c.drawColor(0xFF060A1A);
         // Light radial grid clarifies that the origin is the common research start.
         c.save();
-        float top = 57*density, bottom=height - (selected>=0 ? 176*density : 20*density);
+        float top = headerH+2*density, bottom=height - (selected>=0 ? cardH+14*density : 20*density);
         c.clipRect(0,top,width,bottom);
         drawGalaxyGlow(c, w/2+panX, h/2+panY);
         for (Civ.Tech t : Civ.TECHS) if (!Civ.isAge(t.id)) starLit[t.id] = litOf(t.id); // every level, moons included
@@ -535,11 +560,16 @@ final class TechTreeMap {
                 boolean litNear = starTech[branch][i] >= 0 && starLit[starTech[branch][i]] > 0.1f;
                 if (zoom >= 0.3f && !starClear[branch][i] && !litNear) continue;
                 int opacity = zoom < 0.3f ? (i%7==0 ? 0xC0 : 0x70) : (i%9==0 ? 0x55 : 0x30);
-                // each arm's stars start grey and faint, and light up as you research its branch
-                float litF=branchLit[branch];
-                opacity=Math.min(0xE0,(int)(opacity*(0.45f+0.9f*litF)));
-                p.setColor((opacity<<24)|(mix(0xFF7C8290,starColor[branch][i],0.25f+0.75f*litF)&0x00FFFFFF));
-                c.drawCircle(x,y,starSize[branch][i]*density*Math.max(0.4f,Math.min(1f,zoom*4f)),p);
+                int sc = starColor[branch][i];
+                if (starTech[branch][i] >= 0) {
+                    float L = starLit[starTech[branch][i]];
+                    sc = mix(grey(sc, 0.7f), sc, L); // grey until its tech is researched, colour as it lights
+                    opacity = Math.min(255, (int)(opacity * (0.2f + (zoom < 0.3f ? 1.6f : 3.5f) * L)));
+                    starBoost = 1f + 0.5f * L;
+                }
+                p.setColor((opacity<<24)|(sc&0x00FFFFFF));
+                c.drawCircle(x,y,starSize[branch][i]*density*Math.max(0.4f,Math.min(1f,zoom*4f))*starBoost,p);
+                starBoost = 1f;
             }
         }
         p.setStyle(Paint.Style.STROKE);
@@ -638,24 +668,17 @@ final class TechTreeMap {
             boolean active = selected==t.id;
             int color = t.only>=0 ? 0xFFFFD47B : COLORS[t.branch];
 
-            // Researched technologies light up in their branch's colour, with a glow
-            // round them; the rest stay grey until you get there. What you can research
-            // now wears a faint rim of its colour, and what is under way a pulsing one.
-            if (done) {
-                float gr=radius*1.75f;
-                p.setShader(new RadialGradient(x,y,gr,new int[]{(color&0x00FFFFFF)|0x70000000,
-                        (color&0x00FFFFFF)|0x22000000,0},new float[]{0.45f,0.7f,1f},Shader.TileMode.CLAMP));
-                c.drawCircle(x,y,gr,p);
-                p.setShader(null);
-            }
-            paint(c,done ? color : UNLIT);
-            c.drawCircle(x,y,radius,p);
+            // Grey until researched; the colour spreads from the centre out as the research
+            // runs, and the tech's patch of sky glows in its colour once it is lit.
+            // A family's node stands for its next level, but the planet is level 1: its upgrades are the moons.
+            int base = Civ.FAM_OF[t.id] >= 0 ? Civ.FAM_RANKS[Civ.FAM_OF[t.id]][0] : t.id;
+            float L = starLit[base];
+            if (L > 0.02f) techGlow(c, x, y, radius * 4.5f, color, L);
+            fillCentreOut(c, x, y, radius, grey(color, ready || done || L > 0 ? 0.62f : 0.40f), color, L);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth((active ? 3f : 2f)*Math.max(0.6f,zoom)*density);
-            int rim = done ? 0xFF6FE1A4 : 0xFF5C6270;
-            if (!done && busy) rim = mix(0xFF5C6270, color, 0.6f+0.4f*(float)Math.sin(view.v.frame*0.08));
-            else if (!done && ready) rim = mix(0xFF5C6270, color, 0.55f);
-            p.setColor(rim);
+            // rim: green once researched, blue while under way, light grey when it can be started
+            p.setColor(done ? 0xFF6FE1A4 : busy ? 0xFF75C9F8 : ready ? 0xFFB8BDC8 : 0x99A0A4AE);
             c.drawCircle(x,y,radius,p);
             p.setStyle(Paint.Style.FILL);
 
@@ -697,15 +720,36 @@ final class TechTreeMap {
         drawNodeLabels(c,top,bottom);
         c.restore();
         paint(c,0xF0101527);
-        c.drawRect(0,0,w,55*density,p);
-        label(c,"TECHNOLOGY ATLAS",136*density,25*density,18,0xFFFFFFFF,true);
-        label(c,"Drag to pan / Pinch or scroll to zoom",138*density,45*density,10,0xFF9EABD0,false);
-        // Dedicated two-row legend in the fixed header. Unlike the old
-        // bottom-left placement, this can never overlap spiral technologies.
-        // On genuinely narrow screens the legend yields to touch controls.
+        c.drawRect(0,0,w,headerH,p);
+        boolean oneRow=w>=ONE_ROW_DP*density;
+        // Title and hint are left-aligned and get their own space: on phones the
+        // header takes two rows (title + Close, then the controls) so no button
+        // ever sits on the title, and Recommended / Doctrines stay reachable.
+        labelLeft(c,"TECHNOLOGY ATLAS",16*density,25*density,18,0xFFFFFFFF,true);
+        labelLeft(c,"Drag to pan / Pinch or scroll to zoom",16*density,44*density,10,0xFF9EABD0,false);
+        button(c,CLOSE,"Close",w-84*density,7*density,76*density,39*density);
+        if(oneRow) {
+            button(c,RESET,"Center",w-169*density,7*density,79*density,39*density);
+            button(c,ZOOM_IN,"+",w-227*density,7*density,52*density,39*density);
+            button(c,ZOOM_OUT,"-",w-285*density,7*density,52*density,39*density);
+            button(c,DOCTRINES,"Doctrines",w-383*density,7*density,90*density,39*density);
+            button(c,RECOMMENDED,"Recommended",w-510*density,7*density,120*density,39*density);
+        } else {
+            // second row: widths in proportion 44:44:64:96:72, spread over the screen
+            float gap=6*density, x=8*density, y=53*density, bh=39*density;
+            float unit=(w-16*density-4*gap)/320f;
+            button(c,ZOOM_OUT,"-",x,y,44*unit,bh); x+=44*unit+gap;
+            button(c,ZOOM_IN,"+",x,y,44*unit,bh); x+=44*unit+gap;
+            button(c,RESET,"Center",x,y,64*unit,bh); x+=64*unit+gap;
+            button(c,RECOMMENDED,"Recommended",x,y,96*unit,bh); x+=96*unit+gap;
+            button(c,DOCTRINES,"Doctrines",x,y,72*unit,bh);
+        }
+        // Two-row family legend beside the title, only where it has room.
         float legendW=112*density, rowH=20*density;
-        float legendLeft=285*density,legendTop=20*density;
-        if(w>=830*density) for(int branch=0;branch<Civ.NBRANCH;branch++) {
+        float legendLeft=230*density,legendTop=20*density;
+        // the panel tab strip, as on every other panel: Research is lit
+        drawC71TabStrip(c,w,headerH-STRIP_H*density+2*density);
+        if(w>=LEGEND_DP*density) for(int branch=0;branch<Civ.NBRANCH;branch++) {
             int row=branch/3,col=branch%3;
             float lx=legendLeft+col*legendW,ly=legendTop+row*rowH;
             p.setColor(COLORS[branch]);
@@ -716,16 +760,6 @@ final class TechTreeMap {
             legendPaint.setColor(0xFFE0E6FA);
             legendPaint.setFakeBoldText(false);
             c.drawText(Civ.BRANCH_NAMES[branch],lx+11*density,ly,legendPaint);
-        }
-        float small=44*density, gap=6*density;
-        button(c,CLOSE,"Close",w-84*density,7*density,76*density,39*density);
-        button(c,RESET,"Center",w-169*density,7*density,79*density,39*density);
-        button(c,ZOOM_IN,"+",w-227*density,7*density,52*density,39*density);
-        button(c,ZOOM_OUT,"-",w-285*density,7*density,52*density,39*density);
-        // Recommended and Doctrines retain their rich existing card content.
-        if(w>650*density) {
-            button(c,RECOMMENDED,"Recommended",w-510*density,7*density,120*density,39*density);
-            button(c,DOCTRINES,"Doctrines",w-383*density,7*density,90*density,39*density);
         }
         if(selected>=0) drawSelection(c,w,h);
     }
@@ -755,7 +789,7 @@ final class TechTreeMap {
             c.drawCircle(x, y, orbit, p);
             // Golden-angle starts, so the moons never line up.
             double a = phase + o * 2.39996
-                    + view.v.playFrame * 0.035 * Math.pow(MOON_IN / (MOON_IN + MOON_STEP * o), 1.5);
+                    + view.v.frame * 0.035 * Math.pow(MOON_IN / (MOON_IN + MOON_STEP * o), 1.5);
             float mx = x + (float)Math.cos(a) * orbit, my = y + (float)Math.sin(a) * orbit;
             float ml = starLit[ranks[k]];
             boolean ready = view.civ.techAvailable(Civ.TECHS[ranks[k]]);
@@ -1025,13 +1059,14 @@ final class TechTreeMap {
         java.util.ArrayList<String> descLines=view.v.wrap(view.civ.techDesc(t),descW);
         if(descLines.size()>5){
             while(descLines.size()>5)descLines.remove(descLines.size()-1);
-            descLines.set(4,view.v.ellipsize(descLines.get(4)+" …",descW));
+            descLines.set(4,ellipsize(descLines.get(4)+" …",descW));
         }
         float descH=descLines.size()*14*density;
         // Give every prerequisite its own checkable line. The card expands
         // upward instead of truncating the list or hiding goals in a toast.
-        float cardH=Math.min(h-70*density,
-                Math.max(186*density,(140+needs.size()*17)*density));
+        float cardH=Math.min(h-headerH-16*density,
+                Math.max(186*density,(126+needs.size()*17)*density+descH));
+        this.cardH=cardH;
         tmp.set(margin,h-cardH-margin,w-margin,h-margin);
         paint(c,0xF3131B34);
         c.drawRoundRect(tmp,14*density,14*density,view.v.paint);
@@ -1045,7 +1080,7 @@ final class TechTreeMap {
         float titleW=Math.max(180*density,w-260*density);
         view.v.fitText(upgradeLabel(t),titleW,18*density);
         view.v.text.setColor(0xFFFFFFFF);
-        c.drawText(view.v.ellipsize(upgradeLabel(t),titleW),left,tmp.top+25*density,view.v.text);
+        c.drawText(ellipsize(upgradeLabel(t),titleW),left,tmp.top+25*density,view.v.text);
         view.v.text.setTextSize(11*density);
         view.v.text.setColor(0xFFBDCCEB);
         float dy=tmp.top+45*density;
@@ -1067,7 +1102,7 @@ final class TechTreeMap {
             // Keep a full line-height of breathing room above the action buttons.
             if(y>tmp.bottom-82*density) break;
             view.v.text.setTextSize(10*density);
-            labelLeft(c,view.v.ellipsize((requirement.met?"[OK] ":"[ ] ")+requirement.description,descW-6*density),
+            labelLeft(c,ellipsize((requirement.met?"[OK] ":"[ ] ")+requirement.description,descW-6*density),
                     left+6*density,y,10,
                     requirement.met?0xFF8BE1AF:0xFFFFCB81,false);
             y+=row;
@@ -1081,16 +1116,18 @@ final class TechTreeMap {
         c.drawText(resources,rightText,tmp.top+25*density,view.v.text);
         view.v.text.setTextAlign(Paint.Align.LEFT);
         float bw=Math.min(230*density,(w-46*density)/2);
+        // button() reuses tmp, so take the row's height from the card first
+        float by=tmp.bottom-53*density;
         // Disabled/locked research is explained on the card, not a misleading
         // "Check requirements" button that triggers another generic toast.
         if(done)
-            button(c,RESEARCH,"Researched",w-24*density-bw,tmp.bottom-53*density,bw,42*density);
+            button(c,RESEARCH,"Researched",w-24*density-bw,by,bw,42*density);
         else if(active)
-            button(c,RESEARCH,"Cancel research",w-24*density-bw,tmp.bottom-53*density,bw,42*density);
+            button(c,RESEARCH,"Cancel research",w-24*density-bw,by,bw,42*density);
         else if(view.civ.canResearch(t))
-            button(c,RESEARCH,"Start research",w-24*density-bw,tmp.bottom-53*density,bw,42*density);
-        button(c,RESET,"Center tree",left,tmp.bottom-53*density,
-                Math.min(150*density,bw),42*density);
+            button(c,RESEARCH,"Start research",w-24*density-bw,by,bw,42*density);
+        button(c,RESET,"Center tree",left,by,
+                Math.min(150*density,w-24*density-bw-left-8*density),42*density);
     }
 
     private int countMet(java.util.ArrayList<Requirement> needs) {
@@ -1135,6 +1172,10 @@ final class TechTreeMap {
     private int hitCircle(SimView.Btn button,float x,float y) {
         if(button==null || button.id==0) return -1;
         int id=button.id;
+        // The HUD under the atlas still lists its buttons (Menu, Galaxy, Guide...):
+        // the atlas covers them, so only the atlas's own controls take a tap.
+        boolean strip=id>=CivView.C_UTAB && id<CivView.C_UTAB+CivView.TAB_C.length;
+        if(!strip && (id<CENTER || id>=NODE+Civ.TECHS.length)) return -1;
         if(id>=NODE && id<NODE+Civ.TECHS.length) {
             int tech=id-NODE;
             float radius=NODE_RADIUS*zoom*density;
@@ -1182,9 +1223,9 @@ final class TechTreeMap {
                     SimView.Btn b=view.v.hitUi(x,y);
                     int touched=hitCircle(b,x,y);
                     if(touched!=-1 && touched==pressed) view.onUi(touched);
-                    else if(touched==-1 && pressed==-1 && y>55*density &&
+                    else if(touched==-1 && pressed==-1 && y>headerH &&
                             !(selected>=0 && x>=10*density && x<=width-10*density
-                                    && y>=height-176*density && y<=height-10*density)) {
+                                    && y>=height-cardH-10*density && y<=height-10*density)) {
                         // Empty-space tap dismisses the research detail popup,
                         // without leaving the atlas or interfering with gestures.
                         selected=-1;
