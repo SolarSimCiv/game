@@ -29,7 +29,7 @@ public class AwayTest {
     b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
     frames(3);
     tap(SimView.U_T_NEW); tap(SimView.U_T_SINGLE);
-    
+
     StringBuilder labels=new StringBuilder(); for (int i=0;i<v.uiN;i++) labels.append(v.ui.get(i).id).append(':').append(v.ui.get(i).label).append(", "); log(labels.toString());
     AwayRunner.run(this);
   }
