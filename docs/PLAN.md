@@ -235,8 +235,9 @@ What went in:
 ### Atlas as a spiral galaxy (2026-12-16)
 Decided from screenshot mock-ups with the user.
 - **Arms:** each research family winds into one arm of a logarithmic spiral (`TWIST` 1.2; looser 0.6 and tighter 1.3 were compared, and 1.6 makes nodes overlap). Techs sit 1.8× further apart (`SPREAD`).
-- **Levels as moons:** a family's levels orbit its tech, each on its own ring, level 1 innermost. A moon is lit in the branch colour once researched and blue while in progress. Moons orbit with play time, inner ones faster, so they stop while paused.
+- **Upgrades as moons:** a tech is the planet (its level 1); its upgrades (levels 2, 3...) orbit it as moons numbered I, II... from the innermost ring. Moons orbit with play time, inner ones faster, so they stop while paused. Tech names on the map leave the level out; the moons show it.
 - **Labels** sit outside a tech's outer moon ring and avoid other techs' rings.
+- **Research lights the galaxy (2026-12-17):** unresearched techs and moons are grey. While research runs, the colour spreads from the centre out; on completion it fills over about 2 s. Each star belongs to its nearest tech: grey and faint until that tech is researched, then coloured and brighter, and a soft glow in the branch colour sits behind researched techs. Rims: green done, blue under way, light grey ready, faint grey locked. Chosen from mock-ups and animations with the user.
 - **Galaxy look:** about 4200 stars, thinning exponentially from a yellow bulge, mostly along blue arms. All stars show when zoomed out; zoomed in, only those clear of the techs (worked out once per layout). The glow (disc, arm gas, bulge) is drawn once into a bitmap and scaled each frame. It fades as you zoom in (to 30% at close zoom), so the opening view on the core is not washed out; the user picked this over a smaller or cooler core.
 
 ## Step 5d: Weapons of physics
