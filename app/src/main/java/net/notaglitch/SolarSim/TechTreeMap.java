@@ -359,15 +359,32 @@ final class TechTreeMap {
         l = Math.max(0, Math.min(255, l));
         return (c & 0xFF000000) | (l<<16) | (l<<8) | l;
     }
-    static int mix(int a, int b, float t) {
-        int r = (int)(((a>>16)&255)*(1-t) + ((b>>16)&255)*t), g = (int)(((a>>8)&255)*(1-t) + ((b>>8)&255)*t), bl = (int)((a&255)*(1-t) + (b&255)*t);
-        return 0xFF000000 | (r<<16) | (g<<8) | bl;
-    }
     private void paint(Canvas canvas, int color) {
         view.v.paint.setShader(null);
         view.v.paint.setStyle(Paint.Style.FILL);
         view.v.paint.setColor(color);
     }
+    /** the grey a technology wears until it is researched */
+    static final int UNLIT_ICON = 0xFF1A1E28, UNLIT_LANE = 0x38808898;
+
+    /** researched, for the atlas: a family counts once any of its levels is done */
+    private boolean lit(Civ.Tech t) {
+        int family = Civ.FAM_OF[t.id];
+        if (family >= 0) for (int rank : Civ.FAM_RANKS[family]) if (view.civ.tech[rank]) return true;
+        return view.civ.tech[t.id];
+    }
+
+    static int mix(int a, int b, float f) {
+        f = Math.max(0f, Math.min(1f, f));
+        int r = 0;
+        for (int sh = 0; sh < 32; sh += 8) {
+            int ca = (a >>> sh) & 0xFF, cb = (b >>> sh) & 0xFF;
+            r |= (Math.round(ca + (cb - ca) * f) & 0xFF) << sh;
+        }
+        return r;
+    }
+
+
     private void label(Canvas c, String text, float x, float y, float size, int color, boolean bold) {
         Paint p = view.v.text;
         p.setShader(null);
@@ -481,7 +498,7 @@ final class TechTreeMap {
                     collision=true;
                 if(collision)continue;
                 label(c,text,x,baseline,size/density,
-                        view.civ.tech[tech.id]?0xFFB3F6CE:0xFFE3E7F8,true);
+                        lit(tech)?0xFFE8F2FF:0xFF8C92A2,true);
                 accepted.add(bounds);
                 break;
             }
@@ -577,11 +594,16 @@ final class TechTreeMap {
             float bx=sx(t.id),by=sy(t.id);
             if (Math.max(ax,bx)<0 || Math.min(ax,bx)>w ||
                     Math.max(ay,by)<top || Math.min(ay,by)>bottom) continue;
-            p.setColor(view.civ.tech[t.id] ?
-                    (COLORS[t.branch]&0x00FFFFFF)|0x8A000000 :
-                    (COLORS[t.branch]&0x00FFFFFF)|0x44000000);
             float angle=laneAngle(ax,ay,bx,by);
-            curvedLink(c,ax,ay,bx,by,angle+0.10f,angle-0.10f,2.0f);
+            if (lit(t)) { // a researched lane glows in its branch's colour
+                p.setColor((COLORS[t.branch]&0x00FFFFFF)|0x30000000);
+                curvedLink(c,ax,ay,bx,by,angle+0.10f,angle-0.10f,6.0f);
+                p.setColor((COLORS[t.branch]&0x00FFFFFF)|0xC0000000);
+                curvedLink(c,ax,ay,bx,by,angle+0.10f,angle-0.10f,2.2f);
+            } else {
+                p.setColor(UNLIT_LANE);
+                curvedLink(c,ax,ay,bx,by,angle+0.10f,angle-0.10f,1.6f);
+            }
         }
         // A selected technology can have additional real prerequisites in
         // other arms. Don't draw the whole graph by default.
@@ -622,7 +644,7 @@ final class TechTreeMap {
                     drawMoons(c, t, x, y, radius, t.only>=0 ? 0xFFFFD47B : COLORS[t.branch]);
                 continue;
             }
-            boolean done = view.civ.tech[t.id];
+            boolean done = lit(t);
             boolean busy = view.civ.slotOf(t.id)>=0;
             boolean ready = view.civ.techAvailable(t);
             boolean active = selected==t.id;
@@ -642,10 +664,8 @@ final class TechTreeMap {
             c.drawCircle(x,y,radius,p);
             p.setStyle(Paint.Style.FILL);
 
-            // Icon fills the circle. Research completion changes only the
-            // outer ring to green; branch artwork retains its original color.
             if (zoom>0.16f) {
-                drawBranchPlaceholder(c,t.branch,x,y,radius*0.81f,0xFF11182D);
+                drawBranchPlaceholder(c,t.branch,x,y,radius*0.81f,done ? 0xFF11182D : UNLIT_ICON);
                 // Keep the separate corner progress light for active research.
                 if (busy && !done) {
                     p.setColor(0xFF75C9F8);
@@ -747,7 +767,7 @@ final class TechTreeMap {
             boolean done = view.civ.tech[ranks[k]], busy = view.civ.slotOf(ranks[k]) >= 0;
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(Math.max(0.7f, 1.2f*zoom)*density);
-            p.setColor((color & 0x00FFFFFF) | (done ? 0x70000000 : 0x3A000000));
+            p.setColor(done ? (color & 0x00FFFFFF) | 0x70000000 : UNLIT_LANE); // grey until that level is researched
             c.drawCircle(x, y, orbit, p);
             // Golden-angle starts, so the moons never line up.
             double a = phase + o * 2.39996

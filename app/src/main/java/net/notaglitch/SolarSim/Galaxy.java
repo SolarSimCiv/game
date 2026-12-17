@@ -10,7 +10,7 @@ import java.util.Iterator;
 import java.util.Random;
 
 final class Galaxy {
-    static final int GEN = 15; // 15: rare-metal finds in lore can be plentiful, so some worlds are rich in them (B6); 14: titanium shows up in more rocky worlds' lore (B2); 13: moons that don't fit round their world are left out (Galaxy.fitMoons); 12: belts keep clear of each world's feeding zone; 11: asteroid belts in ordinary systems, giants spaced by Hill radii; 10: believable sizes, heavier gas giants, moons farther out; 9: tighter arms, fewer stars between them; 8: 8: hazard stars off the lanes, 300 deep-space site kinds; 6: wormholes scale with the star count and are placed strategically; 7: 300 notables, denser arms, deep-space sites
+    static final int GEN = 16; // 16: giants get moon families (gas 2-6, ice 1-4) at the scene's spacing, fitMoons keeps what fits; 15: rare-metal finds in lore can be plentiful, so some worlds are rich in them (B6); 14: titanium shows up in more rocky worlds' lore (B2); 13: moons that don't fit round their world are left out (Galaxy.fitMoons); 12: belts keep clear of each world's feeding zone; 11: asteroid belts in ordinary systems, giants spaced by Hill radii; 10: believable sizes, heavier gas giants, moons farther out; 9: tighter arms, fewer stars between them; 8: 8: hazard stars off the lanes, 300 deep-space site kinds; 6: wormholes scale with the star count and are placed strategically; 7: 300 notables, denser arms, deep-space sites
     static final int K_BH = 7;
     static final int K_BINARY = 4;
     static final int K_BLUE = 3;
@@ -461,7 +461,7 @@ final class Galaxy {
                     if (starSys5.kind == 8) {
                         buildCore(starSys5);
                     } else {
-                        buildPlanets(starSys5);
+                        buildPlanets(starSys5, i5);
                     }
                 }
                 if (i5 >= 3 && SPECIALS) assignSpecials(j);
@@ -1063,7 +1063,7 @@ final class Galaxy {
             // newly uncovered stars are worth the trip: life is common out there
             st.habitable = (st.kind <= 2 || st.kind == 4) && r.nextDouble() < (p.kind == PK_GARDEN ? 0.9 : 0.45);
             if (st.habitable) this.habitableCount++;
-            buildPlanets(st);
+            buildPlanets(st, this.gen);
             if (this.gen >= 13) fitMoons(st);
             this.systems.add(st);
         }
@@ -1735,7 +1735,7 @@ final class Galaxy {
         return hz;
     }
 
-    private static void buildPlanets(StarSys starSys) {
+    private static void buildPlanets(StarSys starSys, int gen) {
         int iPick;
         double dMin;
         double d;
@@ -1862,9 +1862,12 @@ final class Galaxy {
             // moons start a few planet radii out and stay well inside the Hill sphere (stable past ~0.5)
             double dCbrt2 = (Body.typeK(iPick, 0.5d) * Math.cbrt(dMin) * 3.0d) + 0.6d;
             double d6 = 0.4d * dCbrt;
-            int iNextInt3 = z2 ? random.nextInt(4) + 1 : (dMin < 1.0d || random.nextInt(3) != 0) ? 0 : 1;
+            // gen 16: giants get their families (gas giants 2-6 moons, ice giants 1-4), written at the scene's own spacing;
+            // fitMoons then keeps what fits inside 0.4 Hill (before, a 1.5-1.8x step and a stop at the limit left 77% with 0 or 1)
+            boolean fam = z2 && gen >= 16;
+            int iNextInt3 = fam ? (iPick == 7 ? random.nextInt(5) + 2 : random.nextInt(4) + 1) : z2 ? random.nextInt(4) + 1 : (dMin < 1.0d || random.nextInt(3) != 0) ? 0 : 1;
             int i3 = 0;
-            for (double dNextDouble3 = dCbrt2; i3 < iNextInt3 && dNextDouble3 <= d6; dNextDouble3 = (1.5d + (random.nextDouble() * 0.3d)) * dNextDouble3) {
+            for (double dNextDouble3 = dCbrt2; i3 < iNextInt3 && (fam || dNextDouble3 <= d6); dNextDouble3 = (fam ? 1.25d + random.nextDouble() * 0.2d : 1.5d + (random.nextDouble() * 0.3d)) * dNextDouble3) {
                 Moon moon = new Moon();
                 moon.d = dNextDouble3;
                 if (z2) {
@@ -2080,7 +2083,10 @@ final class Galaxy {
         if (i == 3) {
             return "III";
         }
-        return i == 4 ? "IV" : "V";
+        if (i == 4) return "IV";
+        if (i == 5) return "V";
+        if (i == 6) return "VI";
+        return i == 7 ? "VII" : "VIII";
     }
 
     private static int pick(Random random, int... iArr) {

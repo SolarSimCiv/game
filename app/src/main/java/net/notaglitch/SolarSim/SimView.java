@@ -6900,26 +6900,41 @@ public class SimView extends View {
         return a * (1 - Math.sqrt(Math.max(0, e2)));
     }
 
+    /** the smallest a moon is drawn beside its planet: a giant's moons are a few hundredths of it across and read as background stars */
+    static final double MOON_MIN = 0.15;
+
+    /** draw a moon at least MOON_MIN of its planet across (its k is saved; tides still see its matter, Body.physR) */
+    static void moonFloor(Body mb, Body p) {
+        if (mb.r >= MOON_MIN * p.r || mb.m <= 0) return;
+        mb.k = MOON_MIN * p.r / Math.cbrt(mb.m);
+        mb.updateRadius();
+    }
+
     /** how close a moon may sit to its world: clear of the surface and, for a heavy moon, of the Roche limit in tidalCheck */
     static double moonNeed(Body p, Galaxy.Moon mo) {
         Body t = new Body("t", 0, 0, 0, 0, mo.m, 0, false);
         t.moon = true; // a moon's own size, as moon() gives it
         t.type(mo.type);
-        double need = (p.r + t.r) * 1.4;
+        double tr = Math.max(t.r, MOON_MIN * p.r); // as drawn (moonFloor)
+        // well clear of the planet as drawn: at least 2 of its radii (2.5 left 29% of giants with no room for any moon), and past its
+        // rings (drawn out to 2.35) by the moon's own width
+        double need = Math.max((p.r + tr) * 1.4, Math.max(2.0 * p.r, p.rings ? 2.35 * p.r + 2 * tr : 0));
         if (mo.m >= 0.05 && p.m >= 30 * mo.m && t.physR() > 0)
             need = Math.max(need, 1.15 * 1.3 * p.r * ((Math.cbrt(p.m) / p.r) / (Math.cbrt(mo.m) / t.physR())));
         return need;
     }
 
-    /** the step outward from one moon to the next: at least 18%, and 4 mutual Hill radii between the pair so they never stir each other up */
+    /** the step outward from one moon to the next: at least 18% (30% round a giant), and 4 mutual Hill radii between the pair so they never stir each other up */
     static double moonStep(Body p, Galaxy.Moon a, Galaxy.Moon b) {
         double c = 2 * Math.cbrt((a.m + b.m) / (3 * p.m));
-        return c >= 0.9 ? 1e9 : Math.max(1.18, (1 + c) / (1 - c));
+        // a giant's family (GEN 16: up to 6 small moons) packed at 1.18 sat on the edge of chaos and lost a moon in about 1 system in 150; 1.3 holds
+        double least = p.ptype == Body.P_GAS || p.ptype == Body.P_ICEGIANT ? 1.3 : 1.18;
+        return c >= 0.9 ? 1e9 : Math.max(least, (1 + c) / (1 - c));
     }
 
     /**
      * Where each moon goes (NaN: no room, leave it out). Moons sit clear of the surface and Roche limit, a moon-mass step apart,
-     * and inside 0.4 Hill radii of the planet's closest approach to its star (past that the star pulls them into their world).
+     * and inside 0.4 Hill radii (0.36 round a giant) of the planet's closest approach to its star (past that the star pulls them into their world).
      * When they don't all fit, the smallest ordinary moons are dropped; special (tagged) moons always stay.
      */
     static double[] moonDists(Body p, ArrayList<Galaxy.Moon> ms, double hill) {
@@ -6934,7 +6949,9 @@ public class SimView extends View {
         }
         for (int i = 0; i < n; i++) ds[i] = ms.get(i).d * f;
         if (hill <= 0) return ds; // around a companion star: no cap
-        double lim = hill * 0.4;
+        // round a giant, keep moons a little further in: at 0.39-0.40 Hill the star swung them about and SystemSweep lost one in 2 of 1705 systems
+        boolean giant = p.ptype == Body.P_GAS || p.ptype == Body.P_ICEGIANT;
+        double lim = hill * (giant ? 0.36 : 0.4);
         // innermost first, as written
         Integer[] order = new Integer[n];
         for (int i = 0; i < n; i++) order[i] = i;
@@ -6986,7 +7003,7 @@ public class SimView extends View {
                     for (int k = 0; k < n; k++) {
                         int i = order[k];
                         if (!keep[i]) continue;
-                        ds[i] = kept > 1 ? pk[i] * Math.pow(g, j) : Math.max(need[i], Math.min(ds[i], lim)); // a lone moon: back in, never inside its limit
+                        ds[i] = kept > 1 ? pk[i] * Math.pow(g, j) : Math.max(need[i], Math.min(ds[i], giant ? hill * 0.34 : lim)); // a lone moon: back in, never inside its limit
                         j++;
                     }
                 }
@@ -7007,7 +7024,9 @@ public class SimView extends View {
 
     /** a planet of the data as the view builds it, for its size */
     static Body sizeOf(Galaxy.Planet p) {
-        return new Body("t", 0, 0, 0, 0, p.m, 0, false).type(p.type);
+        Body b = new Body("t", 0, 0, 0, 0, p.m, 0, false).type(p.type);
+        b.rings = p.rings; // moons keep clear of the rings (moonNeed)
+        return b;
     }
 
     /** the radius such a world gets in the scene */
@@ -7066,7 +7085,9 @@ public class SimView extends View {
             for (int mi = 0; mi < planet2.moons.size(); mi++) {
                 Galaxy.Moon moon = planet2.moons.get(mi);
                 if (Double.isNaN(md[mi])) continue; // no room (Galaxy.fitMoons drops these from the data first)
-                moon(bodyType, moon.name, md[mi], moon.m, moon.color, false).type(moon.type).seed = Body.worldSeed(starSys.seed, moon.name);
+                Body mb = moon(bodyType, moon.name, md[mi], moon.m, moon.color, false).type(moon.type);
+                mb.seed = Body.worldSeed(starSys.seed, moon.name);
+                moonFloor(mb, bodyType);
             }
             body5 = body6;
         }

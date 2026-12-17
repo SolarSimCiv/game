@@ -56,6 +56,8 @@ final class BodyRenderer {
         float tilt;
         // where the land is, for placing cities: features that are land, or the whole surface
         boolean allLand, hasWater;
+        /** continents drawn as lobed masses (landMass) rather than single ovals */
+        boolean lobed;
         final boolean[] land = new boolean[160];
         /** land features that are bare rock and minerals (mountains, highlands, mineral plains) */
         final boolean[] rock = new boolean[160];
@@ -465,6 +467,7 @@ final class BodyRenderer {
         }
         look.ringCol = a(lighten(i3), 144);
         markLand(look, body.ptype);
+        climate(look, body.ptype);
         Random cr = new Random(body.seed ^ 0x1CEL);
         if (body.ptype == Body.P_TERRAN || body.ptype == Body.P_OCEAN || (body.ptype == Body.P_BIO && body.surf != 2)) {
             look.caps = 0xE6EEF4F8;
@@ -608,6 +611,7 @@ final class BodyRenderer {
     }
 
     private static void markLand(Look look, int ptype) {
+        look.lobed = ptype == Body.P_TERRAN || ptype == Body.P_OCEAN || ptype == Body.P_BIO;
         switch (ptype) {
             case Body.P_OCEAN: // islands: green ones are land, sandy ones bare rock
                 look.hasWater = true;
@@ -645,9 +649,97 @@ final class BodyRenderer {
         }
     }
 
-    /** the zone (Civ.Z_OCEAN / Z_LAND / Z_ROCK) at a point of the surface: the topmost land feature there decides */
+    /**
+     * Colours the land by its climate instead of at random, so a continent reads as one piece of ground shading
+     * from jungle at the equator through a dry belt, grassland and forest to tundra near the ice. Only the colours
+     * change: where the land is, and what is rock, were settled by markLand from the original colours, and the
+     * random draws that shape the world are all done, so the geography and the economy's zone shares stay the same.
+     */
+    private static void climate(Look look, int ptype) {
+        if (ptype == Body.P_TERRAN || ptype == Body.P_OCEAN) {
+            for (int i = 0; i < look.n; i++) {
+                if (!look.land[i] || look.rock[i]) continue;
+                look.col[i] = (look.col[i] & 0xFF000000) | biome(look.lat[i], hash(i, 51), hash(i, 52), ptype == Body.P_OCEAN);
+            }
+        } else if (ptype == Body.P_BIO) {
+            // a living world's own palette, ordered from its brightest colour (the sunlit equator) to its darkest (the poles)
+            int[] pal = new int[8];
+            int m = 0;
+            for (int i = 0; i < look.n && i < 26; i++) {
+                if (!look.land[i] || look.rock[i]) continue;
+                int rgb = look.col[i] & 0xFFFFFF;
+                boolean have = false;
+                for (int q = 0; q < m; q++) if (pal[q] == rgb) have = true;
+                if (!have && m < pal.length) pal[m++] = rgb;
+            }
+            if (m < 2) return;
+            for (int x = 1; x < m; x++) for (int y = x; y > 0 && lum(pal[y]) > lum(pal[y - 1]); y--) { int t = pal[y]; pal[y] = pal[y - 1]; pal[y - 1] = t; }
+            for (int i = 0; i < look.n && i < 26; i++) {
+                if (!look.land[i] || look.rock[i]) continue;
+                float a = Math.abs(look.lat[i]) / 1.0f + (hash(i, 51) - 0.5f) * 0.35f;
+                float pos = Math.max(0, Math.min(m - 1.001f, a * (m - 1)));
+                int k = (int) pos;
+                look.col[i] = (look.col[i] & 0xFF000000) | mix(pal[k], pal[k + 1], pos - k);
+            }
+        }
+    }
+
+    private static float lum(int rgb) {
+        return 0.3f * ((rgb >> 16) & 255) + 0.59f * ((rgb >> 8) & 255) + 0.11f * (rgb & 255);
+    }
+
+    /** the ground at a latitude on an Earthlike world: j shifts the belts a little per landmass, d sets how dry it
+     *  runs in the subtropics (islands in the open sea stay green) */
+    static int biome(float lat, float j, float d, boolean islands) {
+        final int JUNGLE = 0x2C6A3A, GRASS = 0x5A8A48, FOREST = 0x36603F, TUNDRA = 0x8E9C88, DRY = 0xBBA567;
+        float a = Math.abs(lat) + (j - 0.5f) * 0.2f;
+        int c;
+        if (a < 0.2f) c = JUNGLE;
+        else if (a < 0.4f) c = mix(JUNGLE, GRASS, (a - 0.2f) / 0.2f);
+        else if (a < 0.7f) c = mix(GRASS, FOREST, (a - 0.4f) / 0.3f);
+        else if (a < 1.0f) c = mix(FOREST, TUNDRA, (a - 0.7f) / 0.3f);
+        else c = TUNDRA;
+        float arid = (float) Math.exp(-Math.pow((a - 0.42f) / 0.13f, 2)) * (0.25f + 0.75f * d) * (islands ? 0.35f : 1f);
+        return mix(c, DRY, Math.min(0.85f, arid));
+    }
+
+    /**
+     * The zone (Civ.Z_OCEAN / Z_LAND / Z_ROCK) at a point of the surface, as drawn: the topmost land feature whose
+     * drawn shape (its lobes on continents, its oval elsewhere) covers the point decides. Used to place cities and
+     * structures, so they stand on the land you see. (The zone shares the economy uses, zones(), keep their own
+     * simpler measure, so placing things never changes what a world yields.)
+     */
     int zoneAt(Body body, float lon, float lat) {
-        return zoneAt(look(body), lon, lat);
+        Look look = look(body);
+        for (int i = look.n - 1; i >= 0; i--) {
+            if (look.land[i] && drawnCovers(look, i, lon, lat)) return look.rock[i] ? Civ.Z_ROCK : Civ.Z_LAND;
+        }
+        return look.allLand ? look.bare : Civ.Z_OCEAN;
+    }
+
+    /** does feature i, as drawn, cover the point? Mirrors landMass (main mass and five lobes) and feature (one oval) */
+    private static boolean drawnCovers(Look look, int i, float lon, float lat) {
+        float lon0 = look.lon[i], lat0 = look.lat[i], size = look.size[i], aspect = look.aspect[i];
+        if (!look.lobed || size <= 0.06f) return inOval(lon, lat, lon0, lat0, size, size * aspect);
+        float cl = Math.max(0.2f, (float) Math.cos(lat0));
+        if (inOval(lon, lat, lon0, lat0, size * 0.82f, size * aspect * 0.82f)) return true;
+        for (int k = 1; k < 6; k++) {
+            float th = hash(i, k) * 6.2832f, dd = size * (0.45f + 0.35f * hash(i, k + 10));
+            float sc = 0.32f + 0.38f * hash(i, k + 20);
+            float lo = lon0 + (float) Math.cos(th) * dd / cl, la = lat0 + (float) Math.sin(th) * dd * aspect;
+            if (inOval(lon, lat, lo, la, size * sc, size * sc * (0.7f + 0.6f * hash(i, k + 30)) * aspect)) return true;
+        }
+        return false;
+    }
+
+    /** is (lon, lat) inside the oval patch() draws at (lon0, lat0), w east-west by h north-south (in radii)? The
+     *  patch is a flat oval on the plane touching the sphere there, so the point is measured in that plane */
+    private static boolean inOval(float lon, float lat, float lon0, float lat0, float w, float h) {
+        double cl = Math.cos(lat), sl = Math.sin(lat), c0 = Math.cos(lat0), s0 = Math.sin(lat0), dl = lon - lon0;
+        double facing = sl * s0 + cl * c0 * Math.cos(dl);
+        if (facing <= 0) return false;
+        double east = cl * Math.sin(dl), north = sl * c0 - cl * s0 * Math.cos(dl);
+        return (east / w) * (east / w) + (north / h) * (north / h) <= 1;
     }
 
     private static int zoneAt(Look look, float lon, float lat) {
@@ -664,7 +756,7 @@ final class BodyRenderer {
     boolean isLand(Body body, float lon, float lat) {
         Look look = look(body);
         if (look.allLand) return true;
-        return zoneAt(look, lon, lat) != Civ.Z_OCEAN;
+        return zoneAt(body, lon, lat) != Civ.Z_OCEAN;
     }
 
     /**
