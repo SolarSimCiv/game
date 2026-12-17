@@ -535,11 +535,6 @@ final class BodyRenderer {
                     else feature(canvas, f, f2, f3, look.lon[i3] + f7, look.lat[i3], look.size[i3], look.aspect[i3], look.col[i3]);
                 }
             }
-            if (lobes && landy && f3 > 24.0f * this.dp) { // mountain ridges along the rock: peaks with a sunlit face
-                for (int i3 = 0; i3 < look.n; i3++) {
-                    if (look.kind[i3] == 0 && look.rock[i3] && look.size[i3] > 0.06f) ridges(canvas, look, i3, f, f2, f3, look.lon[i3] + f7, f4);
-                }
-            }
             if (look.caps != 0) iceCaps(canvas, look, f, f2, f3, f7, body.seed);
             if (look.hasWater && f3 > 10.0f * this.dp) { // the sun glinting off the sea
                 float gx = f + f4 * f3 * 0.42f, gy = f2 + f5 * f3 * 0.42f, gr = f3 * 0.38f;
@@ -876,54 +871,6 @@ final class BodyRenderer {
         }
         this.paint.setColor(fade >= 1f ? col : a(col, (int) ((col >>> 24) * fade)));
         canvas.drawPath(lobePath, this.paint);
-    }
-
-    /** a range of peaks lying along a rock feature, seen from above at an angle: each a dark triangle with its face
-     *  toward the light picked out, snow on the tallest and on the ranges toward the poles */
-    private void ridges(Canvas canvas, Look look, int i, float cx, float cy, float R, float lon, float lx) {
-        float depth = patch(cx, cy, R, lon, look.lat[i], look.size[i] * 0.75f, look.size[i] * look.aspect[i] * 0.75f);
-        if (depth < 0.1f) return;
-        float fade = Math.min(1f, (depth - 0.1f) / 0.15f);
-        int rockCol = look.col[i] & 0xFFFFFF;
-        int dark = darkenTo(0xFF000000 | rockCol, 0.62f) & 0xFFFFFF, lit = lighten(0xFF000000 | rockCol) & 0xFFFFFF;
-        boolean cold = Math.abs(look.lat[i]) > 0.75f;
-        int peaks = 3 + (int) (hash(i, 61) * 3);
-        float tilt = (hash(i, 62) - 0.5f) * 0.8f;
-        canvas.save();
-        canvas.concat(pm);
-        canvas.rotate((float) Math.toDegrees(tilt));
-        this.paint.setStyle(Paint.Style.FILL);
-        for (int k = 0; k < peaks; k++) {
-            float x = -0.62f + 1.24f * k / (peaks - 1) + (hash(i, 70 + k) - 0.5f) * 0.12f;
-            float y = (hash(i, 80 + k) - 0.5f) * 0.3f + 0.12f;
-            float h = 0.32f + 0.3f * hash(i, 90 + k), w = 0.2f + 0.08f * hash(i, 100 + k);
-            path.reset(); // the whole peak, in shadow
-            path.moveTo(x - w, y);
-            path.lineTo(x, y - h);
-            path.lineTo(x + w, y);
-            path.close();
-            this.paint.setColor(a(dark, (int) (210 * fade)));
-            canvas.drawPath(path, this.paint);
-            float side = lx < 0 ? -1 : 1; // the face toward the star
-            path.reset();
-            path.moveTo(x + side * w, y);
-            path.lineTo(x, y - h);
-            path.lineTo(x + side * w * 0.1f, y);
-            path.close();
-            this.paint.setColor(a(lit, (int) (190 * fade)));
-            canvas.drawPath(path, this.paint);
-            if (cold || h > 0.55f) { // snow on the summit
-                float sh = h * 0.32f;
-                path.reset();
-                path.moveTo(x - w * sh / h, y - h + sh);
-                path.lineTo(x, y - h);
-                path.lineTo(x + w * sh / h, y - h + sh);
-                path.close();
-                this.paint.setColor(a(0xF4F6FA, (int) (220 * fade)));
-                canvas.drawPath(path, this.paint);
-            }
-        }
-        canvas.restore();
     }
 
     /** polar ice: the planet's axis lies across the view, so each cap is a ragged band along the top or bottom of the disc */
