@@ -67,13 +67,18 @@ final class RelayDirectProxy {
         if(line.equals("SSCIVR1 LIST")){
             var g=SolarSimServer.game;
             String code=g==null?"":g.code();
-            if(g!=null&&g.isRunning()&&code.matches("[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}")){
-                String flags="D"+(g.locked()?"L":"")+(SolarSimServer.opts.accountRequired?"O":"");
+            if(g!=null&&g.isHosted()&&code.matches("[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}")){
+                String flags="D"+(g.locked()?"L":"")+(SolarSimServer.opts.accountRequired?"O":"")+(SolarSimRelay.mapOf(code)?"M":"");
                 String name=SolarSimRelay.cleanInfo(g.galaxyName());
                 send(guest,"GAME "+code+"|"+name+"|"+name+"|"+g.players()+"|"+SolarSimServer.opts.maxPlayers
                     +"|"+g.protocol()+"|"+SolarSimServer.opts.gameMode+"|"+flags+"|");
             }
             send(guest,"END");
+            return;
+        }
+        if(line.startsWith("SSCIVR1 MAP ")){
+            if(SolarSimRelay.mapOf(line.substring("SSCIVR1 MAP ".length()).trim()))SolarSimRelay.sendMap(guest);
+            else send(guest,"NOMAP");
             return;
         }
         if(!line.matches("SSCIVR1 JOIN [23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}")){

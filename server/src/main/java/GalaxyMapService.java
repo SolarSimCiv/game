@@ -81,6 +81,7 @@ final class GalaxyMapService implements AutoCloseable {
         server.createContext("/api/me",this::me);
         server.createContext("/auth/start",this::startLogin);
         server.createContext("/auth/logout",this::logout);
+        server.createContext("/galaxy-view.js",x->resource(x,"/galaxy-view.js","text/javascript; charset=utf-8"));
         server.createContext("/map.js",x->resource(x,"/map.js","text/javascript; charset=utf-8"));
         server.createContext("/chat",x->resource(x,"/chat.html","text/html; charset=utf-8"));
         server.createContext("/messages",x->resource(x,"/private.html","text/html; charset=utf-8"));

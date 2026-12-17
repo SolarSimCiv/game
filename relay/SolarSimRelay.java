@@ -51,7 +51,9 @@ import java.util.regex.Pattern;
  * A host that adds PUBLIC ("SSCIVR1 HOST [code] PUBLIC") is listed for the in-game server browser, and describes its
  * game on the control connection with "INFO key=value<TAB>key=value..." lines (name, host, players, max, proto, mode,
  * dedicated, locked). Older relays treat INFO as a keepalive, and older apps never send it, so both still work.
- * Flags in a GAME line: D = a dedicated server (always on), L = needs a password.
+ * Flags in a GAME line: D = a dedicated server (always on), L = needs a password, O = players sign in,
+ * M = its galaxy map can be asked for here: "SSCIVR1 MAP <code>" -> "MAP <bytes>" then that many bytes of JSON, or
+ * "NOMAP". Only a dedicated server's own relay has the map of its own listed game, and only what is public of it.
  */
 public final class SolarSimRelay {
     static final String ALPHA = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"; // no 0/O/1/I/L
@@ -210,6 +212,13 @@ public final class SolarSimRelay {
             case "LIST":
                 list(s);
                 break;
+            case "MAP":
+                if (publicRelay && mapOf(w.length > 2 ? w[2] : "")) sendMap(s);
+                else {
+                    say(s, "NOMAP");
+                    quiet(s);
+                }
+                break;
             case "JOIN":
                 join(s, w.length > 2 ? w[2] : "");
                 break;
@@ -305,7 +314,43 @@ public final class SolarSimRelay {
         }
     }
 
-    static final Map<String, long[]> listAsks = new ConcurrentHashMap<>(); // ip -> {minute, asks}
+    static final Map<String, long[]> listAsks = new ConcurrentHashMap<>(), mapAsks = new ConcurrentHashMap<>(); // ip -> {minute, asks}
+
+    /** whether this address has asked more than LISTS_PER_MIN times this minute */
+    static boolean tooMany(Map<String, long[]> asks, Socket s) {
+        String ip = s.getInetAddress().getHostAddress();
+        long minute = System.currentTimeMillis() / 60000;
+        long[] a = asks.compute(ip, (k, old) -> old == null || old[0] != minute ? new long[]{minute, 1} : new long[]{minute, old[1] + 1});
+        if (asks.size() > 4096) asks.entrySet().removeIf(e -> e.getValue()[0] != minute);
+        return a[1] > LISTS_PER_MIN;
+    }
+
+    // ---------------------------------------------------------------- galaxy map
+
+    /** set by a dedicated server for its own game: the code of the game whose map may be shown ("" for none), and that
+     *  map as JSON. Null in a relay on its own, which never sees inside the games it carries */
+    static volatile java.util.function.Supplier<String> mapCode;
+    static volatile java.util.function.Supplier<byte[]> mapJson;
+
+    static boolean mapOf(String code) {
+        java.util.function.Supplier<String> c = mapCode;
+        return c != null && mapJson != null && code.length() == CODE_LEN && code.equals(c.get());
+    }
+
+    static void sendMap(Socket s) throws IOException {
+        if (tooMany(mapAsks, s)) say(s, "BUSY");
+        else {
+            byte[] json = mapJson.get();
+            if (json == null) say(s, "NOMAP");
+            else {
+                OutputStream o = s.getOutputStream();
+                o.write(("MAP " + json.length + "\n").getBytes(StandardCharsets.UTF_8));
+                o.write(json);
+                o.flush();
+            }
+        }
+        quiet(s);
+    }
 
     // ---------------------------------------------------------------- server list
 
@@ -316,15 +361,11 @@ public final class SolarSimRelay {
             quiet(s);
             return;
         }
-        String ip = s.getInetAddress().getHostAddress();
-        long minute = System.currentTimeMillis() / 60000;
-        long[] a = listAsks.compute(ip, (k, old) -> old == null || old[0] != minute ? new long[]{minute, 1} : new long[]{minute, old[1] + 1});
-        if (a[1] > LISTS_PER_MIN) {
+        if (tooMany(listAsks, s)) {
             say(s, "BUSY");
             quiet(s);
             return;
         }
-        if (listAsks.size() > 4096) listAsks.entrySet().removeIf(e -> e.getValue()[0] != minute);
         List<Room> listed = new ArrayList<>();
         for (Room r : rooms.values()) if (r.listed && !r.control.isClosed()) listed.add(r);
         listed.sort((x, y) -> Long.compare(x.opened, y.opened));
@@ -337,7 +378,8 @@ public final class SolarSimRelay {
             int max = infoInt(in, "max", 4);
             String flags = ("1".equals(in.get("dedicated")) ? "D" : "")
                     + ("1".equals(in.get("locked")) ? "L" : "")
-                    + ("online".equals(in.get("auth")) ? "O" : "");
+                    + ("online".equals(in.get("auth")) ? "O" : "")
+                    + (mapOf(r.code) ? "M" : "");
             sb.append("GAME ").append(r.code).append('|').append(in.getOrDefault("name", "Co-op game")).append('|')
               .append(in.getOrDefault("host", "")).append('|').append(players).append('|').append(max).append('|')
               .append(infoInt(in, "proto", 0)).append('|').append(in.getOrDefault("mode", "")).append('|').append(flags).append('|').append(r.hostRegion).append('\n');

@@ -70,6 +70,7 @@ public class ServerSettingsEditorTest {
         Path previous=SolarSimServer.configFile;
         String oldName=SolarSimServer.opts.name;
         int oldMax=SolarSimServer.opts.maxPlayers;
+        String oldRelay=SolarSimServer.opts.relay;
         boolean oldPause=SolarSimServer.opts.pauseWhenEmpty;
         try {
             SolarSimServer.configFile=file;
@@ -79,7 +80,13 @@ public class ServerSettingsEditorTest {
             assertEquals("Centauri Galaxy",SolarSimServer.opts.name);
             assertEquals(64,SolarSimServer.opts.maxPlayers);
             assertTrue(SolarSimServer.opts.pauseWhenEmpty);
+            // The relay belongs to the running program: a game restart must not point the game at another one
+            SolarSimServer.opts.relay="relay.example.net:47620";
+            ServerSettingsEditor.apply(file,new JSONObject().put("server.relay_address",""));
+            SolarSimServer.reloadStoppedOptions();
+            assertEquals("relay.example.net:47620",SolarSimServer.opts.relay);
         } finally {
+            SolarSimServer.opts.relay=oldRelay;
             SolarSimServer.configFile=previous;
             SolarSimServer.opts.name=oldName;
             SolarSimServer.opts.maxPlayers=oldMax;

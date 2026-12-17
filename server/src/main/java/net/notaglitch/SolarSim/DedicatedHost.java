@@ -234,7 +234,7 @@ public final class DedicatedHost {
         int kind = sim.tickSimulation();
         routeIdleLaunchOrders(n == null ? 0 : n.players());
         if (kind == SimView.FRAME_SYSTEM && sim.civView != null && sim.civActive()) sim.civView.updateShuttles();
-        if (n != null) status = n.closed ? "Closed" : n.relayCode == null ? (n.relayStatus.length() > 0 ? n.relayStatus : "Waiting for the relay") : "Running";
+        if (n != null) status = n.closed ? "Closed" : isHosted() ? "Running" : n.relayStatus.length() > 0 ? n.relayStatus : "Waiting for the relay";
     }
 
     /** Visit remote launch sites only while the co-op galaxy has no connected players.
@@ -319,6 +319,35 @@ public final class DedicatedHost {
         float hue=Math.floorMod(owner.token.hashCode(),3600)/3600f;
         int rgb=java.awt.Color.HSBtoRGB(hue,.66f,.97f)&0xffffff;
         return String.format(java.util.Locale.ROOT,"#%06x",rgb);
+    }
+
+    /**
+     * The space a civilization holds, for the map: each system and how far its influence reaches, by the same rules as
+     * the game's own galaxy map (CivView.terrCivs). Outposts still being settled, crewed star bases and hazard rigs are
+     * the civilization's own business, so only the people who play it see those (all).
+     */
+    private static java.util.Map<Integer,Float> holdings(Civ civ, boolean all, int systems) {
+        java.util.TreeMap<Integer,Float> out = new java.util.TreeMap<>();
+        for (Civ.Colony c : civ.colonies)
+            if (all || c.settled) out.put(c.sys, c.sys == civ.homeSys ? CivView.INF_HOME : CivView.INF_R);
+        if (all) {
+            for (Civ.CraftRec k : civ.crafts) if (civ.baseActive(k)) out.merge(k.sys, CivView.INF_BASE, Math::max);
+            for (Civ.HzRig r : civ.hzRigs) out.merge(r.sys, CivView.INF_RIG, Math::max);
+        }
+        out.keySet().removeIf(sys -> sys < 0 || sys >= systems);
+        return out;
+    }
+
+    private static boolean charted(Civ civ, int sys) {
+        return !civ.fog || sys == civ.homeSys || civ.visited.contains(sys) || civ.seen.contains(sys);
+    }
+
+    private static String hex(int color) {
+        return String.format(java.util.Locale.ROOT,"#%06x",color & 0xffffff);
+    }
+
+    private static org.json.JSONObject region(String name, String color, float reach) {
+        return new org.json.JSONObject().put("name",name).put("color",color).put("reach",reach);
     }
 
     /** Immutable, read-only projection, constructed on the authoritative 60 Hz game thread.
@@ -571,6 +600,8 @@ public final class DedicatedHost {
         // Civ.seen records visited/scouted systems and shared allied discoveries.
         java.util.HashMap<Integer,java.util.ArrayList<VsGame.Profile>> territory =
             new java.util.HashMap<>();
+        java.util.HashMap<Integer,org.json.JSONArray> regions = new java.util.HashMap<>();
+        int systemCount = galaxy.systems.size();
         java.util.HashSet<Integer> controlled = new java.util.HashSet<>();
         if (vs != null) {
             for (VsGame.Profile p : vs.profiles.values()) {
@@ -581,12 +612,28 @@ public final class DedicatedHost {
                     if (!owners.contains(p)) owners.add(p);
                     if (p == me) controlled.add(c.sys);
                 }
+                for (java.util.Map.Entry<Integer,Float> held : holdings(p.civ, p == me, systemCount).entrySet())
+                    regions.computeIfAbsent(held.getKey(),k->new org.json.JSONArray())
+                        .put(region(p.name,territoryColor(p),held.getValue()));
             }
         } else if (sim.civ != null) {
             for (Civ.Colony c : sim.civ.colonies) if (c.settled) {
                 territory.computeIfAbsent(c.sys,k->new java.util.ArrayList<>());
                 if(coopMember)controlled.add(c.sys);
             }
+            for (java.util.Map.Entry<Integer,Float> held : holdings(sim.civ, coopMember, systemCount).entrySet())
+                regions.computeIfAbsent(held.getKey(),k->new org.json.JSONArray())
+                    .put(region("Shared civilization","#7be0a8",held.getValue()));
+            if (coopMember) // the peoples this civilization has met, where it has charted their worlds
+                for (Civ.Rival r : sim.civ.rivals) {
+                    if (!r.met || r.gone) continue;
+                    java.util.HashSet<Integer> theirs = new java.util.HashSet<>();
+                    for (Civ.RCol c : sim.civ.rcols)
+                        if (c.rival == r.id && c.sys >= 0 && c.sys < systemCount
+                                && charted(sim.civ, c.sys) && theirs.add(c.sys))
+                            regions.computeIfAbsent(c.sys,k->new org.json.JSONArray())
+                                .put(region(r.name,hex(r.color),c.sys == r.homeSys ? CivView.INF_HOME : CivView.INF_R));
+                }
         }
         org.json.JSONArray stars = new org.json.JSONArray();
         for (Galaxy.StarSys s : galaxy.systems) {
@@ -596,17 +643,13 @@ public final class DedicatedHost {
             item.put("y", s.y);
             item.put("name", s.name); // The map labels and territorial map are public.
             java.util.List<VsGame.Profile> owners = territory.get(s.index);
-            org.json.JSONArray publicOwners = new org.json.JSONArray();
-            if (owners != null) for (VsGame.Profile owner : owners) {
-                org.json.JSONObject region = new org.json.JSONObject();
-                region.put("name", owner.name);
-                region.put("color", territoryColor(owner));
-                publicOwners.put(region);
-            }
-            if(vs==null && owners!=null)
-                publicOwners.put(new org.json.JSONObject().put("name","Shared civilization")
-                    .put("color","#6bc5ff"));
-            item.put("territory",publicOwners);
+            org.json.JSONArray held = regions.get(s.index);
+            item.put("territory",held == null ? new org.json.JSONArray() : held);
+            // What anyone sees looking at the sky in the game, charted or not: a star's light, a black hole, a hazard.
+            item.put("color",hex(s.color));
+            if (s.kind >= 7) item.put("hole",s.kind == 8 ? 2 : 1);
+            if (s.hz >= 0) item.put("hazard",s.hz == Hazard.MAGNETAR ? 2 : 1);
+            if (s.merged) item.put("merged",true); // joined into another star: kept so lanes still find their ends
             item.put("owned",controlled.contains(s.index));
             // A system interior is visible only to its owner, current allies,
             // or a player who has explored it and is not at war with its owner.
@@ -629,7 +672,7 @@ public final class DedicatedHost {
             item.put("visibility",own?"owner":allied?"allied":interior?"visited":"public");
             if (interior) {
                 item.put("kind",Galaxy.kindLabel(s));
-                item.put("color",s.color);
+                if (s.hz >= 0) item.put("hazardName",Hazard.NAMES[s.hz]);
                 item.put("habitable",s.habitable);
                 org.json.JSONArray planets=new org.json.JSONArray();
                 for (Galaxy.Planet p : s.planets) {
@@ -665,6 +708,15 @@ public final class DedicatedHost {
         for (int i = 0; i < galaxy.laneCount; i++)
             lanes.put(new org.json.JSONArray().put(galaxy.laneA[i]).put(galaxy.laneB[i]));
         root.put("lanes", lanes);
+        root.put("scale", galaxy.scale);
+        root.put("deadZone", Hazard.field(galaxy));
+        // As in the game, finding either mouth of a wormhole shows where it leads; nobody else is told of it.
+        org.json.JSONArray wormholes = new org.json.JSONArray();
+        if (myCiv != null)
+            for (int i = 0; i < galaxy.wormA.length; i++)
+                if (charted(myCiv, galaxy.wormA[i]) || charted(myCiv, galaxy.wormB[i]))
+                    wormholes.put(new org.json.JSONArray().put(galaxy.wormA[i]).put(galaxy.wormB[i]));
+        root.put("wormholes", wormholes);
         org.json.JSONArray publicNews=new org.json.JSONArray();
         org.json.JSONArray civilizations = new org.json.JSONArray();
         org.json.JSONArray alliances = new org.json.JSONArray(), wars = new org.json.JSONArray();
@@ -725,6 +777,20 @@ public final class DedicatedHost {
 
     public String status() {
         return status;
+    }
+
+    /** running, and its relay is holding a room open for it: only then can anyone join */
+    public boolean isHosted() {
+        Net n = net;
+        if (!running || n == null || n.closed || n.relayCode == null || !n.relayStatus.isEmpty()) return false;
+        java.net.Socket line = n.relayCtl;
+        return line != null && !line.isClosed();
+    }
+
+    /** shown in public server lists (it can be switched while running) */
+    public boolean isListed() {
+        Net n = net;
+        return n != null && n.listed;
     }
 
     /** Wire protocol advertised by this server's local direct-connect gateway. */
