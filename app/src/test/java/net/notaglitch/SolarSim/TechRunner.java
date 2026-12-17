@@ -92,12 +92,13 @@ public class TechRunner {
     c.onUi(CivView.C_RESEARCH); p.frames(2); // Test the Atlas command independent of overlapping HUD hit targets.
     check(p, c.overlay==CivView.O_RESEARCH && c.researchMap,
             "Research opens the galaxy-style Technology Atlas");
-    boolean wideAtlas=v.getWidth()>650*v.dp;
-    check(p, wideAtlas ? (p.find(TechTreeMap.RECOMMENDED,null)!=null &&
-            p.find(TechTreeMap.DOCTRINES,null)!=null) :
-            (p.find(TechTreeMap.RECOMMENDED,null)==null &&
-             p.find(TechTreeMap.DOCTRINES,null)==null),
-            "Atlas adapts its top navigation to viewport width");
+    check(p, p.find(TechTreeMap.RECOMMENDED,null)!=null && p.find(TechTreeMap.DOCTRINES,null)!=null,
+            "Recommended and Doctrines are reachable from the Atlas on a phone");
+    atlasHeaderClear(p, v, "phone");
+    p.tap(CivView.C_UTAB+1); p.frames(1);
+    check(p, c.overlay==CivView.O_COLONIES, "the Atlas's tab strip moves to Fleet");
+    p.tap(CivView.C_UTAB+3); p.frames(1);
+    check(p, c.overlay==CivView.O_RESEARCH && c.researchMap, "and Research brings the Atlas back");
     p.shot("tech_atlas");
     // Selecting a technology reveals its research action without changing IDs or saves.
     c.onUi(TechTreeMap.NODE+Civ.T_HYDRO);
