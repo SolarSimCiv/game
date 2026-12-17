@@ -84,6 +84,13 @@ public class RectF {
         return left >= right || top >= bottom;
     }
 
+
+    public boolean setIntersect(RectF a, RectF b) {
+        if (a == null || b == null) { setEmpty(); return false; }
+        float l=Math.max(a.left,b.left),t=Math.max(a.top,b.top),r=Math.min(a.right,b.right),bt=Math.min(a.bottom,b.bottom);
+        if (l < r && t < bt) { set(l,t,r,bt); return true; }
+        setEmpty(); return false;
+    }
     public static boolean intersects(RectF a, RectF b) {
         return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     }

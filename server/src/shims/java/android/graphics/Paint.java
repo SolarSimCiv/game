@@ -11,6 +11,7 @@ import java.util.Collections;
 
 public class Paint {
     public static final int ANTI_ALIAS_FLAG = 1;
+    public static final int FILTER_BITMAP_FLAG = 2;
 
     public enum Style {
         FILL,
@@ -80,7 +81,7 @@ public class Paint {
         this.antiAlias = aa;
     }
 
-    // The headless AWT renderer already uses fractional font metrics.
+    /** AWT text rendering is already antialiased with a fractional FontRenderContext. */
     public void setSubpixelText(boolean enabled) {}
     public void setLinearText(boolean enabled) {}
 
