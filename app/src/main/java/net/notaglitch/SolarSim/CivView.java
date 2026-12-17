@@ -9226,6 +9226,11 @@ final class CivView {
                 cn[i / CITY_LIGHTS]++;
             }
             for (int k = 0; k < cities; k++) if (cn[k] > 0) { cityLon[k] /= cn[k]; cityLat[k] /= cn[k]; }
+            // cities grow with the people in them: the first (oldest) city is the biggest, later ones smaller,
+            // and all of them swell as the population climbs (radius in radians of the world's surface)
+            float grow = (float) Math.log10(1 + col.pop / 10); // ~0.7 at 50M, ~3.5 at 30B
+            float[] cityR = new float[cities];
+            for (int k = 0; k < cities; k++) cityR[k] = (0.022f + 0.014f * grow) / (1 + 0.22f * k);
             int glowRgb = water ? 0x7FE6FF : 0xFFB347;
             p.setStyle(Paint.Style.FILL);
             for (int k = 0; k < cities; k++) { // the glow over each city at night
@@ -9236,15 +9241,67 @@ final class CivView {
                 float night = -(lx * sx + ly * sy);
                 float glow = Math.min(1, (night + 0.15f) * 2.2f) * Math.min(1, z * 3);
                 if (glow <= 0.02f) continue;
-                float gr = R * 0.075f * (0.55f + 0.45f * z);
+                float gr = R * (0.03f + cityR[k] * 2.2f) * (0.55f + 0.45f * z);
                 if (gr < 1.5f * dp) continue;
                 float px = cx + lx * R, py = cy + ly * R;
+                int a0 = (int) Math.min(200, (80 + 20 * grow) * glow);
                 p.setColor(0xFF000000);
-                p.setShader(new RadialGradient(px, py, gr, new int[]{((int) (90 * glow) << 24) | glowRgb, ((int) (30 * glow) << 24) | glowRgb, 0}, new float[]{0, 0.45f, 1}, Shader.TileMode.CLAMP));
+                p.setShader(new RadialGradient(px, py, gr, new int[]{(a0 << 24) | glowRgb, ((a0 / 3) << 24) | glowRgb, 0}, new float[]{0, 0.45f, 1}, Shader.TileMode.CLAMP));
                 c.drawCircle(px, py, gr, p);
                 p.setShader(null);
             }
-            float core = Math.max(0.6f * dp, R * 0.0095f);
+            // the built-up ground round each light: a scatter of blocks lying flat on the surface (squashed toward the
+            // limb), more of them as the population grows; grey by day, a spray of small lights by night, with
+            // roads running in to the city's heart once it is big enough
+            int blocks = Math.min(8, 2 + (int) (grow * 1.7f));
+            int patchRgb = water ? 0xCFEFFF : 0xA8A092, roofRgb = water ? 0xF4FDFF : 0xF2EEE6, roadRgb = water ? 0x9FE6FF : 0x8A8478;
+            for (int i = 0; i < sites.length / 2; i++) {
+                int k = i / CITY_LIGHTS;
+                float lon = sites[2 * i] + rot, lat = sites[2 * i + 1];
+                float cl = (float) Math.cos(lat), lz = (float) Math.cos(lon) * cl;
+                if (lz < 0.05f) continue;
+                float lx = (float) Math.sin(lon) * cl, ly = (float) Math.sin(lat);
+                float lit = lx * sx + ly * sy;
+                float day = Math.max(0, Math.min(1, (lit + 0.25f) * 2.5f)), night = Math.max(0, Math.min(1, (0.15f - lit) * 2.2f));
+                float edge = Math.min(1, lz * 4);
+                float rr = R * cityR[k] * (lightJit(i) * 0.5f + 0.75f);
+                if (rr < 0.8f * dp) continue;
+                float px = cx + lx * R, py = cy + ly * R;
+                if (grow > 1.2f && day > 0.02f) { // a road in to the heart of the city
+                    float clon = cityLon[k] + rot, clat = cityLat[k], ccl = (float) Math.cos(clat);
+                    if (Math.cos(clon) * ccl > 0.05f) {
+                        p.setStyle(Paint.Style.STROKE);
+                        p.setStrokeWidth(Math.max(0.6f * dp, rr * 0.12f));
+                        p.setColor(((int) (150 * day * edge) << 24) | roadRgb);
+                        c.drawLine(px, py, cx + (float) Math.sin(clon) * ccl * R, cy + (float) Math.sin(clat) * R, p);
+                        p.setStyle(Paint.Style.FILL);
+                    }
+                }
+                c.save();
+                c.translate(px, py);
+                c.rotate((float) Math.toDegrees(Math.atan2(ly, lx)));
+                c.scale(Math.max(0.15f, lz), 1);
+                for (int m = 0; m < blocks; m++) {
+                    double ang = 6.2832 * lightJit(i * 13 + m);
+                    float d = rr * 0.8f * (float) Math.sqrt(lightJit(i * 29 + m + 7));
+                    float bx = (float) Math.cos(ang) * d, by = (float) Math.sin(ang) * d;
+                    float br = rr * (0.28f + 0.22f * lightJit(i * 41 + m));
+                    if (day > 0.02f) {
+                        p.setColor(((int) (175 * day * edge) << 24) | patchRgb);
+                        c.drawCircle(bx, by, br, p);
+                        if (m % 2 == 0) {
+                            p.setColor(((int) (190 * day * edge) << 24) | roofRgb);
+                            c.drawCircle(bx, by, Math.max(0.5f * dp, br * 0.22f), p);
+                        }
+                    }
+                    if (night > 0.02f) {
+                        p.setColor(((int) (170 * night * edge) << 24) | (water ? 0xBFF4FF : 0xFFC866));
+                        c.drawCircle(bx, by, Math.max(0.45f * dp, br * 0.18f), p);
+                    }
+                }
+                c.restore();
+            }
+            float core = Math.max(0.6f * dp, R * (0.0075f + 0.0012f * grow));
             for (int i = 0; i < sites.length / 2; i++) {
                 float lon = sites[2 * i] + rot, lat = sites[2 * i + 1];
                 float cl = (float) Math.cos(lat), lz = (float) Math.cos(lon) * cl;
@@ -9253,11 +9310,7 @@ final class CivView {
                 float night = -(lx * sx + ly * sy); // >0 on the far side from the light
                 float size = core * (0.65f + 0.35f * lz);
                 float px = cx + lx * R, py = cy + ly * R;
-                if (night < -0.15f) { // daylight: the built-up patch shows faintly
-                    p.setColor(((int) (0x38 * Math.min(1, lz * 3)) << 24) | (water ? 0xD8F4FF : 0xE8E0D0));
-                    c.drawCircle(px, py, size * 1.3f, p);
-                    continue;
-                }
+                if (night < -0.15f) continue; // daylight: the blocks above show the city
                 float glow = Math.min(1, (night + 0.15f) * 2.2f) * Math.min(1, lz * 3);
                 float tw = 0.85f + 0.15f * (float) Math.sin(t * 0.07 + i * 1.7);
                 int rgb = water ? (i % 4 == 0 ? 0xE8FBFF : 0x9FEEFF) : (i % 5 == 0 ? 0xFFF4D0 : 0xFFD27A);
@@ -9311,6 +9364,13 @@ final class CivView {
             }
         }
         p.setStyle(Paint.Style.FILL);
+    }
+
+    /** a steady 0..1 per light, so each patch of a city has its own size */
+    static float lightJit(int i) {
+        int h = i * 0x9E3779B1;
+        h ^= h >>> 15;
+        return (h & 0xFFFF) / 65535f;
     }
 
     /** a structure standing on the surface at (lon, lat), already turned: upright along the ground's normal, seen from
