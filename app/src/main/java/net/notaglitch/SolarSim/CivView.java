@@ -10123,70 +10123,65 @@ final class CivView {
                 navLight(c, p, 0, -5.4f * dp, 0xFFFF5A5A, t, ph);
                 break;
             }
-            case Civ.K_DYSON: { // a hexagonal collector: six faceted mirror petals round a glowing receiver, radiator fins at three corners
+            case Civ.K_DYSON: { // a triangular mirror panel, like the ones the swarm is built from: a grid of nine mirror cells in a gold frame, a receiver glowing at its heart
                 c.rotate(t * 0.3f);
-                for (int i = 0; i < 3; i++) { // radiator fins behind the frame
-                    double a = i * Math.PI * 2 / 3 + Math.PI / 6;
-                    float ca = (float) Math.cos(a), sa = (float) Math.sin(a), nx = -sa * 0.6f * dp, ny = ca * 0.6f * dp;
-                    path.reset();
-                    path.moveTo(ca * 5 * dp + nx, sa * 5 * dp + ny);
-                    path.lineTo(ca * 7.4f * dp + nx * 0.6f, sa * 7.4f * dp + ny * 0.6f);
-                    path.lineTo(ca * 7.4f * dp - nx * 0.6f, sa * 7.4f * dp - ny * 0.6f);
-                    path.lineTo(ca * 5 * dp - nx, sa * 5 * dp - ny);
-                    path.close();
-                    p.setColor(0xFF3A3040);
-                    c.drawPath(path, p);
-                    stroke(p, 0.3f * dp, 0xFFFF8A50);
-                    c.drawLine(ca * 5.4f * dp, sa * 5.4f * dp, ca * 7.0f * dp, sa * 7.0f * dp, p);
-                    p.setStyle(Paint.Style.FILL);
+                float R = 5.6f * dp;
+                float[] vx = dysVx; // the three corners
+                for (int i = 0; i < 3; i++) {
+                    double a = -Math.PI / 2 + i * Math.PI * 2 / 3;
+                    vx[i * 2] = (float) Math.cos(a) * R;
+                    vx[i * 2 + 1] = (float) Math.sin(a) * R;
                 }
-                for (int i = 0; i < 6; i++) { // the petals: each a triangle, lit by facet
-                    double a0 = i * Math.PI / 3, a1 = a0 + Math.PI / 3;
-                    path.reset();
-                    path.moveTo((float) Math.cos(a0) * 1.6f * dp, (float) Math.sin(a0) * 1.6f * dp);
-                    path.lineTo((float) Math.cos(a0) * 5.6f * dp, (float) Math.sin(a0) * 5.6f * dp);
-                    path.lineTo((float) Math.cos(a1) * 5.6f * dp, (float) Math.sin(a1) * 5.6f * dp);
-                    path.lineTo((float) Math.cos(a1) * 1.6f * dp, (float) Math.sin(a1) * 1.6f * dp);
-                    path.close();
-                    float lit = 0.5f + 0.5f * (float) Math.cos(a0 + Math.PI / 6 + Math.toRadians(t * 0.3f) - Math.PI * 1.25);
-                    p.setColor(blend(0xFF6A4A14, 0xFFFFD86A, lit));
-                    c.drawPath(path, p);
-                    stroke(p, 0.25f * dp, 0x55FFF0C0); // fine cell lines
-                    double am = (a0 + a1) / 2;
-                    for (int j = 1; j < 3; j++) {
-                        float rr = (1.6f + j * 1.33f) * dp;
-                        c.drawLine((float) Math.cos(a0) * rr, (float) Math.sin(a0) * rr, (float) Math.cos(a1) * rr, (float) Math.sin(a1) * rr, p);
-                    }
-                    c.drawLine((float) Math.cos(am) * 1.5f * dp, (float) Math.sin(am) * 1.5f * dp, (float) Math.cos(am) * 4.9f * dp, (float) Math.sin(am) * 4.9f * dp, p);
-                    p.setStyle(Paint.Style.FILL);
+                float ex = (vx[2] - vx[0]) / 3, ey = (vx[3] - vx[1]) / 3, fx = (vx[4] - vx[0]) / 3, fy = (vx[5] - vx[1]) / 3;
+                double spin = Math.toRadians(t * 0.3f);
+                int cell = 0;
+                for (int down = 0; down < 2; down++) // the cells: each mirror tilted a little differently, so they catch the light in turn
+                    for (int i = 0; i < 3; i++)
+                        for (int j = 0; j < 3 - i - down; j++) {
+                            float x0 = vx[0] + ex * i + fx * j, y0 = vx[1] + ey * i + fy * j;
+                            path.reset();
+                            if (down == 0) {
+                                path.moveTo(x0, y0);
+                                path.lineTo(x0 + ex, y0 + ey);
+                                path.lineTo(x0 + fx, y0 + fy);
+                            } else {
+                                path.moveTo(x0 + ex, y0 + ey);
+                                path.lineTo(x0 + fx, y0 + fy);
+                                path.lineTo(x0 + ex + fx, y0 + ey + fy);
+                            }
+                            path.close();
+                            float lit = 0.5f + 0.5f * (float) Math.cos(cell * 2.1 + spin * 2 - Math.PI * 1.25);
+                            p.setColor(blend(down == 0 ? 0xFF2C2008 : 0xFF1E1606, down == 0 ? 0xFFF2C65A : 0xFFC89A3C, lit));
+                            c.drawPath(path, p);
+                            cell++;
+                        }
+                stroke(p, 0.3f * dp, 0xCC1A1206); // the struts between the cells
+                for (int k = 1; k < 3; k++) {
+                    c.drawLine(vx[0] + ex * k, vx[1] + ey * k, vx[0] + fx * k, vx[1] + fy * k, p);
+                    c.drawLine(vx[0] + ex * k, vx[1] + ey * k, vx[0] + ex * k + fx * (3 - k), vx[1] + ey * k + fy * (3 - k), p);
+                    c.drawLine(vx[0] + fx * k, vx[1] + fy * k, vx[0] + fx * k + ex * (3 - k), vx[1] + fy * k + ey * (3 - k), p);
                 }
-                hexPath(5.6f * dp); // the frame
-                stroke(p, 1.0f * dp, 0xFF5A4420);
+                path.reset(); // the frame, its edge catching the light
+                path.moveTo(vx[0], vx[1]);
+                path.lineTo(vx[2], vx[3]);
+                path.lineTo(vx[4], vx[5]);
+                path.close();
+                stroke(p, 0.7f * dp, 0xFF3A2C12);
                 c.drawPath(path, p);
-                p.setStrokeWidth(0.5f * dp);
+                p.setStrokeWidth(0.35f * dp);
                 p.setColor(col);
                 c.drawPath(path, p);
-                stroke(p, 0.45f * dp, 0xFF8C6A24);
-                for (int i = 0; i < 3; i++) {
-                    double a = i * Math.PI / 3;
-                    c.drawLine((float) Math.cos(a) * -5.6f * dp, (float) Math.sin(a) * -5.6f * dp, (float) Math.cos(a) * 5.6f * dp, (float) Math.sin(a) * 5.6f * dp, p);
-                }
                 p.setStyle(Paint.Style.FILL);
                 float pulse = 0.75f + 0.25f * (float) Math.sin(t * 0.07); // the receiver, glowing with gathered light
-                p.setColor(((int) (pulse * 0x66) << 24) | 0xFFC860);
-                c.drawCircle(0, 0, 2.6f * dp, p);
-                hexPath(1.6f * dp);
-                p.setColor(0xFF2A2010);
-                c.drawPath(path, p);
-                p.setColor(0xFFFFE6A0);
+                p.setColor(((int) (pulse * 0x80) << 24) | 0xFFC860);
                 c.drawCircle(0, 0, 1.0f * dp, p);
-                p.setColor(0xFFFFFFFF);
+                p.setColor(0xFFFFF0C8);
                 c.drawCircle(0, 0, 0.45f * dp, p);
                 float gl = (t * 0.02f) % 1f; // a glint sweeping across the mirrors
                 if (gl < 0.3f) {
-                    float gx = (-5 + gl / 0.3f * 10) * dp;
-                    stroke(p, 0.8f * dp, ((int) ((1 - Math.abs(gl / 0.15f - 1)) * 120) << 24) | 0xFFFFFF);
-                    c.drawLine(gx - 1.5f * dp, -4 * dp, gx + 1.5f * dp, 4 * dp, p);
+                    float gx = (-4 + gl / 0.3f * 8) * dp;
+                    stroke(p, 0.6f * dp, ((int) ((1 - Math.abs(gl / 0.15f - 1)) * 120) << 24) | 0xFFFFFF);
+                    c.drawLine(gx - 1.0f * dp, -2.2f * dp, gx + 1.0f * dp, 2.2f * dp, p);
                     p.setStyle(Paint.Style.FILL);
                 }
                 break;
@@ -10718,7 +10713,10 @@ final class CivView {
 
     /** what a star's swarm has grown into, by tier (see swarmTier) */
     /** how big a collector circling a star is drawn, next to its full size */
+    private final float[] dysVx = new float[6];
     static final float SWARM_UNIT_SCALE = 0.5f;
+    /** how big a collector is drawn while it flies (or is selected), next to its full size */
+    static final float DYSON_FLIGHT_SCALE = 0.7f;
     static final String[] SWARM_TIER = {"", "Dyson rings", "Dyson swarm", "Dyson frame", "Dyson sphere"};
 
     /**
