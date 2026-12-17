@@ -9008,32 +9008,43 @@ final class CivView {
 
     final HashMap<String, float[]> citySiteCache = new HashMap<>();
 
-    /** n city lights as {lon, lat} pairs on the surface, grouped into cities, all on land (or all at sea) */
+    /** city lights come in cities of this many: light i belongs to city i / CITY_LIGHTS */
+    static final int CITY_LIGHTS = 4;
+
+    /**
+     * n city lights as {lon, lat} pairs on the surface, grouped into cities of CITY_LIGHTS, all on land (or all at
+     * sea). Each city and each light has its own random stream, so as the population grows new lights and new cities
+     * appear while the ones already there stay put.
+     */
     float[] citySites(Body b, int n, boolean water) {
         String key = b.name + "|" + b.seed + "|" + n + "|" + water;
         float[] got = citySiteCache.get(key);
         if (got != null) return got;
-        Random r = new Random(b.seed * 31L + 7);
         float[] out = new float[n * 2];
-        int cities = Math.max(1, (n + 3) / 4), placed = 0;
-        float[] cLon = new float[cities], cLat = new float[cities];
-        for (int k = 0; k < cities; k++) { // city centres on the right kind of surface
-            for (int tries = 0; tries < 300; tries++) {
-                float lon = r.nextFloat() * 6.2832f, lat = (float) Math.asin(r.nextFloat() * 1.8f - 0.9f);
-                if (v.renderer.isLand(b, lon, lat) != water || tries == 299) {
-                    cLon[k] = lon;
-                    cLat[k] = lat;
-                    break;
-                }
+        int cities = (n + CITY_LIGHTS - 1) / CITY_LIGHTS;
+        for (int k = 0; k < cities; k++) {
+            Random r = new Random(b.seed * 31L + 7 + k * 1013904223L);
+            float cLon = 0, cLat = 0;
+            for (int tries = 0; tries < 300; tries++) { // the city's centre, on the right kind of surface
+                cLon = r.nextFloat() * 6.2832f;
+                cLat = (float) Math.asin(r.nextFloat() * 1.8f - 0.9f);
+                if (v.renderer.isLand(b, cLon, cLat) != water) break;
             }
-        }
-        for (int i = 0; i < n * 40 && placed < n; i++) { // lights clustered round them
-            int k = placed % cities;
-            float lon = cLon[k] + (float) r.nextGaussian() * 0.09f, lat = cLat[k] + (float) r.nextGaussian() * 0.07f;
-            if (v.renderer.isLand(b, lon, lat) == water && i < n * 30) continue;
-            out[2 * placed] = lon;
-            out[2 * placed + 1] = lat;
-            placed++;
+            for (int j = 0; j < CITY_LIGHTS && k * CITY_LIGHTS + j < n; j++) { // its lights clustered round it
+                Random lr = new Random(b.seed * 131L + k * 7919L + j * 104729L);
+                float lon = cLon, lat = cLat;
+                for (int tries = 0; tries < 40; tries++) {
+                    float tl = cLon + (float) lr.nextGaussian() * 0.09f, ta = cLat + (float) lr.nextGaussian() * 0.07f;
+                    if (v.renderer.isLand(b, tl, ta) != water) {
+                        lon = tl;
+                        lat = ta;
+                        break;
+                    }
+                }
+                int i = k * CITY_LIGHTS + j;
+                out[2 * i] = lon;
+                out[2 * i + 1] = lat;
+            }
         }
         if (citySiteCache.size() > 200) citySiteCache.clear();
         citySiteCache.put(key, out);
@@ -9158,14 +9169,14 @@ final class CivView {
             int n = (int) Math.min(60, 5 + 12 * Math.log10(1 + col.pop / 10));
             boolean water = waterCities(b);
             sites = citySites(b, n, water);
-            cities = Math.max(1, (n + 3) / 4);
+            cities = Math.max(1, (n + CITY_LIGHTS - 1) / CITY_LIGHTS);
             cityLon = new float[cities];
             cityLat = new float[cities];
             int[] cn = new int[cities];
             for (int i = 0; i < sites.length / 2; i++) {
-                cityLon[i % cities] += sites[2 * i];
-                cityLat[i % cities] += sites[2 * i + 1];
-                cn[i % cities]++;
+                cityLon[i / CITY_LIGHTS] += sites[2 * i];
+                cityLat[i / CITY_LIGHTS] += sites[2 * i + 1];
+                cn[i / CITY_LIGHTS]++;
             }
             for (int k = 0; k < cities; k++) if (cn[k] > 0) { cityLon[k] /= cn[k]; cityLat[k] /= cn[k]; }
             int glowRgb = water ? 0x7FE6FF : 0xFFB347;
