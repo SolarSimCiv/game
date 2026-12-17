@@ -13975,6 +13975,8 @@ final class CivView {
             }
             // draw
             if (c != null && !s.flying && (s.back ? B.hide : A.hide)) continue;
+            if (hidden) continue;
+            s.shown = true;
             double px = s.x, py = s.y;
             float x = v.wx(px), y = v.wy(py);
             End dst = s.back ? A : B;
