@@ -14230,7 +14230,8 @@ final class CivView {
             if (s.flying) {
                 End org = s.back ? B : A, dst = s.back ? A : B;
                 s.t = Math.min(s.T, s.t + dt);
-                stepBand(s, org, dst, gap, hull, BAND_STEPS);
+                // the path bends round worlds as they move; paused, nothing moves, so the path (and the ship on it) holds still
+                if (dt > 0) stepBand(s, org, dst, gap, hull, BAND_STEPS);
                 hidden = pathBuried;
                 double x = s.t / s.T;
                 bandAt(s, ease(x, org.away, dst.away));
