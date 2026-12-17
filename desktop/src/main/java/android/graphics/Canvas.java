@@ -30,6 +30,10 @@ public class Canvas {
     public Canvas() {
     }
 
+    public Canvas(Bitmap bitmap) {
+        this(bitmap == null ? null : bitmap.getImage().createGraphics());
+    }
+
     public Canvas(Graphics2D g) {
         setGraphics(g);
     }
@@ -209,6 +213,28 @@ public class Canvas {
 
     public void drawPath(Path path, Paint paint) {
         if (path != null) renderShape(path.toShape(), paint);
+    }
+
+    /** Draw at native resolution into an Android-style target rect. */
+    public void drawBitmap(Bitmap bitmap, RectF src, RectF dst, Paint paint) {
+        if (bitmap == null || dst == null || dst.isEmpty()) return;
+        java.awt.image.BufferedImage image = bitmap.getImage();
+        int sx = src == null ? 0 : (int)Math.floor(src.left);
+        int sy = src == null ? 0 : (int)Math.floor(src.top);
+        int ex = src == null ? image.getWidth() : (int)Math.ceil(src.right);
+        int ey = src == null ? image.getHeight() : (int)Math.ceil(src.bottom);
+        sx = Math.max(0,Math.min(image.getWidth(),sx)); sy = Math.max(0,Math.min(image.getHeight(),sy));
+        ex = Math.max(0,Math.min(image.getWidth(),ex)); ey = Math.max(0,Math.min(image.getHeight(),ey));
+        if (sx >= ex || sy >= ey) return;
+        Object old = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.drawImage(image, Math.round(dst.left),Math.round(dst.top),Math.round(dst.right),Math.round(dst.bottom),sx,sy,ex,ey,null);
+        if (old != null) g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, old);
+    }
+
+    public void drawBitmap(Bitmap bitmap, float left, float top, Paint paint) {
+        if (bitmap == null) return;
+        drawBitmap(bitmap,null,new RectF(left,top,left+bitmap.getWidth(),top+bitmap.getHeight()),paint);
     }
 
     public void drawText(String text, float x, float y, Paint paint) {
