@@ -3990,7 +3990,7 @@ final class CivView {
             // thruster plume opposite the thrust, in the ship's frame
             if (am > f.amax * 0.08 && f.phase != 1) {
                 float ta = (float) (Math.atan2(f.ay, f.ax) - ang);
-                float len = (float) (5 + 9 * Math.min(1, am / f.amax)) * dp * (0.85f + 0.3f * (float) Math.random());
+                float len = (float) (5 + 9 * Math.min(1, am / f.amax)) * dp * (0.85f + 0.3f * (0.5f + 0.5f * (float) Math.sin(v.playFrame * 1.7 + System.identityHashCode(f) % 64))); // flickers only while the game runs
                 p.setStyle(Paint.Style.FILL);
                 p.setColor(0xCCFF9A3C);
                 float fx = (float) -Math.cos(ta), fy = (float) -Math.sin(ta);
@@ -4011,11 +4011,18 @@ final class CivView {
             p.setColor(0xFF66C8FF);
             c.drawCircle(4 * dp, 0, 1.6f * dp, p);
             c.restore();
-            if (f.phase != 1) {
-                v.text.setTextAlign(Paint.Align.CENTER);
+            if (f.phase != 1) { // the merchant's name over it, or under it, wherever it is clear of other names and numbers
                 v.text.setTextSize(8 * dp);
-                v.text.setColor(0xAAFFC857);
-                c.drawText(f.t.name, x, y - 6.5f * dp, v.text);
+                float hw = v.text.measureText(f.t.name) / 2;
+                for (float ny : new float[]{y - 6.5f * dp, y + 14 * dp}) {
+                    if (v.labelRoom(f.t.name, x - hw, ny, 8 * dp)) {
+                        v.text.setTextAlign(Paint.Align.CENTER);
+                        v.text.setTextSize(8 * dp);
+                        v.text.setColor(0xAAFFC857);
+                        c.drawText(f.t.name, x, ny, v.text);
+                        break;
+                    }
+                }
             }
         }
     }
@@ -9047,32 +9054,43 @@ final class CivView {
 
     final HashMap<String, float[]> citySiteCache = new HashMap<>();
 
-    /** n city lights as {lon, lat} pairs on the surface, grouped into cities, all on land (or all at sea) */
+    /** city lights come in cities of this many: light i belongs to city i / CITY_LIGHTS */
+    static final int CITY_LIGHTS = 4;
+
+    /**
+     * n city lights as {lon, lat} pairs on the surface, grouped into cities of CITY_LIGHTS, all on land (or all at
+     * sea). Each city and each light has its own random stream, so as the population grows new lights and new cities
+     * appear while the ones already there stay put.
+     */
     float[] citySites(Body b, int n, boolean water) {
         String key = b.name + "|" + b.seed + "|" + n + "|" + water;
         float[] got = citySiteCache.get(key);
         if (got != null) return got;
-        Random r = new Random(b.seed * 31L + 7);
         float[] out = new float[n * 2];
-        int cities = Math.max(1, (n + 3) / 4), placed = 0;
-        float[] cLon = new float[cities], cLat = new float[cities];
-        for (int k = 0; k < cities; k++) { // city centres on the right kind of surface
-            for (int tries = 0; tries < 300; tries++) {
-                float lon = r.nextFloat() * 6.2832f, lat = (float) Math.asin(r.nextFloat() * 1.8f - 0.9f);
-                if (v.renderer.isLand(b, lon, lat) != water || tries == 299) {
-                    cLon[k] = lon;
-                    cLat[k] = lat;
-                    break;
-                }
+        int cities = (n + CITY_LIGHTS - 1) / CITY_LIGHTS;
+        for (int k = 0; k < cities; k++) {
+            Random r = new Random(b.seed * 31L + 7 + k * 1013904223L);
+            float cLon = 0, cLat = 0;
+            for (int tries = 0; tries < 300; tries++) { // the city's centre, on the right kind of surface
+                cLon = r.nextFloat() * 6.2832f;
+                cLat = (float) Math.asin(r.nextFloat() * 1.8f - 0.9f);
+                if (v.renderer.isLand(b, cLon, cLat) != water) break;
             }
-        }
-        for (int i = 0; i < n * 40 && placed < n; i++) { // lights clustered round them
-            int k = placed % cities;
-            float lon = cLon[k] + (float) r.nextGaussian() * 0.09f, lat = cLat[k] + (float) r.nextGaussian() * 0.07f;
-            if (v.renderer.isLand(b, lon, lat) == water && i < n * 30) continue;
-            out[2 * placed] = lon;
-            out[2 * placed + 1] = lat;
-            placed++;
+            for (int j = 0; j < CITY_LIGHTS && k * CITY_LIGHTS + j < n; j++) { // its lights clustered round it
+                Random lr = new Random(b.seed * 131L + k * 7919L + j * 104729L);
+                float lon = cLon, lat = cLat;
+                for (int tries = 0; tries < 40; tries++) {
+                    float tl = cLon + (float) lr.nextGaussian() * 0.09f, ta = cLat + (float) lr.nextGaussian() * 0.07f;
+                    if (v.renderer.isLand(b, tl, ta) != water) {
+                        lon = tl;
+                        lat = ta;
+                        break;
+                    }
+                }
+                int i = k * CITY_LIGHTS + j;
+                out[2 * i] = lon;
+                out[2 * i + 1] = lat;
+            }
         }
         if (citySiteCache.size() > 200) citySiteCache.clear();
         citySiteCache.put(key, out);
@@ -9119,38 +9137,116 @@ final class CivView {
         }
     }
 
-    /** a place on the surface for each structure, {lon, lat} pairs, on ground that suits it and apart from the
-     *  others; the same structures on the same world always stand in the same places */
+    /** the heart of the first city on this world, {lon, lat}, or null when nobody lives here. It never moves: the
+     *  first city's centre and lights don't depend on how many people there are */
+    float[] capitalAt(Body b) {
+        for (Civ.Colony col : civ.colonies) {
+            if (!col.settled || !b.name.equals(col.body) || col.sys != v.currentSystem.index) continue;
+            float[] s = citySites(b, CITY_LIGHTS, waterCities(b));
+            float lon = 0, lat = 0;
+            for (int i = 0; i < CITY_LIGHTS; i++) { lon += s[2 * i]; lat += s[2 * i + 1]; }
+            return new float[]{lon / CITY_LIGHTS, lat / CITY_LIGHTS};
+        }
+        return null;
+    }
+
+    /** the order structures are placed in: the one-offs (spaceport, farm, telescope) first, then the kinds that
+     *  come in growing numbers, so another mine or refinery never moves what is already standing */
+    static int placeOrder(int glyph) {
+        switch (glyph) {
+            case G_DOME: return 0;
+            case G_PORT: return 1;
+            case G_FARM: return 2;
+            case G_SCOPE: return 3;
+            case G_REFINE: return 4;
+            case G_SKIM: return 5;
+            case G_RIG: return 6;
+            case G_MAGMA: return 7;
+            case G_ICEDRILL: return 8;
+            default: return 9;
+        }
+    }
+
+    /** how far from the capital each kind of structure likes to stand, in radians: farms and the port on its
+     *  edge, refineries and mines further out, telescopes well away from the city's lights */
+    static float nearCap(int glyph) {
+        switch (glyph) {
+            case G_PORT: return 0.16f;
+            case G_FARM: return 0.24f;
+            case G_REFINE: return 0.38f;
+            case G_SCOPE: return 0.9f;
+            default: return 0.6f;
+        }
+    }
+
+    static float arc(float lon1, float lat1, float lon2, float lat2) {
+        double cosd = Math.sin(lat1) * Math.sin(lat2) + Math.cos(lat1) * Math.cos(lat2) * Math.cos(lon1 - lon2);
+        return (float) Math.acos(Math.max(-1, Math.min(1, cosd)));
+    }
+
+    /**
+     * a place on the surface for each structure, {lon, lat} pairs. Each stands on ground that suits it (mines and
+     * telescopes on bare rock, farms, spaceports and refineries on land, ice drills toward the poles), at the distance from the capital that suits it (farms round its edge, telescopes far from its
+     * lights), and apart from the others. Each kind is placed in a fixed order from its own random stream, so
+     * building one more mine doesn't shuffle the farms and the port; the same structures on the same world always
+     * stand in the same places.
+     */
     float[] buildSites(Body b, int[] glyphs) {
-        StringBuilder sb = new StringBuilder(b.name).append('|').append(b.seed);
-        for (int g : glyphs) sb.append(',').append(g);
+        float[] cap = capitalAt(b);
+        StringBuilder sb = new StringBuilder(b.name).append('|').append(b.seed).append('|').append(cap != null);
+        for (int g : glyphs) sb.append(',').append(Math.abs(g));
         String key = sb.toString();
         float[] got = buildSiteCache.get(key);
         if (got != null) return got;
-        float[] out = new float[glyphs.length * 2];
-        for (int i = 0; i < glyphs.length; i++) {
-            Random r = new Random(b.seed * 131L + i * 977L + glyphs[i]);
-            int want = zoneWant(glyphs[i]);
-            float bestLon = 0, bestLat = 0, bestScore = -1;
-            for (int tries = 0; tries < 160; tries++) {
-                float lon = r.nextFloat() * 6.2832f, lat = (float) Math.asin(r.nextFloat() * 1.5f - 0.75f);
-                float gap = 9;
-                for (int j = 0; j < i; j++) {
-                    double cosd = Math.sin(lat) * Math.sin(out[2 * j + 1]) + Math.cos(lat) * Math.cos(out[2 * j + 1]) * Math.cos(lon - out[2 * j]);
-                    gap = Math.min(gap, (float) Math.acos(Math.max(-1, Math.min(1, cosd))));
+        int n = glyphs.length;
+        Integer[] order = new Integer[n];
+        for (int i = 0; i < n; i++) order[i] = i;
+        java.util.Arrays.sort(order, (x, y) -> {
+            int px = placeOrder(Math.abs(glyphs[x])), py = placeOrder(Math.abs(glyphs[y]));
+            return px != py ? px - py : x - y;
+        });
+        float[] out = new float[n * 2];
+        boolean[] done = new boolean[n];
+        int[] seen = new int[16];
+        for (int oi = 0; oi < n; oi++) {
+            int i = order[oi], g = Math.abs(glyphs[i]), nth = seen[Math.min(15, g)]++; // offline or not, the same place
+            Random r = new Random(b.seed * 131L + g * 7841L + nth * 977L);
+            int want = zoneWant(g);
+            float bearing = (float) (6.2832 * ((b.seed * 31 + g * 0x9E3779B1L) & 0xFFFF) / 65536.0) + nth * 2.4f;
+            float bestLon = 0, bestLat = 0, bestScore = -9;
+            for (int tries = 0; tries < 240; tries++) {
+                float lon, lat;
+                if (cap != null && tries % 2 == 0) { // half the tries out from the capital, in this kind's direction
+                    float d = nearCap(g) * (0.6f + 0.8f * r.nextFloat());
+                    float a = bearing + (float) r.nextGaussian() * 0.9f;
+                    lat = cap[1] + (float) Math.sin(a) * d;
+                    lon = cap[0] + (float) Math.cos(a) * d / Math.max(0.2f, (float) Math.cos(cap[1]));
+                    lat = Math.max(-1.4f, Math.min(1.4f, lat));
+                } else {
+                    lon = r.nextFloat() * 6.2832f;
+                    lat = (float) Math.asin(r.nextFloat() * 1.8f - 0.9f);
                 }
+                float gap = 9;
+                for (int j = 0; j < n; j++) if (done[j]) gap = Math.min(gap, arc(lon, lat, out[2 * j], out[2 * j + 1]));
                 int z = v.renderer.zoneAt(b, lon, lat);
                 boolean fits = want < 0 || z == want || (want == Civ.Z_ROCK && z == Civ.Z_LAND);
-                float score = Math.min(gap, 0.5f) + (fits ? 1 : 0) + (want < 0 || z == want ? 0.5f : 0);
+                float score = Math.min(gap, 0.5f) * 2 + (fits ? 1 : 0) + (want < 0 || z == want ? (want == Civ.Z_ROCK ? 1.5f : 0.5f) : 0);
+                if (gap < 0.3f) score -= 1; // crowding another structure
+                if (g == G_ICEDRILL) score += Math.abs(lat);
+                if (cap != null) {
+                    float dc = arc(lon, lat, cap[0], cap[1]);
+                    score += 1 - Math.min(1, Math.abs(dc - nearCap(g)) / Math.max(0.15f, nearCap(g)));
+                    if (dc < 0.1f && g != G_DOME) score -= 1; // not on top of the city itself
+                }
                 if (score > bestScore) {
                     bestScore = score;
                     bestLon = lon;
                     bestLat = lat;
                 }
-                if (score >= 2) break;
             }
             out[2 * i] = bestLon;
             out[2 * i + 1] = bestLat;
+            done[i] = g != G_DOME; // domes stand on the cities, not here: they crowd nothing
         }
         if (buildSiteCache.size() > 200) buildSiteCache.clear();
         buildSiteCache.put(key, out);
@@ -9197,16 +9293,21 @@ final class CivView {
             int n = (int) Math.min(60, 5 + 12 * Math.log10(1 + col.pop / 10));
             boolean water = waterCities(b);
             sites = citySites(b, n, water);
-            cities = Math.max(1, (n + 3) / 4);
+            cities = Math.max(1, (n + CITY_LIGHTS - 1) / CITY_LIGHTS);
             cityLon = new float[cities];
             cityLat = new float[cities];
             int[] cn = new int[cities];
             for (int i = 0; i < sites.length / 2; i++) {
-                cityLon[i % cities] += sites[2 * i];
-                cityLat[i % cities] += sites[2 * i + 1];
-                cn[i % cities]++;
+                cityLon[i / CITY_LIGHTS] += sites[2 * i];
+                cityLat[i / CITY_LIGHTS] += sites[2 * i + 1];
+                cn[i / CITY_LIGHTS]++;
             }
             for (int k = 0; k < cities; k++) if (cn[k] > 0) { cityLon[k] /= cn[k]; cityLat[k] /= cn[k]; }
+            // cities grow with the people in them: the first (oldest) city is the biggest, later ones smaller,
+            // and all of them swell as the population climbs (radius in radians of the world's surface)
+            float grow = (float) Math.log10(1 + col.pop / 10); // ~0.7 at 50M, ~3.5 at 30B
+            float[] cityR = new float[cities];
+            for (int k = 0; k < cities; k++) cityR[k] = (0.022f + 0.014f * grow) / (1 + 0.22f * k);
             int glowRgb = water ? 0x7FE6FF : 0xFFB347;
             p.setStyle(Paint.Style.FILL);
             for (int k = 0; k < cities; k++) { // the glow over each city at night
@@ -9217,15 +9318,67 @@ final class CivView {
                 float night = -(lx * sx + ly * sy);
                 float glow = Math.min(1, (night + 0.15f) * 2.2f) * Math.min(1, z * 3);
                 if (glow <= 0.02f) continue;
-                float gr = R * 0.075f * (0.55f + 0.45f * z);
+                float gr = R * (0.03f + cityR[k] * 2.2f) * (0.55f + 0.45f * z);
                 if (gr < 1.5f * dp) continue;
                 float px = cx + lx * R, py = cy + ly * R;
+                int a0 = (int) Math.min(200, (80 + 20 * grow) * glow);
                 p.setColor(0xFF000000);
-                p.setShader(new RadialGradient(px, py, gr, new int[]{((int) (90 * glow) << 24) | glowRgb, ((int) (30 * glow) << 24) | glowRgb, 0}, new float[]{0, 0.45f, 1}, Shader.TileMode.CLAMP));
+                p.setShader(new RadialGradient(px, py, gr, new int[]{(a0 << 24) | glowRgb, ((a0 / 3) << 24) | glowRgb, 0}, new float[]{0, 0.45f, 1}, Shader.TileMode.CLAMP));
                 c.drawCircle(px, py, gr, p);
                 p.setShader(null);
             }
-            float core = Math.max(0.6f * dp, R * 0.0095f);
+            // the built-up ground round each light: a scatter of blocks lying flat on the surface (squashed toward the
+            // limb), more of them as the population grows; grey by day, a spray of small lights by night, with
+            // roads running in to the city's heart once it is big enough
+            int blocks = Math.min(8, 2 + (int) (grow * 1.7f));
+            int patchRgb = water ? 0xCFEFFF : 0xA8A092, roofRgb = water ? 0xF4FDFF : 0xF2EEE6, roadRgb = water ? 0x9FE6FF : 0x8A8478;
+            for (int i = 0; i < sites.length / 2; i++) {
+                int k = i / CITY_LIGHTS;
+                float lon = sites[2 * i] + rot, lat = sites[2 * i + 1];
+                float cl = (float) Math.cos(lat), lz = (float) Math.cos(lon) * cl;
+                if (lz < 0.05f) continue;
+                float lx = (float) Math.sin(lon) * cl, ly = (float) Math.sin(lat);
+                float lit = lx * sx + ly * sy;
+                float day = Math.max(0, Math.min(1, (lit + 0.25f) * 2.5f)), night = Math.max(0, Math.min(1, (0.15f - lit) * 2.2f));
+                float edge = Math.min(1, lz * 4);
+                float rr = R * cityR[k] * (lightJit(i) * 0.5f + 0.75f);
+                if (rr < 0.8f * dp) continue;
+                float px = cx + lx * R, py = cy + ly * R;
+                if (grow > 1.2f && day > 0.02f) { // a road in to the heart of the city
+                    float clon = cityLon[k] + rot, clat = cityLat[k], ccl = (float) Math.cos(clat);
+                    if (Math.cos(clon) * ccl > 0.05f) {
+                        p.setStyle(Paint.Style.STROKE);
+                        p.setStrokeWidth(Math.max(0.6f * dp, rr * 0.12f));
+                        p.setColor(((int) (150 * day * edge) << 24) | roadRgb);
+                        c.drawLine(px, py, cx + (float) Math.sin(clon) * ccl * R, cy + (float) Math.sin(clat) * R, p);
+                        p.setStyle(Paint.Style.FILL);
+                    }
+                }
+                c.save();
+                c.translate(px, py);
+                c.rotate((float) Math.toDegrees(Math.atan2(ly, lx)));
+                c.scale(Math.max(0.15f, lz), 1);
+                for (int m = 0; m < blocks; m++) {
+                    double ang = 6.2832 * lightJit(i * 13 + m);
+                    float d = rr * 0.8f * (float) Math.sqrt(lightJit(i * 29 + m + 7));
+                    float bx = (float) Math.cos(ang) * d, by = (float) Math.sin(ang) * d;
+                    float br = rr * (0.28f + 0.22f * lightJit(i * 41 + m));
+                    if (day > 0.02f) {
+                        p.setColor(((int) (175 * day * edge) << 24) | patchRgb);
+                        c.drawCircle(bx, by, br, p);
+                        if (m % 2 == 0) {
+                            p.setColor(((int) (190 * day * edge) << 24) | roofRgb);
+                            c.drawCircle(bx, by, Math.max(0.5f * dp, br * 0.22f), p);
+                        }
+                    }
+                    if (night > 0.02f) {
+                        p.setColor(((int) (170 * night * edge) << 24) | (water ? 0xBFF4FF : 0xFFC866));
+                        c.drawCircle(bx, by, Math.max(0.45f * dp, br * 0.18f), p);
+                    }
+                }
+                c.restore();
+            }
+            float core = Math.max(0.6f * dp, R * (0.0075f + 0.0012f * grow));
             for (int i = 0; i < sites.length / 2; i++) {
                 float lon = sites[2 * i] + rot, lat = sites[2 * i + 1];
                 float cl = (float) Math.cos(lat), lz = (float) Math.cos(lon) * cl;
@@ -9234,11 +9387,7 @@ final class CivView {
                 float night = -(lx * sx + ly * sy); // >0 on the far side from the light
                 float size = core * (0.65f + 0.35f * lz);
                 float px = cx + lx * R, py = cy + ly * R;
-                if (night < -0.15f) { // daylight: the built-up patch shows faintly
-                    p.setColor(((int) (0x38 * Math.min(1, lz * 3)) << 24) | (water ? 0xD8F4FF : 0xE8E0D0));
-                    c.drawCircle(px, py, size * 1.3f, p);
-                    continue;
-                }
+                if (night < -0.15f) continue; // daylight: the blocks above show the city
                 float glow = Math.min(1, (night + 0.15f) * 2.2f) * Math.min(1, lz * 3);
                 float tw = 0.85f + 0.15f * (float) Math.sin(t * 0.07 + i * 1.7);
                 int rgb = water ? (i % 4 == 0 ? 0xE8FBFF : 0x9FEEFF) : (i % 5 == 0 ? 0xFFF4D0 : 0xFFD27A);
@@ -9282,6 +9431,14 @@ final class CivView {
             for (int i = 0; i < gs.length; i++) gs[i] = gl.get(i);
             float[] at = buildSites(b, gs);
             float s = Math.max(3 * dp, Math.min(12 * dp, R * 0.06f));
+            float[] cap = cityLon != null ? new float[]{cityLon[0], cityLat[0]} : null;
+            for (int i = domeN; i < gs.length; i++) { // fields round each farm, and roads from the capital out to its works
+                int g = Math.abs(gs[i]);
+                if (g == G_FARM) fields(c, cx, cy, R, at[2 * i] + rot, at[2 * i + 1], sx, sy, (int) (at[2 * i] * 1000));
+                if (cap != null && R > 40 * dp && (g == G_FARM || g == G_PORT || g == G_REFINE || g == G_RIG || g == G_MAGMA)
+                        && arc(at[2 * i], at[2 * i + 1], cap[0], cap[1]) < 0.8f)
+                    road(c, cx, cy, R, cap[0] + rot, cap[1], at[2 * i] + rot, at[2 * i + 1], sx, sy, gs[i] < 0);
+            }
             for (int i = 0; i < gs.length; i++) {
                 float lon = at[2 * i], lat = at[2 * i + 1];
                 if (i < domeN && cityLon != null) { // domes cover the cities
@@ -9292,6 +9449,72 @@ final class CivView {
             }
         }
         p.setStyle(Paint.Style.FILL);
+    }
+
+    /** a steady 0..1 per light, so each patch of a city has its own size */
+    static float lightJit(int i) {
+        int h = i * 0x9E3779B1;
+        h ^= h >>> 15;
+        return (h & 0xFFFF) / 65535f;
+    }
+
+    /** a road along the surface between two places (already turned), bending with the curve of the world: pale
+     *  by day, a thread of faint lights by night; dim when what it leads to is offline */
+    void road(Canvas c, float cx, float cy, float R, float lon1, float lat1, float lon2, float lat2, float sx, float sy, boolean off) {
+        Paint p = v.paint;
+        float dp = v.dp;
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeWidth(Math.max(0.7f * dp, R * 0.006f));
+        float px = 0, py = 0, dl = (float) Math.IEEEremainder(lon2 - lon1, Math.PI * 2);
+        boolean had = false;
+        for (int k = 0; k <= 12; k++) {
+            float f = k / 12f;
+            float lon = lon1 + dl * f, lat = lat1 + (lat2 - lat1) * f; // short hops: close enough to the arc
+            float cl = (float) Math.cos(lat), z = (float) Math.cos(lon) * cl;
+            float x = (float) Math.sin(lon) * cl, y = (float) Math.sin(lat);
+            float nx = cx + x * R, ny = cy + y * R;
+            if (z > 0.05f && had) {
+                float lit = x * sx + y * sy;
+                float day = Math.max(0, Math.min(1, (lit + 0.25f) * 2.5f)), night = Math.max(0, Math.min(1, (0.15f - lit) * 2.2f));
+                float edge = Math.min(1, z * 4) * (off ? 0.45f : 1);
+                int a = (int) (edge * (130 * day + 90 * night));
+                p.setColor((a << 24) | (day >= night ? 0x9A9384 : 0xFFC866));
+                c.drawLine(px, py, nx, ny, p);
+            }
+            had = z > 0.05f;
+            px = nx;
+            py = ny;
+        }
+        p.setStrokeCap(Paint.Cap.BUTT);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    /** a patchwork of fields lying flat round a farm (already turned): green and gold plots, by day only */
+    void fields(Canvas c, float cx, float cy, float R, float lon, float lat, float sx, float sy, int seed) {
+        float cl = (float) Math.cos(lat), z = (float) Math.cos(lon) * cl;
+        if (z < 0.08f) return;
+        float x = (float) Math.sin(lon) * cl, y = (float) Math.sin(lat);
+        float day = Math.max(0, Math.min(1, (x * sx + y * sy + 0.25f) * 2.5f));
+        if (day < 0.02f) return;
+        float cell = R * 0.03f;
+        if (cell < 1.2f * v.dp) return;
+        Paint p = v.paint;
+        p.setStyle(Paint.Style.FILL);
+        c.save();
+        c.translate(cx + x * R, cy + y * R);
+        c.rotate((float) Math.toDegrees(Math.atan2(y, x)));
+        c.scale(Math.max(0.15f, z), 1);
+        c.rotate(30 * lightJit(seed * 7 + 3) - 15);
+        int[] cols = {0x6FBF5A, 0x9CCB55, 0xC9B455, 0x58A65A};
+        int a = (int) (200 * day * Math.min(1, z * 4));
+        for (int gx = -2; gx <= 1; gx++) for (int gy = -2; gy <= 1; gy++) {
+            int h = (gx + 7) * 31 + (gy + 7) * 17 + seed * 101;
+            if (lightJit(h) < 0.2f) continue; // a gap in the patchwork
+            p.setColor((a << 24) | cols[(int) (lightJit(h + 5) * 3.99f)]);
+            c.drawRect(gx * cell + cell * 0.08f, gy * cell + cell * 0.08f, (gx + 1) * cell - cell * 0.08f, (gy + 1) * cell - cell * 0.08f, p);
+        }
+        c.restore();
     }
 
     /** a structure standing on the surface at (lon, lat), already turned: upright along the ground's normal, seen from
@@ -9540,18 +9763,90 @@ final class CivView {
                     sy = hy + uy * need;
                 }
             }
-            if (o != null && o.host != null && o.bound && (k.orbit || b == v.selected)) {
+            // a collector round a star is part of its swarm, which the swarm art already shows: draw it small and quiet,
+            // with no orbit line or name, unless it is the one selected
+            boolean swarmUnit = k.kind == Civ.K_DYSON && k.orbit && o != null && o.host != null && o.host.star && b != v.selected;
+            if (o != null && o.host != null && o.bound && (k.orbit || b == v.selected) && !swarmUnit) {
                 drawEllipseAt(c, o, o.host.x, o.host.y, k.orbit ? (KIND_COLOR[k.kind] & 0xFFFFFF) | 0x70000000 : 0x70FFC857, b);
             }
             drawCraftFx(c, k, b, k.orbit && o != null ? o.host : null, sx, sy);
             if (k.kind == Civ.K_STARBASE || k.kind == Civ.K_STATION) drawShuttles(c, k, sx, sy);
             if (k.kind == Civ.K_STARBASE) drawBaseConvoys(c, k, sx, sy);
-            drawCraft(c, k.kind, sx, sy, (float) Math.atan2(b.vy, b.vx), b == v.selected);
-            if (b == v.selected || (v.zoom > 1.2 && v.labelRoom(k.name, sx + 8 * dp, sy - 6 * dp, 9 * dp))) { // only where it has room
+            if (swarmUnit) {
+                c.save();
+                c.scale(SWARM_UNIT_SCALE, SWARM_UNIT_SCALE, sx, sy);
+                drawCraft(c, k.kind, sx, sy, (float) Math.atan2(b.vy, b.vx), false);
+                c.restore();
+                continue;
+            }
+            if (k.kind == Civ.K_DYSON) { // a collector in flight: smaller, so it doesn't cover the world it leaves
+                c.save();
+                c.scale(DYSON_FLIGHT_SCALE, DYSON_FLIGHT_SCALE, sx, sy);
+                drawCraft(c, k.kind, sx, sy, (float) Math.atan2(b.vy, b.vx), b == v.selected);
+                c.restore();
+            } else drawCraft(c, k.kind, sx, sy, (float) Math.atan2(b.vy, b.vx), b == v.selected);
+            // The name tries a few spots round the craft (up-right first, then outward from the world
+            // it orbits, then left, then below) and takes the first that is clear of that world, other
+            // names, the colony's numbers and the HUD. Without room it is left out, unless the craft is
+            // selected: then it goes in the first spot off the world.
+            v.text.setTextSize(9 * dp);
+            float lw = v.text.measureText(k.name);
+            Body hb = o != null ? o.host : null;
+            float hx = 0, hy = 0, hr = -1, ox = 0, oy = 0;
+            if (hb != null && hb.alive) {
+                hx = v.wx(hb.x); hy = v.wy(hb.y); hr = v.screenRadius(hb) + 3 * dp;
+                float dx = sx - hx, dy = sy - hy, d = Math.max(1f, (float) Math.hypot(dx, dy));
+                dx /= d; dy /= d;
+                float out = Math.max(hr + 4 * dp, d + 10 * dp); // past the craft as well as the world
+                float ax = hx + dx * out, ay = hy + dy * out;
+                ox = dx >= 0 ? ax : ax - lw;
+                oy = ay + 3 * dp + dy * 7 * dp;
+            }
+            float[][] spots = hr > 0
+                    ? new float[][]{{sx + 8 * dp, sy - 6 * dp}, {ox, oy}, {sx - 8 * dp - lw, sy - 6 * dp}, {sx + 8 * dp, sy + 14 * dp}, {sx - 8 * dp - lw, sy + 14 * dp}}
+                    : new float[][]{{sx + 8 * dp, sy - 6 * dp}, {sx - 8 * dp - lw, sy - 6 * dp}, {sx + 8 * dp, sy + 14 * dp}, {sx - 8 * dp - lw, sy + 14 * dp}};
+            float[] at = null;
+            if (b == v.selected || v.zoom > 1.2) {
+                for (float[] sp : spots) {
+                    if (hr > 0 && boxHitsDisc(sp[0], sp[1] - 9 * dp, sp[0] + lw, sp[1] + 3 * dp, hx, hy, hr)) continue;
+                    RectF room = v.labelFits(k.name, sp[0], sp[1], 9 * dp);
+                    if (room != null) { at = sp; v.labelBoxes.add(room); break; }
+                }
+                if (at == null && b == v.selected) {
+                    // the selected craft is always named: nothing clear close by, so the same spots pushed further
+                    // out; failing those, the spot that covers least of the other names and numbers
+                    float best = Float.MAX_VALUE;
+                    float[] leastBad = null;
+                    RectF cut = new RectF();
+                    search:
+                    for (int far = 1; far <= 3; far++) {
+                        for (float[] sp : spots) {
+                            float px = sp[0] + (sp[0] >= sx ? 1 : -1) * (far - 1) * 10 * dp, py = sy + (sp[1] - sy) * far;
+                            if (py - 9 * dp < v.hudTop || px < 0 || px + lw > v.getWidth()) continue;
+                            if (hr > 0 && boxHitsDisc(px, py - 9 * dp, px + lw, py + 3 * dp, hx, hy, hr)) continue;
+                            RectF room = v.labelFits(k.name, px, py, 9 * dp);
+                            if (room != null) {
+                                at = new float[]{px, py};
+                                v.labelBoxes.add(room);
+                                break search;
+                            }
+                            RectF me = new RectF(px - 2 * dp, py - 9 * dp, px + lw + 2 * dp, py + 2.7f * dp);
+                            float cover = 0;
+                            for (RectF ob : v.labelBoxes) if (cut.setIntersect(ob, me)) cover += cut.width() * cut.height();
+                            if (cover < best) {
+                                best = cover;
+                                leastBad = new float[]{px, py};
+                            }
+                        }
+                    }
+                    if (at == null) at = leastBad;
+                }
+            }
+            if (at != null) {
                 v.text.setTextAlign(Paint.Align.LEFT);
                 v.text.setTextSize(9 * dp);
                 v.text.setColor(0xBBFFFFFF);
-                c.drawText(k.name, sx + 8 * dp, sy - 6 * dp, v.text);
+                c.drawText(k.name, at[0], at[1], v.text);
             }
         }
         drawSites(c, cur); // C6: construction sites, half built
@@ -9627,6 +9922,15 @@ final class CivView {
         int cur = v.currentSystem != null ? v.currentSystem.index : -1;
         if (cur < 0) return;
         float dp = v.dp;
+        for (Civ.Rival r : civ.rivals) { // a siege's "SIEGE 40%" over its world (drawBattles)
+            if (!r.war || r.gone || r.frontSys != cur) continue;
+            Body b = find(r.frontBody);
+            if (b == null) continue;
+            float sx = v.wx(b.x), sy = v.wy(b.y), R = Math.max(v.screenRadius(b), 6 * dp) + 26 * dp;
+            v.text.setTextSize(10 * dp);
+            float hw = v.text.measureText("SIEGE 100%") / 2 + 2 * dp, ty = sy - R - 6 * dp;
+            v.labelBoxes.add(new RectF(sx - hw, ty - 10 * dp, sx + hw, ty + 3 * dp));
+        }
         for (Civ.Colony col : civ.colonies) {
             if (col.sys != cur) continue;
             Body b = find(col.body);
@@ -9717,6 +10021,12 @@ final class CivView {
     Shader gateCore;
     float gateCoreDp;
 
+    /** whether a screen box touches a disc (a world as drawn) */
+    static boolean boxHitsDisc(float l, float t, float r, float bt, float cx, float cy, float rad) {
+        float nx = Math.max(l, Math.min(cx, r)), ny = Math.max(t, Math.min(cy, bt));
+        return (nx - cx) * (nx - cx) + (ny - cy) * (ny - cy) < rad * rad;
+    }
+
     void drawCraft(Canvas c, int kind, float x, float y, float ang, boolean sel) {
         float dp = v.dp;
         Paint p = v.paint;
@@ -9740,7 +10050,7 @@ final class CivView {
         switch (kind) {
             case Civ.K_STARSHIP: { // a long colony ship: drive section, radiators, ring of habitat pods, a glazed bridge
                 c.rotate((float) Math.toDegrees(ang));
-                float fl = (3.2f + 0.9f * (float) Math.sin(t * 0.5)) * dp; // engine plume: a soft outer flame round a hot core
+                float fl = (3.2f + 0.9f * (float) Math.sin(v.playFrame * 0.5)) * dp; // engine plume (still while paused): a soft outer flame round a hot core
                 path.reset();
                 path.moveTo(-5.4f * dp, -1.3f * dp);
                 path.quadTo(-5.4f * dp - fl * 0.7f, -0.9f * dp, -5.4f * dp - fl * 1.25f, 0);
@@ -10087,70 +10397,65 @@ final class CivView {
                 navLight(c, p, 0, -5.4f * dp, 0xFFFF5A5A, t, ph);
                 break;
             }
-            case Civ.K_DYSON: { // a hexagonal collector: six faceted mirror petals round a glowing receiver, radiator fins at three corners
+            case Civ.K_DYSON: { // a triangular mirror panel, like the ones the swarm is built from: a grid of nine mirror cells in a gold frame, a receiver glowing at its heart
                 c.rotate(t * 0.3f);
-                for (int i = 0; i < 3; i++) { // radiator fins behind the frame
-                    double a = i * Math.PI * 2 / 3 + Math.PI / 6;
-                    float ca = (float) Math.cos(a), sa = (float) Math.sin(a), nx = -sa * 0.6f * dp, ny = ca * 0.6f * dp;
-                    path.reset();
-                    path.moveTo(ca * 5 * dp + nx, sa * 5 * dp + ny);
-                    path.lineTo(ca * 7.4f * dp + nx * 0.6f, sa * 7.4f * dp + ny * 0.6f);
-                    path.lineTo(ca * 7.4f * dp - nx * 0.6f, sa * 7.4f * dp - ny * 0.6f);
-                    path.lineTo(ca * 5 * dp - nx, sa * 5 * dp - ny);
-                    path.close();
-                    p.setColor(0xFF3A3040);
-                    c.drawPath(path, p);
-                    stroke(p, 0.3f * dp, 0xFFFF8A50);
-                    c.drawLine(ca * 5.4f * dp, sa * 5.4f * dp, ca * 7.0f * dp, sa * 7.0f * dp, p);
-                    p.setStyle(Paint.Style.FILL);
+                float R = 5.6f * dp;
+                float[] vx = dysVx; // the three corners
+                for (int i = 0; i < 3; i++) {
+                    double a = -Math.PI / 2 + i * Math.PI * 2 / 3;
+                    vx[i * 2] = (float) Math.cos(a) * R;
+                    vx[i * 2 + 1] = (float) Math.sin(a) * R;
                 }
-                for (int i = 0; i < 6; i++) { // the petals: each a triangle, lit by facet
-                    double a0 = i * Math.PI / 3, a1 = a0 + Math.PI / 3;
-                    path.reset();
-                    path.moveTo((float) Math.cos(a0) * 1.6f * dp, (float) Math.sin(a0) * 1.6f * dp);
-                    path.lineTo((float) Math.cos(a0) * 5.6f * dp, (float) Math.sin(a0) * 5.6f * dp);
-                    path.lineTo((float) Math.cos(a1) * 5.6f * dp, (float) Math.sin(a1) * 5.6f * dp);
-                    path.lineTo((float) Math.cos(a1) * 1.6f * dp, (float) Math.sin(a1) * 1.6f * dp);
-                    path.close();
-                    float lit = 0.5f + 0.5f * (float) Math.cos(a0 + Math.PI / 6 + Math.toRadians(t * 0.3f) - Math.PI * 1.25);
-                    p.setColor(blend(0xFF6A4A14, 0xFFFFD86A, lit));
-                    c.drawPath(path, p);
-                    stroke(p, 0.25f * dp, 0x55FFF0C0); // fine cell lines
-                    double am = (a0 + a1) / 2;
-                    for (int j = 1; j < 3; j++) {
-                        float rr = (1.6f + j * 1.33f) * dp;
-                        c.drawLine((float) Math.cos(a0) * rr, (float) Math.sin(a0) * rr, (float) Math.cos(a1) * rr, (float) Math.sin(a1) * rr, p);
-                    }
-                    c.drawLine((float) Math.cos(am) * 1.5f * dp, (float) Math.sin(am) * 1.5f * dp, (float) Math.cos(am) * 4.9f * dp, (float) Math.sin(am) * 4.9f * dp, p);
-                    p.setStyle(Paint.Style.FILL);
+                float ex = (vx[2] - vx[0]) / 3, ey = (vx[3] - vx[1]) / 3, fx = (vx[4] - vx[0]) / 3, fy = (vx[5] - vx[1]) / 3;
+                double spin = Math.toRadians(t * 0.3f);
+                int cell = 0;
+                for (int down = 0; down < 2; down++) // the cells: each mirror tilted a little differently, so they catch the light in turn
+                    for (int i = 0; i < 3; i++)
+                        for (int j = 0; j < 3 - i - down; j++) {
+                            float x0 = vx[0] + ex * i + fx * j, y0 = vx[1] + ey * i + fy * j;
+                            path.reset();
+                            if (down == 0) {
+                                path.moveTo(x0, y0);
+                                path.lineTo(x0 + ex, y0 + ey);
+                                path.lineTo(x0 + fx, y0 + fy);
+                            } else {
+                                path.moveTo(x0 + ex, y0 + ey);
+                                path.lineTo(x0 + fx, y0 + fy);
+                                path.lineTo(x0 + ex + fx, y0 + ey + fy);
+                            }
+                            path.close();
+                            float lit = 0.5f + 0.5f * (float) Math.cos(cell * 2.1 + spin * 2 - Math.PI * 1.25);
+                            p.setColor(blend(down == 0 ? 0xFF2C2008 : 0xFF1E1606, down == 0 ? 0xFFF2C65A : 0xFFC89A3C, lit));
+                            c.drawPath(path, p);
+                            cell++;
+                        }
+                stroke(p, 0.3f * dp, 0xCC1A1206); // the struts between the cells
+                for (int k = 1; k < 3; k++) {
+                    c.drawLine(vx[0] + ex * k, vx[1] + ey * k, vx[0] + fx * k, vx[1] + fy * k, p);
+                    c.drawLine(vx[0] + ex * k, vx[1] + ey * k, vx[0] + ex * k + fx * (3 - k), vx[1] + ey * k + fy * (3 - k), p);
+                    c.drawLine(vx[0] + fx * k, vx[1] + fy * k, vx[0] + fx * k + ex * (3 - k), vx[1] + fy * k + ey * (3 - k), p);
                 }
-                hexPath(5.6f * dp); // the frame
-                stroke(p, 1.0f * dp, 0xFF5A4420);
+                path.reset(); // the frame, its edge catching the light
+                path.moveTo(vx[0], vx[1]);
+                path.lineTo(vx[2], vx[3]);
+                path.lineTo(vx[4], vx[5]);
+                path.close();
+                stroke(p, 0.7f * dp, 0xFF3A2C12);
                 c.drawPath(path, p);
-                p.setStrokeWidth(0.5f * dp);
+                p.setStrokeWidth(0.35f * dp);
                 p.setColor(col);
                 c.drawPath(path, p);
-                stroke(p, 0.45f * dp, 0xFF8C6A24);
-                for (int i = 0; i < 3; i++) {
-                    double a = i * Math.PI / 3;
-                    c.drawLine((float) Math.cos(a) * -5.6f * dp, (float) Math.sin(a) * -5.6f * dp, (float) Math.cos(a) * 5.6f * dp, (float) Math.sin(a) * 5.6f * dp, p);
-                }
                 p.setStyle(Paint.Style.FILL);
                 float pulse = 0.75f + 0.25f * (float) Math.sin(t * 0.07); // the receiver, glowing with gathered light
-                p.setColor(((int) (pulse * 0x66) << 24) | 0xFFC860);
-                c.drawCircle(0, 0, 2.6f * dp, p);
-                hexPath(1.6f * dp);
-                p.setColor(0xFF2A2010);
-                c.drawPath(path, p);
-                p.setColor(0xFFFFE6A0);
+                p.setColor(((int) (pulse * 0x80) << 24) | 0xFFC860);
                 c.drawCircle(0, 0, 1.0f * dp, p);
-                p.setColor(0xFFFFFFFF);
+                p.setColor(0xFFFFF0C8);
                 c.drawCircle(0, 0, 0.45f * dp, p);
                 float gl = (t * 0.02f) % 1f; // a glint sweeping across the mirrors
                 if (gl < 0.3f) {
-                    float gx = (-5 + gl / 0.3f * 10) * dp;
-                    stroke(p, 0.8f * dp, ((int) ((1 - Math.abs(gl / 0.15f - 1)) * 120) << 24) | 0xFFFFFF);
-                    c.drawLine(gx - 1.5f * dp, -4 * dp, gx + 1.5f * dp, 4 * dp, p);
+                    float gx = (-4 + gl / 0.3f * 8) * dp;
+                    stroke(p, 0.6f * dp, ((int) ((1 - Math.abs(gl / 0.15f - 1)) * 120) << 24) | 0xFFFFFF);
+                    c.drawLine(gx - 1.0f * dp, -2.2f * dp, gx + 1.0f * dp, 2.2f * dp, p);
                     p.setStyle(Paint.Style.FILL);
                 }
                 break;
@@ -10681,6 +10986,11 @@ final class CivView {
     }
 
     /** what a star's swarm has grown into, by tier (see swarmTier) */
+    /** how big a collector circling a star is drawn, next to its full size */
+    private final float[] dysVx = new float[6];
+    static final float SWARM_UNIT_SCALE = 0.5f;
+    /** how big a collector is drawn while it flies (or is selected), next to its full size */
+    static final float DYSON_FLIGHT_SCALE = 0.7f;
     static final String[] SWARM_TIER = {"", "Dyson rings", "Dyson swarm", "Dyson frame", "Dyson sphere"};
 
     /**
@@ -10831,9 +11141,9 @@ final class CivView {
     /**
      * Dyson swarms, in stages by how many collectors circle the star (swarmTier), each growing out of the last: a few
      * rings of triangular panels; then a swarm, more rings at every tilt and loose panels drifting between them; then a
-     * geodesic frame going up strut by strut from the equator, the first panels set in it, two great rings round it on
-     * spokes; then the frame filling in with panels until only cracks of light remain. Through the open cells you see
-     * the frame's far side lit by the star, and the star's hot core glares through the middle. The near half of
+     * geodesic frame going up strut by strut from the equator, the first panels set in it; then the frame filling in
+     * with panels until only cracks of light remain. Through the open cells you see the frame's far side lit by the
+     * star, and the star's hot core glares through the middle. The near half of
      * everything passes in front of the star's disc, the far half behind it. Collectors without power go dark; a flare's
      * extra light brightens them. A newly launched collector flies in and settles into its cell.
      */
@@ -10884,6 +11194,7 @@ final class CivView {
                 c.drawText(what + "  ·  " + n + (n == 1 ? " collector" : " collectors"), cx, top, v.text);
             }
         }
+        v.paint.setStyle(Paint.Style.FILL);
     }
 
     /** one ring of collector panels round the star, its faint path behind them */
@@ -10975,9 +11286,9 @@ final class CivView {
 
     /**
      * stages 3-4: the geodesic frame and its panels. Behind the star: the frame's far side and the panels set in it,
-     * their inner faces lit by the star; the far halves of the rings; a soft warm glow. In front: the near panels, dark
-     * with a lit edge; the near struts over them, dark with a gold edge; the near halves of the rings and their spokes;
-     * the star's hot core glaring through the middle; shards drifting; a new collector flying in.
+     * their inner faces lit by the star; a soft warm glow. In front: the near panels, dark with a lit edge; the near
+     * struts over them, dark with a gold edge; the star's hot core glaring through the middle; shards drifting; a new
+     * collector flying in.
      */
     private void drawGeoSphere(Canvas c, float cx, float cy, float R, boolean front, int tier, int n, float lit01, boolean boosted, float t, int seed, float fly) {
         Paint p = v.paint;
@@ -10998,20 +11309,6 @@ final class CivView {
             p.setShader(new RadialGradient(cx, cy, rs * 1.6f, new int[]{(a << 24) | 0xFFD166, ((a / 3) << 24) | 0xFFC857, 0}, new float[]{0.5f, 0.7f, 1}, Shader.TileMode.CLAMP));
             c.drawCircle(cx, cy, rs * 1.6f, p);
             p.setShader(null);
-        }
-        // the two great rings, round it on spokes: the wide band at the equator and a big tilted one
-        Random rr = new Random(seed * 19L + 5);
-        double[][] rings = {{0.13, 0.35, 1.32}, {1.0, 0.9 + rr.nextDouble(), 1.6}};
-        for (int j = 0; j < 2; j++) {
-            double inc = rings[j][0], om = rings[j][1];
-            float rb = rs * (float) rings[j][2];
-            swarmRing(c, cx, cy, R, rb, inc, om, t * 0.0018 * (j == 0 ? 1 : -0.7), front, j < Math.round(2 * lit01) || lit01 > 0.5f, boosted, t, j, j == 0 ? 150 : 110, Math.max(0.8f * dp, R * 0.042f), 0x30FFD166);
-            stroke(p, Math.max(0.7f * dp, R * 0.02f), front ? 0xB0100C08 : 0x50D8A050);
-            for (int k = 0; k < 4; k++) { // spokes from the frame out to the ring
-                float[] q = ringPt(inc, om, k * Math.PI / 2 + j * 0.6);
-                if ((q[2] > 0) != front) continue;
-                c.drawLine(cx + rs * q[0], cy - rs * q[1], cx + rb * q[0], cy - rb * q[1], p);
-            }
         }
         // project every panel place once
         if (geoXY.length != GEO_SUB.length * 9) geoXY = new float[GEO_SUB.length * 9];
@@ -11620,11 +11917,34 @@ final class CivView {
             v.fitText(v.sceneName, tw, 17 * dp);
             v.text.setColor(0xFFFFFFFF);
             c.drawText(v.sceneName, 14 * dp, 24 * dp, v.text);
+            float nameEnd = 14 * dp + v.text.measureText(v.sceneName);
             v.text.setFakeBoldText(false);
-            String sub = Civ.ERA_NAMES[civ.era()] + "  ·  " + v.calendar() + (v.paused ? "  ·  PAUSED" : "");
+            // PAUSED goes beside the system's name when there is room, so the date line keeps its length
+            boolean pausedUp = false;
+            if (v.paused) {
+                v.text.setTextSize(11 * dp);
+                v.text.setFakeBoldText(true);
+                if (nameEnd + 10 * dp + v.text.measureText("PAUSED") <= 14 * dp + tw) {
+                    v.text.setColor(0xFFFFC870);
+                    c.drawText("PAUSED", nameEnd + 10 * dp, 24 * dp, v.text);
+                    pausedUp = true;
+                }
+                v.text.setFakeBoldText(false);
+            }
+            boolean pausedSub = v.paused && !pausedUp;
+            String sub = Civ.ERA_NAMES[civ.era()] + "  ·  " + v.calendar() + (pausedSub ? "  ·  PAUSED" : "");
             v.fitText(sub, tw, 11.5f * dp);
-            v.text.setColor(v.paused ? 0xFFFFC870 : 0x99FFFFFF);
+            // fitText stops shrinking at 8dp, so on narrow phones the line could still run under
+            // Guide: drop the age (the Research tab shows it) before PAUSED or the date.
+            if (v.text.getTextSize() <= 8.01f * dp && v.text.measureText(sub) > tw + 0.5f * dp) {
+                sub = v.calendar() + (pausedSub ? "  ·  PAUSED" : "");
+                v.fitText(sub, tw, 11.5f * dp);
+            }
+            v.text.setColor(pausedSub ? 0xFFFFC870 : 0x99FFFFFF);
+            c.save();
+            c.clipRect(0, 0, 14 * dp + tw, v.topBarH); // and never past Guide, whatever the width
             c.drawText(sub, 14 * dp, 42 * dp, v.text);
+            c.restore();
             // resource strip
             ry = v.topBarH + 2 * dp;
             rh = 34 * dp;
@@ -13073,7 +13393,7 @@ final class CivView {
 
     /** n ships flying both ways between a craft (fromR: its size on screen, in dp) and a world. pull: the craft's main attractor */
     void shuttleRun(Canvas c, int seed, Body from, float fromR, Body w, int n, Body pull, double turn) {
-        long now = android.os.SystemClock.uptimeMillis();
+        long now = v.playMs;
         double z = v.zoom;
         End A = end(from, fromR * v.dp / z, now);
         A.turn = turn;
@@ -13113,7 +13433,7 @@ final class CivView {
             v.dashPaint.setColor(0x308BE38B);
             polyOffset(c, path, -lane);
         }
-        long now = android.os.SystemClock.uptimeMillis();
+        long now = v.playMs;
         Paint p = v.paint;
         for (int i = 0; i < n; i++) {
             long id = key * 16 + i;
@@ -13276,12 +13596,17 @@ final class CivView {
         c.restore();
     }
 
-    // ---- shuttles in a system: little orbits. Each ship falls under the system's gravity (on its own faster clock, so a trip takes
-    //      seconds while the worlds crawl), burns its engine to bend its orbit toward the far end, steers round worlds and other
-    //      ships, and docks on the near side of its target. Positions are in world units, so zooming and panning don't move them ----
-    static final float ORBIT_SECONDS = 20f; // an orbit round the route's main attractor, at the craft's height, takes this long
+    // ---- shuttles in a system: each trip flies along a band of points from the dock it left to the one it is flying to, both
+    //      carried along with their worlds. The band rests on a gentle arc bent to the ship's side (ships going out keep to one
+    //      side of the route, ships coming home to the other); every world, as drawn, pushes it out of the way, and it springs
+    //      back once the world has passed. The band keeps its shape from frame to frame, so it bends smoothly as moons swing
+    //      by. The ship speeds up and slows to dock along it on its own faster clock, so a trip takes seconds while the worlds
+    //      crawl. No physics: nothing knocks it off course, so it never jitters, and it never crosses a world on screen ----
+    static final float ORBIT_SECONDS = 20f; // sets the pace: a trip takes about a third of an orbit round the route's main attractor
     static final int SHIP_TRAIL = 22;
-    static final float DOCK_BLEND = 0.35f;
+    static final float TRAIL_STEP = 0.07f;  // ship seconds between trail points
+    static final int BAND = 32;             // segments in a trip's band
+    static final int BAND_SETTLE = 90, BAND_STEPS = 12; // relaxation passes when a ship leaves, and every frame after
 
     static final class End {
         Body b;
@@ -13293,32 +13618,27 @@ final class CivView {
     }
 
     static final class Ship {
-        double x, y, vx, vy;    // world units, per real second
-        double ax, ay;          // engine thrust in the last step (for the flame)
+        double x, y;            // world units
+        double ax, ay;          // engine thrust now (for the flame), world units per ship second squared
         float head = Float.NaN; // drawn heading
         boolean back, flying;
-        float wait, t, T, blend;
-        int phase = -1;         // -1 just launched, 0 burning onto an orbit, 1 coasting, 2 braking to dock
-        float burnLeft, checkIn;
-        double dvx, dvy;        // the velocity the burn is reaching for
-        int dbg;                // tests: 1 pushed out of a world, 2 dodging a world, 4 dodging a ship
-        double dbgE, dbgV, dbgDx, dbgDy; // tests: the hold's view
-        double ox, oy;          // offset from the dock while settling in
+        boolean shown;          // drawn this frame (tests: a ship hidden because the view is too crowded isn't counted)
+        float wait, t, T;
+        int phase = -1;         // co-op shuttles: -1 until placed
+        int side;               // this trip's arc bends to this side of its way (+1 left, -1 right)
+        float bend;             // how far it bends, as a share of the route's length
+        final double[] ox = new double[BAND + 1], oy = new double[BAND + 1]; // the band: each point's offset from the arc it rests on
+        final double[] bx = new double[BAND + 1], by = new double[BAND + 1], cum = new double[BAND + 1]; // the band this frame, and length along it
         double dockAng, arrAng; // the spot it is docked at, and the one it is flying to (angles round the end)
         boolean angSet;
         long last, seen;
-        float trailClock;
-        final float[] trail = new float[SHIP_TRAIL * 2];
-        int th, tn;
         java.util.Random rnd;
     }
 
     final HashMap<Long, Ship> ships = new HashMap<>();
     final HashMap<Body, double[]> shipBodyVel = new HashMap<>();
-    ArrayList<Ship> fleetNow = new ArrayList<>(), fleetLast = new ArrayList<>();
-    long fleetFrame = -1, shipsPruned;
-    float shipTf = 1f; // ship seconds per real second
-    // this frame's gravity sources, which are also the obstacles
+    long shipsPruned;
+    // this frame's worlds (stars, planets, moons): what ships fly round. gR: the drawn radius in world units
     Body[] gB = new Body[0];
     double[] gX = new double[0], gY = new double[0], gM = new double[0], gR = new double[0];
     int gN;
@@ -13541,7 +13861,7 @@ final class CivView {
         }
     }
 
-    /** flies and draws n ships both ways between A and B. pull: the body whose gravity sets the pace */
+    /** flies and draws n ships both ways between A and B. pull: the body that sets the pace (trips further out from it take longer) */
     void flyRoute(Canvas c, long key, End A, End B, int n, Body pull, float sc, long now) {
         if (v.coop != null) {
             flyRouteCoop(c, key, A, B, n, pull, sc, now);
@@ -13549,33 +13869,24 @@ final class CivView {
         }
         float dp = v.dp;
         double z = v.zoom;
-        if (now != fleetFrame) {
-            ArrayList<Ship> t = fleetLast;
-            fleetLast = fleetNow;
-            fleetNow = t;
-            fleetNow.clear();
-            fleetFrame = now;
-        }
         gravityFrame(now);
         // ships keep pace with the game: at 4x the worlds move four times faster, and so do they (paused: their normal pace)
-        shipTf = v.paused ? 1f : (float) Math.max(0.25, v.speed());
-        A.vx /= shipTf;
-        A.vy /= shipTf;
-        B.vx /= shipTf;
-        B.vy /= shipTf;
+        float tf = v.paused ? 1f : (float) Math.max(0.25, v.speed());
         double dx = B.x - A.x, dy = B.y - A.y, D = Math.hypot(dx, dy);
         if (D < 1e-9) return;
         double ux = dx / D, uy = dy / D;
-        double gap = 2.6 * dp * sc / z; // about a ship's half length
+        double gap = 2.6 * dp * sc / z;  // about a ship's half length: ships dock this far out
+        double hull = 3.4 * dp * sc / z; // from a ship's middle to the tip of its nose, and a little more: the room it keeps from worlds
         double span = D - A.r - B.r;
-        if (span < 4 * gap) return; // too close on screen to see anything
-        // gravity is scaled so an orbit round the main attractor, at the craft's height, takes ORBIT_SECONDS
-        double kg = 0, rref = span;
-        if (pull != null && pull.alive) {
-            rref = Math.max(Math.hypot(A.x - pull.x, A.y - pull.y), v.screenRadius(pull) / z * 1.5);
-            double w = 2 * Math.PI / ORBIT_SECONDS;
-            kg = w * w * rref * rref * rref / Math.max(1e-9, pull.m);
+        if (span < 4 * gap) { // too close on screen to see anything
+            for (int i = 0; i < n; i++) {
+                Ship s = ships.get(key * 16 + i);
+                if (s != null) s.shown = false;
+            }
+            return;
         }
+        double rref = span;
+        if (pull != null && pull.alive) rref = Math.max(Math.hypot(A.x - pull.x, A.y - pull.y), v.screenRadius(pull) / z * 1.5);
         Paint p = v.paint;
         for (int i = 0; i < n; i++) {
             long id = key * 16 + i;
@@ -13589,61 +13900,88 @@ final class CivView {
                 ships.put(id, s);
             }
             if (s.rnd == null) s.rnd = new java.util.Random(id * 0x9E3779B97F4A7C15L);
-            if (s.T <= 0f) s.T = 5f;
-            float rdt = Math.max(0, Math.min(0.1f, (now - s.last) / 1000f)), dt = rdt * shipTf;
+            float rdt = Math.max(0, Math.min(0.1f, (now - s.last) / 1000f)), dt = rdt * tf;
             s.last = now;
             s.seen = now;
-            fleetNow.add(s);
+            s.shown = false;
+            if (!s.angSet) {
+                s.dockAng = faceAngle(s.back ? B : A, !s.back, i, n, ux, uy, gap);
+                s.angSet = true;
+            }
             if (!s.flying) {
-                End e = s.back ? B : A;
-                if (!s.angSet) {
-                    s.dockAng = faceAngle(e, !s.back, i, n, ux, uy, gap);
-                    s.angSet = true;
-                }
-                double[] d = spotAt(e, s.dockAng, gap);
-                s.x = d[0];
-                s.y = d[1];
-                s.vx = e.vx;
-                s.vy = e.vy;
-                s.ax = 0;
-                s.ay = 0;
-                s.blend = Math.max(0, s.blend - dt);
                 s.wait -= dt;
-                if (s.wait <= 0) { // launch: a push off the dock, then the engine takes over
+                if (s.wait <= 0) { // launch: the side its path bends to is chosen now and kept to the end
+                    End org = s.back ? B : A, dst = s.back ? A : B;
                     s.flying = true;
-                    s.phase = -1;
-                    s.arrAng = faceAngle(s.back ? A : B, s.back, i, n, ux, uy, gap); // where it will dock, chosen now and kept
+                    s.arrAng = faceAngle(dst, s.back, i, n, ux, uy, gap);
                     s.t = 0;
-                    s.blend = 0;
-                    s.tn = 0;
                     s.T = (float) Math.max(3, Math.min(9, 0.32 * ORBIT_SECONDS * Math.sqrt(span / Math.max(1e-9, rref))));
-                    double v0 = 0.3 * span / s.T;
-                    s.vx = e.vx + d[2] * v0;
-                    s.vy = e.vy + d[3] * v0;
+                    s.bend = 0.18f + 0.06f * (i % 3);
+                    // keep left, so ships going out and coming home pass on opposite sides of the route, unless a world in the
+                    // way makes the other side clearly shorter or smoother (no S-bend round it)
+                    s.side = 1;
+                    double left = settleBand(s, org, dst, gap, hull);
+                    s.side = -1;
+                    double right = settleBand(s, org, dst, gap, hull);
+                    if (left <= right * 1.1) {
+                        s.side = 1;
+                        settleBand(s, org, dst, gap, hull);
+                    }
                 }
             }
-            if (s.flying) flyShip(s, s.back ? B : A, s.back ? A : B, i, n, ux, uy, gap, span, kg, dt, now);
+            boolean hidden = false;
+            double tx = 0, ty = 0;
+            if (s.flying) {
+                End org = s.back ? B : A, dst = s.back ? A : B;
+                s.t = Math.min(s.T, s.t + dt);
+                // the path bends round worlds as they move; paused, nothing moves, so the path (and the ship on it) holds still
+                if (dt > 0) stepBand(s, org, dst, gap, hull, BAND_STEPS);
+                hidden = pathBuried;
+                double x = s.t / s.T;
+                bandAt(s, ease(x, org.away, dst.away));
+                s.x = bzX;
+                s.y = bzY;
+                tx = bzDx;
+                ty = bzDy;
+                // never on a world as drawn, even while the detour is still easing round one that moved into the way
+                for (int j = 0; j < gN; j++) {
+                    double R = Math.min(obsR[j], gR[j] + 0.5 * hull);
+                    double rx = s.x - gX[j], ry = s.y - gY[j], d = Math.hypot(rx, ry);
+                    if (d >= R || d < 1e-12) continue;
+                    s.x = gX[j] + rx / d * R;
+                    s.y = gY[j] + ry / d * R;
+                }
+                // the engine burns while it speeds up (and not while it coasts in to dock)
+                double tl = Math.hypot(tx, ty), acc = easeAcc(x, org.away, dst.away) / (s.T * s.T) * s.cum[BAND];
+                s.ax = acc > 0 && tl > 1e-12 ? tx / tl * acc : 0;
+                s.ay = acc > 0 && tl > 1e-12 ? ty / tl * acc : 0;
+                if (s.t >= s.T) { // docked: it sits where its path ended, and the next trip leaves from there
+                    s.flying = false;
+                    s.dockAng = s.arrAng;
+                    s.back = !s.back;
+                    float r = s.rnd != null ? s.rnd.nextFloat() : 0.5f;
+                    s.wait = 1.5f + r * 3.5f;
+                }
+            }
+            End at = s.back ? B : A; // the end a docked ship is at
+            if (!s.flying) {
+                double[] d = spotAt(at, s.dockAng, gap);
+                s.x = d[0];
+                s.y = d[1];
+                s.ax = 0;
+                s.ay = 0;
+                for (int j = 0; j < gN && !hidden; j++) // its dock is inside another world on screen: too crowded to show
+                    if (gB[j] != at.b && Math.hypot(s.x - gX[j], s.y - gY[j]) < gR[j] + hull) hidden = true;
+            }
             // draw
             if (c != null && !s.flying && (s.back ? B.hide : A.hide)) continue;
             double px = s.x, py = s.y;
-            if (!s.flying && s.blend > 0) {
-                double f = s.blend / DOCK_BLEND;
-                px += s.ox * f;
-                py += s.oy * f;
-            }
             float x = v.wx(px), y = v.wy(py);
             End dst = s.back ? A : B;
             double aN = 6 * span / Math.max(1, s.T * s.T);
             double thrust = Math.hypot(s.ax, s.ay);
-            float want;
-            if (!s.flying) {
-                End e = s.back ? B : A;
-                want = (float) Math.atan2(s.y - e.y, s.x - e.x);
-            } else if (thrust > 0.3 * aN) {
-                want = (float) Math.atan2(s.ay, s.ax); // nose along the burn
-            } else {
-                want = (float) Math.atan2(s.vy - dst.vy, s.vx - dst.vx); // coasting: nose along the orbit
-            }
+            float want = !s.flying ? (float) Math.atan2(s.y - at.y, s.x - at.x) // docked: nose out
+                    : (float) Math.atan2(ty, tx); // flying: nose along its path
             if (Float.isNaN(s.head)) s.head = want;
             float da = (float) Math.IEEEremainder(want - s.head, 2 * Math.PI);
             float turn = 7f * rdt;
@@ -13651,14 +13989,21 @@ final class CivView {
             if (c == null) continue; // moving only
             int cargo = (s.flying ? !s.back : s.back) ? 0xFFFFC98A : 0xFF8BE38B;
             if (s.flying) {
-                // a fading trail shows the curve of the orbit
+                // a fading trail along the path it has come by (on the path as it is now, so it moves with the worlds)
+                End org = s.back ? B : A, toward = s.back ? A : B; // (the band is this frame's: the ship hasn't moved since)
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(1.2f * dp);
-                for (int k = 1; k < s.tn; k++) {
-                    int j0 = ((s.th - k - 1) % SHIP_TRAIL + SHIP_TRAIL) % SHIP_TRAIL, j1 = ((s.th - k) % SHIP_TRAIL + SHIP_TRAIL) % SHIP_TRAIL;
+                float lx = x, ly = y;
+                for (int k = 1; k < SHIP_TRAIL; k++) {
+                    double tk = s.t - k * TRAIL_STEP;
+                    if (tk < 0) break;
+                    bandAt(s, ease(tk / s.T, org.away, toward.away));
+                    float nx = v.wx(bzX), ny = v.wy(bzY);
                     int al = (int) (70f * (1f - k / (float) SHIP_TRAIL));
                     p.setColor((cargo & 0x00FFFFFF) | (al << 24));
-                    c.drawLine(v.wx(s.trail[2 * j0]), v.wy(s.trail[2 * j0 + 1]), v.wx(s.trail[2 * j1]), v.wy(s.trail[2 * j1 + 1]), p);
+                    c.drawLine(lx, ly, nx, ny, p);
+                    lx = nx;
+                    ly = ny;
                 }
                 p.setStyle(Paint.Style.FILL);
                 if (thrust > 0.12 * aN) { // engine flame, bigger for a harder burn
@@ -13681,275 +14026,158 @@ final class CivView {
         }
     }
 
-    static final float BURN = 0.45f, FINAL = 1.2f, FIX_BURN = 0.3f;
-    double[] hardR = new double[0];
-    double tgx, tgy;
+    /** how far along its path a ship is, x being the share of the trip's time gone: it speeds up, then slows to dock. A ship
+     *  flying off toward another system doesn't slow down, and one coming in from there doesn't speed up */
+    static double ease(double x, boolean fromAway, boolean toAway) {
+        x = Math.max(0, Math.min(1, x));
+        if (toAway) return x * x * (2 - x);
+        if (fromAway) {
+            double y = 1 - x;
+            return 1 - y * y * (2 - y);
+        }
+        return x * x * (3 - 2 * x);
+    }
 
-    void gravAt(double x, double y, double kg) {
-        double gx = 0, gy = 0;
+    /** ease's second derivative: above 0 while the ship speeds up */
+    static double easeAcc(double x, boolean fromAway, boolean toAway) {
+        x = Math.max(0, Math.min(1, x));
+        if (toAway) return 4 - 6 * x;
+        if (fromAway) return -(4 - 6 * (1 - x));
+        return 6 - 12 * x;
+    }
+
+    double bzX, bzY, bzDx, bzDy;
+    double[] obsR = new double[0];
+    final double[] arcX = new double[BAND + 1], arcY = new double[BAND + 1], smX = new double[BAND + 1], smY = new double[BAND + 1];
+    boolean pathBuried;
+
+    /** a ship's band from scratch: it starts on its arc and is relaxed until it has settled round the worlds. Returns how
+     *  roundabout it is (lower is better): its length against the straight line, plus how much it turns, so a path that bends
+     *  one way and then back (an S round a world) scores worse than one that sweeps round it */
+    double settleBand(Ship s, End org, End dst, double gap, double hull) {
+        java.util.Arrays.fill(s.ox, 0);
+        java.util.Arrays.fill(s.oy, 0);
+        stepBand(s, org, dst, gap, hull, BAND_SETTLE);
+        double turn = 0;
+        for (int i = 1; i < BAND; i++) {
+            double a1 = Math.atan2(s.by[i] - s.by[i - 1], s.bx[i] - s.bx[i - 1]), a2 = Math.atan2(s.by[i + 1] - s.by[i], s.bx[i + 1] - s.bx[i]);
+            turn += Math.abs(Math.IEEEremainder(a2 - a1, 2 * Math.PI));
+        }
+        double straight = Math.max(1e-12, Math.hypot(s.bx[BAND] - s.bx[0], s.by[BAND] - s.by[0]));
+        return s.cum[BAND] / straight + 0.3 * turn;
+    }
+
+    /** relaxes a ship's band. Its ends are the two docks where they are now, and it rests on an arc between them that leaves and
+     *  arrives square to the docks and bends to the ship's side. Each pass smooths the band, eases it back toward the arc, and
+     *  lifts every point and segment off any world (the room each needs goes into obsR). Leaves the band in s.bx/s.by and the
+     *  length along it in s.cum. pathBuried: an end sits inside another world as drawn (zoomed far out), so the trip can't be
+     *  shown cleanly */
+    void stepBand(Ship s, End org, End dst, double gap, double hull, int passes) {
+        double[] a = spotAt(org, s.dockAng, gap), b = spotAt(dst, s.arrAng, gap);
+        double p0x = a[0], p0y = a[1], p3x = b[0], p3y = b[1];
+        double lx = p3x - p0x, ly = p3y - p0y, L = Math.max(1e-9, Math.hypot(lx, ly));
+        double nx = -ly / L, ny = lx / L; // to the left of the way it flies
+        double k = 0.35 * L, w = s.side * s.bend * L;
+        double c1x = p0x + a[2] * k + nx * w, c1y = p0y + a[3] * k + ny * w;
+        double c2x = p3x + b[2] * k + nx * w, c2y = p3y + b[3] * k + ny * w;
+        if (obsR.length < gN) obsR = new double[gB.length];
+        boolean buried = false;
         for (int j = 0; j < gN; j++) {
-            double rx = gX[j] - x, ry = gY[j] - y, soft = 0.5 * gR[j];
-            double d2 = rx * rx + ry * ry + soft * soft;
-            double f = kg * gM[j] / (d2 * Math.sqrt(d2));
-            gx += rx * f;
-            gy += ry * f;
+            boolean isOrg = gB[j] == org.b, isDst = gB[j] == dst.b;
+            // the worlds it docks at it meets square on; any other it passes with room to spare, clear of its glow
+            double R = isOrg || isDst ? gR[j] + 0.9 * gap : gR[j] * 1.08 + hull + 3 * v.dp / v.zoom;
+            // a dock close to a world: the band can't keep the full room there, but it mustn't cross the world itself
+            double near = Math.min(isOrg ? 1e18 : Math.hypot(p0x - gX[j], p0y - gY[j]), isDst ? 1e18 : Math.hypot(p3x - gX[j], p3y - gY[j]));
+            if (near < gR[j] + hull) buried = true;
+            obsR[j] = Math.min(R, near);
         }
-        tgx = gx;
-        tgy = gy;
-    }
-
-    /** free fall for time t: {x, y, clearance}; clearance is the least room to spare from any world (negative: it hits one) */
-    double[] coast(double x, double y, double vx, double vy, double t, double kg) {
-        int steps = 40;
-        double h = t / steps, clear = 1e18;
-        for (int k = 0; k < steps; k++) {
-            gravAt(x, y, kg);
-            vx += tgx * h;
-            vy += tgy * h;
-            x += vx * h;
-            y += vy * h;
-            for (int j = 0; j < gN; j++) clear = Math.min(clear, Math.hypot(x - gX[j], y - gY[j]) - hardR[j]);
+        for (int i = 0; i <= BAND; i++) {
+            double u = i / (double) BAND, m = 1 - u, q0 = m * m * m, q1 = 3 * u * m * m, q2 = 3 * u * u * m, q3 = u * u * u;
+            arcX[i] = q0 * p0x + q1 * c1x + q2 * c2x + q3 * p3x;
+            arcY[i] = q0 * p0y + q1 * c1y + q2 * c2y + q3 * p3y;
         }
-        return new double[]{x, y, clear};
-    }
-
-    /** the orbit to fall on: tries arcs bent either way and sooner or later arrival, keeps the one that misses every world
-     *  and needs the smallest burn. {vx, vy, time} */
-    double[] planOrbit(Ship s, End dst, double ax0, double ay0, double tA, double span, double kg, boolean stretch) {
-        double[] best = null;
-        double bestScore = 1e18, vref = span / Math.max(0.5, s.T);
-        double[] scales = stretch ? new double[]{1, 0.75, 1.35, 1.8} : new double[]{1};
-        double[] rots = {0, 0.7, -0.7};
-        gravAt(s.x, s.y, kg);
-        double g0x = tgx, g0y = tgy;
-        for (double sc : scales) {
-            double ta = Math.max(0.6, tA * sc);
-            double px = ax0 + dst.vx * ta, py = ay0 + dst.vy * ta;
-            for (double r : rots) {
-                double bx = (px - s.x) / ta - 0.5 * g0x * ta, by = (py - s.y) / ta - 0.5 * g0y * ta;
-                double cr = Math.cos(r), sr = Math.sin(r), t0 = bx * cr - by * sr;
-                by = bx * sr + by * cr;
-                bx = t0;
-                double[] res = null;
-                double miss = 1e18;
-                for (int it = 0; it < 7; it++) {
-                    res = coast(s.x, s.y, bx, by, ta, kg);
-                    double mx = px - res[0], my = py - res[1];
-                    miss = Math.hypot(mx, my);
-                    if (miss < 0.02 * span) break;
-                    bx += mx / ta * 0.85;
-                    by += my / ta * 0.85;
-                }
-                double dv = Math.hypot(bx - s.vx, by - s.vy);
-                double score = dv / vref + 8 * miss / span + 0.3 * Math.abs(sc - 1) + (res[2] < 0 ? 50 - 50 * res[2] / span : 0);
-                if (score < bestScore) {
-                    bestScore = score;
-                    best = new double[]{bx, by, ta};
-                }
+        double[] ox = s.ox, oy = s.oy;
+        ox[0] = oy[0] = ox[BAND] = oy[BAND] = 0;
+        for (int pass = 0; pass < passes; pass++) {
+            // smooth, and spring back gently toward the arc once a world has passed
+            for (int i = 1; i < BAND; i++) {
+                smX[i] = 0.5 * (ox[i - 1] + ox[i + 1]);
+                smY[i] = 0.5 * (oy[i - 1] + oy[i + 1]);
             }
-        }
-        return best;
-    }
-
-    /** one frame of flight: a burn onto a planned orbit, coasting with corrections, then braking to dock. Keeps clear of
-     *  worlds and of other ships */
-    void flyShip(Ship s, End org, End dst, int i, int n, double ux, double uy, double gap, double span, double kg, float dt, long now) {
-        float dp = v.dp;
-        double z = v.zoom;
-        double[] dd = spotAt(dst, s.arrAng, gap);
-        if (hardR.length < gN) hardR = new double[gB.length];
-        for (int j = 0; j < gN; j++) {
-            double hard = gR[j] + gap * 0.6;
-            if (gB[j] != org.b && gB[j] != dst.b) { // a craft parked close to a world can still leave and arrive
-                double lim = Math.min(Math.hypot(dd[0] - gX[j], dd[1] - gY[j]), Math.hypot(org.x - gX[j], org.y - gY[j]) - org.r) - gap * 0.5;
-                hard = Math.min(hard, lim);
+            for (int i = 1; i < BAND; i++) {
+                ox[i] += 0.5 * (smX[i] - ox[i]) - 0.01 * ox[i];
+                oy[i] += 0.5 * (smY[i] - oy[i]) - 0.01 * oy[i];
             }
-            hardR[j] = hard;
-        }
-        // where the orbit should take it: a little off the dock, then the braking burn brings it in
-        double stand = dst.away ? 0 : Math.min(0.15 * span, 5 * gap);
-        double aimX = dd[0] + dd[2] * stand, aimY = dd[1] + dd[3] * stand;
-        double fin = dst.away ? 0 : FINAL;
-        if (s.phase < 0) { // just launched
-            double[] pl = planOrbit(s, dst, aimX, aimY, s.T - fin, span, kg, true);
-            s.dvx = pl[0];
-            s.dvy = pl[1];
-            s.T = (float) (pl[2] + fin);
-            s.phase = 0;
-            s.burnLeft = BURN;
-        }
-        double aN = 6 * span / (s.T * s.T);
-        double evx = dst.vx, evy = dst.vy;
-        if (dst.away) { // going off to another system: fly on through the point
-            double ox = dst.x - org.x, oy = dst.y - org.y, ol = Math.max(1e-9, Math.hypot(ox, oy)), vout = 1.2 * span / s.T;
-            evx += ox / ol * vout;
-            evy += oy / ol * vout;
-        }
-        double sep = 9 * dp / z;
-        // a solar storm buffets ships outward from the star
-        double gust = v.storms.isEmpty() ? 0 : v.stormAt(s.x, s.y), gdx = 0, gdy = 0;
-        if (gust > 0) {
-            Body st = mainStar();
-            if (st != null) {
-                double d = Math.max(1e-9, Math.hypot(s.x - st.x, s.y - st.y));
-                gdx = (s.x - st.x) / d * gust * 2.5;
-                gdy = (s.y - st.y) / d * gust * 2.5;
-            }
-        }
-        int steps = Math.max(1, (int) Math.ceil(dt / (1 / 120f)));
-        double h = dt / steps;
-        s.dbg = 0;
-        for (int st = 0; st < steps && s.flying; st++) {
-            gravAt(s.x, s.y, kg);
-            double gx = tgx, gy = tgy, gl = Math.hypot(gx, gy);
-            double ax = 0, ay = 0;
-            if (s.phase == 0) { // burn onto the orbit
-                double rem = Math.max(h, s.burnLeft);
-                ax = (s.dvx - s.vx) / rem;
-                ay = (s.dvy - s.vy) / rem;
-                s.burnLeft -= h;
-                if (s.burnLeft <= 0) {
-                    s.phase = 1;
-                    s.checkIn = 0.5f;
-                }
-            } else if (s.phase == 1) { // coast; now and then check the orbit still gets there, and correct it if not
-                if (s.t >= s.T - fin) s.phase = 2;
-                else if ((s.checkIn -= h) <= 0) {
-                    s.checkIn = 0.6f;
-                    double ta = s.T - fin - s.t;
-                    if (ta > 0.7) {
-                        double[] res = coast(s.x, s.y, s.vx, s.vy, ta, kg);
-                        double px = aimX + dst.vx * ta, py = aimY + dst.vy * ta;
-                        if (Math.hypot(px - res[0], py - res[1]) > 0.05 * span || res[2] < 0) {
-                            double[] pl = planOrbit(s, dst, aimX, aimY, ta, span, kg, res[2] < 0);
-                            s.dvx = pl[0];
-                            s.dvy = pl[1];
-                            s.T = (float) (s.t + pl[2] + fin);
-                            s.phase = 0;
-                            s.burnLeft = FIX_BURN;
-                        }
+            // lift every point off the worlds
+            for (int i = 1; i < BAND; i++) {
+                double x = arcX[i] + ox[i], y = arcY[i] + oy[i];
+                for (int j = 0; j < gN; j++) {
+                    double ex = x - gX[j], ey = y - gY[j], d = Math.hypot(ex, ey), R = obsR[j];
+                    if (d >= R) continue;
+                    if (d < 1e-9 * L) { // dead centre: out to the ship's side
+                        ex = nx * s.side;
+                        ey = ny * s.side;
+                        d = 1;
                     }
+                    x = gX[j] + ex / d * R;
+                    y = gY[j] + ey / d * R;
                 }
+                ox[i] = x - arcX[i];
+                oy[i] = y - arcY[i];
             }
-            double ex0 = dd[0] - s.x, ey0 = dd[1] - s.y;
-            boolean hold = s.phase == 2 && !dst.away && (s.T - s.t < 0.4 || Math.hypot(ex0, ey0) < 4 * gap);
-            if (hold) {
-                // the last moments: hold onto the dock, cancelling gravity and damping the drift, so it settles in exactly
-                double w0 = 6.5;
-                s.dbgE = Math.hypot(ex0, ey0);
-                s.dbgV = Math.hypot(dst.vx - s.vx, dst.vy - s.vy);
-                s.dbgDx = dst.x;
-                s.dbgDy = dst.y;
-                ax = -gx + w0 * w0 * ex0 + 2 * w0 * (dst.vx - s.vx);
-                ay = -gy + w0 * w0 * ey0 + 2 * w0 * (dst.vy - s.vy);
-            } else if (s.phase == 2) { // braking: arrive at the dock, moving with it
-                double tgo = Math.max(0.35, s.T - s.t);
-                double pxf = dd[0] + dst.vx * tgo, pyf = dd[1] + dst.vy * tgo;
-                double zx = pxf - (s.x + s.vx * tgo + 0.5 * gx * tgo * tgo), zy = pyf - (s.y + s.vy * tgo + 0.5 * gy * tgo * tgo);
-                double wx = evx - (s.vx + gx * tgo), wy = evy - (s.vy + gy * tgo);
-                ax = 6 * zx / (tgo * tgo) - 2 * wx / tgo;
-                ay = 6 * zy / (tgo * tgo) - 2 * wy / tgo;
-            }
-            double am = Math.hypot(ax, ay), cap = hold ? 40 * aN + 3 * gl : 4 * aN + 2 * gl; // docking thrusters are strong
-            if (am > cap) {
-                ax *= cap / am;
-                ay *= cap / am;
-            }
-            // dodge worlds coming too close
-            for (int j = 0; j < gN; j++) {
-                double hard = hardR[j], soft = Math.min(hard * 1.25 + 4 * dp / z, hard + 0.25 * span);
-                if (gB[j] == dst.b && s.phase == 2) continue;
-                double rx = s.x - gX[j], ry = s.y - gY[j], d = Math.hypot(rx, ry);
-                if (d >= soft || d < 1e-12) continue;
-                double w = Math.min(1, (soft - d) / (soft - hard));
-                double nx = rx / d, ny = ry / d, tx = -ny, ty = nx;
-                double[] bv = velOf(gB[j], now);
-                if ((s.vx - bv[3] / shipTf) * tx + (s.vy - bv[4] / shipTf) * ty < 0) {
-                    tx = -tx;
-                    ty = -ty;
+            // and every segment, so a small moon can't slip between two points
+            for (int i = 0; i < BAND; i++) {
+                double x0 = arcX[i] + ox[i], y0 = arcY[i] + oy[i], x1 = arcX[i + 1] + ox[i + 1], y1 = arcY[i + 1] + oy[i + 1];
+                double ex = x1 - x0, ey = y1 - y0, el = ex * ex + ey * ey;
+                if (el < 1e-18) continue;
+                for (int j = 0; j < gN; j++) {
+                    double t = ((gX[j] - x0) * ex + (gY[j] - y0) * ey) / el;
+                    if (t <= 0 || t >= 1) continue;
+                    double cx = x0 + ex * t - gX[j], cy = y0 + ey * t - gY[j], d = Math.hypot(cx, cy), R = obsR[j];
+                    if (d >= R) continue;
+                    double ux, uy;
+                    if (d > 1e-9 * L) {
+                        ux = cx / d;
+                        uy = cy / d;
+                    } else {
+                        ux = nx * s.side;
+                        uy = ny * s.side;
+                    }
+                    // lift the segment where it touches, sharing the lift between its two points by how near each is (the least
+                    // change that clears it), so no step is left in the band; a fixed end leaves it all to the other point
+                    double push = R - d, w0 = i > 0 ? 1 - t : 0, w1 = i + 1 < BAND ? t : 0, ww = w0 * w0 + w1 * w1;
+                    if (ww < 1e-12) continue;
+                    ox[i] += ux * push * w0 / ww;
+                    oy[i] += uy * push * w0 / ww;
+                    ox[i + 1] += ux * push * w1 / ww;
+                    oy[i + 1] += uy * push * w1 / ww;
                 }
-                double push = (3 * aN + 1.2 * gl) * w * w;
-                s.dbg |= 2;
-                ax += (nx * 0.8 + tx * 0.6) * push;
-                ay += (ny * 0.8 + ty * 0.6) * push;
-            }
-            // and other ships: steer apart before they meet
-            double sv = Math.hypot(s.vx, s.vy);
-            for (int k = 0; k < fleetLast.size(); k++) {
-                Ship o = fleetLast.get(k);
-                if (o == s || !o.flying) continue;
-                double rx = s.x - o.x, ry = s.y - o.y, wx = s.vx - o.vx, wy = s.vy - o.vy, w2 = wx * wx + wy * wy;
-                double tca = w2 > 1e-18 ? Math.max(0, Math.min(1.0, -(rx * wx + ry * wy) / w2)) : 0;
-                double cx = rx + wx * tca, cy = ry + wy * tca, dc = Math.hypot(cx, cy);
-                if (dc >= sep) continue;
-                double nx, ny;
-                if (dc > 1e-3 * sep) {
-                    nx = cx / dc;
-                    ny = cy / dc;
-                } else if (sv > 1e-12) { // dead ahead: each turns to its right
-                    nx = -s.vy / sv;
-                    ny = s.vx / sv;
-                } else {
-                    continue;
-                }
-                double push = 8 * aN * (1 - dc / sep) * (1.2 - tca);
-                s.dbg |= 4;
-                ax += nx * push;
-                ay += ny * push;
-            }
-            s.ax = ax;
-            s.ay = ay;
-            s.vx += (gx + ax + gdx * aN) * h;
-            s.vy += (gy + ay + gdy * aN) * h;
-            s.x += s.vx * h;
-            s.y += s.vy * h;
-            s.t += h;
-            // never inside a world
-            for (int j = 0; j < gN; j++) {
-                double hard = hardR[j];
-                double rx = s.x - gX[j], ry = s.y - gY[j], d = Math.hypot(rx, ry);
-                if (d >= hard || d < 1e-12) continue;
-                double nx = rx / d, ny = ry / d;
-                s.dbg |= 1;
-                s.x = gX[j] + nx * hard;
-                s.y = gY[j] + ny * hard;
-                double[] bv = velOf(gB[j], now);
-                double vr = (s.vx - bv[3] / shipTf) * nx + (s.vy - bv[4] / shipTf) * ny;
-                if (vr < 0) {
-                    s.vx -= vr * nx;
-                    s.vy -= vr * ny;
-                }
-            }
-            s.trailClock += h;
-            if (s.trailClock >= 0.07f) {
-                s.trailClock = 0;
-                s.trail[2 * s.th] = (float) s.x;
-                s.trail[2 * s.th + 1] = (float) s.y;
-                s.th = (s.th + 1) % SHIP_TRAIL;
-                if (s.tn < SHIP_TRAIL) s.tn++;
-            }
-            // arrival
-            double ex = s.x - dd[0], ey = s.y - dd[1], ed = Math.hypot(ex, ey);
-            double rel = Math.hypot(s.vx - dst.vx, s.vy - dst.vy);
-            boolean escaped = Math.hypot(s.x - org.x, s.y - org.y) > 4.0 * Math.max(span, 1.0)
-                    && Math.hypot(s.x - dst.x, s.y - dst.y) > 4.0 * Math.max(span, 1.0);
-            boolean in = escaped || (dst.away ? (s.t >= s.T || ed < 3 * gap)
-                    : (ed < Math.max(1.2 * gap, 0.03 * span) && rel < 0.6 * span / s.T) || s.t > s.T + 2.5);
-            if (in) {
-                s.flying = false;
-                s.dockAng = s.arrAng;
-                s.back = !s.back;
-                float r = s.rnd != null ? s.rnd.nextFloat() : 0.5f;
-                s.wait = 1.5f + r * 3.5f;
-                s.blend = dst.away ? 0 : DOCK_BLEND;
-                s.ox = ex;
-                s.oy = ey;
-                s.x = dd[0];
-                s.y = dd[1];
-                s.ax = 0;
-                s.ay = 0;
             }
         }
+        s.cum[0] = 0;
+        for (int i = 0; i <= BAND; i++) {
+            s.bx[i] = arcX[i] + ox[i];
+            s.by[i] = arcY[i] + oy[i];
+            if (i > 0) s.cum[i] = s.cum[i - 1] + Math.hypot(s.bx[i] - s.bx[i - 1], s.by[i] - s.by[i - 1]);
+        }
+        pathBuried = buried;
+    }
+
+    /** the point f of the way along a ship's band, and the band's direction there, into bzX/bzY and bzDx/bzDy. f counts the
+     *  band's own points, not its length: the ship rides the band like a bead on an elastic, so where the band stretches or
+     *  gives behind it, it moves with the band instead of sliding along it */
+    void bandAt(Ship s, double f) {
+        double at = Math.max(0, Math.min(1, f)) * BAND;
+        int i = Math.min(BAND - 1, (int) Math.floor(at));
+        double t = at - i;
+        // a smooth curve through the band's points (Catmull-Rom), so the ship doesn't turn at each one
+        int i0 = Math.max(0, i - 1), i3 = Math.min(BAND, i + 2);
+        double ax = s.bx[i0], ay = s.by[i0], bx = s.bx[i], by = s.by[i], cx = s.bx[i + 1], cy = s.by[i + 1], dx = s.bx[i3], dy = s.by[i3];
+        double t2 = t * t, t3 = t2 * t;
+        bzX = 0.5 * (2 * bx + (cx - ax) * t + (2 * ax - 5 * bx + 4 * cx - dx) * t2 + (3 * bx - ax - 3 * cx + dx) * t3);
+        bzY = 0.5 * (2 * by + (cy - ay) * t + (2 * ay - 5 * by + 4 * cy - dy) * t2 + (3 * by - ay - 3 * cy + dy) * t3);
+        bzDx = 0.5 * ((cx - ax) + 2 * (2 * ax - 5 * bx + 4 * cx - dx) * t + 3 * (3 * bx - ax - 3 * cx + dx) * t2);
+        bzDy = 0.5 * ((cy - ay) + 2 * (2 * ay - 5 * by + 4 * cy - dy) * t + 3 * (3 * by - ay - 3 * cy + dy) * t2);
     }
 
     String craftStatus(Civ.CraftRec k, Orbit o) {
@@ -13995,6 +14223,19 @@ final class CivView {
 
     float oy;
     Canvas oc;
+
+    /** Phase U: Empire / Fleet / Supply / Research / Diplomacy, 34dp tall from y; used by the panels and the Technology Atlas */
+    void tabStrip(Canvas c, int tab, float left, float right, float y) {
+        float dp = v.dp;
+        int nt = TAB_NAME.length;
+        float g5 = 5 * dp, tw = (right - left - (nt - 1) * g5) / nt;
+        for (int i = 0; i < nt; i++) {
+            float bx = left + i * (tw + g5);
+            SimView.Btn b = v.btn(C_UTAB + i, 2, tw > 96 * dp ? TAB_ICON[i] : -1, TAB_NAME[i], tab == i, bx, y, bx + tw, y + 34 * dp);
+            hold(C_UTAB + i, TAB_NAME[i], TAB_HELP[i]);
+            drawButton(c, b);
+        }
+    }
 
     void drawOverlay(Canvas c, float w, float h) {
         if (overlay == O_RESEARCH && researchMap) {
@@ -14045,14 +14286,7 @@ final class CivView {
         float top = card.top + 52 * dp;
         int tab = tabOf(overlay);
         if (tab >= 0) { // Phase U: the tab strip, so you move between tabs without closing the panel
-            int nt = TAB_NAME.length;
-            float g5 = 5 * dp, tw = (card.width() - 36 * dp - (nt - 1) * g5) / nt;
-            for (int i = 0; i < nt; i++) {
-                float bx = card.left + 18 * dp + i * (tw + g5);
-                SimView.Btn b = v.btn(C_UTAB + i, 2, tw > 96 * dp ? TAB_ICON[i] : -1, TAB_NAME[i], tab == i, bx, top - 6 * dp, bx + tw, top + 28 * dp);
-                hold(C_UTAB + i, TAB_NAME[i], TAB_HELP[i]);
-                drawButton(c, b);
-            }
+            tabStrip(c, tab, card.left + 18 * dp, card.right - 18 * dp, top - 6 * dp);
             top += 38 * dp;
         }
         if (overlay == O_RESEARCH) {
@@ -14173,6 +14407,7 @@ final class CivView {
         v.text.setTextAlign(Paint.Align.LEFT);
         v.text.setFakeBoldText(bold);
         v.fitText(s, maxW, size * v.dp);
+        s = v.ellipsize(s, maxW); // fitText stops shrinking at 8dp: past that, end the line with "…" rather than run into what's beside it
         v.text.setColor(col);
         oc.drawText(s, r.left + dx, r.top + dy, v.text);
         v.text.setFakeBoldText(false);
@@ -15104,6 +15339,18 @@ final class CivView {
             needs = wrapW(sb.toString(), content.width() - 150 * dp - ICON_W, 10 * dp);
         }
         float hh = Math.max(64 * dp, 30 * dp + desc.size() * 15 * dp + impact.size() * 14 * dp + needs.size() * 14 * dp);
+        // a badge with no room beside the name sits above the button: the button then starts below it
+        boolean badgeAbove = false;
+        if (badge != null) {
+            v.text.setTextSize(14 * dp);
+            v.text.setFakeBoldText(true);
+            float nw = v.text.measureText(name);
+            v.text.setFakeBoldText(false);
+            v.text.setTextSize(10 * dp);
+            float bw0 = v.text.measureText(badge) + 14 * dp;
+            badgeAbove = 14 * dp + ICON_W + nw + 8 * dp + bw0 > content.width() - 148 * dp; // r.width() - 140dp
+            if (badgeAbove) hh = Math.max(hh, 28 * dp + 38 * dp + 8 * dp);
+        }
         RectF r = rowCard(hh, done ? 0x2A5BE37D : inProg ? 0x2A66C8FF : avail ? 0x1FFFFFFF : 0x0FFFFFFF);
         rowText(r, name, 14 * dp + ICON_W, 22 * dp, 14, done ? GREEN : inProg ? 0xFF66C8FF : avail ? 0xFFFFFFFF : 0x88FFFFFF, true, r.width() - 150 * dp - ICON_W);
         if (badge != null) {
@@ -15114,7 +15361,7 @@ final class CivView {
             v.text.setTextSize(10 * dp);
             float bw = v.text.measureText(badge) + 14 * dp;
             float bx = r.left + 14 * dp + ICON_W + nameW + 8 * dp, by = r.top + 9 * dp;
-            if (bx + bw > r.right - 140 * dp) { // no room beside the name: put it above the button
+            if (badgeAbove) { // no room beside the name: put it above the button
                 bx = r.right - 10 * dp - bw;
                 by = r.top + 6 * dp;
             }
@@ -15144,9 +15391,10 @@ final class CivView {
             ty += 14 * dp;
         }
         int sl = civ.slotOf(t.id);
+        float bTop = Math.max((hh - 38 * dp) / 2, badgeAbove ? 28 * dp : 0);
         String lab = done ? "Researched" : sl >= 0 ? String.format(Locale.US, "%.0fd left · cancel", Math.ceil(civ.slotLeft[sl] / speed))
                 : Civ.fmt(civ.techSci(t)) + " sci" + (t.exo > 0 ? " · " + Civ.fmt(t.exo) + " exo" : "") + String.format(Locale.US, " · %.0fd", Math.ceil(civ.researchDaysNow(t)));
-        obtn(C_TECH + t.id, lab, done ? Icons.FLAG : Icons.FLASK, done || sl >= 0, can || sl >= 0, r.right - 132 * dp, r.top + (hh - 38 * dp) / 2, r.right - 10 * dp, r.top + (hh + 38 * dp) / 2);
+        obtn(C_TECH + t.id, lab, done ? Icons.FLAG : Icons.FLASK, done || sl >= 0, can || sl >= 0, r.right - 132 * dp, r.top + bTop, r.right - 10 * dp, r.top + bTop + 38 * dp);
     }
 
     void research() {
@@ -16030,7 +16278,7 @@ final class CivView {
             float ux = (float) Math.cos(ang), uy = (float) Math.sin(ang);
             Body mb = (Body) k.body;
             if (mb != null) {
-                long now = android.os.SystemClock.uptimeMillis();
+                long now = v.playMs;
                 End A = end(mb, 11 * dp / v.zoom, now);
                 End B = new End(); // a point off toward the other base: ships there are out of sight
                 double far = v.coop != null ? 90.0 : (14 * dp + reach) / v.zoom;
@@ -16543,16 +16791,21 @@ final class CivView {
         return (r << 16) | (g << 8) | b;
     }
 
-    void drawWilds(Canvas c) {
+    /** 0 when zoomed in, 1 when the whole galaxy fits (the wild regions fade and thin out as you zoom out) */
+    float wildFar() {
+        double fit = Math.min(v.getWidth(), v.getHeight() * 0.8) / (2 * Math.max(1e-6, terrExt));
+        return (float) Math.max(0, Math.min(1, fit * 2.6 / Math.max(1e-9, (float) v.gzoom) - 1));
+    }
+
+    /** the wild regions' shading and rims, and the fog over uncharted space, drawn through m */
+    void drawWildShapes(Canvas c, android.graphics.Matrix m, float far) {
         if (wildPaths.isEmpty() && fogPath == null) return;
         float z = (float) v.gzoom, dp = v.dp;
         Paint p = v.paint;
-        // 0 when zoomed in, 1 when the whole galaxy fits
-        double fit = Math.min(v.getWidth(), v.getHeight() * 0.8) / (2 * Math.max(1e-6, terrExt));
-        float far = (float) Math.max(0, Math.min(1, fit * 2.6 / Math.max(1e-9, z) - 1)), near = 1 - far;
+        float near = 1 - far;
         boolean lens = regionLens;
         c.save();
-        c.concat(terrM);
+        c.concat(m);
         float px1 = dp / z;
         if (fogPath != null) {
             p.setStyle(Paint.Style.FILL);
@@ -16606,6 +16859,12 @@ final class CivView {
         }
         p.setStyle(Paint.Style.FILL);
         c.restore();
+    }
+
+    /** the wild regions' names */
+    void drawWilds(Canvas c) {
+        float dp = v.dp, far = wildFar();
+        boolean lens = regionLens;
         // names: big, faint and spaced out along the arm; biggest regions first, few when zoomed out, none overlapping
         Wilds w = civ.wilds;
         if (w == null || wildLabels.isEmpty()) return;
@@ -16900,11 +17159,23 @@ final class CivView {
         buildTerritories();
         float z = (float) v.gzoom, dp = v.dp;
         terrM.setValues(new float[]{v.gRotC * z, -v.gRotS * z, (float) (-v.gcx * z + v.getWidth() / 2.0), v.gRotS * z, v.gRotC * z, (float) (-v.gcy * z + v.getHeight() / 2.0), 0, 0, 1});
+        float far = wildFar();
+        if (wildPaths.isEmpty() && fogPath == null && terrPaths.isEmpty()) return;
+        if (terrCacheOn) drawTerrCached(c, far);
+        else {
+            drawWildShapes(c, terrM, far);
+            drawTerrShapes(c, terrM);
+        }
         drawWilds(c);
+    }
+
+    /** the peoples' territories: a faint fill, a soft glow just inside each border and the border itself, drawn through m */
+    void drawTerrShapes(Canvas c, android.graphics.Matrix m) {
         if (terrPaths.isEmpty()) return;
+        float z = (float) v.gzoom, dp = v.dp;
         Paint p = v.paint;
         c.save();
-        c.concat(terrM);
+        c.concat(m);
         float px1 = dp / z; // one screen dp in galaxy units
         for (int i = 0; i < terrPaths.size(); i++) {
             int col = terrColors.get(i) & 0xFFFFFF;
@@ -16927,6 +17198,77 @@ final class CivView {
             p.setStrokeCap(Paint.Cap.BUTT);
             p.setStyle(Paint.Style.FILL);
         }
+        c.restore();
+    }
+
+    // ---- the influence map (territories, wild regions, fog) is drawn once into an image and reused while the view barely
+    // ---- moves: the filled shapes, clips and wide glows were most of the galaxy map's cost, every frame
+    /** tests: false draws the influence map straight to the screen each frame */
+    static boolean terrCacheOn = true;
+    /** the image's margin round the screen on each side, as a share of its size: a pan this small needs no redraw */
+    static final float TERR_PAD = 0.12f;
+    /** zoom the image may be stretched by: moving (pinching) and still. Once still it is redrawn sharp */
+    static final float TERR_ZOOM_MOVING = 0.22f, TERR_ZOOM_STILL = 0.03f;
+    android.graphics.Bitmap terrBmp;
+    Canvas terrCv;
+    /** the transform the image was drawn with, the one last frame, and scratch */
+    final android.graphics.Matrix terrBmpM = new android.graphics.Matrix(), terrLastM = new android.graphics.Matrix(), terrD = new android.graphics.Matrix(),
+            terrPadM = new android.graphics.Matrix();
+    String terrBmpKey;
+    boolean terrBmpLens;
+    int terrBmpFar = -1;
+    final Paint terrBmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    /** times the image was redrawn (tests) */
+    int terrRenders;
+    final float[] terrPts = new float[8], terrVals = new float[9];
+
+    void drawTerrCached(Canvas c, float far) {
+        int W = v.getWidth(), H = v.getHeight();
+        if (W <= 0 || H <= 0) return;
+        int pw = Math.round(W * TERR_PAD), ph = Math.round(H * TERR_PAD), bw = W + 2 * pw, bh = H + 2 * ph;
+        int farQ = Math.round(far * 20);
+        boolean moving = !terrM.equals(terrLastM);
+        terrLastM.set(terrM);
+        boolean ok = terrBmp != null && terrBmp.getWidth() == bw && terrBmp.getHeight() == bh && terrKey != null && terrKey.equals(terrBmpKey)
+                && terrBmpLens == regionLens && terrBmpFar == farQ && terrBmpM.invert(terrD);
+        if (ok) {
+            terrD.postConcat(terrM); // the image's screen to today's screen
+            terrD.getValues(terrVals);
+            float sc = (float) Math.hypot(terrVals[0], terrVals[3]);
+            float tol = moving ? TERR_ZOOM_MOVING : TERR_ZOOM_STILL;
+            ok = sc > 1 - tol && sc < 1 + tol;
+            if (ok) { // the screen must lie inside the image
+                android.graphics.Matrix inv = terrPadM;
+                ok = terrD.invert(inv);
+                if (ok) {
+                    terrPts[0] = 0; terrPts[1] = 0; terrPts[2] = W; terrPts[3] = 0; terrPts[4] = 0; terrPts[5] = H; terrPts[6] = W; terrPts[7] = H;
+                    inv.mapPoints(terrPts);
+                    for (int i = 0; i < 8 && ok; i += 2)
+                        ok = terrPts[i] >= -pw && terrPts[i] <= W + pw && terrPts[i + 1] >= -ph && terrPts[i + 1] <= H + ph;
+                }
+            }
+        }
+        if (!ok) {
+            if (terrBmp == null || terrBmp.getWidth() != bw || terrBmp.getHeight() != bh) {
+                if (terrBmp != null) terrBmp.recycle();
+                terrBmp = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888);
+                terrCv = new Canvas(terrBmp);
+            }
+            terrBmp.eraseColor(0);
+            terrPadM.set(terrM);
+            terrPadM.postTranslate(pw, ph);
+            drawWildShapes(terrCv, terrPadM, farQ / 20f);
+            drawTerrShapes(terrCv, terrPadM);
+            terrBmpM.set(terrM);
+            terrBmpKey = terrKey;
+            terrBmpLens = regionLens;
+            terrBmpFar = farQ;
+            terrD.reset();
+            terrRenders++;
+        }
+        c.save();
+        c.concat(terrD);
+        c.drawBitmap(terrBmp, -pw, -ph, terrBmpPaint);
         c.restore();
     }
 
@@ -17074,9 +17416,10 @@ final class CivView {
             p.setColor((r.color & 0xFFFFFF) | (home ? 0xE0000000 : 0x90000000));
             c.drawCircle(x, y, (home ? 7.5f : 5.5f) * dp, p);
             p.setStyle(Paint.Style.FILL);
-            if (home) {
+            float ny = y - (ss == v.currentSystem ? 48 : 13) * dp; // clear of "YOU ARE HERE"
+            if (home && ny - 10 * dp > v.topBarH * 1.2f) { // not under the galaxy's title bar, where it would show through
                 v.text.setColor(r.color);
-                c.drawText(r.name, x, y - (ss == v.currentSystem ? 30 : 13) * dp, v.text); // clear of "YOU ARE HERE"
+                c.drawText(r.name, x, ny, v.text);
             }
         }
         // unique systems: a gold sparkle
@@ -17463,11 +17806,11 @@ final class CivView {
     // ---- encounters on your routes, played out in the system view where they happen: on the lane a ship flies, or at
     // ---- the platforms that fire. The fire depends on the weapons fighting (Clash records them; the rules decide them)
 
-    /** the wall clock the skirmishes run on (tests pin it) */
+    /** the clock the skirmishes run on: the play clock, which stops while paused (tests pin it) */
     long clashNow = -1;
 
     long clashMs() {
-        return clashNow >= 0 ? clashNow : System.currentTimeMillis();
+        return clashNow >= 0 ? clashNow : v.playMs;
     }
 
     static final long CLASH_MS = 3400, PULSE_MS = 5000;
@@ -17641,7 +17984,7 @@ final class CivView {
         c.save();
         c.translate(x, y);
         c.rotate((float) Math.toDegrees(ang));
-        float time = v.frame / 60f, sput = 0.7f + 0.3f * (float) Math.abs(Math.sin(time * 17 + x));
+        float time = v.playFrame / 60f, sput = 0.7f + 0.3f * (float) Math.abs(Math.sin(time * 17 + x));
         plume(c, -10 * u, 0.8f * u, 10 * u * sput, 2 * u, 0xFFFF8A30, 0xF0FFE0A0);
         path2.reset(); // a barbed arrowhead, lopsided
         path2.moveTo(14 * u, 0);
@@ -17735,7 +18078,7 @@ final class CivView {
         c.rotate((float) Math.toDegrees(ang));
         int style = ((col * 0x9E3779B1) >>> 16) % 3;
         for (int i = 0; i < Civ.RIVAL_COLORS.length; i++) if ((Civ.RIVAL_COLORS[i] | 0xFF000000) == (col | 0xFF000000)) style = i % 3;
-        float time = v.frame / 60f;
+        float time = v.playFrame / 60f;
         int body = mix(col, 0xFF141820, 0.72f), lit = mix(col, 0xFF9AA4B4, 0.55f), glow = mix(col, 0xFFFFFFFF, 0.35f);
         path2.reset();
         if (style == 0) { // crescent: two horns sweeping forward round a central pod
@@ -18490,7 +18833,7 @@ final class CivView {
             int glow = DRIVE_GLOW[Math.max(0, Math.min(DRIVE_GLOW.length - 1, dr))] & 0xFFFFFF;
             float sc = shipScaleAt(q[0], q[1]);
             float len = (full ? 22 : 15) * dp * Math.max(0.8f, Math.min(1.6f, 0.6f + sc));
-            float flick = 0.9f + 0.1f * (float) Math.sin(v.frame * 0.35f + (s.name.hashCode() & 63));
+            float flick = 0.9f + 0.1f * (float) Math.sin(v.playFrame * 0.35f + (s.name.hashCode() & 63));
             len *= flick;
             float back = 4 * dp * Math.max(0.6f, sc); // starts just behind the hull
             float bx = x - ux * back, by = y - uy * back;
@@ -18535,7 +18878,7 @@ final class CivView {
                 // parked against its rock, drill to the surface
                 float sc = shipScaleAt(r.x, r.y), off = v.screenRadius(r) + 15 * v.dp * sc * roleSize(s.kind) + 1.5f * dp;
                 double pa = (s.name.hashCode() & 1023) / 1023.0 * Math.PI * 2;
-                drawVessel(c, s, x + (float) Math.cos(pa) * off, y + (float) Math.sin(pa) * off, (float) (pa + Math.PI), sc, v.frame / 60f);
+                drawVessel(c, s, x + (float) Math.cos(pa) * off, y + (float) Math.sin(pa) * off, (float) (pa + Math.PI), sc, v.playFrame / 60f);
                 vesselsDrawn++;
                 continue;
             }
@@ -18561,7 +18904,7 @@ final class CivView {
                 hx = x - v.wx(bh[0]);
                 hy = y - v.wy(bh[1]);
             }
-            drawVessel(c, s, x, y, (float) Math.atan2(hy, hx), shipScaleAt(q[0], q[1]), v.frame / 60f + (s.name.hashCode() & 63));
+            drawVessel(c, s, x, y, (float) Math.atan2(hy, hx), shipScaleAt(q[0], q[1]), v.playFrame / 60f + (s.name.hashCode() & 63));
             vesselsDrawn++;
         }
         // docked ships: a count beside their dockyard world

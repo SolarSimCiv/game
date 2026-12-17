@@ -25,6 +25,7 @@ public class MatsBalanceRunner {
     double[][] richX=new double[2][seeds]; int[] richN=new int[seeds];
     String[] tier3={"Ring Habitat","Dyson Collector","Star Base"};
     double[][] t3=new double[tier3.length][seeds];
+    double[][] payDays=new double[2][seeds], payLight=new double[2][seeds]; // Phase Y: a sphere's payback at a median [0] and the brightest [1] star
     for (int si=0; si<seeds; si++) {
       if (si>0) { v.openCreate(); v.cSeed=3000+si*7717; v.cDirty=true; v.createGalaxy(); p.frames(3); try { p.tap(CivView.C_TUT_SKIP); } catch (RuntimeException e) {} }
       v.selected=null;
@@ -79,6 +80,24 @@ public class MatsBalanceRunner {
             d=Math.max(d, yk<=1e-9?NEVER:need/yk + trip); }
           best=Math.min(best,d); }
         t3[t][si]=best; }
+      // Phase Y: days for a full sphere (15 collectors; Swarm Logistics and Matrioshka Shells give x2.5, no optics) to repay its price at a median and at the
+      // brightest star in the galaxy: its credits plus lifted exotics at their base prices, measured from a day's output
+      ArrayList<double[]> lights=new ArrayList<>();
+      for (Galaxy.StarSys s: v.galaxy.systems) if (s.index!=home) lights.add(new double[]{civ.dysonLight(s.index), s.index});
+      lights.sort((a,b2)->Double.compare(a[0],b2[0]));
+      int[] at={(int)lights.get(lights.size()/2)[1], (int)lights.get(lights.size()-1)[1]};
+      boolean[] had={civ.tech[Civ.T_DYSON], civ.tech[Civ.T_SWARM], civ.tech[Civ.T_MATRIOSHKA]};
+      civ.tech[Civ.T_DYSON]=civ.tech[Civ.T_SWARM]=civ.tech[Civ.T_MATRIOSHKA]=true;
+      double price=0; for (int i=0;i<Civ.KIND_COST[Civ.K_DYSON].length && i<Civ.BASE_PRICE.length;i++) price+=Civ.KIND_COST[Civ.K_DYSON][i]*Civ.BASE_PRICE[i];
+      for (int w=0;w<2;w++) { int sys=at[w];
+        civ.tick(1, dep); double[] before=civ.prod.clone();
+        ArrayList<Civ.CraftRec> sw=new ArrayList<>();
+        for (int i=0;i<15;i++) { Civ.CraftRec k=new Civ.CraftRec(); k.kind=Civ.K_DYSON; k.sys=sys; k.orbit=true; k.host=v.galaxy.systems.get(sys).name; k.name=civ.newCraftName(Civ.K_DYSON); civ.crafts.add(k); sw.add(k); }
+        civ.tick(1, dep);
+        double earn=(civ.prod[Civ.CR]-before[Civ.CR])*Civ.BASE_PRICE[Civ.CR]+(civ.prod[Civ.EXO]-before[Civ.EXO])*Civ.BASE_PRICE[Civ.EXO];
+        payLight[w][si]=civ.dysonLight(sys); payDays[w][si]=earn<=1e-9?NEVER:15*price/earn;
+        civ.crafts.removeAll(sw); }
+      civ.tech[Civ.T_DYSON]=had[0]; civ.tech[Civ.T_SWARM]=had[1]; civ.tech[Civ.T_MATRIOSHKA]=had[2];
       p.log(String.format("MATBAL seed %d (%s): %d minable worlds within %d jumps, %d rich", si, v.galaxy.systems.get(home).name, worlds.size(), MAXJ, (int)wr.stream().filter(x->x!=0).count()));
     }
     // the table: median and worst over the galaxies
@@ -90,6 +109,8 @@ public class MatsBalanceRunner {
     p.log(String.format("MATBAL rich worlds vs the median ordinary world outside home: titanium x%s, rare metals x%s (median over galaxies that have both)", medPos(richX[0]), medPos(richX[1])));
     for (int t=0;t<tier3.length;t++) p.log(String.format("MATBAL tier 3 with one rich world (within %d jumps) and mines within 1 jump: %-16s %s", MAXJ, tier3[t], cell(t3[t])));
     for (int t=0;t<tier3.length;t++) { int q=Arrays.asList(names).indexOf(tier3[t]); double[] r=recipes[q]; p.log(String.format("MATBAL recipe %-16s titanium %.0f rare %.0f", tier3[t], r[Materials.K_TITANIUM], r[Materials.K_RARE])); }
+    String[] pw={"a median star","the brightest star"};
+    for (int w=0;w<2;w++) p.log(String.format("MATBAL Dyson sphere at %-18s light x%.2f: pays back in %s days (median [worst])", pw[w], med(payLight[w]), cell(payDays[w])));
     // tier guards (PLAN Step 5k): the home system is the tutorial, so every tier-1 recipe uses only iron, silicates and
     // water and comes from the home system alone, in every galaxy; tier-3 megaprojects need titanium and rare metals
     int fails=0;

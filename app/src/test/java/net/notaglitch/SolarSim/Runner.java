@@ -44,7 +44,7 @@ public class Runner { static void run(PlayTest p) throws Exception {
   }
   p.tap(CivView.C_DESELECT);
   v.civ.res[Civ.SCI]+=500;
-  p.tap(CivView.C_RESEARCH); p.log("goal0 "+v.civ.goals[0]+" ready1 "+v.civ.ageReady(1)); p.shot("08a_age_card"); p.log("guidance avail early "+v.civ.techAvailable(Civ.TECHS[Civ.T_GUIDANCE])); p.tap(CivView.C_TECH+Civ.T_AGE1); v.civ.tickResearch(10); p.log("age "+v.civ.age()+" "+v.civ.events); c.onUi(CivView.C_TECH+Civ.T_GUIDANCE); p.shot("08_research"); p.tap(CivView.C_TAB+4); p.shot("08b_bio"); p.tap(CivView.C_CLOSE);
+  p.tap(CivView.C_RESEARCH); p.log("goal0 "+v.civ.goals[0]+" ready1 "+v.civ.ageReady(1)); p.shot("08a_age_card"); p.log("guidance avail early "+v.civ.techAvailable(Civ.TECHS[Civ.T_GUIDANCE])); c.onUi(TechTreeMap.CENTER); p.frames(1); p.tap(TechTreeMap.RESEARCH); /* the atlas: tap the centre planet for the next age, then Start research */ v.civ.tickResearch(10); p.log("age "+v.civ.age()+" "+v.civ.events); c.onUi(CivView.C_TECH+Civ.T_GUIDANCE); p.shot("08_research"); p.tap(TechTreeMap.CLOSE);
   v.selected=c.find(v.civ.homeBody); p.frames(2); p.shot("08c_home"); p.tap(CivView.C_FARM); p.frames(2); p.log("farm "+v.civ.colonies.get(0).farm+" "+p.res()); p.shot("08d_home"); p.tap(CivView.C_DESELECT);
   v.civ.tickResearch(130); p.log("guidance "+v.civ.tech[Civ.T_GUIDANCE]);
   p.tap(CivView.C_ECON); p.shot("09_econ"); p.tap(CivView.C_CLOSE);

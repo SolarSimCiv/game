@@ -25,7 +25,6 @@ import java.util.Iterator;
 import java.util.Locale;
 import java.util.Random;
 
-/* JADX INFO: loaded from: /tmp/claude-0/s/898699046461/scratchpad/tools/jadxproj/../../apk/x/classes.dex */
 public class SimView extends View {
     static final double AIM_SLOWMO = 0.12d;
     static final int A_DETONATE = 8;
@@ -1214,6 +1213,11 @@ public class SimView extends View {
     Body panSel;
     final RectF panelRect;
     boolean paused;
+    /** a clock (ms) and frame count that run only while the game does: shuttles, ship exhausts and skirmishes are
+     *  timed by them, so pausing freezes them. Star glow, wormholes and selection rings keep the real frame count */
+    long playMs = android.os.SystemClock.uptimeMillis();
+    int playFrame;
+    private long playReal = -1;
     final int[] pcol;
     /** a particle that glows blue instead of the usual hot orange (a Type Ia supernova's sparks) */
     final boolean[] pcool;
@@ -1290,6 +1294,46 @@ public class SimView extends View {
     float viewOffX;
     float viewOffY;
     RadialGradient vignette;
+    RadialGradient discGlow, discCore;
+
+    void discLayer(Canvas canvas, RadialGradient g, float x, float y, float r, float w, float h) {
+        if (r <= 0 || x + r < 0 || y + r < 0 || x - r > w || y - r > h) return;
+        this.discM.setScale(r, r);
+        this.discM.postTranslate(x, y);
+        g.setLocalMatrix(this.discM);
+        this.paint.setShader(g);
+        if (x - r <= 0 && y - r <= 0 && x + r >= w && y + r >= h) canvas.drawRect(0.0f, 0.0f, w, h, this.paint); // covers the screen
+        else canvas.drawCircle(x, y, r, this.paint);
+        this.paint.setShader(null);
+    }
+
+
+    final android.graphics.Matrix discM = new android.graphics.Matrix();
+
+    void drawVignette(Canvas canvas, float w, float h) {
+        this.paint.setShader(this.vignette);
+        float cx = this.vigW / 2.0f, cy = this.vigH / 2.0f, clear = (float) Math.hypot(this.vigW, this.vigH) * 0.6f * 0.6f - 1;
+        if (this.vigW != (int) w || this.vigH != (int) h || clear <= 0) {
+            canvas.drawRect(0.0f, 0.0f, w, h, this.paint);
+        } else if (clear * clear >= cx * cx + cy * cy) {
+            // nothing on screen is far enough out to darken
+        } else if (clear > cx) { // upright: bands at the top and bottom
+            float half = (float) Math.sqrt(clear * clear - cx * cx);
+            canvas.drawRect(0.0f, 0.0f, w, cy - half, this.paint);
+            canvas.drawRect(0.0f, cy + half, w, h, this.paint);
+        } else if (clear > cy) { // sideways: bands at the left and right
+            float half = (float) Math.sqrt(clear * clear - cy * cy);
+            canvas.drawRect(0.0f, 0.0f, cx - half, h, this.paint);
+            canvas.drawRect(cx + half, 0.0f, w, h, this.paint);
+        } else {
+            canvas.drawRect(0.0f, 0.0f, w, h, this.paint);
+        }
+        this.paint.setShader(null);
+    }
+
+
+    /** the size the vignette was made for: it is clear inside 0.6 of its radius, so only the bands outside that are drawn */
+    int vigW, vigH;
     boolean wellActive;
     double wellMass;
     double wellX;
@@ -3592,6 +3636,8 @@ public class SimView extends View {
                 i8 = i9 + 1;
             } else {
                 this.vignette = new RadialGradient(i / 2.0f, i2 / 2.0f, ((float) Math.hypot(i, i2)) * 0.6f, new int[]{0, 0, -1728053248}, new float[]{0.0f, 0.6f, 1.0f}, Shader.TileMode.CLAMP);
+                this.vigW = i;
+                this.vigH = i2;
                 return;
             }
         }
@@ -3650,6 +3696,12 @@ public class SimView extends View {
     /** one frame of game state: co-op, music, physics, civilization, events and the camera. Draws nothing. Returns frameKind */
     int tickSimulation() {
         this.frame++;
+        long real = android.os.SystemClock.uptimeMillis();
+        if (!this.paused) {
+            if (this.playReal >= 0) this.playMs += real - this.playReal;
+            this.playFrame++;
+        }
+        this.playReal = real;
         if (this.coop != null) this.coop.poll();
         if (this.running) {
             music.update(musicHere());
@@ -3740,7 +3792,7 @@ public class SimView extends View {
             return;
         }
         canvas.drawColor(-16579573);
-        drawBackground(canvas);
+        drawBackground(canvas, -16579573);
         if (civActive()) civView.drawNebulaTint(canvas); // inside a nebula: its glow behind everything
         drawRemnants(canvas);
         drawLocalWormhole(canvas);
@@ -3768,9 +3820,7 @@ public class SimView extends View {
         drawAim(canvas);
         if (this.vignette != null) {
             this.paint.setStyle(Paint.Style.FILL);
-            this.paint.setShader(this.vignette);
-            canvas.drawRect(0.0f, 0.0f, getWidth(), getHeight(), this.paint);
-            this.paint.setShader(null);
+            drawVignette(canvas, getWidth(), getHeight());
         }
     }
 
@@ -3795,7 +3845,60 @@ public class SimView extends View {
         else if (gamePauseMenu) drawGamePauseMenu(canvas);
     }
 
+    /** the background nebulae: they only slide (a slow parallax) and repeat every nebPeriod, so they are drawn once into a
+     *  small repeating tile over the background colour, at 1/NEB_DOWN of the screen's resolution (they are soft gradients, so
+     *  nothing is lost), and the screen is filled from it. The gradients were redrawn every frame, overlapping */
+    static boolean nebTileOn = true;
+    static final int NEB_DOWN = 8;
+    android.graphics.Bitmap nebTile;
+    int nebTileBg, nebTileW, nebTileH;
+    android.graphics.BitmapShader nebTileShader;
+    final android.graphics.Matrix nebTileM = new android.graphics.Matrix();
+    final Paint nebTilePaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+    boolean drawNebTile(Canvas canvas, int bg, int width, int height, float period, float f, float f2) {
+        if (width <= 0 || height <= 0 || this.nebShader == null || this.nebShader[0] == null) return false;
+        int t = Math.max(8, (int) Math.ceil(period / NEB_DOWN));
+        float sc = period / t;
+        if (this.nebTile == null || this.nebTileBg != bg || this.nebTileW != width || this.nebTileH != height || this.nebTile.getWidth() != t) {
+            if (this.nebTile != null) this.nebTile.recycle();
+            this.nebTile = android.graphics.Bitmap.createBitmap(t, t, android.graphics.Bitmap.Config.ARGB_8888);
+            Canvas tc = new Canvas(this.nebTile);
+            tc.drawColor(bg);
+            tc.scale(1 / sc, 1 / sc);
+            Paint np = new Paint(Paint.ANTI_ALIAS_FLAG);
+            np.setStyle(Paint.Style.FILL);
+            np.setColor(0xFF000000);
+            for (int k = 0; k < 6; k++)
+                for (int a = -1; a <= 1; a++)
+                    for (int b = -1; b <= 1; b++) {
+                        float x = this.nebX[k] + a * period, y = this.nebY[k] + b * period, r = this.nebR[k];
+                        if (x + r < 0 || y + r < 0 || x - r > period || y - r > period) continue;
+                        tc.save();
+                        tc.translate(x, y);
+                        np.setShader(this.nebShader[k]);
+                        tc.drawCircle(0.0f, 0.0f, r, np);
+                        tc.restore();
+                    }
+            this.nebTileShader = new android.graphics.BitmapShader(this.nebTile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
+            this.nebTileBg = bg;
+            this.nebTileW = width;
+            this.nebTileH = height;
+        }
+        this.nebTileM.setScale(sc, sc);
+        this.nebTileM.postTranslate(-mod(f, period), -mod(f2, period));
+        this.nebTileShader.setLocalMatrix(this.nebTileM);
+        this.nebTilePaint.setShader(this.nebTileShader);
+        canvas.drawRect(0.0f, 0.0f, width, height, this.nebTilePaint);
+        return true;
+    }
+
     void drawBackground(Canvas canvas) {
+        drawBackground(canvas, -16579573);
+    }
+
+    /** bg: the colour the screen was just cleared to (the nebula tile is drawn over it) */
+    void drawBackground(Canvas canvas, int bg) {
         if (this.bgStars != null) {
             int width = getWidth();
             int height = getHeight();
@@ -3803,6 +3906,9 @@ public class SimView extends View {
             float f = (float) (this.camX * this.zoom * 0.015d);
             float f2 = (float) (this.camY * this.zoom * 0.015d);
             float fNebPeriod = nebPeriod(width, height);
+            if (nebTileOn && drawNebTile(canvas, bg, width, height, fNebPeriod, f, f2)) {
+                // drawn from the stored tile
+            } else {
             int i = 0;
             while (true) {
                 int i2 = i;
@@ -3831,6 +3937,7 @@ public class SimView extends View {
                     } else { break; }
                 }
                 i = i2 + 1;
+            }
             }
             this.paint.setShader(null);
             float f6 = (float) (this.camX * this.zoom * 0.05d);
@@ -4065,6 +4172,7 @@ public class SimView extends View {
         // back to front: stars and their glow, then dust and rubble, then planets (biggest first), then moons
         labelBoxes.clear();
         if (civActive()) civView.reserveLabelSpace(); // colony badges, site frames and rival names first, so names go round them
+        reserveWormholeLabel();
         drawOrder.clear();
         drawOrder.addAll(this.bodies);
         java.util.Collections.sort(drawOrder, DRAW_ORDER);
@@ -4149,12 +4257,23 @@ public class SimView extends View {
 
     /** first come (stars, then the biggest planets) keeps its name; a later label that would sit on top of it is skipped this frame */
     boolean labelRoom(String name, float x, float y, float size) {
+        RectF r = labelFits(name, x, y, size);
+        if (r == null) return false;
+        labelBoxes.add(r);
+        return true;
+    }
+
+    /** bottom of the bar, resource strip and tutorial card over the world (set each frame by the HUD) */
+    float hudTop = 0;
+
+    /** the box a name would take at (x, y), or null if it would hit another name, a reserved spot, or the HUD over the world */
+    RectF labelFits(String name, float x, float y, float size) {
         this.text.setTextSize(size);
         float w = this.text.measureText(name);
         RectF r = new RectF(x - 2 * this.dp, y - size, x + w + 2 * this.dp, y + 0.3f * size);
-        for (RectF o : labelBoxes) if (RectF.intersects(o, r)) return false;
-        labelBoxes.add(r);
-        return true;
+        if (r.top < hudTop || r.left < 0 || r.right > getWidth()) return null;
+        for (RectF o : labelBoxes) if (RectF.intersects(o, r)) return null;
+        return r;
     }
 
     /** names only where they help: planets and stars while they are small on screen, moons only once they sit clear of their planet */
@@ -5671,6 +5790,13 @@ public class SimView extends View {
         return str.substring(0, Math.max(0, n)).trim() + "…";
     }
 
+    /** the string cut to fit maxW at the current text size, ending in "…" if it had to be cut */
+    String ellipsize(String str, float maxW) {
+        if (maxW <= 0 || this.text.measureText(str) <= maxW) return str;
+        int n = this.text.breakText(str, true, Math.max(0, maxW - this.text.measureText("…")), null);
+        return str.substring(0, Math.max(0, n)).trim() + "…";
+    }
+
     void fitText(String str, float f, float f2) {
         this.text.setTextSize(f2);
         float fMeasureText = this.text.measureText(str);
@@ -5980,11 +6106,14 @@ public class SimView extends View {
             float rad = Math.min(f3 / 2.0f, 16.0f * this.dp);
             this.tmpRect.set(((width / 2.0f) - (fMeasureText / 2.0f)) - (16.0f * this.dp), f2, (fMeasureText / 2.0f) + (width / 2.0f) + (16.0f * this.dp), f2 + f3);
             this.paint.setStyle(Paint.Style.FILL);
-            this.paint.setColor((((int) (224.0f * fMax)) << U_GALAXY) | 1055283);
+            // the plate turns solid well before its text does (and stays solid until the text has gone),
+            // so whatever is under a toast never shows through it while it fades
+            float plate = Math.min(1f, fMax * 4f);
+            this.paint.setColor((((int) (238.0f * plate)) << U_GALAXY) | 1055283);
             canvas.drawRoundRect(this.tmpRect, rad, rad, this.paint);
             this.paint.setStyle(Paint.Style.STROKE);
             this.paint.setStrokeWidth(1.0f * this.dp);
-            this.paint.setColor((((int) (112.0f * fMax)) << U_GALAXY) | 5944575);
+            this.paint.setColor((((int) (112.0f * plate)) << U_GALAXY) | 5944575);
             canvas.drawRoundRect(this.tmpRect, rad, rad, this.paint);
             this.paint.setStyle(Paint.Style.FILL);
             this.text.setColor((((int) (fMax * 255.0f)) << U_GALAXY) | 16777215);
@@ -7199,6 +7328,25 @@ public class SimView extends View {
         canvas.drawRect((14.0f * this.dp) + this.text.measureText(btn.label.toUpperCase(Locale.US)) + btn.r.left, btn.r.bottom - (13.0f * this.dp), btn.r.right, btn.r.bottom - (this.dp * 12.0f), this.paint);
     }
 
+    /**
+     * "YOU ARE HERE" over the current system: drawn after the lanes and colony glows,
+     * on a dark plate so no lane or star shows through it, and above the selection
+     * reticle (which reaches about 27dp up) so its tick never cuts the text.
+     */
+    private void drawYouAreHere(Canvas canvas) {
+        if (this.currentSystem == null || this.currentSystem.owner != this.galaxy) return;
+        float x = sX(this.currentSystem), base = sY(this.currentSystem) - 32.0f * this.dp;
+        this.text.setTextAlign(Paint.Align.CENTER);
+        this.text.setTextSize(10.0f * this.dp);
+        float hw = this.text.measureText("YOU ARE HERE") / 2 + 5 * this.dp;
+        this.tmpRect.set(x - hw, base - 11.0f * this.dp, x + hw, base + 4.0f * this.dp);
+        this.paint.setStyle(Paint.Style.FILL);
+        this.paint.setColor(0xD00A1020);
+        canvas.drawRoundRect(this.tmpRect, 7 * this.dp, 7 * this.dp, this.paint);
+        this.text.setColor(ACCENT);
+        canvas.drawText("YOU ARE HERE", x, base, this.text);
+    }
+
     void openGalaxy() {
         if (this.galaxy != null) {
             if (civActive()) civView.refreshSeen();
@@ -7489,6 +7637,18 @@ public class SimView extends View {
         return Math.max(4, Math.min(22, orbit * 0.05));
     }
 
+    /** the wormhole's label (from last frame's mouth), so planet names step round it */
+    void reserveWormholeLabel() {
+        Body w = this.wormBody;
+        if (w == null || this.currentSystem == null) return;
+        float x = wx(w.x), y = wy(w.y);
+        float r = (float) Math.max(12 * this.dp, w.r * this.zoom);
+        this.text.setTextSize(11 * this.dp);
+        float hw = this.text.measureText(w.name + (civActive() ? " · fly a craft in" : "")) / 2 + 3 * this.dp;
+        float base = y + r * 2.1f + 12 * this.dp;
+        labelBoxes.add(new RectF(x - hw, base - 11 * this.dp, x + hw, base + 4 * this.dp));
+    }
+
     /** inside a system: the wormhole mouth, labelled with where it leads */
     void drawLocalWormhole(Canvas canvas) {
         updateWormBody();
@@ -7547,26 +7707,41 @@ public class SimView extends View {
         return a * (1 - Math.sqrt(Math.max(0, e2)));
     }
 
+    /** the smallest a moon is drawn beside its planet: a giant's moons are a few hundredths of it across and read as background stars */
+    static final double MOON_MIN = 0.15;
+
+    /** draw a moon at least MOON_MIN of its planet across (its k is saved; tides still see its matter, Body.physR) */
+    static void moonFloor(Body mb, Body p) {
+        if (mb.r >= MOON_MIN * p.r || mb.m <= 0) return;
+        mb.k = MOON_MIN * p.r / Math.cbrt(mb.m);
+        mb.updateRadius();
+    }
+
     /** how close a moon may sit to its world: clear of the surface and, for a heavy moon, of the Roche limit in tidalCheck */
     static double moonNeed(Body p, Galaxy.Moon mo) {
         Body t = new Body("t", 0, 0, 0, 0, mo.m, 0, false);
         t.moon = true; // a moon's own size, as moon() gives it
         t.type(mo.type);
-        double need = (p.r + t.r) * 1.4;
+        double tr = Math.max(t.r, MOON_MIN * p.r); // as drawn (moonFloor)
+        // well clear of the planet as drawn: at least 2 of its radii (2.5 left 29% of giants with no room for any moon), and past its
+        // rings (drawn out to 2.35) by the moon's own width
+        double need = Math.max((p.r + tr) * 1.4, Math.max(2.0 * p.r, p.rings ? 2.35 * p.r + 2 * tr : 0));
         if (mo.m >= 0.05 && p.m >= 30 * mo.m && t.physR() > 0)
             need = Math.max(need, 1.15 * 1.3 * p.r * ((Math.cbrt(p.m) / p.r) / (Math.cbrt(mo.m) / t.physR())));
         return need;
     }
 
-    /** the step outward from one moon to the next: at least 18%, and 4 mutual Hill radii between the pair so they never stir each other up */
+    /** the step outward from one moon to the next: at least 18% (30% round a giant), and 4 mutual Hill radii between the pair so they never stir each other up */
     static double moonStep(Body p, Galaxy.Moon a, Galaxy.Moon b) {
         double c = 2 * Math.cbrt((a.m + b.m) / (3 * p.m));
-        return c >= 0.9 ? 1e9 : Math.max(1.18, (1 + c) / (1 - c));
+        // a giant's family (GEN 16: up to 6 small moons) packed at 1.18 sat on the edge of chaos and lost a moon in about 1 system in 150; 1.3 holds
+        double least = p.ptype == Body.P_GAS || p.ptype == Body.P_ICEGIANT ? 1.3 : 1.18;
+        return c >= 0.9 ? 1e9 : Math.max(least, (1 + c) / (1 - c));
     }
 
     /**
      * Where each moon goes (NaN: no room, leave it out). Moons sit clear of the surface and Roche limit, a moon-mass step apart,
-     * and inside 0.4 Hill radii of the planet's closest approach to its star (past that the star pulls them into their world).
+     * and inside 0.4 Hill radii (0.36 round a giant) of the planet's closest approach to its star (past that the star pulls them into their world).
      * When they don't all fit, the smallest ordinary moons are dropped; special (tagged) moons always stay.
      */
     static double[] moonDists(Body p, ArrayList<Galaxy.Moon> ms, double hill) {
@@ -7581,7 +7756,9 @@ public class SimView extends View {
         }
         for (int i = 0; i < n; i++) ds[i] = ms.get(i).d * f;
         if (hill <= 0) return ds; // around a companion star: no cap
-        double lim = hill * 0.4;
+        // round a giant, keep moons a little further in: at 0.39-0.40 Hill the star swung them about and SystemSweep lost one in 2 of 1705 systems
+        boolean giant = p.ptype == Body.P_GAS || p.ptype == Body.P_ICEGIANT;
+        double lim = hill * (giant ? 0.36 : 0.4);
         // innermost first, as written
         Integer[] order = new Integer[n];
         for (int i = 0; i < n; i++) order[i] = i;
@@ -7633,7 +7810,7 @@ public class SimView extends View {
                     for (int k = 0; k < n; k++) {
                         int i = order[k];
                         if (!keep[i]) continue;
-                        ds[i] = kept > 1 ? pk[i] * Math.pow(g, j) : Math.max(need[i], Math.min(ds[i], lim)); // a lone moon: back in, never inside its limit
+                        ds[i] = kept > 1 ? pk[i] * Math.pow(g, j) : Math.max(need[i], Math.min(ds[i], giant ? hill * 0.34 : lim)); // a lone moon: back in, never inside its limit
                         j++;
                     }
                 }
@@ -7654,7 +7831,9 @@ public class SimView extends View {
 
     /** a planet of the data as the view builds it, for its size */
     static Body sizeOf(Galaxy.Planet p) {
-        return new Body("t", 0, 0, 0, 0, p.m, 0, false).type(p.type);
+        Body b = new Body("t", 0, 0, 0, 0, p.m, 0, false).type(p.type);
+        b.rings = p.rings; // moons keep clear of the rings (moonNeed)
+        return b;
     }
 
     /** the radius such a world gets in the scene */
@@ -7713,7 +7892,9 @@ public class SimView extends View {
             for (int mi = 0; mi < planet2.moons.size(); mi++) {
                 Galaxy.Moon moon = planet2.moons.get(mi);
                 if (Double.isNaN(md[mi])) continue; // no room (Galaxy.fitMoons drops these from the data first)
-                moon(bodyType, moon.name, md[mi], moon.m, moon.color, false).type(moon.type).seed = Body.worldSeed(starSys.seed, moon.name);
+                Body mb = moon(bodyType, moon.name, md[mi], moon.m, moon.color, false).type(moon.type);
+                mb.seed = Body.worldSeed(starSys.seed, moon.name);
+                moonFloor(mb, bodyType);
             }
             body5 = body6;
         }
@@ -8314,16 +8495,19 @@ public class SimView extends View {
         float width = getWidth();
         float height = getHeight();
         canvas.drawColor(-16645366);
-        drawBackground(canvas);
+        drawBackground(canvas, -16645366);
         float fGsx = gsx(0.0d);
         float fGsy = gsy(0.0d);
         float f3 = (float) (1000.0d * this.galaxy.scale * this.gzoom);
         this.paint.setStyle(Paint.Style.FILL);
-        this.paint.setShader(new RadialGradient(fGsx, fGsy, 1.15f * f3, new int[]{1077561984, 405418080, 0}, new float[]{0.0f, 0.6f, 1.0f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(fGsx, fGsy, 1.15f * f3, this.paint);
-        this.paint.setShader(new RadialGradient(fGsx, fGsy, 0.32f * f3, new int[]{-1056968496, 1358938240, 0}, new float[]{0.0f, 0.35f, 1.0f}, Shader.TileMode.CLAMP));
-        canvas.drawCircle(fGsx, fGsy, 0.32f * f3, this.paint);
-        this.paint.setShader(null);
+        // the disc's glow and its bright core: gradients made once at unit size and moved into place, not made anew each frame,
+        // and drawn only where they meet the screen
+        if (this.discGlow == null) {
+            this.discGlow = new RadialGradient(0.0f, 0.0f, 1.0f, new int[]{1077561984, 405418080, 0}, new float[]{0.0f, 0.6f, 1.0f}, Shader.TileMode.CLAMP);
+            this.discCore = new RadialGradient(0.0f, 0.0f, 1.0f, new int[]{-1056968496, 1358938240, 0}, new float[]{0.0f, 0.35f, 1.0f}, Shader.TileMode.CLAMP);
+        }
+        discLayer(canvas, this.discGlow, fGsx, fGsy, 1.15f * f3, width, height);
+        discLayer(canvas, this.discCore, fGsx, fGsy, 0.32f * f3, width, height);
         float[] fArr = this.galaxy.dust;
         float fMax = (float) Math.max(0.7d, Math.min(2.5d, this.gzoom * 1.5d));
         for (int i2 = 0; i2 < fArr.length; i2 += 4) {
@@ -8503,9 +8687,6 @@ public class SimView extends View {
                 i9 = i10 + 1;
             }
             this.paint.setStyle(Paint.Style.FILL);
-            this.text.setColor(ACCENT);
-            this.text.setTextSize(10.0f * this.dp);
-            canvas.drawText("YOU ARE HERE", fSX4, fSY4 - (18.0f * this.dp), this.text);
         }
         if (this.gSel != null) {
             float fSX5 = sX(this.gSel);
@@ -8521,16 +8702,13 @@ public class SimView extends View {
             canvas.drawLine(fSX5, (fSY5 + f8) - (4.0f * this.dp), fSX5, fSY5 + f8 + (8.0f * this.dp), this.paint);
             this.paint.setStyle(Paint.Style.FILL);
         }
-        if (this.vignette != null) {
-            this.paint.setShader(this.vignette);
-            canvas.drawRect(0.0f, 0.0f, width, height, this.paint);
-            this.paint.setShader(null);
-        }
+        if (this.vignette != null) drawVignette(canvas, width, height);
         if (this.civ != null) {
             civView.drawGalGlows(canvas);
             civView.hub.drawMap(canvas);
             civView.drawGalaxyCivInfo(canvas);
         }
+        drawYouAreHere(canvas);
         buildGalaxyUi();
         if (this.topGradH != this.topBarH) {
             this.topGradH = this.topBarH;
@@ -8545,6 +8723,7 @@ public class SimView extends View {
         this.text.setFakeBoldText(true);
         String str = Galaxy.TYPE_NAMES[this.galaxy.type] + " galaxy";
         fitText(str, f10, 18.0f * this.dp);
+        str = ellipsize(str, f10);
         this.text.setColor(-1);
         canvas.drawText(str, f9, 25.0f * this.dp, this.text);
         this.text.setFakeBoldText(false);
@@ -8559,6 +8738,10 @@ public class SimView extends View {
             str2 = this.galaxy.systems.size() + " stars  ·  " + ch + " charted  ·  " + lf + (this.civ != null ? " life" : " with life found");
         }
         fitText(str2, f10, 11.5f * this.dp);
+        if (this.text.measureText(str2) > f10) { // still too wide at the smallest size: tighter spacing, then "…" before the buttons
+            str2 = str2.replace("  ·  ", " · ");
+            str2 = ellipsize(str2, f10);
+        }
         this.text.setColor(-6488120);
         canvas.drawText(str2, f9, 43.0f * this.dp, this.text);
         panel(canvas, this.galCard, 18.0f * this.dp, -301264862);
