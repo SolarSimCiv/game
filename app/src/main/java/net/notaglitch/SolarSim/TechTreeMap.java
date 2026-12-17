@@ -927,6 +927,17 @@ final class TechTreeMap {
         boolean done=view.civ.tech[id], active=view.civ.slotOf(id)>=0;
         float margin=10*density;
         float row=17*density;
+        // The description wraps onto as many lines as it needs (up to 5) inside
+        // the card, rather than being cut at a fixed length or running off its edge.
+        float descW=w-2*margin-36*density;
+        view.v.text.setFakeBoldText(false);
+        view.v.text.setTextSize(11*density);
+        java.util.ArrayList<String> descLines=view.v.wrap(view.civ.techDesc(t),descW);
+        if(descLines.size()>5){
+            while(descLines.size()>5)descLines.remove(descLines.size()-1);
+            descLines.set(4,view.v.ellipsize(descLines.get(4)+" …",descW));
+        }
+        float descH=descLines.size()*14*density;
         // Give every prerequisite its own checkable line. The card expands
         // upward instead of truncating the list or hiding goals in a toast.
         float cardH=Math.min(h-70*density,
@@ -941,16 +952,16 @@ final class TechTreeMap {
         view.v.paint.setStyle(Paint.Style.FILL);
         float left=tmp.left+18*density;
         view.v.text.setTextAlign(Paint.Align.LEFT);
-        view.v.fitText(view.civ.techLabel(t),Math.max(180*density,w-260*density),18*density);
+        float titleW=Math.max(180*density,w-260*density);
+        view.v.fitText(view.civ.techLabel(t),titleW,18*density);
         view.v.text.setColor(0xFFFFFFFF);
-        c.drawText(view.civ.techLabel(t),left,tmp.top+25*density,view.v.text);
-        String desc=view.civ.techDesc(t);
-        if(desc.length()>145)desc=desc.substring(0,142)+"...";
-        view.v.fitText(desc,w-42*density,11*density);
+        c.drawText(view.v.ellipsize(view.civ.techLabel(t),titleW),left,tmp.top+25*density,view.v.text);
+        view.v.text.setTextSize(11*density);
         view.v.text.setColor(0xFFBDCCEB);
-        c.drawText(desc,left,tmp.top+45*density,view.v.text);
+        float dy=tmp.top+45*density;
+        for(String line:descLines){c.drawText(line,left,dy,view.v.text);dy+=14*density;}
 
-        float y=tmp.top+65*density;
+        float y=dy+6*density;
         if(done) {
             labelLeft(c,"Research complete",left,y,11,0xFF78E0AC,true);
             y+=row;
@@ -965,7 +976,8 @@ final class TechTreeMap {
         for(Requirement requirement:needs) {
             // Keep a full line-height of breathing room above the action buttons.
             if(y>tmp.bottom-82*density) break;
-            labelLeft(c,(requirement.met?"[OK] ":"[ ] ")+requirement.description,
+            view.v.text.setTextSize(10*density);
+            labelLeft(c,view.v.ellipsize((requirement.met?"[OK] ":"[ ] ")+requirement.description,descW-6*density),
                     left+6*density,y,10,
                     requirement.met?0xFF8BE1AF:0xFFFFCB81,false);
             y+=row;
