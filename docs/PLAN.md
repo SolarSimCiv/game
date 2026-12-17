@@ -247,6 +247,7 @@ Three war techs in the Stations branch. Each works through the real simulation o
   - Severity 3 or more brings condemnation or embargoes; destroying a star brings an embargo from everyone.
 - **Collisions:** world-on-world collisions now kill the people of the lost world at once, and strike the world it hits (deaths scale with the mass ratio).
 - **Not yet:** rivals using these weapons against you.
+- **To be replaced:** Orbital Tugs gives way to Phase O's moon engines (a construction project that moves a moon by rule, peaceful uses first), mode by mode in O2–O4.
 
 ## Step 5e: Wild regions
 ### Done (2026-12-09)
@@ -739,6 +740,44 @@ Today a Dyson Collector is a flat income building: 600 credits, 500 metal, 60 ex
 
 - Tests: a bright star out-earns a red dwarf; a robot collector ends a blackout; stages unlock at 4, 8 and 15 (and not without their tech); star lifting fills helium-3; dimming cuts an organic world's food but not a robot's; beamed power reaches 2–3 jumps and no further; the Gate refuses without a sphere; a scorched sphere starts a robot blackout; save round trip and co-op sync for each new field.
 
+### Phase O: moon engines (decided 2026-12-16, before Phase E; the war side is still open)
+Today's Orbital Tugs (Step 5d) are a weapon in a menu: pay, pick raise, throw free or drop, and the moon is pushed by thrust in the live physics. That has three problems. The physics only runs in the system on screen, so a push that takes months can't happen while you're elsewhere, offline, or on an MMO server (which works out orbits from formulas). It never touches materials, construction sites or supply lines. And as a weapon it is only a bigger, slower bombardment. GEN 16 gave giants families of 2-6 moons, so moons are now worth building a mechanic on. Fix: replace the tug with **moon engines**, a construction project on the moon that moves it slowly, by rule, for peace first and war second.
+
+**How an engine works**
+- **A construction site on the moon** (Sites): a mass driver that throws the moon's own rock to push it. Materials are delivered over supply lines like any megaproject; a bigger moon needs a bigger engine and more time. It produces some ore as it throws rock, so moving a moon and mining it go together.
+- **Moved by rule, not by thrust.** Each day the engine changes the moon's orbit by a set amount (its distance, then its shape), worked out from the orbit's numbers. This runs off screen, while you're offline and on a server; the live physics only shows the result when the system is on screen, and snaps to it if they drift apart.
+- **The engine is a structure** on the moon, with a state everyone can see: where the moon is heading, how fast, and how many days are left. It can be attacked, and another civ can build its own engine on the same moon to push against yours: net thrust decides.
+- **Seen and predicted.** The system view draws the moon's future path and where it will be in N days; the galaxy map marks moons under way.
+
+**Peaceful uses (first, and allowed under Pacifism)**
+- **Warm an icy moon:** move it closer to its giant; tidal heating melts a subsurface ocean and the moon becomes living space for aquatic peoples. This ties moon engines to the game's main scarce resource.
+- **Capture a moon or asteroid** into orbit round your own world: a mine on your doorstep with no supply line, or a new colony site.
+- **Guard moons:** park a moon in an orbit where it catches incoming bombardment slugs.
+- **Moons as trade:** move a moon to a neighbour's giant as part of a deal, or lease it.
+- **Moon habitats and tidal heating without moving** are the cheap first step: a giant's inner moons can already be warm enough to settle.
+
+**War: a new concept, not today's tug**
+The war side changes the idea of war in this game: a moon is a slow, visible, long-range strike rather than an instant one, and the threat matters as much as the hit. Not yet decided; to settle before O3.
+- **Dropping a moon on its own planet:** months of thrust, seen by everyone. The world below gets an alert, the predicted path and a countdown; it can evacuate, counter-push, attack the engine or rally its neighbours.
+- **Launching a moon at another system:** the engine throws the moon free of its planet and its star, aimed at a star a few jumps away. It becomes a rogue world on the galaxy map (SimView.Rogue, which already drifts between stars and rolls its arrival the same on every phone), on a journey of years. When it arrives it is captured, slingshots through and shakes the orbits, hits a world, or passes through, as rogue worlds do today; the launcher's aim decides the odds, not the outcome. On the way it can be tracked, deflected by the target's own engines, or broken up by bombardment into a debris stream that hits weaker and spreads out.
+- **Threat as leverage:** aiming a moon (at its planet or at another system) and making a demand is a diplomatic act: holding the threat costs reputation every day, carrying it out on people is an atrocity (Arms.atrocity), and backing down costs face.
+- **Rules carried over from Step 5d:** a strike on people needs a war with them; Pacifism forbids aiming at people; co-op host only. Whether rivals use moon engines against you is part of the open war design.
+
+**In the MMO (Phase E)**
+- Slow by design, so offline players are protected: a drop or an interstellar launch takes long enough to log in, and a civ with engine tech can counter-push automatically, the way automatic requests answer other crises.
+- Big moons need more engines than one civ can easily build: guilds move them together, and thrust adds up.
+- A giant's moons become territory worth holding or a treaty.
+- Server rules: aiming at an inhabited world only during a declared war; an atrocity brings sanctions across the galaxy.
+- A seasonal ranking for engineering, alongside trade and cooperation.
+
+**Build order** (each a working, tested build; bump SAVE_TAG and PROTO when the save or co-op format changes)
+1. **O1:** moon habitats and tidal heating for moons that already orbit close to a giant (no moving yet).
+2. **O2:** the moon engine as a construction site; orbit changes by rule, on and off screen; raise, lower toward its giant (warming) and capture. Replaces the tug's raise mode.
+3. **O3:** war design settled; slow drops with counter-pushing, attacks on the engine and the countdown. Replaces the tug's drop mode.
+4. **O4:** launching a moon at another system as a rogue world, with tracking, deflection and break-up. Replaces the tug's throw-free mode; Orbital Tugs is retired.
+5. **O5:** threats as diplomacy, and guild engines for Phase E.
+- Tests: an engine moves a moon by the same amount on screen and off; a warmed moon gains living space; a capture holds; net thrust from two civs decides; a drop gives the warning, the path and the countdown; a launched moon travels as a rogue and arrives by the existing rules; offline catch-up gives the same result as watching.
+
 ### Phase E: the MMO
 - Protect offline players: sieges on construction sites and colonies take time, and defences hold for a set period.
 - Server-checked manual flights (Steps 6–8 notes already say launches aren't verified yet); daily cap on the reward.
@@ -812,6 +851,8 @@ Each ship's chance is ×0.5 in a convoy, ×0.6 per escort against raids and ×0.
 **Home moons kept safe (with L4).** Belt rocks keep a strict 6-Hill-radius margin from any rocky world that has moons, and generated belts start beyond it (GEN 12). Elsewhere rocks still prefer to stay out of a world's feeding zone (3.5 Hill radii) but are placed anyway, so hand-made hazard and notable belts keep their rocks. Before this, rocks from a belt next to the homeworld were sometimes flung into it and knocked its moons off (SisterTest failed in about 1 system in 10). The world just outside home is also kept at least 8 mutual Hill radii away (Galaxy.spaceFrom). Belts are generated before the homeworld and its sister are placed, so after placing them CivView refits the system's belts (Galaxy.refitBelts): each keeps its widest stretch clear of every world, or is dropped. The civ's homeworld always gets the strict margin, because its moons are added only after the scene loads.
 **Moons in hand-made systems fixed (with L4).** S1 made giants bigger but the hand-written moon distances of notables, hazard stars, specials and Sol were never moved, so many moons spawned inside their planet or its Roche limit and died at once. A system sweep (SystemSweep, not in the suite: 1705 systems in 5 galaxies) found 210 broken systems in the L3 build. Moons are now placed by SimView.moonDists: clear of the surface and Roche limit, inside 0.4 Hill radii of the planet's closest approach to its star, neighbours at least 18% apart. Tides now see a moon's physical size (Body.physR), not its drawn size. After the fix about 12–26 of 1705 systems still lose a moon in 200 time units (mostly magnetar hazard worlds, Moon Swarms, a few notables), and NotableCheck has 7 of 300.
 **Moons that don't fit are left out (GEN 13).** Moons now need a step outward to the next one of at least 18% and 4 mutual Hill radii (SimView.moonStep), so heavy moons spread further apart. When a world has no room for all its moons inside 0.4 Hill radii, its smallest ordinary moons are dropped (Galaxy.fitMoons, at generation and again after CivView moves the home worlds); special moons always stay. Spread moons stop at about 0.34 Hill radii. Hand-made fixes: notable worlds with moons move outward (up to 3×) until their moons fit; no notable world starts inside its star's tidal limit (Hotfoot); Doublet's captured twin is a quarter of its world (was 35%) and its world moves out until the twin fits; the Moon Swarm giant sits at 6× the habitable distance (was 3.5×); Sol's giants moved out (Jupiter 420, Saturn 660, Uranus 920, Neptune 1180) so all four Galilean moons fit; the Twin-Sun Waltz suns sit further from the hole (600 and 1500) and their worlds clear of the suns' surfaces. Sweep: 1705 systems, 0 losing a moon (was 17); NotableCheck 3 of 300, different ones each run (chance encounters, comets). Moons are packed from where they were written first (a home moon placed by CivView stays put) and only squeezed to the surface margin when that doesn't fit; SisterTest 0 of 24.
+**Giants get moon families (GEN 16, PROTO 73, 2026-12-16).** Screenshots of starting systems showed giants nearly bare: 46% had no moon and 31% one, because generation spaced moons 1.5-1.8x apart from a few radii out and stopped at 0.4 Hill. Now gas giants are written with 2-6 moons and ice giants 1-4, 1.25-1.45x apart and without the stop, and fitMoons keeps what fits (dropping the smallest). Round a giant, moons step at least 1.3x outward (SimView.moonStep; 1.18 elsewhere): packed at 1.18, a full family lost a moon in about 11 of 1705 systems in SystemSweep. Giants also keep their moons inside 0.36 Hill (a lone moon at 0.34; 0.4 elsewhere): moons parked at 0.39-0.40 were swung about by the star and lost in 2 systems. Moon names go to VIII. For every world, a moon starts at least 2 planet radii out and, round a ringed world, past the rings (drawn to 2.35) by its own width (SimView.moonNeed; the data's fitMoons sees rings too). A moon is drawn at least 0.15 of its planet across (SimView.MOON_MIN, moonFloor: its saved k; tides still see its matter through Body.physR), so a giant's moons, 0.03-0.07 of it, no longer read as background stars. Home moons were already larger and are unchanged. Saved galaxies keep their GEN; the 2-radius, spacing and size rules also apply when an older galaxy's system loads. Result: giants with no moon 47% → 27% (ice giants 50% → 30%), up to 6 moons round gas giants; SystemSweep 0 of 1705 systems lose a moon; SisterTest 0 of 24 home moons lost.
+
 **Merchants always reach you.** Merchants could start on a hazard star, which sits off the lanes, and never leave: in one pace galaxy all four did, no merchant ever landed, and the game stuck in the Interstellar Age with 30 exotics (the Ascendant Age costs 200). Now merchants start only on stars joined to home by lanes, one stranded off them (older saves) moves back, and after 300 days with no landing every merchant heads for your nearest system. Merchants also land at any settled colony with a spaceport, not only living, ocean and terran worlds, so domed and robotic colonies trade too. Pace test: all three galaxies reach the Gate (days 7061 to 10176), buying 18,000 to 20,000 exotics from 46 to 66 merchant visits (was 0 to 14,000). TraderTest checks the start, the stranded merchant and the drought.
 **Crash report screen.** A crash is now recorded before the app closes (CrashReport, installed first thing in MainActivity). The next launch shows it on a plain Android screen with Copy report and Continue, so a phone-only crash can be sent to the developer. The desktop build leaves CrashReport out.
 **L5. Peak logistics.** A war front that gets convoys at a steady rhythm earns a supply bonus to siege and defence. Supply-line status: thin → steady → overflowing. "Steady supply to a front" becomes a goal. Rivals use the same rules (C7).
@@ -822,6 +863,7 @@ Each ship's chance is ×0.5 in a convoy, ×0.6 per escort against raids and ×0.
 ### Open decisions
 - Convoys: decided automatic plus Hold (L4 done).
 - Phase M menu changes (proposed, not approved).
+- Phase O war design: moons as slow, visible strikes and threats (drops, launches at other systems), before O3.
 - Merchants heading for your worlds more often (currently 8% of hops; ask once the UI work is done).
 
 ## Steps 6–8: Multiplayer and servers
