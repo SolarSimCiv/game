@@ -2448,13 +2448,15 @@ final class Civ {
         return f < 0 || famShown(f) == t.id;
     }
 
-    /** a tech's name with its level, as research slots and news say it ("Avionics · level 2") */
+    static final String[] ROMAN = {"I","II","III","IV","V","VI","VII","VIII","IX","X"};
+    /** a tech's name as research slots, news and the atlas say it: level 1 is the tech itself, later levels
+     *  are its upgrades, as the atlas's moons number them ("Avionics", "Avionics · Upgrade I") */
     String techLabel(Tech t) {
         int f = FAM_OF[t.id];
         if (f < 0) return techName(t);
-        int lv = 1;
-        for (int i = 0; i < FAM_RANKS[f].length; i++) if (FAM_RANKS[f][i] == t.id) lv = i + 1;
-        return FAM_NAME[f] + " · level " + lv;
+        int k = 0;
+        for (int i = 0; i < FAM_RANKS[f].length; i++) if (FAM_RANKS[f][i] == t.id) k = i;
+        return k == 0 ? FAM_NAME[f] : FAM_NAME[f] + " · Upgrade " + ROMAN[Math.min(k - 1, ROMAN.length - 1)];
     }
 
     // ---- what a tech would do for you, worked out from your empire as it is now ----

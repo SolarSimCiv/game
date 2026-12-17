@@ -15710,10 +15710,13 @@ final class CivView {
         String name = civ.techName(t);
         if (fam >= 0) {
             int nr = Civ.FAM_RANKS[fam].length, lv = civ.famLevel(fam);
-            name = Civ.FAM_NAME[fam] + (lv >= nr ? " · all " + nr + " levels" : " · level " + (lv + 1) + " of " + nr);
+            // level 1 is the tech itself; later levels are its upgrades, numbered as on the atlas's moons
+            int ups = nr - 1;
+            name = Civ.FAM_NAME[fam] + (lv >= nr ? " · all " + ups + (ups == 1 ? " upgrade" : " upgrades")
+                    : lv == 0 ? "" : " · Upgrade " + Civ.ROMAN[Math.min(lv - 1, Civ.ROMAN.length - 1)] + " of " + ups);
         }
         String dtext = civ.techDesc(t);
-        if (fam >= 0 && civ.famLevel(fam) > 0 && !done) dtext = "Next level: " + dtext;
+        if (fam >= 0 && civ.famLevel(fam) > 0 && !done) dtext = "Next upgrade: " + dtext;
         if (t.only >= 0 && badge == null) {
             badge = "Your people only";
             badgeColor = 0xFFB98CFF;
@@ -15845,8 +15848,12 @@ final class CivView {
             }
             Civ.Tech t = Civ.TECHS[id];
             double tot = civ.myResearchDays(t), left = Math.max(0, civ.slotLeft[i]);
-            rowText(r, civ.techLabel(t), 14 * dp, 20 * dp, 13, 0xFFFFFFFF, true, r.width() - 150 * dp);
-            rowText(r, (left / speed >= 60 ? String.format(Locale.US, "%.1f months left", left / speed / 30) : String.format(Locale.US, "%.1f days left", left / speed)), r.width() - 136 * dp, 20 * dp, 11, 0xFF66C8FF, false, 128 * dp);
+            // the time left sits at the right edge; the name gets the rest, with a gap
+            String due = left / speed >= 60 ? String.format(Locale.US, "%.1f months left", left / speed / 30) : String.format(Locale.US, "%.1f days left", left / speed);
+            v.text.setFakeBoldText(false); v.text.setTextSize(11 * dp);
+            float dueW = Math.min(128 * dp, v.text.measureText(due));
+            rowText(r, civ.techLabel(t), 14 * dp, 20 * dp, 13, 0xFFFFFFFF, true, r.width() - 14 * dp - dueW - 10 * dp - 14 * dp);
+            rowText(r, due, r.width() - 14 * dp - dueW, 20 * dp, 11, 0xFF66C8FF, false, 128 * dp);
             // progress bar
             float bx = r.left + 14 * dp, bw = r.width() - 28 * dp, by = r.top + 32 * dp;
             Paint p = v.paint;
