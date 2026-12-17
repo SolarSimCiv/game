@@ -70,4 +70,71 @@ public class GamePauseMenuTest {
         assertFalse(v.gamePauseMenu);
         assertFalse(v.paused);
     }
+
+    private static SimView inServer(int w,int h,boolean host,String code,String relayCode) throws Exception {
+        SimView v=view();
+        v.dp=h/720f; // what the window does for its height
+        v.desktopSetSize(w,h);
+        java.lang.reflect.Constructor<Net> made=Net.class.getDeclaredConstructor(boolean.class,String.class,String.class);
+        made.setAccessible(true);
+        Net net=made.newInstance(host,code,"Tester");
+        net.relayCode=relayCode;
+        v.galaxy=new Galaxy("CodeTest",21L,0,50,15,1,Galaxy.GEN);
+        v.currentSystem=v.galaxy.systems.get(0);
+        v.coop=new Coop(v,net);
+        v.coop.started=true;
+        return v;
+    }
+    private static void tap(SimView v,android.graphics.RectF r) {
+        v.onTouchEvent(MotionEvent.obtainPointer(MotionEvent.ACTION_DOWN,r.centerX(),r.centerY()));
+        v.onTouchEvent(MotionEvent.obtainPointer(MotionEvent.ACTION_UP,r.centerX(),r.centerY()));
+    }
+    private static void shot(SimView v,String name) throws Exception {
+        java.awt.image.BufferedImage img=new java.awt.image.BufferedImage(v.getWidth(),v.getHeight(),java.awt.image.BufferedImage.TYPE_INT_RGB);
+        v.desktopDraw(new Canvas(img.createGraphics()));
+        java.io.File f=new java.io.File("build/code-shots/"+name+".png");
+        f.getParentFile().mkdirs();
+        javax.imageio.ImageIO.write(img,"png",f);
+    }
+
+    @Test public void serverCodeIsHiddenUntilTheEyeIsTapped() throws Exception {
+        SimView v=inServer(1280,720,false,"ABCDEF",null);
+        v.openGamePauseMenu();
+        tapAction(v,2);
+        assertTrue(v.gamePausePlayers);
+        assertEquals("###-###",v.serverCodeText());
+        shot(v,"hidden");
+        tap(v,v.gamePauseRosterButton(3));
+        assertTrue("the eye must not leave the player list",v.gamePausePlayers);
+        assertEquals("ABC-DEF",v.serverCodeText());
+        shot(v,"shown");
+        tap(v,v.gamePauseRosterButton(3));
+        assertEquals("###-###",v.serverCodeText());
+        // showing it once must not leave it showing the next time
+        tap(v,v.gamePauseRosterButton(3));
+        tap(v,v.gamePauseRosterButton(0));
+        assertFalse(v.gamePausePlayers);
+        tapAction(v,2);
+        assertEquals("###-###",v.serverCodeText());
+    }
+
+    @Test public void hostSeesBothCodesOnlyInThePlayerList() throws Exception {
+        SimView v=inServer(1280,720,true,"4821","ABCDEF");
+        assertEquals("###-###  ·  Wi-Fi ####",v.serverCodeText());
+        v.codeShown=true;
+        assertEquals("ABC-DEF  ·  Wi-Fi 4821",v.serverCodeText());
+        for(String s:new String[]{v.coop.hud(),v.coop.details()}) {
+            assertFalse(s,s.contains("ABC-DEF"));
+            assertFalse(s,s.contains("4821"));
+        }
+        v.openGamePauseMenu();
+        tapAction(v,2);
+        tap(v,v.gamePauseRosterButton(3));
+        shot(v,"host");
+        v.closeGamePauseMenu();
+        v.screen=1;v.rosterMenu=true;v.codeShown=false;
+        shot(v,"title-hidden");
+        v.codeShown=true;
+        shot(v,"title-shown");
+    }
 }

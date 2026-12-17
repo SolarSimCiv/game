@@ -33,9 +33,29 @@ public final class ServerPanelAgent implements Runnable {
             .followRedirects(HttpClient.Redirect.NEVER).build();
     private final Path credentials;
     private final Properties saved;
-    private long pendingResultId;
-    private String pendingResult;
-    private boolean pendingResultOk;
+    /** Identifies this run of the server, so the website knows when line numbers start over. */
+    private final String boot = UUID.randomUUID().toString();
+    private static final int MIN_GAP_MS = 800, IDLE_MS = 5000, POLL_MS = 1000;
+    private final java.util.concurrent.ConcurrentLinkedQueue<JSONObject> results = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    /** One at a time and in order, away from the heartbeat so a slow command doesn't make the server look offline. */
+    private final java.util.concurrent.ExecutorService commands = worker("server-panel-commands", 1);
+    private final java.util.concurrent.ExecutorService calls = worker("server-panel-chat", 2);
+    private final java.util.concurrent.atomic.AtomicBoolean wake = new java.util.concurrent.atomic.AtomicBoolean();
+    private volatile boolean waiting; // the website can hold a request open, so commands arrive at once
+    private java.util.Set<String> sentMembers;
+
+    private static java.util.concurrent.ExecutorService worker(String name, int threads) {
+        return java.util.concurrent.Executors.newFixedThreadPool(threads, job -> {
+            Thread t = new Thread(job, name);
+            t.setDaemon(true);
+            return t;
+        });
+    }
+
+    private static final class Refused extends IOException {
+        final int status;
+        Refused(int status, String message) { super(message); this.status = status; }
+    }
 
     private ServerPanelAgent(Path credentials, Properties saved) {
         this.credentials = credentials;
@@ -85,17 +105,22 @@ public final class ServerPanelAgent implements Runnable {
     }
 
     private static JSONObject post(String endpoint, JSONObject payload, String token) throws Exception {
+        return post(endpoint, payload, token, 12);
+    }
+
+    private static JSONObject post(String endpoint, JSONObject payload, String token, int seconds) throws Exception {
         HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(base() + endpoint))
-                .timeout(Duration.ofSeconds(12))
+                .timeout(Duration.ofSeconds(seconds))
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(payload.toString(), StandardCharsets.UTF_8));
         if (token != null && !token.isBlank()) builder.header("Authorization", "Bearer " + token);
         HttpResponse<String> response = HTTP.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        if (response.body().length() > 8192) throw new IOException("Unexpected response size");
+        if (response.body().length() > 32768) throw new IOException("Unexpected response size");
+        if (response.statusCode() == 404) throw new Refused(404, "Not offered by this website");
         JSONObject body = new JSONObject(response.body());
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
-            throw new IOException("Panel rejected request (HTTP " + response.statusCode() + "): " + body.optString("error","unknown"));
+            throw new Refused(response.statusCode(), "Panel rejected request (HTTP " + response.statusCode() + "): " + body.optString("error","unknown"));
         }
         return body;
     }
@@ -168,10 +193,73 @@ public final class ServerPanelAgent implements Runnable {
                 .put("players",running ? game.players() : 0)
                 .put("max",SolarSimServer.opts.maxPlayers)
                 .put("gameMode",SolarSimServer.opts.gameMode)
-                .put("accountMode",SolarSimServer.opts.accountRequired ? "online" : "offline");
+                .put("accountMode",SolarSimServer.opts.accountRequired ? "online" : "offline")
+                .put("console",true)
+                .put("visibility",SolarSimServer.opts.listed ? "public" : "private")
+                .put("code",running ? game.code() : "")
+                .put("hostStatus",running ? game.status() : "Stopped")
+                .put("paused",running && game.paused())
+                .put("usage",usage())
+                .put("backups",backups());
+        if (running) {
+            result.put("startedAt",game.startedAt());
+            org.json.JSONArray roster = new org.json.JSONArray();
+            for (DedicatedHost.PlayerInfo p : game.connected()) {
+                if (roster.length() >= 40) break; // the request has a size limit; the "players" command lists all
+                roster.put(new JSONObject().put("id",p.id).put("op",p.operator)
+                        .put("name",p.name.length() > 24 ? p.name.substring(0,24) : p.name));
+            }
+            result.put("roster",roster);
+        } else result.put("startedAt",0).put("roster",new org.json.JSONArray());
         try { result.put("settings",ServerSettingsEditor.read(SolarSimServer.configFile)); }
         catch (Exception e) { result.put("settingsError","Settings cannot be read"); }
         return result;
+    }
+
+    /** The relay's log names the server's code, which the panel shows only when asked. */
+    private static String hideCode(String text) {
+        DedicatedHost game = SolarSimServer.game;
+        String code = game == null ? "" : game.code();
+        return code.length() != 6 ? text
+                : text.replace(code.substring(0,3)+"-"+code.substring(3),"###-###").replace(code,"######");
+    }
+
+    private static volatile long diskBytes, diskCheckedAt;
+
+    /** What this server program uses; the data folder is measured once a minute. */
+    private static JSONObject usage() {
+        JSONObject out = new JSONObject();
+        Runtime rt = Runtime.getRuntime();
+        out.put("memory",rt.totalMemory()-rt.freeMemory()).put("memoryMax",rt.maxMemory());
+        if (java.lang.management.ManagementFactory.getOperatingSystemMXBean()
+                instanceof com.sun.management.OperatingSystemMXBean os) {
+            double load = os.getProcessCpuLoad();
+            if (load >= 0) out.put("cpu",Math.round(load*1000)/10.0);
+        }
+        if (System.currentTimeMillis()-diskCheckedAt > 60_000) {
+            diskCheckedAt = System.currentTimeMillis();
+            try (java.util.stream.Stream<Path> files = Files.walk(dataFolder())) {
+                diskBytes = files.filter(Files::isRegularFile).mapToLong(p -> p.toFile().length()).sum();
+            } catch (IOException | java.io.UncheckedIOException e) { /* keep the last figure */ }
+        }
+        return out.put("disk",diskBytes);
+    }
+
+    private static Path dataFolder() {
+        return Path.of(System.getProperty("solarsim.data.dir","solarsim-server-data"));
+    }
+
+    /** The newest backups, newest first: name, size and time. */
+    private static org.json.JSONArray backups() {
+        org.json.JSONArray out = new org.json.JSONArray();
+        java.io.File[] files = dataFolder().resolve("backups").toFile().listFiles(
+                (folder,name) -> name.startsWith("galaxy-") && name.endsWith(".zip"));
+        if (files == null) return out;
+        java.util.Arrays.sort(files,(a,b) -> b.getName().compareTo(a.getName()));
+        for (int i = 0; i < Math.min(8,files.length); i++)
+            out.put(new JSONObject().put("name",files[i].getName())
+                    .put("size",files[i].length()).put("time",files[i].lastModified()));
+        return out;
     }
 
     private static String command(String line) {
@@ -200,62 +288,153 @@ public final class ServerPanelAgent implements Runnable {
                 s.startsWith("game is not running") || s.startsWith("admin command timed out"));
     }
 
-    @Override public void run() {
-        long lastError = 0;
+    /** Carries out one queued panel command and returns its reply. */
+    private static String execute(String verb, String payload) {
+        try {
+            if ("console".equals(verb)) return SolarSimServer.console(new JSONObject(payload).getString("line"));
+            if ("settings-update".equals(verb)) return saveSettings(new JSONObject(payload));
+            net.notaglitch.SolarSim.SolarSimLog.log("Console","INFO","> "+verb);
+            String reply = command(verb);
+            net.notaglitch.SolarSim.SolarSimLog.log("Server",commandSucceeded(reply) ? "INFO" : "WARN",reply);
+            return reply;
+        } catch (Exception e) { return "Command error: " + e.getMessage(); }
+    }
+
+    static String saveSettings(JSONObject updates) throws IOException {
+        ServerSettingsEditor.apply(SolarSimServer.configFile,updates);
+        if (updates.has("server.name")) SolarSimServer.opts.name = updates.getString("server.name");
+        java.util.Set<String> live = SolarSimServer.applyLive(updates);
+        JSONObject rest = new JSONObject();
+        for (String key : updates.keySet()) if (!live.contains(key)) rest.put(key,updates.get(key));
+        boolean running = SolarSimServer.game != null && SolarSimServer.game.isRunning();
+        String output = "Settings saved. " + (rest.length() == 0 ? "They are in use now."
+                : ServerSettingsEditor.requiresServiceRestart(rest) ? "Restart the server program to apply the network and storage changes."
+                : running ? "Restart the game to apply all of them." : "They apply the next time the game starts.");
+        net.notaglitch.SolarSim.SolarSimLog.log("Config","INFO",output);
+        return output;
+    }
+
+    /** Chat from the website. The website has checked the account; the game decides what it may read and write. */
+    private static String chat(JSONObject call) {
+        DedicatedHost game = SolarSimServer.game;
+        if (game == null || !game.isRunning()) return "{\"error\":\"The game on this server is stopped\"}";
+        String account = call.getString("accountId"), channel = call.getString("channel");
+        return "chat-post".equals(call.getString("type"))
+                ? game.postWebsiteChat(account,call.getString("name"),channel,call.getString("text"))
+                : game.chatHistorySnapshot(account,channel);
+    }
+
+    /** Keeps a request open at the website, which answers as soon as there is a command or a chat request. */
+    private void listen() {
         for (;;) {
+            try {
+                JSONObject reply = post("agent/wait",new JSONObject().put("boot",boot),saved.getProperty("token"),45);
+                waiting = true;
+                org.json.JSONArray asked = reply.optJSONArray("calls");
+                for (int i = 0; asked != null && i < asked.length(); i++) {
+                    JSONObject call = asked.getJSONObject(i);
+                    calls.execute(() -> {
+                        String answer;
+                        try { answer = chat(call); }
+                        catch (RuntimeException e) { answer = "{\"error\":\"Chat request failed\"}"; }
+                        try {
+                            post("agent/result",new JSONObject().put("id",call.getString("id"))
+                                    .put("body",new JSONObject(answer)),saved.getProperty("token"));
+                        } catch (Exception e) { /* the page asks again */ }
+                    });
+                }
+                if (reply.optBoolean("wake")) {
+                    wake.set(true);
+                    Thread.sleep(300); // let the heartbeat collect it before asking again
+                }
+            } catch (InterruptedException e) {
+                return;
+            } catch (Exception e) {
+                waiting = false;
+                try { Thread.sleep(e instanceof Refused refused && refused.status == 404 ? 60_000 : 5000); }
+                catch (InterruptedException stop) { return; }
+            }
+        }
+    }
+
+    /** The website needs to know whose galaxy this is to offer its chat to them, and only them. */
+    private void sendMembers() throws Exception {
+        DedicatedHost game = SolarSimServer.game;
+        java.util.Set<String> now = game == null ? null : game.memberTokens();
+        if (now == null || now.equals(sentMembers)) return;
+        java.util.List<String> all = new java.util.ArrayList<>(now);
+        int at = 0;
+        do {
+            int end = Math.min(all.size(),at+300);
+            post("agent/members",new JSONObject().put("reset",at == 0)
+                    .put("members",new org.json.JSONArray(all.subList(at,end))),saved.getProperty("token"));
+            at = end;
+        } while (at < all.size());
+        sentMembers = now;
+    }
+
+    @Override public void run() {
+        Thread listener = new Thread(this::listen,"server-panel-listen");
+        listener.setDaemon(true);
+        listener.start();
+        long lastError = 0, sentLine = 0, lastMembers = 0;
+        boolean liveConsole = false; // an older website takes the end of the log instead of new lines
+        for (;;) {
+            long started = System.currentTimeMillis();
             try {
                 JSONObject body = new JSONObject().put("name",SolarSimServer.opts.name)
                         .put("version",BuildConfig.VERSION_NAME)
-                        .put("status",status())
-                        .put("logs",net.notaglitch.SolarSim.SolarSimLog.tail(100,6000));
-                if (pendingResultId > 0) {
-                    body.put("result",new JSONObject().put("id",pendingResultId)
-                            .put("output",pendingResult).put("ok",pendingResultOk));
-                }
+                        .put("status",status());
+                net.notaglitch.SolarSim.SolarSimLog.Lines lines = null;
+                JSONObject console = new JSONObject().put("boot",boot);
+                if (liveConsole) {
+                    lines = net.notaglitch.SolarSim.SolarSimLog.after(sentLine,100,4000);
+                    org.json.JSONArray text = new org.json.JSONArray();
+                    for (String line : lines.text) text.put(hideCode(line));
+                    console.put("from",lines.from).put("lines",text);
+                } else body.put("logs",hideCode(net.notaglitch.SolarSim.SolarSimLog.tail(100,6000)));
+                body.put("console",console);
+                JSONObject result = results.peek();
+                if (result != null) body.put("result",result);
                 JSONObject response = post("heartbeat",body,saved.getProperty("token"));
-                pendingResultId = 0; pendingResult = null;
+                if (result != null) results.poll();
+                if (lines != null && !lines.text.isEmpty()) sentLine = lines.last();
+                liveConsole = response.optBoolean("console");
                 JSONObject next = response.optJSONObject("command");
-                if (next != null) {
+                if (next != null && next.getLong("id") > 0) {
                     long id = next.getLong("id");
-                    String verb = next.getString("verb");
-                    if (id > 0) {
-                        String output;
-                        try {
-                            if ("settings-update".equals(verb)) {
-                                JSONObject updates = new JSONObject(next.getString("payload_json"));
-                                output = ServerSettingsEditor.apply(SolarSimServer.configFile,updates);
-                                if (updates.has("server.name")) {
-                                    SolarSimServer.opts.name = updates.getString("server.name");
-                                }
-                                boolean serviceRestart = ServerSettingsEditor.requiresServiceRestart(updates);
-                                boolean running = SolarSimServer.game != null && SolarSimServer.game.isRunning();
-                                output = "Saved " + updates.length() + " setting(s). "
-                                        + (serviceRestart ? "Restart service to apply networking/storage changes."
-                                        : running ? "Stop and Start game to apply gameplay changes."
-                                        : "Changes will apply on next Start.");
-                                net.notaglitch.SolarSim.SolarSimLog.log("Config","INFO",output);
-                            } else {
-                                output = command(verb);
-                                net.notaglitch.SolarSim.SolarSimLog.log("Admin","INFO","Website command: "+verb);
-                            }
-                        }
-                        catch (Exception e) { output = "Command error: " + e.getMessage(); }
-                        pendingResultId = id;
-                        pendingResult = output == null ? "" : output.substring(0,Math.min(1000,output.length()));
-                        pendingResultOk = commandSucceeded(pendingResult);
-                    }
+                    String verb = next.getString("verb"), payload = next.optString("payload_json","{}");
+                    commands.execute(() -> {
+                        String output = execute(verb,payload);
+                        output = output == null ? "" : output.substring(0,Math.min(1000,output.length()));
+                        results.add(new JSONObject().put("id",id).put("output",output).put("ok",commandSucceeded(output)));
+                    });
+                    wake.set(true); // there may be another one queued
                 }
-                // Deliver command results on the very next request, without a polling sleep.
-                // The response can also include the following queued command.
-                if (pendingResultId > 0) continue;
+                if (liveConsole && started - lastMembers > 15_000) {
+                    lastMembers = started;
+                    sendMembers();
+                }
             } catch (Exception e) {
                 if (System.currentTimeMillis()-lastError>120_000) {
                     System.err.println("[server-panel] Connection unavailable: " + e.getMessage());
                     lastError=System.currentTimeMillis();
                 }
+                try { Thread.sleep(1000); }
+                catch (InterruptedException stop) { Thread.currentThread().interrupt(); return; }
             }
-            try { Thread.sleep(1000); }
-            catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
+            // Send again when there is something new, otherwise now and then to show the server is alive.
+            try {
+                for (;;) {
+                    long since = System.currentTimeMillis()-started;
+                    if (since >= (waiting && liveConsole ? IDLE_MS : POLL_MS)) break;
+                    if (since >= 150 && (wake.get() || !results.isEmpty())) break;
+                    if (since >= MIN_GAP_MS && liveConsole
+                            && net.notaglitch.SolarSim.SolarSimLog.count() > sentLine) break;
+                    Thread.sleep(50);
+                }
+                wake.set(false);
+            } catch (InterruptedException e) { Thread.currentThread().interrupt(); return; }
         }
     }
 }

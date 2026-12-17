@@ -108,6 +108,15 @@ public class DedicatedServerTest {
         }
     }
 
+    /** Asks the relay every two seconds, as it answers only 30 list requests a minute. */
+    static boolean becomesListed(List<Player> ps, String code, boolean wanted) throws Exception {
+        for (int i = 0; i < 8; i++) {
+            pump(ps, 2000, () -> false);
+            if ((gameLine(code) != null) == wanted) return true;
+        }
+        return false;
+    }
+
     static String gameLine(String code) throws Exception {
         for (String l : list()) if (l.startsWith("GAME " + code + "|")) return l;
         return null;
@@ -690,6 +699,99 @@ public class DedicatedServerTest {
             for (Player p:clients) if (p.sim.coop!=null) p.sim.leaveCoop();
         } finally {
             host.stop();
+        }
+    }
+
+    /** a private relay lists no servers, so the code is the only way in: everyone inside can look it up and pass it on */
+    @Test
+    public void guestsCanPassOnTheCodeOfAPrivateServer() throws Exception {
+        java.lang.reflect.Field mode = Class.forName("SolarSimRelay").getDeclaredField("publicRelay");
+        mode.setAccessible(true);
+        boolean initial = mode.getBoolean(null);
+        mode.setBoolean(null, false);
+        DedicatedHost.Options o = new DedicatedHost.Options();
+        o.relay = RELAY;
+        o.accountRequired = false; o.offlineRegistration = false;
+        o.name = "Private Galaxy";
+        o.gameMode = "vs";
+        o.seed = 77;
+        o.newGalaxy = true;
+        o.maxPlayers = 4;
+        DedicatedHost host = new DedicatedHost(o);
+        host.start();
+        try {
+            long t0 = System.currentTimeMillis();
+            while (host.code().isEmpty() && System.currentTimeMillis() - t0 < 10000) Thread.sleep(50);
+            String shown = Net.showRelay(host.code());
+            assertEquals("the relay lists nothing", "PRIVATE", list().get(0));
+            Player a = new Player("code1");
+            List<Player> ps = new ArrayList<>();
+            ps.add(a);
+            a.sim.joinRelayAt(RELAY, host.code(), "", null);
+            assertTrue("joined by code", pump(ps, 30000, a::joined));
+            assertEquals(shown, a.sim.coop.net.shareCode());
+            assertEquals("no Wi-Fi code in a dedicated server", "", a.sim.coop.net.wifiCode());
+            assertEquals("hidden until asked for", "###-###", a.sim.serverCodeText());
+            a.sim.codeShown = true;
+            assertEquals(shown, a.sim.serverCodeText());
+            assertFalse(a.sim.coop.hud(), a.sim.coop.hud().contains(shown));
+            assertFalse(a.sim.coop.details(), a.sim.coop.details().contains(shown));
+            a.sim.leaveCoop();
+        } finally {
+            host.stop();
+            mode.setBoolean(null, initial);
+        }
+    }
+
+    @Test
+    public void ownersChatAndChangeVisibilityWhileTheGameRuns() throws Exception {
+        java.lang.reflect.Field mode = Class.forName("SolarSimRelay").getDeclaredField("publicRelay");
+        mode.setAccessible(true);
+        boolean initial = mode.getBoolean(null);
+        mode.setBoolean(null, true);
+        DedicatedHost.Options o = new DedicatedHost.Options();
+        o.relay = RELAY;
+        o.accountRequired = false; o.offlineRegistration = false;
+        o.name = "Owner Galaxy";
+        o.gameMode = "vs";
+        o.seed = 78;
+        o.newGalaxy = true;
+        o.maxPlayers = 4;
+        o.listed = false;
+        DedicatedHost host = new DedicatedHost(o);
+        long logged = SolarSimLog.count();
+        host.start();
+        try {
+            long t0 = System.currentTimeMillis();
+            while (host.code().isEmpty() && System.currentTimeMillis() - t0 < 10000) Thread.sleep(50);
+            String code = host.code();
+            assertNull("a private server stays out of the list", gameLine(code));
+            Player a = new Player("owner1");
+            List<Player> ps = new ArrayList<>();
+            ps.add(a);
+            a.sim.joinRelayAt(RELAY, code, "", null);
+            assertTrue("joined by code", pump(ps, 30000, a::joined));
+            assertEquals(1, host.connected().size());
+            assertTrue(host.startedAt() >= t0 - 1000);
+
+            assertEquals("[Server] Hello all", host.admin("/say Hello all"));
+            assertTrue("chat arrives", pump(ps, 10000, () -> a.sim.civView.hub.feed.stream()
+                    .anyMatch(f -> "[Server]".equals(f.author) && "Hello all".equals(f.text))));
+            assertTrue(host.admin("say").startsWith("usage"));
+            SolarSimLog.log("Test", "INFO", "a line for the panel");
+            assertTrue(SolarSimLog.after(logged, 200, 100000).text.stream().anyMatch(l -> l.endsWith("a line for the panel")));
+
+            host.setVisibility(true);
+            assertTrue("public servers are listed", becomesListed(ps, code, true));
+            assertTrue("players stay through the change", a.joined());
+            assertEquals("the code stays the same", code, host.code());
+            host.setVisibility(false);
+            assertTrue("and hidden again", becomesListed(ps, code, false));
+            assertTrue(pump(ps, 10000, () -> code.equals(host.code())));
+            a.sim.leaveCoop();
+        } finally {
+            host.stop();
+            mode.setBoolean(null, initial);
         }
     }
 

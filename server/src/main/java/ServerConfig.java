@@ -21,6 +21,7 @@ final class ServerConfig {
     boolean publicRelay = false; // public LIST discovery is opt-in for self-hosted relay operators // dedicated servers default to independent civilizations and alliances
     String name = "SolarSim Galaxy";
     String password = "";
+    boolean listed = true; // server.visibility: private keeps it out of every server list; join with the code
     String dataDir = "solarsim-server-data";
     int port = 47620;
     boolean mapEnabled = true; // read-only galaxy web server on port - 1
@@ -91,6 +92,11 @@ final class ServerConfig {
                     case "server.relay_address": c.relayAddress = v; break;
                     case "relay.public": c.publicRelay = bool(v, k); break;
                     case "server.name": c.name = v; break;
+                    case "server.visibility":
+                        if (!v.equals("public") && !v.equals("private"))
+                            throw new IOException("server.visibility must be public or private");
+                        c.listed = v.equals("public");
+                        break;
                     case "server.password": c.password = v; break;
                     case "server.data_dir": c.dataDir = v; break;
                     case "server.port": c.port = Integer.parseInt(v); break;

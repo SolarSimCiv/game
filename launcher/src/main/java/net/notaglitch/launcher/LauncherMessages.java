@@ -13,7 +13,8 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Native launcher inbox sharing the game's NAG OAuth session and account-wide server. */
 final class LauncherMessages implements AutoCloseable {
@@ -21,20 +22,26 @@ final class LauncherMessages implements AutoCloseable {
     private static final Color TEXT=LauncherView.TEXT, MUTED=LauncherView.MUTED,
             PANEL=LauncherView.PANEL, BORDER=new Color(66,60,91);
     private final NagController nag;
-    private final ScheduledExecutorService io;
+    // Its own thread: Discord and avatars share another, and a slow call there used to hold messages up.
+    private final ExecutorService io=Executors.newSingleThreadExecutor(r->{
+        Thread thread=new Thread(r,"solarsim-launcher-messages");
+        thread.setDaemon(true);
+        return thread;
+    });
     private JPanel content, body;
     private JLabel status;
     private JTextField composing;
     private String composingFor="";
-    private JSONArray inbox=new JSONArray();
+    /** null until the conversations have loaded; kept while the menu is closed, for the same account only */
+    private JSONArray inbox;
+    private String account="";
     private String self="", selected="", displayedData="";
     private boolean attached, busy, closed;
     private long lastRefresh;
     private int generation;
 
-    LauncherMessages(NagController nag, ScheduledExecutorService io) {
+    LauncherMessages(NagController nag) {
         this.nag=nag;
-        this.io=io;
     }
 
     void attach(JPanel parent, boolean signedIn) {
@@ -53,6 +60,8 @@ final class LauncherMessages implements AutoCloseable {
             status.setText("Sign in to Not a Glitch to view messages.");
             return;
         }
+        String now=nag.snapshot().profile.id;
+        if(!account.equals(now)) {account=now;inbox=null;self="";}
         showInbox();
     }
 
@@ -64,8 +73,6 @@ final class LauncherMessages implements AutoCloseable {
         composing=null;
         composingFor="";
         displayedData="";
-        inbox=new JSONArray();
-        self="";
         content=null;
         body=null;
         status=null;
@@ -102,7 +109,7 @@ final class LauncherMessages implements AutoCloseable {
         if (busy) {message("Updating messages; please retry shortly.");return;}
         String access=nag.activeAccessToken();
         if (access==null) {
-            message("Waiting for your NAG session to refresh...");
+            message("Connecting to your account...");
             lastRefresh=0;
             return;
         }
@@ -113,7 +120,7 @@ final class LauncherMessages implements AutoCloseable {
             String error=null;
             try { result=work.execute(access); }
             catch(NagApi.ApiException failure) {
-                error=failure.code==401?"Sign in to Not a Glitch again."
+                error=failure.code==401?"Your sign-in expired; sign in again."
                         :failure.code==429?"Too many requests; retry shortly."
                         :"Messaging request failed (HTTP "+failure.code+").";
             }
@@ -124,7 +131,7 @@ final class LauncherMessages implements AutoCloseable {
             SwingUtilities.invokeLater(()->{
                 if (closed || !attached || generation!=epoch) return;
                 busy=false;
-                if(failureMessage!=null) message(failureMessage);
+                if(failureMessage!=null) message(failureMessage+" Your messages are safe.");
                 else {
                     message("");
                     onSuccess.receive(value);
@@ -151,8 +158,9 @@ final class LauncherMessages implements AutoCloseable {
             if(!conversation.equals(selected)) {lastRefresh=0;refresh();return;}
             if(conversation.isEmpty()) {
                 self=data.optString("self","");
-                inbox=data.optJSONArray("conversations");
-                if(inbox==null) inbox=new JSONArray();
+                JSONArray loaded=data.optJSONArray("conversations");
+                if(loaded==null) {message("Messages could not be read. Your messages are safe.");return;}
+                inbox=loaded;
                 renderInbox();
             }else {
                 String fingerprint=data.toString();
@@ -235,6 +243,11 @@ final class LauncherMessages implements AutoCloseable {
         return out.length()==0?"No messages yet.":out.toString();
     }
 
+    /** An inbox that hasn't loaded must never look like an empty one. */
+    static String emptyText(JSONArray inbox) {
+        return inbox==null?"Loading your conversations...":"No conversations yet.";
+    }
+
     private void renderInbox() {
         if(body==null || !selected.isEmpty()) return;
         body.removeAll();
@@ -244,12 +257,12 @@ final class LauncherMessages implements AutoCloseable {
         toolbar.add(button("Refresh",()->{lastRefresh=0;refresh();}));
         body.add(toolbar,BorderLayout.NORTH);
         JPanel rows=column();
-        if(inbox.isEmpty()) {
-            JLabel none=LauncherView.label("No conversations yet.",12,MUTED);
+        if(inbox==null || inbox.isEmpty()) {
+            JLabel none=LauncherView.label(emptyText(inbox),12,MUTED);
             none.setBorder(new EmptyBorder(10,4,0,0));
             rows.add(none);
         }
-        for(int i=0;i<inbox.length() && i<200;i++) {
+        for(int i=0;inbox!=null && i<inbox.length() && i<200;i++) {
             JSONObject conversation=inbox.optJSONObject(i);
             if(conversation==null) continue;
             String id=conversation.optString("id","");
@@ -329,8 +342,11 @@ final class LauncherMessages implements AutoCloseable {
             JPanel manage=LauncherView.panel(new FlowLayout(FlowLayout.LEFT,5,0),PANEL);
             if("group".equals(conversation.optString("type")) && conversation.optBoolean("canManage"))
                 manage.add(button("Invite",this::invite));
-            manage.add(button("Leave",()->{
-                if(JOptionPane.showConfirmDialog(content,"Leave this conversation?",
+            boolean direct="direct".equals(conversation.optString("type"));
+            manage.add(button(direct?"Hide chat":"Leave group",()->{
+                if(JOptionPane.showConfirmDialog(content,direct?
+                        "Hide this chat? Nothing is deleted, and it returns when either of you writes.":
+                        "Leave this group? You will need a new invitation to come back.",
                         "Messages",JOptionPane.YES_NO_OPTION)==JOptionPane.YES_OPTION)
                     post(new JSONObject().put("action","leave").put("id",selected),this::showInbox);
             }));
@@ -415,5 +431,6 @@ final class LauncherMessages implements AutoCloseable {
     @Override public void close(){
         closed=true;
         detach();
+        io.shutdownNow();
     }
 }

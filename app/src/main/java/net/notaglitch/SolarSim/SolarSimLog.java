@@ -23,6 +23,10 @@ public final class SolarSimLog {
     private static volatile PrintStream originalOut,originalErr;
     private static volatile Writer sink;
     private static volatile File latest;
+    /** The latest lines, for a live console; line numbers count from 1 since the process started. */
+    private static final int RECENT=600;
+    private static final java.util.ArrayDeque<String> recent=new java.util.ArrayDeque<>();
+    private static long lineCount;
 
     private SolarSimLog(){}
 
@@ -81,12 +85,16 @@ public final class SolarSimLog {
 
     public static void log(String category,String level,String message){
         synchronized(LOCK){
-            if(sink==null)return;
             String safeCategory=category==null?"Main":category.replaceAll("[\\r\\n\\[\\]]","_");
             String safeLevel=level==null?"INFO":level.replaceAll("[^A-Z]","");
+            String line="["+clock("HH:mm:ss")+"] ["+safeCategory+"/"+safeLevel+"]: "+
+                    redact(message).replace("\r","").replace("\n","\\n");
+            recent.addLast(line);
+            if(recent.size()>RECENT)recent.removeFirst();
+            lineCount++;
+            if(sink==null)return;
             try{
-                sink.write("["+clock("HH:mm:ss")+"] ["+safeCategory+"/"+safeLevel+"]: "+
-                        redact(message).replace("\r","").replace("\n","\\n")+"\n");
+                sink.write(line+"\n");
                 sink.flush();
             }catch(IOException e){
                 try{sink.close();}catch(IOException ignored){}
@@ -94,6 +102,35 @@ public final class SolarSimLog {
                 if(originalErr!=null)originalErr.println("Log sink failed: "+e.getClass().getSimpleName());
             }
         }
+    }
+
+    /** How many lines have been logged since the process started. */
+    public static long count(){synchronized(LOCK){return lineCount;}}
+
+    /** Lines logged after line number {@code seen}, oldest first. */
+    public static Lines after(long seen,int maxLines,int maxChars){
+        synchronized(LOCK){
+            long number=lineCount-recent.size(),first=0;
+            java.util.ArrayList<String> out=new java.util.ArrayList<>();
+            int chars=0;
+            for(String line:recent){
+                if(++number<=seen)continue;
+                String item=line.length()>1000?line.substring(0,1000)+"...":line;
+                if(!out.isEmpty()&&(out.size()>=maxLines||chars+item.length()>maxChars))break;
+                if(out.isEmpty())first=number;
+                chars+=item.length();
+                out.add(item);
+            }
+            return new Lines(out.isEmpty()?seen+1:first,out);
+        }
+    }
+
+    public static final class Lines {
+        /** number of the first line here */
+        public final long from;
+        public final java.util.List<String> text;
+        Lines(long from,java.util.List<String> text){this.from=from;this.text=text;}
+        public long last(){return from+text.size()-1;}
     }
 
     public static String redact(String text){

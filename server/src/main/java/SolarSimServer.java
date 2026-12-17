@@ -73,6 +73,7 @@ public final class SolarSimServer {
         String data = config.dataDir;
         opts.name = config.name;
         opts.password = config.password;
+        opts.listed = config.listed;
         opts.maxPlayers = config.maxPlayers;
         opts.gameMode = config.gameMode;
         opts.accountRequired = config.accountMode.equals("online");
@@ -221,6 +222,7 @@ public final class SolarSimServer {
         ServerConfig c = ServerConfig.load(configFile);
         opts.name = c.name;
         opts.password = c.password;
+        opts.listed = c.listed;
         opts.maxPlayers = c.maxPlayers;
         opts.gameMode = c.gameMode;
         opts.accountRequired = c.accountMode.equals("online");
@@ -250,6 +252,7 @@ public final class SolarSimServer {
         DedicatedHost.Options o = new DedicatedHost.Options();
         o.relay = opts.relay;
         o.password = opts.password;
+        o.listed = opts.listed;
         o.name = name != null && !name.trim().isEmpty() ? name.trim() : opts.name;
         o.newGalaxy = fresh || opts.newGalaxy;
         o.maxPlayers = opts.maxPlayers;
@@ -291,17 +294,26 @@ public final class SolarSimServer {
     /** Server-local command dispatcher. Never exposes raw game-thread objects over HTTP. */
     static synchronized String command(String line) {
         if (line == null || line.isBlank()) return "Enter a command. Use help.";
-        line = line.trim();
+        line = line.trim().replaceFirst("^/", "");
+        if (line.isBlank()) return "Enter a command. Use help.";
         String verb = line.split("\\s+", 2)[0].toLowerCase(java.util.Locale.ROOT);
         if (verb.equals("help")) {
             DedicatedHost g = game;
             return g != null && g.isRunning() ? g.admin("help")
-                    : "help, start, status, reset confirm, players, pause, resume, speed <value>, save, backup, wars, alliances";
+                    : "help, start, stop, restart, say <message>, status, reset confirm, players, pause, resume, speed <value>, save, backup, wars, alliances";
         }
-        if (verb.equals("start")) return startGame(false, null);
+        if (verb.equals("start")) {
+            String outcome = startGame(false, null);
+            return outcome.equals("ok") ? "game started" : outcome;
+        }
         if (verb.equals("stop")) {
             stopGame();
             return "game stopped and saved";
+        }
+        if (verb.equals("restart")) {
+            stopGame();
+            String outcome = startGame(false, null);
+            return outcome.equals("ok") ? "game restarted" : outcome;
         }
         if (verb.equals("reset")) {
             if (!line.equalsIgnoreCase("reset confirm")) return "usage: reset confirm (backs up first; disconnects players)";
@@ -328,6 +340,48 @@ public final class SolarSimServer {
         DedicatedHost g = game;
         if (g == null || !g.isRunning()) return "game not running; use start";
         return g.admin(line);
+    }
+
+    /** A line typed in a remote console: the line and its reply both go in the log, so every console shows the same. */
+    static String console(String line) {
+        net.notaglitch.SolarSim.SolarSimLog.log("Console","INFO","> "+line);
+        String reply = command(line);
+        for (String part : reply.split("\n"))
+            net.notaglitch.SolarSim.SolarSimLog.log("Server",ServerPanelAgent.commandSucceeded(reply) ? "INFO" : "WARN",part);
+        return reply;
+    }
+
+    /** Applies what can change while players are in; returns the settings that took effect. */
+    static synchronized java.util.Set<String> applyLive(org.json.JSONObject changes) {
+        java.util.Set<String> done = new java.util.HashSet<>();
+        DedicatedHost g = game != null && game.isRunning() ? game : null;
+        for (String key : changes.keySet()) {
+            switch (key) {
+                case "server.password":
+                    opts.password = changes.getString(key);
+                    if (g != null) g.setPassword(opts.password);
+                    break;
+                case "server.visibility":
+                    opts.listed = "public".equals(changes.getString(key));
+                    if (g != null) g.setVisibility(opts.listed);
+                    break;
+                case "server.autosave_seconds":
+                    opts.autosaveSeconds = changes.getInt(key);
+                    if (g != null) g.setAutosaveSeconds(opts.autosaveSeconds);
+                    break;
+                case "server.pause_when_empty":
+                    opts.pauseWhenEmpty = changes.getBoolean(key);
+                    if (g != null) g.setPauseWhenEmpty(opts.pauseWhenEmpty);
+                    break;
+                case "relay.public":
+                    SolarSimRelay.publicRelay = changes.getBoolean(key);
+                    break;
+                default:
+                    continue;
+            }
+            done.add(key);
+        }
+        return done;
     }
 
     // ---------------------------------------------------------------- panel pages

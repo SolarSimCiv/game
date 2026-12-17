@@ -32,7 +32,7 @@ final class Net {
     static final int DISC_PORT = 47615, GAME_PORT = 47616;
     static final String MAGIC = "SSCIV1";
     /** co-op protocol version: players on different versions are refused (bump whenever the shared save changes shape) */
-    static final int PROTO = 73; // 73: GEN 16 giants' moon families (0.8.8c7.2); 72: 0.8.8c7.1
+    static final int PROTO = 74; // 74: private servers and owner chat (0.8.8c7.3); 73: GEN 16 giants' moon families (0.8.8c7.2); 72: 0.8.8c7.1
     static final String UPDATE_MSG = "Your friend needs to update";
     /** the version this app announces when joining (tests lower it to play an older app) */
     static int helloVersion = PROTO;
@@ -263,6 +263,18 @@ final class Net {
         }
     }
 
+    /** host: shows this game in the relay's server browser, or hides it so only people with the code get in. The relay
+     *  takes that when a room opens, so the room is opened again under the same code; players inside are not affected */
+    void setListed(boolean on) {
+        if (listed == on) return;
+        listed = on;
+        Socket s = relayCtl;
+        if (s != null) try {
+            s.close();
+        } catch (IOException ignored) {
+        }
+    }
+
     private static String info(String v) {
         return v == null ? "" : v.replace('\t', ' ').replace('\n', ' ').replace('|', '/');
     }
@@ -413,7 +425,7 @@ final class Net {
         String l = readLine(s.getInputStream());
         if (!l.equals("OK")) {
             s.close();
-            throw new IOException(l.equals("NOROOM") ? "Server offline or stopped: " + showRelay(code)
+            throw new IOException(l.equals("NOROOM") ? "Server offline or stopped"
                     : l.equals("TIMEOUT") ? "Host did not respond; server offline or relay connection lost"
                     : l.equals("FULL") ? "The game is full"
                     : l.equals("PRIVATE") ? "This relay does not allow public listing"
@@ -437,6 +449,24 @@ final class Net {
     /** shown to players: ABC-DEF */
     static String showRelay(String c) {
         return c == null || c.length() != 6 ? "" : c.substring(0, 3) + "-" + c.substring(3);
+    }
+
+    /** the code friends elsewhere join this game with; "" while there is none. A guest knows the one it joined with, so
+     *  everyone in a private dedicated server can pass it on (a private relay lists no servers to pick from) */
+    String shareCode() {
+        Online.Result r = online;
+        String c = host && relayCode != null ? relayCode : host && r != null && r.code != null ? r.code : code;
+        return c == null ? "" : isRelayCode(c) ? showRelay(relayCodeOf(c)) : c;
+    }
+
+    /** host: the 4-digit code for the same Wi-Fi, when there is another one for everyone else; otherwise "" */
+    String wifiCode() {
+        return host && !dedicated && code != null && !code.equals(shareCode()) ? code : "";
+    }
+
+    /** a code as shown until it is revealed: ABC-DEF becomes ###-### */
+    static String maskCode(String c) {
+        return c == null ? "" : c.replaceAll("[A-Za-z0-9]", "#");
     }
 
     static final class Msg {
@@ -624,7 +654,7 @@ final class Net {
         n.myId = 0;
         n.hostName = myName;
         n.gameName = gameName;
-        n.listed = o.listed || o.dedicated; // a dedicated server is there to be found
+        n.listed = o.listed;
         n.maxPlayers = o.dedicated
                 ? Math.max(1, Math.min(MAX_DEDICATED_PLAYERS, o.maxPlayers))
                 : Math.max(2, Math.min(MAX_HOST_PLAYERS, o.maxPlayers));

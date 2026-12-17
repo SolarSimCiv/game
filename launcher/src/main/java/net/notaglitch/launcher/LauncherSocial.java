@@ -81,7 +81,7 @@ final class LauncherSocial implements AutoCloseable {
                 "Invitation accepted. Open SolarSim Civ to join the session.")),
            "windows", UUID.randomUUID().toString(),LauncherMain.VERSION);
         callbackReady=NagWindowsCallback.attach(nag);
-        messages=new LauncherMessages(nag,io);
+        messages=new LauncherMessages(nag);
         profileListener=e -> {
             if(dropdownPanel!=null)hideMenu();
             else openMenu("account");

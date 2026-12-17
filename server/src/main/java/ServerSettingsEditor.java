@@ -10,7 +10,7 @@ import java.util.*;
  * Changes are validated by the real ServerConfig parser before replacing the file.
  */
 final class ServerSettingsEditor {
-    private static final Set<String> ENUM=Set.of("server.mode","server.game_mode","server.account_mode",
+    private static final Set<String> ENUM=Set.of("server.mode","server.game_mode","server.account_mode","server.visibility",
             "galaxy.shape","galaxy.hyperlanes");
     private static final Set<String> BOOL=Set.of("server.offline_registration","relay.public",
             "map.enabled","server.pause_when_empty","galaxy.reveal_map","relay.no_browser","relay.no_upnp");
@@ -42,6 +42,7 @@ final class ServerSettingsEditor {
         JSONObject out=new JSONObject();
         out.put("server.mode",c.mode).put("server.game_mode",c.gameMode)
                 .put("server.account_mode",c.accountMode).put("server.offline_registration",c.offlineRegistration)
+                .put("server.visibility",c.listed?"public":"private")
                 .put("server.relay_address",c.relayAddress).put("server.name",c.name)
                 .put("server.password_set",!c.password.isBlank()).put("server.data_dir",c.dataDir)
                 .put("server.port",c.port).put("server.max_players",c.maxPlayers)
@@ -60,7 +61,7 @@ final class ServerSettingsEditor {
 
     static synchronized String apply(Path path,JSONObject changes) throws IOException {
         if(changes==null||changes.length()==0||changes.length()>ALLOWED.size())
-            throw new IOException("Supply 1..25 known settings");
+            throw new IOException("Supply 1.."+ALLOWED.size()+" known settings");
         if(!Files.isRegularFile(path))throw new IOException("settings.yml not found; create it locally first");
         Map<String,String> replacements=new LinkedHashMap<>();
         for(String key:changes.keySet()){

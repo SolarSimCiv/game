@@ -24,6 +24,8 @@ server:
   relay_address: ""
   name: "SolarSim Galaxy"
   password: ""
+  # public: shown in the in-game server list. private: hidden, players join with the code.
+  visibility: public
   data_dir: "$root/data"
   port: 47620
   max_players: 256

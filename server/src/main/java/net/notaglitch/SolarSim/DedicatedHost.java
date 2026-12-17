@@ -17,6 +17,7 @@ public final class DedicatedHost {
         public String relay = "127.0.0.1:47620"; // the relay it hosts through (normally the one it runs beside)
         public String name;                      // galaxy name for a new galaxy, and the name in the server list
         public String password = "";
+        public boolean listed = true;            // false = private: never in the server list, join with the code
         public boolean newGalaxy;                // start a new galaxy even if one is saved
         public long seed;                        // 0 = random
         public String gameMode = "vs";
@@ -33,6 +34,9 @@ public final class DedicatedHost {
 
     static final long TICK_NS = 1_000_000_000L / 60;
     static final long AUTOSAVE_MS = 5 * 60_000L;
+
+    /** Not a possible account name, so no player can pass for it. */
+    static final String SERVER_NAME = "[Server]";
 
     final Options opt;
     final ConcurrentLinkedQueue<Runnable> posted = new ConcurrentLinkedQueue<>();
@@ -52,6 +56,10 @@ public final class DedicatedHost {
     private long launchRoutedFrame, lastLaunchRouteFrame;
     /** Per NAG identity; all accesses on the host game thread. */
     private final java.util.HashMap<String,Long> lastWebsiteChatAt = new java.util.HashMap<>();
+    /** co-op only: token -> name of the signed-in players who have joined this galaxy; game thread only */
+    private final java.util.TreeMap<String,String> coopMembers = new java.util.TreeMap<>();
+    private long membersCheckedAt;
+    private volatile long startedAt;
 
     public DedicatedHost(Options opt) {
         this.opt = opt;
@@ -118,7 +126,8 @@ public final class DedicatedHost {
             sim.cReveal = opt.galaxyReveal;
             sim.cDirty = true;
             sim.createGalaxy();
-            p.edit().putInt("server.slot", sim.currentSlot).putString("server.code", "").apply();
+            p.edit().putInt("server.slot", sim.currentSlot).putString("server.code", "")
+                    .putString("server.coopMembers", "{}").apply();
         }
         if (sim.civ == null || sim.galaxy == null) throw new java.io.IOException("Couldn't create the server's galaxy");
         ServerGalaxyFiles.importEdits(sim); // import offline edits on restart
@@ -127,6 +136,7 @@ public final class DedicatedHost {
         serverOperators=new ServerOperators(data);
         chatHistory=new ServerChatHistory(data.resolve("chat-history.jsonl"));
         privateMessages=new PrivateMessageStore(data.resolve("private-conversations.json"));
+        loadCoopMembers();
         sim.speedIdx = opt.speedIndex;
         sim.paused = false;
         Net.relayAddr = opt.relay;
@@ -141,7 +151,7 @@ public final class DedicatedHost {
         o.operatorCommands=this::playerOperatorCommand;
         o.maxPlayers = opt.maxPlayers;
         o.lan = false;
-        o.listed = true;
+        o.listed = opt.listed;
         o.password = opt.password == null ? "" : opt.password;
         o.relayCode = p.getString("server.code", "");
         net = Net.startHost("Server", opt.name != null && !opt.name.isBlank() ? opt.name : sim.galaxy.name, o);
@@ -169,6 +179,7 @@ public final class DedicatedHost {
         sim.civ.craftTag = "";
         lastSave = System.currentTimeMillis();
         status = "Waiting for the relay";
+        startedAt = System.currentTimeMillis();
         tickOnce();
     }
 
@@ -183,7 +194,8 @@ public final class DedicatedHost {
                     savedCode = n.relayCode;
                     sim.prefs().edit().putString("server.code", savedCode).apply();
                 }
-                if (System.currentTimeMillis() - lastSave > opt.autosaveSeconds * 1000L) save();
+                if (System.currentTimeMillis() - lastSave > opt.autosaveSeconds * 1000L)
+                    SolarSimLog.log("Server", "INFO", save() ? "Autosaved the galaxy" : "Autosave failed");
                 next += TICK_NS;
                 long wait = next - System.nanoTime();
                 if (wait > 0) Thread.sleep(wait / 1_000_000L, (int) (wait % 1_000_000L));
@@ -208,6 +220,10 @@ public final class DedicatedHost {
         while ((r = posted.poll()) != null) r.run();
         Net n = net;
         int people = n == null ? 0 : n.players();
+        if (people > 0 && System.currentTimeMillis() - membersCheckedAt > 1000L) {
+            membersCheckedAt = System.currentTimeMillis();
+            rememberCoopMembers();
+        }
         if (opt.pauseWhenEmpty && people == 0 && !sim.paused) { // nobody to play for: hold the galaxy still
             sim.paused = true;
             pausedForEmpty = true;
@@ -281,16 +297,20 @@ public final class DedicatedHost {
             sim.enterSystem(sim.galaxy.systems.get(original));
     }
 
-    void save() {
-        if (sim == null) return;
+    /** false when it couldn't be written (the reason is printed) */
+    boolean save() {
+        if (sim == null) return false;
+        boolean ok = true;
         try {
             if (sim.coop != null && sim.coop.vsGame != null) sim.coop.vsGame.persist();
             sim.saveGame();
             ServerGalaxyFiles.export(sim, opt.gameMode);
         } catch (RuntimeException | java.io.IOException e) {
             System.out.println("Server save failed: " + e);
+            ok = false;
         }
         lastSave = System.currentTimeMillis();
+        return ok;
     }
 
     private static String territoryColor(VsGame.Profile owner) {
@@ -338,6 +358,7 @@ public final class DedicatedHost {
                 audience = members;
             }
         }
+        logChat(senderName, message.channel, message.text);
         chatHistory.record(senderToken, senderName, message.channel, message.text, audience);
     }
 
@@ -394,8 +415,9 @@ public final class DedicatedHost {
                     if (ChatChannels.ALLIANCE.equals(key))
                         audience = vs.factionTokens(token);
                 } else {
-                    boolean member = false;
-                    java.util.HashSet<String> members = new java.util.HashSet<>();
+                    boolean member = coopMembers.containsKey(token);
+                    memberName = coopMembers.get(token);
+                    java.util.HashSet<String> members = new java.util.HashSet<>(coopMembers.keySet());
                     for (Net.Peer peer : net.peers) {
                         if (!peer.alive || !peer.nagAuthenticated) continue;
                         if (VsGame.validToken(peer.token)) members.add(peer.token);
@@ -424,6 +446,7 @@ public final class DedicatedHost {
                     answer.complete("{\"error\":\"Could not save this message\"}");
                     return;
                 }
+                logChat(sender, key, message);
                 lastWebsiteChatAt.put(token, now);
                 if (lastWebsiteChatAt.size() > 2048)
                     lastWebsiteChatAt.entrySet().removeIf(e -> now - e.getValue() > 120_000L);
@@ -839,12 +862,105 @@ public final class DedicatedHost {
             " to your civilization. No other player was changed.";
     }
 
+    /** Chat to everyone from the server itself, as "[Server]". */
+    private String say(String text) {
+        String message = ChatChannels.clean(text);
+        if (message == null) return "usage: say <message>";
+        if (chatHistory != null) chatHistory.record(null, SERVER_NAME, ChatChannels.GLOBAL, message, null);
+        for (Net.Peer peer : net.peers)
+            if (peer.alive && peer.id > 0)
+                peer.send("CHAT_WEB", SERVER_NAME + "\t" + ChatChannels.GLOBAL + "\t" + message);
+        return SERVER_NAME + " " + message;
+    }
+
+    /** Players' public chat shows in the console, as on other game servers. Alliance chat stays private. */
+    private static void logChat(String name, String channel, String text) {
+        if (ChatChannels.ALLIANCE.equals(channel)) return;
+        SolarSimLog.log("Chat", "INFO", (ChatChannels.GLOBAL.equals(channel) ? "" : "[" + channel + "] ")
+                + "<" + name + "> " + text);
+    }
+
+    /** Settings that take effect while players are in. Any thread. */
+    public void setVisibility(boolean listed) {
+        opt.listed = listed;
+        Net n = net;
+        if (n != null) n.setListed(listed);
+    }
+
+    public void setAutosaveSeconds(int seconds) { opt.autosaveSeconds = seconds; }
+
+    public void setPauseWhenEmpty(boolean on) { opt.pauseWhenEmpty = on; }
+
+    /** One connected player, for the server panel. */
+    public static final class PlayerInfo {
+        public final int id;
+        public final String name;
+        public final boolean operator;
+        PlayerInfo(int id, String name, boolean operator) {
+            this.id = id;
+            this.name = name;
+            this.operator = operator;
+        }
+    }
+
+    public List<PlayerInfo> connected() {
+        java.util.ArrayList<PlayerInfo> out = new java.util.ArrayList<>();
+        Net n = net;
+        ServerOperators ops = serverOperators;
+        if (n != null) for (Net.Peer peer : n.peers)
+            if (peer.alive && peer.id > 0) out.add(new PlayerInfo(peer.id, peer.name, ops != null && ops.isOperator(peer)));
+        return out;
+    }
+
+    /** when this game started hosting, in System.currentTimeMillis(); 0 while stopped */
+    public long startedAt() { return running ? startedAt : 0; }
+
+    public boolean paused() { return sim != null && sim.paused; }
+
+    /** Everyone who has a place in this galaxy, as NagIdentity tokens; null when it can't be read now. */
+    public java.util.Set<String> memberTokens() {
+        if (!running || loop == null) return null;
+        java.util.concurrent.CompletableFuture<java.util.Set<String>> answer = new java.util.concurrent.CompletableFuture<>();
+        posted.add(() -> {
+            java.util.TreeSet<String> members = new java.util.TreeSet<>();
+            VsGame vs = sim.coop == null ? null : sim.coop.vsGame;
+            if (vs != null) {
+                for (VsGame.Profile profile : vs.profiles.values())
+                    if (VsGame.validToken(profile.token)) members.add(profile.token);
+            } else members.addAll(coopMembers.keySet());
+            answer.complete(members);
+        });
+        try { return answer.get(5, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (Exception unavailable) { return null; }
+    }
+
+    /** A co-op galaxy has no list of civilizations, so remember which signed-in accounts have played in it. */
+    private void rememberCoopMembers() {
+        if (net == null || sim.coop == null || sim.coop.vsGame != null) return;
+        boolean changed = false;
+        for (Net.Peer peer : net.peers)
+            if (peer.alive && peer.id > 0 && peer.nagAuthenticated && VsGame.validToken(peer.token)
+                    && !peer.name.equals(coopMembers.put(peer.token, peer.name))) changed = true;
+        if (changed) sim.prefs().edit().putString("server.coopMembers",
+                new org.json.JSONObject(coopMembers).toString()).apply();
+    }
+
+    private void loadCoopMembers() {
+        coopMembers.clear();
+        try {
+            org.json.JSONObject saved = new org.json.JSONObject(sim.prefs().getString("server.coopMembers", "{}"));
+            for (String token : saved.keySet()) if (VsGame.validToken(token)) coopMembers.put(token, saved.getString(token));
+        } catch (RuntimeException damaged) {
+            System.err.println("[chat] The list of co-op members could not be read");
+        }
+    }
+
     private String adminOnGameThread(String input) {
         if (input == null) return "empty command";
         String[] args = input.trim().replaceFirst("^/","").split("\\s+");
         if (args.length < 1 || args[0].isBlank()) return "empty command";
         switch (args[0].toLowerCase(java.util.Locale.ROOT)) {
-            case "help": return "help, /op <username>, /deop <username>, /ops, status, players, pause, resume, speed [0.25|0.5|0.75|1|1.5|2|4], save, backup, kick <id>, alliances, wars, war <a> <b> [alliance], peace <a> <b>, reset confirm";
+            case "help": return "help, say <message>, stop, start, restart, /op <username>, /deop <username>, /ops, status, players, pause, resume, speed [0.25|0.5|0.75|1|1.5|2|4], save, backup, kick <id>, alliances, wars, war <a> <b> [alliance], peace <a> <b>, reset confirm";
             case "status": return "galaxy=" + galaxyName() + " code=" + code() + " players=" + players()
                     + "/" + opt.maxPlayers + " mode=" + opt.gameMode + " paused=" + sim.paused
                     + " speed=" + SimView.CIV_SPEEDS[sim.speedIdx] + "x day=" + gameDays();
@@ -853,6 +969,10 @@ public final class DedicatedHost {
             case "deop":return args.length==2?adminOperator(args[1],false):"usage: /deop <username>";
             case "ops":return serverOperators==null?"(none)":
                 (serverOperators.names().isEmpty()?"(none)":String.join(", ",serverOperators.names()));
+            case "say": {
+                String spoken = input.trim().replaceFirst("^/", "").substring(3).trim();
+                return spoken.isEmpty() ? "usage: say <message>" : say(spoken);
+            }
             case "pause":
                 sim.paused = true;
                 if (sim.coop != null) sim.coop.timeChanged();
@@ -875,8 +995,7 @@ public final class DedicatedHost {
                 } catch (NumberFormatException ignored) { }
                 return "invalid speed: use 0.25, 0.5, 0.75, 1, 1.5, 2 or 4";
             case "save":
-                save();
-                return "galaxy and diplomacy saved";
+                return save() ? "galaxy and diplomacy saved" : "error: the galaxy could not be saved, see the log";
             case "backup":
                 save();
                 try { return "backup created: " + backup().toAbsolutePath(); }

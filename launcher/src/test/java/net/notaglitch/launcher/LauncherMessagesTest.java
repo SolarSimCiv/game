@@ -37,6 +37,11 @@ public class LauncherMessagesTest {
         assertTrue(LauncherMessages.conversationTitle(group,"self").startsWith(" <html>"));
     }
 
+    @Test public void unloadedInboxIsNotShownAsEmpty() {
+        assertTrue(LauncherMessages.emptyText(null).startsWith("Loading"));
+        assertEquals("No conversations yet.",LauncherMessages.emptyText(new JSONArray()));
+    }
+
     @Test public void messageHistoryIsTextNotHtml() {
         assertEquals("No messages yet.",LauncherMessages.historyText(new JSONArray()));
         JSONArray messages=new JSONArray()
