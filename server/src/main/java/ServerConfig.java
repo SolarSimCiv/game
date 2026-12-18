@@ -25,6 +25,7 @@ final class ServerConfig {
     String dataDir = "solarsim-server-data";
     int port = 47620;
     boolean mapEnabled = true; // read-only galaxy web server on port - 1
+    boolean mapPublic = true; // preserve existing externally reachable default
     int maxPlayers = 256;
     boolean pauseWhenEmpty = false;
     int speedIndex = 3;
@@ -105,6 +106,7 @@ final class ServerConfig {
                     case "server.data_dir": c.dataDir = v; break;
                     case "server.port": c.port = Integer.parseInt(v); break;
                     case "map.enabled": c.mapEnabled = bool(v, k); break;
+                    case "map.public": c.mapPublic = bool(v, k); break;
                     case "server.max_players": c.maxPlayers = Integer.parseInt(v); break;
                     case "server.speed_index": c.speedIndex = Integer.parseInt(v); break;
                     case "server.pause_when_empty": c.pauseWhenEmpty = bool(v, k); break;

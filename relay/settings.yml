@@ -40,6 +40,8 @@ map:
   # Read-only interactive galaxy map, server port minus one (47619 by default).
   # A public server also shows its public map on solarsim.fun/servers/map/<code>, through the server port itself.
   enabled: true
+  # true exposes the HTTP map port to the network; false binds only to localhost.
+  public: true
 relay:
   # Enable public room discovery (LIST) on this relay. Explicit opt-in.
   public: true

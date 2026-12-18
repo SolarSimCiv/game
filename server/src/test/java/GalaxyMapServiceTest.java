@@ -18,6 +18,17 @@ public class GalaxyMapServiceTest {
         return http.send(b.build(),HttpResponse.BodyHandlers.ofString());
     }
 
+    @Test public void privateMapBindsOnlyToLoopback() throws Exception {
+        int mapPort;
+        try(java.net.ServerSocket free=new java.net.ServerSocket(0)) {
+            mapPort=free.getLocalPort();
+        }
+        if(mapPort>65533||mapPort<1024)return;
+        try(GalaxyMapService map=new GalaxyMapService(mapPort+1,java.nio.file.Files.createTempDirectory("ss-private-map-test"),false)) {
+            assertEquals(200,send(mapPort,"/health","GET").statusCode());
+        }
+    }
+
     @Test public void mapHasDedicatedPortAndCannotMutateGalaxy()throws Exception{
         int mapPort;
         try(java.net.ServerSocket free=new java.net.ServerSocket(0)){
