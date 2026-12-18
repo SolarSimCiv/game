@@ -47,12 +47,26 @@ func run(args []string) int {
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, "SolarSimServer launcher: unable to start server:", err)
+		return 1
+	}
+	// Keep Java in a Windows job owned by the launcher. AMP's Kill action can
+	// terminate the launcher without leaving the actual Java server running.
+	releaseJob, err := attachChildToJob(cmd.Process.Pid)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "SolarSimServer launcher: cannot supervise Java:", err)
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return 1
+	}
+	defer releaseJob()
+	if err := cmd.Wait(); err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
 			return exitErr.ExitCode()
 		}
-		fmt.Fprintln(os.Stderr, "SolarSimServer launcher: unable to start server:", err)
+		fmt.Fprintln(os.Stderr, "SolarSimServer launcher: unable to wait for server:", err)
 		return 1
 	}
 	return 0

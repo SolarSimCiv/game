@@ -196,7 +196,23 @@ public final class SolarSimServer {
                     new java.io.InputStreamReader(System.in, StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = in.readLine()) != null) {
-                    if (!line.isBlank()) System.out.println("[admin] " + command(line));
+                    if (line.isBlank()) continue;
+                    // Server managers and local terminals use this command to stop the *process*.
+                    // The regular "stop" command intentionally only stops the hosted galaxy.
+                    // Keep full-process shutdown out of the website/remote console dispatcher.
+                    if ("console-shutdown".equalsIgnoreCase(line.trim())) {
+                        System.out.println("[admin] Console requested graceful server shutdown");
+                        try {
+                            stopGame(); // persists the galaxy before the JVM exits
+                            System.out.println("[admin] Galaxy saved; exiting server");
+                            System.exit(0);
+                        } catch (Throwable failure) {
+                            System.err.println("[admin] Graceful shutdown failed: " + failure);
+                            System.exit(1);
+                        }
+                        return;
+                    }
+                    System.out.println("[admin] " + command(line));
                 }
             } catch (IOException ex) { System.err.println("[admin] console closed: " + ex.getMessage()); }
         }, "server-admin-console");
