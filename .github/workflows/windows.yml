@@ -37,7 +37,8 @@ jobs:
 
       - uses: actions/setup-java@v5
         with:
-          distribution: temurin
+          # Temurin publishes no JDK 25 for windows-aarch64; Microsoft's OpenJDK build does
+          distribution: ${{ matrix.arch == 'arm64' && 'microsoft' || 'temurin' }}
           java-version: '25'
 
       - uses: gradle/actions/setup-gradle@v4
@@ -175,7 +176,7 @@ jobs:
           unzip -q -o /tmp/discord-sdk.zip -d desktop/native/discord-sdk
           HDR="$(find desktop/native/discord-sdk -name 'discordpp.h' -print -quit)"
           test -n "$HDR"
-          echo "DISCORD_SOCIAL_SDK_DIR=$(dirname "$(dirname "$HDR")")" >> "$GITHUB_ENV"
+          echo "DISCORD_SOCIAL_SDK_DIR=$(cd "$(dirname "$(dirname "$HDR")")" && pwd)" >> "$GITHUB_ENV"
 
       - name: Test and package macOS game (${{ matrix.arch }})
         if: github.event_name != 'workflow_dispatch' || inputs.launcher_only != true
@@ -241,8 +242,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake g++ dpkg-dev rpm squashfs-tools flatpak flatpak-builder libsecret-tools xvfb zstd
-          flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-          flatpak install -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
 
       - name: Fetch Linux Discord Social SDK (${{ matrix.arch }})
         if: github.event_name != 'workflow_dispatch' || inputs.launcher_only != true
@@ -267,7 +268,7 @@ jobs:
           unzip -q -o /tmp/discord-sdk.zip -d desktop/native/discord-sdk
           HDR="$(find desktop/native/discord-sdk -name 'discordpp.h' -print -quit)"
           if [ -n "$HDR" ]; then
-            echo "DISCORD_SOCIAL_SDK_DIR=$(dirname "$(dirname "$HDR")")" >> "$GITHUB_ENV"
+            echo "DISCORD_SOCIAL_SDK_DIR=$(cd "$(dirname "$(dirname "$HDR")")" && pwd)" >> "$GITHUB_ENV"
           fi
           echo "REQUIRE_DISCORD_SDK=$([ "${{ matrix.arch }}" = "x64" ] && echo true || echo false)" >> "$GITHUB_ENV"
 
@@ -332,56 +333,20 @@ jobs:
             target: linux-musl-arm64
             jdk_arch: aarch64
     runs-on: ${{ matrix.runner }}
-    container: alpine:3.21
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Alpine build tools & musl JDK 25
-        run: |
-          apk add --no-cache bash curl tar gzip python3 alpine-sdk binutils \
-            libx11 libxext libxi libxrender libxtst alsa-lib freetype fontconfig xdg-utils
-          # Prefer Alpine openjdk25 if packaged, otherwise fetch BellSoft Liberica JDK 25 musl
-          if apk add --no-cache openjdk25 2>/dev/null; then
-            JAVA_HOME="/usr/lib/jvm/java-25-openjdk"
-          else
-            VER_JSON="$(curl -fsSL "https://api.bell-sw.com/v1/liberica/releases?version-feature=25&os=linux&arch=${{ matrix.jdk_arch }}&package-type=tar.gz&bundle-type=jdk&bitness=64&libc=musl")"
-            JDK_URL="$(python3 -c 'import json,sys; d=json.load(sys.stdin); print(d[0]["downloadUrl"])' <<< "$VER_JSON")"
-            mkdir -p /opt/jdk25
-            curl -fsSL "$JDK_URL" | tar -xz -C /opt/jdk25 --strip-components=1
-            JAVA_HOME="/opt/jdk25"
-          fi
-          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
-          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
-
-      - name: Package Alpine musl game (${{ matrix.arch }})
-        if: github.event_name != 'workflow_dispatch' || inputs.launcher_only != true
+      # GitHub's JavaScript actions (checkout, upload-artifact) can't run inside an Alpine job container on ARM64
+      # runners, so the musl build runs in an alpine:3.21 container started here instead
+      - name: Package Alpine musl game and launcher (${{ matrix.arch }})
         env:
           DISCORD_APP_ID: ${{ vars.DISCORD_APP_ID || secrets.DISCORD_APP_ID }}
+          SKIP_GAME: ${{ github.event_name == 'workflow_dispatch' && inputs.launcher_only == true }}
         run: |
-          chmod +x gradlew
-          ./gradlew :desktop:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PrequireDiscordSdk=false --no-daemon
-          VER="$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)"
-          python3 scripts/generate_cdn_manifest.py --input desktop/build/jpackage/SolarSimCiv --version "$VER" --target "${{ matrix.target }}" --output "desktop/build/cdn/${{ matrix.target }}"
-
-      - name: Package Alpine musl launcher .apk (${{ matrix.arch }})
-        run: |
-          chmod +x gradlew installer/linux/alpine/build-alpine.sh
-          ./gradlew :launcher:test :launcher:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PsolarSimPackageFormat=apk --no-daemon
-          LVER="$(sed -n 's/.*VERSION[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' launcher/src/main/java/net/notaglitch/launcher/LauncherMain.java | head -n1)"
-          APP_IMG="launcher/build/jpackage/SolarSimCivLauncher"
-          OUT="launcher/build/distributions"
-          mkdir -p "$OUT" launcher/build/meta
-          ./installer/linux/alpine/build-alpine.sh "$APP_IMG" "$LVER" "${{ matrix.arch }}" "$OUT"
-
-          # Verify Alpine package installs cleanly inside alpine:3.21
-          APK_FILE="$OUT/SolarSimCiv-Launcher-musl-${{ matrix.arch }}-${LVER}.apk"
-          apk add --allow-untrusted "$APK_FILE"
-          test -x /usr/bin/solarsim-launcher
-          ldd /opt/solarsim-launcher/bin/SolarSimCivLauncher | grep -q musl
-
-          BIN_SHA="$(sha256sum "$APP_IMG/bin/SolarSimCivLauncher" | awk '{print $1}')"
-          JAR_SHA="$(sha256sum "$APP_IMG/lib/app/solarsim-launcher.jar" | awk '{print $1}')"
-          printf '{"target":"%s","version":"%s","binarySha256":"%s","jarSha256":"%s"}\n' "${{ matrix.target }}" "$LVER" "$BIN_SHA" "$JAR_SHA" > "launcher/build/meta/${{ matrix.target }}.launcher.json"
+          docker run --rm -v "$PWD:/w" -w /w -e DISCORD_APP_ID -e SKIP_GAME \
+            -e ARCH="${{ matrix.arch }}" -e TARGET="${{ matrix.target }}" -e JDK_ARCH="${{ matrix.jdk_arch }}" \
+            alpine:3.21 sh installer/linux/alpine/ci-build.sh
+          sudo chown -R "$(id -u):$(id -g)" .
 
       - uses: actions/upload-artifact@v4
         with:
