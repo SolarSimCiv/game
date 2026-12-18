@@ -56,6 +56,55 @@ public class PublicGalaxyMapTest {
             assertTrue(list,list.matches("(?s).*GAME BCDEFG[^\n]*\\|D\\|.*"));
         }
     }
+    @Test public void externalRelayReturnsOnlyItsPublicHostsMap()throws Exception{
+        SolarSimRelay.mapCode=null;
+        SolarSimRelay.mapJson=null;
+        try(Socket host=ask("SSCIVR1 HOST ABCDEF PUBLIC")){
+            BufferedReader control=new BufferedReader(new InputStreamReader(host.getInputStream(),StandardCharsets.UTF_8));
+            assertEquals("ROOM ABCDEF",control.readLine());
+            host.getOutputStream().write("INFO name=External\tdedicated=1\tmap=1\n".getBytes(StandardCharsets.UTF_8));
+            Thread.sleep(100);
+            String advertised=all("SSCIVR1 LIST");
+            assertTrue(advertised,advertised.matches("(?s).*GAME ABCDEF[^\n]*\\|DM\\|.*"));
+            java.util.concurrent.CompletableFuture<String> query=
+                java.util.concurrent.CompletableFuture.supplyAsync(()->{
+                    try {return all("SSCIVR1 MAP ABCDEF");}
+                    catch(Exception ex){throw new RuntimeException(ex);}
+                });
+            String request=control.readLine();
+            assertTrue(request,request.matches("MAPREQ [0-9a-f]{32}"));
+            String token=request.substring(7);
+            byte[] json="{\"name\":\"External galaxy\"}".getBytes(StandardCharsets.UTF_8);
+            try(Socket reply=ask("SSCIVR1 MAPDATA ABCDEF "+token)){
+                reply.getOutputStream().write(("MAP "+json.length+"\n").getBytes(StandardCharsets.UTF_8));
+                reply.getOutputStream().write(json);
+                reply.getOutputStream().flush();
+            }
+            String result=query.get(12,java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals("MAP "+json.length+"\n"+new String(json,StandardCharsets.UTF_8),result);
+            assertEquals("NOMAP\n",all("SSCIVR1 MAP ABCDEG"));
+        }
+    }
+
+    @Test public void relayRejectsMapsFromPrivateOrUnadvertisedHosts()throws Exception{
+        SolarSimRelay.mapCode=null;
+        SolarSimRelay.mapJson=null;
+        try(Socket privateRoom=ask("SSCIVR1 HOST ABCDEF")){
+            assertEquals("ROOM ABCDEF",new BufferedReader(new InputStreamReader(
+                privateRoom.getInputStream(),StandardCharsets.UTF_8)).readLine());
+            privateRoom.getOutputStream().write("INFO dedicated=1\tmap=1\n".getBytes(StandardCharsets.UTF_8));
+            Thread.sleep(100);
+            assertEquals("NOMAP\n",all("SSCIVR1 MAP ABCDEF"));
+        }
+        try(Socket publicRoom=ask("SSCIVR1 HOST BCDEFG PUBLIC")){
+            assertEquals("ROOM BCDEFG",new BufferedReader(new InputStreamReader(
+                publicRoom.getInputStream(),StandardCharsets.UTF_8)).readLine());
+            publicRoom.getOutputStream().write("INFO dedicated=1\tmap=0\n".getBytes(StandardCharsets.UTF_8));
+            Thread.sleep(100);
+            assertEquals("NOMAP\n",all("SSCIVR1 MAP BCDEFG"));
+        }
+    }
+
     @Test public void asksAreLimited()throws Exception{
         String last="";
         for(int i=0;i<=SolarSimRelay.LISTS_PER_MIN*2&&!last.equals("BUSY\n");i++)last=all("SSCIVR1 MAP ABCDEF");

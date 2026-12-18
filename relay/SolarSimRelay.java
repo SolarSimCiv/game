@@ -60,7 +60,7 @@ public final class SolarSimRelay {
     static final int CODE_LEN = 6, MAX_ROOMS = 2000, MAX_WAITING = 32, MAX_PER_IP = 24, LINE_MAX = 120;
     /** INFO lines from a host, the games one LIST answer holds, and LIST asks per address per minute */
     static final int INFO_MAX = 480, LIST_MAX = 200, LISTS_PER_MIN = 30, INFO_FIELD_MAX = 40;
-    static final String[] INFO_KEYS = {"name", "host", "players", "max", "proto", "mode", "dedicated", "locked", "auth"};
+    static final String[] INFO_KEYS = {"name", "host", "players", "max", "proto", "mode", "dedicated", "locked", "auth", "map"};
     static final int JOIN_WAIT_MS = 15000, HELLO_MS = 10000, PING_MS = 20000, IDLE_MS = 120000;
     static final SecureRandom RNG = new SecureRandom();
     static final long STARTED = System.currentTimeMillis();
@@ -122,6 +122,15 @@ public final class SolarSimRelay {
 
     static final Map<String, Room> rooms = new ConcurrentHashMap<>();
     static final Map<String, AtomicInteger> perIp = new ConcurrentHashMap<>();
+    /** A short-lived, one-time map delivery ticket, tied to a specific host control connection. */
+    static final class MapWait {
+        final Room room;
+        volatile byte[] bytes;
+        MapWait(Room room) { this.room = room; }
+    }
+    static final Map<String, MapWait> pendingMaps = new ConcurrentHashMap<>();
+    static final int MAP_MAX_BYTES = 2 * 1024 * 1024;
+    static final int MAP_TIMEOUT_MS = 9000;
     static final AtomicInteger pipes = new AtomicInteger();
     static final AtomicLong totalBytes = new AtomicLong();
     static final AtomicInteger gamesTotal = new AtomicInteger(), joinsTotal = new AtomicInteger();
@@ -213,11 +222,11 @@ public final class SolarSimRelay {
                 list(s);
                 break;
             case "MAP":
-                if (publicRelay && mapOf(w.length > 2 ? w[2] : "")) sendMap(s);
-                else {
-                    say(s, "NOMAP");
-                    quiet(s);
-                }
+                if (publicRelay) sendMap(s, w.length > 2 ? w[2] : "");
+                else { say(s, "NOMAP"); quiet(s); }
+                break;
+            case "MAPDATA":
+                receiveMap(s, w);
                 break;
             case "JOIN":
                 join(s, w.length > 2 ? w[2] : "");
@@ -338,18 +347,87 @@ public final class SolarSimRelay {
     }
 
     static void sendMap(Socket s) throws IOException {
-        if (tooMany(mapAsks, s)) say(s, "BUSY");
-        else {
-            byte[] json = mapJson.get();
-            if (json == null) say(s, "NOMAP");
-            else {
-                OutputStream o = s.getOutputStream();
-                o.write(("MAP " + json.length + "\n").getBytes(StandardCharsets.UTF_8));
-                o.write(json);
-                o.flush();
-            }
-        }
+        if (tooMany(mapAsks, s)) { say(s, "BUSY"); quiet(s); return; }
+        writeMap(s, mapJson == null ? null : mapJson.get());
         quiet(s);
+    }
+
+    /** Both direct and externally hosted maps use identical size/rate limits. */
+    static void sendMap(Socket s, String code) throws IOException {
+        if (tooMany(mapAsks, s)) { say(s, "BUSY"); quiet(s); return; }
+        if (!valid(code)) { say(s, "NOMAP"); quiet(s); return; }
+        if (mapOf(code)) {
+            writeMap(s, mapJson.get());
+            quiet(s);
+            return;
+        }
+        Room room = rooms.get(code);
+        if (room == null || !room.listed || room.control.isClosed()
+                || !"1".equals(room.info.get("map"))
+                || !"1".equals(room.info.get("dedicated"))) {
+            say(s, "NOMAP"); quiet(s); return;
+        }
+        if (pendingMaps.size() >= 32) { say(s, "BUSY"); quiet(s); return; }
+        byte[] tokenBytes = new byte[16];
+        RNG.nextBytes(tokenBytes);
+        StringBuilder hex = new StringBuilder(32);
+        for (byte b : tokenBytes) hex.append(String.format("%02x", b & 0xff));
+        String token = hex.toString();
+        MapWait waiter = new MapWait(room);
+        pendingMaps.put(token, waiter);
+        try {
+            if (room.say("MAPREQ " + token)) {
+                long end = System.currentTimeMillis() + MAP_TIMEOUT_MS;
+                synchronized (waiter) {
+                    while (waiter.bytes == null && !room.control.isClosed()) {
+                        long remaining = end - System.currentTimeMillis();
+                        if (remaining <= 0) break;
+                        try { waiter.wait(remaining); }
+                        catch (InterruptedException ex) { Thread.currentThread().interrupt(); break; }
+                    }
+                }
+            }
+            writeMap(s, waiter.bytes);
+        } finally {
+            pendingMaps.remove(token, waiter);
+            quiet(s);
+        }
+    }
+
+    static void writeMap(Socket s, byte[] json) throws IOException {
+        if (json == null || json.length == 0 || json.length > MAP_MAX_BYTES) {
+            say(s, "NOMAP"); return;
+        }
+        OutputStream o = s.getOutputStream();
+        o.write(("MAP " + json.length + "\n").getBytes(StandardCharsets.UTF_8));
+        o.write(json);
+        o.flush();
+    }
+
+    /** Only the connected host who received the one-time ticket can fulfill it.
+     * Reject oversized, malformed and stale deliveries without exposing data. */
+    static void receiveMap(Socket s, String[] args) throws IOException {
+        try {
+            if (args.length != 4 || !valid(args[2]) || !args[3].matches("[0-9a-f]{32}"))
+                return;
+            MapWait waiter = pendingMaps.get(args[3]);
+            if (waiter == null || !waiter.room.code.equals(args[2])
+                    || rooms.get(args[2]) != waiter.room
+                    || waiter.room.control.isClosed()) return;
+            s.setSoTimeout(MAP_TIMEOUT_MS);
+            String line = readLine(s.getInputStream());
+            if (line == null || !line.matches("MAP [0-9]{1,8}")) return;
+            int n = Integer.parseInt(line.substring(4));
+            if (n < 1 || n > MAP_MAX_BYTES) return;
+            byte[] result = s.getInputStream().readNBytes(n);
+            if (result.length != n) return;
+            synchronized (waiter) {
+                if (pendingMaps.get(args[3]) == waiter) {
+                    waiter.bytes = result;
+                    waiter.notifyAll();
+                }
+            }
+        } finally { quiet(s); }
     }
 
     // ---------------------------------------------------------------- server list
@@ -379,7 +457,7 @@ public final class SolarSimRelay {
             String flags = ("1".equals(in.get("dedicated")) ? "D" : "")
                     + ("1".equals(in.get("locked")) ? "L" : "")
                     + ("online".equals(in.get("auth")) ? "O" : "")
-                    + (mapOf(r.code) ? "M" : "");
+                    + (mapOf(r.code) || ("1".equals(in.get("map")) && "1".equals(in.get("dedicated")) && r.listed) ? "M" : "");
             sb.append("GAME ").append(r.code).append('|').append(in.getOrDefault("name", "Co-op game")).append('|')
               .append(in.getOrDefault("host", "")).append('|').append(players).append('|').append(max).append('|')
               .append(infoInt(in, "proto", 0)).append('|').append(in.getOrDefault("mode", "")).append('|').append(flags).append('|').append(r.hostRegion).append('\n');

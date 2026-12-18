@@ -31,6 +31,8 @@ public final class DedicatedHost {
         public int galaxyHyperlanes = 1, galaxyHazards = 30;
         public boolean galaxyReveal = false, galaxyRivals = true;
         public boolean fogOfWar = false;
+        /** Only public read-only snapshots; never authenticated map sessions. */
+        public java.util.function.Supplier<byte[]> publicMapSupplier;
     }
 
     static final long TICK_NS = 1_000_000_000L / 60;
@@ -164,6 +166,7 @@ public final class DedicatedHost {
         o.listed = opt.listed;
         o.password = opt.password == null ? "" : opt.password;
         o.relayCode = p.getString("server.code", "");
+        o.publicMapSupplier = opt.publicMapSupplier;
         net = Net.startHost("Server", opt.name != null && !opt.name.isBlank() ? opt.name : sim.galaxy.name, o);
         sim.coop = new Coop(sim, net);
         sim.coop.acceptedChat = this::recordAcceptedChat;
