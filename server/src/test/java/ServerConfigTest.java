@@ -19,6 +19,7 @@ public class ServerConfigTest {
             assertEquals(256, c.maxPlayers);
             assertEquals(47742, c.port);
             assertTrue("Dedicated galaxy map enabled by default at port - 1",c.mapEnabled);
+            assertTrue("Existing public map default stays compatible",c.mapPublic);
             assertFalse(c.pauseWhenEmpty);
             assertEquals(60, c.autosaveSeconds);
         } finally { Files.deleteIfExists(f); }
@@ -38,6 +39,16 @@ public class ServerConfigTest {
         } finally { Files.deleteIfExists(file); }
     }
 
+    @Test public void localGalaxyMapCanBeSelected() throws Exception {
+        Path file=Files.createTempFile("solarsim-private-map", ".yml");
+        try {
+            Files.writeString(file,"map:\n  enabled: true\n  public: false\n");
+            ServerConfig c=ServerConfig.load(file);
+            assertTrue(c.mapEnabled);
+            assertFalse(c.mapPublic);
+        } finally { Files.deleteIfExists(file); }
+    }
+
     @Test public void rejectsInvalidOrUnknownSettings() throws Exception {
         Path f=Files.createTempFile("solarsim-invalid", ".yml");
         try {
@@ -50,6 +61,7 @@ public class ServerConfigTest {
                 "server:\n  account_mode: public\n",
                 "server:\n  relay_address: http://untrusted.example.org\n",
                 "relay:\n  public: yes\n",
+                "map:\n  public: yes\n",
                 "map:\n  enabled: yes\n",
                 "map:\n  unknown: true\n",
                 "server:\n  port: 1024\n",
