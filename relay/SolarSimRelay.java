@@ -129,7 +129,7 @@ public final class SolarSimRelay {
         MapWait(Room room) { this.room = room; }
     }
     static final Map<String, MapWait> pendingMaps = new ConcurrentHashMap<>();
-    static final int MAP_MAX_BYTES = 2 * 1024 * 1024;
+    static final int MAP_MAX_BYTES = 6 * 1024 * 1024;
     static final int MAP_TIMEOUT_MS = 9000;
     static final AtomicInteger pipes = new AtomicInteger();
     static final AtomicLong totalBytes = new AtomicLong();
@@ -367,7 +367,7 @@ public final class SolarSimRelay {
                 || !"1".equals(room.info.get("dedicated"))) {
             say(s, "NOMAP"); quiet(s); return;
         }
-        if (pendingMaps.size() >= 32) { say(s, "BUSY"); quiet(s); return; }
+        if (pendingMaps.size() >= 8) { say(s, "BUSY"); quiet(s); return; }
         byte[] tokenBytes = new byte[16];
         RNG.nextBytes(tokenBytes);
         StringBuilder hex = new StringBuilder(32);
