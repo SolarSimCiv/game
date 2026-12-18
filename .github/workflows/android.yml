@@ -269,11 +269,10 @@ jobs:
           gh release view "$RELEASE_TAG" >/dev/null || {
             echo "::error::Release $RELEASE_TAG not found"; exit 1;
           }
-          shopt -s nullglob
-          apks=(dist/combined/SolarSimCiv-v*.apk)
-          bundles=(dist/combined/SolarSimCiv-v*.aab)
-          [ "${#apks[@]}" -eq 4 ] && [ "${#bundles[@]}" -eq 4 ] || {
-            echo "::error::Missing APK/AAB outputs"; exit 1;
+          standalone_apk="${{ steps.apk_paths.outputs.standalone_release }}"
+          standalone_aab="${standalone_apk%.apk}.aab"
+          [ -s "$standalone_apk" ] && [ -s "$standalone_aab" ] || {
+            echo "::error::Missing standalone release APK or AAB"; exit 1;
           }
-          gh release upload "$RELEASE_TAG" "${apks[@]}" "${bundles[@]}" --clobber
-          echo "Uploaded four APKs and four AABs to $RELEASE_TAG."
+          gh release upload "$RELEASE_TAG" "$standalone_apk" "$standalone_aab" --clobber
+          echo "Uploaded standalone release APK and AAB to $RELEASE_TAG."
