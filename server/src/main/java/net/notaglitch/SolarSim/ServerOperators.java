@@ -38,6 +38,13 @@ public final class ServerOperators {
         String id=identity(peer);
         return id!=null&&trusted.containsKey(id);
     }
+    /** Website map authorization: the account id must come from the verified NAG session.
+     * Do not authorize with a username, VS continuity token or browser-provided flag. */
+    public synchronized boolean isNagOperator(String accountId) {
+        return accountId!=null &&
+                accountId.matches("[A-Za-z0-9._-]{1,128}") &&
+                trusted.containsKey("nag:"+accountId);
+    }
     public synchronized String grant(Net.Peer peer)throws IOException{
         String id=identity(peer);
         if(id==null)return "error: player has not completed account authentication";

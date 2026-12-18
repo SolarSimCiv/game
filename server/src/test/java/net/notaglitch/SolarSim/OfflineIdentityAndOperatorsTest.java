@@ -109,9 +109,16 @@ public class OfflineIdentityAndOperatorsTest {
             peer.accountId="nag-immutable-123";
             assertTrue(operators.grant(peer).contains("Operator granted"));
             assertTrue(operators.isOperator(peer));
+            assertTrue(operators.isNagOperator("nag-immutable-123"));
+            assertFalse("Operator status cannot come from username",
+                operators.isNagOperator(peer.name));
+            assertFalse("Malformed account id cannot grant operator territory",
+                operators.isNagOperator("../nag-immutable-123"));
             assertTrue(new ServerOperators(data).isOperator(peer));
+            assertTrue(new ServerOperators(data).isNagOperator("nag-immutable-123"));
             peer.accountId="different-account-id";
             assertFalse("Same public name must not inherit operator status",operators.isOperator(peer));
+            assertFalse(operators.isNagOperator(peer.accountId));
             peer.nagAuthenticated=false;
             peer.offlineAuthenticated=true;
             assertFalse("Offline login cannot impersonate online NAG account",operators.isOperator(peer));
@@ -122,6 +129,8 @@ public class OfflineIdentityAndOperatorsTest {
             peer.nagAuthenticated=true;peer.accountId="nag-immutable-123";
             assertTrue(operators.revoke(peer).contains("Operator removed"));
             assertFalse(new ServerOperators(data).isOperator(peer));
+            assertFalse("De-op must revoke website map access immediately",
+                operators.isNagOperator("nag-immutable-123"));
             peer.close();
         }
     }

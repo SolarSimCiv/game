@@ -314,12 +314,17 @@ public final class ServerPanelAgent implements Runnable {
         return output;
     }
 
-    /** Chat from the website. The website has checked the account; the game decides what it may read and write. */
+    /** Web API call from the website. The website checked the account; the game decides what it may see. */
     private static String chat(JSONObject call) {
         DedicatedHost game = SolarSimServer.game;
         if (game == null || !game.isRunning()) return "{\"error\":\"The game on this server is stopped\"}";
-        String account = call.getString("accountId"), channel = call.getString("channel");
-        return "chat-post".equals(call.getString("type"))
+        String type = call.optString("type", "");
+        String account = call.optString("accountId", "");
+        if ("map-read".equals(type)) {
+            return game.galaxyMapSnapshot(account.isBlank() ? null : account);
+        }
+        String channel = call.getString("channel");
+        return "chat-post".equals(type)
                 ? game.postWebsiteChat(account,call.getString("name"),channel,call.getString("text"))
                 : game.chatHistorySnapshot(account,channel);
     }

@@ -235,6 +235,7 @@ final class Rivals {
         if (g == null || civ.rivals.isEmpty()) return;
         War.civDay(civ, g, dt);
         Chokes.daily(civ, g, dt);
+        Recon.tickBots(civ, g, dt, new Random(g.seed * 6151L + (long) ((civ.day + offset) * 8)));
         int[] dYou = null;
         for (Civ.Rival r : civ.rivals) {
             if (r.gone) continue;

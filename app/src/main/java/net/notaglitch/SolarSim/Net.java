@@ -32,7 +32,7 @@ final class Net {
     static final int DISC_PORT = 47615, GAME_PORT = 47616;
     static final String MAGIC = "SSCIV1";
     /** co-op protocol version: players on different versions are refused (bump whenever the shared save changes shape) */
-    static final int PROTO = 75; // 75: other players' territory on the map, chat commands (0.8.8c8); 74: private servers and owner chat (0.8.8c7.3); 73: GEN 16 giants' moon families (0.8.8c7.2); 72: 0.8.8c7.1
+    static final int PROTO = 76; // 76: Fog of War diplomacy, VS charts/cohab, Map territory recon (0.8.8c8.1); 75: other players' territory on the map, chat commands (0.8.8c8); 74: private servers and owner chat (0.8.8c7.3); 73: GEN 16 giants' moon families (0.8.8c7.2); 72: 0.8.8c7.1
     static final String UPDATE_MSG = "Your friend needs to update";
     /** the version this app announces when joining (tests lower it to play an older app) */
     static int helloVersion = PROTO;
@@ -72,6 +72,9 @@ final class Net {
     }
     volatile OfflineAuthenticator offlineAuthenticator;
     volatile OperatorCommands operatorCommands;
+    /** Set only by the dedicated server; clients cannot claim operator territory access. */
+    volatile java.util.function.Predicate<Peer> territoryOperator;
+    volatile boolean territoryFogEnabled;
     final ConcurrentLinkedQueue<Msg> inbox = new ConcurrentLinkedQueue<>();
 
     // host side
@@ -637,6 +640,8 @@ final class Net {
         boolean accountRequired; // user-hosted rooms default offline; dedicated Options enable online
         OfflineAuthenticator offlineAuthenticator;
         OperatorCommands operatorCommands;
+        java.util.function.Predicate<Peer> territoryOperator;
+        boolean territoryFogEnabled;
         int species = Civ.SP_TERRESTRIAL;
         int maxPlayers = DEFAULT_HOST_PLAYERS;
     }
@@ -663,6 +668,8 @@ final class Net {
         n.accountRequired = o.accountRequired;
         n.offlineAuthenticator = o.offlineAuthenticator;
         n.operatorCommands = o.operatorCommands;
+        n.territoryOperator = o.territoryOperator;
+        n.territoryFogEnabled = o.territoryFogEnabled;
         if (n.accountRequired || (o.dedicated && n.offlineAuthenticator != null))
             n.accountKey = MultiplayerAccountCrypto.generate();
         n.mySpecies = Math.max(0, Math.min(Civ.NSPECIES - 1, o.species));

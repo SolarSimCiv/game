@@ -30,6 +30,18 @@ final class VsGame {
     final HashSet<String> aggressions = new HashSet<>();
     /** One pending bilateral peace request per war pair; not binding until accepted. */
     final HashMap<String, String> peaceOffers = new HashMap<>();
+    /** Bilateral Shared star charts treaties (undirected tokenA~tokenB, persisted). */
+    final HashSet<String> sharedCharts = new HashSet<>();
+    final HashMap<String, String> chartOffers = new HashMap<>();
+    /** Bilateral Cohabitation treaties (undirected tokenA~tokenB, persisted). */
+    final HashSet<String> cohabitations = new HashSet<>();
+    final HashMap<String, String> cohabOffers = new HashMap<>();
+    /** Host-authoritative Map territory missions, point-in-time intel, and cooldowns (ownerToken~targetToken). */
+    final LinkedHashMap<String, Recon.Mission> vsReconMissions = new LinkedHashMap<>();
+    final LinkedHashMap<String, Recon.Intel> vsReconIntel = new LinkedHashMap<>();
+    final HashMap<String, Double> vsReconCooldown = new HashMap<>();
+    final java.util.Random reconRng = new java.util.Random();
+    double lastReconTickDay = Double.NaN;
     long lastPersist;
 
     static final class Profile {
@@ -79,6 +91,37 @@ final class VsGame {
                     && !ids[0].equals(ids[1]) && !alliances.contains(key(ids[0], ids[1])))
                 wars.add(key(ids[0], ids[1]));
         }
+        for (String pair : p.getString(prefix + "charts", "").split(",")) {
+            String[] ids = pair.split("~", -1);
+            if (ids.length == 2 && profiles.containsKey(ids[0]) && profiles.containsKey(ids[1])
+                    && !ids[0].equals(ids[1]) && !wars.contains(key(ids[0], ids[1])))
+                sharedCharts.add(key(ids[0], ids[1]));
+        }
+        for (String pair : p.getString(prefix + "cohab", "").split(",")) {
+            String[] ids = pair.split("~", -1);
+            if (ids.length == 2 && profiles.containsKey(ids[0]) && profiles.containsKey(ids[1])
+                    && !ids[0].equals(ids[1]) && !wars.contains(key(ids[0], ids[1])))
+                cohabitations.add(key(ids[0], ids[1]));
+        }
+        for (String line : p.getString(prefix + "recon.missions", "").split("\n")) {
+            if (line.isEmpty()) continue;
+            Recon.Mission m = Recon.parseMission(line.split("\t", -1));
+            if (m != null && !m.targetKey.isEmpty()) vsReconMissions.put(m.targetKey, m);
+        }
+        for (String line : p.getString(prefix + "recon.intel", "").split("\n")) {
+            if (line.isEmpty()) continue;
+            Recon.Intel in = Recon.parseIntel(line.split("\t", -1));
+            if (in != null && !in.targetKey.isEmpty()) vsReconIntel.put(in.targetKey, in);
+        }
+        for (String line : p.getString(prefix + "recon.cooldown", "").split("\n")) {
+            String[] f = line.split("\t", -1);
+            if (f.length >= 2) {
+                try {
+                    double d = Double.parseDouble(f[1]);
+                    if (d > 0) vsReconCooldown.put(f[0], d);
+                } catch (NumberFormatException ignored) { }
+            }
+        }
         lastPersist = System.currentTimeMillis();
     }
 
@@ -98,6 +141,7 @@ final class VsGame {
 
     /** what each player's map was last told of the others' territory (by seat) */
     private final HashMap<Integer, String> territorySent = new HashMap<>();
+    private final HashMap<Integer, String> fogSent = new HashMap<>();
 
     /**
      * A player's map colour: the same one the server's web map gives them, from their continuity token
@@ -121,7 +165,8 @@ final class VsGame {
     /** One player's public territory, the settled colonies the web map shows too: name, colour, home, then sys:reach*10 pairs. */
     private String territoryLine(Profile p) {
         if (p.civ == null || v.galaxy == null) return "";
-        StringBuilder line = new StringBuilder(Net.clean(p.name)).append('\t').append(territoryColor(p.token)).append('\t').append(p.civ.homeSys).append('\t');
+        StringBuilder line = new StringBuilder(Net.clean(Recon.civDisplayName(p.civ, p.name)))
+                .append('\t').append(territoryColor(p.token)).append('\t').append(p.civ.homeSys).append('\t');
         java.util.TreeMap<Integer, Integer> held = new java.util.TreeMap<>();
         for (Civ.Colony c : p.civ.colonies)
             if (c.settled && c.sys >= 0 && c.sys < v.galaxy.systems.size())
@@ -131,6 +176,48 @@ final class VsGame {
         for (java.util.Map.Entry<Integer, Integer> e : held.entrySet()) {
             if (!first) line.append(',');
             first = false;
+            line.append(e.getKey()).append(':').append(e.getValue());
+        }
+        return line.toString();
+    }
+
+    private String surveyedLine(Recon.Intel intel, double currentDay) {
+        if (intel == null || intel.holdings.isEmpty()) return "";
+        int flag = intel.outdated(currentDay) ? 2 : 1;
+        return Net.clean(intel.name) + '\t' + intel.color + '\t' + intel.homeSys + '\t'
+                + intel.encodeHoldings() + '\t' + flag + '\t' + (int) Math.floor(intel.surveyedDay);
+    }
+
+    boolean liveTerritoryVisible(Profile viewer, Profile target, boolean operator) {
+        if (viewer == target || operator || !net.territoryFogEnabled) return true;
+        if (viewer == null || target == null) return false;
+        String pair = key(viewer.token, target.token);
+        return sharedCharts.contains(pair) && (alliances.contains(pair) || cohabitations.contains(pair));
+    }
+
+    Recon.Intel activeVsIntel(Profile viewer, Profile target, double currentDay) {
+        if (viewer == null || target == null || viewer == target) return null;
+        if (!wars.contains(key(viewer.token, target.token))) return null;
+        Recon.Intel intel = vsReconIntel.get(viewer.token + "~" + target.token);
+        if (intel == null || intel.expired(currentDay)) return null;
+        return intel;
+    }
+
+    /** Format server-known bot civilization systems using the same map territory payload as players. */
+    private String botTerritoryLine(Civ botOwner, Civ.Rival bot) {
+        if (botOwner==null || bot==null || bot.gone || v.galaxy==null) return "";
+        java.util.TreeMap<Integer,Integer> held=new java.util.TreeMap<>();
+        for (Civ.RCol col : botOwner.rcols) if (col.rival==bot.id &&
+                col.sys>=0 && col.sys<v.galaxy.systems.size())
+            held.put(col.sys,(int)((col.sys==bot.homeSys?
+                    CivView.INF_HOME:CivView.INF_R)*10));
+        if (held.isEmpty()) return "";
+        StringBuilder line=new StringBuilder(Net.clean(bot.name==null?"Computer civilization":bot.name))
+            .append('\t').append(bot.color).append('\t').append(bot.homeSys).append('\t');
+        boolean first=true;
+        for (java.util.Map.Entry<Integer,Integer> e : held.entrySet()) {
+            if (!first) line.append(',');
+            first=false;
             line.append(e.getKey()).append(':').append(e.getValue());
         }
         return line.toString();
@@ -147,14 +234,57 @@ final class VsGame {
             if (!line.isEmpty()) lines.put(p, line);
         }
         HashSet<Integer> live = new HashSet<>();
+        double currentDay = v.civ != null ? v.civ.day : 0;
         for (Profile me : profiles.values()) {
             boolean host = me.token.equals(HOST);
             if (!host && (me.peer == null || !me.peer.alive)) continue;
-            StringBuilder text = new StringBuilder();
-            for (java.util.Map.Entry<Profile, String> e : lines.entrySet())
-                if (e.getKey() != me) text.append(e.getValue()).append('\n');
+            // Server operator permissions use authenticated peer identities, never
+            // a client-supplied boolean, username, or diplomacy menu input.
+            boolean operator=net.dedicated && me.peer!=null &&
+                net.territoryOperator!=null && net.territoryOperator.test(me.peer);
             int seat = me.seat();
             live.add(seat);
+            String fogBody = (net.territoryFogEnabled ? 1 : 0) + "\t" + (operator ? 1 : 0);
+            if (!fogBody.equals(fogSent.get(seat))) {
+                fogSent.put(seat, fogBody);
+                if (host) {
+                    coop.serverFogOfWar = net.territoryFogEnabled;
+                    coop.operatorMapView = operator;
+                } else {
+                    me.peer.send("FOG_STATE", fogBody);
+                }
+            }
+            StringBuilder text = new StringBuilder();
+            for (Profile other : profiles.values()) {
+                if (other == me) continue;
+                if (liveTerritoryVisible(me, other, operator)) {
+                    String line = lines.get(other);
+                    if (line != null && !line.isEmpty()) text.append(line).append("\t0\t0\n");
+                } else {
+                    Recon.Intel intel = activeVsIntel(me, other, currentDay);
+                    if (intel != null) {
+                        String line = surveyedLine(intel, currentDay);
+                        if (!line.isEmpty()) text.append(line).append('\n');
+                    }
+                }
+            }
+            if (operator) {
+                // Reuse the existing VS_TERR protocol. Authorized operators see
+                // all bot territory even when their own civ has never explored it.
+                java.util.HashSet<String> botLines=new java.util.HashSet<>();
+                if (v.civ!=null) for (Civ.Rival bot : v.civ.rivals) {
+                    String line=botTerritoryLine(v.civ,bot);
+                    if (!line.isEmpty()) botLines.add(line);
+                }
+                for (Profile p : profiles.values()) if (p.civ!=null)
+                    for (Civ.Rival bot : p.civ.rivals) {
+                        String line=botTerritoryLine(p.civ,bot);
+                        if (!line.isEmpty()) botLines.add(line);
+                    }
+                java.util.ArrayList<String> ordered=new java.util.ArrayList<>(botLines);
+                java.util.Collections.sort(ordered);
+                for (String line : ordered) text.append(line).append("\t0\t0\n");
+            }
             String body = text.toString();
             if (body.equals(territorySent.get(seat))) continue;
             territorySent.put(seat, body);
@@ -162,6 +292,7 @@ final class VsGame {
             else me.peer.send("VS_TERR", body);
         }
         territorySent.keySet().retainAll(live); // a player who comes back is sent it again
+        fogSent.keySet().retainAll(live);
     }
 
     Profile forPeer(Net.Peer peer) {
@@ -284,6 +415,7 @@ final class VsGame {
         player.civ.civName=CivName.safe(proposed);
         persist();
         publishCivilizationNames();
+        shareTerritory();
         return true;
     }
 
@@ -309,9 +441,13 @@ final class VsGame {
         if (p == null) return;
         p.peer = null;
         invitations.remove(p.token);
+        chartOffers.remove(p.token);
+        cohabOffers.remove(p.token);
         persist();
         publishAlliances();
+        publishTreaties();
         publishWars();
+        publishReconState();
         publishCivilizationNames();
     }
 
@@ -349,15 +485,25 @@ final class VsGame {
             if (alliances.contains(key(a, b))) return false;
         boolean changed = false;
         for (String a : attackers) for (String b : defenders) {
-            changed |= wars.add(key(a, b));
+            String pair = key(a, b);
+            changed |= wars.add(pair);
             aggressions.add(a + "~" + b);
+            sharedCharts.remove(pair);
+            cohabitations.remove(pair);
+            if (b.equals(chartOffers.get(a)) || a.equals(chartOffers.get(a))) chartOffers.remove(a);
+            if (a.equals(chartOffers.get(b)) || b.equals(chartOffers.get(b))) chartOffers.remove(b);
+            if (b.equals(cohabOffers.get(a)) || a.equals(cohabOffers.get(a))) cohabOffers.remove(a);
+            if (a.equals(cohabOffers.get(b)) || b.equals(cohabOffers.get(b))) cohabOffers.remove(b);
         }
         if (!changed) return false;
         peaceOffers.clear();
         persist();
+        publishTreaties();
         publishWars();
-        net.broadcast("EV", Net.clean(sender.name) + (wholeAlliance ? "'s alliance" : "")
-                + " declared war on " + Net.clean(enemy.name) + (wholeAlliance ? "'s alliance" : ""), null);
+        publishReconState();
+        shareTerritory();
+        net.broadcast("EV", Net.clean(Recon.civDisplayName(sender.civ, sender.name)) + (wholeAlliance ? "'s alliance" : "")
+                + " declared war on " + Net.clean(Recon.civDisplayName(enemy.civ, enemy.name)) + (wholeAlliance ? "'s alliance" : ""), null);
         return true;
     }
 
@@ -369,6 +515,8 @@ final class VsGame {
         peaceOffers.remove(pair);
         persist();
         publishWars();
+        publishReconState();
+        shareTerritory();
         net.broadcast("EV", "Peace declared between " + Net.clean(first.name)
                 + " and " + Net.clean(second.name), null);
         return true;
@@ -468,6 +616,7 @@ final class VsGame {
         shareDiscovery(from);
         persist();
         publishAlliances();
+        shareTerritory();
         if (to.peer != null) to.peer.send("EV", "Alliance formed with " + Net.clean(from.name));
         if (from.peer != null) from.peer.send("EV", "Alliance formed with " + Net.clean(to.name));
         if (to.token.equals(HOST) || from.token.equals(HOST)) v.toast("Alliance formed");
@@ -479,6 +628,7 @@ final class VsGame {
         if (alliances.remove(key(from.token, other.token))) {
             persist();
             publishAlliances();
+            shareTerritory();
         }
     }
 
@@ -517,6 +667,326 @@ final class VsGame {
         }
     }
 
+    // ---- Shared star charts & Cohabitation treaties ----
+
+    boolean hasCharts(int a, int b) {
+        Profile p = bySeat(a), q = bySeat(b);
+        return p != null && q != null && sharedCharts.contains(key(p.token, q.token));
+    }
+
+    boolean hasCohab(int a, int b) {
+        Profile p = bySeat(a), q = bySeat(b);
+        return p != null && q != null && cohabitations.contains(key(p.token, q.token));
+    }
+
+    void offerCharts(int fromId, int toId) {
+        Profile from = bySeat(fromId), to = bySeat(toId);
+        if (from == null || to == null || from == to || to.seat() < 0 || hasCharts(fromId, toId) || atWar(fromId, toId)) return;
+        chartOffers.put(to.token, from.token);
+        publishTreaties();
+        String cname = Net.clean(Recon.civDisplayName(from.civ, from.name));
+        if (to.peer != null) to.peer.send("EV", "Shared star charts offer from " + cname);
+        if (to.token.equals(HOST)) v.toast("Shared star charts offer from " + cname);
+    }
+
+    boolean acceptCharts(int toId, int fromId) {
+        Profile to = bySeat(toId), from = bySeat(fromId);
+        if (to == null || from == null || atWar(toId, fromId) || !from.token.equals(chartOffers.get(to.token))) return false;
+        if (to.civ.res[Civ.CR] < Diplomacy.CHARTS_CR) {
+            if (to.peer != null) to.peer.send("EV", "Shared star charts needs " + Civ.fmt(Diplomacy.CHARTS_CR) + " credits");
+            else if (to.token.equals(HOST)) v.toast("Shared star charts needs " + Civ.fmt(Diplomacy.CHARTS_CR) + " credits");
+            return false;
+        }
+        chartOffers.remove(to.token);
+        applyCharge(to, 0, -Diplomacy.CHARTS_CR, 0, 0);
+        sharedCharts.add(key(to.token, from.token));
+        revealTwoJumpCharts(to, from);
+        revealTwoJumpCharts(from, to);
+        persist();
+        publishTreaties();
+        shareTerritory();
+        if (to.peer != null) to.peer.send("EV", "Star charts shared with " + Net.clean(Recon.civDisplayName(from.civ, from.name)));
+        if (from.peer != null) from.peer.send("EV", "Star charts shared with " + Net.clean(Recon.civDisplayName(to.civ, to.name)));
+        if (to.token.equals(HOST) || from.token.equals(HOST)) v.toast("Star charts shared");
+        return true;
+    }
+
+    void breakCharts(int fromId, int otherId) {
+        Profile from = bySeat(fromId), other = bySeat(otherId);
+        if (from == null || other == null) return;
+        if (sharedCharts.remove(key(from.token, other.token))) {
+            persist();
+            publishTreaties();
+            shareTerritory();
+        }
+    }
+
+    void offerCohab(int fromId, int toId) {
+        Profile from = bySeat(fromId), to = bySeat(toId);
+        if (from == null || to == null || from == to || to.seat() < 0 || hasCohab(fromId, toId) || atWar(fromId, toId)) return;
+        cohabOffers.put(to.token, from.token);
+        publishTreaties();
+        String cname = Net.clean(Recon.civDisplayName(from.civ, from.name));
+        if (to.peer != null) to.peer.send("EV", "Cohabitation treaty offer from " + cname);
+        if (to.token.equals(HOST)) v.toast("Cohabitation treaty offer from " + cname);
+    }
+
+    void acceptCohab(int toId, int fromId) {
+        Profile to = bySeat(toId), from = bySeat(fromId);
+        if (to == null || from == null || atWar(toId, fromId) || !from.token.equals(cohabOffers.get(to.token))) return;
+        cohabOffers.remove(to.token);
+        cohabitations.add(key(to.token, from.token));
+        persist();
+        publishTreaties();
+        shareTerritory();
+        if (to.peer != null) to.peer.send("EV", "Cohabitation agreed with " + Net.clean(Recon.civDisplayName(from.civ, from.name)));
+        if (from.peer != null) from.peer.send("EV", "Cohabitation agreed with " + Net.clean(Recon.civDisplayName(to.civ, to.name)));
+        if (to.token.equals(HOST) || from.token.equals(HOST)) v.toast("Cohabitation treaty agreed");
+    }
+
+    void breakCohab(int fromId, int otherId) {
+        Profile from = bySeat(fromId), other = bySeat(otherId);
+        if (from == null || other == null) return;
+        if (cohabitations.remove(key(from.token, other.token))) {
+            persist();
+            publishTreaties();
+            shareTerritory();
+        }
+    }
+
+    /** Reuse the existing 2-jump Shared star charts reveal when VS players share charts. */
+    private void revealTwoJumpCharts(Profile receiver, Profile source) {
+        if (receiver == null || source == null || v.galaxy == null || receiver.civ == null || source.civ == null) return;
+        ArrayList<Integer> theirs = new ArrayList<>();
+        for (Civ.Colony c : source.civ.colonies) if (c.settled) theirs.add(c.sys);
+        if (theirs.isEmpty() && source.civ.homeSys >= 0) theirs.add(source.civ.homeSys);
+        int[] d = Rivals.bfs(v.galaxy, theirs, 2);
+        StringBuilder added = new StringBuilder();
+        for (int i = 0; i < d.length; i++) {
+            if (d[i] >= 0) {
+                receiver.civ.seen.add(i);
+                if (added.length() > 0) added.append(',');
+                added.append(i);
+            }
+        }
+        if (added.length() > 0) {
+            if (receiver.peer != null) receiver.peer.send("ALLY_DISCOVER", added.toString());
+            else if (receiver.token.equals(HOST) && v.civ != null) {
+                for (int i = 0; i < d.length; i++) if (d[i] >= 0) v.civ.seen.add(i);
+            }
+        }
+    }
+
+    void publishTreaties() {
+        for (Profile member : profiles.values()) {
+            if (member.seat() < 0) continue;
+            StringBuilder chartsCsv = new StringBuilder(), cohabCsv = new StringBuilder();
+            for (Profile other : profiles.values()) {
+                if (member == other || other.seat() < 0) continue;
+                String pair = key(member.token, other.token);
+                if (sharedCharts.contains(pair)) chartsCsv.append(other.seat()).append(',');
+                if (cohabitations.contains(pair)) cohabCsv.append(other.seat()).append(',');
+            }
+            Profile chartFrom = chartOffers.containsKey(member.token) ? profiles.get(chartOffers.get(member.token)) : null;
+            Profile cohabFrom = cohabOffers.containsKey(member.token) ? profiles.get(cohabOffers.get(member.token)) : null;
+            String payload = chartsCsv + "\t" + (chartFrom == null ? -1 : chartFrom.seat())
+                    + "\t" + cohabCsv + "\t" + (cohabFrom == null ? -1 : cohabFrom.seat());
+            if (member.peer != null) member.peer.send("TREATY_STATE", payload);
+            else if (member.token.equals(HOST)) coop.applyTreatyState(payload);
+        }
+    }
+
+    // ---- VS Map territory reconnaissance ----
+
+    private void applyCharge(Profile owner, double fleetDelta, double crDelta, double volDelta, double structDelta) {
+        if (owner == null || owner.civ == null) return;
+        if (fleetDelta < 0) owner.civ.fleet = Math.max(0.0, owner.civ.fleet + fleetDelta);
+        else if (fleetDelta > 0) Recon.returnShip(owner.civ, owner.civ.fleetAvg > 0 ? owner.civ.fleetAvg : 1.0);
+        owner.civ.res[Civ.CR] = Math.max(0.0, owner.civ.res[Civ.CR] + crDelta);
+        owner.civ.res[Civ.FUEL] = Math.max(0.0, owner.civ.res[Civ.FUEL] + volDelta);
+        owner.civ.res[Civ.METAL] = Math.max(0.0, owner.civ.res[Civ.METAL] + structDelta);
+        if (owner.peer != null && owner.peer.alive) {
+            owner.peer.send("RECON_CHARGE", fleetDelta + "\t" + crDelta + "\t" + volDelta + "\t" + structDelta);
+        }
+    }
+
+    String launchVsRecon(int senderId, int targetId) {
+        Profile sender = bySeat(senderId), target = bySeat(targetId);
+        if (sender == null || target == null || sender == target) return "Target player not found";
+        if (!wars.contains(key(sender.token, target.token))) return "Requires an active war";
+        String mkey = sender.token + "~" + target.token;
+        if (vsReconMissions.containsKey(mkey)) return "Recon mission already in progress";
+        double cd = vsReconCooldown.getOrDefault(mkey, 0.0);
+        if (cd > 0) return String.format(java.util.Locale.US, "Recon teams regrouping (%.0f days)", Math.ceil(cd));
+        if (sender.civ.fleet < Recon.SHIPS_REQUIRED) return "Needs " + Recon.SHIPS_REQUIRED + " warship in your fleet";
+        if (sender.civ.res[Civ.CR] < Recon.COST_CR || sender.civ.res[Civ.FUEL] < Recon.COST_VOL || sender.civ.res[Civ.METAL] < Recon.COST_STRUCT) {
+            return String.format(java.util.Locale.US, "Needs %.0f cr, %.0f vol, %.0f struct", Recon.COST_CR, Recon.COST_VOL, Recon.COST_STRUCT);
+        }
+        ArrayList<Integer> targetSystems = new ArrayList<>(Recon.playerHoldings(target.civ, v.galaxy).keySet());
+        double days = Recon.missionDays(sender.civ, v.galaxy, targetSystems);
+        double shipPower = sender.civ.fleetAvg > 0 ? sender.civ.fleetAvg : 1.0;
+        applyCharge(sender, -Recon.SHIPS_REQUIRED, -Recon.COST_CR, -Recon.COST_VOL, -Recon.COST_STRUCT);
+        double nowDay = v.civ != null ? v.civ.day : sender.civ.day;
+        Recon.Mission m = new Recon.Mission();
+        m.targetKey = mkey;
+        m.targetName = Recon.civDisplayName(target.civ, target.name);
+        m.launchedDay = nowDay;
+        m.totalDays = days;
+        m.eta = days;
+        m.shipPower = shipPower;
+        m.stage = Recon.STAGE_SURVEY;
+        vsReconMissions.put(mkey, m);
+        persist();
+        publishReconState();
+        String msg = String.format(java.util.Locale.US, "Reconnaissance ship dispatched toward %s (%.0f days)", m.targetName, days);
+        if (sender.peer != null) sender.peer.send("EV", msg);
+        else if (sender.token.equals(HOST)) v.toast(msg);
+        return null;
+    }
+
+    void tickVsRecon(double currentDay, java.util.Random rng) {
+        if (!Double.isFinite(lastReconTickDay)) {
+            lastReconTickDay = currentDay;
+            return;
+        }
+        double dt = currentDay - lastReconTickDay;
+        if (dt < 0.05) return;
+        lastReconTickDay = currentDay;
+        boolean changed = false;
+        java.util.Iterator<java.util.Map.Entry<String, Double>> cdIt = vsReconCooldown.entrySet().iterator();
+        while (cdIt.hasNext()) {
+            java.util.Map.Entry<String, Double> e = cdIt.next();
+            double left = e.getValue() - dt;
+            if (left <= 0) { cdIt.remove(); changed = true; }
+            else e.setValue(left);
+        }
+        java.util.Iterator<java.util.Map.Entry<String, Recon.Intel>> intIt = vsReconIntel.entrySet().iterator();
+        while (intIt.hasNext()) {
+            if (intIt.next().getValue().expired(currentDay)) {
+                intIt.remove();
+                changed = true;
+            }
+        }
+        java.util.Iterator<java.util.Map.Entry<String, Recon.Mission>> mIt = vsReconMissions.entrySet().iterator();
+        while (mIt.hasNext()) {
+            Recon.Mission m = mIt.next().getValue();
+            m.eta -= dt;
+            if (m.eta > 0) continue;
+            String[] tokens = m.targetKey.split("~", -1);
+            Profile owner = tokens.length == 2 ? profiles.get(tokens[0]) : null;
+            Profile target = tokens.length == 2 ? profiles.get(tokens[1]) : null;
+            if (owner == null || target == null || !wars.contains(key(owner.token, target.token))) {
+                if (owner != null) applyCharge(owner, +1, 0, 0, 0);
+                mIt.remove();
+                changed = true;
+                continue;
+            }
+            String ownerName = Net.clean(Recon.civDisplayName(owner.civ, owner.name));
+            String targetName = Net.clean(Recon.civDisplayName(target.civ, target.name));
+            if (m.stage == Recon.STAGE_SURVEY) {
+                double risk = Recon.interceptChance(owner.civ, Recon.vsEnemyPower(target.civ));
+                if (rng.nextDouble() >= risk) {
+                    java.util.TreeMap<Integer, Integer> full = Recon.playerHoldings(target.civ, v.galaxy);
+                    Recon.Intel intel = new Recon.Intel();
+                    intel.targetKey = m.targetKey;
+                    intel.name = targetName;
+                    intel.color = territoryColor(target.token);
+                    intel.homeSys = target.civ.homeSys;
+                    intel.surveyedDay = currentDay;
+                    intel.expiresDay = currentDay + Recon.EXPIRE_DAYS;
+                    intel.partial = false;
+                    intel.holdings.putAll(full);
+                    vsReconIntel.put(m.targetKey, intel);
+                    applyCharge(owner, +1, 0, 0, 0);
+                    vsReconCooldown.put(m.targetKey, Recon.COOLDOWN_DAYS);
+                    mIt.remove();
+                    changed = true;
+                    String msg = "Reconnaissance mapped " + targetName + "'s territory";
+                    if (owner.peer != null) owner.peer.send("EV", msg);
+                    else if (owner.token.equals(HOST)) v.toast(msg);
+                } else {
+                    String alert = "Intercepted a reconnaissance ship from " + ownerName;
+                    if (target.peer != null) target.peer.send("EV", alert);
+                    else if (target.token.equals(HOST)) v.toast(alert);
+                    if (rng.nextDouble() < Recon.DAMAGED_ESCAPE_SHARE) {
+                        java.util.TreeMap<Integer, Integer> partial = Recon.snapshotHoldings(
+                                Recon.playerHoldings(target.civ, v.galaxy), target.civ.homeSys, true, rng);
+                        m.pendingColor = territoryColor(target.token);
+                        m.pendingHomeSys = target.civ.homeSys;
+                        m.pendingSurveyedDay = currentDay;
+                        m.pendingHoldings = Recon.encodeHoldings(partial);
+                        m.stage = Recon.STAGE_RETURNING_DAMAGED;
+                        m.totalDays = Recon.DAMAGED_DELAY_DAYS;
+                        m.eta = Recon.DAMAGED_DELAY_DAYS;
+                        changed = true;
+                        String msg = "Recon ship intercepted by " + targetName + "; returning damaged";
+                        if (owner.peer != null) owner.peer.send("EV", msg);
+                        else if (owner.token.equals(HOST)) v.toast(msg);
+                    } else {
+                        vsReconCooldown.put(m.targetKey, Recon.COOLDOWN_DAYS);
+                        mIt.remove();
+                        changed = true;
+                        String msg = "Recon ship destroyed by " + targetName + "; survey failed";
+                        if (owner.peer != null) owner.peer.send("EV", msg);
+                        else if (owner.token.equals(HOST)) v.toast(msg);
+                    }
+                }
+            } else {
+                applyCharge(owner, +1, 0, 0, -Recon.REPAIR_STRUCT);
+                java.util.TreeMap<Integer, Integer> partial = Recon.parseHoldings(m.pendingHoldings, v.galaxy == null ? 0 : v.galaxy.systems.size());
+                if (!partial.isEmpty()) {
+                    Recon.Intel intel = new Recon.Intel();
+                    intel.targetKey = m.targetKey;
+                    intel.name = targetName;
+                    intel.color = m.pendingColor != 0 ? m.pendingColor : territoryColor(target.token);
+                    intel.homeSys = m.pendingHomeSys >= 0 ? m.pendingHomeSys : target.civ.homeSys;
+                    intel.surveyedDay = m.pendingSurveyedDay;
+                    intel.expiresDay = m.pendingSurveyedDay + Recon.EXPIRE_DAYS;
+                    intel.partial = true;
+                    intel.holdings.putAll(partial);
+                    vsReconIntel.put(m.targetKey, intel);
+                }
+                vsReconCooldown.put(m.targetKey, Recon.COOLDOWN_DAYS);
+                mIt.remove();
+                changed = true;
+                String msg = "Damaged recon ship returned with partial " + targetName + " charts";
+                if (owner.peer != null) owner.peer.send("EV", msg);
+                else if (owner.token.equals(HOST)) v.toast(msg);
+            }
+        }
+        if (changed) {
+            persist();
+            publishReconState();
+            shareTerritory();
+        }
+    }
+
+    void publishReconState() {
+        double currentDay = v.civ != null ? v.civ.day : 0;
+        for (Profile member : profiles.values()) {
+            if (member.seat() < 0) continue;
+            StringBuilder payload = new StringBuilder();
+            for (Profile other : profiles.values()) {
+                if (member == other || other.seat() < 0) continue;
+                String mkey = member.token + "~" + other.token;
+                Recon.Mission m = vsReconMissions.get(mkey);
+                Recon.Intel intel = activeVsIntel(member, other, currentDay);
+                double cd = vsReconCooldown.getOrDefault(mkey, 0.0);
+                if (m == null && intel == null && cd <= 0) continue;
+                int busy = m != null || cd > 0 ? 1 : 0;
+                String label = m != null ? (m.stage == Recon.STAGE_RETURNING_DAMAGED ? "Returning damaged" : "Mapping")
+                        + " (" + (int) Math.ceil(m.eta) + "d)"
+                        : cd > 0 ? "Regrouping (" + (int) Math.ceil(cd) + "d)"
+                        : intel.outdated(currentDay) ? "Outdated intel · Day " + (int) Math.floor(intel.surveyedDay)
+                        : "Mapped · Day " + (int) Math.floor(intel.surveyedDay);
+                payload.append(other.seat()).append('\t').append(busy).append('\t').append(Net.clean(label)).append('\n');
+            }
+            String body = payload.toString();
+            if (member.peer != null) member.peer.send("RECON_STATE", body);
+            else if (member.token.equals(HOST)) coop.applyReconState(body);
+        }
+    }
+
     void persist() {
         if (!net.host) return;
         SharedPreferences.Editor edit = v.prefs().edit();
@@ -538,6 +1008,23 @@ final class VsGame {
         ArrayList<String> pastAttacks = new ArrayList<>(aggressions);
         Collections.sort(pastAttacks);
         edit.putString(prefix + "attacks", String.join(",", pastAttacks));
+        ArrayList<String> chartPairs = new ArrayList<>(sharedCharts);
+        Collections.sort(chartPairs);
+        edit.putString(prefix + "charts", String.join(",", chartPairs));
+        ArrayList<String> cohabPairs = new ArrayList<>(cohabitations);
+        Collections.sort(cohabPairs);
+        edit.putString(prefix + "cohab", String.join(",", cohabPairs));
+        StringBuilder misSb = new StringBuilder();
+        for (Recon.Mission m : vsReconMissions.values()) misSb.append(Recon.serializeMission(m)).append('\n');
+        edit.putString(prefix + "recon.missions", misSb.toString());
+        StringBuilder intSb = new StringBuilder();
+        for (Recon.Intel in : vsReconIntel.values()) intSb.append(Recon.serializeIntel(in)).append('\n');
+        edit.putString(prefix + "recon.intel", intSb.toString());
+        StringBuilder cdSb = new StringBuilder();
+        for (java.util.Map.Entry<String, Double> e : vsReconCooldown.entrySet()) {
+            if (e.getValue() > 0) cdSb.append(e.getKey()).append('\t').append(e.getValue()).append('\n');
+        }
+        edit.putString(prefix + "recon.cooldown", cdSb.toString());
         edit.commit();
         lastPersist = System.currentTimeMillis();
     }

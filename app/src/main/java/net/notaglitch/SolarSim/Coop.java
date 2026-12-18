@@ -43,6 +43,17 @@ final class Coop {
     /** VS.: the other players' territory for the galaxy map: {colour, home, then sys, reach*10 pairs}, with their names */
     final ArrayList<int[]> playerTerritory = new ArrayList<>();
     final ArrayList<String> playerTerritoryNames = new ArrayList<>();
+    final ArrayList<Integer> playerTerritoryIntel = new ArrayList<>();
+    final ArrayList<Integer> playerTerritoryDay = new ArrayList<>();
+    /** Set only by OP_TERR / FOG_STATE sent from a dedicated server. */
+    boolean operatorMapView;
+    boolean serverFogOfWar;
+    final HashSet<Integer> chartSeats = new HashSet<>();
+    int incomingChartsFrom = -1;
+    final HashSet<Integer> cohabSeats = new HashSet<>();
+    int incomingCohabFrom = -1;
+    final HashMap<Integer, String> vsReconStatus = new HashMap<>();
+    final HashMap<Integer, Boolean> vsReconBusy = new HashMap<>();
     final HashMap<Integer, String> pendingSys = new HashMap<>();
     final HashMap<Integer, String> pendingSaved = new HashMap<>();
     final HashMap<Body, double[]> bodyCorr = new HashMap<>();
@@ -228,6 +239,100 @@ final class Coop {
                 : action.equals("ALLY_ACCEPT") ? "Alliance accepted" : "Alliance ended");
     }
 
+    void applyTreatyState(String state) {
+        String[] parts = state.split("\t", -1);
+        chartSeats.clear();
+        cohabSeats.clear();
+        incomingChartsFrom = -1;
+        incomingCohabFrom = -1;
+        if (parts.length > 0) for (String s : parts[0].split(",")) try {
+            int id = Integer.parseInt(s.trim());
+            if (id >= 0 && id <= Net.MAX_DEDICATED_PLAYERS) chartSeats.add(id);
+        } catch (NumberFormatException ignored) { }
+        if (parts.length > 1) try { incomingChartsFrom = Integer.parseInt(parts[1].trim()); }
+        catch (NumberFormatException ignored) { }
+        if (parts.length > 2) for (String s : parts[2].split(",")) try {
+            int id = Integer.parseInt(s.trim());
+            if (id >= 0 && id <= Net.MAX_DEDICATED_PLAYERS) cohabSeats.add(id);
+        } catch (NumberFormatException ignored) { }
+        if (parts.length > 3) try { incomingCohabFrom = Integer.parseInt(parts[3].trim()); }
+        catch (NumberFormatException ignored) { }
+    }
+
+    void applyReconState(String body) {
+        vsReconStatus.clear();
+        vsReconBusy.clear();
+        if (body == null) return;
+        for (String line : body.split("\n")) {
+            String[] f = line.split("\t", 3);
+            if (f.length < 3) continue;
+            try {
+                int seat = Integer.parseInt(f[0].trim());
+                vsReconBusy.put(seat, "1".equals(f[1].trim()));
+                vsReconStatus.put(seat, f[2]);
+            } catch (NumberFormatException ignored) { }
+        }
+    }
+
+    String chartsActionText(int seat) {
+        return chartSeats.contains(seat) ? "End star charts"
+                : incomingChartsFrom == seat ? "Accept charts (150 cr)" : "Share star charts";
+    }
+
+    void chartsAction(int seat) {
+        if (!vsMode() || seat < 0 || seat == net.myId) return;
+        String action = chartSeats.contains(seat) ? "CHARTS_BREAK"
+                : incomingChartsFrom == seat ? "CHARTS_ACCEPT" : "CHARTS_REQ";
+        if (net.host) {
+            if (vsGame == null) return;
+            if (action.equals("CHARTS_BREAK")) vsGame.breakCharts(0, seat);
+            else if (action.equals("CHARTS_ACCEPT")) {
+                if (!vsGame.acceptCharts(0, seat)) return;
+            } else vsGame.offerCharts(0, seat);
+        } else net.send(action, String.valueOf(seat));
+        v.toast(action.equals("CHARTS_REQ") ? "Star charts offer sent"
+                : action.equals("CHARTS_ACCEPT") ? "Star charts response sent" : "Star charts ended");
+    }
+
+    String cohabActionText(int seat) {
+        return cohabSeats.contains(seat) ? "End cohabitation"
+                : incomingCohabFrom == seat ? "Accept cohabitation" : "Offer cohabitation";
+    }
+
+    void cohabAction(int seat) {
+        if (!vsMode() || seat < 0 || seat == net.myId) return;
+        String action = cohabSeats.contains(seat) ? "COHAB_BREAK"
+                : incomingCohabFrom == seat ? "COHAB_ACCEPT" : "COHAB_REQ";
+        if (net.host) {
+            if (vsGame == null) return;
+            if (action.equals("COHAB_BREAK")) vsGame.breakCohab(0, seat);
+            else if (action.equals("COHAB_ACCEPT")) vsGame.acceptCohab(0, seat);
+            else vsGame.offerCohab(0, seat);
+        } else net.send(action, String.valueOf(seat));
+        v.toast(action.equals("COHAB_REQ") ? "Cohabitation offer sent"
+                : action.equals("COHAB_ACCEPT") ? "Cohabitation agreed" : "Cohabitation ended");
+    }
+
+    String reconActionText(int seat) {
+        if (Boolean.TRUE.equals(vsReconBusy.get(seat))) return "In progress";
+        return vsReconStatus.containsKey(seat) ? "Refresh map" : "Map territory";
+    }
+
+    String reconStatusText(int seat) {
+        return vsReconStatus.get(seat);
+    }
+
+    void reconAction(int seat) {
+        if (!vsMode() || seat < 0 || seat == net.myId) return;
+        if (net.host) {
+            if (vsGame == null) return;
+            String err = vsGame.launchVsRecon(0, seat);
+            if (err != null) v.toast(err);
+        } else {
+            net.send("RECON_LAUNCH", String.valueOf(seat));
+        }
+    }
+
     boolean host() {
         return net.host;
     }
@@ -345,6 +450,9 @@ final class Coop {
                 timeChanged();
             }
         }
+        if (net.host && v.civ != null && vsGame != null) {
+            vsGame.tickVsRecon(v.civ.day, vsGame.reconRng);
+        }
         if (now >= nextSysSendAt || (sysDirty && now >= nextSysSendAt - 180)) {
             nextSysSendAt = now + 250;
             sendSystemState();
@@ -415,7 +523,9 @@ final class Coop {
                     vsGame.publishCivilizationNames();
                     vsGame.shareDiscovery(vsProfile);
                     vsGame.publishAlliances();
+                    vsGame.publishTreaties();
                     vsGame.publishWars();
+                    vsGame.publishReconState();
                 }
                 SolarSimLog.log("Multiplayer","INFO",p.name+" joined (mode="+net.mode+")");
                 v.toast(p.name + " joined your game");
@@ -552,6 +662,33 @@ final class Coop {
                     else vsGame.acceptPeace(p.id, target);
                 } catch (NumberFormatException ignored) { }
                 break;
+            case "CHARTS_REQ":
+            case "CHARTS_ACCEPT":
+            case "CHARTS_BREAK":
+                if (vsGame != null && p != null) try {
+                    int target = Integer.parseInt(m.body.trim());
+                    if (m.type.equals("CHARTS_REQ")) vsGame.offerCharts(p.id, target);
+                    else if (m.type.equals("CHARTS_ACCEPT")) vsGame.acceptCharts(p.id, target);
+                    else vsGame.breakCharts(p.id, target);
+                } catch (NumberFormatException ignored) { }
+                break;
+            case "COHAB_REQ":
+            case "COHAB_ACCEPT":
+            case "COHAB_BREAK":
+                if (vsGame != null && p != null) try {
+                    int target = Integer.parseInt(m.body.trim());
+                    if (m.type.equals("COHAB_REQ")) vsGame.offerCohab(p.id, target);
+                    else if (m.type.equals("COHAB_ACCEPT")) vsGame.acceptCohab(p.id, target);
+                    else vsGame.breakCohab(p.id, target);
+                } catch (NumberFormatException ignored) { }
+                break;
+            case "RECON_LAUNCH":
+                if (vsGame != null && p != null) try {
+                    int target = Integer.parseInt(m.body.trim());
+                    String err = vsGame.launchVsRecon(p.id, target);
+                    if (err != null) p.send("EV", err);
+                } catch (NumberFormatException ignored) { }
+                break;
             case "DIFF": {
                 if (vsGame != null) break; // shared-stockpile diffs are forbidden in VS mode
                 Diff d = parseDiff(m.body);
@@ -678,6 +815,8 @@ final class Coop {
     void applyPlayerTerritory(String body) {
         playerTerritory.clear();
         playerTerritoryNames.clear();
+        playerTerritoryIntel.clear();
+        playerTerritoryDay.clear();
         if (body == null || v.galaxy == null) return;
         int stars = v.galaxy.systems.size(), mine = v.civ != null ? v.civ.homeSys : -1;
         for (String line : body.split("\n")) {
@@ -701,8 +840,14 @@ final class Coop {
                     a[n++] = reach;
                 }
                 if (n == 2) continue;
+                int intelFlag = 0;
+                int surveyedDay = 0;
+                if (f.length > 4) try { intelFlag = Math.max(0, Math.min(2, Integer.parseInt(f[4].trim()))); } catch (NumberFormatException ignored) { }
+                if (f.length > 5) try { surveyedDay = Math.max(0, Integer.parseInt(f[5].trim())); } catch (NumberFormatException ignored) { }
                 playerTerritory.add(java.util.Arrays.copyOf(a, n));
                 playerTerritoryNames.add(f[0].length() > 40 ? f[0].substring(0, 40) : f[0]);
+                playerTerritoryIntel.add(intelFlag);
+                playerTerritoryDay.add(surveyedDay);
             } catch (NumberFormatException ignored) { }
         }
     }
@@ -782,6 +927,41 @@ final class Coop {
                 break;
             case "VS_TERR":
                 if (vsMode()) applyPlayerTerritory(m.body);
+                break;
+            case "OP_TERR":
+                if (net.remoteDedicated && !vsMode()) {
+                    operatorMapView=m.body!=null && m.body.startsWith("OP\t1\n");
+                    applyPlayerTerritory(operatorMapView?m.body.substring(5):"");
+                }
+                break;
+            case "FOG_STATE":
+                if (net.remoteDedicated) {
+                    String[] f = m.body.split("\t", -1);
+                    serverFogOfWar = f.length > 0 && "1".equals(f[0].trim());
+                    operatorMapView = f.length > 1 && "1".equals(f[1].trim());
+                }
+                break;
+            case "TREATY_STATE":
+                if (vsMode()) applyTreatyState(m.body);
+                break;
+            case "RECON_STATE":
+                if (vsMode()) applyReconState(m.body);
+                break;
+            case "RECON_CHARGE":
+                if (vsMode() && v.civ != null) {
+                    String[] f = m.body.split("\t", -1);
+                    if (f.length >= 4) try {
+                        double df = Double.parseDouble(f[0]);
+                        double dc = Double.parseDouble(f[1]);
+                        double dv = Double.parseDouble(f[2]);
+                        double ds = Double.parseDouble(f[3]);
+                        if (df < 0) v.civ.fleet = Math.max(0.0, v.civ.fleet + df);
+                        else if (df > 0) Recon.returnShip(v.civ, v.civ.fleetAvg > 0 ? v.civ.fleetAvg : 1.0);
+                        v.civ.res[Civ.CR] = Math.max(0.0, v.civ.res[Civ.CR] + dc);
+                        v.civ.res[Civ.FUEL] = Math.max(0.0, v.civ.res[Civ.FUEL] + dv);
+                        v.civ.res[Civ.METAL] = Math.max(0.0, v.civ.res[Civ.METAL] + ds);
+                    } catch (NumberFormatException ignored) { }
+                }
                 break;
             case "ALLY_STATE":
                 if (vsMode()) applyAllianceState(m.body);
@@ -1288,6 +1468,12 @@ final class Coop {
                 return "rshipseq";
             case "rmega":
                 return "rmega\t" + f[1];
+            case "rmis":
+                return "rmis\t" + f[1];
+            case "rintel":
+                return "rintel\t" + f[1];
+            case "rcool":
+                return "rcool\t" + f[1];
             default:
                 return f[0];
         }
@@ -1470,6 +1656,12 @@ final class Coop {
         dst.rivals.addAll(src.rivals);
         dst.rcols.clear();
         dst.rcols.addAll(src.rcols);
+        dst.reconMissions.clear();
+        dst.reconMissions.addAll(src.reconMissions);
+        dst.reconIntel.clear();
+        dst.reconIntel.putAll(src.reconIntel);
+        dst.reconCooldown.clear();
+        dst.reconCooldown.putAll(src.reconCooldown);
         for (int i = 0; i < had.length; i++) {
             if (!had[i] && dst.tech[i]) {
                 dst.refreshMods();
