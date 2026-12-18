@@ -7,8 +7,10 @@ Release:        1%{?dist}
 Summary:        SolarSim Civ CDN Game Launcher
 License:        Proprietary
 URL:            https://solarsim.fun/
-Requires:       libX11, libXext, libXi, libXrender, libXtst, alsa-lib, freetype, fontconfig, xdg-utils
-Recommends:     libsecret
+# Libraries by soname, so Fedora, RHEL and openSUSE all resolve them whatever they call the package.
+Requires:       libX11.so.6()(64bit), libXext.so.6()(64bit), libXi.so.6()(64bit), libXrender.so.1()(64bit), libXtst.so.6()(64bit)
+Requires:       libasound.so.2()(64bit), libfreetype.so.6()(64bit), libfontconfig.so.1()(64bit), xdg-utils
+Recommends:     libsecret-1.so.0()(64bit)
 
 %description
 Official launcher for SolarSim Civ that downloads, SHA-256 verifies,
