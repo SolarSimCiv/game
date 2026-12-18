@@ -89,6 +89,14 @@ public final class DesktopMain implements SimView.Host {
                 System.err.println("No running SolarSim instance is expecting a NAG OAuth callback");
             return;
         }
+        Benchmark.outputDir = DesktopPlatform.localStateDir().resolve("benchmarks").toFile();
+        Benchmark.deviceInfo = DesktopMain::benchmarkDeviceInfo;
+        int benchArg = java.util.Arrays.asList(args).indexOf("--benchmark");
+        if (benchArg >= 0) { // run the benchmark straight away, print and save the report, then quit
+            String out = benchArg + 1 < args.length && !args[benchArg + 1].startsWith("--") ? args[benchArg + 1] : null;
+            SwingUtilities.invokeLater(() -> new DesktopMain().startBenchmark(out));
+            return;
+        }
         SwingUtilities.invokeLater(() -> {
             try {UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());}
             catch(Throwable ignored){}
@@ -211,6 +219,98 @@ public final class DesktopMain implements SimView.Host {
         });
         timer.setCoalesce(true);
         timer.start();
+    }
+
+    /** --benchmark [report file]: open the game, run the benchmark once it has a size, then print, save and quit */
+    private void startBenchmark(String outFile) {
+        start();
+        Benchmark.onFinish = b -> {
+            System.out.println(b.report);
+            if (b.savedTo != null) System.out.println("Saved to " + b.savedTo);
+            if (outFile != null) {
+                try {
+                    java.nio.file.Files.write(java.nio.file.Path.of(outFile), b.report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                } catch (Exception e) {
+                    System.err.println("Could not write " + outFile + ": " + e);
+                }
+            }
+            int code = b.cancelled ? 2 : 0;
+            // the game's own quit (closes Discord, NAG and the network), with a hard stop if anything hangs
+            Thread killer = new Thread(() -> {
+                try { Thread.sleep(8000); } catch (InterruptedException ignored) { }
+                Runtime.getRuntime().halt(code);
+            }, "benchmark-exit");
+            killer.setDaemon(true);
+            killer.start();
+            new Timer(1000, e -> new Thread(() -> {
+                SwingUtilities.invokeLater(this::shutdown);
+                try { Thread.sleep(4000); } catch (InterruptedException ignored) { }
+                Runtime.getRuntime().halt(code);
+            }, "benchmark-quit").start()) {{ setRepeats(false); }}.start();
+        };
+        Timer wait = new Timer(250, null);
+        wait.addActionListener(e -> {
+            if (sim.getWidth() <= 0 || sim.getHeight() <= 0) return; // not laid out yet
+            wait.stop();
+            sim.toTitle();
+            if (!sim.bench.start(sim)) System.exit(1);
+        });
+        wait.setInitialDelay(1500); // let the window open and the first frames settle
+        wait.start();
+    }
+
+    /** the device lines of a benchmark report: CPU, memory, OS and graphics pipeline */
+    static String benchmarkDeviceInfo() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("CPU: ").append(cpuName()).append('\n');
+        sb.append("CPU cores: ").append(Runtime.getRuntime().availableProcessors()).append('\n');
+        try {
+            java.lang.management.OperatingSystemMXBean os = java.lang.management.ManagementFactory.getOperatingSystemMXBean();
+            if (os instanceof com.sun.management.OperatingSystemMXBean)
+                sb.append("Memory: ").append(((com.sun.management.OperatingSystemMXBean) os).getTotalMemorySize() / (1024 * 1024)).append(" MB\n");
+        } catch (Throwable ignored) { }
+        sb.append("System: ").append(System.getProperty("os.name")).append(' ').append(System.getProperty("os.version"))
+                .append(" (").append(System.getProperty("os.arch")).append(")\n");
+        sb.append("Java: ").append(System.getProperty("java.version")).append(", max heap ")
+                .append(Runtime.getRuntime().maxMemory() / (1024 * 1024)).append(" MB\n");
+        String pipe = "true".equals(System.getProperty("sun.java2d.d3d")) ? "Direct3D" : "true".equals(System.getProperty("sun.java2d.metal")) ? "Metal"
+                : "true".equals(System.getProperty("sun.java2d.opengl")) ? "OpenGL" : "default";
+        sb.append("Java2D pipeline: ").append(pipe);
+        try {
+            java.awt.DisplayMode dm = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice().getDisplayMode();
+            sb.append("\nDisplay: ").append(dm.getWidth()).append('x').append(dm.getHeight()).append(" at ").append(dm.getRefreshRate()).append(" Hz");
+        } catch (Throwable ignored) { }
+        return sb.toString();
+    }
+
+    private static String cpuName() {
+        try {
+            switch (DesktopPlatform.current().os()) {
+                case WINDOWS: {
+                    String v = run("reg", "query", "HKLM\\HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", "/v", "ProcessorNameString");
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("ProcessorNameString\\s+REG_SZ\\s+(.+)").matcher(v);
+                    if (m.find()) return m.group(1).trim();
+                    break;
+                }
+                case MACOS: {
+                    String v = run("sysctl", "-n", "machdep.cpu.brand_string").trim();
+                    if (!v.isEmpty()) return v;
+                    break;
+                }
+                default:
+                    for (String line : java.nio.file.Files.readAllLines(java.nio.file.Path.of("/proc/cpuinfo")))
+                        if (line.startsWith("model name")) return line.substring(line.indexOf(':') + 1).trim();
+            }
+        } catch (Throwable ignored) { }
+        String env = System.getenv("PROCESSOR_IDENTIFIER");
+        return env != null ? env : "unknown";
+    }
+
+    private static String run(String... cmd) throws Exception {
+        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        String out = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        p.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
+        return out;
     }
 
     private static String detectLaunchCommand() {

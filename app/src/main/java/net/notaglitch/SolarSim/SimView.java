@@ -134,6 +134,7 @@ public class SimView extends View {
     static final int U_O_Q_NEXT = 534;
     static final int U_O_Q_PREV = 533;
     static final int U_O_TRAILS = 530;
+    static final int U_O_FPS = 12190, U_O_BENCH = 12191;
     static final int U_O_WIND = 532;
     static final int U_O_WIPE = 535;
     /** Options · EVENTS: prev / next for news, warnings, crises (9700..9705) */
@@ -3739,13 +3740,23 @@ public class SimView extends View {
     int frameKind = FRAME_SYSTEM;
     /** platform achievements, leaderboards and co-op presence (Play Games, Meta Horizon, Discord...): a no-op by default */
     final PlatformHooks platformHooks = new PlatformHooks(this);
+    /** the frame meter behind the FPS counter, and the benchmark run */
+    final Benchmark bench = new Benchmark();
+    /** Options: show the FPS counter */
+    boolean showFps;
 
     @Override // android.view.View
     protected void onDraw(Canvas canvas) {
+        long frameStart = Benchmark.now();
+        if (bench.running) bench.drive(this);
         tickSimulation();
         renderWorld2D(canvas);
         renderHud2D(canvas);
         if (prompt != null) prompt.draw(canvas);
+        bench.frame(frameStart, Benchmark.now());
+        bench.after(this);
+        if (bench.running || bench.showingResults()) bench.draw(this, canvas);
+        else if (this.showFps) bench.drawCounter(this, canvas);
         if (this.running) {
             postInvalidateOnAnimation();
         }
@@ -3769,7 +3780,7 @@ public class SimView extends View {
                 guideScan();
             }
         }
-        platformHooks.tick();
+        if (!bench.running) platformHooks.tick(); // a benchmark galaxy earns nothing
         if (this.screen != 0) {
             if (hasLiveCoop()) {
                 advance();
@@ -4593,6 +4604,14 @@ public class SimView extends View {
 
     @Override // android.view.View
     public boolean onTouchEvent(MotionEvent motionEvent) {
+        if (bench.running || bench.showingResults()) {
+            if (motionEvent.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                if (bench.running) bench.cancel(this);
+                else bench.dismiss();
+                invalidate();
+            }
+            return true;
+        }
         if (prompt != null) {
             if (!prompt.inline) return prompt.touch(motionEvent);
             if (prompt.touch(motionEvent)) return true;
@@ -8534,6 +8553,51 @@ public class SimView extends View {
      * the hyperlanes, over the halos: a clear line between each pair of linked stars, a dark edge under it so it reads
      * over a bright arm. Bridge lanes (between arms, into the core: the choke points) are drawn brighter and wider.
      */
+    /** the hyperlanes' cached image (see MapLayer), and its view */
+    final MapLayer laneLayer = new MapLayer(1f);
+    final android.graphics.Matrix laneM = new android.graphics.Matrix();
+    private Galaxy laneKeyG;
+    private boolean laneKeyLife;
+    private int laneKeyN = -1;
+    private Object laneKeyObj;
+
+    /** what the lane image depends on besides the view: the galaxy, its lanes and the life-only filter */
+    private Object laneKey(Galaxy g) {
+        if (g != laneKeyG || this.lifeOnly != laneKeyLife || g.laneCount != laneKeyN || laneKeyObj == null) {
+            laneKeyG = g;
+            laneKeyLife = this.lifeOnly;
+            laneKeyN = g.laneCount;
+            laneKeyObj = new Object();
+        }
+        return laneKeyObj;
+    }
+
+    /** every lane through m (galaxy units to the image), widths in galaxy units: a dark edge, ordinary lanes, bridges */
+    private void paintLanes(Canvas c, android.graphics.Matrix m, Galaxy g, float wg, int base, int bridge) {
+        float dpg = this.dp / (float) this.gzoom;
+        c.save();
+        c.concat(m);
+        this.paint.setStyle(Paint.Style.STROKE);
+        this.paint.setStrokeCap(Paint.Cap.ROUND);
+        for (int pass = 0; pass < 3; pass++) {
+            for (int i = 0; i < g.laneCount; i++) {
+                boolean br = i < laneBridge.length && laneBridge[i];
+                if (pass == 1 && br || pass == 2 && !br) continue;
+                Galaxy.StarSys a = g.systems.get(g.laneA[i]), b = g.systems.get(g.laneB[i]);
+                if (pass == 0) {
+                    this.paint.setStrokeWidth((br ? 1.5f : 1) * wg + 2 * dpg);
+                    this.paint.setColor(this.lifeOnly ? 0x30020408 : 0x90020408);
+                } else {
+                    this.paint.setStrokeWidth(br ? 1.5f * wg : wg);
+                    this.paint.setColor(br ? bridge : base);
+                }
+                c.drawLine((float) a.x, (float) a.y, (float) b.x, (float) b.y, this.paint);
+            }
+        }
+        this.paint.setStrokeCap(Paint.Cap.BUTT);
+        c.restore();
+    }
+
     void drawLanes(Canvas canvas, float width, float height) {
         laneStats();
         Galaxy g = this.galaxy;
@@ -8541,23 +8605,12 @@ public class SimView extends View {
         int base = this.lifeOnly ? 0x308FB8FF : 0x808FB8FF, bridge = this.lifeOnly ? 0x40B8E0FF : 0xC0B8E0FF;
         this.paint.setStyle(Paint.Style.STROKE);
         this.paint.setStrokeCap(Paint.Cap.ROUND);
-        for (int pass = 0; pass < 3; pass++) { // 0: a dark edge under every lane, 1: ordinary lanes, 2: bridges on top
-            for (int i = 0; i < g.laneCount; i++) {
-                boolean br = i < laneBridge.length && laneBridge[i];
-                if (pass == 1 && br || pass == 2 && !br) continue;
-                Galaxy.StarSys a = g.systems.get(g.laneA[i]), b = g.systems.get(g.laneB[i]);
-                float x1 = sX(a), y1 = sY(a), x2 = sX(b), y2 = sY(b);
-                if (Math.max(x1, x2) < 0 || Math.min(x1, x2) > width || Math.max(y1, y2) < 0 || Math.min(y1, y2) > height) continue;
-                if (pass == 0) {
-                    this.paint.setStrokeWidth((br ? 1.5f : 1) * w + 2 * this.dp);
-                    this.paint.setColor(this.lifeOnly ? 0x30020408 : 0x90020408);
-                } else {
-                    this.paint.setStrokeWidth(br ? 1.5f * w : w);
-                    this.paint.setColor(br ? bridge : base);
-                }
-                canvas.drawLine(x1, y1, x2, y2, this.paint);
-            }
-        }
+        // the lanes move only with the camera: drawn once into an image and reused (thousands of lines a frame were
+        // a sixth of the galaxy map's cost). Kept sharp even while moving: they are thin lines, not haze
+        float z = (float) this.gzoom;
+        laneM.setValues(new float[]{this.gRotC * z, -this.gRotS * z, (float) (-this.gcx * z + getWidth() / 2.0), this.gRotS * z, this.gRotC * z, (float) (-this.gcy * z + getHeight() / 2.0), 0, 0, 1});
+        laneLayer.draw(canvas, getWidth(), getHeight(), laneM, laneKey(g), Math.round(w / this.dp * 8), 16,
+                (cv, m) -> paintLanes(cv, m, g, w / z, base, bridge));
         this.paint.setStrokeCap(Paint.Cap.BUTT);
         this.paint.setStyle(Paint.Style.FILL);
     }
@@ -9015,6 +9068,7 @@ public class SimView extends View {
             this.trails = sharedPreferencesPrefs.getInt("opt.trails", 1) == 1;
             this.showLabels = sharedPreferencesPrefs.getInt("opt.labels", 1) == 1;
             this.ambientWind = sharedPreferencesPrefs.getInt("opt.wind", 1) == 1;
+            this.showFps = sharedPreferencesPrefs.getInt("opt.fps", 0) == 1;
             this.quality = (int) clamp(sharedPreferencesPrefs.getInt("opt.quality", 1), 0.0d, 2.0d);
             boolean oldMusic = sharedPreferencesPrefs.getInt("opt.music", 1) == 1, oldSfx = sharedPreferencesPrefs.getInt("opt.sfx", 1) == 1; // the old on/off switches
             this.volMaster = sharedPreferencesPrefs.getInt("opt.vol.master", 100) / 100f;
@@ -9031,7 +9085,7 @@ public class SimView extends View {
 
     void saveOptions() {
         try {
-            prefs().edit().putInt("opt.trails", this.trails ? 1 : 0).putInt("opt.labels", this.showLabels ? 1 : 0).putInt("opt.wind", this.ambientWind ? 1 : 0).putInt("opt.quality", this.quality).putInt("opt.music", this.musicOn ? 1 : 0).putInt("opt.sfx", this.sfxOn ? 1 : 0)
+            prefs().edit().putInt("opt.trails", this.trails ? 1 : 0).putInt("opt.labels", this.showLabels ? 1 : 0).putInt("opt.wind", this.ambientWind ? 1 : 0).putInt("opt.fps", this.showFps ? 1 : 0).putInt("opt.quality", this.quality).putInt("opt.music", this.musicOn ? 1 : 0).putInt("opt.sfx", this.sfxOn ? 1 : 0)
                     .putInt("opt.vol.master", Math.round(this.volMaster * 100)).putInt("opt.vol.music", Math.round(this.volMusic * 100)).putInt("opt.vol.sfx", Math.round(this.volSfx * 100))
                     .putInt("opt.ev.0", CivView.evAct[0]).putInt("opt.ev.1", CivView.evAct[1]).putInt("opt.ev.2", CivView.evAct[2]).apply();
         } catch (RuntimeException e) {
@@ -10463,6 +10517,8 @@ public class SimView extends View {
     }
 
     public boolean onBack() {
+        if (bench.running) { bench.cancel(this); return true; }
+        if (bench.showingResults()) { bench.dismiss(); return true; }
         if (prompt != null) { prompt.cancel(); return true; }
         if(nativeMessagesOpen) {closeNativeMessages();return true;}
         if (screen == 0 && gamePauseMenu) {
@@ -11830,6 +11886,17 @@ public class SimView extends View {
             }
             y += row + gap;
         }
+        // performance: last, so every row above keeps its place
+        y = optHead("PERFORMANCE", f, f2, y + 4.0f * this.dp, head);
+        if (vis(y, row)) btn(U_O_FPS, 15, 0, "FPS counter", this.showFps, f, y, f2, y + row).sub = "Frames per second in the corner";
+        y += row + gap;
+        if (vis(y, row)) {
+            Btn bb = btn(U_O_BENCH, 11, Icons.HELP, "Run benchmark", false, f, y, f2, y + row);
+            boolean inGame = gamePauseReturnFromOptions || hasLiveCoop();
+            bb.sub = inGame ? "Return to the title screen first" : "About a minute on a test galaxy · your saves are untouched";
+            bb.off = inGame;
+        }
+        y += row + gap;
         y += 2.0f * gap;
         if (vis(y, 54.0f * this.dp)) {
             Btn btn2 = btn(U_O_WIPE, 11, U_GAL_BACK, System.currentTimeMillis() - this.wipeArmed < 4000L ? "Tap again to confirm" : "Delete all saved games", false, f, y, f2, y + (54.0f * this.dp));
@@ -12377,6 +12444,13 @@ public class SimView extends View {
                 break;
             case U_C_CREATE /* 519 */:
                 createGalaxy();
+                break;
+            case U_O_FPS:
+                this.showFps = !this.showFps;
+                saveOptions();
+                break;
+            case U_O_BENCH:
+                if (!gamePauseReturnFromOptions && !hasLiveCoop()) bench.start(this);
                 break;
             case U_O_TRAILS /* 530 */:
                 this.trails = this.trails ? false : true;

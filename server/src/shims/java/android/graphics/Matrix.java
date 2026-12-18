@@ -69,6 +69,24 @@ public class Matrix {
         return true;
     }
 
+    public boolean postScale(float sx, float sy) {
+        java.awt.geom.AffineTransform x = java.awt.geom.AffineTransform.getScaleInstance(sx, sy);
+        x.concatenate(at);
+        at.setTransform(x);
+        return true;
+    }
+
+    /** same transform, as android.graphics.Matrix compares (the galaxy map's caches use it to tell a still view) */
+    @Override
+    public boolean equals(Object o) {
+        return o instanceof Matrix && ((Matrix) o).at.equals(at);
+    }
+
+    @Override
+    public int hashCode() {
+        return at.hashCode();
+    }
+
     public boolean postConcat(Matrix other) {
         if (other == null) return false;
         java.awt.geom.AffineTransform x = other.toAffineTransform();
