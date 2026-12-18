@@ -29,6 +29,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
 
 sed -e "s|@APKVER@|${APK_VER}|g" \
+    -e "s|@VERSION@|${VERSION}|g" \
     -e "s|@APKARCH@|${APK_ARCH}|g" \
     -e "s|@APP_IMAGE@|${APP_IMAGE}|g" \
     -e "s|@LINUX_DIR@|${LINUX_DIR}|g" \
@@ -38,7 +39,8 @@ sed -e "s|@APKVER@|${APK_VER}|g" \
 export HOME="${WORK}/home"
 mkdir -p "${HOME}/.abuild" "${WORK}/packages"
 if [[ ! -f "${HOME}/.abuild/abuild.conf" ]]; then
-  abuild-keygen -a -n >/dev/null
+  # -i trusts the new key, which abuild needs to index the package it signs (root only: the CI container)
+  if [[ "$(id -u)" == 0 ]]; then abuild-keygen -a -i -n >/dev/null; else abuild-keygen -a -n >/dev/null; fi
 fi
 
 (cd "${WORK}" && abuild -F -r -P "${WORK}/packages")

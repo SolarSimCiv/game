@@ -114,6 +114,10 @@ val packageDesktop = tasks.register("packageDesktop") {
             ?: if (isWin) "inno" else if (isMac) "dmg" else "dev"
         val versionRaw = parseLauncherVersion()
         val versionParts = Regex("""\d+(?:\.\d+){0,2}""").find(versionRaw)?.value ?: "0.8.8"
+        // jpackage on macOS refuses an app-version whose first number is 0, so it gets a stand-in there; the Info.plist
+        // patch below then sets the version macOS shows ("Alpha 0.8.8c8.1") and the numeric build version (0.8.8)
+        val jpackageVersion = if (isMac && versionParts.substringBefore('.') == "0") "1.0.0" else versionParts
+        val displayVersion = "Alpha " + versionRaw.removePrefix("Alpha").trim()
 
         val input = layout.buildDirectory.dir("jpackage-input").get().asFile
         val work = layout.buildDirectory.dir("jpackage-work").get().asFile
@@ -136,7 +140,7 @@ val packageDesktop = tasks.register("packageDesktop") {
 
         val args = mutableListOf(
             exe.absolutePath, "--type", "app-image", "--name", "SolarSimCivLauncher",
-            "--app-version", versionParts, "--vendor", "Not a Glitch Studios",
+            "--app-version", jpackageVersion, "--vendor", "Not a Glitch Studios",
             "--input", input.absolutePath,
             "--main-jar", "solarsim-launcher.jar",
             "--main-class", "net.notaglitch.launcher.LauncherMain",
@@ -172,6 +176,9 @@ val packageDesktop = tasks.register("packageDesktop") {
             }
             val plist = appBundle.resolve("Contents/Info.plist")
             if (plist.isFile) {
+                plist.writeText(plist.readText()
+                    .replace(Regex("(<key>CFBundleShortVersionString</key>\\s*<string>)[^<]*(</string>)"), "$1$displayVersion$2")
+                    .replace(Regex("(<key>CFBundleVersion</key>\\s*<string>)[^<]*(</string>)"), "$1$versionParts$2"))
                 val xml = plist.readText()
                 if (!xml.contains("LSMinimumSystemVersion")) {
                     val patched = xml.replace(

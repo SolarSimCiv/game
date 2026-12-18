@@ -2,12 +2,12 @@
 pkgname=solarsim-launcher
 pkgver=@APKVER@
 pkgrel=0
-pkgdesc="SolarSim Civ CDN Game Launcher"
+pkgdesc="SolarSim Civ CDN Game Launcher (Alpha @VERSION@)"
 url="https://solarsim.fun/"
 arch="@APKARCH@"
 license="custom"
 depends="libx11 libxext libxi libxrender libxtst alsa-lib freetype fontconfig font-dejavu xdg-utils"
-options="!check !strip !tracedeps"
+options="!check !strip !tracedeps !fhs" # !fhs: installs to /opt like the other Linux packages
 
 package() {
 	install -dm755 "$pkgdir/opt/solarsim-launcher"
