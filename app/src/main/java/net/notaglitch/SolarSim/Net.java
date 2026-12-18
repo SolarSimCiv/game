@@ -246,7 +246,7 @@ final class Net {
         if (!dedicated || !listed || publicMapSupplier == null || !token.matches("[0-9a-f]{32}")) return;
         try {
             byte[] json = publicMapSupplier.get();
-            if (json == null || json.length == 0 || json.length > 2 * 1024 * 1024) return;
+            if (json == null || json.length == 0 || json.length > 6 * 1024 * 1024) return;
             try (Socket s = relayDial("SSCIVR1 MAPDATA " + relayCode + " " + token)) {
                 s.setSoTimeout(12000);
                 java.io.OutputStream out = s.getOutputStream();
