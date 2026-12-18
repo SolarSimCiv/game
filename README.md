@@ -48,4 +48,4 @@ Compile and run unit tests:
 
 ## Windows Build
 
-The Windows version lives on the `windows` branch (its `desktop/` module compiles this same `app/src/main/java` game code against a Java2D desktop layer). Keep `app/src/main/java` identical on both branches so phones and PCs stay on the same co-op protocol (`Net.PROTO`).
+The desktop version (Windows, macOS and Linux) lives on the `desktop` branch (its `desktop/` module compiles this same `app/src/main/java` game code against a Java2D desktop layer). Keep `app/src/main/java` identical on both branches so phones and PCs stay on the same co-op protocol (`Net.PROTO`).
