@@ -2,7 +2,7 @@
 #define MyAppName "SolarSim Civ Launcher"
 #define MyAppPublisher "Not a Glitch Studios"
 #ifndef SolarSimVersion
-  #define SolarSimVersion "0.8.8c8"
+  #define SolarSimVersion "0.8.8c8.1"
 #endif
 
 [Setup]
@@ -36,7 +36,7 @@ ShowLanguageDialog=no
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoDescription=SolarSim Civ CDN Game Launcher
 VersionInfoProductName=SolarSim Civ Launcher
-VersionInfoVersion=0.8.8.80
+VersionInfoVersion=0.8.8.81
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
