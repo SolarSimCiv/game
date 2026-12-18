@@ -19,6 +19,8 @@ import java.util.List;
  */
 public final class SolarSimServer {
     static volatile DedicatedHost game;
+    /** Public map snapshots are independently opt-in; no relay may override this. */
+    static volatile boolean publicMapAllowed;
     static volatile java.nio.file.Path configFile;
     static final DedicatedHost.Options opts = new DedicatedHost.Options();
 
@@ -179,13 +181,14 @@ public final class SolarSimServer {
         }, externalHosting ? "direct-gateway" : "relay");
         relay.start();
         waitForPort(port);
+        publicMapAllowed = config.mapEnabled && config.mapPublic;
         final GalaxyMapService map = config.mapEnabled ? new GalaxyMapService(port,java.nio.file.Path.of(data),config.mapPublic) : null;
         if (map != null) {
             Runtime.getRuntime().addShutdownHook(new Thread(map::close));
             // solarsim.fun shows a public server's galaxy, and asks for it through the game port: the map's own port is
             // often closed to the internet
-            SolarSimRelay.mapJson = SolarSimServer::publicMap;
-            SolarSimRelay.mapCode = SolarSimServer::publicMapCode;
+            SolarSimRelay.mapJson = publicMapAllowed ? SolarSimServer::publicMap : null;
+            SolarSimRelay.mapCode = publicMapAllowed ? SolarSimServer::publicMapCode : null;
         }
         // Interactive stdin for terminals; systemd administrators use the localhost console endpoint.
         Thread console = new Thread(() -> {
@@ -215,7 +218,7 @@ public final class SolarSimServer {
     /** the game whose map anyone may look at: a running one that is listed publicly */
     static String publicMapCode() {
         DedicatedHost g = game;
-        return g != null && g.isHosted() && g.isListed() ? g.code() : "";
+        return publicMapAllowed && g != null && g.isHosted() && g.isListed() ? g.code() : "";
     }
 
     private static final Object MAP_LOCK = new Object();
@@ -233,7 +236,7 @@ public final class SolarSimServer {
     static byte[] publicMap() {
         synchronized (MAP_LOCK) {
             DedicatedHost g = game;
-            if (g == null || !g.isRunning()) return null;
+            if (!publicMapAllowed || g == null || !g.isHosted() || !g.isListed()) return null;
             if (publicMapOf != g || System.nanoTime() - publicMapAt > 5_000_000_000L) {
                 publicMap = g.galaxyMapSnapshot(null).getBytes(StandardCharsets.UTF_8);
                 publicMapAt = System.nanoTime();
@@ -313,6 +316,7 @@ public final class SolarSimServer {
         o.galaxyReveal = opts.galaxyReveal;
         o.galaxyRivals = opts.galaxyRivals;
         o.fogOfWar = opts.fogOfWar;
+        o.publicMapSupplier = publicMapAllowed ? SolarSimServer::publicMap : null;
         opts.newGalaxy = false; // --new applies to the first start only
         DedicatedHost g = new DedicatedHost(o);
         try {
