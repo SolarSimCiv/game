@@ -16,7 +16,7 @@ public class HubRunner {
     b.openGalaxy(); p.frames(2); b.gSel=null; p.frames(1);
     p.tap(b, Hub.C_HUB); p.frames(1);
     p.log("B hub open "+b.civView.hub.open);
-    p.tap(b, Hub.C_HUB_QUICK); p.pump(800);
+    b.civView.hub.say("Hello!"); p.pump(800);
     a.civView.hub.say("Welcome! Meet me at the core"); p.pump(800);
     // host pings a star
     Galaxy.StarSys st=a.galaxy.systems.get(a.civ.homeSys);

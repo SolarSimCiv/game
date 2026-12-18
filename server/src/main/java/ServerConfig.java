@@ -38,6 +38,8 @@ final class ServerConfig {
     int galaxyHyperlanes = 1;
     int galaxyHazards = 30;
     boolean galaxyReveal = false;
+    /** computer-run civilizations in a new galaxy */
+    boolean galaxyRivals = true;
     boolean noBrowser = true;
     boolean noUpnp = true;
     int connectionsPerIp = 256;
@@ -113,6 +115,7 @@ final class ServerConfig {
                     case "galaxy.hyperlanes": c.galaxyHyperlanes = index(v, new String[]{"sparse","normal","dense","very_dense"}, k); break;
                     case "galaxy.hazard_percentage": c.galaxyHazards = Integer.parseInt(v); break;
                     case "galaxy.reveal_map": c.galaxyReveal = bool(v, k); break;
+                    case "galaxy.computer_civilizations": c.galaxyRivals = bool(v, k); break;
                     case "relay.no_browser": c.noBrowser = bool(v, k); break;
                     case "relay.no_upnp": c.noUpnp = bool(v, k); break;
                     case "relay.connections_per_ip": c.connectionsPerIp = Integer.parseInt(v); break;

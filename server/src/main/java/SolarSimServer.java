@@ -88,6 +88,7 @@ public final class SolarSimServer {
         opts.galaxyHyperlanes = config.galaxyHyperlanes;
         opts.galaxyHazards = config.galaxyHazards;
         opts.galaxyReveal = config.galaxyReveal;
+        opts.galaxyRivals = config.galaxyRivals;
         java.util.ArrayList<String> relayArgs = new java.util.ArrayList<>();
         if (config.noBrowser) relayArgs.add("--no-browser");
         if (config.publicRelay) relayArgs.add("--public-relay");
@@ -268,6 +269,7 @@ public final class SolarSimServer {
         opts.galaxyHyperlanes = c.galaxyHyperlanes;
         opts.galaxyHazards = c.galaxyHazards;
         opts.galaxyReveal = c.galaxyReveal;
+        opts.galaxyRivals = c.galaxyRivals;
         // Not the relay address or port: the relay (or the gateway to an external one) that this process already runs
         // can't change under it. Taking them here left the game registering with a gateway that hosts nothing, so it
         // was listed but nobody could join until the program was restarted.
@@ -301,6 +303,7 @@ public final class SolarSimServer {
         o.galaxyHyperlanes = opts.galaxyHyperlanes;
         o.galaxyHazards = opts.galaxyHazards;
         o.galaxyReveal = opts.galaxyReveal;
+        o.galaxyRivals = opts.galaxyRivals;
         opts.newGalaxy = false; // --new applies to the first start only
         DedicatedHost g = new DedicatedHost(o);
         try {

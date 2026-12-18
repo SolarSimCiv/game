@@ -1,7 +1,6 @@
 package net.notaglitch.SolarSim;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
@@ -58,12 +57,9 @@ final class StandaloneUpdate {
                         if(activity.isFinishing()||activity.isDestroyed())return;
                         listener.onUpdateStatus("Launcher + game update available",
                             "Alpha "+latest.version+" is available (APK update).",true);
-                        new AlertDialog.Builder(activity)
-                            .setTitle("SolarSim Civ Alpha "+latest.version)
-                            .setMessage("Update the standalone launcher and game together from the SolarSim CDN? Android will ask you to approve the APK installation. Your existing game data will be kept.")
-                            .setNegativeButton("Later",(d,w)->{})
-                            .setPositiveButton("Download update",(d,w)->install(activity,latest,listener))
-                            .show();
+                        ThemedDialog.show(activity,"SolarSim Civ Alpha "+latest.version,
+                            "Update the standalone launcher and game together from the SolarSim CDN? Android will ask you to approve the APK installation. Your existing game data will be kept.",
+                            "Download update",()->install(activity,latest,listener),"Later",null);
                     });
                 } else if(compare(latest.version,current)<0 && latest.versionCode>BuildConfig.VERSION_CODE) {
                     throw new IOException("Android release metadata disagrees; update blocked");
@@ -74,10 +70,9 @@ final class StandaloneUpdate {
                         listener.onUpdateStatus("Ready to play",
                             ahead?"Local test build Alpha "+current+" is newer than published Alpha "+latest.version:
                                 "Launcher and packaged game are current: Alpha "+current,false);
-                        if(manual)new AlertDialog.Builder(activity)
-                            .setMessage(ahead?"Installed test build Alpha "+current+" is newer than the published Alpha "+latest.version+".":
-                                "The standalone launcher and packaged game are up to date (Alpha "+current+").")
-                            .setPositiveButton("OK",null).show();
+                        if(manual)ThemedDialog.message(activity,ahead?"Test build":"Up to date",
+                            ahead?"Installed test build Alpha "+current+" is newer than the published Alpha "+latest.version+".":
+                                "The standalone launcher and packaged game are up to date (Alpha "+current+").");
                     });
                 }
             } catch(Exception e) {
@@ -86,10 +81,8 @@ final class StandaloneUpdate {
                     if(activity.isFinishing()||activity.isDestroyed())return;
                     listener.onUpdateStatus("Update check unavailable",
                         detail+" · Existing installed game remains playable.",false);
-                    if(manual)new AlertDialog.Builder(activity)
-                        .setTitle("Could not check for updates")
-                        .setMessage(detail+"\n\nYour installed game files have not been changed.")
-                        .setPositiveButton("OK",null).show();
+                    if(manual)ThemedDialog.message(activity,"Could not check for updates",
+                        detail+"\n\nYour installed game files have not been changed.");
                 });
             } finally {
                 CHECKING.set(false);
@@ -171,14 +164,13 @@ final class StandaloneUpdate {
                         if(Build.VERSION.SDK_INT>=26&&!activity.getPackageManager().canRequestPackageInstalls()){
                             listener.onUpdateStatus("Installation permission required",
                                 "Allow updates from SolarSim, then press Check updates again.",true);
-                            new AlertDialog.Builder(activity)
-                                .setTitle("Allow standalone APK updates")
-                                .setMessage("Android requires permission to install updates from this app. Enable 'Allow from this source', then return and press Check updates again. The verified download is saved.")
-                                .setPositiveButton("Open settings",(d,w)->{
+                            ThemedDialog.show(activity,"Allow standalone APK updates",
+                                "Android requires permission to install updates from this app. Enable 'Allow from this source', then return and press Check updates again. The verified download is saved.",
+                                "Open settings",()->{
                                     Intent settings=new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                         Uri.parse("package:"+activity.getPackageName()));
                                     activity.startActivity(settings);
-                                }).setNegativeButton("Later",null).show();
+                                },"Later",null);
                             return;
                         }
                         Uri uri=FileProvider.getUriForFile(activity,
@@ -199,8 +191,7 @@ final class StandaloneUpdate {
                 UI.post(()->{
                     if(activity.isFinishing()||activity.isDestroyed())return;
                     listener.onUpdateStatus("Update download failed",message+" · Retry with Check updates.",true);
-                    new AlertDialog.Builder(activity).setTitle("SolarSim update failed")
-                        .setMessage(message).setPositiveButton("OK",null).show();
+                    ThemedDialog.message(activity,"SolarSim update failed",message);
                 });
             } finally {
                 INSTALLING.set(false);

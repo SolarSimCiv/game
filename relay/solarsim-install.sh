@@ -8,6 +8,25 @@ migration_backup=/var/backups/solarsim-migration
 mode=${1:-}
 [[ $EUID -eq 0 ]] || { echo "Run with sudo/root"; exit 1; }
 
+# Progress for the server panel's console. The management agent sends these lines on
+# while the game is stopped; "active" tells it an update is under way.
+progress=/run/solarsim-updater
+own_progress=false
+say() {
+  echo "[SolarSim updater] $2"
+  [[ $EUID -eq 0 && -e $progress/active ]] || return 0
+  printf '[%s] [Updater/%s]: %s\n' "$(date +%H:%M:%S)" "$1" "$2" >> "$progress/progress.log" || true
+  touch "$progress/active" || true
+}
+updating() { [[ -n $(find "$progress/active" -mmin -15 2>/dev/null) ]]; }
+begin_progress() {
+  [[ $EUID -eq 0 ]] || return 0
+  mkdir -p -m 0700 "$progress" 2>/dev/null || return 0
+  if [[ $(stat -c %s "$progress/progress.log" 2>/dev/null || echo 0) -gt 65536 ]]; then rm -f "$progress/progress.log"; fi
+  updating || { touch "$progress/active" && own_progress=true || true; }
+}
+end_progress() { if [[ $own_progress == true ]]; then rm -f "$progress/active"; fi; }
+
 create_config() {
   local kind=$1
   local temp
@@ -40,6 +59,8 @@ galaxy:
   hyperlanes: normal
   hazard_percentage: 30
   reveal_map: false
+  # false: no computer-run civilizations, only players.
+  computer_civilizations: true
 relay:
   # Public listing is opt-in. Enable to appear in the server browser.
   public: false
@@ -114,6 +135,12 @@ install_cli_tools() {
     install -m 0755 -o root -g root "$dist_dir/update-linux.sh" "$root/update-linux.sh"
     install -m 0755 -o root -g root "$dist_dir/solarsim" /usr/local/bin/solarsim
     if [[ -f "$dist_dir/solarsim-agent.py" ]]; then
+      # Older agents don't load their own updates. Restart those a little later:
+      # the agent may be the one running this, and still has to report how it went.
+      if [[ -f "$root/solarsim-agent.py" ]] && ! grep -q 'os\.execv' "$root/solarsim-agent.py"; then
+        if [[ -f $progress/progress.log ]]; then stat -c %s "$progress/progress.log" > "$progress/sent"; fi
+        systemd-run --quiet --on-active=20 /usr/bin/systemctl try-restart solarsim-management.service || true
+      fi
       install -m 0700 -o root -g root "$dist_dir/solarsim-agent.py" "$root/solarsim-agent.py"
     fi
   fi
@@ -210,6 +237,9 @@ repair)
   }
   secure_settings_directory
   configure_font_cache
+  if [[ -f "/etc/systemd/system/$unit.d/auto-update.conf" ]]; then
+    enable_startup_updates "$dist_dir/auto-update-on-start.sh"
+  fi
   install_cli_tools "$dist_dir"
   install_management_agent
   echo "SolarSim maintenance repaired without changing saves or restarting game."
@@ -232,6 +262,8 @@ install|migrate|update)
     grep -Fq "$root/SolarSimServer.jar" "/etc/systemd/system/$unit" || {
       echo 'Existing unit does not appear to be managed by SolarSim'; exit 1;
     }
+    begin_progress
+    trap end_progress EXIT
     mkdir -p /var/backups
     snapshot=$(mktemp -d /var/backups/solarsim-update.XXXXXXXX)
     # Stop first so the backup contains a consistent world, not a half-written autosave.
@@ -239,8 +271,11 @@ install|migrate|update)
     if [[ -f "/etc/systemd/system/$unit.d/auto-update.conf" ]]; then
       cp -a "/etc/systemd/system/$unit.d/auto-update.conf" "$snapshot/auto-update.conf"
     fi
+    say INFO "Saving the galaxy and stopping the server…"
     systemctl stop "$unit"
+    say INFO "Backing up the server and its galaxy ($(du -sh "$root" 2>/dev/null | cut -f1))…"
     cp -a "$root" "$snapshot/root"
+    say INFO "Installing the new version…"
     install -m 0644 "$jar" "$root/SolarSimServer.jar"
     id solarsim-java >/dev/null 2>&1 || useradd --system --home-dir "$root" --shell /usr/sbin/nologin solarsim-java
     install -d -m 0750 -o solarsim-java -g solarsim-java "$root/data"
@@ -258,8 +293,11 @@ install|migrate|update)
     # Only the JAR is replaced; the snapshot also holds the original unit.
     enable_startup_updates "$updater_script"
     install_cli_tools "$(dirname "$jar")"
+    rm -f "$root/.server-auto-update/pending"  # this stop was planned, not the new version failing
+    say INFO "Starting the server…"
     if ! systemctl start "$unit"; then
-      echo "Update failed. Restoring previous files and service from $snapshot" >&2
+      say WARN "The new version didn't start. Going back to the previous one."
+      echo "Restoring previous files and service from $snapshot" >&2
       systemctl stop "$unit" || true
       cp -a "$snapshot/root/." "$root/"
       cp -a "$snapshot/$unit" "/etc/systemd/system/$unit"
@@ -270,7 +308,8 @@ install|migrate|update)
     fi
     sleep 3
     if ! systemctl is-active --quiet "$unit"; then
-      echo "Updated service exited unexpectedly; rolling back to $snapshot" >&2
+      say WARN "The new version stopped right away. Going back to the previous one."
+      echo "Rolling back to $snapshot" >&2
       systemctl stop "$unit" || true
       cp -a "$snapshot/root/." "$root/"
       cp -a "$snapshot/$unit" "/etc/systemd/system/$unit"

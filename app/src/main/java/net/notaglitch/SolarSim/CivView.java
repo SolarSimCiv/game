@@ -1810,7 +1810,8 @@ final class CivView {
 
     // ---- Phase U: tap and hold for details ----
     static final int C_INFO = 32800, C_DETAIL = 32799;
-    static final int C_RENAME_CIV = 32801;
+    // Not in C_INFO's range (32800..32899): a click there would be read as an info row and never rename.
+    static final int C_RENAME_CIV = 32798;
     static final long HOLD_MS = 450;
     /** what holding a button shows, {title, text}, filled as the frame is drawn */
     final java.util.HashMap<Integer, String[]> holdInfo = new java.util.HashMap<>();
@@ -3482,6 +3483,8 @@ final class CivView {
     static boolean sistersOn = true;
     static final int O_TRADER = 8, O_DIPLO = 9;
     // diplomacy page buttons (2850..2899)
+    /** VS. players in the Diplomacy tab: + their seat (seats go up to Net.MAX_DEDICATED_PLAYERS) */
+    static final int C_DIP_PLAYER_ALLY = 33000, C_DIP_PLAYER_WAR = 33300;
     static final int C_DIP_TALK = 2850, C_DIP_BACK = 2870, C_DIP_OPEN = 2871, C_DIP_WORLD = 2872, C_DIP_GAL = 2873, C_DIP_NEWS = 2874, C_DIP_ACT = 2880;
     static final int DA_TRADE = 0, DA_COHAB = 1, DA_LEASE = 2, DA_WELCOME = 3, DA_EMIGRATE = 4, DA_CHARTS = 5, DA_INSTITUTE = 6, DA_GIFT = 7, DA_ACCEPT = 8, DA_DECLINE = 9,
             DA_PEACE = 10, DA_WAR = 11, DA_PASSAGE = 18, DA_BUYPASS = 19; // DA_WAR + every reason fills 11..16
@@ -4238,7 +4241,40 @@ final class CivView {
             obtn(C_DIP_TALK + r.id, ask ? "Answer" : "Talk", Icons.FLAG, ask, !r.gone, row.right - 112 * dp, row.top + 18 * dp, row.right - 10 * dp, row.bottom - 18 * dp);
         }
         if (n == 0) text("You haven't met another civilization yet. Your sensors, telescopes and starships will find them.", 12, 0x99FFFFFF, false);
+        playerDiplomacy();
         warRoom();
+    }
+
+    /** other players in a VS. galaxy: no need to meet them first, but they must be online to answer */
+    void playerDiplomacy() {
+        Coop co = v.coop;
+        if (co == null || co.net == null || co.net.closed || !co.vsMode()) return;
+        float dp = v.dp;
+        heading("Players");
+        int me = co.net.myId, n = 0;
+        for (String member : co.net.roster()) {
+            String[] parts = member.split("\t", 2);
+            int seat;
+            try { seat = Integer.parseInt(parts[0]); } catch (NumberFormatException e) { continue; }
+            if (seat == me || (seat == 0 && Net.hostIsServer)) continue;
+            n++;
+            boolean war = co.warringSeats.contains(seat), ally = co.alliedSeats.contains(seat);
+            boolean invited = co.incomingAllianceFrom == seat, peace = co.incomingPeaceFrom == seat;
+            String status = war ? (peace ? "At war · they offer peace" : "At war") : ally ? "Allied"
+                    : invited ? "Invites you to an alliance" : "Neutral";
+            int col = Hub.pcol(seat);
+            RectF row = rowCard(98 * dp, (col & 0xFFFFFF) | 0x1C000000);
+            rowText(row, v.civilizationName(seat), 14 * dp, 22 * dp, 14, war ? RED : col, true, row.width() - 28 * dp);
+            rowText(row, (parts.length > 1 ? parts[1] : Hub.pname(seat)) + " · " + status,
+                    14 * dp, 41 * dp, 11, invited || peace ? AMBER : 0xCCFFFFFF, false, row.width() - 28 * dp);
+            float w = Math.min(170 * dp, (row.width() - 38 * dp) / 2), y0 = row.top + 54 * dp, y1 = row.bottom - 10 * dp;
+            obtn(C_DIP_PLAYER_ALLY + seat, co.allianceActionText(seat), Icons.FLAG, invited, !war,
+                    row.left + 14 * dp, y0, row.left + 14 * dp + w, y1);
+            obtn(C_DIP_PLAYER_WAR + seat, co.warActionText(seat), war ? Icons.FLAG : Icons.SHIELD, peace, !ally,
+                    row.left + 24 * dp + w, y0, row.left + 24 * dp + 2 * w, y1);
+        }
+        text(n == 0 ? "Other players show here while they're online. You don't need to meet them to ally or go to war."
+                : "Alliances share what you've discovered. Invitations reach players while they're online.", 11, 0x99FFFFFF, false);
     }
 
     /** your fleet: build and scrap warships, and what war is costing you */
@@ -4526,6 +4562,13 @@ final class CivView {
         if (id == C_DIP_BACK) {
             diploSel = -1;
             scroll = 0;
+            return true;
+        }
+        if (id >= C_DIP_PLAYER_ALLY && id < C_DIP_PLAYER_WAR + 300) {
+            if (v.coop != null && v.coop.vsMode()) {
+                if (id < C_DIP_PLAYER_WAR) v.coop.allianceAction(id - C_DIP_PLAYER_ALLY);
+                else v.coop.warAction(id - C_DIP_PLAYER_WAR, false);
+            }
             return true;
         }
         if (id >= C_DIP_TALK && id < C_DIP_TALK + 20) {
@@ -11902,10 +11945,6 @@ final class CivView {
             v.btn(C_GOALS, 5, Icons.FLAG, "Goals", overlay == O_GOALS, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
             x -= bw;
             v.btn(SimView.U_GUIDE, 5, Icons.BOOK, "Guide", false, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
-            if (v.coop != null) {
-                x -= bw;
-                v.btn(Hub.C_CHAT_TOGGLE, 5, Icons.FLAG, "Chat", hub.floatingChatOpen, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
-            }
             if (w >= 450 * dp) {
                 x -= bw;
                 v.btn(C_PLANS, 5, Icons.ROCKET, "Scheduled launches", overlay == O_PLANS, x - bw, 4 * dp, x, v.topBarH - 4 * dp);
@@ -12031,7 +12070,9 @@ final class CivView {
             for (int i = baseN; i < v.uiN; i++) drawButton(c, v.ui.get(i));
         }
         if (overlay != O_NONE) drawOverlay(c, w, h);
-        if (overlay == O_NONE) hub.drawFloatingChat(c, w, h);
+        // the chat, at the bottom left, over the world but under pickers, details and menus
+        if (overlay == O_NONE && !picker.open() && detail == null && !v.uiHidden && !v.socialMenu) hub.drawChat(c);
+        else hub.hideChat();
         if (picker.open()) picker.draw(c, w, h);
         if (detail != null) drawDetail(c, w, h);
         if (civ.tutStep >= 1 || civ.famineLesson == 1) tutorialCoach(c);
@@ -12057,7 +12098,7 @@ final class CivView {
         v.btn(0, 4, 0, null, false, 0, 0, ww, ry + rh + 2 * dp);
         // buttons, icons only, from the right
         float bs = rh - 10 * dp, x = r - 5 * dp;
-        int[][] bb = {{SimView.U_MENU_GAME, 31}, {SimView.U_GALAXY, 33}, {C_GOALS, Icons.FLAG}, {C_PLANS, Icons.ROCKET}, {Hub.C_CHAT_TOGGLE, Icons.FLAG}, {SimView.U_GUIDE, Icons.BOOK}};
+        int[][] bb = {{SimView.U_MENU_GAME, 31}, {SimView.U_GALAXY, 33}, {C_GOALS, Icons.FLAG}, {C_PLANS, Icons.ROCKET}, {SimView.U_GUIDE, Icons.BOOK}};
         for (int[] b : bb) {
             v.btn(b[0], 1, b[1], null, b[0] == C_GOALS && overlay == O_GOALS, x - bs, ry + 5 * dp, x, ry + 5 * dp + bs);
             x -= bs + 4 * dp;
@@ -16030,7 +16071,10 @@ final class CivView {
         }
         if (v.gSel != null) {
             float cw = Math.min(w - 2 * f, 420 * dp);
-            v.galCard.set((w - cw) / 2, h - f - (206 + 22 * starCardLines(v.gSel).size()) * dp, (w + cw) / 2, h - f); // B5: room for its stock and rich worlds
+            boolean rival = metRivalIn(v.gSel) != null, supply = civ.hasColonyIn(v.gSel.index) || civ.matStock.containsKey(v.gSel.index) || Strand.outpostIn(civ, v.gSel.index);
+            // The star's buttons get a row of their own above its name, which they would otherwise cover.
+            v.galCardHead = rival || hub.coop() || supply || v.gSel.index == civ.pbase ? 44 * dp : 0;
+            v.galCard.set((w - cw) / 2, h - f - (206 + 22 * starCardLines(v.gSel).size()) * dp - v.galCardHead, (w + cw) / 2, h - f); // B5: room for its stock and rich worlds
             v.btn(0, 4, 0, null, false, v.galCard.left, v.galCard.top, v.galCard.right, v.galCard.bottom);
             v.btn(SimView.U_GAL_CLOSE, 1, 25, null, false, v.galCard.right - 44 * dp, v.galCard.top + 8 * dp, v.galCard.right - 8 * dp, v.galCard.top + 44 * dp);
             boolean here = v.gSel == v.currentSystem;
@@ -16043,7 +16087,7 @@ final class CivView {
             SimView.Btn s = v.btn(C_SEND, 2, Icons.ROCKET, v.gSel.hz >= 0 ? "Can't be settled" : civ.tech[Civ.T_JUMP] ? "Send starship" : "Needs Jump Drive", false, v.galCard.right - 14 * dp - half, by0, v.galCard.right - 14 * dp, by1);
             s.off = !canSend;
             float bx = v.galCard.right - 52 * dp;
-            if (metRivalIn(v.gSel) != null) {
+            if (rival) {
                 v.btn(C_DIP_GAL, 2, Icons.FLAG, "Diplomacy", false, bx - 132 * dp, v.galCard.top + 8 * dp, bx, v.galCard.top + 44 * dp);
                 bx -= 140 * dp;
             }
@@ -16051,7 +16095,7 @@ final class CivView {
                 v.btn(Hub.C_HUB_PING, 2, Icons.ORBIT, "Ping", false, bx - 84 * dp, v.galCard.top + 8 * dp, bx, v.galCard.top + 44 * dp);
                 bx -= 92 * dp;
             }
-            if (civ.hasColonyIn(v.gSel.index) || civ.matStock.containsKey(v.gSel.index) || Strand.outpostIn(civ, v.gSel.index)) { // Phase C: its supply page
+            if (supply) { // Phase C: its supply page
                 v.btn(C_SUPOPEN, 2, Icons.PICK, "Supply", false, bx - 100 * dp, v.galCard.top + 8 * dp, bx, v.galCard.top + 44 * dp);
                 bx -= 108 * dp;
             }
@@ -16465,6 +16509,12 @@ final class CivView {
         // Shared systems belong to the first charted civilisation, preventing
         // equal-strength influence sources from producing unstable outlines.
         java.util.HashSet<Integer> held = new java.util.HashSet<>(mine.keySet());
+        if (v.coop != null && v.coop.vsMode()) for (int[] pt : v.coop.playerTerritory) { // the other players in a VS. galaxy
+            java.util.TreeMap<Integer, Integer> m = new java.util.TreeMap<>();
+            for (int i = 2; i + 1 < pt.length; i += 2) if (!held.contains(pt[i])) m.put(pt[i], pt[i + 1]);
+            held.addAll(m.keySet());
+            if (!m.isEmpty()) out.add(flat(pt[0], m));
+        }
         for (Civ.Rival r : civ.rivals) {
             if (!r.met || r.gone) continue;
             java.util.TreeMap<Integer, Integer> m = new java.util.TreeMap<>();
@@ -17422,6 +17472,26 @@ final class CivView {
             if (home && ny - 10 * dp > v.topBarH * 1.2f) { // not under the galaxy's title bar, where it would show through
                 v.text.setColor(r.color);
                 c.drawText(r.name, x, ny, v.text);
+            }
+        }
+        // the other players in a VS. galaxy: their worlds ringed in their colour, the home twice, with the player's name
+        if (v.coop != null && v.coop.vsMode()) for (int k = 0; k < v.coop.playerTerritory.size(); k++) {
+            int[] pt = v.coop.playerTerritory.get(k);
+            for (int i = 2; i + 1 < pt.length; i += 2) {
+                if (pt[i] < 0 || pt[i] >= g.systems.size()) continue;
+                Galaxy.StarSys ss = g.systems.get(pt[i]);
+                float x = v.sX(ss), y = v.sY(ss);
+                boolean home = pt[i] == pt[1];
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(1.3f * dp);
+                p.setColor((pt[0] & 0xFFFFFF) | (home ? 0xE0000000 : 0x90000000));
+                c.drawCircle(x, y, (home ? 7.5f : 5.5f) * dp, p);
+                p.setStyle(Paint.Style.FILL);
+                float ny = y - (ss == v.currentSystem ? 48 : 13) * dp;
+                if (home && ny - 10 * dp > v.topBarH * 1.2f) {
+                    v.text.setColor(pt[0]);
+                    c.drawText(v.coop.playerTerritoryNames.get(k), x, ny, v.text);
+                }
             }
         }
         // unique systems: a gold sparkle

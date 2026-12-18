@@ -673,7 +673,7 @@ public class CoopSyncRunner {
         }
         b.openGamePauseMenu();
         if (!b.gamePauseMenu) throw new AssertionError("guest pause menu missing before Disconnect");
-        p.pauseAction(b, 4); // Disconnect
+        p.pauseAction(b, 5); // Disconnect (after Friends & Messages and Options)
         p.pump(1000);
         if (b.coop != null || b.screen != 1 || a.coop == null || a.coop.net.players() != 1) {
             throw new AssertionError("Disconnect did not return guest to title and remove them from the session");

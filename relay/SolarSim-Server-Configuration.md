@@ -30,6 +30,7 @@ galaxy:
   hyperlanes: normal
   hazard_percentage: 30
   reveal_map: false
+  computer_civilizations: true
 relay:
   public: true
   connections_per_ip: 256
@@ -61,6 +62,7 @@ Settings are parsed as a restricted, safe YAML subset: two-space-indented scalar
 | `galaxy.hyperlanes` | `sparse`, `normal`, `dense`, `very_dense` | Density of galaxy connections. |
 | `galaxy.hazard_percentage` | 0–50, steps of 10 | Fraction of hazard stars. |
 | `galaxy.reveal_map` | Boolean | Start with the map fully explored. |
+| `galaxy.computer_civilizations` | Boolean | Computer-run civilizations to meet, trade with and fight. `false` leaves the galaxy to the players. Applies to a new galaxy. |
 | `relay.connections_per_ip` | 8–1024 | Relay connection limit for clients sharing a public NAT address. This is **not** room capacity. |
 
 ## Admin console

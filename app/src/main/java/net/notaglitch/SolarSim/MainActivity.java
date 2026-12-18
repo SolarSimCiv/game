@@ -1,10 +1,7 @@
 package net.notaglitch.SolarSim;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
 import android.os.Bundle;
-import android.widget.EditText;
 
 public class MainActivity extends Activity implements SimView.Host {
     private SimView sim;
@@ -79,6 +76,7 @@ public class MainActivity extends Activity implements SimView.Host {
         if (bundle == null) TitleGalaxy.reroll(); // a new galaxy behind the menu each launch
         this.sim = new SimView(this);
         this.sim.setHost(this);
+        this.sim.promptIme = new PromptIme();
         this.sim.platformHooks.setServices(PlatformServicesFactory.create(this)); // per store flavor: Play Games or none
         setContentView(this.sim);
         if (discordSocial == null) discordSocial = new AndroidDiscordSocial(this, this::game, this::onDiscordJoinSecret);
@@ -156,23 +154,39 @@ public class MainActivity extends Activity implements SimView.Host {
 
     @Override // com.solarsim.SimView.Host
     public void editText(String str, String str2, final SimView.TextCallback textCallback) {
-        editText(str, str2, textCallback, false);
+        if (sim != null) sim.showPrompt(str, str2, TextPrompt.TEXT, textCallback);
     }
 
     @Override // com.solarsim.SimView.Host
     public void editNumber(String str, String str2, SimView.TextCallback textCallback) {
-        editText(str, str2, textCallback, true);
+        if (sim != null) sim.showPrompt(str, str2, TextPrompt.NUMBER, textCallback);
+    }
+
+    @Override // the chat's input line, in the game's own prompt: Send (Enter or the keyboard's action key) sends, "/" stays put
+    public void chatLine(String title, String hint, String start, final SimView.TextCallback callback) {
+        if (sim != null) sim.showPrompt(title, start, TextPrompt.TEXT, callback, hint, "Send", false);
+    }
+
+    private final android.graphics.RectF safe = new android.graphics.RectF();
+
+    @Override // display cutouts and the home-gesture strip, so the chat icon is never under them
+    public android.graphics.RectF safeInsets() {
+        if (sim == null || android.os.Build.VERSION.SDK_INT < 28) return null;
+        android.view.WindowInsets insets = sim.getRootWindowInsets();
+        if (insets == null) return null;
+        android.graphics.RectF out = safe;
+        out.setEmpty();
+        android.view.DisplayCutout cut = insets.getDisplayCutout();
+        if (cut != null) out.set(cut.getSafeInsetLeft(), cut.getSafeInsetTop(), cut.getSafeInsetRight(), cut.getSafeInsetBottom());
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            android.graphics.Insets gesture = insets.getMandatorySystemGestureInsets();
+            out.bottom = Math.max(out.bottom, gesture.bottom);
+        }
+        return out;
     }
 
     @Override public void editPassword(String prompt, final SimView.TextCallback callback) {
-        final EditText field=new EditText(this);
-        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT |
-                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        field.setSingleLine(true);
-        new AlertDialog.Builder(this).setTitle(prompt).setView(field)
-                .setPositiveButton("Continue",(dialog,which)->callback.done(field.getText().toString()))
-                .setNegativeButton("Cancel",(dialog,which)->callback.done(""))
-                .show();
+        if (sim != null) sim.showPrompt(prompt, "", TextPrompt.PASSWORD, callback);
     }
 
     private android.net.wifi.WifiManager.MulticastLock mlock;
@@ -195,26 +209,97 @@ public class MainActivity extends Activity implements SimView.Host {
         }
     }
 
-    private void editText(String str, String str2, final SimView.TextCallback textCallback, boolean number) {
-        final EditText editText = new EditText(this);
-        editText.setInputType(number ? 2 : 8193);
-        editText.setSingleLine(true);
-        editText.setText(str2);
-        editText.setSelectAllOnFocus(true);
-        int i = (int) (20.0f * getResources().getDisplayMetrics().density);
-        editText.setPadding(i, i / 2, i, i / 2);
-        new AlertDialog.Builder(this).setTitle(str).setView(editText).setPositiveButton("OK", new DialogInterface.OnClickListener() { // from class: com.solarsim.MainActivity.2
-            @Override // android.content.DialogInterface.OnClickListener
-            public void onClick(DialogInterface dialogInterface, int i2) {
-                textCallback.done(editText.getText().toString());
-                MainActivity.this.hideBars();
+    /** The soft keyboard for the in-game TextPrompt: a hidden one-pixel EditText takes the IME (composing text,
+     *  suggestions, paste, hardware keys) and mirrors every change into the prompt, which draws the box itself. */
+    private final class PromptIme implements TextPrompt.Ime {
+        private android.widget.EditText field;
+        private TextPrompt bound;
+        private boolean pushing;
+
+        private android.widget.EditText field() {
+            if (field != null) return field;
+            field = new android.widget.EditText(MainActivity.this) {
+                @Override protected void onSelectionChanged(int start, int end) {
+                    super.onSelectionChanged(start, end);
+                    if (!pushing && bound != null) bound.fromIme(getText(), start, end);
+                }
+            };
+            field.setSingleLine(true);
+            field.setAlpha(0f);
+            field.setBackground(null);
+            field.setCursorVisible(false);
+            field.setTextSize(1);
+            field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                    | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                    | android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN);
+            field.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+                @Override public void afterTextChanged(android.text.Editable s) {
+                    if (!pushing && bound != null)
+                        bound.fromIme(s, field.getSelectionStart(), field.getSelectionEnd());
+                }
+            });
+            field.setOnEditorActionListener((view, action, event) -> {
+                if (bound == null) return false;
+                bound.ok();
+                return true;
+            });
+            field.setOnKeyListener((view, code, event) -> {
+                if (bound == null || event.getAction() != android.view.KeyEvent.ACTION_DOWN) return false;
+                if (code == android.view.KeyEvent.KEYCODE_ESCAPE) { bound.cancel(); return true; }
+                if (code == android.view.KeyEvent.KEYCODE_ENTER || code == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER) {
+                    bound.ok(); return true;
+                }
+                return false;
+            });
+            addContentView(field, new android.widget.FrameLayout.LayoutParams(1, 1));
+            return field;
+        }
+
+        @Override public void open(TextPrompt p) {
+            android.widget.EditText f = field();
+            if (bound != p) {
+                bound = p;
+                f.setInputType(p.kind == TextPrompt.NUMBER ? android.text.InputType.TYPE_CLASS_NUMBER
+                        : p.kind == TextPrompt.PASSWORD
+                        ? android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                        : android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+                update(p);
             }
-        }).setNegativeButton("Cancel", new DialogInterface.OnClickListener() { // from class: com.solarsim.MainActivity.1
-            @Override // android.content.DialogInterface.OnClickListener
-            public void onClick(DialogInterface dialogInterface, int i2) {
-                MainActivity.this.hideBars();
-            }
-        }).show();
+            f.setVisibility(android.view.View.VISIBLE);
+            f.requestFocus();
+            f.post(() -> {
+                android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                        getSystemService(INPUT_METHOD_SERVICE);
+                if (imm != null && bound == p) imm.showSoftInput(f, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+            });
+        }
+
+        @Override public void update(TextPrompt p) {
+            if (field == null || bound != p) return;
+            pushing = true;
+            try {
+                field.setText(p.value());
+                field.setSelection(p.selMin(), p.selMax());
+            } finally { pushing = false; }
+        }
+
+        @Override public void close(TextPrompt p) {
+            if (field == null || bound != p) return;
+            bound = null;
+            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager)
+                    getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(field.getWindowToken(), 0);
+            pushing = true;
+            try { field.setText(""); } finally { pushing = false; }
+            field.clearFocus();
+            field.setVisibility(android.view.View.GONE);
+            if (sim != null) sim.requestFocus();
+            hideBars();
+        }
+
+        @Override public boolean high() { return true; }
     }
 
     /** Discord mobile deep links are accepted only for a validated room code and after user consent. */
@@ -223,11 +308,10 @@ public class MainActivity extends Activity implements SimView.Host {
         if (data == null || sim == null) return;
         if (pendingDiscordJoin != null) return;
         pendingDiscordJoin = secret;
-        new AlertDialog.Builder(this)
-                .setTitle("Discord game invitation")
-                .setMessage("Join multiplayer galaxy " + Net.showRelay(data.roomCode)
-                        + "? Your current game will be saved before switching.")
-                .setPositiveButton("Join", (dialog, which) -> {
+        sim.showConfirm("Discord game invitation",
+                "Join multiplayer galaxy " + Net.showRelay(data.roomCode)
+                        + "? Your current game will be saved before switching.",
+                "Join", "Cancel", () -> {
                     pendingDiscordJoin = null;
                     try { sim.saveGame(); }
                     catch (RuntimeException ex) { sim.toast("Could not save the current game"); return; }
@@ -235,10 +319,7 @@ public class MainActivity extends Activity implements SimView.Host {
                     if (!data.relayAddr.isEmpty()) Net.relayAddr = data.relayAddr;
                     else sim.loadRelay();
                     sim.joinRelay(data.roomCode);
-                })
-                .setNegativeButton("Cancel", (dialog, which) -> pendingDiscordJoin = null)
-                .setOnCancelListener(dialog -> pendingDiscordJoin = null)
-                .show();
+                }, () -> pendingDiscordJoin = null);
     }
 
     private boolean openNagBrowser(String address) {

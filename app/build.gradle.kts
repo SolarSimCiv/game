@@ -64,8 +64,8 @@ android {
         applicationId = "net.notaglitch.SolarSim"
         minSdk = 21
         targetSdk = 36
-        versionCode = 261217500 // Alpha 0.8.8c7.3, synchronized between Android and Windows
-        versionName = "Alpha 0.8.8c7.3"
+        versionCode = 261217600 // Alpha 0.8.8c8, synchronized between Android and Windows
+        versionName = "Alpha 0.8.8c8"
         buildConfigField("boolean", "DISCORD_SOCIAL_ENABLED", discordSocialEnabled.toString())
         buildConfigField("String", "DISCORD_SOCIAL_APP_ID", "\"$discordAppId\"")
         manifestPlaceholders["discordRedirectScheme"] = "discord-$discordAppId"
@@ -159,6 +159,7 @@ android {
         }
     }
 
+    val testOutput = file("build/test-output") // a plain File, so the configuration cache can keep it
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -168,17 +169,15 @@ android {
                 // landing at the same moment can clash: if one fails on a port, run it alone
                 it.maxParallelForks = 4
                 it.testLogging {
-                    events("passed", "skipped", "failed")
+                    events("skipped", "failed") // passing tests are in build/reports, the console only shows trouble
                     exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
                     showExceptions = true
                     showCauses = true
                     showStackTraces = true
-                    showStandardStreams = true
+                    showStandardStreams = false
                 }
                 it.doFirst {
-                    file("build/test-output/shots").mkdirs()
-                    file("build/test-output/arms").mkdirs()
-                    file("build/test-output/lanes").mkdirs()
+                    for (folder in listOf("shots", "arms", "lanes")) File(testOutput, folder).mkdirs()
                 }
             }
         }

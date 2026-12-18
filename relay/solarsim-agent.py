@@ -13,9 +13,11 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 
 ROOT = Path("/opt/solarsim-java")
 SETTINGS = ROOT / "settings.yml"
@@ -23,6 +25,8 @@ UNIT = "solarsim-relay.service"
 CLI = Path("/usr/local/bin/solarsim")
 BASE = "https://solarsim.fun/api/server-panel/agent/heartbeat"
 RESULT_FILE = ROOT / ".panel-agent-result.json"
+PROGRESS = Path("/run/solarsim-updater")
+LINE_RE = re.compile(r"\[\d\d:\d\d:\d\d\] \[Updater/(?:INFO|WARN|ERROR)\]: [^\x00-\x1f\x7f]{1,300}")
 TIMEOUT = 600
 ALLOWED = frozenset({"update", "restart"})
 TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
@@ -63,12 +67,78 @@ def token() -> str | None:
     return None
 
 
+class Progress:
+    """The update scripts' progress lines, for the console on the website.
+
+    Lines are numbered so one that is sent again after a lost reply isn't shown twice.
+    """
+
+    def __init__(self) -> None:
+        self.boot = str(uuid.uuid4())
+        self.number = 1
+        self.lines: list[str] = []
+        try:
+            self.offset = int((PROGRESS / "sent").read_text())
+        except (OSError, ValueError):
+            self.offset = 0
+        self.after = self.offset
+
+    def read(self) -> dict | None:
+        if not self.lines:
+            try:
+                with open(PROGRESS / "progress.log", "rb") as file:
+                    if file.seek(0, os.SEEK_END) < self.offset:
+                        self.offset = 0
+                    file.seek(self.offset)
+                    data = file.read(65536)
+            except OSError:
+                return None
+            whole = data[:data.rfind(b"\n") + 1].splitlines(keepends=True)[:50]
+            self.after = self.offset + sum(map(len, whole))
+            texts = (raw.decode("utf-8", "replace").rstrip("\r\n") for raw in whole)
+            self.lines = [text for text in texts if LINE_RE.fullmatch(text)]
+            if not self.lines:
+                self.offset = self.after
+                return None
+        return {"boot": self.boot, "from": self.number, "lines": self.lines}
+
+    def sent(self) -> None:
+        if not self.lines:
+            return
+        self.number += len(self.lines)
+        self.lines = []
+        self.offset = self.after
+        try:
+            (PROGRESS / "sent").write_text(str(self.offset))
+        except OSError:
+            pass
+
+
+def note(level: str, text: str) -> None:
+    """Adds a line of the agent's own to the console."""
+    try:
+        PROGRESS.mkdir(mode=0o700, exist_ok=True)
+        with open(PROGRESS / "progress.log", "a", encoding="utf-8") as file:
+            file.write(f"[{time.strftime('%H:%M:%S')}] [Updater/{level}]: {text}\n")
+    except OSError:
+        pass
+
+
+def updating() -> bool:
+    try:
+        return time.time() - (PROGRESS / "active").stat().st_mtime < 900
+    except OSError:
+        return False
+
+
 def status() -> dict:
     check = subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet", UNIT],
                            timeout=12, check=False)
     result = {"serviceRunning": check.returncode == 0,
               "controlAvailable": True,
-              "updateAvailable": True}
+              "updateAvailable": True,
+              "updateProgress": True,
+              "updating": updating()}
     try:
         version = (ROOT / ".server-auto-update" / "installed-version").read_text().strip()
         if re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(?:\.[0-9]+)?(?:-[0-9]+)?", version):
@@ -94,7 +164,7 @@ def run_fixed_command(action: str, runner=subprocess.run) -> tuple[bool, str]:
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            text=True, check=False)
         if completed.returncode:
-            return False, f"{action} failed (exit {completed.returncode}); inspect local journal."
+            return False, f"The {action} failed (exit code {completed.returncode}). See the log on the server's machine for details."
         if hashlib.sha256(SETTINGS.read_bytes()).digest() != settings_before:
             return False, "Settings changed during maintenance. Restore from the updater backup."
         if had_world and not data_dir_before.is_dir():
@@ -102,10 +172,31 @@ def run_fixed_command(action: str, runner=subprocess.run) -> tuple[bool, str]:
         if configuration()[0] != name_before:
             return False, "Server name unexpectedly changed following maintenance."
         if not status()["serviceRunning"]:
-            return False, "Game service not active following maintenance; inspect local journal and rollback."
+            return False, "The server program didn't start again. See the log on the server's machine for details."
         return True, "Update completed; settings, name and world directory preserved." if action == "update" else "Game service restarted; settings and world preserved."
     except (OSError, subprocess.SubprocessError) as e:
-        return False, f"{action} failed: {type(e).__name__}. Inspect local journal."
+        return False, f"The {action} failed ({type(e).__name__}). See the log on the server's machine for details."
+
+
+def carry_out(command: dict) -> None:
+    """Runs one command from the website while the main loop keeps reporting."""
+    command_id = command.get("id")
+    action = command.get("action")
+    if not isinstance(command_id, str) or not re.fullmatch(r"[a-f0-9-]{36}", command_id):
+        print("[server-panel] Ignoring invalid service command identifier.", flush=True)
+        return
+    ok, outcome = False, "Unsupported service action."
+    if action in ALLOWED:
+        print("[server-panel] Executing approved service action: " + action, flush=True)
+        # A restart someone asked for isn't the new version failing, so it mustn't roll an update back.
+        (ROOT / ".server-auto-update" / "pending").unlink(missing_ok=True)
+        if action == "restart":
+            note("INFO", "Saving the galaxy and restarting the server program…")
+        ok, outcome = run_fixed_command(action)
+        if not ok:
+            note("ERROR", outcome)
+        print("[server-panel] " + action + ": " + outcome, flush=True)
+    persist_result({"id": command_id, "ok": ok})
 
 
 def post(payload: dict, bearer: str) -> dict:
@@ -139,6 +230,11 @@ def main() -> None:
     if os.geteuid() != 0:
         raise SystemExit("SolarSim service manager must run as root via systemd.")
     next_report = 0
+    progress = Progress()
+    waiting: list[dict] = []
+    worker = None
+    code = Path(__file__)
+    loaded = code.read_bytes()
     while True:
         bearer = token()
         if not bearer:
@@ -153,23 +249,28 @@ def main() -> None:
             payload = {"name": name, "status": status()}
             if pending:
                 payload["result"] = pending
+            console = progress.read()
+            if console:
+                payload["console"] = console
             response = post(payload, bearer)
             if pending:
                 persist_result(None)
+            progress.sent()
             command = response.get("command")
             if command:
-                command_id = command.get("id")
-                action = command.get("action")
-                if not isinstance(command_id, str) or not re.fullmatch(r"[a-f0-9-]{36}", command_id):
-                    print("[server-panel] Ignoring invalid service command identifier.", flush=True)
-                elif action in ALLOWED:
-                    print("[server-panel] Executing approved service action: " + action, flush=True)
-                    ok, outcome = run_fixed_command(action)
-                    persist_result({"id": command_id, "ok": ok})
-                    print("[server-panel] " + action + ": " + outcome, flush=True)
-                else:
-                    persist_result({"id": command_id, "ok": False})
-        except (OSError, ValueError, urllib.error.URLError, json.JSONDecodeError) as e:
+                waiting.append(command)
+            busy = worker is not None and worker.is_alive()
+            if waiting and not busy and not RESULT_FILE.exists():
+                worker = threading.Thread(target=carry_out, args=(waiting.pop(0),), daemon=True)
+                worker.start()
+            elif not waiting and not busy and not console and not RESULT_FILE.exists():
+                # An update may have replaced this file: carry on as the new version.
+                latest = code.read_bytes()
+                if latest != loaded:
+                    loaded = latest
+                    compile(latest, str(code), "exec")
+                    os.execv(sys.executable, [sys.executable, str(code)])
+        except (OSError, ValueError, SyntaxError, subprocess.SubprocessError) as e:
             if time.monotonic() > next_report:
                 print("[server-panel] Service management connection unavailable: " +
                       type(e).__name__, flush=True)
