@@ -43,12 +43,36 @@ public class MainActivity extends Activity implements SimView.Host {
 
     SimView game() { return sim; }
 
+    /** the device lines of a benchmark report: model, chip, Android version, memory and refresh rate */
+    String benchmarkDeviceInfo() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Device: ").append(android.os.Build.MANUFACTURER).append(' ').append(android.os.Build.MODEL).append('\n');
+        if (android.os.Build.VERSION.SDK_INT >= 31)
+            sb.append("Chip: ").append(android.os.Build.SOC_MANUFACTURER).append(' ').append(android.os.Build.SOC_MODEL).append('\n');
+        else sb.append("Chip: ").append(android.os.Build.HARDWARE).append('\n');
+        sb.append("Android: ").append(android.os.Build.VERSION.RELEASE).append(" (API ").append(android.os.Build.VERSION.SDK_INT).append(")\n");
+        sb.append("CPU cores: ").append(Runtime.getRuntime().availableProcessors()).append('\n');
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            android.app.ActivityManager.MemoryInfo mi = new android.app.ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            sb.append("Memory: ").append(mi.totalMem / (1024 * 1024)).append(" MB, app limit ").append(am.getMemoryClass()).append(" MB\n");
+        } catch (RuntimeException ignored) { }
+        try {
+            sb.append(String.format(java.util.Locale.US, "Refresh rate: %.0f Hz", getWindowManager().getDefaultDisplay().getRefreshRate()));
+        } catch (RuntimeException ignored) { }
+        return sb.toString();
+    }
+
     @Override // android.app.Activity
     protected void onCreate(final Bundle bundle) {
         super.onCreate(bundle);
         SolarSimLog.install(new java.io.File(getFilesDir(),"logs"),"SolarSim Android client");
         SolarSimLog.log("Client","INFO","Starting Android Alpha "+BuildConfig.VERSION_NAME);
         CrashReport.install(getApplicationContext()); // before any game code: a crash is kept and shown on the next launch
+        java.io.File benchDir = getExternalFilesDir(null); // Android/data/<app>/files: reachable over USB
+        Benchmark.outputDir = new java.io.File(benchDir != null ? benchDir : getFilesDir(), "benchmarks");
+        Benchmark.deviceInfo = this::benchmarkDeviceInfo;
         getWindow().addFlags(128);
         String crash = CrashReport.pending(this);
         if (crash != null) {

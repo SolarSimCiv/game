@@ -340,14 +340,23 @@ final class Hazard {
         CivView.contour(sv, N, -ext, cell, zoneFill, zoneEdge);
     }
 
+    static final MapLayer zoneLayer = new MapLayer();
+
     static void drawZones(SimView v, Canvas c, Galaxy g) {
         buildZones(g);
         if (zoneFill.isEmpty()) return;
-        float z = (float) v.gzoom, dp = v.dp, px = dp / z;
+        float z = (float) v.gzoom;
         zoneM.setValues(new float[]{v.gRotC * z, -v.gRotS * z, (float) (-v.gcx * z + v.getWidth() / 2.0), v.gRotS * z, v.gRotC * z, (float) (-v.gcy * z + v.getHeight() / 2.0), 0, 0, 1});
+        // a wide glow and a dashed edge round the whole map were redrawn every frame: they are cached as an image
+        zoneLayer.draw(c, v.getWidth(), v.getHeight(), zoneM, zoneFill, 0, 0, (cv, m) -> paintZones(v, cv, m, z));
+    }
+
+    /** the magnetar zones' tint, glow and dashed edge through m, with line widths for zoom z */
+    static void paintZones(SimView v, Canvas c, android.graphics.Matrix m, float z) {
+        float dp = v.dp, px = dp / z;
         Paint p = v.paint;
         c.save();
-        c.concat(zoneM);
+        c.concat(m);
         p.setStyle(Paint.Style.FILL);
         p.setColor(0x12A060FF);
         c.drawPath(zoneFill, p);

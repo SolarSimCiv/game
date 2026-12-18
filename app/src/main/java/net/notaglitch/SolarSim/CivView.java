@@ -17496,71 +17496,22 @@ final class CivView {
     // ---- moves: the filled shapes, clips and wide glows were most of the galaxy map's cost, every frame
     /** tests: false draws the influence map straight to the screen each frame */
     static boolean terrCacheOn = true;
-    /** the image's margin round the screen on each side, as a share of its size: a pan this small needs no redraw */
-    static final float TERR_PAD = 0.12f;
-    /** zoom the image may be stretched by: moving (pinching) and still. Once still it is redrawn sharp */
-    static final float TERR_ZOOM_MOVING = 0.22f, TERR_ZOOM_STILL = 0.03f;
-    android.graphics.Bitmap terrBmp;
-    Canvas terrCv;
-    /** the transform the image was drawn with, the one last frame, and scratch */
-    final android.graphics.Matrix terrBmpM = new android.graphics.Matrix(), terrLastM = new android.graphics.Matrix(), terrD = new android.graphics.Matrix(),
-            terrPadM = new android.graphics.Matrix();
-    String terrBmpKey;
-    boolean terrBmpLens;
-    int terrBmpFar = -1;
-    final Paint terrBmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+    /** the influence map's cached images (see MapLayer): the hazy wild regions at half resolution while moving, and the
+     *  civilizations' crisp borders always sharp (their clips have hard edges, which half resolution made jagged) */
+    final MapLayer wildLayer = new MapLayer(), terrLayer = new MapLayer(1f);
     /** times the image was redrawn (tests) */
     int terrRenders;
-    final float[] terrPts = new float[8], terrVals = new float[9];
 
     void drawTerrCached(Canvas c, float far) {
-        int W = v.getWidth(), H = v.getHeight();
-        if (W <= 0 || H <= 0) return;
-        int pw = Math.round(W * TERR_PAD), ph = Math.round(H * TERR_PAD), bw = W + 2 * pw, bh = H + 2 * ph;
         int farQ = Math.round(far * 20);
-        boolean moving = !terrM.equals(terrLastM);
-        terrLastM.set(terrM);
-        boolean ok = terrBmp != null && terrBmp.getWidth() == bw && terrBmp.getHeight() == bh && terrKey != null && terrKey.equals(terrBmpKey)
-                && terrBmpLens == regionLens && terrBmpFar == farQ && terrBmpM.invert(terrD);
-        if (ok) {
-            terrD.postConcat(terrM); // the image's screen to today's screen
-            terrD.getValues(terrVals);
-            float sc = (float) Math.hypot(terrVals[0], terrVals[3]);
-            float tol = moving ? TERR_ZOOM_MOVING : TERR_ZOOM_STILL;
-            ok = sc > 1 - tol && sc < 1 + tol;
-            if (ok) { // the screen must lie inside the image
-                android.graphics.Matrix inv = terrPadM;
-                ok = terrD.invert(inv);
-                if (ok) {
-                    terrPts[0] = 0; terrPts[1] = 0; terrPts[2] = W; terrPts[3] = 0; terrPts[4] = 0; terrPts[5] = H; terrPts[6] = W; terrPts[7] = H;
-                    inv.mapPoints(terrPts);
-                    for (int i = 0; i < 8 && ok; i += 2)
-                        ok = terrPts[i] >= -pw && terrPts[i] <= W + pw && terrPts[i + 1] >= -ph && terrPts[i + 1] <= H + ph;
-                }
-            }
-        }
-        if (!ok) {
-            if (terrBmp == null || terrBmp.getWidth() != bw || terrBmp.getHeight() != bh) {
-                if (terrBmp != null) terrBmp.recycle();
-                terrBmp = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888);
-                terrCv = new Canvas(terrBmp);
-            }
-            terrBmp.eraseColor(0);
-            terrPadM.set(terrM);
-            terrPadM.postTranslate(pw, ph);
-            drawWildShapes(terrCv, terrPadM, farQ / 20f);
-            drawTerrShapes(terrCv, terrPadM);
-            terrBmpM.set(terrM);
-            terrBmpKey = terrKey;
-            terrBmpLens = regionLens;
-            terrBmpFar = farQ;
-            terrD.reset();
-            terrRenders++;
-        }
-        c.save();
-        c.concat(terrD);
-        c.drawBitmap(terrBmp, -pw, -ph, terrBmpPaint);
-        c.restore();
+        // the wild regions fade as the map zooms: that fade may lag three steps while zooming, and is exact once still
+        String key = terrKey == null ? null : terrKey + (regionLens ? "|lens" : "");
+        wildLayer.draw(c, v.getWidth(), v.getHeight(), terrM, key, farQ, 3,
+                (cv, m) -> {
+                    drawWildShapes(cv, m, farQ / 20f);
+                    terrRenders++;
+                });
+        terrLayer.draw(c, v.getWidth(), v.getHeight(), terrM, key, 0, 0, this::drawTerrShapes);
     }
 
     /** a war front in this system: weapons fire, tracers and flashes around the world being fought over */
