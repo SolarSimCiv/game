@@ -14,11 +14,12 @@ ASSETS_DIR="$(cd "${LINUX_DIR}/../assets" && pwd)"
 APK_ARCH="x86_64"
 [[ "${ARCH}" == "arm64" ]] && APK_ARCH="aarch64"
 
-# Convert e.g. 0.8.8c8 -> 0.8.8_alpha8 (Alpine pkgver format)
+# Convert e.g. 0.8.8c8 -> 0.8.8_alpha8 and 0.8.8c8.1 -> 0.8.8_alpha8_p1 (Alpine pkgver format: no dot after a
+# suffix's number, and _p sorts 0.8.8_alpha8 < 0.8.8_alpha8_p1 < 0.8.8_alpha9)
 if [[ "${VERSION}" =~ ^([0-9]+\.[0-9]+\.[0-9]+)c([0-9]+)(\.([0-9]+))?$ ]]; then
   APK_VER="${BASH_REMATCH[1]}_alpha${BASH_REMATCH[2]}"
   if [[ -n "${BASH_REMATCH[4]}" ]]; then
-    APK_VER="${APK_VER}.${BASH_REMATCH[4]}"
+    APK_VER="${APK_VER}_p${BASH_REMATCH[4]}"
   fi
 else
   APK_VER="${VERSION//[^0-9.]/}"
