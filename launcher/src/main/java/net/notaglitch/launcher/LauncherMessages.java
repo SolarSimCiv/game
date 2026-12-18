@@ -91,7 +91,7 @@ final class LauncherMessages implements AutoCloseable {
 
     private JButton button(String text,Runnable action) {
         JButton b=LauncherView.button(text,false);
-        b.setFont(new Font("Segoe UI",Font.PLAIN,12));
+        b.setFont(LauncherFonts.ui(Font.PLAIN,12));
         b.setAlignmentX(Component.LEFT_ALIGNMENT);
         b.addActionListener(e->action.run());
         return b;
@@ -302,7 +302,7 @@ final class LauncherMessages implements AutoCloseable {
         transcript.setEditable(false);
         transcript.setLineWrap(true);
         transcript.setWrapStyleWord(true);
-        transcript.setFont(new Font("Segoe UI",Font.PLAIN,12));
+        transcript.setFont(LauncherFonts.ui(Font.PLAIN,12));
         transcript.setForeground(TEXT);
         transcript.setBackground(PANEL);
         transcript.setCaretPosition(transcript.getDocument().getLength());

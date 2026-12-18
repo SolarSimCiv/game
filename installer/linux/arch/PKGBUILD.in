@@ -1,0 +1,33 @@
+# Maintainer: Not a Glitch Studios <support@solarsim.fun>
+pkgname=solarsim-launcher-bin
+pkgver=@PKGVER@
+pkgrel=1
+pkgdesc="SolarSim Civ CDN Game Launcher"
+arch=('x86_64' 'aarch64')
+url="https://solarsim.fun/"
+license=('custom:Proprietary')
+depends=('libx11' 'libxext' 'libxi' 'libxrender' 'libxtst' 'alsa-lib' 'freetype2' 'fontconfig' 'xdg-utils')
+optdepends=('libsecret: OS keyring credential storage')
+provides=('solarsim-launcher')
+conflicts=('solarsim-launcher')
+options=('!strip')
+
+package() {
+  install -dm755 "${pkgdir}/opt/solarsim-launcher"
+  cp -a "${srcdir}/app-image/." "${pkgdir}/opt/solarsim-launcher/"
+  chmod 0755 "${pkgdir}/opt/solarsim-launcher/bin/SolarSimCivLauncher"
+  if [ -f "${pkgdir}/opt/solarsim-launcher/lib/app/SolarSimCivLauncher.cfg" ]; then
+    sed -i 's/-Dsolarsim\.packageFormat=[^ ]*/-Dsolarsim.packageFormat=pacman/g' \
+      "${pkgdir}/opt/solarsim-launcher/lib/app/SolarSimCivLauncher.cfg"
+  fi
+  install -dm755 "${pkgdir}/usr/bin"
+  ln -s /opt/solarsim-launcher/bin/SolarSimCivLauncher "${pkgdir}/usr/bin/solarsim-launcher"
+  install -Dm644 "${srcdir}/solarsim-launcher.desktop" \
+    "${pkgdir}/usr/share/applications/net.notaglitch.SolarSimCivLauncher.desktop"
+  install -Dm644 "${srcdir}/net.notaglitch.SolarSimCivLauncher.metainfo.xml" \
+    "${pkgdir}/usr/share/metainfo/net.notaglitch.SolarSimCivLauncher.metainfo.xml"
+  install -Dm644 "${srcdir}/solarsim-launcher-icon.svg" \
+    "${pkgdir}/usr/share/icons/hicolor/scalable/apps/solarsim-launcher.svg"
+  install -Dm644 "${srcdir}/solarsim-launcher-icon.png" \
+    "${pkgdir}/usr/share/icons/hicolor/256x256/apps/solarsim-launcher.png"
+}

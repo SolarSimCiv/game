@@ -16,20 +16,26 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.PosixFilePermission;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
+import net.notaglitch.SolarSim.DesktopPlatform;
 
 /**
  * Downloads the *game*, not the launcher executable, from SolarSim's immutable
  * CDN releases. Missing and changed files are compared by SHA-256. Each update
  * is fully staged and verified before any installed game files are replaced.
+ *
+ * Supports Manifest v1 (Windows 3-column) and v2 (POSIX mode / intra-tree
+ * symlinks for Linux and macOS app bundles).
  *
  * Never deletes unlisted files: saved worlds, preferences and user mods survive.
  */
@@ -38,27 +44,51 @@ public final class CdnUpdate {
     private static final Pattern VERSION =
             Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+(?:c[0-9]+)?(?:\\.[0-9]+)?");
     private static final Pattern HASH = Pattern.compile("[a-f0-9]{64}");
-    private static final Pattern FILE = Pattern.compile("[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*");
-    private static final int MAX_MANIFEST_BYTES = 1_500_000;
-    private static final int MAX_FILES = 3000;
+    private static final Pattern FILE = Pattern.compile("[A-Za-z0-9_.+-]+(?:/[A-Za-z0-9_.+-]+)*");
+    private static final Pattern MODE = Pattern.compile("0[0-7]{3}");
+    private static final int MAX_MANIFEST_BYTES = 2_500_000;
+    private static final int MAX_FILES = 6000;
     private static final long MAX_FILE_SIZE = 2L * 1024 * 1024 * 1024;
+    private static final Set<String> ALLOWED_JPACKAGE_XML = Set.of(
+            "app/.jpackage.xml",
+            "lib/app/.jpackage.xml",
+            "SolarSimCiv.app/Contents/app/.jpackage.xml"
+    );
 
-    public record Entry(String sha256, long size, String path) {}
+    public record Entry(String sha256, long size, String path, String mode, String symlinkTarget) {
+        public Entry(String sha256, long size, String path) {
+            this(sha256, size, path, null, null);
+        }
+
+        public boolean isSymlink() {
+            return symlinkTarget != null;
+        }
+    }
+
     public record Manifest(String version, List<Entry> files, String raw) {}
+
     public interface Listener {
         void onProgress(String phase, long complete, long total);
     }
 
     private final URI cdn;
+    private final DesktopPlatform.Target target;
     private final HttpClient http;
 
     public CdnUpdate() {
-        this(URI.create(DEFAULT_CDN));
+        this(URI.create(DesktopPlatform.current().cdnGameBaseUrl()), DesktopPlatform.current());
     }
+
     CdnUpdate(URI cdn) {
+        this(cdn, new DesktopPlatform.Target(
+                DesktopPlatform.Os.WINDOWS, DesktopPlatform.Arch.X64, DesktopPlatform.Libc.DEFAULT));
+    }
+
+    CdnUpdate(URI cdn, DesktopPlatform.Target target) {
         if (!cdn.toString().endsWith("/"))
             throw new IllegalArgumentException("CDN base URL must end in /");
         this.cdn = cdn;
+        this.target = target;
         http = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(12))
                 .followRedirects(HttpClient.Redirect.NEVER)
@@ -68,12 +98,16 @@ public final class CdnUpdate {
     public Manifest latest() throws IOException, InterruptedException {
         String version = readSmall(cdn.resolve("latest/RELEASE"), 100).trim();
         if (!VERSION.matcher(version).matches())
-            throw new IOException("Invalid Windows release version from CDN");
+            throw new IOException("Invalid " + target.displayName() + " release version from CDN");
         String raw = readSmall(cdn.resolve("releases/" + version + "/MANIFEST"), MAX_MANIFEST_BYTES);
-        return parseManifest(version, raw);
+        return parseManifest(version, raw, target.gameExecutableRelativePath());
     }
 
     static Manifest parseManifest(String version, String raw) throws IOException {
+        return parseManifest(version, raw, "SolarSimCiv.exe");
+    }
+
+    static Manifest parseManifest(String version, String raw, String requiredExecutable) throws IOException {
         if (!VERSION.matcher(version).matches()) throw new IOException("Invalid version");
         if (raw == null || raw.length() > MAX_MANIFEST_BYTES)
             throw new IOException("Manifest is missing or too large");
@@ -82,31 +116,58 @@ public final class CdnUpdate {
         for (String line : raw.split("\\r?\\n")) {
             if (line.isBlank() || line.startsWith("#")) continue;
             String[] parts = line.split("\\t", -1);
-            if (parts.length != 3) throw new IOException("Invalid manifest entry");
-            String hash = parts[0].toLowerCase(Locale.ROOT);
+            if (parts.length != 3 && parts.length != 4) throw new IOException("Invalid manifest entry");
+            String kindOrHash = parts[0].toLowerCase(Locale.ROOT);
             long size;
             try { size = Long.parseLong(parts[1]); }
             catch (NumberFormatException e) { throw new IOException("Invalid file size", e); }
             String path = parts[2];
-            if (!HASH.matcher(hash).matches() || size < 0 || size > MAX_FILE_SIZE)
-                throw new IOException("Invalid file hash or size");
             if (!validPath(path) || !names.add(path.toLowerCase(Locale.ROOT)))
                 throw new IOException("Unsafe or duplicate file path in manifest: " + path);
-            files.add(new Entry(hash, size, path));
+
+            if ("symlink".equals(kindOrHash)) {
+                if (parts.length != 4 || size != 0 || !validSymlinkTarget(path, parts[3]))
+                    throw new IOException("Unsafe symlink entry in manifest: " + path);
+                files.add(new Entry("symlink", 0L, path, null, parts[3]));
+            } else {
+                String mode = null;
+                if (parts.length == 4) {
+                    if (!MODE.matcher(parts[3]).matches())
+                        throw new IOException("Invalid file mode in manifest: " + parts[3]);
+                    mode = parts[3];
+                }
+                if (!HASH.matcher(kindOrHash).matches() || size < 0 || size > MAX_FILE_SIZE)
+                    throw new IOException("Invalid file hash or size");
+                files.add(new Entry(kindOrHash, size, path, mode, null));
+            }
             if (files.size() > MAX_FILES) throw new IOException("Too many manifest entries");
         }
-        if (files.isEmpty() || !names.contains("solarsimciv.exe"))
+        String expectedExe = (requiredExecutable == null || requiredExecutable.isBlank())
+                ? "solarsimciv.exe" : requiredExecutable.toLowerCase(Locale.ROOT);
+        if (files.isEmpty() || !names.contains(expectedExe))
             throw new IOException("Manifest lacks the game executable");
         return new Manifest(version, List.copyOf(files), raw);
+    }
+
+    static boolean validSymlinkTarget(String linkPath, String targetRel) {
+        if (targetRel == null || targetRel.isEmpty() || targetRel.length() > 240) return false;
+        if (targetRel.startsWith("/") || targetRel.indexOf('\\') >= 0 || targetRel.indexOf('\0') >= 0) return false;
+        for (int i = 0; i < targetRel.length(); i++) {
+            if (targetRel.charAt(i) < 32) return false;
+        }
+        Path fakeRoot = Path.of("root").toAbsolutePath().normalize();
+        Path linkParent = fakeRoot.resolve(linkPath).getParent();
+        if (linkParent == null) return false;
+        Path resolved = linkParent.resolve(targetRel).normalize();
+        return resolved.startsWith(fakeRoot) && !resolved.equals(fakeRoot);
     }
 
     static boolean validPath(String path) {
         if (path == null || !FILE.matcher(path).matches() || path.length() > 240)
             return false;
         for (String segment : path.split("/")) {
-            // jpackage adds app/.jpackage.xml to Windows app-images. Allow only
-            // this exact metadata filename; all other hidden/dot segments remain blocked.
-            if ((segment.startsWith(".") && !path.equals("app/.jpackage.xml")) ||
+            // jpackage adds .jpackage.xml to app-images. Allow only exact metadata filenames.
+            if ((segment.startsWith(".") && !ALLOWED_JPACKAGE_XML.contains(path)) ||
                     segment.endsWith(".") || segment.endsWith(" ") ||
                     segment.matches("(?i)(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])\\..*") ||
                     segment.equalsIgnoreCase("CON") || segment.equalsIgnoreCase("NUL") ||
@@ -126,20 +187,26 @@ public final class CdnUpdate {
 
     static Path safeTarget(Path root, String relative) throws IOException {
         if (!validPath(relative)) throw new IOException("Unsafe manifest filename: " + relative);
-        return checkedTarget(root, relative);
+        return checkedTarget(root, relative, true);
+    }
+
+    private static Path safeTargetAllowFinalSymlink(Path root, String relative) throws IOException {
+        if (!validPath(relative)) throw new IOException("Unsafe manifest filename: " + relative);
+        return checkedTarget(root, relative, false);
     }
 
     private static Path partialTarget(Path root, String relative) throws IOException {
         if (!validPath(relative)) throw new IOException("Unsafe manifest filename: " + relative);
-        return checkedTarget(root, relative + ".part");
+        return checkedTarget(root, relative + ".part", true);
     }
 
-    private static Path checkedTarget(Path root, String relative) throws IOException {
+    private static Path checkedTarget(Path root, String relative, boolean rejectLeafSymlink) throws IOException {
         root = root.toAbsolutePath().normalize();
         Path target = root.resolve(relative.replace('/', java.io.File.separatorChar)).normalize();
         if (!target.startsWith(root) || target.equals(root))
             throw new IOException("Path escapes game directory");
-        for (Path part = target; part != null && part.startsWith(root); part = part.getParent()) {
+        Path start = rejectLeafSymlink ? target : target.getParent();
+        for (Path part = start; part != null && part.startsWith(root); part = part.getParent()) {
             if (Files.isSymbolicLink(part))
                 throw new IOException("Refusing to follow a file link: " + part);
         }
@@ -151,16 +218,28 @@ public final class CdnUpdate {
         long total = manifest.files().size();
         long count = 0;
         for (Entry entry : manifest.files()) {
-            Path target = safeTarget(directory, entry.path());
-            if (!verified(target, entry)) changed.add(entry);
+            Path targetPath = entry.isSymlink()
+                    ? safeTargetAllowFinalSymlink(directory, entry.path())
+                    : safeTarget(directory, entry.path());
+            if (!verified(targetPath, entry)) changed.add(entry);
             if (listener != null) listener.onProgress("Verifying installed files", ++count, total);
         }
         return changed;
     }
 
     static boolean verified(Path file, Entry entry) throws IOException {
+        if (entry.isSymlink()) {
+            if (!Files.isSymbolicLink(file)) return false;
+            return Files.readSymbolicLink(file).toString().replace('\\', '/').equals(entry.symlinkTarget());
+        }
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) != entry.size())
             return false;
+        if (entry.mode() != null && DesktopPlatform.current().os() != DesktopPlatform.Os.WINDOWS) {
+            int ownerPerm = Character.digit(entry.mode().charAt(1), 8);
+            if ((ownerPerm & 1) != 0 && !Files.isExecutable(file)) {
+                return false;
+            }
+        }
         return digest(file).equalsIgnoreCase(entry.sha256());
     }
 
@@ -175,12 +254,6 @@ public final class CdnUpdate {
         return java.util.HexFormat.of().formatHex(hash.digest());
     }
 
-    /**
-     * Files are downloaded to the selected game directory, which keeps atomic
-     * replacement on the same filesystem even for custom drive locations.
-     * Failed or interrupted downloads remain resumable; installed files are not
-     * modified until every staged file passes integrity checking.
-     */
     public void install(Manifest manifest, Path directory, List<Entry> changed, Listener listener)
             throws IOException, InterruptedException {
         if (changed.isEmpty()) return;
@@ -196,10 +269,13 @@ public final class CdnUpdate {
         long total = 0;
         for (Entry e : changed) {
             if (!manifest.files().contains(e)) throw new IOException("Unexpected update file");
-            total = Math.addExact(total, e.size());
+            if (!e.isSymlink()) {
+                total = Math.addExact(total, e.size());
+            }
         }
         long downloaded = 0;
         for (Entry e : changed) {
+            if (e.isSymlink()) continue;
             Path staged = safeTarget(stage, e.path());
             if (verified(staged, e)) {
                 downloaded += e.size();
@@ -216,9 +292,8 @@ public final class CdnUpdate {
             URI url = cdn.resolve("releases/" + manifest.version() + "/files/" + e.path());
             HttpRequest.Builder req = HttpRequest.newBuilder(url)
                     .timeout(Duration.ofMinutes(8)).GET()
-                    .header("User-Agent", "SolarSimCivLauncher/0.8.8c6.1");
+                    .header("User-Agent", "SolarSimCivLauncher/" + LauncherMain.VERSION);
             if (already > 0 && already < e.size()) req.header("Range", "bytes=" + already + "-");
-            // If there was an entirely complete .part file, validate it without HTTP.
             if (already != e.size()) {
                 HttpResponse<InputStream> response = send(req.build());
                 int status = response.statusCode();
@@ -254,7 +329,7 @@ public final class CdnUpdate {
                 }
             }
             if (e.size() == 0 && !Files.exists(partial)) Files.createFile(partial);
-            if (!verified(partial, e)) {
+            if (!verified(partial, new Entry(e.sha256(), e.size(), e.path(), null, null))) {
                 Files.deleteIfExists(partial);
                 throw new IOException("SHA-256 verification failed for " + e.path());
             }
@@ -268,24 +343,44 @@ public final class CdnUpdate {
         Path backups = stage.resolve(".previous");
         List<Entry> touched = new ArrayList<>();
         Set<String> hadFile = new HashSet<>();
+        Set<String> hadSymlink = new HashSet<>();
         try {
             for (Entry e : changed) {
-                Path target = safeTarget(root, e.path());
-                if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
-                    if (!Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS))
-                        throw new IOException("Expected a regular file: " + target);
+                Path targetPath = e.isSymlink()
+                        ? safeTargetAllowFinalSymlink(root, e.path())
+                        : safeTarget(root, e.path());
+                if (Files.isSymbolicLink(targetPath)) {
+                    Path backup = safeTargetAllowFinalSymlink(backups, e.path());
+                    Files.createDirectories(backup.getParent());
+                    Files.createSymbolicLink(backup, Files.readSymbolicLink(targetPath));
+                    hadSymlink.add(e.path());
+                } else if (Files.exists(targetPath, LinkOption.NOFOLLOW_LINKS)) {
+                    if (!Files.isRegularFile(targetPath, LinkOption.NOFOLLOW_LINKS))
+                        throw new IOException("Expected a regular file: " + targetPath);
                     Path backup = safeTarget(backups, e.path());
                     Files.createDirectories(backup.getParent());
-                    Files.copy(target, backup, StandardCopyOption.REPLACE_EXISTING);
+                    Files.copy(targetPath, backup, StandardCopyOption.REPLACE_EXISTING);
                     hadFile.add(e.path());
                 }
             }
             long applied = 0;
+            // Apply regular files first, then symlinks.
             for (Entry e : changed) {
-                Path target = safeTarget(root, e.path());
-                Path source = safeTarget(stage, e.path());
-                Files.createDirectories(target.getParent());
-                move(source, target);
+                if (e.isSymlink()) continue;
+                Path targetPath = safeTarget(root, e.path());
+                Path sourcePath = safeTarget(stage, e.path());
+                Files.createDirectories(targetPath.getParent());
+                move(sourcePath, targetPath);
+                applyPermissions(targetPath, e);
+                touched.add(e);
+                notify(listener, "Applying: " + e.path(), ++applied, changed.size());
+            }
+            for (Entry e : changed) {
+                if (!e.isSymlink()) continue;
+                Path targetPath = safeTargetAllowFinalSymlink(root, e.path());
+                Files.createDirectories(targetPath.getParent());
+                Files.deleteIfExists(targetPath);
+                Files.createSymbolicLink(targetPath, Path.of(e.symlinkTarget()));
                 touched.add(e);
                 notify(listener, "Applying: " + e.path(), ++applied, changed.size());
             }
@@ -297,19 +392,52 @@ public final class CdnUpdate {
                     StandardOpenOption.TRUNCATE_EXISTING);
             deleteTree(stage);
         } catch (IOException | RuntimeException failure) {
-            // No deletion of unlisted/user content, even on rollback.
             for (int i = touched.size() - 1; i >= 0; i--) {
                 Entry e = touched.get(i);
                 try {
-                    Path target = safeTarget(root, e.path());
-                    if (hadFile.contains(e.path()))
-                        Files.copy(safeTarget(backups, e.path()), target, StandardCopyOption.REPLACE_EXISTING);
-                    else Files.deleteIfExists(target);
+                    Path targetPath = e.isSymlink()
+                            ? safeTargetAllowFinalSymlink(root, e.path())
+                            : safeTarget(root, e.path());
+                    Files.deleteIfExists(targetPath);
+                    if (hadSymlink.contains(e.path())) {
+                        Files.createSymbolicLink(targetPath,
+                                Files.readSymbolicLink(safeTargetAllowFinalSymlink(backups, e.path())));
+                    } else if (hadFile.contains(e.path())) {
+                        Files.copy(safeTarget(backups, e.path()), targetPath, StandardCopyOption.REPLACE_EXISTING);
+                    }
                 } catch (IOException restoreFailure) {
                     failure.addSuppressed(restoreFailure);
                 }
             }
             throw failure;
+        }
+    }
+
+    private void applyPermissions(Path file, Entry entry) throws IOException {
+        if (DesktopPlatform.current().os() == DesktopPlatform.Os.WINDOWS) return;
+        String mode = entry.mode();
+        if (mode == null) {
+            if (entry.path().equals(target.gameExecutableRelativePath())
+                    || entry.path().endsWith("/jspawnhelper")) {
+                mode = "0755";
+            } else {
+                return;
+            }
+        }
+        try {
+            int val = Integer.parseInt(mode, 8);
+            Set<PosixFilePermission> perms = EnumSet.noneOf(PosixFilePermission.class);
+            if ((val & 0400) != 0) perms.add(PosixFilePermission.OWNER_READ);
+            if ((val & 0200) != 0) perms.add(PosixFilePermission.OWNER_WRITE);
+            if ((val & 0100) != 0) perms.add(PosixFilePermission.OWNER_EXECUTE);
+            if ((val & 0040) != 0) perms.add(PosixFilePermission.GROUP_READ);
+            if ((val & 0020) != 0) perms.add(PosixFilePermission.GROUP_WRITE);
+            if ((val & 0010) != 0) perms.add(PosixFilePermission.GROUP_EXECUTE);
+            if ((val & 0004) != 0) perms.add(PosixFilePermission.OTHERS_READ);
+            if ((val & 0002) != 0) perms.add(PosixFilePermission.OTHERS_WRITE);
+            if ((val & 0001) != 0) perms.add(PosixFilePermission.OTHERS_EXECUTE);
+            Files.setPosixFilePermissions(file, perms);
+        } catch (UnsupportedOperationException ignored) {
         }
     }
 
@@ -321,6 +449,7 @@ public final class CdnUpdate {
             Files.move(source, target, StandardCopyOption.REPLACE_EXISTING);
         }
     }
+
     private static void deleteTree(Path directory) throws IOException {
         Files.walkFileTree(directory, new SimpleFileVisitor<>() {
             @Override public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException {
@@ -334,14 +463,17 @@ public final class CdnUpdate {
             }
         });
     }
+
     private static void notify(Listener listener, String text, long done, long total) {
         if (listener != null) listener.onProgress(text, done, total);
     }
+
     private HttpResponse<InputStream> send(HttpRequest request) throws IOException, InterruptedException {
         try {
             return http.send(request, HttpResponse.BodyHandlers.ofInputStream());
         } catch (IllegalArgumentException e) { throw new IOException("Invalid CDN request", e); }
     }
+
     private String readSmall(URI uri, int maxBytes) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofSeconds(20)).header("Accept", "text/plain").GET().build();

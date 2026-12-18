@@ -256,10 +256,11 @@ public class DiscordPresenceTest {
     @Test
     public void nativeSocialSdkLoadsWhenBuilt() {
         File dir = new File("build/discord-natives");
-        File partner = new File(dir, "discord_partner_sdk.dll");
-        File shim = new File(dir, "solarsim_discord.dll");
+        var target = DesktopPlatform.current();
+        File partner = new File(dir, target.discordPartnerLibName());
+        File shim = new File(dir, target.discordShimLibName());
         if (partner.isFile() && shim.isFile()) {
-            Assert.assertTrue("Native Discord Social SDK shim DLL should load cleanly",
+            Assert.assertTrue("Native Discord Social SDK shim library should load cleanly",
                     SocialSdkBackend.loadFromDir(dir));
         }
     }

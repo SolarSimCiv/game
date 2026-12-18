@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SolarSim Civ Launcher
+Comment=SolarSim Civ CDN Launcher and Updater
+Exec=solarsim-launcher %u
+Icon=solarsim-launcher
+Terminal=false
+Categories=Game;Simulation;
+StartupWMClass=net-notaglitch-launcher-LauncherMain
+MimeType=x-scheme-handler/net.notaglitch.solarsim;
+Keywords=space;simulation;civilization;solarsim;

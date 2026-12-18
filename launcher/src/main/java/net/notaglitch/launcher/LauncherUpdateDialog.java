@@ -54,7 +54,7 @@ final class LauncherUpdateDialog {
         JTextField input = null;
         if (field) {
             input = new JTextField(initial, 24);
-            input.setFont(new Font("Segoe UI", Font.PLAIN, 15));
+            input.setFont(LauncherFonts.ui(Font.PLAIN, 15));
             input.setForeground(LauncherView.TEXT);
             input.setBackground(LauncherView.BG);
             input.setCaretColor(LauncherView.LIGHT_PURPLE);
@@ -98,7 +98,23 @@ final class LauncherUpdateDialog {
         return input == null ? "" : input.getText();
     }
 
+    static void offerDownload(JFrame owner, String version, String packageName, String url) {
+        if (show(owner, "Launcher update available",
+                "Alpha " + version + " is ready (" + packageName + ").",
+                "Click Download update to open the installer package in your browser.",
+                true, "Download update", "Later")) {
+            try {
+                net.notaglitch.SolarSim.DesktopPlatform.openUrl(java.net.URI.create(url));
+            } catch (Exception ignored) {}
+        }
+    }
+
     private static boolean show(JFrame owner, String title, String subtitle, String detail, boolean confirm) {
+        return show(owner, title, subtitle, detail, confirm, confirm ? "Update & restart" : "Close", "Later");
+    }
+
+    private static boolean show(JFrame owner, String title, String subtitle, String detail,
+                                boolean confirm, String yesLabel, String noLabel) {
         JDialog dialog = new JDialog(owner, title, true);
         dialog.setUndecorated(true);
         dialog.setDefaultCloseOperation(WindowConstants.DISPOSE_ON_CLOSE);
@@ -113,11 +129,11 @@ final class LauncherUpdateDialog {
         root.add(content, BorderLayout.CENTER);
         JPanel buttons = LauncherView.panel(new FlowLayout(FlowLayout.RIGHT, 8, 0), LauncherView.PANEL);
         boolean[] accepted = {false};
-        JButton primary = LauncherView.button(confirm ? "Update & restart" : "Close", true);
+        JButton primary = LauncherView.button(yesLabel, true);
         primary.setFont(primary.getFont().deriveFont(14f));
         primary.addActionListener(e -> { accepted[0] = true; dialog.dispose(); });
         if (confirm) {
-            JButton later = LauncherView.button("Later", false);
+            JButton later = LauncherView.button(noLabel, false);
             later.addActionListener(e -> dialog.dispose());
             buttons.add(later);
         }

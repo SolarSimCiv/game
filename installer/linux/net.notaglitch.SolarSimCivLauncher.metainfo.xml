@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>net.notaglitch.SolarSimCivLauncher</id>
+  <name>SolarSim Civ Launcher</name>
+  <summary>Official CDN launcher and updater for SolarSim Civ</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <description>
+    <p>
+      SolarSim Civ Launcher downloads, SHA-256 verifies, updates, and launches
+      the SolarSim Civ desktop client while keeping your saved worlds safe.
+    </p>
+  </description>
+  <launchable type="desktop-id">net.notaglitch.SolarSimCivLauncher.desktop</launchable>
+  <url type="homepage">https://solarsim.fun/</url>
+  <developer id="net.notaglitch">
+    <name>Not a Glitch Studios</name>
+  </developer>
+  <categories>
+    <category>Game</category>
+    <category>Simulation</category>
+  </categories>
+  <content_rating type="oars-1.1" />
+</component>

@@ -1,14 +1,24 @@
 package net.notaglitch.SolarSim.discord;
 
+import java.io.ByteArrayInputStream;
 import java.io.EOFException;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.RandomAccessFile;
+import java.net.StandardProtocolFamily;
+import java.net.UnixDomainSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.channels.SocketChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
+import net.notaglitch.SolarSim.DesktopPlatform;
 
 public final class LocalIpcBackend implements DiscordBackend {
     public static final int OP_HANDSHAKE = 0;
@@ -27,6 +37,98 @@ public final class LocalIpcBackend implements DiscordBackend {
     private volatile boolean dirtySnapshot;
     private Thread ioThread;
 
+    interface IpcConnection extends AutoCloseable {
+        void write(byte[] data) throws IOException;
+        IpcFrame readFrameBlocking() throws IOException;
+        IpcFrame pollFrameNonBlocking() throws IOException;
+        @Override void close() throws IOException;
+    }
+
+    private static final class NamedPipeConnection implements IpcConnection {
+        private final RandomAccessFile pipe;
+        private final FileInputStream fis;
+
+        NamedPipeConnection(RandomAccessFile pipe) throws IOException {
+            this.pipe = pipe;
+            this.fis = new FileInputStream(pipe.getFD());
+        }
+
+        @Override public void write(byte[] data) throws IOException {
+            pipe.write(data);
+        }
+
+        @Override public IpcFrame readFrameBlocking() throws IOException {
+            return readFrame(fis);
+        }
+
+        @Override public IpcFrame pollFrameNonBlocking() throws IOException {
+            if (fis.available() < 8) return null;
+            return readFrame(fis);
+        }
+
+        @Override public void close() throws IOException {
+            pipe.close();
+        }
+    }
+
+    private static final class UnixSocketConnection implements IpcConnection {
+        private final SocketChannel channel;
+
+        UnixSocketConnection(SocketChannel channel) {
+            this.channel = channel;
+        }
+
+        @Override public void write(byte[] data) throws IOException {
+            ByteBuffer buf = ByteBuffer.wrap(data);
+            channel.configureBlocking(true);
+            while (buf.hasRemaining()) {
+                channel.write(buf);
+            }
+        }
+
+        @Override public IpcFrame readFrameBlocking() throws IOException {
+            channel.configureBlocking(true);
+            byte[] hdr = readChannelExact(channel, 8);
+            if (hdr == null) return null;
+            return readFrameBody(hdr);
+        }
+
+        @Override public IpcFrame pollFrameNonBlocking() throws IOException {
+            channel.configureBlocking(false);
+            ByteBuffer hdrBuf = ByteBuffer.allocate(8);
+            int n = channel.read(hdrBuf);
+            if (n < 0) throw new EOFException("Discord IPC closed");
+            if (n == 0) return null;
+            channel.configureBlocking(true);
+            while (hdrBuf.hasRemaining()) {
+                if (channel.read(hdrBuf) < 0) throw new EOFException("Discord IPC truncated header");
+            }
+            return readFrameBody(hdrBuf.array());
+        }
+
+        private IpcFrame readFrameBody(byte[] hdr) throws IOException {
+            int op = (hdr[0] & 0xFF) | ((hdr[1] & 0xFF) << 8) | ((hdr[2] & 0xFF) << 16) | ((hdr[3] & 0xFF) << 24);
+            int len = (hdr[4] & 0xFF) | ((hdr[5] & 0xFF) << 8) | ((hdr[6] & 0xFF) << 16) | ((hdr[7] & 0xFF) << 24);
+            if (len < 0 || len > 1024 * 1024) throw new IOException("Invalid IPC frame length: " + len);
+            byte[] body = readChannelExact(channel, len);
+            if (body == null) throw new EOFException("Discord IPC truncated body");
+            return new IpcFrame(op, new String(body, StandardCharsets.UTF_8));
+        }
+
+        private static byte[] readChannelExact(SocketChannel ch, int len) throws IOException {
+            ByteBuffer buf = ByteBuffer.allocate(len);
+            while (buf.hasRemaining()) {
+                int n = ch.read(buf);
+                if (n < 0) return buf.position() == 0 ? null : throwEof();
+            }
+            return buf.array();
+        }
+
+        @Override public void close() throws IOException {
+            channel.close();
+        }
+    }
+
     @Override
     public String name() {
         return "Discord Local IPC";
@@ -34,7 +136,7 @@ public final class LocalIpcBackend implements DiscordBackend {
 
     @Override
     public boolean start(long appId, String launchCommand) {
-        if (appId <= 0 || !System.getProperty("os.name", "").toLowerCase().contains("win")) {
+        if (appId <= 0) {
             return false;
         }
         this.appId = appId;
@@ -90,50 +192,14 @@ public final class LocalIpcBackend implements DiscordBackend {
     private void runLoop() {
         long backoffMs = 3000L;
         while (running.get()) {
-            try (RandomAccessFile pipe = openFirstPipe()) {
-                if (pipe == null) {
+            try (IpcConnection conn = openFirstConnection()) {
+                if (conn == null) {
                     sleepQuiet(backoffMs);
                     backoffMs = Math.min(30000L, backoffMs * 2L);
                     continue;
                 }
                 backoffMs = 3000L;
-                FileInputStream fis = new FileInputStream(pipe.getFD());
-                writeFrame(pipe, OP_HANDSHAKE, "{\"v\":1,\"client_id\":\"" + appId + "\"}");
-                IpcFrame ready = readFrame(fis);
-                if (ready == null || ready.op == OP_CLOSE) continue;
-
-                String subJson = "{\"cmd\":\"SUBSCRIBE\",\"evt\":\"ACTIVITY_JOIN\",\"nonce\":\""
-                        + UUID.randomUUID() + "\"}";
-                writeFrame(pipe, OP_FRAME, subJson);
-                drainAvailable(pipe, fis);
-
-                if (desiredSnapshot != null) {
-                    dirtySnapshot = true;
-                }
-
-                while (running.get()) {
-                    if (pendingClear) {
-                        pendingClear = false;
-                        dirtySnapshot = false;
-                        writeFrame(pipe, OP_FRAME, buildClearActivityJson(pid, UUID.randomUUID().toString()));
-                        drainAvailable(pipe, fis);
-                    } else if (dirtySnapshot) {
-                        PresenceSnapshot snap = desiredSnapshot;
-                        dirtySnapshot = false;
-                        if (snap != null) {
-                            writeFrame(pipe, OP_FRAME, buildSetActivityJson(pid, snap, UUID.randomUUID().toString()));
-                            drainAvailable(pipe, fis);
-                        }
-                    }
-                    drainAvailable(pipe, fis);
-                    Thread.sleep(100);
-                }
-
-                try {
-                    writeFrame(pipe, OP_FRAME, buildClearActivityJson(pid, UUID.randomUUID().toString()));
-                    writeFrame(pipe, OP_CLOSE, "{}");
-                } catch (IOException ignored) {
-                }
+                if (!runSession(conn, false)) continue;
             } catch (InterruptedException e) {
                 break;
             } catch (IOException ignored) {
@@ -145,21 +211,55 @@ public final class LocalIpcBackend implements DiscordBackend {
         }
     }
 
-    private void drainAvailable(RandomAccessFile pipe, FileInputStream fis) throws IOException {
+    boolean runSession(IpcConnection conn, boolean singlePassForTest) throws IOException, InterruptedException {
+        conn.write(encodeFrame(OP_HANDSHAKE, "{\"v\":1,\"client_id\":\"" + appId + "\"}"));
+        IpcFrame ready = conn.readFrameBlocking();
+        if (ready == null || ready.op == OP_CLOSE) return false;
+
+        String subJson = "{\"cmd\":\"SUBSCRIBE\",\"evt\":\"ACTIVITY_JOIN\",\"nonce\":\""
+                + UUID.randomUUID() + "\"}";
+        conn.write(encodeFrame(OP_FRAME, subJson));
+        drainAvailable(conn);
+
+        if (desiredSnapshot != null) {
+            dirtySnapshot = true;
+        }
+
+        while (running.get()) {
+            if (pendingClear) {
+                pendingClear = false;
+                dirtySnapshot = false;
+                conn.write(encodeFrame(OP_FRAME, buildClearActivityJson(pid, UUID.randomUUID().toString())));
+                drainAvailable(conn);
+            } else if (dirtySnapshot) {
+                PresenceSnapshot snap = desiredSnapshot;
+                dirtySnapshot = false;
+                if (snap != null) {
+                    conn.write(encodeFrame(OP_FRAME, buildSetActivityJson(pid, snap, UUID.randomUUID().toString())));
+                    drainAvailable(conn);
+                }
+            }
+            drainAvailable(conn);
+            if (singlePassForTest) return true;
+            Thread.sleep(100);
+        }
+
+        try {
+            conn.write(encodeFrame(OP_FRAME, buildClearActivityJson(pid, UUID.randomUUID().toString())));
+            conn.write(encodeFrame(OP_CLOSE, "{}"));
+        } catch (IOException ignored) {
+        }
+        return true;
+    }
+
+    private void drainAvailable(IpcConnection conn) throws IOException {
         int guard = 0;
         while (running.get() && guard++ < 16) {
-            int avail;
-            try {
-                avail = fis.available();
-            } catch (IOException e) {
-                return;
-            }
-            if (avail < 8) return;
-            IpcFrame f = readFrame(fis);
-            if (f == null) throw new EOFException("Discord IPC closed");
+            IpcFrame f = conn.pollFrameNonBlocking();
+            if (f == null) return;
             if (f.op == OP_CLOSE) throw new EOFException("Discord IPC OP_CLOSE");
             if (f.op == OP_PING) {
-                writeFrame(pipe, OP_PONG, f.payload);
+                conn.write(encodeFrame(OP_PONG, f.payload));
             } else if (f.op == OP_FRAME) {
                 String secret = extractActivityJoinSecret(f.payload);
                 if (secret != null && !secret.isEmpty()) {
@@ -169,15 +269,56 @@ public final class LocalIpcBackend implements DiscordBackend {
         }
     }
 
-    private static RandomAccessFile openFirstPipe() {
-        for (int i = 0; i < 10; i++) {
-            String path = "\\\\.\\pipe\\discord-ipc-" + i;
-            try {
-                return new RandomAccessFile(path, "rw");
-            } catch (IOException ignored) {
+    private static IpcConnection openFirstConnection() {
+        if (DesktopPlatform.current().os() == DesktopPlatform.Os.WINDOWS) {
+            for (int i = 0; i < 10; i++) {
+                String path = "\\\\.\\pipe\\discord-ipc-" + i;
+                try {
+                    return new NamedPipeConnection(new RandomAccessFile(path, "rw"));
+                } catch (IOException ignored) {
+                }
+            }
+            return null;
+        }
+        for (Path dir : unixSocketDirs()) {
+            for (int i = 0; i < 10; i++) {
+                Path sock = dir.resolve("discord-ipc-" + i);
+                if (!Files.exists(sock)) continue;
+                try {
+                    return connectUnixSocket(sock);
+                } catch (IOException ignored) {
+                }
             }
         }
         return null;
+    }
+
+    static IpcConnection connectUnixSocket(Path socketPath) throws IOException {
+        SocketChannel channel = SocketChannel.open(StandardProtocolFamily.UNIX);
+        try {
+            channel.connect(UnixDomainSocketAddress.of(socketPath));
+            return new UnixSocketConnection(channel);
+        } catch (IOException error) {
+            try { channel.close(); } catch (IOException ignored) {}
+            throw error;
+        }
+    }
+
+    public static List<Path> unixSocketDirs() {
+        List<Path> dirs = new ArrayList<>();
+        String xdgRuntime = System.getenv("XDG_RUNTIME_DIR");
+        if (xdgRuntime != null && !xdgRuntime.isBlank()) {
+            Path base = Path.of(xdgRuntime);
+            dirs.add(base);
+            dirs.add(base.resolve("app/com.discordapp.Discord"));
+            dirs.add(base.resolve("snap.discord"));
+        }
+        for (String env : new String[]{"TMPDIR", "TEMP"}) {
+            String val = System.getenv(env);
+            if (val != null && !val.isBlank()) dirs.add(Path.of(val));
+        }
+        dirs.add(Path.of("/tmp"));
+        return dirs;
     }
 
     private static void sleepQuiet(long ms) {
@@ -186,11 +327,6 @@ public final class LocalIpcBackend implements DiscordBackend {
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
         }
-    }
-
-    private static void writeFrame(RandomAccessFile pipe, int op, String json) throws IOException {
-        byte[] frame = encodeFrame(op, json);
-        pipe.write(frame);
     }
 
     public static byte[] encodeFrame(int op, String json) {

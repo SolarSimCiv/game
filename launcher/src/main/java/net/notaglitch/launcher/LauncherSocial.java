@@ -1,5 +1,6 @@
 package net.notaglitch.launcher;
 
+import net.notaglitch.SolarSim.DesktopPlatform;
 import net.notaglitch.SolarSim.NagController;
 import net.notaglitch.SolarSim.NagSocial;
 import net.notaglitch.SolarSim.NagWindowsCallback;
@@ -79,7 +80,7 @@ final class LauncherSocial implements AutoCloseable {
             });}
         }, session -> SwingUtilities.invokeLater(() -> notice(
                 "Invitation accepted. Open SolarSim Civ to join the session.")),
-           "windows", UUID.randomUUID().toString(),LauncherMain.VERSION);
+           DesktopPlatform.current().nagPlatformName(), UUID.randomUUID().toString(),LauncherMain.VERSION);
         callbackReady=NagWindowsCallback.attach(nag);
         messages=new LauncherMessages(nag);
         profileListener=e -> {
@@ -99,8 +100,7 @@ final class LauncherSocial implements AutoCloseable {
     private boolean browse(String address) {
         try{
             URI u=URI.create(address);
-            if(!"https".equalsIgnoreCase(u.getScheme()))return false;
-            Desktop.getDesktop().browse(u);return true;
+            return DesktopPlatform.openUrl(u);
         }catch(Exception ignored){return false;}
     }
     private void notice(String s) {
@@ -189,7 +189,7 @@ final class LauncherSocial implements AutoCloseable {
     private JButton entry(String name,Runnable action) {
         JButton b=LauncherView.button(name,false);
         b.setHorizontalAlignment(SwingConstants.LEFT);
-        b.setFont(new Font("Segoe UI",Font.PLAIN,13));
+        b.setFont(LauncherFonts.ui(Font.PLAIN,13));
         b.setAlignmentX(Component.LEFT_ALIGNMENT);
         b.setMaximumSize(new Dimension(Integer.MAX_VALUE,36));
         b.setPreferredSize(new Dimension(MENU_WIDTH-30,36));
@@ -211,7 +211,7 @@ final class LauncherSocial implements AutoCloseable {
         bar.setMaximumSize(new Dimension(Integer.MAX_VALUE,48));
         if(back){
             JButton backBtn=LauncherView.button("‹",false);
-            backBtn.setFont(new Font("Segoe UI Symbol",Font.BOLD,20));
+            backBtn.setFont(LauncherFonts.symbol(Font.BOLD,20));
             backBtn.setPreferredSize(new Dimension(40,40));
             backBtn.addActionListener(e -> SwingUtilities.invokeLater(() -> openMenu("account")));
             bar.add(backBtn,BorderLayout.WEST);
@@ -221,7 +221,7 @@ final class LauncherSocial implements AutoCloseable {
         }
         JPanel names=panel(new GridLayout(2,1,0,3));
         JLabel a=label(back?("messages".equals(section)?"Messages":"Friends"):state.profile.signedIn()?state.profile.username:"Your account",16,TEXT);
-        a.setFont(new Font("Segoe UI",Font.BOLD,16));
+        a.setFont(LauncherFonts.ui(Font.BOLD,16));
         names.add(a);
         names.add(label(back?"Not a Glitch & Discord":state.profile.signedIn()?
                 state.status:"Not signed in",11,MUTED));
@@ -334,7 +334,7 @@ final class LauncherSocial implements AutoCloseable {
                 }else{
                     String initial=(name==null || name.isBlank())?"?":name.substring(0,1).toUpperCase(Locale.ROOT);
                     g.setColor(TEXT);
-                    g.setFont(new Font("Segoe UI",Font.BOLD,Math.max(14,size/2)));
+                    g.setFont(LauncherFonts.ui(Font.BOLD,Math.max(14,size/2)));
                     FontMetrics metrics=g.getFontMetrics();
                     g.drawString(initial,x+1+(diameter-metrics.stringWidth(initial))/2,
                         y+1+(diameter+metrics.getAscent()-metrics.getDescent())/2);
@@ -349,7 +349,7 @@ final class LauncherSocial implements AutoCloseable {
     }
     private void sectionTitle(String s){
         JLabel header=label(s,11,MUTED);
-        header.setFont(new Font("Segoe UI",Font.BOLD,11));
+        header.setFont(LauncherFonts.ui(Font.BOLD,11));
         header.setBorder(new EmptyBorder(9,6,7,0));
         header.setAlignmentX(Component.LEFT_ALIGNMENT);
         friendRows.add(header);
@@ -363,13 +363,13 @@ final class LauncherSocial implements AutoCloseable {
         box.add(new JLabel(avatarIcon(name,url,online,39)),BorderLayout.WEST);
         JPanel labels=panel(new GridLayout(2,1,0,3));
         JLabel n=label(name,13,TEXT);
-        n.setFont(new Font("Segoe UI",Font.BOLD,13));
+        n.setFont(LauncherFonts.ui(Font.BOLD,13));
         labels.add(n);
         labels.add(label(status,11,online?GREEN:MUTED));
         box.add(labels,BorderLayout.CENTER);
         if(click!=null){
             JButton action=LauncherView.button("Accept",false);
-            action.setFont(new Font("Segoe UI",Font.PLAIN,11));
+            action.setFont(LauncherFonts.ui(Font.PLAIN,11));
             action.addActionListener(e -> click.run());
             box.add(action,BorderLayout.EAST);
         }
@@ -429,20 +429,45 @@ final class LauncherSocial implements AutoCloseable {
             nag.friendRequest(username);
         else if(username!=null)notice("Use a username of 3-20 letters, digits, dots, underscores or dashes.");
     }
+    private static Path resolveDiscordNativeDir(Path gameDir, DesktopPlatform.Target target) {
+        String partner = target.discordPartnerLibName();
+        String shim = target.discordShimLibName();
+        Path[] candidates = switch (target.os()) {
+            case WINDOWS -> new Path[]{ gameDir, gameDir.resolve("app") };
+            case LINUX -> new Path[]{ gameDir.resolve("lib/app"), gameDir };
+            case MACOS -> new Path[]{
+                gameDir.resolve("SolarSimCiv.app/Contents/app"),
+                gameDir.resolve("SolarSimCiv.app/Contents/Frameworks"),
+                gameDir
+            };
+        };
+        for (Path dir : candidates) {
+            if (Files.isRegularFile(dir.resolve(partner)) && Files.isRegularFile(dir.resolve(shim))) {
+                return dir;
+            }
+        }
+        return null;
+    }
+
     private void connectDiscord(){
         if(discordStarted.get()){
             openMenu("friends");return;
+        }
+        DesktopPlatform.Target target=DesktopPlatform.current();
+        if(!target.supportsDiscordSocialSdk()){
+            discordStatus="Discord Social SDK unavailable on "+target.displayName()+"; in-game Rich Presence uses Local IPC";
+            return;
         }
         discordStatus="Connecting to Discord...";
         io.execute(() -> {
             try{
                 Path dir=gameFolder.get();
-                if(!Files.isRegularFile(dir.resolve("discord_partner_sdk.dll")) ||
-                   !Files.isRegularFile(dir.resolve("solarsim_discord.dll"))){
-                    discordStatus="Game installation required for Discord SDK";
+                Path nativeDir=resolveDiscordNativeDir(dir,target);
+                if(nativeDir==null){
+                    discordStatus="Game installation (with Discord SDK) required";
                     return;
                 }
-                if(!SocialSdkBackend.loadFromDir(dir.toFile())){
+                if(!SocialSdkBackend.loadFromDir(nativeDir.toFile())){
                     discordStatus="Discord native SDK unavailable";return;
                 }
                 SocialSdkBackend sdk=new SocialSdkBackend();

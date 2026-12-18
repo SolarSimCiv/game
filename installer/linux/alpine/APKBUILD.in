@@ -1,0 +1,30 @@
+# Maintainer: Not a Glitch Studios <support@solarsim.fun>
+pkgname=solarsim-launcher
+pkgver=@APKVER@
+pkgrel=0
+pkgdesc="SolarSim Civ CDN Game Launcher"
+url="https://solarsim.fun/"
+arch="@APKARCH@"
+license="custom"
+depends="libx11 libxext libxi libxrender libxtst alsa-lib freetype fontconfig xdg-utils"
+options="!check !strip !tracedeps"
+
+package() {
+	install -dm755 "$pkgdir/opt/solarsim-launcher"
+	cp -a "@APP_IMAGE@/." "$pkgdir/opt/solarsim-launcher/"
+	chmod 0755 "$pkgdir/opt/solarsim-launcher/bin/SolarSimCivLauncher"
+	if [ -f "$pkgdir/opt/solarsim-launcher/lib/app/SolarSimCivLauncher.cfg" ]; then
+		sed -i 's/-Dsolarsim\.packageFormat=[^ ]*/-Dsolarsim.packageFormat=apk/g' \
+			"$pkgdir/opt/solarsim-launcher/lib/app/SolarSimCivLauncher.cfg"
+	fi
+	install -dm755 "$pkgdir/usr/bin"
+	ln -s /opt/solarsim-launcher/bin/SolarSimCivLauncher "$pkgdir/usr/bin/solarsim-launcher"
+	install -Dm644 "@LINUX_DIR@/solarsim-launcher.desktop" \
+		"$pkgdir/usr/share/applications/net.notaglitch.SolarSimCivLauncher.desktop"
+	install -Dm644 "@LINUX_DIR@/net.notaglitch.SolarSimCivLauncher.metainfo.xml" \
+		"$pkgdir/usr/share/metainfo/net.notaglitch.SolarSimCivLauncher.metainfo.xml"
+	install -Dm644 "@ASSETS_DIR@/solarsim-launcher-icon.svg" \
+		"$pkgdir/usr/share/icons/hicolor/scalable/apps/solarsim-launcher.svg"
+	install -Dm644 "@ASSETS_DIR@/solarsim-launcher-icon.png" \
+		"$pkgdir/usr/share/icons/hicolor/256x256/apps/solarsim-launcher.png"
+}

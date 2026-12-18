@@ -1,0 +1,267 @@
+package net.notaglitch.SolarSim;
+
+import java.awt.Desktop;
+import java.io.IOException;
+import java.net.URI;
+import java.nio.file.DirectoryStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Shared OS, architecture, libc, and standard-directory resolver for both
+ * the desktop game client (:desktop) and the CDN launcher (:launcher).
+ */
+public final class DesktopPlatform {
+    public enum Os { WINDOWS, MACOS, LINUX }
+    public enum Arch { X64, ARM64 }
+    public enum Libc { DEFAULT, GLIBC, MUSL }
+
+    public static final Set<String> VALID_PACKAGE_FORMATS = Set.of(
+            "inno", "zip", "dmg", "deb", "rpm", "pacman", "apk", "flatpak", "snap", "appimage", "dev"
+    );
+
+    public record Target(Os os, Arch arch, Libc libc) {
+        public String id() {
+            return switch (os) {
+                case WINDOWS -> "windows-" + (arch == Arch.ARM64 ? "arm64" : "x64");
+                case MACOS -> "macos-" + (arch == Arch.ARM64 ? "arm64" : "x64");
+                case LINUX -> (libc == Libc.MUSL ? "linux-musl-" : "linux-") + (arch == Arch.ARM64 ? "arm64" : "x64");
+            };
+        }
+
+        public String displayName() {
+            return switch (id()) {
+                case "windows-x64" -> "Windows x64";
+                case "windows-arm64" -> "Windows ARM64";
+                case "macos-arm64" -> "macOS Apple Silicon";
+                case "macos-x64" -> "macOS Intel";
+                case "linux-x64" -> "Linux x64";
+                case "linux-arm64" -> "Linux ARM64";
+                case "linux-musl-x64" -> "Alpine Linux x64";
+                case "linux-musl-arm64" -> "Alpine Linux ARM64";
+                default -> id();
+            };
+        }
+
+        public String nagPlatformName() {
+            return switch (os) {
+                case WINDOWS -> "windows";
+                case MACOS -> "macos";
+                case LINUX -> "linux";
+            };
+        }
+
+        public String gameExecutableRelativePath() {
+            return switch (os) {
+                case WINDOWS -> "SolarSimCiv.exe";
+                case LINUX -> "bin/SolarSimCiv";
+                case MACOS -> "SolarSimCiv.app/Contents/MacOS/SolarSimCiv";
+            };
+        }
+
+        public String discordPartnerLibName() {
+            return switch (os) {
+                case WINDOWS -> "discord_partner_sdk.dll";
+                case LINUX -> "libdiscord_partner_sdk.so";
+                case MACOS -> "libdiscord_partner_sdk.dylib";
+            };
+        }
+
+        public String discordShimLibName() {
+            return switch (os) {
+                case WINDOWS -> "solarsim_discord.dll";
+                case LINUX -> "libsolarsim_discord.so";
+                case MACOS -> "libsolarsim_discord.dylib";
+            };
+        }
+
+        public boolean supportsDiscordSocialSdk() {
+            return libc != Libc.MUSL;
+        }
+
+        public String cdnGameBaseUrl() {
+            if (os == Os.WINDOWS && arch == Arch.X64) {
+                return "https://solarsim.fun/cdn/windows/";
+            }
+            return "https://solarsim.fun/cdn/targets/" + id() + "/";
+        }
+
+        public static Target parse(String raw) {
+            if (raw == null || raw.isBlank()) return null;
+            return switch (raw.trim().toLowerCase(Locale.ROOT)) {
+                case "windows-x64" -> new Target(Os.WINDOWS, Arch.X64, Libc.DEFAULT);
+                case "windows-arm64" -> new Target(Os.WINDOWS, Arch.ARM64, Libc.DEFAULT);
+                case "macos-arm64" -> new Target(Os.MACOS, Arch.ARM64, Libc.DEFAULT);
+                case "macos-x64" -> new Target(Os.MACOS, Arch.X64, Libc.DEFAULT);
+                case "linux-x64" -> new Target(Os.LINUX, Arch.X64, Libc.GLIBC);
+                case "linux-arm64" -> new Target(Os.LINUX, Arch.ARM64, Libc.GLIBC);
+                case "linux-musl-x64" -> new Target(Os.LINUX, Arch.X64, Libc.MUSL);
+                case "linux-musl-arm64" -> new Target(Os.LINUX, Arch.ARM64, Libc.MUSL);
+                default -> null;
+            };
+        }
+    }
+
+    private DesktopPlatform() {}
+
+    public static Target current() {
+        Target explicit = Target.parse(System.getProperty("solarsim.target"));
+        if (explicit != null) return explicit;
+        return detect(
+                System.getProperty("os.name", ""),
+                System.getProperty("os.arch", ""),
+                detectLinuxMusl()
+        );
+    }
+
+    static Target detect(String osName, String osArch, boolean linuxMusl) {
+        String osLower = osName == null ? "" : osName.toLowerCase(Locale.ROOT);
+        String archLower = osArch == null ? "" : osArch.toLowerCase(Locale.ROOT);
+        Arch arch = (archLower.contains("aarch64") || archLower.contains("arm64"))
+                ? Arch.ARM64 : Arch.X64;
+        if (osLower.contains("win")) {
+            return new Target(Os.WINDOWS, arch, Libc.DEFAULT);
+        }
+        if (osLower.contains("mac") || osLower.contains("darwin")) {
+            return new Target(Os.MACOS, arch, Libc.DEFAULT);
+        }
+        return new Target(Os.LINUX, arch, linuxMusl ? Libc.MUSL : Libc.GLIBC);
+    }
+
+    private static boolean detectLinuxMusl() {
+        String osLower = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        if (osLower.contains("win") || osLower.contains("mac") || osLower.contains("darwin")) {
+            return false;
+        }
+        if (Files.isRegularFile(Path.of("/etc/alpine-release"))) {
+            return true;
+        }
+        try (DirectoryStream<Path> stream = Files.newDirectoryStream(Path.of("/lib"), "ld-musl-*.so.1")) {
+            return stream.iterator().hasNext();
+        } catch (IOException | RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    public static String packageFormat() {
+        String raw = System.getProperty("solarsim.packageFormat", "").trim().toLowerCase(Locale.ROOT);
+        return VALID_PACKAGE_FORMATS.contains(raw) ? raw : "dev";
+    }
+
+    public static Path dataDir() {
+        String propDir = System.getProperty("solarsim.data.dir");
+        if (propDir != null && !propDir.isBlank()) {
+            return Path.of(propDir.trim()).toAbsolutePath().normalize();
+        }
+        Os os = current().os();
+        String home = System.getProperty("user.home", ".");
+        if (os == Os.WINDOWS) {
+            String appData = System.getenv("APPDATA");
+            if (appData != null && !appData.isBlank()) {
+                return Path.of(appData, "SolarSimCiv").toAbsolutePath().normalize();
+            }
+            return Path.of(home, ".SolarSimCiv").toAbsolutePath().normalize();
+        }
+        if (os == Os.MACOS) {
+            return Path.of(home, "Library", "Application Support", "SolarSimCiv").toAbsolutePath().normalize();
+        }
+        String snapUserData = System.getenv("SNAP_USER_DATA");
+        if (snapUserData != null && !snapUserData.isBlank()) {
+            return Path.of(snapUserData, "SolarSimCiv").toAbsolutePath().normalize();
+        }
+        String xdgData = System.getenv("XDG_DATA_HOME");
+        Path xdgTarget = (xdgData != null && !xdgData.isBlank())
+                ? Path.of(xdgData, "SolarSimCiv")
+                : Path.of(home, ".local", "share", "SolarSimCiv");
+        Path legacy = Path.of(home, ".SolarSimCiv");
+        if ((xdgData == null || xdgData.isBlank()) && Files.isDirectory(legacy) && !Files.exists(xdgTarget)) {
+            return legacy.toAbsolutePath().normalize();
+        }
+        return xdgTarget.toAbsolutePath().normalize();
+    }
+
+    public static Path localStateDir() {
+        Os os = current().os();
+        String home = System.getProperty("user.home", ".");
+        if (os == Os.WINDOWS) {
+            String localAppData = System.getenv("LOCALAPPDATA");
+            if (localAppData == null || localAppData.isBlank()) {
+                localAppData = Path.of(home, "AppData", "Local").toString();
+            }
+            return Path.of(localAppData, "SolarSimCiv").toAbsolutePath().normalize();
+        }
+        if (os == Os.MACOS) {
+            return Path.of(home, "Library", "Application Support", "SolarSimCiv").toAbsolutePath().normalize();
+        }
+        String snapUserData = System.getenv("SNAP_USER_DATA");
+        if (snapUserData != null && !snapUserData.isBlank()) {
+            return Path.of(snapUserData, "SolarSimCiv").toAbsolutePath().normalize();
+        }
+        String xdgData = System.getenv("XDG_DATA_HOME");
+        if (xdgData != null && !xdgData.isBlank()) {
+            return Path.of(xdgData, "SolarSimCiv").toAbsolutePath().normalize();
+        }
+        return Path.of(home, ".local", "share", "SolarSimCiv").toAbsolutePath().normalize();
+    }
+
+    public static Path logsDir(String subDirName) {
+        String safe = (subDirName == null || subDirName.isBlank()) ? "logs" : subDirName;
+        if (current().os() == Os.MACOS) {
+            String home = System.getProperty("user.home", ".");
+            return Path.of(home, "Library", "Logs", "SolarSimCiv", safe).toAbsolutePath().normalize();
+        }
+        return localStateDir().resolve(safe);
+    }
+
+    public static boolean openUrl(URI uri) {
+        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) {
+            return false;
+        }
+        try {
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)) {
+                Desktop.getDesktop().browse(uri);
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        Os os = current().os();
+        try {
+            if (os == Os.LINUX) {
+                new ProcessBuilder("xdg-open", uri.toString()).start();
+                return true;
+            }
+            if (os == Os.MACOS) {
+                new ProcessBuilder("open", uri.toString()).start();
+                return true;
+            }
+        } catch (IOException ignored) {
+        }
+        return false;
+    }
+
+    public static boolean openFolder(Path dir) throws IOException {
+        if (dir == null) return false;
+        if (!Files.isDirectory(dir)) {
+            Files.createDirectories(dir);
+        }
+        try {
+            if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
+                Desktop.getDesktop().open(dir.toFile());
+                return true;
+            }
+        } catch (Throwable ignored) {
+        }
+        Os os = current().os();
+        if (os == Os.LINUX) {
+            new ProcessBuilder("xdg-open", dir.toAbsolutePath().toString()).start();
+            return true;
+        }
+        if (os == Os.MACOS) {
+            new ProcessBuilder("open", dir.toAbsolutePath().toString()).start();
+            return true;
+        }
+        return false;
+    }
+}

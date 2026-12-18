@@ -133,7 +133,13 @@ dependencies {
 
 application {
     mainClass.set("net.notaglitch.SolarSim.DesktopMain")
-    applicationDefaultJvmArgs = listOf("-Dsun.java2d.d3d=true", "-Xmx1g", "--enable-native-access=ALL-UNNAMED")
+    applicationDefaultJvmArgs = buildList {
+        if (System.getProperty("os.name", "").lowercase().contains("win")) {
+            add("-Dsun.java2d.d3d=true")
+        }
+        add("-Xmx1g")
+        add("--enable-native-access=ALL-UNNAMED")
+    }
 }
 
 tasks.named<JavaCompile>("compileJava") {
@@ -163,8 +169,30 @@ tasks.withType<Test> {
     }
 }
 
+fun detectDesktopTarget(): String {
+    providers.gradleProperty("solarSimTarget").orNull?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    val os = System.getProperty("os.name", "").lowercase()
+    val archRaw = System.getProperty("os.arch", "").lowercase()
+    val arch = if (archRaw.contains("aarch64") || archRaw.contains("arm64")) "arm64" else "x64"
+    return when {
+        os.contains("win") -> "windows-$arch"
+        os.contains("mac") || os.contains("darwin") -> "macos-$arch"
+        File("/etc/alpine-release").isFile || File("/lib").listFiles()?.any { it.name.startsWith("ld-musl-") } == true -> "linux-musl-$arch"
+        else -> "linux-$arch"
+    }
+}
+
 fun findCmakeExecutable(): String? {
-    if (!System.getProperty("os.name").lowercase().contains("win")) return null
+    val os = System.getProperty("os.name", "").lowercase()
+    if (!os.contains("win")) {
+        val candidates = listOf("/usr/bin/cmake", "/usr/local/bin/cmake", "/opt/homebrew/bin/cmake")
+        candidates.map(::File).firstOrNull { it.isFile }?.let { return it.absolutePath }
+        return System.getenv("PATH")
+            ?.split(File.pathSeparatorChar)
+            ?.map { File(it, "cmake") }
+            ?.firstOrNull { it.isFile }
+            ?.absolutePath
+    }
     val candidates = mutableListOf<File>()
     val vsWhere = File("""C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe""")
     if (vsWhere.isFile) {
@@ -172,7 +200,6 @@ fun findCmakeExecutable(): String? {
             val p = ProcessBuilder(
                 vsWhere.absolutePath,
                 "-latest", "-products", "*",
-                "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
                 "-property", "installationPath"
             ).redirectErrorStream(true).start()
             val out = p.inputStream.bufferedReader().readText().trim()
@@ -199,32 +226,57 @@ val buildDiscordNative = tasks.register("buildDiscordNative") {
     // reads the project while it runs: such builds skip the configuration cache (gradle.properties) instead of failing
     notCompatibleWithConfigurationCache("uses the project at execution time")
     group = "build"
-    description = "Builds optional Discord Social SDK C++20 JNI shim DLL if SDK is present"
+    description = "Builds Discord Social SDK C++20 JNI shim native library if SDK is present"
     val nativeSrcDir = file("native/discord")
     val outDirProvider = discordNativesDir
     doLast {
         val outDir = outDirProvider.get().asFile
         outDir.deleteRecursively()
 
-        if (!System.getProperty("os.name").lowercase().contains("win")) {
-            logger.lifecycle("Skipping Discord native build (non-Windows host)")
+        val target = detectDesktopTarget()
+        val requireSdk = providers.gradleProperty("requireDiscordSdk").orNull?.equals("true", ignoreCase = true) == true
+        if (target.startsWith("linux-musl-")) {
+            if (requireSdk) error("Discord Social SDK is unsupported on Alpine musl ($target)")
+            logger.lifecycle("Skipping Discord native build on Alpine musl ($target); Local IPC will be used")
             return@doLast
         }
+
+        val os = System.getProperty("os.name", "").lowercase()
+        val isWin = os.contains("win")
+        val isMac = os.contains("mac") || os.contains("darwin")
+        val isArm64 = target.endsWith("-arm64")
+        val targetArch = if (isArm64) "arm64" else "x64"
         val sdkRoot = file(discordSdkDirSetting)
         val hdr = File(sdkRoot, "include/discordpp.h")
-        val lib = File(sdkRoot, "lib/release/discord_partner_sdk.lib")
-        val dll = File(sdkRoot, "bin/release/discord_partner_sdk.dll")
-        if (!hdr.isFile || !lib.isFile || !dll.isFile) {
-            logger.lifecycle("Discord Social SDK not found at ${sdkRoot.absolutePath}; skipping native shim (app will use pure-Java IPC fallback)")
+        val partnerLib = when (target) {
+            "windows-x64" -> File(sdkRoot, "lib/release/discord_partner_sdk.lib")
+            "windows-arm64" -> File(sdkRoot, "lib/release/arm64/discord_partner_sdk.lib")
+            "macos-arm64", "macos-x64" -> File(sdkRoot, "lib/release/libdiscord_partner_sdk.dylib")
+            "linux-x64" -> File(sdkRoot, "lib/release/libdiscord_partner_sdk.so")
+            "linux-arm64" -> File(sdkRoot, "lib/release/arm64/libdiscord_partner_sdk.so")
+            else -> null
+        }
+        val partnerRuntime = when (target) {
+            "windows-x64" -> File(sdkRoot, "bin/release/discord_partner_sdk.dll")
+            "windows-arm64" -> File(sdkRoot, "bin/release/arm64/discord_partner_sdk.dll")
+            else -> partnerLib
+        }
+        if (!hdr.isFile || partnerLib == null || !partnerLib.isFile || partnerRuntime == null || !partnerRuntime.isFile) {
+            val msg = "Discord Social SDK binary not found at ${partnerLib?.absolutePath ?: sdkRoot.absolutePath} for $target"
+            if (requireSdk) error(msg)
+            logger.lifecycle("$msg; skipping native shim (app will use pure-Java IPC fallback)")
             return@doLast
         }
         val cmakeExe = findCmakeExecutable()
         if (cmakeExe == null) {
-            logger.lifecycle("Visual Studio / CMake not found; skipping Discord native shim (app will use pure-Java IPC fallback)")
+            val msg = "CMake not found for $target"
+            if (requireSdk) error(msg)
+            logger.lifecycle("$msg; skipping native shim (app will use pure-Java IPC fallback)")
             return@doLast
         }
 
         val cmakeBuildDir = layout.buildDirectory.dir("discord-cmake").get().asFile
+        cmakeBuildDir.deleteRecursively()
         cmakeBuildDir.mkdirs()
 
         val javaHome = System.getProperty("java.home")
@@ -233,33 +285,67 @@ val buildDiscordNative = tasks.register("buildDiscordNative") {
             pb.redirectErrorStream(true)
         }
 
-        val cfg = ProcessBuilder(
+        val cfgArgs = mutableListOf(
             cmakeExe,
             "-S", nativeSrcDir.absolutePath,
             "-B", cmakeBuildDir.absolutePath,
-            // no -G: CMake picks the newest Visual Studio installed (2022 here, 2026 on GitHub's runners)
-            "-A", "x64",
-            "-DDISCORD_SOCIAL_SDK_DIR=${sdkRoot.absolutePath.replace('\\', '/')}"
-        ).apply(envSetup).start()
+            "-DDISCORD_SOCIAL_SDK_DIR=${sdkRoot.absolutePath.replace('\\', '/')}",
+            "-DDISCORD_TARGET_ARCH=$targetArch"
+        )
+        if (isWin) {
+            cfgArgs += listOf("-A", if (target.endsWith("-arm64")) "ARM64" else "x64")
+        } else if (isMac) {
+            val osxArch = if (target.endsWith("-arm64")) "arm64" else "x86_64"
+            cfgArgs += listOf("-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_OSX_ARCHITECTURES=$osxArch")
+        } else {
+            cfgArgs += listOf("-DCMAKE_BUILD_TYPE=Release")
+        }
+
+        val cfg = ProcessBuilder(cfgArgs).apply(envSetup).start()
         val cfgOut = cfg.inputStream.bufferedReader().readText()
         if (cfg.waitFor() != 0) error("CMake configure failed:\n$cfgOut")
 
-        val bld = ProcessBuilder(
-            cmakeExe,
-            "--build", cmakeBuildDir.absolutePath,
-            "--config", "Release"
-        ).apply(envSetup).start()
+        val bldArgs = mutableListOf(cmakeExe, "--build", cmakeBuildDir.absolutePath)
+        if (isWin) bldArgs += listOf("--config", "Release")
+        val bld = ProcessBuilder(bldArgs).apply(envSetup).start()
         val bldOut = bld.inputStream.bufferedReader().readText()
         if (bld.waitFor() != 0) error("CMake build failed:\n$bldOut")
 
-        val shimDll = File(cmakeBuildDir, "Release/solarsim_discord.dll")
-        if (!shimDll.isFile) error("Expected built shim DLL missing: ${shimDll.absolutePath}")
+        val shimName = when {
+            isWin -> "solarsim_discord.dll"
+            isMac -> "libsolarsim_discord.dylib"
+            else -> "libsolarsim_discord.so"
+        }
+        val shimBuilt = cmakeBuildDir.walkTopDown().firstOrNull { it.isFile && it.name == shimName }
+            ?: error("Expected built shim library missing ($shimName) under ${cmakeBuildDir.absolutePath}")
 
         outDir.mkdirs()
-        shimDll.copyTo(File(outDir, "solarsim_discord.dll"), overwrite = true)
-        dll.copyTo(File(outDir, "discord_partner_sdk.dll"), overwrite = true)
-        logger.lifecycle("Built Discord Social SDK JNI shim into ${outDir.absolutePath}")
+        shimBuilt.copyTo(File(outDir, shimName), overwrite = true)
+        partnerRuntime.copyTo(File(outDir, partnerRuntime.name), overwrite = true)
+        logger.lifecycle("Built Discord Social SDK JNI shim for $target into ${outDir.absolutePath}")
     }
+}
+
+fun buildMacDesktopIcns(srcPng: File, outIcns: File, workDir: File) {
+    val iconset = workDir.resolve("app.iconset")
+    iconset.deleteRecursively()
+    iconset.mkdirs()
+    val sizes = listOf(16, 32, 64, 128, 256, 512)
+    for (s in sizes) {
+        val p1 = ProcessBuilder("sips", "-z", "$s", "$s", srcPng.absolutePath, "--out", iconset.resolve("icon_${s}x${s}.png").absolutePath)
+            .redirectErrorStream(true).start()
+        check(p1.waitFor() == 0) { "sips failed for ${s}x${s}: " + p1.inputStream.bufferedReader().readText() }
+        val s2 = s * 2
+        if (s2 <= 1024) {
+            val p2 = ProcessBuilder("sips", "-z", "$s2", "$s2", srcPng.absolutePath, "--out", iconset.resolve("icon_${s}x${s}@2x.png").absolutePath)
+                .redirectErrorStream(true).start()
+            check(p2.waitFor() == 0) { "sips failed for ${s}x${s}@2x: " + p2.inputStream.bufferedReader().readText() }
+        }
+    }
+    val ic = ProcessBuilder("iconutil", "-c", "icns", iconset.absolutePath, "-o", outIcns.absolutePath)
+        .redirectErrorStream(true).start()
+    val icOut = ic.inputStream.bufferedReader().readText()
+    check(ic.waitFor() == 0 && outIcns.isFile) { "iconutil failed: $icOut" }
 }
 
 fun findJpackageExecutable(): String? {
@@ -316,13 +402,18 @@ fun writePngAsIco(srcPng: File, dstIco: File) {
     }
 }
 
-val packageWindows = tasks.register("packageWindows") {
+val packageDesktop = tasks.register("packageDesktop") {
     // reads the project while it runs: such builds skip the configuration cache (gradle.properties) instead of failing
     notCompatibleWithConfigurationCache("uses the project at execution time")
     group = "distribution"
-    description = "Packages standalone SolarSimCiv.exe Windows app-image using jpackage"
+    description = "Packages standalone SolarSimCiv app-image using jpackage for Windows, macOS, or Linux"
     dependsOn(tasks.named("jar"), buildDiscordNative)
     doLast {
+        val osName = System.getProperty("os.name", "").lowercase()
+        val isWin = osName.contains("win")
+        val isMac = osName.contains("mac") || osName.contains("darwin")
+        val target = detectDesktopTarget()
+
         val jpackageExe = findJpackageExecutable()
             ?: error("jpackage not found; set JAVA_HOME to JDK 17+ with jpackage (e.g., Temurin 25)")
 
@@ -333,6 +424,7 @@ val packageWindows = tasks.register("packageWindows") {
         inputDir.mkdirs()
         workDir.mkdirs()
         destDir.resolve("SolarSimCiv").deleteRecursively()
+        destDir.resolve("SolarSimCiv.app").deleteRecursively()
         destDir.mkdirs()
 
         val mainJar = tasks.named<Jar>("jar").get().archiveFile.get().asFile
@@ -341,13 +433,17 @@ val packageWindows = tasks.register("packageWindows") {
             if (dep.isFile) dep.copyTo(inputDir.resolve(dep.name), overwrite = true)
         }
 
-        val icoFile = workDir.resolve("app.ico")
-        writePngAsIco(file("../app/src/main/res/drawable/ic_launcher.png"), icoFile)
+        val srcPng = file("../app/src/main/res/drawable/ic_launcher.png")
+        val iconFile = when {
+            isWin -> workDir.resolve("app.ico").also { writePngAsIco(srcPng, it) }
+            isMac -> workDir.resolve("app.icns").also { buildMacDesktopIcns(srcPng, it, workDir) }
+            else -> srcPng
+        }
 
         val versionRaw = parseAppVersionName()
         val versionParts = Regex("""\d+(?:\.\d+){0,2}""").find(versionRaw)?.value ?: "0.8.8"
 
-        val cmd = listOf(
+        val cmd = mutableListOf(
             jpackageExe,
             "--type", "app-image",
             "--name", "SolarSimCiv",
@@ -356,13 +452,23 @@ val packageWindows = tasks.register("packageWindows") {
             "--input", inputDir.absolutePath,
             "--main-jar", mainJar.name,
             "--main-class", "net.notaglitch.SolarSim.DesktopMain",
-            "--icon", icoFile.absolutePath,
+            "--icon", iconFile.absolutePath,
             "--dest", destDir.absolutePath,
-            "--java-options", "-Dsun.java2d.d3d=true",
+            "--java-options", "-Dsolarsim.target=$target",
             "--java-options", "-Xmx1g",
             "--java-options", "--enable-native-access=ALL-UNNAMED",
             "--add-modules", "java.base,java.desktop,java.logging,java.prefs,java.management,java.net.http,jdk.crypto.ec"
         )
+        if (isWin) {
+            cmd += listOf("--java-options", "-Dsun.java2d.d3d=true")
+        } else if (isMac) {
+            cmd += listOf(
+                "--java-options", "-Dsun.java2d.metal=true",
+                "--java-options", "-Dapple.awt.application.name=SolarSim Civ",
+                "--mac-package-identifier", "net.notaglitch.solarsim",
+                "--mac-package-name", "SolarSim Civ"
+            )
+        }
         val proc = ProcessBuilder(cmd)
             .redirectErrorStream(true)
             .start()
@@ -371,38 +477,94 @@ val packageWindows = tasks.register("packageWindows") {
         if (exit != 0) {
             error("jpackage exited with $exit:\n$output")
         }
-        // The OAuth client requires HTTPS elliptic-curve crypto. Without SunEC,
-        // the installed jlink runtime can fail TLS even though desktop tests
-        // pass under a full development JDK.
-        val jimage = File(System.getProperty("java.home"), "bin/jimage.exe")
-        val modulesImage = destDir.resolve("SolarSimCiv/runtime/lib/modules")
+
+        val jimageName = if (isWin) "jimage.exe" else "jimage"
+        val jimage = File(System.getProperty("java.home"), "bin/$jimageName")
+        val modulesImage = when {
+            isWin -> destDir.resolve("SolarSimCiv/runtime/lib/modules")
+            isMac -> destDir.resolve("SolarSimCiv.app/Contents/runtime/Contents/Home/lib/modules")
+            else -> destDir.resolve("SolarSimCiv/lib/runtime/lib/modules")
+        }
         if (!jimage.isFile || !modulesImage.isFile)
-            error("Cannot verify packaged TLS crypto module")
+            error("Cannot verify packaged TLS crypto module ($jimage / $modulesImage)")
         val imageProbe = ProcessBuilder(jimage.absolutePath, "list", modulesImage.absolutePath)
             .redirectErrorStream(true).start()
         val imageModules = imageProbe.inputStream.bufferedReader().readText()
         if (imageProbe.waitFor() != 0 || !imageModules.contains("Module: jdk.crypto.ec"))
             error("Packaged runtime is missing jdk.crypto.ec; NAG HTTPS would fail")
         if (!imageModules.contains("Module: java.net.http"))
-            error("Packaged runtime is missing java.net.http; launcher update check would fail")
+            error("Packaged runtime is missing java.net.http; update check would fail")
 
-        val exeFile = destDir.resolve("SolarSimCiv/SolarSimCiv.exe")
+        val exeFile = when {
+            isWin -> destDir.resolve("SolarSimCiv/SolarSimCiv.exe")
+            isMac -> destDir.resolve("SolarSimCiv.app/Contents/MacOS/SolarSimCiv")
+            else -> destDir.resolve("SolarSimCiv/bin/SolarSimCiv")
+        }
         if (!exeFile.isFile) {
             error("Expected output executable missing: $exeFile")
         }
+
         val natDir = discordNativesDir.get().asFile
         if (natDir.isDirectory) {
-            val appSubdir = destDir.resolve("SolarSimCiv/app")
-            listOf("solarsim_discord.dll", "discord_partner_sdk.dll").forEach { dllName ->
-                val src = File(natDir, dllName)
-                if (src.isFile) {
-                    src.copyTo(destDir.resolve("SolarSimCiv/$dllName"), overwrite = true)
-                    if (appSubdir.isDirectory) {
-                        src.copyTo(File(appSubdir, dllName), overwrite = true)
-                    }
+            val natFiles = natDir.listFiles()?.filter { it.isFile }.orEmpty()
+            val copyTargets = when {
+                isWin -> listOf(destDir.resolve("SolarSimCiv"), destDir.resolve("SolarSimCiv/app"))
+                isMac -> listOf(destDir.resolve("SolarSimCiv.app/Contents/app"), destDir.resolve("SolarSimCiv.app/Contents/Frameworks"))
+                else -> listOf(destDir.resolve("SolarSimCiv/lib/app"))
+            }
+            for (src in natFiles) {
+                for (dstDir in copyTargets) {
+                    dstDir.mkdirs()
+                    src.copyTo(File(dstDir, src.name), overwrite = true)
                 }
             }
         }
-        logger.lifecycle("Packaged Windows app-image: ${exeFile.absolutePath}")
+
+        if (isMac) {
+            val appBundle = destDir.resolve("SolarSimCiv.app")
+            val plist = appBundle.resolve("Contents/Info.plist")
+            if (plist.isFile) {
+                val xml = plist.readText()
+                if (!xml.contains("LSMinimumSystemVersion")) {
+                    val patched = xml.replace(
+                        "</dict>\n</plist>",
+                        """  <key>LSMinimumSystemVersion</key>
+  <string>12.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>SolarSim Civ OAuth</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>net.notaglitch.solarsim</string>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>"""
+                    )
+                    plist.writeText(patched)
+                }
+            }
+            val sign = ProcessBuilder("codesign", "--force", "--deep", "--sign", "-", appBundle.absolutePath)
+                .redirectErrorStream(true).start()
+            val signOut = sign.inputStream.bufferedReader().readText()
+            if (sign.waitFor() != 0) error("codesign failed: $signOut")
+            val verify = ProcessBuilder("codesign", "--verify", "--deep", "--strict", appBundle.absolutePath)
+                .redirectErrorStream(true).start()
+            val verifyOut = verify.inputStream.bufferedReader().readText()
+            if (verify.waitFor() != 0) error("codesign verify failed: $verifyOut")
+        }
+        logger.lifecycle("Packaged desktop app-image ($target): ${exeFile.absolutePath}")
     }
+}
+
+val packageWindows = tasks.register("packageWindows") {
+    notCompatibleWithConfigurationCache("delegates to packageDesktop")
+    group = "distribution"
+    description = "Alias for packageDesktop (Windows compatibility)"
+    dependsOn(packageDesktop)
 }

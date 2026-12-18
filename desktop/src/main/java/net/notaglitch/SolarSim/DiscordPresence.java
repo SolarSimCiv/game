@@ -98,13 +98,29 @@ public final class DiscordPresence {
     }
 
     static boolean isDiscordDesktopInstalled() {
-        if (!System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win")) return false;
-        String local = System.getenv("LOCALAPPDATA");
-        if (local != null && !local.isBlank()) {
-            java.io.File directory = new java.io.File(local, "Discord");
-            if (directory.isDirectory()) return true;
+        DesktopPlatform.Os os = DesktopPlatform.current().os();
+        String home = System.getProperty("user.home", ".");
+        if (os == DesktopPlatform.Os.WINDOWS) {
+            String local = System.getenv("LOCALAPPDATA");
+            if (local != null && !local.isBlank() && new java.io.File(local, "Discord").isDirectory()) {
+                return true;
+            }
+            return new java.io.File(System.getenv().getOrDefault("APPDATA", ""), "discord").isDirectory();
         }
-        return new java.io.File(System.getenv().getOrDefault("APPDATA", ""), "discord").isDirectory();
+        if (os == DesktopPlatform.Os.MACOS) {
+            return new java.io.File("/Applications/Discord.app").isDirectory()
+                    || new java.io.File(home, "Applications/Discord.app").isDirectory()
+                    || new java.io.File(home, "Library/Application Support/discord").isDirectory();
+        }
+        if (new java.io.File(home, ".config/discord").isDirectory()
+                || new java.io.File(home, ".var/app/com.discordapp.Discord").isDirectory()
+                || new java.io.File(home, "snap/discord").isDirectory()) {
+            return true;
+        }
+        for (java.nio.file.Path dir : LocalIpcBackend.unixSocketDirs()) {
+            if (java.nio.file.Files.exists(dir.resolve("discord-ipc-0"))) return true;
+        }
+        return false;
     }
 
     /** Thread-safe snapshots for the shared game UI; no native calls from Swing paint callbacks. */

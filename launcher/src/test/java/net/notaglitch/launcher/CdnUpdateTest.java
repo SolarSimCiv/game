@@ -174,4 +174,24 @@ public class CdnUpdateTest {
         assertEquals("previous working binary", Files.readString(existing));
         assertFalse(Files.exists(root.resolve("app/game.jar")));
     }
+
+    @Test public void parsesManifestV2ModesSymlinksAndCrossOsExecutables() throws Exception {
+        byte[] bin = "elf".getBytes(StandardCharsets.UTF_8);
+        String manifest = "# format=2\n"
+                + sha(bin) + "\t3\tbin/SolarSimCiv\t0755\n"
+                + sha(bin) + "\t3\tlib/app/.jpackage.xml\t0644\n"
+                + "symlink\t0\tlib/runtime/lib/libfoo.so\tlibfoo.so.1\n";
+        CdnUpdate.Manifest linux = CdnUpdate.parseManifest("0.8.8c8", manifest, "bin/SolarSimCiv");
+        assertEquals(3, linux.files().size());
+        assertEquals("0755", linux.files().get(0).mode());
+        assertTrue(linux.files().get(2).isSymlink());
+        assertEquals("libfoo.so.1", linux.files().get(2).symlinkTarget());
+
+        assertTrue(CdnUpdate.validPath("lib/app/.jpackage.xml"));
+        assertTrue(CdnUpdate.validPath("SolarSimCiv.app/Contents/app/.jpackage.xml"));
+        assertFalse(CdnUpdate.validSymlinkTarget("lib/link", "../../outside"));
+        assertFalse(CdnUpdate.validSymlinkTarget("link", "../outside"));
+        assertFalse(CdnUpdate.validSymlinkTarget("lib/link", "/etc/passwd"));
+        assertTrue(CdnUpdate.validSymlinkTarget("SolarSimCiv.app/Contents/runtime/Current", "A"));
+    }
 }

@@ -1,0 +1,87 @@
+package net.notaglitch.SolarSim.discord;
+
+import java.net.StandardProtocolFamily;
+import java.net.UnixDomainSocketAddress;
+import java.nio.ByteBuffer;
+import java.nio.channels.ServerSocketChannel;
+import java.nio.channels.SocketChannel;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+public class LocalIpcBackendTest {
+    @Test
+    public void unixDomainSocketHandshakePresenceAndJoinSecretRoundTrip() throws Exception {
+        Path tempDir = Files.createTempDirectory("solarsim-ipc-test");
+        Path sockPath = tempDir.resolve("discord-ipc-0");
+        try (ServerSocketChannel server = ServerSocketChannel.open(StandardProtocolFamily.UNIX)) {
+            server.bind(UnixDomainSocketAddress.of(sockPath));
+
+            CompletableFuture<String> receivedSetActivity = new CompletableFuture<>();
+            Thread serverThread = new Thread(() -> {
+                try (SocketChannel client = server.accept()) {
+                    // 1. Read OP_HANDSHAKE
+                    String hs = readFramePayload(client);
+                    assertTrue(hs.contains("\"client_id\":\"1580459145897705545\""));
+                    writeFrame(client, LocalIpcBackend.OP_FRAME, "{\"cmd\":\"DISPATCH\",\"evt\":\"READY\"}");
+
+                    // 2. Read SUBSCRIBE ACTIVITY_JOIN
+                    String sub = readFramePayload(client);
+                    assertTrue(sub.contains("\"evt\":\"ACTIVITY_JOIN\""));
+
+                    // 3. Push an ACTIVITY_JOIN dispatch to client
+                    writeFrame(client, LocalIpcBackend.OP_FRAME,
+                            "{\"cmd\":\"DISPATCH\",\"evt\":\"ACTIVITY_JOIN\",\"data\":{\"secret\":\"v1|relay.test|XKW92F\"}}");
+
+                    // 4. Read SET_ACTIVITY
+                    String setAct = readFramePayload(client);
+                    receivedSetActivity.complete(setAct);
+                } catch (Throwable t) {
+                    receivedSetActivity.completeExceptionally(t);
+                }
+            }, "test-discord-ipc-server");
+            serverThread.setDaemon(true);
+            serverThread.start();
+
+            LocalIpcBackend backend = new LocalIpcBackend();
+            assertTrue(backend.start(1580459145897705545L, ""));
+            backend.updatePresence(new PresenceSnapshot(
+                    "Sol · Milky Way", "2 colonies · Day 5", 1700000000000L,
+                    "app_icon", "SolarSimCiv 0.8.8c8.1", null, null, null, 0, 0, false, null));
+            try (LocalIpcBackend.IpcConnection conn = LocalIpcBackend.connectUnixSocket(sockPath)) {
+                backend.runSession(conn, true);
+            } finally {
+                String secret = backend.pollJoinSecret();
+                backend.shutdown();
+                assertEquals("v1|relay.test|XKW92F", secret);
+            }
+
+            String setActJson = receivedSetActivity.get(5, TimeUnit.SECONDS);
+            assertTrue(setActJson.contains("\"cmd\":\"SET_ACTIVITY\""));
+            assertTrue(setActJson.contains("\"details\":\"Sol · Milky Way\""));
+        } finally {
+            Files.deleteIfExists(sockPath);
+            Files.deleteIfExists(tempDir);
+        }
+    }
+
+    private static String readFramePayload(SocketChannel ch) throws Exception {
+        ByteBuffer hdr = ByteBuffer.allocate(8);
+        while (hdr.hasRemaining()) assertTrue(ch.read(hdr) > 0);
+        byte[] h = hdr.array();
+        int len = (h[4] & 0xFF) | ((h[5] & 0xFF) << 8) | ((h[6] & 0xFF) << 16) | ((h[7] & 0xFF) << 24);
+        ByteBuffer body = ByteBuffer.allocate(len);
+        while (body.hasRemaining()) assertTrue(ch.read(body) > 0);
+        return new String(body.array(), StandardCharsets.UTF_8);
+    }
+
+    private static void writeFrame(SocketChannel ch, int op, String json) throws Exception {
+        byte[] bytes = LocalIpcBackend.encodeFrame(op, json);
+        ByteBuffer buf = ByteBuffer.wrap(bytes);
+        while (buf.hasRemaining()) ch.write(buf);
+    }
+}

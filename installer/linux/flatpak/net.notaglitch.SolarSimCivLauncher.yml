@@ -1,0 +1,35 @@
+app-id: net.notaglitch.SolarSimCivLauncher
+runtime: org.freedesktop.Platform
+runtime-version: '24.08'
+sdk: org.freedesktop.Sdk
+command: solarsim-launcher
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --socket=pulseaudio
+  - --device=dri
+  - --talk-name=org.freedesktop.secrets
+  - --filesystem=xdg-run/app/com.discordapp.Discord:create
+  - --filesystem=xdg-run/discord-ipc-0
+modules:
+  - name: solarsim-launcher
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/solarsim-launcher /app/bin
+      - cp -a app-image/. /app/solarsim-launcher/
+      - chmod 0755 /app/solarsim-launcher/bin/SolarSimCivLauncher
+      - |
+        if [ -f /app/solarsim-launcher/lib/app/SolarSimCivLauncher.cfg ]; then
+          sed -i 's/-Dsolarsim\.packageFormat=[^ ]*/-Dsolarsim.packageFormat=flatpak/g' /app/solarsim-launcher/lib/app/SolarSimCivLauncher.cfg
+        fi
+      - ln -s /app/solarsim-launcher/bin/SolarSimCivLauncher /app/bin/solarsim-launcher
+      - install -Dm644 solarsim-launcher.desktop /app/share/applications/net.notaglitch.SolarSimCivLauncher.desktop
+      - install -Dm644 net.notaglitch.SolarSimCivLauncher.metainfo.xml /app/share/metainfo/net.notaglitch.SolarSimCivLauncher.metainfo.xml
+      - install -Dm644 solarsim-launcher-icon.svg /app/share/icons/hicolor/scalable/apps/net.notaglitch.SolarSimCivLauncher.svg
+      - install -Dm644 solarsim-launcher-icon.png /app/share/icons/hicolor/256x256/apps/net.notaglitch.SolarSimCivLauncher.png
+      - sed -i 's/^Icon=solarsim-launcher/Icon=net.notaglitch.SolarSimCivLauncher/' /app/share/applications/net.notaglitch.SolarSimCivLauncher.desktop
+    sources:
+      - type: dir
+        path: stage

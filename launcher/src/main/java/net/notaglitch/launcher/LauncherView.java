@@ -24,7 +24,7 @@ public final class LauncherView {
         ACCENT=new Color(107,88,199), LIGHT_PURPLE=new Color(173,154,255),
         TEXT=new Color(244,241,255), MUTED=new Color(184,179,205),
         BORDER=new Color(57,56,78);
-    private static final Font UI=new Font("Segoe UI",Font.PLAIN,13);
+    private static final Font UI=LauncherFonts.ui(Font.PLAIN,13);
     public JPanel rootPanel,titleBar,banner,body,navigation,info;
     public JLabel versionLabel,status,detail,installLabel;
     public JLabel launcherVersion,latestGameVersion,installedGameVersion;
@@ -65,7 +65,7 @@ public final class LauncherView {
         final boolean main;
         RoundedButton(String value,boolean main){
             super(value);this.main=main;
-            setFont(new Font("Segoe UI",main?Font.BOLD:Font.PLAIN,main?22:13));
+            setFont(LauncherFonts.ui(main?Font.BOLD:Font.PLAIN,main?22:13));
             setForeground(TEXT);
             setOpaque(false);setContentAreaFilled(false);setFocusPainted(false);
             setBorder(new EmptyBorder(8,14,8,14));
@@ -227,20 +227,20 @@ public final class LauncherView {
             LauncherBioWorld.draw(g,715,164,120);
             // Left-hand wordmark, spacious and intentionally not stretched.
             g.setColor(Color.WHITE);
-            g.setFont(new Font("Segoe UI",Font.BOLD,47));
+            g.setFont(LauncherFonts.ui(Font.BOLD,47));
             g.drawString("SolarSim Civ",37,113);
             g.setColor(new Color(189,174,235));
-            Font track=new Font("Segoe UI",Font.BOLD,12);
+            Font track=LauncherFonts.ui(Font.BOLD,12);
             Map<TextAttribute,Object> attrs=new HashMap<>();
             attrs.put(TextAttribute.TRACKING,0.31f);
             g.setFont(track.deriveFont(attrs));
             g.drawString("BUILD YOUR CIVILIZATION",40,144);
             g.setColor(new Color(87,73,129));g.fillRoundRect(39,169,96,26,6,6);
             g.setColor(new Color(236,227,255));
-            g.setFont(new Font("Segoe UI",Font.PLAIN,12));
+            g.setFont(LauncherFonts.ui(Font.PLAIN,12));
             g.drawString("ALPHA",67,186);
             g.setColor(new Color(206,199,224));
-            g.setFont(new Font("Segoe UI",Font.PLAIN,15));
+            g.setFont(LauncherFonts.ui(Font.PLAIN,15));
             g.drawString("Explore. Expand. Evolve.",40,221);
             g.dispose();
         }
@@ -284,8 +284,8 @@ public final class LauncherView {
         };
         brandIcon.setPreferredSize(new Dimension(22,22));
         brand.add(brandIcon);
-        JLabel name=label("SolarSim Civ Launcher · Alpha 0.8.8c8.1",13,TEXT);
-        name.setFont(new Font("Segoe UI",Font.BOLD,13));
+        JLabel name=label("SolarSim Civ Launcher · Alpha "+LauncherMain.VERSION,13,TEXT);
+        name.setFont(LauncherFonts.ui(Font.BOLD,13));
         brand.add(name);
         titleBar.add(brand,BorderLayout.WEST);
 
@@ -307,14 +307,14 @@ public final class LauncherView {
         body.setPreferredSize(new Dimension(1000,228));
         JPanel statusAndPlay=panel(new BorderLayout(18,0),BG);
         info=panel(new GridLayout(0,1,0,4),BG);
-        versionLabel=label("Alpha 0.8.8c8.1 · Checking Windows game version",17,TEXT);
-        versionLabel.setFont(new Font("Segoe UI",Font.BOLD,17));
+        versionLabel=label("Alpha "+LauncherMain.VERSION+" · Checking game version",17,TEXT);
+        versionLabel.setFont(LauncherFonts.ui(Font.BOLD,17));
         JPanel versions=panel(new FlowLayout(FlowLayout.LEFT,0,0),BG);
         launcherVersion=label("",17,TEXT);
         latestGameVersion=label("",17,TEXT);
         installedGameVersion=label("",17,TEXT);
         for(JLabel part:new JLabel[]{launcherVersion,latestGameVersion,installedGameVersion}) {
-            part.setFont(new Font("Segoe UI",Font.BOLD,17));
+            part.setFont(LauncherFonts.ui(Font.BOLD,17));
             versions.add(part);
         }
         status=label("Looking for the latest release",13,TEXT);

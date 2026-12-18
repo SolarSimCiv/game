@@ -5,7 +5,10 @@
 #define MyAppName "SolarSim Civ"
 #define MyAppPublisher "Not a Glitch Studios"
 #ifndef SolarSimVersion
-  #define SolarSimVersion "0.8.8c5"
+  #define SolarSimVersion "0.8.8c8.1"
+#endif
+#ifndef SolarSimArch
+  #define SolarSimArch "x64"
 #endif
 
 [Setup]
@@ -27,7 +30,7 @@ UsePreviousAppDir=yes
 UninstallDisplayIcon={app}\SolarSimCiv.exe
 UninstallDisplayName={#MyAppName}
 OutputDir=..\desktop\build\distributions
-OutputBaseFilename=SolarSimCiv-Windows-Setup-x64-{#SolarSimVersion}
+OutputBaseFilename=SolarSimCiv-Windows-Setup-{#SolarSimArch}-{#SolarSimVersion}
 Compression=lzma2
 SolidCompression=yes
 SetupIconFile=assets\solarsim-civ-icon.ico
@@ -36,8 +39,13 @@ WizardSmallImageFile=assets\wizard-header-square.png
 WizardStyle=modern
 LicenseFile=SolarSimCiv-Terms.txt
 PrivilegesRequired=admin
+#if SolarSimArch == "arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#endif
 MinVersion=10.0
 CloseApplications=yes
 RestartApplications=no

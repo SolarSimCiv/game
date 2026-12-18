@@ -18,7 +18,7 @@ application {
     mainClass.set("net.notaglitch.launcher.LauncherMain")
 }
 
-// Use existing game authentication and native Discord classes unchanged.
+// Use existing game authentication, platform detection, and native Discord classes unchanged.
 // Unique launcher Java package prevents case-insensitive Windows filesystem collisions.
 sourceSets {
     main {
@@ -26,6 +26,7 @@ sourceSets {
             srcDir("../app/src/main/java")
             srcDir("../desktop/src/main/java")
             include("net/notaglitch/launcher/**")
+            include("net/notaglitch/SolarSim/DesktopPlatform.java")
             include("net/notaglitch/SolarSim/NagApi.java")
             include("net/notaglitch/SolarSim/NagController.java")
             include("net/notaglitch/SolarSim/NagSocial.java")
@@ -49,45 +50,173 @@ tasks.withType<Test>().configureEach {
     testLogging.events("failed", "passed")
 }
 
-tasks.register("packageWindows") {
-    // reads the project while it runs: such builds skip the configuration cache (gradle.properties) instead of failing
+fun parseLauncherVersion(): String {
+    providers.gradleProperty("solarSimLauncherVersion").orNull?.let { return it.trim() }
+    val mainSrc = file("src/main/java/net/notaglitch/launcher/LauncherMain.java").readText()
+    return Regex("""VERSION\s*=\s*"([^"]+)"""").find(mainSrc)?.groupValues?.get(1) ?: "0.8.8"
+}
+
+fun detectHostTarget(): String {
+    providers.gradleProperty("solarSimTarget").orNull?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    val os = System.getProperty("os.name", "").lowercase()
+    val archRaw = System.getProperty("os.arch", "").lowercase()
+    val arch = if (archRaw.contains("aarch64") || archRaw.contains("arm64")) "arm64" else "x64"
+    return when {
+        os.contains("win") -> "windows-$arch"
+        os.contains("mac") || os.contains("darwin") -> "macos-$arch"
+        File("/etc/alpine-release").isFile || File("/lib").listFiles()?.any { it.name.startsWith("ld-musl-") } == true -> "linux-musl-$arch"
+        else -> "linux-$arch"
+    }
+}
+
+fun buildMacIcns(srcPng: File, outIcns: File, workDir: File) {
+    val iconset = workDir.resolve("launcher.iconset")
+    iconset.deleteRecursively()
+    iconset.mkdirs()
+    val sizes = listOf(16, 32, 64, 128, 256, 512)
+    for (s in sizes) {
+        val p1 = ProcessBuilder("sips", "-z", "$s", "$s", srcPng.absolutePath, "--out", iconset.resolve("icon_${s}x${s}.png").absolutePath)
+            .redirectErrorStream(true).start()
+        check(p1.waitFor() == 0) { "sips failed for ${s}x${s}: " + p1.inputStream.bufferedReader().readText() }
+        val s2 = s * 2
+        if (s2 <= 1024) {
+            val p2 = ProcessBuilder("sips", "-z", "$s2", "$s2", srcPng.absolutePath, "--out", iconset.resolve("icon_${s}x${s}@2x.png").absolutePath)
+                .redirectErrorStream(true).start()
+            check(p2.waitFor() == 0) { "sips failed for ${s}x${s}@2x: " + p2.inputStream.bufferedReader().readText() }
+        }
+    }
+    val ic = ProcessBuilder("iconutil", "-c", "icns", iconset.absolutePath, "-o", outIcns.absolutePath)
+        .redirectErrorStream(true).start()
+    val icOut = ic.inputStream.bufferedReader().readText()
+    check(ic.waitFor() == 0 && outIcns.isFile) { "iconutil failed: $icOut" }
+}
+
+val packageDesktop = tasks.register("packageDesktop") {
     notCompatibleWithConfigurationCache("uses the project at execution time")
     group = "distribution"
-    description = "Build standalone Windows CDN installer/patcher (game files are not bundled)"
+    description = "Build standalone CDN launcher app-image for Windows, macOS, or Linux"
     dependsOn(tasks.named("jar"))
     doLast {
+        val osName = System.getProperty("os.name", "").lowercase()
+        val isWin = osName.contains("win")
+        val isMac = osName.contains("mac") || osName.contains("darwin")
+        val exeName = if (isWin) "jpackage.exe" else "jpackage"
         val javaHome = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) }.get().metadata.installationPath.asFile
         val exe = listOf(
-            javaHome.resolve("bin/jpackage.exe"),
-            File(System.getenv("JAVA_HOME") ?: "", "bin/jpackage.exe"),
-            File("C:/Program Files/Eclipse Adoptium/jdk-25.0.2.10-hotspot/bin/jpackage.exe")
-        ).firstOrNull { it.isFile } ?: error("jpackage.exe (JDK 25) not found")
+            javaHome.resolve("bin/$exeName"),
+            File(System.getProperty("java.home"), "bin/$exeName"),
+            File(System.getenv("JAVA_HOME") ?: "", "bin/$exeName"),
+            File("C:/Program Files/Eclipse Adoptium/jdk-25.0.2.10-hotspot/bin/$exeName")
+        ).firstOrNull { it.isFile } ?: error("$exeName (JDK 25) not found")
+
+        val target = detectHostTarget()
+        val pkgFormat = providers.gradleProperty("solarSimPackageFormat").orNull?.trim()?.takeIf { it.isNotEmpty() }
+            ?: if (isWin) "inno" else if (isMac) "dmg" else "dev"
+        val versionRaw = parseLauncherVersion()
+        val versionParts = Regex("""\d+(?:\.\d+){0,2}""").find(versionRaw)?.value ?: "0.8.8"
+
         val input = layout.buildDirectory.dir("jpackage-input").get().asFile
+        val work = layout.buildDirectory.dir("jpackage-work").get().asFile
         val output = layout.buildDirectory.dir("jpackage").get().asFile
         input.deleteRecursively()
         input.mkdirs()
+        work.mkdirs()
         file("build/libs/solarsim-launcher.jar").copyTo(input.resolve("solarsim-launcher.jar"), overwrite = true)
         output.resolve("SolarSimCivLauncher").deleteRecursively()
+        output.resolve("SolarSimCivLauncher.app").deleteRecursively()
         output.mkdirs()
-        val icon = file("../installer/assets/solarsim-launcher-icon.ico")
-        val args = listOf(
+
+        val icon = when {
+            isWin -> file("../installer/assets/solarsim-launcher-icon.ico")
+            isMac -> work.resolve("launcher.icns").also {
+                buildMacIcns(file("../installer/assets/solarsim-launcher-icon.png"), it, work)
+            }
+            else -> file("../installer/assets/solarsim-launcher-icon.png")
+        }
+
+        val args = mutableListOf(
             exe.absolutePath, "--type", "app-image", "--name", "SolarSimCivLauncher",
-            "--app-version", "0.8.8", "--vendor", "Not a Glitch Studios",
+            "--app-version", versionParts, "--vendor", "Not a Glitch Studios",
             "--input", input.absolutePath,
             "--main-jar", "solarsim-launcher.jar",
             "--main-class", "net.notaglitch.launcher.LauncherMain",
             "--icon", icon.absolutePath,
             "--dest", output.absolutePath,
             "--java-options", "-Dfile.encoding=UTF-8",
-            "--java-options", "-Dsun.java2d.uiScale=1.15",
+            "--java-options", "-Dsolarsim.target=$target",
+            "--java-options", "-Dsolarsim.packageFormat=$pkgFormat",
             "--add-modules", "java.base,java.desktop,java.net.http,jdk.crypto.ec"
         )
+        if (isWin) {
+            args += listOf("--java-options", "-Dsun.java2d.uiScale=1.15")
+        } else if (isMac) {
+            args += listOf(
+                "--java-options", "-Dapple.awt.application.name=SolarSim Civ Launcher",
+                "--mac-package-identifier", "net.notaglitch.solarsim.launcher",
+                "--mac-package-name", "SolarSim Civ Launcher"
+            )
+        }
+
         val p = ProcessBuilder(args).redirectErrorStream(true).start()
         val log = p.inputStream.bufferedReader().readText()
-        check(p.waitFor() == 0) { "jpackage failed: " + log }
-        check(output.resolve("SolarSimCivLauncher/SolarSimCivLauncher.exe").isFile) {
-            "Missing launcher exe after jpackage"
+        check(p.waitFor() == 0) { "jpackage failed: $log" }
+
+        if (isWin) {
+            check(output.resolve("SolarSimCivLauncher/SolarSimCivLauncher.exe").isFile) {
+                "Missing launcher exe after jpackage"
+            }
+        } else if (isMac) {
+            val appBundle = output.resolve("SolarSimCivLauncher.app")
+            check(appBundle.resolve("Contents/MacOS/SolarSimCivLauncher").isFile) {
+                "Missing macOS launcher executable after jpackage"
+            }
+            val plist = appBundle.resolve("Contents/Info.plist")
+            if (plist.isFile) {
+                val xml = plist.readText()
+                if (!xml.contains("LSMinimumSystemVersion")) {
+                    val patched = xml.replace(
+                        "</dict>\n</plist>",
+                        """  <key>LSMinimumSystemVersion</key>
+  <string>12.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>SolarSim Civ OAuth</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>net.notaglitch.solarsim</string>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>"""
+                    )
+                    plist.writeText(patched)
+                }
+            }
+            val sign = ProcessBuilder("codesign", "--force", "--deep", "--sign", "-", appBundle.absolutePath)
+                .redirectErrorStream(true).start()
+            val signOut = sign.inputStream.bufferedReader().readText()
+            check(sign.waitFor() == 0) { "codesign failed: $signOut" }
+            val verify = ProcessBuilder("codesign", "--verify", "--deep", "--strict", appBundle.absolutePath)
+                .redirectErrorStream(true).start()
+            val verifyOut = verify.inputStream.bufferedReader().readText()
+            check(verify.waitFor() == 0) { "codesign verify failed: $verifyOut" }
+        } else {
+            check(output.resolve("SolarSimCivLauncher/bin/SolarSimCivLauncher").isFile) {
+                "Missing Linux launcher executable after jpackage"
+            }
         }
-        logger.lifecycle("CDN launcher app image: " + output.absolutePath)
+        logger.lifecycle("CDN launcher app image ($target, $pkgFormat): ${output.absolutePath}")
     }
+}
+
+tasks.register("packageWindows") {
+    notCompatibleWithConfigurationCache("delegates to packageDesktop")
+    group = "distribution"
+    description = "Alias for packageDesktop (Windows compatibility)"
+    dependsOn(packageDesktop)
 }

@@ -29,15 +29,7 @@ public final class FileSharedPreferences implements SharedPreferences {
     }
 
     public static File getDataDir() {
-        String propDir = System.getProperty("solarsim.data.dir");
-        if (propDir != null && !propDir.isBlank()) {
-            return new File(propDir);
-        }
-        String appData = System.getenv("APPDATA");
-        if (appData != null && !appData.isBlank()) {
-            return new File(appData, "SolarSimCiv");
-        }
-        return new File(System.getProperty("user.home", "."), ".SolarSimCiv");
+        return net.notaglitch.SolarSim.DesktopPlatform.dataDir().toFile();
     }
 
     public static FileSharedPreferences open(String name) {

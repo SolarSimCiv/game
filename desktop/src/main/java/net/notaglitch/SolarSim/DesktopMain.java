@@ -68,14 +68,19 @@ public final class DesktopMain implements SimView.Host {
     private float lastMouseX, lastMouseY;
 
     public static void main(String[] args) {
-        String local = System.getenv("LOCALAPPDATA");
-        java.nio.file.Path logs = local != null && !local.isBlank()
-                ? java.nio.file.Path.of(local,"SolarSimCiv","logs")
-                : java.nio.file.Path.of(System.getProperty("user.home"),".solarsim","logs");
-        SolarSimLog.install(logs.toFile(),"SolarSim Windows client");
+        DesktopPlatform.Target target = DesktopPlatform.current();
+        java.nio.file.Path logs = DesktopPlatform.logsDir("logs");
+        SolarSimLog.install(logs.toFile(), "SolarSim " + target.displayName() + " client");
         System.setProperty("sun.awt.noerasebackground", "true");
-        if (System.getProperty("sun.java2d.d3d") == null) {
+        if (target.os() == DesktopPlatform.Os.WINDOWS && System.getProperty("sun.java2d.d3d") == null) {
             System.setProperty("sun.java2d.d3d", "true");
+        } else if (target.os() == DesktopPlatform.Os.MACOS) {
+            if (System.getProperty("sun.java2d.metal") == null) {
+                System.setProperty("sun.java2d.metal", "true");
+            }
+            if (System.getProperty("apple.awt.application.name") == null) {
+                System.setProperty("apple.awt.application.name", "SolarSim Civ");
+            }
         }
         // Protocol callback processes must not initialize AWT or construct a game window.
         // Windows' custom-URI handler can launch this executable without console access.
@@ -118,10 +123,7 @@ public final class DesktopMain implements SimView.Host {
                     if(available!=null && UpdateCheck.compare(available.version,BuildConfig.VERSION_NAME)>0){
                         status.setText("Update available: "+available.version);
                         javax.swing.JButton update=new javax.swing.JButton("Get update");
-                        update.addActionListener(ev->{
-                            try{java.awt.Desktop.getDesktop().browse(java.net.URI.create(available.url));}
-                            catch(Exception ignored){}
-                        });
+                        update.addActionListener(ev -> DesktopPlatform.openUrl(java.net.URI.create(available.url)));
                         javax.swing.JPanel controls=new javax.swing.JPanel(new java.awt.GridLayout(1,2,10,0));
                         controls.add(play);controls.add(update);
                         area.add(controls,java.awt.BorderLayout.SOUTH);area.revalidate();
@@ -162,7 +164,7 @@ public final class DesktopMain implements SimView.Host {
             SocialJoinSecret.Decoded parsed = SocialJoinSecret.decode(session);
             if (parsed == null) { sim.toast("Cannot join an unknown game session"); return; }
             onDiscordJoin(parsed.relayAddr, parsed.roomCode);
-        }), "windows", loadInstallationId(), BuildConfig.VERSION_NAME);
+        }), DesktopPlatform.current().nagPlatformName(), loadInstallationId(), BuildConfig.VERSION_NAME);
         if (!NagWindowsCallback.attach(nag))
             SwingUtilities.invokeLater(() -> sim.toast("NAG sign-in unavailable: callback ports are occupied"));
         // Keep the Windows URL protocol pointing at the currently launched C3 binary.
@@ -180,13 +182,11 @@ public final class DesktopMain implements SimView.Host {
     }
 
     private boolean openNagBrowser(String address) {
+        if (address == null || !(address.startsWith(NagApi.ORIGIN + "/auth/mobile/start?")
+                || address.startsWith("https://solarsim.fun/invite.html#")))
+            return false;
         try {
-            if (address == null || !(address.startsWith(NagApi.ORIGIN + "/auth/mobile/start?")
-                    || address.startsWith("https://solarsim.fun/invite.html#")))
-                return false;
-            if (!java.awt.Desktop.isDesktopSupported()) return false;
-            java.awt.Desktop.getDesktop().browse(java.net.URI.create(address));
-            return true;
+            return DesktopPlatform.openUrl(java.net.URI.create(address));
         } catch (Exception error) { return false; }
     }
 
@@ -216,8 +216,9 @@ public final class DesktopMain implements SimView.Host {
     private static String detectLaunchCommand() {
         String cmd = ProcessHandle.current().info().command().orElse("");
         if (cmd.isEmpty()) return "";
-        String lower = cmd.toLowerCase();
-        if (lower.endsWith("java.exe") || lower.endsWith("javaw.exe")) return "";
+        String lower = cmd.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith("java.exe") || lower.endsWith("javaw.exe")
+                || lower.endsWith("/java") || lower.endsWith("\\java")) return "";
         return "\"" + cmd + "\"";
     }
 
@@ -318,6 +319,9 @@ public final class DesktopMain implements SimView.Host {
             f.setBounds(sb);
         } else {
             f.setUndecorated(false);
+            if (DesktopPlatform.current().os() == DesktopPlatform.Os.MACOS) {
+                f.getRootPane().putClientProperty("apple.awt.fullscreenable", Boolean.TRUE);
+            }
             int w = Math.min(Math.max(960, winW), sb.width);
             int h = Math.min(Math.max(600, winH), sb.height);
             f.setSize(w, h);
@@ -484,12 +488,17 @@ public final class DesktopMain implements SimView.Host {
     /** the key that just opened a prompt: its typed character is not part of the prompt's text */
     private boolean swallowTyped;
 
+    private static boolean isMenuShortcutDown(java.awt.event.InputEvent e) {
+        int mask = java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+        return (e.getModifiersEx() & mask) != 0 || e.isControlDown();
+    }
+
     /** keys for the open in-game prompt: editing, Enter, Esc, and the clipboard */
     private boolean promptKey(java.awt.event.KeyEvent e) {
         TextPrompt p = sim.prompt;
         if (p == null) return false;
         int vk = e.getKeyCode();
-        boolean ctrl = e.isControlDown(), shift = e.isShiftDown();
+        boolean ctrl = isMenuShortcutDown(e), shift = e.isShiftDown();
         switch (vk) {
             case java.awt.event.KeyEvent.VK_ENTER: p.ok(); break;
             case java.awt.event.KeyEvent.VK_ESCAPE: p.cancel(); break;
@@ -604,9 +613,7 @@ public final class DesktopMain implements SimView.Host {
         if (!"https://solarsim.fun/friends.html".equals(address)
                 && !"https://accounts.notaglitch.net/account.html".equals(address)) return false;
         try {
-            if (!java.awt.Desktop.isDesktopSupported()) return false;
-            java.awt.Desktop.getDesktop().browse(java.net.URI.create(address));
-            return true;
+            return DesktopPlatform.openUrl(java.net.URI.create(address));
         } catch (Exception ignored) { return false; }
     }
 
@@ -680,11 +687,12 @@ public final class DesktopMain implements SimView.Host {
                 public void keyPressed(java.awt.event.KeyEvent e) {
                     int vk = e.getKeyCode();
                     if (vk == java.awt.event.KeyEvent.VK_F11
-                            || (vk == java.awt.event.KeyEvent.VK_ENTER && e.isAltDown())) {
+                            || (vk == java.awt.event.KeyEvent.VK_ENTER && e.isAltDown())
+                            || (vk == java.awt.event.KeyEvent.VK_F && e.isMetaDown() && e.isControlDown())) {
                         toggleFullscreen();
                         return;
                     }
-                    if (e.isControlDown()) {
+                    if (isMenuShortcutDown(e)) {
                         if (vk == java.awt.event.KeyEvent.VK_EQUALS || vk == java.awt.event.KeyEvent.VK_PLUS || vk == java.awt.event.KeyEvent.VK_ADD) {
                             adjustUiScale(0.05f, false);
                             return;
@@ -721,7 +729,7 @@ public final class DesktopMain implements SimView.Host {
                     }
                     TextPrompt p = sim.prompt;
                     char ch = e.getKeyChar();
-                    if (p == null || e.isControlDown() && !e.isAltDown() || ch < 32 || ch == 127
+                    if (p == null || (isMenuShortcutDown(e) && !e.isAltDown()) || ch < 32 || ch == 127
                             || ch == java.awt.event.KeyEvent.CHAR_UNDEFINED) return;
                     p.insert(String.valueOf(ch));
                     repaint();

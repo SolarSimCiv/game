@@ -34,6 +34,7 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
+import net.notaglitch.SolarSim.DesktopPlatform;
 
 /**
  * Separate, CDN-first SolarSim Civ launcher. The game process is never running
@@ -77,10 +78,11 @@ public final class LauncherMain {
     }
 
     public static void main(String[] args) {
-        LauncherFileLog.install(configPath().resolve("launcher-logs"),"SolarSim Windows launcher");
-        if (!System.getProperty("os.name").toLowerCase().contains("win")) {
-            System.err.println("SolarSim Civ Launcher currently supports Windows.");
-            return;
+        DesktopPlatform.Target target = DesktopPlatform.current();
+        LauncherFileLog.install(DesktopPlatform.logsDir("launcher-logs"),
+                "SolarSim " + target.displayName() + " launcher");
+        if (target.os() == DesktopPlatform.Os.MACOS && System.getProperty("apple.awt.application.name") == null) {
+            System.setProperty("apple.awt.application.name", "SolarSim Civ Launcher");
         }
         SwingUtilities.invokeLater(() -> {
             try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); }
@@ -92,10 +94,7 @@ public final class LauncherMain {
     }
 
     private static Path configPath() {
-        String localAppData = System.getenv("LOCALAPPDATA");
-        if (localAppData == null || localAppData.isBlank())
-            localAppData = Path.of(System.getProperty("user.home"), "AppData", "Local").toString();
-        return Path.of(localAppData, "SolarSimCiv").toAbsolutePath().normalize();
+        return DesktopPlatform.localStateDir();
     }
 
     private Path loadInstallFolder() {
@@ -123,7 +122,7 @@ public final class LauncherMain {
         JButton b = new JButton(title);
         b.setFocusPainted(false);
         b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        b.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        b.setFont(LauncherFonts.ui(Font.PLAIN, 13));
         b.setPreferredSize(new Dimension(120, 37));
         return b;
     }
@@ -131,7 +130,7 @@ public final class LauncherMain {
     private JLabel text(String value, int size, Color color, boolean bold) {
         JLabel label = new JLabel(value);
         label.setForeground(color);
-        label.setFont(new Font("Segoe UI", bold ? Font.BOLD : Font.PLAIN, size));
+        label.setFont(LauncherFonts.ui(bold ? Font.BOLD : Font.PLAIN, size));
         return label;
     }
 
@@ -183,8 +182,12 @@ public final class LauncherMain {
         updateControls();
     }
 
+    private Path gameExecutablePath() {
+        return gameDirectory.resolve(DesktopPlatform.current().gameExecutableRelativePath()).normalize();
+    }
+
     private boolean installed() {
-        return Files.isRegularFile(gameDirectory.resolve("SolarSimCiv.exe"), LinkOption.NOFOLLOW_LINKS);
+        return Files.isRegularFile(gameExecutablePath(), LinkOption.NOFOLLOW_LINKS);
     }
     private void setStatus(String title, String note) {
         status.setText(title);
@@ -239,26 +242,28 @@ public final class LauncherMain {
     }
 
     private static String latestExeHash(CdnUpdate.Manifest manifest) {
+        String expected = DesktopPlatform.current().gameExecutableRelativePath();
         if(manifest!=null)for(CdnUpdate.Entry entry:manifest.files()) {
-            if(entry.path().equalsIgnoreCase("SolarSimCiv.exe"))return entry.sha256();
+            if(entry.path().equalsIgnoreCase(expected))return entry.sha256();
         }
         return null;
     }
 
     private void showBuildVersions(CdnUpdate.Manifest manifest) {
         String installed=CdnUpdate.installedVersion(gameDirectory);
+        String channel = DesktopPlatform.current().displayName();
         launcherVersion.setText("Alpha "+VERSION);
-        latestGameVersion.setText(manifest==null?"  · Windows channel":
-                "  · Latest Windows game: Alpha "+manifest.version());
+        latestGameVersion.setText(manifest==null?"  · "+channel+" channel":
+                "  · Latest "+channel+" game: Alpha "+manifest.version());
         installedGameVersion.setText(installed.isBlank()?"":"  · Installed: Alpha "+installed);
         String launcherHash=executableHash(
-            Path.of(ProcessHandle.current().info().command().orElse("missing-launcher.exe")));
+            Path.of(ProcessHandle.current().info().command().orElse("missing-launcher")));
         launcherVersion.setToolTipText("Launcher: "+buildTip(VERSION,launcherHash));
         latestGameVersion.setToolTipText(manifest==null?"Latest game SHA-256 unavailable":
             "Latest game executable: "+buildTip(manifest.version(),latestExeHash(manifest)));
         installedGameVersion.setToolTipText(installed.isBlank()?null:
             "Installed game executable: "+buildTip(installed,
-                executableHash(gameDirectory.resolve("SolarSimCiv.exe"))));
+                executableHash(gameExecutablePath())));
     }
 
     /** Game updates first, then the launcher itself. */
@@ -387,7 +392,7 @@ public final class LauncherMain {
             social = null;
         }
         try {
-            Path executable = gameDirectory.resolve("SolarSimCiv.exe").toAbsolutePath();
+            Path executable = gameExecutablePath().toAbsolutePath();
             ProcessBuilder process = new ProcessBuilder(executable.toString());
             process.directory(gameDirectory.toFile());
             process.environment().put("SOLARSIM_CDN_LAUNCHER", "1");
@@ -441,8 +446,9 @@ public final class LauncherMain {
 
     private void openGameFolder() {
         try {
-            if (!Files.isDirectory(gameDirectory)) Files.createDirectories(gameDirectory);
-            java.awt.Desktop.getDesktop().open(gameDirectory.toFile());
+            if (!DesktopPlatform.openFolder(gameDirectory)) {
+                LauncherUpdateDialog.message(frame, "Could not open the game folder", gameDirectory.toString());
+            }
         } catch (Exception e) {
             LauncherUpdateDialog.message(frame, "Could not open the game folder", readable(e));
         }

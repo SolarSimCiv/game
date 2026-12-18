@@ -39,7 +39,12 @@ public final class UpdateCheck {
         java.util.Map<String,String> values=new java.util.HashMap<>();
         Matcher m=FIELD.matcher(json);
         while(m.find())values.put(m.group(1),m.group(2));
-        String version=values.get("version"),url=values.get("windowsUrl");
+        String version=values.get("version");
+        String url=switch(DesktopPlatform.current().os()){
+            case MACOS -> values.getOrDefault("macosUrl",values.get("windowsUrl"));
+            case LINUX -> values.getOrDefault("linuxUrl",values.get("windowsUrl"));
+            case WINDOWS -> values.get("windowsUrl");
+        };
         if(version==null||!SEMVER.matcher(version).matches()||url==null)return null;
         // Only a trusted HTTPS release destination is opened.
         if(!url.startsWith("https://github.com/SolarSimCiv/game/releases/") &&

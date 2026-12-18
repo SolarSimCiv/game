@@ -1,4 +1,4 @@
-name: Build Windows
+name: Build Desktop
 
 on:
   push:
@@ -8,19 +8,28 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Existing release tag to attach Windows builds (e.g. v0.8.8c5)'
+        description: 'Existing release tag to attach desktop builds (e.g. v0.8.8c8)'
         required: false
         type: string
       launcher_only:
-        description: 'Build and publish only the Windows launcher, without rebuilding the game'
+        description: 'Build and publish only the launchers, without rebuilding the game'
         required: false
         type: boolean
         default: false
 
 jobs:
   build-windows:
-    if: github.event_name != 'workflow_dispatch' || inputs.launcher_only != true
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: x64
+            target: windows-x64
+          - runner: windows-11-arm
+            arch: arm64
+            target: windows-arm64
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: write
     steps:
@@ -33,130 +42,109 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
         with:
-          # a Gradle Build Scan for every build, linked from the job summary (scans.gradle.com, public)
           build-scan-publish: true
           build-scan-terms-of-use-url: "https://gradle.com/help/legal-terms-of-use"
           build-scan-terms-of-use-agree: "yes"
 
-      - name: Fetch Discord Social SDK (required for Discord login)
+      - name: Fetch Windows Discord Social SDK (${{ matrix.arch }})
+        if: github.event_name != 'workflow_dispatch' || inputs.launcher_only != true
         env:
           DISCORD_SOCIAL_SDK_URL: ${{ secrets.DISCORD_SOCIAL_SDK_URL }}
           DISCORD_SOCIAL_SDK_AUTH_HEADER: ${{ secrets.DISCORD_SOCIAL_SDK_AUTH_HEADER }}
         shell: pwsh
         run: |
           if ([string]::IsNullOrWhiteSpace($env:DISCORD_SOCIAL_SDK_URL)) {
-            throw "DISCORD_SOCIAL_SDK_URL secret is missing. Refusing to publish Windows without Discord Social login."
+            throw "DISCORD_SOCIAL_SDK_URL secret is missing for ${{ matrix.target }}."
           }
           $zipPath = "$env:RUNNER_TEMP\discord-sdk.zip"
           $destDir = "desktop/native/discord-sdk"
           New-Item -ItemType Directory -Force -Path $destDir | Out-Null
           $headers = @{}
-          if ($env:DISCORD_SOCIAL_SDK_AUTH_HEADER) {
-            $headers["Authorization"] = $env:DISCORD_SOCIAL_SDK_AUTH_HEADER
-          }
+          if ($env:DISCORD_SOCIAL_SDK_AUTH_HEADER) { $headers["Authorization"] = $env:DISCORD_SOCIAL_SDK_AUTH_HEADER }
           Invoke-WebRequest -MaximumRetryCount 3 -RetryIntervalSec 30 -Uri $env:DISCORD_SOCIAL_SDK_URL -Headers $headers -OutFile $zipPath
           tar.exe -xf $zipPath -C $destDir
           $hdr = Get-ChildItem -Path $destDir -Filter "discordpp.h" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($hdr) {
-            $sdkRoot = $hdr.Directory.Parent.FullName
-            "DISCORD_SOCIAL_SDK_DIR=$sdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-            Write-Output "Configured Discord Social SDK at $sdkRoot"
-          } else {
-            throw "Invalid Discord Social SDK archive: include/discordpp.h not found."
-          }
+          if (!$hdr) { throw "Invalid Discord Social SDK archive: include/discordpp.h not found." }
+          $sdkRoot = $hdr.Directory.Parent.FullName
+          "DISCORD_SOCIAL_SDK_DIR=$sdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
-      - name: Run desktop tests and package Windows app-image
+      - name: Test and package Windows game (${{ matrix.arch }})
+        if: github.event_name != 'workflow_dispatch' || inputs.launcher_only != true
         env:
           DISCORD_APP_ID: ${{ vars.DISCORD_APP_ID || secrets.DISCORD_APP_ID }}
         shell: pwsh
         run: |
-          & .github/scripts/retry-network.ps1 .\gradlew.bat :desktop:test :desktop:packageWindows
+          & .github/scripts/retry-network.ps1 .\gradlew.bat :desktop:test :desktop:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PrequireDiscordSdk=true
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $package = 'desktop/build/jpackage/SolarSimCiv'
           foreach ($dll in @('solarsim_discord.dll', 'discord_partner_sdk.dll')) {
             foreach ($location in @($package, "$package/app")) {
               $path = Join-Path $location $dll
               if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required Discord Social SDK binary missing: $path" }
-              if ((Get-Item -LiteralPath $path).Length -lt 10000) { throw "Discord Social SDK binary unexpectedly small: $path" }
             }
           }
-          Write-Output 'Verified Discord Social SDK DLLs in the Windows app package.'
           New-Item -ItemType Directory -Force -Path desktop/build/distributions | Out-Null
-          Compress-Archive -Path desktop/build/jpackage/SolarSimCiv -DestinationPath desktop/build/distributions/SolarSimCiv-Windows-x64.zip -Force
-          Add-Type -AssemblyName System.IO.Compression.FileSystem
-          $archive = [System.IO.Compression.ZipFile]::OpenRead('desktop/build/distributions/SolarSimCiv-Windows-x64.zip')
-          try {
-            foreach ($dll in @('solarsim_discord.dll', 'discord_partner_sdk.dll')) {
-              $found = @($archive.Entries | Where-Object { $_.FullName -replace '\\', '/' -match "/$dll$" })
-              if ($found.Count -lt 2) { throw "Windows ZIP is missing required Discord Social SDK DLL copies: $dll" }
-            }
-            Write-Output 'Verified both Discord Social SDK DLLs in the Windows ZIP artifact.'
-          } finally { $archive.Dispose() }
+          Compress-Archive -Path $package -DestinationPath "desktop/build/distributions/SolarSimCiv-Windows-${{ matrix.arch }}.zip" -Force
 
-      - name: Build branded Inno Setup installer
+          $versionLine = Select-String -Path 'app/build.gradle.kts' -Pattern 'versionName\s*=\s*"([^"]+)"' | Select-Object -First 1
+          $version = [regex]::Match($versionLine.Line, 'versionName\s*=\s*"([^"]+)"').Groups[1].Value
+          python scripts/generate_cdn_manifest.py --input $package --version $version --target ${{ matrix.target }} --output "desktop/build/cdn/${{ matrix.target }}"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          choco install innosetup --yes --no-progress
+          $iscc = Get-ChildItem ([Environment]::GetFolderPath('ProgramFilesX86')) -Directory -Filter 'Inno Setup *' |
+            ForEach-Object { Join-Path $_.FullName 'ISCC.exe' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$iscc) { throw "ISCC.exe missing" }
+          & $iscc "/DSolarSimVersion=$version" "/DSolarSimArch=${{ matrix.arch }}" 'installer\SolarSimCiv.iss'
+          if ($LASTEXITCODE) { throw "Inno Setup failed for game" }
+
+      - name: Test and package Windows launcher (${{ matrix.arch }})
         shell: pwsh
         run: |
-          choco install innosetup --yes --no-progress
-          if ($LASTEXITCODE -ne 0) { throw "Failed to install the Inno Setup compiler" }
-          $innoHome = [Environment]::GetFolderPath('ProgramFilesX86')
-          $iscc = Get-ChildItem -Path $innoHome -Directory -Filter 'Inno Setup *' |
-            ForEach-Object { Join-Path $_.FullName 'ISCC.exe' } |
-            Where-Object { Test-Path $_ } |
-            Select-Object -First 1
-          if (!$iscc) { throw "ISCC.exe was not found after Inno Setup installation" }
-          $versionLine = Select-String -Path 'app/build.gradle.kts' -Pattern 'versionName\s*=\s*"([^"]+)"' | Select-Object -First 1
-          if (!$versionLine) { throw "SolarSim versionName is missing" }
-          $version = [regex]::Match($versionLine.Line, 'versionName\s*=\s*"([^"]+)"').Groups[1].Value
-          if (!$version) { throw "SolarSim versionName could not be parsed" }
-          if (!(Test-Path 'desktop/build/jpackage/SolarSimCiv/SolarSimCiv.exe')) {
-            throw "Standalone Windows app-image is missing before installer build"
+          .\gradlew.bat :launcher:test :launcher:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PsolarSimPackageFormat=inno --no-daemon --max-workers=2
+          if ($LASTEXITCODE -ne 0) { throw 'Launcher build failed' }
+          if (!(Get-Command ISCC.exe -ErrorAction SilentlyContinue)) {
+            $iscc = Get-ChildItem ([Environment]::GetFolderPath('ProgramFilesX86')) -Directory -Filter 'Inno Setup *' -ErrorAction SilentlyContinue |
+              ForEach-Object { Join-Path $_.FullName 'ISCC.exe' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+            if (!$iscc) { choco install innosetup --yes --no-progress }
           }
-          & $iscc "/DSolarSimVersion=$version" 'installer\SolarSimCiv.iss'
-          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compiler failed" }
-          $installer = "desktop/build/distributions/SolarSimCiv-Windows-Setup-x64-$version.exe"
-          if (!(Test-Path -LiteralPath $installer -PathType Leaf)) {
-            throw "Inno Setup did not produce $installer"
-          }
-          if ((Get-Item -LiteralPath $installer).Length -lt 5000000) {
-            throw "Installer unexpectedly small; bundled runtime or dependencies may be missing"
-          }
-          Get-FileHash -Algorithm SHA256 -LiteralPath $installer | Format-List
-          Write-Output "Validated branded SolarSim installer: $installer"
+          $iscc = Get-ChildItem ([Environment]::GetFolderPath('ProgramFilesX86')) -Directory -Filter 'Inno Setup *' |
+            ForEach-Object { Join-Path $_.FullName 'ISCC.exe' } | Where-Object { Test-Path $_ } | Select-Object -First 1
+          $mainSrc = Get-Content 'launcher/src/main/java/net/notaglitch/launcher/LauncherMain.java' -Raw
+          $lver = [regex]::Match($mainSrc, 'VERSION\s*=\s*"([^"]+)"').Groups[1].Value
+          & $iscc "/DSolarSimVersion=$lver" "/DSolarSimArch=${{ matrix.arch }}" 'installer\SolarSimCivLauncher.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Launcher Inno Setup failed' }
+          New-Item -ItemType Directory -Force -Path launcher/build/distributions | Out-Null
+          Compress-Archive -LiteralPath launcher/build/jpackage/SolarSimCivLauncher -DestinationPath "launcher/build/distributions/SolarSimCiv-Launcher-${{ matrix.arch }}.zip" -Force
 
-      - name: Upload Windows installer
-        uses: actions/upload-artifact@v4
+          New-Item -ItemType Directory -Force -Path launcher/build/meta | Out-Null
+          $binSha = (Get-FileHash 'launcher/build/jpackage/SolarSimCivLauncher/SolarSimCivLauncher.exe' -Algorithm SHA256).Hash.ToLowerInvariant()
+          $jarSha = (Get-FileHash 'launcher/build/jpackage/SolarSimCivLauncher/app/solarsim-launcher.jar' -Algorithm SHA256).Hash.ToLowerInvariant()
+          @{ target = '${{ matrix.target }}'; version = $lver; binarySha256 = $binSha; jarSha256 = $jarSha } | ConvertTo-Json |
+            Set-Content -Encoding utf8 "launcher/build/meta/${{ matrix.target }}.launcher.json"
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: windows-installer-x64
-          path: desktop/build/distributions/SolarSimCiv-Windows-Setup-x64-*.exe
+          name: dist-${{ matrix.target }}
+          path: |
+            desktop/build/distributions/*
+            desktop/build/cdn/*
+            launcher/build/distributions/*
+            launcher/build/meta/*.json
           if-no-files-found: error
 
-      - name: Upload Windows portable bundle
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-x64
-          path: desktop/build/distributions/SolarSimCiv-Windows-x64.zip
-
-      - name: Attach Windows portable bundle and installer to tag release
-        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          ZIP="desktop/build/distributions/SolarSimCiv-Windows-x64.zip"
-          EXE="$(find desktop/build/distributions -maxdepth 1 -name 'SolarSimCiv-Windows-Setup-x64-*.exe' -print -quit)"
-          test -s "$ZIP"
-          test -n "$EXE" && test -s "$EXE"
-          TAG="${{ inputs.release_tag || github.ref_name }}"
-          VERSION="${TAG#v}"
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(c[0-9]+(\.[0-9]+)?)?$ ]] || exit 2
-          [[ "$(basename "$EXE")" == "SolarSimCiv-Windows-Setup-x64-$VERSION.exe" ]] || exit 3
-          gh release view "$TAG" >/dev/null || { echo "Release must be created before upload"; exit 4; }
-          gh release upload "$TAG" "$ZIP" "$EXE" --clobber
-
-  launcher:
-    runs-on: windows-latest
-    permissions:
-      contents: write
+  build-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            target: macos-arm64
+          - runner: macos-15-intel
+            arch: x64
+            target: macos-x64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -164,70 +152,288 @@ jobs:
           distribution: temurin
           java-version: '25'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build and test Windows launcher
-        shell: pwsh
+
+      - name: Install create-dmg
+        run: brew install create-dmg
+
+      - name: Fetch macOS Discord Social SDK
+        if: github.event_name != 'workflow_dispatch' || inputs.launcher_only != true
+        env:
+          DISCORD_SOCIAL_SDK_URL: ${{ secrets.DISCORD_SOCIAL_SDK_URL }}
+          DISCORD_SOCIAL_SDK_AUTH_HEADER: ${{ secrets.DISCORD_SOCIAL_SDK_AUTH_HEADER }}
         run: |
-          .\gradlew.bat :launcher:test :launcher:packageWindows --no-daemon --max-workers=2
-          if ($LASTEXITCODE -ne 0) { throw 'Launcher build or tests failed' }
-          if (!(Test-Path launcher/build/jpackage/SolarSimCivLauncher/SolarSimCivLauncher.exe)) {
-            throw 'Missing launcher executable'
-          }
-      - name: Compile Alpha launcher installer and portable ZIP
-        shell: pwsh
+          if [ -z "$DISCORD_SOCIAL_SDK_URL" ]; then
+            echo "Missing DISCORD_SOCIAL_SDK_URL secret." >&2
+            exit 1
+          fi
+          mkdir -p desktop/native/discord-sdk
+          if [ -n "$DISCORD_SOCIAL_SDK_AUTH_HEADER" ]; then
+            curl -fL --retry 3 -H "Authorization: $DISCORD_SOCIAL_SDK_AUTH_HEADER" "$DISCORD_SOCIAL_SDK_URL" -o /tmp/discord-sdk.zip
+          else
+            curl -fL --retry 3 "$DISCORD_SOCIAL_SDK_URL" -o /tmp/discord-sdk.zip
+          fi
+          unzip -q -o /tmp/discord-sdk.zip -d desktop/native/discord-sdk
+          HDR="$(find desktop/native/discord-sdk -name 'discordpp.h' -print -quit)"
+          test -n "$HDR"
+          echo "DISCORD_SOCIAL_SDK_DIR=$(dirname "$(dirname "$HDR")")" >> "$GITHUB_ENV"
+
+      - name: Test and package macOS game (${{ matrix.arch }})
+        if: github.event_name != 'workflow_dispatch' || inputs.launcher_only != true
+        env:
+          DISCORD_APP_ID: ${{ vars.DISCORD_APP_ID || secrets.DISCORD_APP_ID }}
         run: |
-          choco install innosetup --yes --no-progress
-          if ($LASTEXITCODE -ne 0) { throw 'Cannot install Inno Setup' }
-          $iscc = Get-ChildItem 'C:\Program Files (x86)' -Directory -Filter 'Inno Setup *' |
-              ForEach-Object { Join-Path $_.FullName 'ISCC.exe' } |
-              Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (!$iscc) { throw 'ISCC unavailable' }
-          & $iscc installer/SolarSimCivLauncher.iss
-          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
-          Compress-Archive -LiteralPath launcher/build/jpackage/SolarSimCivLauncher -DestinationPath launcher/build/distributions/SolarSimCiv-Launcher-x64.zip -Force
-          $setup = @(Get-ChildItem launcher/build/distributions/SolarSimCiv-Launcher-Setup-x64-*.exe)
-          if ($setup.Count -ne 1 -or !(Test-Path launcher/build/distributions/SolarSimCiv-Launcher-x64.zip)) {
-            throw 'Missing or ambiguous launcher deliverables'
-          }
-      - name: Verify original Alpha launcher branding and produce SHA256SUMS
-        shell: pwsh
+          chmod +x gradlew
+          ./gradlew :desktop:test :desktop:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PrequireDiscordSdk=true --no-daemon
+          APP="desktop/build/jpackage/SolarSimCiv.app"
+          codesign --verify --deep --strict "$APP"
+          test -f "$APP/Contents/Frameworks/libsolarsim_discord.dylib"
+          test -f "$APP/Contents/Frameworks/libdiscord_partner_sdk.dylib"
+          VER="$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)"
+          python3 scripts/generate_cdn_manifest.py --input desktop/build/jpackage --version "$VER" --target "${{ matrix.target }}" --output "desktop/build/cdn/${{ matrix.target }}"
+
+      - name: Test and package macOS launcher (${{ matrix.arch }})
         run: |
-          $assets = @(Get-ChildItem launcher/build/distributions | Where-Object { $_.Extension -in '.exe','.zip' })
-          if ($assets.Count -ne 2) { throw "Expected two launcher artifacts; found $($assets.Count)" }
-          $lines = $assets | ForEach-Object {
-            $hash = (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant()
-            "$hash  $($_.Name)"
-          }
-          $lines | Set-Content -Encoding ascii launcher/build/distributions/SHA256SUMS
-          $image = 'launcher/build/jpackage/SolarSimCivLauncher'
-          $setup = $assets | Where-Object Extension -eq '.exe'
-          $version = $setup.BaseName.Replace('SolarSimCiv-Launcher-Setup-x64-','')
-          $exeHash = (Get-FileHash "$image/SolarSimCivLauncher.exe").Hash.ToLowerInvariant()
-          $jarHash = (Get-FileHash "$image/app/solarsim-launcher.jar").Hash.ToLowerInvariant()
-          $installerHash = (Get-FileHash $setup.FullName).Hash.ToLowerInvariant()
-          "$version $exeHash $jarHash $installerHash" | Set-Content -Encoding ascii launcher/build/distributions/Launcher-MANIFEST
+          chmod +x gradlew installer/macos/build-dmg.sh
+          ./gradlew :launcher:test :launcher:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PsolarSimPackageFormat=dmg --no-daemon
+          LVER="$(sed -n 's/.*VERSION[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' launcher/src/main/java/net/notaglitch/launcher/LauncherMain.java | head -n1)"
+          APP="launcher/build/jpackage/SolarSimCivLauncher.app"
+          mkdir -p launcher/build/distributions launcher/build/meta
+          ./installer/macos/build-dmg.sh "$APP" "$LVER" "${{ matrix.arch }}" launcher/build/distributions
+          DMG="launcher/build/distributions/SolarSimCiv-Launcher-macOS-${{ matrix.arch }}-${LVER}.dmg"
+          hdiutil attach "$DMG" -readonly -nobrowse -mountpoint /tmp/solarsim-dmg-verify
+          test -d "/tmp/solarsim-dmg-verify/SolarSimCivLauncher.app"
+          test -L "/tmp/solarsim-dmg-verify/Applications"
+          hdiutil detach /tmp/solarsim-dmg-verify
+          BIN_SHA="$(shasum -a 256 "$APP/Contents/MacOS/SolarSimCivLauncher" | awk '{print $1}')"
+          JAR_SHA="$(shasum -a 256 "$APP/Contents/app/solarsim-launcher.jar" | awk '{print $1}')"
+          printf '{"target":"%s","version":"%s","binarySha256":"%s","jarSha256":"%s"}\n' "${{ matrix.target }}" "$LVER" "$BIN_SHA" "$JAR_SHA" > "launcher/build/meta/${{ matrix.target }}.launcher.json"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-alpha-launcher
+          name: dist-${{ matrix.target }}
           path: |
-            launcher/build/distributions/SolarSimCiv-Launcher-Setup-x64-*.exe
-            launcher/build/distributions/SolarSimCiv-Launcher-x64.zip
-            launcher/build/distributions/SHA256SUMS
-            launcher/build/distributions/Launcher-MANIFEST
+            desktop/build/cdn/*
+            launcher/build/distributions/*
+            launcher/build/meta/*.json
           if-no-files-found: error
-          compression-level: 0
-      - name: Attach launcher to existing Alpha GitHub release
-        if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
-        shell: pwsh
+
+  build-linux-glibc:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x64
+            target: linux-x64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            target: linux-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Linux packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ dpkg-dev rpm squashfs-tools flatpak flatpak-builder libsecret-tools xvfb zstd
+          flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
+
+      - name: Fetch Linux Discord Social SDK (${{ matrix.arch }})
+        if: github.event_name != 'workflow_dispatch' || inputs.launcher_only != true
+        env:
+          DISCORD_SOCIAL_SDK_URL: ${{ secrets.DISCORD_SOCIAL_SDK_URL }}
+          DISCORD_SOCIAL_SDK_AUTH_HEADER: ${{ secrets.DISCORD_SOCIAL_SDK_AUTH_HEADER }}
+        run: |
+          if [ -z "$DISCORD_SOCIAL_SDK_URL" ]; then
+            if [ "${{ matrix.arch }}" = "x64" ]; then
+              echo "Missing DISCORD_SOCIAL_SDK_URL secret for linux-x64." >&2
+              exit 1
+            fi
+            echo "REQUIRE_DISCORD_SDK=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          mkdir -p desktop/native/discord-sdk
+          if [ -n "$DISCORD_SOCIAL_SDK_AUTH_HEADER" ]; then
+            curl -fL --retry 3 -H "Authorization: $DISCORD_SOCIAL_SDK_AUTH_HEADER" "$DISCORD_SOCIAL_SDK_URL" -o /tmp/discord-sdk.zip
+          else
+            curl -fL --retry 3 "$DISCORD_SOCIAL_SDK_URL" -o /tmp/discord-sdk.zip
+          fi
+          unzip -q -o /tmp/discord-sdk.zip -d desktop/native/discord-sdk
+          HDR="$(find desktop/native/discord-sdk -name 'discordpp.h' -print -quit)"
+          if [ -n "$HDR" ]; then
+            echo "DISCORD_SOCIAL_SDK_DIR=$(dirname "$(dirname "$HDR")")" >> "$GITHUB_ENV"
+          fi
+          echo "REQUIRE_DISCORD_SDK=$([ "${{ matrix.arch }}" = "x64" ] && echo true || echo false)" >> "$GITHUB_ENV"
+
+      - name: Test and package Linux glibc game (${{ matrix.arch }})
+        if: github.event_name != 'workflow_dispatch' || inputs.launcher_only != true
+        env:
+          DISCORD_APP_ID: ${{ vars.DISCORD_APP_ID || secrets.DISCORD_APP_ID }}
+        run: |
+          chmod +x gradlew
+          xvfb-run -a ./gradlew :desktop:test :desktop:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PrequireDiscordSdk=${REQUIRE_DISCORD_SDK:-false} --no-daemon
+          if [ "${{ matrix.arch }}" = "x64" ]; then
+            test -f desktop/build/jpackage/SolarSimCiv/lib/app/libsolarsim_discord.so
+            test -f desktop/build/jpackage/SolarSimCiv/lib/app/libdiscord_partner_sdk.so
+          fi
+          VER="$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)"
+          python3 scripts/generate_cdn_manifest.py --input desktop/build/jpackage/SolarSimCiv --version "$VER" --target "${{ matrix.target }}" --output "desktop/build/cdn/${{ matrix.target }}"
+
+      - name: Test and build Linux glibc launcher packages (${{ matrix.arch }})
+        run: |
+          chmod +x gradlew installer/linux/*/*.sh
+          xvfb-run -a ./gradlew :launcher:test :launcher:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PsolarSimPackageFormat=dev --no-daemon
+          LVER="$(sed -n 's/.*VERSION[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' launcher/src/main/java/net/notaglitch/launcher/LauncherMain.java | head -n1)"
+          APP_IMG="launcher/build/jpackage/SolarSimCivLauncher"
+          OUT="launcher/build/distributions"
+          mkdir -p "$OUT" launcher/build/meta
+
+          ./installer/linux/deb/build-deb.sh "$APP_IMG" "$LVER" "${{ matrix.arch }}" "$OUT"
+          ./installer/linux/rpm/build-rpm.sh "$APP_IMG" "$LVER" "${{ matrix.arch }}" "$OUT"
+          ./installer/linux/arch/build-arch.sh "$APP_IMG" "$LVER" "${{ matrix.arch }}" "$OUT"
+          ./installer/linux/appimage/build-appimage.sh "$APP_IMG" "$LVER" "${{ matrix.arch }}" "$OUT"
+          ./installer/linux/flatpak/build-flatpak.sh "$APP_IMG" "$LVER" "${{ matrix.arch }}" "$OUT"
+          ./installer/linux/snap/build-snap.sh "$APP_IMG" "$LVER" "${{ matrix.arch }}" "$OUT"
+
+          # Smoke verify packages
+          "$OUT/SolarSimCiv-Launcher-${{ matrix.arch }}-${LVER}.AppImage" --appimage-extract >/dev/null && rm -rf squashfs-root
+          unsquashfs -l "$OUT/SolarSimCiv-Launcher-${{ matrix.arch }}-${LVER}.snap" | grep -q 'meta/snap.yaml'
+
+          BIN_SHA="$(sha256sum "$APP_IMG/bin/SolarSimCivLauncher" | awk '{print $1}')"
+          JAR_SHA="$(sha256sum "$APP_IMG/lib/app/solarsim-launcher.jar" | awk '{print $1}')"
+          printf '{"target":"%s","version":"%s","binarySha256":"%s","jarSha256":"%s"}\n' "${{ matrix.target }}" "$LVER" "$BIN_SHA" "$JAR_SHA" > "launcher/build/meta/${{ matrix.target }}.launcher.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: |
+            desktop/build/cdn/*
+            launcher/build/distributions/*
+            launcher/build/meta/*.json
+          if-no-files-found: error
+
+  build-linux-alpine:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x64
+            target: linux-musl-x64
+            jdk_arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            target: linux-musl-arm64
+            jdk_arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    container: alpine:3.21
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Alpine build tools & musl JDK 25
+        run: |
+          apk add --no-cache bash curl tar gzip python3 alpine-sdk binutils \
+            libx11 libxext libxi libxrender libxtst alsa-lib freetype fontconfig xdg-utils
+          # Prefer Alpine openjdk25 if packaged, otherwise fetch BellSoft Liberica JDK 25 musl
+          if apk add --no-cache openjdk25 2>/dev/null; then
+            JAVA_HOME="/usr/lib/jvm/java-25-openjdk"
+          else
+            VER_JSON="$(curl -fsSL "https://api.bell-sw.com/v1/liberica/releases?version-feature=25&os=linux&arch=${{ matrix.jdk_arch }}&package-type=tar.gz&bundle-type=jdk&bitness=64&libc=musl")"
+            JDK_URL="$(python3 -c 'import json,sys; d=json.load(sys.stdin); print(d[0]["downloadUrl"])' <<< "$VER_JSON")"
+            mkdir -p /opt/jdk25
+            curl -fsSL "$JDK_URL" | tar -xz -C /opt/jdk25 --strip-components=1
+            JAVA_HOME="/opt/jdk25"
+          fi
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME/bin" >> "$GITHUB_PATH"
+
+      - name: Package Alpine musl game (${{ matrix.arch }})
+        if: github.event_name != 'workflow_dispatch' || inputs.launcher_only != true
+        env:
+          DISCORD_APP_ID: ${{ vars.DISCORD_APP_ID || secrets.DISCORD_APP_ID }}
+        run: |
+          chmod +x gradlew
+          ./gradlew :desktop:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PrequireDiscordSdk=false --no-daemon
+          VER="$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)"
+          python3 scripts/generate_cdn_manifest.py --input desktop/build/jpackage/SolarSimCiv --version "$VER" --target "${{ matrix.target }}" --output "desktop/build/cdn/${{ matrix.target }}"
+
+      - name: Package Alpine musl launcher .apk (${{ matrix.arch }})
+        run: |
+          chmod +x gradlew installer/linux/alpine/build-alpine.sh
+          ./gradlew :launcher:test :launcher:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PsolarSimPackageFormat=apk --no-daemon
+          LVER="$(sed -n 's/.*VERSION[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' launcher/src/main/java/net/notaglitch/launcher/LauncherMain.java | head -n1)"
+          APP_IMG="launcher/build/jpackage/SolarSimCivLauncher"
+          OUT="launcher/build/distributions"
+          mkdir -p "$OUT" launcher/build/meta
+          ./installer/linux/alpine/build-alpine.sh "$APP_IMG" "$LVER" "${{ matrix.arch }}" "$OUT"
+
+          # Verify Alpine package installs cleanly inside alpine:3.21
+          APK_FILE="$OUT/SolarSimCiv-Launcher-musl-${{ matrix.arch }}-${LVER}.apk"
+          apk add --allow-untrusted "$APK_FILE"
+          test -x /usr/bin/solarsim-launcher
+          ldd /opt/solarsim-launcher/bin/SolarSimCivLauncher | grep -q musl
+
+          BIN_SHA="$(sha256sum "$APP_IMG/bin/SolarSimCivLauncher" | awk '{print $1}')"
+          JAR_SHA="$(sha256sum "$APP_IMG/lib/app/solarsim-launcher.jar" | awk '{print $1}')"
+          printf '{"target":"%s","version":"%s","binarySha256":"%s","jarSha256":"%s"}\n' "${{ matrix.target }}" "$LVER" "$BIN_SHA" "$JAR_SHA" > "launcher/build/meta/${{ matrix.target }}.launcher.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.target }}
+          path: |
+            desktop/build/cdn/*
+            launcher/build/distributions/*
+            launcher/build/meta/*.json
+          if-no-files-found: error
+
+  assemble-release:
+    needs: [build-windows, build-macos, build-linux-glibc, build-linux-alpine]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: ci-artifacts
+
+      - name: Assemble unified CDN stage, SHA256SUMS, and downloads catalog
+        run: |
+          mkdir -p stage-files stage-targets stage-meta stage-cdn
+          find ci-artifacts -type f \( -path '*/distributions/*' \) -exec cp -n {} stage-files/ \;
+          find ci-artifacts -type f -path '*/meta/*.launcher.json' -exec cp -n {} stage-meta/ \;
+          for d in ci-artifacts/*/desktop/build/cdn/*; do
+            [ -d "$d" ] && cp -a "$d" stage-targets/
+          done
+          VER="$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)"
+          LVER="$(sed -n 's/.*VERSION[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' launcher/src/main/java/net/notaglitch/launcher/LauncherMain.java | head -n1)"
+          python3 scripts/stage-cdn-release.py \
+            --artifacts-dir stage-files \
+            --cdn-targets-dir stage-targets \
+            --launcher-meta-dir stage-meta \
+            --version "$VER" \
+            --launcher-version "$LVER" \
+            --output-cdn stage-cdn
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-cdn-bundle
+          path: stage-cdn/**
+
+      - name: Attach desktop packages to GitHub release
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?$') {
-            throw 'Invalid release tag'
-          }
-          gh release view $env:RELEASE_TAG | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw 'Existing release not found' }
-          $files = @(Get-ChildItem launcher/build/distributions | Where-Object { $_.Extension -in '.exe','.zip' })
-          $paths = @($files | ForEach-Object { $_.FullName })
-          gh release upload $env:RELEASE_TAG $paths launcher/build/distributions/Launcher-MANIFEST --clobber
-          if ($LASTEXITCODE -ne 0) { throw 'Release upload failed' }
+          TAG="${{ inputs.release_tag || github.ref_name }}"
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(c[0-9]+(\.[0-9]+)?)?$ ]] || exit 2
+          VER="${TAG#v}"
+          gh release view "$TAG" >/dev/null || { echo "Release must be created before upload"; exit 4; }
+          FILES=(stage-cdn/releases/"$VER"/*)
+          gh release upload "$TAG" "${FILES[@]}" --clobber

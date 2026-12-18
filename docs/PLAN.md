@@ -778,6 +778,34 @@ The war side changes the idea of war in this game: a moon is a slow, visible, lo
 5. **O5:** threats as diplomacy, and guild engines for Phase E.
 - Tests: an engine moves a moon by the same amount on screen and off; a warmed moon gains living space; a capture holds; net thrust from two civs decides; a drop gives the warning, the path and the countdown; a launched moon travels as a rogue and arrives by the existing rules; offline catch-up gives the same result as watching.
 
+### Phase P: pacing the mid game (decided 2026-12-17, before Phase E)
+**Baseline (PaceTest, 3 galaxies, 2026-12-17).** The scripted player reaches the Gate on day 7017-7479 (2.1 h at 1x, 31 min at 4x). Median day each age starts: Orbital 21, Interplanetary 535, Interstellar 2054, Ascendant 4460. Ages last about 21, 500, 1500, 2400 and 3000 days. The longest stretch with nothing to do is 66-119 days in the Orbital Age, 272-362 in the Interplanetary (up to 91 s at 4x), 91-178 in the Interstellar and 131-207 in the Ascendant, where there is one decision every 29-31 days.
+
+**Where the time goes.**
+- *Waiting for the Jump Drive (about days 540-1340).* The bot launches nothing new for about 800 days after the Interplanetary Age starts. It is research time, not science: Civ.researchDays gives fixed work-days divided by research speed (at most ×2, Civ.MAX_RSPEED), and the chain is Reusable Boosters 150 → Nuclear Thermal Rockets 480 → Jump Drive 720 work-days, one after another. A trial with 4 labs built by day 260 (instead of 1 until day 1500) changed no age or Gate day at all.
+- *No goals after about day 1650.* The last goals met are "Hold colonies in 4 star systems" and "Reach a population of 10 billion" (days 1351-1651). Nothing points the player anywhere for the last 75-80% of the game.
+- *The Ascendant Age is a research wait.* Its techs take 1440-2880 work-days and the Gate 3600 (Civ.GATE_DAYS), with research speed already near its ×2 limit.
+
+**What the bot leaves out** (PaceRunner): it follows the Recommended path and keeps every slot full, so no player beats its age days, and most will be slower. It doesn't fly (launches land after 6/12/30 days), and rivals, flares and star events are off. It never builds Dyson collectors, Star Bases, hazard rigs, Ring Habitats, harvesters, dockyards, ships or warships, and never uses doctrines or sells goods. Its "longest wait" overstates the gaps for a busy player, but nothing points a player at those things and none of them brings the next age closer.
+
+**Targets** (PaceTest guards them once P5 is in):
+- No wait longer than about 120 days in any age.
+- At least 3 goals in every age from the Orbital Age on, the last met within about 300 days of the Gate.
+- The Gate by about day 4500-5000 (about 20 minutes at 4x), and no age longer than about 1200 days.
+
+**Build order.**
+0. **P0: the single-player clock.** In standard single player only (co-op keeps the listed days), match research time to what there is to do: Interplanetary research days ×0.75, Interstellar and Ascendant ×0.5, the Gate half (and the Jump Drive road trimmed, see P2). Research and construction-site days become ruleset settings (Civ.researchPace, Civ.sitePace) so an MMO season can run slower.
+1. **P1: a goal chain for every age.** 4-6 goals each for the Interplanetary, Interstellar and Ascendant Ages, each one unlocking or pointing at something: a Dyson stage (Phase Y), a Star Base, a charted hazard star, a first moon engine (Phase O), a first steady supply line, a Ring Habitat, 20 and 40 billion. Goals show the next one, as the early ones do. Cheapest change with the biggest effect.
+2. **P2: shorten the road to the Jump Drive.** Trim the serial chain (NTR and the Jump Drive's own 720 days) so it lands nearer day 800-900, or let it start in parallel (Jump Drive needs Ion Drives only, NTR becomes a range upgrade). Add one earlier step outward to fill what's left: a probe to the nearest star that comes back with a target world and a goal.
+3. **P3: active play shortens the ages.** Each goal met cuts the research days still left on techs of the current age, say 5% each up to 30%, so busy players move faster and waiting is no longer the only road. It must cut days, not science, or it changes nothing (see the lab trial).
+4. **P4: rework the Ascendant wait.** Either the research speed limit rises in the last age, or the Gate becomes a built megaproject in stages (like the Dyson sphere) with its research days cut to match, so the last age is building and defending, not watching a bar.
+5. **P5: a pacing director and the bot's update.** If nothing has happened for about 120 days, bring something forward: an event, a merchant, a rival contact, a discovery (inside the Event pacing rules below). Teach PaceRunner the mid-game builds (Dyson collectors, a Star Base, a dockyard and ships, hazard rigs) so "decisions" counts what a real player can do, and make the targets above assertions.
+6. **Later, if gaps are left:** a "skip to the next thing to do" button that speeds up until something needs you.
+
+**P0 done (no save or protocol change, 2026-12-17).** Standard single player only: Civ.soloDays shortens the listed Civ.researchDays, and Civ.soloClock (set by CivView every tick, off while a co-op session is on, on host and joiner alike) picks it. Co-op keeps the listed days, so co-op is unchanged and PROTO stays 73. In single player Interplanetary techs take IP_DAYS 0.75 of their listed days (270-540), Interstellar and Ascendant LATE_DAYS 0.5 (360-720, 720-1440), and the Gate 1800 work-days (3600 listed). The Jump Drive road is SOLO_NTR 225 and SOLO_JUMP 360 (480 and 720 listed), so it lands on day 877-929 (was 1266-1341) without changing the tree. Civ.researchPace and Civ.sitePace multiply research and site days (1 here; not saved until a ruleset sets them). Shortening the clock showed a trap: Recommended kept suggesting Ascendant buffs at 200-650 exotics while the Gate waited for its 4000, and one pace galaxy (Riargan) spent 14,750 exotics on buffs and reached the Gate on day 9421. Civ.recommendBuffs now leaves out a buff that would leave too few exotics for the main road's next step; Riargan spent 1170 on buffs instead (this fix applies in every mode). PaceTest (3 galaxies): Interplanetary 504-536, Interstellar 1434-1566, Ascendant 2583-2845, Gate 4090 / 4367 / 5616 (median 18 min at 4x, was 31). Longest waits: Interplanetary 98-158 days (was 272-362), Interstellar 83-159, Ascendant 88-125. Riargan's Ascendant Age still takes 2791 days: it has 9 systems and few exotic worlds, so exotics, not research, set its pace; P5's bot (hazard rigs, the big exotics source) should show whether a player there is stuck or only the bot. ClockTest: single player's research-day bands and Jump Drive road, co-op keeping the listed days, a slower researchPace, and buffs that leave the Gate its exotics. Still to check (with P5, rivals on): rivals advance on their own clock (Rivals.java, 0.0008 an age a day scaled by population), not research days, so against a faster player they are now relatively behind; they may need the same 0.75/0.5 speed-up.
+
+**Tests.** PaceTest: days per age, longest wait and goals per age against the targets, at 3 seeds (and 10 before the phase ends). GoalTest: every new goal can be met and is suggested in its age only. The Jump Drive lands by about day 900 at the bot's pace. A goal met cuts the right research days and no more than the cap. Save and co-op versions bump if goals or research state change format.
+
 ### Phase E: the MMO
 - Protect offline players: sieges on construction sites and colonies take time, and defences hold for a set period.
 - Server-checked manual flights (Steps 6–8 notes already say launches aren't verified yet); daily cap on the reward.
@@ -864,6 +892,7 @@ Each ship's chance is ×0.5 in a convoy, ×0.6 per escort against raids and ×0.
 - Convoys: decided automatic plus Hold (L4 done).
 - Phase M menu changes (proposed, not approved).
 - Phase O war design: moons as slow, visible strikes and threats (drops, launches at other systems), before O3.
+- Phase P: the Ascendant fix (higher research speed limit or a staged Gate), before P4. The Jump Drive road was trimmed by days in P0; whether NTR also becomes a range upgrade is still open.
 - Merchants heading for your worlds more often (currently 8% of hops; ask once the UI work is done).
 
 ## Steps 6–8: Multiplayer and servers

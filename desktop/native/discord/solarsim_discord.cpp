@@ -3,8 +3,6 @@
 
 #include <jni.h>
 
-#define NOMINMAX
-#include <windows.h>
 #include <cstdint>
 #include <algorithm>
 #include <vector>
@@ -25,7 +23,7 @@ std::deque<std::string> g_joinQueue;
 std::mutex g_socialMutex;
 std::string g_socialStatus = "Not signed in to Discord";
 std::string g_inviteResult;
-// Pending rotated refresh credential; Java immediately encrypts it via Windows DPAPI.
+// Pending rotated refresh credential; Java immediately encrypts it via OS keyring/DPAPI.
 std::string g_refreshPending;
 bool g_authorizing = false;
 uint64_t g_appId = 0;
@@ -41,17 +39,65 @@ void socialStatus(const std::string& state) {
     g_socialStatus = state;
 }
 
+bool decodeUtf8ToUtf16(const std::string& text, std::vector<jchar>& out) {
+    out.clear();
+    out.reserve(text.size());
+    std::size_t i = 0;
+    const std::size_t n = text.size();
+    while (i < n) {
+        const uint8_t b0 = static_cast<uint8_t>(text[i]);
+        if (b0 <= 0x7F) {
+            out.push_back(static_cast<jchar>(b0));
+            ++i;
+            continue;
+        }
+        uint32_t cp = 0;
+        if ((b0 & 0xE0) == 0xC0) {
+            if (b0 < 0xC2 || i + 1 >= n) return false;
+            const uint8_t b1 = static_cast<uint8_t>(text[i + 1]);
+            if ((b1 & 0xC0) != 0x80) return false;
+            cp = ((b0 & 0x1Fu) << 6) | (b1 & 0x3Fu);
+            i += 2;
+        } else if ((b0 & 0xF0) == 0xE0) {
+            if (i + 2 >= n) return false;
+            const uint8_t b1 = static_cast<uint8_t>(text[i + 1]);
+            const uint8_t b2 = static_cast<uint8_t>(text[i + 2]);
+            if ((b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80) return false;
+            if (b0 == 0xE0 && b1 < 0xA0) return false;
+            if (b0 == 0xED && b1 >= 0xA0) return false; // UTF-16 surrogates forbidden
+            cp = ((b0 & 0x0Fu) << 12) | ((b1 & 0x3Fu) << 6) | (b2 & 0x3Fu);
+            i += 3;
+        } else if ((b0 & 0xF8) == 0xF0) {
+            if (b0 > 0xF4 || i + 3 >= n) return false;
+            const uint8_t b1 = static_cast<uint8_t>(text[i + 1]);
+            const uint8_t b2 = static_cast<uint8_t>(text[i + 2]);
+            const uint8_t b3 = static_cast<uint8_t>(text[i + 3]);
+            if ((b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 || (b3 & 0xC0) != 0x80) return false;
+            if (b0 == 0xF0 && b1 < 0x90) return false;
+            if (b0 == 0xF4 && b1 > 0x8F) return false;
+            cp = ((b0 & 0x07u) << 18) | ((b1 & 0x3Fu) << 12) | ((b2 & 0x3Fu) << 6) | (b3 & 0x3Fu);
+            i += 4;
+        } else {
+            return false;
+        }
+        if (cp <= 0xFFFF) {
+            out.push_back(static_cast<jchar>(cp));
+        } else {
+            cp -= 0x10000;
+            out.push_back(static_cast<jchar>(0xD800u + (cp >> 10)));
+            out.push_back(static_cast<jchar>(0xDC00u + (cp & 0x3FFu)));
+        }
+    }
+    return true;
+}
+
 jstring toJavaUtf16(JNIEnv* env, const std::string& text) {
     if (text.empty()) return env->NewStringUTF("");
-    int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
-                                    text.data(), static_cast<int>(text.size()), nullptr, 0);
-    if (length <= 0) return env->NewStringUTF("[invalid Unicode]");
-    std::wstring wide(length, L'\0');
-    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
-                            text.data(), static_cast<int>(text.size()), wide.data(), length) <= 0)
+    std::vector<jchar> utf16;
+    if (!decodeUtf8ToUtf16(text, utf16)) {
         return env->NewStringUTF("[invalid Unicode]");
-    return env->NewString(reinterpret_cast<const jchar*>(wide.data()),
-                          static_cast<jsize>(wide.size()));
+    }
+    return env->NewString(utf16.data(), static_cast<jsize>(utf16.size()));
 }
 
 std::string field(std::string value) {

@@ -1,0 +1,46 @@
+name: solarsim-launcher
+base: core24
+version: '@SNAPVER@'
+summary: SolarSim Civ CDN Game Launcher
+description: |
+  Official CDN launcher for SolarSim Civ that downloads, SHA-256 verifies,
+  updates, and launches the desktop client while keeping your saves safe.
+grade: stable
+confinement: strict
+
+apps:
+  solarsim-launcher:
+    command: solarsim-launcher/bin/SolarSimCivLauncher
+    desktop: usr/share/applications/net.notaglitch.SolarSimCivLauncher.desktop
+    plugs:
+      - desktop
+      - desktop-legacy
+      - x11
+      - wayland
+      - opengl
+      - audio-playback
+      - network
+      - network-bind
+      - password-manager-service
+      - home
+
+parts:
+  launcher:
+    plugin: dump
+    source: stage
+    stage-packages:
+      - libx11-6
+      - libxext6
+      - libxi6
+      - libxrender1
+      - libxtst6
+      - libasound2t64
+      - libfreetype6
+      - fontconfig
+      - xdg-utils
+    override-prime: |
+      craftctl default
+      if [ -f "${CRAFT_PRIME}/solarsim-launcher/lib/app/SolarSimCivLauncher.cfg" ]; then
+        sed -i 's/-Dsolarsim\.packageFormat=[^ ]*/-Dsolarsim.packageFormat=snap/g' \
+          "${CRAFT_PRIME}/solarsim-launcher/lib/app/SolarSimCivLauncher.cfg"
+      fi

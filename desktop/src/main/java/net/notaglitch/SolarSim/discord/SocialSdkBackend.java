@@ -8,19 +8,17 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Comparator;
 import java.util.Collections;
+import net.notaglitch.SolarSim.DesktopPlatform;
 import net.notaglitch.SolarSim.SocialFriend;
 import net.notaglitch.SolarSim.NagWindowsStore;
 
 public final class SocialSdkBackend implements DiscordBackend {
-    private static final String PARTNER_DLL = "discord_partner_sdk.dll";
-    private static final String SHIM_DLL = "solarsim_discord.dll";
-
     private static volatile boolean loadAttempted = false;
     private static volatile boolean loaded = false;
     private static volatile String loadedDir = null;
 
     private boolean active = false;
-    // Per-Windows-user DPAPI-wrapped AES-GCM vault, independent of Not a Glitch.
+    // Per-OS-user keyring/DPAPI/AES-GCM vault, independent of Not a Glitch.
     private final NagWindowsStore discordVault = new NagWindowsStore("discord");
     private boolean restoringSession;
     private volatile boolean secureSaveFailed;
@@ -37,7 +35,7 @@ public final class SocialSdkBackend implements DiscordBackend {
     public static synchronized boolean ensureLoaded() {
         if (loadAttempted) return loaded;
         loadAttempted = true;
-        if (!System.getProperty("os.name", "").toLowerCase().contains("win")) {
+        if (!DesktopPlatform.current().supportsDiscordSocialSdk()) {
             return false;
         }
         for (File dir : candidateDirs()) {
@@ -63,15 +61,16 @@ public final class SocialSdkBackend implements DiscordBackend {
 
     private static boolean tryLoadFromDir(File dir) {
         if (dir == null || !dir.isDirectory()) return false;
-        File partner = new File(dir, PARTNER_DLL);
-        File shim = new File(dir, SHIM_DLL);
+        DesktopPlatform.Target target = DesktopPlatform.current();
+        File partner = new File(dir, target.discordPartnerLibName());
+        File shim = new File(dir, target.discordShimLibName());
         if (!partner.isFile() || !shim.isFile()) return false;
         try {
             System.load(partner.getAbsolutePath());
             System.load(shim.getAbsolutePath());
             return true;
         } catch (Throwable t) {
-            System.err.println("[DiscordSDK] Failed to load native DLLs from " + dir + ": " + t);
+            System.err.println("[DiscordSDK] Failed to load native libraries from " + dir + ": " + t);
             return false;
         }
     }
@@ -88,6 +87,13 @@ public final class SocialSdkBackend implements DiscordBackend {
             if (exeDir != null) {
                 dirs.add(exeDir);
                 dirs.add(new File(exeDir, "app"));
+                File parent = exeDir.getParentFile();
+                if (parent != null) {
+                    dirs.add(new File(parent, "app"));
+                    dirs.add(new File(parent, "Frameworks"));
+                    dirs.add(new File(parent, "lib/app"));
+                }
+                dirs.add(new File(exeDir, "lib/app"));
             }
         }
         try {

@@ -4,6 +4,9 @@
 #ifndef SolarSimVersion
   #define SolarSimVersion "0.8.8c8.1"
 #endif
+#ifndef SolarSimArch
+  #define SolarSimArch "x64"
+#endif
 
 [Setup]
 AppId={{64377487-B71D-477D-B83A-A3F7C014C6CE}
@@ -18,7 +21,7 @@ DefaultDirName={localappdata}\Programs\SolarSim Civ Launcher
 DefaultGroupName=SolarSim Civ
 UninstallDisplayIcon={app}\SolarSimCivLauncher.exe
 OutputDir=..\launcher\build\distributions
-OutputBaseFilename=SolarSimCiv-Launcher-Setup-x64-{#SolarSimVersion}
+OutputBaseFilename=SolarSimCiv-Launcher-Setup-{#SolarSimArch}-{#SolarSimVersion}
 Compression=lzma2
 SolidCompression=yes
 SetupIconFile=assets\solarsim-launcher-icon.ico
@@ -27,8 +30,13 @@ WizardSmallImageFile=assets\wizard-launcher-square.png
 WizardStyle=modern
 LicenseFile=SolarSimCiv-Terms.txt
 PrivilegesRequired=lowest
+#if SolarSimArch == "arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#endif
 MinVersion=10.0
 CloseApplications=yes
 RestartApplications=no

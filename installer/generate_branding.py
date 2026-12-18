@@ -94,6 +94,27 @@ def small() -> Image.Image:
     return image
 
 
+def dmg_background(scale: int = 1) -> Image.Image:
+    w, h = 660 * scale, 400 * scale
+    image = make_background(w, h)
+    d = ImageDraw.Draw(image)
+    stars(d, w, h, 42)
+    d.arc((-80 * scale, 50 * scale, 350 * scale, 470 * scale), 220, 340, fill=(49, 108, 166), width=max(1, 2 * scale))
+    d.arc((330 * scale, -60 * scale, 780 * scale, 370 * scale), 110, 220, fill=(52, 114, 174), width=max(1, 2 * scale))
+    d.text((w // 2, 46 * scale), "SOLARSIM CIV LAUNCHER", font=font(24 * scale, True), fill=WHITE, anchor="mm")
+    d.text((w // 2, 74 * scale), "Drag to Applications to install", font=font(13 * scale, False), fill=MUTED, anchor="mm")
+    ax1, ax2, ay = 265 * scale, 395 * scale, 195 * scale
+    d.line((ax1, ay, ax2, ay), fill=BLUE, width=max(2, 4 * scale))
+    head = 12 * scale
+    d.polygon([(ax2 + 6 * scale, ay), (ax2 - head, ay - head), (ax2 - head, ay + head)], fill=BLUE)
+    d.rounded_rectangle((435 * scale, 128 * scale, 555 * scale, 248 * scale), radius=18 * scale,
+                        outline=(75, 139, 190), width=max(1, 2 * scale))
+    d.text((w // 2, h - 28 * scale), "NOT A GLITCH STUDIOS", font=font(11 * scale, True), fill=(128, 168, 204), anchor="mm")
+    return image
+
+
 big().save(ASSETS / "wizard-large.png", optimize=True)
 small().save(ASSETS / "wizard-small.png", optimize=True)
-print("Wrote branded Inno Setup wizard artwork from the official game icon.")
+dmg_background(1).save(ASSETS / "dmg-background.png", optimize=True)
+dmg_background(2).save(ASSETS / "dmg-background@2x.png", optimize=True)
+print("Wrote branded Inno Setup wizard artwork and macOS DMG backgrounds from the official game icon.")
