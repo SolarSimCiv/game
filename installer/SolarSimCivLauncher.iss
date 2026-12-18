@@ -23,6 +23,12 @@ UninstallDisplayIcon={app}\SolarSimCivLauncher.exe
 OutputDir=..\launcher\build\distributions
 OutputBaseFilename=SolarSimCiv-Launcher-Setup-{#SolarSimArch}-{#SolarSimVersion}
 Compression=lzma2
+
+; Signed as Not a Glitch Studios when CI passes /DSignInstaller and /Snag=... (the workflow's signing step)
+#ifdef SignInstaller
+SignTool=nag
+SignedUninstaller=yes
+#endif
 SolidCompression=yes
 SetupIconFile=assets\solarsim-launcher-icon.ico
 WizardImageFile=assets\wizard-large.png

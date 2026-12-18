@@ -31,15 +31,15 @@ public class LocalIpcBackendTest {
                     // 1. Read OP_HANDSHAKE
                     String hs = readFramePayload(client);
                     assertTrue(hs.contains("\"client_id\":\"1580459145897705545\""));
-                    writeFrame(client, LocalIpcBackend.OP_FRAME, "{\"cmd\":\"DISPATCH\",\"evt\":\"READY\"}");
+                    // READY and an ACTIVITY_JOIN dispatch go out in one write, so the join is already waiting when the
+                    // game reads READY: its single test pass drains without waiting, and a join sent later raced it
+                    writeFrames(client,
+                            "{\"cmd\":\"DISPATCH\",\"evt\":\"READY\"}",
+                            "{\"cmd\":\"DISPATCH\",\"evt\":\"ACTIVITY_JOIN\",\"data\":{\"secret\":\"v1|relay.test|XKW92F\"}}");
 
-                    // 2. Read SUBSCRIBE ACTIVITY_JOIN
+                    // 2-3. Read SUBSCRIBE ACTIVITY_JOIN
                     String sub = readFramePayload(client);
                     assertTrue(sub.contains("\"evt\":\"ACTIVITY_JOIN\""));
-
-                    // 3. Push an ACTIVITY_JOIN dispatch to client
-                    writeFrame(client, LocalIpcBackend.OP_FRAME,
-                            "{\"cmd\":\"DISPATCH\",\"evt\":\"ACTIVITY_JOIN\",\"data\":{\"secret\":\"v1|relay.test|XKW92F\"}}");
 
                     // 4. Read SET_ACTIVITY
                     String setAct = readFramePayload(client);
@@ -83,6 +83,13 @@ public class LocalIpcBackendTest {
         ByteBuffer body = ByteBuffer.allocate(len);
         while (body.hasRemaining()) assertTrue(ch.read(body) > 0);
         return new String(body.array(), StandardCharsets.UTF_8);
+    }
+
+    private static void writeFrames(SocketChannel ch, String... jsons) throws Exception {
+        java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream();
+        for (String json : jsons) all.write(LocalIpcBackend.encodeFrame(LocalIpcBackend.OP_FRAME, json));
+        ByteBuffer buf = ByteBuffer.wrap(all.toByteArray());
+        while (buf.hasRemaining()) ch.write(buf);
     }
 
     private static void writeFrame(SocketChannel ch, int op, String json) throws Exception {

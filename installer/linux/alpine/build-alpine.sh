@@ -39,8 +39,10 @@ sed -e "s|@APKVER@|${APK_VER}|g" \
 export HOME="${WORK}/home"
 mkdir -p "${HOME}/.abuild" "${WORK}/packages"
 if [[ ! -f "${HOME}/.abuild/abuild.conf" ]]; then
-  # -i trusts the new key, which abuild needs to index the package it signs (root only: the CI container)
-  if [[ "$(id -u)" == 0 ]]; then abuild-keygen -a -i -n >/dev/null; else abuild-keygen -a -n >/dev/null; fi
+  abuild-keygen -a -n >/dev/null
+  # abuild indexes the package it signs only with a trusted key; as root (the CI container) trust it directly
+  # (abuild-keygen -i goes through doas, which the container doesn't have)
+  if [[ "$(id -u)" == 0 ]]; then cp "${HOME}"/.abuild/*.rsa.pub /etc/apk/keys/; fi
 fi
 
 (cd "${WORK}" && abuild -F -r -P "${WORK}/packages")
