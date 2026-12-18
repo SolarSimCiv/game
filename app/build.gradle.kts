@@ -201,6 +201,8 @@ val combinedDistributions = listOf(
     "play" to "-gplay"
 )
 val collectCombinedApks = tasks.register("collectCombinedApks") {
+    // reads the project while it runs: such builds skip the configuration cache (gradle.properties) instead of failing
+    notCompatibleWithConfigurationCache("uses the project at execution time")
     group = "distribution"
     description = "Gather all release and debug APKs under dist/combined"
     dependsOn(":app:assembleStandaloneRelease", ":app:assembleStandaloneDebug", ":app:assemblePlayRelease", ":app:assemblePlayDebug")
@@ -310,12 +312,15 @@ androidComponents {
         val code = variant.outputs.first().versionCode.get()
         val desired = "SolarSimCiv-v$version-$code$suffix.aab"
         val original = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.BUNDLE)
-        solarSimBundleFileProviders[variant.name] = original
-        solarSimBundleOutputNames[variant.name] = desired
-        val cap = variant.name.replaceFirstChar { it.uppercaseChar() }
+        val variantName = variant.name
+        solarSimBundleFileProviders[variantName] = original
+        solarSimBundleOutputNames[variantName] = desired
+        val cap = variantName.replaceFirstChar { it.uppercaseChar() }
         val publish = tasks.register("publish${cap}NamedBundle") {
+            // reads the project while it runs: such builds skip the configuration cache (gradle.properties) instead of failing
+            notCompatibleWithConfigurationCache("uses the project at execution time")
             group = "distribution"
-            description = "Stage the named ${variant.name} AAB"
+            description = "Stage the named $variantName AAB"
             inputs.file(original)
             doLast {
                 val source = original.get().asFile
@@ -323,7 +328,7 @@ androidComponents {
                 val injected = project.findProperty("android.injected.build.output.dir")?.toString()
                 val directories = listOfNotNull(
                     source.parentFile,
-                    project.file(variant.name),
+                    project.file(variantName),
                     injected?.let { File(it) }
                 ).distinctBy { it.canonicalPath }
                 directories.forEach { directory ->
@@ -341,7 +346,7 @@ androidComponents {
                         check(stale.delete()) { "Cannot remove stale AAB: $stale" }
                     }
                 }
-                logger.lifecycle("[AAB] ${variant.name} -> $desired")
+                logger.lifecycle("[AAB] $variantName -> $desired")
             }
         }
         tasks.matching { it.name == "bundle$cap" }.configureEach {
@@ -351,6 +356,8 @@ androidComponents {
 }
 
 val collectCombinedBundles = tasks.register("collectCombinedBundles") {
+    // reads the project while it runs: such builds skip the configuration cache (gradle.properties) instead of failing
+    notCompatibleWithConfigurationCache("uses the project at execution time")
     group = "distribution"
     description = "Collect every distribution AAB in the Combined output"
     doLast {

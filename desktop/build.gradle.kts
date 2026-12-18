@@ -196,6 +196,8 @@ fun findCmakeExecutable(): String? {
 val discordNativesDir = layout.buildDirectory.dir("discord-natives")
 
 val buildDiscordNative = tasks.register("buildDiscordNative") {
+    // reads the project while it runs: such builds skip the configuration cache (gradle.properties) instead of failing
+    notCompatibleWithConfigurationCache("uses the project at execution time")
     group = "build"
     description = "Builds optional Discord Social SDK C++20 JNI shim DLL if SDK is present"
     val nativeSrcDir = file("native/discord")
@@ -315,6 +317,8 @@ fun writePngAsIco(srcPng: File, dstIco: File) {
 }
 
 val packageWindows = tasks.register("packageWindows") {
+    // reads the project while it runs: such builds skip the configuration cache (gradle.properties) instead of failing
+    notCompatibleWithConfigurationCache("uses the project at execution time")
     group = "distribution"
     description = "Packages standalone SolarSimCiv.exe Windows app-image using jpackage"
     dependsOn(tasks.named("jar"), buildDiscordNative)

@@ -50,6 +50,8 @@ tasks.withType<Test>().configureEach {
 }
 
 tasks.register("packageWindows") {
+    // reads the project while it runs: such builds skip the configuration cache (gradle.properties) instead of failing
+    notCompatibleWithConfigurationCache("uses the project at execution time")
     group = "distribution"
     description = "Build standalone Windows CDN installer/patcher (game files are not bundled)"
     dependsOn(tasks.named("jar"))
