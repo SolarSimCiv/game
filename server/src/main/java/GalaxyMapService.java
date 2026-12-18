@@ -50,11 +50,19 @@ final class GalaxyMapService implements AutoCloseable {
     }
 
     GalaxyMapService(int relayPort,Path dataDir)throws IOException {
-        this(relayPort,dataDir,null);
+        this(relayPort,dataDir,true,null);
+    }
+
+    GalaxyMapService(int relayPort,Path dataDir,boolean publicAccess)throws IOException {
+        this(relayPort,dataDir,publicAccess,null);
     }
 
     // Package-private loopback injection for integration tests; production uses HTTPS.
     GalaxyMapService(int relayPort,Path dataDir,String localBroker)throws IOException {
+        this(relayPort,dataDir,true,localBroker);
+    }
+
+    GalaxyMapService(int relayPort,Path dataDir,boolean publicAccess,String localBroker)throws IOException {
         int port=relayPort-1;
         if(port<1024)throw new IllegalArgumentException("Map port must be >= 1024");
         Properties registered=new Properties();
@@ -74,7 +82,7 @@ final class GalaxyMapService implements AutoCloseable {
         // Only loopback test brokers can override the production HTTPS website.
         brokerUrl=testBroker.matches("http://(?:localhost|127[.]0[.]0[.]1):[0-9]{2,5}/api/map-auth/")
             ?testBroker:BROKER_URL;
-        server=HttpServer.create(new InetSocketAddress(port),32);
+        server=HttpServer.create(new InetSocketAddress(publicAccess ? "0.0.0.0" : "127.0.0.1",port),32);
         server.createContext("/api/galaxy",this::galaxy);
         server.createContext("/api/chat",this::chat);
         server.createContext("/api/messages",this::privateMessages);

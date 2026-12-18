@@ -179,7 +179,7 @@ public final class SolarSimServer {
         }, externalHosting ? "direct-gateway" : "relay");
         relay.start();
         waitForPort(port);
-        final GalaxyMapService map = config.mapEnabled ? new GalaxyMapService(port,java.nio.file.Path.of(data)) : null;
+        final GalaxyMapService map = config.mapEnabled ? new GalaxyMapService(port,java.nio.file.Path.of(data),config.mapPublic) : null;
         if (map != null) {
             Runtime.getRuntime().addShutdownHook(new Thread(map::close));
             // solarsim.fun shows a public server's galaxy, and asks for it through the game port: the map's own port is
