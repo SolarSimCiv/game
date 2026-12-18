@@ -108,6 +108,8 @@ final class Net {
     private java.io.OutputStream relayOut;
     volatile String relayStatus = "";
     volatile Socket relayCtl;
+    /** Dedicated public map only; never private/account map data. */
+    volatile java.util.function.Supplier<byte[]> publicMapSupplier;
 
     // =========================================================== relay server
     static final int RELAY_PORT = 47620;
@@ -206,6 +208,10 @@ final class Net {
                                 relayAccept(id);
                             }
                         });
+                    } else if (l.startsWith("MAPREQ ")) {
+                        final String token = l.substring(7).trim();
+                        if (dedicated && listed && publicMapSupplier != null)
+                            thread("net-relay-public-map", () -> relayMapReply(token));
                     }
                 }
             } catch (IOException e) {
@@ -233,6 +239,27 @@ final class Net {
         }
     }
 
+    /** The relay asks its already-connected dedicated host to return public JSON using a
+     * separate outbound socket. This needs no incoming port on the host.
+     * A token is shared only over the established host control connection. */
+    private void relayMapReply(String token) {
+        if (!dedicated || !listed || publicMapSupplier == null || !token.matches("[0-9a-f]{32}")) return;
+        try {
+            byte[] json = publicMapSupplier.get();
+            if (json == null || json.length == 0 || json.length > 2 * 1024 * 1024) return;
+            try (Socket s = relayDial("SSCIVR1 MAPDATA " + relayCode + " " + token)) {
+                s.setSoTimeout(12000);
+                java.io.OutputStream out = s.getOutputStream();
+                out.write(("MAP " + json.length + "\n").getBytes(UTF8));
+                out.write(json);
+                out.flush();
+                try { s.shutdownOutput(); } catch (IOException ignored) {}
+            }
+        } catch (IOException | RuntimeException ignored) {
+            // Relay times out and returns NOMAP. Never disclose private map state.
+        }
+    }
+
     private void relayAccept(String id) {
         try {
             Socket s = relayDial("SSCIVR1 ACCEPT " + id);
@@ -254,7 +281,8 @@ final class Net {
         String line = "INFO name=" + info(gameName) + "\thost=" + info(dedicated ? "Dedicated server" : myName) + "\tplayers=" + players()
                 + "\tmax=" + maxPlayers + "\tproto=" + PROTO + "\tmode=" + info(mode) + "\tdedicated=" + (dedicated ? 1 : 0)
                 + "\tlocked=" + (password.length() > 0 ? 1 : 0)
-                + "\tauth=" + (accountRequired ? "online" : "offline") + "\n";
+                + "\tauth=" + (accountRequired ? "online" : "offline")
+                + "\tmap=" + (dedicated && listed && publicMapSupplier != null ? "1" : "0") + "\n";
         synchronized (this) {
             if (relayOut == null) return;
             try {
@@ -642,6 +670,7 @@ final class Net {
         OperatorCommands operatorCommands;
         java.util.function.Predicate<Peer> territoryOperator;
         boolean territoryFogEnabled;
+        java.util.function.Supplier<byte[]> publicMapSupplier;
         int species = Civ.SP_TERRESTRIAL;
         int maxPlayers = DEFAULT_HOST_PLAYERS;
     }
@@ -670,6 +699,7 @@ final class Net {
         n.operatorCommands = o.operatorCommands;
         n.territoryOperator = o.territoryOperator;
         n.territoryFogEnabled = o.territoryFogEnabled;
+        n.publicMapSupplier = o.publicMapSupplier;
         if (n.accountRequired || (o.dedicated && n.offlineAuthenticator != null))
             n.accountKey = MultiplayerAccountCrypto.generate();
         n.mySpecies = Math.max(0, Math.min(Civ.NSPECIES - 1, o.species));
