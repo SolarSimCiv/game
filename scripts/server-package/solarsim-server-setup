@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Set up the SolarSim server from the installed solarsim-server package.
+set -euo pipefail
+kind=${1:-dedicated}
+[[ $kind == dedicated || $kind == relay ]] || { echo "Usage: solarsim-server-setup [dedicated|relay]" >&2; exit 2; }
+(( EUID == 0 )) || exec sudo "$0" "$@"
+share=/usr/share/solarsim-server
+if [[ -e /opt/solarsim-java ]]; then
+  echo "SolarSim is already set up in /opt/solarsim-java. Check it with: sudo solarsim status"
+  exit 0
+fi
+bash "$share/solarsim-install.sh" install "$share/SolarSimServer.jar" "$kind" "$share/auto-update-on-start.sh"
+install -d /opt/solarsim-java/.server-auto-update
+cat "$share/VERSION" > /opt/solarsim-java/.server-auto-update/installed-version
+echo "Settings: /opt/solarsim-java/settings.yml"
+echo "Link the server to your account: sudo solarsim auth, or type link <code> in its console."
+echo "Updates arrive with your system's package updates, or run: sudo solarsim update"

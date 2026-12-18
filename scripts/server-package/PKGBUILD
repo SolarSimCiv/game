@@ -1,0 +1,13 @@
+# Built by solarsim-publish-repos from the CI-built server release; @VERSION@ and @RELEASE@ are filled in.
+pkgname=solarsim-server
+pkgver=@VERSION@
+pkgrel=@RELEASE@
+pkgdesc='SolarSim Civ dedicated server and relay'
+arch=('any')
+url='https://solarsim.fun/'
+license=('LicenseRef-Proprietary')
+depends=('java-runtime-headless>=21' 'python' 'unzip' 'curl' 'systemd' 'fontconfig' 'diffutils')
+optdepends=('ttf-dejavu: fonts for galaxy map images')
+options=('!strip' '!debug')
+install=solarsim-server.install
+package() { cp -a "$startdir/root/." "$pkgdir/"; }

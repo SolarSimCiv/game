@@ -1,0 +1,2 @@
+post_install() { bash /usr/share/solarsim-server/package-hook.sh; }
+post_upgrade() { bash /usr/share/solarsim-server/package-hook.sh; }

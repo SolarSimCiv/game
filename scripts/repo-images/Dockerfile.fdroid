@@ -1,0 +1,3 @@
+FROM debian:trixie
+RUN apt-get -qq update && DEBIAN_FRONTEND=noninteractive apt-get -qq install -y --no-install-recommends \
+      fdroidserver apksigner default-jdk-headless >/dev/null && rm -rf /var/lib/apt/lists/*

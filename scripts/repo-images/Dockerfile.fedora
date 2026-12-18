@@ -1,0 +1,3 @@
+# Tools for the rpm and Flatpak repos and the server rpm. Built on Pulsar, loaded on pluto.
+FROM fedora:41
+RUN dnf -q -y install createrepo_c flatpak ostree gnupg2 rpm-build && dnf clean all
