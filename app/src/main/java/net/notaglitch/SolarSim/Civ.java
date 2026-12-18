@@ -1979,8 +1979,16 @@ final class Civ {
 
     /** work-days a tech takes for you (Ascension shortens the Gate) */
     double myResearchDays(Tech t) {
-        return researchDays(t) * (t.id == T_GATE ? Doctrine.gateDays(this) : 1.0);
+        return (soloClock ? soloDays(t) : researchDays(t)) * researchPace * (t.id == T_GATE ? Doctrine.gateDays(this) : 1.0);
     }
+
+    /** standard single player runs the faster Phase P0 clock (soloDays); co-op keeps the listed days (researchDays).
+     *  The view sets it every tick from whether a co-op session is on, on the host and the joiner alike */
+    boolean soloClock = true;
+
+    /** the ruleset's clock (PLAN Phase P): research days and construction-site days are multiplied by these. 1 in single
+     *  player and co-op; a slower MMO season would raise them. No ruleset sets them yet, so they aren't saved */
+    double researchPace = 1.0, sitePace = 1.0;
 
     /** calendar days a tech would take at the current research speed */
     double researchDaysNow(Tech t) {
@@ -1992,7 +2000,7 @@ final class Civ {
         return Math.round(t.sci * Math.max(0.6, keep(E_RCOST)) * branchCost(t) * Doctrine.researchCost(this));
     }
 
-    /** Orbital (30-360) and Interplanetary (360-720) Age research times, in work-days at base research speed, set by how useful each tech is */
+    /** Orbital (30-360) and Interplanetary (360-720) Age research times (listed: single player shortens them, see soloDays), in work-days at base research speed, set by how useful each tech is */
     static final int[][] ORBITAL_DAYS = {
             {T_AUTOPILOT, 30}, {T_RCS, 45}, {T_COMPOSITE, 60}, {T_STAGING, 75}, {T_GUIDANCE, 120}, {T_REUSABLE, 150}, {T_ION, 240},
             {T_LOGISTICS, 50}, {T_MODULAR, 60}, {T_ORBMFG, 75}, {T_HARDENED, 90}, {T_LAB, 200}, {T_HARVEST, 360},
@@ -2048,7 +2056,22 @@ final class Civ {
         return Math.max(2, Math.round(3 * Math.sqrt(Math.max(1, t.sci) / 40.0)));
     }
 
-    /** the Ascension Gate, the final project: 10 in-game years at base research speed */
+    /** Phase P0, standard single player's clock: Interplanetary techs take 75% of their listed days, Interstellar and
+     *  Ascendant techs and the Gate half, and the road to the Jump Drive (NTR then the Jump Drive, 1200 listed work-days) is
+     *  585. Measured by PaceTest; co-op keeps the listed days */
+    static final double IP_DAYS = 0.75, LATE_DAYS = 0.5, SOLO_NTR = 225, SOLO_JUMP = 360;
+
+    static double soloDays(Tech t) {
+        double d = researchDays(t);
+        if (isAge(t.id)) return d;
+        if (t.id == T_NTR) return SOLO_NTR;
+        if (t.id == T_JUMP) return SOLO_JUMP;
+        if (t.tier == 2) return Math.round(d * IP_DAYS);
+        if (t.tier >= 3) return t.id == T_GATE ? d * LATE_DAYS : Math.round(d * LATE_DAYS / 10) * 10;
+        return d;
+    }
+
+    /** the Ascension Gate, the final project: 10 in-game years at base research speed (5 in single player, soloDays) */
     static final double GATE_DAYS = 3600;
     private static double[] tierSciMin, tierSciMax;
 
@@ -2213,7 +2236,10 @@ final class Civ {
     /** the cheapest good buffs open right now (research boosters count as cheaper: they pay for everything after) */
     int[] recommendBuffs(int n, int exclude) {
         ArrayList<Tech> c = new ArrayList<>();
-        for (Tech t : TECHS) if (t.id != exclude && isBuff(t) && techAvailable(t)) c.add(t);
+        // the main road's next step (exclude) keeps first call on exotics: a buff that would leave too few for it isn't
+        // suggested (the Gate's 4000 went on Ascendant buffs at 200-650 apiece, and one pace galaxy waited 6500 days for it)
+        double keep = exclude >= 0 && exclude < TECHS.length && !tech[exclude] ? TECHS[exclude].exo : 0;
+        for (Tech t : TECHS) if (t.id != exclude && isBuff(t) && techAvailable(t) && (t.exo <= 0 || res[EXO] - t.exo >= keep)) c.add(t);
         final int need = ageTierShort();
         java.util.Collections.sort(c, new java.util.Comparator<Tech>() {
             public int compare(Tech x, Tech y) {

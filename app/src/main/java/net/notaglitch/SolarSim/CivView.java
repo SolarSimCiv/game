@@ -5611,6 +5611,7 @@ final class CivView {
     void tick(double simDt) {
         if (civ == null) return;
         civ.specials = specialsImpl;
+        civ.soloClock = v.coop == null; // Phase P0: the faster research clock is standard single player's; co-op keeps the listed days
         if (v.galaxy != null) civ.wilds = Wilds.of(v.galaxy);
         if (v.galaxy != null) civ.galaxyRef = v.galaxy;
         if (!civ.novae.isEmpty() && v.galaxy != null) applyRemnants();
