@@ -5,7 +5,7 @@
 set -eu
 
 apk add --no-cache bash curl tar gzip python3 alpine-sdk binutils \
-  libx11 libxext libxi libxrender libxtst alsa-lib freetype fontconfig xdg-utils
+  libx11 libxext libxi libxrender libxtst alsa-lib freetype fontconfig font-dejavu xdg-utils
 # Prefer Alpine's openjdk25 if packaged, otherwise fetch BellSoft Liberica JDK 25 for musl
 if apk add --no-cache openjdk25 2>/dev/null; then
   JAVA_HOME="/usr/lib/jvm/java-25-openjdk"
@@ -19,15 +19,19 @@ else
 fi
 export JAVA_HOME PATH="$JAVA_HOME/bin:$PATH"
 git config --global --add safe.directory /w 2>/dev/null || true
+# gradle/gradle-daemon-jvm.properties asks for a JetBrains Java 21 that Gradle can only download as a glibc build,
+# which can't run here: Gradle and every toolchain use the musl JDK above instead (this is a throwaway CI checkout)
+rm -f gradle/gradle-daemon-jvm.properties
+GRADLE_JDK="-Porg.gradle.java.installations.auto-download=false -Porg.gradle.java.installations.paths=$JAVA_HOME"
 chmod +x gradlew installer/linux/alpine/build-alpine.sh
 
 if [ "${SKIP_GAME:-false}" != "true" ]; then
-  ./gradlew :desktop:packageDesktop -PsolarSimTarget="$TARGET" -PrequireDiscordSdk=false --no-daemon
+  ./gradlew :desktop:packageDesktop -PsolarSimTarget="$TARGET" -PrequireDiscordSdk=false --no-daemon $GRADLE_JDK
   VER="$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)"
   python3 scripts/generate_cdn_manifest.py --input desktop/build/jpackage/SolarSimCiv --version "$VER" --target "$TARGET" --output "desktop/build/cdn/$TARGET"
 fi
 
-./gradlew :launcher:test :launcher:packageDesktop -PsolarSimTarget="$TARGET" -PsolarSimPackageFormat=apk --no-daemon
+./gradlew :launcher:test :launcher:packageDesktop -PsolarSimTarget="$TARGET" -PsolarSimPackageFormat=apk --no-daemon $GRADLE_JDK
 LVER="$(sed -n 's/.*VERSION[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' launcher/src/main/java/net/notaglitch/launcher/LauncherMain.java | head -n1)"
 APP_IMG="launcher/build/jpackage/SolarSimCivLauncher"
 OUT="launcher/build/distributions"

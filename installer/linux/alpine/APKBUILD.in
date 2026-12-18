@@ -6,7 +6,7 @@ pkgdesc="SolarSim Civ CDN Game Launcher"
 url="https://solarsim.fun/"
 arch="@APKARCH@"
 license="custom"
-depends="libx11 libxext libxi libxrender libxtst alsa-lib freetype fontconfig xdg-utils"
+depends="libx11 libxext libxi libxrender libxtst alsa-lib freetype fontconfig font-dejavu xdg-utils"
 options="!check !strip !tracedeps"
 
 package() {

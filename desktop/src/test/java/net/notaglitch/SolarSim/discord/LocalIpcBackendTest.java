@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.Test;
 import static org.junit.Assert.*;
@@ -22,6 +23,9 @@ public class LocalIpcBackendTest {
             server.bind(UnixDomainSocketAddress.of(sockPath));
 
             CompletableFuture<String> receivedSetActivity = new CompletableFuture<>();
+            // the fake Discord keeps the socket open until the game's session pass is over: closing it straight
+            // after SET_ACTIVITY raced the game still draining replies (EOFException on fast machines)
+            CountDownLatch sessionDone = new CountDownLatch(1);
             Thread serverThread = new Thread(() -> {
                 try (SocketChannel client = server.accept()) {
                     // 1. Read OP_HANDSHAKE
@@ -40,6 +44,7 @@ public class LocalIpcBackendTest {
                     // 4. Read SET_ACTIVITY
                     String setAct = readFramePayload(client);
                     receivedSetActivity.complete(setAct);
+                    sessionDone.await(5, TimeUnit.SECONDS);
                 } catch (Throwable t) {
                     receivedSetActivity.completeExceptionally(t);
                 }
@@ -55,6 +60,7 @@ public class LocalIpcBackendTest {
             try (LocalIpcBackend.IpcConnection conn = LocalIpcBackend.connectUnixSocket(sockPath)) {
                 backend.runSession(conn, true);
             } finally {
+                sessionDone.countDown();
                 String secret = backend.pollJoinSecret();
                 backend.shutdown();
                 assertEquals("v1|relay.test|XKW92F", secret);

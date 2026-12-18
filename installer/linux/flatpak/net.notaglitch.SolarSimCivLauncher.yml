@@ -28,7 +28,6 @@ modules:
       - install -Dm644 solarsim-launcher.desktop /app/share/applications/net.notaglitch.SolarSimCivLauncher.desktop
       - install -Dm644 net.notaglitch.SolarSimCivLauncher.metainfo.xml /app/share/metainfo/net.notaglitch.SolarSimCivLauncher.metainfo.xml
       - install -Dm644 solarsim-launcher-icon.svg /app/share/icons/hicolor/scalable/apps/net.notaglitch.SolarSimCivLauncher.svg
-      - install -Dm644 solarsim-launcher-icon.png /app/share/icons/hicolor/256x256/apps/net.notaglitch.SolarSimCivLauncher.png
       - sed -i 's/^Icon=solarsim-launcher/Icon=net.notaglitch.SolarSimCivLauncher/' /app/share/applications/net.notaglitch.SolarSimCivLauncher.desktop
     sources:
       - type: dir
