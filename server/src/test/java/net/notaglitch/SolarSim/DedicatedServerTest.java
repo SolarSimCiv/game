@@ -170,6 +170,8 @@ public class DedicatedServerTest {
     static final class Player {
         final ConcurrentLinkedQueue<Runnable> posted = new ConcurrentLinkedQueue<>();
         final SimView sim;
+        /** what this player types into the next text prompt */
+        volatile String answer;
 
         Player(final String tag) {
             Context c = new Context() {
@@ -182,6 +184,7 @@ public class DedicatedServerTest {
             sim.poster = posted::add;
             sim.setHost(new SimView.Host() {
                 public void editText(String a, String b, SimView.TextCallback cb) {
+                    if (answer != null) cb.done(answer);
                 }
 
                 public void editNumber(String a, String b, SimView.TextCallback cb) {
@@ -209,6 +212,21 @@ public class DedicatedServerTest {
 
     interface Cond {
         boolean ok();
+    }
+
+    /** hyperlane jumps between two systems, or -1 */
+    static int hops(int[][] lanes, int from, int to) {
+        int[] d = new int[lanes.length];
+        java.util.Arrays.fill(d, -1);
+        java.util.ArrayDeque<Integer> q = new java.util.ArrayDeque<>();
+        d[from] = 0;
+        q.add(from);
+        while (!q.isEmpty()) {
+            int at = q.poll();
+            if (at == to) return d[at];
+            for (int n : lanes[at]) if (d[n] < 0) { d[n] = d[at] + 1; q.add(n); }
+        }
+        return -1;
     }
 
     static boolean pump(List<Player> ps, long ms, Cond c) throws InterruptedException {
@@ -600,7 +618,20 @@ public class DedicatedServerTest {
             };
             assertTrue(run.apply("/cheats on").contains("Permission denied"));
             assertFalse(peer.cheatsEnabled);
+            // player commands work for everyone; operator ones are refused, unknown ones named
+            String help=run.apply("/help");
+            assertTrue(help,help.contains("/players"));
+            assertFalse(help,help.contains("Operator:"));
+            assertTrue(run.apply("/players").toLowerCase().contains("player"));
+            assertTrue(run.apply("/status").contains("Permission denied"));
+            assertTrue(run.apply("/pause").contains("Permission denied"));
+            assertTrue(run.apply("/frobnicate").contains("Unknown command /frobnicate"));
             assertTrue(host.admin("/op VerifiedOperator").contains("Operator granted"));
+            // an operator gets the console's safe commands in chat, but never op, stop or reset
+            assertTrue(run.apply("/help").contains("Operator:"));
+            assertTrue(run.apply("/status").contains("galaxy="));
+            assertTrue(run.apply("/op VerifiedOperator").contains("server console"));
+            assertTrue(run.apply("/reset confirm").contains("server console"));
             assertFalse("OP must opt in after permission is granted",peer.cheatsEnabled);
             assertTrue(run.apply("/sandbox resources credits 25").contains("Enable your personal cheats"));
             assertTrue(run.apply("/cheats on").contains("enabled"));
@@ -740,6 +771,98 @@ public class DedicatedServerTest {
     }
 
     /** a private relay lists no servers, so the code is the only way in: everyone inside can look it up and pass it on */
+    /** A server can leave the galaxy to its players: no computer civilizations for the server or anyone who joins. */
+    @Test
+    public void aServerWithoutComputerCivilizationsGivesJoinersNone() throws Exception {
+        DedicatedHost.Options o = new DedicatedHost.Options();
+        o.relay = RELAY;
+        o.accountRequired = false; o.offlineRegistration = false;
+        o.name = "Players Only";
+        o.gameMode = "vs";
+        o.seed = 92;
+        o.newGalaxy = true;
+        o.galaxyRivals = false;
+        DedicatedHost host = new DedicatedHost(o);
+        host.start();
+        try {
+            long t0 = System.currentTimeMillis();
+            while (host.code().isEmpty() && System.currentTimeMillis() - t0 < 10000) Thread.sleep(50);
+            Player a = new Player("norivals");
+            List<Player> ps = new ArrayList<>();
+            ps.add(a);
+            a.sim.joinRelayAt(RELAY, host.code(), "", null);
+            assertTrue("joined", pump(ps, 30000, a::joined));
+            pump(ps, 2000, () -> false); // the game runs a while: a civilization places its rivals on its first ticks
+            assertTrue("the player's civilization knows there are none", a.sim.civ.rivalsPlaced);
+            assertTrue("and has none", a.sim.civ.rivals.isEmpty());
+            a.sim.leaveCoop();
+        } finally {
+            host.stop();
+        }
+    }
+
+    /** What players do in a VS. galaxy: start near a friend, ally, and name their civilization. */
+    @Test
+    public void vsPlayersSpawnNearAFriendAllyAndRenameTheirCivilization() throws Exception {
+        DedicatedHost.Options o = new DedicatedHost.Options();
+        o.relay = RELAY;
+        o.accountRequired = false; o.offlineRegistration = false;
+        o.name = "Diplomacy Galaxy";
+        o.gameMode = "vs";
+        o.seed = 91;
+        o.newGalaxy = true;
+        o.maxPlayers = 8;
+        DedicatedHost host = new DedicatedHost(o);
+        host.start();
+        try {
+            long t0 = System.currentTimeMillis();
+            while (host.code().isEmpty() && System.currentTimeMillis() - t0 < 10000) Thread.sleep(50);
+            Player a = new Player("dip-a"), b = new Player("dip-b");
+            a.sim.prefs().edit().putString("multiplayerName", "Andromeda").putBoolean("allowVsNearbySpawns", true).commit();
+            b.sim.prefs().edit().putString("multiplayerName", "Vega").putString("vsSpawnFriend", "Andromeda").commit();
+            List<Player> ps = new ArrayList<>();
+            ps.add(a);
+            a.sim.joinRelayAt(RELAY, host.code(), "", null);
+            assertTrue("first player joined", pump(ps, 30000, a::joined));
+            ps.add(b);
+            b.sim.joinRelayAt(RELAY, host.code(), "", null);
+            assertTrue("second player joined", pump(ps, 30000, b::joined));
+            int[][] lanes = host.sim.galaxy.neighbors;
+            int hops = hops(lanes, a.sim.civ.homeSys, b.sim.civ.homeSys);
+            assertTrue("spawned near the friend who allowed it, " + hops + " hops away", hops >= 1 && hops <= 12);
+            final int ia = a.sim.coop.net.myId, ib = b.sim.coop.net.myId;
+            // each player's galaxy map shows the other's territory, in the colour the web map gives them
+            assertTrue("a sees b's territory", pump(ps, 8000, () -> a.sim.coop.playerTerritory.size() == 1 && a.sim.coop.playerTerritory.get(0)[1] == b.sim.civ.homeSys));
+            assertTrue("b sees a's territory", pump(ps, 8000, () -> b.sim.coop.playerTerritory.size() == 1 && b.sim.coop.playerTerritory.get(0)[1] == a.sim.civ.homeSys));
+            assertEquals("named after the player", "Andromeda", b.sim.coop.playerTerritoryNames.get(0));
+            int[] terr = b.sim.coop.playerTerritory.get(0);
+            assertEquals("the web map's colour", java.awt.Color.HSBtoRGB(Math.floorMod(host.sim.coop.vsGame.bySeat(ia).token.hashCode(), 3600) / 3600f, .66f, .97f) | 0xFF000000, terr[0]);
+            boolean drawn = false;
+            for (int[] cv : b.sim.civView.terrCivs()) if (cv[0] == terr[0]) drawn = true;
+            assertTrue("drawn as a territory on b's map", drawn);
+
+            a.sim.civView.onUi(CivView.C_DIP_PLAYER_ALLY + ib); // the Invite button in the Diplomacy tab
+            assertTrue("invitation arrives", pump(ps, 8000, () -> b.sim.coop.incomingAllianceFrom == ia));
+            b.sim.civView.onUi(CivView.C_DIP_PLAYER_ALLY + ia); // Accept
+            assertTrue("both see the alliance", pump(ps, 8000,
+                    () -> a.sim.coop.alliedSeats.contains(ib) && b.sim.coop.alliedSeats.contains(ia)));
+
+            a.answer = "Andromedan Union";
+            a.sim.civView.onUi(CivView.C_RENAME_CIV); // the Rename button on the Empire tab
+            assertTrue("the new name reaches everyone", pump(ps, 8000,
+                    () -> "Andromedan Union".equals(a.sim.civilizationName(ia))
+                            && "Andromedan Union".equals(b.sim.civilizationName(ia))
+                            && "Andromedan Union".equals(a.sim.civ.civName)));
+            pump(ps, 3000, () -> false); // later state reports must not undo it
+            assertEquals("Andromedan Union", host.sim.coop.vsGame.bySeat(ia).civ.civName);
+            assertEquals("Andromedan Union", b.sim.civilizationName(ia));
+            a.sim.leaveCoop();
+            b.sim.leaveCoop();
+        } finally {
+            host.stop();
+        }
+    }
+
     @Test
     public void guestsCanPassOnTheCodeOfAPrivateServer() throws Exception {
         java.lang.reflect.Field mode = Class.forName("SolarSimRelay").getDeclaredField("publicRelay");
@@ -812,7 +935,7 @@ public class DedicatedServerTest {
             assertTrue(host.startedAt() >= t0 - 1000);
 
             assertEquals("[Server] Hello all", host.admin("/say Hello all"));
-            assertTrue("chat arrives", pump(ps, 10000, () -> a.sim.civView.hub.feed.stream()
+            assertTrue("chat arrives", pump(ps, 10000, () -> a.sim.civView.hub.chatLog.stream()
                     .anyMatch(f -> "[Server]".equals(f.author) && "Hello all".equals(f.text))));
             assertTrue(host.admin("say").startsWith("usage"));
             SolarSimLog.log("Test", "INFO", "a line for the panel");

@@ -344,10 +344,10 @@ final class LauncherMessages implements AutoCloseable {
                 manage.add(button("Invite",this::invite));
             boolean direct="direct".equals(conversation.optString("type"));
             manage.add(button(direct?"Hide chat":"Leave group",()->{
-                if(JOptionPane.showConfirmDialog(content,direct?
+                if(LauncherUpdateDialog.confirm(content,direct?"Hide chat":"Leave group",direct?
                         "Hide this chat? Nothing is deleted, and it returns when either of you writes.":
                         "Leave this group? You will need a new invitation to come back.",
-                        "Messages",JOptionPane.YES_NO_OPTION)==JOptionPane.YES_OPTION)
+                        direct?"Hide":"Leave","Cancel"))
                     post(new JSONObject().put("action","leave").put("id",selected),this::showInbox);
             }));
             actions.add(manage,BorderLayout.SOUTH);
@@ -358,9 +358,9 @@ final class LauncherMessages implements AutoCloseable {
     }
 
     private void create(boolean group) {
-        String who=JOptionPane.showInputDialog(content,
-                group?"Enter 2 to 7 NAG usernames (comma-separated):":"Enter an exact NAG username:",
-                group?"New group conversation":"New direct message",JOptionPane.QUESTION_MESSAGE);
+        String who=LauncherUpdateDialog.input(content,
+                group?"New group conversation":"New direct message",
+                group?"Enter 2 to 7 NAG usernames (comma-separated):":"Enter an exact NAG username:","");
         if(who==null) return;
         List<String> names=recipients(who);
         if(names.isEmpty() || names.size()>(group?7:1) || (group && names.size()<2)){
@@ -369,8 +369,7 @@ final class LauncherMessages implements AutoCloseable {
         }
         String title="";
         if(group) {
-            title=JOptionPane.showInputDialog(content,"Group title:","Group conversation",
-                    JOptionPane.QUESTION_MESSAGE);
+            title=LauncherUpdateDialog.input(content,"Group conversation","Group title:","");
             if(title==null) return;
             title=title.trim();
             if(title.isEmpty() || title.length()>64) {
@@ -414,8 +413,7 @@ final class LauncherMessages implements AutoCloseable {
     }
 
     private void invite() {
-        String who=JOptionPane.showInputDialog(content,"Invite a NAG username:",
-                "Invite to group",JOptionPane.QUESTION_MESSAGE);
+        String who=LauncherUpdateDialog.input(content,"Invite to group","Invite a NAG username:","");
         if(who==null) return;
         List<String> names=recipients(who);
         if(names.size()!=1){message("Enter one valid NAG username.");return;}

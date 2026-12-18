@@ -28,7 +28,6 @@ import javax.swing.JButton;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JProgressBar;
 import javax.swing.SwingConstants;
@@ -414,8 +413,7 @@ public final class LauncherMain {
             if (social == null) {
                 social = new LauncherSocial(frame, launcherView, () -> gameDirectory);
             }
-            JOptionPane.showMessageDialog(frame, readable(error), "Could not start SolarSim Civ",
-                    JOptionPane.ERROR_MESSAGE);
+            LauncherUpdateDialog.message(frame, "Could not start SolarSim Civ", readable(error));
         }
     }
 
@@ -428,13 +426,13 @@ public final class LauncherMain {
         Path selected = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
         if (selected.equals(gameDirectory)) return;
         if (Files.isSymbolicLink(selected)) {
-            JOptionPane.showMessageDialog(frame, "Linked installation folders are not supported.");
+            LauncherUpdateDialog.message(frame, "Install folder", "Linked installation folders are not supported.");
             return;
         }
         gameDirectory = selected;
         try { saveInstallFolder(); }
         catch (IOException error) {
-            JOptionPane.showMessageDialog(frame, "Cannot remember selected folder: " + readable(error));
+            LauncherUpdateDialog.message(frame, "Install folder", "Cannot remember selected folder: " + readable(error));
         }
         latest = null;
         changed = List.of();
@@ -446,7 +444,7 @@ public final class LauncherMain {
             if (!Files.isDirectory(gameDirectory)) Files.createDirectories(gameDirectory);
             java.awt.Desktop.getDesktop().open(gameDirectory.toFile());
         } catch (Exception e) {
-            JOptionPane.showMessageDialog(frame, readable(e));
+            LauncherUpdateDialog.message(frame, "Could not open the game folder", readable(e));
         }
     }
 

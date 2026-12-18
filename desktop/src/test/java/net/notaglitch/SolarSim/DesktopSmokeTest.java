@@ -252,7 +252,7 @@ public class DesktopSmokeTest {
             assertEquals(2, host.coop.net.players());
             tap(joiner, SimView.U_MENU_GAME);
             assertTrue(joiner.gamePauseMenu);
-            tapPause(joiner,4); // Disconnect and return to title
+            tapPause(joiner,5); // Disconnect and return to title (after Friends & Messages and Options)
             assertEquals(1,joiner.screen);
             for (int i = 0; i < 30; i++) {
                 drawFrames(host, imgA, 1);

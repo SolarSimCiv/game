@@ -19,6 +19,7 @@ val generatedBuildConfigDir = layout.buildDirectory.dir("generated/buildconfig/j
 
 val generateBuildConfig = tasks.register("generateBuildConfig") {
     val outDir = generatedBuildConfigDir
+    val versionName = parseAppVersionName() // read now: the configuration cache keeps values, not the build script
     inputs.file(file("../app/build.gradle.kts"))
     outputs.dir(outDir)
     doLast {
@@ -33,7 +34,7 @@ val generateBuildConfig = tasks.register("generateBuildConfig") {
                 public static final String APPLICATION_ID = "net.notaglitch.SolarSim";
                 public static final String BUILD_TYPE = "release";
                 public static final int VERSION_CODE = 1;
-                public static final String VERSION_NAME = "${parseAppVersionName()}";
+                public static final String VERSION_NAME = "$versionName";
                 public static final String DISCORD_APP_ID = "";
             }
             """.trimIndent() + "\n"
@@ -95,8 +96,8 @@ tasks.named<Jar>("jar") {
 tasks.withType<Test> {
     jvmArgs("-Xmx2g", "-Djava.awt.headless=true")
     testLogging {
-        events("passed", "skipped", "failed")
+        events("skipped", "failed") // passing tests are in build/reports, the console only shows trouble
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
-        showStandardStreams = true
+        showStandardStreams = false
     }
 }

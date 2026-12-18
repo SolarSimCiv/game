@@ -40,6 +40,9 @@ final class Coop {
     boolean sysDirty;
     String lastSentSysKey = "";
     String lastGalBody = "";
+    /** VS.: the other players' territory for the galaxy map: {colour, home, then sys, reach*10 pairs}, with their names */
+    final ArrayList<int[]> playerTerritory = new ArrayList<>();
+    final ArrayList<String> playerTerritoryNames = new ArrayList<>();
     final HashMap<Integer, String> pendingSys = new HashMap<>();
     final HashMap<Integer, String> pendingSaved = new HashMap<>();
     final HashMap<Body, double[]> bodyCorr = new HashMap<>();
@@ -588,9 +591,10 @@ final class Coop {
                 String message=rest(m.body);
                 // The actual host Peer identity decides permissions; never trust
                 // usernames or player ids embedded in the client's chat payload.
-                if(net.dedicated && message.startsWith("/") && net.operatorCommands!=null){
-                    String result=net.operatorCommands.execute(p,message);
-                    if(result!=null){p.send("ADMIN_FEEDBACK",result);break;}
+                if(ChatCommands.isCommand(message)){
+                    // A command is answered to its sender alone and never relayed as chat.
+                    p.send("ADMIN_FEEDBACK",runCommand(p,message));
+                    break;
                 }
                 String body=p.id+"\t"+message;
                 social("CHAT",body);
@@ -670,6 +674,39 @@ final class Coop {
         return sb.toString();
     }
 
+    /** Reads the other players' territory (VsGame.shareTerritory), dropping anything malformed or off the map. */
+    void applyPlayerTerritory(String body) {
+        playerTerritory.clear();
+        playerTerritoryNames.clear();
+        if (body == null || v.galaxy == null) return;
+        int stars = v.galaxy.systems.size(), mine = v.civ != null ? v.civ.homeSys : -1;
+        for (String line : body.split("\n")) {
+            String[] f = line.split("\t", -1);
+            if (f.length < 4 || playerTerritory.size() >= 512) continue;
+            try {
+                int color = Integer.parseInt(f[1]), home = Integer.parseInt(f[2]);
+                if (home == mine) continue; // yours is drawn already
+                String[] pairs = f[3].split(",");
+                if (pairs.length > 4096) continue;
+                int[] a = new int[2 + 2 * pairs.length];
+                a[0] = color | 0xFF000000;
+                a[1] = home;
+                int n = 2;
+                for (String pair : pairs) {
+                    int c = pair.indexOf(':');
+                    if (c <= 0) continue;
+                    int sys = Integer.parseInt(pair.substring(0, c)), reach = Integer.parseInt(pair.substring(c + 1));
+                    if (sys < 0 || sys >= stars || reach <= 0 || reach > 400) continue;
+                    a[n++] = sys;
+                    a[n++] = reach;
+                }
+                if (n == 2) continue;
+                playerTerritory.add(java.util.Arrays.copyOf(a, n));
+                playerTerritoryNames.add(f[0].length() > 40 ? f[0].substring(0, 40) : f[0]);
+            } catch (NumberFormatException ignored) { }
+        }
+    }
+
     void sendSnapshots() {
         if (net.players() <= 1 && !net.dedicated) return;
         if (vsMode()) {
@@ -682,6 +719,7 @@ final class Coop {
                 lastGalBody = gBody;
                 net.broadcast("GAL", gs, null);
             }
+            if (vsGame != null) vsGame.shareTerritory();
             return;
         }
         String text = snapshotText();
@@ -741,6 +779,9 @@ final class Coop {
                     }
                     v.toast("Civilization renamed");
                 } else v.toast(m.body);
+                break;
+            case "VS_TERR":
+                if (vsMode()) applyPlayerTerritory(m.body);
                 break;
             case "ALLY_STATE":
                 if (vsMode()) applyAllianceState(m.body);
@@ -943,7 +984,8 @@ final class Coop {
                 break;
             }
             case "ADMIN_FEEDBACK":
-                v.toast(m.body);
+                // the host's answer to this player's own "/" command: shown in the chat
+                v.civView.hub.system(m.body);
                 break;
             case "NAG_INVALID":
                 v.toast("Not a Glitch sign-in was rejected or expired; sign in again");
@@ -1814,8 +1856,8 @@ final class Coop {
         String key = ChatChannels.channel(channel);
         String clean = ChatChannels.clean(text);
         if (key == null || clean == null) return;
-        if (clean.startsWith("/")) {
-            net.send("CHAT", net.myId + "\t" + clean);
+        if (ChatCommands.isCommand(clean)) {
+            command(clean);
             return;
         }
         if (net.host) relayChat(net.myId, key, clean, null);
@@ -1823,6 +1865,29 @@ final class Coop {
             v.civView.hub.chat(net.myId, key, clean);
             net.send("CHAT2", ChatChannels.clientWire(key, clean));
         }
+    }
+
+    /**
+     * A "/" line typed in chat. A phone host answers its own; everyone else asks the host,
+     * whose reply comes back as ADMIN_FEEDBACK and lands in the chat.
+     */
+    void command(String text) {
+        if (net.closed) return;
+        String clean = ChatChannels.clean(text);
+        if (!ChatCommands.isCommand(clean)) return;
+        if (net.host) v.civView.hub.system(runCommand(null, clean));
+        else net.send("CHAT", net.myId + "\t" + clean);
+    }
+
+    /** The host's answer to a command from {@code peer} (null: the phone host itself). */
+    String runCommand(Net.Peer peer, String text) {
+        String verb = ChatCommands.verb(text);
+        if (net.dedicated && net.operatorCommands != null && peer != null) {
+            String result = net.operatorCommands.execute(peer, text);
+            return result != null ? result : ChatCommands.unknown(verb);
+        }
+        String result = ChatCommands.player(verb, ChatCommands.names(net), null);
+        return result != null ? result : ChatCommands.unknown(verb);
     }
 
     void chat(String text) {

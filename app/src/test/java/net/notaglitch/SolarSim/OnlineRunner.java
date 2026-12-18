@@ -32,11 +32,10 @@ public class OnlineRunner {
     p.frames(2); a.toastText.clear(); p.frames(1); p.shot(a,p.ba,"online_host");
     // joiner types an address in the join box (as with a hand-forwarded router)
     p.tap(b, SimView.U_T_NEW); p.tap(b, SimView.U_T_MULTI); p.tap(b, SimView.U_T_JOIN);
-    android.app.AlertDialog d=(android.app.AlertDialog)org.robolectric.shadows.ShadowDialog.getLatestDialog();
-    android.widget.EditText et=findEdit(d.getWindow().getDecorView());
-    p.log("dialog title: "+org.robolectric.Shadows.shadowOf(d).getTitle());
-    et.setText("127.0.0.1:"+a.coop.net.server.getLocalPort());
-    d.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+    TextPrompt d=b.prompt; // the join box is the game's own themed prompt
+    p.log("prompt title: "+d.title);
+    d.selectAll(); d.insert("127.0.0.1:"+a.coop.net.server.getLocalPort());
+    d.ok();
     t0=System.currentTimeMillis(); while ((b.coop==null || !b.coop.started) && System.currentTimeMillis()-t0<20000) p.pump(100);
     p.log("joined by address="+(b.coop!=null && b.coop.started)+" hud="+(b.coop!=null?b.coop.hud():null));
     p.pump(1500);

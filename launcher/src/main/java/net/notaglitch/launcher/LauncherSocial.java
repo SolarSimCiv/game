@@ -104,7 +104,7 @@ final class LauncherSocial implements AutoCloseable {
         }catch(Exception ignored){return false;}
     }
     private void notice(String s) {
-        JOptionPane.showMessageDialog(frame,s,"SolarSim Civ Launcher",JOptionPane.INFORMATION_MESSAGE);
+        LauncherUpdateDialog.message(frame,"SolarSim Civ Launcher",s);
     }
     private void signIn() {
         if(!callbackReady){
@@ -424,8 +424,7 @@ final class LauncherSocial implements AutoCloseable {
         if(!nag.snapshot().profile.signedIn()){
             notice("Sign in to Not a Glitch first.");return;
         }
-        String username=JOptionPane.showInputDialog(frame,"Not a Glitch username:","Add friend",
-            JOptionPane.QUESTION_MESSAGE);
+        String username=LauncherUpdateDialog.input(frame,"Add friend","Not a Glitch username:","");
         if(username!=null && username.matches("[A-Za-z0-9_.-]{3,20}"))
             nag.friendRequest(username);
         else if(username!=null)notice("Use a username of 3-20 letters, digits, dots, underscores or dashes.");

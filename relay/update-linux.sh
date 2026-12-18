@@ -52,7 +52,7 @@ done
 [[ $kind == dedicated || $kind == relay ]] || {
   echo "Invalid --kind: expected dedicated or relay" >&2; exit 2;
 }
-[[ $version == latest || $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+([.-][0-9]+)?$ ]] || {
+[[ $version == latest || $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?(-[0-9]+)?$ ]] || {
   echo "Invalid --version" >&2; exit 2;
 }
 if [[ $check == true && $dry_run == true ]]; then
@@ -91,6 +91,37 @@ if [[ $mode == unknown ]]; then
 fi
 echo "Planned operation: $mode"
 
+# Progress for the server panel's console. The management agent sends these lines on
+# while the game is stopped; "active" tells it an update is under way.
+progress=/run/solarsim-updater
+own_progress=false
+say() {
+  echo "[SolarSim updater] $2"
+  [[ $EUID -eq 0 && -e $progress/active ]] || return 0
+  printf '[%s] [Updater/%s]: %s\n' "$(date +%H:%M:%S)" "$1" "$2" >> "$progress/progress.log" || true
+  touch "$progress/active" || true
+}
+updating() { [[ -n $(find "$progress/active" -mmin -15 2>/dev/null) ]]; }
+begin_progress() {
+  [[ $EUID -eq 0 ]] || return 0
+  mkdir -p -m 0700 "$progress" 2>/dev/null || return 0
+  if [[ $(stat -c %s "$progress/progress.log" 2>/dev/null || echo 0) -gt 65536 ]]; then rm -f "$progress/progress.log"; fi
+  updating || { touch "$progress/active" && own_progress=true || true; }
+}
+end_progress() { if [[ $own_progress == true ]]; then rm -f "$progress/active"; fi; }
+tmp=
+finish() {
+  local code=$?
+  if [[ $code -ne 0 && $own_progress == true ]]; then say ERROR "The update failed. Your galaxy and settings are safe."; fi
+  end_progress
+  [[ -z $tmp ]] || rm -rf -- "$tmp"
+}
+trap finish EXIT
+if [[ $check == false && $dry_run == false && $yes == true ]]; then
+  begin_progress
+  say INFO "Checking for updates…"
+fi
+
 cdn=https://solarsim.fun/cdn
 if [[ $version == latest ]]; then
   # Resolve the mutable "latest" pointer once, then fetch every file from an
@@ -98,17 +129,35 @@ if [[ $version == latest ]]; then
   # from different versions when /cdn/latest/ changes.
   version=$(curl --fail --show-error --silent --location --retry 3 \
     --connect-timeout 15 --max-time 30 "$cdn/server/latest/RELEASE")
-  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+([.-][0-9]+)?$ ]] || {
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?(-[0-9]+)?$ ]] || {
     echo "Invalid CDN release identifier" >&2; exit 1;
   }
 fi
 base="$cdn/releases/$version"
 tmp=$(mktemp -d)
-trap 'rm -rf -- "$tmp"' EXIT
 
 fetch() {
   curl --fail --show-error --silent --location --retry 3 \
     --connect-timeout 15 --max-time 180 "$base/$1" -o "$tmp/$1"
+}
+# The server itself, saying how far along a slow download is.
+fetch_server() {
+  local size have pid ticks=0
+  size=$(curl --silent --location --head --max-time 15 "$base/SolarSimServer.jar" |
+    tr -d '\r' | awk 'tolower($1)=="content-length:" {n=$2} END {print n+0}') || size=0
+  if ((size > 0)); then say INFO "Downloading $version ($(awk -v n="$size" 'BEGIN {printf "%.1f MB", n/1e6}'))…"
+  else say INFO "Downloading $version…"; fi
+  fetch SolarSimServer.jar &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 0.2
+    ticks=$((ticks + 1))
+    if ((ticks % 10 == 0 && size > 0)); then
+      have=$(stat -c %s "$tmp/SolarSimServer.jar" 2>/dev/null || echo 0)
+      if ((have < size)); then say INFO "Downloading $version: $((have * 100 / size))%"; fi
+    fi
+  done
+  wait "$pid"
 }
 echo "Checking SolarSim server release: $base"
 fetch SHA256SUMS
@@ -145,11 +194,17 @@ fi
 for tool in java unzip bash; do
   command -v "$tool" >/dev/null 2>&1 || { echo "Missing prerequisite: $tool" >&2; exit 1; }
 done
-fetch SolarSimServer.jar
+if [[ $cli_only == true ]]; then
+  say INFO "This server is up to date ($version). Checking its maintenance tools…"
+  fetch SolarSimServer.jar
+else
+  fetch_server
+fi
 fetch solarsim-install.sh
 for artifact in solarsim update-linux.sh auto-update-on-start.sh solarsim-agent.py; do
   fetch "$artifact"
 done
+[[ $cli_only == true ]] || say INFO "Checking the download…"
 for artifact in SolarSimServer.jar solarsim-install.sh solarsim update-linux.sh auto-update-on-start.sh solarsim-agent.py; do
   sum=$(checksum_for "$artifact")
   [[ $sum =~ ^[0-9a-fA-F]{64}$ ]] || {
@@ -184,6 +239,7 @@ if [[ $yes != true ]]; then
     echo "Cancelled. No changes made."
     exit 0
   }
+  begin_progress
 fi
 
 if [[ $cli_only == true ]]; then
@@ -194,6 +250,7 @@ if [[ $cli_only == true ]]; then
   else
     sudo bash "$tmp/solarsim-install.sh" repair "$tmp"
   fi
+  say INFO "Nothing to update. The game kept running."
 else
   echo "Running $mode using the verified installer."
   echo "The installer backs up the current JAR, world data and configuration first."
@@ -203,6 +260,7 @@ else
     command -v sudo >/dev/null 2>&1 || { echo "sudo is required" >&2; exit 1; }
     sudo bash "$tmp/solarsim-install.sh" "$mode" "$tmp/SolarSimServer.jar" "$kind" "$tmp/auto-update-on-start.sh"
   fi
+  say INFO "Update finished. This server now runs $version."
   echo "SolarSim update completed. Check: sudo systemctl status solarsim-relay"
 fi
 # Never prompt or block unattended/non-interactive jobs.

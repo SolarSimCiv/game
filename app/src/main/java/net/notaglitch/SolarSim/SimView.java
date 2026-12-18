@@ -218,7 +218,7 @@ public class SimView extends View {
     int serverPage;
     String coopPassword = "";
     java.util.List<Net.Found> servers = new java.util.ArrayList<>();
-    static final int U_C_MAP_PREV = 580, U_C_MAP_NEXT = 581;
+    static final int U_C_MAP_PREV = 580, U_C_MAP_NEXT = 581, U_C_RIVALS_PREV = 12500, U_C_RIVALS_NEXT = 12501;
     static final int U_C_SPEC_PREV = 582, U_C_SPEC_NEXT = 583;
     static final int U_C_PRIV_PREV = 584, U_C_PRIV_NEXT = 585, U_T_HOST_PRIVACY = 586;
     static final int U_T_LEAVE_COOP = 587;
@@ -304,6 +304,45 @@ public class SimView extends View {
 
     /** Dedicated-game native inbox; contents are host-authenticated, never stored in the UI. */
     boolean nativeMessagesOpen;
+    /** the open in-game text prompt (themed, drawn over everything), or null; promptIme is the platform keyboard */
+    TextPrompt prompt;
+    TextPrompt.Ime promptIme;
+
+    /** opens the game's own text prompt (TextPrompt.TEXT, NUMBER or PASSWORD); a prompt already open is replaced */
+    void showPrompt(String title, String initial, int kind, TextCallback cb) {
+        showPrompt(title, initial, kind, cb, null, null, true);
+    }
+
+    /** as above, with a hint greyed in the empty field, the OK button's label (null: OK), and whether the starting
+     *  text starts selected (false: the caret waits after it, as the chat line wants for "/") */
+    void showPrompt(String title, String initial, int kind, TextCallback cb, String hint, String okLabel, boolean selectAll) {
+        replacePrompt();
+        prompt = new TextPrompt(this, title, initial, kind, cb);
+        prompt.hint = hint;
+        prompt.okLabel = okLabel;
+        if (!selectAll) prompt.anchor = prompt.caret;
+        if (promptIme != null) promptIme.open(prompt);
+        invalidate();
+    }
+
+    /** a new prompt replaces an open one: it closes unanswered, but a confirm still hears its cancel */
+    private void replacePrompt() {
+        TextPrompt old = prompt;
+        if (old == null) return;
+        old.close();
+        if (old.onCancel != null) old.onCancel.run();
+    }
+
+    /** the game's own yes/no box: onOk on the filled button, onCancel (may be null) on the other, Esc or Back */
+    void showConfirm(String title, String message, String okLabel, String cancelLabel, Runnable onOk, Runnable onCancel) {
+        replacePrompt();
+        prompt = new TextPrompt(this, title, null, TextPrompt.CONFIRM, onOk == null ? null : t -> onOk.run());
+        prompt.message = message;
+        prompt.okLabel = okLabel;
+        prompt.cancelLabel = cancelLabel;
+        prompt.onCancel = onCancel;
+        invalidate();
+    }
     boolean nativeMessagesFromGame;
     String nativeMessageSelected="";
     org.json.JSONObject nativeMessageSnapshot=new org.json.JSONObject();
@@ -362,6 +401,8 @@ public class SimView extends View {
     int cSpecies = Civ.SP_TERRESTRIAL;
     /** create screen: a civilisation galaxy with no fog of war */
     boolean cReveal;
+    /** a new galaxy's computer-run civilizations: off leaves the galaxy to the players */
+    boolean cRivals = true;
     /** co-op host: false = Invite Only / Ask to Join (default), true = Open join from Discord status */
     boolean coopOpenJoin;
     /** set by the desktop launcher when Discord can be used (no Discord options on phones) */
@@ -1150,6 +1191,8 @@ public class SimView extends View {
     float gRotS;
     Galaxy.StarSys gSel;
     final RectF galCard;
+    /** room the star card keeps above the star's name for its buttons */
+    float galCardHead;
     double galTime;
     Galaxy galaxy;
     Body followTarget;
@@ -1393,6 +1436,15 @@ public class SimView extends View {
 
         void editNumber(String str, String str2, TextCallback textCallback);
 
+        /** The chat's input line: {@code hint} greys the empty field, and the text starts as
+         *  {@code start} with the cursor after it ("/" to type a command). */
+        default void chatLine(String title, String hint, String start, TextCallback textCallback) {
+            editText(title, start, textCallback);
+        }
+
+        /** Pixels to keep clear at each edge (display cutouts, the home-gesture strip), or null. */
+        default android.graphics.RectF safeInsets() { return null; }
+
         /** Platform implementations should mask credentials on screen. */
         default void editPassword(String prompt, TextCallback callback) { editText(prompt,"",callback); }
 
@@ -1574,6 +1626,7 @@ public class SimView extends View {
         this.currentSystem = null;
         this.sceneName = PRESETS[0];
         this.galCard = new RectF();
+        this.galCardHead = 0;
         this.holeOval = new RectF();
         this.tmpPath = new Path();
         this.screen = 1;
@@ -3691,6 +3744,7 @@ public class SimView extends View {
         tickSimulation();
         renderWorld2D(canvas);
         renderHud2D(canvas);
+        if (prompt != null) prompt.draw(canvas);
         if (this.running) {
             postInvalidateOnAnimation();
         }
@@ -4538,6 +4592,13 @@ public class SimView extends View {
 
     @Override // android.view.View
     public boolean onTouchEvent(MotionEvent motionEvent) {
+        if (prompt != null) {
+            if (!prompt.inline) return prompt.touch(motionEvent);
+            if (prompt.touch(motionEvent)) return true;
+            // the chat line is typed in place: a tap anywhere but the chat puts it away, and goes on to the game
+            if (motionEvent.getActionMasked() == MotionEvent.ACTION_DOWN && (civView == null || civView.hub == null
+                    || civView.hub.chatHit(motionEvent.getX(), motionEvent.getY()) == 0)) prompt.cancel();
+        }
         if (nativeMessagesOpen) return nativeMessagesTouch(motionEvent);
         if (screen==0 && gamePauseMenu) return gamePauseTouch(motionEvent);
         if (socialTouch(motionEvent)) return true;
@@ -4545,6 +4606,11 @@ public class SimView extends View {
         Btn btnHitUi;
         if (this.screen != 0) {
             return screenTouch(motionEvent);
+        }
+        // the chat (bottom left) takes its own taps and drags ahead of the map and the game
+        if (civActive() && (this.galaxyOpen || !this.menuOpen) && civView.hub.chatTouch(motionEvent)) {
+            invalidate();
+            return true;
         }
         if (this.galaxyOpen) {
             return galaxyTouch(motionEvent);
@@ -8162,6 +8228,7 @@ public class SimView extends View {
         }
         if (this.gSel != null) {
             float fMin = Math.min(width - (2.0f * f), 420.0f * this.dp);
+            this.galCardHead = 0;
             this.galCard.set((width - fMin) / 2.0f, (height - f) - (186.0f * this.dp), (fMin + width) / 2.0f, height - f);
             btn(0, 4, 0, null, false, this.galCard.left, this.galCard.top, this.galCard.right, this.galCard.bottom);
             btn(U_GAL_CLOSE, 1, U_GAL_BACK, null, false, (this.galCard.right - (8.0f * this.dp)) - (36.0f * this.dp), (8.0f * this.dp) + this.galCard.top, this.galCard.right - (8.0f * this.dp), (44.0f * this.dp) + this.galCard.top);
@@ -8770,6 +8837,9 @@ public class SimView extends View {
             int i12 = i11;
             if (i12 >= this.uiN) {
                 if (this.civ != null && civView.picker.open()) civView.picker.draw(canvas, getWidth(), getHeight()); // the satellite picker
+                if (civActive() && !civView.picker.open() && !uiHidden && !socialMenu
+                        && !(civView.hub.open && civView.hub.rect.left < 72.0f * this.dp)) civView.hub.drawChat(canvas);
+                else if (this.civ != null) civView.hub.hideChat();
                 drawToasts(canvas);
                 return;
             } else {
@@ -8785,7 +8855,7 @@ public class SimView extends View {
         String str2;
         String str3;
         float f = this.galCard.left + (16.0f * this.dp);
-        float f2 = this.galCard.top + (28.0f * this.dp);
+        float f2 = this.galCard.top + this.galCardHead + (28.0f * this.dp);
         float fWidth = this.galCard.width() - (70.0f * this.dp);
         this.paint.setColor(kindColor(starSys));
         canvas.drawCircle((6.0f * this.dp) + f, f2 - (6.0f * this.dp), 6.0f * this.dp, this.paint);
@@ -10033,6 +10103,14 @@ public class SimView extends View {
         gamePausePressed = -1;
     }
 
+    /** In a game the friends and messages popover opens only from the pause menu. */
+    void openGameSocialFromPause() {
+        closeGamePauseMenu();
+        socialMenu = true;
+        socialNagFirst = socialDiscordFirst = 0;
+        nagShowSearch = nagShowInvitations = false;
+    }
+
     /** Return to the in-game menu after opening the normal Options page. */
     void openGameOptionsFromPause() {
         closeGamePauseMenu();
@@ -10044,7 +10122,7 @@ public class SimView extends View {
     }
 
     private int gamePauseActions() {
-        return hasLiveCoop() ? 5 : 4;
+        return hasLiveCoop() ? 6 : 5;
     }
 
     private RectF gamePauseBounds() {
@@ -10072,8 +10150,9 @@ public class SimView extends View {
             switch(action) {
                 case 0: return "Back to Game";
                 case 1: return "Galaxy Map";
-                case 2: return "Options";
-                case 3: return "Save & Quit to Title";
+                case 2: return "Friends & Messages";
+                case 3: return "Options";
+                case 4: return "Save & Quit to Title";
                 default: return "";
             }
         }
@@ -10081,8 +10160,9 @@ public class SimView extends View {
             case 0: return "Back to Game";
             case 1: return "Galaxy Map";
             case 2: return coop.vsMode() ? "Players & Alliances" : "Players";
-            case 3: return "Options";
-            case 4: return "Disconnect";
+            case 3: return "Friends & Messages";
+            case 4: return "Options";
+            case 5: return "Disconnect";
             default: return "";
         }
     }
@@ -10153,16 +10233,20 @@ public class SimView extends View {
                     codeShown=false;
                     gamePausePlayers=true;
                     gamePauseRosterPage=0;
-                } else openGameOptionsFromPause();
+                } else openGameSocialFromPause();
                 break;
             case 3:
+                if(multiplayer) openGameSocialFromPause();
+                else openGameOptionsFromPause();
+                break;
+            case 4:
                 if(multiplayer) openGameOptionsFromPause();
                 else {
                     closeGamePauseMenu();
                     openTitleMenu(); // Saves singleplayer, including the existing slot.
                 }
                 break;
-            case 4:
+            case 5:
                 if(multiplayer) {
                     closeGamePauseMenu();
                     leaveCoop();
@@ -10230,7 +10314,7 @@ public class SimView extends View {
         for(int i=0;i<gamePauseActions();i++) {
             RectF button=gamePauseActionBounds(i);
             boolean emphasis=i==0;
-            boolean exit=multiplayer?i==5:i==3;
+            boolean exit=multiplayer?i==5:i==4;
             paint.setColor(emphasis?SolarSimTheme.SOLAR:SolarSimTheme.CARD);
             if(emphasis) paint.setShader(SolarSimTheme.primary(
                     button.left,button.top,button.right,button.bottom));
@@ -10378,6 +10462,7 @@ public class SimView extends View {
     }
 
     public boolean onBack() {
+        if (prompt != null) { prompt.cancel(); return true; }
         if(nativeMessagesOpen) {closeNativeMessages();return true;}
         if (screen == 0 && gamePauseMenu) {
             if(gamePausePlayers) gamePausePlayers=false;
@@ -10386,6 +10471,15 @@ public class SimView extends View {
         }
         if (upgradeSlot >= 0) { upgradeSlot = -1; return true; }
         if (this.screen == 0) {
+            if (this.socialMenu) { // it came from the pause menu: back goes back there
+                this.socialMenu = false;
+                openGamePauseMenu();
+                return true;
+            }
+            if (civActive() && civView.hub.floatingChatOpen) {
+                civView.hub.setChatOpen(false);
+                return true;
+            }
             if (this.helpOpen) {
                 this.helpOpen = false;
                 return true;
@@ -10541,6 +10635,7 @@ public class SimView extends View {
         Galaxy.Planet homePlanet = CivView.ensureHome(homeSys, null, this.cSpecies);
         this.civ = Civ.found(homeSys.index, homeSys.name, homePlanet != null ? homePlanet.name : homeSys.name, homePlanet != null ? homePlanet.type : 10, this.cSpecies);
         this.civ.fog = !this.cReveal;
+        if (!this.cRivals) this.civ.rivalsPlaced = true; // placed, and there are none
         this.civ.seen.add(homeSys.index);
         civView.civ = this.civ;
         civView.wonShown = false;
@@ -10766,8 +10861,8 @@ public class SimView extends View {
                 entry.sub = relay.address + (relay.region.isEmpty() ? "" : " - " + relay.region);
                 entry.off = true;
                 boolean added = browseRelays().contains(relay.address);
-                Btn toggle = btn(U_T_RELAY_TOGGLE_BASE + k, 11, 16,
-                        added ? "-" : "+", false,
+                Btn toggle = btn(U_T_RELAY_TOGGLE_BASE + k, 11, -1,
+                        added ? "\u2212" : "+", false,
                         f + f4 - actionW, y, f + f4, y + f3);
                 toggle.sub = added ? "Remove relay" : "Add relay";
                 y += f3 + f5;
@@ -11001,10 +11096,17 @@ public class SimView extends View {
         // Menu / Galaxy / Goals / Guide buttons unobstructed.
         float top = screen == 1 ? 10.0f * d : topBarH + 44.0f * d;
         socialAvatarRect.set(right - size, top, right, top + size);
-        btn(U_T_SOCIAL, 1, 0, null, false,
+        // During play there is no avatar: the popover opens from the pause menu only.
+        if (screen == 0) {
+            if (!socialMenu) {
+                socialAvatarRect.setEmpty();
+                return;
+            }
+        } else btn(U_T_SOCIAL, 1, 0, null, false,
                 socialAvatarRect.left, socialAvatarRect.top,
                 socialAvatarRect.right, socialAvatarRect.bottom);
         if (socialMenu) buildSocialUi();
+        if (screen == 0) socialAvatarRect.setEmpty();
         for (int i = socialOverlayFirst; i < uiN; i++) drawBtn(canvas, ui.get(i));
         if (socialMenu) {
             for (SocialAvatarRow avatar : socialAvatarRows) drawSocialFriendAvatar(canvas, avatar);
@@ -11369,7 +11471,7 @@ public class SimView extends View {
         float f6 = this.dp * 56.0f;
         float f7 = 6.0f * this.dp;
         boolean z2 = width > height * 1.15f;
-        int rows = this.createCreative ? 7 : (this.hostNext && discordJoin ? 10 : 9); // civilisations get SPECIES and MAP rows (+ DISCORD JOIN when hosting)
+        int rows = this.createCreative ? 7 : (this.hostNext && discordJoin ? 11 : 10); // civilisations get SPECIES, MAP and OTHER CIVS rows (+ DISCORD JOIN when hosting)
         float fMax2 = Math.max(this.dp * 38.0f, Math.min(this.dp * 54.0f, ((((f5 - f4) - f6) - (2.0f * f7)) - (z2 ? 0.0f : (120.0f * this.dp) + (2.0f * f7))) / rows));
         float f8 = (z2 || (((rows * fMax2) + f6) + (4.0f * f7)) + (110.0f * this.dp) <= f5 - f4) ? f6 : 50.0f * this.dp;
         float f9 = (rows * fMax2) + f7 + f8;
@@ -11433,6 +11535,9 @@ public class SimView extends View {
             f14 += fMax2;
             btn(0, 14, 0, "MAP", false, f, f14, f + fMin2, f14 + fMax2).sub = this.cReveal ? "all known" : "fog of war";
             selector(U_C_MAP_PREV, U_C_MAP_NEXT, this.cReveal ? "Reveal whole map" : "Explore", null, f12, f14, f2, f14 + fMax2);
+            f14 += fMax2;
+            btn(0, 14, 0, "OTHER CIVS", false, f, f14, f + fMin2, f14 + fMax2).sub = this.cRivals ? "computer-run" : "players only";
+            selector(U_C_RIVALS_PREV, U_C_RIVALS_NEXT, this.cRivals ? "Computer civilizations" : "None", null, f12, f14, f2, f14 + fMax2);
             f14 += fMax2;
             if (this.hostNext && discordJoin) {
                 btn(0, 14, 0, "DISCORD JOIN", false, f, f14, f + fMin2, f14 + fMax2).sub = this.coopOpenJoin ? "open to friends" : "ask to join";
@@ -12221,6 +12326,12 @@ public class SimView extends View {
             case U_C_SEED_DICE /* 518 */:
                 this.cSeed = new Random().nextInt(999999) + 1;
                 regenPreview();
+                break;
+            case U_C_RIVALS_PREV:
+            case U_C_RIVALS_NEXT:
+                this.cRivals = !this.cRivals;
+                toast(this.cRivals ? "Computer civilizations: peoples to meet, trade with and fight share the galaxy"
+                        : "No computer civilizations: the galaxy belongs to you and the other players");
                 break;
             case U_C_MAP_PREV:
             case U_C_MAP_NEXT:
@@ -13181,6 +13292,15 @@ public class SimView extends View {
                 }
                 int i3 = btn.off ? SolarSimTheme.MUTED_TEXT : btn.on
                         ? SolarSimTheme.NAVY : SolarSimTheme.TEXT;
+                if (btn.icon < 0) { // a narrow card for one symbol, such as a relay's + or −: just the symbol, centred
+                    this.text.setTextAlign(Paint.Align.CENTER);
+                    this.text.setFakeBoldText(true);
+                    fitText(btn.label, rectF.width() - 12.0f * this.dp, Math.min(26.0f * this.dp, rectF.height() * 0.5f));
+                    this.text.setColor(btn.off ? SolarSimTheme.MUTED_TEXT : SolarSimTheme.PLANET_BLUE);
+                    canvas.drawText(btn.label, rectF.centerX(), fCenterY + this.text.getTextSize() * 0.35f, this.text);
+                    this.text.setFakeBoldText(false);
+                    break;
+                }
                 float fMin = Math.min(11.0f * this.dp, rectF.height() * 0.2f);
                 Icons icons = this.icons;
                 int i4 = btn.icon;

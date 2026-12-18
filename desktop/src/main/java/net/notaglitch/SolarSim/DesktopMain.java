@@ -29,9 +29,7 @@ import java.io.InputStream;
 import java.util.Collections;
 import javax.imageio.ImageIO;
 import javax.swing.JFrame;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.UIManager;
@@ -230,31 +228,30 @@ public final class DesktopMain implements SimView.Host {
             frame.toFront();
             frame.requestFocus();
         }
+        Runnable join = () -> {
+            if (sim.screen == 0 || sim.hasLiveCoop()) {
+                try {
+                    sim.saveGame();
+                } catch (Throwable ignored) {
+                }
+                sim.toTitle();
+            }
+            if (relayAddr != null && !relayAddr.isEmpty()) {
+                Net.relayAddr = relayAddr;
+            } else {
+                sim.loadRelay();
+            }
+            sim.joinRelay(roomCode);
+            panel.requestFocusInWindow();
+        };
         if (sim.screen == 0 || sim.hasLiveCoop()) {
-            int choice = JOptionPane.showConfirmDialog(
-                    frame,
+            sim.showConfirm("Discord Co-op Invite",
                     "Join co-op game " + Net.showRelay(roomCode) + " from Discord?\nYour current game will be saved.",
-                    "Discord Co-op Invite",
-                    JOptionPane.YES_NO_OPTION,
-                    JOptionPane.QUESTION_MESSAGE
-            );
-            if (choice != JOptionPane.YES_OPTION) {
-                panel.requestFocusInWindow();
-                return;
-            }
-            try {
-                sim.saveGame();
-            } catch (Throwable ignored) {
-            }
-            sim.toTitle();
+                    "Join", "Cancel", join, null);
+            panel.requestFocusInWindow();
+            return;
         }
-        if (relayAddr != null && !relayAddr.isEmpty()) {
-            Net.relayAddr = relayAddr;
-        } else {
-            sim.loadRelay();
-        }
-        sim.joinRelay(roomCode);
-        panel.requestFocusInWindow();
+        join.run();
     }
 
     private void loadWindowPrefs() {
@@ -459,44 +456,74 @@ public final class DesktopMain implements SimView.Host {
         }
     }
 
-    @Override
+    @Override // the game's own themed prompt, drawn on the canvas: no Swing dialog
     public void editText(String title, String initial, SimView.TextCallback cb) {
-        showInputDialog(title, initial, cb);
+        sim.showPrompt(title, initial, TextPrompt.TEXT, cb);
+        panel.requestFocusInWindow();
+    }
+
+    /** the chat line: hint, the start text ("/") kept with the caret after it, Send */
+    @Override
+    public void chatLine(String title, String hint, String start, SimView.TextCallback cb) {
+        sim.showPrompt(title, start, TextPrompt.TEXT, cb, hint, "Send", false);
+        panel.requestFocusInWindow();
     }
 
     @Override
     public void editPassword(String prompt, SimView.TextCallback cb) {
-        javax.swing.JPasswordField field=new javax.swing.JPasswordField(24);
-        int result=JOptionPane.showConfirmDialog(frame,field,prompt,
-                JOptionPane.OK_CANCEL_OPTION,JOptionPane.PLAIN_MESSAGE);
-        if(cb!=null){
-            char[] password=field.getPassword();
-            try{cb.done(result==JOptionPane.OK_OPTION?new String(password):"");}
-            finally{java.util.Arrays.fill(password,'\0');field.setText("");}
-        }
+        sim.showPrompt(prompt, "", TextPrompt.PASSWORD, cb);
         panel.requestFocusInWindow();
     }
 
     @Override
     public void editNumber(String title, String initial, SimView.TextCallback cb) {
-        showInputDialog(title, initial, cb);
+        sim.showPrompt(title, initial, TextPrompt.NUMBER, cb);
+        panel.requestFocusInWindow();
     }
 
-    private void showInputDialog(String title, String initial, SimView.TextCallback cb) {
-        JTextField field = new JTextField(initial == null ? "" : initial, 22);
-        field.selectAll();
-        SwingUtilities.invokeLater(field::requestFocusInWindow);
-        int res = JOptionPane.showConfirmDialog(
-                frame,
-                field,
-                title == null ? "Input" : title,
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE
-        );
-        if (res == JOptionPane.OK_OPTION && cb != null) {
-            cb.done(field.getText());
+    /** the key that just opened a prompt: its typed character is not part of the prompt's text */
+    private boolean swallowTyped;
+
+    /** keys for the open in-game prompt: editing, Enter, Esc, and the clipboard */
+    private boolean promptKey(java.awt.event.KeyEvent e) {
+        TextPrompt p = sim.prompt;
+        if (p == null) return false;
+        int vk = e.getKeyCode();
+        boolean ctrl = e.isControlDown(), shift = e.isShiftDown();
+        switch (vk) {
+            case java.awt.event.KeyEvent.VK_ENTER: p.ok(); break;
+            case java.awt.event.KeyEvent.VK_ESCAPE: p.cancel(); break;
+            case java.awt.event.KeyEvent.VK_BACK_SPACE: p.backspace(); break;
+            case java.awt.event.KeyEvent.VK_DELETE: p.deleteForward(); break;
+            case java.awt.event.KeyEvent.VK_LEFT: p.left(shift); break;
+            case java.awt.event.KeyEvent.VK_RIGHT: p.right(shift); break;
+            case java.awt.event.KeyEvent.VK_HOME: p.move(0, shift); break;
+            case java.awt.event.KeyEvent.VK_END: p.move(p.text.length(), shift); break;
+            default:
+                if (ctrl && vk == java.awt.event.KeyEvent.VK_A) p.selectAll();
+                else if (ctrl && vk == java.awt.event.KeyEvent.VK_V || shift && vk == java.awt.event.KeyEvent.VK_INSERT) p.insert(clipboard());
+                else if (ctrl && (vk == java.awt.event.KeyEvent.VK_C || vk == java.awt.event.KeyEvent.VK_X)) {
+                    String copied = p.selected();
+                    if (!copied.isEmpty()) {
+                        try {
+                            java.awt.Toolkit.getDefaultToolkit().getSystemClipboard().setContents(
+                                    new java.awt.datatransfer.StringSelection(copied), null);
+                            if (vk == java.awt.event.KeyEvent.VK_X) p.insert("");
+                        } catch (RuntimeException ignored) { }
+                    }
+                }
         }
-        panel.requestFocusInWindow();
+        return true;
+    }
+
+    private static String clipboard() {
+        try {
+            Object data = java.awt.Toolkit.getDefaultToolkit().getSystemClipboard()
+                    .getData(java.awt.datatransfer.DataFlavor.stringFlavor);
+            return data instanceof String ? (String) data : "";
+        } catch (Exception ignored) {
+            return "";
+        }
     }
 
     @Override
@@ -671,15 +698,38 @@ public final class DesktopMain implements SimView.Host {
                             return;
                         }
                     }
+                    if (promptKey(e)) { // an open in-game prompt takes every other key
+                        repaint();
+                        return;
+                    }
                     int code = mapKeyCode(e);
                     if (code != 0) {
+                        TextPrompt before = sim.prompt;
                         sim.pc.key(code, new KeyEvent(0), true);
+                        // the key opened a prompt (Enter or "/" starts the chat line, which holds the "/" already):
+                        // its own character must not be typed into it as well
+                        swallowTyped = sim.prompt != null && sim.prompt != before;
                         repaint();
                     }
                 }
 
                 @Override
+                public void keyTyped(java.awt.event.KeyEvent e) {
+                    if (swallowTyped) {
+                        swallowTyped = false;
+                        return;
+                    }
+                    TextPrompt p = sim.prompt;
+                    char ch = e.getKeyChar();
+                    if (p == null || e.isControlDown() && !e.isAltDown() || ch < 32 || ch == 127
+                            || ch == java.awt.event.KeyEvent.CHAR_UNDEFINED) return;
+                    p.insert(String.valueOf(ch));
+                    repaint();
+                }
+
+                @Override
                 public void keyReleased(java.awt.event.KeyEvent e) {
+                    if (sim.prompt != null) return;
                     int code = mapKeyCode(e);
                     if (code != 0) {
                         sim.pc.key(code, new KeyEvent(0), false);
@@ -740,6 +790,7 @@ public final class DesktopMain implements SimView.Host {
             case java.awt.event.KeyEvent.VK_E: return KeyEvent.KEYCODE_E;
             case java.awt.event.KeyEvent.VK_O: return KeyEvent.KEYCODE_O;
             case java.awt.event.KeyEvent.VK_H: return KeyEvent.KEYCODE_H;
+            case java.awt.event.KeyEvent.VK_SLASH: case java.awt.event.KeyEvent.VK_DIVIDE: return 76; // KEYCODE_SLASH: a chat command
             default: return 0;
         }
     }

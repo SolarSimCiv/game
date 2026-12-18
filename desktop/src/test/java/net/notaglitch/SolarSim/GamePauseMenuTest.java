@@ -45,7 +45,7 @@ public class GamePauseMenuTest {
     @Test public void optionsReturnsToInGameMenu() {
         SimView v=view();
         v.openGamePauseMenu();
-        tapAction(v,2);
+        tapAction(v,3); // Options, after Friends & Messages
         assertEquals(4,v.screen);
         assertFalse(v.gamePauseMenu);
         assertTrue(v.gamePauseReturnFromOptions);

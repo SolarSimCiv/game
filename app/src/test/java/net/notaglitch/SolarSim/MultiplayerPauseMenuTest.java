@@ -46,13 +46,15 @@ public class MultiplayerPauseMenuTest {
         game.openGamePauseMenu();
         assertTrue(game.gamePauseMenu);
         assertEquals(0, game.screen);
-        assertEquals(5, invoke(game, "gamePauseActions", new Class<?>[0]));
+        assertEquals(6, invoke(game, "gamePauseActions", new Class<?>[0]));
         assertEquals("Back to Game", invoke(game, "gamePauseActionLabel",
                 new Class<?>[]{int.class}, 0));
+        assertEquals("Friends & Messages", invoke(game, "gamePauseActionLabel",
+                new Class<?>[]{int.class}, 3));
         assertEquals("Disconnect", invoke(game, "gamePauseActionLabel",
-                new Class<?>[]{int.class}, 4));
+                new Class<?>[]{int.class}, 5));
 
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 6; i++) {
             String label = (String) invoke(game, "gamePauseActionLabel",
                     new Class<?>[]{int.class}, i);
             assertFalse(label, label.toLowerCase().contains("return to title"));
@@ -64,9 +66,19 @@ public class MultiplayerPauseMenuTest {
         assertSame(net, game.coop.net);
         assertEquals(0, game.screen);
 
+        // The friends and messages popover opens from the pause menu, and back returns there.
+        game.openGamePauseMenu();
+        invoke(game, "gamePauseAction", new Class<?>[]{int.class}, 3);
+        assertTrue(game.socialMenu);
+        assertFalse(game.gamePauseMenu);
+        assertTrue(game.onBack());
+        assertFalse(game.socialMenu);
+        assertTrue(game.gamePauseMenu);
+        game.closeGamePauseMenu();
+
         // Disconnect is the only exit action: stop hosting and return to title.
         game.openGamePauseMenu();
-        invoke(game, "gamePauseAction", new Class<?>[]{int.class}, 4);
+        invoke(game, "gamePauseAction", new Class<?>[]{int.class}, 5);
         assertNull(game.coop);
         assertEquals(1, game.screen);
         assertFalse(game.gamePauseMenu);

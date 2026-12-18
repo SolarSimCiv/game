@@ -32,7 +32,7 @@ final class Net {
     static final int DISC_PORT = 47615, GAME_PORT = 47616;
     static final String MAGIC = "SSCIV1";
     /** co-op protocol version: players on different versions are refused (bump whenever the shared save changes shape) */
-    static final int PROTO = 74; // 74: private servers and owner chat (0.8.8c7.3); 73: GEN 16 giants' moon families (0.8.8c7.2); 72: 0.8.8c7.1
+    static final int PROTO = 75; // 75: other players' territory on the map, chat commands (0.8.8c8); 74: private servers and owner chat (0.8.8c7.3); 73: GEN 16 giants' moon families (0.8.8c7.2); 72: 0.8.8c7.1
     static final String UPDATE_MSG = "Your friend needs to update";
     /** the version this app announces when joining (tests lower it to play an older app) */
     static int helloVersion = PROTO;

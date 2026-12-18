@@ -29,7 +29,7 @@ public final class DedicatedHost {
         public int autosaveSeconds = 300;
         public int galaxyShape = 0, galaxyStars = 330, galaxyHabitable = 50;
         public int galaxyHyperlanes = 1, galaxyHazards = 30;
-        public boolean galaxyReveal = false;
+        public boolean galaxyReveal = false, galaxyRivals = true;
     }
 
     static final long TICK_NS = 1_000_000_000L / 60;
@@ -124,6 +124,7 @@ public final class DedicatedHost {
             sim.cLanes = opt.galaxyHyperlanes;
             sim.cHaz = opt.galaxyHazards / 10;
             sim.cReveal = opt.galaxyReveal;
+            sim.cRivals = opt.galaxyRivals;
             sim.cDirty = true;
             sim.createGalaxy();
             p.edit().putInt("server.slot", sim.currentSlot).putString("server.code", "")
@@ -316,8 +317,7 @@ public final class DedicatedHost {
     private static String territoryColor(VsGame.Profile owner) {
         // Stable player-specific map color, independent of client-controlled
         // names and without disclosing account ids or multiplayer tokens.
-        float hue=Math.floorMod(owner.token.hashCode(),3600)/3600f;
-        int rgb=java.awt.Color.HSBtoRGB(hue,.66f,.97f)&0xffffff;
+        int rgb=VsGame.territoryColor(owner.token)&0xffffff; // the same colour as on the players' own galaxy maps
         return String.format(java.util.Locale.ROOT,"#%06x",rgb);
     }
 
@@ -881,12 +881,51 @@ public final class DedicatedHost {
         }catch(java.io.IOException e){return "error: unable to save operator permissions: "+e.getMessage();}
     }
 
+    /** Operator commands typed in a player's own chat: {usage, what it does}. */
+    static final String[][] OPERATOR_CHAT = {
+            {"/cheats on|off", "your personal sandbox cheats (VS)"},
+            {"/sandbox help", "sandbox resource commands"},
+            {"/status", "the server's state"},
+            {"/pause, /resume", "stop or restart galaxy time"},
+            {"/speed <x>", "galaxy speed: 0.25 to 4"},
+            {"/save, /backup", "save the galaxy, or save and back it up"},
+            {"/kick <id>", "disconnect a player (ids: /status, /players)"},
+            {"/say <message>", "announce as [Server]"},
+            {"/ops", "list the operators"},
+            {"/alliances, /wars", "VS. diplomacy"},
+            {"/war <a> <b> [alliance], /peace <a> <b>", "VS. wars between player ids"},
+    };
+    /** Console commands an operator may also run from chat. Granting operator, stopping
+     *  and resetting the server stay with the trusted console. */
+    private static final java.util.Set<String> OPERATOR_CONSOLE = java.util.Set.of(
+            "status", "pause", "resume", "speed", "save", "backup", "kick", "say", "ops",
+            "alliances", "wars", "war", "peace");
+
+    /** Every "/" line a connected player types; never null for a command. */
     private String playerOperatorCommand(Net.Peer peer,String text){
         String[] fields=text.trim().split("\\s+");
         String verb=fields[0].toLowerCase(java.util.Locale.ROOT);
-        if(!verb.equals("/cheats") && !verb.equals("/sandbox"))return null;
-        if(serverOperators==null || !serverOperators.isOperator(peer))
+        String bare=verb.startsWith("/")?verb.substring(1):verb;
+        boolean operator=serverOperators!=null && serverOperators.isOperator(peer);
+        if(ChatCommands.isPlayerCommand(bare)){
+            java.util.List<String> names=new java.util.ArrayList<>();
+            for(Net.Peer other:net.peers) if(other.alive && other.id>0) names.add(other.name);
+            return ChatCommands.player(bare,names,operator?OPERATOR_CHAT:null);
+        }
+        boolean console=OPERATOR_CONSOLE.contains(bare);
+        if(!verb.equals("/cheats") && !verb.equals("/sandbox") && !console){
+            if(bare.equals("op")||bare.equals("deop")||bare.equals("stop")||bare.equals("start")||
+                    bare.equals("restart")||bare.equals("reset"))
+                return operator?"/"+bare+" can only be run from the server console":
+                        "Permission denied: operator account required";
+            return ChatCommands.unknown(bare);
+        }
+        if(!operator)
             return "Permission denied: operator account required";
+        if(console){
+            SolarSimLog.log("Server","INFO","Operator "+peer.name+" ran "+text.trim());
+            return adminOnGameThread(text);
+        }
         if(verb.equals("/cheats")){
             if(fields.length!=2 || (!fields[1].equalsIgnoreCase("on") &&
                 !fields[1].equalsIgnoreCase("off")))

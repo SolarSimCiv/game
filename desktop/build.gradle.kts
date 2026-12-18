@@ -72,10 +72,11 @@ val generateBuildConfig = tasks.register("generateBuildConfig") {
     val appIdEscaped = discordAppIdSetting.replace("\\", "\\\\").replace("\"", "\\\"")
     inputs.file(appBuildFile)
     inputs.property("discordAppId", discordAppIdSetting)
+    // Read now: the configuration cache keeps values, not the build script.
+    val versionName = parseAppVersionName()
+    val versionCode = generateVersionCode()
     outputs.dir(outDir)
     doLast {
-        val versionName = parseAppVersionName()
-        val versionCode = generateVersionCode()
         val pkgDir = outDir.get().asFile.resolve("net/notaglitch/SolarSim")
         pkgDir.mkdirs()
         pkgDir.resolve("BuildConfig.java").writeText(

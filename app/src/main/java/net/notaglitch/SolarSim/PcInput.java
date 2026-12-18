@@ -38,6 +38,7 @@ final class PcInput {
     // ---- mouse wheel ----
     boolean generic(MotionEvent e) {
         if (e.getActionMasked() != MotionEvent.ACTION_SCROLL) return false;
+        if (v.prompt != null) return true; // the text prompt is modal
         // Do not zoom or scroll a covered galaxy through the game menu.
         if (v.gamePauseMenu || v.nativeMessagesOpen) return true;
         // Android mouse drivers (including MuMu) may expose the wheel on the
@@ -84,6 +85,14 @@ final class PcInput {
 
     // ---- keys ----
     boolean key(int code, KeyEvent e, boolean pressed) {
+        if (v.prompt != null) { // the text prompt is modal: Enter confirms, Esc cancels, nothing else fires
+            up = down = left = right = false;
+            if (pressed && (e == null || e.getRepeatCount() == 0)) {
+                if (code == KeyEvent.KEYCODE_ESCAPE) v.prompt.cancel();
+                else if (code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER) v.prompt.ok();
+            }
+            return true;
+        }
         if (v.gamePauseMenu || v.nativeMessagesOpen) {
             if (pressed && (code == KeyEvent.KEYCODE_ESCAPE || code == KeyEvent.KEYCODE_DEL)
                     && (e == null || e.getRepeatCount() == 0)) v.onBack();
@@ -130,12 +139,17 @@ final class PcInput {
                 if (c != null && v.selected != null) c.onUi(CivView.C_FOLLOW);
                 else v.follow = !v.follow;
                 return true;
+            case 76: // Android KEYCODE_SLASH (missing in server test shim): start a chat command
+                if (c == null || !c.hub.coop()) return false;
+                c.hub.typeChat("/");
+                return true;
         }
         if (c == null || v.galaxyOpen) return false;
         switch (code) {
             case KeyEvent.KEYCODE_ENTER: case KeyEvent.KEYCODE_NUMPAD_ENTER:
                 if (!c.newsQ.isEmpty() && c.overlay == CivView.O_NONE) c.onUi(CivView.C_NEWS_OK);
                 else if (c.overlay != CivView.O_NONE) c.onBack();
+                else if (c.hub.coop()) c.hub.typeChat(""); // nothing else wants Enter: chat
                 return true;
             case KeyEvent.KEYCODE_L: c.onUi(CivView.C_LAUNCH); return true;
             case KeyEvent.KEYCODE_B:

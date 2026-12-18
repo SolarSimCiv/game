@@ -96,6 +96,74 @@ final class VsGame {
         return null;
     }
 
+    /** what each player's map was last told of the others' territory (by seat) */
+    private final HashMap<Integer, String> territorySent = new HashMap<>();
+
+    /**
+     * A player's map colour: the same one the server's web map gives them, from their continuity token
+     * (stable, and it reveals nothing about the token). Matches java.awt.Color.HSBtoRGB(hue, .66, .97).
+     */
+    static int territoryColor(String token) {
+        float hue = Math.floorMod(token.hashCode(), 3600) / 3600f, s = .66f, b = .97f;
+        float h = (hue - (float) Math.floor(hue)) * 6.0f, f = h - (float) Math.floor(h);
+        float p = b * (1 - s), q = b * (1 - s * f), t = b * (1 - s * (1 - f)), r, g, bl;
+        switch ((int) h) {
+            case 0: r = b; g = t; bl = p; break;
+            case 1: r = q; g = b; bl = p; break;
+            case 2: r = p; g = b; bl = t; break;
+            case 3: r = p; g = q; bl = b; break;
+            case 4: r = t; g = p; bl = b; break;
+            default: r = b; g = p; bl = q; break;
+        }
+        return 0xFF000000 | ((int) (r * 255 + .5f) << 16) | ((int) (g * 255 + .5f) << 8) | (int) (bl * 255 + .5f);
+    }
+
+    /** One player's public territory, the settled colonies the web map shows too: name, colour, home, then sys:reach*10 pairs. */
+    private String territoryLine(Profile p) {
+        if (p.civ == null || v.galaxy == null) return "";
+        StringBuilder line = new StringBuilder(Net.clean(p.name)).append('\t').append(territoryColor(p.token)).append('\t').append(p.civ.homeSys).append('\t');
+        java.util.TreeMap<Integer, Integer> held = new java.util.TreeMap<>();
+        for (Civ.Colony c : p.civ.colonies)
+            if (c.settled && c.sys >= 0 && c.sys < v.galaxy.systems.size())
+                held.put(c.sys, (int) ((c.sys == p.civ.homeSys ? CivView.INF_HOME : CivView.INF_R) * 10));
+        if (held.isEmpty()) return "";
+        boolean first = true;
+        for (java.util.Map.Entry<Integer, Integer> e : held.entrySet()) {
+            if (!first) line.append(',');
+            first = false;
+            line.append(e.getKey()).append(':').append(e.getValue());
+        }
+        return line.toString();
+    }
+
+    /**
+     * Tells every player's galaxy map where the other players are: each gets everyone's territory but their own,
+     * and only when it has changed. A player-hosted game draws the joiners' territory on the host's own map too.
+     */
+    void shareTerritory() {
+        LinkedHashMap<Profile, String> lines = new LinkedHashMap<>();
+        for (Profile p : profiles.values()) {
+            String line = territoryLine(p);
+            if (!line.isEmpty()) lines.put(p, line);
+        }
+        HashSet<Integer> live = new HashSet<>();
+        for (Profile me : profiles.values()) {
+            boolean host = me.token.equals(HOST);
+            if (!host && (me.peer == null || !me.peer.alive)) continue;
+            StringBuilder text = new StringBuilder();
+            for (java.util.Map.Entry<Profile, String> e : lines.entrySet())
+                if (e.getKey() != me) text.append(e.getValue()).append('\n');
+            int seat = me.seat();
+            live.add(seat);
+            String body = text.toString();
+            if (body.equals(territorySent.get(seat))) continue;
+            territorySent.put(seat, body);
+            if (host) coop.applyPlayerTerritory(body);
+            else me.peer.send("VS_TERR", body);
+        }
+        territorySent.keySet().retainAll(live); // a player who comes back is sent it again
+    }
+
     Profile forPeer(Net.Peer peer) {
         if (peer == null) return null;
         Profile p = profiles.get(peer.token);
@@ -149,6 +217,8 @@ final class VsGame {
                 Galaxy.Planet prepared = CivView.ensureHome(star, natural.name, species);
                 if (prepared == null) continue;
                 Civ c = Civ.found(index, star.name, prepared.name, prepared.type, species);
+                // A galaxy without computer civilizations has none for anyone who joins it either.
+                if (v.civ != null && v.civ.rivalsPlaced && v.civ.rivals.isEmpty()) c.rivalsPlaced = true;
                 c.day = v.civ != null ? v.civ.day : 0;
                 c.fog = true;
                 c.seen.add(index);
