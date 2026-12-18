@@ -10,6 +10,8 @@ cdn=https://solarsim.fun/cdn
 channel="$cdn/server/latest"
 state="$root/.server-auto-update"
 [[ $EUID -eq 0 && -f $jar ]] || exit 0
+# Installed from a package repository: the package manager owns updates.
+[[ -f /usr/share/solarsim-server/managed-by ]] && exit 0
 command -v curl >/dev/null && command -v sha256sum >/dev/null || exit 0
 mkdir -p "$state"
 # Progress for the server panel's console. The management agent sends these lines on

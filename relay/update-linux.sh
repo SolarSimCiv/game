@@ -59,6 +59,12 @@ if [[ $check == true && $dry_run == true ]]; then
   echo "--check and --dry-run are mutually exclusive" >&2; exit 2
 fi
 
+# Installed from a package repository: updates come from the package manager instead.
+if [[ -f /usr/share/solarsim-server/managed-by ]]; then
+  echo "This server was installed from the $(cat /usr/share/solarsim-server/managed-by) repository. Update it with: sudo solarsim update" >&2
+  exit 1
+fi
+
 for tool in curl sha256sum awk grep; do
   command -v "$tool" >/dev/null 2>&1 || { echo "Missing prerequisite: $tool" >&2; exit 1; }
 done

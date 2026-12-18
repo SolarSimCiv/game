@@ -3,12 +3,56 @@
 set -euo pipefail
 root=/opt/solarsim-java
 unit=solarsim-relay.service
+# Set when the server was installed from a package repository (apt, dnf, zypper, pacman).
+managed_by=/usr/share/solarsim-server/managed-by
+package_update() {
+  local check=false dry=false yes=false
+  for arg in "$@"; do
+    case "$arg" in
+      --check) check=true ;;
+      --dry-run) dry=true ;;
+      -y|--yes) yes=true ;;
+      --version|--kind) echo "$arg isn't available for package installs: the repository decides the version." >&2; exit 2 ;;
+    esac
+  done
+  local installed
+  installed=$(cat /usr/share/solarsim-server/VERSION 2>/dev/null || echo unknown)
+  echo "Installed from the package repository: SolarSim server $installed"
+  if command -v apt-get >/dev/null; then
+    apt-get update -qq
+    if [[ $check == true ]]; then apt-cache policy solarsim-server | sed -n '2,3p'; exit 0; fi
+    local args=(install --only-upgrade solarsim-server)
+    [[ $dry == true ]] && args=(-s "${args[@]}")
+    [[ $yes == true ]] && args=(-y "${args[@]}")
+    [[ $yes == true ]] && export DEBIAN_FRONTEND=noninteractive
+    exec apt-get "${args[@]}"
+  elif command -v dnf >/dev/null; then
+    if [[ $check == true ]]; then dnf -q --refresh check-update solarsim-server || true; exit 0; fi
+    local args=(--refresh upgrade solarsim-server)
+    [[ $dry == true ]] && args=(--assumeno "${args[@]}")
+    [[ $yes == true ]] && args=(-y "${args[@]}")
+    exec dnf "${args[@]}"
+  elif command -v zypper >/dev/null; then
+    zypper -q -n refresh solarsim >/dev/null || zypper -q -n refresh
+    if [[ $check == true ]]; then zypper -q list-updates | grep -w solarsim-server || echo 'Up to date.'; exit 0; fi
+    local args=(update solarsim-server)
+    [[ $dry == true ]] && args=(update --dry-run solarsim-server)
+    [[ $yes == true ]] && args=(-n "${args[@]}")
+    exec zypper "${args[@]}"
+  elif command -v pacman >/dev/null; then
+    # Arch doesn't support upgrading one package on its own: it's part of a full system upgrade.
+    echo 'On Arch, update the server with a full system upgrade: sudo pacman -Syu' >&2
+    exit 1
+  fi
+  echo 'No supported package manager found.' >&2; exit 1
+}
 usage() {
   cat <<'HELP'
-SolarSim Civ dedicated server — Alpha 0.8.8c6.3
+SolarSim Civ dedicated server and relay
   solarsim auth                  Link/re-link to a Not a Glitch account.
   solarsim update [--check|--dry-run|--yes|--version VERSION]
                                 Verified server update with world backup and rollback.
+                                Package installs: runs apt, dnf or zypper instead.
   solarsim status                Show service status and account registration status.
   solarsim auth-check            Test public Accounts DNS, TLS and verification endpoint.
   solarsim help                  Show this help.
@@ -43,10 +87,11 @@ case "$verb" in
     fi
     ;;
   update)
-    [[ -f "$root/update-linux.sh" ]] || {
+    [[ -f $managed_by || -f "$root/update-linux.sh" ]] || {
       echo 'Updater not installed. Use the latest verified update-linux.sh once to upgrade.' >&2; exit 1;
     }
     if (( EUID != 0 )); then exec sudo /usr/local/bin/solarsim update "$@"; fi
+    if [[ -f $managed_by ]]; then package_update "$@"; fi
     if [[ -f "$root/settings.yml" ]] && grep -Eq '^  mode: relay([[:space:]]|$)' "$root/settings.yml"; then
       exec bash "$root/update-linux.sh" --kind relay "$@"
     fi
