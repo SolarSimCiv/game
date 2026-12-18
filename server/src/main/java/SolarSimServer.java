@@ -343,8 +343,13 @@ public final class SolarSimServer {
         String verb = line.split("\\s+", 2)[0].toLowerCase(java.util.Locale.ROOT);
         if (verb.equals("help")) {
             DedicatedHost g = game;
-            return g != null && g.isRunning() ? g.admin("help")
-                    : "help, start, stop, restart, say <message>, status, reset confirm, players, pause, resume, speed <value>, save, backup, wars, alliances";
+            String link = "link <code> — link this server to your Not a Glitch server panel";
+            return g != null && g.isRunning() ? g.admin("help") + "\n" + link
+                    : "help, start, stop, restart, say <message>, status, reset confirm, players, pause, resume, speed <value>, save, backup, wars, alliances, link <code>";
+        }
+        if (verb.equals("link")) {
+            String[] parts = line.split("\\s+", 2);
+            return ServerPanelAgent.link(parts.length > 1 ? parts[1] : "");
         }
         if (verb.equals("start")) {
             String outcome = startGame(false, null);
@@ -388,6 +393,14 @@ public final class SolarSimServer {
 
     /** A line typed in a remote console: the line and its reply both go in the log, so every console shows the same. */
     static String console(String line) {
+        String verb = line == null ? "" : line.trim().replaceFirst("^/", "").split("\\s+", 2)[0];
+        if (verb.equalsIgnoreCase("link")) {
+            // A registration code belongs in the server's own console, not the website's copy of it.
+            net.notaglitch.SolarSim.SolarSimLog.log("Console","INFO","> link");
+            String reply = "Refused: link only works in the server's own console.";
+            net.notaglitch.SolarSim.SolarSimLog.log("Server","WARN",reply);
+            return reply;
+        }
         net.notaglitch.SolarSim.SolarSimLog.log("Console","INFO","> "+line);
         String reply = command(line);
         for (String part : reply.split("\n"))
