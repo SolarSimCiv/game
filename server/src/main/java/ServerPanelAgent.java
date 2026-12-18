@@ -63,7 +63,7 @@ public final class ServerPanelAgent implements Runnable {
     }
 
     private static String base() {
-        String value = System.getenv("SOLARSIM_PANEL_URL");
+        String value = System.getProperty("solarsim.panelUrl", System.getenv("SOLARSIM_PANEL_URL"));
         if (value == null || value.isBlank()) return DEFAULT_BASE;
         URI uri = URI.create(value);
         if (!"https".equals(uri.getScheme()) &&
@@ -125,23 +125,14 @@ public final class ServerPanelAgent implements Runnable {
         return body;
     }
 
-    /** Run via: java -jar SolarSimServer.jar auth [--config /path/settings.yml]. */
-    static void auth(ServerConfig config) throws Exception {
-        Path file = credentialPath(config);
-        Properties credentials = load(file);
-        System.out.println("SolarSim Civ — Alpha " + BuildConfig.VERSION_NAME + " server registration");
-        System.out.println("1. Sign in with Not a Glitch at https://solarsim.fun/server-panel");
-        System.out.println("2. Generate a 10-minute, single-use registration code.");
-        System.out.println("3. Enter the code below, or type skip.");
-        System.out.println("The server will still work if you skip registration.");
-        System.out.print("Registration code: ");
-        Scanner scanner = new Scanner(System.in, StandardCharsets.UTF_8);
-        if (!scanner.hasNextLine()) { System.out.println("\nNo code supplied; registration skipped."); return; }
-        String code = scanner.nextLine().trim().toUpperCase(java.util.Locale.ROOT);
-        if (code.equals("SKIP") || code.isEmpty()) { System.out.println("Registration skipped. Retry this command at any time."); return; }
-        if (!code.matches("[A-F0-9]{4}(-?[A-F0-9]{4}){7}")) {
-            throw new IllegalArgumentException("Expected 32 hexadecimal digits, optionally separated by hyphens.");
-        }
+    /** The running server's settings, and the credentials its agent is using (null until one starts). */
+    private static volatile ServerConfig serverConfig;
+    private static volatile Properties agentCredentials;
+
+    private static final String CODE = "[A-F0-9]{4}(-?[A-F0-9]{4}){7}";
+
+    /** Trades a single-use registration code for this server's panel token and saves it next to the world. */
+    private static void claim(ServerConfig config, Path file, Properties credentials, String code) throws Exception {
         String instanceId = credentials.getProperty("serverId");
         if (instanceId == null || !instanceId.matches("[a-f0-9-]{36}")) instanceId = UUID.randomUUID().toString();
         // Persist the stable ID before requesting the credential so retries identify the same server.
@@ -157,8 +148,58 @@ public final class ServerPanelAgent implements Runnable {
         if (!token.matches("[A-Za-z0-9_-]{43}")) throw new IOException("Invalid registration response");
         credentials.setProperty("token",token);
         save(file,credentials);
+    }
+
+    /**
+     * The console's link command, for servers whose host only offers the running server's console
+     * (Pterodactyl and similar panels), where the separate auth command can't be run.
+     */
+    static synchronized String link(String argument) {
+        ServerConfig config = serverConfig;
+        if (config == null) return "error: the server is still starting; try again in a moment";
+        String code = argument == null ? "" : argument.trim().toUpperCase(java.util.Locale.ROOT);
+        Path file = credentialPath(config);
+        if (code.isEmpty()) {
+            boolean linked;
+            try { linked = !load(file).getProperty("token","").isBlank(); } catch (IOException e) { linked = false; }
+            return (linked ? "This server is linked to a Not a Glitch server panel. To move it to another account, "
+                    : "This server isn't linked to a server panel yet. ")
+                    + "Sign in at https://solarsim.fun/server-panel, generate a registration code, then type: link <code>";
+        }
+        if (!code.matches(CODE)) return "usage: link <code> (32 hexadecimal digits, hyphens optional)";
+        try {
+            Properties running = agentCredentials;
+            Properties credentials = running != null ? running : load(file);
+            claim(config,file,credentials,code);
+            if (running == null) start(config); // first link: start reporting to the panel now
+            return "Linked! Your server is now visible at https://solarsim.fun/server-panel";
+        } catch (Refused e) {
+            return "error: the panel refused that code (" + e.getMessage() + "). Codes last 10 minutes and work once; generate a new one.";
+        } catch (Exception e) {
+            return "error: couldn't reach the server panel: " + e.getMessage();
+        }
+    }
+
+    /** Run via: java -jar SolarSimServer.jar auth [--config /path/settings.yml]. */
+    static void auth(ServerConfig config) throws Exception {
+        Path file = credentialPath(config);
+        Properties credentials = load(file);
+        System.out.println("SolarSim Civ — Alpha " + BuildConfig.VERSION_NAME + " server registration");
+        System.out.println("1. Sign in with Not a Glitch at https://solarsim.fun/server-panel");
+        System.out.println("2. Generate a 10-minute, single-use registration code.");
+        System.out.println("3. Enter the code below, or type skip.");
+        System.out.println("The server will still work if you skip registration.");
+        System.out.print("Registration code: ");
+        Scanner scanner = new Scanner(System.in, StandardCharsets.UTF_8);
+        if (!scanner.hasNextLine()) { System.out.println("\nNo code supplied; registration skipped."); return; }
+        String code = scanner.nextLine().trim().toUpperCase(java.util.Locale.ROOT);
+        if (code.equals("SKIP") || code.isEmpty()) { System.out.println("Registration skipped. Retry this command at any time."); return; }
+        if (!code.matches(CODE)) {
+            throw new IllegalArgumentException("Expected 32 hexadecimal digits, optionally separated by hyphens.");
+        }
+        claim(config,file,credentials,code);
         System.out.println("Linked! Your server is now visible at https://solarsim.fun/server-panel");
-        System.out.println("Restart the Java server once if it was already running.");
+        System.out.println("Restart the Java server once if it was already running, or type link <code> in its console next time.");
     }
 
     static void printStatus(ServerConfig config) throws IOException {
@@ -168,13 +209,16 @@ public final class ServerPanelAgent implements Runnable {
     }
 
     static void start(ServerConfig config) {
+        serverConfig = config;
         try {
             Path file = credentialPath(config);
             Properties p = load(file);
             if (p.getProperty("token","").isBlank()) {
-                System.out.println("[server-panel] Not linked; use: java -jar SolarSimServer.jar auth");
+                System.out.println("[server-panel] Not linked. To link, type link <code> in this console "
+                        + "(code from https://solarsim.fun/server-panel), or run: java -jar SolarSimServer.jar auth");
                 return;
             }
+            agentCredentials = p;
             Thread agent = new Thread(new ServerPanelAgent(file,p),"server-panel-agent");
             agent.setDaemon(true);
             agent.start();

@@ -158,6 +158,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          include-hidden-files: true  # keep jpackage metadata (.jpackage.xml) listed in the CDN manifests
           name: dist-${{ matrix.target }}
           path: |
             desktop/build/distributions/*
@@ -243,6 +244,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          include-hidden-files: true  # keep jpackage metadata (.jpackage.xml) listed in the CDN manifests
           name: dist-${{ matrix.target }}
           path: |
             desktop/build/cdn/*
@@ -344,6 +346,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          include-hidden-files: true  # keep jpackage metadata (.jpackage.xml) listed in the CDN manifests
           name: dist-${{ matrix.target }}
           path: |
             desktop/build/cdn/*
@@ -382,6 +385,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          include-hidden-files: true  # keep jpackage metadata (.jpackage.xml) listed in the CDN manifests
           name: dist-${{ matrix.target }}
           path: |
             desktop/build/cdn/*
@@ -420,6 +424,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
+          include-hidden-files: true  # keep jpackage metadata (.jpackage.xml) listed in the CDN manifests
           name: release-cdn-bundle
           path: stage-cdn/**
 
