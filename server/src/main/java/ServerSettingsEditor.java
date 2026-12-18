@@ -13,7 +13,7 @@ final class ServerSettingsEditor {
     private static final Set<String> ENUM=Set.of("server.mode","server.game_mode","server.account_mode","server.visibility",
             "galaxy.shape","galaxy.hyperlanes");
     private static final Set<String> BOOL=Set.of("server.offline_registration","relay.public",
-            "map.enabled","server.pause_when_empty","galaxy.reveal_map","galaxy.computer_civilizations","relay.no_browser","relay.no_upnp");
+            "map.enabled","server.pause_when_empty","galaxy.reveal_map","galaxy.fog_of_war","galaxy.computer_civilizations","relay.no_browser","relay.no_upnp");
     private static final Set<String> INTEGER=Set.of("server.port","server.max_players","server.speed_index",
             "server.autosave_seconds","server.log_retention_days","galaxy.stars","galaxy.habitable_percentage",
             "galaxy.hazard_percentage","relay.connections_per_ip");
@@ -52,7 +52,7 @@ final class ServerSettingsEditor {
                 .put("galaxy.shape",new String[]{"spiral","barred_spiral","elliptical","ring","irregular"}[c.galaxyShape])
                 .put("galaxy.stars",c.galaxyStars).put("galaxy.habitable_percentage",c.galaxyHabitable)
                 .put("galaxy.hyperlanes",new String[]{"sparse","normal","dense","very_dense"}[c.galaxyHyperlanes])
-                .put("galaxy.hazard_percentage",c.galaxyHazards).put("galaxy.reveal_map",c.galaxyReveal).put("galaxy.computer_civilizations",c.galaxyRivals)
+                .put("galaxy.hazard_percentage",c.galaxyHazards).put("galaxy.reveal_map",c.galaxyReveal).put("galaxy.fog_of_war",c.fogOfWar).put("galaxy.computer_civilizations",c.galaxyRivals)
                 .put("map.enabled",c.mapEnabled).put("relay.public",c.publicRelay)
                 .put("relay.connections_per_ip",c.connectionsPerIp)
                 .put("relay.no_browser",c.noBrowser).put("relay.no_upnp",c.noUpnp);

@@ -89,6 +89,7 @@ public final class SolarSimServer {
         opts.galaxyHazards = config.galaxyHazards;
         opts.galaxyReveal = config.galaxyReveal;
         opts.galaxyRivals = config.galaxyRivals;
+        opts.fogOfWar = config.fogOfWar;
         java.util.ArrayList<String> relayArgs = new java.util.ArrayList<>();
         if (config.noBrowser) relayArgs.add("--no-browser");
         if (config.publicRelay) relayArgs.add("--public-relay");
@@ -222,6 +223,12 @@ public final class SolarSimServer {
     private static byte[] publicMap;
     private static long publicMapAt;
 
+    static void invalidatePublicMap() {
+        synchronized (MAP_LOCK) {
+            publicMapAt = 0;
+        }
+    }
+
     /** what a visitor who isn't signed in sees of the galaxy, made at most every few seconds however many ask */
     static byte[] publicMap() {
         synchronized (MAP_LOCK) {
@@ -270,6 +277,7 @@ public final class SolarSimServer {
         opts.galaxyHazards = c.galaxyHazards;
         opts.galaxyReveal = c.galaxyReveal;
         opts.galaxyRivals = c.galaxyRivals;
+        opts.fogOfWar = c.fogOfWar;
         // Not the relay address or port: the relay (or the gateway to an external one) that this process already runs
         // can't change under it. Taking them here left the game registering with a gateway that hosts nothing, so it
         // was listed but nobody could join until the program was restarted.
@@ -304,6 +312,7 @@ public final class SolarSimServer {
         o.galaxyHazards = opts.galaxyHazards;
         o.galaxyReveal = opts.galaxyReveal;
         o.galaxyRivals = opts.galaxyRivals;
+        o.fogOfWar = opts.fogOfWar;
         opts.newGalaxy = false; // --new applies to the first start only
         DedicatedHost g = new DedicatedHost(o);
         try {
@@ -410,6 +419,11 @@ public final class SolarSimServer {
                     break;
                 case "relay.public":
                     SolarSimRelay.publicRelay = changes.getBoolean(key);
+                    break;
+                case "galaxy.fog_of_war":
+                    opts.fogOfWar = changes.getBoolean(key);
+                    if (g != null) g.setFogOfWar(opts.fogOfWar);
+                    invalidatePublicMap();
                     break;
                 default:
                     continue;

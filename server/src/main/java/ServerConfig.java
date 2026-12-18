@@ -38,6 +38,8 @@ final class ServerConfig {
     int galaxyHyperlanes = 1;
     int galaxyHazards = 30;
     boolean galaxyReveal = false;
+    /** C8.1 diplomatic territory visibility: disabled for existing servers unless explicitly enabled. */
+    boolean fogOfWar = false;
     /** computer-run civilizations in a new galaxy */
     boolean galaxyRivals = true;
     boolean noBrowser = true;
@@ -115,6 +117,7 @@ final class ServerConfig {
                     case "galaxy.hyperlanes": c.galaxyHyperlanes = index(v, new String[]{"sparse","normal","dense","very_dense"}, k); break;
                     case "galaxy.hazard_percentage": c.galaxyHazards = Integer.parseInt(v); break;
                     case "galaxy.reveal_map": c.galaxyReveal = bool(v, k); break;
+                    case "galaxy.fog_of_war": c.fogOfWar = bool(v, k); break;
                     case "galaxy.computer_civilizations": c.galaxyRivals = bool(v, k); break;
                     case "relay.no_browser": c.noBrowser = bool(v, k); break;
                     case "relay.no_upnp": c.noUpnp = bool(v, k); break;

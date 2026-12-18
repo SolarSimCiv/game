@@ -1822,6 +1822,85 @@ final class CivView {
     long downAt;
     /** a hold opened the popup: the finger's lift does nothing else */
     boolean heldDetail;
+    // C8.1: repeat the same validated market/merchant transaction while held.
+    // A normal tap is still exactly one purchase/sale. All timing is wall-clock based,
+    // independent of the simulation speed and paused state.
+    static final long TRADE_REPEAT_DELAY_MS = 470;
+    static final long TRADE_REPEAT_SLOW_MS = 190;
+    static final long TRADE_REPEAT_FAST_MS = 45;
+    static final int TRADE_REPEAT_FRAME_CAP = 8;
+    int repeatedTradeButton = -1;
+    long nextTradeRepeatAt;
+    boolean repeatedTrade;
+    int repeatedTradeCount;
+
+    boolean tradeRepeatButton(int id) {
+        if (civ == null) return false;
+        if (overlay == O_TRADER)
+            return tradeOpen != null && id >= C_TR + 10 && id < C_TR + 50 &&
+                    (id - C_TR) % 10 < 4 && (id - C_TR) % 10 >= 0;
+        if (overlay == O_MARKET)
+            return civ.hasPort(civ.homeSys) && id >= C_TRADE + 10 && id < C_TRADE + 50 &&
+                    (id - C_TRADE) % 10 < 4 &&
+                    ((id - C_TRADE) % 10 < 2 || (id - C_TRADE) / 10 != Civ.EXO);
+        return false;
+    }
+
+    void endTradeRepeat() {
+        repeatedTradeButton = -1;
+        nextTradeRepeatAt = 0;
+        repeatedTrade = false;
+        repeatedTradeCount = 0;
+    }
+
+    /** Called once per rendered frame, before the UI is rebuilt. */
+    void repeatHeldTrade() {
+        int id = repeatedTradeButton;
+        if (id < 0 || detail != null || heldDetail || overlayDrag || v.moved ||
+                v.activeButton != id || !tradeRepeatButton(id)) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now < nextTradeRepeatAt) return;
+        int steps = 0;
+        while (steps < TRADE_REPEAT_FRAME_CAP && now >= nextTradeRepeatAt) {
+            // Directly use the game's existing buy/sell methods, so all limits and
+            // dynamic prices are rechecked for every transaction.
+            boolean ok;
+            int op;
+            int resource;
+            double amount;
+            if (overlay == O_TRADER) {
+                resource = (id - C_TR) / 10;
+                op = (id - C_TR) % 10;
+                amount = (op == 0 || op == 2) ? 10 : 50;
+                Civ.Trader t = tradeOpen;
+                if (t == null || t.sys < 0) break;
+                ok = op < 2 ? civ.traderSell(t, resource, amount) : civ.traderBuy(t, resource, amount);
+            } else {
+                resource = (id - C_TRADE) / 10;
+                op = (id - C_TRADE) % 10;
+                amount = (op == 0 || op == 2) ? 10 : 50;
+                ok = op < 2 ? civ.sell(resource, amount) : civ.buy(resource, amount);
+                if (ok && resource == Civ.FOOD && op >= 2 && civ.famineLesson == 1) {
+                    civ.famineLesson = 2;
+                    v.toast(civ.say("Food is on its way to your worlds. Farms are the lasting fix: tap a world and upgrade its Farm"));
+                }
+            }
+            if (!ok) { // Do not hammer invalid transactions after inventory/credits run out.
+                repeatedTradeButton = -1;
+                break;
+            }
+            repeatedTrade = true;
+            repeatedTradeCount++;
+            steps++;
+            long held = Math.max(0, now - downAt);
+            long interval = Math.max(TRADE_REPEAT_FAST_MS, TRADE_REPEAT_SLOW_MS - held / 28);
+            nextTradeRepeatAt += interval;
+        }
+        // Never backfill arbitrarily many transactions after a slow/render-stalled frame.
+        if (nextTradeRepeatAt < now - TRADE_REPEAT_SLOW_MS)
+            nextTradeRepeatAt = now + TRADE_REPEAT_FAST_MS;
+    }
+
 
     void hold(int id, String title, String text) {
         holdInfo.put(id, new String[]{title, text});
@@ -1854,7 +1933,7 @@ final class CivView {
 
     /** a held button that has details opens them; called each frame before the buttons are rebuilt */
     void checkHold() {
-        if (detail != null || heldDetail || v.activeButton <= 0 || v.moved || downAt <= 0) return;
+        if (detail != null || heldDetail || v.activeButton <= 0 || v.moved || downAt <= 0 || tradeRepeatButton(v.activeButton)) return;
         if (android.os.SystemClock.uptimeMillis() - downAt < HOLD_MS) return;
         String[] d = holdInfo.get(v.activeButton);
         if (d == null) return;
@@ -3484,10 +3563,11 @@ final class CivView {
     static final int O_TRADER = 8, O_DIPLO = 9;
     // diplomacy page buttons (2850..2899)
     /** VS. players in the Diplomacy tab: + their seat (seats go up to Net.MAX_DEDICATED_PLAYERS) */
-    static final int C_DIP_PLAYER_ALLY = 33000, C_DIP_PLAYER_WAR = 33300;
+    static final int C_DIP_PLAYER_ALLY = 33000, C_DIP_PLAYER_WAR = 33300,
+            C_DIP_PLAYER_CHARTS = 33600, C_DIP_PLAYER_COHAB = 33900, C_DIP_PLAYER_RECON = 34200;
     static final int C_DIP_TALK = 2850, C_DIP_BACK = 2870, C_DIP_OPEN = 2871, C_DIP_WORLD = 2872, C_DIP_GAL = 2873, C_DIP_NEWS = 2874, C_DIP_ACT = 2880;
     static final int DA_TRADE = 0, DA_COHAB = 1, DA_LEASE = 2, DA_WELCOME = 3, DA_EMIGRATE = 4, DA_CHARTS = 5, DA_INSTITUTE = 6, DA_GIFT = 7, DA_ACCEPT = 8, DA_DECLINE = 9,
-            DA_PEACE = 10, DA_WAR = 11, DA_PASSAGE = 18, DA_BUYPASS = 19; // DA_WAR + every reason fills 11..16
+            DA_PEACE = 10, DA_WAR = 11, DA_RECON = 17, DA_PASSAGE = 18, DA_BUYPASS = 19; // DA_WAR + every reason fills 11..16
     // the war room (step 5)
     static final int C_WAR_BUILD = 2840, C_WAR_SCRAP = 2841;
     /** declaring war takes two taps: the rival armed and when */
@@ -4260,18 +4340,37 @@ final class CivView {
             n++;
             boolean war = co.warringSeats.contains(seat), ally = co.alliedSeats.contains(seat);
             boolean invited = co.incomingAllianceFrom == seat, peace = co.incomingPeaceFrom == seat;
-            String status = war ? (peace ? "At war · they offer peace" : "At war") : ally ? "Allied"
-                    : invited ? "Invites you to an alliance" : "Neutral";
+            boolean charts = co.chartSeats.contains(seat), chartsIn = co.incomingChartsFrom == seat;
+            boolean cohab = co.cohabSeats.contains(seat), cohabIn = co.incomingCohabFrom == seat;
+            String reconSt = co.reconStatusText(seat);
+            StringBuilder st = new StringBuilder(war ? (peace ? "At war · they offer peace" : "At war") : ally ? "Allied"
+                    : invited ? "Invites you to an alliance" : "Neutral");
+            if (charts) st.append(" · Charts shared");
+            else if (chartsIn) st.append(" · Offers star charts");
+            if (cohab) st.append(" · Cohabitation");
+            else if (cohabIn) st.append(" · Offers cohabitation");
+            if (reconSt != null && !reconSt.isEmpty()) st.append(" · ").append(reconSt);
             int col = Hub.pcol(seat);
-            RectF row = rowCard(98 * dp, (col & 0xFFFFFF) | 0x1C000000);
+            RectF row = rowCard(138 * dp, (col & 0xFFFFFF) | 0x1C000000);
             rowText(row, v.civilizationName(seat), 14 * dp, 22 * dp, 14, war ? RED : col, true, row.width() - 28 * dp);
-            rowText(row, (parts.length > 1 ? parts[1] : Hub.pname(seat)) + " · " + status,
-                    14 * dp, 41 * dp, 11, invited || peace ? AMBER : 0xCCFFFFFF, false, row.width() - 28 * dp);
-            float w = Math.min(170 * dp, (row.width() - 38 * dp) / 2), y0 = row.top + 54 * dp, y1 = row.bottom - 10 * dp;
+            rowText(row, (parts.length > 1 ? parts[1] : Hub.pname(seat)) + " · " + st,
+                    14 * dp, 41 * dp, 11, invited || peace || chartsIn || cohabIn ? AMBER : 0xCCFFFFFF, false, row.width() - 28 * dp);
+            float w = Math.min(170 * dp, (row.width() - 38 * dp) / 2), y0 = row.top + 54 * dp, y1 = y0 + 34 * dp;
             obtn(C_DIP_PLAYER_ALLY + seat, co.allianceActionText(seat), Icons.FLAG, invited, !war,
                     row.left + 14 * dp, y0, row.left + 14 * dp + w, y1);
             obtn(C_DIP_PLAYER_WAR + seat, co.warActionText(seat), war ? Icons.FLAG : Icons.SHIELD, peace, !ally,
                     row.left + 24 * dp + w, y0, row.left + 24 * dp + 2 * w, y1);
+            float y2 = y1 + 6 * dp, y3 = y2 + 34 * dp;
+            if (war) {
+                boolean busy = Boolean.TRUE.equals(co.vsReconBusy.get(seat));
+                obtn(C_DIP_PLAYER_RECON + seat, co.reconActionText(seat), Icons.CHART, false, !busy,
+                        row.left + 14 * dp, y2, row.left + 14 * dp + 2 * w + 10 * dp, y3);
+            } else {
+                obtn(C_DIP_PLAYER_CHARTS + seat, co.chartsActionText(seat), Icons.STAR, chartsIn, true,
+                        row.left + 14 * dp, y2, row.left + 14 * dp + w, y3);
+                obtn(C_DIP_PLAYER_COHAB + seat, co.cohabActionText(seat), Icons.DOME, cohabIn, true,
+                        row.left + 24 * dp + w, y2, row.left + 24 * dp + 2 * w, y3);
+            }
         }
         text(n == 0 ? "Other players show here while they're online. You don't need to meet them to ally or go to war."
                 : "Alliances share what you've discovered. Invitations reach players while they're online.", 11, 0x99FFFFFF, false);
@@ -4515,6 +4614,23 @@ final class CivView {
                 : "While your fleet holds the upper hand the siege advances; at 100% the world is yours and its people flee. Your homeworld can never fall.", 11, 0x99FFFFFF, false);
         String pb = War.theyAccept(civ, r) ? null : "They won't accept yet: they think the war is going their way";
         dealRow("Offer peace", "The fighting stops and a truce holds for a year. Worlds that changed hands stay where they are.", pb, "Offer peace", DA_PEACE, false, true);
+        heading("Reconnaissance");
+        Recon.Intel activeIntel = Recon.activeBotIntel(civ, r);
+        String reconBlock = Recon.botBlock(civ, r);
+        ArrayList<Integer> targetSys = new ArrayList<>(Recon.botHoldings(civ, r, v.galaxy).keySet());
+        double estDays = Recon.missionDays(civ, v.galaxy, targetSys);
+        int estRisk = (int) Math.round(Recon.interceptChance(civ, Recon.botEnemyPower(civ, r)) * 100);
+        String intelNote = activeIntel == null ? "No mapped territory on file."
+                : String.format(Locale.US, "Current intel: %s (%s, surveyed Day %.0f, expires in %.0f days).",
+                        activeIntel.outdated(civ.day) ? "Outdated" : "Fresh",
+                        activeIntel.partial ? "partial" : "full",
+                        activeIntel.surveyedDay, activeIntel.remainingDays(civ.day));
+        String reconDesc = String.format(Locale.US,
+                "Dispatch 1 warship, %.0f cr, %.0f vol, %.0f struct (~%.0f days, ~%d%% interception risk). %s",
+                Recon.COST_CR, Recon.COST_VOL, Recon.COST_STRUCT, estDays, estRisk, intelNote);
+        Recon.Mission activeMission = Recon.activeMission(civ, Recon.botKey(r.id));
+        String reconBtn = activeMission != null ? "In flight" : activeIntel != null ? "Refresh map" : "Map territory";
+        dealRow("Map territory", reconDesc, reconBlock, reconBtn, DA_RECON, activeIntel != null && !activeIntel.outdated(civ.day), reconBlock == null);
         warRoom();
     }
 
@@ -4564,10 +4680,13 @@ final class CivView {
             scroll = 0;
             return true;
         }
-        if (id >= C_DIP_PLAYER_ALLY && id < C_DIP_PLAYER_WAR + 300) {
+        if (id >= C_DIP_PLAYER_ALLY && id < C_DIP_PLAYER_RECON + 300) {
             if (v.coop != null && v.coop.vsMode()) {
                 if (id < C_DIP_PLAYER_WAR) v.coop.allianceAction(id - C_DIP_PLAYER_ALLY);
-                else v.coop.warAction(id - C_DIP_PLAYER_WAR, false);
+                else if (id < C_DIP_PLAYER_CHARTS) v.coop.warAction(id - C_DIP_PLAYER_WAR, false);
+                else if (id < C_DIP_PLAYER_COHAB) v.coop.chartsAction(id - C_DIP_PLAYER_CHARTS);
+                else if (id < C_DIP_PLAYER_RECON) v.coop.cohabAction(id - C_DIP_PLAYER_COHAB);
+                else v.coop.reconAction(id - C_DIP_PLAYER_RECON);
             }
             return true;
         }
@@ -4637,6 +4756,9 @@ final class CivView {
                     break;
                 case DA_PEACE:
                     err = War.offerPeace(civ, r);
+                    break;
+                case DA_RECON:
+                    if ((err = Recon.launchBot(civ, v.galaxy, r)) == null) ok = "Reconnaissance ship dispatched to map " + r.name;
                     break;
                 case DA_WAR:
                 case DA_WAR + 1:
@@ -8243,6 +8365,11 @@ final class CivView {
                 v.activeButton = b != null ? b.id : -1;
                 downAt = android.os.SystemClock.uptimeMillis();
                 heldDetail = false;
+                endTradeRepeat();
+                if (b != null && !b.off && tradeRepeatButton(b.id)) {
+                    repeatedTradeButton = b.id;
+                    nextTradeRepeatAt = downAt + TRADE_REPEAT_DELAY_MS;
+                }
                 if (overlay != O_NONE || picker.open() || detail != null) {
                     return true;
                 }
@@ -8259,7 +8386,10 @@ final class CivView {
                     v.lastY = y;
                     return true;
                 }
-                if (Math.hypot(x - v.downX, y - v.downY) > 10 * v.dp) v.moved = true;
+                if (Math.hypot(x - v.downX, y - v.downY) > 10 * v.dp) {
+                    v.moved = true;
+                    endTradeRepeat();
+                }
                 if (picker.open()) {
                     if (v.moved && picker.drag(v.downX, v.downY, y - v.lastY)) {
                         overlayDrag = true;
@@ -8288,6 +8418,8 @@ final class CivView {
                     v.lastY = y;
                 }
                 int ab = v.activeButton;
+                boolean wasRepeatingTrade = repeatedTrade;
+                endTradeRepeat();
                 v.activeButton = -1;
                 downAt = 0;
                 if (heldDetail) { // the hold opened details: the lift is not a tap
@@ -8301,6 +8433,7 @@ final class CivView {
                     return true;
                 }
                 if (ab != -1) {
+                    if (wasRepeatingTrade) return true; // Hold already executed transactions; no extra release tap.
                     SimView.Btn b = v.hitUi(x, y);
                     if (b != null && b.id == ab && ab != 0 && !overlayDrag) onUi(ab);
                     return true;
@@ -8318,6 +8451,7 @@ final class CivView {
                 return true;
             }
             case MotionEvent.ACTION_CANCEL:
+                endTradeRepeat();
                 aimDown = false;
                 v.activeButton = -1;
                 v.scaling = false;
@@ -11909,6 +12043,7 @@ final class CivView {
     }
 
     void drawUi(Canvas c) {
+        repeatHeldTrade();
         checkHold();
         holdInfo.clear();
         infoRows.clear();
@@ -16483,12 +16618,15 @@ final class CivView {
     String terrKey;
     final ArrayList<Path> terrPaths = new ArrayList<>();
     final ArrayList<Integer> terrColors = new ArrayList<>();
+    final ArrayList<Integer> terrIntel = new ArrayList<>();
+    private final ArrayList<Integer> pendingTerrIntel = new ArrayList<>();
     final Path terrScreen = new Path();
     final android.graphics.Matrix terrM = new android.graphics.Matrix();
 
     /** each civ's systems: {color, then sys, radius*10 pairs}; yours first, then the peoples you've met */
     ArrayList<int[]> terrCivs() {
         ArrayList<int[]> out = new ArrayList<>();
+        pendingTerrIntel.clear();
         Galaxy g = v.galaxy;
         java.util.TreeMap<Integer, Integer> mine = new java.util.TreeMap<>();
         for (Civ.Colony col : civ.colonies) {
@@ -16505,26 +16643,76 @@ final class CivView {
             Integer had = mine.get(r.sys);
             mine.put(r.sys, Math.max(had == null ? 0 : had, (int) (INF_RIG * 10)));
         }
-        if (!mine.isEmpty()) out.add(flat(0xFF7BE0A8, mine));
+        if (!mine.isEmpty()) {
+            out.add(flat(0xFF7BE0A8, mine));
+            pendingTerrIntel.add(0);
+        }
         // Shared systems belong to the first charted civilisation, preventing
         // equal-strength influence sources from producing unstable outlines.
         java.util.HashSet<Integer> held = new java.util.HashSet<>(mine.keySet());
-        if (v.coop != null && v.coop.vsMode()) for (int[] pt : v.coop.playerTerritory) { // the other players in a VS. galaxy
+        boolean operatorMap = v.coop != null && v.coop.operatorMapView;
+        boolean fogRestricted = v.coop != null && v.coop.serverFogOfWar && !operatorMap;
+        if (v.coop != null && (v.coop.vsMode() || operatorMap))
+            for (int idx = 0; idx < v.coop.playerTerritory.size(); idx++) { // the other players in a VS. galaxy (or Co-op op bots)
+            int[] pt = v.coop.playerTerritory.get(idx);
             java.util.TreeMap<Integer, Integer> m = new java.util.TreeMap<>();
             for (int i = 2; i + 1 < pt.length; i += 2) if (!held.contains(pt[i])) m.put(pt[i], pt[i + 1]);
             held.addAll(m.keySet());
-            if (!m.isEmpty()) out.add(flat(pt[0], m));
+            if (!m.isEmpty()) {
+                out.add(flat(pt[0], m));
+                pendingTerrIntel.add(idx < v.coop.playerTerritoryIntel.size() ? v.coop.playerTerritoryIntel.get(idx) : 0);
+            }
         }
         for (Civ.Rival r : civ.rivals) {
-            if (!r.met || r.gone) continue;
+            if (r.gone) continue;
             java.util.TreeMap<Integer, Integer> m = new java.util.TreeMap<>();
-            for (Civ.RCol rc : civ.rcols) {
-                if (rc.rival != r.id || rc.sys < 0 || rc.sys >= g.systems.size() || !v.charted(g.systems.get(rc.sys))) continue;
-                if (held.contains(rc.sys) && !m.containsKey(rc.sys)) continue;
-                m.put(rc.sys, (int) ((rc.sys == r.homeSys ? INF_HOME : INF_R) * 10));
+            int intelFlag = 0;
+            if (operatorMap) {
+                for (Civ.RCol rc : civ.rcols) {
+                    if (rc.rival != r.id || rc.sys < 0 || rc.sys >= g.systems.size()) continue;
+                    if (held.contains(rc.sys) && !m.containsKey(rc.sys)) continue;
+                    m.put(rc.sys, (int) ((rc.sys == r.homeSys ? INF_HOME : INF_R) * 10));
+                }
+            } else if (fogRestricted) {
+                if (Recon.botVisibleUnderFog(r)) {
+                    for (Civ.RCol rc : civ.rcols) {
+                        if (rc.rival != r.id || rc.sys < 0 || rc.sys >= g.systems.size() || !v.charted(g.systems.get(rc.sys))) continue;
+                        if (held.contains(rc.sys) && !m.containsKey(rc.sys)) continue;
+                        m.put(rc.sys, (int) ((rc.sys == r.homeSys ? INF_HOME : INF_R) * 10));
+                    }
+                } else {
+                    Recon.Intel intel = Recon.activeBotIntel(civ, r);
+                    if (intel == null) continue;
+                    for (java.util.Map.Entry<Integer, Integer> e : intel.holdings.entrySet()) {
+                        int sys = e.getKey();
+                        if (sys < 0 || sys >= g.systems.size() || held.contains(sys)) continue;
+                        m.put(sys, e.getValue());
+                    }
+                    intelFlag = intel.outdated(civ.day) ? 2 : 1;
+                }
+            } else {
+                if (!r.met) continue;
+                for (Civ.RCol rc : civ.rcols) {
+                    if (rc.rival != r.id || rc.sys < 0 || rc.sys >= g.systems.size() || !v.charted(g.systems.get(rc.sys))) continue;
+                    if (held.contains(rc.sys) && !m.containsKey(rc.sys)) continue;
+                    m.put(rc.sys, (int) ((rc.sys == r.homeSys ? INF_HOME : INF_R) * 10));
+                }
+                if (r.war) {
+                    Recon.Intel intel = Recon.activeBotIntel(civ, r);
+                    if (intel != null) {
+                        for (java.util.Map.Entry<Integer, Integer> e : intel.holdings.entrySet()) {
+                            int sys = e.getKey();
+                            if (sys < 0 || sys >= g.systems.size() || held.contains(sys) || m.containsKey(sys)) continue;
+                            m.put(sys, e.getValue());
+                        }
+                    }
+                }
             }
             held.addAll(m.keySet());
-            if (!m.isEmpty()) out.add(flat(r.color, m));
+            if (!m.isEmpty()) {
+                out.add(flat(r.color, m));
+                pendingTerrIntel.add(intelFlag);
+            }
         }
         return out;
     }
@@ -16562,8 +16750,9 @@ final class CivView {
         Galaxy g = v.galaxy;
         ArrayList<int[]> civs = terrCivs();
         StringBuilder key = new StringBuilder().append(System.identityHashCode(g)).append('/');
-        for (int[] cv : civs) {
-            key.append(cv[0]).append(':');
+        for (int idx = 0; idx < civs.size(); idx++) {
+            int[] cv = civs.get(idx);
+            key.append(cv[0]).append(':').append(idx < pendingTerrIntel.size() ? pendingTerrIntel.get(idx) : 0).append(':');
             for (int i = 1; i < cv.length; i += 2) {
                 Galaxy.StarSys st = g.systems.get(cv[i]);
                 key.append(cv[i]).append(',').append(cv[i + 1]).append(',').append(Math.round(st.x)).append(',').append(Math.round(st.y)).append(';');
@@ -16584,6 +16773,7 @@ final class CivView {
         terrPaths.clear();
         terrEdges.clear();
         terrColors.clear();
+        terrIntel.clear();
         wildPaths.clear();
         wildEdges.clear();
         wildColors.clear();
@@ -16642,6 +16832,7 @@ final class CivView {
             terrPaths.add(fill);
             terrEdges.add(edge);
             terrColors.add(civs.get(c)[0]);
+            terrIntel.add(c < pendingTerrIntel.size() ? pendingTerrIntel.get(c) : 0);
         }
     }
 
@@ -16810,16 +17001,55 @@ final class CivView {
         t.setTextSize(9.5f * dp);
         t.setLetterSpacing(0);
         t.setFakeBoldText(false);
-        for (Civ.RCol rc : civ.rcols) {
-            Civ.Rival r = civ.rival(rc.rival);
-            if (r == null || !r.met || rc.sys < 0 || rc.sys >= g.systems.size()) continue;
-            if (rc.sys != r.homeSys || !rc.body.equals(r.homeBody)) continue;
-            Galaxy.StarSys ss = g.systems.get(rc.sys);
-            if (!v.charted(ss)) continue;
-            float x = v.sX(ss), y = v.sY(ss) - (ss == v.currentSystem ? 30 : 13) * dp;
-            float hw = t.measureText(r.name) / 2 + 4 * dp;
-            out.add(new RectF(x - hw, y - 11 * dp, x + hw, y + 4 * dp));
-            out.add(new RectF(x - 9 * dp, y + 4 * dp, x + 9 * dp, y + 22 * dp)); // and the homeworld's rings below it
+        boolean operatorMap = v.coop != null && v.coop.operatorMapView;
+        boolean fogRestricted = v.coop != null && v.coop.serverFogOfWar && !operatorMap;
+        for (Civ.Rival r : civ.rivals) {
+            if (r.gone) continue;
+            if (operatorMap) {
+                for (Civ.RCol rc : civ.rcols) {
+                    if (rc.rival != r.id || rc.sys < 0 || rc.sys >= g.systems.size()) continue;
+                    if (rc.sys != r.homeSys || !rc.body.equals(r.homeBody)) continue;
+                    Galaxy.StarSys ss = g.systems.get(rc.sys);
+                    float x = v.sX(ss), y = v.sY(ss) - (ss == v.currentSystem ? 30 : 13) * dp;
+                    float hw = t.measureText(r.name) / 2 + 4 * dp;
+                    out.add(new RectF(x - hw, y - 11 * dp, x + hw, y + 4 * dp));
+                    out.add(new RectF(x - 9 * dp, y + 4 * dp, x + 9 * dp, y + 22 * dp));
+                }
+            } else if (fogRestricted) {
+                if (Recon.botVisibleUnderFog(r)) {
+                    for (Civ.RCol rc : civ.rcols) {
+                        if (rc.rival != r.id || rc.sys < 0 || rc.sys >= g.systems.size()) continue;
+                        if (rc.sys != r.homeSys || !rc.body.equals(r.homeBody)) continue;
+                        Galaxy.StarSys ss = g.systems.get(rc.sys);
+                        if (!v.charted(ss)) continue;
+                        float x = v.sX(ss), y = v.sY(ss) - (ss == v.currentSystem ? 30 : 13) * dp;
+                        float hw = t.measureText(r.name) / 2 + 4 * dp;
+                        out.add(new RectF(x - hw, y - 11 * dp, x + hw, y + 4 * dp));
+                        out.add(new RectF(x - 9 * dp, y + 4 * dp, x + 9 * dp, y + 22 * dp));
+                    }
+                } else {
+                    Recon.Intel intel = Recon.activeBotIntel(civ, r);
+                    if (intel != null && intel.homeSys >= 0 && intel.homeSys < g.systems.size() && intel.holdings.containsKey(intel.homeSys)) {
+                        Galaxy.StarSys ss = g.systems.get(intel.homeSys);
+                        String label = intel.outdated(civ.day) ? r.name + " (Outdated)" : r.name;
+                        float x = v.sX(ss), y = v.sY(ss) - (ss == v.currentSystem ? 30 : 13) * dp;
+                        float hw = t.measureText(label) / 2 + 4 * dp;
+                        out.add(new RectF(x - hw, y - 11 * dp, x + hw, y + 4 * dp));
+                        out.add(new RectF(x - 9 * dp, y + 4 * dp, x + 9 * dp, y + 22 * dp));
+                    }
+                }
+            } else if (r.met) {
+                for (Civ.RCol rc : civ.rcols) {
+                    if (rc.rival != r.id || rc.sys < 0 || rc.sys >= g.systems.size()) continue;
+                    if (rc.sys != r.homeSys || !rc.body.equals(r.homeBody)) continue;
+                    Galaxy.StarSys ss = g.systems.get(rc.sys);
+                    if (!v.charted(ss)) continue;
+                    float x = v.sX(ss), y = v.sY(ss) - (ss == v.currentSystem ? 30 : 13) * dp;
+                    float hw = t.measureText(r.name) / 2 + 4 * dp;
+                    out.add(new RectF(x - hw, y - 11 * dp, x + hw, y + 4 * dp));
+                    out.add(new RectF(x - 9 * dp, y + 4 * dp, x + 9 * dp, y + 22 * dp));
+                }
+            }
         }
         Chokes ch = Chokes.of(g);
         if (ch != null) for (int s : ch.sys) { // gates: the star and its diamond below it
@@ -17231,8 +17461,9 @@ final class CivView {
         float px1 = dp / z; // one screen dp in galaxy units
         for (int i = 0; i < terrPaths.size(); i++) {
             int col = terrColors.get(i) & 0xFFFFFF;
+            int intel = i < terrIntel.size() ? terrIntel.get(i) : 0;
             p.setStyle(Paint.Style.FILL);
-            p.setColor(0x1A000000 | col);
+            p.setColor((intel == 2 ? 0x12000000 : 0x1A000000) | col);
             c.drawPath(terrPaths.get(i), p);
             Path e = terrEdges.get(i);
             c.save();
@@ -17241,11 +17472,18 @@ final class CivView {
             p.setStrokeCap(Paint.Cap.ROUND);
             p.setStrokeJoin(Paint.Join.ROUND);
             p.setStrokeWidth(14 * px1); // a soft glow just inside the border
-            p.setColor(0x1C000000 | col);
+            p.setColor((intel == 2 ? 0x12000000 : 0x1C000000) | col);
             c.drawPath(e, p);
-            p.setStrokeWidth(2.6f * px1);
-            p.setColor(0xB0000000 | col);
+            if (intel == 2) {
+                p.setPathEffect(new android.graphics.DashPathEffect(new float[]{6 * px1, 5 * px1}, 0));
+                p.setStrokeWidth(2.2f * px1);
+                p.setColor(0x90000000 | col);
+            } else {
+                p.setStrokeWidth(2.6f * px1);
+                p.setColor(0xB0000000 | col);
+            }
             c.drawPath(e, p);
+            p.setPathEffect(null);
             c.restore();
             p.setStrokeCap(Paint.Cap.BUTT);
             p.setStyle(Paint.Style.FILL);
@@ -17456,27 +17694,56 @@ final class CivView {
         // rivals you've met: their systems ringed in their colour, the homeworld's twice, with the people's name
         v.text.setTextAlign(Paint.Align.CENTER);
         v.text.setTextSize(9.5f * dp);
-        for (Civ.RCol rc : civ.rcols) {
-            Civ.Rival r = civ.rival(rc.rival);
-            if (r == null || !r.met || rc.sys < 0 || rc.sys >= g.systems.size()) continue;
-            Galaxy.StarSys ss = g.systems.get(rc.sys);
-            if (!v.charted(ss)) continue;
-            float x = v.sX(ss), y = v.sY(ss);
-            boolean home = rc.sys == r.homeSys && rc.body.equals(r.homeBody);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(1.3f * dp);
-            p.setColor((r.color & 0xFFFFFF) | (home ? 0xE0000000 : 0x90000000));
-            c.drawCircle(x, y, (home ? 7.5f : 5.5f) * dp, p);
-            p.setStyle(Paint.Style.FILL);
-            float ny = y - (ss == v.currentSystem ? 48 : 13) * dp; // clear of "YOU ARE HERE"
-            if (home && ny - 10 * dp > v.topBarH * 1.2f) { // not under the galaxy's title bar, where it would show through
-                v.text.setColor(r.color);
-                c.drawText(r.name, x, ny, v.text);
+        boolean operatorMap = v.coop != null && v.coop.operatorMapView;
+        boolean fogRestricted = v.coop != null && v.coop.serverFogOfWar && !operatorMap;
+        for (Civ.Rival r : civ.rivals) {
+            if (r.gone) continue;
+            if (operatorMap || (!fogRestricted && r.met) || (fogRestricted && Recon.botVisibleUnderFog(r))) {
+                for (Civ.RCol rc : civ.rcols) {
+                    if (rc.rival != r.id || rc.sys < 0 || rc.sys >= g.systems.size()) continue;
+                    Galaxy.StarSys ss = g.systems.get(rc.sys);
+                    if (!operatorMap && !v.charted(ss)) continue;
+                    float x = v.sX(ss), y = v.sY(ss);
+                    boolean home = rc.sys == r.homeSys && rc.body.equals(r.homeBody);
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(1.3f * dp);
+                    p.setColor((r.color & 0xFFFFFF) | (home ? 0xE0000000 : 0x90000000));
+                    c.drawCircle(x, y, (home ? 7.5f : 5.5f) * dp, p);
+                    p.setStyle(Paint.Style.FILL);
+                    float ny = y - (ss == v.currentSystem ? 48 : 13) * dp; // clear of "YOU ARE HERE"
+                    if (home && ny - 10 * dp > v.topBarH * 1.2f) { // not under the galaxy's title bar, where it would show through
+                        v.text.setColor(r.color);
+                        c.drawText(r.name, x, ny, v.text);
+                    }
+                }
+            }
+            if ((fogRestricted && !Recon.botVisibleUnderFog(r)) || (!fogRestricted && !operatorMap && r.met && r.war)) {
+                Recon.Intel intel = Recon.activeBotIntel(civ, r);
+                if (intel != null) {
+                    for (int sys : intel.holdings.keySet()) {
+                        if (sys < 0 || sys >= g.systems.size()) continue;
+                        Galaxy.StarSys ss = g.systems.get(sys);
+                        if (!fogRestricted && v.charted(ss)) continue;
+                        float x = v.sX(ss), y = v.sY(ss);
+                        boolean home = sys == intel.homeSys;
+                        p.setStyle(Paint.Style.STROKE);
+                        p.setStrokeWidth(1.3f * dp);
+                        p.setColor((r.color & 0xFFFFFF) | (home ? 0xD0000000 : 0x80000000));
+                        c.drawCircle(x, y, (home ? 7.5f : 5.5f) * dp, p);
+                        p.setStyle(Paint.Style.FILL);
+                        float ny = y - (ss == v.currentSystem ? 48 : 13) * dp;
+                        if (home && ny - 10 * dp > v.topBarH * 1.2f) {
+                            v.text.setColor(r.color);
+                            c.drawText(intel.outdated(civ.day) ? r.name + " (Outdated)" : r.name, x, ny, v.text);
+                        }
+                    }
+                }
             }
         }
-        // the other players in a VS. galaxy: their worlds ringed in their colour, the home twice, with the player's name
-        if (v.coop != null && v.coop.vsMode()) for (int k = 0; k < v.coop.playerTerritory.size(); k++) {
+        // the other players in a VS. galaxy (or Co-op op bots): their worlds ringed in their colour, the home twice, with the civilization name
+        if (v.coop != null && (v.coop.vsMode() || v.coop.operatorMapView)) for (int k = 0; k < v.coop.playerTerritory.size(); k++) {
             int[] pt = v.coop.playerTerritory.get(k);
+            int intel = k < v.coop.playerTerritoryIntel.size() ? v.coop.playerTerritoryIntel.get(k) : 0;
             for (int i = 2; i + 1 < pt.length; i += 2) {
                 if (pt[i] < 0 || pt[i] >= g.systems.size()) continue;
                 Galaxy.StarSys ss = g.systems.get(pt[i]);
@@ -17490,7 +17757,9 @@ final class CivView {
                 float ny = y - (ss == v.currentSystem ? 48 : 13) * dp;
                 if (home && ny - 10 * dp > v.topBarH * 1.2f) {
                     v.text.setColor(pt[0]);
-                    c.drawText(v.coop.playerTerritoryNames.get(k), x, ny, v.text);
+                    String label = v.coop.playerTerritoryNames.get(k);
+                    if (intel == 2) label += " (Outdated)";
+                    c.drawText(label, x, ny, v.text);
                 }
             }
         }

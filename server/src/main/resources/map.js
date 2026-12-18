@@ -16,9 +16,14 @@ function detail(){
  if(!item){panel.append(make('p','Select a star to inspect what your civilization has discovered.','muted'));return}
  panel.append(make('h3',item.name));
  panel.append(row('System',String(item.id)));
- panel.append(row('Territory',item.territory?.map(x=>x.name).join(' · ')||'Unclaimed'));
+ const terrLabel=item.territory?.length?item.territory.map(x=>{
+  if(x.intel==='outdated'&&x.surveyedDay!=null)return `${x.name} (Outdated · Day ${Math.floor(x.surveyedDay)})`;
+  if(x.intel==='fresh'&&x.surveyedDay!=null)return `${x.name} (Mapped · Day ${Math.floor(x.surveyedDay)})`;
+  return x.name;
+ }).join(' · '):'Unclaimed';
+ panel.append(row('Territory',terrLabel));
  panel.append(row('Interior access',item.known?
-   ({owner:'Own civilization',allied:'Alliance',visited:'Previously explored'}[item.visibility]||'Known'):'Restricted'));
+   ({owner:'Own civilization',allied:'Alliance',visited:'Previously explored',operator:'Operator'}[item.visibility]||'Known'):'Restricted'));
  const marvel=item.hazardName||(item.hazard===2?'Magnetar':item.hazard?'Hazardous star':item.hole===2?'Supermassive black hole':item.hole?'Black hole':'');
  if(marvel)panel.append(row('Notable',marvel));
  if(item.known){
@@ -47,12 +52,16 @@ function detail(){
 function render(){
  if(!snapshot){return}
  text('server',snapshot.running?snapshot.name:'No galaxy running on this relay');
- text('online',(snapshot.playersOnline||0)+' players online');
+ text('online',(snapshot.playersOnline||0)+' players online'+(snapshot.operator?' · Operator':snapshot.fogOfWar?' · Fog of War':''));
  text('date',snapshot.day!=null?'Day '+Math.floor(snapshot.day)+(snapshot.paused?' · Paused':''):'');
  const civs=snapshot.civilizations||[];
  rows(el('civs'),civs,p=>{
-  const n=row(p.name+(p.mine?' · You':''),p.online?'Online':'Offline');
-  if(p.mine)n.style.color='#69e9b5';return n;
+  const label=p.name+(p.mine?' · You':'')+(p.bot?' · Bot':'');
+  const state=p.intel==='outdated'&&p.surveyedDay!=null?`Outdated Day ${Math.floor(p.surveyedDay)}`:p.intel==='fresh'&&p.surveyedDay!=null?`Mapped Day ${Math.floor(p.surveyedDay)}`:p.bot?'Computer':p.online?'Online':'Offline';
+  const n=row(label,state);
+  if(p.color)n.style.borderLeft='3px solid '+p.color;
+  if(p.mine)n.style.color='#69e9b5';
+  return n;
  });
  const diplomacy=[
   ...(snapshot.alliances||[]).map(pair=>['Alliance',pair.join(' + ')]),
@@ -93,7 +102,14 @@ el('search').addEventListener('input',e=>{
  if(q.length<2)return;
  const named=(snapshot?.systems||[]).filter(s=>!s.merged);
  const s=named.find(s=>s.name.toLowerCase().startsWith(q))||named.find(s=>s.name.toLowerCase().includes(q));
- if(s)view.focus(s.id);
+ if(s){view.focus(s.id);return}
+ const civ=(snapshot?.civilizations||[]).find(c=>(c.name||'').toLowerCase().startsWith(q))
+   ||(snapshot?.civilizations||[]).find(c=>(c.name||'').toLowerCase().includes(q));
+ if(civ){
+  const target=named.find(st=>st.territory?.some(t=>t.name===civ.name&&t.home))
+    ||named.find(st=>st.territory?.some(t=>t.name===civ.name));
+  if(target)view.focus(target.id);
+ }
 });
 el('logout').addEventListener('click',async()=>{
  await fetch('auth/logout',{method:'POST'});location.href='./';

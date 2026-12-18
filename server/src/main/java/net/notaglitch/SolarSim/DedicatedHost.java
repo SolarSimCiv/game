@@ -30,6 +30,7 @@ public final class DedicatedHost {
         public int galaxyShape = 0, galaxyStars = 330, galaxyHabitable = 50;
         public int galaxyHyperlanes = 1, galaxyHazards = 30;
         public boolean galaxyReveal = false, galaxyRivals = true;
+        public boolean fogOfWar = false;
     }
 
     static final long TICK_NS = 1_000_000_000L / 60;
@@ -59,6 +60,12 @@ public final class DedicatedHost {
     /** co-op only: token -> name of the signed-in players who have joined this galaxy; game thread only */
     private final java.util.TreeMap<String,String> coopMembers = new java.util.TreeMap<>();
     private long membersCheckedAt;
+    /** Co-op operator map & Fog of War state synced to connected peers. */
+    private final java.util.IdentityHashMap<Net.Peer,String> operatorMapSent =
+        new java.util.IdentityHashMap<>();
+    private final java.util.IdentityHashMap<Net.Peer,String> coopFogSent =
+        new java.util.IdentityHashMap<>();
+    private long operatorMapSentAt;
     private volatile long startedAt;
 
     public DedicatedHost(Options opt) {
@@ -150,6 +157,8 @@ public final class DedicatedHost {
         if(!opt.accountRequired && opt.offlineRegistration)
             o.offlineAuthenticator=new OfflineAccounts(data);
         o.operatorCommands=this::playerOperatorCommand;
+        o.territoryOperator=serverOperators::isOperator;
+        o.territoryFogEnabled=opt.fogOfWar;
         o.maxPlayers = opt.maxPlayers;
         o.lan = false;
         o.listed = opt.listed;
@@ -233,9 +242,98 @@ public final class DedicatedHost {
             pausedForEmpty = false;
         }
         int kind = sim.tickSimulation();
+        if (sim.coop != null && sim.coop.vsGame != null && sim.civ != null) {
+            sim.coop.vsGame.tickVsRecon(sim.civ.day, sim.coop.vsGame.reconRng);
+        }
+        shareCoopOperatorMap(false);
         routeIdleLaunchOrders(n == null ? 0 : n.players());
         if (kind == SimView.FRAME_SYSTEM && sim.civView != null && sim.civActive()) sim.civView.updateShuttles();
         if (n != null) status = n.closed ? "Closed" : isHosted() ? "Running" : n.relayStatus.length() > 0 ? n.relayStatus : "Waiting for the relay";
+    }
+
+    /** Live-toggle Fog of War on a running dedicated host (e.g. from the server panel). */
+    public void setFogOfWar(boolean enabled) {
+        if (!running || loop == null) {
+            opt.fogOfWar = enabled;
+            if (net != null) net.territoryFogEnabled = enabled;
+            return;
+        }
+        if (Thread.currentThread() == loop) {
+            opt.fogOfWar = enabled;
+            if (net != null) net.territoryFogEnabled = enabled;
+            pushFogAndTerritory();
+            return;
+        }
+        java.util.concurrent.CompletableFuture<Void> done = new java.util.concurrent.CompletableFuture<>();
+        posted.add(() -> {
+            try {
+                opt.fogOfWar = enabled;
+                if (net != null) net.territoryFogEnabled = enabled;
+                pushFogAndTerritory();
+                done.complete(null);
+            } catch (Throwable ex) {
+                done.completeExceptionally(ex);
+            }
+        });
+        try { done.get(5, java.util.concurrent.TimeUnit.SECONDS); }
+        catch (Exception ignored) { }
+    }
+
+    private void pushFogAndTerritory() {
+        if (sim == null || sim.coop == null) return;
+        if (sim.coop.vsGame != null) {
+            sim.coop.vsGame.shareTerritory();
+        } else {
+            shareCoopOperatorMap(true);
+        }
+    }
+
+    /** Co-op has no VS_TERR stream; send the same bot boundary data only to verified operators.
+     * A de-op sends an empty packet immediately on the next refresh and revokes local map access.
+     */
+    private void shareCoopOperatorMap(boolean force) {
+        if (net==null || sim==null || sim.civ==null || sim.galaxy==null ||
+                sim.coop==null || sim.coop.vsMode() || serverOperators==null) return;
+        long now=System.currentTimeMillis();
+        if (!force && now-operatorMapSentAt<1000) return;
+        operatorMapSentAt=now;
+        StringBuilder body=new StringBuilder("OP\t1\n");
+        int stars=sim.galaxy.systems.size();
+        for (Civ.Rival bot : sim.civ.rivals) {
+            if (bot.gone) continue;
+            java.util.TreeMap<Integer,Integer> held=new java.util.TreeMap<>();
+            for (Civ.RCol col : sim.civ.rcols) if (col.rival==bot.id &&
+                    col.sys>=0 && col.sys<stars)
+                held.put(col.sys,(int)((col.sys==bot.homeSys?
+                        CivView.INF_HOME:CivView.INF_R)*10));
+            if (held.isEmpty()) continue;
+            body.append(Net.clean(bot.name==null?"Computer civilization":bot.name))
+                .append('\t').append(bot.color).append('\t').append(bot.homeSys).append('\t');
+            boolean first=true;
+            for (java.util.Map.Entry<Integer,Integer> heldSys : held.entrySet()) {
+                if (!first) body.append(',');
+                first=false;
+                body.append(heldSys.getKey()).append(':').append(heldSys.getValue());
+            }
+            body.append('\n');
+        }
+        String full=body.toString();
+        for (Net.Peer peer : net.peers) {
+            if (!peer.alive || peer.id<=0) continue;
+            boolean op = serverOperators.isOperator(peer);
+            String fogLine = (opt.fogOfWar ? 1 : 0) + "\t" + (op ? 1 : 0);
+            if (!fogLine.equals(coopFogSent.get(peer))) {
+                peer.send("FOG_STATE", fogLine);
+                coopFogSent.put(peer, fogLine);
+            }
+            String allowed=op?full:"";
+            if (!allowed.equals(operatorMapSent.get(peer))) {
+                peer.send("OP_TERR",allowed);
+                operatorMapSent.put(peer,allowed);
+            }
+        }
+        operatorMapSent.keySet().removeIf(peer -> !peer.alive || !net.peers.contains(peer));
+        coopFogSent.keySet().removeIf(peer -> !peer.alive || !net.peers.contains(peer));
     }
 
     /** Visit remote launch sites only while the co-op galaxy has no connected players.
@@ -346,8 +444,14 @@ public final class DedicatedHost {
         return String.format(java.util.Locale.ROOT,"#%06x",color & 0xffffff);
     }
 
-    private static org.json.JSONObject region(String name, String color, float reach) {
-        return new org.json.JSONObject().put("name",name).put("color",color).put("reach",reach);
+    private static org.json.JSONObject region(String name, String color, float reach, boolean home, Recon.Intel intel, double day) {
+        org.json.JSONObject out = new org.json.JSONObject().put("name",name).put("color",color).put("reach",reach);
+        if (home) out.put("home", true);
+        if (intel != null) {
+            out.put("intel", intel.outdated(day) ? "outdated" : "fresh");
+            out.put("surveyedDay", (int) Math.floor(intel.surveyedDay));
+        }
+        return out;
     }
 
     /** Immutable, read-only projection, constructed on the authoritative 60 Hz game thread.
@@ -595,14 +699,22 @@ public final class DedicatedHost {
                 }
         Civ myCiv=me!=null?me.civ:(coopMember?sim.civ:null);
         root.put("signedIn", accountId != null && !accountId.isBlank());
-        root.put("myCivilization", me!=null?me.name:coopMember?"Shared civilization":org.json.JSONObject.NULL);
-        // Territorial boundaries are a public fact, independently of fog.
-        // Civ.seen records visited/scouted systems and shared allied discoveries.
+        root.put("myCivilization", me!=null?Recon.civDisplayName(me.civ,me.name):coopMember?Recon.civDisplayName(sim.civ,"Shared civilization"):org.json.JSONObject.NULL);
+        // C8.1: server-enforced visibility, not merely a browser drawing toggle.
+        // Older saves and settings default this option OFF, preserving their current maps.
+        // Verified website session id is passed by GalaxyMapService or ServerPanelAgent, never from URL parameters.
+        boolean operatorViewer=serverOperators!=null && serverOperators.isNagOperator(accountId);
+        boolean diplomaticFog = opt.fogOfWar && !operatorViewer;
+        root.put("fogOfWar",opt.fogOfWar);
+        root.put("operator",operatorViewer);
+
         java.util.HashMap<Integer,java.util.ArrayList<VsGame.Profile>> territory =
             new java.util.HashMap<>();
         java.util.HashMap<Integer,org.json.JSONArray> regions = new java.util.HashMap<>();
         int systemCount = galaxy.systems.size();
         java.util.HashSet<Integer> controlled = new java.util.HashSet<>();
+        org.json.JSONArray civilizations = new org.json.JSONArray();
+        double currentDay = sim.civ == null ? 0 : sim.civ.day;
         if (vs != null) {
             for (VsGame.Profile p : vs.profiles.values()) {
                 for (Civ.Colony c : p.civ.colonies) {
@@ -612,28 +724,178 @@ public final class DedicatedHost {
                     if (!owners.contains(p)) owners.add(p);
                     if (p == me) controlled.add(c.sys);
                 }
-                for (java.util.Map.Entry<Integer,Float> held : holdings(p.civ, p == me, systemCount).entrySet())
-                    regions.computeIfAbsent(held.getKey(),k->new org.json.JSONArray())
-                        .put(region(p.name,territoryColor(p),held.getValue()));
+                boolean live = !diplomaticFog || vs.liveTerritoryVisible(me, p, operatorViewer);
+                Recon.Intel intel = !live ? vs.activeVsIntel(me, p, currentDay) : null;
+                if (!live && intel == null) continue;
+                String cname = live ? Recon.civDisplayName(p.civ, p.name) : intel.name;
+                String ccolor = live ? territoryColor(p) : hex(intel.color);
+                int chome = live ? p.civ.homeSys : intel.homeSys;
+                if (live) {
+                    for (java.util.Map.Entry<Integer,Float> held : holdings(p.civ, p == me || operatorViewer, systemCount).entrySet())
+                        regions.computeIfAbsent(held.getKey(),k->new org.json.JSONArray())
+                            .put(region(cname, ccolor, held.getValue(), held.getKey() == chome, null, currentDay));
+                } else {
+                    for (java.util.Map.Entry<Integer,Integer> held : intel.holdings.entrySet()) {
+                        int sys = held.getKey();
+                        if (sys < 0 || sys >= systemCount) continue;
+                        regions.computeIfAbsent(sys, k->new org.json.JSONArray())
+                            .put(region(cname, ccolor, held.getValue() / 10f, sys == chome, intel, currentDay));
+                    }
+                }
+                org.json.JSONObject entry = new org.json.JSONObject();
+                entry.put("name", cname);
+                entry.put("species", p.species);
+                entry.put("online", p.peer != null && p.peer.alive);
+                entry.put("mine", p == me);
+                entry.put("bot", false);
+                entry.put("color", ccolor);
+                entry.put("colonies", p == me ? controlled.size() : org.json.JSONObject.NULL);
+                if (intel != null) {
+                    entry.put("intel", intel.outdated(currentDay) ? "outdated" : "fresh");
+                    entry.put("surveyedDay", (int) Math.floor(intel.surveyedDay));
+                }
+                civilizations.put(entry);
+            }
+            // C8.1: bots follow the exact same Fog of War visibility rules as players.
+            if (!diplomaticFog) {
+                java.util.HashSet<String> botSeen = new java.util.HashSet<>();
+                java.util.ArrayList<Civ> sources = new java.util.ArrayList<>();
+                if (sim.civ != null) sources.add(sim.civ);
+                for (VsGame.Profile owner : vs.profiles.values()) if (owner.civ != null) sources.add(owner.civ);
+                for (Civ src : sources) {
+                    for (Civ.Rival bot : src.rivals) {
+                        if (bot.gone) continue;
+                        String label = bot.name == null ? "Computer civilization" : bot.name;
+                        String bcolor = hex(bot.color);
+                        boolean addedBot = false;
+                        for (Civ.RCol col : src.rcols) {
+                            if (col.rival != bot.id || col.sys < 0 || col.sys >= systemCount) continue;
+                            String id = label + "|" + bot.color + "|" + col.sys;
+                            if (!botSeen.add(id)) continue;
+                            addedBot = true;
+                            regions.computeIfAbsent(col.sys, k->new org.json.JSONArray())
+                                .put(region(label, bcolor, col.sys == bot.homeSys ? CivView.INF_HOME : CivView.INF_R, col.sys == bot.homeSys, null, currentDay));
+                        }
+                        if (addedBot) {
+                            civilizations.put(new org.json.JSONObject()
+                                .put("name", label).put("species", bot.species)
+                                .put("online", false).put("mine", false).put("bot", true)
+                                .put("color", bcolor).put("colonies", org.json.JSONObject.NULL));
+                        }
+                    }
+                }
+            } else if (me != null && me.civ != null) {
+                for (Civ.Rival bot : me.civ.rivals) {
+                    if (bot.gone) continue;
+                    String label = bot.name == null ? "Computer civilization" : bot.name;
+                    String bcolor = hex(bot.color);
+                    if (Recon.botVisibleUnderFog(bot)) {
+                        boolean any = false;
+                        java.util.HashSet<Integer> theirs = new java.util.HashSet<>();
+                        for (Civ.RCol col : me.civ.rcols) {
+                            if (col.rival != bot.id || col.sys < 0 || col.sys >= systemCount || !charted(me.civ, col.sys) || !theirs.add(col.sys)) continue;
+                            any = true;
+                            regions.computeIfAbsent(col.sys, k->new org.json.JSONArray())
+                                .put(region(label, bcolor, col.sys == bot.homeSys ? CivView.INF_HOME : CivView.INF_R, col.sys == bot.homeSys, null, currentDay));
+                        }
+                        if (any) {
+                            civilizations.put(new org.json.JSONObject()
+                                .put("name", label).put("species", bot.species)
+                                .put("online", false).put("mine", false).put("bot", true)
+                                .put("color", bcolor).put("colonies", org.json.JSONObject.NULL));
+                        }
+                    } else {
+                        Recon.Intel intel = Recon.activeBotIntel(me.civ, bot);
+                        if (intel != null && !intel.holdings.isEmpty()) {
+                            for (java.util.Map.Entry<Integer,Integer> held : intel.holdings.entrySet()) {
+                                int sys = held.getKey();
+                                if (sys < 0 || sys >= systemCount) continue;
+                                regions.computeIfAbsent(sys, k->new org.json.JSONArray())
+                                    .put(region(label, bcolor, held.getValue() / 10f, sys == intel.homeSys, intel, me.civ.day));
+                            }
+                            civilizations.put(new org.json.JSONObject()
+                                .put("name", label).put("species", bot.species)
+                                .put("online", false).put("mine", false).put("bot", true)
+                                .put("color", bcolor).put("colonies", org.json.JSONObject.NULL)
+                                .put("intel", intel.outdated(me.civ.day) ? "outdated" : "fresh")
+                                .put("surveyedDay", (int) Math.floor(intel.surveyedDay)));
+                        }
+                    }
+                }
             }
         } else if (sim.civ != null) {
             for (Civ.Colony c : sim.civ.colonies) if (c.settled) {
                 territory.computeIfAbsent(c.sys,k->new java.util.ArrayList<>());
                 if(coopMember)controlled.add(c.sys);
             }
-            for (java.util.Map.Entry<Integer,Float> held : holdings(sim.civ, coopMember, systemCount).entrySet())
-                regions.computeIfAbsent(held.getKey(),k->new org.json.JSONArray())
-                    .put(region("Shared civilization","#7be0a8",held.getValue()));
-            if (coopMember) // the peoples this civilization has met, where it has charted their worlds
-                for (Civ.Rival r : sim.civ.rivals) {
-                    if (!r.met || r.gone) continue;
+            String sharedName = Recon.civDisplayName(sim.civ, "Shared civilization");
+            if (!diplomaticFog || coopMember || operatorViewer) {
+                for (java.util.Map.Entry<Integer,Float> held : holdings(sim.civ, coopMember || operatorViewer, systemCount).entrySet())
+                    regions.computeIfAbsent(held.getKey(),k->new org.json.JSONArray())
+                        .put(region(sharedName, "#7be0a8", held.getValue(), held.getKey() == sim.civ.homeSys, null, currentDay));
+                civilizations.put(new org.json.JSONObject()
+                    .put("name", sharedName).put("species", sim.civ.species)
+                    .put("online", players() > 0).put("mine", coopMember).put("bot", false)
+                    .put("color", "#7be0a8").put("colonies", coopMember ? controlled.size() : org.json.JSONObject.NULL));
+            }
+            for (Civ.Rival r : sim.civ.rivals) {
+                if (r.gone) continue;
+                String label = r.name == null ? "Computer civilization" : r.name;
+                String bcolor = hex(r.color);
+                if (operatorViewer || !diplomaticFog) {
+                    if (!operatorViewer && !r.met && diplomaticFog) continue;
+                    boolean any = false;
                     java.util.HashSet<Integer> theirs = new java.util.HashSet<>();
-                    for (Civ.RCol c : sim.civ.rcols)
+                    for (Civ.RCol c : sim.civ.rcols) {
                         if (c.rival == r.id && c.sys >= 0 && c.sys < systemCount
-                                && charted(sim.civ, c.sys) && theirs.add(c.sys))
+                                && (operatorViewer || !diplomaticFog || charted(sim.civ, c.sys)) && theirs.add(c.sys)) {
+                            any = true;
                             regions.computeIfAbsent(c.sys,k->new org.json.JSONArray())
-                                .put(region(r.name,hex(r.color),c.sys == r.homeSys ? CivView.INF_HOME : CivView.INF_R));
+                                .put(region(label, bcolor, c.sys == r.homeSys ? CivView.INF_HOME : CivView.INF_R, c.sys == r.homeSys, null, currentDay));
+                        }
+                    }
+                    if (any) {
+                        civilizations.put(new org.json.JSONObject()
+                            .put("name", label).put("species", r.species)
+                            .put("online", false).put("mine", false).put("bot", true)
+                            .put("color", bcolor).put("colonies", org.json.JSONObject.NULL));
+                    }
+                } else if (coopMember) {
+                    if (Recon.botVisibleUnderFog(r)) {
+                        boolean any = false;
+                        java.util.HashSet<Integer> theirs = new java.util.HashSet<>();
+                        for (Civ.RCol c : sim.civ.rcols) {
+                            if (c.rival == r.id && c.sys >= 0 && c.sys < systemCount && charted(sim.civ, c.sys) && theirs.add(c.sys)) {
+                                any = true;
+                                regions.computeIfAbsent(c.sys,k->new org.json.JSONArray())
+                                    .put(region(label, bcolor, c.sys == r.homeSys ? CivView.INF_HOME : CivView.INF_R, c.sys == r.homeSys, null, currentDay));
+                            }
+                        }
+                        if (any) {
+                            civilizations.put(new org.json.JSONObject()
+                                .put("name", label).put("species", r.species)
+                                .put("online", false).put("mine", false).put("bot", true)
+                                .put("color", bcolor).put("colonies", org.json.JSONObject.NULL));
+                        }
+                    } else {
+                        Recon.Intel intel = Recon.activeBotIntel(sim.civ, r);
+                        if (intel != null && !intel.holdings.isEmpty()) {
+                            for (java.util.Map.Entry<Integer,Integer> held : intel.holdings.entrySet()) {
+                                int sys = held.getKey();
+                                if (sys < 0 || sys >= systemCount) continue;
+                                regions.computeIfAbsent(sys, k->new org.json.JSONArray())
+                                    .put(region(label, bcolor, held.getValue() / 10f, sys == intel.homeSys, intel, currentDay));
+                            }
+                            civilizations.put(new org.json.JSONObject()
+                                .put("name", label).put("species", r.species)
+                                .put("online", false).put("mine", false).put("bot", true)
+                                .put("color", bcolor).put("colonies", org.json.JSONObject.NULL)
+                                .put("intel", intel.outdated(currentDay) ? "outdated" : "fresh")
+                                .put("surveyedDay", (int) Math.floor(intel.surveyedDay)));
+                        }
+                    }
                 }
+            }
         }
         org.json.JSONArray stars = new org.json.JSONArray();
         for (Galaxy.StarSys s : galaxy.systems) {
@@ -658,7 +920,8 @@ public final class DedicatedHost {
             if (me != null && owners != null && vs != null) {
                 for (VsGame.Profile owner : owners) {
                     if (owner == me) continue;
-                    if (vs.alliances.contains(VsGame.key(me.token,owner.token))) allied=true;
+                    if (vs.alliances.contains(VsGame.key(me.token,owner.token)) &&
+                            (!diplomaticFog || vs.liveTerritoryVisible(me, owner, false))) allied=true;
                     if (vs.wars.contains(VsGame.key(me.token,owner.token)) ||
                         vs.aggressions.contains(me.token+"~"+owner.token)) hostile=true;
                 }
@@ -667,9 +930,9 @@ public final class DedicatedHost {
             // survey discoveries and ally-shared fog-of-war sightings.
             boolean visited=myCiv != null && (myCiv.homeSys == s.index ||
                 myCiv.visited.contains(s.index));
-            boolean interior=myCiv!=null && (own || allied || (visited && !hostile));
+            boolean interior=operatorViewer || (myCiv!=null && (own || allied || (visited && !hostile)));
             item.put("known",interior);
-            item.put("visibility",own?"owner":allied?"allied":interior?"visited":"public");
+            item.put("visibility",own?"owner":allied?"allied":operatorViewer?"operator":interior?"visited":"public");
             if (interior) {
                 item.put("kind",Galaxy.kindLabel(s));
                 if (s.hz >= 0) item.put("hazardName",Hazard.NAMES[s.hz]);
@@ -710,37 +973,43 @@ public final class DedicatedHost {
         root.put("lanes", lanes);
         root.put("scale", galaxy.scale);
         root.put("deadZone", Hazard.field(galaxy));
+        // C8.1: the web renderer uses the exact same world extents and
+        // average hyperlane separation as CivView.galaxyMask().
+        root.put("territoryExtent", galaxy.extent()*1.08);
+        double territoryLaneSum=0;
+        for (int lane=0;lane<galaxy.laneCount;lane++) {
+            Galaxy.StarSys a=galaxy.systems.get(galaxy.laneA[lane]);
+            Galaxy.StarSys b=galaxy.systems.get(galaxy.laneB[lane]);
+            territoryLaneSum+=Math.hypot(a.x-b.x,a.y-b.y);
+        }
+        root.put("territoryLaneLength",galaxy.laneCount>0 ?
+            territoryLaneSum/galaxy.laneCount : 60.0);
         // As in the game, finding either mouth of a wormhole shows where it leads; nobody else is told of it.
         org.json.JSONArray wormholes = new org.json.JSONArray();
-        if (myCiv != null)
+        if (operatorViewer || myCiv != null)
             for (int i = 0; i < galaxy.wormA.length; i++)
-                if (charted(myCiv, galaxy.wormA[i]) || charted(myCiv, galaxy.wormB[i]))
+                if (operatorViewer || charted(myCiv, galaxy.wormA[i]) || charted(myCiv, galaxy.wormB[i]))
                     wormholes.put(new org.json.JSONArray().put(galaxy.wormA[i]).put(galaxy.wormB[i]));
         root.put("wormholes", wormholes);
         org.json.JSONArray publicNews=new org.json.JSONArray();
-        org.json.JSONArray civilizations = new org.json.JSONArray();
         org.json.JSONArray alliances = new org.json.JSONArray(), wars = new org.json.JSONArray();
         if (vs != null) {
-            for (VsGame.Profile p : vs.profiles.values()) {
-                org.json.JSONObject entry = new org.json.JSONObject();
-                entry.put("name", p.name);
-                entry.put("species", p.species);
-                entry.put("online", p.peer != null && p.peer.alive);
-                entry.put("mine", p == me);
-                entry.put("colonies", p == me ? controlled.size() : org.json.JSONObject.NULL);
-                civilizations.put(entry);
-            }
             for (String pair : vs.alliances) {
                 String[] ids = pair.split("~", -1);
-                if (ids.length == 2 && vs.profiles.containsKey(ids[0]) && vs.profiles.containsKey(ids[1]))
-                    { String first=vs.profiles.get(ids[0]).name,second=vs.profiles.get(ids[1]).name;
+                if (ids.length == 2 && vs.profiles.containsKey(ids[0]) && vs.profiles.containsKey(ids[1]) &&
+                        (!diplomaticFog || (me != null && (ids[0].equals(me.token) || ids[1].equals(me.token)) &&
+                            vs.liveTerritoryVisible(vs.profiles.get(ids[0]), vs.profiles.get(ids[1]), false))))
+                    { VsGame.Profile pa=vs.profiles.get(ids[0]), pb=vs.profiles.get(ids[1]);
+                      String first=Recon.civDisplayName(pa.civ,pa.name),second=Recon.civDisplayName(pb.civ,pb.name);
                       alliances.put(new org.json.JSONArray().put(first).put(second));
                       publicNews.put("Current alliance: "+first+" and "+second); }
             }
             for (String pair : vs.wars) {
                 String[] ids = pair.split("~", -1);
-                if (ids.length == 2 && vs.profiles.containsKey(ids[0]) && vs.profiles.containsKey(ids[1]))
-                    { String first=vs.profiles.get(ids[0]).name,second=vs.profiles.get(ids[1]).name;
+                if (ids.length == 2 && vs.profiles.containsKey(ids[0]) && vs.profiles.containsKey(ids[1]) &&
+                        (!diplomaticFog || me != null && (ids[0].equals(me.token) || ids[1].equals(me.token))))
+                    { VsGame.Profile pa=vs.profiles.get(ids[0]), pb=vs.profiles.get(ids[1]);
+                      String first=Recon.civDisplayName(pa.civ,pa.name),second=Recon.civDisplayName(pb.civ,pb.name);
                       wars.put(new org.json.JSONArray().put(first).put(second));
                       publicNews.put("Active war: "+first+" vs "+second); }
             }
@@ -871,13 +1140,20 @@ public final class DedicatedHost {
         }
         try{
             if(match==null){
-                if(!grant && serverOperators.revokeName(username))
+                if(!grant && serverOperators.revokeName(username)) {
+                    pushFogAndTerritory();
                     return "Operator removed from "+username;
+                }
                 return "error: authenticated player not online: "+username;
             }
-            if(grant)return serverOperators.grant(match);
-            match.cheatsEnabled=false;
-            return serverOperators.revoke(match);
+            String out;
+            if(grant) out = serverOperators.grant(match);
+            else {
+                match.cheatsEnabled=false;
+                out = serverOperators.revoke(match);
+            }
+            pushFogAndTerritory();
+            return out;
         }catch(java.io.IOException e){return "error: unable to save operator permissions: "+e.getMessage();}
     }
 

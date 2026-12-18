@@ -573,10 +573,24 @@ public class DedicatedServerTest {
         assertEquals("Only the one whose mouth was found",1,own.getJSONArray("wormholes").length());
     }
 
+    private static boolean mapContainsTerritory(org.json.JSONObject map,String civilization) {
+        org.json.JSONArray systems=map.optJSONArray("systems");
+        if (systems==null) return false;
+        for (int i=0;i<systems.length();i++) {
+            org.json.JSONArray territory=systems.getJSONObject(i).optJSONArray("territory");
+            if (territory==null) continue;
+            for (int j=0;j<territory.length();j++)
+                if (civilization.equals(territory.getJSONObject(j).optString("name")))
+                    return true;
+        }
+        return false;
+    }
+
     @Test public void operatorSandboxRequiresVerifiedIdentityAndPersonalCheatOptIn()throws Exception{
         DedicatedHost.Options o=new DedicatedHost.Options();
         o.relay=RELAY;o.gameMode="vs";o.newGalaxy=true;
         o.accountRequired=false;o.offlineRegistration=false;
+        o.fogOfWar=true;
         DedicatedHost host=new DedicatedHost(o);
         host.start();
         try(java.net.ServerSocket listener=new java.net.ServerSocket(0);
@@ -605,6 +619,30 @@ public class DedicatedServerTest {
                     VsGame.Profile profile=new VsGame.Profile(peer.token,civ,peer.name);
                     profile.peer=peer;
                     vs.profiles.put(peer.token,profile);
+                    // Another civilization and an uncharted bot are secret to a
+                    // regular player when Fog of War is enabled.
+                    Galaxy.StarSys otherHome=null;
+                    Galaxy.Planet otherPlanet=null;
+                    for (Galaxy.StarSys star:host.sim.galaxy.systems) {
+                        if (star.index==home.index) continue;
+                        otherPlanet=CivView.ensureHome(star,null,0);
+                        if (otherPlanet!=null) {otherHome=star;break;}
+                    }
+                    assertNotNull(otherHome);
+                    Civ other=Civ.found(otherHome.index,otherHome.name,
+                        otherPlanet.name,otherPlanet.type,0);
+                    for (Civ.Colony c:other.colonies) c.settled=true;
+                    String otherToken=java.util.UUID.nameUUIDFromBytes(
+                        "other-map-player".getBytes(StandardCharsets.UTF_8)).toString();
+                    vs.profiles.put(otherToken,new VsGame.Profile(otherToken,other,"RivalPlayer"));
+                    Civ.Rival bot=new Civ.Rival();
+                    bot.id=991; bot.name="UnchartedBot";bot.color=0xFFBB44DD;
+                    bot.homeSys=(otherHome.index+1)%host.sim.galaxy.systems.size();
+                    bot.met=false;
+                    other.rivals.add(bot);
+                    Civ.RCol botWorld=new Civ.RCol();
+                    botWorld.rival=bot.id;botWorld.sys=bot.homeSys;
+                    other.rcols.add(botWorld);
                     initial.complete(civ.res[Civ.CR]);
                 }catch(Throwable error){initial.completeExceptionally(error);}
             });
@@ -626,7 +664,37 @@ public class DedicatedServerTest {
             assertTrue(run.apply("/status").contains("Permission denied"));
             assertTrue(run.apply("/pause").contains("Permission denied"));
             assertTrue(run.apply("/frobnicate").contains("Unknown command /frobnicate"));
+            org.json.JSONObject beforeMap=new org.json.JSONObject(host.galaxyMapSnapshot(peer.accountId));
+            assertTrue(beforeMap.getBoolean("fogOfWar"));
+            assertFalse(beforeMap.getBoolean("operator"));
+            assertFalse(new org.json.JSONObject(host.galaxyMapSnapshot(null)).getBoolean("operator"));
+            assertFalse("Nonoperator must not see rival player or uncharted bot",
+                mapContainsTerritory(beforeMap,"RivalPlayer") ||
+                mapContainsTerritory(beforeMap,"UnchartedBot"));
             assertTrue(host.admin("/op VerifiedOperator").contains("Operator granted"));
+            org.json.JSONObject opMap=new org.json.JSONObject(host.galaxyMapSnapshot(peer.accountId));
+            assertTrue("Verified operator bypasses Fog of War",opMap.getBoolean("operator"));
+            assertTrue("Operator sees all player civilizations",
+                mapContainsTerritory(opMap,"RivalPlayer"));
+            assertTrue("Operator sees uncharted bot civilizations",
+                mapContainsTerritory(opMap,"UnchartedBot"));
+            java.util.concurrent.CompletableFuture<String> operatorTerritory=
+                new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(()->{
+                try{
+                    VsGame vs=host.sim.coop.vsGame;
+                    vs.shareTerritory();
+                    java.lang.reflect.Field sent=VsGame.class.getDeclaredField("territorySent");
+                    sent.setAccessible(true);
+                    @SuppressWarnings("unchecked")
+                    java.util.Map<Integer,String> data=
+                        (java.util.Map<Integer,String>)sent.get(vs);
+                    operatorTerritory.complete(data.getOrDefault(peer.id,""));
+                }catch(Throwable err){operatorTerritory.completeExceptionally(err);}
+            });
+            String operatorInGame=operatorTerritory.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            assertTrue("In-game operator map includes other player",operatorInGame.contains("RivalPlayer"));
+            assertTrue("In-game operator map includes bots",operatorInGame.contains("UnchartedBot"));
             // an operator gets the console's safe commands in chat, but never op, stop or reset
             assertTrue(run.apply("/help").contains("Operator:"));
             assertTrue(run.apply("/status").contains("galaxy="));
@@ -645,6 +713,9 @@ public class DedicatedServerTest {
             assertFalse(peer.cheatsEnabled);
             assertTrue(run.apply("/sandbox resources credits 25").contains("Enable your personal cheats"));
             assertTrue(host.admin("/deop VerifiedOperator").contains("Operator removed"));
+            org.json.JSONObject afterDeop=new org.json.JSONObject(host.galaxyMapSnapshot(peer.accountId));
+            assertFalse("De-op must immediately revoke website map access",afterDeop.getBoolean("operator"));
+            assertFalse(mapContainsTerritory(afterDeop,"UnchartedBot"));
             assertTrue(run.apply("/cheats on").contains("Permission denied"));
             peer.close();
         }finally{host.stop();}
@@ -952,6 +1023,268 @@ public class DedicatedServerTest {
         } finally {
             host.stop();
             mode.setBoolean(null, initial);
+        }
+    }
+
+    @Test
+    public void fogOfWarMatrixTreatiesVsReconAndPersistence() throws Exception {
+        DedicatedHost.Options o = new DedicatedHost.Options();
+        o.relay = RELAY;
+        o.accountRequired = false; o.offlineRegistration = false;
+        o.name = "Fog Matrix Test";
+        o.gameMode = "vs";
+        o.seed = 91;
+        o.newGalaxy = true;
+        o.maxPlayers = 8;
+        o.fogOfWar = false;
+        DedicatedHost host = new DedicatedHost(o);
+        host.start();
+        try {
+            long t0 = System.currentTimeMillis();
+            while (host.code().isEmpty() && System.currentTimeMillis() - t0 < 10000) Thread.sleep(50);
+            String code = host.code();
+            Player p1 = new Player("fog1"), p2 = new Player("fog2"), p3 = new Player("fog3");
+            List<Player> ps = java.util.Arrays.asList(p1, p2, p3);
+            p1.sim.joinRelayAt(RELAY, code, "", null);
+            p2.sim.joinRelayAt(RELAY, code, "", null);
+            p3.sim.joinRelayAt(RELAY, code, "", null);
+            assertTrue("three players joined", pump(ps, 30000, () -> p1.joined() && p2.joined() && p3.joined()));
+
+            final String acct1 = "fog-acct-1", acct2 = "fog-acct-2", acct3 = "fog-acct-3";
+            java.util.concurrent.CompletableFuture<int[]> setupDone = new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(() -> {
+                try {
+                    VsGame vs = host.sim.coop.vsGame;
+                    Player[] arr = {p1, p2, p3};
+                    String[] accts = {acct1, acct2, acct3};
+                    String[] civNames = {"Solarians", "Zephyri", "Draconis"};
+                    int[] seats = new int[3];
+                    for (int i = 0; i < 3; i++) {
+                        int seat = arr[i].sim.coop.net.myId;
+                        seats[i] = seat;
+                        VsGame.Profile prof = vs.bySeat(seat);
+                        assertNotNull(prof);
+                        String oldToken = prof.token;
+                        String newToken = NagIdentity.token(accts[i]);
+                        vs.profiles.remove(oldToken);
+                        VsGame.Profile updated = new VsGame.Profile(newToken, prof.civ, prof.name);
+                        updated.peer = prof.peer;
+                        updated.civ.civName = civNames[i];
+                        updated.civ.fleet = 4;
+                        updated.civ.res[Civ.CR] = 600;
+                        updated.civ.res[Civ.FUEL] = 500;
+                        updated.civ.res[Civ.METAL] = 500;
+                        arr[i].sim.civ.civName = civNames[i];
+                        arr[i].sim.civ.fleet = 4;
+                        arr[i].sim.civ.res[Civ.CR] = 600;
+                        arr[i].sim.civ.res[Civ.FUEL] = 500;
+                        arr[i].sim.civ.res[Civ.METAL] = 500;
+                        if (prof.peer != null) {
+                            prof.peer.accountId = accts[i];
+                            prof.peer.token = newToken;
+                            prof.peer.nagAuthenticated = true;
+                        }
+                        vs.profiles.put(newToken, updated);
+                    }
+                    // Add a bot on p1 to verify bot visibility under Fog (Trade+Charts hidden; Cohab+Charts visible)
+                    VsGame.Profile prof1 = vs.bySeat(seats[0]);
+                    Galaxy.StarSys botHome = null;
+                    for (Galaxy.StarSys star : host.sim.galaxy.systems) {
+                        if (star.index != prof1.civ.homeSys) { botHome = star; break; }
+                    }
+                    assertNotNull(botHome);
+                    Civ.Rival bot = new Civ.Rival();
+                    bot.id = 777;
+                    bot.name = "AetherBot";
+                    bot.color = 0xFF44AAFF;
+                    bot.homeSys = botHome.index;
+                    bot.met = true;
+                    bot.trade = true;
+                    bot.charts = true;
+                    bot.cohab = false;
+                    prof1.civ.rivals.add(bot);
+                    p1.sim.civ.rivals.add(bot);
+                    Civ.RCol botCol = new Civ.RCol();
+                    botCol.rival = bot.id;
+                    botCol.sys = bot.homeSys;
+                    prof1.civ.rcols.add(botCol);
+                    p1.sim.civ.rcols.add(botCol);
+                    prof1.civ.seen.add(bot.homeSys);
+                    p1.sim.civ.seen.add(bot.homeSys);
+                    vs.persist();
+                    vs.publishCivilizationNames();
+                    vs.shareTerritory();
+                    setupDone.complete(seats);
+                } catch (Throwable err) { setupDone.completeExceptionally(err); }
+            });
+            int[] seats = setupDone.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            final int s1 = seats[0], s2 = seats[1], s3 = seats[2];
+
+            // Fog OFF: all civs visible using real civ names (not generic labels)
+            org.json.JSONObject fogOffMap = new org.json.JSONObject(host.galaxyMapSnapshot(acct1));
+            assertFalse(fogOffMap.getBoolean("fogOfWar"));
+            assertTrue("Fog OFF shows Zephyri", mapContainsTerritory(fogOffMap, "Zephyri"));
+            assertTrue("Fog OFF shows Draconis", mapContainsTerritory(fogOffMap, "Draconis"));
+            assertTrue("Fog OFF shows AetherBot", mapContainsTerritory(fogOffMap, "AetherBot"));
+
+            // Live toggle Fog ON
+            host.setFogOfWar(true);
+            assertTrue("Client receives live FOG_STATE ON", pump(ps, 8000, () -> p1.sim.coop.serverFogOfWar));
+            org.json.JSONObject fogOnMap = new org.json.JSONObject(host.galaxyMapSnapshot(acct1));
+            assertTrue(fogOnMap.getBoolean("fogOfWar"));
+            assertTrue("Own civ always visible", mapContainsTerritory(fogOnMap, "Solarians"));
+            assertFalse("Neutral p2 hidden under Fog ON", mapContainsTerritory(fogOnMap, "Zephyri"));
+            assertFalse("Neutral p3 hidden under Fog ON", mapContainsTerritory(fogOnMap, "Draconis"));
+            assertFalse("Bot with Trade + Charts alone hidden under Fog ON", mapContainsTerritory(fogOnMap, "AetherBot"));
+
+            // Bot Cohabitation + Shared star charts reveals bot territory
+            java.util.concurrent.CompletableFuture<Void> botCohabOn = new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(() -> {
+                VsGame vs = host.sim.coop.vsGame;
+                vs.bySeat(s1).civ.rivals.stream().filter(r -> r.id == 777).findFirst().ifPresent(r -> r.cohab = true);
+                p1.sim.civ.rivals.stream().filter(r -> r.id == 777).findFirst().ifPresent(r -> r.cohab = true);
+                vs.shareTerritory();
+                botCohabOn.complete(null);
+            });
+            botCohabOn.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertTrue("Bot with Cohabitation + Shared star charts is visible",
+                    mapContainsTerritory(new org.json.JSONObject(host.galaxyMapSnapshot(acct1)), "AetherBot"));
+
+            // Player Alliance ONLY -> still hidden
+            p1.sim.coop.allianceAction(s2);
+            assertTrue(pump(ps, 8000, () -> p2.sim.coop.incomingAllianceFrom == s1));
+            p2.sim.coop.allianceAction(s1);
+            assertTrue(pump(ps, 8000, () -> p1.sim.coop.alliedSeats.contains(s2)));
+            assertFalse("Alliance alone without Shared star charts must remain hidden",
+                    mapContainsTerritory(new org.json.JSONObject(host.galaxyMapSnapshot(acct1)), "Zephyri"));
+
+            // Alliance + Shared star charts -> visible in both API map and in-game playerTerritory
+            p1.sim.coop.chartsAction(s2);
+            assertTrue(pump(ps, 8000, () -> p2.sim.coop.incomingChartsFrom == s1));
+            p2.sim.coop.chartsAction(s1);
+            assertTrue("Charts accepted and p1 sees Zephyri in-game",
+                    pump(ps, 8000, () -> p1.sim.coop.chartSeats.contains(s2)
+                            && p1.sim.coop.playerTerritory.size() >= 1));
+            assertTrue("Alliance + Shared star charts reveals Zephyri on map API",
+                    mapContainsTerritory(new org.json.JSONObject(host.galaxyMapSnapshot(acct1)), "Zephyri"));
+
+            // Cohabitation + Shared star charts (even after breaking Alliance) -> stays visible
+            p1.sim.coop.cohabAction(s2);
+            assertTrue(pump(ps, 8000, () -> p2.sim.coop.incomingCohabFrom == s1));
+            p2.sim.coop.cohabAction(s1);
+            assertTrue(pump(ps, 8000, () -> p1.sim.coop.cohabSeats.contains(s2)));
+            p1.sim.coop.allianceAction(s2); // breaks Alliance
+            assertTrue(pump(ps, 8000, () -> !p1.sim.coop.alliedSeats.contains(s2)));
+            assertTrue("Cohabitation + Shared star charts reveals Zephyri without Alliance",
+                    mapContainsTerritory(new org.json.JSONObject(host.galaxyMapSnapshot(acct1)), "Zephyri"));
+
+            // Ending Shared star charts immediately hides territory (Cohabitation alone is insufficient)
+            p1.sim.coop.chartsAction(s2);
+            assertTrue(pump(ps, 8000, () -> !p1.sim.coop.chartSeats.contains(s2) && p1.sim.coop.playerTerritory.isEmpty()));
+            assertFalse("Cohabitation without Shared star charts hides territory",
+                    mapContainsTerritory(new org.json.JSONObject(host.galaxyMapSnapshot(acct1)), "Zephyri"));
+
+            // War + VS Map territory reconnaissance + point-in-time snapshot + aging/expiry + persistence
+            p1.sim.coop.warAction(s3, false);
+            assertTrue(pump(ps, 8000, () -> p1.sim.coop.warringSeats.contains(s3)));
+            assertFalse("Enemy not reconnoitered is hidden",
+                    mapContainsTerritory(new org.json.JSONObject(host.galaxyMapSnapshot(acct1)), "Draconis"));
+
+            java.util.concurrent.CompletableFuture<String> reconLaunch = new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(() -> {
+                VsGame vs = host.sim.coop.vsGame;
+                vs.tickVsRecon(host.sim.civ.day, vs.reconRng);
+                reconLaunch.complete(vs.launchVsRecon(s1, s3));
+            });
+            assertNull("VS recon mission should launch", reconLaunch.get(10, java.util.concurrent.TimeUnit.SECONDS));
+
+            // Advance 95 days using non-intercept random (0.99) and record new post-survey colony on p3
+            java.util.concurrent.CompletableFuture<Integer> afterSurvey = new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(() -> {
+                VsGame vs = host.sim.coop.vsGame;
+                host.sim.civ.day += 95.0;
+                vs.tickVsRecon(host.sim.civ.day, new java.util.Random() {
+                    @Override public double nextDouble() { return 0.99; }
+                });
+                // Draconis expands after the recon snapshot
+                VsGame.Profile p3Prof = vs.bySeat(s3);
+                int p1Home = vs.bySeat(s1).civ.homeSys;
+                int p2Home = vs.bySeat(s2).civ.homeSys;
+                int botSys = vs.bySeat(s1).civ.rivals.stream().filter(r -> r.id == 777).findFirst().get().homeSys;
+                int newSys = -1;
+                for (Galaxy.StarSys star : host.sim.galaxy.systems) {
+                    if (star.index != p3Prof.civ.homeSys && star.index != p1Home
+                            && star.index != p2Home && star.index != botSys) {
+                        newSys = star.index;
+                        Civ.Colony extraCol = new Civ.Colony();
+                        extraCol.sys = newSys;
+                        extraCol.sysName = star.name;
+                        extraCol.body = star.name + " b";
+                        extraCol.settled = true;
+                        p3Prof.civ.colonies.add(extraCol);
+                        break;
+                    }
+                }
+                vs.persist();
+                afterSurvey.complete(newSys);
+            });
+            int newDraconisSys = afterSurvey.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertTrue(newDraconisSys >= 0);
+
+            org.json.JSONObject freshReconMap = new org.json.JSONObject(host.galaxyMapSnapshot(acct1));
+            assertTrue("Surveyed enemy Draconis visible", mapContainsTerritory(freshReconMap, "Draconis"));
+            assertTrue("Post-survey expansion not in snapshot",
+                    freshReconMap.getJSONArray("systems").getJSONObject(newDraconisSys).getJSONArray("territory").length() == 0);
+            assertTrue("In-game client receives recon territory intel",
+                    pump(ps, 8000, () -> !p1.sim.coop.playerTerritory.isEmpty()));
+
+            // Verify VsGame persistence reload restores cohab + recon intel cleanly
+            java.util.concurrent.CompletableFuture<Boolean> reloadCheck = new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(() -> {
+                VsGame current = host.sim.coop.vsGame;
+                VsGame reloaded = new VsGame(host.sim.coop);
+                reloadCheck.complete(!reloaded.cohabitations.isEmpty() && !reloaded.vsReconIntel.isEmpty());
+            });
+            assertTrue("Treaties and recon intel persist", reloadCheck.get(10, java.util.concurrent.TimeUnit.SECONDS));
+
+            // Advance +190d -> outdated
+            java.util.concurrent.CompletableFuture<Void> agedOut = new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(() -> {
+                VsGame vs = host.sim.coop.vsGame;
+                host.sim.civ.day += 190.0;
+                vs.tickVsRecon(host.sim.civ.day, new java.util.Random());
+                agedOut.complete(null);
+            });
+            agedOut.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            org.json.JSONObject outdatedMap = new org.json.JSONObject(host.galaxyMapSnapshot(acct1));
+            assertTrue(mapContainsTerritory(outdatedMap, "Draconis"));
+            boolean foundOutdated = false;
+            org.json.JSONArray civArr = outdatedMap.getJSONArray("civilizations");
+            for (int i = 0; i < civArr.length(); i++) {
+                org.json.JSONObject cobj = civArr.getJSONObject(i);
+                if ("Draconis".equals(cobj.optString("name")) && "outdated".equals(cobj.optString("intel"))) {
+                    foundOutdated = true;
+                }
+            }
+            assertTrue("Recon intel marks outdated after 180d", foundOutdated);
+
+            // Advance +365d -> expired and hidden
+            java.util.concurrent.CompletableFuture<Void> expired = new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(() -> {
+                VsGame vs = host.sim.coop.vsGame;
+                host.sim.civ.day += 200.0;
+                vs.tickVsRecon(host.sim.civ.day, new java.util.Random());
+                expired.complete(null);
+            });
+            expired.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertFalse("Expired recon intel hidden at 360d",
+                    mapContainsTerritory(new org.json.JSONObject(host.galaxyMapSnapshot(acct1)), "Draconis"));
+
+            p1.sim.leaveCoop();
+            p2.sim.leaveCoop();
+            p3.sim.leaveCoop();
+        } finally {
+            host.stop();
         }
     }
 

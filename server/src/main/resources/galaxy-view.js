@@ -5,7 +5,7 @@
  * the game repository and copy it to js/galaxy-view.js on the website.
  */
 (function(){
-  const GRID=200;
+  const GRID=240; // identical to CivView.TERR_N
   const rgba=(hex,a)=>{const n=parseInt(/^#[0-9a-f]{6}$/i.test(hex)?hex.slice(1):'9fb4d8',16);return `rgba(${n>>16},${n>>8&255},${n&255},${a})`};
   class GalaxyView{
     constructor(canvas,onSelect){
@@ -85,15 +85,77 @@
     }
     // ---- territories: each world pushes its owner's influence outward; borders fall where two peoples' pushes balance
     buildRegions(){
-      const d=this.data,owners=new Map();
-      for(const s of d.systems)if(!s.merged&&s.territory?.length){
+      const d=this.data,owners=new Map(),homes=new Map();
+      const valid=(d.systems||[]).filter(s=>!s.merged);
+      for(const s of valid)if(s.territory?.length){
         const t=s.territory[0]; // a shared system counts for the first, as in the game: equal pushes have no border
-        const k=t.color+t.name;if(!owners.has(k))owners.set(k,{color:t.color,name:t.name,at:[]});
+        const k=t.color+'\0'+t.name;
+        if(!owners.has(k))owners.set(k,{color:t.color,name:t.name,intel:t.intel||'live',surveyedDay:t.surveyedDay,at:[]});
         owners.get(k).at.push([s.x,s.y,t.reach||11]);
+        if(t.home||!homes.has(k))homes.set(k,{x:s.x,y:s.y,name:t.name,color:t.color,outdated:t.intel==='outdated',surveyedDay:t.surveyedDay});
       }
-      const key=JSON.stringify([...owners]);if(key===this.regionKey)return;this.regionKey=key;
-      const unit=6.5*(d.scale||1),T=13*(d.scale||1),pad=15*unit+3*T,M=GRID+1;
-      const size=Math.max(this.box.w,this.box.h)+2*pad,x0=this.box.x-size/2,y0=this.box.y-size/2,cell=size/GRID;
+      const deadStars=valid.filter(s=>s.hazard===2);
+      const key=JSON.stringify([...owners])+'|'+deadStars.map(s=>s.id).join(',')+'|'+(d.territoryExtent||0);
+      if(key===this.regionKey)return;this.regionKey=key;
+      const scale=d.scale||1,unit=6.5*scale,T=13*scale,M=GRID+1;
+      let ext=d.territoryExtent||0;
+      if(!ext){
+        let mx=1000*scale;
+        for(const s of valid)mx=Math.max(mx,Math.abs(s.x),Math.abs(s.y));
+        ext=mx*1.08;
+      }
+      const x0=-ext,y0=-ext,cell=2*ext/GRID;
+      const smin=(a,b,k)=>(a<-1e8||b<-1e8)?Math.min(a,b):(a+b-Math.hypot(a-b,k))/2;
+      // galaxyMask: shapes territory to the star-cluster outline and cuts magnetar dead zones
+      const R=Math.max(50*scale,1.5*(d.territoryLaneLength||this.usual||60));
+      const mask=new Float32Array(M*M).fill(-1e9),tmp=new Float32Array(M*M);
+      for(const s of valid){
+        const gx0=Math.max(0,Math.floor((s.x-R-x0)/cell)),gx1=Math.min(GRID,Math.ceil((s.x+R-x0)/cell));
+        const gy0=Math.max(0,Math.floor((s.y-R-y0)/cell)),gy1=Math.min(GRID,Math.ceil((s.y+R-y0)/cell));
+        for(let gy=gy0;gy<=gy1;gy++){
+          const py=y0+gy*cell;
+          for(let gx=gx0;gx<=gx1;gx++){
+            const px=x0+gx*cell,v=R-Math.hypot(px-s.x,py-s.y),idx=gy*M+gx;
+            if(v>mask[idx])mask[idx]=v;
+          }
+        }
+      }
+      for(let pass=0;pass<4;pass++){
+        for(let gy=0;gy<M;gy++)for(let gx=0;gx<M;gx++){
+          let sum=0,cnt=0;
+          for(let dy=-2;dy<=2;dy++){
+            const y=gy+dy;if(y<0||y>=M)continue;
+            for(let dx=-2;dx<=2;dx++){
+              const x=gx+dx;if(x<0||x>=M)continue;
+              sum+=Math.max(-R,mask[y*M+x]);cnt++;
+            }
+          }
+          tmp[gy*M+gx]=sum/cnt;
+        }
+        mask.set(tmp);
+      }
+      this.deadPath=null;
+      if(deadStars.length){
+        const F=d.deadZone||45*scale,kb=14*scale,rr=F+90*scale,hs=new Float32Array(M*M);
+        for(const s of deadStars){
+          const gx0=Math.max(0,Math.floor((s.x-rr-x0)/cell)),gx1=Math.min(GRID,Math.ceil((s.x+rr-x0)/cell));
+          const gy0=Math.max(0,Math.floor((s.y-rr-y0)/cell)),gy1=Math.min(GRID,Math.ceil((s.y+rr-y0)/cell));
+          for(let gy=gy0;gy<=gy1;gy++){
+            const py=y0+gy*cell;
+            for(let gx=gx0;gx<=gx1;gx++){
+              const px=x0+gx*cell,q=Math.hypot(px-s.x,py-s.y);
+              hs[gy*M+gx]+=Math.exp(-(q-F-2*scale)/kb);
+            }
+          }
+        }
+        const deadField=new Float32Array(M*M).fill(-1e9);
+        for(let i=0;i<M*M;i++)if(hs[i]>1e-6){
+          const dv=-kb*Math.log(hs[i]);
+          mask[i]=smin(mask[i],dv,18*scale);
+          deadField[i]=-dv;
+        }
+        this.deadPath=contour(deadField,M,x0,y0,cell,0);
+      }
       const list=[...owners.values()];
       for(const o of list){
         const f=o.f=new Float32Array(M*M);
@@ -104,16 +166,20 @@
             const q=Math.hypot(x0+gx*cell-px,y0+gy*cell-py);if(q<=rr)f[gy*M+gx]+=Math.exp((r-q)/T);
           }
         }
-        for(let i=0;i<f.length;i++)f[i]=f[i]>0?T*Math.log(f[i]):-1e6;
+        for(let i=0;i<f.length;i++)f[i]=f[i]>0?T*Math.log(f[i]):-1e9;
       }
+      const kr=16*scale,minArea=6000*scale*scale;
       this.regions=list.map(o=>{
         const v=new Float32Array(M*M);
         for(let i=0;i<v.length;i++){
-          let rival=-1e6;for(const p of list)if(p!==o&&p.f[i]>rival)rival=p.f[i];
-          v[i]=rival>-1e5?Math.min(o.f[i],(o.f[i]-rival)/2):o.f[i];
+          let rival=-1e9;for(const p of list)if(p!==o&&p.f[i]>rival)rival=p.f[i];
+          let val=smin(o.f[i],mask[i],kr);
+          if(rival>-1e8)val=Math.min(val,(o.f[i]-rival)/2);
+          v[i]=val;
         }
-        return {color:o.color,path:contour(v,M,x0,y0,cell)};
+        return {color:o.color,intel:o.intel,path:contour(v,M,x0,y0,cell,minArea)};
       });
+      this.homes=[...homes.values()];
     }
     // ---- drawing
     draw(){if(this.queued)return;this.queued=true;requestAnimationFrame(()=>{this.queued=false;this.paint()})}
@@ -129,14 +195,21 @@
       if(this.territory&&this.regions.length){
         g.save();g.setTransform(z,0,0,z,w/2+this.panX-this.box.x*z,h/2+this.panY-this.box.y*z);g.lineJoin='round';
         for(const r of this.regions){
-          g.fillStyle=rgba(r.color,.13);g.fill(r.path,'evenodd');
+          const out=r.intel==='outdated';
+          g.fillStyle=rgba(r.color,out?.08:.13);g.fill(r.path,'evenodd');
           g.save();g.clip(r.path,'evenodd');
-          g.strokeStyle=rgba(r.color,.14);g.lineWidth=14*d/z;g.stroke(r.path);
-          g.strokeStyle=rgba(r.color,.75);g.lineWidth=2.8*d/z;g.stroke(r.path);g.restore();
+          if(!out){g.strokeStyle=rgba(r.color,.14);g.lineWidth=14*d/z;g.stroke(r.path);}
+          g.setLineDash(out?[10*d/z,7*d/z]:[]);
+          g.strokeStyle=rgba(r.color,out?.55:.75);g.lineWidth=(out?2.1:2.8)*d/z;g.stroke(r.path);g.restore();
         }
         g.restore();
       }
-      if(data.deadZone){ // magnetar dead zones
+      if(this.deadPath){ // smooth-unioned magnetar dead zones
+        g.save();g.setTransform(z,0,0,z,w/2+this.panX-this.box.x*z,h/2+this.panY-this.box.y*z);g.lineJoin='round';
+        g.fillStyle='rgba(150,100,255,.10)';g.fill(this.deadPath,'evenodd');
+        g.strokeStyle='rgba(180,140,255,.35)';g.lineWidth=d/z;g.stroke(this.deadPath);
+        g.restore();
+      }else if(data.deadZone){
         g.fillStyle='rgba(150,100,255,.10)';g.strokeStyle='rgba(180,140,255,.35)';g.lineWidth=d;
         stars.forEach((s,i)=>{if(s.merged||s.hazard!==2||!seen(i,data.deadZone*z))return;g.beginPath();g.arc(...pos[i],data.deadZone*z,0,7);g.fill();g.stroke()});
       }
@@ -184,10 +257,20 @@
           g.fillStyle=hz?'rgba(255,170,140,.85)':s.territory?.length?'#fff':'rgba(220,228,250,.8)';g.fillText(s.name,x,ly);
         }
       });
+      if(this.territory&&this.homes?.length){
+        g.textAlign='center';g.font=`600 ${Math.round(12*d)}px system-ui,sans-serif`;
+        for(const hm of this.homes){
+          const sx=w/2+this.panX+(hm.x-this.box.x)*z,sy=h/2+this.panY+(hm.y-this.box.y)*z-15*d;
+          if(sx<-120||sx>w+120||sy<-60||sy>h+60)continue;
+          const label=hm.outdated&&hm.surveyedDay!=null?`${hm.name} (Day ${Math.floor(hm.surveyedDay)})`:hm.name;
+          g.lineWidth=3.5*d;g.strokeStyle='rgba(4,6,18,.9)';g.strokeText(label,sx,sy);
+          g.fillStyle=rgba(hm.color,hm.outdated?.72:.95);g.fillText(label,sx,sy);
+        }
+      }
     }
   }
-  /** Closed outlines where the field crosses zero (marching squares; the field is negative all round the edge). */
-  function contour(v,M,x0,y0,cell){
+  /** Closed outlines where the field crosses zero, filtered and Chaikin+Bezier smoothed like CivView. */
+  function contour(v,M,x0,y0,cell,minArea=0){
     const link=new Map(),pt=new Map();
     const cross=(a,b)=>{ // a point on the grid edge between neighbouring nodes a < b
       const k=a*2+(b-a===1?0:1);
@@ -206,11 +289,28 @@
     const path=new Path2D(),done=new Set();
     for(const start of link.keys()){
       if(done.has(start))continue;
-      let at=start,first=true;
+      const pts=[];let at=start;
       while(at!==undefined&&!done.has(at)){
-        done.add(at);const p=pt.get(at);first?path.moveTo(...p):path.lineTo(...p);first=false;
+        done.add(at);pts.push(pt.get(at));
         at=link.get(at).find(n=>!done.has(n));
       }
+      if(pts.length<3)continue;
+      let area=0;
+      for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length];area+=a[0]*b[1]-b[0]*a[1]}
+      if(minArea>0&&Math.abs(area)*.5<minArea)continue;
+      let cur=pts;
+      for(let pass=0;pass<3;pass++){
+        const next=[];
+        for(let i=0;i<cur.length;i++){
+          const a=cur[i],b=cur[(i+1)%cur.length];
+          next.push([a[0]*.75+b[0]*.25,a[1]*.75+b[1]*.25]);
+          next.push([a[0]*.25+b[0]*.75,a[1]*.25+b[1]*.75]);
+        }
+        cur=next;
+      }
+      const n=cur.length;
+      path.moveTo((cur[n-1][0]+cur[0][0])*.5,(cur[n-1][1]+cur[0][1])*.5);
+      for(let i=0;i<n;i++){const a=cur[i],b=cur[(i+1)%n];path.quadraticCurveTo(a[0],a[1],(a[0]+b[0])*.5,(a[1]+b[1])*.5)}
       path.closePath();
     }
     return path;

@@ -32,6 +32,8 @@ galaxy:
   hyperlanes: normal
   hazard_percentage: 30
   reveal_map: false
+  # C8.1: hide civilization territories without diplomatic map access. Off preserves existing public maps.
+  fog_of_war: false
   # false: no computer-run civilizations, only players.
   computer_civilizations: true
 map:

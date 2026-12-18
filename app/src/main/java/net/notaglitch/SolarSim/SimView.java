@@ -392,6 +392,7 @@ public class SimView extends View {
     static final int U_T_ROSTER_ALLY = 12120; // 12120..12122
     static final int U_T_DIP_ALLY = 12130, U_T_DIP_WAR = 12131;
     static final int U_T_DIP_ALLIANCE_WAR = 12132, U_T_DIP_PEACE = 12133;
+    static final int U_T_DIP_CHARTS = 12134, U_T_DIP_COHAB = 12135, U_T_DIP_RECON = 12136;
     int diplomacyTarget = -1;
     boolean rosterMenu;
     boolean vsSpawnMenu;
@@ -10732,8 +10733,12 @@ public class SimView extends View {
                 }
                 Btn title = btn(0, 11, 16, "Diplomacy: " + targetName,
                         false, f, y, f + f4, y + f3);
-                title.sub = this.coop.warringSeats.contains(target) ? "At war" :
-                        this.coop.alliedSeats.contains(target) ? "Allied" : "Neutral";
+                String reconSt = this.coop.reconStatusText(target);
+                title.sub = (this.coop.warringSeats.contains(target) ? "At war" :
+                        this.coop.alliedSeats.contains(target) ? "Allied" : "Neutral")
+                        + (this.coop.chartSeats.contains(target) ? " · Charts" : "")
+                        + (this.coop.cohabSeats.contains(target) ? " · Cohab" : "")
+                        + (reconSt != null ? " · " + reconSt : "");
                 title.off = true;
                 y += f3 + f5;
                 Btn alliance = btn(U_T_DIP_ALLY, 11, 16,
@@ -10744,7 +10749,18 @@ public class SimView extends View {
                     btn(U_T_DIP_PEACE, 11, 16,
                             this.coop.warActionText(target), false, f, y, f + f4, y + f3);
                     y += f3 + f5;
+                    Btn recon = btn(U_T_DIP_RECON, 11, 16,
+                            this.coop.reconActionText(target), false, f, y, f + f4, y + f3);
+                    recon.sub = "1 warship · 120 cr · 60 vol · 40 struct";
+                    recon.off = Boolean.TRUE.equals(this.coop.vsReconBusy.get(target));
+                    y += f3 + f5;
                 } else {
+                    btn(U_T_DIP_CHARTS, 11, 16,
+                            this.coop.chartsActionText(target), false, f, y, f + f4, y + f3);
+                    y += f3 + f5;
+                    btn(U_T_DIP_COHAB, 11, 16,
+                            this.coop.cohabActionText(target), false, f, y, f + f4, y + f3);
+                    y += f3 + f5;
                     Btn individual = btn(U_T_DIP_WAR, 11, 16, "Declare civilization war",
                             false, f, y, f + f4, y + f3);
                     individual.off = this.coop.alliedSeats.contains(target);
@@ -12084,8 +12100,14 @@ public class SimView extends View {
             case U_T_DIP_WAR:
             case U_T_DIP_ALLIANCE_WAR:
             case U_T_DIP_PEACE:
+            case U_T_DIP_CHARTS:
+            case U_T_DIP_COHAB:
+            case U_T_DIP_RECON:
                 if (hasLiveCoop() && this.coop.vsMode() && this.diplomacyTarget >= 0) {
                     if (i == U_T_DIP_ALLY) this.coop.allianceAction(this.diplomacyTarget);
+                    else if (i == U_T_DIP_CHARTS) this.coop.chartsAction(this.diplomacyTarget);
+                    else if (i == U_T_DIP_COHAB) this.coop.cohabAction(this.diplomacyTarget);
+                    else if (i == U_T_DIP_RECON) this.coop.reconAction(this.diplomacyTarget);
                     else this.coop.warAction(this.diplomacyTarget, i == U_T_DIP_ALLIANCE_WAR);
                     this.diplomacyTarget = -1;
                 }

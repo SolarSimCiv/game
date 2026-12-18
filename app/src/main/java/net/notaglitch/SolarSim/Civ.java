@@ -1239,6 +1239,9 @@ final class Civ {
 
     final ArrayList<Rival> rivals = new ArrayList<>();
     final ArrayList<RCol> rcols = new ArrayList<>();
+    final ArrayList<Recon.Mission> reconMissions = new ArrayList<>();
+    final java.util.LinkedHashMap<String, Recon.Intel> reconIntel = new java.util.LinkedHashMap<>();
+    final java.util.HashMap<String, Double> reconCooldown = new java.util.HashMap<>();
     /** rivals have been placed in this galaxy (saves from before step 3 get theirs on load) */
     boolean rivalsPlaced;
     /** how far other civilizations trust your word, 0..100: kept deals raise it, broken ones lower it */
@@ -4354,6 +4357,11 @@ final class Civ {
         RivalSupply.save(this, sb);
         for (Rival r : rivals) if (r.grievBlock > 0 || r.blockNews || r.passage || r.passUntil > 0 || r.soldPass > 0 || r.blockDays > 0)
             sb.append(String.format(java.util.Locale.US, "rblock\t%d\t%.3f\t%d\t%d\t%.3f\t%.3f\t%.3f\n", r.id, r.grievBlock, r.blockNews ? 1 : 0, r.passage ? 1 : 0, r.passUntil, r.soldPass, r.blockDays));
+        for (Recon.Mission m : reconMissions) sb.append(Recon.serializeMission(m)).append('\n');
+        for (Recon.Intel in : reconIntel.values()) sb.append(Recon.serializeIntel(in)).append('\n');
+        for (java.util.Map.Entry<String, Double> e : reconCooldown.entrySet()) {
+            if (e.getValue() > 0) sb.append("rcool\t").append(esc(e.getKey())).append('\t').append(e.getValue()).append('\n');
+        }
         for (java.util.Map.Entry<Integer, double[]> e : matStock.entrySet()) {
             sb.append("mstock\t").append(e.getKey());
             for (double x : e.getValue()) sb.append('\t').append(x);
@@ -4870,6 +4878,22 @@ final class Civ {
                         break;
                     case "seen":
                         for (int i = 1; i < f.length; i++) if (f[i].length() > 0) c.seen.add(Integer.parseInt(f[i]));
+                        break;
+                    case "rmis": {
+                        Recon.Mission m = Recon.parseMission(f);
+                        if (m != null) c.reconMissions.add(m);
+                        break;
+                    }
+                    case "rintel": {
+                        Recon.Intel in = Recon.parseIntel(f);
+                        if (in != null) c.reconIntel.put(in.targetKey, in);
+                        break;
+                    }
+                    case "rcool":
+                        if (f.length >= 3) {
+                            double left = Double.parseDouble(f[2]);
+                            if (left > 0) c.reconCooldown.put(f[1], left);
+                        }
                         break;
                     default:
                         break;
