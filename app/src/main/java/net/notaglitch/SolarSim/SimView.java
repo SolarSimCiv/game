@@ -8372,20 +8372,7 @@ public class SimView extends View {
                     this.activeButton = -1;
                 } else {
                     if (!this.moved && !this.scaling) {
-                        Galaxy.StarSys starSys = null;
-                        float f = 26.0f * this.dp;
-                        for (Galaxy.StarSys starSys2 : this.galaxy.systems) {
-                            if (!starSys2.merged && (starSys2.hz < 0 || this.civ == null) && (!this.lifeOnly || (starSys2.habitable && charted(starSys2)))) { // hazard stars: picked from the Galaxy Hub's list
-                                float fHypot = (float) Math.hypot(sX(starSys2) - x, sY(starSys2) - y);
-                                if (fHypot >= f) {
-                                    fHypot = f;
-                                    starSys2 = starSys;
-                                }
-                                f = fHypot;
-                                starSys = starSys2;
-                            }
-                        }
-                        this.gSel = starSys;
+                        this.gSel = starAt(x, y);
                     }
                     this.scaling = false;
                 }
@@ -8430,6 +8417,21 @@ public class SimView extends View {
                 this.activeButton = -1;
                 return true;
         }
+    }
+
+    /** the star a tap there picks on the galaxy map, or null */
+    Galaxy.StarSys starAt(float x, float y) {
+        Galaxy.StarSys best = null;
+        float bd = 26.0f * this.dp;
+        for (Galaxy.StarSys s : this.galaxy.systems) {
+            if (s.merged || (s.hz >= 0 && this.civ != null) || (this.lifeOnly && !(s.habitable && charted(s)))) continue; // hazard stars: picked from the Galaxy Hub's list
+            float d = (float) Math.hypot(sX(s) - x, sY(s) - y);
+            if (d < bd) {
+                bd = d;
+                best = s;
+            }
+        }
+        return best;
     }
 
     void updateRoute() {

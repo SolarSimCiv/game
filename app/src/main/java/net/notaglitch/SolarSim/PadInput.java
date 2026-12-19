@@ -79,6 +79,7 @@ final class PadInput {
     /** the player went back to touch or the mouse: no highlight, nothing held */
     void leave() {
         release();
+        chosen = 0;
         focused = false;
     }
 
@@ -207,6 +208,7 @@ final class PadInput {
             case FIRE:
                 if (focused && spot() != null) confirm(input);
                 else if (a == Controls.Act.FIRE) fire();
+                else if (onChosenStar()) v.onGalaxyUi(SimView.U_GAL_TRAVEL);
                 else beginPress(input, centerX(), centerY(), true);
                 break;
             case BACK: back(); break;
@@ -225,6 +227,11 @@ final class PadInput {
             return;
         }
         int where = where();
+        if (atlas() && where == Controls.IN_MENU && c.detail == null && !c.picker.open() && c.techTree.cardOpen()) { // the technology's card first, then the tree
+            c.techTree.closeCard();
+            chosen = 0;
+            return;
+        }
         if (where != Controls.IN_MENU && focused) {
             focused = false;
             return;
@@ -279,6 +286,31 @@ final class PadInput {
         if (pressBy == 0) return;
         pressBy = 0;
         touch(MotionEvent.ACTION_UP, pressX, pressY);
+        if (!focused || v.screen != 0 || v.gamePauseMenu || !v.civActive()) return;
+        if (atlas() && v.civView.techTree.cardOf(focusId)) v.civView.techTree.revealSelected();
+        else if (!v.civView.picker.chosen(focusId)) return;
+        chosen = focusId;
+    }
+
+    // ---- choosing, then pressing again ----
+    private int chosen; // the technology or option the last press chose; moving off it forgets it
+
+    /** a second press on what the first one chose does what its card is for, so nobody has to reach the card's buttons */
+    private boolean again(Spot s) {
+        if (!chose(s)) return false;
+        if (atlas()) v.civView.techTree.start();
+        else v.civView.picker.ui(Picker.C_OK);
+        return true;
+    }
+
+    private boolean chose(Spot s) {
+        if (s == null || chosen == 0 || s.id != chosen || v.screen != 0 || v.gamePauseMenu || v.prompt != null || v.nativeMessagesOpen || v.socialMenu || !v.civActive()) return false;
+        return atlas() && !v.civView.picker.open() ? v.civView.techTree.cardOf(chosen) : v.civView.picker.chosen(chosen);
+    }
+
+    /** the galaxy map's marker is on the star whose card is open: the next press goes there */
+    private boolean onChosenStar() {
+        return v.galaxyOpen && where() == Controls.IN_MAP && !focused && v.gSel != null && v.starAt(centerX(), centerY()) == v.gSel;
     }
 
     private void cancelPress() {
@@ -293,6 +325,7 @@ final class PadInput {
             return;
         }
         Spot s = spot();
+        if (again(s)) return;
         if (s != null) beginPress(input, s.x, s.y, false);
         else if (v.bench.showingResults() || v.helpOpen) beginPress(input, v.getWidth() / 2f, v.getHeight() / 2f, false); // "tap anywhere"
     }
@@ -315,6 +348,7 @@ final class PadInput {
     private void focus(Spot s) {
         focused = s != null;
         if (s == null) return;
+        if (s.id != chosen) chosen = 0;
         focusId = s.id;
         focusX = s.r.centerX();
         focusY = s.r.centerY();
@@ -329,6 +363,17 @@ final class PadInput {
         s.x = x;
         s.y = y;
         s.btn = b;
+        out.add(s);
+    }
+
+    /** a technology on the atlas, on the screen or not */
+    void addNode(ArrayList<Spot> out, int id, float x, float y, float radius) {
+        for (Spot s : out) if (s.id == id) return;
+        Spot s = new Spot();
+        s.id = id;
+        s.r.set(x - radius, y - radius, x + radius, y + radius);
+        s.x = x;
+        s.y = y;
         out.add(s);
     }
 
@@ -424,6 +469,7 @@ final class PadInput {
         if (now != layer) {
             layer = now;
             focused = false;
+            chosen = 0;
             if (menu && remembered.containsKey(now)) {
                 focusId = remembered.get(now);
                 focusX = v.getWidth() / 2f;
@@ -573,6 +619,7 @@ final class PadInput {
         cancelPress(); // moving off a button is not pressing it
         Spot at = spot();
         ArrayList<Spot> all = spots();
+        if (atlas() && where() == Controls.IN_MENU) v.civView.techTree.nodes(this, all); // what the card or the screen's edge hides can be moved to
         if (at != null && at.btn != null && at.btn.style == 12 && dir >= 2) { // a slider: left and right change it
             float pad = 12 * v.dp, to = at.btn.val + (dir == 2 ? -0.05f : 0.05f);
             float x = at.r.left + pad + (at.r.width() - 2 * pad) * Math.max(0, Math.min(1, to));
@@ -592,7 +639,7 @@ final class PadInput {
         if (to != null) focus(to);
         if (where() != Controls.IN_MENU) return;
         if (atlas()) {
-            if (to != null) v.civView.techTree.show(to.r);
+            if (to != null) v.civView.techTree.show(to.id);
         } else if (dir < 2 && !paged()) {
             // keeps it near the middle while there is more to scroll, so the next rows are always on screen
             float h = v.getHeight(), y = to != null ? to.r.centerY() : dir == 0 ? 0 : h;
@@ -790,7 +837,8 @@ final class PadInput {
         hintIn.clear();
         hintText.clear();
         if (where == Controls.IN_MENU) {
-            hint(Controls.Act.CONFIRM, v.helpOpen ? "Close" : "Select");
+            boolean again = chose(s);
+            hint(Controls.Act.CONFIRM, v.helpOpen ? "Close" : !again ? "Select" : !atlas() ? "Confirm" : v.civView.techTree.canStart() ? "Start research" : "Select");
             if (v.screen != 1 || v.newChoice || v.singleMenu || v.multiMenu || v.socialMenu) hint(Controls.Act.BACK, "Back");
             if (v.screen == 4 && v.showKeys && v.controls.padAct(Controls.IN_MENU, Controls.X) == null) {
                 hintIn.add(new int[]{Controls.X, 0});
@@ -805,7 +853,7 @@ final class PadInput {
             if (v.civView.mode == CivView.M_LAUNCH) hint(Controls.Act.DEST_PREV, Controls.Act.DEST_NEXT, "Destination");
             hint(Controls.Act.BACK, "Cancel");
         } else {
-            hint(Controls.Act.SELECT, "Select");
+            hint(Controls.Act.SELECT, !onChosenStar() ? "Select" : v.gSel == v.currentSystem ? "Return here" : v.civ == null ? "Travel here" : "View system");
             hint(Controls.Act.PAUSE, v.paused ? "Resume" : "Pause");
             hint(Controls.Act.GALAXY, v.galaxyOpen ? "System" : "Galaxy");
             hint(Controls.Act.SLOWER, Controls.Act.FASTER, "Time");
