@@ -71,8 +71,9 @@ jobs:
           TAG=v$VER
           ROOT="stage-cdn/releases/$VER"
           test -n "$ROOT"
-          test -d "$ROOT/files"
-          test -s "$ROOT/MANIFEST"
+          PATCH_ROOT="stage-cdn/targets/windows-x64/releases/$VER"
+          test -d "$PATCH_ROOT/files" || { echo "Missing Windows x64 patch files"; exit 1; }
+          test -s "$PATCH_ROOT/MANIFEST" || { echo "Missing Windows x64 patch manifest"; exit 1; }
           files=(
             "$ROOT/SolarSimCiv-Windows-Setup-x64-$VER.exe"
             "$ROOT/SolarSimCiv-Windows-Setup-arm64-$VER.exe"
@@ -88,8 +89,8 @@ jobs:
           done
           gh release view "$TAG" --repo "$GH_REPO" >/dev/null
           mkdir -p windows-cdn
-          cp -a "$ROOT/files" windows-cdn/
-          cp "$ROOT/MANIFEST" windows-cdn/
+          cp -a "$PATCH_ROOT/files" windows-cdn/
+          cp "$PATCH_ROOT/MANIFEST" windows-cdn/
           test ! -f "$ROOT/Launcher-MANIFEST" || cp "$ROOT/Launcher-MANIFEST" windows-cdn/
           for arch in x64 arm64; do
             src="$(find stage-cdn -type f -path "*/launcher/targets/windows-$arch/latest/MANIFEST.json" -print -quit)"
