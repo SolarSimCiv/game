@@ -39,6 +39,28 @@ public class LauncherWidgetsTest {
         });
     }
 
+    @Test public void theLineUnderTheBarFollowsTheWork() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            java.nio.file.Path none = java.nio.file.Path.of("missing", "launcher.properties");
+            LauncherView v = new LauncherView(new LauncherSettings(none, none.resolveSibling("game")));
+            assertEquals("nothing is claimed before any work starts", " ", v.stateLabel.getText());
+            v.showProgress("Checking for updates", -1);
+            assertEquals("Checking for updates", v.stateLabel.getText());
+            assertEquals(" ", v.percentLabel.getText());
+            assertEquals(true, v.progress.isIndeterminate());
+            v.showProgress(LauncherMain.progressText("Downloading: app/desktop.jar", 5 << 20, 20 << 20), .25);
+            assertEquals("Downloaded 5.0 MB of 20.0 MB", v.stateLabel.getText().replace(',', '.'));
+            assertEquals("25%", v.percentLabel.getText());
+            assertEquals(250, v.progress.getValue());
+            v.showProgress(LauncherMain.progressText("Applying: SolarSimCiv.exe", 204, 204), 1);
+            assertEquals("Installing file 204 of 204", v.stateLabel.getText());
+            v.showProgress("Installed", 1);
+            assertEquals("Installed", v.stateLabel.getText());
+            assertEquals("100%", v.percentLabel.getText());
+            assertEquals(false, v.progress.isIndeterminate());
+        });
+    }
+
     private static void layout(Container c) {
         c.doLayout();
         for (Component k : c.getComponents()) if (k instanceof Container x) layout(x);

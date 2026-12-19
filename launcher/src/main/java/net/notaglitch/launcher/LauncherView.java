@@ -30,8 +30,7 @@ public final class LauncherView {
     public JLabel launcherVersion,latestGameVersion,installedGameVersion;
     public JButton primary,minimize,close,profile;
     public JProgressBar progress;
-    private final JLabel stateLabel=label("Preparing installation",12,MUTED);
-    private final JLabel percentLabel=label("0%",12,MUTED);
+    final JLabel stateLabel=label(" ",12,MUTED),percentLabel=label(" ",12,MUTED);
     public volatile BufferedImage avatar;
     private static BufferedImage logo;
 
@@ -243,6 +242,13 @@ public final class LauncherView {
         build();
     }
     String tab(){return tab;}
+    /** the line under the bar: what is happening, and how far along it is (0 to 1), or below 0 when that isn't known */
+    void showProgress(String what,double done){
+        progress.setIndeterminate(done<0);
+        progress.setValue((int)Math.round(1000*Math.max(0,Math.min(1,done))));
+        stateLabel.setText(what);
+        percentLabel.setText(done<0?" ":(int)(100*Math.min(1,done))+"%");
+    }
     /** opens a tab; Settings takes the whole window, the others keep the Play button in view */
     void showTab(String name){
         if(tab.equals(SETTINGS) && !name.equals(SETTINGS))settings.commit();
@@ -337,11 +343,6 @@ public final class LauncherView {
         progressLabels.add(percentLabel,BorderLayout.EAST);
         middle.add(progressLabels,BorderLayout.CENTER);
         body.add(middle,BorderLayout.CENTER);
-        progress.addChangeListener(e ->{
-            if(progress.isStringPainted() && progress.getString()!=null &&
-               !progress.getString().isBlank())stateLabel.setText(progress.getString());
-            percentLabel.setText((int)(progress.getPercentComplete()*100)+"%");
-        });
 
         center.add(body,BorderLayout.SOUTH);
         rootPanel.add(center,BorderLayout.CENTER);

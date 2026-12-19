@@ -208,11 +208,15 @@ public final class LauncherMain {
 
     private void progress(String phase, long done, long total) {
         SwingUtilities.invokeLater(() -> {
-            int value = total == 0 ? 0 : (int) Math.min(1000, 1000L * done / total);
-            progress.setValue(value);
-            progress.setString(total == 0 ? phase : (int) (100.0 * done / total) + "%");
+            launcherView.showProgress(progressText(phase, done, total), total <= 0 ? -1 : (double) done / total);
             status.setText(phase);
         });
+    }
+
+    /** files are counted one by one as they're put in place; everything before that is measured in bytes */
+    static String progressText(String phase, long done, long total) {
+        if (phase.startsWith("Applying")) return "Installing file " + done + " of " + total;
+        return total <= 0 ? "Downloading" : "Downloaded " + formatBytes(done) + " of " + formatBytes(total);
     }
 
     /** Short SHA-256 prefix of the actual build file, not a commit hash. */
@@ -271,7 +275,7 @@ public final class LauncherMain {
             busy = updating;
             if (updating) setStatus("Updating the launcher…", "It will restart by itself when the download finishes.");
             else setStatus("Launcher update failed", "Nothing was changed. Try again later.");
-            progress.setIndeterminate(updating);
+            launcherView.showProgress(updating ? "Downloading the new launcher" : "Launcher not updated", updating ? -1 : 0);
             updateControls();
         });
     }
@@ -282,7 +286,7 @@ public final class LauncherMain {
         updateControls();
         setStatus("Contacting the SolarSim CDN…", "Checking game files and available updates.");
         showBuildVersions(null);
-        progress.setIndeterminate(true);
+        launcherView.showProgress("Checking for updates", -1);
         String wanted = settings.version;
         Path gameDirectory = settings.installDir;
         Thread checkThread = new Thread(() -> {
@@ -299,9 +303,7 @@ public final class LauncherMain {
                     latest = manifest;
                     changed = dirty;
                     busy = false;
-                    progress.setIndeterminate(false);
-                    progress.setValue(dirty.isEmpty() ? 1000 : 0);
-                    progress.setString(dirty.isEmpty() ? "Verified" : "Ready to download");
+                    launcherView.showProgress(dirty.isEmpty() ? "Up to date" : "Ready to download", dirty.isEmpty() ? 1 : 0);
                     showBuildVersions(manifest);
                     if (dirty.isEmpty()) {
                         setStatus("Ready to play", "All " + manifest.files().size()
@@ -322,8 +324,7 @@ public final class LauncherMain {
                     busy = false;
                     latest = null;
                     changed = List.of();
-                    progress.setIndeterminate(false);
-                    progress.setString("Offline");
+                    launcherView.showProgress("Offline", 0);
                     showBuildVersions(null);
                     setStatus(installed() ? "CDN unavailable — offline play is available" :
                             "Unable to contact the CDN",
@@ -349,8 +350,7 @@ public final class LauncherMain {
         if (busy || latest == null || changed.isEmpty()) return;
         busy = true;
         updateControls();
-        progress.setIndeterminate(false);
-        progress.setString("Starting download");
+        launcherView.showProgress("Starting download", 0);
         setStatus("Preparing game files…", "Downloads can resume after an interruption.");
         CdnUpdate.Manifest manifest = latest;
         List<CdnUpdate.Entry> patch = List.copyOf(changed);
@@ -362,8 +362,7 @@ public final class LauncherMain {
                     busy = false;
                     changed = List.of();
                     showBuildVersions(manifest);
-                    progress.setValue(1000);
-                    progress.setString("Complete");
+                    launcherView.showProgress("Installed", 1);
                     setStatus("Installation complete", "Game files were verified and installed from the CDN. Ready to play.");
                     updateControls();
                     checkLauncherIfDue();
@@ -371,7 +370,7 @@ public final class LauncherMain {
             } catch (Exception error) {
                 SwingUtilities.invokeLater(() -> {
                     busy = false;
-                    progress.setString("Retry available");
+                    launcherView.showProgress("Stopped. Try again to continue", progress.getPercentComplete());
                     setStatus("Download or installation failed",
                             readable(error) + " · No unlisted files or save data were deleted. Click again to retry.");
                     updateControls();
