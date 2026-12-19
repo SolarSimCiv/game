@@ -59,6 +59,9 @@ public class CraftSystemSnapshotTest {
             assertNotNull(v.galaxy);
             Galaxy.StarSys home=v.currentSystem;
             assertNotNull(home);
+            // About one random home in fifty has an asteroid belt. Those systems are always stored, craft or not,
+            // so without its rocks this one shows what the craft alone does.
+            v.bodies.removeIf(b->b.debris);
             assertTrue(v.matchesOriginal(home));
             Civ.CraftRec craft=new Civ.CraftRec();
             craft.sys=home.index;

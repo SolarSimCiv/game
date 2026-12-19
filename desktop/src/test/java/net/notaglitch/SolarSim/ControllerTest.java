@@ -332,6 +332,97 @@ public class ControllerTest {
         assertEquals(Controls.PAD, v.controls.mode);
     }
 
+    @Test public void oneStickPushIsOneStep() {
+        SimView v = view();
+        v.screen = 4;
+        tap(v, Controls.RS);
+        int first = v.pad.spot().id;
+        tap(v, Controls.DOWN);
+        int second = v.pad.spot().id;
+        assertNotEquals(first, second);
+        tap(v, Controls.UP);
+        assertEquals(first, v.pad.spot().id);
+        // trembling around the edge of a push, and leaning to the side while it is held
+        long end = System.currentTimeMillis() + 250; // the first repeat comes later
+        for (int i = 0; System.currentTimeMillis() < end; i++) {
+            v.pad.axis(1, PadInput.LX, i % 2 == 0 ? 0.62f : 0.2f);
+            v.pad.axis(1, PadInput.LY, i % 2 == 0 ? 0.66f : 0.56f);
+            v.pad.tick();
+        }
+        assertEquals(second, v.pad.spot().id);
+        v.pad.axis(1, PadInput.LX, 0);
+        v.pad.axis(1, PadInput.LY, 0);
+        v.pad.tick();
+        v.pad.axis(1, PadInput.LY, -1f);
+        v.pad.tick();
+        assertEquals("the other way counts at once", first, v.pad.spot().id);
+    }
+
+    /** Steam also presses keys and clicks for what a controller does */
+    @Test public void copiesOfTheControllerAreIgnored() throws Exception {
+        SimView v = view();
+        v.screen = 4;
+        long[] now = {0};
+        PadEchoes echoes = new PadEchoes(v, () -> { }, () -> now[0]);
+        int[] acted = {0};
+        Runnable key = () -> {
+            if (echoes.hold("key", () -> acted[0]++)) return;
+            v.controls.use(Controls.KEYBOARD);
+            acted[0]++;
+        };
+        tap(v, Controls.DOWN);
+        int at = v.pad.spot().id;
+        v.pad.axis(1, PadInput.LY, 1f);
+        draw(v);
+        int next = v.pad.spot().id;
+        assertNotEquals(at, next);
+        for (int i = 0; i < 5; i++) {
+            key.run();
+            echoes.settle();
+            v.pad.axis(1, PadInput.LY, 0.99f - i * 0.01f);
+            draw(v);
+        }
+        assertEquals(0, acted[0]);
+        assertEquals(Controls.PAD, v.controls.mode);
+        assertEquals(next, v.pad.spot().id);
+        v.pad.axis(1, PadInput.LY, 0f);
+        Thread.sleep(300);
+
+        key.run(); // the copy comes first
+        echoes.settle();
+        assertEquals(0, acted[0]);
+        v.pad.button(1, Controls.UP, true);
+        now[0] += PadEchoes.WAIT_MS;
+        echoes.settle();
+        assertEquals(0, acted[0]);
+        assertEquals(Controls.PAD, v.controls.mode);
+        v.pad.button(1, Controls.UP, false);
+        Thread.sleep(300);
+
+        key.run(); // a real one
+        assertTrue("its release waits behind it", echoes.follow(() -> acted[0] += 10));
+        echoes.settle();
+        assertEquals(0, acted[0]);
+        now[0] += PadEchoes.WAIT_MS;
+        echoes.settle();
+        assertEquals(11, acted[0]);
+        v.controls.use(Controls.KEYBOARD);
+        key.run();
+        assertEquals("with the keyboard in charge nothing waits", 12, acted[0]);
+    }
+
+    @Test public void theHighlightComesBackWhereItWas() {
+        SimView v = view();
+        v.screen = 4;
+        tap(v, Controls.RS);
+        for (int i = 0; i < 3; i++) tap(v, Controls.DOWN);
+        int at = v.pad.spot().id;
+        v.controls.use(Controls.KEYBOARD);
+        draw(v);
+        tap(v, Controls.RS);
+        assertEquals(at, v.pad.spot().id);
+    }
+
     @Test public void aHeldButtonIsATouchThatCanBeCancelled() {
         SimView v = view();
         v.screen = 4;

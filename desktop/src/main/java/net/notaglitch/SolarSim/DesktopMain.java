@@ -165,6 +165,7 @@ public final class DesktopMain implements SimView.Host {
         this.sim.setHost(this);
         this.sim.controls.base = this.sim.controls.mode = Controls.KEYBOARD;
         this.pads = new DesktopPads(this.sim);
+        this.echoes = new PadEchoes(this.sim, () -> pads.update(frame != null && frame.isFocused()), System::currentTimeMillis);
         this.appIcon = loadAppIcon();
         this.panel = new GamePanel();
         this.sim.desktopSetRepaintListener(panel::repaint);
@@ -221,6 +222,7 @@ public final class DesktopMain implements SimView.Host {
         pads.open();
         timer = new Timer(16, e -> {
             pads.update(frame != null && frame.isFocused());
+            echoes.settle();
             if (nag != null && System.currentTimeMillis() - lastNagPresenceBuild >= 2000) {
                 lastNagPresenceBuild = System.currentTimeMillis();
                 nagAvatar.update(nag.snapshot().profile.avatarUrl);
@@ -618,6 +620,7 @@ public final class DesktopMain implements SimView.Host {
     }
 
     private void clearInputState() {
+        echoes.clear();
         sim.pc.release();
         sim.pad.release();
         if (pointerDown) {
@@ -704,6 +707,7 @@ public final class DesktopMain implements SimView.Host {
     /** the key that just opened a prompt: its typed character is not part of the prompt's text */
     private boolean swallowTyped;
     private final DesktopPads pads;
+    private final PadEchoes echoes;
 
     private static boolean isMenuShortcutDown(java.awt.event.InputEvent e) {
         int mask = java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
@@ -860,6 +864,7 @@ public final class DesktopMain implements SimView.Host {
                 @Override
                 public void mousePressed(MouseEvent e) {
                     if (!hasFocus()) requestFocusInWindow();
+                    if (echoes.hold("mouse button " + e.getButton(), () -> mousePressed(e))) return;
                     sim.controls.use(Controls.KEYBOARD);
                     if (otherButton(e, true)) return;
                     if (!SwingUtilities.isLeftMouseButton(e) || e.getY() >= sim.getHeight()) return;
@@ -872,6 +877,7 @@ public final class DesktopMain implements SimView.Host {
 
                 @Override
                 public void mouseDragged(MouseEvent e) {
+                    if (echoes.follow(() -> mouseDragged(e))) return;
                     if (!pointerDown) return;
                     lastMouseX = e.getX();
                     lastMouseY = e.getY();
@@ -881,6 +887,7 @@ public final class DesktopMain implements SimView.Host {
 
                 @Override
                 public void mouseReleased(MouseEvent e) {
+                    if (echoes.follow(() -> mouseReleased(e))) return;
                     if (otherButton(e, false)) return;
                     if (!pointerDown || !SwingUtilities.isLeftMouseButton(e)) return;
                     pointerDown = sim.pad.pointerHeld = false;
@@ -894,6 +901,7 @@ public final class DesktopMain implements SimView.Host {
                 public void mouseWheelMoved(MouseWheelEvent e) {
                     float rot = (float) -e.getPreciseWheelRotation();
                     if (rot == 0f) return;
+                    if (echoes.hold("mouse wheel", () -> mouseWheelMoved(e))) return;
                     sim.controls.use(Controls.KEYBOARD);
                     sim.onGenericMotionEvent(MotionEvent.obtainScroll(e.getX(), e.getY(), rot));
                     repaint();
@@ -917,6 +925,7 @@ public final class DesktopMain implements SimView.Host {
                 @Override
                 public void keyPressed(java.awt.event.KeyEvent e) {
                     int vk = e.getKeyCode();
+                    if (echoes.hold("key " + java.awt.event.KeyEvent.getKeyText(vk), () -> keyPressed(e))) return;
                     sim.controls.use(Controls.KEYBOARD);
                     if (vk == java.awt.event.KeyEvent.VK_F11
                             || (vk == java.awt.event.KeyEvent.VK_ENTER && e.isAltDown())
@@ -955,6 +964,7 @@ public final class DesktopMain implements SimView.Host {
 
                 @Override
                 public void keyTyped(java.awt.event.KeyEvent e) {
+                    if (echoes.typed(() -> keyTyped(e))) return;
                     if (swallowTyped) {
                         swallowTyped = false;
                         return;
@@ -969,6 +979,7 @@ public final class DesktopMain implements SimView.Host {
 
                 @Override
                 public void keyReleased(java.awt.event.KeyEvent e) {
+                    if (echoes.follow(() -> keyReleased(e))) return;
                     if (sim.prompt != null) return;
                     int code = mapKeyCode(e);
                     if (code != 0) {

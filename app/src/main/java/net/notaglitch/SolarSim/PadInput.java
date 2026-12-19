@@ -15,7 +15,7 @@ import java.util.HashMap;
  */
 final class PadInput {
     static final int LX = 0, LY = 1, RX = 2, RY = 3, AXIS_LT = 4, AXIS_RT = 5;
-    private static final float DEAD = 0.22f, NAV = 0.5f;
+    private static final float DEAD = 0.22f, NAV = 0.5f, NAV_HOLD = 0.3f;
     private static final int REPEAT_FIRST = 380, REPEAT = 120;
 
     final SimView v;
@@ -87,7 +87,21 @@ final class PadInput {
             release();
             active = id;
         }
+        if (v.controls.mode == Controls.PAD) return;
         v.controls.use(Controls.PAD);
+        // back from the mouse or keyboard on the same menu: the highlight carries on from where it was
+        if (where() == Controls.IN_MENU && layerNow() == layer && remembered.containsKey(layer)) focused = true;
+    }
+
+    private static final float PUSHED = 0.3f; // further than a stick at rest drifts
+    private long usedAt = Long.MIN_VALUE / 2;
+
+    /** the controller is doing something, or was a moment ago. Steam can copy what it does to the keyboard and mouse */
+    boolean busy() {
+        if (android.os.SystemClock.uptimeMillis() - usedAt < 250) return true;
+        for (boolean h : held) if (h) return true;
+        for (float a : axis) if (Math.abs(a) >= PUSHED) return true;
+        return false;
     }
 
     void axis(int id, int which, float value) {
@@ -96,6 +110,7 @@ final class PadInput {
         // a stick at rest drifts: only a real push takes over from another controller, touch or the mouse
         if ((id != active || v.controls.mode != Controls.PAD) && Math.abs(value) < 0.45f) return;
         from(id);
+        if (Math.abs(value) >= PUSHED || Math.abs(axis[which]) >= PUSHED) usedAt = android.os.SystemClock.uptimeMillis();
         axis[which] = value;
         if (which >= AXIS_LT) {
             int input = which == AXIS_LT ? Controls.LT : Controls.RT;
@@ -106,15 +121,15 @@ final class PadInput {
         Controls c = v.controls;
         if (c.capture != null) {
             if (Math.abs(value) > 0.7f && c.capture.stick) c.answer(which <= LY ? Controls.LSTICK : Controls.RSTICK, true);
-            return;
         }
-        navigate();
+        // the highlight moves in tick(), once both of the stick's directions are in: one push is one step
     }
 
     void button(int id, int input, boolean down) {
         if (input <= 0 || input >= Controls.LSTICK) return;
         if (!down && id != active) return;
         if (down) from(id);
+        usedAt = android.os.SystemClock.uptimeMillis();
         if (v.controls.swapped()) input = swap(input);
         if (down && !held[input]) press(input);
         else if (!down && held[input]) lift(input);
@@ -523,8 +538,14 @@ final class PadInput {
 
     private int direction() {
         float[] s = read(Controls.Act.FOCUS);
-        if (where() == Controls.IN_MENU && Math.hypot(s[0], s[1]) < NAV) s = read(Controls.Act.MOVE);
+        if (where() == Controls.IN_MENU && Math.hypot(s[0], s[1]) < NAV_HOLD) s = read(Controls.Act.MOVE);
         float x = s[0], y = s[1];
+        // a direction holds on until the stick is clearly let go or clearly pushed another way, so a stick
+        // near the edge of a push, or between two directions, doesn't count as many pushes
+        if (navDir >= 0) {
+            float along = navDir == 0 ? -y : navDir == 1 ? y : navDir == 2 ? -x : x, across = Math.abs(navDir < 2 ? x : y);
+            if (along >= NAV_HOLD && across < along * 1.5f) return navDir;
+        }
         if (Math.max(Math.abs(x), Math.abs(y)) < NAV) return -1;
         return Math.abs(x) > Math.abs(y) ? (x < 0 ? 2 : 3) : (y < 0 ? 0 : 1);
     }

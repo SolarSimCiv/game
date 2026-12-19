@@ -23,6 +23,13 @@ public class DesktopGamepadsTest {
         return e;
     }
 
+    /** a real controller on the computer running this has things to say too */
+    private static DesktopGamepads.Event from(DesktopGamepads pads, int id, int what) throws Exception {
+        DesktopGamepads.Event e;
+        do e = next(pads, what); while (e.id() != id);
+        return e;
+    }
+
     @Test public void aControllerComesPressesAndGoes() throws Exception {
         boolean there = DesktopGamepads.load();
         if (Boolean.getBoolean("solarsim.gamepad.required")) assertTrue("the controller library must load here", there);
@@ -34,18 +41,18 @@ public class DesktopGamepadsTest {
             DesktopGamepads.Event in = pretend(pads);
             assertEquals(0x12345678, in.a());
             pads.later(() -> DesktopGamepads.pretendButton(0, true));
-            DesktopGamepads.Event press = next(pads, DesktopGamepads.BUTTON);
+            DesktopGamepads.Event press = from(pads, in.id(), DesktopGamepads.BUTTON);
             assertEquals(in.id(), press.id());
             assertEquals(0, press.a());
             assertEquals(1, press.b());
             pads.later(() -> DesktopGamepads.pretendButton(0, false));
-            assertEquals(0, next(pads, DesktopGamepads.BUTTON).b());
+            assertEquals(0, from(pads, in.id(), DesktopGamepads.BUTTON).b());
             pads.later(() -> DesktopGamepads.pretendAxis(1, -20000));
-            DesktopGamepads.Event axis = next(pads, DesktopGamepads.AXIS);
-            while (axis.a() != 1) axis = next(pads, DesktopGamepads.AXIS);
+            DesktopGamepads.Event axis = from(pads, in.id(), DesktopGamepads.AXIS);
+            while (axis.a() != 1) axis = from(pads, in.id(), DesktopGamepads.AXIS);
             assertTrue(axis.b() < -19000);
             pads.later(DesktopGamepads::pretendUnplug);
-            assertEquals(in.id(), next(pads, DesktopGamepads.DISCONNECTED).id());
+            assertEquals(in.id(), from(pads, in.id(), DesktopGamepads.DISCONNECTED).id());
         } finally {
             pads.close();
         }
