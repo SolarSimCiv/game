@@ -3,10 +3,12 @@
 
   check-mac-app-binaries.py path/to/Name.app x64|arm64 [--max-macos 11.0]
 
-Fails when a file lacks the architecture or, with --max-macos, needs a newer macOS than that.
+Fails when a file lacks the architecture or, with --max-macos, needs a newer macOS than that or
+the app's Info.plist states a different minimum.
 """
 import argparse
 import pathlib
+import plistlib
 import struct
 import sys
 
@@ -67,6 +69,10 @@ def main():
             problems.append(f"{name}: no {want} code")
         elif limit and (lows[0] is None or lows[0] > limit):
             problems.append(f"{name}: needs macOS {'%d.%d' % lows[0] if lows[0] else '(not stated)'}, more than {args.max_macos}")
+    if limit:
+        stated = plistlib.loads((args.app / "Contents/Info.plist").read_bytes()).get("LSMinimumSystemVersion", "")
+        if stated != args.max_macos:
+            problems.append(f"Info.plist says macOS {stated or '(nothing)'} is enough, not {args.max_macos}")
     if not count:
         problems.append("no Mach-O files found")
     for problem in problems:

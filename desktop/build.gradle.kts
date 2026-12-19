@@ -541,35 +541,14 @@ val packageDesktop = tasks.register("packageDesktop") {
         if (isMac) {
             val appBundle = destDir.resolve("SolarSimCiv.app")
             val plist = appBundle.resolve("Contents/Info.plist")
-            if (plist.isFile) {
-                plist.writeText(plist.readText()
-                    .replace(Regex("(<key>CFBundleShortVersionString</key>\\s*<string>)[^<]*(</string>)"), "$1$displayVersion$2")
-                    .replace(Regex("(<key>CFBundleVersion</key>\\s*<string>)[^<]*(</string>)"), "$1$versionParts$2"))
-                val xml = plist.readText()
-                if (!xml.contains("LSMinimumSystemVersion")) {
-                    val patched = xml.replace(
-                        "</dict>\n</plist>",
-                        """  <key>LSMinimumSystemVersion</key>
-  <string>12.0</string>
-  <key>NSHighResolutionCapable</key>
-  <true/>
-  <key>CFBundleURLTypes</key>
-  <array>
-    <dict>
-      <key>CFBundleURLName</key>
-      <string>SolarSim Civ OAuth</string>
-      <key>CFBundleURLSchemes</key>
-      <array>
-        <string>net.notaglitch.solarsim</string>
-      </array>
-    </dict>
-  </array>
-</dict>
-</plist>"""
-                    )
-                    plist.writeText(patched)
-                }
-            }
+            // jpackage writes 10.11 here; with the real minimum, an older Mac says so instead of failing to open the app
+            val minimumMacos = Regex("(<key>LSMinimumSystemVersion</key>\\s*<string>)[^<]*(</string>)")
+            val xml = plist.readText()
+            check(minimumMacos.containsMatchIn(xml)) { "No minimum macOS version to correct in $plist" }
+            plist.writeText(xml
+                .replace(Regex("(<key>CFBundleShortVersionString</key>\\s*<string>)[^<]*(</string>)"), "$1$displayVersion$2")
+                .replace(Regex("(<key>CFBundleVersion</key>\\s*<string>)[^<]*(</string>)"), "$1$versionParts$2")
+                .replace(minimumMacos) { it.groupValues[1] + "12.0" + it.groupValues[2] })
             val sign = ProcessBuilder("codesign", "--force", "--deep", "--sign", "-", appBundle.absolutePath)
                 .redirectErrorStream(true).start()
             val signOut = sign.inputStream.bufferedReader().readText()
