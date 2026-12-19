@@ -423,6 +423,154 @@ public class ControllerTest {
         assertEquals(at, v.pad.spot().id);
     }
 
+    /** walks the highlight to a technology that isn't researched yet, with everything it needs or without */
+    private static Civ.Tech onTechnology(SimView v, boolean ready) {
+        Civ civ = v.civView.civ;
+        return Civ.TECHS[walk(v, id -> {
+            if (id == TechTreeMap.CENTER) return false;
+            Civ.Tech t = Civ.TECHS[id - TechTreeMap.NODE];
+            return !civ.tech[t.id] && civ.slotOf(t.id) < 0 && civ.techAvailable(t) == ready;
+        }) - TechTreeMap.NODE];
+    }
+
+    /** walks the highlight to the closest node like that with the D-pad alone */
+    private static int walk(SimView v, java.util.function.IntPredicate want) {
+        java.util.HashSet<String> tried = new java.util.HashSet<>();
+        for (int step = 0; step < 80; step++) {
+            java.util.ArrayList<PadInput.Spot> all = new java.util.ArrayList<>();
+            v.civView.techTree.nodes(v.pad, all);
+            PadInput.Spot at = v.pad.spot(), to = null;
+            double best = 1e9;
+            for (PadInput.Spot s : all) {
+                if (!want.test(s.id)) continue;
+                if (s.id == at.id) return s.id;
+                double d = Math.hypot(s.x - at.x, s.y - at.y);
+                if (d < best) { best = d; to = s; }
+            }
+            assertNotNull("there is one", to);
+            float dx = to.x - at.x, dy = to.y - at.y;
+            int h = dx < 0 ? Controls.LEFT : Controls.RIGHT, u = dy < 0 ? Controls.UP : Controls.DOWN;
+            int[] order = Math.abs(dx) > Math.abs(dy) ? new int[]{h, u, Controls.DOWN, Controls.LEFT, Controls.RIGHT, Controls.UP} : new int[]{u, h, Controls.DOWN, Controls.LEFT, Controls.RIGHT, Controls.UP};
+            for (int d : order) if (tried.add(at.id + " " + d)) { tap(v, d); break; }
+        }
+        fail("never reached a technology");
+        return -1;
+    }
+
+    private static SimView tree(int w, int h) {
+        SimView v = game();
+        v.desktopSetSize(w, h);
+        v.civView.civ.tech[Civ.AGE_TECH[1]] = true; // the first age that has technologies
+        v.civView.openTab(3);
+        draw(v);
+        tap(v, Controls.DOWN);
+        return v;
+    }
+
+    @Test public void aSecondPressStartsResearch() {
+        for (int[] size : new int[][]{{W, H}, {800, 350}}) { // a phone's screen too, where the card covers nearly everything
+            SimView v = tree(size[0], size[1]);
+            Civ civ = v.civView.civ;
+            civ.res[Civ.SCI] = 0;
+            Civ.Tech t = onTechnology(v, true);
+            tap(v, Controls.A);
+            assertTrue("the first press opens its card", v.civView.techTree.cardOf(TechTreeMap.NODE + t.id));
+            assertEquals("and stays on it", TechTreeMap.NODE + t.id, v.pad.spot().id);
+            assertEquals(-1, civ.slotOf(t.id));
+            tap(v, Controls.A);
+            assertEquals("not without the science", -1, civ.slotOf(t.id));
+            civ.res[Civ.SCI] = civ.res[Civ.EXO] = 1e9;
+            tap(v, Controls.A);
+            assertTrue("the next press starts it", civ.slotOf(t.id) >= 0);
+            tap(v, Controls.A);
+            assertTrue("another one doesn't cancel it", civ.slotOf(t.id) >= 0);
+            tap(v, Controls.B);
+            assertFalse("Back closes the card", v.civView.techTree.cardOpen());
+            assertEquals(CivView.O_RESEARCH, v.civView.overlay);
+            tap(v, Controls.B);
+            assertEquals(CivView.O_NONE, v.civView.overlay);
+        }
+    }
+
+    @Test public void researchNeedsItsRequirements() {
+        SimView v = tree(W, H);
+        Civ civ = v.civView.civ;
+        civ.res[Civ.SCI] = civ.res[Civ.EXO] = 1e9;
+        Civ.Tech t = onTechnology(v, false);
+        for (int i = 0; i < 4; i++) tap(v, Controls.A);
+        assertEquals(-1, civ.slotOf(t.id));
+        assertEquals("nothing was paid", 1e9, civ.res[Civ.SCI], 0);
+    }
+
+    @Test public void aSecondPressStartsTheNextAge() {
+        SimView v = tree(W, H);
+        Civ civ = v.civView.civ;
+        civ.tech[Civ.AGE_TECH[1]] = false;
+        java.util.Arrays.fill(civ.goals, true);
+        civ.res[Civ.SCI] = civ.res[Civ.EXO] = 1e9;
+        draw(v);
+        walk(v, id -> id == TechTreeMap.CENTER);
+        assertEquals(TechTreeMap.CENTER, v.pad.spot().id);
+        tap(v, Controls.A);
+        assertEquals(-1, civ.slotOf(Civ.AGE_TECH[1]));
+        assertEquals(TechTreeMap.CENTER, v.pad.spot().id);
+        tap(v, Controls.A);
+        assertTrue(civ.slotOf(Civ.AGE_TECH[1]) >= 0);
+    }
+
+    @Test public void movingOffATechnologyForgetsThePress() {
+        SimView v = tree(W, H);
+        Civ civ = v.civView.civ;
+        civ.res[Civ.SCI] = civ.res[Civ.EXO] = 1e9;
+        Civ.Tech t = onTechnology(v, true);
+        int node = TechTreeMap.NODE + t.id;
+        tap(v, Controls.A);
+        walk(v, id -> id != node);
+        assertTrue("its card stays open", v.civView.techTree.cardOf(node));
+        walk(v, id -> id == node);
+        tap(v, Controls.A);
+        assertEquals("chosen again, not started", -1, civ.slotOf(t.id));
+        tap(v, Controls.A);
+        assertTrue(civ.slotOf(t.id) >= 0);
+    }
+
+    @Test public void aSecondPressOpensTheStar() {
+        SimView v = game();
+        tap(v, Controls.Y);
+        assertTrue(v.galaxyOpen);
+        Galaxy.StarSys to = null;
+        for (Galaxy.StarSys s : v.galaxy.systems) if (s != v.currentSystem && !s.merged && s.hz < 0 && v.civView.canView(s)) to = s;
+        assertNotNull(to);
+        v.gSel = null;
+        v.gzoom *= 4;
+        v.updGalRot();
+        v.gcx = v.rX(to.x, to.y);
+        v.gcy = v.rY(to.x, to.y);
+        draw(v);
+        tap(v, Controls.A);
+        assertSame("the first press opens its card", to, v.gSel);
+        assertTrue(v.galaxyOpen);
+        tap(v, Controls.A);
+        assertFalse("the next one goes there", v.galaxyOpen);
+        assertSame(to, v.currentSystem);
+    }
+
+    @Test public void aSecondPressConfirmsAPick() {
+        SimView v = game();
+        java.util.Arrays.fill(v.civView.civ.tech, true);
+        v.civView.civ.shipHull = 0;
+        v.civView.picker.openHull();
+        draw(v);
+        for (int i = 0; i < 12 && v.pad.spot().id != Picker.C_OPT + 1; i++) tap(v, i % 2 == 0 ? Controls.RIGHT : Controls.DOWN);
+        assertEquals(Picker.C_OPT + 1, v.pad.spot().id);
+        tap(v, Controls.A);
+        assertTrue("chosen, not settled", v.civView.picker.open());
+        assertEquals(0, v.civView.civ.shipHull);
+        tap(v, Controls.A);
+        assertFalse(v.civView.picker.open());
+        assertTrue(v.civView.civ.shipHull != 0);
+    }
+
     @Test public void aHeldButtonIsATouchThatCanBeCancelled() {
         SimView v = view();
         v.screen = 4;

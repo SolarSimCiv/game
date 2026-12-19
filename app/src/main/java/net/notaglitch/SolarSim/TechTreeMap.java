@@ -294,11 +294,55 @@ final class TechTreeMap {
     }
 
     /** brings a technology in from the edges, clear of the header and the card below */
-    void show(android.graphics.RectF r) {
-        float x = r.centerX(), y = r.centerY();
-        if (y < headerH) return; // a button of the header itself
+    void show(int id) {
+        if (id != CENTER && (id < NODE || id >= NODE + Civ.TECHS.length)) return; // a button of the header or the card
+        float x = id == CENTER ? width / 2 + panX : sx(id - NODE), y = id == CENTER ? height / 2 + panY : sy(id - NODE);
+        float low = height * 0.62f, high = headerH + height * 0.12f;
+        if (selected >= 0) low = Math.min(low, height - cardH - 14 * density - NODE_RADIUS * zoom * density);
+        if (low < high) low = high = Math.max(headerH + 2 * density, (headerH + height - cardH - 12 * density) / 2); // a small screen: the middle of what the card leaves
         panX += Math.max(0, width * 0.2f - x) - Math.max(0, x - width * 0.8f);
-        panY += Math.max(0, headerH + height * 0.12f - y) - Math.max(0, y - height * 0.62f);
+        panY += Math.max(0, high - y) - Math.max(0, y - low);
+    }
+
+    // ---- for controllers: the first press on a technology opens its card, the next one starts it ----
+    private boolean reveal;
+
+    /** whether the open card is the one this node opens */
+    boolean cardOf(int id) {
+        return selected >= 0 && (id == CENTER ? Civ.isAge(selected) : id == NODE + selected);
+    }
+
+    boolean cardOpen() {
+        return selected >= 0;
+    }
+
+    void closeCard() {
+        selected = -1;
+    }
+
+    /** keeps the chosen technology in sight above its card, once the card's height is known */
+    void revealSelected() {
+        reveal = true;
+    }
+
+    boolean canStart() {
+        return selected >= 0 && view.civ.canResearch(Civ.TECHS[selected]);
+    }
+
+    /** starts the chosen technology, or says what it still needs. Never cancels research under way */
+    void start() {
+        if (selected < 0 || view.civ.tech[selected] || view.civ.slotOf(selected) >= 0) return;
+        view.onUi(CivView.C_TECH + selected);
+    }
+
+    /** every technology on the atlas, also those off the screen: where the highlight can go */
+    void nodes(PadInput pad, java.util.ArrayList<PadInput.Spot> out) {
+        float r = NODE_RADIUS * zoom * density;
+        for (Civ.Tech t : Civ.TECHS) {
+            if (Civ.isAge(t.id) || !nodeRepresentative(t)) continue;
+            pad.addNode(out, NODE + t.id, sx(t.id), sy(t.id), r);
+        }
+        pad.addNode(out, CENTER, width / 2 + panX, height / 2 + panY, r);
     }
 
     void reset() { panX = panY = 0; zoom = 0.85f; selected = -1; }
@@ -591,6 +635,13 @@ final class TechTreeMap {
         }
         minimumZoom = calculateMinZoom(w,h,density);
         if (zoom < minimumZoom) zoom = minimumZoom;
+        if (reveal) {
+            reveal = false;
+            if (selected >= 0) {
+                measureCard(w, h);
+                show(Civ.isAge(selected) ? CENTER : NODE + selected);
+            }
+        }
         Paint p=view.v.paint;
         paint(c,0xFF060A1A); c.drawColor(0xFF060A1A);
         // Light radial grid clarifies that the origin is the common research start.
@@ -1102,6 +1153,26 @@ final class TechTreeMap {
         return all;
     }
 
+    /** the description's lines on the selected technology's card, and from them how tall the card is (cardH) */
+    private java.util.ArrayList<String> measureCard(float w,float h) {
+        Civ.Tech t=Civ.TECHS[selected];
+        // The description wraps onto as many lines as it needs (up to 5) inside
+        // the card, rather than being cut at a fixed length or running off its edge.
+        float descW=w-56*density;
+        view.v.text.setFakeBoldText(false);
+        view.v.text.setTextSize(11*density);
+        java.util.ArrayList<String> descLines=view.v.wrap(view.civ.techDesc(t),descW);
+        if(descLines.size()>5){
+            while(descLines.size()>5)descLines.remove(descLines.size()-1);
+            descLines.set(4,ellipsize(descLines.get(4)+" …",descW));
+        }
+        // Give every prerequisite its own checkable line. The card expands
+        // upward instead of truncating the list or hiding goals in a toast.
+        cardH=Math.min(h-headerH-16*density,
+                Math.max(186*density,(126+requirements(t).size()*17)*density+descLines.size()*14*density));
+        return descLines;
+    }
+
     private void drawSelection(Canvas c,float w,float h){
         int id=selected;
         if(id<0||id>=Civ.TECHS.length)return;
@@ -1110,22 +1181,8 @@ final class TechTreeMap {
         boolean done=view.civ.tech[id], active=view.civ.slotOf(id)>=0;
         float margin=10*density;
         float row=17*density;
-        // The description wraps onto as many lines as it needs (up to 5) inside
-        // the card, rather than being cut at a fixed length or running off its edge.
         float descW=w-2*margin-36*density;
-        view.v.text.setFakeBoldText(false);
-        view.v.text.setTextSize(11*density);
-        java.util.ArrayList<String> descLines=view.v.wrap(view.civ.techDesc(t),descW);
-        if(descLines.size()>5){
-            while(descLines.size()>5)descLines.remove(descLines.size()-1);
-            descLines.set(4,ellipsize(descLines.get(4)+" …",descW));
-        }
-        float descH=descLines.size()*14*density;
-        // Give every prerequisite its own checkable line. The card expands
-        // upward instead of truncating the list or hiding goals in a toast.
-        float cardH=Math.min(h-headerH-16*density,
-                Math.max(186*density,(126+needs.size()*17)*density+descH));
-        this.cardH=cardH;
+        java.util.ArrayList<String> descLines=measureCard(w,h);
         tmp.set(margin,h-cardH-margin,w-margin,h-margin);
         paint(c,0xF3131B34);
         c.drawRoundRect(tmp,14*density,14*density,view.v.paint);

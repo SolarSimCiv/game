@@ -792,6 +792,16 @@ final class Picker {
         return false;
     }
 
+    /** whether a button is an option that is chosen now, on a sheet its main button can settle */
+    boolean chosen(int id) {
+        if (!open() || kind == DESIGN || id < C_OPT || id >= C_OPT + MAXG * MAXO) return false;
+        Sheet sh = build();
+        int g = (id - C_OPT) / MAXO, i = (id - C_OPT) % MAXO;
+        if (sh == null || g >= sh.groups.size() || i >= sh.groups.get(g).opts.size()) return false;
+        Opt o = sh.groups.get(g).opts.get(i);
+        return o.why == null && o.value == sel[g];
+    }
+
     /** chooses an option by value in a group (tests, and the ledger) */
     void choose(int group, int value) {
         if (kind == DESIGN && group == 0) {
