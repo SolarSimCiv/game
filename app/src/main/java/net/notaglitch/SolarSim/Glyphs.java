@@ -31,6 +31,12 @@ final class Glyphs {
             b = BitmapFactory.decodeStream(in);
         } catch (java.io.IOException | RuntimeException ignored) { // not every controller has every button
         }
+        if (b == null && name.startsWith("wii/")) {
+            try (InputStream in = v.getContext().getAssets().open("prompts/wiiu/" + name.substring(4) + ".png")) {
+                b = BitmapFactory.decodeStream(in);
+            } catch (java.io.IOException | RuntimeException ignored) {
+            }
+        }
         cache.put(name, b);
         return b;
     }

@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export VITASDK="${VITASDK:-/usr/local/vitasdk}"
+export PATH="$VITASDK/bin:$PATH"
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+SRC_C="$ROOT/console/build/generated/teavm/c"
+HAL_INC="$ROOT/console/hal/include"
+HAL_SRC="$ROOT/console/hal/src"
+CERTS="$ROOT/console/hal/certs/roots.pem"
+VITA_SRC="$ROOT/console/vita/src"
+ASSETS="$ROOT/app/src/main/assets"
+OUT="$ROOT/console/build/vita"
+DIST="$ROOT/dist/vita"
+
+mkdir -p "$OUT" "$DIST" "$OUT/stage/sce_sys/livearea/contents"
+cd "$OUT"
+
+if [ ! -f "$OUT/livearea/icon0.png" ] && command -v python3 >/dev/null 2>&1; then
+    python3 "$ROOT/console/vita/packaging/make_livearea.py" "$OUT/livearea" || true
+fi
+
+sed 's/^#define _XOPEN_SOURCE$/#define _XOPEN_SOURCE 700/' "$SRC_C/all.c" > "$OUT/all_patched.c"
+
+COMMON="-D__vita__ -std=gnu11 -ffunction-sections -fdata-sections -I$HAL_INC -I$VITASDK/arm-vita-eabi/include/freetype2"
+
+if [ ! -f "$OUT/all.o" ] || [ "$SRC_C/all.c" -nt "$OUT/all.o" ]; then
+    echo "[Vita] Compiling TeaVM C (SolarSimCiv ~71k LOC)..."
+    arm-vita-eabi-gcc $COMMON -Os -w -include "$HAL_INC/hb_hal.h" -iquote "$SRC_C" -c "$OUT/all_patched.c" -o "$OUT/all.o"
+else
+    echo "[Vita] Reusing cached all.o"
+fi
+
+echo "[Vita] Compiling shared HAL + vita2d/SceGxm backend..."
+OBJS="$OUT/all.o"
+for f in hb_input_queue.c hb_path.c hb_grad.c hb_font.c hb_png.c hb_http.c hb_net.c hb_net_proto.c; do
+    o="$OUT/${f%.c}.o"
+    arm-vita-eabi-gcc $COMMON -O2 -Wall -Wno-unused-function -c "$HAL_SRC/$f" -o "$o"
+    OBJS="$OBJS $o"
+done
+for f in vita_platform.c vita_gfx.c vita_input.c vita_audio.c vita_net.c; do
+    o="$OUT/${f%.c}.o"
+    arm-vita-eabi-gcc $COMMON -O2 -Wall -Wno-unused-function -c "$VITA_SRC/$f" -o "$o"
+    OBJS="$OBJS $o"
+done
+
+echo "[Vita] Linking solarsimciv.elf..."
+arm-vita-eabi-gcc -Wl,--gc-sections -Wl,-q $OBJS \
+    -lvita2d -lcurl -lssl -lcrypto -lzstd \
+    -lvorbisfile -lvorbis -logg -lfreetype -lbz2 -lpng16 -lz \
+    -lSceDisplay_stub -lSceGxm_stub -lSceCtrl_stub -lSceTouch_stub -lSceAudio_stub \
+    -lScePower_stub -lSceSysmodule_stub -lSceKernelThreadMgr_stub -lSceIofilemgr_stub \
+    -lSceRtc_stub -lSceCommonDialog_stub -lSceIme_stub -lSceNet_stub -lSceNetCtl_stub \
+    -lSceHttp_stub -lSceSsl_stub -lScePgf_stub -lScePvf_stub -lSceAppMgr_stub \
+    -lSceGxm_stub -lm -o "$OUT/solarsimciv.elf"
+
+vita-elf-create "$OUT/solarsimciv.elf" "$OUT/solarsimciv.velf"
+vita-make-fself -s "$OUT/solarsimciv.velf" "$OUT/stage/eboot.bin"
+vita-mksfoex -s TITLE_ID=SSCV00001 -s APP_VER=00.88 "SolarSim Civ" "$OUT/stage/sce_sys/param.sfo"
+
+# Pack VPK with LiveArea, bundled root CAs, fonts, prompts, trader_lines.txt, and *.ogg
+PACK_ARGS=(
+    -s sce_sys/param.sfo
+    -b eboot.bin
+    -a "$ROOT/console/vita/packaging/template.xml=sce_sys/livearea/contents/template.xml"
+    -a "$ASSETS/fonts/SSTTypwRg.TTF=assets/fonts/SSTTypwRg.TTF"
+    -a "$ASSETS/fonts/SSTTypwBd.TTF=assets/fonts/SSTTypwBd.TTF"
+    -a "$ASSETS/trader_lines.txt=assets/trader_lines.txt"
+    -a "$ASSETS/prompts/vita=assets/prompts/vita"
+    -a "$ASSETS/prompts/key=assets/prompts/key"
+)
+[ -f "$OUT/livearea/icon0.png" ] && PACK_ARGS+=(-a "$OUT/livearea/icon0.png=sce_sys/icon0.png")
+[ -f "$OUT/livearea/pic0.png" ] && PACK_ARGS+=(-a "$OUT/livearea/pic0.png=sce_sys/pic0.png")
+[ -f "$OUT/livearea/bg.png" ] && PACK_ARGS+=(-a "$OUT/livearea/bg.png=sce_sys/livearea/contents/bg.png")
+[ -f "$OUT/livearea/startup.png" ] && PACK_ARGS+=(-a "$OUT/livearea/startup.png=sce_sys/livearea/contents/startup.png")
+[ -f "$CERTS" ] && PACK_ARGS+=(-a "$CERTS=assets/certs.pem")
+for ogg in "$ASSETS"/*.ogg; do
+    [ -f "$ogg" ] && PACK_ARGS+=(-a "$ogg=assets/$(basename "$ogg")")
+done
+
+echo "[Vita] Packing SolarSimCiv.vpk..."
+cd "$OUT/stage"
+vita-pack-vpk "${PACK_ARGS[@]}" "$DIST/SolarSimCiv.vpk"
+
+arm-vita-eabi-size "$OUT/solarsimciv.elf"
+ls -lh "$DIST/SolarSimCiv.vpk"

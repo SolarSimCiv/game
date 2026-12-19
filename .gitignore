@@ -22,3 +22,15 @@ Thumbs.db
 # release keystores stay out of the repo
 *.jks
 *.keystore
+
+# Console / mobile build outputs & signing artifacts
+console/build/
+console/smoke/build/
+dist/
+*.pfx
+*.cer
+*.dol
+*.vpk
+*.msix
+*.wad
+*.ipa

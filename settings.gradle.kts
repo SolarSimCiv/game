@@ -17,3 +17,5 @@ rootProject.name = "SolarSimCiv"
 include(":desktop")
 include(":server")
 include(":launcher")
+include(":console:smoke")
+include(":console")

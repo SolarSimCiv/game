@@ -35,6 +35,10 @@ final class Benchmark {
     static final String UPLOAD_URL = "https://solarsim.fun/api/benchmarks", PAGE_URL = "https://solarsim.fun/benchmark?b=";
     /** sends a run's {@link #uploadJson} and returns its ID on the site: tests swap in a fake one */
     static Uploader uploader = json -> post(UPLOAD_URL, json);
+    /** optional non-blocking native upload hook used by console ports (avoids spawning Java threads) */
+    static java.util.function.BiConsumer<String, java.util.function.Consumer<String>> asyncUpload;
+    /** true on platforms without a web browser (Wii, PS Vita, tvOS): show a link to type on a phone instead of opening a browser */
+    static boolean manualShareLink;
 
     interface Uploader {
         String send(String json) throws java.io.IOException;
@@ -339,19 +343,29 @@ final class Benchmark {
         final String run = report, json = uploadJson();
         final Uploader to = uploader;
         shareText = "Sending anonymous results to solarsim.fun…";
+        java.util.function.Consumer<String> finishUpload = id -> v.post(() -> {
+            if (running || report != null && report != run) return; // another run has started since
+            final String url = id == null ? null : PAGE_URL + id;
+            if (isPageUrl(url)) {
+                String shortUrl = url.substring("https://".length());
+                shareText = manualShareLink ? "Open on phone: " + shortUrl : "Results: " + shortUrl;
+                // only while the player is still where the run ended, so the browser never covers a game they started
+                if (!manualShareLink && v.screen == 4 && v.host != null) v.host.openUrl(url);
+            } else {
+                shareText = "Could not send the results to solarsim.fun";
+            }
+            v.invalidate();
+        });
+        if (asyncUpload != null) {
+            asyncUpload.accept(json, finishUpload);
+            return;
+        }
         Thread t = new Thread(() -> {
             String id = null;
             try {
                 id = to.send(json);
             } catch (java.io.IOException | RuntimeException ignored) { }
-            final String url = id == null ? null : PAGE_URL + id;
-            v.post(() -> {
-                if (running || report != null && report != run) return; // another run has started since
-                shareText = isPageUrl(url) ? "Results: " + url.substring("https://".length()) : "Could not send the results to solarsim.fun";
-                // only while the player is still where the run ended, so the browser never covers a game they started
-                if (isPageUrl(url) && v.screen == 4 && v.host != null) v.host.openUrl(url);
-                v.invalidate();
-            });
+            finishUpload.accept(id);
         }, "benchmark-upload");
         t.setDaemon(true);
         t.start();
@@ -542,7 +556,9 @@ final class Benchmark {
             dir.mkdirs();
             String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new java.util.Date());
             java.io.File f = new java.io.File(dir, "benchmark-" + stamp + ".txt");
-            java.nio.file.Files.write(f.toPath(), report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(f)) {
+                out.write(report.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
             return f.getAbsolutePath();
         } catch (Exception e) {
             return null;

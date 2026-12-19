@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Builds ad-hoc signed iOS/iPadOS (.ipa) and tvOS (.ipa) bundles via Xcode toolchains on macOS.
+# Produces:
+#   dist/apple/SolarSimCiv-iOS-iPadOS-adhoc.ipa
+#   dist/apple/SolarSimCiv-tvOS-adhoc.ipa
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+SRC_C="$ROOT/console/build/generated/teavm/c"
+HAL_INC="$ROOT/console/hal/include"
+HAL_SRC="$ROOT/console/hal/src"
+HAL_THIRD="$ROOT/console/hal/third_party"
+APPLE_DIR="$ROOT/console/apple"
+APPLE_SRC="$APPLE_DIR/src"
+APP_ASSETS="$ROOT/app/src/main/assets"
+OUT="$ROOT/console/build/apple"
+DIST="$ROOT/dist/apple"
+
+mkdir -p "$OUT" "$DIST"
+
+build_target() {
+    local name="$1"       # ios | tvos
+    local sdk="$2"        # iphoneos | appletvos
+    local triple="$3"     # arm64-apple-ios15.0 | arm64-apple-tvos15.0
+    local plist="$4"
+    local ipa_name="$5"
+    local work="$OUT/$name"
+    local app="$work/Payload/SolarSimCiv.app"
+
+    rm -rf "$work"
+    mkdir -p "$work" "$app/assets"
+
+    local cc sdk_path
+    cc="$(xcrun --sdk "$sdk" --find clang)"
+    sdk_path="$(xcrun --sdk "$sdk" --show-sdk-path)"
+    local common="-target $triple -isysroot $sdk_path -I$HAL_INC -I$HAL_THIRD -fobjc-arc -O2"
+
+    echo "[Apple/$name] Compiling Metal shaders..."
+    xcrun --sdk "$sdk" metal -c "$APPLE_DIR/shaders.metal" -o "$work/shaders.air"
+    xcrun --sdk "$sdk" metallib "$work/shaders.air" -o "$app/default.metallib"
+
+    echo "[Apple/$name] Compiling TeaVM C (main -> teavm_main_entry)..."
+    sed 's/^#define _XOPEN_SOURCE$/#define _XOPEN_SOURCE 700/' "$SRC_C/all.c" > "$work/all_patched.c"
+    "$cc" $common -w -std=gnu11 -Dmain=teavm_main_entry -include "$HAL_INC/hb_hal.h" -iquote "$SRC_C" \
+        -c "$work/all_patched.c" -o "$work/all.o"
+
+    echo "[Apple/$name] Compiling shared HAL + Apple Metal backend..."
+    local objs="$work/all.o"
+    for f in hb_input_queue.c hb_path.c hb_grad.c hb_font_stb.c hb_png_stb.c hb_http.c hb_net.c hb_net_proto.c; do
+        "$cc" $common -std=gnu11 -Wall -Wno-unused-function -c "$HAL_SRC/$f" -o "$work/${f%.c}.o"
+        objs="$objs $work/${f%.c}.o"
+    done
+    "$cc" $common -w -std=gnu11 -DSTB_VORBIS_NO_PUSHDATA_API -c "$HAL_THIRD/stb_vorbis.c" -o "$work/stb_vorbis.o"
+    objs="$objs $work/stb_vorbis.o"
+
+    for f in apple_platform.m apple_gfx.m apple_input.m apple_audio.m apple_http.m apple_net.m; do
+        "$cc" $common -Wall -Wno-unused-function -c "$APPLE_SRC/$f" -o "$work/${f%.m}.o"
+        objs="$objs $work/${f%.m}.o"
+    done
+
+    echo "[Apple/$name] Linking SolarSimCiv..."
+    "$cc" -target "$triple" -isysroot "$sdk_path" -fobjc-arc $objs \
+        -framework UIKit -framework Foundation -framework Metal -framework MetalKit \
+        -framework QuartzCore -framework GameController -framework AVFoundation -framework CoreGraphics \
+        -lm -lz -o "$app/SolarSimCiv"
+
+    cp "$plist" "$app/Info.plist"
+    mkdir -p "$app/assets/fonts" "$app/assets/prompts"
+    cp -R "$APP_ASSETS/fonts/." "$app/assets/fonts/"
+    [ -d "$APP_ASSETS/prompts/xbox" ] && cp -R "$APP_ASSETS/prompts/xbox" "$app/assets/prompts/xbox"
+    [ -d "$APP_ASSETS/prompts/ps5" ] && cp -R "$APP_ASSETS/prompts/ps5" "$app/assets/prompts/ps5"
+    [ -d "$APP_ASSETS/prompts/key" ] && cp -R "$APP_ASSETS/prompts/key" "$app/assets/prompts/key"
+    [ -f "$APP_ASSETS/trader_lines.txt" ] && cp "$APP_ASSETS/trader_lines.txt" "$app/assets/trader_lines.txt"
+    for ogg in "$APP_ASSETS"/*.ogg; do
+        [ -f "$ogg" ] && cp "$ogg" "$app/assets/$(basename "$ogg")"
+    done
+
+    echo "[Apple/$name] Ad-hoc signing..."
+    codesign --force --deep --sign - --entitlements "$APPLE_DIR/entitlements.plist" "$app"
+
+    echo "[Apple/$name] Packaging $ipa_name..."
+    (cd "$work" && zip -qry "$DIST/$ipa_name" Payload)
+    ls -lh "$DIST/$ipa_name"
+}
+
+build_target ios iphoneos arm64-apple-ios15.0 "$APPLE_DIR/Info-ios.plist" "SolarSimCiv-iOS-iPadOS-adhoc.ipa"
+build_target tvos appletvos arm64-apple-tvos15.0 "$APPLE_DIR/Info-tvos.plist" "SolarSimCiv-tvOS-adhoc.ipa"
