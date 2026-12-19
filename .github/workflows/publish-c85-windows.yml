@@ -11,13 +11,37 @@ jobs:
   publish-windows:
     runs-on: ubuntu-latest
     steps:
-      - name: Download approved desktop CI release bundle
+      - uses: actions/checkout@v4
+        with:
+          ref: desktop
+
+      - name: Download only Windows x64 and ARM64 build artifacts
         uses: actions/download-artifact@v4
         with:
           run-id: 50554026562
-          name: release-cdn-bundle
+          pattern: dist-windows-*
           github-token: ${{ github.token }}
-          path: staging
+          path: ci-artifacts
+
+      - name: Assemble Windows-only CDN payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d ci-artifacts/dist-windows-x64
+          test -d ci-artifacts/dist-windows-arm64
+          mkdir -p stage-files stage-targets stage-meta stage-cdn
+          find ci-artifacts -type f -path '*/distributions/*' -exec cp -n {} stage-files/ \;
+          find ci-artifacts -type f -path '*/meta/*.launcher.json' -exec cp -n {} stage-meta/ \;
+          for d in ci-artifacts/*/desktop/build/cdn/*; do
+            [ ! -d "$d" ] || cp -a "$d" stage-targets/
+          done
+          python3 scripts/stage-cdn-release.py \
+            --artifacts-dir stage-files \
+            --cdn-targets-dir stage-targets \
+            --launcher-meta-dir stage-meta \
+            --version 0.8.8c8.5 \
+            --launcher-version 0.8.8c8.5 \
+            --output-cdn stage-cdn
 
       - name: Download verified Windows dedicated server executable
         uses: actions/download-artifact@v4
