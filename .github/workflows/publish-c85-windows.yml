@@ -135,12 +135,16 @@ jobs:
           # Publish all desktop install formats, including macOS DMGs and Linux
           # AppImage, Debian, RPM, Pacman, Alpine, Flatpak and Snap packages.
           shopt -s nullglob
-          extra=( "$ROOT"/SolarSimCiv-Launcher-macOS-* "$ROOT"/SolarSimCiv-Launcher-x64-*.AppImage "$ROOT"/SolarSimCiv-Launcher-arm64-*.AppImage "$ROOT"/SolarSimCiv-Launcher-x64-*.deb "$ROOT"/SolarSimCiv-Launcher-arm64-*.deb "$ROOT"/SolarSimCiv-Launcher-x64-*.rpm "$ROOT"/SolarSimCiv-Launcher-arm64-*.rpm "$ROOT"/SolarSimCiv-Launcher-x64-*.pkg.tar.zst "$ROOT"/SolarSimCiv-Launcher-arm64-*.pkg.tar.zst "$ROOT"/SolarSimCiv-Launcher-musl-*.apk "$ROOT"/SolarSimCiv-Launcher-x64-*.flatpak "$ROOT"/SolarSimCiv-Launcher-arm64-*.flatpak "$ROOT"/SolarSimCiv-Launcher-x64-*.snap "$ROOT"/SolarSimCiv-Launcher-arm64-*.snap "$ROOT"/SolarSimCiv-Launcher-*-*.zip )
+          extra=( "$ROOT"/SolarSimCiv-Launcher-macOS-* "$ROOT"/SolarSimCiv-Launcher-x64-*.AppImage "$ROOT"/SolarSimCiv-Launcher-arm64-*.AppImage "$ROOT"/SolarSimCiv-Launcher-x64-*.deb "$ROOT"/SolarSimCiv-Launcher-arm64-*.deb "$ROOT"/SolarSimCiv-Launcher-x64-*.rpm "$ROOT"/SolarSimCiv-Launcher-arm64-*.rpm "$ROOT"/SolarSimCiv-Launcher-x64-*.pkg.tar.zst "$ROOT"/SolarSimCiv-Launcher-arm64-*.pkg.tar.zst "$ROOT"/SolarSimCiv-Launcher-musl-*.apk "$ROOT"/SolarSimCiv-Launcher-x64-*.flatpak "$ROOT"/SolarSimCiv-Launcher-arm64-*.flatpak "$ROOT"/SolarSimCiv-Launcher-x64-*.snap "$ROOT"/SolarSimCiv-Launcher-arm64-*.snap  )
           test "${#extra[@]}" -ge 20 || { echo "Desktop release files incomplete: ${#extra[@]}"; exit 1; }
           for f in "${extra[@]}"; do
             test -s "$f" || exit 1
           done
-          gh release upload "$TAG" "${extra[@]}" --clobber --repo "$GH_REPO"
+          # Upload files separately so a GitHub retry cannot fail an entire batch
+          # after some assets already succeeded.
+          for f in "${extra[@]}"; do
+            gh release upload "$TAG" "$f" --clobber --repo "$GH_REPO"
+          done
           # Portable complete desktop CDN stage: per-target updater trees
           # and launcher target manifests, omitting unrelated console ports.
           tar -czf "SolarSimCiv-Desktop-CDN-$VER.tar.gz" -C stage-cdn targets launcher downloads-catalog.json
