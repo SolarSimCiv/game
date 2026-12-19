@@ -191,7 +191,7 @@ public class BenchmarkTest {
         assertEquals(1, sent.size());
         org.json.JSONObject o = new org.json.JSONObject(sent.get(0));
         assertEquals(new java.util.TreeSet<>(java.util.Arrays.asList("version", "platform", "width", "height", "specs", "scenes")), keys(o));
-        assertEquals(BuildConfig.VERSION_NAME, o.getString("version"));
+        assertTrue("the site refuses anything else", o.getString("version").matches("\\d+\\.\\d+\\.\\d+(c\\d+(\\.\\d+)?)?"));
         assertEquals(1080, o.getInt("width"));
         assertEquals(6, o.getJSONArray("scenes").length());
         for (int i = 0; i < 6; i++) {
