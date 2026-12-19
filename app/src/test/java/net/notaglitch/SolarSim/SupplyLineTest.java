@@ -9,7 +9,8 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Before;
 import org.junit.Test;
 
-/** Phase C1–C3: local stock only, requests answered from the nearest spare stock along your lines, loads in flight */
+/** Phase C1–C3: local stock only, requests answered from the nearest spare stock, loads in flight on real dockyard
+ *  ships (three to a hold, an idle ship sent where it's needed) */
 public class SupplyLineTest {
     Civ civ;
     static final int HOME = 0, VEL = 1, TARIS = 2, FAR = 3;
@@ -23,6 +24,14 @@ public class SupplyLineTest {
         for (int s : new int[]{VEL, TARIS, FAR}) port(s);
         line(HOME, VEL, 1);
         line(VEL, TARIS, 2); // FAR has a spaceport but no line
+        TestKit.fleet(civ, HOME, 4, 2); // home's dockyard: four freighters and two tankers, no routes
+    }
+
+    /** the ships carrying cargo now */
+    int shipsOut() {
+        int n = 0;
+        for (Logistics.Vessel s : civ.vessels) if (s.state == Logistics.OUT && !Supply.aboard(civ, s).isEmpty()) n++;
+        return n;
     }
 
     void port(int sys) {
@@ -51,7 +60,7 @@ public class SupplyLineTest {
     void days(int n) {
         for (int i = 0; i < n; i++) {
             civ.day += 1;
-            Supply.day(civ, null, 1);
+            Logistics.day(civ, null, 1); // supply, and the ships that carry it
         }
     }
 
@@ -81,14 +90,16 @@ public class SupplyLineTest {
         assertEquals(70, Supply.find(civ, TARIS, Materials.K_IRON, Supply.P_BUILD, -1).amount, 1e-9);
         double homeIron = stock(HOME, Materials.K_IRON);
         days(1);
-        // two lines in a row (home-Vel-Taris), one load a day each: one load of 40 left on the first day
-        assertEquals(1, civ.loads.size());
-        assertEquals(homeIron - 40, stock(HOME, Materials.K_IRON), 1e-6);
+        // an idle freighter at home is sent: iron 40 + 30 and titanium 10, three loads in its three slots
+        assertEquals(3, civ.loads.size());
+        assertEquals(homeIron - 70, stock(HOME, Materials.K_IRON), 1e-6);
         Supply.Load l = civ.loads.get(0);
-        assertEquals(3, l.jumps);
-        assertEquals(Logistics.legDays(civ, 3), l.total, 1e-9);
+        Logistics.Vessel ship = Supply.shipOf(civ, l);
+        assertNotNull("it rides a ship", ship);
+        assertTrue("one ship carries all three", ship.supplyRun && ship.to == TARIS && Supply.aboard(civ, ship).size() == 3);
+        assertEquals(ship.total, l.total, 1e-9);
         assertTrue(r.status, r.status.startsWith("On its way"));
-        days((int) Math.ceil(l.total) + 4); // three loads, a day apart, each 3 jumps
+        days((int) Math.ceil(l.total) + 1);
         assertTrue("delivered", civ.affordMats(TARIS, need));
         assertTrue("requests done", civ.reqs.isEmpty());
         assertTrue(civ.loads.isEmpty());
@@ -98,14 +109,17 @@ public class SupplyLineTest {
 
     @Test
     public void nearestSpareFirstAndOwnNeedsAreNotSpare() {
+        // only home's ships can carry it: Vel's spare water waits for a tanker there, home's goes
         civ.addMat(VEL, Materials.K_WATER, 100);
+        civ.vessels.clear();
+        TestKit.fleet(civ, VEL, 0, 1);
         Supply.request(civ, TARIS, Materials.K_WATER, Supply.P_MANUAL, -1, 30, false);
         double home = stock(HOME, Materials.K_WATER);
         days(1);
-        // D1: the load flies on a chemical drive, which burns some of Vel's water
-        double burn = Drive.fuel(civ, Drive.CHEM, 2, Drive.IN_SYS_AU, Drive.LOAD_MASS * 30 / Supply.HOLD);
-        assertEquals("Vel is nearer than home", 70 - burn, stock(VEL, Materials.K_WATER), 1e-6);
+        // the tanker at Vel takes 30 of Vel's water (and burns some of its own fuel there)
+        assertTrue("Vel's water went: " + stock(VEL, Materials.K_WATER), stock(VEL, Materials.K_WATER) <= 70 + 1e-6);
         assertEquals(home, stock(HOME, Materials.K_WATER), 1e-6);
+        assertEquals(30, Supply.incoming(civ, TARIS, Materials.K_WATER), 1e-6);
         // a system that has asked for something itself has none of it spare
         civ.loads.clear();
         civ.reqs.clear();
@@ -119,19 +133,24 @@ public class SupplyLineTest {
 
     @Test
     public void urgentRequestsGoFirstWhenLinesAreFull() {
-        // one line, one load a day: the manual order (2) goes before the stock level (5)
+        // one freighter, three slots: the manual order (2) fills them before the stock level (5)
+        civ.vessels.clear();
+        TestKit.fleet(civ, HOME, 1, 0);
         Supply.setKeep(civ, VEL, Materials.K_SILICATES, 100);
-        Supply.request(civ, VEL, Materials.K_IRON, Supply.P_MANUAL, -1, 40, false);
+        Supply.request(civ, VEL, Materials.K_IRON, Supply.P_MANUAL, -1, 120, false);
         days(1);
-        assertEquals(1, civ.loads.size());
-        assertEquals(Materials.K_IRON, civ.loads.get(0).key);
+        assertEquals(3, civ.loads.size());
+        for (Supply.Load l : civ.loads) assertEquals(Materials.K_IRON, l.key);
         Supply.Req keep = Supply.find(civ, VEL, Materials.K_SILICATES, Supply.P_KEEP, -1);
         assertNotNull(keep);
-        assertTrue(keep.status, keep.status.contains("lines are full"));
+        assertTrue(keep.status, keep.status.startsWith("Waiting for a freighter"));
+        // a second freighter: the stock level's turn
+        TestKit.fleet(civ, HOME, 1, 0);
         days(1);
-        assertEquals("the stock level's turn next", Materials.K_SILICATES, civ.loads.get(1).key);
+        assertEquals("the stock level's turn next", Materials.K_SILICATES, civ.loads.get(3).key);
         // a freighter running the line adds a load a day
         Logistics.Vessel s = new Logistics.Vessel();
+        s.name = "Runner";
         s.kind = Logistics.V_FREIGHTER;
         s.sys = HOME;
         s.to = VEL;
@@ -139,16 +158,25 @@ public class SupplyLineTest {
         civ.vessels.add(s);
         int[] l = null;
         for (int[] x : Supply.lines(civ, null)) if (x[0] == HOME && x[1] == VEL || x[0] == VEL && x[1] == HOME) l = x;
-        assertEquals(2, l[3]);
+        int runs = 0;
+        for (Logistics.Vessel o : civ.vessels) if (o.kind == Logistics.V_FREIGHTER && o.sys == HOME && o.to == VEL) runs++;
+        assertEquals("the freight line, and each freighter running it, marks the route", 1 + runs, l[3]);
     }
 
     @Test
-    public void noLineNoDelivery() {
+    public void noShipNoDelivery() {
+        civ.vessels.clear();
         Supply.request(civ, FAR, Materials.K_IRON, Supply.P_MANUAL, -1, 20, false);
         days(3);
         Supply.Req r = Supply.find(civ, FAR, Materials.K_IRON, Supply.P_MANUAL, -1);
-        assertTrue(r.status, r.status.contains("No line reaches it"));
+        assertTrue(r.status, r.status.startsWith("Waiting for a freighter"));
         assertTrue(civ.loads.isEmpty());
+        // a system with no spaceport can't be unloaded at
+        Supply.request(civ, 7, Materials.K_IRON, Supply.P_MANUAL, -1, 20, false);
+        days(1);
+        Supply.Req q = Supply.find(civ, 7, Materials.K_IRON, Supply.P_MANUAL, -1);
+        assertTrue(q.status, q.status.contains("needs a spaceport"));
+        // lines still mark routes
         assertFalse(Supply.reachable(civ, FAR));
         assertTrue(Supply.reachable(civ, TARIS));
     }
@@ -164,9 +192,11 @@ public class SupplyLineTest {
         civ.addMat(VEL, Materials.K_WATER, 0);
         days(1);
         Supply.Load l = civ.loads.get(0);
+        Logistics.Vessel ship = Supply.shipOf(civ, l);
         double eta = l.eta, fuel = civ.res[Civ.FUEL];
         assertNull(Supply.rush(civ, l));
         assertEquals(eta / 2, l.eta, 1e-9);
+        assertEquals("the ship carrying it is pushed", eta / 2, ship.eta, 1e-9);
         assertEquals(fuel - Supply.rushFuel(l), civ.res[Civ.FUEL], 1e-9);
         assertNotNull("once only", Supply.rush(civ, l));
         // a save keeps requests, loads in flight and stock levels
@@ -176,6 +206,9 @@ public class SupplyLineTest {
         assertEquals(civ.loads.size(), back.loads.size());
         assertEquals(l.eta, back.loads.get(0).eta, 1e-9);
         assertTrue(back.loads.get(0).rushed);
+        assertEquals("the save keeps which ship carries it", l.ship, back.loads.get(0).ship);
+        assertNotNull(Supply.shipOf(back, back.loads.get(0)));
+        assertTrue("and that it's on a supply run", Supply.shipOf(back, back.loads.get(0)).supplyRun);
         assertEquals(50, Supply.keepOf(back, VEL, Materials.K_WATER), 1e-9);
         // cancelling a stock level's request turns the level off
         Supply.Req k = Supply.find(civ, VEL, Materials.K_WATER, Supply.P_KEEP, -1);
@@ -211,19 +244,23 @@ public class SupplyLineTest {
             days(1);
             sent = civ.loads.size();
         }
-        assertEquals("one full load a day on the one line, cargo already on its way not counted twice", 3, sent);
+        assertEquals("one freighter's three slots (40, 40, 20), cargo already on its way not counted twice", 3, sent);
         double inFlight = Supply.incoming(civ, VEL, Materials.K_IRON);
         assertEquals(100, inFlight, 1e-6);
         days(40);
         assertEquals(100, stock(VEL, Materials.K_IRON), 1e-6);
+        for (Logistics.Vessel s : civ.vessels) assertTrue(s.name + " is home and idle again", s.state == Logistics.DOCKED && s.to < 0 && !s.supplyRun);
         assertTrue(civ.reqs.isEmpty());
     }
 
     @Test
     public void ordersSayWhyTheyCantGoYet() {
-        assertTrue(Supply.reachNote(civ, TARIS).contains("next day's dispatch"));
-        assertTrue(Supply.reachNote(civ, FAR).contains("open a freight line"));
+        assertTrue(Supply.reachNote(civ, TARIS).contains("next freighter or tanker"));
         assertTrue("no spaceport", Supply.reachNote(civ, 7).contains("until it has a spaceport"));
+        java.util.ArrayList<Logistics.Vessel> fleet = new java.util.ArrayList<>(civ.vessels);
+        civ.vessels.clear();
+        assertTrue(Supply.reachNote(civ, FAR).contains("no freighters or tankers"));
+        civ.vessels.addAll(fleet);
         double[] need = new double[Materials.NKEY];
         need[Materials.K_IRON] = 10;
         assertTrue(civ.needMats(7, need).contains("until it has a spaceport"));
@@ -255,7 +292,7 @@ public class SupplyLineTest {
         double eta = l.eta;
         days(2);
         assertTrue(l.evDone);
-        assertEquals("a day passed twice, four added", eta - 2 + 4, l.eta, 1e-9);
+        assertEquals("a day passed twice, four added: the whole ship waits", eta - 2 + 4, Supply.shipOf(civ, l).eta, 1e-9);
         assertEquals(40, l.amount, 1e-9);
         assertTrue(civ.events.get(civ.events.size() - 1).contains("solar storm"));
         Supply.Load e = inFlight(Supply.EV_ENGINE, 7);

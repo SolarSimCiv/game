@@ -30,7 +30,8 @@ public class SitesTest {
         f.a = HOME;
         f.b = NEAR;
         f.jumps = 1;
-        civ.freight.add(f); // FAR has no line
+        civ.freight.add(f);
+        TestKit.fleet(civ, HOME, 6, 2); // the ships that carry a site's materials
     }
 
     void world(int sys) {
@@ -49,9 +50,7 @@ public class SitesTest {
     void days(int n) {
         for (int i = 0; i < n; i++) {
             civ.day += 1;
-            Supply.day(civ, null, 1);
-            Strand.day(civ, null, 1);
-            Sites.day(civ, null, 1);
+            Logistics.day(civ, null, 1); // supply and its ships, dry worlds, sites
         }
     }
 
@@ -108,7 +107,8 @@ public class SitesTest {
     }
 
     @Test
-    public void aSiteNoLineReachesStallsAndSaysWhatItWaitsFor() {
+    public void aSiteNoShipServesStallsAndSaysWhatItWaitsFor() {
+        civ.vessels.clear(); // no ship to carry anything
         civ.addMat(FAR, Materials.K_IRON, 50); // some iron there already, nothing else
         Sites.start(civ, null, FAR, Civ.K_RING);
         Sites.Site s = Sites.at(civ, FAR, Civ.K_RING);
@@ -123,6 +123,7 @@ public class SitesTest {
 
     @Test
     public void cancellingRefundsWhatWasDelivered() {
+        civ.vessels.clear(); // nothing more comes: only what's there is built in
         civ.addMat(FAR, Materials.K_IRON, 60);
         Sites.start(civ, null, FAR, Civ.K_RING);
         Sites.Site s = Sites.at(civ, FAR, Civ.K_RING);

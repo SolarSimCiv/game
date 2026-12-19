@@ -169,7 +169,7 @@ final class Strand {
     static void warn(Civ civ, Galaxy g, S s, double left) {
         s.stage = LOW;
         civ.events.add(name(g, civ, s.sys) + ": fuel for " + Math.round(left) + " days left · a dry world lives on water deliveries · "
-                + (Supply.reachable(civ, s.sys) ? "more is on order" : "no line reaches it: open a freight line"));
+                + (!Supply.hub(civ, s.sys) ? "it needs a spaceport for deliveries" : Supply.served(civ, s.sys, Logistics.V_TANKER) ? "more is on order" : "no tanker runs there: give one that route, or build one at a dockyard"));
     }
 
     /** the colonies in a stranded system go their own way, ports and all */

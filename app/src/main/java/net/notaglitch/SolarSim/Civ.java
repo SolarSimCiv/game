@@ -56,7 +56,7 @@ final class Civ {
     }
 
     // ---- save format: bump whenever saves change shape (old saves are refused, not converted) ----
-    static final String SAVE_TAG = "civ25";
+    static final String SAVE_TAG = "civ26";
 
     /** Extension state for mod-registered resources, techs, species, and modifiers (saved separately in civ.mods.<slot>). */
     final net.notaglitch.SolarSim.mods.ModCivState modState = new net.notaglitch.SolarSim.mods.ModCivState();
@@ -4552,8 +4552,10 @@ final class Civ {
 
     /** earlier tags this version reads as they are: same physics pace, only optional lines added since
      *  (civ23 → civ24: saved designs, and rival ships' parts and drives, which default from the rival's age;
-     *  civ24 → civ25: warship designs, which join with the default, and the fleet's power a ship, 1 when missing) */
-    static final String[] DIRECT_TAGS = {"civ23", "civ24"};
+     *  civ24 → civ25: warship designs, which join with the default, and the fleet's power a ship, 1 when missing;
+     *  civ25 → civ26: supply loads ride dockyard ships: a load's ship and a ship's supply run, none when missing, so
+     *  loads already in flight finish on their own timers) */
+    static final String[] DIRECT_TAGS = {"civ23", "civ24", "civ25"};
 
     /** the save with its tag brought to SAVE_TAG when it's one this version reads directly; otherwise unchanged */
     static String direct(String s) {

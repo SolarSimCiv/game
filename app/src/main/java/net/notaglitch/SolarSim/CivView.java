@@ -12708,10 +12708,10 @@ final class CivView {
         float dp = v.dp;
         int si = supSys;
         if (si < 0) return;
-        boolean hub = Supply.hub(civ, si), reach = Supply.reachable(civ, si);
-        infoRow("How supply works", "Builds here use only this system's stock. What's short comes along your lines: freight lines, freighter runs and star-base links between your home, spaceports and star bases, nearest spare stock first.");
-        if (!hub) text("No spaceport here: no line can reach this system yet.", 11.5f, AMBER, false);
-        else if (!reach) text("No line reaches this system yet: open one under Freight lines in the Supply tab.", 11.5f, AMBER, false);
+        boolean hub = Supply.hub(civ, si), ships = Supply.hasCarrier(civ, -1);
+        infoRow("How supply works", "Builds here use only this system's stock. What's short comes by ship from the nearest spare stock: a freighter (a tanker for water and helium-3) leaving a dockyard takes up to three loads for where it's going, and one with no route is sent where it's needed.");
+        if (!hub) text("No spaceport here: no ship can unload in this system yet.", 11.5f, AMBER, false);
+        else if (!ships) text("You have no freighters or tankers to carry supplies: build one at a dockyard.", 11.5f, AMBER, false);
         String sl = Strand.line(civ, v.galaxy, si); // C5: a dry world's fuel, a crisis, or an outpost
         if (sl != null) {
             boolean crisis = Strand.stranded(civ, si) || Strand.outpostIn(civ, si);
@@ -12781,7 +12781,7 @@ final class CivView {
             n++;
             RectF r = rowCard(54 * dp, 0x14FFFFFF);
             rowText(r, Civ.fmt(q.amount) + " " + Materials.KEY_NAMES[q.key].toLowerCase(Locale.US) + " · " + Supply.P_NAME[q.prio] + (q.src >= 0 ? " · from " + sysName(q.src) : ""), 14 * dp, 21 * dp, 12, 0xFFFFFFFF, true, r.width() - 120 * dp);
-            rowText(r, q.status != null ? q.status : "Waiting for the next day's dispatch", 14 * dp, 40 * dp, 10.5f, q.status != null && q.status.startsWith("On its way") ? GREEN : 0x99FFFFFF, false, r.width() - 120 * dp);
+            rowText(r, q.status != null ? q.status : "Waiting for a ship", 14 * dp, 40 * dp, 10.5f, q.status != null && q.status.startsWith("On its way") ? GREEN : 0x99FFFFFF, false, r.width() - 120 * dp);
             obtn(C_SUPRAISE + i, "▲", -1, false, Supply.canRaise(q), r.right - 104 * dp, r.top + 10 * dp, r.right - 58 * dp, r.bottom - 10 * dp);
             obtn(C_SUPCANCEL + i, "✕", -1, false, true, r.right - 52 * dp, r.top + 10 * dp, r.right - 10 * dp, r.bottom - 10 * dp);
         }
@@ -12808,7 +12808,8 @@ final class CivView {
             if (l[0] != si && l[1] != si) continue;
             n++;
             int other = l[0] == si ? l[1] : l[0];
-            text(sysName(other) + " · " + l[2] + (l[2] == 1 ? " jump" : " jumps") + " · " + l[3] + (l[3] == 1 ? " load a day" : " loads a day"), 11.5f, 0xCCFFFFFF, false);
+            int on = Supply.loadsBetween(civ, si, other);
+            text(sysName(other) + " · " + l[2] + (l[2] == 1 ? " jump" : " jumps") + (on > 0 ? " · " + on + (on == 1 ? " load on the way" : " loads on the way") : ""), 11.5f, 0xCCFFFFFF, false);
             String rk = Supply.riskText(civ, v.galaxy, other, si); // C4
             text(rk, 10.5f, rk.startsWith("Risk: high") ? RED : rk.startsWith("Risk: moderate") ? AMBER : 0x99FFFFFF, false);
         }
@@ -15476,6 +15477,10 @@ final class CivView {
                     float cx = back + step * (i + 0.5f);
                     boolean on = i < Math.round(fill * n + 0.01f);
                     int col = on ? full : dim;
+                    if (holdSlots != null) { // a supply tanker: front tank first, each its own load
+                        int sc = holdSlots[Math.min(holdSlots.length - 1, n - 1 - i)];
+                        col = sc != 0 ? mix(sc, 0xFF000000, 0.1f) : dim;
+                    }
                     p.setShader(new RadialGradient(cx - r * 0.35f, -r * 0.35f, r * 1.3f, new int[]{mix(col, 0xFFFFFFFF, 0.45f), col, mix(col, 0xFF000000, 0.55f)}, new float[]{0, 0.5f, 1}, Shader.TileMode.CLAMP));
                     c.drawCircle(cx, 0, r, p);
                     p.setShader(null);
@@ -15532,7 +15537,13 @@ final class CivView {
                         float cx = front - cw * (i + 1);
                         int k = i * 2 + (sd < 0 ? 0 : 1);
                         boolean got = k < on;
-                        p.setColor(got ? mix(full, (i + (sd < 0 ? 0 : 1)) % 2 == 0 ? 0xFFFFFFFF : 0xFF000000, 0.12f) : dim);
+                        int fc = full;
+                        if (holdSlots != null) { // a supply freighter: the racks in three slots from the bow, each its own load
+                            int sc = holdSlots[Math.min(holdSlots.length - 1, i * holdSlots.length / cols)];
+                            got = sc != 0;
+                            fc = got ? mix(sc, 0xFF000000, 0.1f) : full;
+                        }
+                        p.setColor(got ? mix(fc, (i + (sd < 0 ? 0 : 1)) % 2 == 0 ? 0xFFFFFFFF : 0xFF000000, 0.12f) : dim);
                         c.drawRect(cx + 0.2f * u, sd < 0 ? -w * 0.78f : 0.15f * u, cx + cw - 0.2f * u, sd < 0 ? -0.15f * u : w * 0.78f, p);
                         if (got) {
                             p.setColor(0x40000000);
@@ -15577,7 +15588,16 @@ final class CivView {
 
     /** one of your Logistics ships, drawn from its parts: hull, the drive it's flying on, weapon, and its hold */
     void drawVessel(Canvas c, Logistics.Vessel s, float x, float y, float ang, float sc, float time) {
+        // supply loads aboard: each of its three hold slots in its load's colour, empty ones dark
+        ArrayList<Supply.Load> aboard = s.kind == Logistics.V_FREIGHTER || s.kind == Logistics.V_TANKER ? Supply.aboard(civ, s) : null;
+        if (aboard != null && !aboard.isEmpty()) {
+            int[] slots = new int[Supply.SLOTS];
+            for (int k = 0; k < aboard.size() && k < slots.length; k++) slots[k] = keyColor(aboard.get(k).key);
+            holdSlots = slots;
+            sc = Math.max(SLOT_SHIP, sc); // big enough that its three slots read
+        }
         drawShip(c, x, y, ang, sc, FLEET_TINT, Float.NaN, s.kind, Hull.of(s), s.drive >= 0 ? s.drive : s.used, Weapon.of(s), false, time, cargoTint(s), loaded(s) ? 1 : 0);
+        holdSlots = null;
     }
 
     /**
@@ -16441,7 +16461,7 @@ final class CivView {
             rowBtn(C_USYS + uSysRows.size(), r);
             uSysRows.add(si);
             rowText(r, sysName(si) + (si == civ.homeSys ? "  (home)" : "") + (strand ? " · STRANDED" : ""), 14 * dp, 19 * dp, 12.5f, strand ? RED : 0xFFFFFFFF, true, r.width() - 40 * dp);
-            rowText(r, Civ.fmt(tot) + " in stock" + (in > 0.5 ? " · " + Civ.fmt(in) + " coming" : "") + (reqs > 0 ? " · " + reqs + (reqs == 1 ? " order" : " orders") : "") + (sites > 0 ? " · " + sites + (sites == 1 ? " site" : " sites") : "") + (!Supply.hub(civ, si) ? " · no spaceport" : !Supply.reachable(civ, si) ? " · no line reaches it" : ""),
+            rowText(r, Civ.fmt(tot) + " in stock" + (in > 0.5 ? " · " + Civ.fmt(in) + " coming" : "") + (reqs > 0 ? " · " + reqs + (reqs == 1 ? " order" : " orders") : "") + (sites > 0 ? " · " + sites + (sites == 1 ? " site" : " sites") : "") + (!Supply.hub(civ, si) ? " · no spaceport" : !Supply.hasCarrier(civ, -1) ? " · no ships to carry it" : ""),
                     14 * dp, 36 * dp, 10.5f, 0x99FFFFFF, false, r.width() - 40 * dp);
             rowText(r, "›", r.width() - 20 * dp, 29 * dp, 16, 0x66FFFFFF, true, 12 * dp);
         }
@@ -16454,7 +16474,7 @@ final class CivView {
             uReqRows.add(q.sys);
             boolean bad = q.status != null && (q.status.startsWith("No ") || q.status.startsWith("None"));
             rowText(r, Civ.fmt(q.amount) + " " + Materials.KEY_NAMES[q.key].toLowerCase(Locale.US) + " to " + sysName(q.sys) + " · " + Supply.P_NAME[q.prio], 14 * dp, 19 * dp, 12, 0xFFFFFFFF, true, r.width() - 40 * dp);
-            rowText(r, q.status != null ? q.status : "Waiting for the next day's dispatch", 14 * dp, 36 * dp, 10.5f, bad ? AMBER : q.status != null && q.status.startsWith("On its way") ? GREEN : 0x99FFFFFF, false, r.width() - 40 * dp);
+            rowText(r, q.status != null ? q.status : "Waiting for a ship", 14 * dp, 36 * dp, 10.5f, bad ? AMBER : q.status != null && q.status.startsWith("On its way") ? GREEN : 0x99FFFFFF, false, r.width() - 40 * dp);
         }
         if (uReqRows.isEmpty()) text("No orders. Builds that are short order what they need; a system's page orders more or keeps a stock level.", 11, 0x88FFFFFF, false);
         if (!civ.sites.isEmpty()) {
@@ -16853,20 +16873,159 @@ final class CivView {
         Sfx.play(Sfx.JUMP);
     }
 
-    /** galaxy map: supply ships shuttling along every star base link */
+    /** galaxy map: each star base link as a faint amber trace (its cargo rides your ships: drawLoadsGalaxy) */
     void drawBaseLinks(Canvas c) {
         Galaxy g = v.galaxy;
-        float dp = v.dp;
+        Paint p = v.paint;
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.2f * v.dp);
+        p.setColor(0x30FFC98A);
         for (int[] l : civ.baseLinks()) {
             Galaxy.StarSys a = g.systems.get(l[0]), b = g.systems.get(l[1]);
-            float ax = v.sX(a), ay = v.sY(a), bx = v.sX(b), by = v.sY(b);
-            v.dashPaint.setColor(0x88FFC98A);
-            c.drawLine(ax, ay, bx, by, v.dashPaint);
-            float dx = bx - ax, dy = by - ay, d = (float) Math.hypot(dx, dy);
-            if (d < 8 * dp) continue;
-            runShuttles(c, 0x51000000L + l[0] * 4096L + l[1], new float[]{ax, ay, bx, by}, 2, 3 * dp, 1.3f, true, true, false);
+            c.drawLine(v.sX(a), v.sY(a), v.sX(b), v.sY(b), p);
         }
+        p.setStyle(Paint.Style.FILL);
     }
+
+    /** a supply line's route under its ships: faint, so the fleet on it is what reads */
+    static final int ROUTE_TRACE = 0x3066C8FF;
+    /** the systems a load flies through, from its source to where it's going: its ship's hyperlane route (closed lanes
+     *  avoided); null for a load with nowhere to be drawn */
+    int[] loadRoute(Supply.Load l) {
+        if (l.from == l.to) return null;
+        int[] h = Supply.hops(civ, v.galaxy, l.from, l.to);
+        int[] o = new int[h.length + 1];
+        o[0] = l.from;
+        System.arraycopy(h, 0, o, 1, h.length);
+        return o;
+    }
+
+    /** galaxy map: the supply lines loads are flying now, each a stream in the colour of the material it carries (a line
+     *  carrying several materials shows them as parallel strands, side by side), and each load an orb gliding along its
+     *  strand from where it left to where it's going */
+    private final android.graphics.Path strand = new android.graphics.Path();
+
+    void drawLoadsGalaxy(Canvas c, Galaxy g) {
+        if (civ.loads.isEmpty()) return;
+        int n = g.systems.size();
+        float dp = v.dp;
+        Paint p = v.paint;
+        java.util.LinkedHashMap<Long, java.util.LinkedHashSet<Integer>> segs = new java.util.LinkedHashMap<>();
+        HashMap<Supply.Load, int[]> routes = new HashMap<>();
+        for (Supply.Load l : civ.loads) {
+            if (l.from < 0 || l.to < 0 || l.from >= n || l.to >= n) continue;
+            int[] r = loadRoute(l);
+            if (r == null) continue;
+            routes.put(l, r);
+            for (int k = 1; k < r.length; k++) {
+                long key = Math.min(r[k - 1], r[k]) * 100003L + Math.max(r[k - 1], r[k]);
+                java.util.LinkedHashSet<Integer> ks = segs.get(key);
+                if (ks == null) segs.put(key, ks = new java.util.LinkedHashSet<>());
+                ks.add(l.key);
+            }
+        }
+        // strands: thin, evenly spaced and crisp, each running the whole way from star to star; near a star they bend
+        // in and meet at its centre, like threads gathered at a knot
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.BUTT);
+        float w = 1.1f * dp, gap = 2.2f * dp, trim = 4f * dp, bend = 16f * dp; // trim: a dot this close to a star is in port
+        p.setStrokeWidth(w);
+        for (java.util.Map.Entry<Long, java.util.LinkedHashSet<Integer>> e : segs.entrySet()) {
+            int a = (int) (e.getKey() / 100003L), b = (int) (e.getKey() % 100003L);
+            Galaxy.StarSys sa = g.systems.get(a), sb = g.systems.get(b);
+            float ax = v.sX(sa), ay = v.sY(sa), bx = v.sX(sb), by = v.sY(sb);
+            float len = (float) Math.hypot(bx - ax, by - ay);
+            if (len < 4 * dp) continue;
+            float ux = (bx - ax) / len, uy = (by - ay) / len, nx = -uy, ny = ux;
+            float bd = Math.min(bend, len / 3);
+            int m = e.getValue().size(), i = 0;
+            for (int key : e.getValue()) {
+                float off = (i++ - (m - 1) / 2f) * gap, ox = nx * off, oy = ny * off;
+                p.setColor(keyColor(key) & 0xFFFFFF | 0xB0000000);
+                strand.rewind();
+                strand.moveTo(ax, ay);
+                strand.quadTo(ax + ux * bd * 0.5f + ox, ay + uy * bd * 0.5f + oy, ax + ux * bd + ox, ay + uy * bd + oy);
+                strand.lineTo(bx - ux * bd + ox, by - uy * bd + oy);
+                strand.quadTo(bx - ux * bd * 0.5f + ox, by - uy * bd * 0.5f + oy, bx, by);
+                c.drawPath(strand, p);
+            }
+        }
+        p.setStyle(Paint.Style.FILL);
+        // star names stay readable: no dot is drawn over the name under a star its route passes
+        // (the name sits 10dp tall, centred, its baseline 15dp below the star's disc: SimView's galaxy pass)
+        c.save();
+        v.text.setTextSize(10f * dp);
+        HashSet<Integer> stars = new HashSet<>();
+        for (int[] r : routes.values()) for (int sy : r) stars.add(sy);
+        for (int sy : stars) {
+            Galaxy.StarSys ss = g.systems.get(sy);
+            float sx = v.sX(ss), syy = v.sY(ss), hw = v.text.measureText(ss.name) / 2 + 3 * dp;
+            c.clipRect(sx - hw, syy + 6 * dp, sx + hw, syy + 23 * dp, android.graphics.Region.Op.DIFFERENCE);
+        }
+        // the loads: a small flow dot each, on its own material's strand (in a system: the hold slots of the ship carrying it, drawVessel)
+        for (Supply.Load l : civ.loads) {
+            int[] r = routes.get(l);
+            if (r == null || l.total <= 0) continue;
+            float t = loadT(l);
+            int np = r.length;
+            float[] xs = new float[np], ys = new float[np], cum = new float[np];
+            for (int k = 0; k < np; k++) {
+                Galaxy.StarSys s = g.systems.get(r[k]);
+                xs[k] = v.sX(s);
+                ys[k] = v.sY(s);
+                if (k > 0) cum[k] = cum[k - 1] + (float) Math.hypot(xs[k] - xs[k - 1], ys[k] - ys[k - 1]);
+            }
+            if (cum[np - 1] < 4 * dp) continue;
+            float d = t * cum[np - 1];
+            int sg = 1;
+            while (sg < np - 1 && cum[sg] < d) sg++;
+            float sl = Math.max(1e-3f, cum[sg] - cum[sg - 1]), u = (d - cum[sg - 1]) / sl;
+            // on the star itself the load is in port: no dot over the star
+            float along = d - cum[sg - 1];
+            if (along < trim || sl - along < trim) continue;
+            float x = xs[sg - 1] + (xs[sg] - xs[sg - 1]) * u, y = ys[sg - 1] + (ys[sg] - ys[sg - 1]) * u;
+            // the strand's offset, as the strands are drawn: across the segment from its lower-numbered end
+            int lo = Math.min(r[sg - 1], r[sg]), hi = Math.max(r[sg - 1], r[sg]);
+            java.util.LinkedHashSet<Integer> ks = segs.get(lo * 100003L + hi);
+            if (ks != null) {
+                int m = ks.size(), i = 0;
+                for (int key : ks) { if (key == l.key) break; i++; }
+                Galaxy.StarSys sa = g.systems.get(lo), sb = g.systems.get(hi);
+                float dx = v.sX(sb) - v.sX(sa), dy = v.sY(sb) - v.sY(sa), len = (float) Math.max(1e-3, Math.hypot(dx, dy));
+                // on the bend into a star the strand gathers in: the dot follows it (the quad's offset is t(2-t) of full)
+                float bd = Math.min(bend, len / 3), near = Math.min(along, sl - along) / bd;
+                float k = near >= 1 ? 1 : near * (2 - near);
+                float off = (i - (m - 1) / 2f) * gap * k;
+                x += -dy / len * off;
+                y += dx / len * off;
+            }
+            if (x < -20 || y < -20 || x > v.getWidth() + 20 || y > v.getHeight() + 20) continue;
+            int rgb = keyColor(l.key) & 0xFFFFFF;
+            p.setColor(rgb | 0x38000000);
+            c.drawCircle(x, y, 3f * dp, p);
+            p.setColor(rgb | 0xFF000000);
+            c.drawCircle(x, y, 1.5f * dp, p);
+        }
+        c.restore();
+    }
+
+    /** a key material's cargo colour; anything else is trade goods */
+    static int keyColor(int key) {
+        return key >= 0 && key < Materials.NKEY ? Materials.KEY_MAP_COLORS[key] : TRADE_LANE;
+    }
+
+    /** how far through its trip a load is, 0..1, smooth between the daily steps */
+    float loadT(Supply.Load l) {
+        double eta = Math.max(0, l.eta - Math.max(0, Math.min(1, flareAccum)));
+        return (float) Math.max(0, Math.min(1, 1 - eta / l.total));
+    }
+
+    /** the smallest a freighter or tanker with supply loads aboard is drawn (drawShip's scale: about 12dp nose to tail), so
+     *  its three hold slots read */
+    static final float SLOT_SHIP = 0.6f;
+    /** set while drawing a freighter or tanker with supply loads aboard: each hold slot's colour (0: empty), front to
+     *  back; null for an ordinary hold */
+    int[] holdSlots;
 
     /** in a system: supply ships leaving a working star base toward each linked base, and others coming in */
     void drawBaseConvoys(Canvas c, Civ.CraftRec k, float bx, float by) {
@@ -18159,13 +18318,18 @@ final class CivView {
         }
         drawChokes(c);
         p.setStyle(Paint.Style.FILL);
+        // a freight line only marks a route: the cargo rides your freighters and tankers (drawLoadsGalaxy, drawVesselsGalaxy)
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.2f * dp);
         for (Civ.Freight f : civ.freight) {
             Galaxy.StarSys a = g.systems.get(f.a), b = g.systems.get(f.b);
-            v.dashPaint.setColor(0x9966C8FF);
-            c.drawLine(v.sX(a), v.sY(a), v.sX(b), v.sY(b), v.dashPaint);
+            p.setColor(f.cut ? 0x22FF6060 : ROUTE_TRACE);
+            c.drawLine(v.sX(a), v.sY(a), v.sX(b), v.sY(b), p);
         }
+        p.setStyle(Paint.Style.FILL);
         drawTradersGalaxy(c);
         drawBaseLinks(c);
+        drawLoadsGalaxy(c, g);
         drawVesselsGalaxy(c, g);
         drawPiratesGalaxy(c, g);
         drawRivalShipsGalaxy(c, g);
@@ -19496,7 +19660,7 @@ final class CivView {
      * faint when empty): each coasts along its path in the star's gravity, entering and leaving on the side its other star
      * lies on the galaxy map. One ship is a faint spark; a busy network shows as streams. Docked ships are a count at the dock.
      */
-    /** under the worlds and their labels: each cargo ship's route, faint and dashed, and a short tapered exhaust in its drive's colour */
+    /** under the worlds and their labels: each cargo ship's short tapered exhaust in its drive's colour (no route line: the ship is what shows) */
     void drawVesselTrails(Canvas c, int cur) {
         if (civ.vessels.isEmpty() || v.galaxy == null) return;
         Body star = v.anchorBody();
@@ -19505,7 +19669,6 @@ final class CivView {
         Paint p = v.paint;
         double edge = vesselEdge(star);
         double[] prog = new double[1];
-        java.util.HashSet<Long> routes = new java.util.HashSet<>();
         p.setStrokeCap(Paint.Cap.ROUND);
         for (Logistics.Vessel s : civ.vessels) {
             if (s.sys == cur && s.state == Logistics.DOCKED) continue;
@@ -19518,25 +19681,6 @@ final class CivView {
             for (ClashFx f : clashFx) if (s.name.equals(f.c.ship)) fighting = true; // its skirmish draws it
             if (fighting) continue;
             int col = cargoTint(s) & 0xFFFFFF;
-            // the route, once per lane: a dim dashed line in the cargo's colour
-            double[] a0 = legAt(L, 0, star), a1 = legAt(L, 1, star);
-            long key = ((long) Math.round(v.wx(a0[0]) / 4) * 73856093L) ^ ((long) Math.round(v.wy(a0[1]) / 4) * 19349663L)
-                    ^ ((long) Math.round(v.wx(a1[0]) / 4) * 83492791L) ^ ((long) Math.round(v.wy(a1[1]) / 4) * 2654435761L) ^ col;
-            if (routes.add(key)) {
-                path2.reset();
-                int segs = 96; // enough that a route bending round the star shows no corners
-                for (int k = 0; k <= segs; k++) {
-                    double[] q = legAt(L, (double) k / segs, star);
-                    if (k == 0) path2.moveTo(v.wx(q[0]), v.wy(q[1]));
-                    else path2.lineTo(v.wx(q[0]), v.wy(q[1]));
-                }
-                p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(1.4f * dp);
-                p.setColor(col | 0x40000000); // a smooth translucent line: the cargo's colour reads, still under the ships: the cargo's colour reads, still under the ships
-                p.setPathEffect(null);
-                c.drawPath(path2, p);
-                p.setPathEffect(null);
-            }
             double[] q = legAt(L, u, star);
             float x = v.wx(q[0]), y = v.wy(q[1]);
             if (x < -60 || y < -60 || x > v.getWidth() + 60 || y > v.getHeight() + 60) continue;

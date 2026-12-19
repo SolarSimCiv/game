@@ -67,10 +67,11 @@ public class MatsRunner {
     Civ.Freight fr=new Civ.Freight(); fr.a=sys; fr.b=s2; fr.jumps=1; civ.freight.add(fr);
     civ.matStock.put(s2, new double[]{10,0,0,0,0,0});
     // Phase C1: a linked system no longer draws on home's stock; the build orders what's short and a load brings it
+    TestKit.fleet(civ, sys, 1, 1); // a freighter and a tanker at home carry it
     boolean onOk=civ.affordMats(s2, need); double h0=civ.matStock.get(sys)[Materials.K_IRON];
     String said=civ.needMats(s2, need);
     boolean ev0=Supply.eventsOn; Supply.eventsOn=false; // a random freight accident would lose part of the load, and home would send more
-    double cut=0; for (int d=0; d<60 && !civ.affordMats(s2, need); d++) { civ.day+=1; Supply.day(civ, v.galaxy, 1); cut=h0-civ.matStock.get(sys)[Materials.K_IRON]; }
+    double cut=0; for (int d=0; d<600 && !civ.affordMats(s2, need); d++) { civ.day+=1; Logistics.day(civ, v.galaxy, 1); cut=h0-civ.matStock.get(sys)[Materials.K_IRON]; }
     Supply.eventsOn=ev0;
     boolean got=civ.affordMats(s2, need);
     p.log(String.format("MATS linked system: can build at once %s · %s · delivered %s, home iron %.0f -> %.0f", onOk, said, got, h0, civ.matStock.get(sys)[0]));
