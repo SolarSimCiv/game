@@ -142,6 +142,65 @@ Results must depend only on how much game time passed (`dt`). Never on frame rat
 - **Server workload:** run a launch's physics once when it's fired, check it, and store the path and arrival. After that, only the arrival is an event.
 - **Traders and shuttles:** visual only, generated on the phone.
 
+## Pace, lanes, armed transports and three winning arms (proposal, 2026-12-19)
+Lumi's notes from the dev chat, with measurements from the code. PLAN.md's Phase P (pacing the mid game) is the build order this would feed. Nothing here is decided yet.
+
+### Where things stand (default galaxy, Ioterrin start, measured 2026-12-18)
+| Trip | Days now |
+|---|---|
+| Home planet's year | 1404 |
+| Satellite from low orbit to home's moon | 16–32 |
+| Satellite to the next planet out (shortest-fuel path) | about 1000, plus the launch window |
+| Freighter inside a system (chemical) | 2 |
+| Freighter, one hyperlane jump | 14 |
+| Colony ship, one jump | 28 (14 with Fusion Torch), whatever its drive |
+| Rival ships and pirates, one jump | 8 |
+
+The tree has 427 techs: 234 are I/II/III upgrade families (the atlas's moons), 193 are named techs, and about 50 do something of their own.
+
+### Pace
+- **Satellites stay as they are.** They fit the 4X pace.
+- **Transport inside a system can stay quick.** A supply line that's running delivers steadily, so trip time matters less than hulls in flight, and the fleet is already capped by the dockyard.
+- **Distance between stars should feel real.** A jump should take much longer than any trip inside a system: a first chemical crossing is a commitment of many months, not two weeks. Colony ships, freighters, rivals and pirates all follow one rule, set by the lane and the drive, instead of today's flat 28, 14 and 8 days.
+- **Milestones first:** pick target years for the first moon colony, first other planet, first other star and the endgame, then set research and structure costs from them (P0 already shortened single player's research clock as a stopgap).
+
+### Faster hyperlanes in the mid game, with setup
+Fast lanes are something you build, not just research. Ideas to choose from:
+- **Charted lanes:** a survey run (or a relay) charts a lane. Uncharted lanes are slow and risky; charted ones are faster for everyone of yours.
+- **Lane relays (mid game):** a construction site at each end of a lane, with materials and upkeep. A lane with relays at both ends is several times faster for your ships. Relays need power (a swarm's beamed power could run them, Phase Y).
+- **Fuel depots on the way:** long routes need a depot every few jumps, or ships fall back to the slow cruise.
+- **Drive matters:** the Jump Drive opens lanes; later drives (fusion, antimatter) cut cruise time on top of relays.
+- **Tension built in:** rivals can use your relays for a toll (as wormhole ports do, Chokes.java), cut them in war, or race you to a key chokepoint. A relay network is worth defending.
+- Open: how much faster a relayed lane is (×3? ×5?), and whether relays are shared with allies in co-op.
+
+### Reasons to arm transports
+Today a freighter's weapon slot only costs cargo (the hull ties to the dockyard). Give it a reason:
+- **Raids where it matters:** pirates and rival privateers hit lone freighters at chokepoints, wild regions and wormhole ports. Valuable cargo (exotics) draws more raids.
+- **Interdiction in war:** rivals block lanes and relays; an armed hull can force a way through.
+- **Visible fights:** an armed freighter fights back on screen, which is fun to watch. Convoys (already in, L6) and escorts stay the other answer.
+
+### More rivals, more tension
+- **Rivals race for the same wins**, each with progress you can see. The strongest lever.
+- Claims on unique systems: notable stars, wormholes, good Dyson stars.
+- Border pressure as empires grow, embargoes, raids on supply lanes.
+- More rival civs in a galaxy (a setting, scaled with galaxy size).
+- Rivals advance on their own clock (Rivals.java), so a faster player leaves them behind; they need the same pace changes.
+
+### Three arms, each with a win, and a true ending
+Regroup the six branches into **Military, Science, Industry** (a fourth, **Spaceflight** for drives, craft and orbiters, is an option; with four, "Warfare" reads better than "Military"). Each arm ends in its own win:
+- **Military, hegemony:** hold the galactic core or the rivals' capitals. Weapon tiers that each look different on screen: kinetic slugs, missiles, lasers, particle beams, relativistic kill vehicles, the Stellar Destabiliser.
+- **Science, ascension:** the Ascension Gate (it already needs a finished Dyson sphere).
+- **Industry, a megastructure economy:** Dyson stages up to Matrioshka shells and star lifting.
+- **True ending:** research all three capstones to unlock one last project (see "Campaign final goal" below).
+
+### Tech: polish first, then replace
+- Polish the ~50 techs that do something, including the win structures, first.
+- Replace % upgrades with unique techs over time rather than deleting them; the atlas's moons keep the families readable meanwhile.
+- Unique ideas that use the physics (the game's strength):
+  - Military: point-defence lasers that shoot down slugs and raiders on screen; armed decoy freighters; minefields at chokepoints; stealth scouts.
+  - Science: a gravitational-lens telescope that reveals far systems; a wormhole stabiliser that opens a hidden wormhole; climate models that speed terraforming.
+  - Industry: mass drivers that launch cargo from moons without fuel; space elevators for cheap launches; asteroid capture that drags a real asteroid into orbit; star lifting.
+
 ## Tech tree rework (before Living Galaxy; optional for other modes)
 The current tree has 410 techs. About 363 are passive "+X%" buffs; about 47 unlock something new.
 - **Discoveries** (about 40–60): unlocks you can see and use. Crafts, buildings, abilities, species-specific options. Some are either/or choices, for example military or trade.
