@@ -1,5 +1,7 @@
 /* Controllers for the desktop game, through SDL 3. Every call must come from one thread: see DesktopGamepads.java. */
 #include <SDL3/SDL.h>
+#define SDL_MAIN_HANDLED /* Java has the main function: this only declares SDL_SetMainReady */
+#include <SDL3/SDL_main.h>
 #include <jni.h>
 
 #if defined(__linux__) && defined(__GLIBC__)
