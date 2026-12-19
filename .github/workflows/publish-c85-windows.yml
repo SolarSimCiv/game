@@ -69,7 +69,7 @@ jobs:
           set -euo pipefail
           VER=0.8.8c8.5
           TAG=v$VER
-          ROOT="$(find staging -type d -path "*/releases/$VER" -print -quit)"
+          ROOT="$(find stage-cdn -type d -path "*/releases/$VER" -print -quit)"
           test -n "$ROOT"
           test -d "$ROOT/files"
           test -s "$ROOT/MANIFEST"
@@ -92,7 +92,7 @@ jobs:
           cp "$ROOT/MANIFEST" windows-cdn/
           test ! -f "$ROOT/Launcher-MANIFEST" || cp "$ROOT/Launcher-MANIFEST" windows-cdn/
           for arch in x64 arm64; do
-            src="$(find staging -type f -path "*/launcher/targets/windows-$arch/latest/MANIFEST.json" -print -quit)"
+            src="$(find stage-cdn -type f -path "*/launcher/targets/windows-$arch/latest/MANIFEST.json" -print -quit)"
             test -s "$src" || { echo "Missing Windows launcher target manifest: $arch"; exit 1; }
             mkdir -p "windows-cdn/launcher-targets/windows-$arch/latest"
             cp "$src" "windows-cdn/launcher-targets/windows-$arch/latest/MANIFEST.json"
