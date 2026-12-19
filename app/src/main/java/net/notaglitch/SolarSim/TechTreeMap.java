@@ -434,17 +434,48 @@ final class TechTreeMap {
         return tech.id==representative;
     }
 
+    /** a tech or the same upgrade family (the Atlas shows a family as one node) */
+    private static boolean sameNode(int a,int b) {
+        return a==b || (Civ.FAM_OF[a]>=0 && Civ.FAM_OF[a]==Civ.FAM_OF[b]);
+    }
+
+    /** whether a tech's node is one step from the selected one: what it needs, or what needs it */
+    private boolean linkedToSelected(int id) {
+        if (selected<0 || selected>=Civ.TECHS.length || sameNode(id,selected)) return false;
+        if (predecessor[selected]>=0 && sameNode(predecessor[selected],id)) return true;
+        if (predecessor[id]>=0 && sameNode(predecessor[id],selected)) return true;
+        for (int r : Civ.TECHS[selected].req) if (r>=0 && sameNode(r,id)) return true;
+        for (int r : Civ.TECHS[id].req) if (r>=0 && sameNode(r,selected)) return true;
+        return false;
+    }
+
     /**
-     * Names are independent of icon geometry. Hide labels at wide zoom and
+     * Names are independent of icon geometry. Hide labels at wide zoom (except the
+     * selected tech and its neighbours) and
      * reject placements that overlap another circle or accepted label.
      * Full names remain in the selection panel at any zoom.
      */
     private void drawNodeLabels(Canvas c,float top,float bottom) {
         if (zoom < 0.66f && selected < 0) return;
         java.util.ArrayList<RectF> accepted=new java.util.ArrayList<>();
-        for (Civ.Tech tech : Civ.TECHS) {
+        // Placement order is priority: the selected tech first, then the techs its
+        // highlighted links lead to, then the rest. Zoomed out, only those first two
+        // are named, so the selection's links say where they go.
+        int[] order=new int[Civ.TECHS.length];
+        int n=0;
+        boolean[] queued=new boolean[Civ.TECHS.length];
+        if (selected>=0 && selected<Civ.TECHS.length) { order[n++]=selected; queued[selected]=true; }
+        int named=n;
+        if (selected>=0 && selected<Civ.TECHS.length) {
+            for (Civ.Tech other : Civ.TECHS)
+                if (!queued[other.id] && linkedToSelected(other.id)) { order[n++]=other.id; queued[other.id]=true; }
+            named=n;
+        }
+        for (Civ.Tech other : Civ.TECHS) if (!queued[other.id]) order[n++]=other.id;
+        for (int k=0;k<n;k++) {
+            Civ.Tech tech=Civ.TECHS[order[k]];
             if (Civ.isAge(tech.id) || !nodeRepresentative(tech)) continue;
-            if (zoom < 0.66f && selected != tech.id) continue;
+            if (zoom < 0.66f && k >= named) continue;
             float x=sx(tech.id),y=sy(tech.id);
             float radius=NODE_RADIUS*zoom*density;
             if(x+radius<0 || x-radius>width || y+radius<top || y-radius>bottom) continue;
@@ -482,11 +513,13 @@ final class TechTreeMap {
                 }
                 if(collision) continue;
                 for(Civ.Tech other:Civ.TECHS) {
-                    if(Civ.isAge(other.id)|| !nodeRepresentative(other))continue;
+                    // its own circle is already cleared by the placement (outer); testing it
+                    // again put the name exactly on the edge, so rounding dropped some names
+                    if(other.id==tech.id || Civ.isAge(other.id)|| !nodeRepresentative(other))continue;
                     float ox=sx(other.id),oy=sy(other.id);
                     float nearestX=Math.max(bounds.left,Math.min(ox,bounds.right));
                     float nearestY=Math.max(bounds.top,Math.min(oy,bounds.bottom));
-                    float clearance=(NODE_RADIUS*zoom*(other.id==tech.id?1f:moonReach(other.id))+3f)*density;
+                    float clearance=(NODE_RADIUS*zoom*moonReach(other.id)+3f)*density;
                     if(Math.hypot(ox-nearestX,oy-nearestY)<clearance) {
                         collision=true;break;
                     }
@@ -622,10 +655,16 @@ final class TechTreeMap {
                         if (view.civ.techShown(Civ.TECHS[rank])) {parent=rank;break;}
                 }
                 if (parent==selected)continue;
-                p.setColor(0x99E3D0FF);
                 float angle=laneAngle(sx(parent),sy(parent),sx(selected),sy(selected));
+                // Lit only once the selected tech is researched, like the lanes: until then
+                // it is a dim dashed "still needed" line, not light running into an unlit tech.
+                boolean done=lit(t);
+                p.setColor(done ? 0x99E3D0FF : 0x70B8B0D8);
+                if (!done) p.setPathEffect(new android.graphics.DashPathEffect(
+                        new float[]{7f*density, 6f*density}, 0f));
                 curvedLink(c,sx(parent),sy(parent),sx(selected),sy(selected),
-                        angle+0.10f,angle-0.10f,1.5f);
+                        angle+0.10f,angle-0.10f,done ? 1.5f : 1.2f);
+                p.setPathEffect(null);
             }
         }
         p.setStyle(Paint.Style.FILL);
