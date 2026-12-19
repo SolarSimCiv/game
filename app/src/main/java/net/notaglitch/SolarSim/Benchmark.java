@@ -366,7 +366,7 @@ final class Benchmark {
     String uploadJson() {
         try {
             org.json.JSONObject o = new org.json.JSONObject(), specs = new org.json.JSONObject();
-            o.put("version", BuildConfig.VERSION_NAME);
+            o.put("version", BuildConfig.VERSION_NAME.replace("Alpha ", "")); // Android's name has it, the site wants the number alone
             o.put("platform", System.getProperty("java.vm.name", "").contains("Dalvik") ? "android" : "desktop");
             o.put("width", screenW);
             o.put("height", screenH);
