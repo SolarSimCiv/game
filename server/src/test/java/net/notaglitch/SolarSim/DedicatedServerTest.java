@@ -172,6 +172,9 @@ public class DedicatedServerTest {
         final SimView sim;
         /** what this player types into the next text prompt */
         volatile String answer;
+        /** the first time in a VS galaxy: start at once with the chosen species, near this friend ("" = anywhere), or wait in the menu */
+        String startNear = "";
+        boolean holdSetup;
 
         Player(final String tag) {
             Context c = new Context() {
@@ -203,6 +206,10 @@ public class DedicatedServerTest {
             Runnable r;
             while ((r = posted.poll()) != null) r.run();
             sim.tickSimulation();
+            if (sim.vsSetup && !holdSetup) {
+                sim.vsSpawnFriend = startNear;
+                sim.startVsCivilization();
+            }
         }
 
         boolean joined() {
@@ -872,6 +879,115 @@ public class DedicatedServerTest {
         }
     }
 
+    static void press(SimView v, int id) {
+        v.buildTitleUi();
+        for (int i = 0; i < v.uiN; i++) if (v.ui.get(i).id == id && !v.ui.get(i).off) {
+            v.onScreenUi(id);
+            return;
+        }
+        throw new AssertionError("no button " + id);
+    }
+
+    /** The first join of a VS. galaxy asks for a species and a start, once; a start isn't tied to who the player is. */
+    @Test
+    public void vsSetupIsAskedOnceAndStartsAreRandom() throws Exception {
+        DedicatedHost.Options o = new DedicatedHost.Options();
+        o.relay = RELAY;
+        o.accountRequired = false; o.offlineRegistration = false;
+        o.name = "Setup Galaxy";
+        o.gameMode = "vs";
+        o.seed = 93;
+        o.newGalaxy = true;
+        DedicatedHost host = new DedicatedHost(o);
+        host.start();
+        try {
+            long t0 = System.currentTimeMillis();
+            while (host.code().isEmpty() && System.currentTimeMillis() - t0 < 10000) Thread.sleep(50);
+            VsGame vs = host.sim.coop.vsGame;
+            Player a = new Player("setup-a");
+            a.holdSetup = true;
+            List<Player> ps = new ArrayList<>();
+            ps.add(a);
+            a.sim.joinRelayAt(RELAY, host.code(), "", null);
+            assertTrue("a new player gets the setup menu", pump(ps, 30000, () -> a.sim.vsSetup));
+            assertEquals("Setup Galaxy", a.sim.vsSetupGalaxy);
+            assertTrue("nothing is founded yet", vs.profiles.isEmpty());
+            assertTrue("not in the player list yet", host.roster().isEmpty());
+            int events = a.sim.civView.hub.feed.size();
+            a.sim.coop.net.send("CHAT", "let me in");
+            host.posted.add(() -> host.sim.coop.net.broadcast("EV", "someone did something", null));
+            pump(ps, Integer.getInteger("setupHoldMs", 2000), () -> !a.sim.vsSetup);
+            assertTrue("the place is kept while they choose", a.sim.vsSetup);
+            assertEquals("the game's news stays out of the menu", events, a.sim.civView.hub.feed.size());
+            a.sim.onBack();
+            assertNull("backing out leaves the server", a.sim.coop);
+            assertTrue("and gives the seat back", pump(ps, 8000, () -> host.players() == 0));
+
+            a.sim.joinRelayAt(RELAY, host.code(), "", null);
+            assertTrue("asked again", pump(ps, 30000, () -> a.sim.vsSetup));
+            press(a.sim, SimView.U_T_VS_SPECIES + Civ.SP_ROBOTIC);
+            a.sim.loadingScreens = true; // as in the apps
+            press(a.sim, SimView.U_T_VS_START);
+            assertNotNull("the loading screen takes over at once", a.sim.worldLoad);
+            java.util.LinkedHashSet<String> stages = new java.util.LinkedHashSet<>();
+            assertTrue("joined", pump(ps, 30000, () -> {
+                if (a.sim.worldLoad != null) stages.add(a.sim.worldLoad.stage());
+                return a.joined();
+            }));
+            assertNull("and goes once the galaxy is open", a.sim.worldLoad);
+            assertTrue("it waited for the server's galaxy: " + stages, stages.size() >= 2);
+            assertEquals(Civ.SP_ROBOTIC, a.sim.civ.species);
+            int home = a.sim.civ.homeSys;
+
+            // spawn placement lives in the pause menu now, and the server hears of it at once
+            a.sim.openGamePauseMenu();
+            assertEquals(7, a.sim.gamePauseActions());
+            boolean before = a.sim.allowVsNearbySpawns();
+            a.sim.gamePauseAction(5);
+            assertEquals(!before, a.sim.allowVsNearbySpawns());
+            assertTrue("the server knows", pump(ps, 8000, () -> vs.bySeat(a.sim.coop.net.myId).peer.allowNearbySpawns == !before));
+            assertTrue(a.sim.gamePauseMenu);
+            a.sim.gamePauseAction(6);
+            assertNull("disconnect is still the last button", a.sim.coop);
+            assertTrue(pump(ps, 8000, () -> host.players() == 0));
+
+            // coming back: no menu, the same civilization, whatever species is picked elsewhere
+            a.sim.prefs().edit().putInt("vsSpecies", Civ.SP_AQUATIC).commit();
+            a.sim.joinRelayAt(RELAY, host.code(), "", null);
+            assertTrue("rejoined without the menu", pump(ps, 30000, a::joined));
+            assertEquals(Civ.SP_ROBOTIC, a.sim.civ.species);
+            assertEquals(home, a.sim.civ.homeSys);
+            a.sim.leaveCoop();
+            pump(ps, 8000, () -> host.players() == 0);
+
+            // the same player starting over many times: different homes each time, each with room to grow
+            java.util.concurrent.CompletableFuture<String> done = new java.util.concurrent.CompletableFuture<>();
+            host.posted.add(() -> {
+                try {
+                    Net.Peer peer = new Net.Peer(new Socket("127.0.0.1", PORT));
+                    peer.name = "Again";
+                    java.util.HashSet<Integer> homes = new java.util.HashSet<>();
+                    peer.token = java.util.UUID.randomUUID().toString();
+                    for (int k = 0; k < 12; k++) {
+                        Civ c = vs.join(peer).civ;
+                        homes.add(c.homeSys);
+                        Galaxy.StarSys s = host.sim.galaxy.systems.get(c.homeSys);
+                        if (!VsSpawn.canExpand(host.sim.galaxy, s, Galaxy.naturalSpawnHome(s), new java.util.HashSet<>()))
+                            throw new AssertionError("no room to grow at " + s.name);
+                        vs.profiles.remove(peer.token);
+                    }
+                    if (homes.size() < 6) throw new AssertionError("only " + homes.size() + " different homes in 12 starts");
+                    done.complete("ok");
+                } catch (Throwable e) {
+                    done.completeExceptionally(e);
+                }
+            });
+            assertEquals("ok", done.get(20, java.util.concurrent.TimeUnit.SECONDS));
+        } finally {
+            host.stop();
+        }
+    }
+
     /** What players do in a VS. galaxy: start near a friend, ally, and name their civilization. */
     @Test
     public void vsPlayersSpawnNearAFriendAllyAndRenameTheirCivilization() throws Exception {
@@ -890,7 +1006,8 @@ public class DedicatedServerTest {
             while (host.code().isEmpty() && System.currentTimeMillis() - t0 < 10000) Thread.sleep(50);
             Player a = new Player("dip-a"), b = new Player("dip-b");
             a.sim.prefs().edit().putString("multiplayerName", "Andromeda").putBoolean("allowVsNearbySpawns", true).commit();
-            b.sim.prefs().edit().putString("multiplayerName", "Vega").putString("vsSpawnFriend", "Andromeda").commit();
+            b.sim.prefs().edit().putString("multiplayerName", "Vega").commit();
+            b.startNear = "Andromeda";
             List<Player> ps = new ArrayList<>();
             ps.add(a);
             a.sim.joinRelayAt(RELAY, host.code(), "", null);
