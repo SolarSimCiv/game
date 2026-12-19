@@ -47,7 +47,8 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           run-id: 50554026562
-          pattern: dist-linux-*,dist-macos-*
+          pattern: dist-*
+          merge-multiple: false
           github-token: ${{ github.token }}
           path: desktop-artifacts
 
