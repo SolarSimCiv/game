@@ -296,7 +296,8 @@ val buildDiscordNative = tasks.register("buildDiscordNative") {
             cfgArgs += listOf("-A", if (target.endsWith("-arm64")) "ARM64" else "x64")
         } else if (isMac) {
             val osxArch = if (target.endsWith("-arm64")) "arm64" else "x86_64"
-            cfgArgs += listOf("-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_OSX_ARCHITECTURES=$osxArch")
+            // macOS 12 is the oldest Discord's own library runs on; unset, ours would need the build machine's macOS
+            cfgArgs += listOf("-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_OSX_ARCHITECTURES=$osxArch", "-DCMAKE_OSX_DEPLOYMENT_TARGET=12.0")
         } else {
             cfgArgs += listOf("-DCMAKE_BUILD_TYPE=Release")
         }

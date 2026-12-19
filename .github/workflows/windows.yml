@@ -210,8 +210,6 @@ jobs:
           tar -xzf "$RUNNER_TEMP/jbr.tar.gz" -C "$RUNNER_TEMP/jbr" --strip-components=1
           "$RUNNER_TEMP/jbr/Contents/Home/bin/java" -XshowSettings:properties -version 2>&1 | grep 'os.arch = x86_64'
           echo "GAME_JDK=$RUNNER_TEMP/jbr/Contents/Home" >> "$GITHUB_ENV"
-          # what the JDK itself is built for; the compiler would otherwise build the Discord library for this runner's macOS
-          echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
       - name: Fetch the launcher's Intel JDK (Temurin 25)
         id: intel-jdk
         if: matrix.rosetta
@@ -265,7 +263,7 @@ jobs:
           codesign --verify --deep --strict "$APP"
           test -f "$APP/Contents/Frameworks/libsolarsim_discord.dylib"
           test -f "$APP/Contents/Frameworks/libdiscord_partner_sdk.dylib"
-          python3 scripts/check-mac-app-binaries.py "$APP" ${{ matrix.arch }} ${{ matrix.rosetta && '--max-macos 11.0' || '' }}
+          python3 scripts/check-mac-app-binaries.py "$APP" ${{ matrix.arch }} --max-macos 12.0
           bash scripts/check-mac-app-starts.sh "$APP"
           VER="$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)"
           python3 scripts/generate_cdn_manifest.py --input desktop/build/jpackage --version "$VER" --target "${{ matrix.target }}" --output "desktop/build/cdn/${{ matrix.target }}"
@@ -278,7 +276,7 @@ jobs:
           ./gradlew :launcher:test :launcher:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PsolarSimPackageFormat=dmg --no-daemon
           LVER="$(sed -n 's/.*VERSION[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' launcher/src/main/java/net/notaglitch/launcher/LauncherMain.java | head -n1)"
           APP="launcher/build/jpackage/SolarSimCivLauncher.app"
-          python3 scripts/check-mac-app-binaries.py "$APP" ${{ matrix.arch }} ${{ matrix.rosetta && '--max-macos 11.0' || '' }}
+          python3 scripts/check-mac-app-binaries.py "$APP" ${{ matrix.arch }} --max-macos 12.0
           bash scripts/check-mac-app-starts.sh "$APP"
           mkdir -p launcher/build/distributions launcher/build/meta
           ./installer/macos/build-dmg.sh "$APP" "$LVER" "${{ matrix.arch }}" launcher/build/distributions
