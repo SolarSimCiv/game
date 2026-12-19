@@ -41,6 +41,15 @@ final class GameLaunch {
         command.addAll(gameArgs(s));
         process.directory(s.installDir.toFile());
         process.environment().put("SOLARSIM_CDN_LAUNCHER", "1");
+        return startsFresh(process);
+    }
+
+    /**
+     * On Linux the launcher's own startup program leaves a variable set. Another packaged program that sees it skips its
+     * setup and quits at once, so it must not reach the game or a new launcher.
+     */
+    static ProcessBuilder startsFresh(ProcessBuilder process) {
+        process.environment().remove("_JPACKAGE_LAUNCHER");
         return process;
     }
 

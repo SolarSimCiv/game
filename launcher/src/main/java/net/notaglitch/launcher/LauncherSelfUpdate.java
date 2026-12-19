@@ -361,7 +361,7 @@ final class LauncherSelfUpdate {
         } catch (java.nio.file.AtomicMoveNotSupportedException e) {
             Files.move(downloadedTmp, targetAppImage, StandardCopyOption.REPLACE_EXISTING);
         }
-        new ProcessBuilder(targetAppImage.toString()).start();
+        GameLaunch.startsFresh(new ProcessBuilder(targetAppImage.toString())).start();
     }
 
     private static void applyMacAppBundleUpdate(Path zipFile, Path targetBundle, String expectedBinarySha256)

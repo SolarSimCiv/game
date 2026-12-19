@@ -101,6 +101,9 @@ public class LauncherSettingsTest {
         assertEquals(1, p.command().size());
         assertTrue(p.command().get(0).endsWith("SolarSimCiv.exe"));
         assertEquals("1", p.environment().get("SOLARSIM_CDN_LAUNCHER"));
+        // set for every test (build.gradle.kts), as it is in the launcher on Linux: the game would quit at once
+        assertNotNull(System.getenv("_JPACKAGE_LAUNCHER"));
+        assertFalse(p.environment().containsKey("_JPACKAGE_LAUNCHER"));
         s.windowMode = "windowed";
         s.windowWidth = 1280;
         s.windowHeight = 720;

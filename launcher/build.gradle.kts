@@ -48,6 +48,7 @@ tasks.named<Jar>("jar") {
 }
 tasks.withType<Test>().configureEach {
     testLogging.events("failed", "passed")
+    environment("_JPACKAGE_LAUNCHER", "1")
 }
 
 fun parseLauncherVersion(): String {
