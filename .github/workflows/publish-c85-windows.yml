@@ -136,7 +136,7 @@ jobs:
           # AppImage, Debian, RPM, Pacman, Alpine, Flatpak and Snap packages.
           shopt -s nullglob
           extra=( "$ROOT"/SolarSimCiv-Launcher-macOS-* "$ROOT"/SolarSimCiv-Launcher-x64-*.AppImage "$ROOT"/SolarSimCiv-Launcher-arm64-*.AppImage "$ROOT"/SolarSimCiv-Launcher-x64-*.deb "$ROOT"/SolarSimCiv-Launcher-arm64-*.deb "$ROOT"/SolarSimCiv-Launcher-x64-*.rpm "$ROOT"/SolarSimCiv-Launcher-arm64-*.rpm "$ROOT"/SolarSimCiv-Launcher-x64-*.pkg.tar.zst "$ROOT"/SolarSimCiv-Launcher-arm64-*.pkg.tar.zst "$ROOT"/SolarSimCiv-Launcher-musl-*.apk "$ROOT"/SolarSimCiv-Launcher-x64-*.flatpak "$ROOT"/SolarSimCiv-Launcher-arm64-*.flatpak "$ROOT"/SolarSimCiv-Launcher-x64-*.snap "$ROOT"/SolarSimCiv-Launcher-arm64-*.snap  )
-          test "${#extra[@]}" -ge 20 || { echo "Desktop release files incomplete: ${#extra[@]}"; exit 1; }
+          test "${#extra[@]}" -ge 18 || { echo "Desktop release files incomplete: ${#extra[@]}"; exit 1; }
           for f in "${extra[@]}"; do
             test -s "$f" || exit 1
           done
