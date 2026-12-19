@@ -31,8 +31,6 @@ public class LocalIpcBackendTest {
                     // 1. Read OP_HANDSHAKE
                     String hs = readFramePayload(client);
                     assertTrue(hs.contains("\"client_id\":\"1580459145897705545\""));
-                    // READY and an ACTIVITY_JOIN dispatch go out in one write, so the join is already waiting when the
-                    // game reads READY: its single test pass drains without waiting, and a join sent later raced it
                     writeFrames(client,
                             "{\"cmd\":\"DISPATCH\",\"evt\":\"READY\"}",
                             "{\"cmd\":\"DISPATCH\",\"evt\":\"ACTIVITY_JOIN\",\"data\":{\"secret\":\"v1|relay.test|XKW92F\"}}");
@@ -57,21 +55,31 @@ public class LocalIpcBackendTest {
             backend.updatePresence(new PresenceSnapshot(
                     "Sol · Milky Way", "2 colonies · Day 5", 1700000000000L,
                     "app_icon", "SolarSimCiv 0.8.8c8.1", null, null, null, 0, 0, false, null));
+            String setActJson, secret = null;
             try (LocalIpcBackend.IpcConnection conn = LocalIpcBackend.connectUnixSocket(sockPath)) {
-                backend.runSession(conn, true);
-            } finally {
-                sessionDone.countDown();
-                String secret = backend.pollJoinSecret();
+                // the session the game runs, which looks for news again and again: one look can be too early
+                CompletableFuture<Boolean> session = CompletableFuture.supplyAsync(() -> {
+                    try { return backend.runSession(conn, false); } catch (Exception e) { throw new java.util.concurrent.CompletionException(e); }
+                });
+                setActJson = receivedSetActivity.get(5, TimeUnit.SECONDS);
+                long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                while ((secret = backend.pollJoinSecret()) == null && !session.isDone() && System.nanoTime() < end) Thread.sleep(10);
                 backend.shutdown();
-                assertEquals("v1|relay.test|XKW92F", secret);
+                assertTrue("the session ends properly", session.get(5, TimeUnit.SECONDS));
+            } finally {
+                backend.shutdown();
+                sessionDone.countDown();
             }
-
-            String setActJson = receivedSetActivity.get(5, TimeUnit.SECONDS);
+            assertEquals("v1|relay.test|XKW92F", secret);
             assertTrue(setActJson.contains("\"cmd\":\"SET_ACTIVITY\""));
             assertTrue(setActJson.contains("\"details\":\"Sol · Milky Way\""));
         } finally {
-            Files.deleteIfExists(sockPath);
-            Files.deleteIfExists(tempDir);
+            try {
+                Files.deleteIfExists(sockPath);
+                Files.deleteIfExists(tempDir);
+            } catch (java.io.IOException e) { // some Windows PCs refuse to delete a socket's file; it is only litter
+                System.err.println("Left behind: " + e);
+            }
         }
     }
 
