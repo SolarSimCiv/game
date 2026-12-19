@@ -67,6 +67,12 @@ jobs:
           cp -a "$ROOT/files" windows-cdn/
           cp "$ROOT/MANIFEST" windows-cdn/
           test ! -f "$ROOT/Launcher-MANIFEST" || cp "$ROOT/Launcher-MANIFEST" windows-cdn/
+          for arch in x64 arm64; do
+            src="$(find staging -type f -path "*/launcher/targets/windows-$arch/latest/MANIFEST.json" -print -quit)"
+            test -s "$src" || { echo "Missing Windows launcher target manifest: $arch"; exit 1; }
+            mkdir -p "windows-cdn/launcher-targets/windows-$arch/latest"
+            cp "$src" "windows-cdn/launcher-targets/windows-$arch/latest/MANIFEST.json"
+          done
           tar -czf "SolarSimCiv-Windows-CDN-$VER.tar.gz" -C windows-cdn .
           for f in "${files[@]}"; do sha256sum "$f"; done | sed -E 's#  .*/#  #' > SHA256SUMS-Windows
           sha256sum "SolarSimCiv-Windows-CDN-$VER.tar.gz" >> SHA256SUMS-Windows
