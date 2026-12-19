@@ -19,6 +19,23 @@ jobs:
           github-token: ${{ github.token }}
           path: staging
 
+      - name: Download verified Windows dedicated server executable
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 50551075099
+          name: solarsim-server-exe
+          github-token: ${{ github.token }}
+          path: server-bin
+
+      - name: Attach dedicated server executable
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -s server-bin/SolarSimServer.exe
+          gh release upload v0.8.8c8.5 server-bin/SolarSimServer.exe --clobber --repo SolarSimCiv/game
+
       - name: Verify and attach Windows-only files
         shell: bash
         env:
