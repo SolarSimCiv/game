@@ -348,8 +348,16 @@ fun buildMacDesktopIcns(srcPng: File, outIcns: File, workDir: File) {
     check(ic.waitFor() == 0 && outIcns.isFile) { "iconutil failed: $icOut" }
 }
 
+// The JDK whose jpackage builds the app and whose runtime ships in it: Gradle's own, unless solarSimPackagingJdk names
+// another. An Intel Mac app built on Apple Silicon needs that, since Gradle always picks an arm64 JDK there.
+fun packagingJdk(): File =
+    File(providers.gradleProperty("solarSimPackagingJdk").orNull?.trim()?.takeIf { it.isNotEmpty() } ?: System.getProperty("java.home"))
+
 fun findJpackageExecutable(): String? {
     val exeName = if (System.getProperty("os.name").lowercase().contains("win")) "jpackage.exe" else "jpackage"
+    if (!providers.gradleProperty("solarSimPackagingJdk").orNull.isNullOrBlank()) {
+        return packagingJdk().resolve("bin/$exeName").also { check(it.isFile) { "solarSimPackagingJdk has no $it" } }.absolutePath
+    }
     val candidates = buildList {
         add(File(System.getProperty("java.home"), "bin/$exeName"))
         System.getenv("JAVA_HOME")?.let { add(File(it, "bin/$exeName")) }
@@ -468,7 +476,7 @@ val packageDesktop = tasks.register("packageDesktop") {
         } else if (isMac) {
             cmd += listOf(
                 "--java-options", "-Dsun.java2d.metal=true",
-                "--java-options", "-Dapple.awt.application.name=SolarSim Civ",
+                "--java-options", "\"-Dapple.awt.application.name=SolarSim Civ\"", // quoted: jpackage splits at spaces
                 "--mac-package-identifier", "net.notaglitch.solarsim",
                 "--mac-package-name", "SolarSim Civ"
             )
@@ -481,9 +489,13 @@ val packageDesktop = tasks.register("packageDesktop") {
         if (exit != 0) {
             error("jpackage exited with $exit:\n$output")
         }
+        // jpackage splits each --java-options value at spaces, and Java takes a stray word as the program to run
+        val startup = destDir.listFiles()!!.first { it.name == "SolarSimCiv" || it.name == "SolarSimCiv.app" }.walkTopDown().first { it.name == "SolarSimCiv.cfg" }
+        val stray = startup.readLines().filter { it.startsWith("java-options=") && !it.startsWith("java-options=-") }
+        check(stray.isEmpty()) { "Java options split at a space in ${startup.name}: $stray" }
 
         val jimageName = if (isWin) "jimage.exe" else "jimage"
-        val jimage = File(System.getProperty("java.home"), "bin/$jimageName")
+        val jimage = packagingJdk().resolve("bin/$jimageName")
         val modulesImage = when {
             isWin -> destDir.resolve("SolarSimCiv/runtime/lib/modules")
             isMac -> destDir.resolve("SolarSimCiv.app/Contents/runtime/Contents/Home/lib/modules")

@@ -102,7 +102,9 @@ val packageDesktop = tasks.register("packageDesktop") {
         val isMac = osName.contains("mac") || osName.contains("darwin")
         val exeName = if (isWin) "jpackage.exe" else "jpackage"
         val javaHome = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(25)) }.get().metadata.installationPath.asFile
-        val exe = listOf(
+        // An Intel Mac app built on Apple Silicon names its x64 JDK here, since Gradle would pick an arm64 one
+        val packagingJdk = providers.gradleProperty("solarSimPackagingJdk").orNull?.trim()?.takeIf { it.isNotEmpty() }
+        val exe = packagingJdk?.let { File(it, "bin/$exeName").also { f -> check(f.isFile) { "solarSimPackagingJdk has no $f" } } } ?: listOf(
             javaHome.resolve("bin/$exeName"),
             File(System.getProperty("java.home"), "bin/$exeName"),
             File(System.getenv("JAVA_HOME") ?: "", "bin/$exeName"),
@@ -155,7 +157,7 @@ val packageDesktop = tasks.register("packageDesktop") {
             args += listOf("--java-options", "-Dsun.java2d.uiScale=1.15")
         } else if (isMac) {
             args += listOf(
-                "--java-options", "-Dapple.awt.application.name=SolarSim Civ Launcher",
+                "--java-options", "\"-Dapple.awt.application.name=SolarSim Civ Launcher\"", // quoted: jpackage splits at spaces
                 "--mac-package-identifier", "net.notaglitch.solarsim.launcher",
                 "--mac-package-name", "SolarSim Civ Launcher"
             )
@@ -164,6 +166,10 @@ val packageDesktop = tasks.register("packageDesktop") {
         val p = ProcessBuilder(args).redirectErrorStream(true).start()
         val log = p.inputStream.bufferedReader().readText()
         check(p.waitFor() == 0) { "jpackage failed: $log" }
+        // jpackage splits each --java-options value at spaces, and Java takes a stray word as the program to run
+        val startup = output.listFiles()!!.first { it.name == "SolarSimCivLauncher" || it.name == "SolarSimCivLauncher.app" }.walkTopDown().first { it.name == "SolarSimCivLauncher.cfg" }
+        val stray = startup.readLines().filter { it.startsWith("java-options=") && !it.startsWith("java-options=-") }
+        check(stray.isEmpty()) { "Java options split at a space in ${startup.name}: $stray" }
 
         if (isWin) {
             check(output.resolve("SolarSimCivLauncher/SolarSimCivLauncher.exe").isFile) {
