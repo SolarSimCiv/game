@@ -1,5 +1,7 @@
 # SolarSimCiv
 
+[![Build Console & Mobile Ports](https://github.com/SolarSimCiv/game/actions/workflows/console.yml/badge.svg)](https://github.com/SolarSimCiv/game/actions/workflows/console.yml)
+
 Android application, relay servers, and simulation test suite for **SolarSim Civ**.
 
 ## Project Structure
