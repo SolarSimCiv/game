@@ -56,7 +56,7 @@ final class Civ {
     }
 
     // ---- save format: bump whenever saves change shape (old saves are refused, not converted) ----
-    static final String SAVE_TAG = "civ26";
+    static final String SAVE_TAG = "civ27";
 
     /** Extension state for mod-registered resources, techs, species, and modifiers (saved separately in civ.mods.<slot>). */
     final net.notaglitch.SolarSim.mods.ModCivState modState = new net.notaglitch.SolarSim.mods.ModCivState();
@@ -1233,6 +1233,15 @@ final class Civ {
         /** C7: their star fortress at the capital, built from construction runs (0..1), and whether it's done */
         double mega;
         boolean megaDone;
+        /** R1: their demand waiting for your answer (Demands.D_*, 0 = none), where, how much, days left, whether you've
+         *  stalled or haggled it; days until they next look for something to demand; a count so each is announced once */
+        int dKind, dSys = -1, dSeq;
+        String dBody = "";
+        double dAmt, dDays, dIn = Demands.FIRST;
+        boolean dStalled, dHaggled;
+        /** R1: how you answered their demands: gave in, settled for less, refused and they carried out the threat,
+         *  refused and they backed down. Every civilization hears of these (Demands.press) */
+        int mGave, mHaggled, mCarried, mCalled;
 
         String full() {
             return name + " " + polity;
@@ -4495,6 +4504,7 @@ final class Civ {
         for (java.util.Map.Entry<String, Double> e : reconCooldown.entrySet()) {
             if (e.getValue() > 0) sb.append("rcool\t").append(esc(e.getKey())).append('\t').append(e.getValue()).append('\n');
         }
+        for (Rival r : rivals) if (r.met) Demands.save(r, sb);
         for (java.util.Map.Entry<Integer, double[]> e : matStock.entrySet()) {
             sb.append("mstock\t").append(e.getKey());
             for (double x : e.getValue()) sb.append('\t').append(x);
@@ -4555,7 +4565,7 @@ final class Civ {
      *  civ24 → civ25: warship designs, which join with the default, and the fleet's power a ship, 1 when missing;
      *  civ25 → civ26: supply loads ride dockyard ships: a load's ship and a ship's supply run, none when missing, so
      *  loads already in flight finish on their own timers) */
-    static final String[] DIRECT_TAGS = {"civ23", "civ24", "civ25"};
+    static final String[] DIRECT_TAGS = {"civ23", "civ24", "civ25", "civ26"};
 
     /** the save with its tag brought to SAVE_TAG when it's one this version reads directly; otherwise unchanged */
     static String direct(String s) {
@@ -4611,6 +4621,9 @@ final class Civ {
                         break;
                     case "gate":
                         c.gates.put(Integer.parseInt(f[1]), Integer.parseInt(f[2]));
+                        break;
+                    case "rdemand":
+                        Demands.load(c, f);
                         break;
                     case "rblock": {
                         Rival r = c.rival(Integer.parseInt(f[1]));

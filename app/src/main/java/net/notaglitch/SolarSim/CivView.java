@@ -3649,6 +3649,8 @@ final class CivView {
     static final int C_DIP_TALK = 2850, C_DIP_BACK = 2870, C_DIP_OPEN = 2871, C_DIP_WORLD = 2872, C_DIP_GAL = 2873, C_DIP_NEWS = 2874, C_DIP_ACT = 2880;
     static final int DA_TRADE = 0, DA_COHAB = 1, DA_LEASE = 2, DA_WELCOME = 3, DA_EMIGRATE = 4, DA_CHARTS = 5, DA_INSTITUTE = 6, DA_GIFT = 7, DA_ACCEPT = 8, DA_DECLINE = 9,
             DA_PEACE = 10, DA_WAR = 11, DA_RECON = 17, DA_PASSAGE = 18, DA_BUYPASS = 19; // DA_WAR + every reason fills 11..16
+    /** R1: the answers to a rival's demand (+ Demands.A_*) */
+    static final int C_DEM_ACT = 2900;
     // the war room (step 5)
     static final int C_WAR_BUILD = 2840, C_WAR_SCRAP = 2841;
     /** declaring war takes two taps: the rival armed and when */
@@ -4397,8 +4399,9 @@ final class CivView {
             rowText(row, r.full() + (r.gone ? " · gone" : r.war ? " · AT WAR" : ""), 14 * dp, 22 * dp, 14, r.war ? RED : r.color, true, row.width() - 130 * dp);
             rowText(row, SPECIES_WORD[r.species] + " · " + civ.rivalWorlds(r.id) + (civ.rivalWorlds(r.id) == 1 ? " world" : " worlds") + " · " + Civ.fmtPop(civ.rivalPop(r.id)) + " · " + Civ.moodName(r.mood).toLowerCase(Locale.US),
                     14 * dp, 41 * dp, 11, 0xCCFFFFFF, false, row.width() - 130 * dp);
-            boolean ask = r.offer != Diplomacy.OF_NONE;
-            rowText(row, ask ? "Proposal waiting: " + Diplomacy.OFFER_NAMES[r.offer] : agreements(r), 14 * dp, 60 * dp, 10.5f, ask ? AMBER : 0x99FFFFFF, false, row.width() - 130 * dp);
+            boolean dem = r.dKind != Demands.D_NONE, ask = dem || r.offer != Diplomacy.OF_NONE;
+            rowText(row, dem ? "Demand: " + Demands.NAMES[r.dKind] + " · " + Math.max(1, Math.round(r.dDays)) + " days" : ask ? "Proposal waiting: " + Diplomacy.OFFER_NAMES[r.offer] : agreements(r),
+                    14 * dp, 60 * dp, 10.5f, dem ? RED : ask ? AMBER : 0x99FFFFFF, false, row.width() - 130 * dp);
             obtn(C_DIP_TALK + r.id, ask ? "Answer" : "Talk", Icons.FLAG, ask, !r.gone, row.right - 112 * dp, row.top + 18 * dp, row.right - 10 * dp, row.bottom - 18 * dp);
         }
         if (n == 0) text("You haven't met another civilization yet. Your sensors, telescopes and starships will find them.", 12, 0x99FFFFFF, false);
@@ -4546,6 +4549,61 @@ final class CivView {
         if (label != null) obtn(act < 0 ? C_WAR_BUILD : C_DIP_ACT + act, label, active ? Icons.CLOSE : Icons.FLAG, false, enabled, r.right - 142 * dp, r.top + (hh - 38 * dp) / 2, r.right - 10 * dp, r.top + (hh + 38 * dp) / 2);
     }
 
+    /** R1: their demand as a card: what they want and the days left, why in one line, the threat in one line, the
+     *  four answers each with its cost or odds underneath, and your record with them */
+    void demandCard(Civ.Rival r) {
+        if (r.dKind == Demands.D_NONE) return;
+        float dp = v.dp;
+        heading("Their demand");
+        String rec = Demands.recordShort(r);
+        RectF card = rowCard((rec.isEmpty() ? 172 : 204) * dp, 0x24FF5A5A);
+        Paint p = v.paint;
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1 * dp);
+        p.setColor(0x66FF5A5A);
+        oc.drawRoundRect(card, 12 * dp, 12 * dp, p);
+        p.setStyle(Paint.Style.FILL);
+        // the days left, as a pill: amber, red in the last 30
+        long days = Math.max(1, Math.round(r.dDays));
+        int dc = days <= 30 ? RED : AMBER;
+        String dl = days + (days == 1 ? " day" : " days");
+        v.text.setFakeBoldText(true);
+        v.text.setTextSize(11.5f * dp);
+        float pw = v.text.measureText(dl) + 22 * dp;
+        RectF pill = new RectF(card.right - 14 * dp - pw, card.top + 14 * dp, card.right - 14 * dp, card.top + 38 * dp);
+        p.setColor((dc & 0xFFFFFF) | 0x33000000);
+        oc.drawRoundRect(pill, 12 * dp, 12 * dp, p);
+        v.text.setTextAlign(Paint.Align.CENTER);
+        v.text.setColor(dc);
+        oc.drawText(dl, pill.centerX(), pill.centerY() + 4 * dp, v.text);
+        v.text.setFakeBoldText(false);
+        float w = card.width() - 32 * dp;
+        rowText(card, Demands.NAMES[r.dKind], 16 * dp, 32 * dp, 16, 0xFFFFFFFF, true, w - pw - 12 * dp);
+        rowText(card, Demands.reason(civ, v.galaxy, r), 16 * dp, 60 * dp, 12.5f, 0xCCFFFFFF, false, w);
+        v.icons.draw(oc, Icons.SHIELD, card.left + 23 * dp, card.top + 80 * dp, 6.5f * dp, 0xFFFF8A8A);
+        rowText(card, Demands.threat(), 36 * dp, 85 * dp, 12, 0xFFFF8A8A, false, w - 20 * dp);
+        // the four answers, each with its cost or odds underneath
+        float gap = 8 * dp, bw = (w - 3 * gap) / 4, by = card.top + 100 * dp;
+        boolean[] can = {Demands.giveBlock(civ, r) == null, !r.dHaggled, Demands.stallBlock(civ, r) == null, true};
+        for (int a = 0; a < 4; a++) {
+            float x0 = card.left + 16 * dp + a * (bw + gap);
+            obtn(C_DEM_ACT + a, a == Demands.A_GIVE && Demands.settled(civ, r) ? "Accept" : Demands.ANSWERS[a], -1, a == Demands.A_GIVE && can[a], can[a], x0, by, x0 + bw, by + 40 * dp);
+            String sub = Demands.answerShort(civ, r, a);
+            v.text.setTextAlign(Paint.Align.LEFT);
+            v.fitText(sub, bw - 4 * dp, 10.5f * dp);
+            sub = v.ellipsize(sub, bw - 4 * dp);
+            v.text.setTextAlign(Paint.Align.CENTER);
+            v.text.setColor(!can[a] ? 0x55FFFFFF : a == Demands.A_REFUSE ? 0xFFFF8A8A : 0xAAFFFFFF);
+            oc.drawText(sub, x0 + bw / 2, by + 58 * dp, v.text);
+        }
+        v.text.setTextAlign(Paint.Align.LEFT);
+        if (!rec.isEmpty()) {
+            p.setColor(0x22FFFFFF);
+            oc.drawRect(card.left + 16 * dp, card.top + 172 * dp, card.right - 16 * dp, card.top + 172 * dp + Math.max(1, dp * 0.6f), p);
+            rowText(card, rec, 16 * dp, 192 * dp, 10.5f, 0x88FFFFFF, false, w);
+        }
+    }
+
     void diploDetail(Civ.Rival r) {
         float dp = v.dp;
         obtn(C_DIP_BACK, "All civilizations", Icons.LEFT, false, true, content.left + 4 * dp, oy, content.left + 200 * dp, oy + 36 * dp);
@@ -4569,6 +4627,9 @@ final class CivView {
         p.setColor(r.mood >= 15 ? GREEN : r.mood > -15 ? AMBER : RED);
         oc.drawRect(Math.min(mx, (bx0 + bx1) / 2), by, Math.max(mx, (bx0 + bx1) / 2), by + 4 * dp, p);
         oc.drawCircle(mx, by + 2 * dp, 4 * dp, p);
+        String rec = Demands.record(r); // the demand card shows it while one waits
+        if (!rec.isEmpty() && r.dKind == Demands.D_NONE) text(rec, 11f, 0xAAFFFFFF, false);
+        demandCard(r);
         // their proposal
         if (r.offer != Diplomacy.OF_NONE) {
             heading("Their proposal · " + Math.max(1, Math.round(r.offerDays)) + " days to answer");
@@ -4774,6 +4835,32 @@ final class CivView {
         if (id >= C_DIP_TALK && id < C_DIP_TALK + 20) {
             diploSel = id - C_DIP_TALK;
             scroll = 0;
+            return true;
+        }
+        if (id >= C_DEM_ACT && id < C_DEM_ACT + 4) { // R1: an answer to their demand
+            Civ.Rival r = civ.rival(diploSel);
+            if (r == null || r.dKind == Demands.D_NONE) return true;
+            String name = Demands.NAMES[r.dKind].toLowerCase(Locale.US), msg;
+            switch (id - C_DEM_ACT) {
+                case Demands.A_GIVE: {
+                    boolean deal = Demands.settled(civ, r);
+                    msg = Demands.give(civ, r);
+                    if (msg == null) msg = deal ? "Agreed with the " + r.name + " on your terms (" + name + ")" : "You gave in to the " + r.name + " (" + name + "). They're pleased, and others noticed";
+                    break;
+                }
+                case Demands.A_HAGGLE:
+                    msg = Demands.haggle(civ, v.galaxy, r, Demands.roll(civ, r, Demands.A_HAGGLE));
+                    break;
+                case Demands.A_STALL:
+                    msg = Demands.stall(civ, r);
+                    if (msg == null) msg = "You bought " + Math.round(Demands.STALL_DAYS) + " more days";
+                    break;
+                default:
+                    msg = Demands.refuse(civ, r, Demands.roll(civ, r, Demands.A_REFUSE));
+                    civ.events.add(msg);
+                    break;
+            }
+            v.toast(msg);
             return true;
         }
         if (id >= C_DIP_ACT && id < C_DIP_ACT + 20) {

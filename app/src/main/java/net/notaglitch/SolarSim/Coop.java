@@ -1715,6 +1715,8 @@ final class Coop {
                 return "gate\t" + f[1];
             case "rblock":
                 return "rblock\t" + f[1];
+            case "rdemand": // R1: one per rival, its demand and its record of your answers
+                return "rdemand\t" + f[1];
             case "freight":
             case "smod":
             case "surv":
