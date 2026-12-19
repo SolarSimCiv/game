@@ -1,0 +1,57 @@
+name: Publish Alpha c8.5 Windows assets only
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish-windows:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download approved desktop CI release bundle
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 50554026562
+          name: release-cdn-bundle
+          github-token: ${{ github.token }}
+          path: staging
+
+      - name: Verify and attach Windows-only files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: SolarSimCiv/game
+        run: |
+          set -euo pipefail
+          VER=0.8.8c8.5
+          TAG=v$VER
+          ROOT="$(find staging -type d -path "*/releases/$VER" -print -quit)"
+          test -n "$ROOT"
+          test -d "$ROOT/files"
+          test -s "$ROOT/MANIFEST"
+          files=(
+            "$ROOT/SolarSimCiv-Windows-Setup-x64-$VER.exe"
+            "$ROOT/SolarSimCiv-Windows-Setup-arm64-$VER.exe"
+            "$ROOT/SolarSimCiv-Windows-x64.zip"
+            "$ROOT/SolarSimCiv-Windows-arm64.zip"
+            "$ROOT/SolarSimCiv-Launcher-Setup-x64-$VER.exe"
+            "$ROOT/SolarSimCiv-Launcher-Setup-arm64-$VER.exe"
+            "$ROOT/SolarSimCiv-Launcher-x64.zip"
+            "$ROOT/SolarSimCiv-Launcher-arm64.zip"
+          )
+          for f in "${files[@]}"; do
+            test -s "$f" || { echo "Missing required Windows artifact: $f"; exit 1; }
+          done
+          gh release view "$TAG" --repo "$GH_REPO" >/dev/null
+          mkdir -p windows-cdn
+          cp -a "$ROOT/files" windows-cdn/
+          cp "$ROOT/MANIFEST" windows-cdn/
+          test ! -f "$ROOT/Launcher-MANIFEST" || cp "$ROOT/Launcher-MANIFEST" windows-cdn/
+          tar -czf "SolarSimCiv-Windows-CDN-$VER.tar.gz" -C windows-cdn .
+          for f in "${files[@]}"; do sha256sum "$f"; done | sed -E 's#  .*/#  #' > SHA256SUMS-Windows
+          sha256sum "SolarSimCiv-Windows-CDN-$VER.tar.gz" >> SHA256SUMS-Windows
+          gh release upload "$TAG" "${files[@]}" "SolarSimCiv-Windows-CDN-$VER.tar.gz" SHA256SUMS-Windows --clobber --repo "$GH_REPO"
+          gh release view "$TAG" --repo "$GH_REPO" --json assets --jq '.assets[].name'
