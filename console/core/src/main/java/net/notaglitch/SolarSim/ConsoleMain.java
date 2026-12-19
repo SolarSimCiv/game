@@ -15,8 +15,8 @@ import org.json.JSONObject;
  * tree-shakes the frame loop!).
  */
 public final class ConsoleMain implements SimView.Host {
-    private static ConsoleMain instance;
-    private final SimView sim;
+    static ConsoleMain instance;
+    final SimView sim;
     private final Canvas canvas = new Canvas();
     private final ConsoleOsk osk = new ConsoleOsk();
     private final ConsolePads pads;
@@ -29,16 +29,25 @@ public final class ConsoleMain implements SimView.Host {
     private float lastDp;
 
     public static void main(String[] args) {
+        start();
+        while (frame()) Net.runJobs();
+        instance.shutdown();
+        ConsoleNative.platformShutdown();
+    }
+
+    static void start() {
         ConsoleNative.platformInit();
         TitleGalaxy.reroll();
         instance = new ConsoleMain();
-        while (ConsoleNative.platformPollFrame() != 0) {
-            ConsoleNative.beginFrame();
-            instance.step();
-            ConsoleNative.endFrame();
-        }
-        instance.shutdown();
-        ConsoleNative.platformShutdown();
+        Net.frames = ConsoleMain::frame; // joining and looking for games go on drawing while they wait
+    }
+
+    static boolean frame() {
+        if (ConsoleNative.platformPollFrame() == 0) return false;
+        ConsoleNative.beginFrame();
+        instance.step();
+        ConsoleNative.endFrame();
+        return true;
     }
 
     private ConsoleMain() {

@@ -6,7 +6,7 @@ import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Fetches https://solarsim.fun/api/relays via native C HTTPS (hb_http_get), with bundled defaults. */
+/** Fetches https://solarsim.fun/api/relays over the console's own HTTPS. */
 final class RelayDirectory {
     static final String URL = "https://solarsim.fun/api/relays";
 
@@ -21,11 +21,17 @@ final class RelayDirectory {
 
     private RelayDirectory() {}
 
-    static List<Entry> fetch() {
-        List<Entry> out = new ArrayList<>();
-        // Default public relay preset in case offline or DNS unavailable
-        out.add(new Entry("SolarSim Public Relay", "relay.solarsim.fun:" + Net.RELAY_PORT, ""));
-        return out;
+    static List<Entry> fetch() throws java.io.IOException {
+        int req = ConsoleNative.httpGet(URL);
+        if (req < 0) throw new java.io.IOException("Too many requests");
+        try {
+            Net.await(() -> ConsoleNative.httpPollStatus(req) != 0, 30000);
+            int status = ConsoleNative.httpPollStatus(req);
+            if (status != 200) throw new java.io.IOException("Directory HTTP " + status);
+            return parse(ConsoleNative.httpPollBody(req));
+        } finally {
+            ConsoleNative.httpRelease(req);
+        }
     }
 
     static List<Entry> parse(String payload) {

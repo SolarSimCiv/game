@@ -1,38 +1,52 @@
 /*
- * PS Vita Networking (SceNet) + HTTPS Benchmark Upload & Relay Directory (libcurl + libssl).
+ * PS Vita: getting on the network + HTTPS (libcurl + libssl). The game's own sockets are in hal/src/hb_sock.c.
  */
 #include "hb_hal.h"
 #include <psp2/net/net.h>
 #include <psp2/net/netctl.h>
 #include <psp2/kernel/threadmgr.h>
 #include <curl/curl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 extern void hb_http_complete(int32_t slot, int32_t status, const char* body, int32_t len);
-extern void hb_net_set_status(const char* s);
-extern void hb_net_set_relay_code(const char* s);
-extern void hb_net_set_local_ip(const char* s);
-extern void hb_net_push_event(int32_t kind, int32_t peer, int32_t type, const uint8_t* data, int32_t len, const char* text);
 
-static int32_t g_net_ready = 0;
+static volatile int32_t g_net_ready = 0;
 static char g_net_mem[256 * 1024];
+static pthread_mutex_t g_turn = PTHREAD_MUTEX_INITIALIZER; /* asked for by several background threads */
 
-static void ensure_net(void) {
-    if (g_net_ready) return;
-    SceNetInitParam ip;
-    ip.memory = g_net_mem;
-    ip.size = sizeof(g_net_mem);
-    ip.flags = 0;
-    sceNetInit(&ip);
-    sceNetCtlInit();
-    SceNetCtlInfo info;
-    if (sceNetCtlInetGetInfo(SCE_NETCTL_INFO_GET_IP_ADDRESS, &info) == 0) {
-        hb_net_set_local_ip(info.ip_address);
+int vita_net_ensure_init(void) {
+    pthread_mutex_lock(&g_turn);
+    if (!g_net_ready) {
+        SceNetInitParam ip;
+        ip.memory = g_net_mem;
+        ip.size = sizeof(g_net_mem);
+        ip.flags = 0;
+        sceNetInit(&ip);
+        sceNetCtlInit();
+        curl_global_init(CURL_GLOBAL_DEFAULT);
+        g_net_ready = 1;
     }
-    curl_global_init(CURL_GLOBAL_DEFAULT);
-    g_net_ready = 1;
+    pthread_mutex_unlock(&g_turn);
+    int state = 0;
+    return sceNetCtlInetGetState(&state) >= 0 && state == SCE_NETCTL_STATE_CONNECTED;
+}
+
+/* read each time: the Vita changes networks while games run */
+static uint32_t address(int what) {
+    SceNetCtlInfo info;
+    SceNetInAddr a;
+    if (sceNetCtlInetGetInfo(what, &info) < 0) return 0;
+    const char* s = what == SCE_NETCTL_INFO_GET_NETMASK ? info.netmask : info.ip_address;
+    return sceNetInetPton(SCE_NET_AF_INET, s, &a) > 0 ? sceNetNtohl(a.s_addr) : 0;
+}
+
+uint32_t vita_net_ip(void) { return address(SCE_NETCTL_INFO_GET_IP_ADDRESS); }
+uint32_t vita_net_mask(void) {
+    uint32_t m = address(SCE_NETCTL_INFO_GET_NETMASK);
+    return m ? m : 0xffffff00u;
 }
 
 typedef struct CurlBuf { char* ptr; size_t len; } CurlBuf;
@@ -59,7 +73,7 @@ typedef struct HttpJob {
 static int http_thread(SceSize args, void* argp) {
     (void) args;
     HttpJob* j = *(HttpJob**) argp;
-    ensure_net();
+    vita_net_ensure_init();
     CURL* curl = curl_easy_init();
     if (!curl) {
         hb_http_complete(j->slot, -1, "", 0);
@@ -123,36 +137,3 @@ void hb_http_platform_start(int32_t slot, const char* method, const char* url,
     if (th >= 0) sceKernelStartThread(th, sizeof(j), &j);
     else { if (j->bearer) free(j->bearer); if (j->body) free(j->body); free(j); hb_http_complete(slot, -1, "", 0); }
 }
-
-int32_t hb_net_host(const void* code, const void* name, const void* gameName, int32_t maxPlayers, const void* mode, const void* password, int32_t listed, const void* relayAddr) {
-    (void) name; (void) gameName; (void) maxPlayers; (void) mode; (void) password; (void) listed; (void) relayAddr;
-    ensure_net();
-    hb_net_set_relay_code(code ? (const char*) code : "");
-    hb_net_set_status("LAN host ready");
-    hb_net_push_event(HB_NET_EV_HOST_READY, 0, 0, NULL, 0, "Host ready");
-    return 1;
-}
-
-int32_t hb_net_join(const void* code, const void* name, int32_t species, const void* password, const void* relayAddr) {
-    (void) code; (void) name; (void) species; (void) password; (void) relayAddr;
-    ensure_net();
-    hb_net_set_status("Connecting...");
-    return 1;
-}
-
-void hb_net_find_lan(const void* code) {
-    (void) code;
-    ensure_net();
-    hb_net_push_event(HB_NET_EV_LIST_DONE, -1, 0, NULL, 0, "");
-}
-
-void hb_net_list_rooms(const void* relayAddr) {
-    (void) relayAddr;
-    hb_net_push_event(HB_NET_EV_LIST_DONE, -1, 0, NULL, 0, "");
-}
-
-void hb_net_send(int32_t targetPeer, int32_t msgType, const void* data, int32_t len) {
-    (void) targetPeer; (void) msgType; (void) data; (void) len;
-}
-
-void hb_net_close(void) {}

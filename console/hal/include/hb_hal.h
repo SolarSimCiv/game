@@ -64,17 +64,6 @@ extern "C" {
 #define HB_MOTION_POINTER_DOWN 5
 #define HB_MOTION_POINTER_UP   6
 
-/* Net event kinds (matched in Net.java) */
-#define HB_NET_EV_NONE       0
-#define HB_NET_EV_MSG        1
-#define HB_NET_EV_PEER_JOIN  2
-#define HB_NET_EV_PEER_LEAVE 3
-#define HB_NET_EV_ROOM_FOUND 4
-#define HB_NET_EV_LIST_DONE  5
-#define HB_NET_EV_HOST_READY 6
-#define HB_NET_EV_JOIN_OK    7
-#define HB_NET_EV_ERROR      8
-
 /* Paint style / cap / join / align */
 #define HB_STYLE_FILL        0
 #define HB_STYLE_STROKE      1
@@ -195,22 +184,26 @@ int32_t hb_http_poll_status(int32_t reqId);
 int32_t hb_http_poll_body_into(int32_t reqId, void* out, int32_t cap);
 void hb_http_release(int32_t reqId);
 
-/* Cross-play networking (Net.PROTO = 77) */
-int32_t hb_net_host(const void* code, const void* name, const void* gameName, int32_t maxPlayers, const void* mode, const void* password, int32_t listed, const void* relayAddr);
-int32_t hb_net_join(const void* code, const void* name, int32_t species, const void* password, const void* relayAddr);
-void hb_net_find_lan(const void* code);
-void hb_net_list_rooms(const void* relayAddr);
-void hb_net_send(int32_t targetPeer, int32_t msgType, const void* data, int32_t len);
+/* Sockets (hal/src/hb_sock.c): nothing here waits for the network. What is said over them is in Net.java */
+int32_t hb_sock_connect(const void* host, int32_t port);
+int32_t hb_sock_listen(int32_t port);
+int32_t hb_sock_udp(int32_t port);
+int32_t hb_sock_state(int32_t sock); /* 0 = connecting, 1 = open, 2 = the other end is gone, 3 = failed */
+int32_t hb_sock_error(int32_t sock); /* why it failed: 1 = no network, 2 = unknown name, 3 = no answer */
+int32_t hb_sock_port(int32_t sock);
+int32_t hb_sock_quiet_ms(int32_t sock);
+int32_t hb_sock_accept(int32_t sock);
+int32_t hb_sock_write(int32_t sock, const void* data, int32_t len);
+int32_t hb_sock_line(int32_t sock, void* out, int32_t cap);
+int32_t hb_sock_send(int32_t sock, const void* data, int32_t len);
+int32_t hb_sock_next(int32_t sock);
+int32_t hb_sock_take(int32_t sock, void* out, int32_t cap);
+void hb_sock_idle(int32_t sock, const void* data, int32_t len, int32_t ms);
+void hb_sock_close(int32_t sock, int32_t afterSending);
+void hb_sock_send_to(int32_t sock, int32_t ip, int32_t port, const void* data, int32_t len);
+int32_t hb_sock_recv_from(int32_t sock, void* out, int32_t cap, void* outIpPort);
+int32_t hb_random(void* out, int32_t len);
 void hb_net_close(void);
-int32_t hb_net_poll_event(void);
-int32_t hb_net_event_peer(void);
-int32_t hb_net_event_type(void);
-int32_t hb_net_event_data_size(void);
-int32_t hb_net_event_data_into(void* out, int32_t cap);
-int32_t hb_net_event_text_into(void* out, int32_t cap);
-int32_t hb_net_status_into(void* out, int32_t cap);
-int32_t hb_net_relay_code_into(void* out, int32_t cap);
-int32_t hb_net_local_ip_into(void* out, int32_t cap);
 
 /* Shared helpers implemented in console/hal/src/ */
 typedef struct HbVec2 { float x, y; } HbVec2;

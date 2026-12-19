@@ -8,6 +8,7 @@
 /* Shared FreeType dynamic 512x512 single-channel glyph atlas (used by Wii GX & PS Vita vita2d). */
 #define ATLAS_W 512
 #define ATLAS_H 512
+#define ATLAS_TOP 3 /* the rows above stay free: the Wii marks changes there */
 #define MAX_GLYPHS 1024
 
 typedef struct GlyphEntry {
@@ -32,7 +33,7 @@ static FT_Face g_faces[3] = { NULL, NULL, NULL };
 static uint8_t* g_font_buf[3] = { NULL, NULL, NULL };
 static GlyphEntry g_glyphs[MAX_GLYPHS];
 static int32_t g_glyph_count = 0;
-static int32_t g_cur_x = 1, g_cur_y = 1, g_row_h = 0;
+static int32_t g_cur_x = 1, g_cur_y = ATLAS_TOP, g_row_h = 0;
 static int32_t g_ready = 0;
 static int32_t g_last_font = -1;
 static int32_t g_last_size = -1;
@@ -91,7 +92,7 @@ static void reset_atlas(void) {
     memset(g_glyphs, 0, sizeof(g_glyphs));
     g_glyph_count = 0;
     g_cur_x = 1;
-    g_cur_y = 1;
+    g_cur_y = ATLAS_TOP;
     g_row_h = 0;
     hb_font_backend_atlas_clear();
 }

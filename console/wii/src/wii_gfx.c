@@ -108,7 +108,13 @@ static void tile_i8_region(void) {
             }
         }
     }
+    /* Dolphin looks at only a few spots of a big texture, the first being one, to see if it changed: the top row, which
+       no letter uses, counts the changes */
+    static uint32_t changes;
+    changes++;
+    memcpy(g_atlas_tiled, &changes, sizeof(changes));
     DCFlushRange(g_atlas_tiled, (u32) (g_atlas_w * g_atlas_h));
+    GX_InvalidateTexAll(); /* the GPU keeps what it read of a texture: without this, new letters next to old ones stay blank */
     GX_InitTexObj(&g_atlas_obj, g_atlas_tiled, (u16) g_atlas_w, (u16) g_atlas_h, GX_TF_I8, GX_CLAMP, GX_CLAMP, GX_FALSE);
     GX_InitTexObjLOD(&g_atlas_obj, GX_LINEAR, GX_LINEAR, 0.0f, 0.0f, 0.0f, GX_FALSE, GX_FALSE, GX_ANISO_1);
     g_atlas_dirty = 0;
@@ -664,6 +670,7 @@ void hb_font_backend_atlas_upload(int32_t x, int32_t y, int32_t w, int32_t h, co
 }
 
 void hb_font_backend_atlas_clear(void) {
+    GX_DrawDone(); /* letters still to be drawn need the old ones */
     if (g_atlas_linear) memset(g_atlas_linear, 0, (size_t) g_atlas_w * (size_t) g_atlas_h);
     g_atlas_dirty = 1;
 }
@@ -717,6 +724,7 @@ int32_t hb_backend_create_rgba_tex(int32_t w, int32_t h, const uint8_t* rgba) {
     if (rgba) tile_rgba8(tiled, tw, th, rgba, w, h);
     else memset(tiled, 0, (size_t) tw * (size_t) th * 4);
     DCFlushRange(tiled, (u32) (tw * th * 4));
+    GX_InvalidateTexAll(); /* an older texture may have been in the same memory */
     WiiTex* tx = &g_tex[slot];
     memset(tx, 0, sizeof(*tx));
     tx->used = 1; tx->w = w; tx->h = h; tx->tw = tw; tx->th = th;
@@ -754,10 +762,12 @@ void hb_tex_erase(int32_t handle, int32_t argb) {
     WiiTex* tx = &g_tex[handle];
     memset(tx->tiled, 0, (size_t) tx->tw * (size_t) tx->th * 4);
     DCFlushRange(tx->tiled, (u32) (tx->tw * tx->th * 4));
+    GX_InvalidateTexAll();
 }
 
 void hb_tex_destroy(int32_t handle) {
     if (handle <= 0 || handle >= MAX_TEX || !g_tex[handle].used) return;
+    GX_DrawDone(); /* it may still be drawing with it */
     if (g_tex[handle].tiled) free(g_tex[handle].tiled);
     if (g_tex[handle].cpuRgba) free(g_tex[handle].cpuRgba);
     memset(&g_tex[handle], 0, sizeof(g_tex[handle]));

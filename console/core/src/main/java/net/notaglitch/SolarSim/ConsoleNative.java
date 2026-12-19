@@ -25,8 +25,19 @@ public final class ConsoleNative {
     private static byte[] utf8E = new byte[512];
     private static byte[] outBuf = new byte[65536];
 
+    /** The address is only good until something is allocated: for several strings, encode() them all and then ask at() */
     private static Address cstr(String s, int slot) {
+        encode(s, slot);
+        return at(s, slot);
+    }
+
+    private static Address at(String s, int slot) {
         if (s == null) return Address.fromInt(0);
+        return Address.ofData(slot == 0 ? utf8A : slot == 1 ? utf8B : slot == 2 ? utf8C : slot == 3 ? utf8D : utf8E);
+    }
+
+    private static void encode(String s, int slot) {
+        if (s == null) return;
         byte[] raw = s.getBytes(StandardCharsets.UTF_8);
         byte[] dst;
         switch (slot) {
@@ -48,7 +59,6 @@ public final class ConsoleNative {
         }
         System.arraycopy(raw, 0, dst, 0, raw.length);
         dst[raw.length] = 0;
-        return Address.ofData(dst);
     }
 
     private static Address ptr(byte[] a) { return a == null ? Address.fromInt(0) : Address.ofData(a); }
@@ -165,23 +175,25 @@ public final class ConsoleNative {
     @Import(name = "hb_http_poll_body_into") private static native int hbHttpPollBodyInto(int reqId, Address out, int cap);
     @Import(name = "hb_http_release") public static native void httpRelease(int reqId);
 
-    @Import(name = "hb_net_host") private static native int hbNetHost(
-            Address code, Address name, Address gameName, int maxPlayers, Address mode, Address password, int listed, Address relayAddr);
-    @Import(name = "hb_net_join") private static native int hbNetJoin(
-            Address code, Address name, int species, Address password, Address relayAddr);
-    @Import(name = "hb_net_find_lan") private static native void hbNetFindLan(Address code);
-    @Import(name = "hb_net_list_rooms") private static native void hbNetListRooms(Address relayAddr);
-    @Import(name = "hb_net_send") private static native void hbNetSend(int targetPeer, int msgType, Address data, int len);
-    @Import(name = "hb_net_close") public static native void netClose();
-    @Import(name = "hb_net_poll_event") public static native int netPollEvent();
-    @Import(name = "hb_net_event_peer") public static native int netEventPeer();
-    @Import(name = "hb_net_event_type") public static native int netEventType();
-    @Import(name = "hb_net_event_data_size") public static native int netEventDataSize();
-    @Import(name = "hb_net_event_data_into") private static native int hbNetEventDataInto(Address out, int cap);
-    @Import(name = "hb_net_event_text_into") private static native int hbNetEventTextInto(Address out, int cap);
-    @Import(name = "hb_net_status_into") private static native int hbNetStatusInto(Address out, int cap);
-    @Import(name = "hb_net_relay_code_into") private static native int hbNetRelayCodeInto(Address out, int cap);
-    @Import(name = "hb_net_local_ip_into") private static native int hbNetLocalIpInto(Address out, int cap);
+    // Sockets (hal/src/hb_sock.c): none of these wait for the network
+    @Import(name = "hb_sock_connect") private static native int hbSockConnect(Address host, int port);
+    @Import(name = "hb_sock_listen") static native int sockListen(int port);
+    @Import(name = "hb_sock_udp") static native int sockUdp(int port);
+    @Import(name = "hb_sock_state") static native int sockState(int sock);
+    @Import(name = "hb_sock_error") static native int sockError(int sock);
+    @Import(name = "hb_sock_port") static native int sockPort(int sock);
+    @Import(name = "hb_sock_quiet_ms") static native int sockQuietMs(int sock);
+    @Import(name = "hb_sock_accept") static native int sockAccept(int sock);
+    @Import(name = "hb_sock_write") private static native int hbSockWrite(int sock, Address data, int len);
+    @Import(name = "hb_sock_line") private static native int hbSockLine(int sock, Address out, int cap);
+    @Import(name = "hb_sock_send") private static native int hbSockSend(int sock, Address data, int len);
+    @Import(name = "hb_sock_next") static native int sockNext(int sock);
+    @Import(name = "hb_sock_take") private static native int hbSockTake(int sock, Address out, int cap);
+    @Import(name = "hb_sock_idle") private static native void hbSockIdle(int sock, Address data, int len, int ms);
+    @Import(name = "hb_sock_close") static native void sockClose(int sock, int afterSending);
+    @Import(name = "hb_sock_send_to") private static native void hbSockSendTo(int sock, int ip, int port, Address data, int len);
+    @Import(name = "hb_sock_recv_from") private static native int hbSockRecvFrom(int sock, Address out, int cap, Address outIpPort);
+    @Import(name = "hb_random") private static native int hbRandom(Address out, int len);
 
     // ---- Ergonomic Java wrappers ----
     public static int openUrl(String url) { return hbOpenUrl(cstr(url, 0)); }
@@ -229,7 +241,7 @@ public final class ConsoleNative {
         if (size < 0) return null;
         if (size == 0) return new byte[0];
         byte[] buf = new byte[size];
-        int got = hbReadAssetInto(p, Address.ofData(buf), size);
+        int got = hbReadAssetInto(at(path, 0), Address.ofData(buf), size);
         if (got < 0) return null;
         if (got == size) return buf;
         byte[] exact = new byte[got];
@@ -238,58 +250,46 @@ public final class ConsoleNative {
     }
 
     public static void inputPointerCursor(float[] out3) { hbInputPointerCursor(ptr(out3)); }
-    public static int openIme(String title, String initial, int kind) { return hbOpenIme(cstr(title, 0), cstr(initial, 1), kind); }
+    public static int openIme(String title, String initial, int kind) {
+        encode(title, 0);
+        encode(initial, 1);
+        return hbOpenIme(at(title, 0), at(initial, 1), kind);
+    }
     public static String pollIme(int[] outState) { return decodeOut(hbPollIme(ptr(outState), Address.ofData(outBuf), outBuf.length)); }
 
     public static int sfxLoad(String assetName) { return hbSfxLoad(cstr(assetName, 0)); }
     public static void musicPlay(String assetName, float vol, int loop) { hbMusicPlay(cstr(assetName, 0), vol, loop); }
 
     public static int httpRequest(String method, String url, String bearer, String json) {
-        return hbHttpRequest(cstr(method == null ? "GET" : method, 0), cstr(url, 1),
-                bearer == null || bearer.isEmpty() ? Address.fromInt(0) : cstr(bearer, 2),
-                json == null ? Address.fromInt(0) : cstr(json, 3));
+        if (method == null) method = "GET";
+        if (bearer != null && bearer.isEmpty()) bearer = null;
+        encode(method, 0);
+        encode(url, 1);
+        encode(bearer, 2);
+        encode(json, 3);
+        return hbHttpRequest(at(method, 0), at(url, 1), at(bearer, 2), at(json, 3));
     }
-    public static int httpPostJson(String url, String json) { return hbHttpPostJson(cstr(url, 0), cstr(json, 1)); }
+    public static int httpPostJson(String url, String json) {
+        encode(url, 0);
+        encode(json, 1);
+        return hbHttpPostJson(at(url, 0), at(json, 1));
+    }
     public static int httpGet(String url) { return hbHttpGet(cstr(url, 0)); }
     public static String httpPollBody(int reqId) { return decodeOut(hbHttpPollBodyInto(reqId, Address.ofData(outBuf), outBuf.length)); }
 
-    public static int netHost(String code, String name, String gameName, int maxPlayers, String mode, String password, int listed, String relayAddr) {
-        return hbNetHost(cstr(code, 0), cstr(name, 1), cstr(gameName, 2), maxPlayers, cstr(mode, 3), cstr(password, 4), listed,
-                relayAddr == null ? Address.fromInt(0) : Address.ofData(relayAddr.getBytes(StandardCharsets.UTF_8)));
+    static int sockConnect(String host, int port) {
+        byte[] h = (host + "\0").getBytes(StandardCharsets.UTF_8);
+        return hbSockConnect(Address.ofData(h), port);
     }
-    public static int netHostSafe(String code, String name, String gameName, int maxPlayers, String mode, String password, int listed, String relayAddr) {
-        // Pack into null-terminated UTF-8 safely without slot collisions
-        byte[] b0 = z(code), b1 = z(name), b2 = z(gameName), b3 = z(mode), b4 = z(password), b5 = z(relayAddr);
-        return hbNetHost(Address.ofData(b0), Address.ofData(b1), Address.ofData(b2), maxPlayers,
-                Address.ofData(b3), Address.ofData(b4), listed, Address.ofData(b5));
+    static boolean sockWrite(int sock, byte[] data) { return hbSockWrite(sock, Address.ofData(data), data.length) != 0; }
+    static boolean sockSend(int sock, byte[] data) { return hbSockSend(sock, Address.ofData(data), data.length) != 0; }
+    /** reads a line without its end: its length, -1 = not here yet, -2 = too long for out */
+    static int sockLine(int sock, byte[] out) { return hbSockLine(sock, Address.ofData(out), out.length); }
+    static int sockTake(int sock, byte[] out) { return hbSockTake(sock, Address.ofData(out), out.length); }
+    static void sockIdle(int sock, byte[] data, int ms) { hbSockIdle(sock, Address.ofData(data), data.length, ms); }
+    static void sockSendTo(int sock, int ip, int port, byte[] data) { hbSockSendTo(sock, ip, port, Address.ofData(data), data.length); }
+    static int sockRecvFrom(int sock, byte[] out, int[] ipPort) {
+        return hbSockRecvFrom(sock, Address.ofData(out), out.length, Address.ofData(ipPort));
     }
-    public static int netJoin(String code, String name, int species, String password, String relayAddr) {
-        byte[] b0 = z(code), b1 = z(name), b2 = z(password), b3 = z(relayAddr);
-        return hbNetJoin(Address.ofData(b0), Address.ofData(b1), species, Address.ofData(b2), Address.ofData(b3));
-    }
-    public static void netFindLan(String code) { hbNetFindLan(cstr(code, 0)); }
-    public static void netListRooms(String relayAddr) { hbNetListRooms(cstr(relayAddr, 0)); }
-    public static void netSend(int targetPeer, int msgType, byte[] data, int len) { hbNetSend(targetPeer, msgType, ptr(data), len); }
-    public static byte[] netEventData() {
-        int n = netEventDataSize();
-        if (n <= 0) return new byte[0];
-        byte[] b = new byte[n];
-        int got = hbNetEventDataInto(Address.ofData(b), n);
-        if (got == n) return b;
-        byte[] exact = new byte[Math.max(0, got)];
-        if (got > 0) System.arraycopy(b, 0, exact, 0, got);
-        return exact;
-    }
-    public static String netEventText() { return decodeOut(hbNetEventTextInto(Address.ofData(outBuf), outBuf.length)); }
-    public static String netStatus() { return decodeOut(hbNetStatusInto(Address.ofData(outBuf), outBuf.length)); }
-    public static String netRelayCode() { return decodeOut(hbNetRelayCodeInto(Address.ofData(outBuf), outBuf.length)); }
-    public static String netLocalIp() { return decodeOut(hbNetLocalIpInto(Address.ofData(outBuf), outBuf.length)); }
-
-    private static byte[] z(String s) {
-        if (s == null || s.isEmpty()) return new byte[]{0};
-        byte[] raw = s.getBytes(StandardCharsets.UTF_8);
-        byte[] out = new byte[raw.length + 1];
-        System.arraycopy(raw, 0, out, 0, raw.length);
-        return out;
-    }
+    static boolean random(byte[] out) { return hbRandom(Address.ofData(out), out.length) != 0; }
 }

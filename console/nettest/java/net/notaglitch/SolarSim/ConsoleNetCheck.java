@@ -1,0 +1,131 @@
+package net.notaglitch.SolarSim;
+
+import java.nio.charset.StandardCharsets;
+import org.teavm.interop.Address;
+import org.teavm.interop.Import;
+
+/**
+ * Plays the console game without a screen, from a script, so its online play can be tried against real servers on a
+ * Linux PC (see console/nettest/README.md). Not part of any console build.
+ */
+public final class ConsoleNetCheck {
+    @Import(name = "hb_check_script") private static native int script(Address out, int cap);
+
+    public static void main(String[] args) throws Exception {
+        byte[] buf = new byte[4096];
+        String[] lines = new String(buf, 0, script(Address.ofData(buf), buf.length), StandardCharsets.UTF_8).split(";");
+        ConsoleMain.start();
+        SimView sim = ConsoleMain.instance.sim;
+        for (String raw : lines) {
+            String[] a = raw.trim().split(" +");
+            say("> " + raw.trim());
+            switch (a[0]) {
+                case "name": sim.prefs().edit().putString("multiplayerName", a[1]).apply(); break;
+                case "relay": sim.prefs().edit().putString("relay", a[1]).apply(); break;
+                case "species": sim.prefs().edit().putInt("vsSpecies", Integer.parseInt(a[1])).apply(); break;
+                case "frames": frames(Integer.parseInt(a[1]) * 1000L); break;
+                case "find": Net.thread("check", () -> show(Net.find(a[1], 2500))); Net.runJobs(); break;
+                case "list": Net.thread("check", () -> show(Net.listRelay(a[1], 4000))); Net.runJobs(); break;
+                case "private": Net.thread("check", () -> show(Net.listPrivateServer(a[1], 4000))); Net.runJobs(); break;
+                case "servers": sim.findServers(); Net.runJobs(); frames(200); show(sim.servers); break;
+                case "pick": sim.joinListed(sim.servers.get(Integer.parseInt(a[1]))); Net.runJobs(); break;
+                case "directory": Net.thread("check", () -> {
+                        try {
+                            for (RelayDirectory.Entry e : RelayDirectory.fetch()) say("relay " + e.name + " at " + e.address);
+                        } catch (Exception e) { say("directory failed: " + e.getMessage()); }
+                    }); Net.runJobs(); break;
+                case "code": { // what typing a code in Join does
+                    sim.loadRelay();
+                    if (a[1].matches("[0-9]{4}")) sim.joinCode(a[1]);
+                    else sim.joinRelayAt(Net.relayAddr, Net.relayCodeOf(a[1]), a.length > 2 ? a[2] : "", null);
+                    while (sim.searching) { ConsoleMain.frame(); Net.runJobs(); }
+                    Net.runJobs();
+                    break;
+                }
+                case "type": { // answers the box asking for text
+                    long end = System.currentTimeMillis() + 10000;
+                    while (sim.prompt == null && System.currentTimeMillis() < end) frames(50);
+                    TextPrompt p = sim.prompt;
+                    if (p == null) { say("nothing asked for text"); break; }
+                    say("asked: " + p.title);
+                    p.text.setLength(0);
+                    p.insert(a[1]);
+                    p.ok();
+                    break;
+                }
+                case "found": say("setup menu: " + sim.vsSetup); sim.startVsCivilization(); break;
+                case "new": sim.openCreate(); sim.createGalaxy(); frames(500); break;
+                case "host":
+                    sim.prefs().edit().putString("coopGameMode", a[1]).putBoolean("coopPublic", true)
+                            .putString("coopPassword", a.length > 2 ? a[2] : "").apply();
+                    sim.startHosting();
+                    break;
+                case "shop": sim.civ.res[0] += 12345; break;
+                case "chat": sim.coop.net.send("CHAT", a[1]); break;
+                case "numbers": { // every number must read back as it was written
+                    java.util.Random r = new java.util.Random(Long.parseLong(a[1]));
+                    int bad = 0;
+                    for (int i = 0; i < 20000; i++) {
+                        double d = i % 4 == 0 ? r.nextInt(2000) * 0.01 : i % 4 == 1 ? r.nextDouble() : i % 4 == 2 ? (r.nextInt(9) + 1) * Math.pow(10, r.nextInt(40) - 20) : r.nextGaussian() * 1e9;
+                        float f = (float) d;
+                        try {
+                            if (Math.abs(Double.parseDouble(Double.toString(d)) - d) <= Math.abs(d) * 1e-15
+                                    && Math.abs(Float.parseFloat(Float.toString(f)) - f) <= Math.abs(f) * 1e-6f) continue;
+                        } catch (RuntimeException e) { }
+                        bad++;
+                    }
+                    say(bad + " numbers went wrong, random check " + r.nextLong() + " " + "wrap around".repeat(9).hashCode());
+                    break;
+                }
+                case "stall": { // a game busy with something else for that long
+                    long end = System.currentTimeMillis() + Integer.parseInt(a[1]) * 1000L;
+                    while (System.currentTimeMillis() < end) { }
+                    break;
+                }
+                case "leave": sim.leaveCoop(); break;
+                case "state": state(sim); break;
+                default: say("unknown: " + a[0]);
+            }
+        }
+        state(sim);
+        Net.stop();
+        ConsoleNative.platformShutdown();
+    }
+
+    private static void frames(long ms) {
+        long end = System.currentTimeMillis() + ms;
+        while (System.currentTimeMillis() < end) {
+            ConsoleMain.frame();
+            Net.runJobs();
+            toasts(ConsoleMain.instance.sim);
+        }
+    }
+
+    private static void toasts(SimView sim) {
+        for (String t : sim.toastText) say("toast: " + t);
+        sim.toastText.clear();
+        sim.toastTime.clear();
+    }
+
+    private static void show(java.util.List<Net.Found> found) {
+        say(found.size() + " games");
+        for (Net.Found g : found) say("  " + (g.addr != null ? g.addr : g.relay) + " " + g.code + " '" + g.name + "' " + g.mode
+                + " " + g.players + "/" + g.max + " proto " + g.proto + (g.dedicated ? " dedicated" : "") + (g.locked ? " locked" : "") + " " + g.pingMs + " ms");
+    }
+
+    private static void state(SimView sim) {
+        Coop c = sim.coop;
+        Runtime rt = Runtime.getRuntime();
+        say("screen " + sim.screen + (sim.galaxy == null ? "" : ", galaxy '" + sim.galaxy.name + "' of " + sim.galaxy.systems.size())
+                + (sim.civ == null ? ", no civilization" : ", day " + (int) sim.civ.day + ", res0 " + (long) sim.civ.res[0] + ", planets " + sim.civ.colonies.size()));
+        if (c == null) say("not in a game");
+        else say((c.net.host ? "hosting " : "joined ") + c.net.mode + ", started " + c.started + ", id " + c.net.myId + ", code " + c.net.shareCode()
+                + (c.net.host ? " / " + c.net.wifiCode() + ", relay '" + c.net.relayStatus + "'" : "") + ", players " + c.net.roster().toString().replace('\t', ':')
+                + (c.net.closed ? ", CLOSED" : ""));
+        toasts(sim);
+        System.gc();
+        say("heap " + (rt.totalMemory() - rt.freeMemory()) / 1024 + "K of " + rt.totalMemory() / 1024 + "K");
+    }
+
+    private static void say(String s) { ConsoleNative.logLine("[check] " + s); }
+}

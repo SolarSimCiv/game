@@ -21,6 +21,7 @@ extern const uint32_t SSTTypwRg_TTF_size;
 extern const uint8_t SSTTypwBd_TTF[];
 extern const uint32_t SSTTypwBd_TTF_size;
 
+void wii_net_boot(void);
 void wii_gfx_init(void);
 void wii_gfx_shutdown(void);
 void wii_input_init(int32_t w, int32_t h);
@@ -71,6 +72,7 @@ void hb_platform_init(void) {
     g_w = isWide ? 854 : 640;
     g_h = 480;
     g_dp = isWide ? 0.72f : 0.68f;
+    wii_net_boot();
     wii_gfx_init();
     wii_input_init(g_w, g_h);
     SYS_Report("[SolarSim-Wii] Initialized %dx%d (wide=%d, fat=%d, home=%s)\n", g_w, g_h, isWide, g_fat_ok, g_home_dir);

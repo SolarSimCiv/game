@@ -43,19 +43,20 @@ build_target() {
 
     echo "[Apple/$name] Compiling TeaVM C (main -> teavm_main_entry)..."
     sed 's/^#define _XOPEN_SOURCE$/#define _XOPEN_SOURCE 700/' "$SRC_C/all.c" > "$work/all_patched.c"
-    "$cc" $common -w -std=gnu11 -Dmain=teavm_main_entry -include "$HAL_INC/hb_hal.h" -iquote "$SRC_C" \
+    # Java whole numbers wrap around when they overflow: -fwrapv stops the compiler assuming they never do
+    "$cc" $common -fwrapv -fno-strict-aliasing -w -std=gnu11 -Dmain=teavm_main_entry -include "$HAL_INC/hb_hal.h" -iquote "$SRC_C" \
         -c "$work/all_patched.c" -o "$work/all.o"
 
     echo "[Apple/$name] Compiling shared HAL + Apple Metal backend..."
     local objs="$work/all.o"
-    for f in hb_input_queue.c hb_path.c hb_grad.c hb_font_stb.c hb_png_stb.c hb_http.c hb_net.c hb_net_proto.c; do
+    for f in hb_input_queue.c hb_path.c hb_grad.c hb_font_stb.c hb_png_stb.c hb_http.c hb_gzip.c hb_sock.c; do
         "$cc" $common -std=gnu11 -Wall -Wno-unused-function -c "$HAL_SRC/$f" -o "$work/${f%.c}.o"
         objs="$objs $work/${f%.c}.o"
     done
     "$cc" $common -w -std=gnu11 -DSTB_VORBIS_NO_PUSHDATA_API -c "$HAL_THIRD/stb_vorbis.c" -o "$work/stb_vorbis.o"
     objs="$objs $work/stb_vorbis.o"
 
-    for f in apple_platform.m apple_gfx.m apple_input.m apple_audio.m apple_http.m apple_net.m; do
+    for f in apple_platform.m apple_gfx.m apple_input.m apple_audio.m apple_http.m; do
         "$cc" $common -Wall -Wno-unused-function -c "$APPLE_SRC/$f" -o "$work/${f%.m}.o"
         objs="$objs $work/${f%.m}.o"
     done

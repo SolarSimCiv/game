@@ -27,14 +27,16 @@ COMMON="-D__vita__ -std=gnu11 -ffunction-sections -fdata-sections -I$HAL_INC -I$
 
 if [ ! -f "$OUT/all.o" ] || [ "$SRC_C/all.c" -nt "$OUT/all.o" ]; then
     echo "[Vita] Compiling TeaVM C (SolarSimCiv ~71k LOC)..."
-    arm-vita-eabi-gcc $COMMON -Os -w -include "$HAL_INC/hb_hal.h" -iquote "$SRC_C" -c "$OUT/all_patched.c" -o "$OUT/all.o"
+    # Java whole numbers wrap around when they overflow; without these flags the compiler assumes they never do
+    # (numbers then turn into the wrong text, in saves and online play)
+    arm-vita-eabi-gcc $COMMON -Os -fwrapv -fno-strict-aliasing -w -include "$HAL_INC/hb_hal.h" -iquote "$SRC_C" -c "$OUT/all_patched.c" -o "$OUT/all.o"
 else
     echo "[Vita] Reusing cached all.o"
 fi
 
 echo "[Vita] Compiling shared HAL + vita2d/SceGxm backend..."
 OBJS="$OUT/all.o"
-for f in hb_input_queue.c hb_path.c hb_grad.c hb_font.c hb_png.c hb_http.c hb_net.c hb_net_proto.c; do
+for f in hb_input_queue.c hb_path.c hb_grad.c hb_font.c hb_png.c hb_http.c hb_gzip.c hb_sock.c; do
     o="$OUT/${f%.c}.o"
     arm-vita-eabi-gcc $COMMON -O2 -Wall -Wno-unused-function -c "$HAL_SRC/$f" -o "$o"
     OBJS="$OBJS $o"

@@ -3,14 +3,20 @@ package net.notaglitch.SolarSim;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * Console/Apple Net drop-in matching Desktop/Android wire protocol (Net.PROTO = 77, MAGIC = "SSCIV1").
- * All blocking TCP/UDP/Relay socket I/O runs on a native C worker thread (hb_net.c);
- * ConsoleMain.frameTick() drains incoming events into Net.cur.inbox on the game thread.
+ * Multiplayer for the consoles. Says exactly what app/.../Net.java says on the wire, and must change with it
+ * (PROTO, HELLO, the relay's lines), but is built differently: the consoles run all Java on one thread, so nothing
+ * here may wait. {@link #pollNative} looks at every connection once a frame; the sockets themselves are in
+ * hal/src/hb_sock.c.
+ *
+ * <p>SimView asks for lists and joins on "threads" that do wait. {@link #thread} keeps those for between two frames,
+ * and {@link #await} goes on drawing frames until what they wait for is there.
  */
 final class Net {
     static final int DISC_PORT = 47615, GAME_PORT = 47616, RELAY_PORT = 47620;
@@ -23,16 +29,8 @@ final class Net {
     static final int MAX_HOST_PLAYERS = 32;
     static final int MAX_DEDICATED_PLAYERS = 256;
 
-    // Native event kinds mirrored in console/hal/include/hb_hal.h
-    static final int EV_NONE = 0;
-    static final int EV_MSG = 1;
-    static final int EV_PEER_JOIN = 2;
-    static final int EV_PEER_LEAVE = 3;
-    static final int EV_ROOM_FOUND = 4;
-    static final int EV_LIST_DONE = 5;
-    static final int EV_HOST_READY = 6;
-    static final int EV_JOIN_OK = 7;
-    static final int EV_ERROR = 8;
+    /** what ConsoleNative.sockState says; above OPEN it is over */
+    private static final int CONNECTING = 0, OPEN = 1, ENDED = 2;
 
     static volatile Net cur;
     static volatile boolean hostIsServer;
@@ -47,7 +45,7 @@ final class Net {
     volatile String gameName = "";
     volatile boolean closed;
     volatile boolean accountRequired;
-    volatile boolean dedicated;
+    final boolean dedicated = false;
     volatile boolean remoteDedicated;
     volatile int maxPlayers = DEFAULT_HOST_PLAYERS;
     volatile String mode = "civ";
@@ -58,18 +56,24 @@ final class Net {
     volatile Online.Result online;
     volatile boolean onlineDone = true;
     volatile boolean territoryFogEnabled;
-    volatile OfflineAuthenticator offlineAuthenticator;
     volatile OperatorCommands operatorCommands;
     volatile java.util.function.Predicate<Peer> territoryOperator;
+    private String pendingNagAccessToken;
 
-    static final class InboxQueue extends ArrayList<Msg> {
-        Msg poll() { return isEmpty() ? null : remove(0); }
-    }
-
-    final InboxQueue inbox = new InboxQueue();
-    final ArrayList<Peer> peers = new ArrayList<>();
+    final ArrayDeque<Msg> inbox = new ArrayDeque<>();
+    final Peers peers = new Peers();
     final ArrayList<String> remoteRoster = new ArrayList<>();
     Peer link;
+
+    // host side: sockets, -1 = none
+    private int listenSock = -1, discSock = -1, ctlSock = -1;
+    private long listenRetryAt, ctlRetryAt, ctlSince;
+    private int ctlFails;
+    private boolean ctlOpen;
+    /** everyone connected, let in or not */
+    private final ArrayList<Peer> lines = new ArrayList<>();
+    /** joiners the relay announced, until it has put us through to them: socket, when (seconds) */
+    private final ArrayList<int[]> accepting = new ArrayList<>();
 
     interface OfflineAuthenticator {
         boolean registered(String username);
@@ -87,14 +91,24 @@ final class Net {
         }
     }
 
+    /** Coop drops players while going through them, so each walk is over the list as it was */
+    static final class Peers implements Iterable<Peer> {
+        private final ArrayList<Peer> list = new ArrayList<>();
+        void add(Peer p) { list.add(p); }
+        boolean remove(Peer p) { return list.remove(p); }
+        int size() { return list.size(); }
+        @Override public Iterator<Peer> iterator() { return new ArrayList<>(list).iterator(); }
+    }
+
+    /** the other end of one connection */
     static final class Peer {
-        final int handle;
-        final Net owner;
+        private int sock;
+        private int quietLimit = 30000; // the host sends every second and players every half second
         volatile int id = -1;
         volatile String name = "";
         volatile int sys = -1;
         volatile int ack;
-        volatile int proto = PROTO;
+        volatile int proto = 1;
         volatile String pass = "";
         volatile String token = "";
         volatile String spawnNearName = "";
@@ -107,24 +121,30 @@ final class Net {
         volatile int species = Civ.SP_TERRESTRIAL;
         volatile boolean alive = true;
 
-        Peer(Net owner, int handle) {
-            this.owner = owner;
-            this.handle = handle;
+        Peer(int sock) {
+            this.sock = sock;
         }
 
-        void send(String type, String body) {
-            if (!alive || owner == null || owner.closed) return;
-            String wire = (type == null ? "" : type) + "\n" + (body == null ? "" : body);
-            byte[] bytes = wire.getBytes(UTF8);
-            ConsoleNative.netSend(handle, 1, bytes, bytes.length);
+        boolean send(String type, String body) {
+            if (!alive) return false;
+            if (ConsoleNative.sockSend(sock, (type + "\n" + (body == null ? "" : body)).getBytes(UTF8))) return true;
+            close(); // gone, or so far behind that it might as well be
+            return false;
         }
 
-        void closeAfterSend() {
+        /** lets the native side say PING whenever the game has been silent for a while, e.g. building a galaxy */
+        private void keepAlive() {
+            if (alive) ConsoleNative.sockIdle(sock, new byte[]{0, 0, 0, 5, 'P', 'I', 'N', 'G', '\n'}, 5000);
+        }
+
+        /** sends what's queued, then hangs up (so a FULL or BYE still reaches the other side) */
+        void closeAfterSend() { hangUp(1); }
+        void close() { hangUp(0); }
+
+        private void hangUp(int after) {
             alive = false;
-        }
-
-        void close() {
-            alive = false;
+            if (sock >= 0) ConsoleNative.sockClose(sock, after);
+            sock = -1;
         }
     }
 
@@ -167,56 +187,90 @@ final class Net {
         boolean dedicated, locked, accountRequired, direct;
     }
 
-    // Callbacks wired by ConsoleMain for async room discovery
-    static final ArrayList<Found> pendingFound = new ArrayList<>();
-    static java.util.function.Consumer<List<Found>> onListDone;
-
     private Net(boolean host, String code, String myName) {
         this.host = host;
-        this.code = code == null ? "" : code;
-        this.myName = clean(myName);
+        this.code = code;
+        this.myName = myName;
     }
 
-    /** a friend's username to start near in VS, or "" if it can't be one */
-    static String spawnName(String s) {
-        String name = clean(s).trim();
-        return name.matches("[A-Za-z0-9_-]{3,32}") ? name : "";
-    }
+    // =========================================================== waiting without stopping the game
 
-    static String clean(String s) {
-        if (s == null) return "";
-        StringBuilder sb = new StringBuilder(s.length());
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c >= 32 && c != 127) sb.append(c);
+    interface Until { boolean here() throws IOException; }
+    /** draws one frame; false = the app is closing */
+    interface Frames { boolean draw(); }
+    static Frames frames = () -> true;
+
+    private static final ArrayDeque<Runnable> jobs = new ArrayDeque<>();
+    private static boolean working, drawing;
+    private static int joinsWaiting;
+
+    /** runs r between two frames, after what was asked for before it; or at once when it is part of such a job */
+    static Thread thread(String name, Runnable r) {
+        if (working && !drawing) {
+            r.run();
+            return null;
         }
-        return sb.toString();
+        boolean join = "net-join".equals(name);
+        if (join) joinsWaiting++;
+        jobs.add(join ? () -> { joinsWaiting--; r.run(); } : r);
+        return null;
     }
 
-    static String maskCode(String code) {
-        if (code == null || code.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder(code.length());
-        for (int i = 0; i < code.length(); i++) {
-            char c = code.charAt(i);
-            sb.append(c == '-' || c == ' ' ? c : '•');
+    /** called by ConsoleMain between frames, never while one is being drawn */
+    static void runJobs() {
+        Runnable r;
+        while (!working && (r = jobs.poll()) != null) {
+            working = true;
+            try {
+                r.run();
+            } finally {
+                working = false;
+            }
         }
-        return sb.toString();
     }
 
-    static boolean isRelayCode(String s) {
-        if (s == null) return false;
-        String t = s.trim().toUpperCase(java.util.Locale.US);
-        if (t.startsWith("R-")) t = t.substring(2);
-        return t.length() == 5 && t.matches("[A-Z0-9]{5}");
+    static boolean await(Until until, int ms) throws IOException {
+        long end = now() + ms;
+        while (!until.here()) {
+            if (now() >= end) return false;
+            drawing = true;
+            try {
+                if (!frames.draw()) throw new IOException("Closing");
+            } finally {
+                drawing = false;
+            }
+        }
+        return true;
     }
 
-    static String relayCodeOf(String s) {
-        if (s == null) return "";
-        String t = s.trim().toUpperCase(java.util.Locale.US);
-        return t.startsWith("R-") ? t.substring(2) : t;
+    private static long now() { return System.currentTimeMillis(); }
+
+    private static final byte[] lineBuf = new byte[1024];
+
+    /** the next line of text, or null while it isn't here */
+    private static String line(int sock) throws IOException {
+        int state = ConsoleNative.sockState(sock); // asked first: what came before it closed still counts
+        int n = ConsoleNative.sockLine(sock, lineBuf);
+        if (n >= 0) return new String(lineBuf, 0, n, UTF8);
+        if (n < -1) throw new IOException("bad relay reply");
+        if (state > OPEN) throw new IOException(state == ENDED ? "relay closed" : connectError(sock, "the relay server"));
+        return null;
     }
 
-    static boolean relaySocketAddr0() { return relaySocketAddr(relayAddr) != null; }
+    private static String awaitLine(int sock, int ms) throws IOException {
+        String[] got = new String[1];
+        if (!await(() -> (got[0] = line(sock)) != null, ms)) throw new IOException("No answer from the relay server");
+        return got[0];
+    }
+
+    private static String connectError(int sock, String what) {
+        int e = ConsoleNative.sockError(sock);
+        return e == 1 ? "This console isn't connected to a network" : e == 2 ? "Can't find " + what : "Can't reach " + what;
+    }
+
+    // =========================================================== relay
+
+    static boolean relaySocketAddr0() { return relayAddr != null && relayAddr.trim().length() > 0; }
     static Addr relaySocketAddr() { return relaySocketAddr(relayAddr); }
     static Addr relaySocketAddr(String addr) {
         String a = addr == null ? "" : addr.trim();
@@ -230,262 +284,551 @@ final class Net {
         return new Addr(a, port);
     }
 
-    /** Single-threaded TeaVM C never spawns Java Threads; real blocking work runs in native C threads. */
-    static Thread thread(String name, Runnable r) {
-        if (r != null) r.run();
-        return null;
+    private static int dial(Addr a) throws IOException {
+        int sock = ConsoleNative.sockConnect(a.host, a.port);
+        if (sock < 0) throw new IOException("Too many connections");
+        return sock;
     }
 
+    /** dials a relay and says the first line; it goes out once the connection is there */
+    private static int relayDial(String addr, String hello) throws IOException {
+        Addr a = relaySocketAddr(addr);
+        if (a == null) throw new IOException("No relay server set");
+        int sock = dial(a);
+        ConsoleNative.sockWrite(sock, (hello + "\n").getBytes(UTF8));
+        return sock;
+    }
+
+    /** The games a relay lists. An unreachable relay gives an empty list */
+    static List<Found> listRelay(String relay, int timeoutMs) {
+        return list(relay, timeoutMs, false);
+    }
+
+    /** one dedicated server by its address: it answers as a relay with only itself on it */
+    static List<Found> listPrivateServer(String endpoint, int timeoutMs) {
+        return list(endpoint, timeoutMs, true);
+    }
+
+    private static List<Found> list(String relay, int timeoutMs, boolean direct) {
+        ArrayList<Found> out = new ArrayList<>();
+        int sock = -1;
+        try {
+            long started = now();
+            sock = relayDial(relay, "SSCIVR1 LIST");
+            final int s = sock;
+            String[] l = new String[1];
+            for (int n = 0; n < 250; n++) {
+                // someone who has already picked a game doesn't wait for the rest of the list
+                if (!await(() -> joinsWaiting > 0 || (l[0] = line(s)) != null, timeoutMs) || joinsWaiting > 0) break;
+                if (!l[0].startsWith("GAME ")) break;
+                Found g = parseGame(l[0]);
+                if (g != null && (g.dedicated || !direct)) {
+                    g.relay = direct ? relay : relay.trim();
+                    g.direct = direct;
+                    g.pingMs = (int) Math.min(9999L, now() - started);
+                    if (g.name.isEmpty()) g.name = direct ? "Private dedicated server" : "Co-op game";
+                    out.add(g);
+                }
+                if (direct) break;
+            }
+        } catch (IOException ignored) {
+            // nothing more from this relay
+        } finally {
+            if (sock >= 0) ConsoleNative.sockClose(sock, 0);
+        }
+        return out;
+    }
+
+    private static Found parseGame(String l) {
+        String[] f = l.substring(5).split("\\|", -1);
+        if (f.length < 8 || !isRelayCode(f[0])) return null;
+        Found g = new Found();
+        g.relayCode = f[0];
+        g.code = f[0];
+        g.name = f[1];
+        g.hostName = f[2];
+        g.players = parseInt(f[3], 1);
+        g.max = parseInt(f[4], DEFAULT_HOST_PLAYERS);
+        g.proto = parseInt(f[5], 0);
+        g.mode = f[6];
+        g.dedicated = f[7].contains("D");
+        g.locked = f[7].contains("L");
+        g.accountRequired = f[7].contains("O");
+        if (f.length >= 9 && f[8].matches("(NA-(WEST|CENTRAL|EAST)|SA|EU|ME|AF|SA-ASIA|SEA|EA|OCE)")) g.regionCode = f[8];
+        return g;
+    }
+
+    static boolean probePrivateServer(String endpoint, int timeoutMs) {
+        return !listPrivateServer(endpoint, timeoutMs).isEmpty();
+    }
+
+    static boolean probeRelay(String relay, int timeoutMs) {
+        int sock = -1;
+        try {
+            sock = relayDial(relay, "SSCIVR1 LIST");
+            String l = awaitLine(sock, timeoutMs);
+            return l.equals("END") || l.startsWith("GAME ");
+        } catch (IOException e) {
+            return false;
+        } finally {
+            if (sock >= 0) ConsoleNative.sockClose(sock, 0);
+        }
+    }
+
+    private static int parseInt(String v, int dflt) {
+        try {
+            return Integer.parseInt(v.trim());
+        } catch (NumberFormatException e) {
+            return dflt;
+        }
+    }
+
+    static Net joinRelay(String relay, String code, String myName, String password, String token, int species,
+                         String nagAccessToken, String nearFriend, boolean allowNearbySpawns) throws IOException {
+        int sock = relayDial(relay, "SSCIVR1 JOIN " + code);
+        try {
+            String l = awaitLine(sock, 28000); // up to 8 s to connect, then the relay gives the host 15
+            if (!l.equals("OK")) throw new IOException(l.equals("NOROOM") ? "Server offline or stopped"
+                    : l.equals("TIMEOUT") ? "Host did not respond; server offline or relay connection lost"
+                    : l.equals("FULL") ? "The game is full"
+                    : l.equals("PRIVATE") ? "This relay does not allow public listing"
+                    : "Relay unavailable: " + l);
+        } catch (IOException e) {
+            ConsoleNative.sockClose(sock, 0);
+            throw e;
+        }
+        Found g = new Found();
+        g.code = code;
+        g.name = "the host's galaxy";
+        g.hostName = "the host";
+        return joinSocket(sock, g, myName, password, token, species, nagAccessToken, nearFriend, allowNearbySpawns);
+    }
+
+    static boolean isRelayCode(String c) {
+        return c != null && c.replace("-", "").replace(" ", "").toUpperCase(Locale.US).matches("[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}");
+    }
+
+    static String relayCodeOf(String c) {
+        return c.replace("-", "").replace(" ", "").toUpperCase(Locale.US);
+    }
+
+    /** shown to players: ABC-DEF */
+    static String showRelay(String c) {
+        return c == null || c.length() != 6 ? "" : c.substring(0, 3) + "-" + c.substring(3);
+    }
+
+    String shareCode() {
+        String c = host && relayCode != null ? relayCode : code;
+        return c == null ? "" : isRelayCode(c) ? showRelay(relayCodeOf(c)) : c;
+    }
+
+    String wifiCode() {
+        return host && code != null && !code.equals(shareCode()) ? code : "";
+    }
+
+    static String maskCode(String c) {
+        return c == null ? "" : c.replaceAll("[A-Za-z0-9]", "#");
+    }
+
+    // =========================================================== joining
+
+    /** asks everybody on this network for a game with that code ("*" = any) */
+    static List<Found> find(String code, int ms) {
+        ArrayList<Found> out = new ArrayList<>();
+        int s = ConsoleNative.sockUdp(0);
+        if (s < 0) return out;
+        try {
+            // the first time, a Wii may need several seconds just to get on the network
+            if (!await(() -> ConsoleNative.sockState(s) != CONNECTING, 15000) || ConsoleNative.sockState(s) != OPEN) return out;
+            byte[] q = (MAGIC + "?" + code).getBytes(UTF8), buf = new byte[512];
+            int[] from = new int[2];
+            long[] nextSend = {0};
+            await(() -> {
+                if (now() >= nextSend[0]) {
+                    ConsoleNative.sockSendTo(s, 0, DISC_PORT, q);
+                    nextSend[0] = now() + 1000;
+                }
+                int n;
+                while ((n = ConsoleNative.sockRecvFrom(s, buf, from)) >= 0) {
+                    Found g = parseReply(new String(buf, 0, n, UTF8), from[0]);
+                    if (g == null) continue;
+                    boolean dup = false;
+                    for (Found o : out) if (o.code.equals(g.code)) dup = true; // the same host heard on two networks
+                    if (!dup) out.add(g);
+                    if (!code.equals("*")) return true;
+                }
+                return joinsWaiting > 0;
+            }, ms);
+        } catch (IOException ignored) {
+            // closing: whatever was found so far
+        } finally {
+            ConsoleNative.sockClose(s, 0);
+        }
+        return out;
+    }
+
+    private static Found parseReply(String r, int ip) {
+        if (!r.startsWith(MAGIC + "!")) return null;
+        String[] f = r.substring(MAGIC.length() + 1).split("\t", -1);
+        if (f.length < 5) return null;
+        Found g = new Found();
+        g.code = f[0];
+        g.port = parseInt(f[1], 0);
+        g.addr = new Addr((ip >>> 24) + "." + (ip >> 16 & 255) + "." + (ip >> 8 & 255) + "." + (ip & 255), g.port);
+        g.name = f[2];
+        g.players = parseInt(f[3], 1);
+        g.hostName = f[4];
+        return g.port > 0 && g.port < 65536 ? g : null;
+    }
+
+    static Net join(Found g, String myName, String token, int species, String nagAccessToken,
+                    String nearFriend, boolean allowNearbySpawns) throws IOException {
+        int sock = dial(new Addr(g.addr.host, g.port));
+        try {
+            if (!await(() -> ConsoleNative.sockState(sock) != CONNECTING, 20000) || ConsoleNative.sockState(sock) != OPEN)
+                throw new IOException(connectError(sock, g.name));
+        } catch (IOException e) {
+            ConsoleNative.sockClose(sock, 0);
+            throw e;
+        }
+        return joinSocket(sock, g, myName, "", token, species, nagAccessToken, nearFriend, allowNearbySpawns);
+    }
+
+    private static Net joinSocket(int sock, Found g, String myName, String password, String token, int species,
+                                  String nagAccessToken, String nearFriend, boolean allowNearbySpawns) {
+        Net n = new Net(false, g.code, myName);
+        n.mySpecies = Math.max(0, Math.min(Civ.NSPECIES - 1, species));
+        n.pendingNagAccessToken = nagAccessToken;
+        n.hostName = g.hostName;
+        n.gameName = g.name;
+        Peer p = new Peer(sock);
+        p.id = 0;
+        p.name = g.hostName;
+        n.link = p;
+        cur = n;
+        hostIsServer = false; // until the host's WELCOME says otherwise
+        p.send("HELLO", clean(myName) + "\t" + helloVersion + "\t" + clean(password == null ? "" : password)
+                + "\t" + clean(token == null ? "" : token) + "\t" + n.mySpecies
+                + "\t" + clean(nearFriend == null ? "" : nearFriend) + "\t" + (allowNearbySpawns ? 1 : 0) + "\t1"); // 1: has the VS setup menu
+        return n;
+    }
+
+    // =========================================================== hosting
+
+    static Net startHost(String myName, String gameName, HostOptions o) throws IOException {
+        if (o.accountRequired || o.dedicated) throw new IOException("Consoles can't check accounts");
+        Net n = new Net(true, String.valueOf(1000 + new java.util.Random().nextInt(9000)), myName);
+        n.hostName = myName;
+        n.gameName = gameName;
+        n.listed = o.listed;
+        n.maxPlayers = Math.max(2, Math.min(MAX_HOST_PLAYERS, o.maxPlayers));
+        n.password = o.password == null ? "" : o.password;
+        n.mode = "vs".equals(o.mode) ? "vs" : "coop";
+        n.operatorCommands = o.operatorCommands;
+        n.territoryOperator = o.territoryOperator;
+        n.territoryFogEnabled = o.territoryFogEnabled;
+        n.mySpecies = Math.max(0, Math.min(Civ.NSPECIES - 1, o.species));
+        n.relayCode = o.relayCode != null && isRelayCode(o.relayCode) ? relayCodeOf(o.relayCode) : null;
+        hostIsServer = false;
+        cur = n;
+        return n;
+    }
+
+    private void pollHost() {
+        long now = now();
+        if (now >= listenRetryAt) { // the first time, and again if the network wasn't there then
+            listenRetryAt = now + 15000;
+            if (listenSock < 0 || ConsoleNative.sockState(listenSock) > OPEN) {
+                if (listenSock >= 0) ConsoleNative.sockClose(listenSock, 0);
+                listenSock = ConsoleNative.sockListen(GAME_PORT);
+            }
+            if (discSock < 0 || ConsoleNative.sockState(discSock) > OPEN) {
+                if (discSock >= 0) ConsoleNative.sockClose(discSock, 0);
+                discSock = ConsoleNative.sockUdp(DISC_PORT);
+            }
+        }
+        int s;
+        while (listenSock >= 0 && (s = ConsoleNative.sockAccept(listenSock)) >= 0) lines.add(new Peer(s));
+        answerSearches();
+        if (relaySocketAddr0()) pollRelay(now);
+        for (int i = accepting.size() - 1; i >= 0; i--) {
+            int[] a = accepting.get(i);
+            String l = null;
+            boolean over = now / 1000 - a[1] > 28;
+            try {
+                l = line(a[0]);
+            } catch (IOException e) {
+                over = true;
+            }
+            if (l == null && !over) continue;
+            if ("OK".equals(l)) lines.add(new Peer(a[0]));
+            else ConsoleNative.sockClose(a[0], 0);
+            accepting.remove(i);
+        }
+        for (Peer p : new ArrayList<>(lines)) if (!read(p)) lines.remove(p);
+    }
+
+    private final byte[] discBuf = new byte[512];
+    private final int[] discFrom = new int[2];
+
+    private void answerSearches() {
+        int n;
+        while (discSock >= 0 && (n = ConsoleNative.sockRecvFrom(discSock, discBuf, discFrom)) >= 0) {
+            String q = new String(discBuf, 0, n, UTF8);
+            if (!q.startsWith(MAGIC + "?") || listenSock < 0 || ConsoleNative.sockState(listenSock) != OPEN) continue;
+            String want = q.substring(MAGIC.length() + 1).trim();
+            if (!want.equals("*") && !want.equals(code)) continue;
+            String reply = MAGIC + "!" + code + "\t" + ConsoleNative.sockPort(listenSock) + "\t" + clean(gameName) + "\t" + players() + "\t" + clean(myName);
+            ConsoleNative.sockSendTo(discSock, discFrom[0], discFrom[1], reply.getBytes(UTF8));
+        }
+    }
+
+    /** keeps a room open on the relay and picks up each joiner it announces; reconnects if the line drops */
+    private void pollRelay(long now) {
+        if (ctlSock < 0 && now < ctlRetryAt) return;
+        try {
+            if (ctlSock < 0) {
+                ctlSock = relayDial(relayAddr, "SSCIVR1 HOST" + (relayCode != null ? " " + relayCode : "") + (listed ? " PUBLIC" : ""));
+                ctlSince = now;
+                ctlOpen = false;
+            }
+            String l;
+            while ((l = line(ctlSock)) != null) {
+                if (!ctlOpen) {
+                    if (!l.startsWith("ROOM ")) throw new IOException(l.equals("BUSY") ? "The relay server is full" : "Relay said: " + l);
+                    String was = relayCode;
+                    relayCode = l.substring(5).trim();
+                    relayStatus = "";
+                    ctlFails = 0;
+                    ctlOpen = true;
+                    ConsoleNative.sockIdle(ctlSock, "PING\n".getBytes(UTF8), 20000); // after 2 silent minutes the relay drops the room
+                    if (!relayCode.equals(was)) inbox.add(new Msg(null, "RELAY", ""));
+                    sendRelayInfo();
+                } else if (l.startsWith("CONN ")) {
+                    accepting.add(new int[]{relayDial(relayAddr, "SSCIVR1 ACCEPT " + l.substring(5).trim()), (int) (now / 1000)});
+                }
+            }
+            if (!ctlOpen && now - ctlSince > 28000) throw new IOException("No answer from the relay server");
+            if (ctlOpen && ConsoleNative.sockQuietMs(ctlSock) > 90000) throw new IOException("relay closed"); // it pings every 20 s
+        } catch (IOException e) {
+            if (ctlSock >= 0) ConsoleNative.sockClose(ctlSock, 0);
+            ctlSock = -1;
+            ctlOpen = false;
+            ctlFails++;
+            ctlRetryAt = now + Math.min(30000, 3000L * ctlFails);
+            String st = e.getMessage() == null ? "Relay server unreachable" : e.getMessage();
+            if (!st.equals(relayStatus) || ctlFails == 1) {
+                relayStatus = st;
+                inbox.add(new Msg(null, "RELAY", ""));
+            }
+        }
+    }
+
+    /** tells the relay what this game is, for its server browser */
+    void sendRelayInfo() {
+        if (!host || !ctlOpen) return;
+        ConsoleNative.sockWrite(ctlSock, ("INFO name=" + info(gameName) + "\thost=" + info(myName) + "\tplayers=" + players()
+                + "\tmax=" + maxPlayers + "\tproto=" + PROTO + "\tmode=" + info(mode) + "\tdedicated=0"
+                + "\tlocked=" + (password.length() > 0 ? 1 : 0) + "\tauth=offline\tmap=0\n").getBytes(UTF8));
+    }
+
+    private static String info(String v) {
+        return v == null ? "" : v.replace('\t', ' ').replace('\n', ' ').replace('|', '/');
+    }
+
+    /** the relay takes that when a room opens, so the room is opened again under the same code */
+    void setListed(boolean on) {
+        if (listed == on) return;
+        listed = on;
+        if (ctlSock >= 0) ConsoleNative.sockClose(ctlSock, 0);
+        ctlSock = -1;
+        ctlOpen = false;
+        ctlRetryAt = 0;
+    }
+
+    /** gives a new player an id (or refuses) */
+    private int admit(Peer p) {
+        boolean[] used = new boolean[maxPlayers];
+        for (Peer o : peers) if (o.alive && o.id > 0 && o.id < maxPlayers) used[o.id] = true;
+        for (int i = 1; i < maxPlayers; i++) {
+            if (used[i]) continue;
+            p.id = i;
+            peers.add(p);
+            return i;
+        }
+        return -1;
+    }
+
+    // =========================================================== both
+
+    /** Called every frame by ConsoleMain, on the one thread there is. */
+    static void pollNative() {
+        Net n = cur;
+        if (n == null || n.closed) return;
+        if (n.host) n.pollHost();
+        else if (n.link != null && n.link.sock >= 0 && !n.read(n.link)) n.link.hangUp(1);
+    }
+
+    /** takes in what has come from one connection; false once that is over */
+    private boolean read(Peer p) {
+        while (p.alive) {
+            if (inbox.size() >= 100) return true; // the game is behind: the rest can wait on the line
+            int state = ConsoleNative.sockState(p.sock); // asked first: what came before it closed still counts
+            int n = ConsoleNative.sockNext(p.sock);
+            if (n == -1 && state <= OPEN && ConsoleNative.sockQuietMs(p.sock) < p.quietLimit) return true;
+            if (n < 0) break;
+            byte[] d = new byte[n];
+            ConsoleNative.sockTake(p.sock, d);
+            int nl = 0;
+            while (nl < n && d[nl] != '\n') nl++;
+            got(p, new Msg(p, new String(d, 0, nl, UTF8), nl < n ? new String(d, nl + 1, n - nl - 1, UTF8) : ""));
+        }
+        if (p.alive) p.close();
+        inbox.add(new Msg(p, "GONE", ""));
+        if (host && peers.remove(p)) sendRelayInfo();
+        return false;
+    }
+
+    private void got(Peer p, Msg m) {
+        if (!host) {
+            if (m.type.equals("AUTHREQ")) {
+                String token = pendingNagAccessToken;
+                pendingNagAccessToken = null;
+                try {
+                    p.send("AUTH", MultiplayerAccountCrypto.protect(m.body, token));
+                } catch (IOException e) {
+                    p.send("AUTH", "");
+                }
+                return;
+            }
+            if (m.type.equals("OFFLINE_AUTHREQ")) p.quietLimit = 180_000; // allow for typing a password twice
+            if (m.type.equals("WELCOME")) {
+                p.quietLimit = 30_000;
+                p.keepAlive(); // not before: a server still checking who this is takes anything else as an attack
+            }
+            inbox.add(m);
+            return;
+        }
+        if (m.type.equals("HELLO")) {
+            if (p.greeted) { p.closeAfterSend(); return; }
+            p.greeted = true;
+            String[] hf = m.body.split("\t", -1);
+            p.name = hf[0].length() == 0 ? "Player" : hf[0];
+            p.proto = hf.length > 1 ? parseInt(hf[1], 1) : 1;
+            p.pass = hf.length > 2 ? hf[2] : "";
+            p.token = hf.length > 3 ? hf[3].trim() : "";
+            p.species = Math.max(0, Math.min(Civ.NSPECIES - 1, hf.length > 4 ? parseInt(hf[4], Civ.SP_TERRESTRIAL) : Civ.SP_TERRESTRIAL));
+            p.spawnNearName = spawnName(hf.length > 5 ? hf[5] : "");
+            p.allowNearbySpawns = hf.length > 6 && "1".equals(hf[6]);
+            p.canSetup = hf.length > 7 && "1".equals(hf[7].trim());
+            // a wrong password is refused before it takes a seat (another version gets its VERSION reply instead)
+            if (p.proto == PROTO && password.length() > 0 && !password.equals(p.pass)) {
+                p.send("WRONGPASS", "");
+                p.closeAfterSend();
+                return;
+            }
+            if (admit(p) < 0) {
+                p.send("FULL", "");
+                p.closeAfterSend();
+                return;
+            }
+            p.keepAlive();
+            inbox.add(m);
+            sendRelayInfo(); // one more player
+            return;
+        }
+        inbox.add(m);
+    }
+
+    /** sends to the host (joiner) or to every player (host) */
+    void send(String type, String body) {
+        if (host) broadcast(type, body, null);
+        else if (link != null) link.send(type, body);
+    }
+
+    void broadcast(String type, String body, Peer except) {
+        for (Peer p : peers) if (p != except && p.alive && p.id > 0) p.send(type, body);
+    }
+
+    /** closes the session this app last opened (when the app shuts) */
     static void stop() {
         Net n = cur;
         if (n != null) n.close();
     }
 
-    static Net startHost(String myName, String gameName, HostOptions o) throws IOException {
-        stop();
-        String code = String.valueOf(1000 + (int) (Math.random() * 9000));
-        Net n = new Net(true, code, myName);
-        n.gameName = clean(gameName);
-        n.hostName = n.myName;
-        n.myId = 0;
-        if (o != null) {
-            n.listed = o.listed;
-            n.password = o.password == null ? "" : o.password;
-            n.mode = o.mode == null ? "coop" : o.mode;
-            n.maxPlayers = Math.max(2, Math.min(MAX_HOST_PLAYERS, o.maxPlayers));
-            n.mySpecies = o.species;
-            n.territoryFogEnabled = o.territoryFogEnabled;
-        }
-        int ok = ConsoleNative.netHostSafe(n.code, n.myName, n.gameName, n.maxPlayers, n.mode, n.password, n.listed ? 1 : 0, relayAddr);
-        if (ok == 0) throw new IOException("Could not start network host on this console");
-        cur = n;
-        return n;
-    }
-
-    static Net joinRelay(String relay, String code, String myName, String password, Object identity, int species, String accountToken, String spawnNear) throws IOException {
-        return joinRelay(relay, code, myName, password, identity, species, accountToken, spawnNear, false);
-    }
-
-    static Net joinRelay(String relay, String code, String myName, String password, String accountToken, int species, String spawnNear, String extra, boolean allowNearby) throws IOException {
-        return joinRelay(relay, code, myName, password, (Object) null, species, accountToken, spawnNear, allowNearby);
-    }
-
-    static Net joinRelay(String relay, String code, String myName, String password, Object identity, int species, String accountToken, String spawnNear, boolean allowNearby) throws IOException {
-        stop();
-        Net n = new Net(false, relayCodeOf(code), myName);
-        n.mySpecies = species;
-        n.password = password == null ? "" : password;
-        int ok = ConsoleNative.netJoin(n.code, n.myName, species, n.password, relay == null ? relayAddr : relay);
-        if (ok == 0) throw new IOException("Could not dial relay " + relay);
-        n.link = new Peer(n, 0);
-        cur = n;
-        return n;
-    }
-
-    static Net join(Found g, String myName, Object identity, int species, String accountToken, String password, String spawnNear) throws IOException {
-        return join(g, myName, identity, species, accountToken, password, spawnNear, false);
-    }
-
-    static Net join(Found g, String myName, String password, int species, String accountToken, String spawnNear, boolean allowNearby) throws IOException {
-        return join(g, myName, (Object) null, species, accountToken, password, spawnNear, allowNearby);
-    }
-
-    static Net join(Found g, String myName, Object identity, int species, String accountToken, String password, String spawnNear, boolean allowNearby) throws IOException {
-        if (g == null) throw new IOException("Missing server");
-        if (g.relay != null && !g.relay.isEmpty()) {
-            return joinRelay(g.relay, g.relayCode != null ? g.relayCode : g.code, myName, password, identity, species, accountToken, spawnNear);
-        }
-        stop();
-        Net n = new Net(false, g.code, myName);
-        n.mySpecies = species;
-        n.password = password == null ? "" : password;
-        String hostPort = (g.addr != null ? g.addr.getHostAddress() : g.code) + ":" + (g.port > 0 ? g.port : GAME_PORT);
-        int ok = ConsoleNative.netJoin(hostPort, n.myName, species, n.password, "");
-        if (ok == 0) throw new IOException("Could not connect to " + hostPort);
-        n.link = new Peer(n, 0);
-        cur = n;
-        return n;
-    }
-
-    static List<Found> find(String code, int ms) {
-        ConsoleNative.netFindLan(code == null ? "*" : code);
-        return new ArrayList<>(pendingFound);
-    }
-
-    static List<Found> listRelay(String relay, int ms) {
-        if (relay != null && !relay.isEmpty()) ConsoleNative.netListRooms(relay);
-        return new ArrayList<>();
-    }
-
-    static List<Found> listPrivateServer(String endpoint, int ms) {
-        return listRelay(endpoint, ms);
-    }
-
-    static boolean probeRelay(String endpoint, int ms) { return endpoint != null && !endpoint.isEmpty(); }
-    static boolean probePrivateServer(String endpoint, int ms) { return endpoint != null && !endpoint.isEmpty(); }
-
-    void send(String type, String body) {
+    void close() {
+        pendingNagAccessToken = null;
+        if (cur == this) cur = null;
         if (closed) return;
-        String wire = (type == null ? "" : type) + "\n" + (body == null ? "" : body);
-        byte[] bytes = wire.getBytes(UTF8);
-        ConsoleNative.netSend(host ? -1 : 0, 1, bytes, bytes.length);
+        closed = true;
+        send("BYE", "");
+        for (int s : new int[]{listenSock, discSock, ctlSock}) if (s >= 0) ConsoleNative.sockClose(s, 0);
+        for (int[] a : accepting) ConsoleNative.sockClose(a[0], 0);
+        for (Peer p : lines) p.closeAfterSend(); // after the BYE above goes out
+        if (link != null) link.closeAfterSend();
     }
 
-    void broadcast(String type, String body) {
-        if (closed) return;
-        String wire = (type == null ? "" : type) + "\n" + (body == null ? "" : body);
-        byte[] bytes = wire.getBytes(UTF8);
-        ConsoleNative.netSend(-1, 1, bytes, bytes.length);
-    }
-
-    void broadcast(String type, String body, Peer except) {
-        if (closed) return;
-        String wire = (type == null ? "" : type) + "\n" + (body == null ? "" : body);
-        byte[] bytes = wire.getBytes(UTF8);
-        for (Peer p : peers) {
-            if (p != except && p.alive) ConsoleNative.netSend(p.handle, 1, bytes, bytes.length);
-        }
-    }
-
+    /** people in the game */
     int players() {
-        if (host) {
-            int n = dedicated ? 0 : 1;
-            for (Peer p : peers) if (p.alive) n++;
-            return n;
-        }
-        return Math.max(2, remoteRoster.size());
+        int c = 1;
+        for (Peer p : peers) if (p.alive && p.id > 0) c++;
+        return c;
     }
 
+    /** Prefer the host's authoritative username roster over placeholder Player numbers. */
     String playerName(int id) {
-        if (id == myId) return myName;
-        for (Peer p : peers) if (p.id == id) return p.name;
-        if (id >= 0 && id < remoteRoster.size()) return remoteRoster.get(id);
-        return "Player " + id;
+        for (String entry : roster())
+            if (entry.startsWith(id + "\t")) return entry.substring(entry.indexOf('\t') + 1);
+        return id == myId && !myName.isBlank() ? clean(myName) : Hub.pname(id);
     }
 
     List<String> roster() {
-        if (!host && !remoteRoster.isEmpty()) return new ArrayList<>(remoteRoster);
-        ArrayList<String> r = new ArrayList<>();
-        if (!dedicated) r.add(myId + ":" + myName);
-        for (Peer p : peers) if (p.alive && p.setupUntil == 0) r.add(p.id + ":" + p.name);
-        return r;
+        if (!host) return new ArrayList<>(remoteRoster);
+        ArrayList<String> out = new ArrayList<>();
+        out.add("0\t" + clean(myName) + speciesTag(mySpecies));
+        for (Peer p : peers) if (p.alive && p.id > 0 && p.setupUntil == 0) // not those still in the setup menu
+            out.add(p.id + "\t" + clean(p.name) + speciesTag(p.species));
+        return out;
     }
 
-    String shareCode() {
-        return relayCode != null && !relayCode.isEmpty() ? relayCode : code;
+    private String speciesTag(int s) {
+        return "vs".equals(mode) ? " (" + Civ.SPECIES_NAMES[Math.max(0, Math.min(Civ.NSPECIES - 1, s))] + ")" : "";
     }
 
-    String wifiCode() {
-        return code;
-    }
-
+    /** The host shares the current player list at joins and departures. */
     void publishRoster() {
-        StringBuilder sb = new StringBuilder();
-        for (String line : roster()) sb.append(line).append('\n');
-        publishRoster(sb.toString());
+        if (!host || closed) return;
+        StringBuilder b = new StringBuilder(Integer.toString(maxPlayers));
+        for (String item : roster()) b.append('\n').append(item);
+        broadcast("ROSTER", b.toString(), null);
     }
 
-    void publishRoster(String csv) {
-        broadcast("ROSTER", csv);
-    }
-
-    void receiveRoster(String csv) {
+    /** Called on the client when the host publishes a new roster. */
+    void receiveRoster(String body) {
+        if (host) return;
+        String[] rows = body.split("\n");
+        int capacity = rows.length == 0 ? 0 : parseInt(rows[0], 0);
+        if (capacity < 1 || capacity > MAX_DEDICATED_PLAYERS) return;
+        ArrayList<String> names = new ArrayList<>();
+        for (int i = 1; i < rows.length && names.size() < capacity + 1; i++) {
+            int tab = rows[i].indexOf('\t');
+            int id = tab < 0 ? -1 : parseInt(rows[i].substring(0, tab), -1);
+            if (id < 0 || id > MAX_DEDICATED_PLAYERS) continue;
+            String name = clean(rows[i].substring(tab + 1));
+            names.add(id + "\t" + name.substring(0, Math.min(40, name.length())));
+        }
+        maxPlayers = capacity;
         remoteRoster.clear();
-        if (csv == null || csv.isEmpty()) return;
-        for (String line : csv.split("\n")) {
-            if (!line.isEmpty()) remoteRoster.add(line);
-        }
+        remoteRoster.addAll(names);
     }
 
-    void close() {
-        if (closed) return;
-        closed = true;
-        ConsoleNative.netClose();
-        for (Peer p : peers) p.alive = false;
-        peers.clear();
-        if (link != null) link.alive = false;
-        if (cur == this) cur = null;
+    /** a friend's username to start near in VS, or "" if it can't be one */
+    static String spawnName(String s) {
+        String name = clean(s).trim();
+        return name.matches("[A-Za-z0-9_-]{3,32}") ? name : "";
     }
 
-    private Peer peerByHandle(int h) {
-        for (Peer p : peers) if (p.handle == h) return p;
-        return null;
-    }
-
-    /** Called every frame by ConsoleMain to drain native C network events on the main thread. */
-    static void pollNative() {
-        for (int guard = 0; guard < 64; guard++) {
-            int ev = ConsoleNative.netPollEvent();
-            if (ev == EV_NONE) break;
-            int peerH = ConsoleNative.netEventPeer();
-            Net n = cur;
-            switch (ev) {
-                case EV_MSG: {
-                    if (n == null) break;
-                    byte[] data = ConsoleNative.netEventData();
-                    String wire = new String(data, UTF8);
-                    int nl = wire.indexOf('\n');
-                    String type = nl < 0 ? wire : wire.substring(0, nl);
-                    String body = nl < 0 ? "" : wire.substring(nl + 1);
-                    Peer from = n.host ? n.peerByHandle(peerH) : n.link;
-                    if (from == null) { from = new Peer(n, peerH); if (n.host) n.peers.add(from); }
-                    if ("ROSTER".equals(type) && !n.host) n.receiveRoster(body);
-                    n.inbox.add(new Msg(from, type, body));
-                    break;
-                }
-                case EV_PEER_JOIN: {
-                    if (n == null || !n.host) break;
-                    Peer p = new Peer(n, peerH);
-                    p.id = n.peers.size() + 1;
-                    p.name = ConsoleNative.netEventText();
-                    n.peers.add(p);
-                    break;
-                }
-                case EV_PEER_LEAVE: {
-                    if (n == null) break;
-                    if (n.host) {
-                        Peer p = n.peerByHandle(peerH);
-                        if (p != null) { p.alive = false; n.peers.remove(p); }
-                    } else if (n.link != null) {
-                        n.link.alive = false;
-                        n.closed = true;
-                    }
-                    break;
-                }
-                case EV_HOST_READY: {
-                    if (n != null) {
-                        String rc = ConsoleNative.netRelayCode();
-                        if (!rc.isEmpty()) n.relayCode = rc;
-                        n.relayStatus = ConsoleNative.netStatus();
-                    }
-                    break;
-                }
-                case EV_ROOM_FOUND: {
-                    String line = ConsoleNative.netEventText();
-                    String[] p = line.split("\t", -1);
-                    if (p.length >= 6) {
-                        Found f = new Found();
-                        f.code = p[0]; f.name = p[1]; f.hostName = p[2];
-                        try { f.players = Integer.parseInt(p[3]); } catch (NumberFormatException ignored) {}
-                        try { f.max = Integer.parseInt(p[4]); } catch (NumberFormatException ignored) {}
-                        f.relay = p[5].isEmpty() ? null : p[5];
-                        if (p.length > 6) f.relayCode = p[6];
-                        if (p.length > 7) f.mode = p[7];
-                        pendingFound.add(f);
-                    }
-                    break;
-                }
-                case EV_LIST_DONE: {
-                    if (onListDone != null) onListDone.accept(new ArrayList<>(pendingFound));
-                    pendingFound.clear();
-                    break;
-                }
-                case EV_ERROR: {
-                    if (n != null) n.relayStatus = ConsoleNative.netEventText();
-                    break;
-                }
-                default: break;
-            }
-        }
+    static String clean(String s) {
+        return s == null ? "" : s.replace('\t', ' ').replace('\n', ' ');
     }
 }

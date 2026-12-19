@@ -17,6 +17,8 @@
 #include <time.h>
 
 extern int wii_net_ensure_init(void);
+extern int wii_net_resolve(const char* host, struct in_addr* out);
+extern void wii_random(void* out, int len);
 extern void hb_http_complete(int32_t slot, int32_t status, const char* body, int32_t len);
 
 #ifdef HB_HAVE_BEARSSL
@@ -51,15 +53,15 @@ static int parse_url(const char* url, char* host, size_t hcap, int* outPort, cha
 }
 
 static int wii_tcp_connect(const char* host, int port) {
-    struct hostent* he = net_gethostbyname(host);
-    if (!he || !he->h_addr_list || !he->h_addr_list[0]) return -1;
+    struct in_addr addr;
+    if (!wii_net_resolve(host, &addr)) return -1;
     int s = net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
     if (s < 0) return -1;
     struct sockaddr_in sin;
     memset(&sin, 0, sizeof(sin));
     sin.sin_family = AF_INET;
     sin.sin_port = htons((u16) port);
-    memcpy(&sin.sin_addr, he->h_addr_list[0], (size_t) he->h_length);
+    sin.sin_addr = addr;
     if (net_connect(s, (struct sockaddr*) &sin, sizeof(sin)) < 0) {
         net_close(s);
         return -1;
@@ -238,12 +240,8 @@ static void* wii_http_worker(void* arg) {
             return NULL;
         }
         br_ssl_client_init_full(sc, xc, WII_TRUST_ANCHORS, WII_TRUST_ANCHOR_COUNT);
-        /* Seed entropy from Wii hardware timebase + heap address */
-        uint64_t seed[4];
-        seed[0] = gettime();
-        seed[1] = (uint64_t) (uintptr_t) sc ^ ((uint64_t) time(NULL) << 17);
-        seed[2] = gettime() ^ (uint64_t) (uintptr_t) iobuf;
-        seed[3] = (uint64_t) rand() | ((uint64_t) rand() << 32);
+        uint8_t seed[32];
+        wii_random(seed, sizeof(seed));
         br_ssl_engine_inject_entropy(&sc->eng, seed, sizeof(seed));
 
         /* Pass RTC time if plausible (> 2024-01-01) so expired certs are rejected without breaking dead-battery Wiis */

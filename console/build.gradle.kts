@@ -97,6 +97,9 @@ val syncSharedJava = tasks.register<Sync>("syncSharedJava") {
                 .replace("java.net.InetSocketAddress a = Online.decode(code);",
                          "Net.Addr a = Online.decode(code);")
                 .replace("t.join(6000);", "if (false) throw new InterruptedException();")
+                // A console can't check accounts, so its own games always take guests
+                .replace("return prefs().getBoolean(\"coopAccountOnline\", false);", "return false;")
+                .replace("\"Offline mode: guest accounts accepted\"", "\"Games hosted on a console always accept guests\"")
             if (patched != orig) sim.writeText(patched)
         }
         val vs = base.resolve("VsGame.java")
@@ -108,12 +111,16 @@ val syncSharedJava = tasks.register<Sync>("syncSharedJava") {
     }
 }
 
+// -PnetCheck: the game played from a script on Linux, to try online play (console/nettest)
+val netCheck = providers.gradleProperty("netCheck").isPresent
+
 sourceSets {
     main {
         java {
             setSrcDirs(
-                listOf(
+                listOfNotNull(
                     "core/src/main/java",
+                    if (netCheck) "nettest/java" else null,
                     sharedJavaDir,
                     generatedBuildConfigDir
                 )
@@ -132,7 +139,7 @@ tasks.named<JavaCompile>("compileJava") {
 
 teavm {
     c {
-        mainClass.set("net.notaglitch.SolarSim.ConsoleMain")
+        mainClass.set(if (netCheck) "net.notaglitch.SolarSim.ConsoleNetCheck" else "net.notaglitch.SolarSim.ConsoleMain")
         minHeapSize.set(16)
         maxHeapSize.set(26)
         optimization.set(OptimizationLevel.BALANCED)
@@ -151,6 +158,97 @@ val overlayTeaVmRuntime = tasks.register("overlayTeaVmRuntime") {
         val out = teavmCDir.get().asFile
         teavmRtOverlay.listFiles()?.filter { it.isFile }?.forEach { src ->
             src.copyTo(out.resolve(src.name), overwrite = true)
+        }
+        // Two of TeaVM 0.17.1's own functions corrupt memory, because a collection while they allocate moves or frees the
+        // object they're working on. Object.clone() doesn't hold on to the original, and also takes the items of every
+        // primitive array for pointers, so it writes past the copy. new x[a][b] doesn't hold on to the outer array
+        fun mend(file: String, function: String, body: String) {
+            val source = out.resolve(file)
+            val code = source.readText().replace("\r\n", "\n")
+            val start = code.indexOf("\nvoid* $function(void* teavm_local_1")
+            if (start < 0 && "\nvoid* $function(void* " in code) return // mended already
+            val end = code.indexOf("\n}\n", start + 1)
+            check(start >= 0 && end > start) { "TeaVM's $function isn't where it was" }
+            source.writeText(code.substring(0, start + 1) + body.trimIndent() + code.substring(end + 2))
+        }
+        mend("c/j/l/Object.c", "meth_jl_Object_cloneLowLevel", """
+            void* meth_jl_Object_cloneLowLevel(void* self) {
+                TEAVM_ALLOC_STACK(1);
+                TEAVM_GC_ROOT(0, self);
+                TeaVM_Class* cls = (TeaVM_Class*) meth_otr_RuntimeClass_getClass(self);
+                void* copy;
+                size_t size, skip = sizeof(TeaVM_Object);
+                if (cls->itemType != NULL) {
+                    int32_t count = ((TeaVM_Array*) self)->size;
+                    size_t item = meth_otr_RuntimeClass_isPrimitive(cls->itemType) ? (size_t) cls->itemType->size : sizeof(void*);
+                    copy = TEAVM_WITH_CALL_SITE_ID(0, meth_otr_Allocator_allocateArray(cls, count));
+                    size = (sizeof(TeaVM_Array) + item - 1) / item * item + item * (size_t) count;
+                } else {
+                    copy = TEAVM_WITH_CALL_SITE_ID(0, meth_otr_Allocator_allocate(cls));
+                    size = (size_t) cls->size;
+                }
+                if (size > skip) memcpy((char*) copy + skip, (char*) self + skip, size - skip);
+                TEAVM_RELEASE_STACK;
+                return copy;
+            }""")
+        mend("c/o/t/r/Allocator.c", "meth_otr_Allocator_allocateMultiArray", """
+            void* meth_otr_Allocator_allocateMultiArray(void* cls, void* dimensions, int32_t count) {
+                int32_t size = *(int32_t*) dimensions;
+                void* array = meth_otr_Allocator_allocateArray(cls, size);
+                if (count > 1) {
+                    TEAVM_ALLOC_STACK(1);
+                    TEAVM_GC_ROOT(0, array);
+                    void** rows = (void**) TEAVM_ALIGN((char*) array + sizeof(TeaVM_Array), sizeof(void*));
+                    for (int32_t i = 0; i < size; i++) {
+                        void* row = TEAVM_WITH_CALL_SITE_ID(0, meth_otr_Allocator_allocateMultiArray(
+                            ((TeaVM_Class*) cls)->itemType, (char*) dimensions + 4, count - 1));
+                        teavm_gc_writeBarrier(array);
+                        rows[i] = row;
+                    }
+                    TEAVM_RELEASE_STACK;
+                }
+                return array;
+            }""")
+        // System.gc() marks the rest of the current chunk as free, and with none left wipes the object after it
+        val gc = out.resolve("c/o/t/r/GC.c")
+        val fixHeap = "void teavm_gc_fixHeap() {\n    void* teavm_local_1;\n    if ((sfld_otr_GC_freeChunks > INT32_C(0)"
+        val full = " && sfld_otr_GC_currentChunk != sfld_otr_GC_currentChunkLimit"
+        val gcCode = gc.readText().replace("\r\n", "\n")
+        check(fixHeap in gcCode) { "TeaVM's fixHeap isn't where it was" }
+        if (fixHeap + full !in gcCode) gc.writeText(gcCode.replace(fixHeap, fixHeap + full))
+        // Its collector must hear of every change to an older object (the write barrier), but the compiler leaves a barrier out
+        // when one came before on the way, even if a branch in between called something that collected. So here each
+        // change that may lack one gets it, right after the change
+        val marked = "/* every store has its write barrier */"
+        val references = HashSet<String>() // the fields that hold objects
+        out.resolve("c").walk().filter { it.extension == "h" }.forEach { h ->
+            var cls = ""
+            h.forEachLine { l ->
+                Regex("typedef struct (cls_\\w+)").find(l)?.let { cls = it.groupValues[1] }
+                Regex("^ +(?:void|TeaVM_\\w+)\\* (fld_\\w+);").find(l)?.let { references.add(cls + "." + it.groupValues[1]) }
+            }
+        }
+        check(references.size > 500) { "TeaVM's fields aren't where they were" }
+        val store = Regex("^\\s*(?:TEAVM_ARRAY_AT\\((\\w+), void\\*, .*?\\)|TEAVM_FIELD\\((\\w+), (cls_\\w+), (fld_\\w+)\\)) = (.*);$")
+        val barrier = Regex("^\\s*teavm_gc_writeBarrier\\((\\w+)\\);$")
+        out.resolve("c").walk().filter { it.extension == "c" && it != gc }.forEach { f ->
+            val code = f.readText().replace("\r\n", "\n")
+            if (marked in code) return@forEach
+            var fresh = "" // the object whose barrier nothing has come after
+            val lines = code.split("\n").map { l ->
+                barrier.find(l)?.let { fresh = it.groupValues[1]; return@map l }
+                val m = store.find(l)
+                val to = if (m == null) "" else m.groupValues[1] + m.groupValues[2]
+                val calls = "CALL_SITE" in l || "meth_" in l || "Allocator" in l
+                if (m == null || m.groupValues[2] != "" && m.groupValues[3] + "." + m.groupValues[4] !in references) {
+                    if (m == null || calls) fresh = ""
+                    return@map l
+                }
+                if (to == fresh && !calls) return@map l
+                fresh = to
+                "$l teavm_gc_writeBarrierChecked($to);"
+            }
+            f.writeText(lines.joinToString("\n") + "\n" + marked + "\n")
         }
     }
 }
