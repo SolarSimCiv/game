@@ -143,11 +143,13 @@ void wii_audio_shutdown(void) {
     if (g_init) { AESND_Reset(); g_init = 0; }
 }
 
+extern const char* wii_fs_asset_dir(void);
+
 int32_t hb_audio_sfx_load(const void* assetName) {
     if (!assetName || g_sfx_count >= MAX_SFX) return 0;
     hb_audio_init();
     char path[256];
-    snprintf(path, sizeof(path), "sd:/apps/solarsimciv/assets/%s", (const char*) assetName);
+    snprintf(path, sizeof(path), "%s/%s", wii_fs_asset_dir(), (const char*) assetName);
     OggVorbis_File vf;
     if (ov_fopen(path, &vf) != 0) return 0;
     vorbis_info* vi = ov_info(&vf, -1);
@@ -193,7 +195,7 @@ void hb_audio_music_play(const void* assetName, float vol, int32_t loop) {
     if (!assetName) return;
     hb_audio_init();
     hb_audio_music_stop();
-    snprintf(g_music_path, sizeof(g_music_path), "sd:/apps/solarsimciv/assets/%s", (const char*) assetName);
+    snprintf(g_music_path, sizeof(g_music_path), "%s/%s", wii_fs_asset_dir(), (const char*) assetName);
     g_music_vol = vol;
     g_music_loop = loop ? 1 : 0;
     g_music_stop_req = 0;

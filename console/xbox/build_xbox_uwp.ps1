@@ -161,7 +161,7 @@ $manifest = @"
   xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   IgnorableNamespaces="uap mp">
-  <Identity Name="NotAGlitchStudios.SolarSimCiv" Publisher="$publisherXml" Version="0.8.8.0" ProcessorArchitecture="x64" />
+  <Identity Name="NotAGlitchStudios.SolarSimCiv" Publisher="$publisherXml" Version="0.8.8.4" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>SolarSimCiv</DisplayName>
     <PublisherDisplayName>Not a Glitch Studios</PublisherDisplayName>

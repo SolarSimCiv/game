@@ -15,12 +15,19 @@ val generatedBuildConfigDir = layout.buildDirectory.dir("generated/buildconfig/j
 fun parseAppVersionName(): String {
     val appBuild = file("../app/build.gradle.kts").readText()
     val m = Regex("""versionName\s*=\s*"([^"]+)"""").find(appBuild)
-    return m?.groupValues?.get(1) ?: "Alpha 0.8.8c8.3"
+    return m?.groupValues?.get(1) ?: "0.8.8c8.4"
+}
+
+fun parseAppVersionCode(): Int {
+    val appBuild = file("../app/build.gradle.kts").readText()
+    val m = Regex("""versionCode\s*=\s*(\d+)""").find(appBuild)
+    return m?.groupValues?.get(1)?.toIntOrNull() ?: 261218000
 }
 
 val generateBuildConfig = tasks.register("generateBuildConfig") {
     val outDir = generatedBuildConfigDir
     val versionName = parseAppVersionName()
+    val versionCode = parseAppVersionCode()
     outputs.dir(outDir)
     doLast {
         val pkgDir = outDir.get().asFile.resolve("net/notaglitch/SolarSim")
@@ -33,7 +40,7 @@ val generateBuildConfig = tasks.register("generateBuildConfig") {
                 public static final boolean DEBUG = false;
                 public static final String APPLICATION_ID = "net.notaglitch.SolarSim";
                 public static final String BUILD_TYPE = "release";
-                public static final int VERSION_CODE = 261217900;
+                public static final int VERSION_CODE = $versionCode;
                 public static final String VERSION_NAME = "$versionName";
                 public static final String DISCORD_APP_ID = "1580459145897705545";
             }
