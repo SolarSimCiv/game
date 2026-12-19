@@ -477,6 +477,7 @@ val packageDesktop = tasks.register("packageDesktop") {
         } else if (isMac) {
             cmd += listOf(
                 "--java-options", "-Dsun.java2d.metal=true",
+                "--java-options", "--add-exports=java.desktop/com.apple.eawt=ALL-UNNAMED", // MacFullscreen
                 "--java-options", "\"-Dapple.awt.application.name=SolarSim Civ\"", // quoted: jpackage splits at spaces
                 "--mac-package-identifier", "net.notaglitch.solarsim",
                 "--mac-package-name", "SolarSim Civ"

@@ -7,7 +7,8 @@ shift
 EXE="$APP/Contents/MacOS/$(basename "$APP" .app)"
 LOG="$(mktemp)"
 running() { ps -axo pid=,command= | awk -v e="$EXE" '{p = $1; sub(/^ *[0-9]+ +/, "")} index($0, e) == 1 {print p}'; }
-open -n --env "_JAVA_OPTIONS=${_JAVA_OPTIONS:-}" --stdout "$LOG" --stderr "$LOG" "$APP" --args "$@"
+# as the launcher starts the game; without this it only shows its "checking for updates" window
+open -n --env "_JAVA_OPTIONS=${_JAVA_OPTIONS:-}" --env SOLARSIM_CDN_LAUNCHER=1 --stdout "$LOG" --stderr "$LOG" "$APP" --args "$@"
 sleep 3
 for _ in $(seq 1 12); do
   if [ -z "$(running)" ]; then

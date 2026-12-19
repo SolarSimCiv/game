@@ -203,6 +203,16 @@ public final class DesktopMain implements SimView.Host {
     }
 
     private void start() {
+        if (DesktopPlatform.current().os() == DesktopPlatform.Os.MACOS) {
+            try { // Command+Q saves and closes like the window's own button; by default it would just stop the game
+                java.awt.Desktop.getDesktop().setQuitHandler((e, response) -> {
+                    response.cancelQuit(); // shutdown() exits by itself once everything is saved
+                    SwingUtilities.invokeLater(this::shutdown);
+                });
+            } catch (RuntimeException e) {
+                System.err.println("Command+Q won't save the game: " + e);
+            }
+        }
         buildAndShowFrame(fullscreen);
         discord = new DiscordPresence(sim, desktopPrefs, detectLaunchCommand(), this::onDiscordJoin);
         discord.start();
@@ -484,7 +494,8 @@ public final class DesktopMain implements SimView.Host {
         f.setContentPane(panel);
 
         Rectangle sb = screenBounds(gc);
-        if (fs) {
+        boolean macFs = MacFullscreen.available(); // an ordinary window that macOS itself makes full screen
+        if (fs && !macFs) {
             f.setUndecorated(true);
             f.setBounds(sb);
         } else {
@@ -524,18 +535,50 @@ public final class DesktopMain implements SimView.Host {
         });
 
         this.frame = f;
+        if (macFs) MacFullscreen.listen(f, new MacFullscreen.Listener() {
+            private boolean quiet = fs; // no message when the game opens in full screen
+
+            @Override
+            public void entering() {
+                DesktopMain.this.fullscreen = true; // from here on the window's size isn't the one to remember
+            }
+
+            @Override
+            public void entered() {
+                if (!quiet) fullscreenChanged();
+                quiet = false;
+            }
+
+            @Override
+            public void exited() {
+                DesktopMain.this.fullscreen = false;
+                fullscreenChanged();
+            }
+        });
         f.setVisible(true);
+        if (macFs && fs) SwingUtilities.invokeLater(() -> MacFullscreen.toggle(f));
         sim.setRunning(true);
         updateDp(panel.getHeight() > 0 ? panel.getHeight() : (fs ? sb.height : winH));
         SwingUtilities.invokeLater(panel::requestFocusInWindow);
     }
 
     private void toggleFullscreen() {
+        if (MacFullscreen.available()) {
+            saveWindowPrefs(); // the size to come back to
+            MacFullscreen.toggle(frame); // the listener does the rest, as it does for the green window button
+            return;
+        }
         boolean next = !fullscreen;
         saveWindowPrefs();
         buildAndShowFrame(next);
+        fullscreenChanged();
+    }
+
+    private void fullscreenChanged() {
         desktopPrefs.edit().putBoolean(KEY_FULLSCREEN, fullscreen).apply();
-        sim.toast(fullscreen ? "Fullscreen (F11 for windowed)" : "Windowed mode (F11 for fullscreen)");
+        // macOS keeps F11 for showing the desktop
+        String key = DesktopPlatform.current().os() == DesktopPlatform.Os.MACOS ? "Control+Command+F" : "F11";
+        sim.toast(fullscreen ? "Fullscreen (" + key + " for windowed)" : "Windowed mode (" + key + " for fullscreen)");
     }
 
     private static float clampScale(float s) {
