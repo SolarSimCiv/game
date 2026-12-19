@@ -83,9 +83,9 @@ To declare war, you state a reason. Other civs judge it, and that decides how ex
 
 ## More grand-strategy ideas (to choose from)
 Best fits for the pillars are marked ★.
-- ★ Factions within your population with demands, building on unrest.
+- ★ Factions within your population with demands, building on unrest. (Moved to PLAN.md Phase R, R4.)
 - ★ Colony autonomy: neglected distant colonies can declare independence and become a new AI civ.
-- Leaders and governments with traits that change over time.
+- Leaders and governments with traits that change over time. (Leaders with traits moved to PLAN.md Phase R, R2.)
 - Federations or pacts with shared rules (a precursor to guilds).
 - ★ A galactic assembly where civs or players vote on rules for everyone.
 - Vassals and protectorates as an alternative to conquest.
