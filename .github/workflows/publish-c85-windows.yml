@@ -69,7 +69,7 @@ jobs:
           set -euo pipefail
           VER=0.8.8c8.5
           TAG=v$VER
-          ROOT="$(find stage-cdn -type d -path "*/releases/$VER" -print -quit)"
+          ROOT="stage-cdn/releases/$VER"
           test -n "$ROOT"
           test -d "$ROOT/files"
           test -s "$ROOT/MANIFEST"
