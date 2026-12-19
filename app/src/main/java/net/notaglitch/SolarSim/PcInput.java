@@ -26,6 +26,7 @@ final class PcInput {
      */
     boolean generic(MotionEvent e) {
         if (e.getActionMasked() != MotionEvent.ACTION_SCROLL) return false;
+        if (v.worldLoad != null) return true;
         // Android mouse drivers (including MuMu) may expose the wheel on the
         // horizontal axis. Prefer vertical when both axes are present.
         float d = e.getAxisValue(MotionEvent.AXIS_VSCROLL);
@@ -171,6 +172,10 @@ final class PcInput {
             return true;
         }
         Controls.Act a = v.controls.keyAct(code);
+        if (v.worldLoad != null || v.vsSetup) { // only going back means anything there
+            if (pressed && !repeat && a == Controls.Act.BACK) v.onBack();
+            return true;
+        }
         if (v.gamePauseMenu || v.nativeMessagesOpen) {
             if (pressed && !repeat && (a == Controls.Act.BACK || a == Controls.Act.GAME_MENU)) v.onBack();
             return true; // prevent shortcuts from firing through the pause overlay

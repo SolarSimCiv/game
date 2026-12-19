@@ -64,8 +64,8 @@ android {
         applicationId = "net.notaglitch.SolarSim"
         minSdk = 21
         targetSdk = 36
-        versionCode = 261218000 // Alpha 0.8.8c8.4, synchronized between Android and Windows
-        versionName = "Alpha 0.8.8c8.4"
+        versionCode = 261218100 // Alpha 0.8.8c8.5, synchronized between Android and Windows
+        versionName = "Alpha 0.8.8c8.5"
         buildConfigField("boolean", "DISCORD_SOCIAL_ENABLED", discordSocialEnabled.toString())
         buildConfigField("String", "DISCORD_SOCIAL_APP_ID", "\"$discordAppId\"")
         manifestPlaceholders["discordRedirectScheme"] = "discord-$discordAppId"
@@ -165,6 +165,7 @@ android {
             isIncludeAndroidResources = true
             all {
                 it.jvmArgs("-Xmx3g")
+                it.systemProperty("solarsim.loadingScreens", "off")
                 // 4 test JVMs side by side (about 12 GB). Co-op and relay tests use fixed local ports, so two of them
                 // landing at the same moment can clash: if one fails on a port, run it alone
                 it.maxParallelForks = 4

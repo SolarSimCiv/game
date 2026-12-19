@@ -309,6 +309,7 @@ final class VsGame {
         if (v.civ != null) occupied.add(v.civ.homeSys);
         int count = v.galaxy.systems.size();
         ArrayList<Integer> candidates = new ArrayList<>();
+        java.util.Random random = new java.security.SecureRandom();
         // The host controls placement; a target must have explicitly opted in.
         // Existing profiles are never relocated, and other players' locations stay private.
         if (requestedFriend != null && !requestedFriend.isBlank()) {
@@ -318,22 +319,24 @@ final class VsGame {
                         : friend.token.equals(HOST) && !net.dedicated && v.allowVsNearbySpawns();
                 if (consent) {
                     candidates.addAll(VsSpawn.choices(v.galaxy.neighbors,friend.civ.homeSys,
-                            occupied,new java.security.SecureRandom()));
+                            occupied,random));
                 }
                 break;
             }
         }
         int nearbyCount = candidates.size();
-        int start = Math.floorMod(token.hashCode(), count);
-        for (int i = 0; i < count; i++) {
-            int index = (start + i) % count;
-            if (!candidates.contains(index)) candidates.add(index);
-        }
-        // Natural worlds first. Then, if necessary, reroll one pristine system.
+        // Anywhere in the galaxy, as a single-player start is. Starting from a place worked out from the player's identity
+        // put them in the same spot of every galaxy, and on the same world each time they began again in one.
+        ArrayList<Integer> anywhere = new ArrayList<>();
+        for (int i = 0; i < count; i++) if (!candidates.contains(i)) anywhere.add(i);
+        Collections.shuffle(anywhere, random);
+        candidates.addAll(anywhere);
+        // Natural worlds with room to grow first, then any natural world. Then, if necessary, reroll one pristine system.
         // The friend-assisted 6-12-hop area retains priority within each pass.
-        for (int phase = 0; phase < 4; phase++) {
-            boolean reroll = phase == 1 || phase == 3;
-            boolean near = phase < 2;
+        for (int phase = 0; phase < 6; phase++) {
+            boolean grow = phase % 3 == 0;
+            boolean reroll = phase % 3 == 2;
+            boolean near = phase < 3;
             int begin = near ? 0 : nearbyCount;
             int end = near ? nearbyCount : candidates.size();
             for (int i = begin; i < end; i++) {
@@ -342,9 +345,9 @@ final class VsGame {
                 Galaxy.StarSys star = v.galaxy.systems.get(index);
                 Galaxy.Planet natural = Galaxy.naturalSpawnHome(star);
                 if (natural == null && reroll && canReseed(star, occupied) &&
-                        Galaxy.seedHomeInPristineSystem(star, token.hashCode(), 128))
+                        Galaxy.seedHomeInPristineSystem(star, random.nextLong(), 128))
                     natural = Galaxy.naturalSpawnHome(star);
-                if (natural == null) continue;
+                if (natural == null || (grow && !VsSpawn.canExpand(v.galaxy, star, natural, occupied))) continue;
                 Galaxy.Planet prepared = CivView.ensureHome(star, natural.name, species);
                 if (prepared == null) continue;
                 Civ c = Civ.found(index, star.name, prepared.name, prepared.type, species);
@@ -369,6 +372,11 @@ final class VsGame {
                 return false;
         return v.civ == null || (!v.civ.seen.contains(star.index) &&
                 !v.civ.visited.contains(star.index));
+    }
+
+    /** a player with no civilization in this galaxy yet: they choose a species and where to start before one is founded */
+    boolean isNew(Net.Peer peer) {
+        return validToken(peer.token) && !profiles.containsKey(peer.token);
     }
 
     Profile join(Net.Peer peer) {
