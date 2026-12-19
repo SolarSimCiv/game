@@ -28,7 +28,7 @@ public class TutTest {
     v.layout(0,0,w,h);
     b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
     frames(3);
-    tap(SimView.U_T_NEW); shot("00_newchoice"); tap(SimView.U_T_MULTI); frames(2); shot("00_multi"); tap(SimView.U_T_NEW_BACK); tap(SimView.U_T_SINGLE);
+    tap(SimView.U_T_NEW); shot("00_newchoice"); tap(SimView.U_T_NEW_BACK); tap(SimView.U_T_MULTI); frames(2); shot("00_multi"); tap(SimView.U_T_NEW_BACK); tap(SimView.U_T_NEW); tap(SimView.U_T_SINGLE);
     shot("01_create");
     StringBuilder labels=new StringBuilder(); for (int i=0;i<v.uiN;i++) labels.append(v.ui.get(i).id).append(':').append(v.ui.get(i).label).append(", "); log(labels.toString());
     TutRunner.run(this);

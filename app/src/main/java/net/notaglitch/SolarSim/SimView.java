@@ -3855,8 +3855,10 @@ public class SimView extends View {
 
     /** the world under the HUD: the star system, or the whole galaxy map (which draws its own overlays) */
     void renderWorld2D(Canvas canvas) {
+        if (this.frameKind != FRAME_GALAXY) MapLayer.idle();
         if (this.frameKind == FRAME_SCREEN) return;
         if (this.frameKind == FRAME_GALAXY) {
+            MapLayer.beginFrame();
             drawGalaxy(canvas);
             return;
         }
@@ -8553,65 +8555,46 @@ public class SimView extends View {
      * the hyperlanes, over the halos: a clear line between each pair of linked stars, a dark edge under it so it reads
      * over a bright arm. Bridge lanes (between arms, into the core: the choke points) are drawn brighter and wider.
      */
-    /** the hyperlanes' cached image (see MapLayer), and its view */
-    final MapLayer laneLayer = new MapLayer(1f);
-    final android.graphics.Matrix laneM = new android.graphics.Matrix();
-    private Galaxy laneKeyG;
-    private boolean laneKeyLife;
-    private int laneKeyN = -1;
-    private Object laneKeyObj;
-
-    /** what the lane image depends on besides the view: the galaxy, its lanes and the life-only filter */
-    private Object laneKey(Galaxy g) {
-        if (g != laneKeyG || this.lifeOnly != laneKeyLife || g.laneCount != laneKeyN || laneKeyObj == null) {
-            laneKeyG = g;
-            laneKeyLife = this.lifeOnly;
-            laneKeyN = g.laneCount;
-            laneKeyObj = new Object();
-        }
-        return laneKeyObj;
-    }
-
-    /** every lane through m (galaxy units to the image), widths in galaxy units: a dark edge, ordinary lanes, bridges */
-    private void paintLanes(Canvas c, android.graphics.Matrix m, Galaxy g, float wg, int base, int bridge) {
-        float dpg = this.dp / (float) this.gzoom;
-        c.save();
-        c.concat(m);
-        this.paint.setStyle(Paint.Style.STROKE);
-        this.paint.setStrokeCap(Paint.Cap.ROUND);
-        for (int pass = 0; pass < 3; pass++) {
-            for (int i = 0; i < g.laneCount; i++) {
-                boolean br = i < laneBridge.length && laneBridge[i];
-                if (pass == 1 && br || pass == 2 && !br) continue;
-                Galaxy.StarSys a = g.systems.get(g.laneA[i]), b = g.systems.get(g.laneB[i]);
-                if (pass == 0) {
-                    this.paint.setStrokeWidth((br ? 1.5f : 1) * wg + 2 * dpg);
-                    this.paint.setColor(this.lifeOnly ? 0x30020408 : 0x90020408);
-                } else {
-                    this.paint.setStrokeWidth(br ? 1.5f * wg : wg);
-                    this.paint.setColor(br ? bridge : base);
-                }
-                c.drawLine((float) a.x, (float) a.y, (float) b.x, (float) b.y, this.paint);
-            }
-        }
-        this.paint.setStrokeCap(Paint.Cap.BUTT);
-        c.restore();
-    }
+    /** scratch for drawLanes: the visible lanes' ends, ordinary lanes and bridges */
+    private float[] laneOrd = new float[0], laneBr = new float[0];
 
     void drawLanes(Canvas canvas, float width, float height) {
         laneStats();
         Galaxy g = this.galaxy;
+        int nOrd = 0, nBr = 0;
+        if (laneOrd.length < g.laneCount * 4) {
+            laneOrd = new float[g.laneCount * 4];
+            laneBr = new float[g.laneCount * 4];
+        }
+        for (int i = 0; i < g.laneCount; i++) {
+            Galaxy.StarSys a = g.systems.get(g.laneA[i]), b = g.systems.get(g.laneB[i]);
+            float x1 = sX(a), y1 = sY(a), x2 = sX(b), y2 = sY(b);
+            if (Math.max(x1, x2) < 0 || Math.min(x1, x2) > width || Math.max(y1, y2) < 0 || Math.min(y1, y2) > height) continue;
+            boolean br = i < laneBridge.length && laneBridge[i];
+            float[] to = br ? laneBr : laneOrd;
+            int k = br ? nBr : nOrd;
+            to[k] = x1;
+            to[k + 1] = y1;
+            to[k + 2] = x2;
+            to[k + 3] = y2;
+            if (br) nBr += 4;
+            else nOrd += 4;
+        }
+        // straight ends, not round ones: the graphics card draws those itself, and the stars cover the ends
         float w = (float) Math.max(1.0f * this.dp, Math.min(2.0f * this.dp, this.gzoom * 1.5d));
-        int base = this.lifeOnly ? 0x308FB8FF : 0x808FB8FF, bridge = this.lifeOnly ? 0x40B8E0FF : 0xC0B8E0FF;
         this.paint.setStyle(Paint.Style.STROKE);
-        this.paint.setStrokeCap(Paint.Cap.ROUND);
-        // the lanes move only with the camera: drawn once into an image and reused (thousands of lines a frame were
-        // a sixth of the galaxy map's cost). Kept sharp even while moving: they are thin lines, not haze
-        float z = (float) this.gzoom;
-        laneM.setValues(new float[]{this.gRotC * z, -this.gRotS * z, (float) (-this.gcx * z + getWidth() / 2.0), this.gRotS * z, this.gRotC * z, (float) (-this.gcy * z + getHeight() / 2.0), 0, 0, 1});
-        laneLayer.draw(canvas, getWidth(), getHeight(), laneM, laneKey(g), Math.round(w / this.dp * 8), 16,
-                (cv, m) -> paintLanes(cv, m, g, w / z, base, bridge));
         this.paint.setStrokeCap(Paint.Cap.BUTT);
+        this.paint.setColor(this.lifeOnly ? 0x30020408 : 0x90020408); // a dark edge under every lane
+        this.paint.setStrokeWidth(w + 2 * this.dp);
+        canvas.drawLines(laneOrd, 0, nOrd, this.paint);
+        this.paint.setStrokeWidth(1.5f * w + 2 * this.dp);
+        canvas.drawLines(laneBr, 0, nBr, this.paint);
+        this.paint.setColor(this.lifeOnly ? 0x308FB8FF : 0x808FB8FF);
+        this.paint.setStrokeWidth(w);
+        canvas.drawLines(laneOrd, 0, nOrd, this.paint);
+        this.paint.setColor(this.lifeOnly ? 0x40B8E0FF : 0xC0B8E0FF); // bridges on top, brighter and wider
+        this.paint.setStrokeWidth(1.5f * w);
+        canvas.drawLines(laneBr, 0, nBr, this.paint);
         this.paint.setStyle(Paint.Style.FILL);
     }
 

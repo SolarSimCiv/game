@@ -42,7 +42,7 @@ import net.notaglitch.SolarSim.DesktopPlatform;
  * replaced safely. Game saves are outside the managed file manifest.
  */
 public final class LauncherMain {
-    public static final String VERSION = "0.8.8c8.1";
+    public static final String VERSION = "0.8.8c8.2";
     private static final Color BACK = new Color(12, 19, 43);
     private static final Color BLUE = new Color(72, 151, 255);
     private static final Color FORE = new Color(238, 244, 255);

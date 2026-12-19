@@ -2,7 +2,7 @@ package net.notaglitch.SolarSim;
 public class CreativeRunner { static void run(CreativeTest p) throws Exception {
   SimView v=p.v;
   v.onBack(); p.frames(2); p.log("CR at title screen="+v.screen);
-  p.tap(SimView.U_T_SANDBOX); p.frames(2); p.log("CR sandbox: civ="+v.civ+" galaxy="+v.galaxy+" civActive="+v.civActive());
+  p.tap(SimView.U_T_NEW); p.tap(SimView.U_T_SANDBOX); p.frames(2); p.log("CR sandbox: civ="+v.civ+" galaxy="+v.galaxy+" civActive="+v.civActive());
   p.tap(SimView.U_GALAXY); p.frames(2); p.log("CR galaxy button -> screen="+v.screen+" creative="+v.createCreative);
   p.shot("80_creative_create");
   v.cSeed=4242; v.cDirty=true; p.tap(519); p.frames(5);

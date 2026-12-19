@@ -83,6 +83,6 @@ public class Runner { static void run(PlayTest p) throws Exception {
   v.speedIdx=6; v.selected=ship; p.frames(3); p.shot("16_starship");
   v.selected=null; p.tap(CivView.C_COLONIES); p.shot("17_colonies"); p.tap(CivView.C_CLOSE);
   // back to title, sandbox
-  v.onBack(); v.onBack(); v.onBack(); p.frames(2); p.log("screen "+v.screen);
-  p.tap(SimView.U_T_SANDBOX); p.frames(3); p.shot("18_sandbox"); p.log("sandbox civ="+v.civ+" active="+v.civActive()+" speed="+v.speedLabel()+" cal="+v.calendar()); StringBuilder s2=new StringBuilder(); for(int q=0;q<12;q++){ v.onUi(3); s2.append(v.speedLabel()).append("|"); } p.log("SPD sandbox "+s2);
+  v.toTitle(); p.frames(2); p.log("screen "+v.screen);
+  p.tap(SimView.U_T_NEW); p.tap(SimView.U_T_SANDBOX); p.frames(3); p.shot("18_sandbox"); p.log("sandbox civ="+v.civ+" active="+v.civActive()+" speed="+v.speedLabel()+" cal="+v.calendar()); StringBuilder s2=new StringBuilder(); for(int q=0;q<12;q++){ v.onUi(3); s2.append(v.speedLabel()).append("|"); } p.log("SPD sandbox "+s2);
 }}

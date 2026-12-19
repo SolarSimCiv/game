@@ -348,27 +348,28 @@ final class Hazard {
         float z = (float) v.gzoom;
         zoneM.setValues(new float[]{v.gRotC * z, -v.gRotS * z, (float) (-v.gcx * z + v.getWidth() / 2.0), v.gRotS * z, v.gRotC * z, (float) (-v.gcy * z + v.getHeight() / 2.0), 0, 0, 1});
         // a wide glow and a dashed edge round the whole map were redrawn every frame: they are cached as an image
-        zoneLayer.draw(c, v.getWidth(), v.getHeight(), zoneM, zoneFill, 0, 0, (cv, m) -> paintZones(v, cv, m, z));
+        zoneLayer.draw(c, v.getWidth(), v.getHeight(), zoneM, g, zoneFill, 0, 0, 3, (cv, m, step, zm, soft) -> paintZones(v, cv, m, zm, step));
     }
 
-    /** the magnetar zones' tint, glow and dashed edge through m, with line widths for zoom z */
-    static void paintZones(SimView v, Canvas c, android.graphics.Matrix m, float z) {
+    /** the magnetar zones' tint (step 0), glow (1) and dashed edge (2) through m, with line widths for zoom z */
+    static void paintZones(SimView v, Canvas c, android.graphics.Matrix m, float z, int step) {
         float dp = v.dp, px = dp / z;
         Paint p = v.paint;
         c.save();
         c.concat(m);
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(0x12A060FF);
-        c.drawPath(zoneFill, p);
-        p.setStyle(Paint.Style.STROKE);
+        p.setStyle(step == 0 ? Paint.Style.FILL : Paint.Style.STROKE);
         p.setStrokeJoin(Paint.Join.ROUND);
-        p.setStrokeWidth(6 * px); // a faint glow just inside the edge
-        p.setColor(0x10A060FF);
-        c.drawPath(zoneEdge, p);
-        p.setStrokeWidth(1.1f * px);
-        p.setColor(0x669070FF);
-        p.setPathEffect(new DashPathEffect(new float[]{5 * px, 5 * px}, 0));
-        c.drawPath(zoneEdge, p);
+        if (step == 0) {
+            p.setColor(0x12A060FF);
+        } else if (step == 1) {
+            p.setStrokeWidth(6 * px); // a faint glow just inside the edge
+            p.setColor(0x10A060FF);
+        } else {
+            p.setStrokeWidth(1.1f * px);
+            p.setColor(0x669070FF);
+            p.setPathEffect(new DashPathEffect(new float[]{5 * px, 5 * px}, 0));
+        }
+        c.drawPath(step == 0 ? zoneFill : zoneEdge, p);
         p.setPathEffect(null);
         p.setStyle(Paint.Style.FILL);
         c.restore();

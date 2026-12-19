@@ -191,6 +191,10 @@ public class Paint {
         return cachedFont;
     }
 
+    boolean dashed() {
+        return pathEffect != null;
+    }
+
     java.awt.Paint awtPaint() {
         if (shader != null) {
             java.awt.Paint sp = shader.resolveAwtPaint();

@@ -167,8 +167,27 @@ public class Canvas {
         g.draw(new Line2D.Float(startX, startY, stopX, stopY));
     }
 
+    /** segments of x0, y0, x1, y1 each */
+    public void drawLines(float[] pts, int offset, int count, Paint paint) {
+        if (paint == null || pts == null || count < 4) return;
+        g.setRenderingHint(
+                RenderingHints.KEY_ANTIALIASING,
+                paint.isAntiAlias() ? RenderingHints.VALUE_ANTIALIAS_ON : RenderingHints.VALUE_ANTIALIAS_OFF
+        );
+        g.setPaint(paint.awtPaint());
+        g.setStroke(paint.awtStroke());
+        Line2D.Float line = new Line2D.Float();
+        for (int i = offset, end = Math.min(pts.length, offset + count) - 3; i < end; i += 4) {
+            line.setLine(pts[i], pts[i + 1], pts[i + 2], pts[i + 3]);
+            g.draw(line);
+        }
+    }
+
     public void drawCircle(float cx, float cy, float radius, Paint paint) {
         if (radius <= 0f || !Float.isFinite(radius)) return;
+        if (paint != null && paint.getShader() == null && paint.isAntiAlias()
+                && (paint.getStyle() == Paint.Style.FILL ? Dots.draw(g, cx, cy, radius, paint.getColor())
+                : paint.getStyle() == Paint.Style.STROKE && !paint.dashed() && Dots.ring(g, cx, cy, radius, paint.getStrokeWidth(), paint.getColor()))) return;
         renderShape(new Ellipse2D.Float(cx - radius, cy - radius, radius * 2f, radius * 2f), paint);
     }
 

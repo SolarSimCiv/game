@@ -68,6 +68,9 @@ public final class DesktopMain implements SimView.Host {
     private float lastMouseX, lastMouseY;
 
     public static void main(String[] args) {
+        // a new image goes to the graphics card at its first use, not its second: the first was drawn the slow way, which
+        // made the galaxy map hitch whenever one of its layers was renewed
+        if (System.getProperty("sun.java2d.accthreshold") == null) System.setProperty("sun.java2d.accthreshold", "0");
         DesktopPlatform.Target target = DesktopPlatform.current();
         java.nio.file.Path logs = DesktopPlatform.logsDir("logs");
         SolarSimLog.install(logs.toFile(), "SolarSim " + target.displayName() + " client");

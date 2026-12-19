@@ -1,7 +1,7 @@
 package net.notaglitch.SolarSim;
 public class MatRunner { static void run(MatTest p) throws Exception {
   SimView v=p.v; int fails=0;
-  v.onBack(); p.frames(2); p.tap(SimView.U_T_SANDBOX); p.frames(5);
+  v.onBack(); p.frames(2); p.tap(SimView.U_T_NEW); p.tap(SimView.U_T_SANDBOX); p.frames(5);
   Body sun=null; for (Body b: v.bodies) if (b.star && !b.blackHole) { sun=b; break; }
   p.log("MAT sandbox bodies="+v.bodies.size()+" sun="+(sun==null?null:sun.name));
   // 1) real amounts: shares sum to 1 and tonnes scale with mass
