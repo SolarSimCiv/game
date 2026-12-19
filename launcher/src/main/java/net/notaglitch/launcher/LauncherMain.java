@@ -64,8 +64,6 @@ public final class LauncherMain {
     /** Set until the launcher has had its own update check, which waits for the game's check or install. */
     private boolean launcherCheckDue;
     private JButton verify;
-    private JButton folder;
-    private JButton openFolder;
     private LauncherSocial social;
     private LauncherView launcherView;
     private volatile boolean busy;
@@ -140,20 +138,24 @@ public final class LauncherMain {
         installedGameVersion=view.installedGameVersion;
         progress = view.progress;
         primary = view.primary;
-        check = view.check;
-        verify = view.verify;
-        folder = view.folder;
-        openFolder = view.openFolder;
+        check = view.settings.check;
+        verify = view.settings.verify;
         primary.addActionListener(e -> primaryAction());
-        check.addActionListener(e -> checkUpdates());
-        verify.addActionListener(e -> refresh(true));
-        folder.addActionListener(e -> view.showTab(LauncherView.SETTINGS));
+        // their progress shows on the Play tab
+        check.addActionListener(e -> {
+            view.showTab(LauncherView.PLAY);
+            checkUpdates();
+        });
+        verify.addActionListener(e -> {
+            view.showTab(LauncherView.PLAY);
+            refresh(true);
+        });
         view.settings.browse.addActionListener(e -> changeInstallFolder());
         view.settings.defaultFolder.addActionListener(e -> useInstallFolder(settings.defaultInstall()));
         view.settings.openGame.addActionListener(e -> openGameFolder());
+        view.settings.server.addActionListener(e -> downloadServer());
         fillVersions(List.of(), "");
         view.versionBox.addActionListener(e -> versionPicked());
-        openFolder.addActionListener(e -> openGameFolder());
         view.attach(frame);
         social = new LauncherSocial(frame, view, () -> settings.installDir);
         frame.setContentPane(view.rootPanel);
@@ -185,7 +187,7 @@ public final class LauncherMain {
         launcherView.settings.defaultFolder.setEnabled(!busy && !running);
         launcherView.versionBox.setEnabled(!busy && !running);
         launcherView.settings.version.setEnabled(!busy && !running);
-        openFolder.setEnabled(Files.isDirectory(settings.installDir));
+        launcherView.settings.openGame.setEnabled(Files.isDirectory(settings.installDir));
         if (running) {
             primary.setText("Playing");
             primary.setEnabled(false);
@@ -194,6 +196,9 @@ public final class LauncherMain {
             primary.setEnabled(false);
         } else if (latest != null && !changed.isEmpty()) {
             primary.setText(!installed() ? "Install" : switching(latest) ? "Switch" : "Update");
+            primary.setEnabled(true);
+        } else if (!installed() && latest == null) { // the check failed, so there's nothing to install yet
+            primary.setText("Retry");
             primary.setEnabled(true);
         } else {
             primary.setText(installed() ? "Play" : "Install");
@@ -337,6 +342,7 @@ public final class LauncherMain {
         if (busy) return;
         if (latest != null && !changed.isEmpty()) performInstall();
         else if (installed()) launchGame();
+        else if (latest == null) checkUpdates();
     }
 
     private void performInstall() {
@@ -486,6 +492,38 @@ public final class LauncherMain {
         return out;
     }
 
+    /** the newest server that goes with the chosen game version, not just the newest of all */
+    private void downloadServer() {
+        LauncherSettingsPanel panel = launcherView.settings;
+        String chosen = settings.version;
+        panel.server.setEnabled(false);
+        panel.sayServer("Finding the right server…", false);
+        Thread t = new Thread(() -> {
+            String say;
+            boolean problem = true;
+            try {
+                String game = chosen.isEmpty() ? updater.latestVersion() : chosen;
+                CdnUpdate.Server found = updater.server(game);
+                if (found == null) say = "No server was published for Alpha " + game + ".";
+                else if (!DesktopPlatform.openUrl(found.download())) say = "Could not open your browser. The server is at " + found.download();
+                else {
+                    say = "Server " + found.version() + " is downloading in your browser.";
+                    problem = false;
+                }
+            } catch (Exception error) {
+                say = "Could not reach the download server: " + readable(error);
+            }
+            String text = say;
+            boolean bad = problem;
+            SwingUtilities.invokeLater(() -> {
+                panel.server.setEnabled(true);
+                panel.sayServer(text, bad);
+            });
+        }, "solarsim-server-download");
+        t.setDaemon(true);
+        t.start();
+    }
+
     private void versionPicked() {
         if (fillingVersions || busy || (game != null && game.isAlive())) return;
         if (!(launcherView.versions.getSelectedItem() instanceof LauncherSettingsPanel.Choice pick)
@@ -504,6 +542,7 @@ public final class LauncherMain {
             return;
         }
         settings.version = pick.version();
+        launcherView.settings.sayServer("", false);
         saveSettings();
         latest = null;
         changed = List.of();

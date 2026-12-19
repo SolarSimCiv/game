@@ -58,6 +58,16 @@ public class LauncherSettingsTest {
                 + "<a href=\"99999999999999999999999.1.1/\">x</a>"));
     }
 
+    @Test public void theServerMatchesTheGameVersion() {
+        String html = "<a href=\"../\">";
+        for (String v : new String[]{"0.8.8c8", "0.8.8c8.1", "0.8.8c8.1-9", "0.8.8c8.1-10", "0.8.8c8.1-x", "0.8.8c8.10-3", "0.8.8c7.3", "0.8.8c7.3-1"})
+            html += "<a href=\"" + v + "/\">" + v + "/</a>";
+        assertEquals(List.of("0.8.8c8.1-10", "0.8.8c8.1-9", "0.8.8c8.1"), CdnUpdate.serverVersions(html, "0.8.8c8.1"));
+        assertEquals(List.of("0.8.8c8"), CdnUpdate.serverVersions(html, "0.8.8c8"));
+        assertEquals(List.of("0.8.8c7.3-1", "0.8.8c7.3"), CdnUpdate.serverVersions(html, "0.8.8c7.3"));
+        assertEquals(List.of(), CdnUpdate.serverVersions(html, "0.8.8c9"));
+    }
+
     @Test public void theVersionListMarksTestBuildsAndKeepsTheChosenOne() {
         var list = LauncherMain.versionChoices(List.of("0.8.8c8.2", "0.8.8c8.1"), "0.8.8c8.1", "");
         assertEquals("Latest release (0.8.8c8.1)", list.get(0).label());

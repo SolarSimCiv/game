@@ -49,9 +49,11 @@ final class LauncherWidgets {
             @Override protected ComboPopup createPopup() {
                 BasicComboPopup popup = new BasicComboPopup(comboBox) {
                     @Override protected JScrollPane createScroller() {
+                        list.setBackground(FIELD); // shows as lines between rows when the display is scaled
                         return scroll(list);
                     }
                 };
+                popup.setBackground(FIELD);
                 popup.setBorder(BorderFactory.createLineBorder(EDGE));
                 return popup;
             }

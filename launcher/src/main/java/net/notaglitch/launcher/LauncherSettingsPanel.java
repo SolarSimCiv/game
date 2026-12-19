@@ -32,13 +32,15 @@ final class LauncherSettingsPanel extends JPanel {
     final JComboBox<Choice> version;
     final JButton browse = LauncherView.button("Change…", false), defaultFolder = LauncherView.button("Use default", false);
     final JButton openGame = LauncherView.button("Open game folder", false);
+    final JButton check = LauncherView.button("Check for updates", false), verify = LauncherView.button("Verify files", false);
+    final JButton server = LauncherView.button("Download server", false);
     private final JTextField folder = LauncherWidgets.field("", null, 34);
     private final JComboBox<String> mode = LauncherWidgets.combo(new DefaultComboBoxModel<>(
             new String[]{"As I last left it", "Windowed", "Fullscreen"}));
     private final JTextField width = LauncherWidgets.field("", "auto", 6), height = LauncherWidgets.field("", "auto", 6);
     private final JTextField java = LauncherWidgets.field("", "Use the Java that comes with the game", 34);
     private final JTextField args = LauncherWidgets.field("", "Example: -Xmx2g", 44);
-    private final JLabel sizeNote = note(), javaNote = note(), argsNote = note(), saveNote = note();
+    private final JLabel sizeNote = note(), javaNote = note(), argsNote = note(), saveNote = note(), serverNote = note();
     private boolean javaBad;
 
     LauncherSettingsPanel(LauncherSettings settings, ComboBoxModel<Choice> versions) {
@@ -52,12 +54,14 @@ final class LauncherSettingsPanel extends JPanel {
 
         version.setPreferredSize(new Dimension(300, 34));
         section(page, "Game version", "Pick \"Latest release\" to stay up to date, or keep one version. Press Play or Install on the Play tab afterwards.",
-                row(version));
+                row(version), row(check, verify));
+        check.setToolTipText("Looks for a newer game and launcher");
+        verify.setToolTipText("Checks every game file and downloads any that are damaged or missing");
 
-        JButton server = LauncherView.button("Download server", false), guide = LauncherView.button("Server guide", false);
-        server.addActionListener(e -> DesktopPlatform.openUrl(serverDownload(DesktopPlatform.current())));
+        JButton guide = LauncherView.button("Server guide", false);
         guide.addActionListener(e -> DesktopPlatform.openUrl(URI.create("https://solarsim.fun/install#server")));
-        section(page, "Dedicated server", "Host a galaxy for other players. The latest server downloads in your browser.", row(server, guide));
+        section(page, "Dedicated server", "Host a galaxy for other players. Downloads the newest server for the game version chosen above.",
+                row(server, guide), row(serverNote));
 
         folder.setEditable(false);
         JButton saves = LauncherView.button("Open saves folder", false);
@@ -98,10 +102,6 @@ final class LauncherSettingsPanel extends JPanel {
         mode.addActionListener(e -> commit());
         setBackground(LauncherView.BG);
         add(LauncherWidgets.scroll(page), BorderLayout.CENTER);
-    }
-
-    static URI serverDownload(DesktopPlatform.Target target) {
-        return URI.create("https://solarsim.fun/cdn/server/latest/SolarSimServer." + (target.os() == DesktopPlatform.Os.WINDOWS ? "exe" : "jar"));
     }
 
     private void show(LauncherSettings s) {
@@ -152,6 +152,10 @@ final class LauncherSettingsPanel extends JPanel {
             say(saveNote, "These settings couldn't be saved, so they only last until the launcher closes.", WARN);
         }
         return problem;
+    }
+
+    void sayServer(String text, boolean problem) {
+        say(serverNote, text, problem ? WARN : LauncherView.MUTED);
     }
 
     private static int number(String s) {

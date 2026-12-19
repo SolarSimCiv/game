@@ -25,10 +25,10 @@ public final class LauncherView {
         TEXT=new Color(244,241,255), MUTED=new Color(184,179,205),
         BORDER=new Color(57,56,78);
     private static final Font UI=LauncherFonts.ui(Font.PLAIN,13);
-    public JPanel rootPanel,titleBar,banner,body,navigation,info;
+    public JPanel rootPanel,titleBar,banner,body,info;
     public JLabel versionLabel,status,detail,installLabel;
     public JLabel launcherVersion,latestGameVersion,installedGameVersion;
-    public JButton primary,check,verify,folder,openFolder,minimize,close,profile;
+    public JButton primary,minimize,close,profile;
     public JProgressBar progress;
     private final JLabel stateLabel=label("Preparing installation",12,MUTED);
     private final JLabel percentLabel=label("0%",12,MUTED);
@@ -134,61 +134,6 @@ public final class LauncherView {
             g.dispose();
         }
     }
-    private static final class NavIcon implements Icon {
-        private final String kind;
-        NavIcon(String kind){this.kind=kind;}
-        public int getIconWidth(){return 16;}
-        public int getIconHeight(){return 16;}
-        public void paintIcon(Component comp,Graphics gr,int x,int y){
-            Graphics2D g=(Graphics2D)gr.create();quality(g);
-            g.translate(x,y);g.setColor(new Color(214,206,245));
-            g.setStroke(new BasicStroke(1.4f,BasicStroke.CAP_ROUND,BasicStroke.JOIN_ROUND));
-            switch(kind){
-                case "update" -> {
-                    g.drawArc(2,2,12,12,37,265);
-                    g.drawLine(11,2,14,5);g.drawLine(14,5,14,1);
-                }
-                case "shield" -> {
-                    Path2D p=new Path2D.Double();p.moveTo(8,1);
-                    p.lineTo(14,3);p.lineTo(13,10);p.quadTo(11,14,8,15);
-                    p.quadTo(5,14,3,10);p.lineTo(2,3);p.closePath();g.draw(p);
-                    g.drawLine(5,8,7,10);g.drawLine(7,10,11,6);
-                }
-                case "folder" -> {
-                    g.drawRoundRect(1,5,14,9,2,2);
-                    g.drawLine(1,5,1,3);g.drawLine(1,3,7,3);g.drawLine(7,3,9,5);
-                }
-                case "settings" -> {
-                    g.drawOval(3,3,10,10);g.drawOval(6,6,4,4);
-                    for(int i=0;i<8;i++){
-                        double a=i*Math.PI/4;int a1=(int)(8+6*Math.cos(a)),b1=(int)(8+6*Math.sin(a));
-                        int a2=(int)(8+8*Math.cos(a)),b2=(int)(8+8*Math.sin(a));
-                        g.drawLine(a1,b1,a2,b2);
-                    }
-                }
-            }
-            g.dispose();
-        }
-    }
-    private JButton nav(String value,String icon){
-        JButton b=new JButton(value,new NavIcon(icon)){
-            @Override protected void paintComponent(Graphics gr){
-                Graphics2D g=(Graphics2D)gr.create();quality(g);
-                if(getModel().isRollover()){
-                    g.setColor(new Color(52,49,78,165));
-                    g.fillRoundRect(2,2,getWidth()-4,getHeight()-4,9,9);
-                }
-                g.dispose();super.paintComponent(gr);
-            }
-        };
-        b.setForeground(new Color(215,210,232));
-        b.setFont(UI.deriveFont(12f));b.setIconTextGap(8);
-        b.setOpaque(false);b.setContentAreaFilled(false);b.setFocusPainted(false);
-        b.setBorder(new EmptyBorder(8,6,8,6));
-        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        return b;
-    }
-
     private final class Banner extends JPanel {
         private final double[] starX=new double[94],starY=new double[94],starR=new double[94];
         Banner(){
@@ -356,7 +301,7 @@ public final class LauncherView {
 
         body=panel(new BorderLayout(),BG);
         body.setBorder(new EmptyBorder(16,32,12,32));
-        body.setPreferredSize(new Dimension(1000,254));
+        body.setPreferredSize(new Dimension(1000,198));
         JPanel statusAndPlay=panel(new BorderLayout(18,0),BG);
         info=panel(new GridLayout(0,1,0,4),BG);
         versionLabel=label("Alpha "+LauncherMain.VERSION+" · Checking game version",17,TEXT);
@@ -398,19 +343,6 @@ public final class LauncherView {
             percentLabel.setText((int)(progress.getPercentComplete()*100)+"%");
         });
 
-        JPanel bottom=panel(new BorderLayout(0,10),BG);
-        JSeparator divider=new JSeparator();
-        divider.setForeground(BORDER);divider.setBackground(BORDER);
-        bottom.add(divider,BorderLayout.NORTH);
-        navigation=panel(new GridLayout(1,4,6,0),BG);
-        navigation.setPreferredSize(new Dimension(100,43));
-        check=nav("Check updates","update");
-        verify=nav("Verify files","shield");
-        openFolder=nav("Game files","folder");
-        folder=nav("Settings","settings");
-        navigation.add(check);navigation.add(verify);navigation.add(openFolder);navigation.add(folder);
-        bottom.add(navigation,BorderLayout.CENTER);
-        body.add(bottom,BorderLayout.SOUTH);
         center.add(body,BorderLayout.SOUTH);
         rootPanel.add(center,BorderLayout.CENTER);
         showTab(PLAY);
