@@ -3703,15 +3703,12 @@ public class SimView extends View {
 
     final AmbientMusic music = new AmbientMusic(getContext());
     final PcInput pc = new PcInput(this);
+    final PadInput pad = new PadInput(this);
+    /** what keys and controller buttons do, and the page that changes them */
+    final Controls controls = new Controls(this);
 
     @Override // android.view.View: mouse wheel
     public boolean onGenericMotionEvent(MotionEvent e) {
-        if (socialWheel(e)) { invalidate(); return true; }
-        if (screen == 0 && civActive() && civView.overlay == CivView.O_RESEARCH
-                && civView.researchMap && civView.techTree.wheel(e)) {
-            invalidate();
-            return true;
-        }
         if (pc.generic(e)) {
             invalidate();
             return true;
@@ -3745,6 +3742,9 @@ public class SimView extends View {
     /** Options: show the FPS counter */
     boolean showFps;
 
+    /** the host: after every frame */
+    Runnable afterFrame;
+
     @Override // android.view.View
     protected void onDraw(Canvas canvas) {
         long frameStart = Benchmark.now();
@@ -3753,10 +3753,12 @@ public class SimView extends View {
         renderWorld2D(canvas);
         renderHud2D(canvas);
         if (prompt != null) prompt.draw(canvas);
+        pad.draw(canvas);
         bench.frame(frameStart, Benchmark.now());
         bench.after(this);
         if (bench.running || bench.showingResults()) bench.draw(this, canvas);
         else if (this.showFps) bench.drawCounter(this, canvas);
+        if (afterFrame != null) afterFrame.run();
         if (this.running) {
             postInvalidateOnAnimation();
         }
@@ -3775,6 +3777,7 @@ public class SimView extends View {
         if (this.running) {
             music.update(musicHere());
             pc.tick();
+            pad.tick();
             if (this.screen == 0 && System.currentTimeMillis() >= this.guideScanAt) {
                 this.guideScanAt = System.currentTimeMillis() + 1000;
                 guideScan();
@@ -6172,6 +6175,8 @@ public class SimView extends View {
         // Notifications are viewport overlays: center them on the full screen, not the world panel.
         float width = getWidth();
         float f = this.uiHidden ? 60.0f * this.dp : this.topBarH + (10.0f * this.dp);
+        // the controls page says what changed while you look at it: in its empty title bar, or at the bottom of a narrow screen
+        if (this.screen == 4 && this.showKeys) f = width >= 640.0f * this.dp ? 8.0f * this.dp : getHeight() - (80.0f * this.dp);
         this.text.setTextAlign(Paint.Align.CENTER);
         int i = 0;
         float f2 = f;
@@ -9052,6 +9057,9 @@ public class SimView extends View {
             this.showLabels = sharedPreferencesPrefs.getInt("opt.labels", 1) == 1;
             this.ambientWind = sharedPreferencesPrefs.getInt("opt.wind", 1) == 1;
             this.showFps = sharedPreferencesPrefs.getInt("opt.fps", 0) == 1;
+            this.controls.load(sharedPreferencesPrefs.getString("opt.keys", ""), false);
+            this.controls.load(sharedPreferencesPrefs.getString("opt.pad", ""), true);
+            this.controls.loadSymbols(sharedPreferencesPrefs.getString("opt.pad.symbols", ""));
             this.quality = (int) clamp(sharedPreferencesPrefs.getInt("opt.quality", 1), 0.0d, 2.0d);
             boolean oldMusic = sharedPreferencesPrefs.getInt("opt.music", 1) == 1, oldSfx = sharedPreferencesPrefs.getInt("opt.sfx", 1) == 1; // the old on/off switches
             this.volMaster = sharedPreferencesPrefs.getInt("opt.vol.master", 100) / 100f;
@@ -9070,6 +9078,7 @@ public class SimView extends View {
         try {
             prefs().edit().putInt("opt.trails", this.trails ? 1 : 0).putInt("opt.labels", this.showLabels ? 1 : 0).putInt("opt.wind", this.ambientWind ? 1 : 0).putInt("opt.fps", this.showFps ? 1 : 0).putInt("opt.quality", this.quality).putInt("opt.music", this.musicOn ? 1 : 0).putInt("opt.sfx", this.sfxOn ? 1 : 0)
                     .putInt("opt.vol.master", Math.round(this.volMaster * 100)).putInt("opt.vol.music", Math.round(this.volMusic * 100)).putInt("opt.vol.sfx", Math.round(this.volSfx * 100))
+                    .putString("opt.keys", this.controls.save(false)).putString("opt.pad", this.controls.save(true)).putString("opt.pad.symbols", this.controls.symbols)
                     .putInt("opt.ev.0", CivView.evAct[0]).putInt("opt.ev.1", CivView.evAct[1]).putInt("opt.ev.2", CivView.evAct[2]).apply();
         } catch (RuntimeException e) {
         }
@@ -10159,7 +10168,7 @@ public class SimView extends View {
         screen = 4;
     }
 
-    private int gamePauseActions() {
+    int gamePauseActions() {
         return hasLiveCoop() ? 6 : 5;
     }
 
@@ -10245,7 +10254,7 @@ public class SimView extends View {
         return name.length()>40 ? name.substring(0,40)+"..." : name;
     }
 
-    private void gamePauseAction(int action) {
+    void gamePauseAction(int action) {
         boolean multiplayer=hasLiveCoop();
         if(gamePausePlayers) {
             java.util.List<String> players=multiplayer && coop.net!=null
@@ -11391,23 +11400,26 @@ public class SimView extends View {
                 top + offset + thumb, 3.0f * dp, 3.0f * dp, this.paint);
     }
 
+    private float socialWheelRows;
+
     /** Wheel scrolling stays inside the popover and never zooms the galaxy behind it. */
-    boolean socialWheel(MotionEvent e) {
+    boolean socialWheel(float x, float y, float d) {
         if (!socialMenu || (screen != 0 && screen != 1)) return false;
-        if (e.getActionMasked() != MotionEvent.ACTION_SCROLL) return true;
-        int step = Math.max(1, Math.round(Math.abs(e.getAxisValue(MotionEvent.AXIS_VSCROLL)) * 2));
-        int direction = e.getAxisValue(MotionEvent.AXIS_VSCROLL) < 0 ? step : -step;
-        if (socialNagListRect.contains(e.getX(), e.getY())) {
+        if (socialWheelRows * d > 0) socialWheelRows = 0; // turned round
+        socialWheelRows -= d * 2; // two rows a notch; a trackpad's small steps add up
+        int direction = (int) socialWheelRows;
+        socialWheelRows -= direction;
+        if (socialNagListRect.contains(x, y)) {
             socialNagFirst = Math.max(0, Math.min(socialNagFirst + direction,
                     Math.max(0, socialNagCount - socialNagRows)));
-        } else if (socialDiscordListRect.contains(e.getX(), e.getY())) {
+        } else if (socialDiscordListRect.contains(x, y)) {
             socialDiscordFirst = Math.max(0, Math.min(socialDiscordFirst + direction,
                     Math.max(0, socialDiscordCount - socialDiscordRows)));
         }
         return true;
     }
 
-    private Btn socialHit(float x, float y) {
+    Btn socialHit(float x, float y) {
         for (int i = uiN - 1; i >= socialOverlayFirst; i--) {
             Btn b = ui.get(i);
             if (b.r.contains(x, y)) return b;
@@ -11767,21 +11779,8 @@ public class SimView extends View {
 
     void buildKeysUi() {
         this.uiN = 0;
-        topBack("Keyboard & mouse");
-        float width = getWidth();
-        float fMin = Math.min(width - ((12.0f * this.dp) * 2.0f), 560.0f * this.dp);
-        float f = (width - fMin) / 2.0f;
-        float f2 = f + fMin;
-        float h = 46.0f * this.dp;
-        float gap = 4.0f * this.dp;
-        int n = PcInput.KEYS.length;
-        this.listRect.set(f, this.topBarH + (6.0f * this.dp), f2, getHeight() - (12.0f * this.dp));
-        this.listMax = Math.max(0.0f, (n * (h + gap)) - this.listRect.height());
-        float y = this.listRect.top - this.listScroll;
-        for (String[] k : PcInput.KEYS) {
-            if (y + h > this.listRect.top && y < this.listRect.bottom) btn(0, 14, 0, k[1], false, f, y, f2, y + h).sub = k[0];
-            y += h + gap;
-        }
+        topBack(this.controls.title());
+        this.controls.build();
     }
 
     void buildCreditsUi() {
@@ -11854,8 +11853,11 @@ public class SimView extends View {
         }
         // more
         y = optHead("MORE", f, f2, y + 4.0f * this.dp, head);
-        if (vis(y, row)) btn(U_O_KEYS, 11, Icons.HELP, "Keyboard & mouse", false, f, y, f2, y + row).sub = "Controls for playing on a PC";
-        y += row + gap;
+        if (this.controls.mode != Controls.TOUCH) { // touch has no keys or buttons to set
+            if (vis(y, row)) btn(U_O_KEYS, 11, Icons.HELP, this.controls.title(), false, f, y, f2, y + row).sub = this.controls.mode == Controls.PAD
+                    ? Controls.familyName(this.controls.family()) + " · see and change every button" : "See and change every key";
+            y += row + gap;
+        }
         if (vis(y, row)) btn(U_O_THANKS, 11, Icons.NOTE, "Special thanks", false, f, y, f2, y + row).sub = "The composers of the game's music";
         y += row + gap;
         // events (A6): what news, warnings and crises do to the game speed
@@ -11965,6 +11967,7 @@ public class SimView extends View {
     }
 
     void onScreenUi(int i) {
+        if (this.controls.onUi(i)) return;
         if (upgradeSlot >= 0) { if (i == U_UPGRADE_YES) confirmUpgrade(); else if (i == U_UPGRADE_NO) upgradeSlot = -1; return; }
         switch (i) {
             case U_T_SOCIAL:
@@ -12462,7 +12465,6 @@ public class SimView extends View {
             case U_O_KEYS:
                 this.showKeys = true;
                 this.listScroll = 0.0f;
-                this.listScroll = 0.0f;
                 break;
             case U_O_LABELS /* 531 */:
                 this.showLabels = this.showLabels ? false : true;
@@ -12841,7 +12843,7 @@ public class SimView extends View {
         return Math.max(1,Math.min(5,(int)((h-210*dp)/(rowH+5*dp))));
     }
 
-    private void nativeMessageAction(int id) {
+    void nativeMessageAction(int id) {
         switch(id) {
             case U_DM_CLOSE: closeNativeMessages();break;
             case U_DM_BACK:
@@ -13128,6 +13130,7 @@ public class SimView extends View {
             for (int k = 0; k < uiN; k++) drawBtn(canvas, ui.get(k));
             return;
         }
+        if (this.screen == 4 && this.showKeys && this.controls.drawAsking(canvas)) return;
         switch (this.screen) {
             case 1:
                 buildTitleUi();
@@ -13149,7 +13152,7 @@ public class SimView extends View {
                 break;
             case Body.P_ICE /* 4 */:
                 buildOptionsUi();
-                drawScreenTop(canvas, this.showCredits ? "Special thanks" : this.showKeys ? "Keyboard & mouse" : "Options");
+                drawScreenTop(canvas, this.showCredits ? "Special thanks" : this.showKeys ? this.controls.title() : "Options");
                 break;
         }
         if (this.screen == 3 || (this.screen == 4 && !this.showCredits)) {
@@ -13158,6 +13161,7 @@ public class SimView extends View {
             for (int i2 = 0; i2 < this.uiN; i2++) {
                 drawBtn(canvas, this.ui.get(i2));
             }
+            if (this.screen == 4 && this.showKeys) this.controls.draw(canvas);
             canvas.restore();
             while (i < this.uiN) {
                 if (this.ui.get(i).id == U_S_BACK) {

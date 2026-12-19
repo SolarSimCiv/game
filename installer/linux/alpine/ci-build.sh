@@ -4,7 +4,7 @@
 # SKIP_GAME (true to build only the launcher), DISCORD_APP_ID (optional).
 set -eu
 
-apk add --no-cache bash curl tar gzip python3 alpine-sdk binutils \
+apk add --no-cache bash curl tar gzip python3 alpine-sdk binutils cmake linux-headers eudev-dev \
   libx11 libxext libxi libxrender libxtst alsa-lib freetype fontconfig font-dejavu xdg-utils
 # Prefer Alpine's openjdk25 if packaged, otherwise fetch BellSoft Liberica JDK 25 for musl
 if apk add --no-cache openjdk25 2>/dev/null; then
@@ -26,7 +26,8 @@ GRADLE_JDK="-Porg.gradle.java.installations.auto-download=false -Porg.gradle.jav
 chmod +x gradlew installer/linux/alpine/build-alpine.sh
 
 if [ "${SKIP_GAME:-false}" != "true" ]; then
-  ./gradlew :desktop:packageDesktop -PsolarSimTarget="$TARGET" -PrequireDiscordSdk=false --no-daemon $GRADLE_JDK
+  ./gradlew :desktop:test --tests '*DesktopGamepadsTest' :desktop:packageDesktop -PsolarSimTarget="$TARGET" -PrequireDiscordSdk=false -PrequireGamepad=true --no-daemon $GRADLE_JDK
+  test -f desktop/build/jpackage/SolarSimCiv/lib/app/libsolarsim_gamepad.so
   VER="$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)"
   python3 scripts/generate_cdn_manifest.py --input desktop/build/jpackage/SolarSimCiv --version "$VER" --target "$TARGET" --output "desktop/build/cdn/$TARGET"
 fi

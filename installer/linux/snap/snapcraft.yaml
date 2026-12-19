@@ -1,3 +1,5 @@
+# Read by build-snap.sh, which packs the snap without snapcraft: everything above "parts" becomes the snap's own
+# snap.yaml, and stage-packages are the Ubuntu 24.04 packages it adds. @...@ are filled in there.
 name: solarsim-launcher
 base: core24
 version: '@SNAPVER@'
@@ -8,10 +10,14 @@ description: |
 grade: stable
 confinement: strict
 
+# The launcher passes these on to the game it starts
+environment:
+  LD_LIBRARY_PATH: $SNAP/usr/lib/@TRIPLET@:$SNAP/usr/lib/@TRIPLET@/pulseaudio:$SNAP_LIBRARY_PATH
+  XLOCALEDIR: $SNAP/usr/share/X11/locale
+
 apps:
   solarsim-launcher:
     command: solarsim-launcher/bin/SolarSimCivLauncher
-    desktop: usr/share/applications/net.notaglitch.SolarSimCivLauncher.desktop
     plugs:
       - desktop
       - desktop-legacy
@@ -23,24 +29,23 @@ apps:
       - network-bind
       - password-manager-service
       - home
+      - joystick # controllers; the player allows it: snap connect solarsim-launcher:joystick
 
 parts:
   launcher:
-    plugin: dump
-    source: stage
+    plugin: nil
+    # No xdg-utils: its xdg-open would hide core24's own, the only one that can open a browser from inside a snap
     stage-packages:
       - libx11-6
       - libxext6
       - libxi6
       - libxrender1
       - libxtst6
+      - libxrandr2
+      - libxinerama1
+      - libwayland-cursor0
       - libasound2t64
       - libfreetype6
-      - fontconfig
-      - xdg-utils
-    override-prime: |
-      craftctl default
-      if [ -f "${CRAFT_PRIME}/solarsim-launcher/lib/app/SolarSimCivLauncher.cfg" ]; then
-        sed -i 's/-Dsolarsim\.packageFormat=[^ ]*/-Dsolarsim.packageFormat=snap/g' \
-          "${CRAFT_PRIME}/solarsim-launcher/lib/app/SolarSimCivLauncher.cfg"
-      fi
+      - libfontconfig1
+      - libpulse0
+      - libatomic1

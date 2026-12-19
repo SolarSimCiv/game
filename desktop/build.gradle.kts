@@ -108,6 +108,8 @@ sourceSets {
                 )
             )
             exclude("**/MainActivity.java")
+            exclude("**/AndroidPads.java")
+            exclude("**/PadStrip.java")
             exclude("**/AndroidDiscordSocial.java")
             exclude("**/NagAndroidStore.java")
             exclude("**/NagAndroidAvatar.java")
@@ -336,6 +338,76 @@ val buildDiscordNative = tasks.register("buildDiscordNative") {
     }
 }
 
+val gamepadNativesDir = layout.buildDirectory.dir("gamepad-natives")
+
+val buildGamepadNative = tasks.register("buildGamepadNative") {
+    notCompatibleWithConfigurationCache("uses the project at execution time")
+    group = "build"
+    description = "Builds the controller library (SDL 3, fetched by CMake and checked by hash)"
+    val nativeSrcDir = file("native/gamepad")
+    val target = detectDesktopTarget()
+    val required = providers.gradleProperty("requireGamepad").orNull.toBoolean()
+    inputs.dir(nativeSrcDir)
+    inputs.property("target", target)
+    outputs.dir(gamepadNativesDir)
+    doLast {
+        val os = System.getProperty("os.name", "").lowercase()
+        val isWin = os.contains("win")
+        val isMac = os.contains("mac") || os.contains("darwin")
+        val outDir = gamepadNativesDir.get().asFile
+        outDir.deleteRecursively()
+        outDir.mkdirs()
+        val cmakeExe = findCmakeExecutable()
+        if (cmakeExe == null) {
+            if (required) error("CMake not found: the controller library can't be built for $target")
+            logger.lifecycle("CMake not found; building without controller support")
+            return@doLast
+        }
+        val buildDir = layout.buildDirectory.dir("gamepad-cmake").get().asFile
+        buildDir.deleteRecursively()
+        fun run(vararg args: String) {
+            val p = ProcessBuilder(*args).redirectErrorStream(true)
+            p.environment()["JAVA_HOME"] = System.getProperty("java.home")
+            val started = p.start()
+            val out = started.inputStream.bufferedReader().readText()
+            if (started.waitFor() != 0) error("The controller library failed to build:\n$out")
+        }
+        val arch = when {
+            isWin -> listOf("-A", if (target.endsWith("-arm64")) "ARM64" else "x64")
+            // the same oldest macOS as the Discord library and the app
+            isMac -> listOf("-DCMAKE_OSX_ARCHITECTURES=" + if (target.endsWith("-arm64")) "arm64" else "x86_64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=12.0")
+            else -> emptyList()
+        }
+        // the same old-glibc image as the Discord library's. It has no udev header, so it borrows this system's: SDL only
+        // takes declarations from it and loads the library itself while running
+        val buildImage = providers.gradleProperty("solarSimLinuxBuildImage").orNull?.trim().orEmpty()
+        val cmake = if (isWin || isMac || buildImage.isEmpty()) listOf(cmakeExe) else {
+            val owner = listOf("uid", "gid").joinToString(":") { Files.getAttribute(rootDir.toPath(), "unix:$it").toString() }
+            val javaHome = System.getProperty("java.home")
+            val udev = "/usr/include/libudev.h"
+            if (!File(udev).isFile) error("$udev is missing (install libudev-dev): controllers couldn't be noticed while playing")
+            listOf("docker", "run", "--rm", "--user", owner, "-e", "JAVA_HOME=$javaHome", "-v", "$javaHome:$javaHome:ro",
+                "-v", "$udev:$udev:ro", "-v", "$rootDir:$rootDir", "-w", rootDir.absolutePath, buildImage, "cmake")
+        }
+        run(*cmake.toTypedArray(), "-S", nativeSrcDir.absolutePath, "-B", buildDir.absolutePath, "-DCMAKE_BUILD_TYPE=Release", *arch.toTypedArray())
+        run(*cmake.toTypedArray(), "--build", buildDir.absolutePath, "--config", "Release", "--parallel", (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(4).toString())
+        val name = if (isWin) "solarsim_gamepad.dll" else if (isMac) "libsolarsim_gamepad.dylib" else "libsolarsim_gamepad.so"
+        val built = buildDir.walkTopDown().firstOrNull { it.isFile && it.name == name } ?: error("$name is missing under $buildDir")
+        built.copyTo(outDir.resolve(name), overwrite = true)
+        logger.lifecycle("Built the controller library for $target (${built.length() / 1024} KB)")
+    }
+}
+
+tasks.named<Test>("test") {
+    mustRunAfter(buildGamepadNative)
+    // the library must work here, unless it was built for another processor than this Java's
+    val here = if (System.getProperty("os.arch").let { it == "aarch64" || it == "arm64" }) "-arm64" else "-x64"
+    if (providers.gradleProperty("requireGamepad").orNull.toBoolean() && detectDesktopTarget().endsWith(here)) {
+        dependsOn(buildGamepadNative)
+        systemProperty("solarsim.gamepad.required", "true")
+    }
+}
+
 fun buildMacDesktopIcns(srcPng: File, outIcns: File, workDir: File) {
     val iconset = workDir.resolve("app.iconset")
     iconset.deleteRecursively()
@@ -425,7 +497,7 @@ val packageDesktop = tasks.register("packageDesktop") {
     notCompatibleWithConfigurationCache("uses the project at execution time")
     group = "distribution"
     description = "Packages standalone SolarSimCiv app-image using jpackage for Windows, macOS, or Linux"
-    dependsOn(tasks.named("jar"), buildDiscordNative)
+    dependsOn(tasks.named("jar"), buildDiscordNative, buildGamepadNative)
     doLast {
         val osName = System.getProperty("os.name", "").lowercase()
         val isWin = osName.contains("win")
@@ -546,6 +618,9 @@ val packageDesktop = tasks.register("packageDesktop") {
                 }
             }
         }
+
+        val appDir = destDir.resolve(if (isWin) "SolarSimCiv/app" else if (isMac) "SolarSimCiv.app/Contents/app" else "SolarSimCiv/lib/app")
+        gamepadNativesDir.get().asFile.listFiles().orEmpty().forEach { it.copyTo(appDir.resolve(it.name), overwrite = true) }
 
         if (isMac) {
             val appBundle = destDir.resolve("SolarSimCiv.app")

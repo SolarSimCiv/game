@@ -42,7 +42,7 @@ final class LauncherSettings {
         }
         try {
             String dir = p.getProperty("installDir", "").trim();
-            if (!dir.isEmpty()) installDir = Path.of(dir).toAbsolutePath().normalize();
+            if (!dir.isEmpty()) installDir = inThisSnap(Path.of(dir).toAbsolutePath().normalize(), System.getenv("SNAP_USER_DATA"));
         } catch (RuntimeException ignored) { /* not a path on this system: keep the default */ }
         String v = p.getProperty("version", "").trim();
         version = CdnUpdate.validVersion(v) ? v : "";
@@ -55,6 +55,20 @@ final class LauncherSettings {
         }
         javaPath = p.getProperty("javaPath", "").trim();
         jvmArgs = p.getProperty("jvmArgs", "").trim();
+    }
+
+    /**
+     * Each version of a snap has its own data folder: an update copies the last one's, settings and game included, and
+     * can no longer write to it. A game folder in an earlier version's is now at the same place in this one's.
+     */
+    static Path inThisSnap(Path dir, String snapUserData) {
+        if (snapUserData == null || snapUserData.isBlank()) return dir;
+        Path mine = Path.of(snapUserData).toAbsolutePath().normalize(), all = mine.getParent();
+        if (all == null || !dir.startsWith(all) || dir.startsWith(mine)) return dir;
+        Path inside = all.relativize(dir);
+        // versions are numbers, or x and a number for a downloaded file; "common" is shared by all of them
+        if (inside.getNameCount() < 2 || !inside.getName(0).toString().matches("x?\\d+")) return dir;
+        return mine.resolve(inside.subpath(1, inside.getNameCount()));
     }
 
     private static int number(String s) {

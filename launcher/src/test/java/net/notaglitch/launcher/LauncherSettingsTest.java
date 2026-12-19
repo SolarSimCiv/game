@@ -113,6 +113,17 @@ public class LauncherSettingsTest {
         assertTrue(p.environment().get("_JAVA_OPTIONS").endsWith("-Xmx2g"));
     }
 
+    @Test public void aSnapUpdateMovesItsGameFolderAlong() {
+        Path snap = temp.getRoot().toPath().toAbsolutePath().normalize().resolve("snap/solarsim-launcher");
+        String now = snap.resolve("x2").toString();
+        Path moved = snap.resolve("x2/SolarSimCiv/game");
+        assertEquals(moved, LauncherSettings.inThisSnap(snap.resolve("x1/SolarSimCiv/game"), now));
+        assertEquals(moved, LauncherSettings.inThisSnap(moved, now));
+        for (Path other : List.of(snap.resolve("common/game"), snap.resolveSibling("other/x1/game"), temp.getRoot().toPath().resolve("games")))
+            assertEquals(other, LauncherSettings.inThisSnap(other, now));
+        assertEquals(snap.resolve("x1/game"), LauncherSettings.inThisSnap(snap.resolve("x1/game"), null));
+    }
+
     @Test public void anotherJavaRunsTheGamesOwnJars() throws Exception {
         LauncherSettings s = settings();
         s.javaPath = "/java/bin/java";

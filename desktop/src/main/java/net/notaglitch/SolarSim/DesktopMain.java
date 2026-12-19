@@ -163,6 +163,8 @@ public final class DesktopMain implements SimView.Host {
         SimView.discordJoin = true;
         this.sim = new SimView(ctx);
         this.sim.setHost(this);
+        this.sim.controls.base = this.sim.controls.mode = Controls.KEYBOARD;
+        this.pads = new DesktopPads(this.sim);
         this.appIcon = loadAppIcon();
         this.panel = new GamePanel();
         this.sim.desktopSetRepaintListener(panel::repaint);
@@ -216,7 +218,9 @@ public final class DesktopMain implements SimView.Host {
         buildAndShowFrame(fullscreen);
         discord = new DiscordPresence(sim, desktopPrefs, detectLaunchCommand(), this::onDiscordJoin);
         discord.start();
+        pads.open();
         timer = new Timer(16, e -> {
+            pads.update(frame != null && frame.isFocused());
             if (nag != null && System.currentTimeMillis() - lastNagPresenceBuild >= 2000) {
                 lastNagPresenceBuild = System.currentTimeMillis();
                 nagAvatar.update(nag.snapshot().profile.avatarUrl);
@@ -614,12 +618,10 @@ public final class DesktopMain implements SimView.Host {
     }
 
     private void clearInputState() {
-        sim.pc.up = false;
-        sim.pc.down = false;
-        sim.pc.left = false;
-        sim.pc.right = false;
+        sim.pc.release();
+        sim.pad.release();
         if (pointerDown) {
-            pointerDown = false;
+            pointerDown = sim.pad.pointerHeld = false;
             sim.onTouchEvent(MotionEvent.obtainPointer(MotionEvent.ACTION_CANCEL, lastMouseX, lastMouseY));
         }
     }
@@ -636,6 +638,7 @@ public final class DesktopMain implements SimView.Host {
             saveWindowPrefs();
         } catch (Throwable ignored) {
         }
+        pads.close();
         NagWindowsCallback.detach();
         if (nag != null) nag.close();
         nagAvatar.close();
@@ -700,6 +703,7 @@ public final class DesktopMain implements SimView.Host {
 
     /** the key that just opened a prompt: its typed character is not part of the prompt's text */
     private boolean swallowTyped;
+    private final DesktopPads pads;
 
     private static boolean isMenuShortcutDown(java.awt.event.InputEvent e) {
         int mask = java.awt.Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
@@ -844,11 +848,22 @@ public final class DesktopMain implements SimView.Host {
             setFocusTraversalKeysEnabled(false);
 
             MouseAdapter mouse = new MouseAdapter() {
+                /** the middle and right buttons do nothing by themselves: they can be given something like a key */
+                private boolean otherButton(MouseEvent e, boolean down) {
+                    int code = e.getButton() == MouseEvent.BUTTON2 ? Controls.MOUSE_MIDDLE : e.getButton() == MouseEvent.BUTTON3 ? Controls.MOUSE_RIGHT : 0;
+                    if (code == 0 || SwingUtilities.isLeftMouseButton(e)) return false;
+                    if (sim.prompt == null) sim.pc.key(code, new KeyEvent(0), down);
+                    repaint();
+                    return true;
+                }
+
                 @Override
                 public void mousePressed(MouseEvent e) {
                     if (!hasFocus()) requestFocusInWindow();
-                    if (!SwingUtilities.isLeftMouseButton(e)) return;
-                    pointerDown = true;
+                    sim.controls.use(Controls.KEYBOARD);
+                    if (otherButton(e, true)) return;
+                    if (!SwingUtilities.isLeftMouseButton(e) || e.getY() >= sim.getHeight()) return;
+                    pointerDown = sim.pad.pointerHeld = true;
                     lastMouseX = e.getX();
                     lastMouseY = e.getY();
                     sim.onTouchEvent(MotionEvent.obtainPointer(MotionEvent.ACTION_DOWN, lastMouseX, lastMouseY));
@@ -866,8 +881,9 @@ public final class DesktopMain implements SimView.Host {
 
                 @Override
                 public void mouseReleased(MouseEvent e) {
+                    if (otherButton(e, false)) return;
                     if (!pointerDown || !SwingUtilities.isLeftMouseButton(e)) return;
-                    pointerDown = false;
+                    pointerDown = sim.pad.pointerHeld = false;
                     lastMouseX = e.getX();
                     lastMouseY = e.getY();
                     sim.onTouchEvent(MotionEvent.obtainPointer(MotionEvent.ACTION_UP, lastMouseX, lastMouseY));
@@ -878,6 +894,7 @@ public final class DesktopMain implements SimView.Host {
                 public void mouseWheelMoved(MouseWheelEvent e) {
                     float rot = (float) -e.getPreciseWheelRotation();
                     if (rot == 0f) return;
+                    sim.controls.use(Controls.KEYBOARD);
                     sim.onGenericMotionEvent(MotionEvent.obtainScroll(e.getX(), e.getY(), rot));
                     repaint();
                 }
@@ -900,6 +917,7 @@ public final class DesktopMain implements SimView.Host {
                 @Override
                 public void keyPressed(java.awt.event.KeyEvent e) {
                     int vk = e.getKeyCode();
+                    sim.controls.use(Controls.KEYBOARD);
                     if (vk == java.awt.event.KeyEvent.VK_F11
                             || (vk == java.awt.event.KeyEvent.VK_ENTER && e.isAltDown())
                             || (vk == java.awt.event.KeyEvent.VK_F && e.isMetaDown() && e.isControlDown())) {
@@ -967,52 +985,72 @@ public final class DesktopMain implements SimView.Host {
             int w = getWidth(), h = getHeight();
             if (w <= 0 || h <= 0) return;
             updateDp(h);
-            sim.desktopSetSize(w, h);
-            androidCanvas.setGraphics((Graphics2D) g);
-            sim.desktopDraw(androidCanvas);
+            int strip = Math.round(sim.pad.stripHeight()); // the controller's hints have their own place below the game
+            sim.desktopSetSize(w, h - strip);
+            Graphics2D game = (Graphics2D) g.create(0, 0, w, h - strip);
+            try {
+                androidCanvas.setGraphics(game);
+                sim.desktopDraw(androidCanvas);
+            } finally {
+                game.dispose();
+            }
+            if (strip == 0) return;
+            Graphics2D below = (Graphics2D) g.create(0, h - strip, w, strip);
+            try {
+                androidCanvas.setGraphics(below);
+                sim.pad.drawStrip(androidCanvas, w, strip, 0, 0);
+            } finally {
+                below.dispose();
+            }
         }
     }
 
-    private static int mapKeyCode(java.awt.event.KeyEvent e) {
-        switch (e.getKeyCode()) {
-            case java.awt.event.KeyEvent.VK_W: return KeyEvent.KEYCODE_W;
-            case java.awt.event.KeyEvent.VK_A: return KeyEvent.KEYCODE_A;
-            case java.awt.event.KeyEvent.VK_S: return KeyEvent.KEYCODE_S;
-            case java.awt.event.KeyEvent.VK_D: return KeyEvent.KEYCODE_D;
-            case java.awt.event.KeyEvent.VK_UP: return KeyEvent.KEYCODE_DPAD_UP;
-            case java.awt.event.KeyEvent.VK_DOWN: return KeyEvent.KEYCODE_DPAD_DOWN;
-            case java.awt.event.KeyEvent.VK_LEFT: return KeyEvent.KEYCODE_DPAD_LEFT;
-            case java.awt.event.KeyEvent.VK_RIGHT: return KeyEvent.KEYCODE_DPAD_RIGHT;
-            case java.awt.event.KeyEvent.VK_ESCAPE: return KeyEvent.KEYCODE_ESCAPE;
-            case java.awt.event.KeyEvent.VK_BACK_SPACE: return KeyEvent.KEYCODE_DEL;
-            case java.awt.event.KeyEvent.VK_PLUS: return KeyEvent.KEYCODE_PLUS;
-            case java.awt.event.KeyEvent.VK_EQUALS: return KeyEvent.KEYCODE_EQUALS;
-            case java.awt.event.KeyEvent.VK_ADD: return KeyEvent.KEYCODE_NUMPAD_ADD;
-            case java.awt.event.KeyEvent.VK_PAGE_UP: return KeyEvent.KEYCODE_PAGE_UP;
-            case java.awt.event.KeyEvent.VK_MINUS: return KeyEvent.KEYCODE_MINUS;
-            case java.awt.event.KeyEvent.VK_SUBTRACT: return KeyEvent.KEYCODE_NUMPAD_SUBTRACT;
-            case java.awt.event.KeyEvent.VK_PAGE_DOWN: return KeyEvent.KEYCODE_PAGE_DOWN;
-            case java.awt.event.KeyEvent.VK_SPACE: return KeyEvent.KEYCODE_SPACE;
-            case java.awt.event.KeyEvent.VK_COMMA: return KeyEvent.KEYCODE_COMMA;
-            case java.awt.event.KeyEvent.VK_PERIOD: return KeyEvent.KEYCODE_PERIOD;
-            case java.awt.event.KeyEvent.VK_F1: return KeyEvent.KEYCODE_F1;
-            case java.awt.event.KeyEvent.VK_J: return KeyEvent.KEYCODE_J;
-            case java.awt.event.KeyEvent.VK_G: return KeyEvent.KEYCODE_G;
-            case java.awt.event.KeyEvent.VK_TAB: return KeyEvent.KEYCODE_TAB;
-            case java.awt.event.KeyEvent.VK_M: return KeyEvent.KEYCODE_M;
-            case java.awt.event.KeyEvent.VK_F: return KeyEvent.KEYCODE_F;
+    /** Android's code for a key, which is what the game's controls are kept in; 0 for keys it can't use */
+    static int mapKeyCode(java.awt.event.KeyEvent e) {
+        int k = e.getKeyCode();
+        if (k >= java.awt.event.KeyEvent.VK_A && k <= java.awt.event.KeyEvent.VK_Z) return KeyEvent.KEYCODE_A + k - java.awt.event.KeyEvent.VK_A;
+        if (k >= java.awt.event.KeyEvent.VK_0 && k <= java.awt.event.KeyEvent.VK_9) return 7 + k - java.awt.event.KeyEvent.VK_0;
+        if (k >= java.awt.event.KeyEvent.VK_F1 && k <= java.awt.event.KeyEvent.VK_F12) return KeyEvent.KEYCODE_F1 + k - java.awt.event.KeyEvent.VK_F1;
+        if (k >= java.awt.event.KeyEvent.VK_NUMPAD0 && k <= java.awt.event.KeyEvent.VK_NUMPAD9) return 144 + k - java.awt.event.KeyEvent.VK_NUMPAD0;
+        switch (k) {
             case java.awt.event.KeyEvent.VK_ENTER:
                 return e.getKeyLocation() == java.awt.event.KeyEvent.KEY_LOCATION_NUMPAD
                         ? KeyEvent.KEYCODE_NUMPAD_ENTER : KeyEvent.KEYCODE_ENTER;
-            case java.awt.event.KeyEvent.VK_L: return KeyEvent.KEYCODE_L;
-            case java.awt.event.KeyEvent.VK_B: return KeyEvent.KEYCODE_B;
-            case java.awt.event.KeyEvent.VK_R: return KeyEvent.KEYCODE_R;
-            case java.awt.event.KeyEvent.VK_C: return KeyEvent.KEYCODE_C;
-            case java.awt.event.KeyEvent.VK_T: return KeyEvent.KEYCODE_T;
-            case java.awt.event.KeyEvent.VK_E: return KeyEvent.KEYCODE_E;
-            case java.awt.event.KeyEvent.VK_O: return KeyEvent.KEYCODE_O;
-            case java.awt.event.KeyEvent.VK_H: return KeyEvent.KEYCODE_H;
-            case java.awt.event.KeyEvent.VK_SLASH: case java.awt.event.KeyEvent.VK_DIVIDE: return 76; // KEYCODE_SLASH: a chat command
+            case java.awt.event.KeyEvent.VK_UP: return 19;
+            case java.awt.event.KeyEvent.VK_DOWN: return 20;
+            case java.awt.event.KeyEvent.VK_LEFT: return 21;
+            case java.awt.event.KeyEvent.VK_RIGHT: return 22;
+            case java.awt.event.KeyEvent.VK_ESCAPE: return 111;
+            case java.awt.event.KeyEvent.VK_BACK_SPACE: return 67;
+            case java.awt.event.KeyEvent.VK_DELETE: return 112;
+            case java.awt.event.KeyEvent.VK_INSERT: return 124;
+            case java.awt.event.KeyEvent.VK_HOME: return 122;
+            case java.awt.event.KeyEvent.VK_END: return 123;
+            case java.awt.event.KeyEvent.VK_PAGE_UP: return 92;
+            case java.awt.event.KeyEvent.VK_PAGE_DOWN: return 93;
+            case java.awt.event.KeyEvent.VK_PLUS: return 81;
+            case java.awt.event.KeyEvent.VK_EQUALS: return 70;
+            case java.awt.event.KeyEvent.VK_ADD: return 157;
+            case java.awt.event.KeyEvent.VK_MINUS: return 69;
+            case java.awt.event.KeyEvent.VK_SUBTRACT: return 156;
+            case java.awt.event.KeyEvent.VK_MULTIPLY: return 17;
+            case java.awt.event.KeyEvent.VK_ASTERISK: return 17;
+            case java.awt.event.KeyEvent.VK_SPACE: return 62;
+            case java.awt.event.KeyEvent.VK_TAB: return 61;
+            case java.awt.event.KeyEvent.VK_COMMA: return 55;
+            case java.awt.event.KeyEvent.VK_PERIOD: return 56;
+            case java.awt.event.KeyEvent.VK_SEMICOLON: return 74;
+            case java.awt.event.KeyEvent.VK_QUOTE: return 75;
+            case java.awt.event.KeyEvent.VK_BACK_QUOTE: return 68;
+            case java.awt.event.KeyEvent.VK_OPEN_BRACKET: return 71;
+            case java.awt.event.KeyEvent.VK_CLOSE_BRACKET: return 72;
+            case java.awt.event.KeyEvent.VK_BACK_SLASH: return 73;
+            case java.awt.event.KeyEvent.VK_SLASH: return 76;
+            case java.awt.event.KeyEvent.VK_DIVIDE: return 76;
+            case java.awt.event.KeyEvent.VK_SHIFT: return 59;
+            case java.awt.event.KeyEvent.VK_CONTROL: return 113;
+            case java.awt.event.KeyEvent.VK_ALT: return 57;
+            case java.awt.event.KeyEvent.VK_CAPS_LOCK: return 115;
             default: return 0;
         }
     }

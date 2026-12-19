@@ -19,6 +19,6 @@ static void run(PcTest p, MainActivity a) throws Exception {
   key(a,KeyEvent.KEYCODE_G); p.log("PC G galaxy="+v.galaxyOpen); double g0=v.gzoom; wheel(v,400,800,1); p.log("PC galaxy wheel "+(v.gzoom>g0)); key(a,KeyEvent.KEYCODE_ESCAPE); p.log("PC Esc galaxy="+v.galaxyOpen);
   key(a,KeyEvent.KEYCODE_L); p.log("PC L launch mode="+c.mode); key(a,KeyEvent.KEYCODE_ESCAPE); p.log("PC Esc mode="+c.mode);
   key(a,KeyEvent.KEYCODE_ESCAPE); p.log("PC Esc to title screen="+v.screen); key(a,KeyEvent.KEYCODE_ESCAPE); p.log("PC Esc on title stays, finishing="+a.isFinishing());
-  v.screen=4; p.frames(1); p.tap(SimView.U_O_KEYS); p.frames(2); p.shot("92_keys"); wheel(v,500,1200,-3); p.log("PC keys page listMax="+v.listMax+" scroll="+v.listScroll);
+  v.screen=4; v.controls.use(Controls.KEYBOARD); p.frames(1); p.tap(SimView.U_O_KEYS); p.frames(2); p.shot("92_keys"); wheel(v,500,1200,-3); p.log("PC keys page listMax="+v.listMax+" scroll="+v.listScroll);
   v.screen=4; v.showKeys=false; v.listScroll=0; p.frames(1); p.shot("93_options");
 }}

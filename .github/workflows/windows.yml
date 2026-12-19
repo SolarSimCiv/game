@@ -97,7 +97,7 @@ jobs:
           SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
         shell: pwsh
         run: |
-          & .github/scripts/retry-network.ps1 .\gradlew.bat :desktop:test :desktop:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PrequireDiscordSdk=true
+          & .github/scripts/retry-network.ps1 .\gradlew.bat :desktop:test :desktop:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PrequireDiscordSdk=true -PrequireGamepad=true
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $package = 'desktop/build/jpackage/SolarSimCiv'
           foreach ($dll in @('solarsim_discord.dll', 'discord_partner_sdk.dll')) {
@@ -106,8 +106,9 @@ jobs:
               if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required Discord Social SDK binary missing: $path" }
             }
           }
+          if (!(Test-Path -LiteralPath "$package/app/solarsim_gamepad.dll" -PathType Leaf)) { throw 'The controller library is missing' }
           # signed before the zip, the CDN manifest's hashes and the installer take them
-          & .github/scripts/sign-windows.ps1 "$package/SolarSimCiv.exe" "$package/solarsim_discord.dll" "$package/app/solarsim_discord.dll"
+          & .github/scripts/sign-windows.ps1 "$package/SolarSimCiv.exe" "$package/solarsim_discord.dll" "$package/app/solarsim_discord.dll" "$package/app/solarsim_gamepad.dll"
           New-Item -ItemType Directory -Force -Path desktop/build/distributions | Out-Null
           Compress-Archive -Path $package -DestinationPath "desktop/build/distributions/SolarSimCiv-Windows-${{ matrix.arch }}.zip" -Force
 
@@ -258,11 +259,12 @@ jobs:
           ORG_GRADLE_PROJECT_solarSimPackagingJdk: ${{ env.GAME_JDK }}  # empty: Gradle's own JDK
         run: |
           chmod +x gradlew
-          ./gradlew :desktop:test :desktop:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PrequireDiscordSdk=true --no-daemon
+          ./gradlew :desktop:test :desktop:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PrequireDiscordSdk=true -PrequireGamepad=true --no-daemon
           APP="desktop/build/jpackage/SolarSimCiv.app"
           codesign --verify --deep --strict "$APP"
           test -f "$APP/Contents/Frameworks/libsolarsim_discord.dylib"
           test -f "$APP/Contents/Frameworks/libdiscord_partner_sdk.dylib"
+          test -f "$APP/Contents/app/libsolarsim_gamepad.dylib"
           python3 scripts/check-mac-app-binaries.py "$APP" ${{ matrix.arch }} --max-macos 12.0
           bash scripts/check-mac-app-starts.sh "$APP"
           VER="$(sed -n 's/.*versionName[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)"
@@ -324,7 +326,7 @@ jobs:
       - name: Install Linux packaging tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake g++ dpkg-dev rpm squashfs-tools flatpak flatpak-builder libsecret-tools xvfb zstd
+          sudo apt-get install -y cmake g++ libudev-dev dpkg-dev rpm squashfs-tools flatpak flatpak-builder libsecret-tools xvfb zstd
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user -y flathub org.freedesktop.Platform//24.08 org.freedesktop.Sdk//24.08
 
@@ -362,7 +364,11 @@ jobs:
           ORG_GRADLE_PROJECT_solarSimLinuxBuildImage: ${{ matrix.build_image }}  # empty: the runner itself
         run: |
           chmod +x gradlew
-          xvfb-run -a ./gradlew :desktop:test :desktop:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PrequireDiscordSdk=${REQUIRE_DISCORD_SDK:-false} --no-daemon
+          xvfb-run -a ./gradlew :desktop:test :desktop:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PrequireDiscordSdk=${REQUIRE_DISCORD_SDK:-false} -PrequireGamepad=true --no-daemon
+          test -f desktop/build/jpackage/SolarSimCiv/lib/app/libsolarsim_gamepad.so
+          OLDEST="$(objdump -T desktop/build/jpackage/SolarSimCiv/lib/app/libsolarsim_gamepad.so | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -n1)"
+          echo "The controller library needs $OLDEST"
+          [ "$(printf 'GLIBC_2.35\n%s\n' "$OLDEST" | sort -V | tail -n1)" = GLIBC_2.35 ] || echo "::warning::Controllers won't work on Linux systems older than $OLDEST"
           if [ "${{ matrix.arch }}" = "x64" ]; then
             test -f desktop/build/jpackage/SolarSimCiv/lib/app/libsolarsim_discord.so
             test -f desktop/build/jpackage/SolarSimCiv/lib/app/libdiscord_partner_sdk.so
@@ -384,7 +390,11 @@ jobs:
           ./installer/linux/arch/build-arch.sh "$APP_IMG" "$LVER" "${{ matrix.arch }}" "$OUT"
           ./installer/linux/appimage/build-appimage.sh "$APP_IMG" "$LVER" "${{ matrix.arch }}" "$OUT"
           ./installer/linux/flatpak/build-flatpak.sh "$APP_IMG" "$LVER" "${{ matrix.arch }}" "$OUT"
+          sudo snap install core24
           ./installer/linux/snap/build-snap.sh "$APP_IMG" "$LVER" "${{ matrix.arch }}" "$OUT"
+          sudo apt-get install -y x11-utils
+          GAME=desktop/build/jpackage/SolarSimCiv
+          bash scripts/check-snap.sh "$OUT/SolarSimCiv-Launcher-${{ matrix.arch }}-${LVER}.snap" $([ ! -d "$GAME" ] || echo "$GAME")
 
           if [ "${{ matrix.arch }}" = "x64" ] && [ -d desktop/build/jpackage/SolarSimCiv ]; then
             bash scripts/check-linux-packages.sh "$OUT" desktop/build/jpackage/SolarSimCiv

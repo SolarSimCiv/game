@@ -47,6 +47,8 @@ sourceSets {
         java {
             setSrcDirs(listOf("src/main/java", "src/shims/java", "../app/src/main/java", "../relay", generatedBuildConfigDir))
             exclude("**/MainActivity.java")
+            exclude("**/AndroidPads.java")
+            exclude("**/PadStrip.java")
             exclude("**/AndroidDiscordSocial.java")
             exclude("**/NagAndroidStore.java")
             exclude("**/DiscordAndroidTokenStore.java")
@@ -80,6 +82,7 @@ tasks.named<ProcessResources>("processResources") {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from("../app/src/main/assets") {
         into("assets")
+        exclude("prompts/**") // button symbols: only players see them
     }
 }
 
