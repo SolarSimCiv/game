@@ -43,6 +43,7 @@ public final class CdnUpdate {
     public static final String DEFAULT_CDN = "https://solarsim.fun/cdn/windows/";
     private static final Pattern VERSION =
             Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+(?:c[0-9]+)?(?:\\.[0-9]+)?");
+    private static final Pattern INDEX_LINK = Pattern.compile("href=\"([^\"/]+)/\"");
     private static final Pattern HASH = Pattern.compile("[a-f0-9]{64}");
     private static final Pattern FILE = Pattern.compile("[A-Za-z0-9_.+-]+(?:/[A-Za-z0-9_.+-]+)*");
     private static final Pattern MODE = Pattern.compile("0[0-7]{3}");
@@ -96,9 +97,47 @@ public final class CdnUpdate {
     }
 
     public Manifest latest() throws IOException, InterruptedException {
+        return release(latestVersion());
+    }
+
+    /** the version everyone gets unless they pick another */
+    String latestVersion() throws IOException, InterruptedException {
         String version = readSmall(cdn.resolve("latest/RELEASE"), 100).trim();
         if (!VERSION.matcher(version).matches())
             throw new IOException("Invalid " + target.displayName() + " release version from CDN");
+        return version;
+    }
+
+    /** every version the CDN holds for this system, newest first: the folders in its releases listing */
+    List<String> versions() throws IOException, InterruptedException {
+        return parseIndex(readSmall(cdn.resolve("releases/"), 500_000));
+    }
+
+    static List<String> parseIndex(String html) {
+        Set<String> found = new HashSet<>();
+        java.util.regex.Matcher m = INDEX_LINK.matcher(html);
+        while (m.find()) if (validVersion(m.group(1))) found.add(m.group(1));
+        List<String> out = new ArrayList<>(found);
+        out.sort((a, b) -> compareVersions(b, a));
+        return out;
+    }
+
+    static boolean validVersion(String version) {
+        return version != null && version.length() <= 20 && VERSION.matcher(version).matches();
+    }
+
+    /** by number, part by part: 0.8.8 < 0.8.8c7.3 < 0.8.8c8 < 0.8.8c8.1 < 0.8.8c10 */
+    static int compareVersions(String a, String b) {
+        String[] x = a.split("[.c]"), y = b.split("[.c]");
+        for (int i = 0; i < Math.max(x.length, y.length); i++) {
+            int c = Long.compare(i < x.length ? Long.parseLong(x[i]) : 0, i < y.length ? Long.parseLong(y[i]) : 0);
+            if (c != 0) return c;
+        }
+        return 0;
+    }
+
+    Manifest release(String version) throws IOException, InterruptedException {
+        if (!validVersion(version)) throw new IOException("Invalid version");
         String raw = readSmall(cdn.resolve("releases/" + version + "/MANIFEST"), MAX_MANIFEST_BYTES);
         return parseManifest(version, raw, target.gameExecutableRelativePath());
     }

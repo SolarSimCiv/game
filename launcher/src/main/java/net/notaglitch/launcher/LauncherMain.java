@@ -13,14 +13,10 @@ import java.awt.RenderingHints;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.List;
-import java.util.Properties;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -51,7 +47,9 @@ public final class LauncherMain {
     private final CdnUpdate updater = new CdnUpdate();
     private final Path configDirectory = configPath();
     private final Path configFile = configDirectory.resolve("launcher.properties");
-    private Path gameDirectory;
+    private final LauncherSettings settings = new LauncherSettings(configFile, configDirectory.resolve("game"));
+    /** set while the version list is being filled in, which isn't the player choosing */
+    private boolean fillingVersions;
     private CdnUpdate.Manifest latest;
     private List<CdnUpdate.Entry> changed = List.of();
     private JFrame frame;
@@ -73,9 +71,7 @@ public final class LauncherMain {
     private volatile boolean busy;
     private volatile Process game;
 
-    private LauncherMain() {
-        gameDirectory = loadInstallFolder();
-    }
+    private LauncherMain() {}
 
     public static void main(String[] args) {
         DesktopPlatform.Target target = DesktopPlatform.current();
@@ -95,27 +91,6 @@ public final class LauncherMain {
 
     private static Path configPath() {
         return DesktopPlatform.localStateDir();
-    }
-
-    private Path loadInstallFolder() {
-        Path fallback = configDirectory.resolve("game");
-        try {
-            if (!Files.isRegularFile(configFile)) return fallback;
-            Properties props = new Properties();
-            try (InputStream input = Files.newInputStream(configFile)) { props.load(input); }
-            String configured = props.getProperty("installDir", "");
-            return configured.isBlank() ? fallback : Path.of(configured).toAbsolutePath().normalize();
-        } catch (Exception ignored) { return fallback; }
-    }
-
-    private void saveInstallFolder() throws IOException {
-        Files.createDirectories(configDirectory);
-        Properties props = new Properties();
-        props.setProperty("installDir", gameDirectory.toString());
-        try (OutputStream out = Files.newOutputStream(configFile, StandardOpenOption.CREATE,
-                StandardOpenOption.TRUNCATE_EXISTING)) {
-            props.store(out, "SolarSim Civ Launcher; game files only, no saves are managed here.");
-        }
     }
 
     private static JButton button(String title) {
@@ -154,7 +129,7 @@ public final class LauncherMain {
             }
         });
         roundWindow.run();
-        LauncherView view = new LauncherView();
+        LauncherView view = new LauncherView(settings);
         launcherView = view;
         status = view.status;
         detail = view.detail;
@@ -172,10 +147,15 @@ public final class LauncherMain {
         primary.addActionListener(e -> primaryAction());
         check.addActionListener(e -> checkUpdates());
         verify.addActionListener(e -> refresh(true));
-        folder.addActionListener(e -> changeInstallFolder());
+        folder.addActionListener(e -> view.showTab(LauncherView.SETTINGS));
+        view.settings.browse.addActionListener(e -> changeInstallFolder());
+        view.settings.defaultFolder.addActionListener(e -> useInstallFolder(settings.defaultInstall()));
+        view.settings.openGame.addActionListener(e -> openGameFolder());
+        fillVersions(List.of(), "");
+        view.versionBox.addActionListener(e -> versionPicked());
         openFolder.addActionListener(e -> openGameFolder());
         view.attach(frame);
-        social = new LauncherSocial(frame, view, () -> gameDirectory);
+        social = new LauncherSocial(frame, view, () -> settings.installDir);
         frame.setContentPane(view.rootPanel);
         frame.setLocationRelativeTo(null);
         frame.setVisible(true);
@@ -183,7 +163,7 @@ public final class LauncherMain {
     }
 
     private Path gameExecutablePath() {
-        return gameDirectory.resolve(DesktopPlatform.current().gameExecutableRelativePath()).normalize();
+        return settings.installDir.resolve(DesktopPlatform.current().gameExecutableRelativePath()).normalize();
     }
 
     private boolean installed() {
@@ -192,7 +172,7 @@ public final class LauncherMain {
     private void setStatus(String title, String note) {
         status.setText(title);
         detail.setText("<html>" + html(note) + "</html>");
-        installLabel.setText("Game files: " + gameDirectory);
+        installLabel.setText("Game files: " + settings.installDir);
     }
     private static String html(String value) {
         return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
@@ -201,8 +181,11 @@ public final class LauncherMain {
         boolean running = game != null && game.isAlive();
         check.setEnabled(!busy && !running);
         verify.setEnabled(!busy && !running);
-        folder.setEnabled(!busy && !running);
-        openFolder.setEnabled(Files.isDirectory(gameDirectory));
+        launcherView.settings.browse.setEnabled(!busy && !running);
+        launcherView.settings.defaultFolder.setEnabled(!busy && !running);
+        launcherView.versionBox.setEnabled(!busy && !running);
+        launcherView.settings.version.setEnabled(!busy && !running);
+        openFolder.setEnabled(Files.isDirectory(settings.installDir));
         if (running) {
             primary.setText("Playing");
             primary.setEnabled(false);
@@ -210,7 +193,7 @@ public final class LauncherMain {
             primary.setText("Working…");
             primary.setEnabled(false);
         } else if (latest != null && !changed.isEmpty()) {
-            primary.setText(installed() ? "Update" : "Install");
+            primary.setText(!installed() ? "Install" : switching(latest) ? "Switch" : "Update");
             primary.setEnabled(true);
         } else {
             primary.setText(installed() ? "Play" : "Install");
@@ -250,12 +233,12 @@ public final class LauncherMain {
     }
 
     private void showBuildVersions(CdnUpdate.Manifest manifest) {
-        String installed=CdnUpdate.installedVersion(gameDirectory);
+        String installed=CdnUpdate.installedVersion(settings.installDir);
         String channel = DesktopPlatform.current().displayName();
-        launcherVersion.setText("Alpha "+VERSION);
-        latestGameVersion.setText(manifest==null?"  · "+channel+" channel":
-                "  · Latest "+channel+" game: Alpha "+manifest.version());
-        installedGameVersion.setText(installed.isBlank()?"":"  · Installed: Alpha "+installed);
+        launcherVersion.setText("Launcher "+VERSION);
+        latestGameVersion.setText(manifest==null?"  ·  "+channel:
+                "  ·  "+(settings.version.isEmpty()?"Latest":"Chosen")+" game "+manifest.version());
+        installedGameVersion.setText(installed.isBlank()?"":"  ·  Installed "+installed);
         String launcherHash=executableHash(
             Path.of(ProcessHandle.current().info().command().orElse("missing-launcher")));
         launcherVersion.setToolTipText("Launcher: "+buildTip(VERSION,launcherHash));
@@ -295,9 +278,17 @@ public final class LauncherMain {
         setStatus("Contacting the SolarSim CDN…", "Checking game files and available updates.");
         showBuildVersions(null);
         progress.setIndeterminate(true);
+        String wanted = settings.version;
+        Path gameDirectory = settings.installDir;
         Thread checkThread = new Thread(() -> {
             try {
-                CdnUpdate.Manifest manifest = updater.latest();
+                String newest = updater.latestVersion();
+                List<String> all;
+                try { all = updater.versions(); }
+                catch (IOException noList) { all = List.of(); } // the list is an extra: the game itself can still update
+                List<String> versions = all;
+                SwingUtilities.invokeLater(() -> fillVersions(versions, newest));
+                CdnUpdate.Manifest manifest = updater.release(wanted.isEmpty() ? newest : wanted);
                 List<CdnUpdate.Entry> dirty = updater.scan(manifest, gameDirectory, null);
                 SwingUtilities.invokeLater(() -> {
                     latest = manifest;
@@ -312,7 +303,8 @@ public final class LauncherMain {
                                 + " official game files passed SHA-256 verification.");
                     } else {
                         long size = dirty.stream().mapToLong(CdnUpdate.Entry::size).sum();
-                        setStatus(installed() ? "Game update / repair available" : "Game not installed",
+                        setStatus(!installed() ? "Game not installed" : switching(manifest)
+                                        ? "Ready to switch to Alpha " + manifest.version() : "Game update / repair available",
                                 dirty.size() + " file(s) to install or repair (" + formatBytes(size)
                                         + "). Only changed or missing game files are downloaded.");
                     }
@@ -356,6 +348,7 @@ public final class LauncherMain {
         setStatus("Preparing game files…", "Downloads can resume after an interruption.");
         CdnUpdate.Manifest manifest = latest;
         List<CdnUpdate.Entry> patch = List.copyOf(changed);
+        Path gameDirectory = settings.installDir;
         Thread worker = new Thread(() -> {
             try {
                 updater.install(manifest, gameDirectory, patch, this::progress);
@@ -385,6 +378,12 @@ public final class LauncherMain {
 
     private void launchGame() {
         if (busy || !installed() || (game != null && game.isAlive())) return;
+        String problem = launcherView.settings.commit();
+        if (problem != null) {
+            launcherView.showTab(LauncherView.SETTINGS);
+            LauncherUpdateDialog.message(frame, "Check your settings", problem);
+            return;
+        }
         // Release the shared OAuth callback and encrypted social sessions before the
         // game starts. The game's own NAG/Discord clients restore the saved vaults.
         if (social != null) {
@@ -392,11 +391,9 @@ public final class LauncherMain {
             social = null;
         }
         try {
-            Path executable = gameExecutablePath().toAbsolutePath();
-            ProcessBuilder process = new ProcessBuilder(executable.toString());
-            process.directory(gameDirectory.toFile());
-            process.environment().put("SOLARSIM_CDN_LAUNCHER", "1");
-            game = process.start();
+            boolean custom = !settings.javaPath.isBlank() || !settings.jvmArgs.isBlank();
+            long started = System.nanoTime();
+            game = GameLaunch.process(settings, DesktopPlatform.current()).start();
             setStatus("Game is running", "The launcher will return when SolarSim Civ closes.");
             frame.setVisible(false);
             updateControls();
@@ -404,19 +401,25 @@ public final class LauncherMain {
                 try { game.waitFor(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
                 SwingUtilities.invokeLater(() -> {
                     if (social == null) {
-                        social = new LauncherSocial(frame, launcherView, () -> gameDirectory);
+                        social = new LauncherSocial(frame, launcherView, () -> settings.installDir);
                     }
                     frame.setVisible(true);
                     frame.setExtendedState(JFrame.NORMAL);
                     frame.toFront();
                     refresh(false);
+                    // Java refuses to start at all with an option it doesn't know
+                    if (custom && !game.isAlive() && game.exitValue() != 0 && System.nanoTime() - started < 8_000_000_000L) {
+                        launcherView.showTab(LauncherView.SETTINGS);
+                        LauncherUpdateDialog.message(frame, "The game closed straight away",
+                                "Your Java or JVM arguments may not work with this game. Clear them in Settings to use the defaults.");
+                    }
                 });
             }, "solarsim-game-process");
             waiter.setDaemon(true);
             waiter.start();
         } catch (IOException error) {
             if (social == null) {
-                social = new LauncherSocial(frame, launcherView, () -> gameDirectory);
+                social = new LauncherSocial(frame, launcherView, () -> settings.installDir);
             }
             LauncherUpdateDialog.message(frame, "Could not start SolarSim Civ", readable(error));
         }
@@ -424,21 +427,84 @@ public final class LauncherMain {
 
     private void changeInstallFolder() {
         if (busy || (game != null && game.isAlive())) return;
-        JFileChooser chooser = new JFileChooser(gameDirectory.toFile());
+        JFileChooser chooser = new JFileChooser(settings.installDir.toFile());
         chooser.setDialogTitle("Select SolarSim Civ game installation folder");
         chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
         if (chooser.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return;
-        Path selected = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
-        if (selected.equals(gameDirectory)) return;
+        useInstallFolder(chooser.getSelectedFile().toPath().toAbsolutePath().normalize());
+    }
+
+    private void useInstallFolder(Path selected) {
+        if (busy || (game != null && game.isAlive()) || selected.equals(settings.installDir)) return;
         if (Files.isSymbolicLink(selected)) {
             LauncherUpdateDialog.message(frame, "Install folder", "Linked installation folders are not supported.");
             return;
         }
-        gameDirectory = selected;
-        try { saveInstallFolder(); }
+        settings.installDir = selected;
+        saveSettings();
+        launcherView.settings.showFolder();
+        latest = null;
+        changed = List.of();
+        refresh(false);
+    }
+
+    private void saveSettings() {
+        try { settings.save(); }
         catch (IOException error) {
-            LauncherUpdateDialog.message(frame, "Install folder", "Cannot remember selected folder: " + readable(error));
+            LauncherUpdateDialog.message(frame, "Settings", "Cannot save your settings: " + readable(error));
         }
+    }
+
+    /** whether installing this would change to a version the player picked, not update or repair the one they have */
+    private boolean switching(CdnUpdate.Manifest manifest) {
+        String have = CdnUpdate.installedVersion(settings.installDir);
+        return !settings.version.isEmpty() && !have.isEmpty() && !have.equals(manifest.version());
+    }
+
+    /** the version boxes: the latest release, then every version on the CDN, newest first */
+    private void fillVersions(List<String> all, String newest) {
+        fillingVersions = true;
+        try {
+            var model = launcherView.versions;
+            model.removeAllElements();
+            for (LauncherSettingsPanel.Choice c : versionChoices(all, newest, settings.version)) {
+                model.addElement(c);
+                if (c.version().equals(settings.version)) model.setSelectedItem(c);
+            }
+        } finally { fillingVersions = false; }
+    }
+
+    static List<LauncherSettingsPanel.Choice> versionChoices(List<String> all, String newest, String chosen) {
+        List<LauncherSettingsPanel.Choice> out = new java.util.ArrayList<>();
+        out.add(new LauncherSettingsPanel.Choice("", newest.isEmpty() ? "Latest release" : "Latest release (" + newest + ")"));
+        // a chosen version stays on the list even while the list can't be fetched
+        if (!chosen.isEmpty() && !all.contains(chosen)) out.add(new LauncherSettingsPanel.Choice(chosen, "Alpha " + chosen));
+        for (String v : all) {
+            boolean test = !newest.isEmpty() && CdnUpdate.compareVersions(v, newest) > 0;
+            out.add(new LauncherSettingsPanel.Choice(v, "Alpha " + v + (test ? " (test build)" : "")));
+        }
+        return out;
+    }
+
+    private void versionPicked() {
+        if (fillingVersions || busy || (game != null && game.isAlive())) return;
+        if (!(launcherView.versions.getSelectedItem() instanceof LauncherSettingsPanel.Choice pick)
+                || pick.version().equals(settings.version)) return;
+        String have = CdnUpdate.installedVersion(settings.installDir);
+        if (!pick.version().isEmpty() && !have.isEmpty() && CdnUpdate.compareVersions(pick.version(), have) < 0
+                && !LauncherUpdateDialog.confirm(frame, "Switch to an older version?", "Alpha " + pick.version()
+                + " may not open galaxies saved by a newer version. Back up your saves folder first (Settings has a button to open it).",
+                "Switch", "Cancel")) {
+            fillingVersions = true;
+            try {
+                for (int i = 0; i < launcherView.versions.getSize(); i++)
+                    if (launcherView.versions.getElementAt(i).version().equals(settings.version))
+                        launcherView.versions.setSelectedItem(launcherView.versions.getElementAt(i));
+            } finally { fillingVersions = false; }
+            return;
+        }
+        settings.version = pick.version();
+        saveSettings();
         latest = null;
         changed = List.of();
         refresh(false);
@@ -446,8 +512,8 @@ public final class LauncherMain {
 
     private void openGameFolder() {
         try {
-            if (!DesktopPlatform.openFolder(gameDirectory)) {
-                LauncherUpdateDialog.message(frame, "Could not open the game folder", gameDirectory.toString());
+            if (!DesktopPlatform.openFolder(settings.installDir)) {
+                LauncherUpdateDialog.message(frame, "Could not open the game folder", settings.installDir.toString());
             }
         } catch (Exception e) {
             LauncherUpdateDialog.message(frame, "Could not open the game folder", readable(e));

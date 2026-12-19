@@ -111,6 +111,11 @@ final class LauncherSelfUpdate {
 
     private static final AtomicBoolean CHECKING = new AtomicBoolean();
 
+    /** a test build is newer than the published launcher, which must not be offered as its "update" */
+    static boolean olderThanThis(String published) {
+        return CdnUpdate.compareVersions(published, LauncherMain.VERSION) < 0;
+    }
+
     static UpdateStrategy chooseStrategy(DesktopPlatform.Target target, String packageFormat,
                                          Path exePath, Path appImagePath, boolean writableInstall) {
         if (!writableInstall) return UpdateStrategy.MANUAL_DOWNLOAD;
@@ -170,6 +175,7 @@ final class LauncherSelfUpdate {
                     return;
                 }
                 if (jsonRelease == null) return;
+                if (olderThanThis(jsonRelease.version())) return;
                 if (jsonRelease.matches(hash(exe), hash(jar))) return;
 
                 String appImageEnv = System.getenv("APPIMAGE");
@@ -289,7 +295,7 @@ final class LauncherSelfUpdate {
                 HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() != 200 || response.body().length() > 1024) return;
         Release release = Release.parse(response.body());
-        if (release.matches(hash(exe), hash(jar))) return;
+        if (olderThanThis(release.version()) || release.matches(hash(exe), hash(jar))) return;
         if (!confirmUpdate(frame, ready, updating, release.version())) return;
         Path download = Files.createTempFile("SolarSimLauncher-update-", ".exe");
         try {

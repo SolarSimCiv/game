@@ -94,6 +94,7 @@ public final class DesktopMain implements SimView.Host {
         }
         Benchmark.outputDir = DesktopPlatform.localStateDir().resolve("benchmarks").toFile();
         Benchmark.deviceInfo = DesktopMain::benchmarkDeviceInfo;
+        windowArgs = args;
         int benchArg = java.util.Arrays.asList(args).indexOf("--benchmark");
         if (benchArg >= 0) { // run the benchmark straight away, print and save the report, then quit
             String out = benchArg + 1 < args.length && !args[benchArg + 1].startsWith("--") ? args[benchArg + 1] : null;
@@ -366,6 +367,28 @@ public final class DesktopMain implements SimView.Host {
         winY = desktopPrefs.getInt(KEY_Y, -1);
         winMaximized = desktopPrefs.getBoolean(KEY_MAX, false);
         uiScale = clampScale(desktopPrefs.getFloat(KEY_SCALE, 1.0f));
+        for (int i = 0; i < windowArgs.length; i++) { // how the launcher's settings ask for the window
+            if (windowArgs[i].equals("--windowed")) fullscreen = false;
+            else if (windowArgs[i].equals("--fullscreen")) fullscreen = true;
+            else if (windowArgs[i].equals("--window-size") && i + 1 < windowArgs.length) {
+                int[] size = parseSize(windowArgs[i + 1]);
+                if (size == null) continue;
+                winW = size[0];
+                winH = size[1];
+                winMaximized = false;
+            }
+        }
+    }
+
+    /** the command line, for loadWindowPrefs: --windowed or --fullscreen, and --window-size 1600x900 */
+    private static String[] windowArgs = {};
+
+    /** "1600x900" as {1600, 900}, or null if it isn't a size the game's window can have */
+    static int[] parseSize(String s) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d{3,5})x(\\d{3,5})").matcher(s);
+        if (!m.matches()) return null;
+        int w = Integer.parseInt(m.group(1)), h = Integer.parseInt(m.group(2));
+        return w >= 960 && h >= 600 ? new int[]{w, h} : null;
     }
 
     private void saveWindowPrefs() {

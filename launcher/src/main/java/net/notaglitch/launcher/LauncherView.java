@@ -263,7 +263,50 @@ public final class LauncherView {
         }
     }
 
-    public LauncherView(){build();}
+    /** a tab's button: underlined while its page is open */
+    private static final class TabButton extends JButton {
+        boolean on;
+        TabButton(String value){
+            super(value);
+            setFont(LauncherFonts.ui(Font.BOLD,13));setForeground(MUTED);
+            setOpaque(false);setContentAreaFilled(false);setFocusPainted(false);
+            setBorder(new EmptyBorder(9,16,10,16));
+            setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        }
+        @Override protected void paintComponent(Graphics gr){
+            super.paintComponent(gr);
+            if(!on && !getModel().isRollover() && !isFocusOwner())return;
+            Graphics2D g=(Graphics2D)gr.create();quality(g);
+            g.setColor(on?LIGHT_PURPLE:BORDER);
+            g.fillRoundRect(14,getHeight()-4,getWidth()-28,3,3,3);
+            g.dispose();
+        }
+    }
+    static final String PLAY="Play",NOTES="Patch notes",SETTINGS="Settings";
+    private final Map<String,TabButton> tabs=new java.util.LinkedHashMap<>();
+    private final CardLayout cards=new CardLayout();
+    private final JPanel pages=panel(cards,BG);
+    private String tab=PLAY;
+    final LauncherNotesPanel notes=new LauncherNotesPanel();
+    final LauncherSettingsPanel settings;
+    /** the versions to pick from, shared by the box under the Play button and the one in Settings */
+    final DefaultComboBoxModel<LauncherSettingsPanel.Choice> versions=new DefaultComboBoxModel<>();
+    final JComboBox<LauncherSettingsPanel.Choice> versionBox=LauncherWidgets.combo(versions);
+
+    LauncherView(LauncherSettings saved){
+        settings=new LauncherSettingsPanel(saved,versions);
+        build();
+    }
+    String tab(){return tab;}
+    /** opens a tab; Settings takes the whole window, the others keep the Play button in view */
+    void showTab(String name){
+        if(tab.equals(SETTINGS) && !name.equals(SETTINGS))settings.commit();
+        tab=name;
+        tabs.forEach((k,b)->{b.on=k.equals(name);b.setForeground(b.on?TEXT:MUTED);b.repaint();});
+        cards.show(pages,name);
+        body.setVisible(!name.equals(SETTINGS));
+        if(name.equals(NOTES))notes.open();
+    }
     private void build(){
         rootPanel=panel(new BorderLayout(),BG);
         titleBar=panel(new BorderLayout(),PANEL);
@@ -300,11 +343,20 @@ public final class LauncherView {
 
         banner=new Banner();banner.setPreferredSize(new Dimension(1000,355));
         JPanel center=panel(new BorderLayout(),BG);
-        center.add(banner,BorderLayout.CENTER);
+        JPanel strip=panel(new FlowLayout(FlowLayout.LEFT,4,0),PANEL);
+        strip.setBorder(new EmptyBorder(0,12,0,12));
+        for(String page:new String[]{PLAY,NOTES,SETTINGS}){
+            TabButton b=new TabButton(page);
+            b.addActionListener(e -> showTab(page));
+            tabs.put(page,b);strip.add(b);
+        }
+        center.add(strip,BorderLayout.NORTH);
+        pages.add(banner,PLAY);pages.add(notes,NOTES);pages.add(settings,SETTINGS);
+        center.add(pages,BorderLayout.CENTER);
 
         body=panel(new BorderLayout(),BG);
         body.setBorder(new EmptyBorder(16,32,12,32));
-        body.setPreferredSize(new Dimension(1000,228));
+        body.setPreferredSize(new Dimension(1000,254));
         JPanel statusAndPlay=panel(new BorderLayout(18,0),BG);
         info=panel(new GridLayout(0,1,0,4),BG);
         versionLabel=label("Alpha "+LauncherMain.VERSION+" · Checking game version",17,TEXT);
@@ -314,7 +366,7 @@ public final class LauncherView {
         latestGameVersion=label("",17,TEXT);
         installedGameVersion=label("",17,TEXT);
         for(JLabel part:new JLabel[]{launcherVersion,latestGameVersion,installedGameVersion}) {
-            part.setFont(LauncherFonts.ui(Font.BOLD,17));
+            part.setFont(LauncherFonts.ui(Font.BOLD,15));
             versions.add(part);
         }
         status=label("Looking for the latest release",13,TEXT);
@@ -322,8 +374,12 @@ public final class LauncherView {
         installLabel=label("",11,MUTED);
         info.add(versions);info.add(status);info.add(detail);info.add(installLabel);
         statusAndPlay.add(info,BorderLayout.CENTER);
-        primary=button("Install",true);primary.setPreferredSize(new Dimension(170,64));
-        statusAndPlay.add(primary,BorderLayout.EAST);
+        primary=button("Install",true);primary.setPreferredSize(new Dimension(200,58));
+        JPanel play=panel(new BorderLayout(0,6),BG);
+        versionBox.setPreferredSize(new Dimension(200,30));
+        versionBox.setToolTipText("Game version");
+        play.add(primary,BorderLayout.CENTER);play.add(versionBox,BorderLayout.SOUTH);
+        statusAndPlay.add(play,BorderLayout.EAST);
         body.add(statusAndPlay,BorderLayout.NORTH);
 
         JPanel middle=panel(new BorderLayout(0,6),BG);
@@ -357,6 +413,7 @@ public final class LauncherView {
         body.add(bottom,BorderLayout.SOUTH);
         center.add(body,BorderLayout.SOUTH);
         rootPanel.add(center,BorderLayout.CENTER);
+        showTab(PLAY);
     }
     public void setAvatar(BufferedImage picture){
         avatar=picture;
