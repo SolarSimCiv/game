@@ -267,6 +267,8 @@ public final class DesktopMain implements SimView.Host {
     static String benchmarkDeviceInfo() {
         StringBuilder sb = new StringBuilder();
         sb.append("CPU: ").append(cpuName()).append('\n');
+        String gpu = gpuName();
+        if (!gpu.isEmpty()) sb.append("GPU: ").append(gpu).append('\n');
         sb.append("CPU cores: ").append(Runtime.getRuntime().availableProcessors()).append('\n');
         try {
             java.lang.management.OperatingSystemMXBean os = java.lang.management.ManagementFactory.getOperatingSystemMXBean();
@@ -308,6 +310,48 @@ public final class DesktopMain implements SimView.Host {
         } catch (Throwable ignored) { }
         String env = System.getenv("PROCESSOR_IDENTIFIER");
         return env != null ? env : "unknown";
+    }
+
+    /** the graphics cards, or "" when the system does not say; virtual displays are left out */
+    private static String gpuName() {
+        java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
+        try {
+            switch (DesktopPlatform.current().os()) {
+                case WINDOWS: {
+                    // Real cards sit on a bus; virtual displays are ROOT devices. Ask for the two values by name: listing
+                    // everything under this key takes half a minute, as the drivers keep large data there.
+                    String key = "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}";
+                    java.util.Map<String, String> ids = regValues(key, "MatchingDeviceId");
+                    regValues(key, "DriverDesc").forEach((card, name) -> {
+                        String id = ids.get(card);
+                        if (id != null && !id.toLowerCase(java.util.Locale.ROOT).startsWith("root\\")) names.add(name);
+                    });
+                    break;
+                }
+                case MACOS: {
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chipset Model: (.+)").matcher(run("system_profiler", "SPDisplaysDataType"));
+                    while (m.find()) names.add(m.group(1).trim());
+                    break;
+                }
+                default: {
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?m)(?:VGA compatible|3D|Display) controller: (.+)").matcher(run("lspci"));
+                    while (m.find()) names.add(m.group(1).trim());
+                }
+            }
+        } catch (Throwable ignored) { }
+        return String.join(" + ", names);
+    }
+
+    /** one named value from every key below this one: key -> value */
+    private static java.util.Map<String, String> regValues(String key, String name) throws Exception {
+        java.util.Map<String, String> found = new java.util.LinkedHashMap<>();
+        String at = "";
+        for (String line : run("reg", "query", key, "/s", "/v", name).split("\\R")) {
+            if (line.startsWith("HKEY_")) at = line.trim();
+            int type = line.indexOf("REG_SZ");
+            if (type > 0) found.put(at, line.substring(type + 6).trim());
+        }
+        return found;
     }
 
     private static String run(String... cmd) throws Exception {
@@ -737,7 +781,8 @@ public final class DesktopMain implements SimView.Host {
     @Override
     public boolean openUrl(String address) {
         if (!"https://solarsim.fun/friends.html".equals(address)
-                && !"https://accounts.notaglitch.net/account.html".equals(address)) return false;
+                && !"https://accounts.notaglitch.net/account.html".equals(address)
+                && !Benchmark.isPageUrl(address)) return false;
         try {
             return DesktopPlatform.openUrl(java.net.URI.create(address));
         } catch (Exception ignored) { return false; }

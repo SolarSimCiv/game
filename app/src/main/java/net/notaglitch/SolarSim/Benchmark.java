@@ -13,8 +13,9 @@ import java.util.Locale;
  * needs for 30 and 60 FPS.
  *
  * The run builds its own galaxy (same seed, the largest size a player can pick, every system revealed, computer
- * civilizations on) and plays three scenes with a scripted camera: the home system at normal speed, the same system
- * at the fastest speed, and the whole galaxy map zooming in on home. It never touches the player's saves: the save
+ * civilizations on) and plays six scenes with a scripted camera: the home system at normal speed, the same system
+ * at the fastest speed, the whole galaxy map zooming in on home, the home system crowded with spacecraft, the tech
+ * tree and the main menu. It never touches the player's saves: the save
  * slot is cleared while it runs, so saveGame() does nothing, and the test galaxy is dropped when it ends.
  *
  * Every frame records two times: the gap since the last frame started (what the player sees, capped by the screen's
@@ -30,6 +31,15 @@ final class Benchmark {
     /** called with the report when a run finishes or is cancelled (desktop --benchmark uses it to write and exit) */
     static java.util.function.Consumer<Benchmark> onFinish;
 
+    /** the site that collects results, and the page that shows one */
+    static final String UPLOAD_URL = "https://solarsim.fun/api/benchmarks", PAGE_URL = "https://solarsim.fun/benchmark?b=";
+    /** sends a run's {@link #uploadJson} and returns its ID on the site: tests swap in a fake one */
+    static Uploader uploader = json -> post(UPLOAD_URL, json);
+
+    interface Uploader {
+        String send(String json) throws java.io.IOException;
+    }
+
     /** the clock every timing reads: tests swap in a fake one */
     static java.util.function.LongSupplier clock = System::nanoTime;
 
@@ -38,8 +48,15 @@ final class Benchmark {
     }
 
     static final long SEED = 7919L * 4;
+    static final int S_FAST = 1, S_GALAXY = 2, S_FLEET = 3, S_TECH = 4, S_MENU = 5;
+    /** spacecraft in the crowded scene */
+    static final int FLEET = 120;
+    /** points of each scene's graph, each a quarter of a second */
+    static final int POINTS = 48;
+    static final String[] SCENE_KEYS = {"home", "home-fast", "galaxy", "fleet", "tech", "menu"}; // their names on the site
     static final float WARMUP_S = 2.5f, SCENE_S = 12f;
-    static final String[] SCENES = {"Home system, normal speed", "Home system, fastest speed", "Galaxy map, whole to home"};
+    static final String[] SCENES = {"Home system, normal speed", "Home system, fastest speed", "Galaxy map, whole to home",
+            "Stress test, " + FLEET + " spacecraft", "Tech tree", "Main menu"};
 
     // ---- the always-on meter behind the FPS counter ----
     static final int RING = 120;
@@ -84,6 +101,10 @@ final class Benchmark {
     private int curN;
     final ArrayList<String> lines = new ArrayList<>();
     String report, savedTo;
+    /** send this run to the site when every scene finishes (runs started from Options) */
+    boolean share;
+    /** how the upload is going, for the results card; null when the run is not shared */
+    String shareText;
     final SceneResult[] results = new SceneResult[SCENES.length];
     int screenW, screenH;
     double baseZoom, galMinZoom, homeGx, homeGy;
@@ -93,6 +114,15 @@ final class Benchmark {
         int frames;
         double avgFps, lowFps, avgWorkMs, p99WorkMs, maxFpsFromWork;
         String verdict;
+        /** through the scene, per point: frames per second, and the rate of the slowest frame in it */
+        double[] fps, slowest;
+    }
+
+    /** a run started by the player: its result goes to solarsim.fun and opens there. Returns false if it cannot run now */
+    boolean startShared(SimView v) {
+        if (!start(v)) return false;
+        share = true;
+        return true;
     }
 
     /** start a run on sim. Returns false (with a toast) if it cannot run now */
@@ -141,8 +171,8 @@ final class Benchmark {
         homeGy = v.rY(home.x, home.y);
         v.toastText.clear();
         running = true;
-        cancelled = false;
-        report = savedTo = null;
+        cancelled = share = false;
+        report = savedTo = shareText = device = null;
         Arrays.fill(results, null);
         beginScene(v, 0);
         return true;
@@ -155,11 +185,22 @@ final class Benchmark {
         // the camera follows the homeworld without selecting it, so no planet card covers the view
         v.selected = null;
         v.followTarget = v.civView.find(v.civ.homeBody);
-        if (s == 0 || s == 1) {
+        if (s != S_FLEET) clearFleet(v);
+        v.civView.overlay = CivView.O_NONE;
+        v.screen = s == S_MENU ? 1 : 0;
+        if (s != S_GALAXY) {
             v.galaxyOpen = false;
             v.follow = v.followTarget != null;
-            v.speedIdx = s == 0 ? SimView.CIV_SPEED_DEFAULT : SimView.CIV_SPEEDS.length - 1;
+            v.speedIdx = s == S_FAST ? SimView.CIV_SPEEDS.length - 1 : SimView.CIV_SPEED_DEFAULT;
             v.zoom = baseZoom;
+            if (s == S_FLEET) addFleet(v);
+            if (s == S_TECH) {
+                // a mid-game tree: the first half of the ages researched and lit
+                for (Civ.Tech tech : Civ.TECHS) if (tech.tier <= Civ.MAX_TIER / 2 && (tech.only < 0 || tech.only == v.civ.species)) v.civ.tech[tech.id] = true;
+                v.civView.researchMap = true;
+                v.civView.techTree.reset();
+                v.civView.overlay = CivView.O_RESEARCH;
+            }
         } else {
             v.openGalaxy();
             v.gSel = null;
@@ -169,13 +210,63 @@ final class Benchmark {
         }
     }
 
+    private final ArrayList<Civ.CraftRec> fleet = new ArrayList<>();
+    /** satellites and stations: not the builds that change the star or the system */
+    private static final int[] FLEET_KINDS = {Civ.K_STATION, Civ.K_SURVEY, Civ.K_LAB, Civ.K_RELAY, Civ.K_HARVEST, Civ.K_SPECTRAL,
+            Civ.K_IMAGER, Civ.K_RINGSURV, Civ.K_RADAR, Civ.K_DEFENSE};
+
+    /** the same random mix every run: most orbit the planets and moons, every fourth one the star */
+    private void addFleet(SimView v) {
+        java.util.Random rnd = new java.util.Random(SEED);
+        v.civView.computeHill();
+        Body star = v.anchorBody();
+        ArrayList<Body> worlds = new ArrayList<>();
+        for (Body b : v.bodies) if (b != star && b.craft == 0 && b.alive && roomAround(v, b)) worlds.add(b);
+        for (int i = 0; i < FLEET; i++) {
+            Body host = i % 4 == 0 || worlds.isEmpty() ? star : worlds.get(rnd.nextInt(worlds.size()));
+            double hill = v.civView.hill.get(host), dist;
+            if (host == star) dist = v.currentSystem.outerOrbit() * (0.15 + 0.95 * rnd.nextDouble());
+            else dist = host.r * 1.6 + rnd.nextDouble() * (Math.min(0.4 * hill, host.r * 9) - host.r * 1.6);
+            double ang = rnd.nextDouble() * Math.PI * 2, speed = SimView.circularSpeed(host.m, dist);
+            Civ.CraftRec k = new Civ.CraftRec();
+            k.sys = v.currentSystem.index;
+            k.kind = FLEET_KINDS[rnd.nextInt(FLEET_KINDS.length)];
+            k.name = "Craft " + (i + 1);
+            k.ref = host.name;
+            k.orbit = host != star;
+            if (k.orbit) k.host = host.name;
+            k.rx = Math.cos(ang) * dist;
+            k.ry = Math.sin(ang) * dist;
+            k.rvx = -Math.sin(ang) * speed;
+            k.rvy = Math.cos(ang) * speed;
+            v.civ.crafts.add(k);
+            v.civView.spawnLive(k);
+            fleet.add(k);
+        }
+    }
+
+    private static boolean roomAround(SimView v, Body b) {
+        Double hill = v.civView.hill.get(b);
+        return hill != null && 0.4 * hill > b.r * 2;
+    }
+
+    private void clearFleet(SimView v) {
+        for (Civ.CraftRec k : fleet) {
+            v.civView.despawnLive(k, true);
+            v.civ.crafts.remove(k);
+        }
+        fleet.clear();
+    }
+
     /** the scripted camera, run before each benchmark frame is simulated */
     void drive(SimView v) {
         if (!running) return;
         double t = (now() - sceneStartNs) / 1e9;
         v.paused = false;
         v.toastText.clear();
-        if (scene < 2) {
+        if (scene == S_TECH) { // in from the whole tree along one arm, and back out
+            v.civView.techTree.fly((float) (0.5 - 0.5 * Math.cos(t * 2 * Math.PI / 8.0)));
+        } else if (scene != S_GALAXY) {
             // breathe out to the whole system and back in to the homeworld
             v.zoom = baseZoom * Math.pow(0.12, 0.5 - 0.5 * Math.cos(t * 2 * Math.PI / 8.0));
         } else {
@@ -218,6 +309,8 @@ final class Benchmark {
         running = false;
         report = buildReport();
         savedTo = save(report);
+        fleet.clear();
+        v.civView.overlay = CivView.O_NONE;
         // drop the test galaxy, as starting the sandbox does: nothing of it may reach a save slot
         v.guide = new Guide();
         v.currentSlot = -1;
@@ -235,7 +328,100 @@ final class Benchmark {
         v.toastText.clear();
         v.screen = 4; // back to Options, where the run was started, with the results on top
         v.listScroll = 0;
+        if (share && !cancelled) upload(v);
         if (onFinish != null) onFinish.accept(this);
+    }
+
+    // ---- sharing ----
+
+    /** send the results in the background, then open their page. The local report stays whatever happens */
+    private void upload(SimView v) {
+        final String run = report, json = uploadJson();
+        final Uploader to = uploader;
+        shareText = "Sending anonymous results to solarsim.fun…";
+        Thread t = new Thread(() -> {
+            String id = null;
+            try {
+                id = to.send(json);
+            } catch (java.io.IOException | RuntimeException ignored) { }
+            final String url = id == null ? null : PAGE_URL + id;
+            v.post(() -> {
+                if (running || report != null && report != run) return; // another run has started since
+                shareText = isPageUrl(url) ? "Results: " + url.substring("https://".length()) : "Could not send the results to solarsim.fun";
+                // only while the player is still where the run ended, so the browser never covers a game they started
+                if (isPageUrl(url) && v.screen == 4 && v.host != null) v.host.openUrl(url);
+                v.invalidate();
+            });
+        }, "benchmark-upload");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** true for the address of one result on the site, and nothing else */
+    static boolean isPageUrl(String url) {
+        return url != null && url.startsWith(PAGE_URL) && url.substring(PAGE_URL.length()).matches("[a-z2-9]{12}");
+    }
+
+    /** everything that is sent: the version, the screen, the hardware lines of the report and the results */
+    String uploadJson() {
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(), specs = new org.json.JSONObject();
+            o.put("version", BuildConfig.VERSION_NAME);
+            o.put("platform", System.getProperty("java.vm.name", "").contains("Dalvik") ? "android" : "desktop");
+            o.put("width", screenW);
+            o.put("height", screenH);
+            for (String line : deviceText().split("\\R")) {
+                int colon = line.indexOf(": ");
+                if (colon > 0) specs.put(line.substring(0, colon), line.substring(colon + 2).trim());
+            }
+            o.put("specs", specs);
+            org.json.JSONArray scenes = new org.json.JSONArray();
+            for (int i = 0; i < results.length; i++) {
+                SceneResult r = results[i];
+                org.json.JSONObject s = new org.json.JSONObject();
+                s.put("scene", SCENE_KEYS[i]);
+                s.put("frames", r.frames);
+                s.put("avgFps", r.avgFps);
+                s.put("lowFps", r.lowFps);
+                s.put("avgWorkMs", r.avgWorkMs);
+                s.put("p99WorkMs", r.p99WorkMs);
+                s.put("fps", rounded(r.fps));
+                s.put("slowest", rounded(r.slowest));
+                scenes.put(s);
+            }
+            o.put("scenes", scenes);
+            return o.toString();
+        } catch (org.json.JSONException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    static String post(String to, String json) throws java.io.IOException {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(to).openConnection();
+        try {
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(10000);
+            c.setInstanceFollowRedirects(false);
+            c.setRequestMethod("POST");
+            c.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            c.setRequestProperty("Accept", "application/json");
+            c.setRequestProperty("User-Agent", "SolarSimCiv-Benchmark"); // the default names the system and its build
+            c.setDoOutput(true);
+            try (java.io.OutputStream out = c.getOutputStream()) {
+                out.write(json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            if (c.getResponseCode() != 201) throw new java.io.IOException("HTTP " + c.getResponseCode());
+            try (java.io.InputStream in = c.getInputStream()) {
+                byte[] buf = new byte[4096];
+                int n = 0, got;
+                while (n < buf.length && (got = in.read(buf, n, buf.length - n)) > 0) n += got;
+                return new org.json.JSONObject(new String(buf, 0, n, java.nio.charset.StandardCharsets.UTF_8)).getString("id");
+            } catch (org.json.JSONException e) {
+                throw new java.io.IOException(e);
+            }
+        } finally {
+            c.disconnect();
+        }
     }
 
     static SceneResult summarize(String name, long[] packed) {
@@ -255,6 +441,7 @@ final class Benchmark {
             gapSum += gaps[i];
             workSum += works[i];
         }
+        graph(r, gaps, (long) (SCENE_S * 1e9) / POINTS);
         Arrays.sort(gaps);
         Arrays.sort(works);
         r.avgFps = n * 1e9 / gapSum;
@@ -267,6 +454,35 @@ final class Benchmark {
         return r;
     }
 
+    /** spread the frames over the graph's points: a frame longer than a point counts in every point it covers */
+    static void graph(SceneResult r, long[] gaps, long step) {
+        r.fps = new double[POINTS];
+        r.slowest = new double[POINTS];
+        Arrays.fill(r.slowest, Double.MAX_VALUE);
+        long at = 0;
+        for (long gap : gaps) {
+            long end = at + gap;
+            for (int i = (int) (at / step); i < POINTS && i * step < end; i++) {
+                r.fps[i] += (Math.min(end, (i + 1) * step) - Math.max(at, i * step)) / (double) gap;
+                r.slowest[i] = Math.min(r.slowest[i], 1e9 / gap);
+            }
+            at = end;
+        }
+        for (int i = 0; i < POINTS; i++) {
+            double ns = Math.min(step, at - i * step); // the last point may be cut short
+            if (ns <= 0) { // frames ended before this point: carry the last rate on
+                r.fps[i] = i == 0 ? 0 : r.fps[i - 1];
+                r.slowest[i] = i == 0 ? 0 : r.slowest[i - 1];
+            } else r.fps[i] = r.fps[i] * 1e9 / ns;
+        }
+    }
+
+    private static org.json.JSONArray rounded(double[] a) throws org.json.JSONException {
+        org.json.JSONArray out = new org.json.JSONArray();
+        for (double d : a) out.put(Math.round(d * 10) / 10.0);
+        return out;
+    }
+
     /** a scene holds a rate when its average is near it and its slowest 1% of frames do not fall far below */
     static String verdict(double avg, double low) {
         if (avg >= 55 && low >= 45) return "60 FPS";
@@ -274,10 +490,13 @@ final class Benchmark {
         return "below 30 FPS";
     }
 
+    /** what the game holds in every scene but the stress test, which is far more crowded than a normal game */
     String overall() {
         String worst = "60 FPS";
-        for (SceneResult r : results) {
-            if (r == null) return cancelled ? "cancelled" : "incomplete";
+        for (SceneResult r : results) if (r == null) return cancelled ? "cancelled" : "incomplete";
+        for (int i = 0; i < results.length; i++) {
+            if (i == S_FLEET) continue;
+            SceneResult r = results[i];
             if (r.verdict.startsWith("below")) return "below 30 FPS";
             if (r.verdict.equals("30 FPS")) worst = "30 FPS";
         }
@@ -290,11 +509,7 @@ final class Benchmark {
         sb.append("Version: ").append(BuildConfig.VERSION_NAME).append('\n');
         sb.append("Date: ").append(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new java.util.Date())).append('\n');
         sb.append("Screen: ").append(screenW).append('x').append(screenH).append('\n');
-        try {
-            sb.append(deviceInfo.get().trim()).append('\n');
-        } catch (RuntimeException e) {
-            sb.append(javaDeviceInfo()).append('\n');
-        }
+        sb.append(deviceText()).append('\n');
         sb.append("Galaxy: seed ").append(SEED).append(", ").append(SimView.MAX_STARS).append(" stars, all revealed, computer civilizations on\n\n");
         for (SceneResult r : results) {
             if (r == null) continue;
@@ -304,6 +519,20 @@ final class Benchmark {
         sb.append("\nResult: ").append(overall()).append('\n');
         if (cancelled) sb.append("(cancelled before every scene finished)\n");
         return sb.toString();
+    }
+
+    private String device;
+
+    /** the platform's hardware lines, read once per run */
+    private String deviceText() {
+        if (device == null) {
+            try {
+                device = deviceInfo.get().trim();
+            } catch (RuntimeException e) {
+                device = javaDeviceInfo();
+            }
+        }
+        return device;
     }
 
     private static String save(String report) {
@@ -374,6 +603,7 @@ final class Benchmark {
             rows.add(new String[]{r.name + ": " + r.verdict, "b"});
             rows.add(new String[]{String.format(Locale.US, "%.0f FPS average · %.0f FPS 1%% low · %.1f ms work", r.avgFps, r.lowFps, r.avgWorkMs), "s"});
         }
+        if (shareText != null) rows.add(new String[]{shareText, "s"});
         rows.add(new String[]{savedTo != null ? "Saved to " + savedTo : "Could not save the report", "s"});
         rows.add(new String[]{"Tap to close", "s"});
         float cardW = Math.min(w - 24 * dp, 460 * dp), pad = 18 * dp, maxText = cardW - pad * 2;

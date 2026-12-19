@@ -296,6 +296,13 @@ final class TechTreeMap {
         panX = x - width / 2 - (x - width / 2 - panX) * factorApplied;
         panY = y - height / 2 - (y - height / 2 - panY) * factorApplied;
     }
+    /** benchmark camera: the whole atlas at 0, close up on one arm at 1 */
+    void fly(float k) {
+        zoom = (float)(minimumZoom * Math.pow(1.1f / minimumZoom, k));
+        double r = farthestTechnologyRadius * 0.5 * k, a = twist(r / SPREAD);
+        panX = -(float)(Math.cos(a) * r) * zoom * density;
+        panY = -(float)(Math.sin(a) * r) * zoom * density;
+    }
     boolean wheel(MotionEvent e) {
         if (e.getActionMasked() != MotionEvent.ACTION_SCROLL) return false;
         zoomAt((float)Math.pow(1.16, e.getAxisValue(MotionEvent.AXIS_VSCROLL)),

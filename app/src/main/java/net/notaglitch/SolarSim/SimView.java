@@ -11876,7 +11876,7 @@ public class SimView extends View {
         if (vis(y, row)) {
             Btn bb = btn(U_O_BENCH, 11, Icons.HELP, "Run benchmark", false, f, y, f2, y + row);
             boolean inGame = gamePauseReturnFromOptions || hasLiveCoop();
-            bb.sub = inGame ? "Return to the title screen first" : "About a minute on a test galaxy · your saves are untouched";
+            bb.sub = inGame ? "Return to the title screen first" : "Takes 90 seconds · sends anonymous specs and results to solarsim.fun";
             bb.off = inGame;
         }
         y += row + gap;
@@ -12433,7 +12433,7 @@ public class SimView extends View {
                 saveOptions();
                 break;
             case U_O_BENCH:
-                if (!gamePauseReturnFromOptions && !hasLiveCoop()) bench.start(this);
+                if (!gamePauseReturnFromOptions && !hasLiveCoop()) bench.startShared(this);
                 break;
             case U_O_TRAILS /* 530 */:
                 this.trails = this.trails ? false : true;
