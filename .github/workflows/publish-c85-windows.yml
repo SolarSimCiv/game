@@ -1,4 +1,4 @@
-name: Publish Alpha c8.5 Windows assets only
+name: Publish Alpha c8.5 desktop assets
 
 on:
   workflow_dispatch:
@@ -35,6 +35,35 @@ jobs:
           for d in ci-artifacts/*/desktop/build/cdn/*; do
             [ ! -d "$d" ] || cp -a "$d" stage-targets/
           done
+          python3 scripts/stage-cdn-release.py \
+            --artifacts-dir stage-files \
+            --cdn-targets-dir stage-targets \
+            --launcher-meta-dir stage-meta \
+            --version 0.8.8c8.5 \
+            --launcher-version 0.8.8c8.5 \
+            --output-cdn stage-cdn
+
+      - name: Download approved Linux and macOS desktop artifacts
+        uses: actions/download-artifact@v4
+        with:
+          run-id: 50554026562
+          pattern: dist-linux-*,dist-macos-*
+          github-token: ${{ github.token }}
+          path: desktop-artifacts
+
+      - name: Stage Linux and macOS only
+        shell: bash
+        run: |
+          set -euo pipefail
+          for target in linux-x64 linux-arm64 linux-musl-x64 linux-musl-arm64 macos-x64 macos-arm64; do
+            test -d "desktop-artifacts/dist-$target" || { echo "Missing $target"; exit 1; }
+          done
+          find desktop-artifacts -type f -path '*/distributions/*' -exec cp -n {} stage-files/ \;
+          find desktop-artifacts -type f -path '*/meta/*.launcher.json' -exec cp -n {} stage-meta/ \;
+          for d in desktop-artifacts/*/desktop/build/cdn/*; do
+            [ ! -d "$d" ] || cp -a "$d" stage-targets/
+          done
+          rm -rf stage-cdn
           python3 scripts/stage-cdn-release.py \
             --artifacts-dir stage-files \
             --cdn-targets-dir stage-targets \
@@ -102,4 +131,18 @@ jobs:
           for f in "${files[@]}"; do sha256sum "$f"; done | sed -E 's#  .*/#  #' > SHA256SUMS-Windows
           sha256sum "SolarSimCiv-Windows-CDN-$VER.tar.gz" >> SHA256SUMS-Windows
           gh release upload "$TAG" "${files[@]}" "SolarSimCiv-Windows-CDN-$VER.tar.gz" SHA256SUMS-Windows --clobber --repo "$GH_REPO"
+          # Publish all desktop install formats, including macOS DMGs and Linux
+          # AppImage, Debian, RPM, Pacman, Alpine, Flatpak and Snap packages.
+          shopt -s nullglob
+          extra=( "$ROOT"/SolarSimCiv-Launcher-macOS-* "$ROOT"/SolarSimCiv-Launcher-x64-*.AppImage "$ROOT"/SolarSimCiv-Launcher-arm64-*.AppImage "$ROOT"/SolarSimCiv-Launcher-x64-*.deb "$ROOT"/SolarSimCiv-Launcher-arm64-*.deb "$ROOT"/SolarSimCiv-Launcher-x64-*.rpm "$ROOT"/SolarSimCiv-Launcher-arm64-*.rpm "$ROOT"/SolarSimCiv-Launcher-x64-*.pkg.tar.zst "$ROOT"/SolarSimCiv-Launcher-arm64-*.pkg.tar.zst "$ROOT"/SolarSimCiv-Launcher-musl-*.apk "$ROOT"/SolarSimCiv-Launcher-x64-*.flatpak "$ROOT"/SolarSimCiv-Launcher-arm64-*.flatpak "$ROOT"/SolarSimCiv-Launcher-x64-*.snap "$ROOT"/SolarSimCiv-Launcher-arm64-*.snap "$ROOT"/SolarSimCiv-Launcher-*-*.zip )
+          test "${#extra[@]}" -ge 22 || { echo "Desktop release files incomplete: ${#extra[@]}"; exit 1; }
+          for f in "${extra[@]}"; do
+            test -s "$f" || exit 1
+          done
+          gh release upload "$TAG" "${extra[@]}" --clobber --repo "$GH_REPO"
+          # Portable complete desktop CDN stage: per-target updater trees
+          # and launcher target manifests, omitting unrelated console ports.
+          tar -czf "SolarSimCiv-Desktop-CDN-$VER.tar.gz" -C stage-cdn targets launcher downloads-catalog.json
+          sha256sum "SolarSimCiv-Desktop-CDN-$VER.tar.gz" > SHA256SUMS-Desktop
+          gh release upload "$TAG" "SolarSimCiv-Desktop-CDN-$VER.tar.gz" SHA256SUMS-Desktop --clobber --repo "$GH_REPO"
           gh release view "$TAG" --repo "$GH_REPO" --json assets --jq '.assets[].name'
