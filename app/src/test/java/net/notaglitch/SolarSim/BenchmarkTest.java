@@ -26,7 +26,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** The benchmark plays its three scenes on its own galaxy, reports them, and leaves the player's saves alone. */
+/** The benchmark plays its six scenes on its own galaxy, reports them, and leaves the player's saves alone. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, manifest = Config.NONE, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -36,10 +36,17 @@ public class BenchmarkTest {
     SimView v;
     Bitmap full, tiny;
     long touchT;
+    final java.util.List<String> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
+    volatile String answer = "abcdefghjk23"; // the ID the fake site gives, or null when it cannot be reached
 
     @Before
     public void setUp() {
         Benchmark.clock = fakeNs::get;
+        Benchmark.uploader = json -> { // never the real site
+            sent.add(json);
+            if (answer == null) throw new java.io.IOException("offline");
+            return answer;
+        };
         CivView.flaresOn = false;
         CivView.tradersOn = false;
         MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get();
@@ -56,6 +63,7 @@ public class BenchmarkTest {
     @After
     public void tearDown() {
         Benchmark.clock = System::nanoTime;
+        Benchmark.uploader = json -> { throw new java.io.IOException("tests never upload"); };
     }
 
     /** one 60 Hz frame each: the fake clock moves 16.667 ms, and the work in between takes no fake time */
@@ -137,12 +145,23 @@ public class BenchmarkTest {
         frames(200, false);
         shot("benchmark_running_system");
 
-        int guard = 0;
+        int guard = 0, fleet = 0;
         while (v.bench.running && guard++ < 20000) {
             frames(1, false);
+            if (!v.bench.running) break;
             if (v.bench.scene == 2 && v.galaxyOpen && guard % 400 == 0) shot("benchmark_running_galaxy");
+            if (v.bench.scene == Benchmark.S_FLEET && guard % 200 == 0) {
+                shot("benchmark_running_fleet");
+                fleet = Math.max(fleet, v.civ.crafts.size());
+            }
+            if (v.bench.scene == Benchmark.S_TECH && guard % 300 == 0) {
+                shot("benchmark_running_tech");
+                assertTrue("the spacecraft are gone again", v.civ.crafts.size() < 20);
+            }
+            if (v.bench.scene == Benchmark.S_MENU && guard % 300 == 0) shot("benchmark_running_menu");
         }
         assertFalse("the run ended", v.bench.running);
+        assertTrue("the spacecraft stay in orbit: " + fleet, fleet > Benchmark.FLEET * 0.9);
         assertFalse(v.bench.cancelled);
         for (Benchmark.SceneResult r : v.bench.results) {
             assertNotNull(r);
@@ -151,6 +170,9 @@ public class BenchmarkTest {
             assertEquals("60 FPS", r.verdict);
         }
         assertEquals("60 FPS", v.bench.overall());
+        v.bench.results[Benchmark.S_FLEET].verdict = "below 30 FPS";
+        assertEquals("the stress test does not set the headline", "60 FPS", v.bench.overall());
+        v.bench.results[Benchmark.S_FLEET].verdict = "60 FPS";
         String report = v.bench.report;
         assertTrue(report, report.contains("Result: 60 FPS"));
         assertTrue(report, report.contains("Galaxy map, whole to home: 60 FPS"));
@@ -163,12 +185,96 @@ public class BenchmarkTest {
         assertNull(v.civ);
         assertEquals(-1, v.currentSlot);
         assertTrue(v.bench.showingResults());
+
+        // the run went to the site, without anything about the player, and its page opened
+        awaitUpload();
+        assertEquals(1, sent.size());
+        org.json.JSONObject o = new org.json.JSONObject(sent.get(0));
+        assertEquals(new java.util.TreeSet<>(java.util.Arrays.asList("version", "platform", "width", "height", "specs", "scenes")), keys(o));
+        assertEquals(BuildConfig.VERSION_NAME, o.getString("version"));
+        assertEquals(1080, o.getInt("width"));
+        assertEquals(6, o.getJSONArray("scenes").length());
+        for (int i = 0; i < 6; i++) {
+            org.json.JSONObject s = o.getJSONArray("scenes").getJSONObject(i);
+            assertEquals(48, s.getJSONArray("fps").length());
+            assertEquals(48, s.getJSONArray("slowest").length());
+            assertEquals(60.0, s.getJSONArray("fps").getDouble(20), 1.0);
+        }
+        assertTrue("fits the site's limit: " + sent.get(0).length(), sent.get(0).length() < 12000);
+        assertEquals("galaxy", o.getJSONArray("scenes").getJSONObject(2).getString("scene"));
+        assertEquals(60.0, o.getJSONArray("scenes").getJSONObject(2).getDouble("avgFps"), 1.0);
+        assertTrue(sent.get(0), keys(o.getJSONObject("specs")).containsAll(java.util.Arrays.asList("Device", "Chip", "Android", "CPU cores", "Memory")));
+        assertFalse("no path is sent", sent.get(0).contains("benchmarks"));
+        assertEquals("Results: solarsim.fun/benchmark?b=abcdefghjk23", v.bench.shareText);
+        android.content.Intent page = org.robolectric.Shadows.shadowOf(org.robolectric.RuntimeEnvironment.getApplication()).getNextStartedActivity();
+        assertNotNull("the result's page opened", page);
+        assertEquals("https://solarsim.fun/benchmark?b=abcdefghjk23", page.getDataString());
         shot("benchmark_results");
         tapAt(10, 10);
         assertFalse("a tap closes the results", v.bench.showingResults());
         v.onBack();
         frames(2, false);
         assertEquals(before, savedState());
+    }
+
+    /** wait for the upload thread, then for what it posted to the screen */
+    void awaitUpload() throws Exception {
+        for (int i = 0; i < 500 && v.bench.shareText != null && v.bench.shareText.startsWith("Sending"); i++) {
+            Thread.sleep(10);
+            org.robolectric.shadows.ShadowLooper.idleMainLooper();
+        }
+    }
+
+    static java.util.TreeSet<String> keys(org.json.JSONObject o) {
+        java.util.TreeSet<String> s = new java.util.TreeSet<>();
+        for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) s.add(it.next());
+        return s;
+    }
+
+    @Test
+    public void offline_orNotAskedFor_opensNothing() throws Exception {
+        answer = null;
+        tap(SimView.U_T_OPTIONS);
+        tapOption(SimView.U_O_BENCH);
+        for (int i = 0; v.bench.running && i < 20000; i++) frames(1, false);
+        awaitUpload();
+        assertEquals(1, sent.size());
+        assertEquals("Could not send the results to solarsim.fun", v.bench.shareText);
+        assertNotNull("the report is still saved", v.bench.savedTo);
+        assertNull(org.robolectric.Shadows.shadowOf(org.robolectric.RuntimeEnvironment.getApplication()).getNextStartedActivity());
+        shot("benchmark_results_offline");
+
+        // a command-line run (desktop --benchmark) is never sent
+        v.bench.dismiss();
+        assertTrue(v.bench.start(v));
+        for (int i = 0; v.bench.running && i < 20000; i++) frames(1, false);
+        assertFalse(v.bench.cancelled);
+        assertNull(v.bench.shareText);
+        assertEquals(1, sent.size());
+
+        assertTrue(Benchmark.isPageUrl("https://solarsim.fun/benchmark?b=abcdefghjk23"));
+        for (String bad : new String[]{null, "", "https://solarsim.fun/benchmark?b=", "https://solarsim.fun/benchmark?b=abcdefghjk23&x=1",
+                "https://solarsim.fun.evil.example/benchmark?b=abcdefghjk23", "http://solarsim.fun/benchmark?b=abcdefghjk23"})
+            assertFalse(bad, Benchmark.isPageUrl(bad));
+    }
+
+    @Test
+    public void theGraphFollowsTheFrames() {
+        // a second at 100 FPS, one frame of half a second, then 50 FPS to the end
+        java.util.ArrayList<Long> g = new java.util.ArrayList<>();
+        for (int i = 0; i < 100; i++) g.add(10_000_000L);
+        g.add(500_000_000L);
+        for (int i = 0; i < 525; i++) g.add(20_000_000L);
+        long[] packed = new long[g.size() * 2];
+        for (int i = 0; i < g.size(); i++) packed[2 * i] = g.get(i);
+        Benchmark.SceneResult r = Benchmark.summarize("x", packed);
+        assertEquals(100, r.fps[0], 0.01);
+        assertEquals(100, r.fps[3], 0.01);
+        assertEquals("the long frame fills both points it covers", 2, r.fps[4], 0.01);
+        assertEquals(2, r.slowest[5], 0.01);
+        assertEquals(50, r.fps[6], 0.01);
+        assertEquals(50, r.fps[47], 0.01);
+        assertEquals(50, r.slowest[47], 0.01);
     }
 
     @Test
@@ -186,6 +292,8 @@ public class BenchmarkTest {
         assertTrue(v.onBack());
         assertFalse(v.bench.running);
         assertTrue(v.bench.cancelled);
+        assertTrue("a cancelled run is not sent", sent.isEmpty());
+        assertNull(v.bench.shareText);
         assertNotNull("the finished scene is kept", v.bench.results[0]);
         assertTrue(v.bench.report, v.bench.report.contains("cancelled"));
         assertEquals(4, v.screen);

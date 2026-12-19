@@ -448,7 +448,8 @@ public class MainActivity extends Activity implements SimView.Host {
     @Override
     public boolean openUrl(String address) {
         if (!"https://solarsim.fun/friends.html".equals(address)
-                && !"https://accounts.notaglitch.net/account.html".equals(address)) return false;
+                && !"https://accounts.notaglitch.net/account.html".equals(address)
+                && !Benchmark.isPageUrl(address)) return false;
         try {
             startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
                     android.net.Uri.parse(address)));
