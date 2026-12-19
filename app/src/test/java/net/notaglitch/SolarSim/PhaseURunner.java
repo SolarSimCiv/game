@@ -167,8 +167,12 @@ public class PhaseURunner {
   /** step 6: before and after on choices */
   static void step6(PhaseUTest p, SimView v, CivView c, Civ civ, Galaxy g, Galaxy.StarSys far) throws Exception {
     c.openOverlay(CivView.O_SUPPLYTAB); p.frames(1);
-    holdBtn(p, CivView.C_TRADE+Civ.FOOD*10+3, 640, true);
-    check(p, c.detail!=null && c.detail[1].contains("→") && c.detail[1].contains("Credits"), "a trade's details show credits and stock before → after: "+(c.detail==null?null:c.detail[1]));
+    // holding a trade button repeats the trade (0.8.8c8.1), in place of the details popup
+    holdBtn(p, CivView.C_TRADE+Civ.FOOD*10+3, 1600, false);
+    int bought=c.repeatedTradeCount;
+    p.ev(1, 1, 1); p.frames(1);
+    check(p, c.detail==null && bought>1, "holding a trade button keeps trading: "+bought+" trades");
+    check(p, c.repeatedTradeButton==-1, "letting go stops the trading");
     c.detail=null; p.frames(1);
     v.toastText.clear(); p.tap(CivView.C_TRADE+Civ.FOOD*10+2);
     boolean tt=false; for (String t: v.toastText) if (t.contains("→")) tt=true;

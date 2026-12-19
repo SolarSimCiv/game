@@ -69,6 +69,7 @@ public class ScopeRunner { static void run(ScopeTest p) throws Exception {
   cv.alarm(false); p.log("ALERT small event during rest blocked="+(v.musicHere()==AmbientMusic.DEFAULT));
   cv.alarm(true); p.log("ALERT big event overrides rest="+(v.musicHere()==AmbientMusic.ALERT));
   cv.alarmUntil=0; v.screen=4; p.frames(1);
+  for (float s=0; p.find(SimView.U_O_THANKS,null)==null && s<=v.listMax; s+=200) { v.listScroll=s; p.frames(1); } // below the fold
   p.tap(SimView.U_O_THANKS); p.frames(2); p.shot("91_thanks"); v.onBack(); p.frames(1); p.log("OPT credits closed="+(!v.showCredits)+" screen="+v.screen);
 }
 static Civ.Colony col(Civ civ,int sys,Body b){ Civ.Colony k=civ.colony(sys,b.name); if (k==null){ k=new Civ.Colony(); k.sys=sys; k.body=b.name; k.ptype=b.ptype; k.moon=b.moon; k.sysName="x"; civ.colonies.add(k);} return k; }

@@ -17082,15 +17082,24 @@ final class CivView {
 
     /** the wild regions' shading and rims, and the fog over uncharted space, drawn through m */
     void drawWildShapes(Canvas c, android.graphics.Matrix m, float far) {
-        if (wildPaths.isEmpty() && fogPath == null) return;
-        float z = (float) v.gzoom, dp = v.dp;
+        for (int i = 0; i < wildSteps(); i++) drawWildStep(c, m, far, (float) v.gzoom, i);
+    }
+
+    /** the fog, then each wild region's shading, haze, inner haze and rim: small enough to spread over frames */
+    int wildSteps() {
+        return 1 + 4 * wildPaths.size();
+    }
+
+    void drawWildStep(Canvas c, android.graphics.Matrix m, float far, float z, int step) {
+        if (step == 0 ? fogPath == null : step >= wildSteps()) return;
+        float dp = v.dp;
         Paint p = v.paint;
         float near = 1 - far;
         boolean lens = regionLens;
         c.save();
         c.concat(m);
         float px1 = dp / z;
-        if (fogPath != null) {
+        if (step == 0) {
             p.setStyle(Paint.Style.FILL);
             p.setColor(0xC0020409);
             c.drawPath(fogPath, p);
@@ -17107,38 +17116,31 @@ final class CivView {
             c.drawPath(fogEdge, p);
             p.setPathEffect(null);
         }
-        for (int i = 0; i < wildPaths.size(); i++) {
+        else {
+            int i = (step - 1) / 4, part = (step - 1) % 4;
             int col = wildTone(wildColors.get(i));
             Path fill = wildPaths.get(i), edge = wildEdges.get(i);
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(((lens ? 0x30 : (int) (0x06 + 0x0A * near)) << 24) | col);
-            c.drawPath(fill, p);
-            c.save();
-            c.clipPath(fill); // inner half only: the edge is a soft haze inside the region, like a nebula's rim
-            p.setStyle(Paint.Style.STROKE);
-            if (lens) {
-                p.setStrokeWidth(12 * px1);
-                p.setColor(0x44000000 | col);
-                c.drawPath(edge, p);
-                p.setStrokeWidth(2.2f * px1);
-                p.setColor(0xC8000000 | col);
-                c.drawPath(edge, p);
-            } else {
-                p.setStrokeWidth(26 * px1);
-                p.setColor(((int) (0x08 + 0x06 * near) << 24) | col);
-                c.drawPath(edge, p);
-                p.setStrokeWidth(11 * px1);
-                p.setColor(((int) (0x08 + 0x08 * near) << 24) | col);
-                c.drawPath(edge, p);
-                if (near > 0.3f) { // a faint dashed rim, only close up
+            if (part == 0) {
+                p.setStyle(Paint.Style.FILL);
+                p.setColor(((lens ? 0x30 : (int) (0x06 + 0x0A * near)) << 24) | col);
+                c.drawPath(fill, p);
+            } else if (part < 3 || !lens && near > 0.3f) {
+                c.clipPath(fill); // inner half only: the edge is a soft haze inside the region, like a nebula's rim
+                p.setStyle(Paint.Style.STROKE);
+                if (part == 1) {
+                    p.setStrokeWidth((lens ? 12 : 26) * px1);
+                    p.setColor((lens ? 0x44000000 : (int) (0x08 + 0x06 * near) << 24) | col);
+                } else if (part == 2) {
+                    p.setStrokeWidth((lens ? 2.2f : 11) * px1);
+                    p.setColor((lens ? 0xC8000000 : (int) (0x08 + 0x08 * near) << 24) | col);
+                } else { // a faint dashed rim, only close up
                     p.setStrokeWidth(1.2f * px1);
                     p.setColor(((int) (0x60 * (near - 0.3f) / 0.7f) << 24) | col);
                     p.setPathEffect(new android.graphics.DashPathEffect(new float[]{6 * px1, 6 * px1}, 0));
-                    c.drawPath(edge, p);
-                    p.setPathEffect(null);
                 }
+                c.drawPath(edge, p);
+                p.setPathEffect(null);
             }
-            c.restore();
         }
         p.setStyle(Paint.Style.FILL);
         c.restore();
@@ -17454,13 +17456,18 @@ final class CivView {
 
     /** the peoples' territories: a faint fill, a soft glow just inside each border and the border itself, drawn through m */
     void drawTerrShapes(Canvas c, android.graphics.Matrix m) {
-        if (terrPaths.isEmpty()) return;
-        float z = (float) v.gzoom, dp = v.dp;
+        for (int i = 0; i < terrPaths.size(); i++) drawTerrStep(c, m, (float) v.gzoom, i);
+    }
+
+    /** one people's territory */
+    void drawTerrStep(Canvas c, android.graphics.Matrix m, float z, int i) {
+        if (i >= terrPaths.size()) return;
+        float dp = v.dp;
         Paint p = v.paint;
         c.save();
         c.concat(m);
         float px1 = dp / z; // one screen dp in galaxy units
-        for (int i = 0; i < terrPaths.size(); i++) {
+        {
             int col = terrColors.get(i) & 0xFFFFFF;
             int intel = i < terrIntel.size() ? terrIntel.get(i) : 0;
             p.setStyle(Paint.Style.FILL);
@@ -17506,12 +17513,10 @@ final class CivView {
         int farQ = Math.round(far * 20);
         // the wild regions fade as the map zooms: that fade may lag three steps while zooming, and is exact once still
         String key = terrKey == null ? null : terrKey + (regionLens ? "|lens" : "");
-        wildLayer.draw(c, v.getWidth(), v.getHeight(), terrM, key, farQ, 3,
-                (cv, m) -> {
-                    drawWildShapes(cv, m, farQ / 20f);
-                    terrRenders++;
-                });
-        terrLayer.draw(c, v.getWidth(), v.getHeight(), terrM, key, 0, 0, this::drawTerrShapes);
+        int W = v.getWidth(), H = v.getHeight(), r0 = wildLayer.renders;
+        wildLayer.draw(c, W, H, terrM, v.galaxy, key, farQ, 2, wildSteps(), (cv, m, step, z, soft) -> drawWildStep(cv, m, soft / 20f, z, step));
+        terrRenders += wildLayer.renders - r0;
+        terrLayer.draw(c, W, H, terrM, v.galaxy, key, 0, 0, terrPaths.size(), (cv, m, step, z, soft) -> drawTerrStep(cv, m, z, step));
     }
 
     /** a war front in this system: weapons fire, tracers and flashes around the world being fought over */

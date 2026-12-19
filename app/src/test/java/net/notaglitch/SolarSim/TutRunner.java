@@ -21,7 +21,7 @@ public class TutRunner { static void run(TutTest p) throws Exception {
   p.log("TUT after launch step="+civ.tutStep+" goal0="+civ.goals[0]);
   c.cancelMode(); p.tap(CivView.C_DESELECT); p.frames(1); p.shot("32_tut_step2");
   civ.res[Civ.SCI]+=300;
-  p.tap(CivView.C_RESEARCH); p.frames(2); p.shot("32b_tut_research"); c.onUi(CivView.C_TECH+Civ.T_AGE1); p.tap(CivView.C_CLOSE); p.frames(2);
+  p.tap(CivView.C_RESEARCH); p.frames(2); p.shot("32b_tut_research"); c.onUi(CivView.C_TECH+Civ.T_AGE1); v.onBack(); p.frames(2);
   civ.tickResearch(10); p.frames(2);
   p.log("TUT after age step="+civ.tutStep+" age="+civ.age());
   p.shot("33_tut_step3");
@@ -40,13 +40,13 @@ public class TutRunner { static void run(TutTest p) throws Exception {
   p.tap(CivView.C_DESELECT); p.frames(3);
   p.log("TUT after farm step="+civ.tutStep+" farm="+civ.homeColony().farm);
   p.shot("35_tut_step5");
-  p.tap(CivView.C_RESEARCH); c.researchTab=0; p.frames(1); p.log("TUT autopilot avail="+civ.techAvailable(Civ.TECHS[Civ.T_AUTOPILOT])+" text="+c.homeSetupText()); p.tap(CivView.C_CLOSE);
+  p.tap(CivView.C_RESEARCH); c.researchTab=0; p.frames(1); p.log("TUT autopilot avail="+civ.techAvailable(Civ.TECHS[Civ.T_AUTOPILOT])+" text="+c.homeSetupText()); v.onBack();
   // rigs on the remaining moons
   for (int i=0;i<dt.size();i++) if (dt.get(i).moon && i!=firstMoon) { v.selected=stb; p.frames(1); p.tap(CivView.C_DROP); p.tap(CivView.C_DROPT+i*Civ.NPAYLOAD+Civ.P_SCOPE); p.frames(60); p.log("TUT telescope on "+dt.get(i).name+" mined="+civ.homeMoonsMined+" scoped="+civ.homeMoonsScoped+"/"+civ.homeMoons+" text="+p.v.civView.homeSetupText()); break; }
   p.tap(CivView.C_DESELECT); p.frames(3);
   p.log("TUT after moons step="+civ.tutStep+" setup="+civ.goals[Civ.G_HOMESETUP]+" autoAvail="+civ.techAvailable(Civ.TECHS[Civ.T_AUTOPILOT]));
   p.shot("36_tut_step6");
-  p.tap(CivView.C_RESEARCH); c.researchTab=3; p.frames(2); p.shot("36b_tut_tab"); c.researchTab=0; p.frames(2); p.shot("36c_tut_autopilot"); c.onUi(CivView.C_TECH+Civ.T_AUTOPILOT); p.tap(CivView.C_CLOSE); civ.tickResearch(35); p.frames(2);
+  p.tap(CivView.C_RESEARCH); c.researchTab=3; p.frames(2); p.shot("36b_tut_tab"); c.researchTab=0; p.frames(2); p.shot("36c_tut_autopilot"); c.onUi(CivView.C_TECH+Civ.T_AUTOPILOT); v.onBack(); civ.tickResearch(35); p.frames(2);
   p.log("TUT after autopilot step="+civ.tutStep+" tech="+civ.tech[Civ.T_AUTOPILOT]);
   p.shot("37_tut_step7");
   // save/load keeps the step
