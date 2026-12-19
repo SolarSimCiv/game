@@ -618,6 +618,8 @@ final class Diplomacy {
             r.tenantBody = "";
             r.tenantRent = 0;
         }
+        // R1: demands, on their own dice so proposals roll as before
+        Demands.daily(civ, g, r, dt, new Random((g == null ? 0 : g.seed * 1313L) + r.id * 17L + (long) Math.floor(civ.day * 8)));
         // proposals
         if (r.offer != OF_NONE) {
             r.offerDays -= dt;
@@ -637,7 +639,7 @@ final class Diplomacy {
         if (r.offerIn > 0) return;
         r.offerIn = crowded(civ, r) ? 45 + 60 * rnd.nextDouble() : 90 + 120 * rnd.nextDouble(); // a crowded people asks more often
         if (Doctrine.isolated(civ)) return; // nobody bothers asking
-        if (crowded(civ, r) && r.mood >= MIGRATE_MOOD && r.migrateIn <= 0 && !Doctrine.closedDoors(civ)) {
+        if (crowded(civ, r) && r.mood >= MIGRATE_MOOD && r.migrateIn <= 0 && !Doctrine.closedDoors(civ) && r.dKind != Demands.D_ROOM) {
             double[] room = new double[1];
             Civ.Colony tc = r.tenantSys < 0 ? tenantTarget(civ, r, z, room) : null;
             Civ.Colony to = roomiest(civ);
@@ -700,6 +702,7 @@ final class Diplomacy {
     /** a line on what they want, from their situation */
     static String wants(Civ civ, Civ.Rival r) {
         if (r.war) return "They are at war with you";
+        if (r.dKind != Demands.D_NONE) return "They demand: " + Demands.NAMES[r.dKind].toLowerCase(java.util.Locale.US);
         if (crowded(civ, r)) return "Their worlds are full: they want room for their people";
         if (r.swarmSeen > 0) return r.species == Civ.SP_ROBOTIC ? "They covet the power of your Dyson swarm" : "Your Dyson swarm darkens a star near them: it frightens them";
         if (!r.trade) return "They would welcome trade";

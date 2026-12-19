@@ -32,7 +32,7 @@ final class Net {
     static final int DISC_PORT = 47615, GAME_PORT = 47616;
     static final String MAGIC = "SSCIV1";
     /** co-op protocol version: players on different versions are refused (bump whenever the shared save changes shape) */
-    static final int PROTO = 74; // supply loads ride dockyard ships (a load's ship, a ship's supply run); above android and windows (72): one more than the highest on any branch
+    static final int PROTO = 75; // R1: rivals' demands and their memory of your answers ride in the rival snapshot; above android and windows (72): one more than the highest on any branch
     static final String UPDATE_MSG = "Your friend needs to update";
     /** the version this app announces when joining (tests lower it to play an older app) */
     static int helloVersion = PROTO;

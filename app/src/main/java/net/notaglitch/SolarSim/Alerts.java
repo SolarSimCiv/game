@@ -14,7 +14,7 @@ import java.util.Locale;
 final class Alerts {
     static final int C_CHIP = 32600, C_ALERT = 32610;
     static final int MAX = 100;
-    static final int STRANDED = 0, SHIP = 1, ORDER = 2, SITE = 3, WAR = 4, DEBT = 5, FAMINE = 6, OFFER = 7;
+    static final int STRANDED = 0, SHIP = 1, ORDER = 2, SITE = 3, WAR = 4, DEBT = 5, FAMINE = 6, OFFER = 7, DEMAND = 8;
     /** 2 crisis (red), 1 needs you (amber) */
     static final int CRISIS = 2, NEED = 1;
 
@@ -80,6 +80,13 @@ final class Alerts {
             if (st.ready() || !cv.stalledHere(st)) continue;
             out.add(make(SITE, NEED, st.sys, "Site stalled in " + cv.sysName(st.sys), Sites.status(civ, st) + " · nothing here or on its way to build with"));
         }
+        for (Civ.Rival r : civ.rivals) { // R1: a demand needs you more than a proposal (a threat comes with it)
+            if (!r.met || r.gone || r.dKind == Demands.D_NONE) continue;
+            Alert a = make(DEMAND, r.dDays <= 30 ? CRISIS : NEED, -1, "The " + r.name + " demand: " + Demands.NAMES[r.dKind].toLowerCase(Locale.US),
+                    Math.max(1, Math.round(r.dDays)) + " days to answer · refused, they threaten an embargo");
+            a.rival = r;
+            out.add(a);
+        }
         for (Civ.Rival r : civ.rivals) {
             if (!r.met || r.gone || r.offer == Diplomacy.OF_NONE) continue;
             Alert a = make(OFFER, NEED, -1, "The " + r.name + " propose: " + Diplomacy.OFFER_NAMES[r.offer], "Answer in Diplomacy before it lapses");
@@ -104,6 +111,7 @@ final class Alerts {
                 break;
             case WAR:
             case OFFER:
+            case DEMAND:
                 cv.openDiplomacy(a.rival != null ? a.rival.id : -1);
                 break;
             case DEBT:
