@@ -307,6 +307,8 @@ jobs:
           - runner: ubuntu-24.04
             arch: x64
             target: linux-x64
+            # glibc 2.28, so the Discord connector loads wherever Discord's own library does (glibc 2.31)
+            build_image: quay.io/pypa/manylinux_2_28_x86_64:2026.12.11-1@sha256:a68affc83eb85ea2d53c3ae9a72166148da53633b0a0e78b09b4ada08d958f5e
           - runner: ubuntu-24.04-arm
             arch: arm64
             target: linux-arm64
@@ -357,6 +359,7 @@ jobs:
         if: github.event_name != 'workflow_dispatch' || inputs.launcher_only != true
         env:
           DISCORD_APP_ID: ${{ vars.DISCORD_APP_ID || secrets.DISCORD_APP_ID }}
+          ORG_GRADLE_PROJECT_solarSimLinuxBuildImage: ${{ matrix.build_image }}  # empty: the runner itself
         run: |
           chmod +x gradlew
           xvfb-run -a ./gradlew :desktop:test :desktop:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PrequireDiscordSdk=${REQUIRE_DISCORD_SDK:-false} --no-daemon
@@ -382,6 +385,10 @@ jobs:
           ./installer/linux/appimage/build-appimage.sh "$APP_IMG" "$LVER" "${{ matrix.arch }}" "$OUT"
           ./installer/linux/flatpak/build-flatpak.sh "$APP_IMG" "$LVER" "${{ matrix.arch }}" "$OUT"
           ./installer/linux/snap/build-snap.sh "$APP_IMG" "$LVER" "${{ matrix.arch }}" "$OUT"
+
+          if [ "${{ matrix.arch }}" = "x64" ] && [ -d desktop/build/jpackage/SolarSimCiv ]; then
+            bash scripts/check-linux-packages.sh "$OUT" desktop/build/jpackage/SolarSimCiv
+          fi
 
           # Smoke verify packages
           "$OUT/SolarSimCiv-Launcher-${{ matrix.arch }}-${LVER}.AppImage" --appimage-extract >/dev/null && rm -rf squashfs-root

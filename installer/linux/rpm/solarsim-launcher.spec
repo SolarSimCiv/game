@@ -10,6 +10,8 @@ URL:            https://solarsim.fun/
 # Libraries by soname, so Fedora, RHEL and openSUSE all resolve them whatever they call the package.
 Requires:       libX11.so.6()(64bit), libXext.so.6()(64bit), libXi.so.6()(64bit), libXrender.so.1()(64bit), libXtst.so.6()(64bit)
 Requires:       libasound.so.2()(64bit), libfreetype.so.6()(64bit), libfontconfig.so.1()(64bit), xdg-utils
+# For the game's Discord connection; the launcher downloads the game, which can't install anything itself.
+Requires:       libpulse.so.0()(64bit), libatomic.so.1()(64bit), libstdc++.so.6()(64bit)
 Recommends:     libsecret-1.so.0()(64bit)
 
 %description

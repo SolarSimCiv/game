@@ -3,6 +3,7 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.nio.file.Files
 import java.util.Calendar
 import java.util.Properties
 import javax.imageio.ImageIO
@@ -285,13 +286,21 @@ val buildDiscordNative = tasks.register("buildDiscordNative") {
             pb.redirectErrorStream(true)
         }
 
-        val cfgArgs = mutableListOf(
-            cmakeExe,
+        // Built on a new Linux, the library only loads on ones as new. CI names an image with an old glibc to build in;
+        // the paths are the same inside it.
+        val buildImage = providers.gradleProperty("solarSimLinuxBuildImage").orNull?.trim().orEmpty()
+        val cmake = if (isWin || isMac || buildImage.isEmpty()) listOf(cmakeExe) else {
+            val owner = listOf("uid", "gid").joinToString(":") { Files.getAttribute(rootDir.toPath(), "unix:$it").toString() }
+            listOf("docker", "run", "--rm", "--user", owner, "-e", "JAVA_HOME=$javaHome", "-v", "$javaHome:$javaHome:ro",
+                "-v", "$rootDir:$rootDir", "-w", rootDir.absolutePath, buildImage, "cmake")
+        }
+
+        val cfgArgs = (cmake + listOf(
             "-S", nativeSrcDir.absolutePath,
             "-B", cmakeBuildDir.absolutePath,
             "-DDISCORD_SOCIAL_SDK_DIR=${sdkRoot.absolutePath.replace('\\', '/')}",
             "-DDISCORD_TARGET_ARCH=$targetArch"
-        )
+        )).toMutableList()
         if (isWin) {
             cfgArgs += listOf("-A", if (target.endsWith("-arm64")) "ARM64" else "x64")
         } else if (isMac) {
@@ -306,7 +315,7 @@ val buildDiscordNative = tasks.register("buildDiscordNative") {
         val cfgOut = cfg.inputStream.bufferedReader().readText()
         if (cfg.waitFor() != 0) error("CMake configure failed:\n$cfgOut")
 
-        val bldArgs = mutableListOf(cmakeExe, "--build", cmakeBuildDir.absolutePath)
+        val bldArgs = (cmake + listOf("--build", cmakeBuildDir.absolutePath)).toMutableList()
         if (isWin) bldArgs += listOf("--config", "Release")
         val bld = ProcessBuilder(bldArgs).apply(envSetup).start()
         val bldOut = bld.inputStream.bufferedReader().readText()

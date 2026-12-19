@@ -80,6 +80,8 @@ depend = alsa-lib
 depend = freetype2
 depend = fontconfig
 depend = xdg-utils
+depend = libpulse
+depend = gcc-libs
 optdepend = libsecret: OS keyring credential storage
 EOF
   BUILT="${WORK}/solarsim-launcher-bin-${PKGVER}-1-${PAC_ARCH}.pkg.tar.zst"

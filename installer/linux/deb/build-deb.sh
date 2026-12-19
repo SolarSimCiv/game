@@ -57,7 +57,7 @@ Architecture: ${DEB_ARCH}
 Installed-Size: ${INSTALLED_KB}
 Maintainer: Not a Glitch Studios <support@solarsim.fun>
 Homepage: https://solarsim.fun/
-Depends: libx11-6, libxext6, libxi6, libxrender1, libxtst6, libasound2t64 | libasound2, libfreetype6, fontconfig, xdg-utils
+Depends: libx11-6, libxext6, libxi6, libxrender1, libxtst6, libasound2t64 | libasound2, libfreetype6, fontconfig, xdg-utils, libpulse0, libatomic1, libstdc++6
 Recommends: libsecret-tools
 Description: SolarSim Civ CDN Game Launcher
  Official launcher for SolarSim Civ that downloads, verifies, updates,
