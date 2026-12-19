@@ -171,7 +171,19 @@ Fast lanes are something you build, not just research. Ideas to choose from:
 - **Fuel depots on the way:** long routes need a depot every few jumps, or ships fall back to the slow cruise.
 - **Drive matters:** the Jump Drive opens lanes; later drives (fusion, antimatter) cut cruise time on top of relays.
 - **Tension built in:** rivals can use your relays for a toll (as wormhole ports do, Chokes.java), cut them in war, or race you to a key chokepoint. A relay network is worth defending.
-- Open: how much faster a relayed lane is (×3? ×5?), and whether relays are shared with allies in co-op.
+- Open: whether relays are shared with allies in co-op.
+
+**Jump times (agreed with Lumi, 2026-12-19).** At 1× one game day is one second; at 4× it's four days a second.
+
+| A jump on | Days | At 4× | At 1× |
+|---|---|---|---|
+| An uncharted lane (first crossing) | about 180 | 45 s | 3 min |
+| A charted lane (after a survey) | about 120 | 30 s | 2 min |
+| A lane with relays at both ends (mid game) | about 30 | 7-8 s | 30 s |
+| A relayed lane, fusion or antimatter drive | 10-15 | about 3 s | 10-15 s |
+| A trip inside a system (unchanged) | 2-9 | under 3 s | up to 9 s |
+
+Today a colony ship takes 28 days a jump and a freighter 14. An uncharted crossing takes about as long as one research project (270-720 days in single player), so distance between stars feels real. A colony five uncharted jumps away is about 900 days (nearly 4 min at 4×), an early commitment; once the route is relayed, the same five jumps take about 150 days (under 40 s at 4×). Colony ships, freighters, rivals and pirates all use these lane times.
 
 ### Reasons to arm transports
 Today a freighter's weapon slot only costs cargo (the hull ties to the dockyard). Give it a reason:
