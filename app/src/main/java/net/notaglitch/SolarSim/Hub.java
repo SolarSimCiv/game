@@ -797,6 +797,14 @@ final class Hub {
         }
     }
 
+    /** the open chat takes the wheel over its panel: up goes back through the history */
+    boolean chatWheel(float x, float y, float step) {
+        if (!floatingChatOpen || !chatSeen() || !chatPanel.contains(x, y)) return false;
+        chatScroll = Math.max(0, Math.min(chatMaxScroll, chatScroll + step));
+        wakeChat();
+        return true;
+    }
+
     /** the hub takes this drag (scrolls its list) */
     boolean drag(float downX, float downY, float dy) {
         if (!open || !content.contains(downX, downY)) return false;

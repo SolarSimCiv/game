@@ -60,6 +60,8 @@ sourceSets {
             exclude("**/NagAndroidFriends.java")
             exclude("**/AndroidDiscordSocial.java")
             exclude("**/MainActivity.java")
+            exclude("**/AndroidPads.java")
+            exclude("**/PadStrip.java")
             exclude("**/AndroidLauncherScreen.java") // Android-only View hierarchy cannot compile against server shims.
             exclude("**/CrashReport.java")
         }
@@ -90,6 +92,7 @@ tasks.named<ProcessResources>("processResources") {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     from("../app/src/main/assets") {
         into("assets")
+        exclude("prompts/**") // button symbols: only players see them
     }
 }
 

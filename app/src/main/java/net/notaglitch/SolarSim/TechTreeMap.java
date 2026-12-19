@@ -288,6 +288,19 @@ final class TechTreeMap {
         return Math.max(0.015f, Math.min(0.85f,
                 fitRadius / (Math.max(172f,farthestTechnologyRadius)*dp*1.12f)));
     }
+    void pan(float dx, float dy) {
+        panX += dx;
+        panY += dy;
+    }
+
+    /** brings a technology in from the edges, clear of the header and the card below */
+    void show(android.graphics.RectF r) {
+        float x = r.centerX(), y = r.centerY();
+        if (y < headerH) return; // a button of the header itself
+        panX += Math.max(0, width * 0.2f - x) - Math.max(0, x - width * 0.8f);
+        panY += Math.max(0, headerH + height * 0.12f - y) - Math.max(0, y - height * 0.62f);
+    }
+
     void reset() { panX = panY = 0; zoom = 0.85f; selected = -1; }
     void zoomAt(float factor, float x, float y) {
         float old = zoom;
@@ -1215,7 +1228,7 @@ final class TechTreeMap {
         }
     }
 
-    private int hitCircle(SimView.Btn button,float x,float y) {
+    int hitCircle(SimView.Btn button,float x,float y) {
         if(button==null || button.id==0) return -1;
         int id=button.id;
         // The HUD under the atlas still lists its buttons (Menu, Galaxy, Guide...):

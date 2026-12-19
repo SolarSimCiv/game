@@ -100,9 +100,13 @@ public class MainActivity extends Activity implements SimView.Host {
         if (bundle == null) TitleGalaxy.reroll(); // a new galaxy behind the menu each launch
         this.sim = new SimView(this);
         this.sim.setHost(this);
+        if (pads != null) pads.close();
+        this.pads = new AndroidPads(this, this.sim);
+        this.strip = new PadStrip(this, this.sim);
         this.sim.promptIme = new PromptIme();
         this.sim.platformHooks.setServices(PlatformServicesFactory.create(this)); // per store flavor: Play Games or none
         setContentView(this.sim);
+        addContentView(this.strip, new android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, 0, android.view.Gravity.BOTTOM));
         if (discordSocial == null) discordSocial = new AndroidDiscordSocial(this, this::game, this::onDiscordJoinSecret);
         if (nag == null) {
             android.content.SharedPreferences idPrefs = getSharedPreferences("nag.installation", MODE_PRIVATE);
@@ -129,6 +133,8 @@ public class MainActivity extends Activity implements SimView.Host {
     }
 
     private boolean started;
+    private AndroidPads pads;
+    private PadStrip strip;
 
     /* JADX INFO: Access modifiers changed from: private */
     public void hideBars() {
@@ -138,6 +144,10 @@ public class MainActivity extends Activity implements SimView.Host {
     @Override // android.app.Activity, android.view.Window.Callback
     public void onWindowFocusChanged(boolean z) {
         super.onWindowFocusChanged(z);
+        if (!z && this.sim != null) { // nothing stays held while another window has the buttons
+            this.sim.pc.release();
+            this.sim.pad.release();
+        }
         if (z) {
             hideBars();
         }
@@ -145,6 +155,7 @@ public class MainActivity extends Activity implements SimView.Host {
 
     @Override // android.app.Activity
     protected void onDestroy() {
+        if (pads != null) pads.close();
         if (discordSocial != null) discordSocial.shutdown();
         if (nag != null) nag.close();
         accountUiHandler.removeCallbacks(accountUiTick);
@@ -195,6 +206,12 @@ public class MainActivity extends Activity implements SimView.Host {
 
     @Override // display cutouts and the home-gesture strip, so the chat icon is never under them
     public android.graphics.RectF safeInsets() {
+        android.graphics.RectF out = screenInsets();
+        if (out != null && strip != null && strip.showing()) out.bottom = 0; // the controller hints are between
+        return out;
+    }
+
+    android.graphics.RectF screenInsets() {
         if (sim == null || android.os.Build.VERSION.SDK_INT < 28) return null;
         android.view.WindowInsets insets = sim.getRootWindowInsets();
         if (insets == null) return null;
@@ -382,14 +399,37 @@ public class MainActivity extends Activity implements SimView.Host {
 
     @Override // android.app.Activity: PC keyboard
     public boolean onKeyDown(int code, android.view.KeyEvent e) {
+        if (this.pads != null && this.pads.key(code, e, true)) return true;
+        // a real keyboard, not the on-screen one; keys the game has no use for (volume, the phone's own) change nothing
+        if (this.sim != null && e.getDevice() != null && !e.getDevice().isVirtual() && !Controls.keyName(Controls.canon(code)).isEmpty())
+            this.sim.controls.use(Controls.KEYBOARD);
         if (this.sim != null && this.sim.pc.key(code, e, true)) return true;
         return super.onKeyDown(code, e);
     }
 
     @Override // android.app.Activity
     public boolean onKeyUp(int code, android.view.KeyEvent e) {
+        if (this.pads != null && this.pads.key(code, e, false)) return true;
         if (this.sim != null && this.sim.pc.key(code, e, false)) return true;
         return super.onKeyUp(code, e);
+    }
+
+    @Override // android.app.Activity: controller sticks, and the mouse wheel
+    public boolean dispatchGenericMotionEvent(android.view.MotionEvent e) {
+        if (this.pads != null && this.pads.motion(e)) return true;
+        if (this.sim != null && e.getActionMasked() == android.view.MotionEvent.ACTION_SCROLL) this.sim.controls.use(Controls.KEYBOARD);
+        return super.dispatchGenericMotionEvent(e);
+    }
+
+    @Override // android.app.Activity: fingers have no keys or buttons to show, a mouse goes with the keyboard
+    public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        if (this.sim != null && e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN)
+            this.sim.controls.use(e.getToolType(0) == android.view.MotionEvent.TOOL_TYPE_MOUSE ? Controls.KEYBOARD : Controls.TOUCH);
+        if (this.sim != null) {
+            int what = e.getActionMasked();
+            this.sim.pad.pointerHeld = what != android.view.MotionEvent.ACTION_UP && what != android.view.MotionEvent.ACTION_CANCEL;
+        }
+        return super.dispatchTouchEvent(e);
     }
 
     @Override public NagSocial.Snapshot nagSnapshot() {

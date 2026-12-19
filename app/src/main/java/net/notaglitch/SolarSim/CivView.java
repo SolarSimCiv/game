@@ -8338,6 +8338,56 @@ final class CivView {
     // Touch
     // =====================================================================================
 
+    private void resetAim() {
+        aimDown = stickAiming = false;
+        resetLock();
+        capRaw = -1;
+        steerFailB = null;
+        steerWait = 0;
+        sInit = false;
+        heldMode = pendMode = L_NONE;
+        heldBody = pendBody = null;
+        pendN = 0;
+        panning = false;
+        overlayDrag = false;
+    }
+
+    // ---- aiming with a controller: the stick points where the craft goes, where a finger pulls back from it ----
+    boolean stickAiming;
+
+    /** x and y from -1 to 1: how far the stick is pushed is the power */
+    void stickAim(float x, float y) {
+        if (mode != M_LAUNCH && mode != M_BURN) return;
+        if (!stickAiming || !aimDown) {
+            resetAim();
+            v.activeButton = -1;
+            v.downX = v.getWidth() / 2f;
+            v.downY = v.getHeight() / 2f;
+            padA = Double.NaN;
+            padSide = 0;
+            padFromPress = false;
+            aimDown = stickAiming = v.moved = true;
+        }
+        v.lastX = v.downX - x * 170 * v.dp;
+        v.lastY = v.downY - y * 170 * v.dp;
+    }
+
+    /** false when nothing is aimed yet */
+    boolean stickFire() {
+        if (!stickAiming || !aimDown) return false;
+        aimDown = stickAiming = false;
+        if (mode == M_LAUNCH) doLaunch();
+        else if (mode == M_BURN) doBurn();
+        predN = 0;
+        return true;
+    }
+
+    void stickCancel() {
+        if (stickAiming) aimDown = false;
+        stickAiming = false;
+        predN = 0;
+    }
+
     boolean touch(MotionEvent e) {
         if (overlay == O_RESEARCH && researchMap) return techTree.touch(e);
         float x = e.getX(), y = e.getY();
@@ -8351,17 +8401,7 @@ final class CivView {
                 v.moved = false;
                 v.downX = v.lastX = x;
                 v.downY = v.lastY = y;
-                aimDown = false;
-                resetLock();
-                capRaw = -1;
-                steerFailB = null;
-                steerWait = 0;
-                sInit = false;
-                heldMode = pendMode = L_NONE;
-                heldBody = pendBody = null;
-                pendN = 0;
-                panning = false;
-                overlayDrag = false;
+                resetAim();
                 SimView.Btn b = v.hitUi(x, y);
                 v.activeButton = b != null ? b.id : -1;
                 downAt = android.os.SystemClock.uptimeMillis();
