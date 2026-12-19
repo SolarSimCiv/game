@@ -1,5 +1,5 @@
 /*
- * Portable SolarSimCiv Net.PROTO = 76 framing helpers (shared by Wii, Vita, Xbox UWP, Apple).
+ * Portable SolarSimCiv Net.PROTO = 77 framing helpers (shared by Wii, Vita, Xbox UWP, Apple).
  * Wire format: 4-byte big-endian payload length + 1-byte flags + UTF-8 ("type\nbody").
  * LAN discovery: UDP 47615 ("SSCIV1" magic). LAN game: TCP 47616. Relay: TCP 47620 ("SSCIVR1").
  */
@@ -10,7 +10,7 @@
 #define HB_NET_DISC_PORT  47615
 #define HB_NET_GAME_PORT  47616
 #define HB_NET_RELAY_PORT 47620
-#define HB_NET_PROTO      76
+#define HB_NET_PROTO      77
 #define HB_NET_MAX_FRAME  (2 * 1024 * 1024)
 
 int32_t hb_net_encode_frame(uint8_t* out, int32_t outCap, uint8_t flags, const uint8_t* payload, int32_t len) {

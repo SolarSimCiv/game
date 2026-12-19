@@ -23,7 +23,7 @@ BANNER_BG = ROOT / "launcher" / "src" / "main" / "resources" / "launcher-bio-wor
 def read_version():
     txt = (ROOT / "app" / "build.gradle.kts").read_text(encoding="utf-8")
     m = re.search(r'versionName\s*=\s*"([^"]+)"', txt)
-    return m.group(1) if m else "0.8.8c8.4"
+    return m.group(1) if m else "0.8.8c8.5"
 
 
 def make_icon(out_path: pathlib.Path):

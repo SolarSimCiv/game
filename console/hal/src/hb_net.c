@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Shared cross-play network event queue (Net.PROTO = 76).
+/* Shared cross-play network event queue (Net.PROTO = 77).
  * Platform backends (wii_net.c, vita_net.c, xbox_net.cpp, apple_net.m) push events here
  * from their native socket worker threads, and ConsoleMain drains them on the game thread.
  */

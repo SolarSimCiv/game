@@ -387,16 +387,22 @@ public class SimView extends View {
     static final int U_T_RENAME_CIV = 12104;
     static final int U_O_ORBIT_RATE = 12103;
     static final int U_T_HOST_CAPACITY = 12110;
-    static final int U_T_HOST_MODE = 12111, U_T_VS_SPECIES = 12112, U_T_PLAYER_NAME = 12113;
+    static final int U_T_HOST_MODE = 12111, U_T_PLAYER_NAME = 12113;
     static final int U_T_HOST_ACCOUNT = 12114;
-    static final int U_T_VS_SPAWN_OPTIONS = 12115, U_T_VS_SPAWN_FRIEND = 12116, U_T_VS_SPAWN_ALLOW = 12117;
+    static final int U_T_VS_SPAWN_FRIEND = 12116, U_T_VS_SPAWN_ALLOW = 12117;
     static final int U_T_ROSTER_ALLY = 12120; // 12120..12122
     static final int U_T_DIP_ALLY = 12130, U_T_DIP_WAR = 12131;
     static final int U_T_DIP_ALLIANCE_WAR = 12132, U_T_DIP_PEACE = 12133;
     static final int U_T_DIP_CHARTS = 12134, U_T_DIP_COHAB = 12135, U_T_DIP_RECON = 12136;
     int diplomacyTarget = -1;
     boolean rosterMenu;
-    boolean vsSpawnMenu;
+    static final int U_T_VS_SPECIES = 12106; // 12106..12108
+    static final int U_T_VS_START = 12109;
+    /** the first time in a VS galaxy: the menu that chooses the species and where to start. The server waits for the answer */
+    boolean vsSetup;
+    String vsSetupGalaxy = "";
+    /** the friend to start near, chosen for this galaxy only ("" = anywhere) */
+    String vsSpawnFriend = "";
     int rosterPage;
     static final int U_T_ACHIEVEMENTS = 576, U_T_LEADERBOARDS = 577;
     /** the species of a new civilisation (Civ.SP_*) */
@@ -547,27 +553,107 @@ public class SimView extends View {
         return verifiedName.isEmpty() ? null : verifiedName.substring(0, Math.min(32, verifiedName.length()));
     }
 
-    /** Optional friend-nearby placement is used only when creating a VS civilization. */
-    String vsSpawnFriend() {
-        String name = Net.clean(prefs().getString("vsSpawnFriend","")).trim();
-        return name.matches("[A-Za-z0-9_-]{3,32}") ? name : "";
-    }
-
     boolean allowVsNearbySpawns() {
         return prefs().getBoolean("allowVsNearbySpawns",false);
     }
 
+    /** whether others may ask to start near you: part of the setup menu, and of the pause menu from then on */
+    void toggleVsNearbySpawns() {
+        boolean on = !allowVsNearbySpawns();
+        prefs().edit().putBoolean("allowVsNearbySpawns", on).apply();
+        if (hasLiveCoop() && coop.vsMode() && !coop.host()) coop.net.send("VS_NEARBY", on ? "1" : "0");
+    }
+
     void askVsSpawnFriend() {
-        if(host==null)return;
-        host.editText("Friend username for VS spawn (blank = random)",vsSpawnFriend(),name->{
-            String candidate=Net.clean(name==null?"":name).trim();
-            if(!candidate.isEmpty() && !candidate.matches("[A-Za-z0-9_-]{3,32}")){
+        if (host == null) return;
+        host.editText("Friend's username to start near (blank = random)", vsSpawnFriend, name -> {
+            String candidate = Net.clean(name).trim();
+            if (!candidate.isEmpty() && Net.spawnName(candidate).isEmpty()) {
                 toast("Enter a 3–32 character username, or leave blank for random.");
                 return;
             }
-            prefs().edit().putString("vsSpawnFriend",candidate).apply();
-            toast(candidate.isEmpty()?"VS spawn will be random":"Requested VS spawn near "+candidate+" (friend must opt in)");
+            vsSpawnFriend = candidate;
         });
+    }
+
+    /** the world being opened, or null: its screen covers everything and takes no input */
+    WorldLoad worldLoad;
+    /** set by the apps: open worlds behind a loading screen. Servers and tests open them at once */
+    boolean loadingScreens;
+
+    /** opens a saved galaxy from a menu; then: what follows once it's open, or null */
+    void openSlot(int id, Runnable then) {
+        SlotInfo s = slotById(id);
+        if (!loadingScreens || s == null || s.old) {
+            loadSlot(id);
+            if (then != null) then.run();
+            return;
+        }
+        worldLoad = WorldLoad.own("Loading world", s.name, () -> slotGalaxy(s), g -> {
+            builtGalaxy = g;
+            loadSlot(id);
+            builtGalaxy = null;
+            if (then != null) then.run();
+        });
+    }
+
+    private Galaxy builtGalaxy;
+
+    private static Galaxy slotGalaxy(SlotInfo s) {
+        return new Galaxy(s.name, s.seed, s.type, s.n, s.hab, s.lanes, s.creative ? Galaxy.GEN : Math.max(3, Math.min(s.gen, Galaxy.GEN))); // creative saves regenerate with today's rules; a civilization keeps the galaxy it was founded in
+    }
+
+    /** the Create button: the preview is the new galaxy, unless something changed since it was drawn */
+    void openNewGalaxy() {
+        if (!loadingScreens) {
+            createGalaxy();
+            return;
+        }
+        Galaxy ready = cDirty ? null : cPreview;
+        String name = cName;
+        long seed = cSeed;
+        int type = cType, stars = cStars, hab = cHab, lanes = Galaxy.lanesArg(cLanes, Galaxy.HAZ_STEPS[cHaz]);
+        worldLoad = WorldLoad.own("Generating world", name, () -> ready != null ? ready : new Galaxy(name, seed, type, stars, hab, lanes), g -> {
+            cPreview = g;
+            cDirty = false;
+            createGalaxy();
+        });
+    }
+
+    private static Galaxy joinedGalaxy(String welcome) {
+        String[] g = welcome.split("\n", 2)[0].split("\t", -1);
+        return new Galaxy(g[0], Long.parseLong(g[1]), Integer.parseInt(g[2]), Integer.parseInt(g[3]), Integer.parseInt(g[4]), Integer.parseInt(g[5]),
+                Math.max(3, Math.min(Integer.parseInt(g[6]), Galaxy.GEN)));
+    }
+
+    /** let into someone's game: their galaxy is built behind the loading screen before the rest of it is read */
+    void loadJoinedWorld(String welcome) {
+        if (!loadingScreens) return;
+        if (worldLoad == null || !worldLoad.joining) worldLoad = WorldLoad.join(Net.clean(welcome.split("\t", 2)[0]).trim());
+        worldLoad.build(() -> joinedGalaxy(welcome));
+    }
+
+    /** the server has no civilization for this player yet */
+    void openVsSetup(String galaxyName) {
+        if (screen != 1) openTitleMenu();
+        socialMenu = false;
+        vsSetupGalaxy = Net.clean(galaxyName).trim();
+        vsSpawnFriend = "";
+        vsSetup = true;
+    }
+
+    void startVsCivilization() {
+        if (!vsSetup || coop == null) return;
+        vsSetup = false;
+        coop.net.send("VS_SETUP", vsSpecies() + "\t" + vsSpawnFriend + "\t" + (allowVsNearbySpawns() ? 1 : 0));
+        if (loadingScreens) worldLoad = WorldLoad.join(vsSetupGalaxy);
+        else toast("Founding your civilization...");
+    }
+
+    void cancelVsSetup() {
+        vsSetup = false;
+        if (coop != null) coop.end();
+        toast("Left without starting a civilization");
     }
 
     String multiplayerName() {
@@ -887,7 +973,7 @@ public class SimView extends View {
                 try {
                     final Net n = Net.joinRelay(relay, code, displayName,
                             password == null ? "" : password, identity, species, accountToken,
-                            vsSpawnFriend(), allowVsNearbySpawns());
+                            "", allowVsNearbySpawns());
                     n.hostName = "the host";
                     if (gameName != null) n.gameName = gameName;
                     post(new Runnable() {
@@ -1059,7 +1145,7 @@ public class SimView extends View {
             public void run() {
                 try {
                     final Net n = Net.join(g, displayName, identity, species, accountToken,
-                            vsSpawnFriend(), allowVsNearbySpawns());
+                            "", allowVsNearbySpawns());
                     if (g.hostName.equals("the host")) n.hostName = "the host";
                     post(new Runnable() {
                         public void run() {
@@ -1090,8 +1176,7 @@ public class SimView extends View {
             saveGame(); // persist any owned solo galaxy before entering a remote session
             this.multiplayerGuest = true;
             this.currentSlot = -1;
-            this.galaxy = new Galaxy(g[0], Long.parseLong(g[1]), Integer.parseInt(g[2]), Integer.parseInt(g[3]), Integer.parseInt(g[4]), Integer.parseInt(g[5]),
-                    Math.max(3, Math.min(Integer.parseInt(g[6]), Galaxy.GEN)));
+            this.galaxy = worldLoad != null && worldLoad.joining && worldLoad.galaxy != null ? worldLoad.galaxy : joinedGalaxy(welcome);
             this.galTime = 0.0d;
             this.rogues.clear();
             this.laneSys = null;
@@ -1123,6 +1208,7 @@ public class SimView extends View {
             this.screen = 0;
             this.follow = false;
             this.paused = false;
+            this.worldLoad = null;
             this.newChoice = this.multiMenu = this.hostMenu = this.serverMenu = false;
             Body hb = civView.find(c.homeBody);
             if (hb != null) {
@@ -3784,6 +3870,10 @@ public class SimView extends View {
             }
         }
         if (!bench.running) platformHooks.tick(); // a benchmark galaxy earns nothing
+        if (this.worldLoad != null) {
+            this.worldLoad.tick(this);
+            if (this.worldLoad != null) return this.frameKind = FRAME_SCREEN;
+        }
         if (this.screen != 0) {
             if (hasLiveCoop()) {
                 advance();
@@ -4624,6 +4714,7 @@ public class SimView extends View {
             if (motionEvent.getActionMasked() == MotionEvent.ACTION_DOWN && (civView == null || civView.hub == null
                     || civView.hub.chatHit(motionEvent.getX(), motionEvent.getY()) == 0)) prompt.cancel();
         }
+        if (worldLoad != null) return true;
         if (nativeMessagesOpen) return nativeMessagesTouch(motionEvent);
         if (screen==0 && gamePauseMenu) return gamePauseTouch(motionEvent);
         if (socialTouch(motionEvent)) return true;
@@ -10015,7 +10106,7 @@ public class SimView extends View {
             return;
         }
         slot.old = false;
-        loadSlot(i);
+        openSlot(i, null);
     }
 
     void loadSlot(int i) {
@@ -10031,7 +10122,7 @@ public class SimView extends View {
         if (slotInfoSlotById != null) {
             leaveCoop();
             multiplayerGuest = false;
-            this.galaxy = new Galaxy(slotInfoSlotById.name, slotInfoSlotById.seed, slotInfoSlotById.type, slotInfoSlotById.n, slotInfoSlotById.hab, slotInfoSlotById.lanes, slotInfoSlotById.creative ? Galaxy.GEN : Math.max(3, Math.min(slotInfoSlotById.gen, Galaxy.GEN))); // creative saves regenerate with today's rules; a civilization keeps the galaxy it was founded in
+            this.galaxy = builtGalaxy != null ? builtGalaxy : slotGalaxy(slotInfoSlotById);
             revealSavedPockets(prefs().getString("gstate." + i, null)); // uncovered stars exist before their visits and saved states load
             for (String str : slotInfoSlotById.visited.split(",")) {
                 try {
@@ -10171,7 +10262,7 @@ public class SimView extends View {
     }
 
     int gamePauseActions() {
-        return hasLiveCoop() ? 6 : 5;
+        return !hasLiveCoop() ? 5 : coop.vsMode() ? 7 : 6;
     }
 
     private RectF gamePauseBounds() {
@@ -10211,7 +10302,8 @@ public class SimView extends View {
             case 2: return coop.vsMode() ? "Players & Alliances" : "Players";
             case 3: return "Friends & Messages";
             case 4: return "Options";
-            case 5: return "Disconnect";
+            case 5: return coop.vsMode() ? "VS Spawn Placement: " + (allowVsNearbySpawns() ? "Friends Can Start Nearby" : "Nobody Nearby") : "Disconnect";
+            case 6: return "Disconnect";
             default: return "";
         }
     }
@@ -10296,7 +10388,9 @@ public class SimView extends View {
                 }
                 break;
             case 5:
-                if(multiplayer) {
+            case 6:
+                if(multiplayer && action==5 && coop.vsMode()) toggleVsNearbySpawns();
+                else if(multiplayer) {
                     closeGamePauseMenu();
                     leaveCoop();
                     openTitleMenu(); // Explicit disconnect, never an implicit save reset.
@@ -10363,7 +10457,7 @@ public class SimView extends View {
         for(int i=0;i<gamePauseActions();i++) {
             RectF button=gamePauseActionBounds(i);
             boolean emphasis=i==0;
-            boolean exit=multiplayer?i==5:i==4;
+            boolean exit=i==gamePauseActions()-1;
             paint.setColor(emphasis?SolarSimTheme.SOLAR:SolarSimTheme.CARD);
             if(emphasis) paint.setShader(SolarSimTheme.primary(
                     button.left,button.top,button.right,button.bottom));
@@ -10511,6 +10605,13 @@ public class SimView extends View {
     }
 
     public boolean onBack() {
+        if (worldLoad != null) { // joining can be called off; a galaxy of one's own is open in a moment
+            if (worldLoad.joining && coop != null) {
+                coop.end();
+                toast("Stopped joining");
+            }
+            return true;
+        }
         if (bench.running) { bench.cancel(this); return true; }
         if (bench.showingResults()) { bench.dismiss(); return true; }
         if (prompt != null) { prompt.cancel(); return true; }
@@ -10560,6 +10661,10 @@ public class SimView extends View {
         if (this.screen == 1) {
             if (this.socialMenu) {
                 this.socialMenu = false;
+                return true;
+            }
+            if (this.vsSetup) {
+                cancelVsSetup();
                 return true;
             }
             if (this.rosterMenu) {
@@ -10719,7 +10824,85 @@ public class SimView extends View {
         btn(U_S_BACK, 1, U_CHIP, str, false, f2, (this.topBarH - f) / 2.0f, f2 + f, (this.topBarH + f) / 2.0f);
     }
 
+    /** a new player's start in a VS galaxy: a screen of its own, everything centred */
+    void buildVsSetupUi() {
+        this.uiN = 0;
+        this.socialAvatarRect.setEmpty();
+        float w = getWidth(), h = getHeight(), W = Math.min(w - 32 * dp, 480 * dp), x = (w - W) / 2;
+        // heading, species row, its description, two choices, the last row: squeezed together on a short window
+        float k = Math.min(1, (h - 16 * dp) / (382 * dp)), gap = 10 * dp * k, row = 54 * dp * k;
+        float y = (h - 382 * dp * k) / 2 + 92 * dp * k;
+        float third = (W - 2 * gap) / 3;
+        for (int s = 0; s < Civ.NSPECIES; s++) {
+            float l = x + s * (third + gap);
+            btn(U_T_VS_SPECIES + s, 0, 0, Civ.SPECIES_NAMES[s], s == vsSpecies(), l, y, l + third, y + row);
+        }
+        y += row + 46 * dp * k;
+        btn(U_T_VS_SPAWN_FRIEND, 0, 0, "Start: " + (vsSpawnFriend.isEmpty() ? "Anywhere" : "Near " + vsSpawnFriend), false, x, y, x + W, y + row)
+                .sub = vsSpawnFriend.isEmpty() ? "Select to start near a friend instead" : "6–12 jumps away if they're online and allow it, otherwise anywhere";
+        y += row + gap;
+        btn(U_T_VS_SPAWN_ALLOW, 0, 0, "Friends can start near you: " + (allowVsNearbySpawns() ? "Yes" : "No"), false, x, y, x + W, y + row)
+                .sub = "You can change this later in the pause menu";
+        y += row + 18 * dp * k;
+        float half = (W - gap) / 2;
+        btn(U_T_VS_START, 0, 0, "Start civilization", true, x, y, x + half, y + row);
+        btn(U_T_NEW_BACK, 0, 0, "Cancel", false, x + half + gap, y, x + W, y + row);
+    }
+
+    void drawVsSetup(Canvas canvas) {
+        buildVsSetupUi();
+        float cx = getWidth() / 2f, W = this.ui.get(uiN - 1).r.right - this.ui.get(0).r.left;
+        float k = Math.min(1, (getHeight() - 16 * dp) / (382 * dp)), top = this.ui.get(0).r.top - 92 * dp * k;
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setFakeBoldText(true);
+        text.setColor(SolarSimTheme.TEXT);
+        fitText("New civilization", W, 28 * dp * k);
+        canvas.drawText("New civilization", cx, top + 28 * dp * k, text);
+        text.setFakeBoldText(false);
+        text.setColor(SolarSimTheme.SECONDARY_TEXT);
+        fitText(vsSetupGalaxy, W, 15 * dp * k);
+        canvas.drawText(vsSetupGalaxy, cx, top + 50 * dp * k, text);
+        text.setColor(SolarSimTheme.MUTED_TEXT);
+        String once = "Your species can't be changed later in this galaxy";
+        fitText(once, W, 12 * dp * k);
+        canvas.drawText(once, cx, top + 78 * dp * k, text);
+        for (int i = 0; i < uiN; i++) {
+            Btn b = this.ui.get(i);
+            paint.setShader(b.on ? SolarSimTheme.primary(b.r.left, b.r.top, b.r.right, b.r.bottom) : null);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(b.on ? SolarSimTheme.SOLAR : SolarSimTheme.CARD);
+            canvas.drawRoundRect(b.r, 12 * dp, 12 * dp, paint);
+            paint.setShader(null);
+            if (!b.on) {
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(dp);
+                paint.setColor(SolarSimTheme.BORDER);
+                canvas.drawRoundRect(b.r, 12 * dp, 12 * dp, paint);
+                paint.setStyle(Paint.Style.FILL);
+            }
+            float room = b.r.width() - 16 * dp, mid = b.r.centerY();
+            text.setColor(b.on ? SolarSimTheme.NAVY : SolarSimTheme.TEXT);
+            text.setFakeBoldText(true);
+            fitText(b.label, room, 15 * dp * k);
+            canvas.drawText(b.label, b.r.centerX(), b.sub == null ? mid + text.getTextSize() * 0.35f : mid - 3 * dp * k, text);
+            text.setFakeBoldText(false);
+            if (b.sub != null) {
+                text.setColor(SolarSimTheme.SECONDARY_TEXT);
+                fitText(b.sub, room, 11.5f * dp * k);
+                canvas.drawText(b.sub, b.r.centerX(), mid + 14 * dp * k, text);
+            }
+        }
+        text.setColor(SolarSimTheme.SECONDARY_TEXT);
+        String about = Civ.SPECIES_DESC[vsSpecies()];
+        fitText(about, W, 13 * dp * k);
+        canvas.drawText(about, cx, this.ui.get(0).r.bottom + 27 * dp * k, text);
+    }
+
     void buildTitleUi() {
+        if (this.vsSetup) {
+            buildVsSetupUi();
+            return;
+        }
         float f;
         float f2;
         float f3;
@@ -10744,12 +10927,13 @@ public class SimView extends View {
             f3 = fMin4;
             f4 = fMin;
         }
-        // Fit every menu row inside the usable viewport. Multiplayer has nine
-        // buttons (including Back), not eight: counting eight clipped the final
-        // button against Android's navigation edge at 2560 x 1440 landscape.
+        // Fit every menu row inside the usable viewport, counting every button
+        // (Back too): one short clipped the final button against Android's
+        // navigation edge at 2560 x 1440 landscape.
         // Use scaled gaps so shorter windows can still display the full menu.
+        boolean guest = authenticatedPlayerName() == null; // signed in, the account's name is used: nothing to choose
         if (this.hostMenu || this.multiMenu) {
-            int rowCount = this.multiMenu ? 9 : (discordJoin ? 9 : 8);
+            int rowCount = this.multiMenu ? (guest ? 7 : 6) : (discordJoin ? 9 : 8);
             float edge = 24.0f * this.dp;
             float available = Math.max(0.0f, height - 2.0f * edge);
             f5 = Math.min(f5, Math.max(2.0f * this.dp, available / (rowCount * 9.0f)));
@@ -11029,20 +11213,6 @@ public class SimView extends View {
 
             return;
         }
-        if (this.vsSpawnMenu) {
-            float y=f2;
-            Btn target=btn(U_T_VS_SPAWN_FRIEND,11,16,
-                    "Spawn near: "+(vsSpawnFriend().isEmpty()?"Random":vsSpawnFriend()),true,f,y,f+f4,y+f3);
-            target.sub="Host will place you 6–12 hyperlane jumps away if that friend opted in";
-            y+=f3+f5;
-            Btn allow=btn(U_T_VS_SPAWN_ALLOW,11,2,
-                    "Allow nearby spawns: "+(allowVsNearbySpawns()?"Yes":"No"),false,f,y,f+f4,y+f3);
-            allow.sub="Opt in to let other players requesting your username spawn 6–12 jumps away";
-            y+=f3+f5;
-            Btn back=btn(U_T_NEW_BACK,11,U_GAL_BACK,"Back to Multiplayer",false,f,y,f+f4,y+f3);
-            back.sub="Changes take effect the next time you join a VS game";
-            return;
-        }
         if (this.multiMenu) {
             btn(U_T_HOST, 11, U_GEN_SHAPE_NEXT, "Host a game", true, f, f2, f + f4, f2 + f3).sub = "Friends anywhere join with your online code";
             float h1 = f2 + f3 + f5;
@@ -11056,21 +11226,10 @@ public class SimView extends View {
             int nr = browseRelays().size();
             btn(U_T_BROWSE_RELAYS, 11, 2, "Browse relays", false, f, h4, f + f4, h4 + f3).sub =  "Manage " + nr + " selected relays (+/-), or add a private relay";
             float h5 = h4 + f3 + f5;
-            Btn sp = btn(U_T_VS_SPECIES, 11, 16,
-                    "VS. species: " + Civ.SPECIES_NAMES[vsSpecies()], false, f, h5, f + f4, h5 + f3);
-            sp.sub = "Choose the species for your civilization when joining VS.";
-            h5 += f3 + f5;
-            Btn spawn=btn(U_T_VS_SPAWN_OPTIONS,11,16,"VS spawn placement",false,f,h5,f+f4,h5+f3);
-            spawn.sub=vsSpawnFriend().isEmpty()?"Random (default). Ask to spawn near a friend instead"
-                    :"Near "+vsSpawnFriend()+" if they opted in; otherwise random";
-            h5 += f3 + f5;
-            Btn playerName = btn(U_T_PLAYER_NAME, 11, 16, "Player name: " + multiplayerName(),
-                    false, f, h5, f + f4, h5 + f3);
-            if (authenticatedPlayerName() != null) {
-                playerName.sub = "Locked to your Not a Glitch account";
-                playerName.off = true;
+            if (guest) {
+                btn(U_T_PLAYER_NAME, 11, 16, "Player name: " + multiplayerName(), false, f, h5, f + f4, h5 + f3);
+                h5 += f3 + f5;
             }
-            h5 += f3 + f5;
             btn(U_T_NEW_BACK, 11, U_GAL_BACK, "Back", false, f, h5, f + f4, h5 + f3);
             return;
         }
@@ -12102,8 +12261,7 @@ public class SimView extends View {
                 SlotInfo ls = lastCivSlot();
                 if (ls == null) break;
                 this.newChoice = this.multiMenu = this.hostMenu = false;
-                loadSlot(ls.id);
-                startHosting();
+                openSlot(ls.id, this::startHosting);
                 break;
             }
             case U_T_JOIN:
@@ -12195,18 +12353,18 @@ public class SimView extends View {
                 toast("Host game mode: " + ("vs".equals(hostGameMode()) ? "VS." : "Co-op"));
                 break;
             case U_T_VS_SPECIES:
-                prefs().edit().putInt("vsSpecies", (vsSpecies() + 1) % Civ.NSPECIES).apply();
-                toast("VS. species: " + Civ.SPECIES_NAMES[vsSpecies()]);
+            case U_T_VS_SPECIES + 1:
+            case U_T_VS_SPECIES + 2:
+                prefs().edit().putInt("vsSpecies", i - U_T_VS_SPECIES).apply();
                 break;
-            case U_T_VS_SPAWN_OPTIONS:
-                this.vsSpawnMenu=true;
+            case U_T_VS_START:
+                startVsCivilization();
                 break;
             case U_T_VS_SPAWN_FRIEND:
                 askVsSpawnFriend();
                 break;
             case U_T_VS_SPAWN_ALLOW:
-                prefs().edit().putBoolean("allowVsNearbySpawns",!allowVsNearbySpawns()).apply();
-                toast(allowVsNearbySpawns()?"Nearby VS spawns allowed on next join":"Nearby VS spawns disabled on next join");
+                toggleVsNearbySpawns();
                 break;
             case U_T_PLAYER_NAME:
                 askPlayerName();
@@ -12255,13 +12413,13 @@ public class SimView extends View {
                 break;
             }
             case U_T_NEW_BACK:
-                if (this.rosterMenu && this.diplomacyTarget >= 0) this.diplomacyTarget = -1;
+                if (this.vsSetup) cancelVsSetup();
+                else if (this.rosterMenu && this.diplomacyTarget >= 0) this.diplomacyTarget = -1;
                 else if (this.rosterMenu) this.rosterMenu = false;
                 else if (this.addressMenu) this.addressMenu = false;
                 else if (this.relayMenu) this.relayMenu = false;
                 else if (this.serverMenu) this.serverMenu = false;
                 else if (this.hostMenu) this.hostMenu = false;
-                else if (this.vsSpawnMenu) this.vsSpawnMenu = false;
                 else if (this.multiMenu) this.multiMenu = false;
                 else if (this.singleMenu) this.singleMenu = false;
                 else this.newChoice = false;
@@ -12277,7 +12435,7 @@ public class SimView extends View {
                     i2 = this.slots.get(0).id;
                 }
                 if (slotById(i2) != null) {
-                    loadSlot(i2);
+                    openSlot(i2, null);
                 }
                 break;
             case U_T_LEAVE_COOP:
@@ -12357,7 +12515,7 @@ public class SimView extends View {
                         toast("Tap ✕ again to delete");
                     }
                 } else if (i >= U_SLOT) {
-                    loadSlot(i - 600);
+                    openSlot(i - 600, null);
                 }
                 break;
             case U_C_NAME /* 510 */:
@@ -12431,7 +12589,7 @@ public class SimView extends View {
                         : "Discord Join: Invite Only · friends must Ask to Join or be invited");
                 break;
             case U_C_CREATE /* 519 */:
-                createGalaxy();
+                openNewGalaxy();
                 break;
             case U_O_FPS:
                 this.showFps = !this.showFps;
@@ -13121,6 +13279,15 @@ public class SimView extends View {
         float height = getHeight();
         canvas.drawColor(-16645366);
         drawBackground(canvas);
+        if (worldLoad != null) {
+            uiN = 0;
+            worldLoad.draw(this, canvas);
+            return;
+        }
+        if (screen == 1 && vsSetup) {
+            drawVsSetup(canvas);
+            return;
+        }
         if (upgradeSlot >= 0) {
             uiN = 0;
             float w = Math.min(width - 24 * dp, 540 * dp), x = (width - w) / 2, y = height / 2 - 90 * dp;

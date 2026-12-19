@@ -19,7 +19,7 @@
     <key>CFBundleShortVersionString</key>
     <string>0.8.8</string>
     <key>CFBundleVersion</key>
-    <string>261218000</string>
+    <string>261218100</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>SolarSimCiv uses the local network to discover and join multiplayer galaxies on Wi-Fi.</string>
     <key>NSBonjourServices</key>

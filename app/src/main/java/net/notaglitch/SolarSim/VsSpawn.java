@@ -38,4 +38,48 @@ final class VsSpawn {
         Collections.shuffle(options, random);
         return options;
     }
+
+    /**
+     * A start you can grow from: iron, silicates and water to dig at home, and a free neighbouring star with solid ground
+     * one hyperlane away, so the first colony starship has something to be built from and somewhere to go.
+     */
+    static boolean canExpand(Galaxy g, Galaxy.StarSys star, Galaxy.Planet home, Set<Integer> occupied) {
+        if (g.neighbors == null || star.index >= g.neighbors.length || g.neighbors[star.index] == null) return false;
+        boolean next = false;
+        for (int i : g.neighbors[star.index]) {
+            Galaxy.StarSys n = g.systems.get(i);
+            if (n.merged || n.hz >= 0 || occupied.contains(i)) continue;
+            for (Galaxy.Planet p : n.planets) if (Civ.solid(p.type)) next = true;
+        }
+        if (!next) return false;
+        boolean iron = false, silicates = false, water = false;
+        for (Galaxy.Planet p : star.planets) {
+            if (Civ.solid(p.type)) {
+                double[] y = digs(star, p.name, p.m, p.type, false, p == home);
+                iron |= y[Materials.K_IRON] >= MIN_YIELD;
+                silicates |= y[Materials.K_SILICATES] >= MIN_YIELD;
+                water |= y[Materials.K_WATER] >= MIN_YIELD;
+            }
+            for (Galaxy.Moon m : p.moons) {
+                double[] y = digs(star, m.name, m.m, m.type, true, false);
+                iron |= y[Materials.K_IRON] >= MIN_YIELD;
+                silicates |= y[Materials.K_SILICATES] >= MIN_YIELD;
+                water |= y[Materials.K_WATER] >= MIN_YIELD;
+            }
+        }
+        return iron && silicates && water;
+    }
+
+    /** key material dug for each unit of richness: less than this is too thin to live off */
+    private static final double MIN_YIELD = 0.1;
+
+    private static double[] digs(Galaxy.StarSys star, String name, double m, int type, boolean moon, boolean home) {
+        Materials.Comp c = Materials.ofWorld(star.seed, name, m, type, moon);
+        double[] rich = Materials.richness(c);
+        if (home) { // as Civ.deposits guarantees a homeworld
+            rich[0] = Math.max(1.5, rich[0]);
+            rich[1] = Math.max(1.4, rich[1]);
+        }
+        return Materials.keyYield(c, rich);
+    }
 }

@@ -1,6 +1,6 @@
 /*
  * Nintendo Wii networking (libogc net_* on background LWP thread).
- * Supports Net.PROTO = 76 LAN UDP 47615 discovery + TCP 47616 co-op + TCP 47620 SSCIVR1 Relay.
+ * Supports Net.PROTO = 77 LAN UDP 47615 discovery + TCP 47616 co-op + TCP 47620 SSCIVR1 Relay.
  */
 #include "hb_hal.h"
 #include <gccore.h>

@@ -31,6 +31,7 @@ public class MainActivity extends Activity implements SimView.Host {
     private void startGame(Bundle bundle) {
         if (bundle == null) TitleGalaxy.reroll(); // a new galaxy behind the menu each launch
         this.sim = new SimView(this);
+        this.sim.loadingScreens = !"off".equals(System.getProperty("solarsim.loadingScreens")); // off: tests that play on from the next frame
         this.sim.setHost(this);
         if (pads != null) pads.close();
         this.pads = new AndroidPads(this, this.sim);

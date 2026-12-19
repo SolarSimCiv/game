@@ -195,7 +195,7 @@ int32_t hb_http_poll_status(int32_t reqId);
 int32_t hb_http_poll_body_into(int32_t reqId, void* out, int32_t cap);
 void hb_http_release(int32_t reqId);
 
-/* Cross-play networking (Net.PROTO = 76) */
+/* Cross-play networking (Net.PROTO = 77) */
 int32_t hb_net_host(const void* code, const void* name, const void* gameName, int32_t maxPlayers, const void* mode, const void* password, int32_t listed, const void* relayAddr);
 int32_t hb_net_join(const void* code, const void* name, int32_t species, const void* password, const void* relayAddr);
 void hb_net_find_lan(const void* code);

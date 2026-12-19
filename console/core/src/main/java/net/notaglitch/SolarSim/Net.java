@@ -8,14 +8,14 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Console/Apple Net drop-in matching Desktop/Android wire protocol (Net.PROTO = 76, MAGIC = "SSCIV1").
+ * Console/Apple Net drop-in matching Desktop/Android wire protocol (Net.PROTO = 77, MAGIC = "SSCIV1").
  * All blocking TCP/UDP/Relay socket I/O runs on a native C worker thread (hb_net.c);
  * ConsoleMain.frameTick() drains incoming events into Net.cur.inbox on the game thread.
  */
 final class Net {
     static final int DISC_PORT = 47615, GAME_PORT = 47616, RELAY_PORT = 47620;
     static final String MAGIC = "SSCIV1";
-    static final int PROTO = 76;
+    static final int PROTO = 77;
     static final String UPDATE_MSG = "Your friend needs to update";
     static int helloVersion = PROTO;
     static final Charset UTF8 = StandardCharsets.UTF_8;
@@ -99,6 +99,8 @@ final class Net {
         volatile String token = "";
         volatile String spawnNearName = "";
         volatile boolean allowNearbySpawns;
+        volatile boolean canSetup; // host: this player's app has the VS setup menu
+        long setupUntil;           // host: waiting for that menu's answer until then (0 = settled, -1 = took too long)
         volatile boolean nagPending, nagAuthenticated, greeted;
         volatile boolean offlinePending, offlineRegister, offlineAuthenticated, cheatsEnabled;
         volatile String accountId = "";
@@ -173,6 +175,12 @@ final class Net {
         this.host = host;
         this.code = code == null ? "" : code;
         this.myName = clean(myName);
+    }
+
+    /** a friend's username to start near in VS, or "" if it can't be one */
+    static String spawnName(String s) {
+        String name = clean(s).trim();
+        return name.matches("[A-Za-z0-9_-]{3,32}") ? name : "";
     }
 
     static String clean(String s) {
@@ -359,7 +367,7 @@ final class Net {
         if (!host && !remoteRoster.isEmpty()) return new ArrayList<>(remoteRoster);
         ArrayList<String> r = new ArrayList<>();
         if (!dedicated) r.add(myId + ":" + myName);
-        for (Peer p : peers) if (p.alive) r.add(p.id + ":" + p.name);
+        for (Peer p : peers) if (p.alive && p.setupUntil == 0) r.add(p.id + ":" + p.name);
         return r;
     }
 
