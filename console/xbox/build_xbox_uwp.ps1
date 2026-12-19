@@ -126,8 +126,34 @@ foreach ($rel in @("fonts", "prompts\xbox", "prompts\key")) {
 Copy-Item "$AppAssets\trader_lines.txt" "$Stage\assets\trader_lines.txt" -Force -ErrorAction SilentlyContinue
 Get-ChildItem $AppAssets -Filter "*.ogg" | ForEach-Object { Copy-Item $_.FullName "$Stage\assets\$($_.Name)" -Force }
 
-# Write AppxManifest.xml targeting BOTH Xbox One/Series (Windows.Xbox) and Windows 11 desktop preview (Windows.Desktop)
+# Resolve signing certificate BEFORE writing AppxManifest.xml so Publisher matches exactly
+$cer = Join-Path $Dist "SolarSimCiv-DevCert.cer"
 $publisher = "CN=Not a Glitch Studios"
+$signPfxPath = $null
+$signPfxPass = $null
+if ($env:SIGN_PFX -and (Test-Path $env:SIGN_PFX)) {
+    $signPfxPath = $env:SIGN_PFX
+    $signPfxPass = $env:SIGN_PFX_PASSWORD
+    $ciCert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($signPfxPath, $signPfxPass)
+    $publisher = $ciCert.Subject
+    [IO.File]::WriteAllBytes($cer, $ciCert.Export([System.Security.Cryptography.X509Certificates.X509ContentType]::Cert))
+    Write-Host "[Xbox UWP] Using provided PFX (Publisher: $publisher)"
+} else {
+    $signPfxPath = Join-Path $Out "SolarSimCiv-DevCert.pfx"
+    $signPfxPass = "solarsim-dev"
+    $cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Subject -eq $publisher -and $_.HasPrivateKey } | Sort-Object NotAfter | Select-Object -Last 1
+    if (!$cert) {
+        $cert = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUsage DigitalSignature `
+            -FriendlyName "SolarSimCiv Xbox Dev Mode" -CertStoreLocation "Cert:\CurrentUser\My" `
+            -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+    }
+    $pw = ConvertTo-SecureString -String $signPfxPass -Force -AsPlainText
+    Export-PfxCertificate -Cert $cert -FilePath $signPfxPath -Password $pw | Out-Null
+    Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+}
+$publisherXml = [System.Security.SecurityElement]::Escape($publisher)
+
+# Write AppxManifest.xml targeting BOTH Xbox One/Series (Windows.Xbox) and Windows 11 desktop preview (Windows.Desktop)
 $manifest = @"
 <?xml version="1.0" encoding="utf-8"?>
 <Package
@@ -135,7 +161,7 @@ $manifest = @"
   xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   IgnorableNamespaces="uap mp">
-  <Identity Name="NotAGlitchStudios.SolarSimCiv" Publisher="$publisher" Version="0.8.8.0" ProcessorArchitecture="x64" />
+  <Identity Name="NotAGlitchStudios.SolarSimCiv" Publisher="$publisherXml" Version="0.8.8.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>SolarSimCiv</DisplayName>
     <PublisherDisplayName>Not a Glitch Studios</PublisherDisplayName>
@@ -181,24 +207,8 @@ if (Test-Path $msix) { Remove-Item $msix -Force }
 & $makeappx pack /d $Stage /p $msix /o
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-# Sign using $env:SIGN_PFX (CI) or self-signed dev certificate (exported .cer for Xbox Dev Mode Portal)
-$cer = Join-Path $Dist "SolarSimCiv-DevCert.cer"
-if ($env:SIGN_PFX -and (Test-Path $env:SIGN_PFX)) {
-    Write-Host "[Xbox UWP] Signing MSIX with provided PFX..."
-    & $signtool sign /fd SHA256 /f $env:SIGN_PFX /p $env:SIGN_PFX_PASSWORD $msix
-} else {
-    $pfx = Join-Path $Out "SolarSimCiv-DevCert.pfx"
-    $cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object { $_.Subject -eq $publisher -and $_.HasPrivateKey } | Sort-Object NotAfter | Select-Object -Last 1
-    if (!$cert) {
-        $cert = New-SelfSignedCertificate -Type Custom -Subject $publisher -KeyUsage DigitalSignature `
-            -FriendlyName "SolarSimCiv Xbox Dev Mode" -CertStoreLocation "Cert:\CurrentUser\My" `
-            -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
-    }
-    $pw = ConvertTo-SecureString -String "solarsim-dev" -Force -AsPlainText
-    Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $pw | Out-Null
-    Export-Certificate -Cert $cert -FilePath $cer | Out-Null
-    & $signtool sign /fd SHA256 /f $pfx /p "solarsim-dev" $msix
-}
+# Sign MSIX with resolved certificate
+& $signtool sign /fd SHA256 /f $signPfxPath /p $signPfxPass $msix
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
 $sig = Get-AuthenticodeSignature $msix

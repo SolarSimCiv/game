@@ -22,7 +22,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Run desktop unit tests & generate TeaVM C bundle
-        run: ./gradlew :desktop:test :console:overlayTeaVmRuntime --no-daemon
+        run: |
+          chmod +x gradlew
+          xvfb-run -a ./gradlew :desktop:test :console:overlayTeaVmRuntime --no-daemon
 
       - name: Upload generated TeaVM C source
         uses: actions/upload-artifact@v4
@@ -48,7 +50,9 @@ jobs:
       - name: Install Wii portlibs & Python Pillow
         run: |
           dkp-pacman -Sy --noconfirm ppc-freetype ppc-libpng ppc-zlib ppc-libvorbis ppc-libogg
-          apt-get update && apt-get install -y --no-install-recommends python3 python3-pil
+          if command -v apt-get >/dev/null 2>&1; then
+            DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-pil
+          fi
 
       - name: Build Wii boot.dol & package HBC zip
         run: |
@@ -76,7 +80,10 @@ jobs:
           path: console/build/generated/teavm/c/
 
       - name: Install Python Pillow for LiveArea
-        run: apt-get update && apt-get install -y --no-install-recommends python3 python3-pil
+        run: |
+          if command -v apt-get >/dev/null 2>&1; then
+            DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-pil
+          fi
 
       - name: Build PS Vita VPK
         run: bash console/vita/build_vita.sh
