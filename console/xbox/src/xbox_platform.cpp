@@ -59,6 +59,15 @@ static std::string wide_to_utf8(const std::wstring& w) {
     return out;
 }
 
+static std::wstring utf8_to_wide(const char* s) {
+    if (!s || !s[0]) return {};
+    int len = (int) strlen(s);
+    int n = MultiByteToWideChar(CP_UTF8, 0, s, len, nullptr, 0);
+    std::wstring out((size_t) n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s, len, out.data(), n);
+    return out;
+}
+
 static void init_dirs(void) {
     auto local = ApplicationData::Current->LocalFolder->Path;
     auto pkg = Package::Current->InstalledLocation->Path;
@@ -190,12 +199,24 @@ int32_t hb_screen_width(void) { return g_w.load(); }
 int32_t hb_screen_height(void) { return g_h.load(); }
 float hb_screen_density(void) { return g_dp.load(); }
 int32_t hb_screen_refresh_hz(void) { return 60; }
-int32_t hb_has_browser(void) { return 0; } /* Phone link UX for Benchmark & accounts.notaglitch.net/link */
+int32_t hb_has_browser(void) { return g_is_xbox.load() ? 0 : 1; } /* Windows opens default browser; Xbox uses phone-link UX */
 int32_t hb_has_native_ime(void) { return 0; } /* Use built-in controller-friendly ConsoleOsk */
 int64_t hb_time_uptime_ms(void) { return (int64_t) (GetTickCount64() - g_start_ms); }
 int32_t hb_exit_requested(void) { return g_exit.load(); }
 void hb_request_exit(void) { g_exit.store(1); }
-int32_t hb_open_url(const void* url) { (void) url; return 0; }
+int32_t hb_open_url(const void* url) {
+    if (g_is_xbox.load() || !url) return 0;
+    const char* s = (const char*) url;
+    if (!s[0]) return 0;
+    try {
+        std::wstring wurl = utf8_to_wide(s);
+        Uri^ uri = ref new Uri(ref new String(wurl.c_str()));
+        Windows::System::Launcher::LaunchUriAsync(uri);
+        return 1;
+    } catch (...) {
+        return 0;
+    }
+}
 
 const char* hb_fs_home_dir(void) { return g_home_dir.c_str(); }
 
@@ -218,7 +239,7 @@ int32_t hb_device_info(void* out, int32_t cap) {
         "System: Xbox/Windows UWP (Direct3D 11 / TeaVM C)\n"
         "Display: %dx%d\n"
         "Refresh rate: 60 Hz",
-        g_is_xbox.load() ? "Xbox Console (Dev Mode UWP)" : "Windows UWP",
+        g_is_xbox.load() ? "Xbox Console (Dev Mode UWP)" : "Windows PC (UWP)",
         g_gpu_name.c_str(),
         g_w.load(), g_h.load());
     if (n < 0) return 0;

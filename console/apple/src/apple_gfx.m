@@ -10,6 +10,7 @@
 #include <string.h>
 
 extern void apple_signal_frame_done(void);
+void hb_font_backend_flush(void);
 
 typedef struct MtlVert {
     float x, y;

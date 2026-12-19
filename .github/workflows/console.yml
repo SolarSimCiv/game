@@ -95,7 +95,7 @@ jobs:
           path: dist/vita/SolarSimCiv.vpk
 
   build-xbox-uwp:
-    name: Xbox One / Series UWP (MSIX)
+    name: Windows & Xbox UWP (MSIX)
     needs: teavm-codegen
     runs-on: windows-latest
     steps:
@@ -121,18 +121,18 @@ jobs:
             "SIGN_PFX=$pfx" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           }
 
-      - name: Build & sign Xbox UWP MSIX
+      - name: Build & sign Windows & Xbox UWP MSIX
         env:
           SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
         shell: pwsh
         run: pwsh -NoProfile -ExecutionPolicy Bypass -File console/xbox/build_xbox_uwp.ps1
 
-      - name: Upload Xbox UWP MSIX & Dev Cert
+      - name: Upload Windows & Xbox UWP MSIX & Dev Cert
         uses: actions/upload-artifact@v4
         with:
-          name: SolarSimCiv-Xbox-UWP-x64
+          name: SolarSimCiv-Windows-Xbox-UWP-x64
           path: |
-            dist/xbox/SolarSimCiv-Xbox-UWP-x64.msix
+            dist/xbox/SolarSimCiv-Windows-Xbox-UWP-x64.msix
             dist/xbox/SolarSimCiv-DevCert.cer
           if-no-files-found: error
 

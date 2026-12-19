@@ -178,7 +178,7 @@ $manifest = @"
     <Application Id="SolarSimCiv" Executable="SolarSimCiv.exe" EntryPoint="SolarSimCiv.App">
       <uap:VisualElements
         DisplayName="SolarSimCiv"
-        Description="Solar system civilization simulator (Xbox Dev Mode / UWP)"
+        Description="Solar system civilization simulator (Windows &amp; Xbox UWP)"
         BackgroundColor="#080C18"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">
@@ -202,7 +202,7 @@ $priconfig = Join-Path $Out "priconfig.xml"
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
 # Pack MSIX
-$msix = Join-Path $Dist "SolarSimCiv-Xbox-UWP-x64.msix"
+$msix = Join-Path $Dist "SolarSimCiv-Windows-Xbox-UWP-x64.msix"
 if (Test-Path $msix) { Remove-Item $msix -Force }
 & $makeappx pack /d $Stage /p $msix /o
 if ($LASTEXITCODE) { exit $LASTEXITCODE }

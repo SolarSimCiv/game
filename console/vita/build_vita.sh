@@ -47,7 +47,7 @@ done
 
 echo "[Vita] Linking solarsimciv.elf..."
 arm-vita-eabi-gcc -Wl,--gc-sections -Wl,-q $OBJS \
-    -lvita2d -lcurl -lssl -lcrypto -lzstd \
+    -lvita2d -lcurl -lssl -lcrypto -lzstd -lpthread \
     -lvorbisfile -lvorbis -logg -lfreetype -lbz2 -lpng16 -lz \
     -lSceDisplay_stub -lSceGxm_stub -lSceCtrl_stub -lSceTouch_stub -lSceAudio_stub \
     -lScePower_stub -lSceSysmodule_stub -lSceKernelThreadMgr_stub -lSceIofilemgr_stub \

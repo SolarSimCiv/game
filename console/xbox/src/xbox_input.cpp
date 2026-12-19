@@ -11,6 +11,7 @@
 
 using namespace Windows::Foundation;
 using namespace Windows::Gaming::Input;
+using namespace Windows::System;
 using namespace Windows::UI::Core;
 using namespace Windows::UI::Input;
 
@@ -26,11 +27,55 @@ static void push_async(int32_t type, int32_t id, int32_t a, float b, float c) {
     if (g_pending.size() < 256) g_pending.push_back({ type, id, a, b, c });
 }
 
+static int32_t vk_to_android(VirtualKey vk) {
+    int k = static_cast<int>(vk);
+    if (k >= static_cast<int>(VirtualKey::A) && k <= static_cast<int>(VirtualKey::Z)) {
+        return 29 + (k - static_cast<int>(VirtualKey::A));
+    }
+    if (k >= static_cast<int>(VirtualKey::Number0) && k <= static_cast<int>(VirtualKey::Number9)) {
+        return 7 + (k - static_cast<int>(VirtualKey::Number0));
+    }
+    switch (vk) {
+        case VirtualKey::Up: return 19;
+        case VirtualKey::Down: return 20;
+        case VirtualKey::Left: return 21;
+        case VirtualKey::Right: return 22;
+        case VirtualKey::Enter: return 66;
+        case VirtualKey::Escape: return 111;
+        case VirtualKey::Space: return 62;
+        case VirtualKey::Back: return 67;
+        case VirtualKey::Tab: return 61;
+        case VirtualKey::Shift:
+        case VirtualKey::LeftShift:
+        case VirtualKey::RightShift: return 59;
+        case VirtualKey::Control:
+        case VirtualKey::LeftControl:
+        case VirtualKey::RightControl: return 113;
+        case VirtualKey::Add: return 70;
+        case VirtualKey::Subtract: return 69;
+        default:
+            if (k == 187) return 70; /* OEM Plus / Equals */
+            if (k == 189) return 69; /* OEM Minus */
+            return 0;
+    }
+}
+
 void xbox_input_attach(CoreWindow^ window) {
     try {
         auto di = Windows::Graphics::Display::DisplayInformation::GetForCurrentView();
         g_scale = (float) di->RawPixelsPerViewPixel;
     } catch (...) { g_scale = 1.0f; }
+
+    window->KeyDown += ref new TypedEventHandler<CoreWindow^, KeyEventArgs^>(
+        [](CoreWindow^, KeyEventArgs^ args) {
+            int32_t code = vk_to_android(args->VirtualKey);
+            if (code != 0) push_async(HB_EV_KEY, 0, code, 1.0f, 0.0f);
+        });
+    window->KeyUp += ref new TypedEventHandler<CoreWindow^, KeyEventArgs^>(
+        [](CoreWindow^, KeyEventArgs^ args) {
+            int32_t code = vk_to_android(args->VirtualKey);
+            if (code != 0) push_async(HB_EV_KEY, 0, code, 0.0f, 0.0f);
+        });
 
     window->PointerPressed += ref new TypedEventHandler<CoreWindow^, PointerEventArgs^>(
         [](CoreWindow^, PointerEventArgs^ args) {
