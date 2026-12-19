@@ -152,7 +152,7 @@ final class PadInput {
     }
 
     int where() {
-        if (v.bench.running || v.bench.showingResults() || v.prompt != null || v.nativeMessagesOpen || v.screen != 0
+        if (v.worldLoad != null || v.bench.running || v.bench.showingResults() || v.prompt != null || v.nativeMessagesOpen || v.screen != 0
                 || v.gamePauseMenu || v.socialMenu) return Controls.IN_MENU;
         CivView c = v.civActive() ? v.civView : null;
         if (v.galaxyOpen) return c != null && c.picker.open() ? Controls.IN_MENU : Controls.IN_MAP;
@@ -382,7 +382,7 @@ final class PadInput {
     /** everything that can be pressed now: only the topmost layer, and only where nothing covers it */
     ArrayList<Spot> spots() {
         ArrayList<Spot> out = new ArrayList<>();
-        if (v.bench.running || v.bench.showingResults() || v.helpOpen && v.screen == 0 && !v.gamePauseMenu) return out;
+        if (v.worldLoad != null || v.bench.running || v.bench.showingResults() || v.helpOpen && v.screen == 0 && !v.gamePauseMenu) return out;
         if (v.prompt != null) {
             if (v.prompt.inline) return out;
             TextPrompt p = v.prompt;
@@ -432,6 +432,7 @@ final class PadInput {
     private int layerNow() {
         int h = v.screen;
         h = mix(h, v.prompt != null);
+        h = mix(h, v.worldLoad != null);
         h = mix(h, v.nativeMessagesOpen);
         h = mix(h, v.gamePauseMenu);
         h = mix(h, v.gamePausePlayers);
@@ -453,6 +454,7 @@ final class PadInput {
             h = mix(h, v.newChoice);
             h = mix(h, v.singleMenu);
             h = mix(h, v.multiMenu);
+            h = mix(h, v.vsSetup);
             h = mix(h, v.hostMenu);
             h = mix(h, v.serverMenu);
             h = mix(h, v.relayMenu);
@@ -839,7 +841,7 @@ final class PadInput {
         if (where == Controls.IN_MENU) {
             boolean again = chose(s);
             hint(Controls.Act.CONFIRM, v.helpOpen ? "Close" : !again ? "Select" : !atlas() ? "Confirm" : v.civView.techTree.canStart() ? "Start research" : "Select");
-            if (v.screen != 1 || v.newChoice || v.singleMenu || v.multiMenu || v.socialMenu) hint(Controls.Act.BACK, "Back");
+            if (v.screen != 1 || v.newChoice || v.singleMenu || v.multiMenu || v.vsSetup || v.socialMenu) hint(Controls.Act.BACK, "Back");
             if (v.screen == 4 && v.showKeys && v.controls.padAct(Controls.IN_MENU, Controls.X) == null) {
                 hintIn.add(new int[]{Controls.X, 0});
                 hintText.add("Leave empty");

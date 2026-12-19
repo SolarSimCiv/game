@@ -205,6 +205,19 @@ final class Galaxy {
         }
     }
 
+    /** who wants to know how far a galaxy being built on this thread has come, 0 to 1 */
+    interface Progress { void at(float done); }
+
+    static final ThreadLocal<Progress> progress = new ThreadLocal<>();
+    /** the share of the work that is done when the stars are placed and the lanes begin */
+    static final float LANES_AT = 0.7f;
+
+    private static void report(float from, float to, int done, int of) {
+        if ((done & 15) != 0) return;
+        Progress p = progress.get();
+        if (p != null) p.at(from + (to - from) * done / Math.max(1, of));
+    }
+
     Galaxy(String str, long j, int i, int i2, int i3, int i4) {
         this(str, j, i, i2, i3, i4, GEN);
     }
@@ -288,6 +301,7 @@ final class Galaxy {
         while (true) {
             int i10 = i9;
             if (i10 < i2) {
+                report(0, LANES_AT, i10, i2);
                 StarSys starSys = new StarSys();
                 starSys.seed = random.nextLong();
                 starSys.index = i10;
@@ -648,6 +662,7 @@ final class Galaxy {
         int[][] near = new int[size][];
         double[] spacing = new double[size];
         for (int a = 0; a < size; a++) {
+            report(LANES_AT, LANES_AT + 0.2f, a, size);
             if (isOff[a]) { near[a] = new int[0]; continue; }
             int[] ids = new int[K];
             double[] ds = new double[K];
@@ -673,6 +688,7 @@ final class Galaxy {
         // candidate lanes, shortest first
         ArrayList<double[]> cand = new ArrayList<>();
         for (int a = 0; a < size; a++) {
+            report(LANES_AT + 0.2f, 1, a, size);
             for (int b : near[a]) {
                 if (b <= a && contains(near[b], a)) continue; // each pair once
                 double dx = sx[a] - sx[b], dy = sy[a] - sy[b];

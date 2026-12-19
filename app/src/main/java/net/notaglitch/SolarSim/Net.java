@@ -32,7 +32,7 @@ final class Net {
     static final int DISC_PORT = 47615, GAME_PORT = 47616;
     static final String MAGIC = "SSCIV1";
     /** co-op protocol version: players on different versions are refused (bump whenever the shared save changes shape) */
-    static final int PROTO = 76; // 76: Fog of War diplomacy, VS charts/cohab, Map territory recon (0.8.8c8.1); 75: other players' territory on the map, chat commands (0.8.8c8); 74: private servers and owner chat (0.8.8c7.3); 73: GEN 16 giants' moon families (0.8.8c7.2); 72: 0.8.8c7.1
+    static final int PROTO = 77; // 77: VS setup on the first join, changeable spawn placement; 76: Fog of War diplomacy, VS charts/cohab, Map territory recon (0.8.8c8.1); 75: other players' territory on the map, chat commands (0.8.8c8); 74: private servers and owner chat (0.8.8c7.3); 73: GEN 16 giants' moon families (0.8.8c7.2); 72: 0.8.8c7.1
     static final String UPDATE_MSG = "Your friend needs to update";
     /** the version this app announces when joining (tests lower it to play an older app) */
     static int helloVersion = PROTO;
@@ -524,6 +524,8 @@ final class Net {
         volatile String token = "";
         volatile String spawnNearName = "";
         volatile boolean allowNearbySpawns;
+        volatile boolean canSetup; // host: this player's app has the VS setup menu
+        long setupUntil;           // host: waiting for that menu's answer until then (0 = settled, -1 = took too long)
         volatile boolean nagPending, nagAuthenticated, greeted;
         volatile boolean offlinePending, offlineRegister, offlineAuthenticated, cheatsEnabled;
         volatile String accountId = "";
@@ -785,7 +787,7 @@ final class Net {
         if (!host) return new java.util.ArrayList<>(remoteRoster);
         java.util.ArrayList<String> out = new java.util.ArrayList<>();
         if (!dedicated) out.add("0\t" + clean(myName) + ("vs".equals(mode) ? " (" + Civ.SPECIES_NAMES[mySpecies] + ")" : ""));
-        for (Peer p : peers) if (p.alive && p.id > 0)
+        for (Peer p : peers) if (p.alive && p.id > 0 && p.setupUntil == 0) // not those still in the setup menu
             out.add(p.id + "\t" + clean(p.name) + ("vs".equals(mode) ? " (" + Civ.SPECIES_NAMES[Math.max(0, Math.min(Civ.NSPECIES - 1, p.species))] + ")" : ""));
         return out;
     }
@@ -1051,7 +1053,7 @@ final class Net {
         hostIsServer = false; // until the host's WELCOME says otherwise
         p.send("HELLO", clean(myName) + "\t" + helloVersion + "\t" + clean(password == null ? "" : password)
                 + "\t" + clean(token == null ? "" : token) + "\t" + n.mySpecies
-                + "\t" + clean(nearFriend == null ? "" : nearFriend) + "\t" + (allowNearbySpawns ? 1 : 0));
+                + "\t" + clean(nearFriend == null ? "" : nearFriend) + "\t" + (allowNearbySpawns ? 1 : 0) + "\t1"); // 1: has the VS setup menu
         thread("net-link", new Runnable() {
             public void run() {
                 n.readLoop(p, false);
@@ -1172,9 +1174,9 @@ final class Net {
                     p.token = hf.length > 3 ? hf[3].trim() : "";
                     try { p.species = hf.length > 4 ? Math.max(0, Math.min(Civ.NSPECIES - 1, Integer.parseInt(hf[4].trim()))) : Civ.SP_TERRESTRIAL; }
                     catch (NumberFormatException ignored) { p.species = Civ.SP_TERRESTRIAL; }
-                    String requested = hf.length > 5 ? clean(hf[5]).trim() : "";
-                    p.spawnNearName = requested.matches("[A-Za-z0-9_-]{3,32}") ? requested : "";
+                    p.spawnNearName = spawnName(hf.length > 5 ? hf[5] : "");
                     p.allowNearbySpawns = hf.length > 6 && "1".equals(hf[6]);
+                    p.canSetup = hf.length > 7 && "1".equals(hf[7].trim());
                     // a wrong password is refused before it takes a seat (another version gets its VERSION reply instead)
                     if (p.proto == PROTO && password.length() > 0 && !password.equals(p.pass)) {
                         p.send("WRONGPASS", "");
@@ -1279,6 +1281,12 @@ final class Net {
         } catch (IOException ignored) {
         }
         return "";
+    }
+
+    /** a friend's username to start near in VS, or "" if it can't be one */
+    static String spawnName(String s) {
+        String name = clean(s).trim();
+        return name.matches("[A-Za-z0-9_-]{3,32}") ? name : "";
     }
 
     static String clean(String s) {

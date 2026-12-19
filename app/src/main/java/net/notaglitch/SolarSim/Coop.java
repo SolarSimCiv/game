@@ -384,12 +384,19 @@ final class Coop {
 
     // =========================================================== per frame
 
+    /** joiner: messages put off until the host's galaxy is built here */
+    private final java.util.ArrayDeque<Net.Msg> held = new java.util.ArrayDeque<>();
+
+    private boolean awaitingGalaxy() {
+        return !net.host && !started && v.worldLoad != null && v.worldLoad.joining && v.worldLoad.holding();
+    }
+
     void poll() {
         if (net.closed) return;
         ArrayList<Net.Msg> batch = new ArrayList<>();
         Net.Msg m;
         int guard = 0;
-        while (guard++ < 50 && (m = net.inbox.poll()) != null) batch.add(m);
+        while (!awaitingGalaxy() && guard++ < 50 && (m = held.isEmpty() ? net.inbox.poll() : held.poll()) != null) batch.add(m);
         int lastSnap = -1;
         HashMap<Integer, Integer> lastLiveSys = null;
         if (!net.host && started && batch.size() > 1) {
@@ -439,6 +446,10 @@ final class Coop {
                 android.util.Log.w("SolarSimCoop", "msg " + bm.type + " failed", e);
             }
             if (net.closed) return;
+            if (awaitingGalaxy()) { // the rest is about a galaxy still being built
+                held.addAll(batch.subList(i + 1, batch.size()));
+                break;
+            }
         }
         long now = nowMs();
         if (net.host && v.civ != null && net.players() > 1) {
@@ -460,6 +471,7 @@ final class Coop {
         if (now < nextSendAt) return;
         if (net.host) {
             nextSendAt = now + 1000;
+            dropLateSetups(now);
             if (v.civ != null) sendSnapshots();
         } else if (started && v.civ != null) {
             if (vsMode()) {
@@ -470,10 +482,57 @@ final class Coop {
                 nextSendAt = now + 500;
                 sendDiff();
             }
+        } else if (v.vsSetup || (!started && v.worldLoad != null)) { // silence for 30 seconds would count as a lost connection
+            nextSendAt = now + 5000;
+            net.send("PING", "");
         }
     }
 
     // =========================================================== host
+
+    /** how long a new VS player may take over the setup menu: they hold a seat meanwhile */
+    static final long SETUP_MS = 5 * 60_000;
+
+    private void dropLateSetups(long now) {
+        for (Net.Peer p : net.peers) {
+            if (p.setupUntil <= 0 || now < p.setupUntil) continue;
+            p.setupUntil = -1;
+            p.send("SETUP_LATE", "");
+            p.closeAfterSend();
+        }
+    }
+
+    /** lets a player into the galaxy, founding their civilization if they have none here */
+    private void admitPlayer(Net.Peer p) {
+        VsGame.Profile vsProfile = null;
+        if (vsGame != null) {
+            vsProfile = vsGame.join(p);
+            if (vsProfile == null) {
+                p.send("FULL", "");
+                p.closeAfterSend();
+                return;
+            }
+        }
+        p.send("WELCOME", p.id + "\t" + Net.PROTO + "\t" + (net.dedicated ? 1 : 0)
+                + "\t" + net.mode + "\t" + Net.clean(net.myName) + "\t" + net.maxPlayers + "\n"
+                + galaxyLine() + "\n" + v.galState());
+        sendInitialSystems(p);
+        sendSnapshot(p, vsProfile != null ? vsProfile.civ.save() : snapshotText());
+        if (vsProfile != null) {
+            vsGame.publishCivilizationNames();
+            vsGame.shareDiscovery(vsProfile);
+            vsGame.publishAlliances();
+            vsGame.publishTreaties();
+            vsGame.publishWars();
+            vsGame.publishReconState();
+        }
+        SolarSimLog.log("Multiplayer","INFO",p.name+" joined (mode="+net.mode+")");
+        v.toast(p.name + " joined your game");
+        v.civView.hub.event(p.name + " joined the game");
+        Sfx.play(Sfx.ORBIT);
+        net.broadcast("EV", p.name + " joined the game", p);
+        net.publishRoster();
+    }
 
     void hostMsg(Net.Msg m) {
         Net.Peer p = m.from;
@@ -489,6 +548,8 @@ final class Coop {
             else if (r != null) v.toast(r.status);
             return;
         }
+        // not let in yet: their choice, or that they went, is all that counts
+        if (p != null && p.setupUntil != 0 && !m.type.equals("VS_SETUP") && !m.type.equals("BYE") && !m.type.equals("GONE")) return;
         switch (m.type) {
             case "HELLO": {
                 p.name = Net.clean(p.name).trim();
@@ -505,36 +566,30 @@ final class Coop {
                     p.closeAfterSend();
                     return;
                 }
-                VsGame.Profile vsProfile = null;
-                if (vsGame != null) {
-                    vsProfile = vsGame.join(p);
-                    if (vsProfile == null) {
-                        p.send("FULL", "");
-                        p.closeAfterSend();
-                        return;
-                    }
+                if (vsGame != null && p.canSetup && vsGame.isNew(p)) { // the first time here: they choose how to start
+                    p.setupUntil = nowMs() + SETUP_MS;
+                    p.send("VS_SETUP", Net.clean(v.galaxy.name));
+                    return;
                 }
-                p.send("WELCOME", p.id + "\t" + Net.PROTO + "\t" + (net.dedicated ? 1 : 0)
-                        + "\t" + net.mode + "\t" + Net.clean(net.myName) + "\t" + net.maxPlayers + "\n"
-                        + galaxyLine() + "\n" + v.galState());
-                sendInitialSystems(p);
-                sendSnapshot(p, vsProfile != null ? vsProfile.civ.save() : snapshotText());
-                if (vsProfile != null) {
-                    vsGame.publishCivilizationNames();
-                    vsGame.shareDiscovery(vsProfile);
-                    vsGame.publishAlliances();
-                    vsGame.publishTreaties();
-                    vsGame.publishWars();
-                    vsGame.publishReconState();
-                }
-                SolarSimLog.log("Multiplayer","INFO",p.name+" joined (mode="+net.mode+")");
-                v.toast(p.name + " joined your game");
-                v.civView.hub.event(p.name + " joined the game");
-                Sfx.play(Sfx.ORBIT);
-                net.broadcast("EV", p.name + " joined the game", p);
-                net.publishRoster();
+                admitPlayer(p);
                 break;
             }
+            case "VS_SETUP": { // their choice, once, for this galaxy
+                if (p.setupUntil <= 0) break;
+                p.setupUntil = 0;
+                String[] f = m.body.split("\t", -1);
+                try {
+                    p.species = Math.max(0, Math.min(Civ.NSPECIES - 1, Integer.parseInt(f[0].trim())));
+                } catch (NumberFormatException ignored) {
+                }
+                p.spawnNearName = Net.spawnName(f.length > 1 ? f[1] : "");
+                p.allowNearbySpawns = f.length > 2 && "1".equals(f[2].trim());
+                admitPlayer(p);
+                break;
+            }
+            case "VS_NEARBY": // changed later, from the pause menu
+                if (vsGame != null && vsGame.forPeer(p) != null) p.allowNearbySpawns = "1".equals(m.body.trim());
+                break;
             case "TIME": {
                 if (net.dedicated || vsMode()) { timeChanged(); break; }
                 String[] f = m.body.trim().split("\t", -1);
@@ -755,7 +810,7 @@ final class Coop {
             case "GONE":
                 if (vsGame != null && p != null) vsGame.left(p);
                 if (p.id > 0 && p.alive) p.close();
-                if (p.id > 0 && !"left".equals(p.name)) {
+                if (p.id > 0 && p.setupUntil == 0 && !"left".equals(p.name)) { // not someone who never got past the setup menu
                     SolarSimLog.log("Multiplayer","INFO",p.name+" left the game");
                     v.toast(p.name + " left the game");
                     v.civView.hub.event(p.name + " left the game");
@@ -907,7 +962,15 @@ final class Coop {
 
     // =========================================================== joiner
 
+    /** joiner: the host is waiting for the setup menu's answer */
+    private boolean choosing;
+
     void joinMsg(Net.Msg m) {
+        // news meant for those already playing must not reach the title screen behind the setup menu
+        if (choosing) switch (m.type) {
+            case "WELCOME": case "FULL": case "SETUP_LATE": case "BYE": case "GONE": break;
+            default: return;
+        }
         switch (m.type) {
             case "ROSTER":
                 net.receiveRoster(m.body);
@@ -988,7 +1051,17 @@ final class Coop {
                     } catch (NumberFormatException ignored) { }
                 }
                 break;
+            case "VS_SETUP":
+                if (started || welcome != null) break;
+                choosing = true;
+                v.openVsSetup(m.body);
+                break;
+            case "SETUP_LATE":
+                v.toast("You took too long to choose, so your place was given up. Join again when you're ready");
+                end();
+                break;
             case "WELCOME": {
+                choosing = false;
                 int nl = m.body.indexOf('\n');
                 String[] head = m.body.substring(0, nl).split("\t", -1);
                 if (head.length < 2 || !String.valueOf(Net.PROTO).equals(head[1].trim())) { // a host on an older version
@@ -1013,6 +1086,7 @@ final class Coop {
                     } catch (NumberFormatException ignored) { }
                 }
                 welcome = m.body.substring(nl + 1);
+                if (!started) v.loadJoinedWorld(welcome);
                 break;
             }
             case "SNAP":
@@ -1198,6 +1272,8 @@ final class Coop {
         if (net.host && vsGame != null) vsGame.persist();
         net.close();
         if (v.coop == this) v.coop = null;
+        v.vsSetup = false;
+        if (v.worldLoad != null && v.worldLoad.joining) v.worldLoad = null;
         v.netLock(false);
     }
 
