@@ -248,6 +248,7 @@ final class Pirates {
      *  from the save whenever a guest's change lands, and nothing unsaved survives that */
     static void meet(Civ civ, Galaxy g, double dt) {
         for (Supply.Load l : civ.loads) {
+            if (l.ship != null) continue; // it rides a ship: the raiders meet the ship (below)
             int[] p = path(civ, g, l.from, l.to);
             int was = posOf(p, l.eta + dt, l.total), i = posOf(p, l.eta, l.total);
             for (int k = was + 1; k <= i && l.amount > 1e-9; k++) for (Raider r : in(civ, p[k])) {
@@ -331,6 +332,26 @@ final class Pirates {
     }
 
     /** true if the ship is taken */
+    /** the supply loads aboard a plundered ship: each loses its share (as a load met on its own would), within what
+     *  its route may lose this month; what's taken is news ("" if nothing) */
+    static String plunderLoads(Civ civ, Raider r, Logistics.Vessel s) {
+        StringBuilder sb = new StringBuilder();
+        for (Supply.Load l : Supply.aboard(civ, s)) {
+            double[] log = Supply.routeLog(civ, l.from, l.to);
+            double want = Math.round(l.amount * (TAKE_MIN + (TAKE_MAX - TAKE_MIN) * Logistics.rnd.nextDouble()));
+            double lost = Math.min(want, Math.floor(Math.max(0, PIRATE_CAP * log[1] - log[2])));
+            if (lost < 1) continue;
+            l.amount -= lost;
+            log[2] += lost;
+            civ.supplyLost += lost;
+            r.loot += lost;
+            l.ev = Supply.EV_PIRATES;
+            l.evDone = true;
+            sb.append(" · ").append(Civ.fmt(lost)).append(' ').append(Materials.KEY_NAMES[l.key].toLowerCase(Locale.US)).append(" stolen");
+        }
+        return sb.toString();
+    }
+
     static boolean raidShip(Civ civ, Galaxy g, Raider r, Logistics.Vessel s, int sys) {
         if (!civ.raiders.contains(r) || r.state == HOME) return false;
         int esc = Logistics.groupEscorts(civ, s);
@@ -358,7 +379,8 @@ final class Pirates {
         }
         r.loot += took;
         Clash.add(civ, sys, Clash.PIRATE, Clash.PLUNDERED, s, guns).raider = r.id;
-        civ.events.add("Pirates near " + name(g, sys) + " plundered " + s.name + (s.kind == Logistics.V_FREIGHTER ? " · its goods are gone, the run earns half" : took > 0 ? " · " + Civ.fmt(took) + " of its cargo taken" : " · its hold was empty"));
+        String loads = plunderLoads(civ, r, s);
+        civ.events.add("Pirates near " + name(g, sys) + " plundered " + s.name + (s.kind == Logistics.V_FREIGHTER ? " · its goods are gone, the run earns half" : took > 0 ? " · " + Civ.fmt(took) + " of its cargo taken" : " · its hold was empty") + loads);
         if (r.loot >= HOLD) r.state = HOME;
         return false;
     }
