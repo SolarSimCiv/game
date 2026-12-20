@@ -424,6 +424,57 @@ public final class ModManager {
         }
     }
 
+    public void fireRuleTrigger(String trigger, int day, String techId, String craftId, String speciesId,
+                                ModCivState state, boolean act, java.util.function.Consumer<String> toast,
+                                java.util.function.Consumer<String> broadcast) {
+        java.util.Collection<net.notaglitch.solarsim.api.registry.RuleDef> rules = registries.rules().all();
+        if (rules.isEmpty()) return;
+        if (!act) { // in someone else's game only the mods their server sent have a say
+            java.util.List<net.notaglitch.solarsim.api.registry.RuleDef> theirs = new ArrayList<>();
+            for (net.notaglitch.solarsim.api.registry.RuleDef r : rules)
+                if (serverSessionTemp.containsKey(r.id().namespace())) theirs.add(r);
+            rules = theirs;
+        }
+        RuleEngine.evaluate(rules, trigger, day, techId, craftId, speciesId, state, act, toast, broadcast);
+    }
+
+    /** works out what the mods change for this civilization: their rules' modifiers, and those of the technologies they unlocked */
+    public void refreshEffects(ModCivState state, net.notaglitch.SolarSim.ModEffects fx, boolean act) {
+        fx.clear();
+        if (state.modifiers.isEmpty() && (!act || state.unlockedTechs.isEmpty())) return;
+        for (Map.Entry<String, Map<String, Double>> e : (act ? activeModifiers(state) : state.modifiers).entrySet())
+            for (Map.Entry<String, Double> m : e.getValue().entrySet()) fx.multiply(m.getKey(), m.getValue());
+    }
+
+    /** the modifiers that count now: a mod that has been switched off changes nothing, whatever the save remembers */
+    private Map<String, Map<String, Double>> activeModifiers(ModCivState state) {
+        Map<String, Map<String, Double>> out = new java.util.TreeMap<>();
+        for (Map.Entry<String, Map<String, Double>> e : state.modifiers.entrySet()) {
+            int colon = e.getKey().indexOf(':');
+            if (active.containsKey(colon < 0 ? e.getKey() : e.getKey().substring(0, colon))) out.put(e.getKey(), e.getValue());
+        }
+        for (String id : state.unlockedTechs) {
+            net.notaglitch.solarsim.api.registry.TechDef t = null;
+            try { t = registries.techs().get(net.notaglitch.solarsim.api.ModId.of(id)).orElse(null); }
+            catch (RuntimeException ignored) {}
+            if (t == null || t.modifiers().isEmpty()) continue;
+            Map<String, Double> m = new java.util.TreeMap<>();
+            for (Map.Entry<net.notaglitch.solarsim.api.sim.ModifierKey, Double> k : t.modifiers().entrySet()) m.put(k.getKey().name(), k.getValue());
+            out.put(id + "#tech", m);
+        }
+        return out;
+    }
+
+    /** what joiners need to know of the host's mods; the same text as long as nothing has changed */
+    public String stateForClients(ModCivState state) {
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("resources", new java.util.TreeMap<>(state.customResources));
+        root.put("techs", List.copyOf(new java.util.TreeSet<>(state.unlockedTechs)));
+        root.put("species", state.customSpeciesId == null ? "" : state.customSpeciesId);
+        root.put("modifiers", activeModifiers(state));
+        return net.notaglitch.solarsim.api.json.ModJson.stringify(root);
+    }
+
     public String serializeOffersJson(List<OfferedMod> offers) {
         List<Map<String, Object>> arr = new ArrayList<>(offers.size());
         for (OfferedMod o : offers) {
@@ -445,12 +496,16 @@ public final class ModManager {
 
     public static String formatPlatforms(List<ModPlatform> platforms) {
         if (platforms == null || platforms.isEmpty()) return "android, desktop, server";
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < platforms.size(); i++) {
-            if (i > 0) sb.append(", ");
-            sb.append(platforms.get(i).id());
+        if (platforms.size() >= 8) return "all 8 platforms";
+        if (platforms.size() <= 4) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < platforms.size(); i++) {
+                if (i > 0) sb.append(", ");
+                sb.append(platforms.get(i).id());
+            }
+            return sb.toString();
         }
-        return sb.toString();
+        return platforms.get(0).id() + ", " + platforms.get(1).id() + ", +" + (platforms.size() - 2) + " more";
     }
 
     private ModContext buildContext(ModManifest manifest, byte[] archiveBytes, ModStorage storage) {

@@ -1,5 +1,6 @@
 package net.notaglitch.SolarSim.mods;
 
+import net.notaglitch.SolarSim.ModEffects;
 import net.notaglitch.solarsim.api.ModId;
 import net.notaglitch.solarsim.api.json.ModJson;
 import net.notaglitch.solarsim.api.sim.ModifierKey;
@@ -22,13 +23,21 @@ public final class ModCivState {
     public final Set<String> unlockedTechs = new HashSet<>();
     public final Map<String, Map<String, Double>> modifiers = new HashMap<>(); // sourceId -> (ModifierKey -> mult)
     public String customSpeciesId = "";
+    /** the game's own stores (Civ.res) while mods may change them, so "solarsim:credits" means the real credits; null when they may not */
+    public transient double[] vanilla;
 
     public double getResource(ModId id) {
-        return customResources.getOrDefault(id.toString(), 0.0);
+        int own = ModEffects.vanillaResource(id.toString());
+        if (own >= 0) return vanilla == null ? 0 : vanilla[own];
+        Double have = customResources.get(id.toString());
+        return have == null ? 0 : have;
     }
 
     public void setResource(ModId id, double val) {
-        customResources.put(id.toString(), Math.max(0.0, val));
+        if (Double.isNaN(val) || Double.isInfinite(val)) return;
+        int own = ModEffects.vanillaResource(id.toString());
+        if (own < 0) customResources.put(id.toString(), Math.max(0.0, val));
+        else if (vanilla != null) vanilla[own] = Math.max(0.0, val);
     }
 
     public void addResource(ModId id, double delta) {
@@ -91,6 +100,18 @@ public final class ModCivState {
             }
         } catch (RuntimeException ignored) {}
         return st;
+    }
+
+    /** takes over everything another state (a save, or the host's) holds */
+    public void load(String json) {
+        ModCivState from = fromJson(json);
+        customResources.clear();
+        customResources.putAll(from.customResources);
+        unlockedTechs.clear();
+        unlockedTechs.addAll(from.unlockedTechs);
+        modifiers.clear();
+        modifiers.putAll(from.modifiers);
+        customSpeciesId = from.customSpeciesId;
     }
 
     public Set<String> unmodifiableTechs() {

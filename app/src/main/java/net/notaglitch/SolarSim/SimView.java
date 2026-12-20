@@ -223,6 +223,7 @@ public class SimView extends View {
     static final int U_C_SPEC_PREV = 582, U_C_SPEC_NEXT = 583;
     static final int U_C_PRIV_PREV = 584, U_C_PRIV_NEXT = 585, U_T_HOST_PRIVACY = 586;
     static final int U_T_LEAVE_COOP = 587;
+    static final int U_T_MODS = 12199;
     /** Profile-anchored social popover, available on the title and during gameplay. */
     static final int U_T_SOCIAL = 12200, U_T_SOCIAL_CLOSE = 12201;
     static final int U_T_SOCIAL_FRIENDS = 12202, U_T_SOCIAL_ACCOUNT = 12203;
@@ -3824,6 +3825,87 @@ public class SimView extends View {
     /** platform achievements, leaderboards and co-op presence (Play Games, Meta Horizon, Discord...): a no-op by default */
     final PlatformHooks platformHooks = new PlatformHooks(this);
     final net.notaglitch.SolarSim.mods.ModsUi modsUi = new net.notaglitch.SolarSim.mods.ModsUi();
+    /** what mod rules can react to */
+    private final ModWatch modWatch = new ModWatch();
+    private String modStateSent = "";
+
+    /** mods act in single player and for the host of a co-op game; everyone in VS plays by the same rules, so not there */
+    private boolean modsAct() {
+        return this.civ != null && (this.coop == null || this.coop.host() && !this.coop.vsMode());
+    }
+
+    /** the rules of the active mods, and what they change; once a tick */
+    private void modTick() {
+        net.notaglitch.SolarSim.mods.ModManager mm = net.notaglitch.SolarSim.mods.ModManager.get();
+        if (mm == null || this.civ == null) return;
+        if (this.coop != null && this.coop.vsMode()) {
+            this.civ.fx.clear();
+            modWatch.reset(this.civ);
+            return;
+        }
+        boolean act = modsAct();
+        this.civ.modState.vanilla = act ? this.civ.res : null;
+        modWatch.poll(this.civ, (trigger, day, tech, craft, species) -> modRule(mm, act, trigger, day, tech, craft, species));
+        mm.refreshEffects(this.civ.modState, this.civ.fx, act);
+        if (act && this.coop != null && (this.frame & 31) == 0) { // joiners are told what the mods have done
+            String state = mm.stateForClients(this.civ.modState);
+            if (!state.equals(modStateSent)) {
+                modStateSent = state;
+                this.coop.net.broadcast("MOD_STATE", state, null);
+            }
+        }
+    }
+
+    private void modRule(net.notaglitch.SolarSim.mods.ModManager mm, boolean act, String trigger, int day, String tech, String craft, String species) {
+        if (act && trigger.equals("day_elapsed")) mm.applyDailyCustomResources(this.civ.modState, this.civ.colonies.size());
+        mm.fireRuleTrigger(trigger, day, tech, craft, species, this.civ.modState, act, this::toast, msg -> {
+            toast(msg);
+            if (this.coop != null) this.coop.net.broadcast("EV", msg, null);
+        });
+    }
+
+    /** a galaxy with mods has been opened or started, or its mods have changed */
+    private void modsLoaded() {
+        net.notaglitch.SolarSim.mods.ModManager mm = net.notaglitch.SolarSim.mods.ModManager.get();
+        if (mm == null || this.civ == null) return;
+        boolean act = modsAct();
+        this.civ.modState.vanilla = act ? this.civ.res : null;
+        if (act) mm.initializeCustomResources(this.civ.modState);
+        modWatch.reset(this.civ);
+        modRule(mm, act, "galaxy_loaded", (int) Math.floor(this.civ.day), null, null, ModWatch.speciesId(this.civ.species));
+        mm.refreshEffects(this.civ.modState, this.civ.fx, act);
+    }
+
+    /** the host's word on what its mods have done (MOD_STATE) */
+    void receiveModState(String json) {
+        if (this.civ != null) this.civ.modState.load(json);
+    }
+
+    /** a server's mods are in: what they say about starting up */
+    void serverModsReady() {
+        modsLoaded();
+    }
+
+    boolean modsAvailable() {
+        return net.notaglitch.SolarSim.mods.ModManager.get() != null;
+    }
+
+    private void openMods() {
+        modsUi.openManager(null);
+    }
+
+    private void openWorldMods() {
+        net.notaglitch.SolarSim.mods.ModManager mm = net.notaglitch.SolarSim.mods.ModManager.get();
+        if (mm == null) return;
+        final int slot = this.currentSlot;
+        final java.util.Set<String> before = mm.savedModsForSlot(slot);
+        modsUi.openWorldPicker(slot, () -> {
+            if (this.currentSlot != slot || before.equals(mm.savedModsForSlot(slot))) return;
+            mm.activateForWorldSlot(slot);
+            modsLoaded();
+        });
+    }
+
     /** the frame meter behind the FPS counter, and the benchmark run */
     final Benchmark bench = new Benchmark();
     /** Options: show the FPS counter */
@@ -3871,6 +3953,7 @@ public class SimView extends View {
             }
         }
         if (!bench.running) platformHooks.tick(); // a benchmark galaxy earns nothing
+        if (!bench.running && this.worldLoad == null) modTick();
         if (this.worldLoad != null) {
             this.worldLoad.tick(this);
             if (this.worldLoad != null) return this.frameKind = FRAME_SCREEN;
@@ -10170,7 +10253,9 @@ public class SimView extends View {
             if (_mmLoad != null) {
                 java.util.List<String> _missing = _mmLoad.activateForWorldSlot(i);
                 if (!_missing.isEmpty()) toast("Missing world mods: " + String.join(", ", _missing));
-                if (this.civ != null) _mmLoad.initializeCustomResources(this.civ.modState);
+                if (this.civ != null) {
+                    modsLoaded();
+                }
             }
             civView.civ = this.civ;
             civView.wonShown = this.civ != null && this.civ.won;
@@ -10299,8 +10384,13 @@ public class SimView extends View {
         screen = 4;
     }
 
+    /** whether this galaxy can have its own choice of mods: a saved one with a civilization */
+    private boolean worldModsHere() {
+        return modsAvailable() && this.currentSlot >= 0 && this.civ != null;
+    }
+
     int gamePauseActions() {
-        return !hasLiveCoop() ? 5 : coop.vsMode() ? 7 : 6;
+        return !hasLiveCoop() ? (worldModsHere() ? 6 : 5) : coop.vsMode() ? 7 : 6;
     }
 
     private RectF gamePauseBounds() {
@@ -10330,7 +10420,8 @@ public class SimView extends View {
                 case 1: return "Galaxy Map";
                 case 2: return "Friends & Messages";
                 case 3: return "Options";
-                case 4: return "Save & Quit to Title";
+                case 4: return worldModsHere() ? "Mods in this galaxy" : "Save & Quit to Title";
+                case 5: return "Save & Quit to Title";
                 default: return "";
             }
         }
@@ -10420,6 +10511,7 @@ public class SimView extends View {
                 break;
             case 4:
                 if(multiplayer) openGameOptionsFromPause();
+                else if(worldModsHere()) openWorldMods();
                 else {
                     closeGamePauseMenu();
                     openTitleMenu(); // Saves singleplayer, including the existing slot.
@@ -10427,7 +10519,11 @@ public class SimView extends View {
                 break;
             case 5:
             case 6:
-                if(multiplayer && action==5 && coop.vsMode()) toggleVsNearbySpawns();
+                if(!multiplayer) {
+                    closeGamePauseMenu();
+                    openTitleMenu(); // Saves singleplayer, including the existing slot.
+                }
+                else if(multiplayer && action==5 && coop.vsMode()) toggleVsNearbySpawns();
                 else if(multiplayer) {
                     closeGamePauseMenu();
                     leaveCoop();
@@ -10835,7 +10931,7 @@ public class SimView extends View {
         net.notaglitch.SolarSim.mods.ModManager _mmNew = net.notaglitch.SolarSim.mods.ModManager.get();
         if (_mmNew != null) {
             _mmNew.activateForWorldSlot(this.currentSlot);
-            _mmNew.initializeCustomResources(this.civ.modState);
+            modsLoaded();
         }
         civView.civ = this.civ;
         civView.wonShown = false;
@@ -11333,10 +11429,17 @@ public class SimView extends View {
                 .sub = "Host, join, browse servers, manage relays";
         y += f3 + f5;
         float half = (f4 - f5) / 2f;
-        btn(U_T_OPTIONS, 11, U_CARD_CLOSE, "Options", false,
-                f, y, f + half, y + f3).sub = "Sound, display";
-        btn(U_T_QUIT, 11, U_GAL_BACK, "Quit", false,
-                f + half + f5, y, f + f4, y + f3).sub = "Saves first";
+        if (modsAvailable()) {
+            float third = (f4 - 2 * f5) / 3f;
+            btn(U_T_OPTIONS, 11, U_CARD_CLOSE, "Options", false, f, y, f + third, y + f3);
+            btn(U_T_MODS, 11, 2, "Mods", false, f + third + f5, y, f + 2 * third + f5, y + f3);
+            btn(U_T_QUIT, 11, U_GAL_BACK, "Quit", false, f + 2 * (third + f5), y, f + f4, y + f3);
+        } else {
+            btn(U_T_OPTIONS, 11, U_CARD_CLOSE, "Options", false,
+                    f, y, f + half, y + f3).sub = "Sound, display";
+            btn(U_T_QUIT, 11, U_GAL_BACK, "Quit", false,
+                    f + half + f5, y, f + f4, y + f3).sub = "Saves first";
+        }
         if (platformHooks.services().hasAchievementsUi()) {
             y += f3 + f5;
             btn(U_T_ACHIEVEMENTS, 11, Icons.FLAG, "Achievements", false,
@@ -12500,6 +12603,9 @@ public class SimView extends View {
                 break;
             case U_T_LEADERBOARDS:
                 platformHooks.services().showLeaderboardsUi();
+                break;
+            case U_T_MODS:
+                openMods();
                 break;
             case U_T_QUIT /* 504 */:
                 leaveCoop();

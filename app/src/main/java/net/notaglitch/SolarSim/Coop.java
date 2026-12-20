@@ -544,6 +544,7 @@ final class Coop {
             if (!offers.isEmpty()) {
                 p.send("MOD_OFFER", mm.serializeOffersJson(offers));
             }
+            if (!vsMode() && v.civ != null) p.send("MOD_STATE", mm.stateForClients(v.civ.modState));
         }
     }
 
@@ -1187,6 +1188,9 @@ final class Coop {
                 if (net.remoteDedicated && started && m.body.length() <= 65535)
                     v.receiveNativeMessages(m.body);
                 break;
+            case "MOD_STATE":
+                v.receiveModState(m.body);
+                break;
             case "MOD_OFFER": {
                 java.util.List<ModManager.OfferedMod> offers =
                         ModPushSession.parseOffersJson(m.body);
@@ -1205,6 +1209,7 @@ final class Coop {
                 if (mm != null) {
                     try {
                         boolean finished = modPush.acceptChunk(m.body, mm);
+                        if (finished) v.serverModsReady();
                         if (finished && net.link != null) net.link.send("MOD_READY", "1");
                     } catch (Exception ex) {
                         SolarSimLog.log("Mods", "ERROR", "Server mod rejected: " + ex.getMessage());
