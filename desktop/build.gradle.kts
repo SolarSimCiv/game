@@ -623,7 +623,11 @@ val packageDesktop = tasks.register("packageDesktop") {
         }
 
         val appDir = destDir.resolve(if (isWin) "SolarSimCiv/app" else if (isMac) "SolarSimCiv.app/Contents/app" else "SolarSimCiv/lib/app")
-        gamepadNativesDir.get().asFile.listFiles().orEmpty().forEach { it.copyTo(appDir.resolve(it.name), overwrite = true) }
+        val gamepadFiles = gamepadNativesDir.get().asFile.listFiles().orEmpty()
+        if (isWin && gamepadFiles.none { it.name.equals("solarsim_gamepad.dll", ignoreCase = true) }) {
+            error("Windows package missing solarsim_gamepad.dll; refusing to ship with disabled controllers")
+        }
+        gamepadFiles.forEach { it.copyTo(appDir.resolve(it.name), overwrite = true) }
 
         if (isMac) {
             val appBundle = destDir.resolve("SolarSimCiv.app")

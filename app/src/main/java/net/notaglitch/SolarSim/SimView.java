@@ -3865,7 +3865,7 @@ public class SimView extends View {
     }
 
     /** a galaxy with mods has been opened or started, or its mods have changed */
-    private void modsLoaded() {
+    void modsLoaded() {
         net.notaglitch.SolarSim.mods.ModManager mm = net.notaglitch.SolarSim.mods.ModManager.get();
         if (mm == null || this.civ == null) return;
         boolean act = modsAct();
@@ -10929,7 +10929,6 @@ public class SimView extends View {
         net.notaglitch.SolarSim.mods.ModManager _mmNew = net.notaglitch.SolarSim.mods.ModManager.get();
         if (_mmNew != null) {
             _mmNew.activateForWorldSlot(this.currentSlot);
-            modsLoaded();
         }
         civView.civ = this.civ;
         civView.wonShown = false;
@@ -10947,6 +10946,7 @@ public class SimView extends View {
         }
         saveGame();
         toast("Your people await on " + this.civ.homeBody + ". Launch a station to begin");
+        modsLoaded(); // after the messages above: only the last few are kept
         if (this.hostNext) {
             this.hostNext = false;
             startHosting();

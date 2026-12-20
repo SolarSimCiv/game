@@ -38,6 +38,12 @@ static void hints(void)
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
     /* Windows sends controller messages to a window: SDL keeps a hidden one on a thread of its own */
     SDL_SetHint(SDL_HINT_JOYSTICK_THREAD, "1");
+#if defined(_WIN32)
+    /* Windows GameInput covers modern handheld controllers such as ROG Xbox Ally.
+       Retain XInput support for older Xbox-style gamepads. */
+    SDL_SetHint(SDL_HINT_JOYSTICK_GAMEINPUT, "1");
+    SDL_SetHint(SDL_HINT_XINPUT_ENABLED, "1");
+#endif
     /* Apple's GameController framework wants the app's main thread, which is Java's. IOKit and HIDAPI do not */
     SDL_SetHint(SDL_HINT_JOYSTICK_MFI, "0");
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
@@ -51,6 +57,10 @@ JNIEXPORT jstring JNICALL Java_net_notaglitch_SolarSim_gamepad_DesktopGamepads_s
     if (!SDL_Init(SDL_INIT_GAMEPAD)) {
         return (*env)->NewStringUTF(env, SDL_GetError());
     }
+    int count = 0;
+    SDL_JoystickID *ids = SDL_GetGamepads(&count);
+    SDL_Log("[SolarSim Controllers] SDL initialized; detected %d gamepad(s)", count);
+    SDL_free(ids);
     return NULL;
 }
 

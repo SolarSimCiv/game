@@ -54,6 +54,9 @@ final class MapLayer {
         float zoom;
     }
 
+    /** no image: every step straight to the screen, each frame (where drawing into an image is slower than that) */
+    static boolean direct;
+
     private static long budget = BUDGET_NS;
     private static boolean swapped;
     private static final ArrayList<Img> spares = new ArrayList<>();
@@ -110,6 +113,11 @@ final class MapLayer {
      */
     void draw(Canvas c, int W, int H, Matrix m, Object world, Object key, int soft, int softSlack, int steps, Painter painter) {
         if (W <= 0 || H <= 0) return;
+        if (direct) {
+            m.getValues(vals);
+            for (int i = 0; i < steps; i++) painter.paint(c, m, i, (float) Math.hypot(vals[0], vals[3]), soft);
+            return;
+        }
         int pw = Math.round(W * PAD), ph = Math.round(H * PAD);
         if (moved(m, lastM, W, H)) stillFor = 0;
         else if (stillFor < STILL_FRAMES) stillFor++;

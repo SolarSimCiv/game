@@ -48,7 +48,14 @@ public final class DesktopGamepads {
                 System.err.println("[Controllers] " + f + " can't be loaded: " + t.getMessage());
             }
         }
-        System.err.println("[Controllers] No " + lib + ": playing without controllers");
+        // Allow jpackage runtime library paths as a last resort.
+        try {
+            System.loadLibrary("solarsim_gamepad");
+            return loaded = true;
+        } catch (Throwable t) {
+            System.err.println("[Controllers] " + lib + " unavailable: " + t.getMessage());
+        }
+        System.err.println("[Controllers] searched " + places());
         return false;
     }
 
@@ -60,6 +67,14 @@ public final class DesktopGamepads {
             File code = new File(DesktopGamepads.class.getProtectionDomain().getCodeSource().getLocation().toURI());
             if (code.isFile()) dirs.add(code.getParentFile());
         } catch (Exception ignored) {
+        }
+        String packagePath = System.getProperty("jpackage.app-path", "");
+        if (!packagePath.isBlank()) {
+            File exeDir = new File(packagePath).getAbsoluteFile().getParentFile();
+            if (exeDir != null) {
+                dirs.add(exeDir);
+                dirs.add(new File(exeDir, "app"));
+            }
         }
         File here = new File(System.getProperty("user.dir", "."));
         dirs.add(new File(here, "desktop/build/gamepad-natives"));
