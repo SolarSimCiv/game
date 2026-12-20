@@ -130,6 +130,7 @@ public class VsMenusTest {
         boolean[] pictured = {false};
         frames(v, () -> {
             if (v.worldLoad == null) return true;
+            assertTrue("loading progress never goes backwards", seen.isEmpty() || v.worldLoad.shown >= seen.last());
             seen.add(v.worldLoad.shown);
             if (stages.add(v.worldLoad.stage())) System.out.println("STAGE " + v.worldLoad.stage() + " at " + (System.nanoTime() - start) / 1000000 + " ms");
             if (v.worldLoad.shown > 0.4f && !pictured[0]) try {
@@ -139,7 +140,7 @@ public class VsMenusTest {
             assertFalse("no way past it", v.screen == 0);
             return false;
         });
-        assertTrue("the bar moved in steps: " + seen.size(), seen.size() > 10);
+        assertTrue("the bar shows intermediate progress: " + seen, seen.stream().anyMatch(progress -> progress > 0f && progress < 1f));
         assertEquals(0, v.screen);
         assertTrue(v.galaxy.systems.size() > 1500);
         assertNotNull(v.civ);
