@@ -21,7 +21,7 @@ extra="${HB_CFLAGS:-}"
 echo 'int32_t hb_check_script(void* out, int32_t cap);' | cat hal/include/hb_hal.h - > "$out/all.h"
 rm -rf "$out/c" && cp -r "$src" "$out/c"
 gcc ${HB_OPT:--O2} -fwrapv -fno-strict-aliasing -w -std=gnu11 -D_GNU_SOURCE -include "$out/all.h" -iquote "$out/c" -c "$out/all.c" -o "$out/all.o" &
-for f in hal/src/hb_gzip.c hal/src/hb_sock.c hal/src/hb_http.c nettest/native/hb_linux.c "$out/hb_stubs.c"; do
+for f in hal/src/hb_gzip.c hal/src/hb_modpow.c hal/src/hb_sock.c hal/src/hb_http.c nettest/native/hb_linux.c "$out/hb_stubs.c"; do
     gcc -O1 -g -Wall $extra -D_GNU_SOURCE -Ihal/include -c "$f" -o "$out/$(basename "${f%.c}").o"
 done
 wait %1

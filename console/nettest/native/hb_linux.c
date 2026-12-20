@@ -67,25 +67,34 @@ int32_t hb_tex_create(int32_t w, int32_t h, int32_t t) { static int32_t n; (void
 int32_t hb_tex_create_rgba(int32_t w, int32_t h, const void* p) { (void) p; return hb_tex_create(w, h, 0); }
 int32_t hb_gfx_save(void) { return 1; }
 
-/* HTTPS through the curl program: only public pages are asked for here */
+/* HTTPS through the curl program. Only public pages are asked for, unless HB_ACCOUNTS names a stand-in for the account
+ * service (console/nettest/accounts.py): the real one is never signed in to from here. */
 void hb_http_complete(int32_t slot, int32_t status, const char* body, int32_t len);
-typedef struct Job { int32_t slot; char url[512]; } Job;
+typedef struct Job { int32_t slot; char cmd[2400]; } Job;
 static void* fetch(void* arg) {
     Job* j = (Job*) arg;
-    char cmd[700], *body = (char*) calloc(1, 70000);
-    snprintf(cmd, sizeof(cmd), "curl -sS -m 10 '%s'", j->url);
-    FILE* f = popen(cmd, "r");
+    char* body = (char*) calloc(1, 70000);
+    FILE* f = popen(j->cmd, "r");
     int32_t n = f ? (int32_t) fread(body, 1, 69999, f) : 0;
-    hb_http_complete(j->slot, f && pclose(f) == 0 ? 200 : -1, body, n);
+    int ok = f && pclose(f) == 0 && n >= 3; /* the status code is the last thing it says */
+    hb_http_complete(j->slot, ok ? atoi(body + n - 3) : -1, body, ok ? n - 3 : 0);
     free(body);
     free(j);
     return NULL;
 }
 void hb_http_platform_start(int32_t slot, const char* method, const char* url, const char* bearer, const char* json) {
-    if (strcmp(method, "GET") || (bearer && *bearer) || json || strchr(url, '\'')) { hb_http_complete(slot, -1, "", 0); return; }
+    static const char real[] = "https://accounts.notaglitch.net";
+    const char* standIn = env("HB_ACCOUNTS", "");
+    int accounts = !strncmp(url, real, sizeof(real) - 1);
+    if (accounts && *standIn) url += sizeof(real) - 1;
+    else if (strcmp(method, "GET") || (bearer && *bearer) || json) { hb_http_complete(slot, -1, "", 0); return; }
+    if (strchr(url, '\'') || (bearer && strchr(bearer, '\'')) || (json && strchr(json, '\''))) { hb_http_complete(slot, -1, "", 0); return; }
     Job* j = (Job*) calloc(1, sizeof(Job));
     j->slot = slot;
-    snprintf(j->url, sizeof(j->url), "%s", url);
+    snprintf(j->cmd, sizeof(j->cmd), "curl -sS -m 10 -w '%%{http_code}' -X %s %s%s%s %s%s%s '%s%s'", method,
+             bearer && *bearer ? "-H 'Authorization: Bearer " : "", bearer ? bearer : "", bearer && *bearer ? "'" : "",
+             json ? "-H 'Content-Type: application/json' -d '" : "", json ? json : "", json ? "'" : "",
+             accounts ? standIn : "", url);
     pthread_t t;
     pthread_create(&t, NULL, fetch, j);
     pthread_detach(t);

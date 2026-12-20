@@ -73,6 +73,7 @@ val syncSharedJava = tasks.register<Sync>("syncSharedJava") {
         exclude("**/RelayDirectory.java")
         exclude("**/MultiplayerAccountCrypto.java")
         exclude("**/CivName.java")
+        exclude("**/NagIdentity.java")
         exclude("**/SolarSimLog.java")
     }
     into(sharedJavaDir)
@@ -97,9 +98,6 @@ val syncSharedJava = tasks.register<Sync>("syncSharedJava") {
                 .replace("java.net.InetSocketAddress a = Online.decode(code);",
                          "Net.Addr a = Online.decode(code);")
                 .replace("t.join(6000);", "if (false) throw new InterruptedException();")
-                // A console can't check accounts, so its own games always take guests
-                .replace("return prefs().getBoolean(\"coopAccountOnline\", false);", "return false;")
-                .replace("\"Offline mode: guest accounts accepted\"", "\"Games hosted on a console always accept guests\"")
             if (patched != orig) sim.writeText(patched)
         }
         val vs = base.resolve("VsGame.java")

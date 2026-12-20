@@ -80,12 +80,11 @@ set CINC=/I"$HalInc" /I"$Out"
 set CDEFS=/DWINAPI_FAMILY=WINAPI_FAMILY_APP /D_CRT_SECURE_NO_WARNINGS /D_WINSOCK_DEPRECATED_NO_WARNINGS /DWIN32_LEAN_AND_MEAN /DNOMINMAX /DUNICODE /D_UNICODE
 
 echo [Xbox UWP] Compiling TeaVM C (main renamed to teavm_main_entry)...
-rem Java whole numbers wrap around when they overflow: d2UndefIntOverflow- stops the compiler assuming they never do
-cl /nologo /c /O2 /d2UndefIntOverflow- /MD /W0 /TC /std:c11 /Dmain=teavm_main_entry %CDEFS% %CINC% /FI"$HalInc\hb_hal.h" "$allC" /Fo"$Out\all.obj"
+cl /nologo /c /O2 /MD /W0 /TC /std:c11 /Dmain=teavm_main_entry %CDEFS% %CINC% /FI"$HalInc\hb_hal.h" "$allC" /Fo"$Out\all.obj"
 if errorlevel 1 exit /b 1
 
 echo [Xbox UWP] Compiling shared HAL + stb_vorbis...
-for %%f in (hb_input_queue.c hb_path.c hb_grad.c hb_font_stb.c hb_png_stb.c hb_http.c hb_gzip.c hb_sock.c) do (
+for %%f in (hb_input_queue.c hb_path.c hb_grad.c hb_font_stb.c hb_png_stb.c hb_http.c hb_gzip.c hb_modpow.c hb_sock.c) do (
     cl /nologo /c /O2 /MD /W2 /TC %CDEFS% %CINC% "$HalSrc\%%f" /Fo"$Out\%%~nf.obj"
     if errorlevel 1 exit /b 1
 )
@@ -101,7 +100,7 @@ for %%f in (xbox_platform.cpp xbox_gfx.cpp xbox_input.cpp xbox_audio.cpp xbox_ht
 echo [Xbox UWP] Linking SolarSimCiv.exe (UWP /APPCONTAINER)...
 link /nologo /SUBSYSTEM:WINDOWS /APPCONTAINER /MACHINE:X64 /OUT:"$Stage\SolarSimCiv.exe" ^
     "$Out\all.obj" ^
-    "$Out\hb_input_queue.obj" "$Out\hb_path.obj" "$Out\hb_grad.obj" "$Out\hb_font_stb.obj" "$Out\hb_png_stb.obj" "$Out\hb_http.obj" "$Out\hb_gzip.obj" "$Out\hb_sock.obj" "$Out\stb_vorbis.obj" ^
+    "$Out\hb_input_queue.obj" "$Out\hb_path.obj" "$Out\hb_grad.obj" "$Out\hb_font_stb.obj" "$Out\hb_png_stb.obj" "$Out\hb_http.obj" "$Out\hb_gzip.obj" "$Out\hb_modpow.obj" "$Out\hb_sock.obj" "$Out\stb_vorbis.obj" ^
     "$Out\xbox_platform.obj" "$Out\xbox_gfx.obj" "$Out\xbox_input.obj" "$Out\xbox_audio.obj" "$Out\xbox_http.obj" ^
     /LIBPATH:"$vsPath\VC\Tools\MSVC\$msvcVer\lib\x64\store" ^
     /LIBPATH:"$sdkLibUwp" ^

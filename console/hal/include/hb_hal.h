@@ -203,6 +203,7 @@ void hb_sock_close(int32_t sock, int32_t afterSending);
 void hb_sock_send_to(int32_t sock, int32_t ip, int32_t port, const void* data, int32_t len);
 int32_t hb_sock_recv_from(int32_t sock, void* out, int32_t cap, void* outIpPort);
 int32_t hb_random(void* out, int32_t len);
+int32_t hb_modpow(void* out, const void* base, const void* exp, int32_t expLen, const void* mod, int32_t len);
 void hb_net_close(void);
 
 /* Shared helpers implemented in console/hal/src/ */

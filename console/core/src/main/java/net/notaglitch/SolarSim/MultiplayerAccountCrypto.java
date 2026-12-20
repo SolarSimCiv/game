@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
  * Sends a sign-in or a server password so only the server can read it, exactly as the Android and desktop
  * versions do: RSA and OAEP with SHA-256, but SHA-1 for its masks, which is what Java means by
  * OAEPWithSHA-256AndMGF1Padding. Written out here because the consoles have no javax.crypto.
- * A console only ever encrypts: it can't host a game that checks accounts.
+ * A console that hosts an account-only game makes its own key, and only that console can read what is sent with it.
  */
 final class MultiplayerAccountCrypto {
     private static final int HASH = 32;
@@ -71,11 +71,174 @@ final class MultiplayerAccountCrypto {
         System.arraycopy(maskedSeed, 0, em, 1, HASH);
         System.arraycopy(db, 0, em, 1 + HASH, db.length);
 
-        byte[] c = new BigInteger(1, em).modPow(e, n).toByteArray();
-        byte[] out = new byte[k];
-        int from = Math.max(0, c.length - k), len = c.length - from;
-        System.arraycopy(c, from, out, k - len, len);
-        return base64(out);
+        return base64(fixed(new BigInteger(1, em).modPow(e, n), k));
+    }
+
+    /** a number as exactly that many bytes */
+    private static byte[] fixed(BigInteger v, int len) {
+        byte[] b = v.toByteArray(), out = new byte[len];
+        int n = Math.min(b.length, len); // one more is only a zero for the sign
+        System.arraycopy(b, b.length - n, out, len - n, n);
+        return out;
+    }
+
+    /** A host's key, found a little at a time (see step) as a Wii needs a while for it. */
+    static final class HostKey {
+        private static final BigInteger ONE = BigInteger.ONE, E = BigInteger.valueOf(65537);
+        private static final int BITS = 1024, ROUNDS = 5;
+        private static final int[] SMALL = smallPrimes();
+        private BigInteger p, q, dp, dq, qInv, n, trying;
+        private int[] left; // what remains of "trying" after dividing it by each small prime
+        private int passed;
+
+        private static int[] smallPrimes() {
+            int[] out = new int[600];
+            int n = 0;
+            for (int i = 3; n < out.length; i += 2) {
+                boolean prime = true;
+                for (int d = 3; d * d <= i; d += 2) if (i % d == 0) { prime = false; break; }
+                if (prime) out[n++] = i;
+            }
+            return out;
+        }
+
+        boolean ready() { return n != null; }
+
+        /** one prime number test; true once the key is ready */
+        boolean step() throws IOException {
+            if (n != null) return true;
+            if (trying == null) {
+                byte[] r = random(BITS / 8);
+                r[0] |= (byte) 0xC0; // so that p times q has all 2048 bits
+                r[r.length - 1] |= 1;
+                trying = new BigInteger(1, r);
+                left = new int[SMALL.length];
+                for (int i = 0; i < SMALL.length; i++) left[i] = trying.mod(BigInteger.valueOf(SMALL[i])).intValue();
+                if (divides()) next();
+            }
+            BigInteger base = new BigInteger(1, random(BITS / 8 - 1)).add(BigInteger.valueOf(2));
+            if (!probablyPrime(trying, base)) {
+                passed = 0;
+                next();
+                return false;
+            }
+            if (++passed < ROUNDS) return false;
+            BigInteger found = trying;
+            trying = null;
+            passed = 0;
+            if (found.bitLength() != BITS || found.mod(E).equals(ONE)) return false;
+            if (p == null) {
+                p = found;
+                return false;
+            }
+            if (p.subtract(found).abs().bitLength() < BITS - 100) return false;
+            q = found;
+            BigInteger p1 = p.subtract(ONE), q1 = q.subtract(ONE);
+            dp = E.modInverse(p1);
+            dq = E.modInverse(q1);
+            qInv = q.modInverse(p);
+            n = p.multiply(q);
+            return true;
+        }
+
+        private boolean divides() {
+            for (int v : left) if (v == 0) return true;
+            return false;
+        }
+
+        /** on to the next odd number that no small prime divides */
+        private void next() {
+            int by = 0;
+            do {
+                by += 2;
+                for (int i = 0; i < left.length; i++) left[i] = (left[i] + 2) % SMALL[i];
+            } while (divides());
+            trying = trying.add(BigInteger.valueOf(by));
+        }
+
+        /** the Miller-Rabin test */
+        private static boolean probablyPrime(BigInteger v, BigInteger base) throws IOException {
+            BigInteger less = v.subtract(ONE);
+            int twos = less.getLowestSetBit();
+            BigInteger x = power(base, less.shiftRight(twos), v);
+            if (x.equals(ONE) || x.equals(less)) return true;
+            while (--twos > 0) {
+                x = x.multiply(x).mod(v);
+                if (x.equals(less)) return true;
+            }
+            return false;
+        }
+
+        /** base^exp mod one of the 1024-bit numbers here, done in C: BigInteger takes a Wii half a second */
+        private static BigInteger power(BigInteger base, BigInteger exp, BigInteger mod) throws IOException {
+            byte[] out = new byte[BITS / 8];
+            if (!ConsoleNative.modPow(out, fixed(base, out.length), fixed(exp, out.length), fixed(mod, out.length)))
+                throw new IOException("Out of memory");
+            return new BigInteger(1, out);
+        }
+
+        /** c to the private power */
+        private BigInteger open(BigInteger c) throws IOException {
+            BigInteger a = power(c.mod(p), dp, p), b = power(c.mod(q), dq, q);
+            return a.subtract(b).mod(p).multiply(qInv).mod(p).multiply(q).add(b);
+        }
+    }
+
+    private static byte[] random(int len) throws IOException {
+        byte[] r = new byte[len];
+        if (!ConsoleNative.random(r)) throw new IOException("No secure random numbers on this console");
+        return r;
+    }
+
+    /** the part of the key joiners encrypt with, in the form Java writes it */
+    static String publicKey(HostKey key) {
+        byte[] rsa = {0x30, 0x0d, 0x06, 0x09, 0x2a, (byte) 0x86, 0x48, (byte) 0x86, (byte) 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00};
+        byte[] numbers = tagged(0x30, tagged(0x02, key.n.toByteArray()), tagged(0x02, HostKey.E.toByteArray()));
+        return base64(tagged(0x30, rsa, tagged(0x03, new byte[1], numbers)));
+    }
+
+    private static byte[] tagged(int tag, byte[]... parts) {
+        int len = 0;
+        for (byte[] p : parts) len += p.length;
+        byte[] head = len < 128 ? new byte[]{(byte) tag, (byte) len}
+                : len < 256 ? new byte[]{(byte) tag, (byte) 0x81, (byte) len}
+                : new byte[]{(byte) tag, (byte) 0x82, (byte) (len >> 8), (byte) len};
+        byte[] out = java.util.Arrays.copyOf(head, head.length + len);
+        int at = head.length;
+        for (byte[] p : parts) {
+            System.arraycopy(p, 0, out, at, p.length);
+            at += p.length;
+        }
+        return out;
+    }
+
+    /** a joiner's sign-in, sent with protect */
+    static String reveal(HostKey key, String encrypted) throws IOException {
+        if (key == null || !key.ready() || encrypted == null || encrypted.length() < 300 || encrypted.length() > 450)
+            throw new IOException("Invalid authentication response");
+        String token = new String(decrypt(key, unbase64(encrypted)), StandardCharsets.US_ASCII);
+        if (token.length() < 43 || token.length() > 300) throw new IOException("Invalid account access token");
+        for (int i = 0; i < token.length(); i++)
+            if (B64.indexOf(token.charAt(i)) < 0) throw new IOException("Invalid account access token");
+        return token;
+    }
+
+    static byte[] decrypt(HostKey key, byte[] sent) throws IOException {
+        int k = (key.n.bitLength() + 7) / 8;
+        BigInteger c = new BigInteger(1, sent);
+        if (sent.length != k || c.compareTo(key.n) >= 0) throw new IOException("Account authentication decryption failed");
+        byte[] em = fixed(key.open(c), k);
+        byte[] seed = java.util.Arrays.copyOfRange(em, 1, 1 + HASH), db = java.util.Arrays.copyOfRange(em, 1 + HASH, k);
+        mask(seed, db);
+        mask(db, seed);
+        byte[] label = sha256(new byte[0]);
+        int wrong = em[0]; // every way to be wrong ends in the same answer
+        for (int i = 0; i < HASH; i++) wrong |= db[i] ^ label[i];
+        int at = HASH;
+        while (at < db.length - 1 && db[at] == 0) at++;
+        wrong |= db[at] ^ 1;
+        if (wrong != 0) throw new IOException("Account authentication decryption failed");
+        return java.util.Arrays.copyOfRange(db, at + 1, db.length);
     }
 
     private static void mask(byte[] data, byte[] seed) {

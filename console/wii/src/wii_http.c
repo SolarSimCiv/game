@@ -4,17 +4,22 @@
  *   - Benchmark upload (POST https://solarsim.fun/api/benchmarks)
  *   - Not a Glitch device linking & social API (https://accounts.notaglitch.net/...)
  *   - GET / POST / DELETE, Authorization: Bearer <token>, Content-Length & chunked bodies
- * Runs on a background LWP thread so the 60 Hz frame loop never stalls.
+ * One background thread takes the requests in turn, so the 60 Hz frame loop never stalls: with a thread for each,
+ * requests that overlapped now and then failed.
  */
 #include "hb_hal.h"
 #include <gccore.h>
 #include <network.h>
 #include <ogc/lwp.h>
 #include <ogc/lwp_watchdog.h>
+#include <ogc/mutex.h>
+#include <ogc/semaphore.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 extern int wii_net_ensure_init(void);
 extern int wii_net_resolve(const char* host, struct in_addr* out);
@@ -32,6 +37,7 @@ typedef struct WiiHttpJob {
     char url[512];
     char* bearer;
     char* body;
+    struct WiiHttpJob* next;
 } WiiHttpJob;
 
 static int parse_url(const char* url, char* host, size_t hcap, int* outPort, char* path, size_t pcap, int* outTls) {
@@ -62,18 +68,54 @@ static int wii_tcp_connect(const char* host, int port) {
     sin.sin_family = AF_INET;
     sin.sin_port = htons((u16) port);
     sin.sin_addr = addr;
-    if (net_connect(s, (struct sockaddr*) &sin, sizeof(sin)) < 0) {
-        net_close(s);
-        return -1;
+    u32 on = 1;
+    net_ioctl(s, FIONBIO, &on); /* so that a server that says nothing can't hold up the requests after this one */
+    u64 since = gettime();
+    for (;;) {
+        s32 r = net_connect(s, (struct sockaddr*) &sin, sizeof(sin));
+        if (r >= 0 || r == -EISCONN) return s;
+        if ((r != -EINPROGRESS && r != -EALREADY && r != -EAGAIN) || diff_sec(since, gettime()) >= 10) break;
+        usleep(20000);
     }
-    return s;
+    net_close(s);
+    return -1;
+}
+
+/* The Wii's network code copies every read through one small heap it has for all connections: asking for a big piece
+ * makes whatever else is being read at that moment fail. Both give up after 15 seconds without a word. */
+static s32 recv_some(int fd, void* buf, size_t len) {
+    u64 since = gettime();
+    for (;;) {
+        s32 r = net_recv(fd, buf, (s32) (len > 4096 ? 4096 : len), 0);
+        if (r != -EAGAIN || diff_sec(since, gettime()) >= 15) return r;
+        usleep(5000);
+    }
+}
+
+static s32 send_some(int fd, const void* buf, size_t len) {
+    u64 since = gettime();
+    for (;;) {
+        s32 r = net_send(fd, buf, (s32) (len > 4096 ? 4096 : len), 0);
+        if (r != -EAGAIN || diff_sec(since, gettime()) >= 15) return r;
+        usleep(5000);
+    }
+}
+
+static int send_all(int fd, const char* buf, size_t len) {
+    while (len > 0) {
+        s32 r = send_some(fd, buf, len);
+        if (r <= 0) return 0;
+        buf += r;
+        len -= (size_t) r;
+    }
+    return 1;
 }
 
 #ifdef HB_HAVE_BEARSSL
 static int sock_read(void* ctx, unsigned char* buf, size_t len) {
     int fd = *(int*) ctx;
     for (;;) {
-        int r = net_recv(fd, buf, (s32) len, 0);
+        int r = recv_some(fd, buf, len);
         if (r <= 0) return -1;
         return r;
     }
@@ -82,7 +124,7 @@ static int sock_read(void* ctx, unsigned char* buf, size_t len) {
 static int sock_write(void* ctx, const unsigned char* buf, size_t len) {
     int fd = *(int*) ctx;
     for (;;) {
-        int w = net_send(fd, buf, (s32) len, 0);
+        int w = send_some(fd, buf, len);
         if (w <= 0) return -1;
         return w;
     }
@@ -171,14 +213,13 @@ static void free_job(WiiHttpJob* j) {
     free(j);
 }
 
-static void* wii_http_worker(void* arg) {
-    WiiHttpJob* j = (WiiHttpJob*) arg;
+static void wii_http_run(WiiHttpJob* j) {
     char host[128], path[384];
     int port = 443, isTls = 1;
     if (!parse_url(j->url, host, sizeof(host), &port, path, sizeof(path), &isTls) || !wii_net_ensure_init()) {
         hb_http_complete(j->slot, -1, "", 0);
         free_job(j);
-        return NULL;
+        return;
     }
 
     int fd = wii_tcp_connect(host, port);
@@ -186,7 +227,7 @@ static void* wii_http_worker(void* arg) {
         SYS_Report("[WiiHttp] Connect failed: %s:%d\n", host, port);
         hb_http_complete(j->slot, -1, "", 0);
         free_job(j);
-        return NULL;
+        return;
     }
 
     size_t bodyLen = j->body ? strlen(j->body) : 0;
@@ -221,7 +262,7 @@ static void* wii_http_worker(void* arg) {
         net_close(fd);
         hb_http_complete(j->slot, -1, "", 0);
         free_job(j);
-        return NULL;
+        return;
     }
 
 #ifdef HB_HAVE_BEARSSL
@@ -237,7 +278,7 @@ static void* wii_http_worker(void* arg) {
             net_close(fd);
             hb_http_complete(j->slot, -1, "", 0);
             free_job(j);
-            return NULL;
+            return;
         }
         br_ssl_client_init_full(sc, xc, WII_TRUST_ANCHORS, WII_TRUST_ANCHOR_COUNT);
         uint8_t seed[32];
@@ -290,14 +331,13 @@ static void* wii_http_worker(void* arg) {
         net_close(fd);
         hb_http_complete(j->slot, -2, "", 0);
         free_job(j);
-        return NULL;
+        return;
     }
 #endif
     {
-        int sent = net_send(fd, hdr, hlen, 0);
-        if (sent == hlen && (bodyLen == 0 || net_send(fd, j->body, (s32) bodyLen, 0) == (s32) bodyLen)) {
+        if (send_all(fd, hdr, (size_t) hlen) && send_all(fd, j->body, bodyLen)) {
             for (;;) {
-                int r = net_recv(fd, resp + respLen, (s32) (respCap - respLen - 1), 0);
+                int r = recv_some(fd, resp + respLen, respCap - respLen - 1);
                 if (r <= 0) break;
                 respLen += (size_t) r;
                 if (respLen + 1 >= respCap) {
@@ -318,7 +358,7 @@ static void* wii_http_worker(void* arg) {
         free(resp);
         hb_http_complete(j->slot, -1, "", 0);
         free_job(j);
-        return NULL;
+        return;
     }
     resp[respLen] = '\0';
     char* pBody = NULL;
@@ -328,9 +368,28 @@ static void* wii_http_worker(void* arg) {
     hb_http_complete(j->slot, status > 0 ? status : -1, pBody ? pBody : "", (int32_t) pBodyLen);
     if (pBody) free(pBody);
     free_job(j);
+    return;
+}
+
+static WiiHttpJob *g_first, *g_last;
+static mutex_t g_queue = LWP_MUTEX_NULL;
+static sem_t g_waiting = LWP_SEM_NULL;
+
+static void* wii_http_worker(void* arg) {
+    (void) arg;
+    for (;;) {
+        LWP_SemWait(g_waiting);
+        LWP_MutexLock(g_queue);
+        WiiHttpJob* j = g_first;
+        if (j) g_first = j->next;
+        if (!g_first) g_last = NULL;
+        LWP_MutexUnlock(g_queue);
+        if (j) wii_http_run(j);
+    }
     return NULL;
 }
 
+/* only the game thread calls this */
 void hb_http_platform_start(int32_t slot, const char* method, const char* url,
                             const char* bearerToken, const char* jsonBody) {
     WiiHttpJob* j = (WiiHttpJob*) calloc(1, sizeof(WiiHttpJob));
@@ -340,9 +399,22 @@ void hb_http_platform_start(int32_t slot, const char* method, const char* url,
     strncpy(j->url, url ? url : "", sizeof(j->url) - 1);
     if (bearerToken && bearerToken[0]) j->bearer = strdup(bearerToken);
     if (jsonBody) j->body = strdup(jsonBody);
-    lwp_t t;
-    if (LWP_CreateThread(&t, wii_http_worker, j, NULL, 65536, 45) != 0) {
-        free_job(j);
-        hb_http_complete(slot, -1, "", 0);
+    static int running;
+    if (!running) {
+        lwp_t t;
+        if (g_queue == LWP_MUTEX_NULL) LWP_MutexInit(&g_queue, false);
+        if (g_waiting == LWP_SEM_NULL) LWP_SemInit(&g_waiting, 0, 1000);
+        running = LWP_CreateThread(&t, wii_http_worker, NULL, NULL, 65536, 45) == 0;
+        if (!running) {
+            free_job(j);
+            hb_http_complete(slot, -1, "", 0);
+            return;
+        }
     }
+    LWP_MutexLock(g_queue);
+    if (g_last) g_last->next = j;
+    else g_first = j;
+    g_last = j;
+    LWP_MutexUnlock(g_queue);
+    LWP_SemPost(g_waiting);
 }

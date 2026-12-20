@@ -125,6 +125,9 @@ final class Net {
             this.sock = sock;
         }
 
+        private boolean asked; // host: sent the key to sign in with
+        private int checking = -1; // host: the question to Not a Glitch about this player's sign-in
+
         boolean send(String type, String body) {
             if (!alive) return false;
             if (ConsoleNative.sockSend(sock, (type + "\n" + (body == null ? "" : body)).getBytes(UTF8))) return true;
@@ -143,6 +146,8 @@ final class Net {
 
         private void hangUp(int after) {
             alive = false;
+            if (checking >= 0) unasked.add(checking);
+            checking = -1;
             if (sock >= 0) ConsoleNative.sockClose(sock, after);
             sock = -1;
         }
@@ -516,7 +521,7 @@ final class Net {
     // =========================================================== hosting
 
     static Net startHost(String myName, String gameName, HostOptions o) throws IOException {
-        if (o.accountRequired || o.dedicated) throw new IOException("Consoles can't check accounts");
+        if (o.dedicated) throw new IOException("Consoles can't run a dedicated server");
         Net n = new Net(true, String.valueOf(1000 + new java.util.Random().nextInt(9000)), myName);
         n.hostName = myName;
         n.gameName = gameName;
@@ -524,6 +529,7 @@ final class Net {
         n.maxPlayers = Math.max(2, Math.min(MAX_HOST_PLAYERS, o.maxPlayers));
         n.password = o.password == null ? "" : o.password;
         n.mode = "vs".equals(o.mode) ? "vs" : "coop";
+        n.accountRequired = o.accountRequired;
         n.operatorCommands = o.operatorCommands;
         n.territoryOperator = o.territoryOperator;
         n.territoryFogEnabled = o.territoryFogEnabled;
@@ -566,6 +572,77 @@ final class Net {
             accepting.remove(i);
         }
         for (Peer p : new ArrayList<>(lines)) if (!read(p)) lines.remove(p);
+        if (accountRequired) checkAccounts();
+    }
+
+    /** this console's own key for reading joiners' sign-ins, made once each time the game is started */
+    private static MultiplayerAccountCrypto.HostKey accountKey;
+    /** questions whose player left before the answer came; the slot is only free again once it has */
+    private static final ArrayList<Integer> unasked = new ArrayList<>();
+
+    /** makes the key a piece per frame, asks joiners who they are once it's there, and takes in Not a Glitch's answers */
+    private void checkAccounts() {
+        for (int i = unasked.size() - 1; i >= 0; i--) {
+            if (ConsoleNative.httpPollStatus(unasked.get(i)) == 0) continue;
+            ConsoleNative.httpRelease(unasked.get(i));
+            unasked.remove(i);
+        }
+        if (!prepareAccounts()) return;
+        for (Peer p : new ArrayList<>(lines)) {
+            if (!p.alive) continue;
+            if (p.nagPending && !p.asked) ask(p);
+            if (p.checking < 0) continue;
+            int status = ConsoleNative.httpPollStatus(p.checking);
+            if (status == 0) continue;
+            String body = ConsoleNative.httpPollBody(p.checking);
+            ConsoleNative.httpRelease(p.checking);
+            p.checking = -1;
+            checked(p, status, body);
+        }
+    }
+
+    /** makes a little more of the key; true once it is there */
+    static boolean prepareAccounts() {
+        if (accountKey == null) accountKey = new MultiplayerAccountCrypto.HostKey();
+        try {
+            return accountKey.step();
+        } catch (IOException e) { // no memory or random numbers just now
+            return false;
+        }
+    }
+
+    private static void ask(Peer p) {
+        p.asked = true;
+        p.send("AUTHREQ", MultiplayerAccountCrypto.publicKey(accountKey));
+    }
+
+    private void checked(Peer p, int status, String body) {
+        if (status < 200 || status >= 300) {
+            refuse(p, status == 401 || status == 403 ? "NAG_INVALID" : "AUTH_UNAVAILABLE");
+            return;
+        }
+        NagSocial.Profile who;
+        try {
+            who = NagApi.profile(new org.json.JSONObject(body));
+        } catch (org.json.JSONException e) {
+            refuse(p, "AUTH_UNAVAILABLE");
+            return;
+        }
+        if (who.id == null || who.id.isBlank() || who.username == null || who.username.isBlank()) {
+            refuse(p, "NAG_INVALID");
+            return;
+        }
+        p.accountId = who.id;
+        p.token = NagIdentity.token(who.id);
+        p.name = clean(who.username).trim();
+        if (p.name.length() > 40) p.name = p.name.substring(0, 40);
+        p.nagAuthenticated = true;
+        letIn(p, new Msg(p, "HELLO", ""));
+    }
+
+    private static void refuse(Peer p, String why) {
+        p.send(why, "");
+        p.closeAfterSend();
     }
 
     private final byte[] discBuf = new byte[512];
@@ -629,7 +706,7 @@ final class Net {
         if (!host || !ctlOpen) return;
         ConsoleNative.sockWrite(ctlSock, ("INFO name=" + info(gameName) + "\thost=" + info(myName) + "\tplayers=" + players()
                 + "\tmax=" + maxPlayers + "\tproto=" + PROTO + "\tmode=" + info(mode) + "\tdedicated=0"
-                + "\tlocked=" + (password.length() > 0 ? 1 : 0) + "\tauth=offline\tmap=0\n").getBytes(UTF8));
+                + "\tlocked=" + (password.length() > 0 ? 1 : 0) + "\tauth=" + (accountRequired ? "online" : "offline") + "\tmap=0\n").getBytes(UTF8));
     }
 
     private static String info(String v) {
@@ -709,6 +786,24 @@ final class Net {
             inbox.add(m);
             return;
         }
+        if (m.type.equals("AUTH")) {
+            if (!p.nagPending || !p.asked) { p.closeAfterSend(); return; }
+            p.nagPending = false;
+            if (m.body.isEmpty()) { refuse(p, "NAG_REQUIRED"); return; }
+            try {
+                p.checking = ConsoleNative.httpRequest("GET", NagApi.ORIGIN + "/oauth/userinfo",
+                        MultiplayerAccountCrypto.reveal(accountKey, m.body), null);
+            } catch (IOException e) {
+                refuse(p, "NAG_INVALID");
+                return;
+            }
+            if (p.checking < 0) refuse(p, "AUTH_UNAVAILABLE");
+            return;
+        }
+        if (accountRequired && p.greeted && !p.nagAuthenticated) { // nothing else counts until it's known who this is
+            p.closeAfterSend();
+            return;
+        }
         if (m.type.equals("HELLO")) {
             if (p.greeted) { p.closeAfterSend(); return; }
             p.greeted = true;
@@ -727,17 +822,28 @@ final class Net {
                 p.closeAfterSend();
                 return;
             }
-            if (admit(p) < 0) {
-                p.send("FULL", "");
+            if (!accountRequired) {
+                letIn(p, m);
+            } else if (p.proto != PROTO) {
+                p.send("VERSION", String.valueOf(PROTO));
                 p.closeAfterSend();
-                return;
+            } else {
+                p.nagPending = true;
+                if (accountKey != null && accountKey.ready()) ask(p);
             }
-            p.keepAlive();
-            inbox.add(m);
-            sendRelayInfo(); // one more player
             return;
         }
         inbox.add(m);
+    }
+
+    private void letIn(Peer p, Msg hello) {
+        if (admit(p) < 0) {
+            refuse(p, "FULL");
+            return;
+        }
+        p.keepAlive();
+        inbox.add(hello);
+        sendRelayInfo(); // one more player
     }
 
     /** sends to the host (joiner) or to every player (host) */

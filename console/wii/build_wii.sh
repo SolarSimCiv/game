@@ -52,7 +52,7 @@ fi
 
 echo "[Wii] Compiling shared HAL + Wii GX backend..."
 OBJS="$OUT/all.o $OUT/font_regular_ttf.o $OUT/font_bold_ttf.o"
-for f in hb_input_queue.c hb_path.c hb_grad.c hb_font.c hb_png.c hb_http.c hb_gzip.c hb_sock.c; do
+for f in hb_input_queue.c hb_path.c hb_grad.c hb_font.c hb_png.c hb_http.c hb_gzip.c hb_modpow.c hb_sock.c; do
     o="$OUT/${f%.c}.o"
     powerpc-eabi-gcc $COMMON -O2 -std=gnu11 -Wall -Wno-unused-function -c "$HAL_SRC/$f" -o "$o"
     OBJS="$OBJS $o"

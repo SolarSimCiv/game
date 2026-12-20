@@ -194,6 +194,7 @@ public final class ConsoleNative {
     @Import(name = "hb_sock_send_to") private static native void hbSockSendTo(int sock, int ip, int port, Address data, int len);
     @Import(name = "hb_sock_recv_from") private static native int hbSockRecvFrom(int sock, Address out, int cap, Address outIpPort);
     @Import(name = "hb_random") private static native int hbRandom(Address out, int len);
+    @Import(name = "hb_modpow") private static native int hbModPow(Address out, Address base, Address exp, int expLen, Address mod, int len);
 
     // ---- Ergonomic Java wrappers ----
     public static int openUrl(String url) { return hbOpenUrl(cstr(url, 0)); }
@@ -290,6 +291,10 @@ public final class ConsoleNative {
     static void sockSendTo(int sock, int ip, int port, byte[] data) { hbSockSendTo(sock, ip, port, Address.ofData(data), data.length); }
     static int sockRecvFrom(int sock, byte[] out, int[] ipPort) {
         return hbSockRecvFrom(sock, Address.ofData(out), out.length, Address.ofData(ipPort));
+    }
+    /** out = base^exp mod "mod"; out, base and mod are equally long */
+    static boolean modPow(byte[] out, byte[] base, byte[] exp, byte[] mod) {
+        return hbModPow(Address.ofData(out), Address.ofData(base), Address.ofData(exp), exp.length, Address.ofData(mod), mod.length) != 0;
     }
     static boolean random(byte[] out) { return hbRandom(Address.ofData(out), out.length) != 0; }
 }

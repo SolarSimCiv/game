@@ -55,6 +55,14 @@ public final class ConsoleNetCheck {
                 }
                 case "found": say("setup menu: " + sim.vsSetup); sim.startVsCivilization(); break;
                 case "new": sim.openCreate(); sim.createGalaxy(); frames(500); break;
+                case "link": { // Not a Glitch sign-in with a code, as in the Social menu
+                    sim.host.nagLogin();
+                    long end = System.currentTimeMillis() + 20000;
+                    while (!sim.host.nagSnapshot().profile.signedIn() && System.currentTimeMillis() < end) frames(50);
+                    say("signed in as '" + sim.host.nagSnapshot().profile.username + "'");
+                    break;
+                }
+                case "accounts": sim.prefs().edit().putBoolean("coopAccountOnline", true).apply(); break;
                 case "host":
                     sim.prefs().edit().putString("coopGameMode", a[1]).putBoolean("coopPublic", true)
                             .putString("coopPassword", a.length > 2 ? a[2] : "").apply();

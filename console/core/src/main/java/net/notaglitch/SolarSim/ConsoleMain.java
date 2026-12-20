@@ -162,6 +162,7 @@ public final class ConsoleMain implements SimView.Host {
                 sim.joinCode(accepted);
             }
         }
+        if (sim.hostOnlineMode() && nag != null && nag.snapshot().profile.signedIn()) Net.prepareAccounts(); // ahead of time: on a Wii it takes a while
         Net.pollNative();
         MediaPlayer.pollCompletions();
         View.drainPosted();

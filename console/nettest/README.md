@@ -12,6 +12,8 @@ HB_HOME=/tmp/p1 HB_SCRIPT="name Wii; relay localhost:47620; code ABC-DEF; frames
 Generate again without `-PnetCheck` before building for a console.
 
 - `HB_HOME`: the player's folder, one for each player.
+- `HB_ACCOUNTS=http://localhost:49700`: the account service to use instead of the real one, for account-only games. Start
+  the stand-in with `python3 console/nettest/accounts.py`, then `link; accounts; new; host coop` hosts one.
 - `HB_FAST=1`: as many frames as it can, instead of 60 a second.
 - `HB_CFLAGS=-fsanitize=address` (or `thread`) when building: checks the socket code.
 
