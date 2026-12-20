@@ -153,6 +153,12 @@ if ($env:SIGN_PFX -and (Test-Path $env:SIGN_PFX)) {
 }
 $publisherXml = [System.Security.SecurityElement]::Escape($publisher)
 
+# Windows only installs a package over an older one if its number is higher: 0.8.8c8.5 becomes 0.8.8.805
+$appGradle = Get-Content (Join-Path $Root "app\build.gradle.kts") -Raw
+if ($appGradle -notmatch 'versionName\s*=\s*"(\d+\.\d+\.\d+)c(\d+)(?:\.(\d+))?') { throw "No version like 0.8.8c8.5 in app\build.gradle.kts" }
+$packageVersion = "$($Matches[1]).$([int]$Matches[2] * 100 + [int]$Matches[3])"
+Write-Host "Package version $packageVersion"
+
 # Write AppxManifest.xml targeting BOTH Xbox One/Series (Windows.Xbox) and Windows 11 desktop preview (Windows.Desktop)
 $manifest = @"
 <?xml version="1.0" encoding="utf-8"?>
@@ -161,7 +167,7 @@ $manifest = @"
   xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   IgnorableNamespaces="uap mp">
-  <Identity Name="NotAGlitchStudios.SolarSimCiv" Publisher="$publisherXml" Version="0.8.8.4" ProcessorArchitecture="x64" />
+  <Identity Name="NotAGlitchStudios.SolarSimCiv" Publisher="$publisherXml" Version="$packageVersion" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>SolarSimCiv</DisplayName>
     <PublisherDisplayName>Not a Glitch Studios</PublisherDisplayName>
