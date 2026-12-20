@@ -2,7 +2,7 @@
 #define MyAppName "SolarSim Civ Launcher"
 #define MyAppPublisher "Not a Glitch Studios"
 #ifndef SolarSimVersion
-  #define SolarSimVersion "1.0.0"
+  #define SolarSimVersion "1.0.1"
 #endif
 #ifndef SolarSimArch
   #define SolarSimArch "x64"
@@ -60,10 +60,11 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 
 [Files]
 Source: "..\launcher\build\jpackage\SolarSimCivLauncher\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "assets\solarsim-launcher-icon.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\SolarSim Civ Launcher"; Filename: "{app}\SolarSimCivLauncher.exe"; WorkingDir: "{app}"
-Name: "{autodesktop}\SolarSim Civ Launcher"; Filename: "{app}\SolarSimCivLauncher.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+Name: "{group}\SolarSim Civ Launcher"; Filename: "{app}\SolarSimCivLauncher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\solarsim-launcher-icon.ico"
+Name: "{autodesktop}\SolarSim Civ Launcher"; Filename: "{app}\SolarSimCivLauncher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\solarsim-launcher-icon.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\SolarSimCivLauncher.exe"; Description: "Launch SolarSim Civ Launcher"; Flags: postinstall nowait skipifsilent runasoriginaluser

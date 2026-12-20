@@ -53,7 +53,7 @@ public final class LauncherView {
         g.setRenderingHint(RenderingHints.KEY_RENDERING,RenderingHints.VALUE_RENDER_QUALITY);
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION,RenderingHints.VALUE_INTERPOLATION_BICUBIC);
     }
-    private static BufferedImage logo(){
+    static BufferedImage logo(){
         if(logo!=null)return logo;
         try(InputStream in=LauncherView.class.getResourceAsStream("/nag-games-launcher.png")){
             if(in!=null)logo=ImageIO.read(in);
@@ -268,10 +268,10 @@ public final class LauncherView {
         JLabel brandIcon=new JLabel(){
             @Override protected void paintComponent(Graphics gr){
                 Graphics2D g=(Graphics2D)gr.create();quality(g);
-                if(img!=null)g.drawImage(img,0,1,38,21,null);
-                else{
-                    g.setColor(LIGHT_PURPLE);g.drawOval(3,3,16,16);
-                    g.drawLine(4,17,19,4);
+                if(img!=null){
+                    double scale=Math.min((double)getWidth()/img.getWidth(),(double)getHeight()/img.getHeight());
+                    int w=(int)Math.round(img.getWidth()*scale),h=(int)Math.round(img.getHeight()*scale);
+                    g.drawImage(img,(getWidth()-w)/2,(getHeight()-h)/2,w,h,null);
                 }
                 g.dispose();
             }

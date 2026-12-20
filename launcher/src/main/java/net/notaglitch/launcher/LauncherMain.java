@@ -38,7 +38,7 @@ import net.notaglitch.SolarSim.DesktopPlatform;
  * replaced safely. Game saves are outside the managed file manifest.
  */
 public final class LauncherMain {
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.0.1";
     private static final Color BACK = new Color(12, 19, 43);
     private static final Color BLUE = new Color(72, 151, 255);
     private static final Color FORE = new Color(238, 244, 255);
@@ -109,6 +109,15 @@ public final class LauncherMain {
 
     private void show() {
         frame = new JFrame("SolarSim Civ Launcher — " + VERSION);
+        try (var in = LauncherMain.class.getResourceAsStream("/solarsim-icon.png")) {
+            if (in != null) {
+                var icon = javax.imageio.ImageIO.read(in);
+                if (icon != null) frame.setIconImages(java.util.List.of(icon,
+                        icon.getScaledInstance(64,64,java.awt.Image.SCALE_SMOOTH),
+                        icon.getScaledInstance(32,32,java.awt.Image.SCALE_SMOOTH),
+                        icon.getScaledInstance(16,16,java.awt.Image.SCALE_SMOOTH)));
+            }
+        } catch (java.io.IOException ignored) { }
         frame.setUndecorated(true);
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         frame.setMinimumSize(new Dimension(820, 590));
