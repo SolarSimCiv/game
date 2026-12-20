@@ -113,6 +113,7 @@ sourceSets {
             exclude("**/AndroidDiscordSocial.java")
             exclude("**/NagAndroidStore.java")
             exclude("**/NagAndroidAvatar.java")
+            exclude("**/AndroidModBackend.java")
             exclude("**/CrashReport.java")
         }
         resources {
@@ -131,6 +132,8 @@ dependencies {
     implementation("org.json:json:20240303")
     // PNG/JPEG/WebP ImageIO readers for account and social avatars.
     implementation("com.twelvemonkeys.imageio:imageio-webp:3.12.0")
+    implementation("net.notaglitch.solarsim:solarsim-api:0.1.0")
+    implementation("net.notaglitch.solarsim:solarsim-sandbox:0.1.0")
     testImplementation(libs.junit)
 }
 

@@ -58,6 +58,9 @@ final class Civ {
     // ---- save format: bump whenever saves change shape (old saves are refused, not converted) ----
     static final String SAVE_TAG = "civ25";
 
+    /** Extension state for mod-registered resources, techs, species, and modifiers (saved separately in civ.mods.<slot>). */
+    final net.notaglitch.SolarSim.mods.ModCivState modState = new net.notaglitch.SolarSim.mods.ModCivState();
+
     // ---- species: decides which zones of a world your people can live in ----
     static final int SP_AQUATIC = 0, SP_TERRESTRIAL = 1, SP_ROBOTIC = 2, NSPECIES = 3;
     static final String[] SPECIES_NAMES = {"Aquatic", "Terrestrial", "Robotic"};

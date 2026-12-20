@@ -53,6 +53,7 @@ sourceSets {
             exclude("**/NagAndroidStore.java")
             exclude("**/DiscordAndroidTokenStore.java")
             exclude("**/NagAndroidAvatar.java")
+            exclude("**/AndroidModBackend.java")
             exclude("**/CrashReport.java")
         }
     }
@@ -66,6 +67,8 @@ sourceSets {
 dependencies {
     implementation("org.jcraft:jorbis:0.0.17")
     implementation("org.json:json:20240303")
+    implementation("net.notaglitch.solarsim:solarsim-api:0.1.0")
+    implementation("net.notaglitch.solarsim:solarsim-sandbox:0.1.0")
     testImplementation(libs.junit)
 }
 

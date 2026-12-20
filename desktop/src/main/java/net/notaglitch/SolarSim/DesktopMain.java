@@ -162,6 +162,7 @@ public final class DesktopMain implements SimView.Host {
         Context ctx = new Context(dm);
         SimView.discordJoin = true;
         this.sim = new SimView(ctx);
+        DesktopModBackend.install(this.sim, windowArgs);
         this.sim.loadingScreens = true;
         this.sim.setHost(this);
         this.sim.controls.base = this.sim.controls.mode = Controls.KEYBOARD;
