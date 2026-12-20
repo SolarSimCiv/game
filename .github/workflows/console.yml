@@ -49,7 +49,9 @@ jobs:
 
       - name: Install Wii portlibs & Python Pillow
         run: |
-          dkp-pacman -Sy --noconfirm ppc-freetype ppc-libpng ppc-zlib ppc-libvorbis ppc-libogg
+          # the image already has these; only ask their server (which may refuse GitHub) for what is missing
+          libs="ppc-freetype ppc-libpng ppc-zlib ppc-libvorbis ppc-libogg"
+          dkp-pacman -Q $libs || dkp-pacman -Sy --noconfirm $libs
           if command -v apt-get >/dev/null 2>&1; then
             DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 python3-pil
           fi
