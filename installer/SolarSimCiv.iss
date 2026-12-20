@@ -5,7 +5,7 @@
 #define MyAppName "SolarSim Civ"
 #define MyAppPublisher "Not a Glitch Studios"
 #ifndef SolarSimVersion
-  #define SolarSimVersion "0.8.8c8.5"
+  #define SolarSimVersion "0.8.8c8.6"
 #endif
 #ifndef SolarSimArch
   #define SolarSimArch "x64"
