@@ -1358,6 +1358,8 @@ final class Civ {
     }
 
     final double[] res = new double[NRES];
+    /** what active mods change (all 1 without mods): SimView keeps it up to date, and it is never in the civ save */
+    final transient ModEffects fx = new ModEffects();
     final double[] rate = new double[NRES];
     final double[] prod = new double[NRES];
     final double[] use = new double[NRES];
@@ -2509,11 +2511,11 @@ final class Civ {
     }
 
     double sciMulNow() {
-        return (tech[T_QUANTUM] ? 1.5 : 1.0) * mul(E_SCI) * outMul(SCI);
+        return (tech[T_QUANTUM] ? 1.5 : 1.0) * mul(E_SCI) * outMul(SCI) * fx.of(ModEffects.SCIENCE);
     }
 
     double crMulNow() {
-        return (tech[T_COMMERCE] ? 1.15 : 1.0) * mul(E_CR) * outMul(CR);
+        return (tech[T_COMMERCE] ? 1.15 : 1.0) * mul(E_CR) * outMul(CR) * fx.of(ModEffects.CREDITS);
     }
 
     /** sum of a generic tech effect over researched techs */
@@ -2562,7 +2564,7 @@ final class Civ {
     }
 
     double upkeepFactor() {
-        return Math.max(0.1, (tech[T_AUTOMATION] ? 0.7 : 1.0) * keep(E_UPKEEP)) * Doctrine.upkeep(this);
+        return Math.max(0.1, (tech[T_AUTOMATION] ? 0.7 : 1.0) * keep(E_UPKEEP)) * Doctrine.upkeep(this) * fx.of(ModEffects.UPKEEP);
     }
 
     // ---- craft performance ----
@@ -2577,11 +2579,11 @@ final class Civ {
     }
 
     double launchFuel(int kind, double dv) {
-        return Math.ceil(8 * dv * KIND_MASS[kind] * (tech[T_REUSABLE] ? 0.65 : 1.0) * Math.max(0.1, keep(E_LFUEL)));
+        return Math.ceil(8 * dv * KIND_MASS[kind] * (tech[T_REUSABLE] ? 0.65 : 1.0) * Math.max(0.1, keep(E_LFUEL)) * fx.of(ModEffects.LAUNCH_FUEL));
     }
 
     double launchFuel(int kind, double dv, boolean fromPlanet) {
-        return Math.ceil(8 * dv * KIND_MASS[kind] * (tech[T_REUSABLE] ? 0.65 : 1.0) * (fromPlanet && tech[T_ELEVATOR] ? 0.5 : 1.0) * Math.max(0.1, keep(E_LFUEL)));
+        return Math.ceil(8 * dv * KIND_MASS[kind] * (tech[T_REUSABLE] ? 0.65 : 1.0) * (fromPlanet && tech[T_ELEVATOR] ? 0.5 : 1.0) * Math.max(0.1, keep(E_LFUEL)) * fx.of(ModEffects.LAUNCH_FUEL));
     }
 
     int jumpRange() {
@@ -2593,7 +2595,7 @@ final class Civ {
     }
 
     double starshipDaysPerJump() {
-        return tech[T_FUSION] ? 14 : 28;
+        return (tech[T_FUSION] ? 14 : 28) / fx.of(ModEffects.CRAFT_SPEED);
     }
 
     boolean afford(double[] cost) {
@@ -2879,6 +2881,13 @@ final class Civ {
         if (kind == K_STARSHIP && tech[T_CRYO]) c[1] *= 0.5;
         if (kind == K_STARSHIP && tech[T_SP_LIVESHIP]) c[1] = 0;
         if (kind == K_STARSHIP) for (int i = 0; i < c.length; i++) c[i] = Math.round(c[i] * Doctrine.colonyCost(this));
+        return modCost(c);
+    }
+
+    /** mods can make everything that flies cheaper or dearer */
+    private double[] modCost(double[] c) {
+        double m = fx.of(ModEffects.CRAFT_COST);
+        if (m != 1) for (int i = 0; i < c.length; i++) c[i] = Math.round(c[i] * m);
         return c;
     }
 
@@ -2886,7 +2895,7 @@ final class Civ {
         double[] c = PAYLOAD_COST[p].clone();
         c[2] *= (tech[T_NANOFAB] ? 0.7 : 1.0) * Math.max(0.2, keep(E_COST)) * (tech[T_SP_REPLICATE] ? 0.8 : 1.0);
         if (p == P_SETTLE) for (int i = 0; i < c.length; i++) c[i] = Math.round(c[i] * Doctrine.colonyCost(this));
-        return c;
+        return modCost(c);
     }
 
     // ---- key materials: recipes and local stockpiles ----
@@ -3466,15 +3475,15 @@ final class Civ {
             use[i] = 0;
         }
         double upkeepMul = upkeepFactor();
-        double metalMul = (tech[T_DEEPCORE] ? 1.4 : 1.0) * mul(E_METAL) * outMul(METAL);
+        double metalMul = (tech[T_DEEPCORE] ? 1.4 : 1.0) * mul(E_METAL) * outMul(METAL) * fx.of(ModEffects.STRUCTURALS);
         double mineMul = tech[T_PROSPECT] ? 1.25 : 1.0;
-        double crMul = (tech[T_COMMERCE] ? 1.15 : 1.0) * mul(E_CR) * outMul(CR);
-        double fuelMul = (tech[T_REFINE] ? 1.4 : 1.0) * mul(E_FUEL) * outMul(FUEL);
-        double foodMul = (tech[T_HYDRO] ? 1.25 : 1.0) * mul(E_FOOD) * outMul(FOOD);
-        double sciMul = (tech[T_QUANTUM] ? 1.5 : 1.0) * mul(E_SCI) * outMul(SCI);
-        double exoMul = mul(E_EXO) * outMul(EXO);
-        double capMul = (tech[T_ARCOLOGY] ? 1.5 : 1.0) * (tech[T_GENE] ? 1.25 : 1.0) * mul(E_CAP) * Doctrine.cap(this);
-        double growMul = (tech[T_GENE] ? 2.0 : 1.0) * (tech[T_MEDICINE] ? 1.5 : 1.0) * mul(E_GROW) * Doctrine.grow(this) * (tech[T_SP_TERRACE] ? 1.1 : 1.0);
+        double crMul = (tech[T_COMMERCE] ? 1.15 : 1.0) * mul(E_CR) * outMul(CR) * fx.of(ModEffects.CREDITS);
+        double fuelMul = (tech[T_REFINE] ? 1.4 : 1.0) * mul(E_FUEL) * outMul(FUEL) * fx.of(ModEffects.VOLATILES);
+        double foodMul = (tech[T_HYDRO] ? 1.25 : 1.0) * mul(E_FOOD) * outMul(FOOD) * fx.of(ModEffects.FOOD);
+        double sciMul = (tech[T_QUANTUM] ? 1.5 : 1.0) * mul(E_SCI) * outMul(SCI) * fx.of(ModEffects.SCIENCE);
+        double exoMul = mul(E_EXO) * outMul(EXO) * fx.of(ModEffects.EXOTICS);
+        double capMul = (tech[T_ARCOLOGY] ? 1.5 : 1.0) * (tech[T_GENE] ? 1.25 : 1.0) * mul(E_CAP) * Doctrine.cap(this) * fx.of(ModEffects.POP_CAP);
+        double growMul = (tech[T_GENE] ? 2.0 : 1.0) * (tech[T_MEDICINE] ? 1.5 : 1.0) * mul(E_GROW) * Doctrine.grow(this) * (tech[T_SP_TERRACE] ? 1.1 : 1.0) * fx.of(ModEffects.POP_GROWTH);
         if (reformIn > 0) reformIn = Math.max(0, reformIn - dt);
         Arms.daily(this, dt);
         double labMul = mul(E_LAB), dysonMul = mul(E_DYSON);

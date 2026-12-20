@@ -45,6 +45,13 @@ public final class ModsUi {
         boolean contains(float x, float y) { return x >= l && x <= r && y >= t && y <= b; }
     }
 
+    /** where a controller can go: everything that can be pressed */
+    public List<android.graphics.RectF> targets() {
+        List<android.graphics.RectF> out = new ArrayList<>();
+        for (HitRect h : hits) out.add(new android.graphics.RectF(h.l, h.t, h.r, h.b));
+        return out;
+    }
+
     public void openManager(Runnable onClose) {
         this.mode = MODE_MANAGER;
         this.onClose = onClose;
@@ -69,7 +76,9 @@ public final class ModsUi {
 
     public void close() {
         this.open = false;
-        if (onClose != null) onClose.run();
+        Runnable done = onClose;
+        onClose = null;
+        if (done != null) done.run();
     }
 
     public void draw(Canvas canvas, float w, float h, float d) {
@@ -124,7 +133,7 @@ public final class ModsUi {
             for (ModManager.OfferedMod om : consentOffers) {
                 totalBytes += om.sizeBytes();
                 String badge = om.signed() ? "SIGNED " + om.signerFingerprint() : "UNSIGNED";
-                String platTag = (om.platforms() == null || om.platforms().isEmpty()) ? "" : "  |  " + String.join(",", om.platforms());
+                String platTag = (om.platforms() == null || om.platforms().isEmpty()) ? "" : "  |  " + compactPlatformLabels(om.platforms());
                 drawRow(canvas, cx + 16f * d, y, cw - 32f * d, 46f * d,
                         om.name() + " v" + om.version(),
                         badge + "  |  " + Math.max(1, om.sizeBytes() / 1024) + " KB" + platTag + "  |  Sandbox Verified",
@@ -343,6 +352,12 @@ public final class ModsUi {
             int btnColor = "ON".equals(toggleLabel) ? 0xFF1F6E43 : 0xFF334766;
             drawButton(c, x + w - 66f * d, y + 10f * d, 54f * d, 28f * d, toggleLabel, btnColor, d, "toggle", modId);
         }
+    }
+
+    private static String compactPlatformLabels(List<String> platforms) {
+        if (platforms.size() >= 8) return "all 8 platforms";
+        if (platforms.size() <= 4) return String.join(",", platforms);
+        return platforms.get(0) + "," + platforms.get(1) + ",+" + (platforms.size() - 2);
     }
 
     private void drawButton(Canvas c, float x, float y, float w, float h, String label, int bg, float d, String action, String arg) {

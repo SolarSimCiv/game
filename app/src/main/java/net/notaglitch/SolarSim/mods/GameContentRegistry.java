@@ -8,6 +8,7 @@ import net.notaglitch.solarsim.api.registry.RandomEventDef;
 import net.notaglitch.solarsim.api.registry.Registry;
 import net.notaglitch.solarsim.api.registry.RegistryJsonLoader;
 import net.notaglitch.solarsim.api.registry.ResourceTypeDef;
+import net.notaglitch.solarsim.api.registry.RuleDef;
 import net.notaglitch.solarsim.api.registry.SpeciesDef;
 import net.notaglitch.solarsim.api.registry.TechDef;
 import net.notaglitch.solarsim.api.registry.VanillaIds;
@@ -49,6 +50,7 @@ public final class GameContentRegistry implements ContentRegistries {
     private final SimpleRegistry<SpeciesDef> species = new SimpleRegistry<>();
     private final SimpleRegistry<RandomEventDef> events = new SimpleRegistry<>();
     private final SimpleRegistry<LoreDef> lore = new SimpleRegistry<>();
+    private final SimpleRegistry<RuleDef> rules = new SimpleRegistry<>();
 
     public GameContentRegistry() {
         registerVanillaDefaults();
@@ -98,6 +100,9 @@ public final class GameContentRegistry implements ContentRegistries {
                 } else if (name.startsWith("data/lore/")) {
                     LoreDef l = RegistryJsonLoader.parseLore(json, modId);
                     lore.register(l.id(), l);
+                } else if (name.startsWith("data/rules/")) {
+                    RuleDef rule = RegistryJsonLoader.parseRule(json, modId);
+                    rules.register(rule.id(), rule);
                 }
             }
         } catch (Exception ignored) {}
@@ -110,6 +115,7 @@ public final class GameContentRegistry implements ContentRegistries {
         species.clearMod(modId);
         events.clearMod(modId);
         lore.clearMod(modId);
+        rules.clearMod(modId);
     }
 
     public void resetToVanilla() {
@@ -119,6 +125,7 @@ public final class GameContentRegistry implements ContentRegistries {
         species.map.clear();
         events.map.clear();
         lore.map.clear();
+        rules.map.clear();
         registerVanillaDefaults();
     }
 
@@ -136,4 +143,5 @@ public final class GameContentRegistry implements ContentRegistries {
     @Override public Registry<SpeciesDef> species() { return species; }
     @Override public Registry<RandomEventDef> events() { return events; }
     @Override public Registry<LoreDef> lore() { return lore; }
+    @Override public Registry<RuleDef> rules() { return rules; }
 }
