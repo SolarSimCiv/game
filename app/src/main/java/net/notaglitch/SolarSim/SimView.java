@@ -135,6 +135,7 @@ public class SimView extends View {
     static final int U_O_Q_PREV = 533;
     static final int U_O_TRAILS = 530;
     static final int U_O_FPS = 12190, U_O_BENCH = 12191;
+    static final int U_O_SCALE_PREV = 12192, U_O_SCALE_NEXT = 12193;
     static final int U_O_WIND = 532;
     static final int U_O_WIPE = 535;
     /** Options · EVENTS: prev / next for news, warnings, crises (9700..9705) */
@@ -1271,7 +1272,9 @@ public class SimView extends View {
     long deleteArmedAt;
     float downX;
     float downY;
+    float baseDp;
     float dp;
+    int uiScale = UI_SCALE_DEFAULT;
     final ArrayList<Fx> effects;
     boolean follow;
     int frame;
@@ -1519,6 +1522,10 @@ public class SimView extends View {
     static final int[] CATEGORY_COLORS = {-6641464, ACCENT, -8585296, -30118, -12192};
     static final String[] QUALITY_NAMES = {"Fast", "Balanced", "Precise"};
     static final double[] QUALITY_BUDGET = {0.45d, G, 2.2d};
+    static final int UI_SCALE_DEFAULT = 1;
+    static final String[] UI_SCALE_NAMES = {"Small", "Normal", "Large", "Extra Large"};
+    static final String[] UI_SCALE_SUBS = {"compact", "default", "bigger UI", "largest UI"};
+    static final float[] UI_SCALE_FACTORS = {0.85f, 1.0f, 1.2f, 1.45f};
 
     public interface Host {
         void editText(String str, String str2, TextCallback textCallback);
@@ -1745,19 +1752,16 @@ public class SimView extends View {
         this.gRotC = 1.0f;
         this.gRotS = 0.0f;
         this.rogues = new ArrayList<>();
-        this.dp = context.getResources().getDisplayMetrics().density;
+        this.baseDp = Math.max(0.55f, context.getResources().getDisplayMetrics().density);
+        this.dp = this.baseDp;
         this.text.setColor(-1);
         // Website SST Typewriter, with a fallback for platforms missing the bundled font.
         this.text.setTypeface(SolarSimTheme.font(context));
         this.text.setSubpixelText(true);
         this.text.setLinearText(true);
-        this.text.setTextSize(13.0f * this.dp);
-        this.trailPaint.setStrokeWidth(1.5f * this.dp);
         this.trailPaint.setStyle(Paint.Style.STROKE);
         this.dashPaint.setStyle(Paint.Style.STROKE);
-        this.dashPaint.setStrokeWidth(1.5f * this.dp);
-        this.dashPaint.setPathEffect(new DashPathEffect(new float[]{6.0f * this.dp, 5.0f * this.dp}, 0.0f));
-        this.renderer = new BodyRenderer(this.dp);
+        applyUiScale();
         Sfx.init(getContext());
         loadOptions();
         for (int i : new int[]{2, 4, 1, 10, 5, 11}) {
@@ -9317,6 +9321,31 @@ public class SimView extends View {
         return getContext().getSharedPreferences("solarsim", 0);
     }
 
+    void setBaseDp(float base) {
+        this.baseDp = Math.max(0.55f, base);
+        applyUiScale();
+    }
+
+    void setUiScale(int level) {
+        int next = (int) clamp(level, 0.0d, UI_SCALE_FACTORS.length - 1);
+        this.uiScale = next;
+        applyUiScale();
+        saveOptions();
+    }
+
+    void applyUiScale() {
+        float nextDp = Math.max(0.55f, this.baseDp * UI_SCALE_FACTORS[this.uiScale]);
+        if (this.renderer != null && Math.abs(nextDp - this.dp) < 1e-4f) return;
+        this.dp = nextDp;
+        this.text.setTextSize(13.0f * this.dp);
+        this.trailPaint.setStrokeWidth(1.5f * this.dp);
+        this.dashPaint.setStrokeWidth(1.5f * this.dp);
+        this.dashPaint.setPathEffect(new DashPathEffect(new float[]{6.0f * this.dp, 5.0f * this.dp}, 0.0f));
+        this.renderer = new BodyRenderer(this.dp);
+        this.topGradH = -1.0f;
+        invalidate();
+    }
+
     void loadOptions() {
         try {
             SharedPreferences sharedPreferencesPrefs = prefs();
@@ -9324,6 +9353,7 @@ public class SimView extends View {
             this.showLabels = sharedPreferencesPrefs.getInt("opt.labels", 1) == 1;
             this.ambientWind = sharedPreferencesPrefs.getInt("opt.wind", 1) == 1;
             this.showFps = sharedPreferencesPrefs.getInt("opt.fps", 0) == 1;
+            this.uiScale = (int) clamp(sharedPreferencesPrefs.getInt("opt.uiScale", UI_SCALE_DEFAULT), 0.0d, UI_SCALE_FACTORS.length - 1);
             this.controls.load(sharedPreferencesPrefs.getString("opt.keys", ""), false);
             this.controls.load(sharedPreferencesPrefs.getString("opt.pad", ""), true);
             this.controls.loadSymbols(sharedPreferencesPrefs.getString("opt.pad.symbols", ""));
@@ -9335,6 +9365,7 @@ public class SimView extends View {
             int[] evDef = CivView.evDefault;
             for (int k = 0; k < CivView.evAct.length; k++)
                 CivView.evAct[k] = (int) clamp(sharedPreferencesPrefs.getInt("opt.ev." + k, evDef[k]), 0.0d, CivView.ACT_NAMES.length - 1);
+            applyUiScale();
             applyVolumes();
             refreshSlots();
         } catch (RuntimeException e) {
@@ -9343,7 +9374,7 @@ public class SimView extends View {
 
     void saveOptions() {
         try {
-            prefs().edit().putInt("opt.trails", this.trails ? 1 : 0).putInt("opt.labels", this.showLabels ? 1 : 0).putInt("opt.wind", this.ambientWind ? 1 : 0).putInt("opt.fps", this.showFps ? 1 : 0).putInt("opt.quality", this.quality).putInt("opt.music", this.musicOn ? 1 : 0).putInt("opt.sfx", this.sfxOn ? 1 : 0)
+            prefs().edit().putInt("opt.trails", this.trails ? 1 : 0).putInt("opt.labels", this.showLabels ? 1 : 0).putInt("opt.wind", this.ambientWind ? 1 : 0).putInt("opt.fps", this.showFps ? 1 : 0).putInt("opt.uiScale", this.uiScale).putInt("opt.quality", this.quality).putInt("opt.music", this.musicOn ? 1 : 0).putInt("opt.sfx", this.sfxOn ? 1 : 0)
                     .putInt("opt.vol.master", Math.round(this.volMaster * 100)).putInt("opt.vol.music", Math.round(this.volMusic * 100)).putInt("opt.vol.sfx", Math.round(this.volSfx * 100))
                     .putString("opt.keys", this.controls.save(false)).putString("opt.pad", this.controls.save(true)).putString("opt.pad.symbols", this.controls.symbols)
                     .putInt("opt.ev.0", CivView.evAct[0]).putInt("opt.ev.1", CivView.evAct[1]).putInt("opt.ev.2", CivView.evAct[2]).apply();
@@ -12201,6 +12232,12 @@ public class SimView extends View {
         y += row + gap;
         if (vis(y, row)) btn(U_O_WIND, 15, 0, "Ambient solar wind", this.ambientWind, f, y, f2, y + row).sub = "Stars gently shed glowing gas";
         y += row + gap;
+        if (vis(y, row)) {
+            Btn sb = btn(0, 14, 0, "UI SCALE", false, f + (4.0f * this.dp), y, f + (110.0f * this.dp), y + row);
+            sb.sub = UI_SCALE_SUBS[this.uiScale];
+            selector(U_O_SCALE_PREV, U_O_SCALE_NEXT, UI_SCALE_NAMES[this.uiScale], null, f + (116.0f * this.dp), y, f2, y + row);
+        }
+        y += row + gap;
         // simulation
         y = optHead("SIMULATION", f, f2, y + 4.0f * this.dp, head);
         if (vis(y, row)) {
@@ -12867,6 +12904,10 @@ public class SimView extends View {
             case U_O_Q_NEXT /* 534 */:
                 this.quality = (int) clamp((i != U_O_Q_NEXT ? -1 : 1) + this.quality, 0.0d, 2.0d);
                 saveOptions();
+                break;
+            case U_O_SCALE_PREV:
+            case U_O_SCALE_NEXT:
+                setUiScale(this.uiScale + (i == U_O_SCALE_NEXT ? 1 : -1));
                 break;
             case U_O_WIPE /* 535 */:
                 long jCurrentTimeMillis2 = System.currentTimeMillis();

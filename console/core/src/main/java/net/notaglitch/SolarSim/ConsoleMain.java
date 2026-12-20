@@ -162,7 +162,7 @@ public final class ConsoleMain implements SimView.Host {
             lastW = cw;
             lastH = ch;
             lastDp = cdp;
-            sim.dp = cdp;
+            sim.setBaseDp(cdp);
             sim.consoleSetSize(cw, ch);
         }
 

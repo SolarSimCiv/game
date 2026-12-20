@@ -61,7 +61,6 @@ public final class DesktopMain implements SimView.Host {
     private boolean fullscreen = true;
     private int winX = -1, winY = -1, winW = 1280, winH = 720;
     private boolean winMaximized = false;
-    private float uiScale = 1.0f;
     private boolean closing = false;
     private long lastNagPresenceBuild;
     private boolean pointerDown = false;
@@ -157,11 +156,13 @@ public final class DesktopMain implements SimView.Host {
         Rectangle bounds = screenBounds(null);
         dm.widthPixels = fullscreen ? bounds.width : winW;
         dm.heightPixels = fullscreen ? bounds.height : winH;
-        dm.density = computeDp(dm.heightPixels, uiScale);
+        dm.density = computeBaseDp(dm.heightPixels);
 
         Context ctx = new Context(dm);
         SimView.discordJoin = true;
         this.sim = new SimView(ctx);
+        migrateLegacyUiScale();
+        dm.density = this.sim.dp;
         this.sim.loadingScreens = true;
         this.sim.setHost(this);
         this.sim.controls.base = this.sim.controls.mode = Controls.KEYBOARD;
@@ -427,7 +428,6 @@ public final class DesktopMain implements SimView.Host {
         winX = desktopPrefs.getInt(KEY_X, -1);
         winY = desktopPrefs.getInt(KEY_Y, -1);
         winMaximized = desktopPrefs.getBoolean(KEY_MAX, false);
-        uiScale = clampScale(desktopPrefs.getFloat(KEY_SCALE, 1.0f));
         for (int i = 0; i < windowArgs.length; i++) { // how the launcher's settings ask for the window
             if (windowArgs[i].equals("--windowed")) fullscreen = false;
             else if (windowArgs[i].equals("--fullscreen")) fullscreen = true;
@@ -470,7 +470,6 @@ public final class DesktopMain implements SimView.Host {
                 .putInt(KEY_W, winW)
                 .putInt(KEY_H, winH)
                 .putBoolean(KEY_MAX, winMaximized)
-                .putFloat(KEY_SCALE, uiScale)
                 .apply();
     }
 
@@ -588,36 +587,43 @@ public final class DesktopMain implements SimView.Host {
         sim.toast(fullscreen ? "Fullscreen (" + key + " for windowed)" : "Windowed mode (" + key + " for fullscreen)");
     }
 
-    private static float clampScale(float s) {
-        return Math.max(0.75f, Math.min(1.75f, s));
+    private void migrateLegacyUiScale() {
+        if (sim.prefs().contains("opt.uiScale") || !desktopPrefs.contains(KEY_SCALE)) return;
+        float legacy = desktopPrefs.getFloat(KEY_SCALE, 1.0f);
+        int best = SimView.UI_SCALE_DEFAULT;
+        float bestDiff = Float.MAX_VALUE;
+        for (int i = 0; i < SimView.UI_SCALE_FACTORS.length; i++) {
+            float diff = Math.abs(SimView.UI_SCALE_FACTORS[i] - legacy);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                best = i;
+            }
+        }
+        sim.setUiScale(best);
     }
 
-    private static float computeDp(int heightPx, float userScale) {
+    private static float computeBaseDp(int heightPx) {
         double h = Math.max(600, heightPx);
-        double base = Math.max(0.95, Math.min(1.22, 0.90 + (h - 600.0) / 3000.0));
-        return (float) (base * userScale);
+        return (float) Math.max(0.95, Math.min(1.22, 0.90 + (h - 600.0) / 3000.0));
     }
 
     private void updateDp(int heightPx) {
         if (heightPx <= 0) return;
-        float nextDp = computeDp(heightPx, uiScale);
-        if (Math.abs(nextDp - sim.dp) < 1e-4f) return;
-        sim.dp = nextDp;
-        sim.getContext().getResources().getDisplayMetrics().density = nextDp;
-        sim.text.setTextSize(13.0f * nextDp);
-        sim.trailPaint.setStrokeWidth(1.5f * nextDp);
-        sim.dashPaint.setStrokeWidth(1.5f * nextDp);
-        sim.dashPaint.setPathEffect(new DashPathEffect(new float[]{6.0f * nextDp, 5.0f * nextDp}, 0.0f));
-        sim.renderer = new BodyRenderer(nextDp);
-        sim.topGradH = -1.0f;
-        panel.repaint();
+        float prev = sim.dp;
+        sim.setBaseDp(computeBaseDp(heightPx));
+        if (Math.abs(sim.dp - prev) >= 1e-4f) {
+            sim.getContext().getResources().getDisplayMetrics().density = sim.dp;
+            panel.repaint();
+        }
     }
 
-    private void adjustUiScale(float delta, boolean reset) {
-        uiScale = reset ? 1.0f : clampScale(Math.round((uiScale + delta) * 20f) / 20f);
-        updateDp(panel.getHeight() > 0 ? panel.getHeight() : 720);
-        desktopPrefs.edit().putFloat(KEY_SCALE, uiScale).apply();
-        sim.toast("UI scale: " + Math.round(uiScale * 100f) + "%");
+    private void adjustUiScale(int delta, boolean reset) {
+        int next = reset ? SimView.UI_SCALE_DEFAULT
+                : Math.max(0, Math.min(SimView.UI_SCALE_FACTORS.length - 1, sim.uiScale + delta));
+        sim.setUiScale(next);
+        sim.getContext().getResources().getDisplayMetrics().density = sim.dp;
+        panel.repaint();
+        sim.toast("UI scale: " + SimView.UI_SCALE_NAMES[sim.uiScale]);
     }
 
     private void clearInputState() {
@@ -936,15 +942,15 @@ public final class DesktopMain implements SimView.Host {
                     }
                     if (isMenuShortcutDown(e)) {
                         if (vk == java.awt.event.KeyEvent.VK_EQUALS || vk == java.awt.event.KeyEvent.VK_PLUS || vk == java.awt.event.KeyEvent.VK_ADD) {
-                            adjustUiScale(0.05f, false);
+                            adjustUiScale(1, false);
                             return;
                         }
                         if (vk == java.awt.event.KeyEvent.VK_MINUS || vk == java.awt.event.KeyEvent.VK_SUBTRACT) {
-                            adjustUiScale(-0.05f, false);
+                            adjustUiScale(-1, false);
                             return;
                         }
                         if (vk == java.awt.event.KeyEvent.VK_0 || vk == java.awt.event.KeyEvent.VK_NUMPAD0) {
-                            adjustUiScale(0f, true);
+                            adjustUiScale(0, true);
                             return;
                         }
                     }
