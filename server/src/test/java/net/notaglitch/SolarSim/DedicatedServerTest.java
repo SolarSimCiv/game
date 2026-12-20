@@ -938,6 +938,13 @@ public class DedicatedServerTest {
             assertTrue("it waited for the server's galaxy: " + stages, stages.size() >= 2);
             assertEquals(Civ.SP_ROBOTIC, a.sim.civ.species);
             int home = a.sim.civ.homeSys;
+            assertEquals(home, a.sim.currentSystem.index);
+            assertEquals(host.sim.galaxy.systems.get(home).name, a.sim.currentSystem.name);
+            assertNotNull("homeworld selected on join", a.sim.selected);
+            assertEquals("selected body is homeBody", a.sim.civ.homeBody, a.sim.selected.name);
+            Civ.Colony homeCol = a.sim.civ.colony(home, a.sim.selected.name);
+            assertNotNull("homeworld is owned on founding", homeCol);
+            assertTrue("homeworld colony is settled", homeCol.settled);
 
             // spawn placement lives in the pause menu now, and the server hears of it at once
             a.sim.openGamePauseMenu();
@@ -957,6 +964,13 @@ public class DedicatedServerTest {
             assertTrue("rejoined without the menu", pump(ps, 30000, a::joined));
             assertEquals(Civ.SP_ROBOTIC, a.sim.civ.species);
             assertEquals(home, a.sim.civ.homeSys);
+            assertEquals(home, a.sim.currentSystem.index);
+            assertEquals(host.sim.galaxy.systems.get(home).name, a.sim.currentSystem.name);
+            assertNotNull("homeworld selected on reconnect", a.sim.selected);
+            assertEquals("selected body is homeBody on reconnect", a.sim.civ.homeBody, a.sim.selected.name);
+            Civ.Colony reHomeCol = a.sim.civ.colony(home, a.sim.selected.name);
+            assertNotNull("homeworld is owned on reconnect", reHomeCol);
+            assertTrue("homeworld colony is settled on reconnect", reHomeCol.settled);
             a.sim.leaveCoop();
             pump(ps, 8000, () -> host.players() == 0);
 

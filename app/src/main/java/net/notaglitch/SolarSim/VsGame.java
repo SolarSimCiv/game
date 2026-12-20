@@ -1033,6 +1033,9 @@ final class VsGame {
             if (e.getValue() > 0) cdSb.append(e.getKey()).append('\t').append(e.getValue()).append('\n');
         }
         edit.putString(prefix + "recon.cooldown", cdSb.toString());
+        if (v.currentSlot >= 0 && v.galaxy != null) {
+            edit.putString("gstate." + v.currentSlot, v.galState());
+        }
         edit.commit();
         lastPersist = System.currentTimeMillis();
     }

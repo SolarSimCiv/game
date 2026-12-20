@@ -160,16 +160,16 @@ val overlayTeaVmRuntime = tasks.register("overlayTeaVmRuntime") {
         // Two of TeaVM 0.17.1's own functions corrupt memory, because a collection while they allocate moves or frees the
         // object they're working on. Object.clone() doesn't hold on to the original, and also takes the items of every
         // primitive array for pointers, so it writes past the copy. new x[a][b] doesn't hold on to the outer array
-        fun mend(file: String, function: String, body: String) {
+        fun mend(file: String, ret: String, function: String, firstArg: String, body: String) {
             val source = out.resolve(file)
             val code = source.readText().replace("\r\n", "\n")
-            val start = code.indexOf("\nvoid* $function(void* teavm_local_1")
-            if (start < 0 && "\nvoid* $function(void* " in code) return // mended already
+            val start = code.indexOf("\n$ret $function($firstArg")
+            if (start < 0 && "\n$ret $function(" in code) return // mended already
             val end = code.indexOf("\n}\n", start + 1)
             check(start >= 0 && end > start) { "TeaVM's $function isn't where it was" }
             source.writeText(code.substring(0, start + 1) + body.trimIndent() + code.substring(end + 2))
         }
-        mend("c/j/l/Object.c", "meth_jl_Object_cloneLowLevel", """
+        mend("c/j/l/Object.c", "void*", "meth_jl_Object_cloneLowLevel", "void* teavm_local_1", """
             void* meth_jl_Object_cloneLowLevel(void* self) {
                 TEAVM_ALLOC_STACK(1);
                 TEAVM_GC_ROOT(0, self);
@@ -189,7 +189,7 @@ val overlayTeaVmRuntime = tasks.register("overlayTeaVmRuntime") {
                 TEAVM_RELEASE_STACK;
                 return copy;
             }""")
-        mend("c/o/t/r/Allocator.c", "meth_otr_Allocator_allocateMultiArray", """
+        mend("c/o/t/r/Allocator.c", "void*", "meth_otr_Allocator_allocateMultiArray", "void* teavm_local_1", """
             void* meth_otr_Allocator_allocateMultiArray(void* cls, void* dimensions, int32_t count) {
                 int32_t size = *(int32_t*) dimensions;
                 void* array = meth_otr_Allocator_allocateArray(cls, size);
@@ -206,6 +206,46 @@ val overlayTeaVmRuntime = tasks.register("overlayTeaVmRuntime") {
                     TEAVM_RELEASE_STACK;
                 }
                 return array;
+            }""")
+        // TeaVM 0.17.1's java.util.Random inherits RandomGenerator.nextInt(bound) (bitmask rejection on next(32))
+        // instead of JDK's next(31) algorithm and leaves haveStoredGaussian set on setSeed, causing console/Apple
+        // clients to generate different galaxies and star/planet names than JVM/Android hosts.
+        mend("c/j/u/r/RandomGenerator.c", "int32_t", "meth_jur_RandomGenerator_nextInt", "void* teavm_this_", """
+            int32_t meth_jur_RandomGenerator_nextInt(void* self, int32_t bound) {
+                TEAVM_ALLOC_STACK(1);
+                if (bound > INT32_C(0)) {
+                    TEAVM_GC_ROOT(0, self);
+                    self = TEAVM_WITH_CALL_SITE_ID(0, teavm_nullCheck(self));
+                    int32_t r = meth_ju_Random_next(self, INT32_C(31));
+                    int32_t m = bound - INT32_C(1);
+                    if ((bound & m) == INT32_C(0)) {
+                        r = (int32_t) (((int64_t) bound * (int64_t) r) >> 31);
+                    } else {
+                        int32_t u = r;
+                        while ((int32_t) ((uint32_t) (u - (r = u % bound)) + (uint32_t) m) < INT32_C(0)) {
+                            u = meth_ju_Random_next(self, INT32_C(31));
+                        }
+                    }
+                    TEAVM_RELEASE_STACK;
+                    return r;
+                }
+                TEAVM_GC_ROOT_RELEASE(0);
+                void* ex = TEAVM_WITH_CALL_SITE_ID(0, meth_otr_Allocator_allocate(&jl_IllegalArgumentException_Cls));
+                TEAVM_GC_ROOT(0, ex);
+                TEAVM_WITH_CALL_SITE_ID(0, meth_jl_Throwable__init_(ex));
+                TEAVM_WITH_CALL_SITE_ID(0, meth_otr_ExceptionHandling_throwException(ex));
+                TEAVM_UNREACHABLE
+            }""")
+        mend("c/j/u/Random.c", "void", "meth_ju_Random_setSeed", "void* teavm_this_", """
+            void meth_ju_Random_setSeed(void* self, int64_t seed) {
+                TEAVM_FIELD(self, cls_ju_Random, fld_seed) = ((seed ^ INT64_C(25214903917)) & INT64_C(281474976710655));
+                TEAVM_FIELD(self, cls_ju_Random, fld_haveStoredGaussian) = INT32_C(0);
+            }""")
+        // TeaVM 0.17.1 implements Math.IEEEremainder using truncation toward zero instead of IEEE 754 round-to-nearest-even,
+        // which breaks Galaxy.offBand() on spiral/barred galaxies and turns arm stars into hazard stars.
+        mend("c/j/l/Math.c", "double", "meth_jl_Math_IEEEremainder", "double teavm_local_1", """
+            double meth_jl_Math_IEEEremainder(double x, double y) {
+                return remainder(x, y);
             }""")
         // System.gc() marks the rest of the current chunk as free, and with none left wipes the object after it
         val gc = out.resolve("c/o/t/r/GC.c")

@@ -125,6 +125,41 @@ public final class ConsoleNetCheck {
                 case "press": input(1, Float.parseFloat(a[1]), 0); frames(150); break;
                 case "stick": input(2, Float.parseFloat(a[1]), Float.parseFloat(a[2])); break;
                 case "leave": sim.leaveCoop(); break;
+                case "galcheck": {
+                    long seed = Long.parseLong(a[1]);
+                    int type = Integer.parseInt(a[2]);
+                    int stars = Integer.parseInt(a[3]);
+                    int hab = Integer.parseInt(a[4]);
+                    int lanesArg = Integer.parseInt(a[5]);
+                    int gen = Integer.parseInt(a[6]);
+                    Galaxy g = new Galaxy("Check", seed, type, stars, hab, lanesArg, gen);
+                    long hash = 1125899906842597L;
+                    for (Galaxy.StarSys s : g.systems) {
+                        hash = 31 * hash + (s.name == null ? 0 : s.name.hashCode());
+                        hash = 31 * hash + Long.hashCode(s.seed);
+                        hash = 31 * hash + s.kind;
+                        hash = 31 * hash + (s.habitable ? 1 : 0);
+                        for (Galaxy.Planet p : s.planets) {
+                            hash = 31 * hash + (p.name == null ? 0 : p.name.hashCode());
+                            hash = 31 * hash + p.type;
+                        }
+                    }
+                    StringBuilder s16 = new StringBuilder();
+                    if (g.systems.size() > 16) {
+                        Galaxy.StarSys sys = g.systems.get(16);
+                        s16.append(sys.name).append(" [");
+                        for (int i = 0; i < sys.planets.size(); i++) {
+                            if (i > 0) s16.append(", ");
+                            s16.append(sys.planets.get(i).name);
+                        }
+                        s16.append(']');
+                    }
+                    String s21 = g.systems.size() > 21 ? g.systems.get(21).name : "";
+                    int arms = new java.util.Random(seed).nextInt(3) + 2;
+                    say("galcheck arms=" + arms + " count=" + g.systems.size()
+                            + " sys16=" + s16 + " sys21=" + s21 + " hash=" + hash);
+                    break;
+                }
                 case "state": state(sim); break;
                 default: say("unknown: " + a[0]);
             }
@@ -162,6 +197,14 @@ public final class ConsoleNetCheck {
         Runtime rt = Runtime.getRuntime();
         say("screen " + sim.screen + (sim.galaxy == null ? "" : ", galaxy '" + sim.galaxy.name + "' of " + sim.galaxy.systems.size())
                 + (sim.civ == null ? ", no civilization" : ", day " + (int) sim.civ.day + ", res0 " + (long) sim.civ.res[0] + ", planets " + sim.civ.colonies.size()));
+        if (sim.civ != null) {
+            String curSys = sim.currentSystem == null ? "null" : (sim.currentSystem.index + ":" + sim.currentSystem.name);
+            String sel = sim.selected == null ? "null" : sim.selected.name;
+            boolean owned = sim.currentSystem != null && sim.selected != null
+                    && sim.civ.colony(sim.currentSystem.index, sim.selected.name) != null;
+            say("homeSys=" + sim.civ.homeSys + " homeBody=" + sim.civ.homeBody
+                    + " curSys=" + curSys + " selected=" + sel + " homeOwned=" + owned);
+        }
         if (c == null) say("not in a game");
         else say((c.net.host ? "hosting " : "joined ") + c.net.mode + ", started " + c.started + ", id " + c.net.myId + ", code " + c.net.shareCode()
                 + (c.net.host ? " / " + c.net.wifiCode() + ", relay '" + c.net.relayStatus + "'" : "") + ", players " + c.net.roster().toString().replace('\t', ':')
