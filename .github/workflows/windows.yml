@@ -90,6 +90,10 @@ jobs:
           $sdkRoot = $hdr.Directory.Parent.FullName
           "DISCORD_SOCIAL_SDK_DIR=$sdkRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
+      - name: Install SolarSim modding SDK
+        shell: bash
+        run: sh .github/scripts/install-solarsim-sdk.sh
+
       - name: Test and package Windows game (${{ matrix.arch }})
         if: github.event_name != 'workflow_dispatch' || inputs.launcher_only != true
         env:
@@ -252,6 +256,10 @@ jobs:
           test -n "$HDR"
           echo "DISCORD_SOCIAL_SDK_DIR=$(cd "$(dirname "$(dirname "$HDR")")" && pwd)" >> "$GITHUB_ENV"
 
+      - name: Install SolarSim modding SDK
+        shell: bash
+        run: sh .github/scripts/install-solarsim-sdk.sh
+
       - name: Test and package macOS game (${{ matrix.arch }})
         if: github.event_name != 'workflow_dispatch' || inputs.launcher_only != true
         env:
@@ -356,6 +364,10 @@ jobs:
             echo "DISCORD_SOCIAL_SDK_DIR=$(cd "$(dirname "$(dirname "$HDR")")" && pwd)" >> "$GITHUB_ENV"
           fi
           echo "REQUIRE_DISCORD_SDK=$([ "${{ matrix.arch }}" = "x64" ] && echo true || echo false)" >> "$GITHUB_ENV"
+
+      - name: Install SolarSim modding SDK
+        shell: bash
+        run: sh .github/scripts/install-solarsim-sdk.sh
 
       - name: Test and package Linux glibc game (${{ matrix.arch }})
         if: github.event_name != 'workflow_dispatch' || inputs.launcher_only != true

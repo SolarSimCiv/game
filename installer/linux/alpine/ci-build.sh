@@ -24,6 +24,8 @@ git config --global --add safe.directory /w 2>/dev/null || true
 rm -f gradle/gradle-daemon-jvm.properties
 GRADLE_JDK="-Porg.gradle.java.installations.auto-download=false -Porg.gradle.java.installations.paths=$JAVA_HOME"
 chmod +x gradlew installer/linux/alpine/build-alpine.sh
+# the modding SDK (solarsim-api, solarsim-sandbox) into this container's local Maven repository
+sh .github/scripts/install-solarsim-sdk.sh $GRADLE_JDK
 
 if [ "${SKIP_GAME:-false}" != "true" ]; then
   ./gradlew :desktop:test --tests '*DesktopGamepadsTest' :desktop:packageDesktop -PsolarSimTarget="$TARGET" -PrequireDiscordSdk=false -PrequireGamepad=true --no-daemon $GRADLE_JDK

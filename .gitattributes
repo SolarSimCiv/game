@@ -1,2 +1,4 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+# shell scripts also run in Git Bash on Windows runners, which can't read CRLF
+*.sh text eol=lf
