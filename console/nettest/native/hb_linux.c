@@ -34,10 +34,8 @@ void hb_platform_init(void) {
 }
 int32_t hb_platform_poll_frame(void) { if (!getenv("HB_FAST")) usleep(16000); return 1; } /* HB_FAST: as many frames as it can */
 void hb_platform_shutdown(void) { hb_net_close(); fflush(stdout); _exit(0); }
-int32_t hb_platform_id(void) { return HB_PLAT_VITA; }
-int32_t hb_screen_width(void) { return 960; }
-int32_t hb_screen_height(void) { return 544; }
-float hb_screen_density(void) { return 0.9f; }
+int32_t hb_platform_id(void) { return atoi(env("HB_PLAT", "2")); }
+float hb_screen_density(void) { return (float) atof(env("HB_DENSITY", "0.9")); }
 int32_t hb_screen_refresh_hz(void) { return 60; }
 int64_t hb_time_uptime_ms(void) {
     struct timespec t;
@@ -47,7 +45,40 @@ int64_t hb_time_uptime_ms(void) {
 const char* hb_fs_home_dir(void) { return env("HB_HOME", "/tmp/hbcheck"); }
 int32_t hb_fs_home_dir_into(void* out, int32_t cap) { return copy(hb_fs_home_dir(), out, cap); }
 int32_t hb_fs_asset_dir_into(void* out, int32_t cap) { return copy("/nowhere", out, cap); }
-int32_t hb_fs_asset_size(const void* p) { (void) p; return -1; }
+static FILE* asset(const void* p) {
+    char f[600];
+    snprintf(f, sizeof(f), "%s/%s", env("HB_ASSETS", HB_ASSETS_DIR), (const char*) p);
+    return fopen(f, "rb");
+}
+int32_t hb_fs_asset_size(const void* p) {
+    FILE* f = asset(p);
+    if (!f) return -1;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fclose(f);
+    return (int32_t) n;
+}
+int32_t hb_fs_asset_exists(const void* p) { return hb_fs_asset_size(p) >= 0; }
+int32_t hb_fs_read_asset_into(const void* p, void* out, int32_t cap) {
+    FILE* f = asset(p);
+    if (!f) return -1;
+    int32_t n = (int32_t) fread(out, 1, (size_t) cap, f);
+    fclose(f);
+    return n;
+}
+
+/* what a script presses: a tap (0: x, y), a button (1: HB_BTN_...) or the left stick (2: x, y) */
+static int32_t g_kind = -1, g_step;
+static float g_a, g_b;
+void hb_check_input(int32_t kind, float a, float b) { g_kind = kind; g_step = 0; g_a = a; g_b = b; }
+void hb_input_poll(void) {
+    hb_iq_clear();
+    if (g_kind < 0) return;
+    if (g_kind == 0) hb_iq_push(HB_EV_TOUCH, 0, g_step ? HB_MOTION_UP : HB_MOTION_DOWN, g_a, g_b);
+    else if (g_kind == 1) hb_iq_push(HB_EV_PAD_BUTTON, 0, (int32_t) g_a, g_step ? 0.0f : 1.0f, 0.0f);
+    else { hb_iq_push(HB_EV_PAD_AXIS, 0, HB_AXIS_LX, g_a, 0.0f); hb_iq_push(HB_EV_PAD_AXIS, 0, HB_AXIS_LY, g_b, 0.0f); g_step = 1; }
+    if (g_step++) g_kind = -1;
+}
 void hb_log_write(const char* s, int n) { fwrite(s, 1, (size_t) n, stdout); fflush(stdout); }
 void hb_log_line(const void* s) {
     time_t t = time(NULL);
@@ -57,15 +88,6 @@ void hb_log_line(const void* s) {
     fflush(stdout);
 }
 int32_t hb_check_script(void* out, int32_t cap) { return copy(env("HB_SCRIPT", ""), out, cap); }
-float hb_font_measure(const void* t, float size, int32_t f, float ls, int32_t b) { (void) f; (void) ls; (void) b; return (float) strlen((const char*) t) * size * 0.5f; }
-void hb_font_metrics(float size, int32_t f, int32_t b, void* out4) {
-    (void) f; (void) b;
-    float* m = (float*) out4;
-    m[0] = -size * 0.9f; m[1] = size * 0.2f; m[2] = -size; m[3] = size * 0.25f;
-}
-int32_t hb_tex_create(int32_t w, int32_t h, int32_t t) { static int32_t n; (void) w; (void) h; (void) t; return ++n; }
-int32_t hb_tex_create_rgba(int32_t w, int32_t h, const void* p) { (void) p; return hb_tex_create(w, h, 0); }
-int32_t hb_gfx_save(void) { return 1; }
 
 /* HTTPS through the curl program. Only public pages are asked for, unless HB_ACCOUNTS names a stand-in for the account
  * service (console/nettest/accounts.py): the real one is never signed in to from here. */

@@ -3,9 +3,9 @@ package android.graphics;
 import net.notaglitch.SolarSim.ConsoleNative;
 
 public class LinearGradient extends Shader {
-    private final float x0, y0, x1, y1;
-    private final int[] colors;
-    private final float[] positions;
+    final float x0, y0, x1, y1;
+    final int[] colors;
+    final float[] positions;
     private final int tileMode;
 
     public LinearGradient(float x0, float y0, float x1, float y1, int color0, int color1, TileMode tile) {

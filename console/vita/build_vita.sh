@@ -25,7 +25,7 @@ sed 's/^#define _XOPEN_SOURCE$/#define _XOPEN_SOURCE 700/' "$SRC_C/all.c" > "$OU
 
 COMMON="-D__vita__ -std=gnu11 -ffunction-sections -fdata-sections -I$HAL_INC -I$VITASDK/arm-vita-eabi/include/freetype2"
 
-if [ ! -f "$OUT/all.o" ] || [ "$SRC_C/all.c" -nt "$OUT/all.o" ]; then
+if [ ! -f "$OUT/all.o" ] || [ -n "$(find "$SRC_C" -newer "$OUT/all.o" -name '*.[ch]' -print -quit)" ]; then
     echo "[Vita] Compiling TeaVM C (SolarSimCiv ~71k LOC)..."
     # Java whole numbers wrap around when they overflow; without these flags the compiler assumes they never do
     # (numbers then turn into the wrong text, in saves and online play)
@@ -36,7 +36,7 @@ fi
 
 echo "[Vita] Compiling shared HAL + vita2d/SceGxm backend..."
 OBJS="$OUT/all.o"
-for f in hb_input_queue.c hb_path.c hb_grad.c hb_font.c hb_png.c hb_http.c hb_gzip.c hb_modpow.c hb_sock.c; do
+for f in hb_input_queue.c hb_path.c hb_grad.c hb_draw.c hb_soft.c hb_font.c hb_png.c hb_http.c hb_gzip.c hb_modpow.c hb_sock.c; do
     o="$OUT/${f%.c}.o"
     arm-vita-eabi-gcc $COMMON -O2 -Wall -Wno-unused-function -c "$HAL_SRC/$f" -o "$o"
     OBJS="$OBJS $o"
@@ -59,7 +59,9 @@ arm-vita-eabi-gcc -Wl,--gc-sections -Wl,-q $OBJS \
 
 vita-elf-create "$OUT/solarsimciv.elf" "$OUT/solarsimciv.velf"
 vita-make-fself -s "$OUT/solarsimciv.velf" "$OUT/stage/eboot.bin"
-vita-mksfoex -s TITLE_ID=SSCV00001 -s APP_VER=00.88 "SolarSim Civ" "$OUT/stage/sce_sys/param.sfo"
+# 0.8.8c8.6 -> 00.88, the only form the Vita knows
+VER="$(sed -n 's/.*versionName = "\([0-9]*\)\.\([0-9]\)\.\([0-9]\).*/\1 \2\3/p' "$ROOT/app/build.gradle.kts" | head -1)"
+vita-mksfoex -s TITLE_ID=SSCV00001 -s APP_VER="$(printf '%02d.%s' $VER)" "SolarSim Civ" "$OUT/stage/sce_sys/param.sfo"
 
 # Pack VPK with LiveArea, bundled root CAs, fonts, prompts, trader_lines.txt, and *.ogg
 PACK_ARGS=(
@@ -76,7 +78,8 @@ PACK_ARGS=(
 [ -f "$OUT/livearea/pic0.png" ] && PACK_ARGS+=(-a "$OUT/livearea/pic0.png=sce_sys/pic0.png")
 [ -f "$OUT/livearea/bg.png" ] && PACK_ARGS+=(-a "$OUT/livearea/bg.png=sce_sys/livearea/contents/bg.png")
 [ -f "$OUT/livearea/startup.png" ] && PACK_ARGS+=(-a "$OUT/livearea/startup.png=sce_sys/livearea/contents/startup.png")
-[ -f "$CERTS" ] && PACK_ARGS+=(-a "$CERTS=assets/certs.pem")
+[ -f "$CERTS" ] || { echo "$CERTS is missing: the game could not use the internet"; exit 1; }
+PACK_ARGS+=(-a "$CERTS=assets/certs.pem")
 for ogg in "$ASSETS"/*.ogg; do
     [ -f "$ogg" ] && PACK_ARGS+=(-a "$ogg=assets/$(basename "$ogg")")
 done

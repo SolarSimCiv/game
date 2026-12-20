@@ -7,6 +7,7 @@ Packages the Nintendo Wii Homebrew Channel bundle:
   dist/wii/SolarSimCiv-Wii-HBC.zip
 """
 import pathlib
+from datetime import date
 import re
 import shutil
 import zipfile
@@ -24,6 +25,11 @@ def read_version():
     txt = (ROOT / "app" / "build.gradle.kts").read_text(encoding="utf-8")
     m = re.search(r'versionName\s*=\s*"([^"]+)"', txt)
     return m.group(1) if m else "0.8.8c8.5"
+
+
+def read_proto():
+    txt = (ROOT / "app/src/main/java/net/notaglitch/SolarSim/Net.java").read_text(encoding="utf-8")
+    return re.search(r"int PROTO = (\d+)", txt).group(1)
 
 
 def make_icon(out_path: pathlib.Path):
@@ -82,19 +88,19 @@ def write_meta(ver: str):
   <name>SolarSimCiv</name>
   <coder>Not a Glitch Studios</coder>
   <version>{ver}</version>
-  <release_date>20261219000000</release_date>
+  <release_date>{date.today():%Y%m%d}000000</release_date>
   <short_description>Solar system civilization sim</short_description>
   <long_description>SolarSimCiv ({ver}) ported to Nintendo Wii via TeaVM C + libogc GX.
 
 Controls:
 - Classic Controller / Pro (recommended)
-- Wii Remote IR pointer (A=click, +/-=zoom, B=back)
+- Wii Remote pointer (A=click, +/-=zoom, B=back), with or without a Nunchuk (stick=look around, Z/C=zoom)
 - GameCube Controller
 
 Online features:
 - Account linking: accounts.notaglitch.net/link
 - Benchmark uploads generate a short link for your phone
-- LAN and Relay cross-play (Net.PROTO 76)</long_description>
+- LAN and Relay cross-play (protocol {read_proto()})</long_description>
   <no_ios_reload/>
 </app>
 """

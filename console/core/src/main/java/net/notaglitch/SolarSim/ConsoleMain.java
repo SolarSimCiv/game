@@ -22,7 +22,7 @@ public final class ConsoleMain implements SimView.Host {
     private final ConsoleOsk osk = new ConsoleOsk();
     private final ConsolePads pads;
     private final NagController nag;
-    private final ConsoleModManager mods;
+    final ConsoleModManager mods;
     private final float[] safeInsets = new float[4];
     private final int[] imeState = new int[2];
     private TextPrompt pendingImePrompt;
@@ -80,8 +80,10 @@ public final class ConsoleMain implements SimView.Host {
         this.mods = new ConsoleModManager(slug, label, ctx.getSharedPreferences("solarsim", 0), ctx.getSharedPreferences("solarsim_worlds", 0));
         ModHooks.install(this.mods);
         ConsoleNative.screenSafeInsets(this.safeInsets);
+        sim.consoleSetSafeInsets(safeInsets[0], safeInsets[1], safeInsets[2], safeInsets[3]);
         this.pads = new ConsolePads(this.sim, this.osk, this.nag);
 
+        MapLayer.direct = true; // pictures are drawn by the processor here (hb_draw.c): the map's layers go straight to the screen
         if (plat == ConsoleNative.PLAT_WII) {
             if (!ctx.getSharedPreferences("solarsim", 0).contains("quality")) {
                 this.sim.quality = 0;
@@ -153,12 +155,14 @@ public final class ConsoleMain implements SimView.Host {
         int cw = Math.max(320, ConsoleNative.screenWidth());
         int ch = Math.max(240, ConsoleNative.screenHeight());
         float cdp = Math.max(0.55f, ConsoleNative.screenDensity());
+        // Insets can change without a resize when UIKit rotates or changes gesture areas.
+        ConsoleNative.screenSafeInsets(this.safeInsets);
+        sim.consoleSetSafeInsets(safeInsets[0], safeInsets[1], safeInsets[2], safeInsets[3]);
         if (cw != lastW || ch != lastH || Math.abs(cdp - lastDp) > 0.01f) {
             lastW = cw;
             lastH = ch;
             lastDp = cdp;
             sim.dp = cdp;
-            ConsoleNative.screenSafeInsets(this.safeInsets);
             sim.consoleSetSize(cw, ch);
         }
 
@@ -240,6 +244,12 @@ public final class ConsoleMain implements SimView.Host {
     }
 
     @Override public void netLock(boolean on) {}
+
+    @Override public android.graphics.RectF safeInsets() {
+        // HUD already fits the safe rectangle; don't apply inset again to chat.
+        return sim.consoleHudHasSafeArea() ? new android.graphics.RectF()
+                : new android.graphics.RectF(safeInsets[0], safeInsets[1], safeInsets[2], safeInsets[3]);
+    }
 
     @Override public void quit() {
         shutdown();

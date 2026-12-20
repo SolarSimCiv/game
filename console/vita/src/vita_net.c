@@ -49,13 +49,20 @@ uint32_t vita_net_mask(void) {
     return m ? m : 0xffffff00u;
 }
 
-typedef struct CurlBuf { char* ptr; size_t len; } CurlBuf;
+/* the biggest thing asked for is a mod; nothing a server sends may fill the memory */
+#define MAX_BODY (26u * 1024 * 1024)
+typedef struct CurlBuf { char* ptr; size_t len, cap; } CurlBuf;
 static size_t write_cb(void* data, size_t sz, size_t nm, void* user) {
     size_t n = sz * nm;
     CurlBuf* b = (CurlBuf*) user;
-    char* np = (char*) realloc(b->ptr, b->len + n + 1);
-    if (!np) return 0;
-    b->ptr = np;
+    if (n > MAX_BODY || b->len + n > MAX_BODY) return 0;
+    if (b->len + n + 1 > b->cap) {
+        size_t c = b->cap * 2 > b->len + n + 1 ? b->cap * 2 : b->len + n + 1;
+        char* np = (char*) realloc(b->ptr, c);
+        if (!np) return 0;
+        b->ptr = np;
+        b->cap = c;
+    }
     memcpy(b->ptr + b->len, data, n);
     b->len += n;
     b->ptr[b->len] = '\0';
@@ -80,30 +87,37 @@ static int http_thread(SceSize args, void* argp) {
         if (j->bearer) free(j->bearer);
         if (j->body) free(j->body);
         free(j);
-        return 0;
+        return sceKernelExitDeleteThread(0);
     }
-    CurlBuf resp = { NULL, 0 };
+    CurlBuf resp = { NULL, 0, 0 };
     struct curl_slist* hdrs = NULL;
     curl_easy_setopt(curl, CURLOPT_URL, j->url);
     curl_easy_setopt(curl, CURLOPT_CUSTOMREQUEST, j->method);
     curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, write_cb);
     curl_easy_setopt(curl, CURLOPT_WRITEDATA, &resp);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "SolarSimCiv-Console");
-    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 12L);
-    /* Verify TLS against bundled modern root CAs if present (app0:assets/certs.pem). */
-    FILE* cf = fopen("app0:assets/certs.pem", "rb");
-    if (cf) {
-        fclose(cf);
-        curl_easy_setopt(curl, CURLOPT_CAINFO, "app0:assets/certs.pem");
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
-    } else {
-        curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 0L);
+    curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 12L);
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_LIMIT, 50L); /* a mod may take a while; silence may not */
+    curl_easy_setopt(curl, CURLOPT_LOW_SPEED_TIME, 15L);
+    curl_easy_setopt(curl, CURLOPT_TIMEOUT, 300L);
+    if (!strcmp(j->method, "GET") && !j->bearer) { /* downloads may be somewhere else; a sign-in never goes along */
+        curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+        curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 4L);
+        curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "https");
     }
-    hdrs = curl_slist_append(hdrs, "Accept: application/json");
+    /* without the list of who to trust nothing is asked for at all: a sign-in must not go to just anybody */
+    curl_easy_setopt(curl, CURLOPT_CAINFO, "app0:assets/certs.pem");
+    curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+    hdrs = curl_slist_append(hdrs, "Accept: application/json, */*");
     if (j->bearer && j->bearer[0]) {
-        char auth[512];
-        snprintf(auth, sizeof(auth), "Authorization: Bearer %s", j->bearer);
-        hdrs = curl_slist_append(hdrs, auth);
+        size_t n = strlen(j->bearer) + 32;
+        char* auth = (char*) malloc(n);
+        if (auth) {
+            snprintf(auth, n, "Authorization: Bearer %s", j->bearer);
+            hdrs = curl_slist_append(hdrs, auth);
+            free(auth);
+        }
     }
     if (j->body) {
         hdrs = curl_slist_append(hdrs, "Content-Type: application/json; charset=utf-8");
@@ -121,7 +135,7 @@ static int http_thread(SceSize args, void* argp) {
     if (j->bearer) free(j->bearer);
     if (j->body) free(j->body);
     free(j);
-    return 0;
+    return sceKernelExitDeleteThread(0); /* nobody waits for it */
 }
 
 void hb_http_platform_start(int32_t slot, const char* method, const char* url,
@@ -134,6 +148,7 @@ void hb_http_platform_start(int32_t slot, const char* method, const char* url,
     if (bearerToken && bearerToken[0]) j->bearer = strdup(bearerToken);
     if (jsonBody) j->body = strdup(jsonBody);
     SceUID th = sceKernelCreateThread("hb_http", http_thread, 0x10000100, 0x10000, 0, 0, NULL);
-    if (th >= 0) sceKernelStartThread(th, sizeof(j), &j);
-    else { if (j->bearer) free(j->bearer); if (j->body) free(j->body); free(j); hb_http_complete(slot, -1, "", 0); }
+    if (th >= 0 && sceKernelStartThread(th, sizeof(j), &j) >= 0) return;
+    if (th >= 0) sceKernelDeleteThread(th);
+    { if (j->bearer) free(j->bearer); if (j->body) free(j->body); free(j); hb_http_complete(slot, -1, "", 0); }
 }

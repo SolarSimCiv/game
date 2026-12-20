@@ -17,13 +17,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <mach/mach_time.h>
+#include <stdatomic.h>
 
 extern int teavm_main_entry(int argc, char** argv);
 extern void apple_gfx_init(MTKView* view);
-extern void apple_gfx_begin_drawable(MTKView* view);
-extern void apple_gfx_end_drawable(void);
 extern void apple_input_attach(UIView* view);
-extern void apple_input_push_touch_batch(int32_t action, int32_t count, const float* xs, const float* ys);
+extern void apple_input_touches(int32_t n, const int64_t* ids, const float* xs, const float* ys, int32_t cancelled);
 extern void apple_input_push_key(int32_t androidKeyCode, int32_t down);
 extern void apple_audio_shutdown(void);
 extern void apple_audio_set_interrupted(int paused);
@@ -39,7 +38,14 @@ static char g_asset_dir[1024];
 static uint64_t g_start_ns = 0;
 static mach_timebase_info_data_t g_tb;
 static dispatch_semaphore_t g_frame_start_sem;
-static dispatch_semaphore_t g_frame_done_sem;
+static atomic_int g_tick;               /* a frame has been asked for and not begun */
+static atomic_int g_frames, g_pause_frame; /* frames begun, and the one that saw the request to save */
+static atomic_int g_hidden;             /* in the background the chip may not be used */
+
+int apple_can_draw(void) { return !atomic_load(&g_hidden); }
+static void ask_frame(void) {
+    if (!atomic_exchange(&g_tick, 1)) dispatch_semaphore_signal(g_frame_start_sem);
+}
 static MTKView* g_mtk_view = nil;
 static UIViewController* g_root_vc = nil;
 
@@ -77,43 +83,28 @@ static void init_paths(void) {
 
 @implementation SolarSimMTKView
 #if !TARGET_OS_TV
-- (void)forwardTouches:(NSSet<UITouch*>*)changed withEvent:(UIEvent*)event action:(int32_t)action {
-    NSSet<UITouch*>* all = [event allTouches] ?: changed;
-    NSMutableArray<UITouch*>* active = [NSMutableArray array];
-    for (UITouch* t in all) {
-        if (action == HB_MOTION_UP || action == HB_MOTION_CANCEL) {
-            if ([changed containsObject:t] || (t.phase != UITouchPhaseEnded && t.phase != UITouchPhaseCancelled)) {
-                [active addObject:t];
-            }
-        } else if (t.phase != UITouchPhaseEnded && t.phase != UITouchPhaseCancelled) {
-            [active addObject:t];
-        }
-    }
-    if (active.count == 0) return;
-    CGFloat sc = self.contentScaleFactor > 0 ? self.contentScaleFactor : 1.0;
-    float xs[4], ys[4];
+- (void)tell:(UIEvent*)event cancelled:(int)cancelled {
+    int64_t ids[16];
+    float xs[16], ys[16];
     int32_t n = 0;
-    for (UITouch* t in active) {
-        if (n >= 4) break;
-        CGPoint p = [t locationInView:self];
-        xs[n] = (float) (p.x * sc);
-        ys[n] = (float) (p.y * sc);
-        n++;
+    CGFloat sc = self.contentScaleFactor > 0 ? self.contentScaleFactor : 1.0;
+    for (int pass = 0; pass < 2; pass++) { /* first where all are, then without those let go */
+        n = 0;
+        for (UITouch* t in [event allTouches]) {
+            if (n >= 16 || t.phase == UITouchPhaseCancelled) continue;
+            if (t.phase == UITouchPhaseEnded && pass) continue;
+            CGPoint p = [t locationInView:self];
+            ids[n] = (int64_t) (intptr_t) t;
+            xs[n] = (float) (p.x * sc);
+            ys[n++] = (float) (p.y * sc);
+        }
+        apple_input_touches(n, ids, xs, ys, cancelled);
     }
-    apple_input_push_touch_batch(action, n, xs, ys);
 }
-- (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
-    [self forwardTouches:touches withEvent:event action:HB_MOTION_DOWN];
-}
-- (void)touchesMoved:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
-    [self forwardTouches:touches withEvent:event action:HB_MOTION_MOVE];
-}
-- (void)touchesEnded:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
-    [self forwardTouches:touches withEvent:event action:HB_MOTION_UP];
-}
-- (void)touchesCancelled:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
-    [self forwardTouches:touches withEvent:event action:HB_MOTION_CANCEL];
-}
+- (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event { (void) touches; [self tell:event cancelled:0]; }
+- (void)touchesMoved:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event { (void) touches; [self tell:event cancelled:0]; }
+- (void)touchesEnded:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event { (void) touches; [self tell:event cancelled:0]; }
+- (void)touchesCancelled:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event { (void) touches; [self tell:event cancelled:1]; }
 #endif
 - (void)safeAreaInsetsDidChange {
     [super safeAreaInsetsDidChange];
@@ -126,7 +117,12 @@ static void init_paths(void) {
 }
 @end
 
+#if TARGET_OS_TV
+#import <GameController/GameController.h>
+@interface SolarSimVC : GCEventViewController <MTKViewDelegate>
+#else
 @interface SolarSimVC : UIViewController <MTKViewDelegate>
+#endif
 @end
 
 @implementation SolarSimVC
@@ -184,11 +180,8 @@ static void init_paths(void) {
 }
 
 - (void)drawInMTKView:(MTKView*)view {
-    if (g_exit) return;
-    apple_gfx_begin_drawable(view);
-    dispatch_semaphore_signal(g_frame_start_sem);
-    dispatch_semaphore_wait(g_frame_done_sem, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC));
-    apple_gfx_end_drawable();
+    (void) view;
+    if (!g_exit) ask_frame();
 }
 @end
 
@@ -202,7 +195,6 @@ static void init_paths(void) {
     mach_timebase_info(&g_tb);
     g_start_ns = mach_absolute_time();
     g_frame_start_sem = dispatch_semaphore_create(0);
-    g_frame_done_sem = dispatch_semaphore_create(0);
     init_paths();
     self.window = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
     SolarSimVC* vc = [[SolarSimVC alloc] init];
@@ -218,8 +210,16 @@ static void init_paths(void) {
     return YES;
 }
 - (void)onAppResign { g_pause_requested = 1; apple_audio_set_interrupted(1); }
-- (void)onAppBackground { g_pause_requested = 1; apple_audio_set_interrupted(1); }
-- (void)onAppResume { apple_audio_set_interrupted(0); }
+- (void)onAppBackground {
+    atomic_store(&g_hidden, 1);
+    g_pause_requested = 1;
+    apple_audio_set_interrupted(1);
+    for (int i = 0; i < 80 && !g_exit && (g_pause_requested || atomic_load(&g_frames) == atomic_load(&g_pause_frame)); i++) {
+        ask_frame(); /* the view no longer does; until the frame that saves is over */
+        [NSThread sleepForTimeInterval:0.05];
+    }
+}
+- (void)onAppResume { atomic_store(&g_hidden, 0); apple_audio_set_interrupted(0); }
 @end
 
 int main(int argc, char* argv[]) {
@@ -231,14 +231,12 @@ int main(int argc, char* argv[]) {
 void hb_platform_init(void) {}
 int32_t hb_platform_poll_frame(void) {
     if (g_exit) return 0;
+    atomic_fetch_add(&g_frames, 1);
     dispatch_semaphore_wait(g_frame_start_sem, DISPATCH_TIME_FOREVER);
+    atomic_store(&g_tick, 0);
     return g_exit ? 0 : 1;
 }
 void hb_platform_shutdown(void) { apple_audio_shutdown(); }
-
-void apple_signal_frame_done(void) {
-    if (g_frame_done_sem) dispatch_semaphore_signal(g_frame_done_sem);
-}
 
 int32_t hb_platform_id(void) {
 #if TARGET_OS_TV
@@ -258,9 +256,10 @@ void hb_screen_safe_insets(void* out4) {
     f[2] = g_safe_insets[2]; f[3] = g_safe_insets[3];
 }
 int32_t hb_platform_consume_pause_request(void) {
-    int32_t v = g_pause_requested;
+    if (!g_pause_requested) return 0;
+    atomic_store(&g_pause_frame, atomic_load(&g_frames));
     g_pause_requested = 0;
-    return v;
+    return 1;
 }
 int32_t hb_has_browser(void) {
 #if TARGET_OS_TV
@@ -315,14 +314,14 @@ int32_t hb_device_info(void* out, int32_t cap) {
         "GPU: Apple Metal\n"
         "System: %s %s (TeaVM C / Metal)\n"
         "Display: %dx%d\n"
-        "Refresh rate: 60 Hz",
+        "Refresh rate: %d Hz",
         u.machine, u.machine, (long) [NSProcessInfo processInfo].processorCount,
 #if TARGET_OS_TV
         "tvOS",
 #else
         "iOS",
 #endif
-        [UIDevice currentDevice].systemVersion.UTF8String, g_w, g_h);
+        [UIDevice currentDevice].systemVersion.UTF8String, g_w, g_h, g_refresh_hz);
     if (n < 0) return 0;
     if (n > cap) n = cap;
     memcpy(out, buf, (size_t) n);

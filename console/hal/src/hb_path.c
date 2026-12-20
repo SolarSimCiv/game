@@ -3,12 +3,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* how many pixels one unit of the path is: points are as close together as the screen needs, whatever the units */
+static float g_px = 1.0f;
+
 static void push_pt(HbVec2* outPts, int32_t* count, int32_t maxPts, float x, float y) {
     if (*count >= maxPts) return;
     if (*count > 0) {
         float dx = x - outPts[*count - 1].x;
         float dy = y - outPts[*count - 1].y;
-        if (dx * dx + dy * dy < 0.02f) return;
+        if ((dx * dx + dy * dy) * g_px * g_px < 0.02f) return;
     }
     outPts[*count].x = x;
     outPts[*count].y = y;
@@ -18,7 +21,7 @@ static void push_pt(HbVec2* outPts, int32_t* count, int32_t maxPts, float x, flo
 static void flatten_quad(HbVec2* outPts, int32_t* count, int32_t maxPts,
                          float x0, float y0, float cx, float cy, float x1, float y1) {
     float dx = fabsf(x0 - 2.0f * cx + x1) + fabsf(y0 - 2.0f * cy + y1);
-    int steps = (int) (sqrtf(dx) * 1.15f);
+    int steps = (int) (sqrtf(dx * g_px) * 1.15f);
     if (steps < 4) steps = 4;
     if (steps > 20) steps = 20;
     for (int i = 1; i <= steps; i++) {
@@ -35,7 +38,7 @@ static void flatten_cubic(HbVec2* outPts, int32_t* count, int32_t maxPts,
                           float c2x, float c2y, float x1, float y1) {
     float d1 = fabsf(x0 - 2.0f * c1x + c2x) + fabsf(y0 - 2.0f * c1y + c2y);
     float d2 = fabsf(c1x - 2.0f * c2x + x1) + fabsf(c1y - 2.0f * c2y + y1);
-    int steps = (int) (sqrtf(d1 > d2 ? d1 : d2) * 1.3f);
+    int steps = (int) (sqrtf((d1 > d2 ? d1 : d2) * g_px) * 1.3f);
     if (steps < 4) steps = 4;
     if (steps > 24) steps = 24;
     for (int i = 1; i <= steps; i++) {
@@ -108,6 +111,134 @@ int32_t hb_path_flatten(const uint8_t* ops, int32_t opCount, const float* coords
         cCount++;
     }
     return cCount;
+}
+
+int32_t hb_path_flatten_at(float pxPerUnit, const uint8_t* ops, int32_t opCount, const float* coords,
+                           HbVec2* outPts, int32_t maxPts,
+                           int32_t* outStarts, int32_t* outLens, uint8_t* outClosed, int32_t maxContours) {
+    g_px = pxPerUnit > 1e-9f ? pxPerUnit : 1e-9f;
+    int32_t n = hb_path_flatten(ops, opCount, coords, outPts, maxPts, outStarts, outLens, outClosed, maxContours);
+    g_px = 1.0f;
+    return n;
+}
+
+/* ---- filling any shape: several outlines, holes, outlines that cross themselves. The sides are walked from top to
+ * bottom, and every stretch between two of them that is inside becomes a trapezoid (two triangles) ---- */
+typedef struct FillEdge { float x0, y0, x1, y1, k, at; int32_t dir; } FillEdge;
+typedef struct FillSpan { int32_t l, r; float y; } FillSpan;
+
+static int by_top(const void* a, const void* b) {
+    float d = ((const FillEdge*) a)->y0 - ((const FillEdge*) b)->y0;
+    return d < 0 ? -1 : d > 0;
+}
+static int by_value(const void* a, const void* b) {
+    float d = *(const float*) a - *(const float*) b;
+    return d < 0 ? -1 : d > 0;
+}
+static float edge_x(const FillEdge* e, float y) { return y <= e->y0 ? e->x0 : y >= e->y1 ? e->x1 : e->x0 + (y - e->y0) * e->k; }
+static int32_t put_span(const FillEdge* e, FillSpan s, float y, HbVec2* out, int32_t n, int32_t max) {
+    if (!(y > s.y) || n + 6 > max) return n;
+    HbVec2 a = { edge_x(&e[s.l], s.y), s.y }, b = { edge_x(&e[s.r], s.y), s.y };
+    HbVec2 c = { edge_x(&e[s.r], y), y }, d = { edge_x(&e[s.l], y), y };
+    if (b.x > a.x) { out[n++] = a; out[n++] = b; out[n++] = c; }
+    if (c.x > d.x) { out[n++] = a; out[n++] = c; out[n++] = d; }
+    return n;
+}
+static int convex(const HbVec2* p, int32_t n) {
+    int turn = 0, flips = 0, last = 0;
+    for (int32_t i = 0; i < n; i++) {
+        HbVec2 a = p[i], b = p[(i + 1) % n], c = p[(i + 2) % n];
+        float z = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
+        int way = b.x > a.x ? 1 : b.x < a.x ? -1 : 0;
+        if (z > 0) { if (turn < 0) return 0; turn = 1; }
+        else if (z < 0) { if (turn > 0) return 0; turn = -1; }
+        if (way && last && way != last) flips++;
+        if (way) last = way;
+    }
+    return turn && flips <= 2;
+}
+
+int32_t hb_path_fill(const HbVec2* pts, const int32_t* starts, const int32_t* lens, int32_t contours, int32_t evenOdd,
+                     HbVec2* out, int32_t maxOut) {
+    static FillEdge* e;
+    static float* ys;
+    static int32_t* live;
+    static FillSpan* spans;
+    static int32_t cap;
+    int32_t total = 0, real = 0, one = 0, n = 0;
+    if (!pts || !out) return 0;
+    for (int32_t c = 0; c < contours; c++) if (lens[c] >= 3) { total += lens[c]; real++; one = c; }
+    if (!real) return 0;
+    if (real == 1 && convex(pts + starts[one], lens[one])) {
+        const HbVec2* p = pts + starts[one];
+        for (int32_t i = 1; i + 1 < lens[one] && n + 3 <= maxOut; i++) { out[n++] = p[0]; out[n++] = p[i]; out[n++] = p[i + 1]; }
+        return n;
+    }
+    if (total > cap) {
+        free(e); free(ys); free(live); free(spans);
+        cap = total + total / 2 + 64;
+        e = (FillEdge*) malloc((size_t) cap * sizeof(*e));
+        ys = (float*) malloc((size_t) cap * 2 * sizeof(*ys));
+        live = (int32_t*) malloc((size_t) cap * sizeof(*live));
+        spans = (FillSpan*) malloc((size_t) cap * 2 * sizeof(*spans));
+        if (!e || !ys || !live || !spans) {
+            free(e); free(ys); free(live); free(spans);
+            e = NULL; ys = NULL; live = NULL; spans = NULL; cap = 0;
+            return 0;
+        }
+    }
+    int32_t ne = 0, ny = 0, nl = 0, next = 0;
+    for (int32_t c = 0; c < contours; c++) {
+        if (lens[c] < 3) continue;
+        for (int32_t i = 0; i < lens[c]; i++) {
+            HbVec2 a = pts[starts[c] + i], b = pts[starts[c] + (i + 1) % lens[c]];
+            if (a.y == b.y || !isfinite(a.x + a.y + b.x + b.y)) continue;
+            FillEdge* d = &e[ne++];
+            d->dir = a.y < b.y ? 1 : -1;
+            if (d->dir < 0) { HbVec2 t = a; a = b; b = t; }
+            d->x0 = a.x; d->y0 = a.y; d->x1 = b.x; d->y1 = b.y;
+            d->k = (b.x - a.x) / (b.y - a.y);
+            ys[ny++] = a.y; ys[ny++] = b.y;
+        }
+    }
+    if (!ne) return 0;
+    qsort(e, (size_t) ne, sizeof(*e), by_top);
+    qsort(ys, (size_t) ny, sizeof(*ys), by_value);
+    int32_t u = 1;
+    for (int32_t i = 1; i < ny; i++) if (ys[i] > ys[u - 1]) ys[u++] = ys[i];
+    FillSpan *was = spans, *now = spans + cap;
+    int32_t nw = 0;
+    for (int32_t k = 0; k + 1 < u; k++) {
+        float ya = ys[k], yb = ys[k + 1], mid = ya + (yb - ya) * 0.5f;
+        int32_t o = 0;
+        for (int32_t i = 0; i < nl; i++) if (e[live[i]].y1 > ya) live[o++] = live[i];
+        nl = o;
+        while (next < ne && e[next].y0 <= ya) live[nl++] = next++;
+        for (int32_t i = 0; i < nl; i++) { /* left to right; nearly in order already */
+            int32_t v = live[i], j = i;
+            e[v].at = edge_x(&e[v], mid);
+            while (j > 0 && e[live[j - 1]].at > e[v].at) { live[j] = live[j - 1]; j--; }
+            live[j] = v;
+        }
+        int32_t wind = 0, from = -1, nn = 0;
+        for (int32_t i = 0; i < nl; i++) {
+            int in = evenOdd ? wind & 1 : wind != 0;
+            wind += evenOdd ? 1 : e[live[i]].dir;
+            int still = evenOdd ? wind & 1 : wind != 0;
+            if (!in && still) from = live[i];
+            else if (in && !still) { now[nn].l = from; now[nn].r = live[i]; now[nn++].y = ya; }
+        }
+        for (int32_t i = 0; i < nw; i++) { /* a stretch between the same two sides goes on */
+            int32_t j = i < nn && now[i].l == was[i].l && now[i].r == was[i].r ? i : 0;
+            while (j < nn && (now[j].l != was[i].l || now[j].r != was[i].r)) j++;
+            if (j < nn) now[j].y = was[i].y;
+            else n = put_span(e, was[i], ya, out, n, maxOut);
+        }
+        FillSpan* t = was; was = now; now = t;
+        nw = nn;
+    }
+    for (int32_t i = 0; i < nw; i++) n = put_span(e, was[i], ys[u - 1], out, n, maxOut);
+    return n;
 }
 
 int32_t hb_path_round_rect(float l, float t, float r, float b, float rx, float ry,

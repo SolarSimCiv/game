@@ -18,6 +18,9 @@ static float g_ir_x = 0.0f, g_ir_y = 0.0f;
 static u32 g_prev_classic[4];
 static u32 g_prev_gc[4];
 static u32 g_prev_wpad[4];
+static u32 g_prev_remote[4], g_prev_nunchuk[4];
+static float g_stick_x[4], g_stick_y[4];
+static int32_t g_remote_known[4];
 
 void wii_input_init(int32_t w, int32_t h) {
     g_w = w; g_h = h;
@@ -49,7 +52,7 @@ void hb_input_poll(void) {
     for (int ch = 0; ch < 4; ch++) {
         WPADData* wd = WPAD_Data(ch);
         if (!wd) continue;
-        u32 btns = wd->btns_h;
+        u32 btns = wd->data_present ? wd->btns_h : 0;
         u32 prevW = g_prev_wpad[ch];
         g_prev_wpad[ch] = btns;
 
@@ -91,6 +94,50 @@ void hb_input_poll(void) {
             hb_iq_push(HB_EV_PAD_DISCONNECT, ch, 0, 0.0f, 0.0f);
         }
 
+        /* The remote itself and a Nunchuk: the stick looks around, Z and C zoom, the cross goes from button to button.
+           Not with a Classic Controller, which is played with both hands */
+        if (wd->exp.type != WPAD_EXP_CLASSIC) {
+            int id = 20 + ch, onScreen = ch == 0 && wd->ir.valid;
+            int nunchuk = wd->exp.type == WPAD_EXP_NUNCHUK;
+            u32 nb = nunchuk ? wd->exp.nunchuk.btns : 0, np = g_prev_nunchuk[ch];
+            float sx = 0.0f, sy = 0.0f;
+            if (nunchuk) {
+                joystick_t* s = &wd->exp.nunchuk.js;
+                sx = clamp_axis(((float) s->pos.x - s->center.x) / (float) (s->max.x - s->center.x + 1));
+                sy = clamp_axis(-((float) s->pos.y - s->center.y) / (float) (s->max.y - s->center.y + 1));
+            }
+            u32 cross = WPAD_BUTTON_UP | WPAD_BUTTON_DOWN | WPAD_BUTTON_LEFT | WPAD_BUTTON_RIGHT;
+            u32 mine = cross | WPAD_BUTTON_B | WPAD_BUTTON_1 | WPAD_BUTTON_2 | (onScreen ? 0 : WPAD_BUTTON_A | WPAD_BUTTON_PLUS | WPAD_BUTTON_MINUS);
+            u32 now = btns & mine, was = g_prev_remote[ch];
+            if (!g_remote_known[ch] && (now || nb || sx != 0.0f || sy != 0.0f)) {
+                g_remote_known[ch] = 1;
+                hb_iq_push(HB_EV_PAD_CONNECT, id, 1 /* wii */, 0.0f, 0.0f);
+            }
+            if (g_remote_known[ch]) {
+                emit_btn_diff(id, now, was, WPAD_BUTTON_A, HB_BTN_A);
+                emit_btn_diff(id, now, was, WPAD_BUTTON_B, HB_BTN_B);
+                emit_btn_diff(id, now, was, WPAD_BUTTON_1, HB_BTN_X);
+                emit_btn_diff(id, now, was, WPAD_BUTTON_2, HB_BTN_Y);
+                emit_btn_diff(id, now, was, WPAD_BUTTON_PLUS, HB_BTN_MENU);
+                emit_btn_diff(id, now, was, WPAD_BUTTON_MINUS, HB_BTN_VIEW);
+                emit_btn_diff(id, now, was, WPAD_BUTTON_UP, HB_BTN_UP);
+                emit_btn_diff(id, now, was, WPAD_BUTTON_DOWN, HB_BTN_DOWN);
+                emit_btn_diff(id, now, was, WPAD_BUTTON_LEFT, HB_BTN_LEFT);
+                emit_btn_diff(id, now, was, WPAD_BUTTON_RIGHT, HB_BTN_RIGHT);
+                emit_btn_diff(id, nb, np, NUNCHUK_BUTTON_Z, HB_BTN_LT);
+                emit_btn_diff(id, nb, np, NUNCHUK_BUTTON_C, HB_BTN_RT);
+                if (sx != g_stick_x[ch] || sy != g_stick_y[ch]) {
+                    hb_iq_push(HB_EV_PAD_AXIS, id, HB_AXIS_LX, sx, 0.0f);
+                    hb_iq_push(HB_EV_PAD_AXIS, id, HB_AXIS_LY, sy, 0.0f);
+                }
+            }
+            g_prev_remote[ch] = now;
+            g_prev_nunchuk[ch] = nb;
+            g_stick_x[ch] = sx;
+            g_stick_y[ch] = sy;
+            if ((btns & WPAD_BUTTON_HOME) && !(prevW & WPAD_BUTTON_HOME)) hb_iq_push(HB_EV_HOME_EXIT, id, 0, 0.0f, 0.0f);
+        }
+
         /* Wiimote IR Pointer (mouse/touch mode!) */
         if (ch == 0 && wd->ir.valid) {
             irValidAny = 1;
@@ -117,21 +164,6 @@ void hb_input_poll(void) {
             }
             if ((btns & WPAD_BUTTON_MINUS) && !(prevW & WPAD_BUTTON_MINUS)) {
                 hb_iq_push(HB_EV_SCROLL, -1200, 0, g_ir_x, g_ir_y);
-            }
-            if ((btns & WPAD_BUTTON_B) && !(prevW & WPAD_BUTTON_B)) {
-                hb_iq_push(HB_EV_PAD_BUTTON, 0, HB_BTN_B, 1.0f, 0.0f);
-                hb_iq_push(HB_EV_PAD_BUTTON, 0, HB_BTN_B, 0.0f, 0.0f);
-            }
-            if ((btns & WPAD_BUTTON_1) && !(prevW & WPAD_BUTTON_1)) {
-                hb_iq_push(HB_EV_PAD_BUTTON, 0, HB_BTN_X, 1.0f, 0.0f);
-                hb_iq_push(HB_EV_PAD_BUTTON, 0, HB_BTN_X, 0.0f, 0.0f);
-            }
-            if ((btns & WPAD_BUTTON_2) && !(prevW & WPAD_BUTTON_2)) {
-                hb_iq_push(HB_EV_PAD_BUTTON, 0, HB_BTN_Y, 1.0f, 0.0f);
-                hb_iq_push(HB_EV_PAD_BUTTON, 0, HB_BTN_Y, 0.0f, 0.0f);
-            }
-            if ((btns & WPAD_BUTTON_HOME) && !(prevW & WPAD_BUTTON_HOME)) {
-                hb_iq_push(HB_EV_HOME_EXIT, 0, 0, 0.0f, 0.0f);
             }
         }
     }

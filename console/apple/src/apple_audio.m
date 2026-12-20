@@ -32,8 +32,22 @@ static int32_t g_music_total_frames = 0;
 static volatile int32_t g_music_played_frames = 0;
 static float g_music_vol = 1.0f;
 static uint32_t g_music_gen = 0;
+static NSRecursiveLock* g_turn; /* the music is read on UIKit's thread, and started and stopped on the game's */
+static void lock(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ g_turn = [[NSRecursiveLock alloc] init]; });
+    [g_turn lock];
+}
+static void unlock(void) { [g_turn unlock]; }
+/* a node told to play while the engine is off ends the game */
+static void play(AVAudioPlayerNode* n) {
+    if (n && g_engine && g_engine.running) [n play];
+}
+static int32_t g_off = 0;
 
-static void music_schedule_next(uint32_t gen) {
+static void music_schedule_next(uint32_t gen);
+
+static void music_next(uint32_t gen) {
     if (!g_vorbis || !g_music_node || !g_music_fmt || gen != g_music_gen) return;
     short pcm[MUSIC_CHUNK_FRAMES * 2];
     int got = stb_vorbis_get_samples_short_interleaved(g_vorbis, g_music_ch, pcm, MUSIC_CHUNK_FRAMES * g_music_ch);
@@ -62,6 +76,12 @@ static void music_schedule_next(uint32_t gen) {
     }];
 }
 
+static void music_schedule_next(uint32_t gen) {
+    lock();
+    music_next(gen);
+    unlock();
+}
+
 void apple_audio_shutdown(void) {
     hb_audio_music_stop();
     if (g_engine) { [g_engine stop]; g_engine = nil; }
@@ -70,14 +90,18 @@ void apple_audio_shutdown(void) {
     g_sfx = nil;
 }
 
+static void engine_on(void) {
+    if (!g_engine || g_off || g_engine.running) return;
+    [[AVAudioSession sharedInstance] setActive:YES error:nil];
+    [g_engine startAndReturnError:nil];
+    if (!g_music_paused && !g_music_ended) play(g_music_node);
+}
 void apple_audio_set_interrupted(int paused) {
-    if (!g_engine) return;
-    if (paused) {
-        [g_engine pause];
-    } else {
-        [g_engine startAndReturnError:nil];
-        if (g_music_node && !g_music_paused && !g_music_ended) [g_music_node play];
-    }
+    lock();
+    g_off = paused;
+    if (paused) [g_engine pause];
+    else engine_on();
+    unlock();
 }
 
 void hb_audio_init(void) {
@@ -98,7 +122,16 @@ void hb_audio_init(void) {
     g_music_node = [[AVAudioPlayerNode alloc] init];
     [g_engine attachNode:g_music_node];
     [g_engine connect:g_music_node to:g_engine.mainMixerNode format:g_pool_fmt];
-    [g_engine startAndReturnError:nil];
+    engine_on();
+    /* headphones in or out, or a call that is over: the engine stopped by itself */
+    for (NSNotificationName name in @[AVAudioEngineConfigurationChangeNotification, AVAudioSessionInterruptionNotification])
+        [[NSNotificationCenter defaultCenter] addObserverForName:name object:nil queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification* note) {
+            NSNumber* type = note.userInfo[AVAudioSessionInterruptionTypeKey];
+            if (type && type.unsignedIntegerValue == AVAudioSessionInterruptionTypeBegan) return;
+            lock();
+            engine_on();
+            unlock();
+        }];
 }
 
 int32_t hb_audio_sfx_load(const void* assetName) {
@@ -132,7 +165,7 @@ int32_t hb_audio_sfx_load(const void* assetName) {
 }
 
 void hb_audio_sfx_play(int32_t sfxId, float leftVol, float rightVol) {
-    if (!g_engine || sfxId <= 0 || sfxId > (int32_t) g_sfx.count) return;
+    if (!g_engine || !g_engine.running || sfxId <= 0 || sfxId > (int32_t) g_sfx.count) return;
     AVAudioPlayerNode* node = g_pool[g_pool_cursor];
     g_pool_cursor = (g_pool_cursor + 1) % SFX_POOL_SIZE;
     if (!node) return;
@@ -140,7 +173,7 @@ void hb_audio_sfx_play(int32_t sfxId, float leftVol, float rightVol) {
     node.volume = (leftVol + rightVol) * 0.5f;
     node.pan = (rightVol - leftVol);
     [node scheduleBuffer:g_sfx[(NSUInteger) (sfxId - 1)] atTime:nil options:AVAudioPlayerNodeBufferInterrupts completionHandler:nil];
-    [node play];
+    play(node);
 }
 
 void hb_audio_music_play(const void* assetName, float vol, int32_t loop) {
@@ -155,6 +188,7 @@ void hb_audio_music_play(const void* assetName, float vol, int32_t loop) {
     stb_vorbis* v = stb_vorbis_open_memory(raw, sz, &err, NULL);
     if (!v) { free(raw); return; }
     stb_vorbis_info info = stb_vorbis_get_info(v);
+    lock();
     g_music_raw = raw;
     g_vorbis = v;
     g_music_ch = (info.channels >= 2) ? 2 : 1;
@@ -172,7 +206,8 @@ void hb_audio_music_play(const void* assetName, float vol, int32_t loop) {
     g_music_node.volume = g_music_vol;
     music_schedule_next(gen);
     music_schedule_next(gen);
-    [g_music_node play];
+    play(g_music_node);
+    unlock();
 }
 
 void hb_audio_music_volume(float vol) {
@@ -181,6 +216,7 @@ void hb_audio_music_volume(float vol) {
 }
 
 void hb_audio_music_stop(void) {
+    lock();
     g_music_gen++;
     if (g_music_node) [g_music_node stop];
     if (g_vorbis) { stb_vorbis_close(g_vorbis); g_vorbis = NULL; }
@@ -188,13 +224,14 @@ void hb_audio_music_stop(void) {
     g_music_ended = 1;
     g_music_played_frames = 0;
     g_music_total_frames = 0;
+    unlock();
 }
 
 void hb_audio_music_pause(int32_t paused) {
     g_music_paused = paused;
     if (!g_music_node) return;
     if (paused) [g_music_node pause];
-    else if (!g_music_ended) [g_music_node play];
+    else if (!g_music_ended) play(g_music_node);
 }
 
 int32_t hb_audio_music_ended(void) { return g_music_ended; }

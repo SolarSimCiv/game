@@ -7,6 +7,7 @@
 
 typedef struct HttpSlot {
     int32_t used;
+    int32_t dropped;         /* let go before its answer: kept until that is in, or it would land in the next request */
     volatile int32_t status; /* 0 = pending, >0 = HTTP status, <0 = error */
     char* body;
     int32_t bodyLen;
@@ -42,6 +43,7 @@ static int32_t alloc_req(const char* method, const char* url, const char* bearer
     if (!url || !url[0]) return -1;
     int32_t slot = -1;
     for (int32_t i = 0; i < MAX_HTTP_REQS; i++) {
+        if (g_reqs[i].dropped && g_reqs[i].status) hb_http_release(i);
         if (!g_reqs[i].used) { slot = i; break; }
     }
     if (slot < 0) return -1;
@@ -77,7 +79,7 @@ int32_t hb_http_get(const void* url) {
 }
 
 int32_t hb_http_poll_status(int32_t reqId) {
-    if (reqId < 0 || reqId >= MAX_HTTP_REQS || !g_reqs[reqId].used) return -1;
+    if (reqId < 0 || reqId >= MAX_HTTP_REQS || !g_reqs[reqId].used || g_reqs[reqId].dropped) return -1;
     return g_reqs[reqId].status;
 }
 
@@ -98,6 +100,7 @@ int32_t hb_http_poll_body_into(int32_t reqId, void* out, int32_t cap) {
 void hb_http_release(int32_t reqId) {
     if (reqId < 0 || reqId >= MAX_HTTP_REQS) return;
     HttpSlot* s = &g_reqs[reqId];
+    if (s->used && !s->status) { s->dropped = 1; return; }
     if (s->body) free(s->body);
     if (s->bearer) free(s->bearer);
     if (s->reqBody) free(s->reqBody);

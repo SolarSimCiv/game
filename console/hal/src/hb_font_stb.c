@@ -31,6 +31,7 @@ static int32_t g_loaded[3];
 static uint8_t* g_font_buf[3];
 static GlyphEntry g_glyphs[MAX_GLYPHS];
 static int32_t g_glyph_count = 0;
+static int16_t g_first[512], g_next[MAX_GLYPHS]; /* glyphs by hash: number + 1, 0 = none */
 static int32_t g_cur_x = 1, g_cur_y = 1, g_row_h = 0;
 static int32_t g_ready = 0;
 
@@ -74,6 +75,8 @@ static uint32_t next_utf8(const uint8_t** p) {
 }
 
 static void reset_atlas(void) {
+    hb_font_backend_flush(); /* letters of this line still need the old ones */
+    memset(g_first, 0, sizeof(g_first));
     memset(g_glyphs, 0, sizeof(g_glyphs));
     g_glyph_count = 0;
     g_cur_x = 1;
@@ -87,12 +90,13 @@ static GlyphEntry* get_glyph(uint32_t cp, int32_t fontId, int32_t sizePx) {
     int f = (fontId == 1) ? 1 : 0;
     if (!g_loaded[f]) f = 0;
     if (!g_loaded[f]) return NULL;
-    for (int32_t i = 0; i < g_glyph_count; i++) {
-        if (g_glyphs[i].used && g_glyphs[i].codepoint == cp && g_glyphs[i].sizePx == sizePx && g_glyphs[i].fontId == f) {
-            return &g_glyphs[i];
-        }
+    if (cp > 126 && !stbtt_FindGlyphIndex(&g_info[f], (int) cp)) cp = 0x2022; /* not in the font: a dot, not an empty box */
+    uint32_t h = (cp * 31u + (uint32_t) sizePx * 7u + (uint32_t) f) & 511u;
+    for (int32_t i = g_first[h]; i; i = g_next[i - 1]) {
+        GlyphEntry* e = &g_glyphs[i - 1];
+        if (e->codepoint == cp && e->sizePx == sizePx && e->fontId == f) return e;
     }
-    float scale = stbtt_ScaleForPixelHeight(&g_info[f], (float) sizePx);
+    float scale = stbtt_ScaleForMappingEmToPixels(&g_info[f], (float) sizePx);
     int advW = 0, lsb = 0;
     stbtt_GetCodepointHMetrics(&g_info[f], (int) cp, &advW, &lsb);
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
@@ -109,6 +113,8 @@ static GlyphEntry* get_glyph(uint32_t cp, int32_t fontId, int32_t sizePx) {
     if (g_cur_y + bh + 2 >= ATLAS_H) reset_atlas();
 
     GlyphEntry* e = &g_glyphs[g_glyph_count++];
+    g_next[g_glyph_count - 1] = g_first[h];
+    g_first[h] = (int16_t) g_glyph_count;
     e->codepoint = cp;
     e->sizePx = (uint16_t) sizePx;
     e->fontId = (uint8_t) f;

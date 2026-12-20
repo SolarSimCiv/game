@@ -28,18 +28,23 @@ using namespace Windows::System::Profile;
 using namespace Windows::UI::Core;
 using namespace Windows::UI::ViewManagement;
 
+static std::string wide_to_utf8(const std::wstring& w);
+static std::wstring utf8_to_wide(const char* s);
+
 extern "C" int teavm_main_entry(int argc, char** argv); /* renamed via -Dmain=teavm_main_entry */
 void xbox_gfx_init(void* coreWindowPtr, int w, int h);
 void xbox_gfx_request_resize(int w, int h);
 void xbox_gfx_trim(void);
 void xbox_gfx_shutdown(void);
 void xbox_input_attach(CoreWindow^ window);
+void xbox_input_scale(float x, float y);
 void xbox_audio_suspend(int paused);
 void xbox_audio_tick(void);
 void xbox_audio_shutdown(void);
 
 static std::atomic<int32_t> g_exit{0};
 static std::atomic<int32_t> g_pause_requested{0};
+static std::atomic<int32_t> g_frames{0}, g_pause_frame{0}; /* frames begun, and the one that saw the request */
 static std::atomic<int32_t> g_w{1280};
 static std::atomic<int32_t> g_h{720};
 static std::atomic<float> g_dp{1.0f};
@@ -77,9 +82,7 @@ static void init_dirs(void) {
     auto pkg = Package::Current->InstalledLocation->Path;
     g_home_dir = wide_to_utf8(local->Data());
     g_asset_dir = wide_to_utf8(pkg->Data()) + "\\assets";
-    CreateDirectoryA((g_home_dir + "\\prefs").c_str(), nullptr);
-    CreateDirectoryA((g_home_dir + "\\saves").c_str(), nullptr);
-    CreateDirectoryA((g_home_dir + "\\benchmarks").c_str(), nullptr);
+    for (const char* d : { "\\prefs", "\\saves", "\\benchmarks" }) CreateDirectoryW(utf8_to_wide((g_home_dir + d).c_str()).c_str(), nullptr);
 }
 
 static void update_metrics(CoreWindow^ w) {
@@ -95,6 +98,7 @@ static void update_metrics(CoreWindow^ w) {
     g_w.store(pw);
     g_h.store(ph);
     g_dp.store(g_is_xbox.load() ? (ph / 540.0f) : (scale * (ph > 900 ? 1.15f : 1.0f)));
+    if (w->Bounds.Width > 0 && w->Bounds.Height > 0) xbox_input_scale((float) pw / w->Bounds.Width, (float) ph / w->Bounds.Height);
     g_resized.store(1);
 }
 
@@ -120,6 +124,11 @@ public:
         g_window = window;
         try {
             ApplicationView::GetForCurrentView()->SetDesiredBoundsMode(ApplicationViewBoundsMode::UseCoreWindow);
+        } catch (...) {}
+        try { /* else B on a controller closes the game */
+            SystemNavigationManager::GetForCurrentView()->BackRequested += ref new EventHandler<BackRequestedEventArgs^>(
+                [](Object^, BackRequestedEventArgs^ args) { args->Handled = true; });
+            ApplicationView::GetForCurrentView()->SetPreferredMinSize(Size(640, 360));
         } catch (...) {}
         xbox_input_attach(window);
         update_metrics(window);
@@ -180,7 +189,7 @@ private:
         g_pause_requested.store(1);
         xbox_audio_suspend(1);
         xbox_gfx_trim();
-        for (int i = 0; i < 30 && g_pause_requested.load(); i++) Sleep(50);
+        for (int i = 0; i < 80 && !g_exit.load() && (g_pause_requested.load() || g_frames.load() == g_pause_frame.load()); i++) Sleep(50); // until the frame that saves is over
         def->Complete();
     }
     void OnResuming(Object^ sender, Object^ args) {
@@ -209,6 +218,7 @@ void hb_platform_init(void) {
 }
 
 int32_t hb_platform_poll_frame(void) {
+    g_frames.fetch_add(1);
     xbox_audio_tick();
     return g_exit.load() ? 0 : 1;
 }
@@ -234,6 +244,8 @@ void hb_screen_safe_insets(void* out4) {
     }
 }
 int32_t hb_platform_consume_pause_request(void) {
+    if (!g_pause_requested.load()) return 0;
+    g_pause_frame.store(g_frames.load());
     return g_pause_requested.exchange(0);
 }
 int32_t hb_has_browser(void) { return g_is_xbox.load() ? 0 : 1; } /* Windows opens default browser; Xbox uses phone-link UX */
@@ -310,13 +322,13 @@ extern "C" {
 int32_t hb_fs_file_size(const char* fullPath) {
     if (!fullPath) return -1;
     WIN32_FILE_ATTRIBUTE_DATA fad;
-    if (!GetFileAttributesExA(fullPath, GetFileExInfoStandard, &fad)) return -1;
+    if (!GetFileAttributesExW(utf8_to_wide(fullPath).c_str(), GetFileExInfoStandard, &fad)) return -1;
     return (int32_t) fad.nFileSizeLow;
 }
 
 int32_t hb_fs_copy_file(const char* fullPath, uint8_t* out, int32_t cap) {
     if (!fullPath || !out || cap <= 0) return -1;
-    FILE* f = fopen(fullPath, "rb");
+    FILE* f = _wfopen(utf8_to_wide(fullPath).c_str(), L"rb");
     if (!f) return -1;
     size_t got = fread(out, 1, (size_t) cap, f);
     fclose(f);

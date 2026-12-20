@@ -121,6 +121,10 @@ public class Canvas {
         if (paint == null || radius <= 0f || !Float.isFinite(radius)) return;
         ensureTarget();
         paint.bindState();
+        if (paint.getShader() instanceof ComposeShader && ((ComposeShader) paint.getShader()).fades()) {
+            drawFaded(cx, cy, radius, paint);
+            return;
+        }
         ConsoleNative.drawCircle(cx, cy, radius, paint.getStyle().ordinal(), paint.getStrokeWidth(), paint.getColor(), paint.isAntiAlias() ? 1 : 0);
         if (paint.getShader() instanceof ComposeShader) {
             ComposeShader cs = (ComposeShader) paint.getShader();
@@ -130,6 +134,40 @@ public class Canvas {
                 ConsoleNative.setComposeAlpha(1.0f);
             }
         }
+    }
+
+    /** the second shader is a straight gradient, up and down or left to right, whose alpha says how much of the first is
+     *  seen: the circle is drawn in strips along it, each with its own alpha */
+    private void drawFaded(float cx, float cy, float radius, Paint paint) {
+        LinearGradient g = (LinearGradient) ((ComposeShader) paint.getShader()).shaderB;
+        boolean across = Math.abs(g.x1 - g.x0) > Math.abs(g.y1 - g.y0);
+        float from = across ? g.x0 : g.y0, len = (across ? g.x1 : g.y1) - from, mid = across ? cx : cy;
+        float t0 = (mid - radius - from) / len, t1 = (mid + radius - from) / len;
+        if (t0 > t1) { float t = t0; t0 = t1; t1 = t; }
+        int n = g.colors.length;
+        float at = t0;
+        for (int i = 0; i <= n; i++) { // before the first colour, between each two, after the last
+            float end = i == n ? t1 : Math.min(t1, g.positions == null ? (float) i / (n - 1) : g.positions[i]);
+            if (end <= at) continue;
+            int a0 = g.colors[Math.max(0, i - 1)] >>> 24, a1 = g.colors[Math.min(n - 1, i)] >>> 24;
+            float p0 = i == 0 || i == n ? at : g.positions == null ? (float) (i - 1) / (n - 1) : g.positions[i - 1];
+            float p1 = i == 0 || i == n ? end : g.positions == null ? (float) i / (n - 1) : g.positions[i];
+            int strips = a0 == a1 ? 1 : 12;
+            float step = (end - at) / strips;
+            for (int s = 0; s < strips; s++) {
+                float x0 = at + step * s, x1 = x0 + step, q = ((x0 + x1) / 2 - p0) / (p1 - p0);
+                float lo = from + x0 * len, hi = from + x1 * len;
+                if (lo > hi) { float t = lo; lo = hi; hi = t; }
+                ConsoleNative.save();
+                if (across) ConsoleNative.clipRect(lo, cy - radius, hi, cy + radius);
+                else ConsoleNative.clipRect(cx - radius, lo, cx + radius, hi);
+                ConsoleNative.setComposeAlpha((a0 + (a1 - a0) * q) / 255f);
+                ConsoleNative.drawCircle(cx, cy, radius, paint.getStyle().ordinal(), paint.getStrokeWidth(), paint.getColor(), paint.isAntiAlias() ? 1 : 0);
+                ConsoleNative.restore();
+            }
+            at = end;
+        }
+        ConsoleNative.setComposeAlpha(1f);
     }
 
     public void drawRect(float l, float t, float r, float b, Paint paint) {

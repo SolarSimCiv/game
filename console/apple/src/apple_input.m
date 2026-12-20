@@ -23,28 +23,24 @@ typedef struct PendingEv {
     int32_t type, id, a;
     float b, c;
 } PendingEv;
-#define MAX_PENDING 128
+#define MAX_PENDING 512
 static PendingEv g_pending[MAX_PENDING];
 static int g_phead = 0, g_ptail = 0;
 
+static NSLock* g_turn; /* UIKit's thread puts events in, the game's takes them out */
+
 static void push_pending(int32_t type, int32_t id, int32_t a, float b, float c) {
+    [g_turn lock];
     int next = (g_phead + 1) % MAX_PENDING;
-    if (next == g_ptail) return;
-    g_pending[g_phead] = (PendingEv){ type, id, a, b, c };
-    g_phead = next;
+    if (next != g_ptail) {
+        g_pending[g_phead] = (PendingEv){ type, id, a, b, c };
+        g_phead = next;
+    }
+    [g_turn unlock];
 }
 
-void apple_input_push_touch_batch(int32_t action, int32_t count, const float* xs, const float* ys) {
-    if (count <= 0 || !xs || !ys) return;
-    if (count > 4) count = 4;
-    if (count == 1) {
-        push_pending(HB_EV_TOUCH, 0, action, xs[0], ys[0]);
-        return;
-    }
-    for (int32_t i = 0; i < count; i++) {
-        int32_t flags = (action & 0xFF) | ((count & 0xF) << 8) | (i == count - 1 ? 0x1000 : 0);
-        push_pending(HB_EV_TOUCH_MULTI, i, flags, xs[i], ys[i]);
-    }
+void apple_input_touches(int32_t n, const int64_t* ids, const float* xs, const float* ys, int32_t cancelled) {
+    hb_touches(n, ids, xs, ys, cancelled, push_pending);
 }
 
 void apple_input_push_scroll(float x, float y, float dy) {
@@ -56,6 +52,7 @@ void apple_input_push_key(int32_t androidKeyCode, int32_t down) {
 }
 
 void apple_input_attach(UIView* view) {
+    g_turn = [[NSLock alloc] init];
 #if !TARGET_OS_TV
     view.multipleTouchEnabled = YES;
 #else
@@ -70,11 +67,13 @@ static void emit_b(uint32_t cur, uint32_t prev, uint32_t bit, int32_t hbBtn) {
 
 void hb_input_poll(void) {
     hb_iq_clear();
-    while (g_ptail != g_phead) {
+    [g_turn lock];
+    for (int n = 0; g_ptail != g_phead && n < 96; n++) { /* the rest next frame: the queue has room for 128 */
         PendingEv ev = g_pending[g_ptail];
         g_ptail = (g_ptail + 1) % MAX_PENDING;
         hb_iq_push(ev.type, ev.id, ev.a, ev.b, ev.c);
     }
+    [g_turn unlock];
     NSArray<GCController*>* pads = [GCController controllers];
     if (pads.count == 0) {
         if (g_pad_connected) {
@@ -103,6 +102,8 @@ void hb_input_poll(void) {
         if (g.dpad.right.pressed) cur |= (1u << 9);
         if (g.buttonMenu.pressed) cur |= (1u << 10);
         if (g.buttonOptions.pressed) cur |= (1u << 11);
+        if (g.leftThumbstickButton.pressed) cur |= (1u << 12);
+        if (g.rightThumbstickButton.pressed) cur |= (1u << 13);
         hb_iq_push(HB_EV_PAD_AXIS, 0, HB_AXIS_LX, g.leftThumbstick.xAxis.value, 0.0f);
         hb_iq_push(HB_EV_PAD_AXIS, 0, HB_AXIS_LY, -g.leftThumbstick.yAxis.value, 0.0f);
         hb_iq_push(HB_EV_PAD_AXIS, 0, HB_AXIS_RX, g.rightThumbstick.xAxis.value, 0.0f);
@@ -131,6 +132,8 @@ void hb_input_poll(void) {
     emit_b(cur, p, 1u << 9, HB_BTN_RIGHT);
     emit_b(cur, p, 1u << 10, HB_BTN_MENU);
     emit_b(cur, p, 1u << 11, HB_BTN_VIEW);
+    emit_b(cur, p, 1u << 12, HB_BTN_LS);
+    emit_b(cur, p, 1u << 13, HB_BTN_RS);
 }
 
 int32_t hb_input_open_ime(const void* title, const void* initial, int32_t kind) {

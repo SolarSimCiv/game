@@ -56,7 +56,7 @@ build_target() {
 
     echo "[Apple/$name] Compiling shared HAL + Apple Metal backend..."
     local objs="$work/all.o"
-    for f in hb_input_queue.c hb_path.c hb_grad.c hb_font_stb.c hb_png_stb.c hb_http.c hb_gzip.c hb_modpow.c hb_sock.c; do
+    for f in hb_input_queue.c hb_path.c hb_grad.c hb_draw.c hb_soft.c hb_font_stb.c hb_png_stb.c hb_http.c hb_gzip.c hb_modpow.c hb_sock.c; do
         "$cc" $common -std=gnu11 -Wall -Wno-unused-function -c "$HAL_SRC/$f" -o "$work/${f%.c}.o"
         objs="$objs $work/${f%.c}.o"
     done

@@ -51,15 +51,12 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 & $fxc /nologo /T ps_4_0 /E PSFont /Vn g_ps_font /Fh "$Out\ps_font.h" $hlsl
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
-& $fxc /nologo /T ps_4_0 /E PSShader /Vn g_ps_shader /Fh "$Out\ps_shader.h" $hlsl
-if ($LASTEXITCODE) { exit $LASTEXITCODE }
 @"
 #pragma once
 #include "vs_main.h"
 #include "ps_flat.h"
 #include "ps_tex.h"
 #include "ps_font.h"
-#include "ps_shader.h"
 "@ | Set-Content -Path $hdr -Encoding ascii
 
 # Build batch script executed inside vcvars64 environment
@@ -87,7 +84,7 @@ cl /nologo /c /O2 /MD /W0 /TC /std:c11 /Dmain=teavm_main_entry %CDEFS% %CINC% /F
 if errorlevel 1 exit /b 1
 
 echo [Xbox UWP] Compiling shared HAL + stb_vorbis...
-for %%f in (hb_input_queue.c hb_path.c hb_grad.c hb_font_stb.c hb_png_stb.c hb_http.c hb_gzip.c hb_modpow.c hb_sock.c) do (
+for %%f in (hb_input_queue.c hb_path.c hb_grad.c hb_draw.c hb_soft.c hb_font_stb.c hb_png_stb.c hb_http.c hb_gzip.c hb_modpow.c hb_sock.c) do (
     cl /nologo /c /O2 /MD /W2 /TC %CDEFS% %CINC% "$HalSrc\%%f" /Fo"$Out\%%~nf.obj"
     if errorlevel 1 exit /b 1
 )
@@ -103,7 +100,7 @@ for %%f in (xbox_platform.cpp xbox_gfx.cpp xbox_input.cpp xbox_audio.cpp xbox_ht
 echo [Xbox UWP] Linking SolarSimCiv.exe (UWP /APPCONTAINER)...
 link /nologo /SUBSYSTEM:WINDOWS /APPCONTAINER /MACHINE:X64 /OUT:"$Stage\SolarSimCiv.exe" ^
     "$Out\all.obj" ^
-    "$Out\hb_input_queue.obj" "$Out\hb_path.obj" "$Out\hb_grad.obj" "$Out\hb_font_stb.obj" "$Out\hb_png_stb.obj" "$Out\hb_http.obj" "$Out\hb_gzip.obj" "$Out\hb_modpow.obj" "$Out\hb_sock.obj" "$Out\stb_vorbis.obj" ^
+    "$Out\hb_input_queue.obj" "$Out\hb_path.obj" "$Out\hb_grad.obj" "$Out\hb_draw.obj" "$Out\hb_soft.obj" "$Out\hb_font_stb.obj" "$Out\hb_png_stb.obj" "$Out\hb_http.obj" "$Out\hb_gzip.obj" "$Out\hb_modpow.obj" "$Out\hb_sock.obj" "$Out\stb_vorbis.obj" ^
     "$Out\xbox_platform.obj" "$Out\xbox_gfx.obj" "$Out\xbox_input.obj" "$Out\xbox_audio.obj" "$Out\xbox_http.obj" ^
     /LIBPATH:"$vsPath\VC\Tools\MSVC\$msvcVer\lib\x64\store" ^
     /LIBPATH:"$sdkLibUwp" ^
@@ -179,6 +176,7 @@ $manifest = @"
   <Dependencies>
     <TargetDeviceFamily Name="Windows.Xbox" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+    <PackageDependency Name="Microsoft.VCLibs.140.00" MinVersion="14.0.30704.0" Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" />
   </Dependencies>
   <Resources>
     <Resource Language="en-US" />

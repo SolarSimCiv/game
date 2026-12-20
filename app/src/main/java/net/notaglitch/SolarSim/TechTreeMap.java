@@ -644,38 +644,23 @@ final class TechTreeMap {
         }
         Paint p=view.v.paint;
         paint(c,0xFF060A1A); c.drawColor(0xFF060A1A);
-        // Light radial grid clarifies that the origin is the common research start.
+        // Render the decorative sky in physical pixels, then return to the
+        // safe viewport for atlas nodes, headers and other controls.
+        for (Civ.Tech t : Civ.TECHS) if (!Civ.isAge(t.id)) starLit[t.id] = litOf(t.id);
         c.save();
-        float top = headerH+2*density, bottom=height - (selected>=0 ? cardH+14*density : 20*density);
-        c.clipRect(0,top,width,bottom);
-        drawGalaxyGlow(c, w/2+panX, h/2+panY);
+        view.v.consoleUndoHudTransform(c);
+        drawDecorativeSky(c,w,h);
+        c.restore();
+        c.save();
+        // Research is spatial content, not fixed HUD chrome. Let nodes and
+        // lanes scroll under the screen edges; header and detail cards paint over it.
+        float scale=view.v.consoleHudScale();
+        float left=-view.v.consoleHudOffsetX()/scale;
+        float right=(view.v.getWidth()-view.v.consoleHudOffsetX())/scale;
+        float top=-view.v.consoleHudOffsetY()/scale;
+        float bottom=(view.v.getHeight()-view.v.consoleHudOffsetY())/scale;
+        c.clipRect(left,top,right,bottom);
         for (Civ.Tech t : Civ.TECHS) if (!Civ.isAge(t.id)) starLit[t.id] = litOf(t.id); // every level, moons included
-        // The starfield. Clearance from nodes, moons, labels and lanes was
-        // worked out in world units at layout (starClear), so it holds at every zoom.
-        for(int branch=0;branch<Civ.NBRANCH;branch++) {
-            for(int i=0;i<STARS_PER_SEXTANT;i++) {
-                float angle=starAngle[branch][i];
-                float r=starRadius[branch][i]*zoom*density;
-                float x=w/2+panX+(float)Math.cos(angle)*r;
-                float y=h/2+panY+(float)Math.sin(angle)*r;
-                if(x<0 || x>w || y<top || y>bottom) continue;
-                // Zoomed out, every star shows so the galaxy reads as a whole;
-                // zoomed in, only those clear of the techs, so they stay legible.
-                boolean litNear = starTech[branch][i] >= 0 && starLit[starTech[branch][i]] > 0.1f;
-                if (zoom >= 0.3f && !starClear[branch][i] && !litNear) continue;
-                int opacity = zoom < 0.3f ? (i%7==0 ? 0xC0 : 0x70) : (i%9==0 ? 0x55 : 0x30);
-                int sc = starColor[branch][i];
-                if (starTech[branch][i] >= 0) {
-                    float L = starLit[starTech[branch][i]];
-                    sc = mix(grey(sc, 0.7f), sc, L); // grey until its tech is researched, colour as it lights
-                    opacity = Math.min(255, (int)(opacity * (0.2f + (zoom < 0.3f ? 1.6f : 3.5f) * L)));
-                    starBoost = 1f + 0.5f * L;
-                }
-                p.setColor((opacity<<24)|(sc&0x00FFFFFF));
-                c.drawCircle(x,y,starSize[branch][i]*density*Math.max(0.4f,Math.min(1f,zoom*4f))*starBoost,p);
-                starBoost = 1f;
-            }
-        }
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(1*density);
         p.setColor(0x132F7AFF);
@@ -714,7 +699,7 @@ final class TechTreeMap {
             float ax=parent>=0?sx(parent):cx;
             float ay=parent>=0?sy(parent):cy;
             float bx=sx(t.id),by=sy(t.id);
-            if (Math.max(ax,bx)<0 || Math.min(ax,bx)>w ||
+            if (Math.max(ax,bx)<left || Math.min(ax,bx)>right ||
                     Math.max(ay,by)<top || Math.min(ay,by)>bottom) continue;
             float angle=laneAngle(ax,ay,bx,by);
             if (lit(t)) { // a researched lane glows in its branch's colour
@@ -765,10 +750,10 @@ final class TechTreeMap {
             float x = sx(t.id), y = sy(t.id);
             float radius = NODE_RADIUS * zoom * density;
             float hitRadius = radius;
-            if (x+radius<0 || x-radius>w || y+radius<top || y-radius>bottom) {
+            if (x+radius<left || x-radius>right || y+radius<top || y-radius>bottom) {
                 // The tech is off screen, but its outer moons may still show.
                 float reach = radius * moonReach(t.id);
-                if (!(x+reach<0 || x-reach>w || y+reach<top || y-reach>bottom))
+                if (!(x+reach<left || x-reach>right || y+reach<top || y-reach>bottom))
                     drawMoons(c, t, x, y, radius, t.only>=0 ? 0xFFFFD47B : COLORS[t.branch]);
                 continue;
             }
@@ -830,7 +815,7 @@ final class TechTreeMap {
         drawNodeLabels(c,top,bottom);
         c.restore();
         paint(c,0xF0101527);
-        c.drawRect(0,0,w,headerH,p);
+        view.v.drawFullWidthHeader(c,headerH,p);
         boolean oneRow=w>=ONE_ROW_DP*density;
         // Title and hint are left-aligned and get their own space: on phones the
         // header takes two rows (title + Close, then the controls) so no button
@@ -856,10 +841,10 @@ final class TechTreeMap {
         }
         // Two-row family legend beside the title, only where it has room.
         float legendW=112*density, rowH=20*density;
-        float legendLeft=230*density,legendTop=20*density;
+        float legendLeft=400*density,legendTop=20*density;
         // the panel tab strip, as on every other panel: Research is lit
         drawC71TabStrip(c,w,headerH-STRIP_H*density+2*density);
-        if(w>=LEGEND_DP*density) for(int branch=0;branch<Civ.NBRANCH;branch++) {
+        if(w>=Math.max(LEGEND_DP,1300f)*density) for(int branch=0;branch<Civ.NBRANCH;branch++) {
             int row=branch/3,col=branch%3;
             float lx=legendLeft+col*legendW,ly=legendTop+row*rowH;
             p.setColor(COLORS[branch]);
@@ -927,6 +912,41 @@ final class TechTreeMap {
      * bulge. It is painted once into a bitmap after each layout and then only
      * scaled, since the dozens of gradients behind it are too slow per frame.
      */
+    /** The atlas galaxy extends under unsafe screen corners; its controls do not. */
+    private void drawDecorativeSky(Canvas c, float w, float h) {
+        float scale=view.v.consoleHudScale();
+        float cx=view.v.consoleHudOffsetX()+(w/2+panX)*scale;
+        float cy=view.v.consoleHudOffsetY()+(h/2+panY)*scale;
+        c.save();
+        c.translate(cx,cy);
+        c.scale(scale,scale);
+        drawGalaxyGlow(c,0,0);
+        c.restore();
+        Paint p=view.v.paint;
+        p.setStyle(Paint.Style.FILL);
+        for(int branch=0;branch<Civ.NBRANCH;branch++) {
+            for(int i=0;i<STARS_PER_SEXTANT;i++) {
+                float angle=starAngle[branch][i];
+                float r=starRadius[branch][i]*zoom*density;
+                float x=cx+(float)Math.cos(angle)*r*scale;
+                float y=cy+(float)Math.sin(angle)*r*scale;
+                if(x<0||x>view.v.getWidth()||y<0||y>view.v.getHeight()) continue;
+                boolean litNear=starTech[branch][i]>=0&&starLit[starTech[branch][i]]>0.1f;
+                if(zoom>=0.3f&&!starClear[branch][i]&&!litNear) continue;
+                int opacity=zoom<0.3f?(i%7==0?0xC0:0x70):(i%9==0?0x55:0x30);
+                int sc=starColor[branch][i];
+                if(starTech[branch][i]>=0) {
+                    float L=starLit[starTech[branch][i]];
+                    sc=mix(grey(sc,0.7f),sc,L);
+                    opacity=Math.min(255,(int)(opacity*(0.2f+(zoom<0.3f?1.6f:3.5f)*L)));
+                }
+                p.setColor((opacity<<24)|(sc&0x00FFFFFF));
+                float size=starSize[branch][i]*density*Math.max(0.4f,Math.min(1f,zoom*4f));
+                c.drawCircle(x,y,size*scale,p);
+            }
+        }
+    }
+
     private void drawGalaxyGlow(Canvas c, float cx, float cy) {
         float farR = farthestTechnologyRadius;
         if (glow == null) {

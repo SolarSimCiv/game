@@ -10,6 +10,8 @@ import org.teavm.interop.Import;
  */
 public final class ConsoleNetCheck {
     @Import(name = "hb_check_script") private static native int script(Address out, int cap);
+    @Import(name = "hb_check_shot") private static native int shot(Address file);
+    @Import(name = "hb_check_input") private static native void input(int kind, float a, float b);
 
     public static void main(String[] args) throws Exception {
         byte[] buf = new byte[4096];
@@ -90,6 +92,38 @@ public final class ConsoleNetCheck {
                     while (System.currentTimeMillis() < end) { }
                     break;
                 }
+                case "mods": { // what the Mods screen lists, and whether each mod may be used
+                    long t0 = System.nanoTime();
+                    mods().scanInstalled(true);
+                    say("checked in " + (System.nanoTime() - t0) / 1000000 + " ms, on everywhere " + mods().globalEnabledIds());
+                    for (net.notaglitch.SolarSim.mods.ConsoleModManager.InstalledEntry e : mods().installedList())
+                        say("  " + e.file.getName() + ": " + e.archive.id + " " + e.archive.version + (e.archive.usable() ? " OK, " : " REFUSED, ") + e.archive.statusMessage);
+                    break;
+                }
+                case "modtoggle": mods().toggleGlobal(a[1]); break;
+                case "modtap": { // presses the n-th thing on the Mods screen, as a controller would
+                    frames(50);
+                    java.util.List<android.graphics.RectF> t = ModHooks.uiTargets();
+                    int n = Integer.parseInt(a[1]);
+                    say("mods screen " + (ModHooks.isUiOpen() ? "open" : "closed") + ", " + t.size() + " targets");
+                    if (n >= 0 && n < t.size()) mods().onTap(t.get(n).centerX(), t.get(n).centerY());
+                    break;
+                }
+                case "modstate": say("mods: " + mods().stateForClients() + ", income x" + sim.civ.fx.of(ModEffects.CREDITS)
+                        + ", res " + java.util.Arrays.toString(sim.civ.res)); break;
+                case "load": sim.loadSlot(Integer.parseInt(a[1])); break;
+                case "save": sim.saveGame(); break;
+                case "days": sim.civ.day += Integer.parseInt(a[1]); frames(100); break;
+                case "shot": { // a picture of the next frame
+                    byte[] file = (a[1] + "\0").getBytes(StandardCharsets.UTF_8);
+                    shot(Address.ofData(file));
+                    ConsoleMain.frame();
+                    ConsoleMain.frame();
+                    break;
+                }
+                case "tap": input(0, Float.parseFloat(a[1]), Float.parseFloat(a[2])); frames(150); break;
+                case "press": input(1, Float.parseFloat(a[1]), 0); frames(150); break;
+                case "stick": input(2, Float.parseFloat(a[1]), Float.parseFloat(a[2])); break;
                 case "leave": sim.leaveCoop(); break;
                 case "state": state(sim); break;
                 default: say("unknown: " + a[0]);
@@ -99,6 +133,8 @@ public final class ConsoleNetCheck {
         Net.stop();
         ConsoleNative.platformShutdown();
     }
+
+    private static net.notaglitch.SolarSim.mods.ConsoleModManager mods() { return ConsoleMain.instance.mods; }
 
     private static void frames(long ms) {
         long end = System.currentTimeMillis() + ms;

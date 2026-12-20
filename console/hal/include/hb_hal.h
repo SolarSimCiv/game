@@ -233,6 +233,12 @@ int32_t hb_grad_bake_sweep(const int32_t* colors, const float* pos, int32_t coun
 int32_t hb_path_flatten(const uint8_t* ops, int32_t opCount, const float* coords,
                         HbVec2* outPts, int32_t maxPts,
                         int32_t* outStarts, int32_t* outLens, uint8_t* outClosed, int32_t maxContours);
+int32_t hb_path_flatten_at(float pxPerUnit, const uint8_t* ops, int32_t opCount, const float* coords,
+                           HbVec2* outPts, int32_t maxPts,
+                           int32_t* outStarts, int32_t* outLens, uint8_t* outClosed, int32_t maxContours);
+/* triangles (3 points each) that fill the outlines, holes and all; returns the number of points */
+int32_t hb_path_fill(const HbVec2* pts, const int32_t* starts, const int32_t* lens, int32_t contours, int32_t evenOdd,
+                     HbVec2* out, int32_t maxOut);
 int32_t hb_path_round_rect(float l, float t, float r, float b, float rx, float ry,
                            HbVec2* outPts, int32_t maxPts);
 int32_t hb_path_triangulate(const HbVec2* pts, int32_t n, int32_t* outIdx, int32_t maxIdx);
@@ -243,6 +249,9 @@ int32_t hb_dash_segment(float x0, float y0, float x1, float y1,
 /* Shared input ring helper (hb_input_queue.c) */
 void hb_iq_clear(void);
 void hb_iq_push(int32_t type, int32_t id, int32_t a, float b, float c);
+/* The fingers now on the screen, at most 4 count: tells the game what changed since the last call, one finger at a time */
+typedef void (*HbPush)(int32_t type, int32_t id, int32_t a, float b, float c);
+void hb_touches(int32_t n, const int64_t* ids, const float* xs, const float* ys, int32_t cancelled, HbPush push);
 void hb_iq_set_cursor(float x, float y, int32_t valid);
 
 /* Shared asset helper implemented per platform */

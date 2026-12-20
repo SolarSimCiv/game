@@ -24,6 +24,7 @@ extern const uint32_t SSTTypwBd_TTF_size;
 void wii_net_boot(void);
 void wii_gfx_init(void);
 void wii_gfx_shutdown(void);
+int32_t wii_gfx_refresh_hz(void);
 void wii_input_init(int32_t w, int32_t h);
 void wii_audio_shutdown(void);
 
@@ -93,7 +94,14 @@ int32_t hb_platform_id(void) { return HB_PLAT_WII; }
 int32_t hb_screen_width(void) { return g_w; }
 int32_t hb_screen_height(void) { return g_h; }
 float hb_screen_density(void) { return g_dp; }
-int32_t hb_screen_refresh_hz(void) { return 60; }
+int32_t hb_screen_refresh_hz(void) { return wii_gfx_refresh_hz(); }
+void hb_screen_safe_insets(void* out4) { /* many a television hides the edges of the picture */
+    float* f = (float*) out4;
+    if (!f) return;
+    f[0] = f[2] = (float) g_w * 0.035f;
+    f[1] = f[3] = (float) g_h * 0.035f;
+}
+int32_t hb_platform_consume_pause_request(void) { return 0; } /* it never sleeps with the game open; Reset and Power end the game, which saves */
 int32_t hb_has_browser(void) { return 0; }
 int32_t hb_has_native_ime(void) { return 0; }
 int64_t hb_time_uptime_ms(void) { return (int64_t) ticks_to_millisecs(gettime() - g_start_ticks); }
@@ -125,8 +133,8 @@ int32_t hb_device_info(void* out, int32_t cap) {
         "Memory: 88 MB (24 MB MEM1 + 64 MB MEM2)\n"
         "System: Wii Homebrew (libogc / TeaVM C)\n"
         "Display: %dx%d\n"
-        "Refresh rate: 60 Hz",
-        g_w, g_h);
+        "Refresh rate: %d Hz",
+        g_w, g_h, (int) hb_screen_refresh_hz());
     if (n < 0) return 0;
     if (n > cap) n = cap;
     memcpy(out, buf, (size_t) n);

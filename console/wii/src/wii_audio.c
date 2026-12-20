@@ -14,7 +14,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define MAX_SFX 12
+#define MAX_SFX 24
+#define SFX_VOICES 8
 #define STREAM_BYTES 16384
 
 typedef struct SfxClip {
@@ -43,6 +44,14 @@ static int32_t g_sem_init = 0;
 static uint8_t* g_stream_buf[2] = { NULL, NULL };
 static volatile int32_t g_stream_idx = 0;
 static volatile u32 g_stream_len[2] = { 0, 0 };
+
+/* Voices for effects, made once: one made for each effect was never given back, and after a while none were left */
+static AESNDPB* g_voice[SFX_VOICES];
+static volatile u32 g_voice_since[SFX_VOICES]; /* 0: free */
+static u32 g_plays;
+static void sfx_voice_cb(AESNDPB* pb, u32 state) {
+    if (state == VOICE_STATE_STOPPED) for (int i = 0; i < SFX_VOICES; i++) if (g_voice[i] == pb) g_voice_since[i] = 0;
+}
 
 static void music_voice_cb(AESNDPB* pb, u32 state) {
     if (state != VOICE_STATE_STREAM) return;
@@ -81,6 +90,7 @@ static void* music_worker(void* arg) {
         }
         g_stream_len[b] = pos;
     }
+    if (g_stream_len[0] == 0) { ov_clear(&vf); g_music_ended = 1; return NULL; }
     g_stream_idx = 1;
     g_music_ended = 0;
 
@@ -97,15 +107,15 @@ static void* music_worker(void* arg) {
     while (!g_music_stop_req) {
         LWP_SemWait(g_music_sem);
         if (g_music_stop_req) break;
-        int fillIdx = g_stream_idx ^ 1;
+        int fillIdx = g_stream_idx ^ 1, bad = 0, wraps = 0;
         u32 pos = 0;
         while (pos < STREAM_BYTES && !g_music_stop_req) {
             long got = ov_read(&vf, (char*) g_stream_buf[fillIdx] + pos, (int) (STREAM_BYTES - pos), 1, 2, 1, &bs);
             if (got == 0) {
-                if (g_music_loop) { ov_raw_seek(&vf, 0); continue; }
+                if (g_music_loop && wraps++ < 2 && ov_raw_seek(&vf, 0) == 0) continue;
                 break;
             }
-            if (got < 0) continue;
+            if (got < 0) { if (++bad < 32) continue; break; } /* damaged: the next piece may be fine */
             pos += (u32) got;
         }
         g_stream_len[fillIdx] = pos;
@@ -126,12 +136,19 @@ static void* music_worker(void* arg) {
 void hb_audio_init(void) {
     if (g_init) return;
     AESND_Init();
+    for (int i = 0; i < SFX_VOICES; i++) g_voice[i] = AESND_AllocateVoice(sfx_voice_cb);
     if (!g_sem_init) { LWP_SemInit(&g_music_sem, 0, 2); g_sem_init = 1; }
     g_init = 1;
 }
 
 void wii_audio_shutdown(void) {
     hb_audio_music_stop();
+    for (int i = 0; i < SFX_VOICES; i++) {
+        if (!g_voice[i]) continue;
+        AESND_SetVoiceStop(g_voice[i], true);
+        AESND_FreeVoice(g_voice[i]);
+        g_voice[i] = NULL;
+    }
     for (int i = 0; i < g_sfx_count; i++) {
         if (g_sfx[i].pcm) free(g_sfx[i].pcm);
         g_sfx[i].pcm = NULL;
@@ -180,21 +197,27 @@ void hb_audio_sfx_play(int32_t sfxId, float leftVol, float rightVol) {
     if (!g_init || sfxId <= 0 || sfxId > g_sfx_count) return;
     SfxClip* c = &g_sfx[sfxId - 1];
     if (!c->pcm || c->bytes == 0) return;
-    AESNDPB* pb = AESND_AllocateVoice(NULL);
+    int at = 0;
+    for (int i = 0; i < SFX_VOICES; i++) {
+        if (!g_voice_since[i]) { at = i; break; }
+        if (g_voice_since[i] < g_voice_since[at]) at = i; /* all busy: the one that has played longest */
+    }
+    AESNDPB* pb = g_voice[at];
     if (!pb) return;
+    AESND_SetVoiceStop(pb, true);
+    g_voice_since[at] = ++g_plays;
     u16 vl = (u16) (leftVol * 255.0f);
     u16 vr = (u16) (rightVol * 255.0f);
-    AESND_SetVoiceFormat(pb, c->stereo ? VOICE_STEREO16 : VOICE_MONO16);
-    AESND_SetVoiceFrequency(pb, c->freq);
     AESND_SetVoiceVolume(pb, vl > 255 ? 255 : vl, vr > 255 ? 255 : vr);
-    AESND_SetVoiceBuffer(pb, c->pcm, c->bytes);
-    AESND_SetVoiceStop(pb, false);
+    AESND_PlayVoice(pb, c->stereo ? VOICE_STEREO16 : VOICE_MONO16, c->pcm, c->bytes, c->freq, 0, false);
 }
 
 void hb_audio_music_play(const void* assetName, float vol, int32_t loop) {
     if (!assetName) return;
     hb_audio_init();
     hb_audio_music_stop();
+    LWP_SemDestroy(g_music_sem); /* what stopping it posted would have the next one fill a piece too early */
+    LWP_SemInit(&g_music_sem, 0, 2);
     snprintf(g_music_path, sizeof(g_music_path), "%s/%s", wii_fs_asset_dir(), (const char*) assetName);
     g_music_vol = vol;
     g_music_loop = loop ? 1 : 0;

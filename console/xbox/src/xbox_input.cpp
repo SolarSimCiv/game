@@ -5,6 +5,7 @@
  */
 #include "hb_hal.h"
 #include <windows.h>
+#include <atomic>
 #include <cmath>
 #include <mutex>
 #include <vector>
@@ -20,11 +21,40 @@ static std::mutex g_mtx;
 static std::vector<PendingEv> g_pending;
 static bool g_connected[4] = {};
 static uint32_t g_prev_btns[4] = {};
-static float g_scale = 1.0f;
+static std::atomic<float> g_sx{1.0f}, g_sy{1.0f}; // the window's units to the game's pixels
+
+void xbox_input_scale(float x, float y) {
+    g_sx.store(x);
+    g_sy.store(y);
+}
+
+// fingers, and the mouse while a button is held
+struct Contact { int64_t id; float x, y; };
+static std::vector<Contact> g_contacts;
 
 static void push_async(int32_t type, int32_t id, int32_t a, float b, float c) {
     std::lock_guard<std::mutex> lk(g_mtx);
     if (g_pending.size() < 256) g_pending.push_back({ type, id, a, b, c });
+}
+
+static void contact(PointerEventArgs^ args, int down, int cancelled) {
+    auto p = args->CurrentPoint;
+    int64_t id = p->PointerId;
+    auto at = g_contacts.begin();
+    while (at != g_contacts.end() && at->id != id) ++at;
+    float x = p->Position.X * g_sx.load(), y = p->Position.Y * g_sy.load();
+    if (at != g_contacts.end()) { at->x = x; at->y = y; }
+    else if (down > 0) g_contacts.push_back({ id, x, y });
+    else return;
+    for (int pass = 0; pass < 2; pass++) { // let go where it is now, not where it was seen last
+        std::vector<int64_t> ids;
+        std::vector<float> xs, ys;
+        for (const auto& c : g_contacts) { ids.push_back(c.id); xs.push_back(c.x); ys.push_back(c.y); }
+        hb_touches((int32_t) ids.size(), ids.data(), xs.data(), ys.data(), cancelled, push_async);
+        if (down >= 0 || pass) break;
+        for (at = g_contacts.begin(); at->id != id; ++at) {}
+        g_contacts.erase(at);
+    }
 }
 
 static int32_t vk_to_android(VirtualKey vk) {
@@ -61,11 +91,6 @@ static int32_t vk_to_android(VirtualKey vk) {
 }
 
 void xbox_input_attach(CoreWindow^ window) {
-    try {
-        auto di = Windows::Graphics::Display::DisplayInformation::GetForCurrentView();
-        g_scale = (float) di->RawPixelsPerViewPixel;
-    } catch (...) { g_scale = 1.0f; }
-
     window->KeyDown += ref new TypedEventHandler<CoreWindow^, KeyEventArgs^>(
         [](CoreWindow^, KeyEventArgs^ args) {
             int32_t code = vk_to_android(args->VirtualKey);
@@ -79,25 +104,25 @@ void xbox_input_attach(CoreWindow^ window) {
 
     window->PointerPressed += ref new TypedEventHandler<CoreWindow^, PointerEventArgs^>(
         [](CoreWindow^, PointerEventArgs^ args) {
-            auto p = args->CurrentPoint->Position;
-            push_async(HB_EV_TOUCH, 0, HB_MOTION_DOWN, p.X * g_scale, p.Y * g_scale);
+            contact(args, 1, 0);
         });
     window->PointerMoved += ref new TypedEventHandler<CoreWindow^, PointerEventArgs^>(
         [](CoreWindow^, PointerEventArgs^ args) {
-            if (!args->CurrentPoint->IsInContact) return;
-            auto p = args->CurrentPoint->Position;
-            push_async(HB_EV_TOUCH, 0, HB_MOTION_MOVE, p.X * g_scale, p.Y * g_scale);
+            contact(args, 0, 0);
         });
     window->PointerReleased += ref new TypedEventHandler<CoreWindow^, PointerEventArgs^>(
         [](CoreWindow^, PointerEventArgs^ args) {
-            auto p = args->CurrentPoint->Position;
-            push_async(HB_EV_TOUCH, 0, HB_MOTION_UP, p.X * g_scale, p.Y * g_scale);
+            contact(args, -1, 0);
+        });
+    window->PointerCaptureLost += ref new TypedEventHandler<CoreWindow^, PointerEventArgs^>(
+        [](CoreWindow^, PointerEventArgs^ args) {
+            contact(args, -1, 1);
         });
     window->PointerWheelChanged += ref new TypedEventHandler<CoreWindow^, PointerEventArgs^>(
         [](CoreWindow^, PointerEventArgs^ args) {
             auto p = args->CurrentPoint->Position;
             int delta = args->CurrentPoint->Properties->MouseWheelDelta;
-            push_async(HB_EV_SCROLL, (int32_t) ((delta / 120.0f) * 1000.0f), 0, p.X * g_scale, p.Y * g_scale);
+            push_async(HB_EV_SCROLL, (int32_t) ((delta / 120.0f) * 1000.0f), 0, p.X * g_sx.load(), p.Y * g_sy.load());
         });
 }
 

@@ -17,7 +17,6 @@ static int32_t g_connected = 0;
 static uint32_t g_prev_btns = 0;
 static int32_t g_rear_zoom = 1;
 static int32_t g_rear_l = 0, g_rear_r = 0;
-static int32_t g_prev_touch = 0;
 static int32_t g_ime_open = 0;
 static uint16_t g_ime_buf[SCE_IME_DIALOG_MAX_TEXT_LENGTH + 1];
 static uint16_t g_ime_title[128];
@@ -77,20 +76,15 @@ void hb_input_poll(void) {
     /* Front capacitive multi-touch (1920x1088 sensor -> 960x544 display) */
     SceTouchData ft;
     if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &ft, 1) > 0) {
+        int64_t ids[SCE_TOUCH_MAX_REPORT];
+        float xs[SCE_TOUCH_MAX_REPORT], ys[SCE_TOUCH_MAX_REPORT];
         int n = (int) ft.reportNum;
-        if (n > 4) n = 4;
-        if (n > 0) {
-            int act = (g_prev_touch == 0) ? HB_MOTION_DOWN : (n > g_prev_touch ? HB_MOTION_POINTER_DOWN : HB_MOTION_MOVE);
-            for (int i = 0; i < n; i++) {
-                float x = (float) ft.report[i].x * 0.5f;
-                float y = (float) ft.report[i].y * 0.5f;
-                int flags = act | (n << 8) | (i == n - 1 ? 0x1000 : 0);
-                hb_iq_push(HB_EV_TOUCH_MULTI, i, flags, x, y);
-            }
-        } else if (g_prev_touch > 0) {
-            hb_iq_push(HB_EV_TOUCH, 0, HB_MOTION_UP, 0.0f, 0.0f);
+        for (int i = 0; i < n; i++) {
+            ids[i] = ft.report[i].id;
+            xs[i] = (float) ft.report[i].x * 0.5f;
+            ys[i] = (float) ft.report[i].y * 0.5f;
         }
-        g_prev_touch = n;
+        hb_touches(n, ids, xs, ys, 0, hb_iq_push);
     }
 
     /* Toggleable rear touchpad left/right -> L2/R2 zoom */
@@ -108,18 +102,39 @@ void hb_input_poll(void) {
     }
 }
 
-static void ascii_to_u16(const char* src, uint16_t* dst, int maxLen) {
-    int i = 0;
-    if (src) {
-        for (; src[i] && i < maxLen - 1; i++) dst[i] = (uint8_t) src[i];
+static void utf8_to_u16(const char* src, uint16_t* dst, int maxLen) {
+    int n = 0;
+    const uint8_t* s = (const uint8_t*) src;
+    while (s && *s && n < maxLen - 2) {
+        uint32_t c = *s++;
+        int more = c >= 0xF0 ? 3 : c >= 0xE0 ? 2 : c >= 0xC0 ? 1 : 0;
+        if (more) c &= 0x3Fu >> more;
+        while (more-- && (*s & 0xC0) == 0x80) c = c << 6 | (*s++ & 0x3Fu);
+        if (c < 0x10000) dst[n++] = (uint16_t) c;
+        else { c -= 0x10000; dst[n++] = (uint16_t) (0xD800 | c >> 10); dst[n++] = (uint16_t) (0xDC00 | (c & 0x3FF)); }
     }
-    dst[i] = 0;
+    dst[n] = 0;
+}
+static int u16_to_utf8(const uint16_t* s, char* out, int cap) {
+    int n = 0;
+    while (*s) {
+        uint32_t c = *s++;
+        if (c >= 0xD800 && c < 0xDC00 && *s >= 0xDC00 && *s < 0xE000) c = 0x10000 + ((c - 0xD800) << 10) + (*s++ - 0xDC00u);
+        int len = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+        if (n + len >= cap) break;
+        if (len == 1) out[n++] = (char) c;
+        else {
+            out[n++] = (char) ((0xF00u >> len & 0xFF) | c >> 6 * (len - 1));
+            for (int i = len - 2; i >= 0; i--) out[n++] = (char) (0x80 | (c >> 6 * i & 0x3F));
+        }
+    }
+    return n;
 }
 
 int32_t hb_input_open_ime(const void* title, const void* initial, int32_t kind) {
     if (g_ime_open) return 0;
-    ascii_to_u16((const char*) title, g_ime_title, 128);
-    ascii_to_u16((const char*) initial, g_ime_init, 256);
+    utf8_to_u16((const char*) title, g_ime_title, 128);
+    utf8_to_u16((const char*) initial, g_ime_init, 256);
     memset(g_ime_buf, 0, sizeof(g_ime_buf));
     SceImeDialogParam param;
     sceImeDialogParamInit(&param);
@@ -152,13 +167,7 @@ int32_t hb_input_poll_ime(void* outState, void* outText, int32_t cap) {
         g_ime_open = 0;
         if (res.button == SCE_IME_DIALOG_BUTTON_ENTER) {
             if (st) st[0] = 1;
-            char* out = (char*) outText;
-            int n = 0;
-            while (g_ime_buf[n] && n < cap - 1) {
-                uint16_t ch = g_ime_buf[n];
-                out[n++] = (ch < 128) ? (char) ch : '?';
-            }
-            return n;
+            return u16_to_utf8(g_ime_buf, (char*) outText, cap);
         } else {
             if (st) st[0] = 2;
         }

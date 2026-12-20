@@ -21,6 +21,9 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      - name: Run native console HAL regression tests
+        run: bash console/hal/test/run.sh
+
       - name: Run desktop unit tests & generate TeaVM C bundle
         run: |
           chmod +x gradlew

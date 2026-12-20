@@ -24,3 +24,26 @@ Commands, separated by `;`: `name N`, `relay ADDRESS`, `species N`, `frames SECO
 
 A server to play on: `java -jar SolarSimServer.jar --config settings.yml`; a relay:
 `java relay/SolarSimRelay.java 49620 --no-browser --no-upnp`.
+
+## Visual and modding regression scripts
+
+The same TeaVM game can render actual frames headlessly through the common HAL renderer. Use WSL/Linux with GCC, then start from the repository root:
+
+```bash
+./gradlew -PnetCheck :console:overlayTeaVmRuntime
+bash console/nettest/build.sh /tmp/solarsim-nettest
+HB_SCREEN=640x480 HB_PLAT=wii HB_FAST=1 HB_HOME=/tmp/solarsim-wii-smoke \
+  HB_SCRIPT="frames 2; shot /tmp/solarsim-wii-menu.png; state" /tmp/solarsim-nettest/nettest
+```
+
+Set `HB_SCREEN` to any `WIDTHxHEIGHT` (e.g. `960x544` for Vita or `2532x1170` for an iPhone). `HB_PLAT` selects the console-specific presentation, `HB_DENSITY` overrides scale, `HB_ASSETS` overrides the assets directory, and `HB_HOME` isolates game/mod saves. `HB_SCRIPT` accepts commands separated by semicolons. Visual commands are `shot FILE` (writes a PNG), `tap X Y`, `press BTN`, `stick X Y`, and `frames N`. Mod tests support `mods`, `modtoggle ID`, `modtap N`, `modstate`, `load N`, `save`, and `days N`. For online tests, use a local dedicated server and the existing `relay`, `host`, `code`, `find` and `state` commands above. No release files are produced by these scripts.
+
+When switching back to real Wii/Vita/Xbox builds, **regenerate the standard TeaVM sources without `-PnetCheck`** before compiling. The mock nettest entry point is not the release game.
+
+## Native HAL regression tests
+
+```bash
+bash console/hal/test/run.sh
+```
+
+The native GCC suite exercises input queue/multi-touch tracking, raw DEFLATE, CRC-32 and path fill. GitHub's console workflow runs it before the desktop tests and TeaVM generation. It does not substitute for hardware/emulator checks, gameplay tests, or Apple Metal compilation.

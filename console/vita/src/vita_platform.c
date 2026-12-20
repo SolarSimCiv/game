@@ -11,6 +11,8 @@
 #include <psp2/io/stat.h>
 #include <psp2/power.h>
 #include <psp2/sysmodule.h>
+#include <psp2/kernel/threadmgr.h>
+#include <psp2/kernel/sysmem.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -22,6 +24,21 @@ void vita_audio_shutdown(void);
 
 static volatile int32_t g_exit = 0;
 static uint64_t g_start_us = 0;
+static volatile int32_t g_pause = 0;
+
+/* told when the player presses the PS button, lets it sleep or the battery runs out: the game saves */
+static int on_power(int id, int count, int what, void* common) {
+    (void) id; (void) count; (void) common;
+    if (what & (SCE_POWER_CB_SYSTEM_SUSPEND | SCE_POWER_CB_THERMAL_SUSPEND | SCE_POWER_CB_LOW_BATTERY_SUSPEND | SCE_POWER_CB_UNK_0x100000)) g_pause = 1;
+    return 0;
+}
+static int power_thread(SceSize args, void* argp) {
+    (void) args; (void) argp;
+    int cb = sceKernelCreateCallback("hb_power", 0, on_power, NULL);
+    if (cb >= 0) scePowerRegisterCallback(cb);
+    while (!g_exit) sceKernelDelayThreadCB(500000);
+    return sceKernelExitDeleteThread(0);
+}
 
 void hb_platform_init(void) {
     scePowerSetArmClockFrequency(444);
@@ -39,12 +56,16 @@ void hb_platform_init(void) {
     sceSysmoduleLoadModule(SCE_SYSMODULE_SSL);
 
     g_start_us = sceKernelGetProcessTimeWide();
+    SceUID th = sceKernelCreateThread("hb_power", power_thread, 0x10000100, 0x1000, 0, 0, NULL);
+    if (th >= 0) sceKernelStartThread(th, 0, NULL);
     vita_gfx_init();
     vita_input_init();
     sceClibPrintf("[SolarSim-Vita] Initialized 960x544\n");
 }
 
 int32_t hb_platform_poll_frame(void) {
+    static int frames;
+    if (++frames % 600 == 0) sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND); /* watching a galaxy isn't being away */
     return g_exit ? 0 : 1;
 }
 
@@ -60,6 +81,18 @@ int32_t hb_screen_width(void) { return 960; }
 int32_t hb_screen_height(void) { return 544; }
 float hb_screen_density(void) { return 0.90f; }
 int32_t hb_screen_refresh_hz(void) { return 60; }
+int32_t hb_platform_consume_pause_request(void) {
+    int32_t p = g_pause;
+    if (p) g_pause = 0;
+    return p;
+}
+void hb_screen_safe_insets(void* out4) { /* a PS TV is on a television, whose edges may be hidden */
+    int tv = sceKernelGetModel() == SCE_KERNEL_MODEL_VITATV;
+    float* f = (float*) out4;
+    if (!f) return;
+    f[0] = f[2] = tv ? 34.0f : 0.0f;
+    f[1] = f[3] = tv ? 19.0f : 0.0f;
+}
 int32_t hb_has_browser(void) { return 0; }
 int32_t hb_has_native_ime(void) { return 1; }
 int64_t hb_time_uptime_ms(void) { return (int64_t) ((sceKernelGetProcessTimeWide() - g_start_us) / 1000ULL); }

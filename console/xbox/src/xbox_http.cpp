@@ -38,7 +38,8 @@ static T sync_wait(IAsyncOperation<T>^ op) {
     HANDLE ev = CreateEventEx(nullptr, nullptr, CREATE_EVENT_MANUAL_RESET, EVENT_ALL_ACCESS);
     op->Completed = ref new AsyncOperationCompletedHandler<T>(
         [ev](IAsyncOperation<T>^, AsyncStatus) { SetEvent(ev); });
-    WaitForSingleObjectEx(ev, 30000, FALSE);
+    DWORD r = WaitForSingleObjectEx(ev, 300000, FALSE); /* a mod may take a while */
+    if (r != WAIT_OBJECT_0) { op->Cancel(); WaitForSingleObjectEx(ev, INFINITE, FALSE); }
     CloseHandle(ev);
     return op->GetResults();
 }
@@ -48,7 +49,8 @@ static T sync_wait_p(IAsyncOperationWithProgress<T, P>^ op) {
     HANDLE ev = CreateEventEx(nullptr, nullptr, CREATE_EVENT_MANUAL_RESET, EVENT_ALL_ACCESS);
     op->Completed = ref new AsyncOperationWithProgressCompletedHandler<T, P>(
         [ev](IAsyncOperationWithProgress<T, P>^, AsyncStatus) { SetEvent(ev); });
-    WaitForSingleObjectEx(ev, 30000, FALSE);
+    DWORD r = WaitForSingleObjectEx(ev, 300000, FALSE); /* a mod may take a while */
+    if (r != WAIT_OBJECT_0) { op->Cancel(); WaitForSingleObjectEx(ev, INFINITE, FALSE); }
     CloseHandle(ev);
     return op->GetResults();
 }

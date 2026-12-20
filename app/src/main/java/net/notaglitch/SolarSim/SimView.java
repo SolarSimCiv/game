@@ -3864,7 +3864,7 @@ public class SimView extends View {
     }
 
     /** a galaxy with mods has been opened or started, or its mods have changed */
-    private void modsLoaded() {
+    void modsLoaded() {
         ModHooks.Provider mods = ModHooks.get();
         if (mods == null || this.civ == null) return;
         boolean act = modsAct();
@@ -3914,6 +3914,62 @@ public class SimView extends View {
     /** Options: show the FPS counter */
     boolean showFps;
 
+    /** Console-only safe HUD viewport. World rendering remains edge to edge. */
+    float consoleHudLeft, consoleHudTop, consoleHudRight, consoleHudBottom;
+    void consoleSetSafeInsets(float left, float top, float right, float bottom) {
+        consoleHudLeft = Math.max(0, left);
+        consoleHudTop = Math.max(0, top);
+        consoleHudRight = Math.max(0, right);
+        consoleHudBottom = Math.max(0, bottom);
+    }
+
+    /** Uniform safe-area scale: never turn planets, controls, or type into ovals. */
+    float consoleHudScale() {
+        float sx=Math.max(1f,getWidth()-consoleHudLeft-consoleHudRight)/Math.max(1f,getWidth());
+        float sy=Math.max(1f,getHeight()-consoleHudTop-consoleHudBottom)/Math.max(1f,getHeight());
+        return Math.min(sx,sy);
+    }
+    float consoleHudOffsetX() {
+        float usable=Math.max(1f,getWidth()-consoleHudLeft-consoleHudRight);
+        return consoleHudLeft+(usable-getWidth()*consoleHudScale())*0.5f;
+    }
+    float consoleHudOffsetY() {
+        float usable=Math.max(1f,getHeight()-consoleHudTop-consoleHudBottom);
+        return consoleHudTop+(usable-getHeight()*consoleHudScale())*0.5f;
+    }
+    /** Decorative headers extend through unsafe corners; controls remain inset. */
+    void drawFullWidthHeader(Canvas c,float height,Paint p) {
+        float sc=consoleHudScale();
+        c.drawRect(-consoleHudOffsetX()/sc,-consoleHudOffsetY()/sc,
+                (getWidth()-consoleHudOffsetX())/sc,height,p);
+    }
+    /** Paint fullscreen decorations outside the safe HUD transform. */
+    void consoleUndoHudTransform(Canvas c) {
+        if(!consoleHudHasSafeArea())return;
+        float sc=consoleHudScale();
+        c.scale(1f/sc,1f/sc);
+        c.translate(-consoleHudOffsetX(),-consoleHudOffsetY());
+    }
+    boolean consoleHudHasSafeArea() {
+        return consoleHudLeft>0||consoleHudTop>0||consoleHudRight>0||consoleHudBottom>0;
+    }
+    boolean consoleHudHit(float x,float y) {
+        if(!consoleHudHasSafeArea())return false;
+        if(screen!=0||menuOpen||gamePauseMenu||nativeMessagesOpen||bench.showingResults()
+                ||(civActive()&&civView.overlay!=CivView.O_NONE))return true;
+        float sc=consoleHudScale(),ox=consoleHudOffsetX(),oy=consoleHudOffsetY();
+        for(int i=0;i<uiN;i++) {
+            RectF r=ui.get(i).r;
+            if(x>=ox+r.left*sc&&x<=ox+r.right*sc&&y>=oy+r.top*sc&&y<=oy+r.bottom*sc)return true;
+        }
+        return false;
+    }
+    void consoleTouchToHud(float[] xy) {
+        float sc=consoleHudScale();
+        xy[0]=(xy[0]-consoleHudOffsetX())/sc;
+        xy[1]=(xy[1]-consoleHudOffsetY())/sc;
+    }
+
     /** the host: after every frame */
     Runnable afterFrame;
 
@@ -3923,6 +3979,13 @@ public class SimView extends View {
         if (bench.running) bench.drive(this);
         tickSimulation();
         renderWorld2D(canvas);
+        // The world stays full-bleed. Only GUI elements are moved into UIKit's safe viewport.
+        boolean safeHud = consoleHudHasSafeArea();
+        if (safeHud) {
+            canvas.save();
+            canvas.translate(consoleHudOffsetX(), consoleHudOffsetY());
+            canvas.scale(consoleHudScale(), consoleHudScale());
+        }
         renderHud2D(canvas);
         if (prompt != null) prompt.draw(canvas);
         pad.draw(canvas);
@@ -3930,6 +3993,7 @@ public class SimView extends View {
         bench.after(this);
         if (bench.running || bench.showingResults()) bench.draw(this, canvas);
         else if (this.showFps) bench.drawCounter(this, canvas);
+        if (safeHud) canvas.restore();
         if (afterFrame != null) afterFrame.run();
         if (this.running) {
             postInvalidateOnAnimation();
@@ -4036,7 +4100,10 @@ public class SimView extends View {
     /** the world under the HUD: the star system, or the whole galaxy map (which draws its own overlays) */
     void renderWorld2D(Canvas canvas) {
         if (this.frameKind != FRAME_GALAXY) MapLayer.idle();
-        if (this.frameKind == FRAME_SCREEN) return;
+        if (this.frameKind == FRAME_SCREEN) {
+            if (consoleHudHasSafeArea()) { canvas.drawColor(-16645366); drawBackground(canvas); }
+            return;
+        }
         if (this.frameKind == FRAME_GALAXY) {
             MapLayer.beginFrame();
             drawGalaxy(canvas);
@@ -4083,10 +4150,11 @@ public class SimView extends View {
             return;
         }
         if (this.frameKind == FRAME_GALAXY) {
+            drawGalaxyHud(canvas);
             if(nativeMessagesOpen) drawNativeMessages(canvas);
             else if(gamePauseMenu) drawGamePauseMenu(canvas);
             ModHooks.drawUi(canvas, getWidth(), getHeight(), this.dp);
-            return; // drawGalaxy() already drew the map's own panels
+            return; // galaxy controls are drawn in the HUD pass
         }
         if (civActive() && !this.menuOpen) {
             civView.drawUi(canvas);
@@ -6018,7 +6086,7 @@ public class SimView extends View {
             }
             this.paint.setStyle(Paint.Style.FILL);
             this.paint.setShader(this.topGrad);
-            canvas.drawRect(0.0f, 0.0f, width, this.topBarH * 1.5f, this.paint);
+            drawFullWidthHeader(canvas, this.topBarH * 1.5f, this.paint);
             this.paint.setShader(null);
             float f = this.dp * 14.0f;
             float f2 = (width - (5.0f * (width < 430.0f * this.dp ? 44.0f : 50.0f) * this.dp)) - (this.dp * 26.0f); // left of the five top-bar buttons
@@ -6167,7 +6235,7 @@ public class SimView extends View {
                 }
                 paint2.setColor(i2);
                 canvas.drawCircle(fCenterX, fCenterY, fMin, this.paint);
-                this.icons.draw(canvas, btn.icon, fCenterX, fCenterY, 0.45f * fMin, i4);
+                this.icons.draw(canvas, btn.icon, fCenterX, fCenterY, (consoleHudHasSafeArea() ? 0.61f : 0.45f) * fMin, i4);
                 break;
             case 2:
                 float fHeight = rectF.height() / 2.0f;
@@ -6254,11 +6322,16 @@ public class SimView extends View {
                     arrayListWrap = arrayListWrap2;
                 }
                 float textSize = 1.25f * this.text.getTextSize();
-                float textSize2 = (this.text.getTextSize() * 0.35f) + (fCenterY - (((arrayListWrap.size() - 1) * textSize) / 2.0f));
+                int fitLines = Math.max(1, (int)((rectF.height() - 8f * this.dp) / textSize));
+                int visibleLines = Math.min(arrayListWrap.size(), fitLines);
+                float textSize2 = (this.text.getTextSize() * 0.35f) + (fCenterY - (((visibleLines - 1) * textSize) / 2.0f));
                 this.text.setColor(-855638017);
-                for (int i6 = 0; i6 < arrayListWrap.size() && i6 < 3; i6++) {
+                canvas.save();
+                canvas.clipRect(rectF);
+                for (int i6 = 0; i6 < visibleLines; i6++) {
                     canvas.drawText(arrayListWrap.get(i6), f, (i6 * textSize) + textSize2, this.text);
                 }
+                canvas.restore();
                 break;
             case Body.P_GAS /* 7 */:
                 this.text.setTextAlign(Paint.Align.CENTER);
@@ -9015,13 +9088,17 @@ public class SimView extends View {
             civView.drawGalaxyCivInfo(canvas);
         }
         drawYouAreHere(canvas);
+    }
+
+    void drawGalaxyHud(Canvas canvas) {
+        float width = getWidth();
         buildGalaxyUi();
         if (this.topGradH != this.topBarH) {
             this.topGradH = this.topBarH;
             this.topGrad = new LinearGradient(0.0f, 0.0f, 0.0f, this.topBarH * 1.5f, -435812076, 395540, Shader.TileMode.CLAMP);
         }
         this.paint.setShader(this.topGrad);
-        canvas.drawRect(0.0f, 0.0f, width, this.topBarH * 1.5f, this.paint);
+        drawFullWidthHeader(canvas, this.topBarH * 1.5f, this.paint);
         this.paint.setShader(null);
         float f9 = 58.0f * this.dp;
         float f10 = ((width - f9) - ((this.civ != null ? 168.0f : 112.0f) * this.dp)) - (12.0f * this.dp); // with a civilization: three buttons
@@ -10914,7 +10991,6 @@ public class SimView extends View {
         if (ModHooks.get() != null) {
             ModHooks.get().loadState("");
             ModHooks.get().activateForWorldSlot(this.currentSlot);
-            modsLoaded();
         }
         civView.civ = this.civ;
         civView.wonShown = false;
@@ -10932,6 +11008,7 @@ public class SimView extends View {
         }
         saveGame();
         toast("Your people await on " + this.civ.homeBody + ". Launch a station to begin");
+        modsLoaded(); // after the messages above: only the last few are kept
         if (this.hostNext) {
             this.hostNext = false;
             startHosting();
@@ -13410,8 +13487,7 @@ public class SimView extends View {
         int i = 0;
         float width = getWidth();
         float height = getHeight();
-        canvas.drawColor(-16645366);
-        drawBackground(canvas);
+        if (!consoleHudHasSafeArea()) { canvas.drawColor(-16645366); drawBackground(canvas); }
         if (worldLoad != null) {
             uiN = 0;
             worldLoad.draw(this, canvas);
@@ -13502,7 +13578,7 @@ public class SimView extends View {
         }
         this.paint.setStyle(Paint.Style.FILL);
         this.paint.setShader(this.topGrad);
-        canvas.drawRect(0.0f, 0.0f, width, this.topBarH * 1.5f, this.paint);
+        drawFullWidthHeader(canvas, this.topBarH * 1.5f, this.paint);
         this.paint.setShader(null);
         this.text.setTextAlign(Paint.Align.LEFT);
         this.text.setFakeBoldText(true);

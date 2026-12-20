@@ -31,6 +31,8 @@ extern void hb_http_complete(int32_t slot, int32_t status, const char* body, int
 #include "wii_trust_anchors.h"
 #endif
 
+#define MAX_RESPONSE (8 * 1024 * 1024) /* a mod is at most 4 MB here; it doubles from 64 KB */
+
 typedef struct WiiHttpJob {
     int32_t slot;
     char method[12];
@@ -185,14 +187,21 @@ static int parse_http_response(const char* raw, size_t rawLen, char** outBody, s
     size_t hdrLen = (size_t) (sep - raw);
     char* hdrs = (char*) malloc(hdrLen + 1);
     int chunked = 0;
+    long want = -1;
     if (hdrs) {
         memcpy(hdrs, raw, hdrLen);
         hdrs[hdrLen] = '\0';
         chunked = str_contains_ci(hdrs, "transfer-encoding: chunked");
+        for (const char* l = hdrs; l; l = strchr(l, '\n')) {
+            if (*l == '\n') l++;
+            if (strncasecmp(l, "content-length:", 15) == 0) want = atol(l + 15);
+            if (!*l) break;
+        }
         free(hdrs);
     }
     const char* bStart = sep + hdrEndOff;
     size_t bLen = rawLen - (size_t) (bStart - raw);
+    if (!chunked && want >= 0 && bLen < (size_t) want) return -1; /* it broke off */
     if (chunked) {
         *outBody = dechunk_body(bStart, bLen, outBodyLen);
     } else {
@@ -231,12 +240,12 @@ static void wii_http_run(WiiHttpJob* j) {
     }
 
     size_t bodyLen = j->body ? strlen(j->body) : 0;
-    char hdr[1536];
+    char hdr[3072];
     int hlen = snprintf(hdr, sizeof(hdr),
         "%s %s HTTP/1.1\r\n"
         "Host: %s\r\n"
         "User-Agent: SolarSimCiv-Wii\r\n"
-        "Accept: application/json\r\n"
+        "Accept: application/json, */*\r\n"
         "Cache-Control: no-store\r\n"
         "Connection: close\r\n",
         j->method, path, host);
@@ -256,7 +265,7 @@ static void wii_http_run(WiiHttpJob* j) {
     size_t respCap = 65536;
     char* resp = (char*) malloc(respCap);
     size_t respLen = 0;
-    int ok = 0;
+    int ok = 0, tooBig = 0;
 
     if (!resp) {
         net_close(fd);
@@ -307,7 +316,7 @@ static void wii_http_run(WiiHttpJob* j) {
                 if (r <= 0) break;
                 respLen += (size_t) r;
                 if (respLen + 1 >= respCap) {
-                    if (respCap >= 524288) break;
+                    if (respCap >= MAX_RESPONSE) { tooBig = 1; break; }
                     size_t nc = respCap * 2;
                     char* nr = (char*) realloc(resp, nc);
                     if (!nr) break;
@@ -341,7 +350,7 @@ static void wii_http_run(WiiHttpJob* j) {
                 if (r <= 0) break;
                 respLen += (size_t) r;
                 if (respLen + 1 >= respCap) {
-                    if (respCap >= 524288) break;
+                    if (respCap >= MAX_RESPONSE) { tooBig = 1; break; }
                     size_t nc = respCap * 2;
                     char* nr = (char*) realloc(resp, nc);
                     if (!nr) break;
@@ -354,7 +363,7 @@ static void wii_http_run(WiiHttpJob* j) {
     }
 
     net_close(fd);
-    if (!ok) {
+    if (!ok || tooBig) {
         free(resp);
         hb_http_complete(j->slot, -1, "", 0);
         free_job(j);

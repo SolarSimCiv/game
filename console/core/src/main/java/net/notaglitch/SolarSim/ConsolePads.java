@@ -27,6 +27,20 @@ final class ConsolePads {
     private final Paint cursorPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float[] multiX = new float[MotionEvent.MAX_POINTERS];
     private final float[] multiY = new float[MotionEvent.MAX_POINTERS];
+    private boolean hudTouchStream;
+    private final float[] hudTouchPoint = new float[2];
+    private final float[] hudMultiX = new float[MotionEvent.MAX_POINTERS];
+    private final float[] hudMultiY = new float[MotionEvent.MAX_POINTERS];
+
+    private boolean remapHudTouch(float x, float y, int action) {
+        if (action == MotionEvent.ACTION_DOWN) hudTouchStream = sim.consoleHudHit(x, y);
+        return hudTouchStream;
+    }
+
+    private void endHudTouch(int action) {
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) hudTouchStream = false;
+    }
+
 
     ConsolePads(SimView sim, ConsoleOsk osk, NagController nag) {
         this.sim = sim;
@@ -74,7 +88,11 @@ final class ConsolePads {
                     MotionEvent ev = MotionEvent.obtainPointer(a, b, c);
                     if (nag != null && nag.handleTouch(ev)) break;
                     if (osk != null && osk.isOpen() && osk.handleTouch(ev, W, H)) break;
-                    sim.onTouchEvent(ev);
+                    hudTouchPoint[0] = b;
+                    hudTouchPoint[1] = c;
+                    if (remapHudTouch(b, c, a)) sim.consoleTouchToHud(hudTouchPoint);
+                    sim.onTouchEvent(MotionEvent.obtainPointer(a, hudTouchPoint[0], hudTouchPoint[1]));
+                    endHudTouch(a);
                     break;
                 }
                 case EV_TOUCH_MULTI: {
@@ -88,7 +106,16 @@ final class ConsolePads {
                         MotionEvent ev = MotionEvent.obtainMulti(action, count, multiX, multiY);
                         if (nag != null && nag.handleTouch(ev)) break;
                         if (osk != null && osk.isOpen() && count == 1 && osk.handleTouch(ev, W, H)) break;
-                        sim.onTouchEvent(ev);
+                        boolean hud = remapHudTouch(multiX[0], multiY[0], action);
+                        for (int p = 0; p < count; p++) {
+                            hudTouchPoint[0] = multiX[p];
+                            hudTouchPoint[1] = multiY[p];
+                            if (hud) sim.consoleTouchToHud(hudTouchPoint);
+                            hudMultiX[p] = hudTouchPoint[0];
+                            hudMultiY[p] = hudTouchPoint[1];
+                        }
+                        sim.onTouchEvent(MotionEvent.obtainMulti(action, count, hudMultiX, hudMultiY));
+                        endHudTouch(action);
                     }
                     break;
                 }

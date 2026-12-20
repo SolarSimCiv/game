@@ -16,17 +16,17 @@ public final class ConsoleZipReader {
     private ConsoleZipReader() {}
 
     public static Map<String, byte[]> readAll(byte[] zip, int maxTotalBytes, int maxEntryBytes) {
-        if (zip == null || zip.length < 22) throw new IllegalArgumentException("Truncated archive");
+        if (zip == null || zip.length < 22) throw new IllegalArgumentException("Damaged, or not a mod");
         int eocd = findEocd(zip);
-        if (eocd < 0) throw new IllegalArgumentException("Missing ZIP End of Central Directory");
+        if (eocd < 0) throw new IllegalArgumentException("Damaged, or not a mod");
 
         int totalEntries = u16(zip, eocd + 10);
         int cdSize = u32(zip, eocd + 12);
         int cdOffset = u32(zip, eocd + 16);
         if (totalEntries > MAX_ENTRIES) {
-            throw new IllegalArgumentException("Archive has too many entries: " + totalEntries);
+            throw new IllegalArgumentException("Too many files in it: " + totalEntries);
         }
-        if (cdOffset < 0 || cdSize < 0 || cdOffset + cdSize > zip.length) {
+        if (cdOffset < 0 || cdSize < 0 || (long) cdOffset + cdSize > zip.length) {
             throw new IllegalArgumentException("Invalid ZIP central directory bounds");
         }
 
@@ -35,7 +35,7 @@ public final class ConsoleZipReader {
         long totalOut = 0;
 
         for (int i = 0; i < totalEntries; i++) {
-            if (pos + 46 > zip.length || u32(zip, pos) != 0x02014b50) {
+            if (pos + 46L > zip.length || u32(zip, pos) != 0x02014b50) {
                 throw new IllegalArgumentException("Corrupt ZIP central directory header");
             }
             int method = u16(zip, pos + 10);
@@ -58,18 +58,18 @@ public final class ConsoleZipReader {
                 throw new SecurityException("Rejected unsafe archive path: " + rawName);
             }
             if (compSize < 0 || uncompSize < 0 || uncompSize > maxEntryBytes) {
-                throw new IllegalArgumentException("Archive entry exceeds size limit: " + rawName);
+                throw new IllegalArgumentException("Too big for this device: " + rawName);
             }
             if (totalOut + uncompSize > maxTotalBytes) {
-                throw new IllegalArgumentException("Archive exceeds console memory budget (" + maxTotalBytes + " bytes)");
+                throw new IllegalArgumentException("Too big for this device once unpacked");
             }
-            if (localOff < 0 || localOff + 30 > zip.length || u32(zip, localOff) != 0x04034b50) {
+            if (localOff < 0 || localOff + 30L > zip.length || u32(zip, localOff) != 0x04034b50) {
                 throw new IllegalArgumentException("Corrupt ZIP local header: " + rawName);
             }
             int lNameLen = u16(zip, localOff + 26);
             int lExtraLen = u16(zip, localOff + 28);
             int dataOff = localOff + 30 + lNameLen + lExtraLen;
-            if (dataOff < 0 || dataOff + compSize > zip.length) {
+            if (dataOff < 0 || (long) dataOff + compSize > zip.length) {
                 throw new IllegalArgumentException("Truncated ZIP entry payload: " + rawName);
             }
 

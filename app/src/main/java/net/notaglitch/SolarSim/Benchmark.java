@@ -373,7 +373,14 @@ final class Benchmark {
 
     /** true for the address of one result on the site, and nothing else */
     static boolean isPageUrl(String url) {
-        return url != null && url.startsWith(PAGE_URL) && url.substring(PAGE_URL.length()).matches("[a-z2-9]{12}");
+        if (url == null || !url.startsWith(PAGE_URL)) return false;
+        String id = url.substring(PAGE_URL.length());
+        if (id.length() != 12) return false;
+        for (int i = 0; i < id.length(); i++) {
+            char ch = id.charAt(i);
+            if (!((ch >= 'a' && ch <= 'z') || (ch >= '2' && ch <= '9'))) return false;
+        }
+        return true;
     }
 
     /** everything that is sent: the version, the screen, the hardware lines of the report and the results */
@@ -384,9 +391,16 @@ final class Benchmark {
             o.put("platform", System.getProperty("java.vm.name", "").contains("Dalvik") ? "android" : "desktop");
             o.put("width", screenW);
             o.put("height", screenH);
-            for (String line : deviceText().split("\\R")) {
+            // TeaVM-C cannot safely compile the regex \R; split lines without regex.
+            String info = deviceText();
+            int lineStart = 0;
+            while (lineStart < info.length()) {
+                int lineEnd = info.indexOf('\n', lineStart);
+                if (lineEnd < 0) lineEnd = info.length();
+                String line = info.substring(lineStart, lineEnd).trim();
                 int colon = line.indexOf(": ");
                 if (colon > 0) specs.put(line.substring(0, colon), line.substring(colon + 2).trim());
+                lineStart = lineEnd + 1;
             }
             o.put("specs", specs);
             org.json.JSONArray scenes = new org.json.JSONArray();

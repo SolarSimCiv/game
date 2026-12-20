@@ -10098,6 +10098,7 @@ final class CivView {
                 paint.setStyle(Paint.Style.FILL);
             }
         }
+        if (civ.tutStep >= 1 || civ.famineLesson == 1) tutorialWorldCoach(c);
     }
 
     /** dashed capture rings: enter one and the craft brakes into orbit automatically */
@@ -12101,12 +12102,12 @@ final class CivView {
         }
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(v.topGrad);
-        c.drawRect(0, 0, w, v.topBarH * 1.9f, paint);
+        v.drawFullWidthHeader(c, v.topBarH * 1.9f, paint);
         paint.setShader(null);
         float ry, rh;
         if (sideW > 0) {
             ry = 6 * dp;
-            rh = 40 * dp;
+            rh = v.consoleHudHasSafeArea() ? 60 * dp : 40 * dp;
             topBarLine(c, w, ry, rh);
             v.topBarH = ry + rh;
         } else {
@@ -12273,10 +12274,10 @@ final class CivView {
         c.drawRoundRect(tmp, 12 * dp, 12 * dp, paint);
         v.btn(0, 4, 0, null, false, 0, 0, ww, ry + rh + 2 * dp);
         // buttons, icons only, from the right
-        float bs = rh - 10 * dp, x = r - 5 * dp;
+        float bs = rh - (v.consoleHudHasSafeArea() ? 8 : 10) * dp, x = r - 5 * dp;
         int[][] bb = {{SimView.U_MENU_GAME, 31}, {SimView.U_GALAXY, 33}, {C_GOALS, Icons.FLAG}, {C_PLANS, Icons.ROCKET}, {SimView.U_GUIDE, Icons.BOOK}};
         for (int[] b : bb) {
-            v.btn(b[0], 1, b[1], null, b[0] == C_GOALS && overlay == O_GOALS, x - bs, ry + 5 * dp, x, ry + 5 * dp + bs);
+            v.btn(b[0], 1, b[1], null, b[0] == C_GOALS && overlay == O_GOALS, x - bs, ry + (rh - bs)*0.5f, x, ry + (rh + bs)*0.5f);
             x -= bs + 4 * dp;
         }
         float resR = x - 4 * dp;
@@ -12290,12 +12291,12 @@ final class CivView {
             v.text.setFakeBoldText(true);
             v.fitText(v.sceneName, titleW, 14 * dp);
             v.text.setColor(0xFFFFFFFF);
-            c.drawText(v.sceneName, tl, ry + 17 * dp, v.text);
+            c.drawText(v.sceneName, tl, ry + rh*0.5f - 3 * dp, v.text);
             v.text.setFakeBoldText(false);
             String sub = (v.paused ? "PAUSED · " : "") + v.calendar();
             v.fitText(sub, titleW, 9.5f * dp);
             v.text.setColor(v.paused ? 0xFFFFC870 : 0x99FFFFFF);
-            c.drawText(sub, tl, ry + 31 * dp, v.text);
+            c.drawText(sub, tl, ry + rh*0.5f + 11 * dp, v.text);
             c.restore();
         } else {
             titleW = -10 * dp;
@@ -12311,18 +12312,18 @@ final class CivView {
         for (int i = 0; i < Civ.NRES; i++) {
             float cx = rl + cw * i;
             paint.setColor(civ.resColor(i));
-            c.drawCircle(cx + 4 * dp, ry + 13 * dp, 3 * dp, paint);
+            c.drawCircle(cx + 4 * dp, ry + rh*0.5f - 7 * dp, 3 * dp, paint);
             v.text.setTextAlign(Paint.Align.LEFT);
             v.text.setFakeBoldText(true);
             String val = Civ.fmt(civ.res[i]);
             v.fitText(val, cw - 12 * dp, 12 * dp);
             v.text.setColor(i == Civ.CR && civ.res[i] < 0 ? RED : 0xFFFFFFFF);
-            c.drawText(val, cx + 10 * dp, ry + 17 * dp, v.text);
+            c.drawText(val, cx + 10 * dp, ry + rh*0.5f - 3 * dp, v.text);
             v.text.setFakeBoldText(false);
             String rt = Civ.fmtRate(civ.rate[i]) + (tight ? "" : "/d");
             v.fitText(rt, cw - 4 * dp, 9 * dp);
             v.text.setColor(civ.rate[i] < -1e-6 ? 0xFFFF8080 : civ.rate[i] > 1e-6 ? 0xFF8BE38B : 0x88FFFFFF);
-            c.drawText(rt, cx + 1 * dp, ry + 31 * dp, v.text);
+            c.drawText(rt, cx + 1 * dp, ry + rh*0.5f + 11 * dp, v.text);
             matChip(c, i, cx, ry, cw, rh);
         }
     }
@@ -12976,6 +12977,16 @@ final class CivView {
             c.drawPath(path, p);
             p.setStyle(Paint.Style.STROKE);
         }
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    /** World-space tutorial marker, unaffected by console HUD safe-area scaling. */
+    void tutorialWorldCoach(Canvas c) {
+        if (civ == null || (civ.tutStep < 1 && civ.famineLesson != 1)) return;
+        float dp = v.dp;
+        float pulse = (float)(0.5 + 0.5 * Math.sin(android.os.SystemClock.uptimeMillis() / 260.0));
+        int a = (int)(120 + 135 * pulse);
+        Paint p = v.paint;
         Body t = tutBody();
         if (t != null) {
             float x = v.wx(t.x), y = v.wy(t.y), r = v.screenRadius(t) + (10 + 6 * pulse) * dp;
@@ -12989,6 +13000,16 @@ final class CivView {
         p.setStyle(Paint.Style.FILL);
     }
 
+    /** Goal hints can be long: measure wrapped lines before allocating panel height. */
+    float goalRowHeight(float width, float minimum) {
+        int next=civ.nextGoal();
+        String hint=next<0 ? "All goals complete. Keep growing your civilisation!"
+                : "Goal: "+Civ.GOALS[next]+". "+Civ.GOAL_HINTS[next];
+        v.text.setTextSize(10*v.dp);
+        int lines=v.wrap(hint,Math.max(28*v.dp,width-54*v.dp)).size();
+        return Math.max(minimum,(Math.min(9,lines)*12.5f+15)*v.dp);
+    }
+
     void buildMainPanel(Canvas c, float w, float h) {
         float dp = v.dp;
         float m = 8 * dp, g = 6 * dp;
@@ -13000,7 +13021,9 @@ final class CivView {
         boolean wideAuto = pw - 2 * m > 600 * dp; // one row; narrower screens put Auto-launch on a row of its own
         float autoH = rowH * (wideAuto ? 1.25f : 1.5f); // tall enough to show the destination and the little system map
         float autoBtnH = rowH * 0.9f;
-        float ph = m + rowH + g + rowH + g + tileH + m + (autoRow ? autoH + g + (wideAuto || !hasAuto ? 0 : autoBtnH + g) : 0);
+        boolean goalRow=mode!=M_LAUNCH && !(mode==M_BURN && burnCraft!=null && burnCraft.alive && burnCraft.civ instanceof Civ.CraftRec);
+        float goalH=goalRow ? goalRowHeight(pw-2*m,rowH) : rowH;
+        float ph = m + goalH + g + rowH + g + tileH + m + (autoRow ? autoH + g + (wideAuto || !hasAuto ? 0 : autoBtnH + g) : 0);
         v.panelRect.set(left, h - m - ph, right, h - m);
         v.panel(c, v.panelRect, 18 * dp, 0xE00B1020);
         v.btn(0, 4, 0, null, false, v.panelRect.left, v.panelRect.top, v.panelRect.right, v.panelRect.bottom);
@@ -13047,9 +13070,9 @@ final class CivView {
         } else {
             int next = civ.nextGoal();
             String hint = next < 0 ? "All goals complete. Keep growing your civilisation!" : "Goal: " + Civ.GOALS[next] + ". " + Civ.GOAL_HINTS[next];
-            v.btn(C_GOALS, 6, Icons.FLAG, hint, false, x0, y, x1, y + rowH);
+            v.btn(C_GOALS, 6, Icons.FLAG, hint, false, x0, y, x1, y + goalH);
         }
-        y += rowH + g;
+        y += goalH + g;
         // row 2: time
         float f = (x1 - x0) / 6;
         v.btn(1, 5, v.paused ? 11 : 10, v.paused ? "Play" : "Pause", v.paused, x0, y, x0 + f, y + rowH);
@@ -13080,7 +13103,9 @@ final class CivView {
         boolean hasAuto = autopilot();
         // rows: context (1-4 of them), time, tabs; the destination picture takes whatever height is left over
         int ctxRows = mode == M_LAUNCH ? (autoRow ? 3 : 2) : 1;
-        float fixed = 2 * pad + ctxRows * (rowH + g) + rowH + g + tileH;
+        boolean goalRow=mode!=M_LAUNCH && !(mode==M_BURN && burnCraft!=null && burnCraft.alive && burnCraft.civ instanceof Civ.CraftRec);
+        float goalH=goalRow ? goalRowHeight(sideW-2*pad,rowH) : rowH;
+        float fixed = 2 * pad + ctxRows * (rowH + g) + (goalH-rowH) + rowH + g + tileH;
         float visH = autoRow ? Math.max(64 * dp, Math.min(150 * dp, h - 2 * m - fixed - g)) : 0;
         float ph = fixed + (autoRow ? visH + g : 0);
         ph = Math.min(ph, h - 2 * m);
@@ -13116,8 +13141,8 @@ final class CivView {
         } else {
             int next = civ.nextGoal();
             String hint = next < 0 ? "All goals complete. Keep growing!" : "Goal: " + Civ.GOALS[next] + ". " + Civ.GOAL_HINTS[next];
-            v.btn(C_GOALS, 6, Icons.FLAG, hint, false, x0, y, x1, y + rowH);
-            y += rowH + g;
+            v.btn(C_GOALS, 6, Icons.FLAG, hint, false, x0, y, x1, y + goalH);
+            y += goalH + g;
         }
         // time
         float f = W / 6;
