@@ -33,6 +33,11 @@ public class JSONArray {
         Object v = opt(i);
         return v instanceof JSONArray ? (JSONArray) v : null;
     }
+    public String getString(int i) throws JSONException {
+        Object v = opt(i);
+        if (!(v instanceof String)) throw new JSONException("Missing string: " + i);
+        return (String) v;
+    }
     public String optString(int i) { return optString(i, ""); }
     public String optString(int i, String def) {
         Object v = opt(i);

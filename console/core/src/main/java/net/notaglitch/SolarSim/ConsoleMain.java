@@ -7,6 +7,7 @@ import android.util.DisplayMetrics;
 import android.view.View;
 import java.io.File;
 import java.util.List;
+import net.notaglitch.SolarSim.mods.ConsoleModManager;
 import org.json.JSONObject;
 
 /**
@@ -21,6 +22,8 @@ public final class ConsoleMain implements SimView.Host {
     private final ConsoleOsk osk = new ConsoleOsk();
     private final ConsolePads pads;
     private final NagController nag;
+    private final ConsoleModManager mods;
+    private final float[] safeInsets = new float[4];
     private final int[] imeState = new int[2];
     private TextPrompt pendingImePrompt;
     private int benchReqId = -1;
@@ -74,6 +77,9 @@ public final class ConsoleMain implements SimView.Host {
         String slug = platformSlug(plat);
         String label = platformLabel(plat);
         this.nag = new NagController(ctx, this, slug, label, BuildConfig.VERSION_NAME);
+        this.mods = new ConsoleModManager(slug, label, ctx.getSharedPreferences("solarsim", 0), ctx.getSharedPreferences("solarsim_worlds", 0));
+        ModHooks.install(this.mods);
+        ConsoleNative.screenSafeInsets(this.safeInsets);
         this.pads = new ConsolePads(this.sim, this.osk, this.nag);
 
         if (plat == ConsoleNative.PLAT_WII) {
@@ -137,6 +143,12 @@ public final class ConsoleMain implements SimView.Host {
     }
 
     private void step() {
+        // Immediate autosave when OS signals background/sleep/suspend
+        if (ConsoleNative.consumePauseRequest() != 0) {
+            try {
+                if (sim.currentSlot >= 0) sim.saveGame();
+            } catch (Throwable ignored) {}
+        }
         // Dynamic resize support (iOS rotation, Xbox 4K/1080p switch, Windows UWP window resize)
         int cw = Math.max(320, ConsoleNative.screenWidth());
         int ch = Math.max(240, ConsoleNative.screenHeight());
@@ -146,11 +158,13 @@ public final class ConsoleMain implements SimView.Host {
             lastH = ch;
             lastDp = cdp;
             sim.dp = cdp;
+            ConsoleNative.screenSafeInsets(this.safeInsets);
             sim.consoleSetSize(cw, ch);
         }
 
         int W = sim.getWidth(), H = sim.getHeight();
         long now = System.currentTimeMillis();
+        if (mods != null) mods.poll();
         pads.poll(W, H);
         pollIme();
         pollBenchmarkUpload();

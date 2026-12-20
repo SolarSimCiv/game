@@ -19,8 +19,9 @@ typedef struct GradEntry {
 static GradEntry g_cache[GRAD_CACHE_SIZE];
 static uint32_t g_clock = 1;
 
-static uint64_t hash_grad(int32_t kind, const int32_t* colors, const float* pos, int32_t count) {
+static uint64_t hash_grad(int32_t kind, const int32_t* colors, const float* pos, int32_t count, int32_t tileMode) {
     uint64_t h = 1469598103934665603ULL ^ (uint64_t) kind;
+    h = (h ^ (uint64_t) tileMode) * 1099511628211ULL;
     h = (h ^ (uint64_t) count) * 1099511628211ULL;
     for (int32_t i = 0; i < count; i++) {
         h = (h ^ (uint32_t) colors[i]) * 1099511628211ULL;
@@ -32,6 +33,21 @@ static uint64_t hash_grad(int32_t kind, const int32_t* colors, const float* pos,
         h = (h ^ pb) * 1099511628211ULL;
     }
     return h;
+}
+
+static float apply_tile_mode(float t, int32_t tileMode) {
+    if (tileMode == 1) { /* REPEAT */
+        t = fmodf(t, 1.0f);
+        return t < 0.0f ? t + 1.0f : t;
+    }
+    if (tileMode == 2) { /* MIRROR */
+        t = fabsf(fmodf(t, 2.0f));
+        return t > 1.0f ? 2.0f - t : t;
+    }
+    /* CLAMP */
+    if (t < 0.0f) return 0.0f;
+    if (t > 1.0f) return 1.0f;
+    return t;
 }
 
 static void sample_stops(const int32_t* colors, const float* pos, int32_t count, float t, uint8_t out[4]) {
@@ -99,16 +115,16 @@ static int32_t find_or_evict(uint64_t hash, int32_t kind, int32_t* outSlot) {
     return 0;
 }
 
-int32_t hb_grad_bake_linear(const int32_t* colors, const float* pos, int32_t count) {
+int32_t hb_grad_bake_linear_tiled(const int32_t* colors, const float* pos, int32_t count, int32_t tileMode) {
     if (!colors || count <= 0) return 0;
-    uint64_t h = hash_grad(1, colors, pos, count);
+    uint64_t h = hash_grad(1, colors, pos, count, tileMode);
     int32_t slot = 0;
     int32_t hit = find_or_evict(h, 1, &slot);
     if (hit) return hit;
 
     uint8_t px[GRAD_LIN_W * 4 * 4];
     for (int32_t x = 0; x < GRAD_LIN_W; x++) {
-        float t = (float) x / (float) (GRAD_LIN_W - 1);
+        float t = apply_tile_mode((float) x / (float) (GRAD_LIN_W - 1), tileMode);
         uint8_t rgba[4];
         sample_stops(colors, pos, count, t, rgba);
         for (int32_t y = 0; y < 4; y++) {
@@ -124,9 +140,13 @@ int32_t hb_grad_bake_linear(const int32_t* colors, const float* pos, int32_t cou
     return tex;
 }
 
-int32_t hb_grad_bake_radial(const int32_t* colors, const float* pos, int32_t count) {
+int32_t hb_grad_bake_linear(const int32_t* colors, const float* pos, int32_t count) {
+    return hb_grad_bake_linear_tiled(colors, pos, count, 0);
+}
+
+int32_t hb_grad_bake_radial_tiled(const int32_t* colors, const float* pos, int32_t count, int32_t tileMode) {
     if (!colors || count <= 0) return 0;
-    uint64_t h = hash_grad(2, colors, pos, count);
+    uint64_t h = hash_grad(2, colors, pos, count, tileMode);
     int32_t slot = 0;
     int32_t hit = find_or_evict(h, 2, &slot);
     if (hit) return hit;
@@ -138,8 +158,7 @@ int32_t hb_grad_bake_radial(const int32_t* colors, const float* pos, int32_t cou
         float dy = ((float) y - half) / half;
         for (int32_t x = 0; x < GRAD_RAD_DIM; x++) {
             float dx = ((float) x - half) / half;
-            float t = sqrtf(dx * dx + dy * dy);
-            if (t > 1.0f) t = 1.0f;
+            float t = apply_tile_mode(sqrtf(dx * dx + dy * dy), tileMode);
             sample_stops(colors, pos, count, t, &px[(y * GRAD_RAD_DIM + x) * 4]);
         }
     }
@@ -152,9 +171,13 @@ int32_t hb_grad_bake_radial(const int32_t* colors, const float* pos, int32_t cou
     return tex;
 }
 
+int32_t hb_grad_bake_radial(const int32_t* colors, const float* pos, int32_t count) {
+    return hb_grad_bake_radial_tiled(colors, pos, count, 0);
+}
+
 int32_t hb_grad_bake_sweep(const int32_t* colors, const float* pos, int32_t count) {
     if (!colors || count <= 0) return 0;
-    uint64_t h = hash_grad(3, colors, pos, count);
+    uint64_t h = hash_grad(3, colors, pos, count, 0);
     int32_t slot = 0;
     int32_t hit = find_or_evict(h, 3, &slot);
     if (hit) return hit;

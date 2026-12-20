@@ -30,12 +30,16 @@ using namespace Windows::UI::ViewManagement;
 
 extern "C" int teavm_main_entry(int argc, char** argv); /* renamed via -Dmain=teavm_main_entry */
 void xbox_gfx_init(void* coreWindowPtr, int w, int h);
-void xbox_gfx_resize(int w, int h);
+void xbox_gfx_request_resize(int w, int h);
+void xbox_gfx_trim(void);
 void xbox_gfx_shutdown(void);
 void xbox_input_attach(CoreWindow^ window);
+void xbox_audio_suspend(int paused);
+void xbox_audio_tick(void);
 void xbox_audio_shutdown(void);
 
 static std::atomic<int32_t> g_exit{0};
+static std::atomic<int32_t> g_pause_requested{0};
 static std::atomic<int32_t> g_w{1280};
 static std::atomic<int32_t> g_h{720};
 static std::atomic<float> g_dp{1.0f};
@@ -103,6 +107,10 @@ public:
     virtual void Initialize(CoreApplicationView^ appView) {
         appView->Activated += ref new TypedEventHandler<CoreApplicationView^, IActivatedEventArgs^>(
             this, &SolarSimView::OnActivated);
+        CoreApplication::Suspending += ref new EventHandler<SuspendingEventArgs^>(
+            this, &SolarSimView::OnSuspending);
+        CoreApplication::Resuming += ref new EventHandler<Object^>(
+            this, &SolarSimView::OnResuming);
         auto fam = AnalyticsInfo::VersionInfo->DeviceFamily;
         g_is_xbox.store(fam == "Windows.Xbox" ? 1 : 0);
         init_dirs();
@@ -140,7 +148,7 @@ public:
         while (!g_exit.load()) {
             w->Dispatcher->ProcessEvents(CoreProcessEventsOption::ProcessOneAndAllPending);
             if (g_resized.exchange(0)) {
-                xbox_gfx_resize(g_w.load(), g_h.load());
+                xbox_gfx_request_resize(g_w.load(), g_h.load());
             }
             if (g_exit.load()) break;
         }
@@ -163,7 +171,21 @@ private:
     }
     void OnClosed(CoreWindow^ sender, CoreWindowEventArgs^ args) {
         (void) sender; (void) args;
+        g_pause_requested.store(1);
         g_exit.store(1);
+    }
+    void OnSuspending(Object^ sender, SuspendingEventArgs^ args) {
+        (void) sender;
+        auto def = args->SuspendingOperation->GetDeferral();
+        g_pause_requested.store(1);
+        xbox_audio_suspend(1);
+        xbox_gfx_trim();
+        for (int i = 0; i < 30 && g_pause_requested.load(); i++) Sleep(50);
+        def->Complete();
+    }
+    void OnResuming(Object^ sender, Object^ args) {
+        (void) sender; (void) args;
+        xbox_audio_suspend(0);
     }
 };
 
@@ -187,6 +209,7 @@ void hb_platform_init(void) {
 }
 
 int32_t hb_platform_poll_frame(void) {
+    xbox_audio_tick();
     return g_exit.load() ? 0 : 1;
 }
 
@@ -199,6 +222,20 @@ int32_t hb_screen_width(void) { return g_w.load(); }
 int32_t hb_screen_height(void) { return g_h.load(); }
 float hb_screen_density(void) { return g_dp.load(); }
 int32_t hb_screen_refresh_hz(void) { return 60; }
+void hb_screen_safe_insets(void* out4) {
+    if (!out4) return;
+    float* f = (float*) out4;
+    if (g_is_xbox.load()) {
+        float mx = (float) g_w.load() * 0.035f;
+        float my = (float) g_h.load() * 0.035f;
+        f[0] = mx; f[1] = my; f[2] = mx; f[3] = my;
+    } else {
+        f[0] = f[1] = f[2] = f[3] = 0.0f;
+    }
+}
+int32_t hb_platform_consume_pause_request(void) {
+    return g_pause_requested.exchange(0);
+}
 int32_t hb_has_browser(void) { return g_is_xbox.load() ? 0 : 1; } /* Windows opens default browser; Xbox uses phone-link UX */
 int32_t hb_has_native_ime(void) { return 0; } /* Use built-in controller-friendly ConsoleOsk */
 int64_t hb_time_uptime_ms(void) { return (int64_t) (GetTickCount64() - g_start_ms); }

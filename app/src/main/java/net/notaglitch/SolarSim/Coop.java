@@ -1060,7 +1060,30 @@ final class Coop {
                 v.toast("You took too long to choose, so your place was given up. Join again when you're ready");
                 end();
                 break;
+            case "MOD_STATE":
+                v.receiveModState(m.body);
+                break;
+            case "MOD_OFFER":
+                if (ModHooks.get() != null) ModHooks.get().openConsent(net.gameName.isEmpty() ? "This server" : net.gameName, m.body,
+                        () -> { if (net.link != null) net.link.send("MOD_ACCEPT", "1"); },
+                        v::leaveForMods);
+                break;
+            case "MOD_CHUNK": {
+                ModHooks.Provider mods = ModHooks.get();
+                if (mods == null) break;
+                try {
+                    if (mods.receiveChunk(m.body)) {
+                        v.serverModsReady();
+                        if (net.link != null) net.link.send("MOD_READY", "1");
+                    }
+                } catch (java.io.IOException refused) {
+                    v.toast(refused.getMessage());
+                    v.leaveForMods();
+                }
+                break;
+            }
             case "WELCOME": {
+                v.receiveModState(""); // whatever mods did in the galaxy before this one
                 choosing = false;
                 int nl = m.body.indexOf('\n');
                 String[] head = m.body.substring(0, nl).split("\t", -1);

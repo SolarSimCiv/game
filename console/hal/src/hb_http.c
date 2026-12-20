@@ -81,6 +81,11 @@ int32_t hb_http_poll_status(int32_t reqId) {
     return g_reqs[reqId].status;
 }
 
+int32_t hb_http_poll_body_len(int32_t reqId) {
+    if (reqId < 0 || reqId >= MAX_HTTP_REQS || !g_reqs[reqId].used) return 0;
+    return g_reqs[reqId].bodyLen;
+}
+
 int32_t hb_http_poll_body_into(int32_t reqId, void* out, int32_t cap) {
     if (reqId < 0 || reqId >= MAX_HTTP_REQS || !g_reqs[reqId].used || !out || cap <= 0) return 0;
     HttpSlot* s = &g_reqs[reqId];

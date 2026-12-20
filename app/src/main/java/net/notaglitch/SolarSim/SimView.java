@@ -223,6 +223,7 @@ public class SimView extends View {
     static final int U_C_SPEC_PREV = 582, U_C_SPEC_NEXT = 583;
     static final int U_C_PRIV_PREV = 584, U_C_PRIV_NEXT = 585, U_T_HOST_PRIVACY = 586;
     static final int U_T_LEAVE_COOP = 587;
+    static final int U_T_MODS = 12199;
     /** Profile-anchored social popover, available on the title and during gameplay. */
     static final int U_T_SOCIAL = 12200, U_T_SOCIAL_CLOSE = 12201;
     static final int U_T_SOCIAL_FRIENDS = 12202, U_T_SOCIAL_ACCOUNT = 12203;
@@ -3825,6 +3826,91 @@ public class SimView extends View {
     final PlatformHooks platformHooks = new PlatformHooks(this);
     /** the frame meter behind the FPS counter, and the benchmark run */
     final Benchmark bench = new Benchmark();
+    /** what mod rules can react to */
+    private final ModWatch modWatch = new ModWatch();
+    private String modStateSent = "";
+
+    /** mods act in single player and for the host of a co-op game; everyone in VS plays by the same rules, so not there */
+    private boolean modsAct() {
+        return this.civ != null && (this.coop == null || this.coop.host() && !this.coop.vsMode());
+    }
+
+    /** the rules of the active mods, and what they change; once a tick */
+    private void modTick() {
+        ModHooks.Provider mods = ModHooks.get();
+        if (mods == null || this.civ == null) return;
+        if (this.coop != null && this.coop.vsMode()) {
+            this.civ.fx.clear();
+            modWatch.reset(this.civ);
+            return;
+        }
+        boolean act = modsAct();
+        modWatch.poll(this.civ, (trigger, day, tech, craft, species) -> modRule(mods, act, trigger, day, tech, craft, species));
+        mods.effects(this.civ.fx, act);
+        if (act && this.coop != null && (this.frame & 31) == 0) { // joiners are told what the mods have done
+            String state = mods.stateForClients();
+            if (!state.equals(modStateSent)) {
+                modStateSent = state;
+                this.coop.net.broadcast("MOD_STATE", state, null);
+            }
+        }
+    }
+
+    private void modRule(ModHooks.Provider mods, boolean act, String trigger, int day, String tech, String craft, String species) {
+        mods.rule(trigger, day, tech, craft, species, act ? this.civ.res : null, this.civ.colonies.size(), this::toast, msg -> {
+            toast(msg);
+            if (this.coop != null) this.coop.net.broadcast("EV", msg, null);
+        });
+    }
+
+    /** a galaxy with mods has been opened or started, or its mods have changed */
+    private void modsLoaded() {
+        ModHooks.Provider mods = ModHooks.get();
+        if (mods == null || this.civ == null) return;
+        boolean act = modsAct();
+        if (act) mods.beginGalaxy();
+        modWatch.reset(this.civ);
+        modRule(mods, act, "galaxy_loaded", (int) Math.floor(this.civ.day), null, null, ModWatch.speciesId(this.civ.species));
+        mods.effects(this.civ.fx, act);
+    }
+
+    /** the host's word on what its mods have done (MOD_STATE) */
+    void receiveModState(String json) {
+        ModHooks.Provider mods = ModHooks.get();
+        if (mods != null) mods.loadState(json);
+    }
+
+    /** the server's mods can't or may not run here */
+    void leaveForMods() {
+        leaveCoop();
+        openTitleMenu();
+    }
+
+    /** a server's mods are in: what they say about starting up */
+    void serverModsReady() {
+        modsLoaded();
+    }
+
+    boolean modsAvailable() {
+        return ModHooks.get() != null;
+    }
+
+    private void openMods() {
+        ModHooks.get().openManager();
+    }
+
+    private void openWorldMods() {
+        ModHooks.Provider mods = ModHooks.get();
+        if (mods == null) return;
+        final int slot = this.currentSlot;
+        final String before = mods.worldSelection(slot);
+        mods.openWorldPicker(slot, () -> {
+            if (this.currentSlot != slot || before.equals(mods.worldSelection(slot))) return;
+            mods.activateForWorldSlot(slot);
+            modsLoaded();
+        });
+    }
+
     /** Options: show the FPS counter */
     boolean showFps;
 
@@ -3870,6 +3956,7 @@ public class SimView extends View {
             }
         }
         if (!bench.running) platformHooks.tick(); // a benchmark galaxy earns nothing
+        if (!bench.running && this.worldLoad == null) modTick();
         if (this.worldLoad != null) {
             this.worldLoad.tick(this);
             if (this.worldLoad != null) return this.frameKind = FRAME_SCREEN;
@@ -3992,11 +4079,13 @@ public class SimView extends View {
     void renderHud2D(Canvas canvas) {
         if (this.frameKind == FRAME_SCREEN) {
             drawScreen(canvas);
+            ModHooks.drawUi(canvas, getWidth(), getHeight(), this.dp);
             return;
         }
         if (this.frameKind == FRAME_GALAXY) {
             if(nativeMessagesOpen) drawNativeMessages(canvas);
             else if(gamePauseMenu) drawGamePauseMenu(canvas);
+            ModHooks.drawUi(canvas, getWidth(), getHeight(), this.dp);
             return; // drawGalaxy() already drew the map's own panels
         }
         if (civActive() && !this.menuOpen) {
@@ -4007,6 +4096,7 @@ public class SimView extends View {
         }
         if (nativeMessagesOpen) drawNativeMessages(canvas);
         else if (gamePauseMenu) drawGamePauseMenu(canvas);
+        ModHooks.drawUi(canvas, getWidth(), getHeight(), this.dp);
     }
 
     /** the background nebulae: they only slide (a slow parallax) and repeat every nebPeriod, so they are drawn once into a
@@ -4699,6 +4789,13 @@ public class SimView extends View {
 
     @Override // android.view.View
     public boolean onTouchEvent(MotionEvent motionEvent) {
+        if (ModHooks.isUiOpen()) {
+            if (motionEvent.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                ModHooks.get().onTap(motionEvent.getX(), motionEvent.getY());
+                invalidate();
+            }
+            return true;
+        }
         if (bench.running || bench.showingResults()) {
             if (motionEvent.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 if (bench.running) bench.cancel(this);
@@ -9266,6 +9363,7 @@ public class SimView extends View {
                         civView.syncCrafts();
                     }
                     prefs().edit().putString("civ." + this.currentSlot, this.civ.save()).apply();
+                    if (ModHooks.get() != null) ModHooks.get().saveSlot(this.currentSlot);
                 } else {
                     prefs().edit().remove("civ." + this.currentSlot).apply();
                 }
@@ -10136,6 +10234,13 @@ public class SimView extends View {
             this.guide = Guide.load(prefs().getString("guide." + i, null));
             String civStr = prefs().getString("civ." + i, null);
             this.civ = civStr != null ? Civ.load(civStr) : null;
+            ModHooks.Provider mods = ModHooks.get();
+            if (mods != null) {
+                mods.loadSlot(i);
+                java.util.List<String> missing = mods.activateForWorldSlot(i);
+                if (!missing.isEmpty()) toast("Missing world mods: " + String.join(", ", missing));
+                modsLoaded();
+            }
             civView.civ = this.civ;
             civView.wonShown = this.civ != null && this.civ.won;
             civView.overlay = 0;
@@ -10215,6 +10320,7 @@ public class SimView extends View {
             boolean wasHost = this.coop.host();
             remoteCivilizationNames.clear();
             this.coop.end();
+            ModHooks.onDisconnectServer();
             toast(wasHost ? "Stopped hosting. The host's galaxy is saved"
                     : "Disconnected. Only the host keeps the multiplayer save");
         }
@@ -10261,8 +10367,13 @@ public class SimView extends View {
         screen = 4;
     }
 
+    /** whether this galaxy can have its own choice of mods: a saved one with a civilization */
+    private boolean worldModsHere() {
+        return modsAvailable() && this.currentSlot >= 0 && this.civ != null;
+    }
+
     int gamePauseActions() {
-        return !hasLiveCoop() ? 5 : coop.vsMode() ? 7 : 6;
+        return !hasLiveCoop() ? (worldModsHere() ? 6 : 5) : coop.vsMode() ? 7 : 6;
     }
 
     private RectF gamePauseBounds() {
@@ -10292,7 +10403,8 @@ public class SimView extends View {
                 case 1: return "Galaxy Map";
                 case 2: return "Friends & Messages";
                 case 3: return "Options";
-                case 4: return "Save & Quit to Title";
+                case 4: return worldModsHere() ? "Mods in this galaxy" : "Save & Quit to Title";
+                case 5: return "Save & Quit to Title";
                 default: return "";
             }
         }
@@ -10382,6 +10494,7 @@ public class SimView extends View {
                 break;
             case 4:
                 if(multiplayer) openGameOptionsFromPause();
+                else if(worldModsHere()) openWorldMods();
                 else {
                     closeGamePauseMenu();
                     openTitleMenu(); // Saves singleplayer, including the existing slot.
@@ -10389,7 +10502,11 @@ public class SimView extends View {
                 break;
             case 5:
             case 6:
-                if(multiplayer && action==5 && coop.vsMode()) toggleVsNearbySpawns();
+                if(!multiplayer) {
+                    closeGamePauseMenu();
+                    openTitleMenu(); // Saves singleplayer, including the existing slot.
+                }
+                else if(multiplayer && action==5 && coop.vsMode()) toggleVsNearbySpawns();
                 else if(multiplayer) {
                     closeGamePauseMenu();
                     leaveCoop();
@@ -10605,6 +10722,7 @@ public class SimView extends View {
     }
 
     public boolean onBack() {
+        if (ModHooks.isUiOpen()) { ModHooks.get().closeUi(); return true; }
         if (worldLoad != null) { // joining can be called off; a galaxy of one's own is open in a moment
             if (worldLoad.joining && coop != null) {
                 coop.end();
@@ -10793,6 +10911,11 @@ public class SimView extends View {
         this.civ.fog = !this.cReveal;
         if (!this.cRivals) this.civ.rivalsPlaced = true; // placed, and there are none
         this.civ.seen.add(homeSys.index);
+        if (ModHooks.get() != null) {
+            ModHooks.get().loadState("");
+            ModHooks.get().activateForWorldSlot(this.currentSlot);
+            modsLoaded();
+        }
         civView.civ = this.civ;
         civView.wonShown = false;
         this.speedIdx = CIV_SPEED_DEFAULT;
@@ -11289,10 +11412,17 @@ public class SimView extends View {
                 .sub = "Host, join, browse servers, manage relays";
         y += f3 + f5;
         float half = (f4 - f5) / 2f;
-        btn(U_T_OPTIONS, 11, U_CARD_CLOSE, "Options", false,
-                f, y, f + half, y + f3).sub = "Sound, display";
-        btn(U_T_QUIT, 11, U_GAL_BACK, "Quit", false,
-                f + half + f5, y, f + f4, y + f3).sub = "Saves first";
+        if (modsAvailable()) {
+            float third = (f4 - 2 * f5) / 3f;
+            btn(U_T_OPTIONS, 11, U_CARD_CLOSE, "Options", false, f, y, f + third, y + f3);
+            btn(U_T_MODS, 11, 2, "Mods", false, f + third + f5, y, f + 2 * third + f5, y + f3);
+            btn(U_T_QUIT, 11, U_GAL_BACK, "Quit", false, f + 2 * (third + f5), y, f + f4, y + f3);
+        } else {
+            btn(U_T_OPTIONS, 11, U_CARD_CLOSE, "Options", false,
+                    f, y, f + half, y + f3).sub = "Sound, display";
+            btn(U_T_QUIT, 11, U_GAL_BACK, "Quit", false,
+                    f + half + f5, y, f + f4, y + f3).sub = "Saves first";
+        }
         if (platformHooks.services().hasAchievementsUi()) {
             y += f3 + f5;
             btn(U_T_ACHIEVEMENTS, 11, Icons.FLAG, "Achievements", false,
@@ -12456,6 +12586,9 @@ public class SimView extends View {
                 break;
             case U_T_LEADERBOARDS:
                 platformHooks.services().showLeaderboardsUi();
+                break;
+            case U_T_MODS:
+                openMods();
                 break;
             case U_T_QUIT /* 504 */:
                 leaveCoop();

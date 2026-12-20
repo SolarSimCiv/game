@@ -127,6 +127,7 @@ public class Canvas {
             if (cs.shaderB != null) {
                 cs.shaderB.bind();
                 ConsoleNative.drawCircle(cx, cy, radius, paint.getStyle().ordinal(), paint.getStrokeWidth(), paint.getColor(), paint.isAntiAlias() ? 1 : 0);
+                ConsoleNative.setComposeAlpha(1.0f);
             }
         }
     }

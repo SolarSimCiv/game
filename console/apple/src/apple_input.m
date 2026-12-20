@@ -18,6 +18,43 @@ static char g_ime_text[512];
 static int32_t g_pad_connected = 0;
 static uint32_t g_prev_btns = 0;
 
+/* Thread-safe ring of pending UIKit touch/scroll/key events drained in hb_input_poll */
+typedef struct PendingEv {
+    int32_t type, id, a;
+    float b, c;
+} PendingEv;
+#define MAX_PENDING 128
+static PendingEv g_pending[MAX_PENDING];
+static int g_phead = 0, g_ptail = 0;
+
+static void push_pending(int32_t type, int32_t id, int32_t a, float b, float c) {
+    int next = (g_phead + 1) % MAX_PENDING;
+    if (next == g_ptail) return;
+    g_pending[g_phead] = (PendingEv){ type, id, a, b, c };
+    g_phead = next;
+}
+
+void apple_input_push_touch_batch(int32_t action, int32_t count, const float* xs, const float* ys) {
+    if (count <= 0 || !xs || !ys) return;
+    if (count > 4) count = 4;
+    if (count == 1) {
+        push_pending(HB_EV_TOUCH, 0, action, xs[0], ys[0]);
+        return;
+    }
+    for (int32_t i = 0; i < count; i++) {
+        int32_t flags = (action & 0xFF) | ((count & 0xF) << 8) | (i == count - 1 ? 0x1000 : 0);
+        push_pending(HB_EV_TOUCH_MULTI, i, flags, xs[i], ys[i]);
+    }
+}
+
+void apple_input_push_scroll(float x, float y, float dy) {
+    push_pending(HB_EV_SCROLL, (int32_t) (dy * 100.0f), 0, x, y);
+}
+
+void apple_input_push_key(int32_t androidKeyCode, int32_t down) {
+    push_pending(HB_EV_KEY, 0, androidKeyCode, down ? 1.0f : 0.0f, 0.0f);
+}
+
 void apple_input_attach(UIView* view) {
 #if !TARGET_OS_TV
     view.multipleTouchEnabled = YES;
@@ -33,6 +70,11 @@ static void emit_b(uint32_t cur, uint32_t prev, uint32_t bit, int32_t hbBtn) {
 
 void hb_input_poll(void) {
     hb_iq_clear();
+    while (g_ptail != g_phead) {
+        PendingEv ev = g_pending[g_ptail];
+        g_ptail = (g_ptail + 1) % MAX_PENDING;
+        hb_iq_push(ev.type, ev.id, ev.a, ev.b, ev.c);
+    }
     NSArray<GCController*>* pads = [GCController controllers];
     if (pads.count == 0) {
         if (g_pad_connected) {
@@ -69,9 +111,10 @@ void hb_input_poll(void) {
         hb_iq_push(HB_EV_PAD_AXIS, 0, HB_AXIS_RT, g.rightTrigger.value, 0.0f);
     } else if (c.microGamepad) {
         GCMicroGamepad* m = c.microGamepad;
+        m.reportsAbsoluteDpadValues = YES;
         if (m.buttonA.pressed) cur |= (1u << 0);
+        if (m.buttonMenu.pressed) cur |= (1u << 1); /* Map Siri Remote Menu/Back to B in-game */
         if (m.buttonX.pressed) cur |= (1u << 2);
-        if (m.buttonMenu.pressed) cur |= (1u << 10);
         hb_iq_push(HB_EV_PAD_AXIS, 0, HB_AXIS_LX, m.dpad.xAxis.value, 0.0f);
         hb_iq_push(HB_EV_PAD_AXIS, 0, HB_AXIS_LY, -m.dpad.yAxis.value, 0.0f);
     }

@@ -59,7 +59,7 @@ final class War {
     }
 
     static double yourStrength(Civ civ) {
-        return civ.fleet * civ.fleetAvg * yourMul(civ) * Doctrine.fleet(civ) + lentStrength(civ);
+        return civ.fleet * civ.fleetAvg * yourMul(civ) * Doctrine.fleet(civ) * civ.fx.of(ModEffects.ATTACK) + lentStrength(civ);
     }
 
     /** ships your backers lend you while you are at war */
@@ -579,7 +579,7 @@ final class War {
             }
             // losses: each side loses ships in proportion to the strength it faces
             double hitYou = r.warAgg ? D : A, hitThem = r.warAgg ? A : D;
-            double yourLoss = Math.min(civ.fleet, 0.006 * hitYou / (yourMul(civ) * civ.fleetAvg) * dt); // tougher ships: fewer lost for the same blow
+            double yourLoss = Math.min(civ.fleet, 0.006 * hitYou / (yourMul(civ) * civ.fleetAvg * civ.fx.of(ModEffects.DEFENSE)) * dt); // tougher ships: fewer lost for the same blow
             double theirLoss = Math.min(r.fleet, 0.006 * hitThem / theirMul(r) * dt);
             civ.fleet -= yourLoss;
             r.fleet -= theirLoss;

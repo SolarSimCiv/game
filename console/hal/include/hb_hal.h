@@ -84,6 +84,8 @@ int32_t hb_screen_width(void);
 int32_t hb_screen_height(void);
 float hb_screen_density(void);
 int32_t hb_screen_refresh_hz(void);
+void hb_screen_safe_insets(void* out4); /* float[4]: left, top, right, bottom in pixels */
+int32_t hb_platform_consume_pause_request(void); /* returns 1 once when app backgrounds/suspends */
 int32_t hb_has_browser(void);
 int32_t hb_has_native_ime(void);
 int64_t hb_time_uptime_ms(void);
@@ -181,8 +183,13 @@ int32_t hb_http_request(const void* method, const void* url, const void* bearerT
 int32_t hb_http_post_json(const void* url, const void* json);
 int32_t hb_http_get(const void* url);
 int32_t hb_http_poll_status(int32_t reqId);
+int32_t hb_http_poll_body_len(int32_t reqId);
 int32_t hb_http_poll_body_into(int32_t reqId, void* out, int32_t cap);
 void hb_http_release(int32_t reqId);
+
+/* Raw RFC 1951 DEFLATE & CRC-32 helpers for pure-Java .ssmod ZIP loading (hb_gzip.c) */
+int32_t hb_inflate_raw(const void* src, int32_t srcLen, void* dst, int32_t dstLen);
+int32_t hb_crc32(const void* data, int32_t len);
 
 /* Sockets (hal/src/hb_sock.c): nothing here waits for the network. What is said over them is in Net.java */
 int32_t hb_sock_connect(const void* host, int32_t port);
@@ -217,13 +224,21 @@ uint8_t* hb_png_decode_rgba(const uint8_t* png, int32_t len, int32_t* outW, int3
 
 /* Shared gradient baker (hb_grad.c) */
 int32_t hb_grad_bake_linear(const int32_t* colors, const float* pos, int32_t count);
+int32_t hb_grad_bake_linear_tiled(const int32_t* colors, const float* pos, int32_t count, int32_t tileMode);
 int32_t hb_grad_bake_radial(const int32_t* colors, const float* pos, int32_t count);
+int32_t hb_grad_bake_radial_tiled(const int32_t* colors, const float* pos, int32_t count, int32_t tileMode);
 int32_t hb_grad_bake_sweep(const int32_t* colors, const float* pos, int32_t count);
 
 /* Shared path tessellator (hb_path.c) */
 int32_t hb_path_flatten(const uint8_t* ops, int32_t opCount, const float* coords,
                         HbVec2* outPts, int32_t maxPts,
                         int32_t* outStarts, int32_t* outLens, uint8_t* outClosed, int32_t maxContours);
+int32_t hb_path_round_rect(float l, float t, float r, float b, float rx, float ry,
+                           HbVec2* outPts, int32_t maxPts);
+int32_t hb_path_triangulate(const HbVec2* pts, int32_t n, int32_t* outIdx, int32_t maxIdx);
+int32_t hb_dash_segment(float x0, float y0, float x1, float y1,
+                        const float* intervals, int32_t count, float phase,
+                        HbVec2* outPairs, int32_t maxPairs);
 
 /* Shared input ring helper (hb_input_queue.c) */
 void hb_iq_clear(void);

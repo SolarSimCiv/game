@@ -172,7 +172,7 @@ final class PcInput {
             return true;
         }
         Controls.Act a = v.controls.keyAct(code);
-        if (v.worldLoad != null || v.vsSetup) { // only going back means anything there
+        if (v.worldLoad != null || v.vsSetup || ModHooks.isUiOpen()) { // only going back means anything there
             if (pressed && !repeat && a == Controls.Act.BACK) v.onBack();
             return true;
         }

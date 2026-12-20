@@ -18,8 +18,8 @@ void hb_http_platform_start(int32_t slot, const char* method, const char* url,
 
     NSMutableURLRequest* req = [NSMutableURLRequest requestWithURL:u];
     req.HTTPMethod = nsMethod;
-    req.timeoutInterval = 12.0;
-    [req setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+    req.timeoutInterval = 30.0;
+    [req setValue:@"application/json, */*" forHTTPHeaderField:@"Accept"];
     [req setValue:@"SolarSimCiv-Apple" forHTTPHeaderField:@"User-Agent"];
     if (bearerToken && bearerToken[0]) {
         NSString* tok = [NSString stringWithUTF8String:bearerToken];

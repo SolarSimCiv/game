@@ -80,6 +80,8 @@ public final class ConsoleNative {
     @Import(name = "hb_screen_height") public static native int screenHeight();
     @Import(name = "hb_screen_density") public static native float screenDensity();
     @Import(name = "hb_screen_refresh_hz") public static native int screenRefreshHz();
+    @Import(name = "hb_screen_safe_insets") private static native void hbScreenSafeInsets(Address out4);
+    @Import(name = "hb_platform_consume_pause_request") public static native int consumePauseRequest();
     @Import(name = "hb_has_browser") public static native int hasBrowser();
     @Import(name = "hb_has_native_ime") public static native int hasNativeIme();
     @Import(name = "hb_time_uptime_ms") public static native long uptimeMs();
@@ -172,8 +174,11 @@ public final class ConsoleNative {
     @Import(name = "hb_http_post_json") private static native int hbHttpPostJson(Address url, Address json);
     @Import(name = "hb_http_get") private static native int hbHttpGet(Address url);
     @Import(name = "hb_http_poll_status") public static native int httpPollStatus(int reqId);
+    @Import(name = "hb_http_poll_body_len") public static native int httpPollBodyLen(int reqId);
     @Import(name = "hb_http_poll_body_into") private static native int hbHttpPollBodyInto(int reqId, Address out, int cap);
     @Import(name = "hb_http_release") public static native void httpRelease(int reqId);
+    @Import(name = "hb_inflate_raw") private static native int hbInflateRaw(Address src, int srcLen, Address dst, int dstLen);
+    @Import(name = "hb_crc32") private static native int hbCrc32(Address data, int len);
 
     // Sockets (hal/src/hb_sock.c): none of these wait for the network
     @Import(name = "hb_sock_connect") private static native int hbSockConnect(Address host, int port);
@@ -277,6 +282,29 @@ public final class ConsoleNative {
     }
     public static int httpGet(String url) { return hbHttpGet(cstr(url, 0)); }
     public static String httpPollBody(int reqId) { return decodeOut(hbHttpPollBodyInto(reqId, Address.ofData(outBuf), outBuf.length)); }
+    public static byte[] httpPollBytes(int reqId) {
+        int len = httpPollBodyLen(reqId);
+        if (len <= 0) return new byte[0];
+        byte[] buf = new byte[len];
+        int got = hbHttpPollBodyInto(reqId, Address.ofData(buf), len);
+        if (got <= 0) return new byte[0];
+        if (got == len) return buf;
+        byte[] exact = new byte[got];
+        System.arraycopy(buf, 0, exact, 0, got);
+        return exact;
+    }
+    public static void screenSafeInsets(float[] out4) { if (out4 != null && out4.length >= 4) hbScreenSafeInsets(Address.ofData(out4)); }
+    public static byte[] inflateRaw(byte[] src, int off, int len, int expectedLen) {
+        if (src == null || expectedLen < 0) return null;
+        if (expectedLen == 0) return new byte[0];
+        byte[] in = (off == 0 && len == src.length) ? src : new byte[len];
+        if (in != src) System.arraycopy(src, off, in, 0, len);
+        byte[] dst = new byte[expectedLen];
+        return hbInflateRaw(Address.ofData(in), len, Address.ofData(dst), expectedLen) != 0 ? dst : null;
+    }
+    public static int crc32(byte[] data) {
+        return data == null || data.length == 0 ? 0 : hbCrc32(Address.ofData(data), data.length);
+    }
 
     static int sockConnect(String host, int port) {
         byte[] h = (host + "\0").getBytes(StandardCharsets.UTF_8);

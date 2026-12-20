@@ -51,12 +51,15 @@ if ($LASTEXITCODE) { exit $LASTEXITCODE }
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 & $fxc /nologo /T ps_4_0 /E PSFont /Vn g_ps_font /Fh "$Out\ps_font.h" $hlsl
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
+& $fxc /nologo /T ps_4_0 /E PSShader /Vn g_ps_shader /Fh "$Out\ps_shader.h" $hlsl
+if ($LASTEXITCODE) { exit $LASTEXITCODE }
 @"
 #pragma once
 #include "vs_main.h"
 #include "ps_flat.h"
 #include "ps_tex.h"
 #include "ps_font.h"
+#include "ps_shader.h"
 "@ | Set-Content -Path $hdr -Encoding ascii
 
 # Build batch script executed inside vcvars64 environment

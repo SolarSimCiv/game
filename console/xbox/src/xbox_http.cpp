@@ -38,7 +38,7 @@ static T sync_wait(IAsyncOperation<T>^ op) {
     HANDLE ev = CreateEventEx(nullptr, nullptr, CREATE_EVENT_MANUAL_RESET, EVENT_ALL_ACCESS);
     op->Completed = ref new AsyncOperationCompletedHandler<T>(
         [ev](IAsyncOperation<T>^, AsyncStatus) { SetEvent(ev); });
-    WaitForSingleObjectEx(ev, 15000, FALSE);
+    WaitForSingleObjectEx(ev, 30000, FALSE);
     CloseHandle(ev);
     return op->GetResults();
 }
@@ -48,7 +48,7 @@ static T sync_wait_p(IAsyncOperationWithProgress<T, P>^ op) {
     HANDLE ev = CreateEventEx(nullptr, nullptr, CREATE_EVENT_MANUAL_RESET, EVENT_ALL_ACCESS);
     op->Completed = ref new AsyncOperationWithProgressCompletedHandler<T, P>(
         [ev](IAsyncOperationWithProgress<T, P>^, AsyncStatus) { SetEvent(ev); });
-    WaitForSingleObjectEx(ev, 15000, FALSE);
+    WaitForSingleObjectEx(ev, 30000, FALSE);
     CloseHandle(ev);
     return op->GetResults();
 }
@@ -66,6 +66,8 @@ extern "C" void hb_http_platform_start(int32_t slot, const char* method, const c
             HttpClient^ client = ref new HttpClient();
             client->DefaultRequestHeaders->Accept->Append(
                 ref new HttpMediaTypeWithQualityHeaderValue("application/json"));
+            client->DefaultRequestHeaders->Accept->Append(
+                ref new HttpMediaTypeWithQualityHeaderValue("*/*"));
             client->DefaultRequestHeaders->UserAgent->TryParseAdd("SolarSimCiv-Xbox");
             if (!tok.empty()) {
                 client->DefaultRequestHeaders->Authorization =
@@ -84,9 +86,15 @@ extern "C" void hb_http_platform_start(int32_t slot, const char* method, const c
             }
             HttpResponseMessage^ resp = sync_wait_p(client->SendRequestAsync(req));
             int32_t code = static_cast<int32_t>(resp->StatusCode);
-            String^ respText = sync_wait_p(resp->Content->ReadAsStringAsync());
-            std::string utf8 = wide_to_utf8(respText ? respText->Data() : L"");
-            hb_http_complete(slot, code, utf8.c_str(), (int32_t) utf8.size());
+            Windows::Storage::Streams::IBuffer^ buf = sync_wait_p(resp->Content->ReadAsBufferAsync());
+            if (buf && buf->Length > 0) {
+                auto reader = Windows::Storage::Streams::DataReader::FromBuffer(buf);
+                Platform::Array<uint8_t>^ bytes = ref new Platform::Array<uint8_t>(buf->Length);
+                reader->ReadBytes(bytes);
+                hb_http_complete(slot, code, reinterpret_cast<const char*>(bytes->Data), (int32_t) bytes->Length);
+            } else {
+                hb_http_complete(slot, code, "", 0);
+            }
         } catch (...) {
             hb_http_complete(slot, -1, "", 0);
         }

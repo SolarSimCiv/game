@@ -593,7 +593,8 @@ final class Picker {
             if (war) {
                 double n = Math.floor(civ.fleet + 1e-6), s0 = War.yourStrength(civ);
                 double avg1 = n <= 0 ? d.power() : (n * civ.fleetAvg + d.power()) / (n + 1);
-                double s1 = s0 - civ.fleet * civ.fleetAvg * War.yourMul(civ) * Doctrine.fleet(civ) + (n + 1) * avg1 * War.yourMul(civ) * Doctrine.fleet(civ);
+                double mul = War.yourMul(civ) * Doctrine.fleet(civ) * civ.fx.of(ModEffects.ATTACK);
+                double s1 = s0 - civ.fleet * civ.fleetAvg * mul + (n + 1) * avg1 * mul;
                 sh.diffs.add(diff("Warships", String.valueOf((int) n), String.valueOf((int) n + 1), 0));
                 sh.diffs.add(diffN("Fleet strength", s0, s1, String.format(Locale.US, "%.1f", s0), String.format(Locale.US, "%.1f", s1), 1));
             } else sh.diffs.add(diff("Ships of yours", String.valueOf(civ.vessels.size()), String.valueOf(civ.vessels.size() + 1), 0));

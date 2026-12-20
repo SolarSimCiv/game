@@ -311,3 +311,15 @@ uint8_t* hb_gzip(const uint8_t* data, int32_t len, int32_t* outLen) {
     *outLen = (int32_t) (o.p - out);
     return out;
 }
+
+int32_t hb_inflate_raw(const void* src, int32_t srcLen, void* dst, int32_t dstLen) {
+    if (!src || srcLen < 0 || !dst || dstLen < 0) return 0;
+    if (dstLen == 0) return 1;
+    In in = { (const uint8_t*) src, (const uint8_t*) src + srcLen, 0, 0, 0 };
+    return inflate_into(&in, (uint8_t*) dst, (size_t) dstLen) ? 1 : 0;
+}
+
+int32_t hb_crc32(const void* data, int32_t len) {
+    if (!data || len <= 0) return 0;
+    return (int32_t) crc_of((const uint8_t*) data, (size_t) len);
+}

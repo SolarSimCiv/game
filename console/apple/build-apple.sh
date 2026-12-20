@@ -18,6 +18,13 @@ APP_ASSETS="$ROOT/app/src/main/assets"
 OUT="$ROOT/console/build/apple"
 DIST="$ROOT/dist/apple"
 
+APP_BUILD="$ROOT/app/build.gradle.kts"
+VER_NAME="$(grep -oE 'versionName\s*=\s*"[^"]+"' "$APP_BUILD" | head -n1 | sed -E 's/.*"([^"]+)"/\1/' || echo '0.8.8c8.6')"
+VER_CODE="$(grep -oE 'versionCode\s*=\s*[0-9]+' "$APP_BUILD" | head -n1 | grep -oE '[0-9]+' || echo '261219100')"
+SHORT_VER="$(echo "$VER_NAME" | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+' || echo '0.8.8')"
+SIMULATOR_ONLY=0
+if [ "${1:-}" = "--simulator" ]; then SIMULATOR_ONLY=1; fi
+
 mkdir -p "$OUT" "$DIST"
 
 build_target() {
@@ -68,6 +75,8 @@ build_target() {
         -lm -lz -o "$app/SolarSimCiv"
 
     cp "$plist" "$app/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $SHORT_VER" "$app/Info.plist" || true
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VER_CODE" "$app/Info.plist" || true
     mkdir -p "$app/assets/fonts" "$app/assets/prompts"
     cp -R "$APP_ASSETS/fonts/." "$app/assets/fonts/"
     [ -d "$APP_ASSETS/prompts/xbox" ] && cp -R "$APP_ASSETS/prompts/xbox" "$app/assets/prompts/xbox"
@@ -78,13 +87,19 @@ build_target() {
         [ -f "$ogg" ] && cp "$ogg" "$app/assets/$(basename "$ogg")"
     done
 
-    echo "[Apple/$name] Ad-hoc signing..."
-    codesign --force --deep --sign - --entitlements "$APPLE_DIR/entitlements.plist" "$app"
+    local sign_id="${APPLE_SIGN_IDENTITY:--}"
+    echo "[Apple/$name] Signing ($sign_id)..."
+    codesign --force --deep --sign "$sign_id" --entitlements "$APPLE_DIR/entitlements.plist" "$app"
 
     echo "[Apple/$name] Packaging $ipa_name..."
     (cd "$work" && zip -qry "$DIST/$ipa_name" Payload)
     ls -lh "$DIST/$ipa_name"
 }
 
-build_target ios iphoneos arm64-apple-ios15.0 "$APPLE_DIR/Info-ios.plist" "SolarSimCiv-iOS-iPadOS-adhoc.ipa"
-build_target tvos appletvos arm64-apple-tvos15.0 "$APPLE_DIR/Info-tvos.plist" "SolarSimCiv-tvOS-adhoc.ipa"
+if [ "$SIMULATOR_ONLY" = "1" ]; then
+    build_target ios-sim iphonesimulator arm64-apple-ios15.0-simulator "$APPLE_DIR/Info-ios.plist" "SolarSimCiv-iOS-Simulator.ipa"
+    build_target tvos-sim appletvsimulator arm64-apple-tvos15.0-simulator "$APPLE_DIR/Info-tvos.plist" "SolarSimCiv-tvOS-Simulator.ipa"
+else
+    build_target ios iphoneos arm64-apple-ios15.0 "$APPLE_DIR/Info-ios.plist" "SolarSimCiv-iOS-iPadOS-adhoc.ipa"
+    build_target tvos appletvos arm64-apple-tvos15.0 "$APPLE_DIR/Info-tvos.plist" "SolarSimCiv-tvOS-adhoc.ipa"
+fi

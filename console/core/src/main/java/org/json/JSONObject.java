@@ -63,6 +63,16 @@ public class JSONObject {
         return def;
     }
 
+    public double optDouble(String key) { return optDouble(key, Double.NaN); }
+    public double optDouble(String key, double def) {
+        Object v = opt(key);
+        if (v instanceof Number) return ((Number) v).doubleValue();
+        if (v instanceof String) try { return Double.parseDouble((String) v); } catch (NumberFormatException ignored) {}
+        return def;
+    }
+
+    public java.util.Iterator<String> keys() { return map.keySet().iterator(); }
+
     public long optLong(String key) { return optLong(key, 0L); }
     public long optLong(String key, long def) {
         Object v = opt(key);
@@ -132,7 +142,7 @@ public class JSONObject {
 
     static final class Parser {
         private final String s;
-        private int i;
+        private int i, depth;
         Parser(String s) { this.s = s; }
 
         private void ws() {
@@ -147,8 +157,12 @@ public class JSONObject {
             ws();
             if (i >= s.length()) throw new JSONException("Unexpected end of JSON");
             char c = s.charAt(i);
-            if (c == '{') return parseObject();
-            if (c == '[') return parseArray();
+            if (c == '{' || c == '[') {
+                if (++depth > 64) throw new JSONException("Nested too deeply"); // a console's stack is small
+                Object v = c == '{' ? parseObject() : parseArray();
+                depth--;
+                return v;
+            }
             if (c == '"') return parseString();
             if (c == 't' && s.startsWith("true", i)) { i += 4; return Boolean.TRUE; }
             if (c == 'f' && s.startsWith("false", i)) { i += 5; return Boolean.FALSE; }
@@ -213,7 +227,11 @@ public class JSONObject {
                         case 't': sb.append('\t'); break;
                         case 'u':
                             if (i + 4 > s.length()) throw new JSONException("Bad \\u escape");
-                            sb.append((char) Integer.parseInt(s.substring(i, i + 4), 16));
+                            try {
+                                sb.append((char) Integer.parseInt(s.substring(i, i + 4), 16));
+                            } catch (NumberFormatException bad) {
+                                throw new JSONException("Bad \\u escape");
+                            }
                             i += 4;
                             break;
                         default: sb.append(e);

@@ -13,7 +13,8 @@ public class AssetManager {
 
     public InputStream open(String fileName) throws IOException {
         String name = normalize(fileName);
-        byte[] data = ConsoleNative.readAsset(name);
+        byte[] data = net.notaglitch.SolarSim.ModHooks.resolveAssetOverride(name); // a mod may bring its own
+        if (data == null) data = ConsoleNative.readAsset(name);
         if (data == null) throw new IOException("Missing asset: " + name);
         return new ByteArrayInputStream(data);
     }

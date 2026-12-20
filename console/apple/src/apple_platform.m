@@ -23,11 +23,17 @@ extern void apple_gfx_init(MTKView* view);
 extern void apple_gfx_begin_drawable(MTKView* view);
 extern void apple_gfx_end_drawable(void);
 extern void apple_input_attach(UIView* view);
+extern void apple_input_push_touch_batch(int32_t action, int32_t count, const float* xs, const float* ys);
+extern void apple_input_push_key(int32_t androidKeyCode, int32_t down);
 extern void apple_audio_shutdown(void);
+extern void apple_audio_set_interrupted(int paused);
 
 static volatile int32_t g_exit = 0;
+static volatile int32_t g_pause_requested = 0;
+static volatile int32_t g_refresh_hz = 60;
 static volatile int32_t g_w = 1280, g_h = 720;
 static volatile float g_dp = 1.0f;
+static volatile float g_safe_insets[4] = { 0, 0, 0, 0 };
 static char g_home_dir[1024];
 static char g_asset_dir[1024];
 static uint64_t g_start_ns = 0;
@@ -66,6 +72,60 @@ static void init_paths(void) {
     strncpy(g_asset_dir, assets.UTF8String, sizeof(g_asset_dir) - 1);
 }
 
+@interface SolarSimMTKView : MTKView
+@end
+
+@implementation SolarSimMTKView
+#if !TARGET_OS_TV
+- (void)forwardTouches:(NSSet<UITouch*>*)changed withEvent:(UIEvent*)event action:(int32_t)action {
+    NSSet<UITouch*>* all = [event allTouches] ?: changed;
+    NSMutableArray<UITouch*>* active = [NSMutableArray array];
+    for (UITouch* t in all) {
+        if (action == HB_MOTION_UP || action == HB_MOTION_CANCEL) {
+            if ([changed containsObject:t] || (t.phase != UITouchPhaseEnded && t.phase != UITouchPhaseCancelled)) {
+                [active addObject:t];
+            }
+        } else if (t.phase != UITouchPhaseEnded && t.phase != UITouchPhaseCancelled) {
+            [active addObject:t];
+        }
+    }
+    if (active.count == 0) return;
+    CGFloat sc = self.contentScaleFactor > 0 ? self.contentScaleFactor : 1.0;
+    float xs[4], ys[4];
+    int32_t n = 0;
+    for (UITouch* t in active) {
+        if (n >= 4) break;
+        CGPoint p = [t locationInView:self];
+        xs[n] = (float) (p.x * sc);
+        ys[n] = (float) (p.y * sc);
+        n++;
+    }
+    apple_input_push_touch_batch(action, n, xs, ys);
+}
+- (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+    [self forwardTouches:touches withEvent:event action:HB_MOTION_DOWN];
+}
+- (void)touchesMoved:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+    [self forwardTouches:touches withEvent:event action:HB_MOTION_MOVE];
+}
+- (void)touchesEnded:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+    [self forwardTouches:touches withEvent:event action:HB_MOTION_UP];
+}
+- (void)touchesCancelled:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
+    [self forwardTouches:touches withEvent:event action:HB_MOTION_CANCEL];
+}
+#endif
+- (void)safeAreaInsetsDidChange {
+    [super safeAreaInsetsDidChange];
+    UIEdgeInsets ei = self.safeAreaInsets;
+    CGFloat sc = self.contentScaleFactor > 0 ? self.contentScaleFactor : 1.0;
+    g_safe_insets[0] = (float) (ei.left * sc);
+    g_safe_insets[1] = (float) (ei.top * sc);
+    g_safe_insets[2] = (float) (ei.right * sc);
+    g_safe_insets[3] = (float) (ei.bottom * sc);
+}
+@end
+
 @interface SolarSimVC : UIViewController <MTKViewDelegate>
 @end
 
@@ -73,10 +133,14 @@ static void init_paths(void) {
 - (void)viewDidLoad {
     [super viewDidLoad];
     id<MTLDevice> dev = MTLCreateSystemDefaultDevice();
-    MTKView* v = [[MTKView alloc] initWithFrame:self.view.bounds device:dev];
+    SolarSimMTKView* v = [[SolarSimMTKView alloc] initWithFrame:self.view.bounds device:dev];
     v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     v.colorPixelFormat = MTLPixelFormatBGRA8Unorm;
-    v.preferredFramesPerSecond = 60;
+    NSInteger maxHz = [UIScreen mainScreen].maximumFramesPerSecond;
+    if (maxHz < 60) maxHz = 60;
+    if (maxHz > 120) maxHz = 120;
+    g_refresh_hz = (int32_t) maxHz;
+    v.preferredFramesPerSecond = maxHz;
     v.delegate = self;
     [self.view addSubview:v];
     g_mtk_view = v;
@@ -87,6 +151,7 @@ static void init_paths(void) {
     g_w = (int32_t) (sz.width > 0 ? sz.width : v.bounds.size.width);
     g_h = (int32_t) (sz.height > 0 ? sz.height : v.bounds.size.height);
 #if TARGET_OS_TV
+    self.controllerUserInteractionEnabled = NO;
     g_dp = (float) g_h / 540.0f;
 #else
     g_dp = (float) [UIScreen mainScreen].scale * 0.65f;
@@ -94,6 +159,18 @@ static void init_paths(void) {
     pthread_t th;
     pthread_create(&th, NULL, game_thread_fn, NULL);
     pthread_detach(th);
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    if (g_mtk_view) {
+        UIEdgeInsets ei = self.view.safeAreaInsets;
+        CGFloat sc = g_mtk_view.contentScaleFactor > 0 ? g_mtk_view.contentScaleFactor : 1.0;
+        g_safe_insets[0] = (float) (ei.left * sc);
+        g_safe_insets[1] = (float) (ei.top * sc);
+        g_safe_insets[2] = (float) (ei.right * sc);
+        g_safe_insets[3] = (float) (ei.bottom * sc);
+    }
 }
 
 - (void)mtkView:(MTKView*)view drawableSizeWillChange:(CGSize)size {
@@ -132,8 +209,17 @@ static void init_paths(void) {
     g_root_vc = vc;
     self.window.rootViewController = vc;
     [self.window makeKeyAndVisible];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onAppResign)
+        name:UIApplicationWillResignActiveNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onAppBackground)
+        name:UIApplicationDidEnterBackgroundNotification object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onAppResume)
+        name:UIApplicationDidBecomeActiveNotification object:nil];
     return YES;
 }
+- (void)onAppResign { g_pause_requested = 1; apple_audio_set_interrupted(1); }
+- (void)onAppBackground { g_pause_requested = 1; apple_audio_set_interrupted(1); }
+- (void)onAppResume { apple_audio_set_interrupted(0); }
 @end
 
 int main(int argc, char* argv[]) {
@@ -164,7 +250,18 @@ int32_t hb_platform_id(void) {
 int32_t hb_screen_width(void) { return g_w; }
 int32_t hb_screen_height(void) { return g_h; }
 float hb_screen_density(void) { return g_dp; }
-int32_t hb_screen_refresh_hz(void) { return 60; }
+int32_t hb_screen_refresh_hz(void) { return g_refresh_hz; }
+void hb_screen_safe_insets(void* out4) {
+    if (!out4) return;
+    float* f = (float*) out4;
+    f[0] = g_safe_insets[0]; f[1] = g_safe_insets[1];
+    f[2] = g_safe_insets[2]; f[3] = g_safe_insets[3];
+}
+int32_t hb_platform_consume_pause_request(void) {
+    int32_t v = g_pause_requested;
+    g_pause_requested = 0;
+    return v;
+}
 int32_t hb_has_browser(void) {
 #if TARGET_OS_TV
     return 0;

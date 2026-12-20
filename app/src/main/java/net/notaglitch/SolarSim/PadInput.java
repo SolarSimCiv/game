@@ -222,7 +222,7 @@ final class PadInput {
 
     private void back() {
         CivView c = v.civActive() ? v.civView : null;
-        if (v.bench.running || v.bench.showingResults() || v.prompt != null) {
+        if (v.bench.running || v.bench.showingResults() || v.prompt != null || ModHooks.isUiOpen()) {
             v.onBack();
             return;
         }
@@ -389,6 +389,11 @@ final class PadInput {
             if (p.kind != TextPrompt.CONFIRM && v.promptIme != null) add(out, 3, p.field, p.field.centerX(), p.field.centerY(), null);
             add(out, 1, p.ok, p.ok.centerX(), p.ok.centerY(), null);
             add(out, 2, p.cancel, p.cancel.centerX(), p.cancel.centerY(), null);
+            return out;
+        }
+        if (ModHooks.isUiOpen()) {
+            int i = 1;
+            for (RectF r : ModHooks.uiTargets()) add(out, i++, r, r.centerX(), r.centerY(), null);
             return out;
         }
         if (!v.nativeMessagesOpen && v.screen == 0 && v.gamePauseMenu) {
