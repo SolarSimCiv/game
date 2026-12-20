@@ -64,8 +64,8 @@ android {
         applicationId = "net.notaglitch.SolarSim"
         minSdk = 21
         targetSdk = 36
-        versionCode = 261218100 // Alpha 0.8.8c8.5, synchronized between Android and Windows
-        versionName = "Alpha 0.8.8c8.5"
+        versionCode = 261218100 // Alpha 0.8.8c8.6 (proto 78), synchronized between Android and Windows
+        versionName = "Alpha 0.8.8c8.6"
         buildConfigField("boolean", "DISCORD_SOCIAL_ENABLED", discordSocialEnabled.toString())
         buildConfigField("String", "DISCORD_SOCIAL_APP_ID", "\"$discordAppId\"")
         buildConfigField("boolean", "ENABLE_ANDROID_DEX_MODS", "true")
