@@ -163,6 +163,7 @@ public final class DedicatedHost {
         chatHistory=new ServerChatHistory(data.resolve("chat-history.jsonl"));
         privateMessages=new PrivateMessageStore(data.resolve("private-conversations.json"));
         initServerMods(data);
+        if (!"vs".equals(opt.gameMode)) sim.modsLoaded(); // the galaxy was opened before its mods
         loadCoopMembers();
         sim.speedIdx = opt.speedIndex;
         sim.paused = false;
@@ -1216,10 +1217,7 @@ public final class DedicatedHost {
             if (mm == null || !opt.modsEnabled) return "Mods are disabled on this server.";
             if (fields.length > 1 && fields[1].equalsIgnoreCase("reload")) {
                 if (!operator) return "Permission denied: operator account required";
-                mm.deactivateWorldMods();
-                int count = mm.scanInstalledMods().size();
-                mm.activateForWorldSlot(sim.currentSlot);
-                return "Reloaded server mods (" + mm.activeMods().size() + " active / " + count + " found).";
+                return reloadMods();
             }
             StringBuilder sb = new StringBuilder("Active mods (").append(mm.activeMods().size()).append("):");
             for (ModContainer c : mm.activeMods()) {
@@ -1381,7 +1379,18 @@ public final class DedicatedHost {
         }
     }
 
+    private String reloadMods() {
+        ModManager mm = ModManager.get();
+        if (mm == null || !opt.modsEnabled) return "Mods are disabled on this server.";
+        mm.deactivateWorldMods();
+        int count = mm.scanInstalledMods().size();
+        mm.activateForWorldSlot(sim.currentSlot);
+        if (!"vs".equals(opt.gameMode)) sim.modsLoaded();
+        return "Reloaded server mods (" + mm.activeMods().size() + " active / " + count + " found).";
+    }
+
     private String adminOnGameThread(String input) {
+        if ("mods reload".equals(input)) return reloadMods();
         if (input == null) return "empty command";
         String[] args = input.trim().replaceFirst("^/","").split("\\s+");
         if (args.length < 1 || args[0].isBlank()) return "empty command";

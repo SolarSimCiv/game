@@ -496,11 +496,9 @@ public final class SolarSimServer {
                     return ok ? "Removed mod " + arg + "." : "Error: mod '" + arg + "' not found.";
                 }
                 case "reload": {
-                    if (mgr == null) return "Server game is not running yet.";
-                    mgr.deactivateWorldMods();
-                    int found = mgr.scanInstalledMods().size();
-                    mgr.activateForWorldSlot(0);
-                    return "Reloaded mods: " + mgr.activeMods().size() + " active / " + found + " discovered.";
+                    DedicatedHost g = game;
+                    if (g == null || !g.isRunning()) return "Server game is not running yet.";
+                    return g.admin("mods reload"); // on the game's own thread, for the galaxy that is open
                 }
                 case "sync": {
                     if (arg == null || arg.isBlank()) return "Usage: mods sync <slug1,slug2,...>";
