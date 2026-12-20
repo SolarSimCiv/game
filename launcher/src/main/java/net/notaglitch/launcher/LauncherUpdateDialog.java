@@ -9,7 +9,7 @@ import javax.swing.border.EmptyBorder;
 final class LauncherUpdateDialog {
     static boolean confirm(JFrame owner, String version) {
         return show(owner, "Launcher update available",
-            "Alpha " + version + " is ready to install.",
+            "v" + version + " is ready to install.",
             "The launcher will download the update and restart automatically.", true);
     }
 
@@ -100,7 +100,7 @@ final class LauncherUpdateDialog {
 
     static void offerDownload(JFrame owner, String version, String packageName, String url) {
         if (show(owner, "Launcher update available",
-                "Alpha " + version + " is ready (" + packageName + ").",
+                "v" + version + " is ready (" + packageName + ").",
                 "Click Download update to open the installer package in your browser.",
                 true, "Download update", "Later")) {
             try {
