@@ -1,5 +1,10 @@
 package net.notaglitch.SolarSim;
 
+import net.notaglitch.SolarSim.mods.ModContainer;
+import net.notaglitch.SolarSim.mods.ModManager;
+import net.notaglitch.SolarSim.mods.ModPushSession;
+import net.notaglitch.solarsim.api.ModSide;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -63,6 +68,7 @@ final class Coop {
     final HashSet<String> localCraftTouched = new HashSet<>();
     final HashSet<String> localCraftDeleted = new HashSet<>();
     String status = "";
+    final ModPushSession modPush = new ModPushSession();
 
     static final class OrbitCorr {
         Body parent;
@@ -532,6 +538,13 @@ final class Coop {
         Sfx.play(Sfx.ORBIT);
         net.broadcast("EV", p.name + " joined the game", p);
         net.publishRoster();
+        ModManager mm = ModManager.get();
+        if (mm != null) {
+            java.util.List<ModManager.OfferedMod> offers = mm.buildServerOfferList();
+            if (!offers.isEmpty()) {
+                p.send("MOD_OFFER", mm.serializeOffersJson(offers));
+            }
+        }
     }
 
     void hostMsg(Net.Msg m) {
@@ -779,6 +792,29 @@ final class Coop {
                 v.civView.hub.event(m.body);
                 net.broadcast("EV", m.body, p);
                 break;
+            case "MOD_ACCEPT": {
+                ModManager mm = ModManager.get();
+                if (mm == null) break;
+                for (ModContainer c : mm.activeMods()) {
+                    if (c.manifest == null || c.manifest.side() != ModSide.UNIVERSAL) continue;
+                    try {
+                        for (String frame : ModPushSession.buildChunks(c)) {
+                            p.send("MOD_CHUNK", frame);
+                        }
+                    } catch (Exception ex) {
+                        SolarSimLog.log("Mods", "WARN", "Failed sending MOD_CHUNK for " + c.id() + ": " + ex.getMessage());
+                    }
+                }
+                break;
+            }
+            case "MOD_PKT": {
+                ModManager mm = ModManager.get();
+                if (mm != null) {
+                    int tab = m.body.indexOf('\t');
+                    if (tab > 0) mm.network().dispatchIncoming(m.body.substring(0, tab), java.util.Optional.empty(), m.body.substring(tab + 1));
+                }
+                break;
+            }
             case "CHAT": {
                 String message=rest(m.body);
                 // The actual host Peer identity decides permissions; never trust
@@ -1151,6 +1187,43 @@ final class Coop {
                 if (net.remoteDedicated && started && m.body.length() <= 65535)
                     v.receiveNativeMessages(m.body);
                 break;
+            case "MOD_OFFER": {
+                java.util.List<ModManager.OfferedMod> offers =
+                        ModPushSession.parseOffersJson(m.body);
+                if (!offers.isEmpty()) {
+                    v.modsUi.openConsentDialog(
+                            net.gameName.isEmpty() ? "Server" : net.gameName,
+                            offers,
+                            () -> { if (net.link != null) net.link.send("MOD_ACCEPT", "1"); },
+                            this::end
+                    );
+                }
+                break;
+            }
+            case "MOD_CHUNK": {
+                ModManager mm = ModManager.get();
+                if (mm != null) {
+                    try {
+                        boolean finished = modPush.acceptChunk(m.body, mm);
+                        if (finished && net.link != null) net.link.send("MOD_READY", "1");
+                    } catch (Exception ex) {
+                        SolarSimLog.log("Mods", "ERROR", "Server mod rejected: " + ex.getMessage());
+                        v.toast("Server mod blocked by sandbox: " + ex.getMessage());
+                        modPush.clear();
+                        mm.unloadServerSessionMods();
+                        end();
+                    }
+                }
+                break;
+            }
+            case "MOD_PKT": {
+                ModManager mm = ModManager.get();
+                if (mm != null) {
+                    int tab = m.body.indexOf('\t');
+                    if (tab > 0) mm.network().dispatchIncoming(m.body.substring(0, tab), java.util.Optional.empty(), m.body.substring(tab + 1));
+                }
+                break;
+            }
             case "CHAT":
             case "CHAT2":
             case "MARK":

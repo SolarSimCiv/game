@@ -3823,6 +3823,7 @@ public class SimView extends View {
     int frameKind = FRAME_SYSTEM;
     /** platform achievements, leaderboards and co-op presence (Play Games, Meta Horizon, Discord...): a no-op by default */
     final PlatformHooks platformHooks = new PlatformHooks(this);
+    final net.notaglitch.SolarSim.mods.ModsUi modsUi = new net.notaglitch.SolarSim.mods.ModsUi();
     /** the frame meter behind the FPS counter, and the benchmark run */
     final Benchmark bench = new Benchmark();
     /** Options: show the FPS counter */
@@ -3902,6 +3903,8 @@ public class SimView extends View {
             cancelAim();
         }
         advance();
+        net.notaglitch.SolarSim.mods.ModManager _mm = net.notaglitch.SolarSim.mods.ModManager.get();
+        if (_mm != null) _mm.tick();
         if (civActive()) {
             civView.civ = this.civ;
             civView.frame();
@@ -3992,11 +3995,15 @@ public class SimView extends View {
     void renderHud2D(Canvas canvas) {
         if (this.frameKind == FRAME_SCREEN) {
             drawScreen(canvas);
+            if (modsUi.open) modsUi.draw(canvas, getWidth(), getHeight(), this.dp);
             return;
         }
         if (this.frameKind == FRAME_GALAXY) {
             if(nativeMessagesOpen) drawNativeMessages(canvas);
             else if(gamePauseMenu) drawGamePauseMenu(canvas);
+            net.notaglitch.SolarSim.mods.ModManager _mmG = net.notaglitch.SolarSim.mods.ModManager.get();
+            if (_mmG != null) _mmG.ui().renderGalaxyOverlays(canvas, getWidth(), getHeight(), 0f, 0f, 1f);
+            if (modsUi.open) modsUi.draw(canvas, getWidth(), getHeight(), this.dp);
             return; // drawGalaxy() already drew the map's own panels
         }
         if (civActive() && !this.menuOpen) {
@@ -4005,8 +4012,11 @@ public class SimView extends View {
             if (!civActive()) this.viewShiftX = 0;
             drawUi(canvas);
         }
+        net.notaglitch.SolarSim.mods.ModManager _mmH = net.notaglitch.SolarSim.mods.ModManager.get();
+        if (_mmH != null) _mmH.ui().renderHud(canvas, getWidth(), getHeight(), this.dp);
         if (nativeMessagesOpen) drawNativeMessages(canvas);
         else if (gamePauseMenu) drawGamePauseMenu(canvas);
+        if (modsUi.open) modsUi.draw(canvas, getWidth(), getHeight(), this.dp);
     }
 
     /** the background nebulae: they only slide (a slow parallax) and repeat every nebPeriod, so they are drawn once into a
@@ -4699,6 +4709,13 @@ public class SimView extends View {
 
     @Override // android.view.View
     public boolean onTouchEvent(MotionEvent motionEvent) {
+        if (modsUi.open) {
+            if (motionEvent.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                modsUi.onTap(motionEvent.getX(), motionEvent.getY());
+                invalidate();
+            }
+            return true;
+        }
         if (bench.running || bench.showingResults()) {
             if (motionEvent.getActionMasked() == MotionEvent.ACTION_DOWN) {
                 if (bench.running) bench.cancel(this);
@@ -9267,7 +9284,8 @@ public class SimView extends View {
                     if (z) {
                         civView.syncCrafts();
                     }
-                    prefs().edit().putString("civ." + this.currentSlot, this.civ.save()).apply();
+                    prefs().edit().putString("civ." + this.currentSlot, this.civ.save())
+                            .putString("civ.mods." + this.currentSlot, this.civ.modState.toJson()).apply();
                 } else {
                     prefs().edit().remove("civ." + this.currentSlot).apply();
                 }
@@ -10138,6 +10156,22 @@ public class SimView extends View {
             this.guide = Guide.load(prefs().getString("guide." + i, null));
             String civStr = prefs().getString("civ." + i, null);
             this.civ = civStr != null ? Civ.load(civStr) : null;
+            if (this.civ != null) {
+                String modStateJson = prefs().getString("civ.mods." + i, null);
+                if (modStateJson != null) {
+                    net.notaglitch.SolarSim.mods.ModCivState loaded = net.notaglitch.SolarSim.mods.ModCivState.fromJson(modStateJson);
+                    this.civ.modState.customResources.putAll(loaded.customResources);
+                    this.civ.modState.unlockedTechs.addAll(loaded.unlockedTechs);
+                    this.civ.modState.modifiers.putAll(loaded.modifiers);
+                    this.civ.modState.customSpeciesId = loaded.customSpeciesId;
+                }
+            }
+            net.notaglitch.SolarSim.mods.ModManager _mmLoad = net.notaglitch.SolarSim.mods.ModManager.get();
+            if (_mmLoad != null) {
+                java.util.List<String> _missing = _mmLoad.activateForWorldSlot(i);
+                if (!_missing.isEmpty()) toast("Missing world mods: " + String.join(", ", _missing));
+                if (this.civ != null) _mmLoad.initializeCustomResources(this.civ.modState);
+            }
             civView.civ = this.civ;
             civView.wonShown = this.civ != null && this.civ.won;
             civView.overlay = 0;
@@ -10217,6 +10251,8 @@ public class SimView extends View {
             boolean wasHost = this.coop.host();
             remoteCivilizationNames.clear();
             this.coop.end();
+            net.notaglitch.SolarSim.mods.ModManager _mmLeave = net.notaglitch.SolarSim.mods.ModManager.get();
+            if (_mmLeave != null) _mmLeave.unloadServerSessionMods();
             toast(wasHost ? "Stopped hosting. The host's galaxy is saved"
                     : "Disconnected. Only the host keeps the multiplayer save");
         }
@@ -10614,6 +10650,7 @@ public class SimView extends View {
             }
             return true;
         }
+        if (modsUi.open) { modsUi.close(); return true; }
         if (bench.running) { bench.cancel(this); return true; }
         if (bench.showingResults()) { bench.dismiss(); return true; }
         if (prompt != null) { prompt.cancel(); return true; }
@@ -10795,6 +10832,11 @@ public class SimView extends View {
         this.civ.fog = !this.cReveal;
         if (!this.cRivals) this.civ.rivalsPlaced = true; // placed, and there are none
         this.civ.seen.add(homeSys.index);
+        net.notaglitch.SolarSim.mods.ModManager _mmNew = net.notaglitch.SolarSim.mods.ModManager.get();
+        if (_mmNew != null) {
+            _mmNew.activateForWorldSlot(this.currentSlot);
+            _mmNew.initializeCustomResources(this.civ.modState);
+        }
         civView.civ = this.civ;
         civView.wonShown = false;
         this.speedIdx = CIV_SPEED_DEFAULT;

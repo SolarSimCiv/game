@@ -257,6 +257,22 @@ public final class ServerPanelAgent implements Runnable {
         } else result.put("startedAt",0).put("roster",new org.json.JSONArray());
         try { result.put("settings",ServerSettingsEditor.read(SolarSimServer.configFile)); }
         catch (Exception e) { result.put("settingsError","Settings cannot be read"); }
+        org.json.JSONArray modsArr = new org.json.JSONArray();
+        net.notaglitch.SolarSim.mods.ModManager mm = net.notaglitch.SolarSim.mods.ModManager.get();
+        if (mm != null) {
+            for (net.notaglitch.SolarSim.mods.ModContainer c : mm.discoveredMods()) {
+                modsArr.put(new JSONObject()
+                        .put("id", c.id())
+                        .put("name", c.manifest != null ? c.manifest.name() : c.archiveFile.getName())
+                        .put("version", c.manifest != null ? c.manifest.version() : "")
+                        .put("side", c.manifest != null ? c.manifest.side().name().toLowerCase() : "universal")
+                        .put("status", c.status.name())
+                        .put("signed", c.isSigned())
+                        .put("sha256", c.inspection.archiveSha256())
+                        .put("file", c.archiveFile.getName()));
+            }
+        }
+        result.put("mods", modsArr);
         return result;
     }
 
@@ -337,6 +353,22 @@ public final class ServerPanelAgent implements Runnable {
         try {
             if ("console".equals(verb)) return SolarSimServer.console(new JSONObject(payload).getString("line"));
             if ("settings-update".equals(verb)) return saveSettings(new JSONObject(payload));
+            if ("mod-install".equals(verb)) {
+                JSONObject req = new JSONObject(payload);
+                String slug = req.getString("slug");
+                String verId = req.optString("versionId", null);
+                java.io.File modsDir = dataFolder().resolve("mods").toFile();
+                return SolarSimServer.handleModsCommand("install", slug, verId, modsDir);
+            }
+            if ("mod-remove".equals(verb)) {
+                JSONObject req = new JSONObject(payload);
+                java.io.File modsDir = dataFolder().resolve("mods").toFile();
+                return SolarSimServer.handleModsCommand("remove", req.getString("modId"), null, modsDir);
+            }
+            if ("mod-reload".equals(verb)) {
+                java.io.File modsDir = dataFolder().resolve("mods").toFile();
+                return SolarSimServer.handleModsCommand("reload", "", null, modsDir);
+            }
             net.notaglitch.SolarSim.SolarSimLog.log("Console","INFO","> "+verb);
             String reply = command(verb);
             net.notaglitch.SolarSim.SolarSimLog.log("Server",commandSucceeded(reply) ? "INFO" : "WARN",reply);

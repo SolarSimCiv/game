@@ -45,6 +45,14 @@ final class ChatCommands {
             out.append("\nOperator:");
             for (String[] command : operator) out.append("\n").append(command[0]).append(" - ").append(command[1]);
         }
+        net.notaglitch.SolarSim.mods.ModManager mods = net.notaglitch.SolarSim.mods.ModManager.get();
+        if (mods != null) {
+            String[][] modCmds = mods.commandHelpLines();
+            if (modCmds.length > 0) {
+                out.append("\nMods:");
+                for (String[] command : modCmds) out.append("\n").append(command[0]).append(" - ").append(command[1]);
+            }
+        }
         return out.toString();
     }
 
@@ -59,8 +67,13 @@ final class ChatCommands {
             case "players":
                 if (names == null || names.isEmpty()) return "No players are connected";
                 return names.size() + (names.size() == 1 ? " player: " : " players: ") + String.join(", ", names);
-            default:
+            default: {
+                net.notaglitch.SolarSim.mods.ModManager mods = net.notaglitch.SolarSim.mods.ModManager.get();
+                if (mods != null) {
+                    return mods.executeCommand(verb, "/" + verb, java.util.Optional.empty(), false);
+                }
                 return null;
+            }
         }
     }
 

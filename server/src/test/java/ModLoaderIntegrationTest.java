@@ -1,0 +1,206 @@
+import com.sun.net.httpserver.HttpServer;
+import net.notaglitch.SolarSim.mods.CrashIsolator;
+import net.notaglitch.SolarSim.mods.JvmModBackend;
+import net.notaglitch.SolarSim.mods.ModCivState;
+import net.notaglitch.SolarSim.mods.ModContainer;
+import net.notaglitch.SolarSim.mods.ModManager;
+import net.notaglitch.SolarSim.mods.ModPushSession;
+import net.notaglitch.SolarSim.mods.ModRegistryClient;
+import net.notaglitch.solarsim.api.ModId;
+import net.notaglitch.solarsim.api.ModManifest;
+import net.notaglitch.solarsim.api.ModPlatform;
+import net.notaglitch.solarsim.api.ModSide;
+import net.notaglitch.solarsim.sandbox.Ed25519Signer;
+import net.notaglitch.solarsim.sandbox.ModArchiveInspector;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import javax.tools.JavaCompiler;
+import javax.tools.ToolProvider;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import static org.junit.Assert.*;
+
+public class ModLoaderIntegrationTest {
+    @Rule
+    public TemporaryFolder tmp = new TemporaryFolder();
+
+    private byte[] buildSignedSsmod(String modId, String pkg, String clsName, String src, boolean addData) throws Exception {
+        Path srcDir = tmp.newFolder().toPath();
+        Path outDir = tmp.newFolder().toPath();
+        Path srcFile = srcDir.resolve(pkg.replace('.', '/') + "/" + clsName + ".java");
+        Files.createDirectories(srcFile.getParent());
+        Files.writeString(srcFile, src, StandardCharsets.UTF_8);
+
+        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+        assertNotNull(compiler);
+        int code = compiler.run(null, null, null, "--release", "17",
+                "-cp", System.getProperty("java.class.path"),
+                "-d", outDir.toString(), srcFile.toString());
+        assertEquals("Failed compiling test mod", 0, code);
+
+        ModManifest manifest = new ModManifest(
+                modId, "Test " + modId, "1.0.0", "0.1.0", ModSide.UNIVERSAL,
+                "Integration test mod", List.of("Tester"), pkg + "." + clsName,
+                null, null, List.of(pkg), List.of(), null, List.of()
+        );
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put("mod.json", manifest.toJson().getBytes(StandardCharsets.UTF_8));
+        try (var stream = Files.walk(outDir)) {
+            for (Path p : stream.filter(f -> f.toString().endsWith(".class")).toList()) {
+                String rel = outDir.relativize(p).toString().replace('\\', '/');
+                entries.put(rel, Files.readAllBytes(p));
+            }
+        }
+        if (addData) {
+            entries.put("data/resources/antimatter.json", """
+                    {"id":"test_am:antimatter","name":"Antimatter","shortCode":"AM","color":"#FFE040FB","startingAmount":15.0,"defaultDailyPerColony":2.0}
+                    """.getBytes(StandardCharsets.UTF_8));
+            entries.put("data/techs/am_drive.json", """
+                    {"id":"test_am:am_drive","name":"Antimatter Drive","era":2,"scienceCost":100,"prerequisites":[]}
+                    """.getBytes(StandardCharsets.UTF_8));
+        }
+        byte[] mf = ModArchiveInspector.buildDigestManifest(entries);
+        Ed25519Signer.KeyPair kp = Ed25519Signer.generateKeyPair();
+        byte[] sig = ModArchiveInspector.buildSignatureFile(mf, kp, "Integration Tester");
+        entries.put(ModArchiveInspector.MANIFEST_PATH, mf);
+        entries.put(ModArchiveInspector.SIG_PATH, sig);
+
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(baos)) {
+            for (Map.Entry<String, byte[]> e : entries.entrySet()) {
+                zos.putNextEntry(new ZipEntry(e.getKey()));
+                zos.write(e.getValue());
+                zos.closeEntry();
+            }
+        }
+        return baos.toByteArray();
+    }
+
+    @Test
+    public void fullLifecycleRegistriesCommandPushAndRegistryClient() throws Exception {
+        byte[] goodArchive = buildSignedSsmod("test_am", "com.test.am", "AmMod", """
+                package com.test.am;
+                import net.notaglitch.solarsim.api.ModContext;
+                import net.notaglitch.solarsim.api.SolarSimMod;
+                public class AmMod implements SolarSimMod {
+                    @Override public void onLoad(ModContext ctx) {
+                        ctx.storage().putConfigString("greeting", "Hello from sandbox!");
+                        ctx.commands().register("hello_am", "Say hello", cmd -> {
+                            cmd.reply(ctx.storage().getConfigString("greeting").orElse("missing"));
+                        });
+                    }
+                }
+                """, true);
+
+        byte[] evilArchive = buildSignedSsmod("evil_mod", "com.test.evil", "EvilMod", """
+                package com.test.evil;
+                import net.notaglitch.solarsim.api.ModContext;
+                import net.notaglitch.solarsim.api.SolarSimMod;
+                public class EvilMod implements SolarSimMod {
+                    @Override public void onLoad(ModContext ctx) {
+                        try { Runtime.getRuntime().exec("calc.exe"); } catch (Exception ignored) {}
+                    }
+                }
+                """, false);
+
+        File modsDir = tmp.newFolder("mods");
+        File cacheDir = tmp.newFolder("cache");
+        Files.write(modsDir.toPath().resolve("test_am-1.0.0.ssmod"), goodArchive);
+        Files.write(modsDir.toPath().resolve("evil_mod-1.0.0.ssmod"), evilArchive);
+
+        JvmModBackend backend = new JvmModBackend(ModPlatform.SERVER, modsDir, cacheDir, List.of(), null, null);
+        ModManager mgr = new ModManager(backend);
+        mgr.attachPrefs(new android.content.Context().getSharedPreferences("cfg", 0),
+                new android.content.Context().getSharedPreferences("wrd", 0));
+
+        List<ModContainer> found = mgr.scanInstalledMods();
+        assertEquals(2, found.size());
+        ModContainer good = found.stream().filter(c -> c.id().equals("test_am")).findFirst().orElseThrow();
+        ModContainer evil = found.stream().filter(c -> c.id().equals("evil_mod")).findFirst().orElseThrow();
+        assertEquals(ModContainer.Status.VERIFIED, good.status);
+        assertEquals(ModContainer.Status.REJECTED_SANDBOX, evil.status);
+
+        assertTrue(mgr.activateMod(good, 1));
+        assertFalse(mgr.activateMod(evil, 1));
+
+        // Verify custom resource & tech loaded from data/*.json
+        assertTrue(mgr.registries().resources().contains(ModId.of("test_am:antimatter")));
+        assertTrue(mgr.registries().techs().contains(ModId.of("test_am:am_drive")));
+
+        ModCivState civState = new ModCivState();
+        mgr.initializeCustomResources(civState);
+        assertEquals(15.0, civState.getResource(ModId.of("test_am:antimatter")), 0.001);
+        mgr.applyDailyCustomResources(civState, 2);
+        assertEquals(19.0, civState.getResource(ModId.of("test_am:antimatter")), 0.001);
+
+        // Verify custom slash command executed
+        assertEquals("Hello from sandbox!", mgr.executeCommand("hello_am", "/hello_am", Optional.empty(), false));
+
+        // Verify CrashIsolator disables a repeatedly throwing mod safely
+        CrashIsolator iso = new CrashIsolator();
+        for (int i = 0; i < CrashIsolator.MAX_CONSECUTIVE_ERRORS; i++) {
+            iso.runGuarded("bad_mod", "tick", () -> { throw new RuntimeException("boom"); });
+        }
+        assertTrue(iso.isIsolated("bad_mod"));
+
+        // Verify chunked server-to-client temporary push & ephemeral cache wipe
+        List<String> frames = ModPushSession.buildChunks(good);
+        ModManager clientMgr = new ModManager(new JvmModBackend(ModPlatform.DESKTOP, tmp.newFolder("cmods"), tmp.newFolder("ccache"), List.of(), null, null));
+        ModPushSession session = new ModPushSession();
+        boolean done = false;
+        for (String f : frames) done = session.acceptChunk(f, clientMgr);
+        assertTrue(done);
+        assertTrue(clientMgr.activeMods().stream().anyMatch(c -> c.id().equals("test_am")));
+        clientMgr.unloadServerSessionMods();
+        assertTrue(clientMgr.activeMods().isEmpty());
+
+        // Verify loopback HTTP ModRegistryClient search + download/install + remove
+        String sha = Ed25519Signer.sha256Hex(goodArchive);
+        HttpServer srv = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        srv.createContext("/v1/search", ex -> {
+            byte[] resp = ("{\"hits\":[{\"id\":\"1\",\"slug\":\"test_am\",\"name\":\"Test AM\",\"summary\":\"hi\",\"side\":\"universal\",\"author\":\"T\",\"downloads\":5,\"latestVersion\":{\"id\":\"v1\",\"version\":\"1.0.0\",\"fileName\":\"test_am-1.0.0.ssmod\",\"sha256\":\"" + sha + "\",\"fileSize\":" + goodArchive.length + ",\"signed\":true}}]}").getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, resp.length);
+            ex.getResponseBody().write(resp);
+            ex.close();
+        });
+        srv.createContext("/v1/mods/test_am", ex -> {
+            byte[] resp = ("{\"id\":\"1\",\"slug\":\"test_am\",\"name\":\"Test AM\",\"summary\":\"hi\",\"side\":\"universal\",\"author\":\"T\",\"downloads\":5,\"latestVersion\":{\"id\":\"v1\",\"version\":\"1.0.0\",\"fileName\":\"test_am-1.0.0.ssmod\",\"sha256\":\"" + sha + "\",\"fileSize\":" + goodArchive.length + ",\"signed\":true}}").getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, resp.length);
+            ex.getResponseBody().write(resp);
+            ex.close();
+        });
+        srv.createContext("/v1/versions/v1/download", ex -> {
+            ex.sendResponseHeaders(200, goodArchive.length);
+            ex.getResponseBody().write(goodArchive);
+            ex.close();
+        });
+        srv.start();
+        String prevProp = System.getProperty("solarsim.modsApiUrl");
+        try {
+            System.setProperty("solarsim.modsApiUrl", "http://127.0.0.1:" + srv.getAddress().getPort() + "/v1");
+            assertEquals(1, ModRegistryClient.search("test", "").size());
+            File dlDir = tmp.newFolder("dl-mods");
+            File installed = ModRegistryClient.downloadAndInstall("test_am", null, dlDir, false);
+            assertTrue(installed.isFile());
+            assertTrue(ModRegistryClient.removeMod("test_am", dlDir));
+            assertFalse(installed.exists());
+        } finally {
+            if (prevProp == null) System.clearProperty("solarsim.modsApiUrl");
+            else System.setProperty("solarsim.modsApiUrl", prevProp);
+            srv.stop(0);
+        }
+    }
+}

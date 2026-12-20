@@ -68,6 +68,7 @@ android {
         versionName = "Alpha 0.8.8c8.5"
         buildConfigField("boolean", "DISCORD_SOCIAL_ENABLED", discordSocialEnabled.toString())
         buildConfigField("String", "DISCORD_SOCIAL_APP_ID", "\"$discordAppId\"")
+        buildConfigField("boolean", "ENABLE_ANDROID_DEX_MODS", "true")
         manifestPlaceholders["discordRedirectScheme"] = "discord-$discordAppId"
         manifestPlaceholders["discordAuthEnabled"] = discordSocialEnabled.toString()
         if (discordSocialEnabled) {
@@ -188,6 +189,8 @@ android {
 dependencies {
     // FileProvider allows Android's system package installer to read the verified APK.
     implementation("androidx.core:core:1.13.1")
+    implementation("net.notaglitch.solarsim:solarsim-api:0.1.0")
+    implementation("net.notaglitch.solarsim:solarsim-sandbox:0.1.0")
     "playDebugImplementation"(libs.play.games.v2)
     "playReleaseImplementation"(libs.play.games.v2)
     if (discordSocialEnabled) {

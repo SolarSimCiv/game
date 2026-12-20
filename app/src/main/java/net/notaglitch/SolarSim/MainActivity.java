@@ -106,6 +106,11 @@ public class MainActivity extends Activity implements SimView.Host {
         this.strip = new PadStrip(this, this.sim);
         this.sim.promptIme = new PromptIme();
         this.sim.platformHooks.setServices(PlatformServicesFactory.create(this)); // per store flavor: Play Games or none
+        net.notaglitch.SolarSim.mods.ModManager modMgr = new net.notaglitch.SolarSim.mods.ModManager(new AndroidModBackend(this));
+        modMgr.attachPrefs(this.sim.prefs(), this.sim.prefs());
+        modMgr.ui().setToastHandler(msg -> runOnUiThread(() -> { if (sim != null) sim.toast(msg); }));
+        net.notaglitch.SolarSim.mods.ModManager.install(modMgr);
+        modMgr.scanInstalledMods();
         setContentView(this.sim);
         addContentView(this.strip, new android.widget.FrameLayout.LayoutParams(android.widget.FrameLayout.LayoutParams.MATCH_PARENT, 0, android.view.Gravity.BOTTOM));
         if (discordSocial == null) discordSocial = new AndroidDiscordSocial(this, this::game, this::onDiscordJoinSecret);
@@ -496,6 +501,45 @@ public class MainActivity extends Activity implements SimView.Host {
                     android.net.Uri.parse(address)));
             return true;
         } catch (RuntimeException ignored) { return false; }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == AndroidModBackend.REQ_IMPORT_MOD && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            android.net.Uri uri = data.getData();
+            try (java.io.InputStream is = getContentResolver().openInputStream(uri)) {
+                if (is == null) return;
+                java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = is.read(buf)) >= 0) baos.write(buf, 0, n);
+                byte[] bytes = baos.toByteArray();
+                net.notaglitch.solarsim.sandbox.ModArchiveInspector.InspectionResult res =
+                        net.notaglitch.solarsim.sandbox.ModArchiveInspector.inspect(bytes, false, true);
+                if (!res.passed()) {
+                    String err = res.violations().isEmpty() ? "Invalid archive" : res.violations().get(0).toString();
+                    if (sim != null) {
+                        sim.modsUi.statusBanner = "Rejected: " + err;
+                        sim.toast("Mod blocked by sandbox: " + err);
+                    }
+                    return;
+                }
+                java.io.File out = new java.io.File(new java.io.File(getFilesDir(), "mods"), res.manifest().id() + "-" + res.manifest().version() + ".ssmod");
+                out.getParentFile().mkdirs();
+                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+                    fos.write(bytes);
+                }
+                net.notaglitch.SolarSim.mods.ModManager mgr = net.notaglitch.SolarSim.mods.ModManager.get();
+                if (mgr != null) mgr.scanInstalledMods();
+                if (sim != null) {
+                    sim.modsUi.statusBanner = "Imported " + res.manifest().name();
+                    sim.toast("Imported mod: " + res.manifest().name());
+                }
+            } catch (Exception ex) {
+                if (sim != null) sim.toast("Failed to import mod: " + ex.getMessage());
+            }
+        }
     }
 
     @Override // com.solarsim.SimView.Host

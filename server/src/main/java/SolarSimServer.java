@@ -48,6 +48,15 @@ public final class SolarSimServer {
             checkPublicAccounts();
             return;
         }
+        if (args.length > 0 && args[0].equals("mods")) {
+            ServerConfig modCfg = ServerConfig.load(java.nio.file.Path.of("settings.yml"));
+            String sub = args.length > 1 ? args[1].toLowerCase(java.util.Locale.ROOT) : "list";
+            String arg = args.length > 2 ? args[2] : "";
+            String arg2 = args.length > 3 ? args[3] : null;
+            java.io.File modsDir = java.nio.file.Path.of(modCfg.dataDir).resolve("mods").toFile();
+            System.out.println(handleModsCommand(sub, arg, arg2, modsDir));
+            return;
+        }
 
         String configPath = "settings.yml";
         boolean explicitConfig = false;
@@ -92,6 +101,11 @@ public final class SolarSimServer {
         opts.galaxyReveal = config.galaxyReveal;
         opts.galaxyRivals = config.galaxyRivals;
         opts.fogOfWar = config.fogOfWar;
+        opts.modsEnabled = config.modsEnabled;
+        opts.modsPushClientMods = config.modsPushClientMods;
+        opts.modsMaxPushMb = config.modsMaxPushMb;
+        opts.modsAllowedHttpHosts = config.modsAllowedHttpHosts;
+        opts.modsTrustedMods = config.modsTrustedMods;
         java.util.ArrayList<String> relayArgs = new java.util.ArrayList<>();
         if (config.noBrowser) relayArgs.add("--no-browser");
         if (config.publicRelay) relayArgs.add("--public-relay");
@@ -140,6 +154,12 @@ public final class SolarSimServer {
                     break;
                 case "--data":
                     if (i + 1 < args.length) data = args[++i];
+                    break;
+                case "--mods-dir":
+                    if (i + 1 < args.length) opts.modsDir = args[++i];
+                    break;
+                case "--mod-dev-dir":
+                    if (i + 1 < args.length) opts.modDevDir = args[++i];
                     break;
                 default:
                     if (a.matches("[0-9]+")) port = Integer.parseInt(a);
@@ -421,11 +441,92 @@ public final class SolarSimServer {
             net.notaglitch.SolarSim.SolarSimLog.log("Server","WARN",reply);
             return reply;
         }
+        if (verb.equalsIgnoreCase("mods")) {
+            String[] parts = line.trim().replaceFirst("^/", "").split("\\s+", 4);
+            String sub = parts.length > 1 ? parts[1].toLowerCase(java.util.Locale.ROOT) : "list";
+            String arg = parts.length > 2 ? parts[2] : "";
+            String arg2 = parts.length > 3 ? parts[3] : null;
+            java.io.File modsDir = java.nio.file.Path.of(System.getProperty("solarsim.data.dir", "solarsim-server-data")).resolve("mods").toFile();
+            net.notaglitch.SolarSim.SolarSimLog.log("Console", "INFO", "> " + line);
+            String reply = handleModsCommand(sub, arg, arg2, modsDir);
+            net.notaglitch.SolarSim.SolarSimLog.log("Server", ServerPanelAgent.commandSucceeded(reply) ? "INFO" : "WARN", reply);
+            return reply;
+        }
         net.notaglitch.SolarSim.SolarSimLog.log("Console","INFO","> "+line);
         String reply = command(line);
         for (String part : reply.split("\n"))
             net.notaglitch.SolarSim.SolarSimLog.log("Server",ServerPanelAgent.commandSucceeded(reply) ? "INFO" : "WARN",part);
         return reply;
+    }
+
+    /** Shared CLI & remote-console handler for Server Panel and CubeCoders AMP Panel. */
+    static String handleModsCommand(String sub, String arg, String arg2, java.io.File modsDir) {
+        try {
+            modsDir.mkdirs();
+            net.notaglitch.SolarSim.mods.ModManager mgr = net.notaglitch.SolarSim.mods.ModManager.get();
+            switch (sub) {
+                case "list": {
+                    java.io.File[] files = modsDir.listFiles((d, n) -> n.endsWith(".ssmod") || n.endsWith(".jar"));
+                    if (files == null || files.length == 0) return "No mods installed in " + modsDir.getAbsolutePath();
+                    StringBuilder sb = new StringBuilder("Installed mods (").append(files.length).append("):");
+                    for (java.io.File f : files) sb.append("\n- ").append(f.getName()).append(" (").append(Math.max(1, f.length() / 1024)).append(" KB)");
+                    return sb.toString();
+                }
+                case "search": {
+                    java.util.List<net.notaglitch.SolarSim.mods.ModRegistryClient.RemoteMod> res =
+                            net.notaglitch.SolarSim.mods.ModRegistryClient.search(arg, "");
+                    if (res.isEmpty()) return "No matching mods on mods.solarsim.fun.";
+                    StringBuilder sb = new StringBuilder("Catalog results (").append(res.size()).append("):");
+                    for (var m : res) sb.append("\n- ").append(m.slug()).append(" v").append(m.latestVersion()).append(" [").append(m.side()).append("] — ").append(m.summary());
+                    return sb.toString();
+                }
+                case "install": {
+                    if (arg == null || arg.isBlank()) return "Usage: mods install <slug> [versionId]";
+                    java.io.File out = net.notaglitch.SolarSim.mods.ModRegistryClient.downloadAndInstall(arg, arg2, modsDir, false);
+                    if (mgr != null) mgr.scanInstalledMods();
+                    return "Installed " + out.getName() + " (sandbox verified). Run 'mods reload' to activate.";
+                }
+                case "remove": {
+                    if (arg == null || arg.isBlank()) return "Usage: mods remove <modId>";
+                    boolean ok = net.notaglitch.SolarSim.mods.ModRegistryClient.removeMod(arg, modsDir);
+                    if (mgr != null) {
+                        mgr.deactivateMod(arg);
+                        mgr.scanInstalledMods();
+                    }
+                    return ok ? "Removed mod " + arg + "." : "Error: mod '" + arg + "' not found.";
+                }
+                case "reload": {
+                    if (mgr == null) return "Server game is not running yet.";
+                    mgr.deactivateWorldMods();
+                    int found = mgr.scanInstalledMods().size();
+                    mgr.activateForWorldSlot(0);
+                    return "Reloaded mods: " + mgr.activeMods().size() + " active / " + found + " discovered.";
+                }
+                case "sync": {
+                    if (arg == null || arg.isBlank()) return "Usage: mods sync <slug1,slug2,...>";
+                    int installed = 0;
+                    StringBuilder sb = new StringBuilder();
+                    for (String raw : arg.split(",")) {
+                        String slug = raw.trim();
+                        if (slug.isEmpty()) continue;
+                        java.io.File[] existing = modsDir.listFiles((d, n) -> n.startsWith(slug + "-") && (n.endsWith(".ssmod") || n.endsWith(".jar")));
+                        if (existing != null && existing.length > 0) {
+                            sb.append("\n- ").append(slug).append(": already installed");
+                            continue;
+                        }
+                        java.io.File out = net.notaglitch.SolarSim.mods.ModRegistryClient.downloadAndInstall(slug, null, modsDir, false);
+                        sb.append("\n- ").append(slug).append(": installed ").append(out.getName());
+                        installed++;
+                    }
+                    if (mgr != null && installed > 0) mgr.scanInstalledMods();
+                    return "Synced mods from mods.solarsim.fun (" + installed + " new)." + sb;
+                }
+                default:
+                    return "Usage: mods <list|search <query>|install <slug> [versionId]|remove <modId>|sync <slug1,slug2>|reload>";
+            }
+        } catch (Exception e) {
+            return "Error: " + e.getMessage();
+        }
     }
 
     /** Applies what can change while players are in; returns the settings that took effect. */
