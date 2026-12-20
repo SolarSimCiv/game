@@ -40,7 +40,8 @@ public final class ModRegistryClient {
             String latestFileName,
             String latestSha256,
             long latestSize,
-            boolean signed
+            boolean signed,
+            List<String> platforms
     ) {}
 
     private ModRegistryClient() {}
@@ -58,12 +59,19 @@ public final class ModRegistryClient {
     }
 
     public static List<RemoteMod> search(String query, String side) throws IOException {
+        return search(query, side, null);
+    }
+
+    public static List<RemoteMod> search(String query, String side, String platform) throws IOException {
         StringBuilder qs = new StringBuilder(baseUrl()).append("/search?limit=25");
         if (query != null && !query.isBlank()) {
             qs.append("&q=").append(URLEncoder.encode(query.trim(), StandardCharsets.UTF_8));
         }
         if (side != null && !side.isBlank()) {
             qs.append("&side=").append(URLEncoder.encode(side.trim().toLowerCase(), StandardCharsets.UTF_8));
+        }
+        if (platform != null && !platform.isBlank()) {
+            qs.append("&platform=").append(URLEncoder.encode(platform.trim().toLowerCase(), StandardCharsets.UTF_8));
         }
         String body = httpGetString(qs.toString());
         Map<String, Object> root = ModJson.parseObject(body);
@@ -73,6 +81,7 @@ public final class ModRegistryClient {
                 @SuppressWarnings("unchecked")
                 Map<String, Object> m = (Map<String, Object>) raw;
                 Map<String, Object> lv = ModJson.getObject(m, "latestVersion");
+                List<String> plats = ModJson.getStringList(m, "platforms");
                 out.add(new RemoteMod(
                         ModJson.getString(m, "id", ""),
                         ModJson.getString(m, "slug", ""),
@@ -86,7 +95,8 @@ public final class ModRegistryClient {
                         ModJson.getString(lv, "fileName", ""),
                         ModJson.getString(lv, "sha256", ""),
                         ModJson.getLong(lv, "fileSize", 0L),
-                        ModJson.getBoolean(lv, "signed", false)
+                        ModJson.getBoolean(lv, "signed", false),
+                        plats.isEmpty() ? List.of("android", "desktop", "server") : plats
                 ));
             }
         }
@@ -100,6 +110,7 @@ public final class ModRegistryClient {
         String body = httpGetString(baseUrl() + "/mods/" + URLEncoder.encode(slugOrId, StandardCharsets.UTF_8));
         Map<String, Object> m = ModJson.parseObject(body);
         Map<String, Object> lv = ModJson.getObject(m, "latestVersion");
+        List<String> plats = ModJson.getStringList(m, "platforms");
         return new RemoteMod(
                 ModJson.getString(m, "id", ""),
                 ModJson.getString(m, "slug", ""),
@@ -113,7 +124,8 @@ public final class ModRegistryClient {
                 ModJson.getString(lv, "fileName", ""),
                 ModJson.getString(lv, "sha256", ""),
                 ModJson.getLong(lv, "fileSize", 0L),
-                ModJson.getBoolean(lv, "signed", false)
+                ModJson.getBoolean(lv, "signed", false),
+                plats.isEmpty() ? List.of("android", "desktop", "server") : plats
         );
     }
 

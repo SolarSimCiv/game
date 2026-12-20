@@ -21,6 +21,7 @@ public final class ModContainer {
         ACTIVE,
         REJECTED_SANDBOX,
         REJECTED_SIGNATURE,
+        INCOMPATIBLE_PLATFORM,
         CRASHED,
         DISABLED
     }

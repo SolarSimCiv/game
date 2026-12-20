@@ -458,7 +458,7 @@ public final class SolarSimServer {
                 }
                 case "search": {
                     java.util.List<net.notaglitch.SolarSim.mods.ModRegistryClient.RemoteMod> res =
-                            net.notaglitch.SolarSim.mods.ModRegistryClient.search(arg, "");
+                            net.notaglitch.SolarSim.mods.ModRegistryClient.search(arg, "", "server");
                     if (res.isEmpty()) return "No matching mods on mods.solarsim.fun.";
                     StringBuilder sb = new StringBuilder("Catalog results (").append(res.size()).append("):");
                     for (var m : res) sb.append("\n- ").append(m.slug()).append(" v").append(m.latestVersion()).append(" [").append(m.side()).append("] — ").append(m.summary());

@@ -55,7 +55,11 @@ import java.util.zip.ZipInputStream;
 public final class ModManager {
     public record CommandEntry(String modId, String name, String description, String usage, boolean operatorOnly, CommandHandler handler) {}
 
-    public record OfferedMod(String id, String name, String version, long sizeBytes, String sha256, boolean signed, String signerFingerprint, String signerLabel, String description) {}
+    public record OfferedMod(String id, String name, String version, long sizeBytes, String sha256, boolean signed, String signerFingerprint, String signerLabel, String description, List<String> platforms) {
+        public OfferedMod(String id, String name, String version, long sizeBytes, String sha256, boolean signed, String signerFingerprint, String signerLabel, String description) {
+            this(id, name, version, sizeBytes, sha256, signed, signerFingerprint, signerLabel, description, List.of("android", "desktop", "server"));
+        }
+    }
 
     private static volatile ModManager instance;
 
@@ -137,6 +141,12 @@ public final class ModManager {
                         c.status = ModContainer.Status.VERIFIED;
                         c.statusMessage = "Pinned trusted server mod";
                     }
+                    if (c.status == ModContainer.Status.VERIFIED && c.manifest != null
+                            && !c.manifest.supportsPlatform(backend.platform())) {
+                        c.status = ModContainer.Status.INCOMPATIBLE_PLATFORM;
+                        c.statusMessage = "Incompatible with " + backend.platform().id()
+                                + " (supports: " + formatPlatforms(c.manifest.platforms()) + ")";
+                    }
                     discovered.put(c.id(), c);
                 } catch (IOException e) {
                     // Skip unreadable file
@@ -196,10 +206,17 @@ public final class ModManager {
     /** Loads and enables a verified mod container cleanly on the current side. */
     public synchronized boolean activateMod(ModContainer c, int worldSlot) {
         if (c == null || c.manifest == null || c.status == ModContainer.Status.REJECTED_SANDBOX
-                || c.status == ModContainer.Status.REJECTED_SIGNATURE) {
+                || c.status == ModContainer.Status.REJECTED_SIGNATURE
+                || c.status == ModContainer.Status.INCOMPATIBLE_PLATFORM) {
             return false;
         }
         if (active.containsKey(c.id())) return true;
+        if (!c.manifest.supportsPlatform(backend.platform())) {
+            c.status = ModContainer.Status.INCOMPATIBLE_PLATFORM;
+            c.statusMessage = "Incompatible with " + backend.platform().id()
+                    + " (supports: " + formatPlatforms(c.manifest.platforms()) + ")";
+            return false;
+        }
         boolean isClient = backend.platform() != ModPlatform.SERVER;
         if (isClient && c.manifest.side() == ModSide.SERVER) return false;
         if (!isClient && c.manifest.side() == ModSide.CLIENT) return false;
@@ -273,6 +290,10 @@ public final class ModManager {
             throw new SecurityException("Server-pushed mod rejected by SolarSim sandbox: "
                     + (res.violations().isEmpty() ? "invalid archive" : res.violations().get(0)));
         }
+        if (res.manifest() != null && !res.manifest().supportsPlatform(backend.platform())) {
+            throw new IllegalStateException("Mod " + res.manifest().id() + " does not support "
+                    + backend.platform().id() + " (supports: " + formatPlatforms(res.manifest().platforms()) + ")");
+        }
         if (activeSessionCacheName == null) {
             activeSessionCacheName = "sess-" + UUID.randomUUID().toString().substring(0, 8);
         }
@@ -337,6 +358,8 @@ public final class ModManager {
         List<OfferedMod> out = new ArrayList<>();
         for (ModContainer c : active.values()) {
             if (c.manifest == null || c.manifest.side() != ModSide.UNIVERSAL) continue;
+            List<String> plats = new ArrayList<>();
+            for (ModPlatform mp : c.manifest.platforms()) plats.add(mp.id());
             out.add(new OfferedMod(
                     c.manifest.id(),
                     c.manifest.name(),
@@ -346,7 +369,8 @@ public final class ModManager {
                     c.isSigned(),
                     c.inspection.signerFingerprint(),
                     c.inspection.signerLabel(),
-                    c.manifest.description()
+                    c.manifest.description(),
+                    plats
             ));
         }
         return out;
@@ -413,9 +437,20 @@ public final class ModManager {
             if (o.signerFingerprint != null) m.put("signerFingerprint", o.signerFingerprint);
             if (o.signerLabel != null) m.put("signerLabel", o.signerLabel);
             m.put("description", o.description);
+            if (o.platforms != null && !o.platforms.isEmpty()) m.put("platforms", o.platforms);
             arr.add(m);
         }
         return ModJson.stringify(arr);
+    }
+
+    public static String formatPlatforms(List<ModPlatform> platforms) {
+        if (platforms == null || platforms.isEmpty()) return "android, desktop, server";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < platforms.size(); i++) {
+            if (i > 0) sb.append(", ");
+            sb.append(platforms.get(i).id());
+        }
+        return sb.toString();
     }
 
     private ModContext buildContext(ModManifest manifest, byte[] archiveBytes, ModStorage storage) {

@@ -124,9 +124,10 @@ public final class ModsUi {
             for (ModManager.OfferedMod om : consentOffers) {
                 totalBytes += om.sizeBytes();
                 String badge = om.signed() ? "SIGNED " + om.signerFingerprint() : "UNSIGNED";
+                String platTag = (om.platforms() == null || om.platforms().isEmpty()) ? "" : "  |  " + String.join(",", om.platforms());
                 drawRow(canvas, cx + 16f * d, y, cw - 32f * d, 46f * d,
                         om.name() + " v" + om.version(),
-                        badge + "  |  " + Math.max(1, om.sizeBytes() / 1024) + " KB  |  Sandbox Verified",
+                        badge + "  |  " + Math.max(1, om.sizeBytes() / 1024) + " KB" + platTag + "  |  Sandbox Verified",
                         om.signed() ? 0xFF26D07C : 0xFFFFB74D, d, null, null);
                 y += 52f * d;
             }
@@ -164,7 +165,8 @@ public final class ModsUi {
                 for (ModRegistryClient.RemoteMod rm : onlineResults) {
                     if (y + 52f * d > cy + ch - 28f * d) break;
                     boolean installed = mgr != null && mgr.discoveredMods().stream().anyMatch(m -> rm.slug().equals(m.id()));
-                    String titleLine = rm.name() + " v" + rm.latestVersion() + " [" + rm.side() + "]";
+                    String plats = (rm.platforms() == null || rm.platforms().isEmpty()) ? "" : " (" + String.join(",", rm.platforms()) + ")";
+                    String titleLine = rm.name() + " v" + rm.latestVersion() + " [" + rm.side() + "]" + plats;
                     String subLine = (rm.signed() ? "Signed  |  " : "") + rm.downloads() + " dl  |  " + rm.summary();
                     drawRow(canvas, cx + 16f * d, y, cw - 32f * d, 48f * d, titleLine, subLine,
                             installed ? 0xFF26D07C : 0xFF39A0FF, d,
@@ -195,11 +197,15 @@ public final class ModsUi {
                 if (y + 52f * d > cy + ch - 28f * d) break;
                 if (mode == MODE_WORLD_PICKER && c.manifest != null && c.manifest.side() == ModSide.CLIENT) continue;
                 boolean on = enabled.contains(c.id());
+                String plats = c.manifest != null ? " (" + ModManager.formatPlatforms(c.manifest.platforms()) + ")" : "";
                 String titleLine = (c.manifest != null ? c.manifest.name() + " v" + c.manifest.version() : c.archiveFile.getName())
-                        + (c.manifest != null ? " [" + c.manifest.side() + "]" : "");
+                        + (c.manifest != null ? " [" + c.manifest.side() + "]" + plats : "");
                 String subLine = (c.isSigned() ? "Signed " + c.inspection.signerFingerprint() : "Unsigned")
                         + "  |  " + c.status + (c.statusMessage != null ? " - " + c.statusMessage : "");
-                int accent = (c.status == ModContainer.Status.REJECTED_SANDBOX || c.status == ModContainer.Status.REJECTED_SIGNATURE || c.status == ModContainer.Status.CRASHED)
+                int accent = (c.status == ModContainer.Status.REJECTED_SANDBOX
+                        || c.status == ModContainer.Status.REJECTED_SIGNATURE
+                        || c.status == ModContainer.Status.INCOMPATIBLE_PLATFORM
+                        || c.status == ModContainer.Status.CRASHED)
                         ? 0xFFFF5252 : (on ? 0xFF26D07C : 0xFF6B85A6);
                 drawRow(canvas, cx + 16f * d, y, cw - 32f * d, 48f * d, titleLine, subLine, accent, d,
                         on ? "ON" : "OFF", c.id());
@@ -285,8 +291,10 @@ public final class ModsUi {
         statusBanner = "Contacting mods.solarsim.fun...";
         Thread t = new Thread(() -> {
             try {
-                onlineResults = ModRegistryClient.search("", "");
-                statusBanner = "Found " + onlineResults.size() + " mod(s) on mods.solarsim.fun";
+                ModManager mm = ModManager.get();
+                String plat = mm != null ? mm.backend().platform().id() : "";
+                onlineResults = ModRegistryClient.search("", "", plat);
+                statusBanner = "Found " + onlineResults.size() + " compatible mod(s) on mods.solarsim.fun";
             } catch (Exception e) {
                 onlineResults = List.of();
                 statusBanner = "Offline: " + e.getMessage();

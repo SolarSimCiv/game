@@ -204,4 +204,30 @@ public class ModLoaderIntegrationTest {
             srv.stop(0);
         }
     }
+
+    @Test
+    public void incompatiblePlatformModIsRejected() throws Exception {
+        ModManifest deskManifest = new ModManifest(
+                "desk_only", "Desktop Only", "1.0.0", "0.1.0", ModSide.UNIVERSAL,
+                "Desktop-only test", List.of("Tester"), null, null, null,
+                List.of(), List.of(), null, List.of(),
+                List.of(ModPlatform.DESKTOP), "0.8.8c8.6"
+        );
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try (ZipOutputStream zos = new ZipOutputStream(baos)) {
+            zos.putNextEntry(new ZipEntry("mod.json"));
+            zos.write(deskManifest.toJson().getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        File modsDir = tmp.newFolder("plat-mods");
+        File cacheDir = tmp.newFolder("plat-cache");
+        Files.write(modsDir.toPath().resolve("desk_only-1.0.0.ssmod"), baos.toByteArray());
+
+        ModManager serverMgr = new ModManager(new JvmModBackend(ModPlatform.SERVER, modsDir, cacheDir, List.of(), null, null));
+        List<ModContainer> found = serverMgr.scanInstalledMods();
+        assertEquals(1, found.size());
+        ModContainer c = found.get(0);
+        assertEquals(ModContainer.Status.INCOMPATIBLE_PLATFORM, c.status);
+        assertFalse(serverMgr.activateMod(c, 1));
+    }
 }

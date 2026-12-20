@@ -44,6 +44,7 @@ public final class ModPushSession {
                 if (item instanceof Map<?, ?> raw) {
                     @SuppressWarnings("unchecked")
                     Map<String, Object> m = (Map<String, Object>) raw;
+                    List<String> plats = ModJson.getStringList(m, "platforms");
                     out.add(new ModManager.OfferedMod(
                             ModJson.getString(m, "id", ""),
                             ModJson.getString(m, "name", ""),
@@ -53,7 +54,8 @@ public final class ModPushSession {
                             ModJson.getBoolean(m, "signed", false),
                             ModJson.getString(m, "signerFingerprint", null),
                             ModJson.getString(m, "signerLabel", null),
-                            ModJson.getString(m, "description", "")
+                            ModJson.getString(m, "description", ""),
+                            plats.isEmpty() ? List.of("android", "desktop", "server") : plats
                     ));
                 }
             }
