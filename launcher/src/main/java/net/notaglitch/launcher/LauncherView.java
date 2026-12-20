@@ -55,7 +55,7 @@ public final class LauncherView {
     }
     private static BufferedImage logo(){
         if(logo!=null)return logo;
-        try(InputStream in=LauncherView.class.getResourceAsStream("/solarsim-icon.png")){
+        try(InputStream in=LauncherView.class.getResourceAsStream("/nag-games-launcher.png")){
             if(in!=null)logo=ImageIO.read(in);
         }catch(Exception ignored){}
         return logo;
@@ -268,7 +268,7 @@ public final class LauncherView {
         JLabel brandIcon=new JLabel(){
             @Override protected void paintComponent(Graphics gr){
                 Graphics2D g=(Graphics2D)gr.create();quality(g);
-                if(img!=null)g.drawImage(img,0,0,22,22,null);
+                if(img!=null)g.drawImage(img,0,1,38,21,null);
                 else{
                     g.setColor(LIGHT_PURPLE);g.drawOval(3,3,16,16);
                     g.drawLine(4,17,19,4);
@@ -276,7 +276,7 @@ public final class LauncherView {
                 g.dispose();
             }
         };
-        brandIcon.setPreferredSize(new Dimension(22,22));
+        brandIcon.setPreferredSize(new Dimension(38,22));
         brand.add(brandIcon);
         JLabel name=label("SolarSim Civ Launcher · v"+LauncherMain.VERSION,13,TEXT);
         name.setFont(LauncherFonts.ui(Font.BOLD,13));

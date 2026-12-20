@@ -1,4 +1,7 @@
 import java.io.File
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 
 plugins {
     java
@@ -38,6 +41,22 @@ sourceSets {
             include("net/notaglitch/SolarSim/discord/PresenceSnapshot.java")
         }
     }
+}
+val buildDate = DateTimeFormatter.ofPattern("MM/dd/yyyy HH:mm:ss")
+    .withZone(ZoneOffset.UTC).format(Instant.now())
+val buildInfoDir = layout.buildDirectory.dir("generated/launcherBuildInfo")
+val generateBuildInfo = tasks.register("generateBuildInfo") {
+    inputs.property("buildDate", buildDate)
+    outputs.dir(buildInfoDir)
+    doLast {
+        buildInfoDir.get().file("launcher-build-date.txt").asFile.apply {
+            parentFile.mkdirs()
+            writeText(buildDate)
+        }
+    }
+}
+tasks.named<ProcessResources>("processResources") {
+    from(generateBuildInfo)
 }
 tasks.named<Jar>("jar") {
     archiveFileName.set("solarsim-launcher.jar")

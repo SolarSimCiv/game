@@ -12,6 +12,7 @@ import java.awt.event.FocusEvent;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import net.notaglitch.SolarSim.DesktopPlatform;
@@ -88,6 +89,13 @@ final class LauncherSettingsPanel extends JPanel {
                 row(java, pick, own), row(javaNote));
         section(page, "JVM arguments", "Added after the game's own, so yours win. Leave empty for the defaults.", row(args), row(argsNote), row(saveNote));
         page.add(Box.createVerticalGlue());
+        Color infoColor = new Color(133, 129, 140);
+        for (String line : new String[]{buildDate(), "Not a Glitch Games launcher v" + LauncherMain.VERSION,
+                "Copyright \u00a9 Not a Glitch Studios"}) {
+            JLabel info = LauncherView.label(line, 11, infoColor);
+            info.setAlignmentX(Component.LEFT_ALIGNMENT);
+            page.add(info);
+        }
 
         show(settings);
         FocusAdapter left = new FocusAdapter() {
@@ -102,6 +110,13 @@ final class LauncherSettingsPanel extends JPanel {
         mode.addActionListener(e -> commit());
         setBackground(LauncherView.BG);
         add(LauncherWidgets.scroll(page), BorderLayout.CENTER);
+    }
+
+    private static String buildDate() {
+        try (var in = LauncherSettingsPanel.class.getResourceAsStream("/launcher-build-date.txt")) {
+            if (in != null) return new String(in.readAllBytes(), StandardCharsets.UTF_8).trim();
+        } catch (IOException ignored) { }
+        return "Build date unavailable";
     }
 
     private void show(LauncherSettings s) {
