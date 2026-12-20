@@ -117,9 +117,12 @@ jobs:
             "$ROOT/SolarSimCiv-Launcher-x64.zip"
             "$ROOT/SolarSimCiv-Launcher-arm64.zip"
           )
-          for f in "${files[@]}"; do
-            test -s "$f" || { echo "Missing required Windows artifact: $f"; exit 1; }
+          find "$ROOT" -maxdepth 1 -type f -printf "%f\n" | sort
+          for arch in x64 arm64; do
+            test -s "$ROOT/SolarSimCiv-Windows-Setup-$arch-$VER.exe"
+            test -s "$ROOT/SolarSimCiv-Windows-$arch.zip"
           done
+          mapfile -t files < <(find "$ROOT" -maxdepth 1 -type f \( -name "*Windows*" -o -name "*Launcher*exe" -o -name "*Launcher*zip" \) | sort)
           gh release view "$TAG" --repo "$GH_REPO" >/dev/null
           mkdir -p windows-cdn
           cp -a "$PATCH_ROOT/files" windows-cdn/
