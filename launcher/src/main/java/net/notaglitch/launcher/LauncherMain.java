@@ -38,7 +38,7 @@ import net.notaglitch.SolarSim.DesktopPlatform;
  * replaced safely. Game saves are outside the managed file manifest.
  */
 public final class LauncherMain {
-    public static final String VERSION = "0.8.8c8.6";
+    public static final String VERSION = "1.0.0";
     private static final Color BACK = new Color(12, 19, 43);
     private static final Color BLUE = new Color(72, 151, 255);
     private static final Color FORE = new Color(238, 244, 255);
@@ -108,7 +108,7 @@ public final class LauncherMain {
     }
 
     private void show() {
-        frame = new JFrame("SolarSim Civ Launcher — Alpha " + VERSION);
+        frame = new JFrame("SolarSim Civ Launcher — " + VERSION);
         frame.setUndecorated(true);
         frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         frame.setMinimumSize(new Dimension(820, 590));
@@ -250,7 +250,7 @@ public final class LauncherMain {
         installedGameVersion.setText(installed.isBlank()?"":"  ·  Installed "+installed);
         String launcherHash=executableHash(
             Path.of(ProcessHandle.current().info().command().orElse("missing-launcher")));
-        launcherVersion.setToolTipText("Launcher: "+buildTip(VERSION,launcherHash));
+        launcherVersion.setToolTipText("Launcher: "+buildTip(VERSION,launcherHash).replaceFirst("^Alpha ", ""));
         latestGameVersion.setToolTipText(manifest==null?"Latest game SHA-256 unavailable":
             "Latest game executable: "+buildTip(manifest.version(),latestExeHash(manifest)));
         installedGameVersion.setToolTipText(installed.isBlank()?null:

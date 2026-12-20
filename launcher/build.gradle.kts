@@ -120,7 +120,7 @@ val packageDesktop = tasks.register("packageDesktop") {
         // jpackage on macOS refuses an app-version whose first number is 0, so it gets a stand-in there; the Info.plist
         // patch below then sets the version macOS shows ("Alpha 0.8.8c8.1") and the numeric build version (0.8.8)
         val jpackageVersion = if (isMac && versionParts.substringBefore('.') == "0") "1.0.0" else versionParts
-        val displayVersion = "Alpha " + versionRaw.removePrefix("Alpha").trim()
+        val displayVersion = versionRaw
 
         val input = layout.buildDirectory.dir("jpackage-input").get().asFile
         val work = layout.buildDirectory.dir("jpackage-work").get().asFile
