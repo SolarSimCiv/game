@@ -2,7 +2,7 @@
 #define MyAppName "SolarSim Civ Launcher"
 #define MyAppPublisher "Not a Glitch Studios"
 #ifndef SolarSimVersion
-  #define SolarSimVersion "0.8.8c8.6"
+  #define SolarSimVersion "1.0.0"
 #endif
 #ifndef SolarSimArch
   #define SolarSimArch "x64"
@@ -12,7 +12,7 @@
 AppId={{64377487-B71D-477D-B83A-A3F7C014C6CE}
 AppName={#MyAppName}
 AppVersion={#SolarSimVersion}
-AppVerName=SolarSim Civ Launcher Alpha {#SolarSimVersion}
+AppVerName=SolarSim Civ Launcher {#SolarSimVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL=https://notaglitch.net/
 AppSupportURL=https://solarsim.fun/

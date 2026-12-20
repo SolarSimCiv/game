@@ -81,7 +81,9 @@ public class LauncherSettingsTest {
     @Test public void aTestLauncherIsNotReplacedByTheOlderPublishedOne() {
         assertTrue(LauncherSelfUpdate.olderThanThis("0.8.8c8.1"));
         assertFalse(LauncherSelfUpdate.olderThanThis(LauncherMain.VERSION));
-        assertFalse(LauncherSelfUpdate.olderThanThis("0.8.9"));
+        assertTrue(LauncherSelfUpdate.olderThanThis("0.8.9"));
+        assertTrue(LauncherSelfUpdate.olderThanThis("0.8.8c8.6"));
+        assertFalse(LauncherSelfUpdate.olderThanThis("1.0.1"));
     }
 
     @Test public void argumentsSplitAndJoinAroundQuotes() {
