@@ -133,7 +133,8 @@ public class ModLoaderIntegrationTest {
         assertEquals(ModContainer.Status.VERIFIED, good.status);
         assertEquals(ModContainer.Status.REJECTED_SANDBOX, evil.status);
 
-        assertTrue("Activation failed: " + good.status + " / " + good.statusMessage, mgr.activateMod(good, 1));
+        boolean activated = mgr.activateMod(good, 1);
+        assertTrue("Activation failed: status=" + good.status + " msg=" + good.statusMessage, activated);
         assertFalse(mgr.activateMod(evil, 1));
 
         // Verify custom resource & tech loaded from data/*.json

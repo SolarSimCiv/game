@@ -58,7 +58,7 @@ public final class ModStorageImpl implements ModStorage {
         validateKey(key);
         validateSize(value);
         if (worldPrefs == null) return;
-        Set<String> keys = worldKeys();
+        Set<String> keys = new HashSet<>(worldKeys());
         keys.add(key);
         worldPrefs.edit().putString(wrdPrefix() + key, value)
                 .putString(wrdPrefix() + "__keys", String.join(",", keys)).apply();
@@ -68,7 +68,7 @@ public final class ModStorageImpl implements ModStorage {
     public void removeWorldKey(String key) {
         validateKey(key);
         if (worldPrefs == null) return;
-        Set<String> keys = worldKeys();
+        Set<String> keys = new HashSet<>(worldKeys());
         keys.remove(key);
         worldPrefs.edit().remove(wrdPrefix() + key)
                 .putString(wrdPrefix() + "__keys", String.join(",", keys)).apply();
@@ -106,7 +106,7 @@ public final class ModStorageImpl implements ModStorage {
         validateKey(key);
         validateSize(value);
         if (configPrefs == null) return;
-        Set<String> keys = configKeys();
+        Set<String> keys = new HashSet<>(configKeys());
         keys.add(key);
         configPrefs.edit().putString(cfgPrefix() + key, value)
                 .putString(cfgPrefix() + "__keys", String.join(",", keys)).apply();
@@ -116,7 +116,7 @@ public final class ModStorageImpl implements ModStorage {
     public void removeConfigKey(String key) {
         validateKey(key);
         if (configPrefs == null) return;
-        Set<String> keys = configKeys();
+        Set<String> keys = new HashSet<>(configKeys());
         keys.remove(key);
         configPrefs.edit().remove(cfgPrefix() + key)
                 .putString(cfgPrefix() + "__keys", String.join(",", keys)).apply();
