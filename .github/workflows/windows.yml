@@ -135,7 +135,7 @@ jobs:
         env:
           SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
         run: |
-          .\gradlew.bat :launcher:test :launcher:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PsolarSimPackageFormat=inno --no-daemon --max-workers=2
+          .\gradlew.bat :launcher:test :launcher:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PsolarSimPackageFormat=inno --no-daemon --no-configuration-cache --max-workers=2
           if ($LASTEXITCODE -ne 0) { throw 'Launcher build failed' }
           # signed before the installer, the zip and the self-update hash (binarySha256) take it
           & .github/scripts/sign-windows.ps1 'launcher/build/jpackage/SolarSimCivLauncher/SolarSimCivLauncher.exe'
@@ -283,7 +283,7 @@ jobs:
           ORG_GRADLE_PROJECT_solarSimPackagingJdk: ${{ steps.intel-jdk.outputs.path }}  # empty: Gradle's Java 25 toolchain
         run: |
           chmod +x gradlew installer/macos/build-dmg.sh
-          ./gradlew :launcher:test :launcher:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PsolarSimPackageFormat=dmg --no-daemon
+          ./gradlew :launcher:test :launcher:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PsolarSimPackageFormat=dmg --no-daemon --no-configuration-cache
           LVER="$(sed -n 's/.*VERSION[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' launcher/src/main/java/net/notaglitch/launcher/LauncherMain.java | head -n1)"
           APP="launcher/build/jpackage/SolarSimCivLauncher.app"
           python3 scripts/check-mac-app-binaries.py "$APP" ${{ matrix.arch }} --max-macos 12.0
@@ -391,7 +391,7 @@ jobs:
       - name: Test and build Linux glibc launcher packages (${{ matrix.arch }})
         run: |
           chmod +x gradlew installer/linux/*/*.sh
-          xvfb-run -a ./gradlew :launcher:test :launcher:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PsolarSimPackageFormat=dev --no-daemon
+          xvfb-run -a ./gradlew :launcher:test :launcher:packageDesktop -PsolarSimTarget=${{ matrix.target }} -PsolarSimPackageFormat=dev --no-daemon --no-configuration-cache
           LVER="$(sed -n 's/.*VERSION[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' launcher/src/main/java/net/notaglitch/launcher/LauncherMain.java | head -n1)"
           APP_IMG="launcher/build/jpackage/SolarSimCivLauncher"
           OUT="launcher/build/distributions"

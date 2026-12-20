@@ -46,6 +46,7 @@ val buildDate = DateTimeFormatter.ofPattern("MM/dd/yyyy HH:mm:ss")
     .withZone(ZoneOffset.UTC).format(Instant.now())
 val buildInfoDir = layout.buildDirectory.dir("generated/launcherBuildInfo")
 val generateBuildInfo = tasks.register("generateBuildInfo") {
+    notCompatibleWithConfigurationCache("generates a fresh build timestamp")
     inputs.property("buildDate", buildDate)
     outputs.dir(buildInfoDir)
     doLast {
