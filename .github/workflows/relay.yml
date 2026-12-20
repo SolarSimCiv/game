@@ -112,6 +112,10 @@ jobs:
             exit 1
           fi
 
+      - name: Install SolarSim modding SDK
+        shell: bash
+        run: sh .github/scripts/install-solarsim-sdk.sh
+
       - name: Test and build SolarSimServer.jar
         shell: bash
         run: |

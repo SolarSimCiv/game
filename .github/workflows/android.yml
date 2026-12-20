@@ -44,6 +44,10 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
+      - name: Install SolarSim modding SDK
+        shell: bash
+        run: sh .github/scripts/install-solarsim-sdk.sh
+
       # Proprietary licensed Discord SDK must remain private, never committed to this repo.
       # Repository secrets: DISCORD_SOCIAL_SDK_URL (protected HTTPS ZIP URL) and optional DISCORD_SOCIAL_SDK_AUTH_HEADER.
       - name: Load licensed Discord Social SDK
