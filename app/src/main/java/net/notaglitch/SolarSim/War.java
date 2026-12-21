@@ -219,7 +219,7 @@ final class War {
         if (r.gone) return "They are gone";
         if (r.war) return "You are already at war";
         if (r.truce > 0) return "A truce holds for " + (int) Math.ceil(r.truce) + " more days";
-        if (civ.fleet < 1) return "You have no warships to fight with";
+        if (civ.fleet < 1 && !ModCraft.canDeclare(civ)) return "You have no warships to fight with";
         return null;
     }
 
@@ -568,7 +568,9 @@ final class War {
         civ.warWeary = Math.min(1, civ.warWeary + wear * CB_WEARY[r.warReason] * Doctrine.weariness(civ));
         r.weary = Math.min(1, r.weary + wear);
         if (r.frontSys >= 0 && (rc != null || col != null)) {
-            double yours = yourStrength(civ) * Logistics.supplyMul(civ, r), theirs = theirStrength(r); // a supplied front fights harder
+            double nativePower=ModCraft.frontPower(civ,r.frontSys)*yourMul(civ)*civ.fx.of(ModEffects.ATTACK);
+            double baseline=yourStrength(civ);
+            double yours = (baseline+nativePower) * Logistics.supplyMul(civ, r), theirs = theirStrength(r); // a supplied front fights harder
             double A, D;
             if (r.warAgg) {
                 A = yours;
@@ -579,7 +581,10 @@ final class War {
             }
             // losses: each side loses ships in proportion to the strength it faces
             double hitYou = r.warAgg ? D : A, hitThem = r.warAgg ? A : D;
-            double yourLoss = Math.min(civ.fleet, 0.006 * hitYou / (yourMul(civ) * civ.fleetAvg * civ.fx.of(ModEffects.DEFENSE)) * dt); // tougher ships: fewer lost for the same blow
+            double modShare=nativePower<=0?0:nativePower/Math.max(1e-9,baseline+nativePower);
+            double yourLoss = Math.min(civ.fleet, 0.006 * hitYou * (1-modShare) / (yourMul(civ) * civ.fleetAvg * civ.fx.of(ModEffects.DEFENSE)) * dt); // tougher ships: fewer lost for the same blow
+            // 100 hull represents one reference fleet hull. Existing combat cadence stays unchanged for vanilla fleets.
+            ModCraft.combatDamage(civ,r.frontSys,0.6*hitYou*modShare*dt/Math.max(0.01,civ.fx.of(ModEffects.DEFENSE)));
             double theirLoss = Math.min(r.fleet, 0.006 * hitThem / theirMul(r) * dt);
             civ.fleet -= yourLoss;
             r.fleet -= theirLoss;

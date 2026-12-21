@@ -46,6 +46,11 @@ final class ServerConfig {
     boolean noBrowser = true;
     boolean noUpnp = true;
     int connectionsPerIp = 256;
+    boolean modsEnabled = true;
+    boolean modsPushClientMods = true;
+    int modsMaxPushMb = 32;
+    String modsAllowedHttpHosts = "";
+    String modsTrustedMods = "";
 
     static ServerConfig load(Path file) throws IOException {
         ServerConfig c = new ServerConfig();
@@ -124,6 +129,11 @@ final class ServerConfig {
                     case "relay.no_browser": c.noBrowser = bool(v, k); break;
                     case "relay.no_upnp": c.noUpnp = bool(v, k); break;
                     case "relay.connections_per_ip": c.connectionsPerIp = Integer.parseInt(v); break;
+                    case "mods.enabled": c.modsEnabled = bool(v, k); break;
+                    case "mods.push_client_mods": c.modsPushClientMods = bool(v, k); break;
+                    case "mods.max_push_mb": c.modsMaxPushMb = Integer.parseInt(v); break;
+                    case "mods.allowed_http_hosts": c.modsAllowedHttpHosts = v; break;
+                    case "mods.trusted_mods": c.modsTrustedMods = v; break;
                     default: throw new IOException("Unknown configuration key: " + k);
                 }
             } catch (NumberFormatException ex) {

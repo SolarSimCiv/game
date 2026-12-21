@@ -2,6 +2,15 @@ package net.notaglitch.SolarSim;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import net.notaglitch.SolarSim.mods.JvmArchiveReader;
+import net.notaglitch.SolarSim.mods.JvmModBackend;
+import net.notaglitch.SolarSim.mods.ModContainer;
+import net.notaglitch.SolarSim.mods.ModManager;
+import net.notaglitch.solarsim.api.ModPlatform;
+import net.notaglitch.solarsim.api.server.ModHttpClient;
+import net.notaglitch.solarsim.api.server.PlayerHandle;
+import net.notaglitch.solarsim.api.server.ServerHandle;
+import net.notaglitch.solarsim.api.sim.GalaxyHandle;
 
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -31,6 +40,13 @@ public final class DedicatedHost {
         public int galaxyHyperlanes = 1, galaxyHazards = 30;
         public boolean galaxyReveal = false, galaxyRivals = true;
         public boolean fogOfWar = false;
+        public boolean modsEnabled = true;
+        public boolean modsPushClientMods = true;
+        public int modsMaxPushMb = 32;
+        public String modsDir = "";
+        public String modDevDir = "";
+        public String modsAllowedHttpHosts = "";
+        public String modsTrustedMods = "";
         /** Only public read-only snapshots; never authenticated map sessions. */
         public java.util.function.Supplier<byte[]> publicMapSupplier;
     }
@@ -146,6 +162,8 @@ public final class DedicatedHost {
         serverOperators=new ServerOperators(data);
         chatHistory=new ServerChatHistory(data.resolve("chat-history.jsonl"));
         privateMessages=new PrivateMessageStore(data.resolve("private-conversations.json"));
+        initServerMods(data);
+        if (!"vs".equals(opt.gameMode)) sim.modsLoaded(); // the galaxy was opened before its mods
         loadCoopMembers();
         sim.speedIdx = opt.speedIndex;
         sim.paused = false;
@@ -1192,7 +1210,27 @@ public final class DedicatedHost {
             return ChatCommands.player(bare,names,operator?OPERATOR_CHAT:null);
         }
         boolean console=OPERATOR_CONSOLE.contains(bare);
+        if (bare.equals("mods")) {
+            ModManager mm = ModManager.get();
+            if (mm == null || !opt.modsEnabled) return "Mods are disabled on this server.";
+            if (fields.length > 1 && fields[1].equalsIgnoreCase("reload")) {
+                if (!operator) return "Permission denied: operator account required";
+                return reloadMods();
+            }
+            StringBuilder sb = new StringBuilder("Active mods (").append(mm.activeMods().size()).append("):");
+            for (ModContainer c : mm.activeMods()) {
+                sb.append("\n- ").append(c.manifest.name()).append(" v").append(c.manifest.version())
+                        .append(" [").append(c.manifest.side()).append("] ")
+                        .append(c.isSigned() ? "SIGNED" : "UNSIGNED");
+            }
+            return sb.toString();
+        }
         if(!verb.equals("/cheats") && !verb.equals("/sandbox") && !console){
+            ModManager mm = ModManager.get();
+            if (mm != null) {
+                String modReply = mm.executeCommand(bare, text, java.util.Optional.empty(), operator);
+                if (modReply != null) return modReply;
+            }
             if(bare.equals("op")||bare.equals("deop")||bare.equals("stop")||bare.equals("start")||
                     bare.equals("restart")||bare.equals("reset"))
                 return operator?"/"+bare+" can only be run from the server console":
@@ -1339,8 +1377,46 @@ public final class DedicatedHost {
         }
     }
 
+    private String reloadMods() {
+        ModManager mm = ModManager.get();
+        if (mm == null || !opt.modsEnabled) return "Mods are disabled on this server.";
+        mm.deactivateWorldMods();
+        int count = mm.scanInstalledMods().size();
+        mm.activateForWorldSlot(sim.currentSlot);
+        if (!"vs".equals(opt.gameMode)) sim.modsLoaded();
+        return "Reloaded server mods (" + mm.activeMods().size() + " active / " + count + " found).";
+    }
+
+    /** Host-only persistent policy. Approval requires the exact fingerprint shown by list. */
+    private String serverOverrideCommand(String input) {
+        var mm=ModManager.get();if(mm==null)return "Error: mods are disabled";
+        var r=mm.registries();
+        var args=input.trim().split("\\s+");
+        if(args.length==3&&args[2].equals("list")){
+            var out=new StringBuilder("Server override proposals:");
+            var grants=r.serverOverrideGrants();
+            for(var p:r.overrideProposals())out.append("\n").append(p.owner()).append(" ").append(p.key()).append(" ").append(p.fingerprint()).append(" ").append(p.description()).append(" ").append((p.owner()+"|"+p.fingerprint()).equals(grants.get(p.key()))?"[approved]":"[not approved]");
+            for(var e:grants.entrySet())out.append("\nGrant: ").append(e.getKey()).append(" ").append(e.getValue());
+            return out.toString();
+        }
+        String previous=r.serverOverridePolicyJson();boolean changed=false;
+        if(args.length==6&&args[2].equals("approve")){
+            for(var p:r.overrideProposals())if(p.owner().equals(args[3])&&p.key().equals(args[4])&&p.fingerprint().equals(args[5])){
+                changed=r.approveServerOverride(p);break;
+            }
+        }else if(args.length==4&&args[2].equals("revoke"))changed=r.revokeServerOverride(args[3]);
+        else return "Usage: mods override list | approve <modId> <key> <sha256> | revoke <key>";
+        if(!changed)return "Error: override not found, already granted, or conflicting; revoke the existing grant first.";
+        if(!sim.prefs().edit().putString("mods.serverOverridePolicy",r.serverOverridePolicyJson()).commit()){
+            r.loadServerOverridePolicy(previous);return "Error: could not persist override policy";
+        }
+        return "Server override policy saved.";
+    }
+
     private String adminOnGameThread(String input) {
+        if ("mods reload".equals(input)) return reloadMods();
         if (input == null) return "empty command";
+        if(input.startsWith("mods override "))return serverOverrideCommand(input);
         String[] args = input.trim().replaceFirst("^/","").split("\\s+");
         if (args.length < 1 || args[0].isBlank()) return "empty command";
         switch (args[0].toLowerCase(java.util.Locale.ROOT)) {
@@ -1466,6 +1542,54 @@ public final class DedicatedHost {
             throw ex;
         }
         return output;
+    }
+
+    private void initServerMods(java.nio.file.Path data) {
+        if (!opt.modsEnabled) return;
+        JvmArchiveReader.install();
+        java.io.File modsDir = (opt.modsDir != null && !opt.modsDir.isBlank())
+                ? new java.io.File(opt.modsDir) : data.resolve("mods").toFile();
+        java.io.File cacheDir = data.resolve("cache/server-mods").toFile();
+        java.util.List<java.io.File> devDirs = new java.util.ArrayList<>();
+        if (opt.modDevDir != null && !opt.modDevDir.isBlank()) devDirs.add(new java.io.File(opt.modDevDir));
+        JvmModBackend backend = new JvmModBackend(
+                ModPlatform.SERVER, modsDir, cacheDir, devDirs, null, null);
+        ModManager mgr = new ModManager(backend);
+        mgr.attachPrefs(sim.prefs(), sim.prefs());
+        mgr.registries().loadServerOverridePolicy(sim.prefs().getString("mods.serverOverridePolicy",""));
+        java.util.Set<String> pins = new java.util.HashSet<>();
+        if (opt.modsTrustedMods != null && !opt.modsTrustedMods.isBlank()) {
+            for (String p : opt.modsTrustedMods.split(",")) if (!p.isBlank()) pins.add(p.trim());
+        }
+        mgr.setTrustedModPins(pins);
+        java.util.Set<String> allowedHosts = new java.util.HashSet<>();
+        if (opt.modsAllowedHttpHosts != null && !opt.modsAllowedHttpHosts.isBlank()) {
+            for (String h : opt.modsAllowedHttpHosts.split(",")) if (!h.isBlank()) allowedHosts.add(h.trim());
+        }
+        final ModHttpClient httpClient = allowedHosts.isEmpty()
+                ? null : JvmModBackend.createServerHttpClient(allowedHosts);
+        mgr.setServerHandle(new ServerHandle() {
+            @Override public String serverName() { return opt.name == null ? "SolarSim Server" : opt.name; }
+            @Override public String gameMode() { return opt.gameMode; }
+            @Override public int maxPlayers() { return opt.maxPlayers; }
+            @Override public java.util.List<PlayerHandle> players() { return java.util.List.of(); }
+            @Override public java.util.Optional<PlayerHandle> findPlayer(String q) { return java.util.Optional.empty(); }
+            @Override public void broadcast(String msg) { if (net != null) net.broadcast("CHAT", SERVER_NAME + "\t" + msg, null); }
+            @Override public void kick(PlayerHandle p, String r) {}
+            @Override public void ban(String a, String r) {}
+            @Override public boolean isOperator(PlayerHandle p) { return false; }
+            @Override public int speedIndex() { return sim.speedIdx; }
+            @Override public void setSpeedIndex(int idx) { sim.speedIdx = Math.max(0, Math.min(6, idx)); }
+            @Override public boolean isPaused() { return sim.paused; }
+            @Override public void setPaused(boolean paused) { sim.paused = paused; }
+            @Override public java.util.Optional<GalaxyHandle> galaxy() { return java.util.Optional.empty(); }
+            @Override public void triggerSave() { save(); }
+            @Override public java.util.Optional<ModHttpClient> http() { return java.util.Optional.ofNullable(httpClient); }
+        });
+        ModManager.install(mgr);
+        int found = mgr.scanInstalledMods().size();
+        mgr.activateForWorldSlot(sim.currentSlot);
+        SolarSimLog.log("Server", "INFO", "Mods initialized: " + mgr.activeMods().size() + " active / " + found + " discovered");
     }
 
     double gameDays() {

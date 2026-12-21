@@ -78,6 +78,11 @@ public final class ConsoleMain implements SimView.Host {
         String label = platformLabel(plat);
         this.nag = new NagController(ctx, this, slug, label, BuildConfig.VERSION_NAME);
         this.mods = new ConsoleModManager(slug, label, ctx.getSharedPreferences("solarsim", 0), ctx.getSharedPreferences("solarsim_worlds", 0));
+        net.notaglitch.SolarSim.mods.ConsoleArchiveReader.install(this.mods.maxTotalArchiveBytes, this.mods.maxEntryBytes);
+        net.notaglitch.SolarSim.mods.ModManager sdk = new net.notaglitch.SolarSim.mods.ModManager();
+        sdk.attachPrefs(ctx.getSharedPreferences("solarsim", 0), ctx.getSharedPreferences("solarsim_worlds", 0));
+        sdk.attachConsole(this.mods);
+        net.notaglitch.SolarSim.mods.ModManager.install(sdk);
         ModHooks.install(this.mods);
         ConsoleNative.screenSafeInsets(this.safeInsets);
         sim.consoleSetSafeInsets(safeInsets[0], safeInsets[1], safeInsets[2], safeInsets[3]);

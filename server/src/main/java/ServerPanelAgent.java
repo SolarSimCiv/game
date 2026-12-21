@@ -337,6 +337,22 @@ public final class ServerPanelAgent implements Runnable {
         try {
             if ("console".equals(verb)) return SolarSimServer.console(new JSONObject(payload).getString("line"));
             if ("settings-update".equals(verb)) return saveSettings(new JSONObject(payload));
+            if ("mod-install".equals(verb)) {
+                JSONObject req = new JSONObject(payload);
+                String slug = req.getString("slug");
+                String verId = req.optString("versionId", null);
+                java.io.File modsDir = dataFolder().resolve("mods").toFile();
+                return SolarSimServer.handleModsCommand("install", slug, verId, modsDir);
+            }
+            if ("mod-remove".equals(verb)) {
+                JSONObject req = new JSONObject(payload);
+                java.io.File modsDir = dataFolder().resolve("mods").toFile();
+                return SolarSimServer.handleModsCommand("remove", req.getString("modId"), null, modsDir);
+            }
+            if ("mod-reload".equals(verb)) {
+                java.io.File modsDir = dataFolder().resolve("mods").toFile();
+                return SolarSimServer.handleModsCommand("reload", "", null, modsDir);
+            }
             net.notaglitch.SolarSim.SolarSimLog.log("Console","INFO","> "+verb);
             String reply = command(verb);
             net.notaglitch.SolarSim.SolarSimLog.log("Server",commandSucceeded(reply) ? "INFO" : "WARN",reply);

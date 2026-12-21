@@ -163,6 +163,8 @@ public final class DesktopMain implements SimView.Host {
         this.sim = new SimView(ctx);
         migrateLegacyUiScale();
         dm.density = this.sim.dp;
+        DesktopModBackend.install(this.sim, windowArgs);
+        ModHooks.install(new DesktopModHooks());
         this.sim.loadingScreens = true;
         this.sim.setHost(this);
         this.sim.controls.base = this.sim.controls.mode = Controls.KEYBOARD;

@@ -1,0 +1,689 @@
+package net.notaglitch.SolarSim.mods;
+
+import android.content.SharedPreferences;
+import net.notaglitch.solarsim.api.ModContext;
+import net.notaglitch.solarsim.api.ModId;
+import net.notaglitch.solarsim.api.ModLogger;
+import net.notaglitch.solarsim.api.ModManifest;
+import net.notaglitch.solarsim.api.ModPlatform;
+import net.notaglitch.solarsim.api.ModSide;
+import net.notaglitch.solarsim.api.SolarSimMod;
+import net.notaglitch.solarsim.api.client.ClientHandle;
+import net.notaglitch.solarsim.api.client.ModAssets;
+import net.notaglitch.solarsim.api.event.Event;
+import net.notaglitch.solarsim.api.event.EventBus;
+import net.notaglitch.solarsim.api.json.ModJson;
+import net.notaglitch.solarsim.api.net.ModNetwork;
+import net.notaglitch.solarsim.api.registry.ContentRegistries;
+import net.notaglitch.solarsim.api.registry.ResourceTypeDef;
+import net.notaglitch.solarsim.api.scheduler.ModScheduler;
+import net.notaglitch.solarsim.api.server.CommandContext;
+import net.notaglitch.solarsim.api.server.CommandHandler;
+import net.notaglitch.solarsim.api.server.CommandRegistry;
+import net.notaglitch.solarsim.api.server.PlayerHandle;
+import net.notaglitch.solarsim.api.server.ServerHandle;
+import net.notaglitch.solarsim.api.storage.ModStorage;
+import net.notaglitch.solarsim.sandbox.ModArchiveInspector;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/**
+ * Central cross-platform mod manager coordinating discovery, two-layer anti-RCE verification,
+ * crash-isolated lifecycle, custom slash commands, ephemeral server-pushed mods (wiped on leave),
+ * and Hytale-style per-save mod selections.
+ */
+public final class ModManager {
+    public record CommandEntry(String modId, String name, String description, String usage, boolean operatorOnly, CommandHandler handler) {}
+
+    public record OfferedMod(String id, String name, String version, long sizeBytes, String sha256, boolean signed, String signerFingerprint, String signerLabel, String description, List<String> platforms) {
+        public OfferedMod(String id, String name, String version, long sizeBytes, String sha256, boolean signed, String signerFingerprint, String signerLabel, String description) {
+            this(id, name, version, sizeBytes, sha256, signed, signerFingerprint, signerLabel, description, List.of("android", "desktop", "server"));
+        }
+    }
+
+    private static volatile ModManager instance;
+
+    private final ModPlatformBackend backend;
+    private final CrashIsolator isolator = new CrashIsolator();
+    private final ModEventDispatcher events = new ModEventDispatcher(isolator);
+    private final ModNetworkImpl network = new ModNetworkImpl(isolator);
+    private final ModSchedulerImpl scheduler = new ModSchedulerImpl(isolator);
+    private final ModUiBridge ui = new ModUiBridge(isolator);
+    private final ModAudioBridge audio = new ModAudioBridge();
+    private final GameContentRegistry registries = new GameContentRegistry();
+    private final Map<String, ModContainer> discovered = Collections.synchronizedMap(new LinkedHashMap<>());
+    private final Map<String, ModContainer> active = Collections.synchronizedMap(new LinkedHashMap<>());
+    private final Map<String, ModContainer> serverSessionTemp = Collections.synchronizedMap(new LinkedHashMap<>());
+    private final Map<String, CommandEntry> commands = new ConcurrentHashMap<>();
+    private final Map<String, ModStorageImpl> storages = new ConcurrentHashMap<>();
+
+    private volatile SharedPreferences configPrefs;
+    private volatile SharedPreferences worldPrefs;
+    private volatile ServerHandle serverHandle;
+    private volatile ClientHandle clientHandle;
+    private volatile String activeSessionCacheName;
+    private volatile Set<String> trustedModPins = Collections.emptySet();
+
+    public ModManager(ModPlatformBackend backend) {
+        this.backend = backend;
+        JvmArchiveReader.install();
+    }
+
+    public static ModManager get() {
+        return instance;
+    }
+
+    public static void install(ModManager mgr) {
+        instance = mgr;
+    }
+
+    public void attachPrefs(SharedPreferences configPrefs, SharedPreferences worldPrefs) {
+        this.configPrefs = configPrefs;
+        this.worldPrefs = worldPrefs;
+    }
+
+    public void setServerHandle(ServerHandle serverHandle) { this.serverHandle = serverHandle; }
+    public void setClientHandle(ClientHandle clientHandle) { this.clientHandle = clientHandle; }
+    public void setTrustedModPins(Set<String> pins) { this.trustedModPins = pins == null ? Collections.emptySet() : Set.copyOf(pins); }
+
+    public ModPlatformBackend backend() { return backend; }
+    public CrashIsolator isolator() { return isolator; }
+    public ModEventDispatcher events() { return events; }
+    public ModNetworkImpl network() { return network; }
+    public ModSchedulerImpl scheduler() { return scheduler; }
+    public ModUiBridge ui() { return ui; }
+    public ModAudioBridge audio() { return audio; }
+    public GameContentRegistry registries() { return registries; }
+
+    /** Scans persistent mods/ and dev directories, running SHA-256, Ed25519, and bytecode sandbox checks. */
+    public synchronized List<ModContainer> scanInstalledMods() {
+        discovered.clear();
+        List<File> dirs = new ArrayList<>();
+        if (backend.modsDir() != null) dirs.add(backend.modsDir());
+        dirs.addAll(backend.devModDirs());
+
+        boolean isAndroid = backend.platform() == ModPlatform.ANDROID;
+        for (File dir : dirs) {
+            if (dir == null || !dir.isDirectory()) continue;
+            File[] files = dir.listFiles((d, name) -> {
+                String lo = name.toLowerCase(Locale.ROOT);
+                return lo.endsWith(".ssmod") || lo.endsWith(".jar");
+            });
+            if (files == null) continue;
+            ModContainer.Source src = dir.equals(backend.modsDir()) ? ModContainer.Source.GLOBAL_INSTALLED : ModContainer.Source.DEV_DIR;
+            for (File f : files) {
+                try {
+                    byte[] bytes = Files.readAllBytes(f.toPath());
+                    ModArchiveInspector.InspectionResult res = ModArchiveInspector.inspect(bytes, !isAndroid, isAndroid);
+                    ModContainer c = new ModContainer(f, src, res);
+                    // Only allow server-admin explicit pin match on Dedicated Server if needed
+                    if (c.status == ModContainer.Status.REJECTED_SANDBOX && backend.platform() == ModPlatform.SERVER
+                            && c.manifest != null && trustedModPins.contains(c.manifest.id() + "=" + res.archiveSha256())) {
+                        c.status = ModContainer.Status.VERIFIED;
+                        c.statusMessage = "Pinned trusted server mod";
+                    }
+                    if (c.status == ModContainer.Status.VERIFIED && c.manifest != null
+                            && !c.manifest.supportsPlatform(backend.platform())) {
+                        c.status = ModContainer.Status.INCOMPATIBLE_PLATFORM;
+                        c.statusMessage = "Incompatible with " + backend.platform().id()
+                                + " (supports: " + formatPlatforms(c.manifest.platforms()) + ")";
+                    }
+                    discovered.put(c.id(), c);
+                } catch (IOException e) {
+                    // Skip unreadable file
+                }
+            }
+        }
+        return new ArrayList<>(discovered.values());
+    }
+
+    public Collection<ModContainer> discoveredMods() {
+        synchronized (discovered) { return new ArrayList<>(discovered.values()); }
+    }
+
+    public Collection<ModContainer> activeMods() {
+        synchronized (active) { return new ArrayList<>(active.values()); }
+    }
+
+    public Set<String> globalEnabledClientMods() {
+        if (configPrefs == null) return new LinkedHashSet<>();
+        String raw = configPrefs.getString("mods.global.enabled", "");
+        Set<String> out = new LinkedHashSet<>();
+        for (String s : raw.split(",")) {
+            String t = s.trim();
+            if (!t.isEmpty()) out.add(t);
+        }
+        return out;
+    }
+
+    public void setGlobalModEnabled(String modId, boolean enabled) {
+        if (configPrefs == null) return;
+        Set<String> cur = globalEnabledClientMods();
+        if (enabled) cur.add(modId); else cur.remove(modId);
+        configPrefs.edit().putString("mods.global.enabled", String.join(",", cur)).apply();
+    }
+
+    /** Hytale-style per-save mod selection stored independently from vanilla civ25 saves. */
+    public Set<String> savedModsForSlot(int slot) {
+        if (worldPrefs == null || slot < 0) return new LinkedHashSet<>();
+        String raw = worldPrefs.getString("mods.slot." + slot, "");
+        Set<String> out = new LinkedHashSet<>();
+        for (String s : raw.split(",")) {
+            String t = s.trim();
+            if (!t.isEmpty()) out.add(t);
+        }
+        return out;
+    }
+
+    public void setSavedModsForSlot(int slot, Collection<String> modIds) {
+        if (worldPrefs == null || slot < 0) return;
+        if (modIds == null || modIds.isEmpty()) {
+            worldPrefs.edit().remove("mods.slot." + slot).apply();
+        } else {
+            worldPrefs.edit().putString("mods.slot." + slot, String.join(",", modIds)).apply();
+        }
+    }
+
+    /** Loads and enables a verified mod container cleanly on the current side. */
+    public synchronized boolean activateMod(ModContainer c, int worldSlot) {
+        if (c == null || c.manifest == null || c.status == ModContainer.Status.REJECTED_SANDBOX
+                || c.status == ModContainer.Status.REJECTED_SIGNATURE
+                || c.status == ModContainer.Status.INCOMPATIBLE_PLATFORM) {
+            return false;
+        }
+        if (active.containsKey(c.id())) return true;
+        if (!c.manifest.supportsPlatform(backend.platform())) {
+            c.status = ModContainer.Status.INCOMPATIBLE_PLATFORM;
+            c.statusMessage = "Incompatible with " + backend.platform().id()
+                    + " (supports: " + formatPlatforms(c.manifest.platforms()) + ")";
+            return false;
+        }
+        boolean isClient = backend.platform() != ModPlatform.SERVER;
+        if (isClient && c.manifest.side() == ModSide.SERVER) return false;
+        if (!isClient && c.manifest.side() == ModSide.CLIENT) return false;
+
+        try {
+            byte[] bytes = Files.readAllBytes(c.archiveFile.toPath());
+            registries.loadDataFromArchive(c.id(), bytes);
+            String entry = c.manifest.entrypointFor(isClient);
+            if (entry != null && backend.bytecodeLoadingEnabled()) {
+                ModPlatformBackend.LoadedModClass loaded = backend.loadEntrypoint(c.archiveFile, bytes, c.manifest, isClient);
+                c.instance = loaded.instance;
+                c.classLoader = loaded.classLoader;
+                c.closer = loaded.closer;
+                ModStorageImpl storage = storages.computeIfAbsent(c.id(), id -> new ModStorageImpl(id, configPrefs, worldPrefs));
+                storage.setWorldSlot(worldSlot);
+                ModContext ctx = buildContext(c.manifest, bytes, storage);
+                boolean ok = isolator.runGuarded(c.id(), "onLoad", () -> c.instance.onLoad(ctx));
+                if (!ok) {
+                    c.status = ModContainer.Status.CRASHED;
+                    c.statusMessage = isolator.lastError(c.id());
+                    c.closeQuietly();
+                    registries.removeMod(c.id());
+                    return false;
+                }
+                isolator.runGuarded(c.id(), "onEnable", () -> c.instance.onEnable());
+            }
+            c.status = ModContainer.Status.ACTIVE;
+            c.statusMessage = "Active";
+            active.put(c.id(), c);
+            presentationRevision++;
+            return true;
+        } catch (Throwable t) {
+            isolator.isolateImmediately(c.id(), "Activation failed", t);
+            c.status = ModContainer.Status.CRASHED;
+            c.statusMessage = isolator.lastError(c.id());
+            c.closeQuietly();
+            registries.removeMod(c.id());
+            return false;
+        }
+    }
+
+    /** Read only declarative species from the mods selected for a future world.
+     * No entrypoints run and the currently open world's registry is not changed. */
+    public synchronized List<net.notaglitch.solarsim.api.registry.SpeciesDef> previewSpeciesForSlot(int slot) {
+        GameContentRegistry preview = new GameContentRegistry();
+        Set<String> wanted = new LinkedHashSet<>(savedModsForSlot(slot));
+        wanted.addAll(globalEnabledClientMods());
+        for (ModContainer c : discovered.values()) {
+            if (c.source != ModContainer.Source.DEV_DIR && !wanted.contains(c.id())) continue;
+            if (c.manifest == null || !c.inspection.passed() || !c.manifest.supportsPlatform(backend.platform())
+                    || c.manifest.side() == ModSide.SERVER) continue;
+            try { preview.loadDataFromArchive(c.id(), Files.readAllBytes(c.archiveFile.toPath())); }
+            catch (Exception e) { preview.removeMod(c.id()); }
+        }
+        List<net.notaglitch.solarsim.api.registry.SpeciesDef> out = new ArrayList<>();
+        for (var species : preview.species().all())
+            if (!"solarsim".equals(species.id().namespace())) out.add(species);
+        out.sort(java.util.Comparator.comparing(x -> x.id().toString()));
+        return List.copyOf(out);
+    }
+
+    /** Activates all enabled mods for a newly created or loaded save slot, unloading previous session mods first. */
+    public synchronized List<String> activateForWorldSlot(int slot) {
+        deactivateWorldMods();
+        List<String> missing = new ArrayList<>();
+        Set<String> wanted = new LinkedHashSet<>(savedModsForSlot(slot));
+        if (backend.platform() != ModPlatform.SERVER) {
+            wanted.addAll(globalEnabledClientMods());
+        } else {
+            for (ModContainer c : discovered.values()) wanted.add(c.id());
+        }
+        // Also always enable dev-dir mods
+        for (ModContainer c : discovered.values()) {
+            if (c.source == ModContainer.Source.DEV_DIR) wanted.add(c.id());
+        }
+        for (String id : wanted) {
+            ModContainer c = discovered.get(id);
+            if (c == null) {
+                missing.add(id);
+            } else {
+                activateMod(c, slot);
+            }
+        }
+        return missing;
+    }
+
+    /** Verifies and loads a temporary server-pushed mod archive into an ephemeral session folder wiped on disconnect. */
+    public synchronized ModContainer installAndActivateServerPushedMod(String filename, byte[] archiveBytes) throws IOException {
+        boolean isAndroid = backend.platform() == ModPlatform.ANDROID;
+        ModArchiveInspector.InspectionResult res = ModArchiveInspector.inspect(archiveBytes, !isAndroid, isAndroid);
+        if (!res.passed()) {
+            throw new SecurityException("Server-pushed mod rejected by SolarSim sandbox: "
+                    + (res.violations().isEmpty() ? "invalid archive" : res.violations().get(0)));
+        }
+        if (res.manifest() != null && !res.manifest().supportsPlatform(backend.platform())) {
+            throw new IllegalStateException("Mod " + res.manifest().id() + " does not support "
+                    + backend.platform().id() + " (supports: " + formatPlatforms(res.manifest().platforms()) + ")");
+        }
+        if (activeSessionCacheName == null) {
+            activeSessionCacheName = "sess-" + UUID.randomUUID().toString().substring(0, 8);
+        }
+        File sessDir = new File(backend.ephemeralCacheDir(), activeSessionCacheName);
+        sessDir.mkdirs();
+        String safeName = filename.replaceAll("[^a-zA-Z0-9_.-]", "_");
+        if (!safeName.endsWith(".ssmod") && !safeName.endsWith(".jar")) safeName += ".ssmod";
+        File out = new File(sessDir, safeName);
+        Files.write(out.toPath(), archiveBytes);
+
+        ModContainer c = new ModContainer(out, ModContainer.Source.SERVER_PUSHED_TEMP, res);
+        serverSessionTemp.put(c.id(), c);
+        activateMod(c, -1);
+        return c;
+    }
+
+    /** Unloads all temporary server-pushed mods and recursively wipes their ephemeral cache folder. */
+    public synchronized void unloadServerSessionMods() {
+        for (ModContainer c : new ArrayList<>(serverSessionTemp.values())) {
+            deactivateMod(c.id());
+        }
+        serverSessionTemp.clear();
+        if (activeSessionCacheName != null && backend.ephemeralCacheDir() != null) {
+            deleteRecursive(new File(backend.ephemeralCacheDir(), activeSessionCacheName));
+            activeSessionCacheName = null;
+        }
+    }
+
+    public synchronized void deactivateWorldMods() {
+        for (String id : new ArrayList<>(active.keySet())) {
+            deactivateMod(id);
+        }
+        registries.resetToVanilla();
+    }
+
+    public synchronized void deactivateMod(String modId) {
+        ModContainer c = active.remove(modId);
+        if(c!=null)presentationRevision++;
+        if (c == null) return;
+        if (c.instance != null) {
+            isolator.runGuarded(modId, "onDisable", () -> c.instance.onDisable());
+            isolator.runGuarded(modId, "onUnload", () -> c.instance.onUnload());
+        }
+        events.removeMod(modId);
+        network.removeMod(modId);
+        scheduler.cancelMod(modId);
+        ui.removeMod(modId);
+        commands.entrySet().removeIf(e -> modId.equals(e.getValue().modId));
+        registries.removeMod(modId);
+        c.closeQuietly();
+        if (c.status == ModContainer.Status.ACTIVE) c.status = ModContainer.Status.VERIFIED;
+    }
+
+    public void tick() {
+        scheduler.tick();
+    }
+
+    public <T extends Event> T dispatch(T event) {
+        return events.dispatch(event);
+    }
+
+    public List<String> activeModIds() {
+        List<String> out = new ArrayList<>();
+        for (ModContainer c : activeMods()) out.add(c.id());
+        return out;
+    }
+
+    public List<String> buildChunksFor(String modId) {
+        ModContainer c = null;
+        for (ModContainer x : activeMods()) if (modId.equals(x.id())) c = x;
+        if (c == null) return List.of();
+        try { return ModPushSession.buildChunks(c); }
+        catch (Exception e) { return List.of(); }
+    }
+
+    public void dispatchModPacket(String channel, String payload) {
+        network().dispatchIncoming(channel, java.util.Optional.empty(), payload);
+    }
+
+    public List<OfferedMod> buildServerOfferList() {
+        List<OfferedMod> out = new ArrayList<>();
+        for (ModContainer c : active.values()) {
+            if (c.manifest == null || c.manifest.side() != ModSide.UNIVERSAL) continue;
+            List<String> plats = new ArrayList<>();
+            for (ModPlatform mp : c.manifest.platforms()) plats.add(mp.id());
+            out.add(new OfferedMod(
+                    c.manifest.id(),
+                    c.manifest.name(),
+                    c.manifest.version(),
+                    c.archiveFile.length(),
+                    c.inspection.archiveSha256(),
+                    c.isSigned(),
+                    c.inspection.signerFingerprint(),
+                    c.inspection.signerLabel(),
+                    c.manifest.description(),
+                    plats
+            ));
+        }
+        return out;
+    }
+
+    public String[][] commandHelpLines() {
+        List<String[]> lines = new ArrayList<>();
+        for (CommandEntry ce : commands.values()) {
+            lines.add(new String[]{ce.usage, ce.description + " [" + ce.modId + "]"});
+        }
+        return lines.toArray(new String[0][]);
+    }
+
+    public String executeCommand(String verb, String rawInput, Optional<PlayerHandle> sender, boolean isOp) {
+        CommandEntry ce = commands.get(verb.toLowerCase(Locale.ROOT));
+        if (ce == null) return null;
+        if (ce.operatorOnly && !isOp) return "Operator permission required for /" + verb;
+        String[] parts = rawInput.trim().split("\\s+");
+        List<String> args = new ArrayList<>();
+        for (int i = 1; i < parts.length; i++) args.add(parts[i]);
+        StringBuilder reply = new StringBuilder();
+        CommandContext ctx = new CommandContext() {
+            @Override public Optional<PlayerHandle> sender() { return sender; }
+            @Override public boolean isOperator() { return isOp; }
+            @Override public String commandName() { return ce.name; }
+            @Override public List<String> args() { return args; }
+            @Override public String rawInput() { return rawInput; }
+            @Override public void reply(String msg) { if (reply.length() > 0) reply.append('\n'); reply.append(msg); }
+            @Override public void error(String msg) { reply("Error: " + msg); }
+            @Override public Optional<ServerHandle> server() { return Optional.ofNullable(serverHandle); }
+        };
+        isolator.runGuarded(ce.modId, "command:/" + verb, () -> ce.handler.execute(ctx));
+        return reply.length() == 0 ? "Done." : reply.toString();
+    }
+
+    public void initializeCustomResources(ModCivState state) {
+        if (state == null) return;
+        for (ResourceTypeDef r : registries.customResources()) {
+            if (!state.customResources.containsKey(r.id().toString())) {
+                state.setResource(r.id(), r.startingAmount());
+            }
+        }
+    }
+
+    public void applyDailyCustomResources(ModCivState state, int colonyCount) {
+        if (state == null || colonyCount <= 0) return;
+        for (ResourceTypeDef r : registries.customResources()) {
+            if (r.defaultDailyPerColony() != 0.0) {
+                state.addResource(r.id(), r.defaultDailyPerColony() * colonyCount);
+            }
+        }
+    }
+
+    public void fireRuleTrigger(String trigger, int day, String techId, String craftId, String speciesId,
+                                ModCivState state, boolean act, java.util.function.Consumer<String> toast,
+                                java.util.function.Consumer<String> broadcast) {
+        java.util.Collection<net.notaglitch.solarsim.api.registry.RuleDef> rules = registries.rules().all();
+        if (rules.isEmpty()) return;
+        if (!act) { // in someone else's game only the mods their server sent have a say
+            java.util.List<net.notaglitch.solarsim.api.registry.RuleDef> theirs = new ArrayList<>();
+            for (net.notaglitch.solarsim.api.registry.RuleDef r : rules)
+                if (serverSessionTemp.containsKey(r.id().namespace())) theirs.add(r);
+            rules = theirs;
+        }
+        RuleEngine.evaluate(rules, trigger, day, techId, craftId, speciesId, state, act, toast, broadcast);
+    }
+
+    /** works out what the mods change for this civilization: their rules' modifiers, and those of the technologies they unlocked */
+    public void refreshEffects(ModCivState state, net.notaglitch.SolarSim.ModEffects fx, boolean act) {
+        fx.clear();
+        if (state.modifiers.isEmpty() && (!act || (state.unlockedTechs.isEmpty() && (state.customSpeciesId == null || state.customSpeciesId.isEmpty())))) return;
+        for (Map.Entry<String, Map<String, Double>> e : (act ? activeModifiers(state) : state.modifiers).entrySet())
+            for (Map.Entry<String, Double> m : e.getValue().entrySet()) fx.multiply(m.getKey(), m.getValue());
+    }
+
+    /** the modifiers that count now: a mod that has been switched off changes nothing, whatever the save remembers */
+    private Map<String, Map<String, Double>> activeModifiers(ModCivState state) {
+        Map<String, Map<String, Double>> out = new java.util.TreeMap<>();
+        for (Map.Entry<String, Map<String, Double>> e : state.modifiers.entrySet()) {
+            int colon = e.getKey().indexOf(':');
+            if (active.containsKey(colon < 0 ? e.getKey() : e.getKey().substring(0, colon))) out.put(e.getKey(), e.getValue());
+        }
+        if (state.customSpeciesId != null && !state.customSpeciesId.isEmpty()) {
+            try {
+                var species = registries.species().get(ModId.of(state.customSpeciesId)).orElse(null);
+                if (species != null && !species.passiveModifiers().isEmpty()) {
+                    Map<String, Double> m = new java.util.TreeMap<>();
+                    for (var k : species.passiveModifiers().entrySet()) m.put(k.getKey().name(), k.getValue());
+                    out.put(state.customSpeciesId + "#species", m);
+                }
+            } catch (RuntimeException ignored) {}
+        }
+        for (String id : state.unlockedTechs) {
+            net.notaglitch.solarsim.api.registry.TechDef t = null;
+            try { t = registries.techs().get(net.notaglitch.solarsim.api.ModId.of(id)).orElse(null); }
+            catch (RuntimeException ignored) {}
+            if (t == null || t.modifiers().isEmpty()) continue;
+            Map<String, Double> m = new java.util.TreeMap<>();
+            for (Map.Entry<net.notaglitch.solarsim.api.sim.ModifierKey, Double> k : t.modifiers().entrySet()) m.put(k.getKey().name(), k.getValue());
+            out.put(id + "#tech", m);
+        }
+        return out;
+    }
+
+    /** what joiners need to know of the host's mods; the same text as long as nothing has changed */
+    public String stateForClients(ModCivState state) {
+        Map<String, Object> root = new LinkedHashMap<>();
+        root.put("resources", new java.util.TreeMap<>(state.customResources));
+        root.put("overrideGrants",new java.util.TreeMap<>(registries.overrideGrants(state)));
+        root.put("techs", List.copyOf(new java.util.TreeSet<>(state.unlockedTechs)));
+        root.put("species", state.customSpeciesId == null ? "" : state.customSpeciesId);
+        root.put("modifiers", activeModifiers(state));
+        root.put("pendingEvent", state.pendingEventId);
+        root.put("resolvedEvents", List.copyOf(new java.util.TreeSet<>(state.resolvedEvents)));
+        var ships = new ArrayList<Map<String, Object>>();
+        for (ModCivState.Craft k : state.craft) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("type", k.type);
+            row.put("system", k.system);
+            row.put("destination", k.destination);
+            row.put("launched", k.launched);
+            row.put("hull", k.hull);
+            row.put("remaining", k.remaining);
+            row.put("instance", k.instance);
+            row.put("nativeLinked", k.nativeLinked);
+            ships.add(row);
+        }
+        root.put("craft", ships);
+        return net.notaglitch.solarsim.api.json.ModJson.stringify(root);
+    }
+
+    public String serializeOffersJson(List<OfferedMod> offers) {
+        List<Map<String, Object>> arr = new ArrayList<>(offers.size());
+        for (OfferedMod o : offers) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", o.id);
+            m.put("name", o.name);
+            m.put("version", o.version);
+            m.put("sizeBytes", o.sizeBytes);
+            m.put("sha256", o.sha256);
+            m.put("signed", o.signed);
+            if (o.signerFingerprint != null) m.put("signerFingerprint", o.signerFingerprint);
+            if (o.signerLabel != null) m.put("signerLabel", o.signerLabel);
+            m.put("description", o.description);
+            if (o.platforms != null && !o.platforms.isEmpty()) m.put("platforms", o.platforms);
+            arr.add(m);
+        }
+        return ModJson.stringify(arr);
+    }
+
+    public static String formatPlatforms(List<ModPlatform> platforms) {
+        if (platforms == null || platforms.isEmpty()) return "android, desktop, server";
+        if (platforms.size() >= 8) return "all 8 platforms";
+        if (platforms.size() <= 4) {
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < platforms.size(); i++) {
+                if (i > 0) sb.append(", ");
+                sb.append(platforms.get(i).id());
+            }
+            return sb.toString();
+        }
+        return platforms.get(0).id() + ", " + platforms.get(1).id() + ", +" + (platforms.size() - 2) + " more";
+    }
+
+    /** Read only small PNG presentation assets from active mods; no external or filesystem paths. */
+    public byte[] readPresentationIcon(ModId id,String path) {
+        if(id==null||path==null||path.length()>160||path.startsWith("/")||path.contains("..")||
+            !path.matches("[A-Za-z0-9_./-]+[.]png"))return null;
+        ModContainer c=active.get(id.namespace());
+        if(c==null)return null;
+        String target=path.startsWith("assets/")?path:"assets/"+path;
+        try(var zip=new java.util.zip.ZipFile(c.archiveFile)){
+            var e=zip.getEntry(target);
+            if(e==null||e.getSize()<24||e.getSize()>262144)return null;
+            try(var in=zip.getInputStream(e)){
+                var out=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;
+                while((n=in.read(b))!=-1){if(out.size()+n>262144)return null;out.write(b,0,n);}
+                byte[] a=out.toByteArray();
+                if(a.length<24||!java.util.Arrays.equals(java.util.Arrays.copyOf(a,8),new byte[]{(byte)137,80,78,71,13,10,26,10}))return null;
+                var header=java.nio.ByteBuffer.wrap(a);
+                if(header.getInt(8)!=13||header.getInt(12)!=0x49484452)return null;
+                int w=header.getInt(16),h=header.getInt(20);
+                return w>0&&h>0&&w<=256&&h<=256?a:null;
+            }
+        }catch(IOException|RuntimeException e){return null;}
+    }
+    private volatile long presentationRevision;
+    public long presentationRevision(){return presentationRevision;}
+
+    private ModContext buildContext(ModManifest manifest, byte[] archiveBytes, ModStorage storage) {
+        String id = manifest.id();
+        EventBus bus = events.forMod(id);
+        ModNetwork net = network.forMod(id);
+        ModScheduler sched = scheduler.forMod(id);
+        ModLogger log = new ModLogger() {
+            @Override public void debug(String m) { System.out.println("[Mod:" + id + "] " + m); }
+            @Override public void info(String m) { System.out.println("[Mod:" + id + "] " + m); }
+            @Override public void warn(String m) { System.err.println("[Mod:" + id + "] WARN: " + m); }
+            @Override public void error(String m) { System.err.println("[Mod:" + id + "] ERROR: " + m); }
+            @Override public void error(String m, Throwable t) { System.err.println("[Mod:" + id + "] ERROR: " + m + " -> " + t); }
+        };
+        CommandRegistry cmdReg = new CommandRegistry() {
+            @Override
+            public void register(String name, String description, String usage, boolean operatorOnly, CommandHandler handler) {
+                String clean = name.toLowerCase(Locale.ROOT).replaceFirst("^/", "");
+                commands.put(clean, new CommandEntry(id, clean, description, usage, operatorOnly, handler));
+            }
+            @Override
+            public boolean unregister(String name) {
+                String clean = name.toLowerCase(Locale.ROOT).replaceFirst("^/", "");
+                CommandEntry prev = commands.get(clean);
+                if (prev != null && id.equals(prev.modId)) {
+                    commands.remove(clean);
+                    return true;
+                }
+                return false;
+            }
+        };
+        ModAssets assets = new ModAssets() {
+            @Override
+            public Optional<InputStream> open(String relativePath) {
+                return readBytes(relativePath).map(ByteArrayInputStream::new);
+            }
+            @Override
+            public Optional<String> readText(String relativePath) {
+                return readBytes(relativePath).map(b -> new String(b, StandardCharsets.UTF_8));
+            }
+            @Override
+            public Optional<byte[]> readBytes(String relativePath) {
+                String target = "assets/" + relativePath.replace('\\', '/').replaceFirst("^/", "");
+                try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(archiveBytes))) {
+                    ZipEntry ze;
+                    while ((ze = zis.getNextEntry()) != null) {
+                        if (target.equals(ze.getName().replace('\\', '/'))) {
+                            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                            byte[] buf = new byte[4096];
+                            int n;
+                            while ((n = zis.read(buf)) >= 0) baos.write(buf, 0, n);
+                            return Optional.of(baos.toByteArray());
+                        }
+                    }
+                } catch (IOException ignored) {}
+                return Optional.empty();
+            }
+            @Override
+            public ModId assetId(String relativePath) {
+                return ModId.of(id, relativePath.replace('\\', '/').replaceFirst("^/", ""));
+            }
+        };
+        return new ModContext() {
+            @Override public ModManifest manifest() { return manifest; }
+            @Override public ModPlatform platform() { return backend.platform(); }
+            @Override public ModSide side() { return backend.platform() == ModPlatform.SERVER ? ModSide.SERVER : ModSide.CLIENT; }
+            @Override public ModLogger logger() { return log; }
+            @Override public EventBus events() { return bus; }
+            @Override public CommandRegistry commands() { return cmdReg; }
+            @Override public ContentRegistries registries() { return registries.scoped(id); }
+            @Override public ModStorage storage() { return storage; }
+            @Override public ModNetwork network() { return net; }
+            @Override public ModScheduler scheduler() { return sched; }
+            @Override public ModAssets assets() { return assets; }
+            @Override public Optional<ServerHandle> server() { return Optional.ofNullable(serverHandle); }
+            @Override public Optional<ClientHandle> client() { return Optional.ofNullable(clientHandle); }
+        };
+    }
+
+    private static void deleteRecursive(File f) {
+        if (f == null || !f.exists()) return;
+        File[] children = f.listFiles();
+        if (children != null) {
+            for (File c : children) deleteRecursive(c);
+        }
+        f.delete();
+    }
+}

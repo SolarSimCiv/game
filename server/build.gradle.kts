@@ -45,7 +45,7 @@ val generateBuildConfig = tasks.register("generateBuildConfig") {
 sourceSets {
     main {
         java {
-            setSrcDirs(listOf("src/main/java", "src/shims/java", "../app/src/main/java", "../relay", generatedBuildConfigDir))
+            setSrcDirs(listOf("src/main/java", "src/shims/java", "../app/src/main/java", "../jvm-mods/src/main/java", "../relay", generatedBuildConfigDir))
             exclude("**/MainActivity.java")
             exclude("**/AndroidPads.java")
             exclude("**/PadStrip.java")
@@ -66,6 +66,8 @@ sourceSets {
 dependencies {
     implementation("org.jcraft:jorbis:0.0.17")
     implementation("org.json:json:20240303")
+    implementation("net.notaglitch.solarsim:solarsim-api:0.1.0")
+    implementation("net.notaglitch.solarsim:solarsim-sandbox:0.1.0")
     testImplementation(libs.junit)
 }
 

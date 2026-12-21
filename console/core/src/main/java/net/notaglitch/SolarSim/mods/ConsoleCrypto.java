@@ -257,6 +257,23 @@ public final class ConsoleCrypto {
         return new String(out);
     }
 
+    public static String encodeBase64(byte[] data) {
+        if (data == null || data.length == 0) return "";
+        final char[] alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".toCharArray();
+        StringBuilder out = new StringBuilder(((data.length + 2) / 3) * 4);
+        for (int i = 0; i < data.length; i += 3) {
+            int b0 = data[i] & 255;
+            int b1 = i + 1 < data.length ? data[i + 1] & 255 : 0;
+            int b2 = i + 2 < data.length ? data[i + 2] & 255 : 0;
+            int n = (b0 << 16) | (b1 << 8) | b2;
+            out.append(alphabet[(n >>> 18) & 63]);
+            out.append(alphabet[(n >>> 12) & 63]);
+            out.append(i + 1 < data.length ? alphabet[(n >>> 6) & 63] : '=');
+            out.append(i + 2 < data.length ? alphabet[n & 63] : '=');
+        }
+        return out.toString();
+    }
+
     /** empty when the text isn't Base64 */
     public static byte[] decodeBase64(String raw) {
         int n = raw == null ? 0 : raw.length();

@@ -1,5 +1,7 @@
 package net.notaglitch.SolarSim;
 
+import net.notaglitch.SolarSim.mods.ModManager;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -532,6 +534,14 @@ final class Coop {
         Sfx.play(Sfx.ORBIT);
         net.broadcast("EV", p.name + " joined the game", p);
         net.publishRoster();
+        ModManager mm = ModManager.get();
+        if (mm != null) {
+            java.util.List<net.notaglitch.SolarSim.mods.ModManager.OfferedMod> offers = mm.buildServerOfferList();
+            if (!offers.isEmpty()) {
+                p.send("MOD_OFFER", mm.serializeOffersJson(offers));
+            }
+            if (!vsMode() && v.civ != null) p.send("MOD_STATE", mm.stateForClients(v.civ.modState));
+        }
     }
 
     void hostMsg(Net.Msg m) {
@@ -779,6 +789,26 @@ final class Coop {
                 v.civView.hub.event(m.body);
                 net.broadcast("EV", m.body, p);
                 break;
+            case "MOD_ACCEPT": {
+                ModManager mm = ModManager.get();
+                if (mm == null) break;
+                for (String id : mm.activeModIds()) {
+                    try {
+                        for (String frame : mm.buildChunksFor(id)) p.send("MOD_CHUNK", frame);
+                    } catch (Exception ex) {
+                        SolarSimLog.log("Mods", "WARN", "Failed sending MOD_CHUNK for " + id + ": " + ex.getMessage());
+                    }
+                }
+                break;
+            }
+            case "MOD_PKT": {
+                ModManager mm = ModManager.get();
+                if (mm != null) {
+                    int tab = m.body.indexOf('\t');
+                    if (tab > 0) mm.dispatchModPacket(m.body.substring(0, tab), m.body.substring(tab + 1));
+                }
+                break;
+            }
             case "CHAT": {
                 String message=rest(m.body);
                 // The actual host Peer identity decides permissions; never trust
@@ -1079,6 +1109,14 @@ final class Coop {
                 } catch (java.io.IOException refused) {
                     v.toast(refused.getMessage());
                     v.leaveForMods();
+                }
+                break;
+            }
+            case "MOD_PKT": {
+                ModManager mm = ModManager.get();
+                if (mm != null) {
+                    int tab = m.body.indexOf('\t');
+                    if (tab > 0) mm.dispatchModPacket(m.body.substring(0, tab), m.body.substring(tab + 1));
                 }
                 break;
             }
@@ -1813,6 +1851,7 @@ final class Coop {
             Body b = (Body) k.body;
             boolean live = b != null && b.alive;
             k.staff = s.staff; // crew is the host's economy
+            k.modInstance = s.modInstance;
             k.inbound = s.inbound;
             boolean steered = steer.contains(k.name);
             if (protect.contains(k.name) || (keepLive && live && k.sys == liveSys && !steered)) continue;
@@ -1823,6 +1862,10 @@ final class Coop {
             // is what made it rubber-band
             if (live && moved && !discrete && !steered && k.sys == liveSys) {
                 if (samePath(cv, b, s)) {
+                    moved = false;
+                } else if (cv.keplerRailed(b) && s.orbit && same(k.host, s.host)) {
+                    // A locked craft is already on the host's Kepler path. The snapshot is delayed,
+                    // so respawning it from that older phase yanked fast orbits backward every packet.
                     moved = false;
                 } else if (!cv.railed(b) && !Double.isNaN(s.rx)) {
                     Body ref = s.ref != null ? cv.find(s.ref) : null;

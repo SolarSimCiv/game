@@ -73,6 +73,7 @@ public final class ConsoleModManager implements ModHooks.Provider {
 
     private final Map<String, InstalledEntry> installed = new LinkedHashMap<>();
     private final Map<String, ConsoleModArchive> active = new LinkedHashMap<>(), fromServer = new LinkedHashMap<>();
+    private final Map<String, byte[]> fromServerBytes = new LinkedHashMap<>();
     private final Map<String, Download> downloads = new LinkedHashMap<>();
     /** what the player agreed to when joining: nothing else may be sent */
     private final Map<String, OfferInfo> offered = new LinkedHashMap<>();
@@ -232,16 +233,27 @@ public final class ConsoleModManager implements ModHooks.Provider {
             if (e == null) missing.add(id);
             else if (e.archive.usable()) active.put(id, e.archive);
         }
+        ModManager sdk = ModManager.get();
+        if (sdk != null) {
+            List<String> sdkMissing = sdk.activateForWorldSlot(slot);
+            for (String id : sdkMissing) if (!missing.contains(id)) missing.add(id);
+            for (Map.Entry<String, byte[]> pushed : fromServerBytes.entrySet()) {
+                try { sdk.activatePushed(pushed.getKey(), pushed.getValue()); }
+                catch (RuntimeException ignored) {}
+            }
+        }
         return missing;
     }
 
     @Override
     public void saveSlot(int slot) {
+        if (ModManager.get() != null) return;
         if (slot >= 0) worldPrefs.edit().putString("civ.mods." + slot, rules.toJson()).apply();
     }
 
     @Override
     public void loadSlot(int slot) {
+        if (ModManager.get() != null) return;
         rules.loadJson(slot < 0 ? "" : worldPrefs.getString("civ.mods." + slot, ""));
     }
 
@@ -295,14 +307,27 @@ public final class ConsoleModManager implements ModHooks.Provider {
         ConsoleModArchive mod = inspect(bytes, offer.name);
         if (!mod.usable()) throw new IOException(mod.name + ": " + mod.statusMessage);
         fromServer.put(mod.id, mod);
+        fromServerBytes.put(mod.id, bytes);
+        ModManager sdk = ModManager.get();
+        if (sdk != null) sdk.activatePushed(mod.id, bytes);
         return true;
     }
 
     @Override
     public void onDisconnectServer() {
         fromServer.clear();
+        fromServerBytes.clear();
         downloads.clear();
         offered.clear();
+        ModManager sdk = ModManager.get();
+        if (sdk != null) sdk.unloadServerSessionMods();
+    }
+
+    byte[] archiveBytes(String id) {
+        byte[] pushed = fromServerBytes.get(id);
+        if (pushed != null) return pushed;
+        InstalledEntry e = installed.get(id);
+        return e == null ? null : readFile(e.file);
     }
 
     @Override
