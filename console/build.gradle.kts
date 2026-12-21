@@ -211,6 +211,11 @@ val overlayTeaVmRuntime = tasks.register("overlayTeaVmRuntime") {
         // TeaVM 0.17.1's java.util.Random inherits RandomGenerator.nextInt(bound) (bitmask rejection on next(32))
         // instead of JDK's next(31) algorithm and leaves haveStoredGaussian set on setSeed, causing console/Apple
         // clients to generate different galaxies and star/planet names than JVM/Android hosts.
+        // Overload names move when TeaVM emits extra constructors, so the no-arg IAE init is taken from the header.
+        val iaeHeader = out.resolve("c/j/l/IllegalArgumentException.h").readText()
+        val iaeInit = Regex("""extern void (meth_jl_IllegalArgumentException__init_\w*)\(void\*\);""")
+            .find(iaeHeader)?.groupValues?.get(1)
+            ?: error("TeaVM's IllegalArgumentException no-arg constructor isn't where it was")
         mend("c/j/u/r/RandomGenerator.c", "int32_t", "meth_jur_RandomGenerator_nextInt", "void* teavm_this_", """
             int32_t meth_jur_RandomGenerator_nextInt(void* self, int32_t bound) {
                 TEAVM_ALLOC_STACK(1);
@@ -233,7 +238,7 @@ val overlayTeaVmRuntime = tasks.register("overlayTeaVmRuntime") {
                 TEAVM_GC_ROOT_RELEASE(0);
                 void* ex = TEAVM_WITH_CALL_SITE_ID(0, meth_otr_Allocator_allocate(&jl_IllegalArgumentException_Cls));
                 TEAVM_GC_ROOT(0, ex);
-                TEAVM_WITH_CALL_SITE_ID(0, meth_jl_Throwable__init_(ex));
+                TEAVM_WITH_CALL_SITE_ID(0, $iaeInit(ex));
                 TEAVM_WITH_CALL_SITE_ID(0, meth_otr_ExceptionHandling_throwException(ex));
                 TEAVM_UNREACHABLE
             }""")
