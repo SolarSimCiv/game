@@ -122,7 +122,7 @@ jobs:
           declare -A seen=()
           for apk in dist/combined/SolarSimCiv-v*.apk; do
             file=${apk##*/}
-            if ! [[ "$file" =~ ^SolarSimCiv-v[0-9]+\.[0-9]+\.[0-9]+(c[0-9]+(\.[0-9]+)?)?-[0-9]+(-gplay)?(-debug)?\.apk$ ]]; then
+            if ! [[ "$file" =~ ^SolarSimCiv-v[0-9]+\.[0-9]+\.[0-9]+(c[0-9]+(\.[0-9]+)?)?(-snapshot[0-9]+)?-[0-9]+(-gplay)?(-debug)?\.apk$ ]]; then
               echo "::error::Unexpected APK name: $file"; exit 1
             fi
             case "$file" in
