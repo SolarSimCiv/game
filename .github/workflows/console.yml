@@ -148,7 +148,9 @@ jobs:
   build-apple:
     name: Apple iOS / iPadOS / tvOS (Ad-hoc IPA)
     needs: teavm-codegen
-    runs-on: macos-15
+    # macos-15 arm64 hosted runners are currently cancelled after 15 minutes without being acquired.
+    # macos-15-intel is a separate pool and can still compile the arm64 iOS/tvOS IPAs with Xcode.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
