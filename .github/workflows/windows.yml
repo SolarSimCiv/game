@@ -183,16 +183,7 @@ jobs:
           - runner: macos-15-intel
             arch: x64
             target: macos-x64
-          # Trial: the Intel apps built on Apple Silicon, because GitHub drops its Intel Macs in fall 2027. It can't fail the
-          # build, and its files stay out of releases (assemble-release takes only dist-*). To switch over, delete the
-          # macos-15-intel entry above and the "trial" line here.
-          - runner: macos-26
-            arch: x64
-            target: macos-x64
-            rosetta: true
-            trial: true
     runs-on: ${{ matrix.runner }}
-    continue-on-error: ${{ matrix.trial == true }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -302,7 +293,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           include-hidden-files: true  # keep jpackage metadata (.jpackage.xml) listed in the CDN manifests
-          name: ${{ matrix.trial && 'trial' || 'dist' }}-${{ matrix.target }}
+          name: dist-${{ matrix.target }}
           path: |
             desktop/build/cdn/*
             launcher/build/distributions/*

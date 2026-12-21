@@ -42,7 +42,7 @@ import net.notaglitch.SolarSim.DesktopPlatform;
 public final class CdnUpdate {
     public static final String DEFAULT_CDN = "https://solarsim.fun/cdn/windows/";
     private static final Pattern VERSION =
-            Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+(?:c[0-9]+)?(?:\\.[0-9]+)?");
+            Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+(?:c[0-9]+)?(?:\\.[0-9]+)?(?:-snapshot[0-9]+)?");
     private static final Pattern INDEX_LINK = Pattern.compile("href=\"([^\"/]+)/\"");
     private static final URI SERVERS = URI.create("https://solarsim.fun/cdn/releases/");
     private static final Pattern HASH = Pattern.compile("[a-f0-9]{64}");
@@ -155,17 +155,31 @@ public final class CdnUpdate {
     }
 
     static boolean validVersion(String version) {
-        return version != null && version.length() <= 20 && VERSION.matcher(version).matches();
+        return version != null && version.length() <= 24 && VERSION.matcher(version).matches();
     }
 
-    /** by number, part by part: 0.8.8 < 0.8.8c7.3 < 0.8.8c8 < 0.8.8c8.1 < 0.8.8c10 */
+    /** by number, part by part: 0.8.8 < 0.8.8c7.3 < 0.8.8c8 < 0.8.8c8.1 < 0.8.8c8.7-snapshot1 < 0.8.8c8.7 < 0.8.8c10 */
     static int compareVersions(String a, String b) {
-        String[] x = a.split("[.c]"), y = b.split("[.c]");
+        int snapA = snapshotNumber(a), snapB = snapshotNumber(b);
+        String[] x = stripSnapshot(a).split("[.c]"), y = stripSnapshot(b).split("[.c]");
         for (int i = 0; i < Math.max(x.length, y.length); i++) {
             int c = Long.compare(i < x.length ? Long.parseLong(x[i]) : 0, i < y.length ? Long.parseLong(y[i]) : 0);
             if (c != 0) return c;
         }
-        return 0;
+        if (snapA == snapB) return 0;
+        if (snapA == 0) return 1;
+        if (snapB == 0) return -1;
+        return Integer.compare(snapA, snapB);
+    }
+
+    private static String stripSnapshot(String version) {
+        int at = version.indexOf("-snapshot");
+        return at < 0 ? version : version.substring(0, at);
+    }
+
+    private static int snapshotNumber(String version) {
+        int at = version.indexOf("-snapshot");
+        return at < 0 ? 0 : Integer.parseInt(version.substring(at + 9));
     }
 
     Manifest release(String version) throws IOException, InterruptedException {

@@ -52,10 +52,14 @@ public class LauncherSettingsTest {
     }
 
     @Test public void versionsSortByNumber() {
-        assertEquals(List.of("0.8.8c10", "0.8.8c8.2", "0.8.8c8.1", "0.8.8c8", "0.8.8c7.3", "0.8.8"), CdnUpdate.parseIndex(
+        assertEquals(List.of("0.8.8c10", "0.8.8c8.7", "0.8.8c8.7-snapshot1", "0.8.8c8.2", "0.8.8c8.1", "0.8.8c8", "0.8.8c7.3", "0.8.8"), CdnUpdate.parseIndex(
                 "<a href=\"../\">../</a><a href=\"0.8.8c8/\">x</a><a href=\"0.8.8c10/\">x</a><a href=\"0.8.8/\">x</a><a href=\"0.8.8c8.1-4/\">x</a>"
                 + "<a href=\"0.8.8c8.2/\">x</a><a href=\"0.8.8c7.3/\">x</a><a href=\"0.8.8c8.1/\">x</a><a href=\"latest/\">x</a>"
+                + "<a href=\"0.8.8c8.7-snapshot1/\">x</a><a href=\"0.8.8c8.7/\">x</a>"
                 + "<a href=\"99999999999999999999999.1.1/\">x</a>"));
+        assertTrue(CdnUpdate.compareVersions("0.8.8c8.7-snapshot1", "0.8.8c8.6") > 0);
+        assertTrue(CdnUpdate.compareVersions("0.8.8c8.7-snapshot1", "0.8.8c8.7") < 0);
+        assertTrue(CdnUpdate.validVersion("0.8.8c8.7-snapshot1"));
     }
 
     @Test public void theServerMatchesTheGameVersion() {
@@ -83,7 +87,8 @@ public class LauncherSettingsTest {
         assertFalse(LauncherSelfUpdate.olderThanThis(LauncherMain.VERSION));
         assertTrue(LauncherSelfUpdate.olderThanThis("0.8.9"));
         assertTrue(LauncherSelfUpdate.olderThanThis("0.8.8c8.6"));
-        assertFalse(LauncherSelfUpdate.olderThanThis("1.0.1"));
+        assertFalse(LauncherSelfUpdate.olderThanThis("1.0.2"));
+        assertTrue(LauncherSelfUpdate.olderThanThis("1.0.1"));
     }
 
     @Test public void argumentsSplitAndJoinAroundQuotes() {

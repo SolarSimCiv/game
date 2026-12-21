@@ -2,7 +2,7 @@
 #define MyAppName "SolarSim Civ Launcher"
 #define MyAppPublisher "Not a Glitch Studios"
 #ifndef SolarSimVersion
-  #define SolarSimVersion "1.0.1"
+  #define SolarSimVersion "1.0.2"
 #endif
 #ifndef SolarSimArch
   #define SolarSimArch "x64"
