@@ -25,7 +25,19 @@ rm -f gradle/gradle-daemon-jvm.properties
 GRADLE_JDK="-Porg.gradle.java.installations.auto-download=false -Porg.gradle.java.installations.paths=$JAVA_HOME"
 chmod +x gradlew installer/linux/alpine/build-alpine.sh
 # the modding SDK (solarsim-api, solarsim-sandbox) into this container's local Maven repository
-sh .github/scripts/install-solarsim-sdk.sh $GRADLE_JDK
+# Alpine's musl JDK is installed above, so the SDK does not need the Foojay JVM
+# auto-provisioning plugin. Strip that optional resolver only in the temporary
+# downloaded SDK checkout; never modify the pinned upstream SDK source.
+SDK_DIR="${SOLARSIM_SDK_SRC:-$HOME/.solarsim-sdk-src}"
+SDK_INSTALLER=".github/scripts/install-solarsim-sdk.sh"
+# The SDK installer obtains the pinned source. If it fails during plugin
+# resolution, remove the optional resolver from the same checkout and retry.
+if ! sh "$SDK_INSTALLER" $GRADLE_JDK; then
+  test -f "$SDK_DIR/settings.gradle.kts"
+  sed -i '/^plugins {$/,/^}$/d' "$SDK_DIR/settings.gradle.kts"
+  (cd "$SDK_DIR" && ./gradlew :solarsim-api:publishToMavenLocal :solarsim-sandbox:publishToMavenLocal \
+    -PskipIntellijPlugin=true --no-daemon --no-configuration-cache $GRADLE_JDK)
+fi
 
 if [ "${SKIP_GAME:-false}" != "true" ]; then
   ./gradlew :desktop:test --tests '*DesktopGamepadsTest' :desktop:packageDesktop -PsolarSimTarget="$TARGET" -PrequireDiscordSdk=false -PrequireGamepad=true --no-daemon $GRADLE_JDK
