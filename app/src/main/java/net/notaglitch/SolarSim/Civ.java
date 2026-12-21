@@ -89,10 +89,9 @@ final class Civ {
     // ---- craft kinds ----
     static final int K_STATION = 1, K_SURVEY = 2, K_LAB = 3, K_RELAY = 4, K_HARVEST = 5, K_MIRROR = 6,
             K_RING = 7, K_TERRA = 8, K_DYSON = 9, K_GATE = 10, K_STARSHIP = 11,
-            K_SPECTRAL = 12, K_IMAGER = 13, K_RINGSURV = 14, K_RADAR = 15, K_STARBASE = 16, K_DEFENSE = 17;
+            K_SPECTRAL = 12, K_IMAGER = 13, K_RINGSURV = 14, K_RADAR = 15, K_STARBASE = 16, K_DEFENSE = 17, K_MOD = 18;
     static final String[] KIND_NAMES = {"", "Orbital Station", "Survey Satellite", "Orbital Lab", "Comm Relay",
             "Gas Harvester", "Solar Mirror", "Ring Habitat", "Terraforming Array", "Dyson Collector",
-            "Ascension Gate", "Colony Starship", "Hyperspectral Imager", "Orbital Imager", "Ring Surveyor", "Subsurface Radar", "Star Base", "Defence Platform"};
     static final String[] KIND_DESC = {"",
             "Reaches orbit, then drops colonies, mining rigs and spaceports onto the body below",
             "Orbiter: maps the deposits of its world and moons at once, then the whole star system in 10 days. +1 science/day",
@@ -110,9 +109,9 @@ final class Civ {
             "Sensor: catalogues ring particles. Must orbit a ringed world",
             "Sensor: sees beneath ice and rock. Studies icy and rocky worlds",
             "Command base around a star: port, launch site, satellites",
-            "Orbiter: guards the world it circles. In a war it fights like three warships there"};
+            "Orbiter: guards the world it circles. In a war it fights like three warships there", "Registry-defined spacecraft"};
     /** launch mass factor - scales the fuel needed per unit of delta-v */
-    static final double[] KIND_MASS = {0, 1.0, 0.3, 1.0, 0.4, 1.5, 0.6, 3.0, 1.0, 4.0, 8.0, 2.0, 0.35, 0.35, 0.4, 0.45, 6.0, 0.9};
+    static final double[] KIND_MASS = {0, 1.0, 0.3, 1.0, 0.4, 1.5, 0.6, 3.0, 1.0, 4.0, 8.0, 2.0, 0.35, 0.35, 0.4, 0.45, 6.0, 0.9, 1.0};
     /** build cost: credits, food, metals, fuel(base), exotics */
     static final double[][] KIND_COST = {
             null,
@@ -132,7 +131,7 @@ final class Civ {
             {20, 0, 25, 0, 0},
             {25, 0, 30, 0, 0},
             {900, 200, 800, 0, 10},
-            {60, 0, 140, 0, 0}};
+            {60, 0, 140, 0, 0}, {0, 0, 0, 0, 0}};
     /**
      * key materials each craft is built from, on top of KIND_COST (Materials.KEY_NAMES order: iron, titanium,
      * silicates, rare metals, water, helium-3). Drawn from the launch system's stockpile and its trade network.
@@ -158,7 +157,7 @@ final class Civ {
             {10, 0, 6, 0, 0, 0},          // 1 ring surveyor
             {12, 0, 6, 0, 0, 0},          // 1 subsurface radar
             {400, 90, 0, 20, 80, 0},      // 3 star base (B6: titanium 150 -> 90, ~250 days with a titanium-rich world)
-            {80, 20, 0, 0, 0, 0}};        // 2 defence platform
+            {80, 20, 0, 0, 0, 0}, {0, 0, 0, 0, 0, 0}};        // 2 defence platform
     /** key materials of each base dropped on a world (P_MINE, P_SETTLE, P_PORT, P_SCOPE); the spaceport is tier 2 (it links systems, so it can't need materials only other systems have) */
     static final double[][] PAYLOAD_MATS = {
             {20, 0, 0, 0, 0, 0},
@@ -199,12 +198,12 @@ final class Civ {
     final HashMap<Integer, double[]> matStock = new HashMap<>();
 
     /** upkeep credits/day */
-    static final double[] KIND_UPKEEP = {0, 0.4, 0.3, 1.0, 0.5, 1.2, 0.6, 2.0, 2.0, 0, 0, 0.4, 0.3, 0.3, 0.3, 0.3, 3.0, 0.8};
+    static final double[] KIND_UPKEEP = {0, 0.4, 0.3, 1.0, 0.5, 1.2, 0.6, 2.0, 2.0, 0, 0, 0.4, 0.3, 0.3, 0.3, 0.3, 3.0, 0.8, 0};
     /** tech required to launch each kind (-1 = none) */
-    static final int[] KIND_TECH = {-1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+    static final int[] KIND_TECH = {-1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1};
     /** order of the launch menu: sensors right after the survey satellite */
     /** the short name each craft is called by (Station 4, Defence 12): one for every kind, K_DEFENSE included */
-    static final String[] CRAFT_PREFIX = {"", "Station", "Survey", "Lab", "Relay", "Harvester", "Mirror", "Ring", "Terra", "Dyson", "Gate", "Ark", "Prism", "Imager", "Ringscan", "Radar", "Starbase", "Defence"};
+    static final String[] CRAFT_PREFIX = {"", "Station", "Survey", "Lab", "Relay", "Harvester", "Mirror", "Ring", "Terra", "Dyson", "Gate", "Ark", "Prism", "Imager", "Ringscan", "Radar", "Starbase", "Defence", "Mod craft"};
     static final int[] LAUNCH_ORDER = {1, 2, 12, 13, 14, 15, 3, 4, 5, 6, 7, 16, 17, 8, 9, 10};
 
     // ---- world studies: sensor satellites must study a world before a station can work it ----
@@ -1046,6 +1045,7 @@ final class Civ {
     }
 
     static final class CraftRec {
+        String modInstance; // stable ID in the mod state; absent on vanilla craft
         int sys;
         int kind;
         String name;
@@ -1324,7 +1324,7 @@ final class Civ {
         if (r == t.wanted) m = 2.6;
         else if (r == t.bargain) m = 0.4;
         else if (t.carries(r)) m = 0.65;
-        return BASE_PRICE[r] * m;
+        return BASE_PRICE[r] * m * VanillaContent.tradeMultiplier(this,r);
     }
 
     /** credits a merchant pays you per unit */
@@ -1333,7 +1333,7 @@ final class Civ {
         double m = 0.85;
         if (r == t.wanted) m = 2.4;
         else if (r == t.bargain || t.carries(r)) m = 0.55;
-        return BASE_PRICE[r] * m;
+        return BASE_PRICE[r] * m * VanillaContent.tradeMultiplier(this,r);
     }
 
     boolean traderBuy(Trader t, int r, double amt) {
@@ -1665,13 +1665,35 @@ final class Civ {
         return ptype != 7 && ptype != 8;
     }
 
+    net.notaglitch.solarsim.api.registry.SpeciesDef customSpecies() {
+        var mm = net.notaglitch.SolarSim.mods.ModManager.get();
+        if (mm == null || modState.customSpeciesId == null || modState.customSpeciesId.isEmpty()) return null;
+        try { return mm.registries().species().get(net.notaglitch.solarsim.api.ModId.of(modState.customSpeciesId)).orElse(null); }
+        catch (RuntimeException ignored) { return null; }
+    }
+    String speciesName() { var def=customSpecies(); return def==null?SPECIES_NAMES[species]:def.name(); }
+    double speciesZoneFit(int z) {
+        var def=customSpecies();
+        if(def==null)return VanillaContent.zoneFit(this,z);
+        return Math.max(0,Math.min(1,z==Z_OCEAN?def.oceanFit():z==Z_LAND?def.landFit():def.rockFit()));
+    }
+    double speciesTypeFit(int ptype) {
+        if(ptype<0||ptype>=TYPE_FIT[0].length)return 0;
+        var def=customSpecies(); if(def==null)return VanillaContent.typeFit(this,ptype);
+        String[] types={"rocky","desert","ocean","terran","ice","lava","toxic","gas","ice_giant","comet","bio"};
+        double fallback=ptype==10?def.worldTypeFit().getOrDefault("terran",TYPE_FIT[species][ptype]):TYPE_FIT[species][ptype];
+        return Math.max(0,Math.min(1,def.worldTypeFit().getOrDefault(types[ptype],fallback)));
+    }
+
     boolean canSettle(int ptype) {
+        if(customSpecies()!=null) return solid(ptype) && ptype != 9 && (speciesTypeFit(ptype)>=0.5 || (tech[T_DOMES] && speciesTypeFit(ptype)>0));
         if (species == SP_ROBOTIC) return solid(ptype) && ptype != 9; // machines need no air: any solid world but a comet
         return habitable(ptype) || (tech[T_DOMES] && solid(ptype) && ptype != 9);
     }
 
     /** settling this world type needs domes (organic species on worlds without life) */
     boolean needsDomes(int ptype) {
+        if(customSpecies()!=null)return speciesTypeFit(ptype)<0.5;
         return species != SP_ROBOTIC && !habitable(ptype);
     }
 
@@ -1721,12 +1743,16 @@ final class Civ {
     }
 
     double baseCap(int ptype, double mass, double[] zones, boolean moon) {
-        return baseCap(species, ptype, mass, zones, moon);
+        if(ptype<0||ptype>=TYPE_FIT[0].length)return 0;
+        if(zones==null)zones=defaultZones(ptype);
+        double h=0; for(int z=0;z<NZONE;z++)h+=zones[z]*speciesZoneFit(z);
+        return CAP_BASE*sizeMul(ptype,mass,moon)*(h*speciesTypeFit(ptype));
     }
 
     /** the share of a world in your species' own zone */
     double ownZone(double[] zones, int ptype) {
         if (zones == null) zones = defaultZones(ptype);
+        if(customSpecies()!=null){int best=0;for(int z=1;z<NZONE;z++)if(speciesZoneFit(z)>speciesZoneFit(best))best=z;return zones[best];}
         return zones[species == SP_AQUATIC ? Z_OCEAN : species == SP_TERRESTRIAL ? Z_LAND : Z_ROCK];
     }
 
@@ -2002,7 +2028,7 @@ final class Civ {
 
     /** science actually charged for a tech after research cost reductions (max 40% off) */
     double techSci(Tech t) {
-        return Math.round(t.sci * Math.max(0.6, keep(E_RCOST)) * branchCost(t) * Doctrine.researchCost(this));
+        return Math.round(VanillaContent.techScienceCost(this,t) * Math.max(0.6, keep(E_RCOST)) * branchCost(t) * Doctrine.researchCost(this));
     }
 
     /** Orbital (30-360) and Interplanetary (360-720) Age research times (listed: single player shortens them, see soloDays), in work-days at base research speed, set by how useful each tech is */
@@ -2682,9 +2708,12 @@ final class Civ {
         return new double[]{30 * (level + 1), 0, 25 * (level + 1), 0, 0};
     }
 
+    double[] effectiveFarmCost(int level){return VanillaContent.buildingCost(this,true,level+1);}
+    double[] effectiveMineUpgradeCost(int level){return VanillaContent.buildingCost(this,false,level);}
+
     /** food per day from one farm level on this colony (before upkeep) */
     double farmYield(Colony c, double fert) {
-        double mul = (tech[T_HYDRO] ? 1.25 : 1.0) * mul(E_FOOD);
+        double mul = (tech[T_HYDRO] ? 1.25 : 1.0) * mul(E_FOOD) * VanillaContent.buildingMultiplier(this,true,"outputMultiplier");
         if (robotic()) return 2.6 * Math.max(0.6, fert) * mul * (tech[T_CROPS] ? 1.3 : 1.0); // power plants: fert is the world's energy richness
         // open farms (bio worlds): rich soil, Crop Genetics; pollution reaches them. Dome farms: sealed, the same everywhere, Habitat Domes
         return openFarm(c) ? 2.5 * Math.max(0.6, fert) * mul * (tech[T_CROPS] ? 1.3 : 1.0) * (1 - POL_FARM * c.pol)
@@ -2861,7 +2890,7 @@ final class Civ {
     static final double ROBOT_METAL = 0.25;
 
     double farmUpkeep() {
-        return 0.3 * (tech[T_VERTICAL] ? 0.5 : 1.0) * upkeepFactor();
+        return 0.3 * (tech[T_VERTICAL] ? 0.5 : 1.0) * upkeepFactor() * VanillaContent.buildingMultiplier(this,true,"upkeepMultiplier");
     }
 
     /** a dome farm's seals and pumps cost half as much again to run */
@@ -2875,7 +2904,7 @@ final class Civ {
 
     // ---- costs with tech discounts ----
     double[] kindCost(int kind) {
-        double[] c = KIND_COST[kind].clone();
+        double[] c = VanillaContent.craftBaseCosts(this,kind);
         c[2] *= (tech[T_NANOFAB] ? 0.7 : 1.0) * Math.max(0.2, keep(E_COST));
         if (tech[T_SP_REPLICATE]) c[2] *= 0.8;
         if (kind == K_STARSHIP && tech[T_CRYO]) c[1] *= 0.5;
@@ -3474,6 +3503,8 @@ final class Civ {
             prod[i] = 0;
             use[i] = 0;
         }
+        double[] colonyOutput=new double[NRES];
+        for(int i=0;i<NRES;i++)colonyOutput[i]=VanillaContent.colonyOutput(this,i);
         double upkeepMul = upkeepFactor();
         double metalMul = (tech[T_DEEPCORE] ? 1.4 : 1.0) * mul(E_METAL) * outMul(METAL) * fx.of(ModEffects.STRUCTURALS);
         double mineMul = tech[T_PROSPECT] ? 1.25 : 1.0;
@@ -3729,7 +3760,7 @@ final class Civ {
                 cp[FUEL] += 0.12 * pw * d[2] * fuelMul * (tg == Galaxy.TG_GLACIER ? 2.0 : 1.0);
             }
             if (c.mine > 0) {
-                double eff = idle ? 0 : focusMul(c, F_MINE) * (hub(c.sys) ? HUB_MINE : 1);
+                double eff = idle ? 0 : focusMul(c, F_MINE) * (hub(c.sys) ? HUB_MINE : 1) * VanillaContent.buildingMultiplier(this,false,"outputMultiplier");
                 int ml = Math.min(c.mine, maxMine(c)); // home mines stop at HOME_MINE_CAP
                 double sm = tg == Galaxy.TG_NURSERY ? 2.0 : tg == Galaxy.TG_SWARM ? 1.5 : tg == Galaxy.TG_OREVEIN ? 1.6 : 1.0;
                 double sf = tg == Galaxy.TG_NURSERY || tg == Galaxy.TG_SWARM || tg == Galaxy.TG_GLACIER ? 2.0 : 1.0;
@@ -3740,8 +3771,9 @@ final class Civ {
                     cp[FUEL] += 1.2 * ml * d[2] * fuelMul * mineMul * eff * sf;
                 }
                 if (tech[T_EXOTIC] || tg == Galaxy.TG_STRANGE) cp[EXO] += 0.35 * ml * d[3] * mineMul * exoMul * eff * (tg == Galaxy.TG_STRANGE ? 2.0 : 1.0);
-                cu[CR] += 0.5 * ml * upkeepMul;
-                cu[FOOD] += 0.2 * ml;
+                double mineUpkeep=VanillaContent.buildingMultiplier(this,false,"upkeepMultiplier");
+                cu[CR] += 0.5 * ml * upkeepMul * mineUpkeep;
+                cu[FOOD] += 0.2 * ml * mineUpkeep;
             }
             if (c.port) {
                 cu[CR] += 1.0 * upkeepMul;
@@ -3774,6 +3806,7 @@ final class Civ {
             // restless people work less, but farmers keep farming (and robots keep their power plants and ore lines running)
             if (unrest > 0) for (int i = 0; i < NRES; i++) if (i != FOOD && !(i == METAL && robotic())) cp[i] *= unrestMul();
             for (int i = 0; i < NRES; i++) {
+                cp[i] *= colonyOutput[i];
                 c.net[i] = cp[i] - cu[i];
             }
             if (rv != null && (cp[METAL] > 0 || cp[FUEL] > 0 || cp[EXO] > 0)) digOut(c, rv, cp[METAL] * dt, cp[FUEL] * dt, cp[EXO] * dt, richW);
@@ -3963,6 +3996,7 @@ final class Civ {
         for (int i = 1; i < 5; i++) {
             price[i] += (BASE_PRICE[i] - price[i]) * Math.min(1, 0.02 * dt);
         }
+        ModCraft.tick(this,dt);
         // starships
         hzTick(dt);
         for (int i = transit.size() - 1; i >= 0; i--) {
@@ -4243,11 +4277,11 @@ final class Civ {
     static final double PRICE_CAP = 1.2;
 
     double sellPrice(int r) {
-        return price[r] * (Math.min(PRICE_CAP, (tech[T_COMMERCE] ? 0.95 : 0.85) + mod(E_PRICE)) + Doctrine.market(this));
+        return price[r] * (Math.min(PRICE_CAP, (tech[T_COMMERCE] ? 0.95 : 0.85) + mod(E_PRICE)) + Doctrine.market(this)) * VanillaContent.tradeMultiplier(this,r);
     }
 
     double buyPrice(int r) {
-        return price[r] * 1.2;
+        return price[r] * 1.2 * VanillaContent.tradeMultiplier(this,r);
     }
 
     boolean sell(int r, double amt) {
@@ -4323,7 +4357,7 @@ final class Civ {
                     .append('\t').append(k.orbit ? 1 : 0).append('\t').append(k.rx).append('\t').append(k.ry).append('\t').append(k.rvx).append('\t').append(k.rvy)
                     .append('\t').append(k.dv).append('\t').append(k.progress).append('\t').append(k.ref == null ? "" : esc(k.ref)).append('\t').append(k.blackout).append('\t').append(k.staff).append('\t').append(k.inbound ? 1 : 0)
                     .append('\t').append(k.origin == null ? "" : esc(k.origin)).append('\t').append(k.originParent == null ? "" : esc(k.originParent))
-                    .append('\t').append(k.autoTarget == null ? "" : esc(k.autoTarget)).append('\n');
+                    .append('\t').append(k.autoTarget == null ? "" : esc(k.autoTarget)).append('\t').append(k.modInstance == null ? "" : esc(k.modInstance)).append('\n');
         }
         LaunchQueue.save(this, sb);
         for (Starship s : transit) {
@@ -4634,6 +4668,8 @@ final class Civ {
                         k.origin = f.length > 16 && f[16].length() > 0 ? f[16] : null;
                         k.originParent = f.length > 17 && f[17].length() > 0 ? f[17] : null;
                         k.autoTarget = f.length > 18 && f[18].length() > 0 ? f[18] : null;
+                        k.modInstance = f.length > 19 && f[19].length() > 0 ? f[19] : null;
+                        if(k.kind==K_MOD && k.modInstance==null)break;
                         c.crafts.add(k);
                         break;
                     }

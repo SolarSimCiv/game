@@ -26,12 +26,14 @@ final class ModWatch {
     private int day = -1;
     private boolean[] tech = new boolean[0];
     private final HashSet<String> colonies = new HashSet<>();
+    private final HashSet<Integer> visited = new HashSet<>();
     private final HashMap<Integer, Integer> craft = new HashMap<>();
 
     /** start from this civilization as it is now: nothing it already has counts as new */
     void reset(Civ civ) {
         watched = civ;
         colonies.clear();
+        visited.clear();
         craft.clear();
         day = -1;
         home = "";
@@ -41,6 +43,7 @@ final class ModWatch {
         day = (int) Math.floor(civ.day);
         tech = civ.tech.clone();
         for (Civ.Colony c : civ.colonies) colonies.add(c.sys + ":" + c.body);
+        visited.addAll(civ.visited);
         count(civ, craft);
     }
 
@@ -57,7 +60,8 @@ final class ModWatch {
             return;
         }
         watched = civ;
-        String species = speciesId(civ.species);
+        String species = speciesId(civ);
+        for(int sys:civ.visited)if(visited.add(sys)&&sys!=civ.homeSys)sink.fire("system_explored",now,null,null,species);
         for (int i = 0; i < tech.length; i++) {
             if (civ.tech[i] && !tech[i]) sink.fire("tech_researched", now, techId(i), null, species);
             tech[i] = civ.tech[i];
@@ -89,7 +93,7 @@ final class ModWatch {
     }
 
     private static void count(Civ civ, HashMap<Integer, Integer> out) {
-        for (Civ.CraftRec k : civ.crafts) add(out, k.kind);
+        for (Civ.CraftRec k : civ.crafts) if(k.kind!=Civ.K_MOD)add(out, k.kind);
         for (Civ.Starship s : civ.transit) if (s.kind != Civ.K_STARBASE) add(out, s.kind); // between stars (a K_STARBASE one is only its crew)
     }
 
@@ -97,6 +101,8 @@ final class ModWatch {
         Integer n = out.get(kind);
         out.put(kind, n == null ? 1 : n + 1);
     }
+
+    static String speciesId(Civ civ) { var def=civ.customSpecies(); return def==null?speciesId(civ.species):def.id().toString(); }
 
     static String speciesId(int species) {
         return "solarsim:" + (species == Civ.SP_AQUATIC ? "aquatic" : species == Civ.SP_ROBOTIC ? "robotic" : "terrestrial");

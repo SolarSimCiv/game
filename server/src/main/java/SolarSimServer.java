@@ -495,6 +495,11 @@ public final class SolarSimServer {
                     }
                     return ok ? "Removed mod " + arg + "." : "Error: mod '" + arg + "' not found.";
                 }
+                case "override": {
+                    DedicatedHost g = game;
+                    if (g == null || !g.isRunning()) return "Server game is not running yet.";
+                    return g.admin("mods override "+arg+(arg2==null?"":" "+arg2));
+                }
                 case "reload": {
                     DedicatedHost g = game;
                     if (g == null || !g.isRunning()) return "Server game is not running yet.";

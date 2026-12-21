@@ -70,7 +70,7 @@ final class CivView {
 
     static final int GREEN = 0xFF5BE37D, AMBER = 0xFFFFC857, RED = 0xFFFF5A5A, CYAN = 0xFF66C8FF, ACCENT = 0xFF5B4BFF;
     static final int[] KIND_COLOR = {0, 0xFFE8EEF8, 0xFF9AD8FF, 0xFFB79CFF, 0xFF7CF0D0, 0xFFFFB066, 0xFFFFF08A,
-            0xFFFF9AD5, 0xFF8BE38B, 0xFFFFD166, 0xFFFFFFFF, 0xFFFF8F5A, 0xFFC6A0FF, 0xFF7FE8FF, 0xFFE8D2A0, 0xFF6FB8FF, 0xFFFFC98A, 0xFFFF6A6A};
+            0xFFFF9AD5, 0xFF8BE38B, 0xFFFFD166, 0xFFFFFFFF, 0xFFFF8F5A, 0xFFC6A0FF, 0xFF7FE8FF, 0xFFE8D2A0, 0xFF6FB8FF, 0xFFFFC98A, 0xFFFF6A6A, 0xFFB79CFF};
 
     final SimView v;
     Civ civ;
@@ -84,7 +84,7 @@ final class CivView {
     boolean researchMap = true;
     final TechTreeMap techTree = new TechTreeMap(this);
     /** the research tab that gathers the recommended next steps (after the branches and Doctrines) */
-    static final int TAB_REC = Civ.NBRANCH + 1;
+    static final int TAB_REC = Civ.NBRANCH + 1, TAB_MOD = Civ.NBRANCH + 2;
     float scroll = 0, maxScroll = 0;
     boolean overlayDrag = false;
     boolean aimDown = false;
@@ -129,7 +129,7 @@ final class CivView {
         double rx = b.x - h.x, ry = b.y - h.y, vx = b.vx - h.vx, vy = b.vy - h.vy;
         double mu = h.m;
         elements(rx, ry, vx, vy, mu, o);
-        if (!o.bound) return;
+        if (!o.bound || !Double.isFinite(o.a) || o.a <= 0 || !Double.isFinite(o.e) || o.e >= 1 || mu <= 0) return;
         if (!h.star && o.a * (1 - o.e) < h.r * 1.12) { // its orbit dips into the world (a small moon's tight Hill sphere): lift it clear
             double d = Math.max(1e-9, Math.hypot(rx, ry)), R = h.r * 1.5, vc = Math.sqrt(mu / R), sg = rx * vy - ry * vx >= 0 ? 1 : -1;
             rx = rx / d * R;
@@ -145,7 +145,7 @@ final class CivView {
         o.railHost = h;
         o.rmu = mu;
         o.ra = o.a;
-        o.re = Math.min(0.95, o.e);
+        o.re = o.e; // Preserve the actual ellipse; clamping eccentricity displaces the craft.
         o.rsgn = o.h >= 0 ? 1 : -1;
         double r = Math.hypot(rx, ry);
         double th;
@@ -182,14 +182,42 @@ final class CivView {
         return o != null && o.railed;
     }
 
+    /** Only analytically propagated Kepler orbits; scripted approaches and mouth parking are separate. */
+    boolean keplerRailed(Body b) {
+        if (b == null || !b.alive || !(b.civ instanceof Civ.CraftRec k)) return false;
+        Orbit o = orbits.get(k);
+        if (o == null || !o.railed) return false;
+        if (o.railHost == null || !o.railHost.alive || o.railHost.eater != null) {
+            o.railed = false;
+            return false;
+        }
+        return true;
+    }
+
+    /** Advance locked spacecraft after their hosts have moved, before sampling their trails. */
+    void propagateRailedBodies() {
+        for (int i = 0; i < v.bodies.size(); i++) {
+            Body b = v.bodies.get(i);
+            if (keplerRailed(b)) propagate(b, orbits.get((Civ.CraftRec)b.civ));
+        }
+    }
+
     void propagate(Body b, Orbit o) {
         Body h = o.railHost;
         double a = o.ra, e = o.re, mu = o.rmu;
         double n = Math.sqrt(mu / (a * a * a));
         double M = o.rM0 + n * (v.galTime - o.rt0);
-        M = M % (2 * Math.PI);
-        double E = e < 0.8 ? M : Math.PI;
-        for (int i = 0; i < 12; i++) E -= (E - e * Math.sin(E) - M) / (1 - e * Math.cos(E));
+        M = Math.IEEEremainder(M, 2 * Math.PI);
+        // Kepler's equation is monotonic for elliptic orbits. Keep a bracket so
+        // high-eccentricity or negative-phase Newton iterations cannot diverge.
+        double lo = -Math.PI, hi = Math.PI, E = M;
+        for (int i = 0; i < 40; i++) {
+            double err = E - e * Math.sin(E) - M;
+            if (Math.abs(err) < 1e-12) break;
+            if (err < 0) lo = E; else hi = E;
+            double next = E - err / (1 - e * Math.cos(E));
+            E = next > lo && next < hi ? next : (lo + hi) * 0.5;
+        }
         double th = 2 * Math.atan2(Math.sqrt(1 + e) * Math.sin(E / 2), Math.sqrt(1 - e) * Math.cos(E / 2));
         double r = a * (1 - e * Math.cos(E));
         double p = a * (1 - e * e);
@@ -4807,6 +4835,7 @@ final class CivView {
         mode = M_NONE;
         burnCraft = null;
         if (civ == null) return;
+        if(v.coop==null||v.coop.host())ModCraft.syncNative(civ);
         for (Civ.CraftRec k : civ.crafts) k.body = null;
         Galaxy.StarSys sys = v.currentSystem;
         if (sys == null || v.galaxy == null || sys.owner != v.galaxy) return;
@@ -8593,8 +8622,14 @@ final class CivView {
         if (mode != M_NONE) cancelMode();
     }
 
+    private final java.util.Map<Integer,Runnable> modActions=new java.util.LinkedHashMap<>();
+    private int modAction(Runnable action){int id=900000+modActions.size();modActions.put(id,action);return id;}
+    private boolean canActOnMods(){return civ!=null && (v.coop==null || v.coop.host()&&!v.coop.vsMode());}
+    private void modChanged(){var mm=net.notaglitch.SolarSim.mods.ModManager.get();if(mm!=null)mm.refreshEffects(civ.modState,civ.fx,true);v.saveGame();if(v.coop!=null)v.coop.stateChanged();}
     void onUi(int id) {
-        if (id >= 51000 && id < TechTreeMap.NODE + Civ.TECHS.length) {
+        Runnable modAction=modActions.get(id);
+        if(modAction!=null){if(canActOnMods())modAction.run();else v.toast("Only the host can change mod content");return;}
+        if ((id >= 51000 && id < TechTreeMap.NODE + Civ.TECHS.length) || techTree.isModNode(id)) {
             if (id == TechTreeMap.ATLAS) {
                 researchMap = true;
             } else techTree.onUi(id);
@@ -8807,7 +8842,7 @@ final class CivView {
                 if (sel != null) {
                     Civ.Colony c = civ.colony(v.currentSystem.index, sel.name);
                     if (c != null && civ.canFarm(c) && c.farm < civ.maxFarm(c)) {
-                        double[] cost = Civ.farmCost(c.farm);
+                        double[] cost = civ.effectiveFarmCost(c.farm);
                         double[] fm = civ.farmMats(c, c.farm); // dome farms: silicates and water too
                         if (!civ.afford(cost)) {
                             v.toast(civ.missing(cost, 0));
@@ -8840,7 +8875,7 @@ final class CivView {
                 if (sel != null) {
                     Civ.Colony c = civ.colony(v.currentSystem.index, sel.name);
                     if (c != null && c.mine > 0 && c.mine < civ.maxMine(c)) {
-                        double[] cost = Civ.mineUpgradeCost(c.mine);
+                        double[] cost = civ.effectiveMineUpgradeCost(c.mine);
                         if (!civ.afford(cost)) {
                             v.toast(civ.missing(cost, 0));
                         } else {
@@ -9060,7 +9095,7 @@ final class CivView {
             }
             return;
         }
-        if (id >= C_TAB && id < C_TAB + Civ.NBRANCH + 2) {
+        if (id >= C_TAB && id < C_TAB + Civ.NBRANCH + 3) {
             researchTab = id - C_TAB;
             researchMap = researchTab < Civ.NBRANCH;
             scroll = 0;
@@ -10904,6 +10939,9 @@ final class CivView {
                 navLight(c, p, 0, 0, 0xFFFF4A4A, t, 0);
                 break;
             }
+            case Civ.K_MOD:
+                c.rotate((float)Math.toDegrees(ang));
+                v.icons.draw(c, Icons.ROCKET, 0, 0, 6.5f * dp, col);break;
             default:
                 v.icons.draw(c, Icons.STATION, 0, 0, 5.5f * dp, col);
         }
@@ -12170,7 +12208,8 @@ final class CivView {
             paint.setColor(civ.inDebt ? 0xD9401018 : 0xCC0B1020);
             c.drawRoundRect(tmp, 10 * dp, 10 * dp, paint);
             v.btn(C_ECON, 4, 0, null, false, tmp.left, tmp.top, tmp.right, tmp.bottom);
-            float cw = tmp.width() / Civ.NRES;
+            var modHud = hudResources(tmp.width(), dp);
+            float cw = tmp.width() / (Civ.NRES + modHud.size());
             for (int i = 0; i < Civ.NRES; i++) {
                 float cx = tmp.left + cw * i;
                 paint.setColor(civ.resColor(i));
@@ -12188,6 +12227,7 @@ final class CivView {
                 c.drawText(rt, cx + 6 * dp, ry + 29 * dp, v.text);
                 matChip(c, i, cx, ry, cw, rh);
             }
+            drawModHud(c, modHud, rLeft + Civ.NRES*cw, ry, cw, dp);
         }
         String alert = alertLine();
         ArrayList<Alerts.Alert> al = alerts.list(); // Phase U: the alerts chip opens the tray
@@ -12306,7 +12346,8 @@ final class CivView {
         v.btn(C_ECON, 4, 0, null, false, rl, ry, resR, ry + rh);
         paint.setColor(0x22FFFFFF);
         if (titleW > 0) c.drawRect(rl - 6 * dp, ry + 8 * dp, rl - 5 * dp, ry + rh - 8 * dp, paint);
-        float cw = (resR - rl) / Civ.NRES;
+        var modHud = hudResources(resR - rl, dp);
+        float cw = (resR - rl) / (Civ.NRES + modHud.size());
         boolean tight = cw < 48 * dp;
         for (int i = 0; i < Civ.NRES; i++) {
             float cx = rl + cw * i;
@@ -12325,6 +12366,7 @@ final class CivView {
             c.drawText(rt, cx + 1 * dp, ry + 31 * dp, v.text);
             matChip(c, i, cx, ry, cw, rh);
         }
+        drawModHud(c, modHud, rl + Civ.NRES*cw, ry, cw, dp);
     }
 
     // ---- B4: the resource drop-downs: a class's key materials, then one material by system ----
@@ -13165,7 +13207,7 @@ final class CivView {
     /** how much of a zone your people fill: their own zone fills up with the population, the others only as far as they can use them */
     double zoneUse(Civ.Colony c, int z) {
         if (c.cap <= 0) return 0;
-        return Math.min(1, c.pop / c.cap) * Math.min(1, Civ.ZONE_FIT[civ.species][z]);
+        return Math.min(1, c.pop / c.cap) * Math.min(1, civ.speciesZoneFit(z));
     }
 
     void drawZoneBar(Canvas c, float x0, float x1, float yBase, float lh) {
@@ -13226,7 +13268,10 @@ final class CivView {
         int cur = v.currentSystem.index;
         if (b.craft != 0 && b.civ instanceof Civ.CraftRec) {
             Civ.CraftRec k = (Civ.CraftRec) b.civ;
-            subtitle = Civ.KIND_NAMES[k.kind];
+            var modShip=ModCraft.state(civ,k);
+            var modDef=modShip==null?null:ModCraft.definition(modShip);
+            subtitle = modDef==null?Civ.KIND_NAMES[k.kind]:modDef.name();
+            if(modShip!=null)line("Hull "+Civ.fmt(modShip.hull)+(modDef==null?" (mod inactive)":" / "+Civ.fmt(modDef.hull())),GREEN);
             if (k.blackout > 0) line(String.format(Locale.US, "⚡ No power · solar flare · back in %.0f days", Math.ceil(k.blackout)), RED);
             Orbit o = orbits.get(k);
             if (atMouth(k)) {
@@ -13242,7 +13287,7 @@ final class CivView {
             if (k.autoTarget != null) line("Autopilot: heading for " + k.autoTarget + " · corrects course and parks in orbit", 0xFF66C8FF);
             else if (!k.orbit) line("Capture assist: crossing a planet's capture ring brakes into orbit automatically", 0x9966C8FF);
             line(String.format(Locale.US, "Delta-v %.2f of %.1f  ·  upkeep %s cr/day", k.dv, civ.craftDv(k.kind), Civ.fmt(Civ.KIND_UPKEEP[k.kind])), 0xCCFFFFFF);
-            line(Civ.KIND_DESC[k.kind] + craftStatus(k, o), 0x99FFFFFF);
+            line((modDef==null?Civ.KIND_DESC[k.kind]:modDef.description()) + craftStatus(k, o), 0x99FFFFFF);
             acts.add(new int[]{C_BURN, Icons.BURN, k.dv > 0.01 ? 1 : 0});
             actNames.add(mode == M_BURN ? "Cancel" : "Burn");
             acts.add(new int[]{C_BRAKE, Icons.BRAKE, k.dv > 0.005 ? 1 : 0});
@@ -13342,7 +13387,7 @@ final class CivView {
                         double you = mine ? zoneUse(zc, k) : 0, them = 0;
                         if (rv != null) them = Math.min(1, rc.pop / Math.max(1, rc.cap)) * Math.min(1, Civ.ZONE_FIT[rv.species][k]);
                         if (mine && rv != null) {
-                            double a = Civ.ZONE_FIT[civ.species][k], bb = Civ.ZONE_FIT[rv.species][k], sh = a + bb <= 0 ? 0.5 : a / (a + bb);
+                            double a = civ.speciesZoneFit(k), bb = Civ.ZONE_FIT[rv.species][k], sh = a + bb <= 0 ? 0.5 : a / (a + bb);
                             you *= sh;
                             them *= 1 - sh;
                         }
@@ -13404,12 +13449,12 @@ final class CivView {
                 }
                 if (nt.length() > 0) line(nt.toString() + "per day", 0xCCFFFFFF);
                 if (civ.canFarm(col) && col.farm < civ.maxFarm(col)) {
-                    double[] fc = Civ.farmCost(col.farm);
+                    double[] fc = civ.effectiveFarmCost(col.farm);
                     acts.add(new int[]{C_FARM, Icons.FARM, civ.afford(fc) && civ.affordMats(col.sys, civ.farmMats(col, col.farm)) ? 1 : 0});
                     actNames.add((col.farm == 0 ? "Build " + civ.farmNameOf(col).toLowerCase(Locale.US) : (civ.robotic() ? "Plant Lv" : "Farm Lv") + (col.farm + 1)) + " · " + Civ.costText(fc, 0));
                 }
                 if (col.mine > 0 && col.mine < civ.maxMine(col)) {
-                    double[] mc = Civ.mineUpgradeCost(col.mine);
+                    double[] mc = civ.effectiveMineUpgradeCost(col.mine);
                     acts.add(new int[]{C_UPGRADE, Icons.PICK, civ.afford(mc) ? 1 : 0});
                     actNames.add("Mine Lv" + (col.mine + 1) + " · " + Civ.costText(mc, 0));
                 }
@@ -14457,6 +14502,7 @@ final class CivView {
     }
 
     void drawOverlay(Canvas c, float w, float h) {
+        modActions.clear();
         if (overlay == O_RESEARCH && researchMap) {
             techTree.draw(c, w, h);
             return;
@@ -14509,15 +14555,15 @@ final class CivView {
             top += 38 * dp;
         }
         if (overlay == O_RESEARCH) {
-            int nb = Civ.NBRANCH + 2, cols = 4;
+            int nb = Civ.NBRANCH + 2 + (ModGameplay.techs().isEmpty()?0:1), cols = 4;
             float tw = (card.width() - 36 * dp - (cols - 1) * 5 * dp) / cols;
             int pend = Doctrine.pending(civ);
             for (int pos = 0; pos < nb; pos++) {
-                int i = pos == 0 ? TAB_REC : pos - 1; // Recommended comes first
+                int i = pos == 0 ? TAB_REC : pos == Civ.NBRANCH+2 ? TAB_MOD : pos - 1; // Recommended comes first
                 float bx = card.left + 18 * dp + (pos % cols) * (tw + 5 * dp), by = top + (pos / cols) * 39 * dp;
-                String nm = i < Civ.NBRANCH ? Civ.BRANCH_NAMES[i] : i == TAB_REC ? "Recommended" : "Doctrines" + (pend > 0 ? " (" + pend + ")" : "");
+                String nm = i < Civ.NBRANCH ? Civ.BRANCH_NAMES[i] : i == TAB_REC ? "Recommended" : i == TAB_MOD ? "Mod research" : "Doctrines" + (pend > 0 ? " (" + pend + ")" : "");
                 SimView.Btn b = v.btn(C_TAB + i, 2, 0, nm, researchTab == i, bx, by, bx + tw, by + 30 * dp);
-                b.icon = tw > 100 * dp ? new int[]{Icons.ROCKET, Icons.STATION, Icons.ORBIT, Icons.PICK, Icons.FARM, Icons.FLASK, Icons.BOOK, Icons.FLAG}[i] : -1;
+                b.icon = i == TAB_MOD ? Icons.FLASK : tw > 100 * dp ? new int[]{Icons.ROCKET, Icons.STATION, Icons.ORBIT, Icons.PICK, Icons.FARM, Icons.FLASK, Icons.BOOK, Icons.FLAG}[i] : -1;
                 drawButton(c, b);
             }
             top += ((nb + cols - 1) / cols - 1) * 39 * dp;
@@ -14672,7 +14718,7 @@ final class CivView {
     /** what a tech's icon shows: a craft kind as -(kind + 1), a vehicle (VEH_*), or an Icons glyph */
     static int techIcon(Civ.Tech t) {
         int fam = Civ.FAM_OF[t.id];
-        for (int k = 1; k < Civ.KIND_TECH.length; k++) {
+        for (int k = 1; k < Civ.K_MOD; k++) {
             int kt = Civ.KIND_TECH[k];
             if (kt < 0) continue;
             if (kt == t.id || (fam >= 0 && Civ.FAM_OF[kt] == fam)) return -(k + 1);
@@ -15618,6 +15664,7 @@ final class CivView {
 
     void research() {
         float dp = v.dp;
+        if (researchTab == TAB_MOD) { modResearchRows(); return; }
         if (researchTab == TAB_REC) {
             recommended();
             return;
@@ -15695,7 +15742,167 @@ final class CivView {
     }
 
     /** the Recommended tab: the next step on the main road through the game, and good all-round buffs */
+    private java.util.List<net.notaglitch.solarsim.api.registry.ResourceTypeDef> hudResources(float width,float dp) {
+        int limit=Math.max(0,Math.min(3,(int)(width/(48*dp))-Civ.NRES));
+        var out=new java.util.ArrayList<net.notaglitch.solarsim.api.registry.ResourceTypeDef>();
+        for(var r:ModGameplay.resources())if(r.hudVisible()&&out.size()<limit)out.add(r);
+        return out;
+    }
+    private void drawModHud(Canvas c,java.util.List<net.notaglitch.solarsim.api.registry.ResourceTypeDef> defs,float x,float y,float w,float dp){
+        for(var r:defs){
+            v.paint.setColor(r.argbColor());c.drawCircle(x+5*dp,y+12*dp,3*dp,v.paint);
+            v.text.setTextAlign(Paint.Align.LEFT);v.text.setFakeBoldText(true);
+            String stock=Civ.fmt(ModGameplay.stock(civ,r));v.fitText(stock,w-13*dp,12*dp);
+            v.text.setColor(0xFFFFFFFF);c.drawText(stock,x+11*dp,y+17*dp,v.text);
+            v.text.setFakeBoldText(false);v.fitText(r.shortCode(),w-6*dp,9*dp);
+            v.text.setColor(r.argbColor());c.drawText(r.shortCode(),x+3*dp,y+30*dp,v.text);x+=w;
+        }
+    }
+    private final java.util.Map<String,android.graphics.Bitmap> modIconCache=new java.util.LinkedHashMap<>();
+    private net.notaglitch.SolarSim.mods.ModManager iconManager;
+    private long iconRevision=-1;
+    android.graphics.Bitmap modIcon(net.notaglitch.solarsim.api.ModId id,String path){
+        var mm=net.notaglitch.SolarSim.mods.ModManager.get();
+        if(mm==null||path==null||path.isBlank())return null;
+        if(mm!=iconManager||iconRevision!=mm.presentationRevision()){
+            modIconCache.clear();iconRevision=mm.presentationRevision();iconManager=mm;
+        }
+        String key=id.namespace()+":"+path;
+        if(modIconCache.containsKey(key))return modIconCache.get(key);
+        if(modIconCache.size()>=128)return null;
+        byte[] bytes=mm.readPresentationIcon(id,path);
+        android.graphics.Bitmap bitmap=bytes==null?null:android.graphics.BitmapFactory.decodeStream(new java.io.ByteArrayInputStream(bytes));
+        modIconCache.put(key,bitmap);return bitmap;
+    }
+
+    boolean canResearchMod(net.notaglitch.solarsim.api.registry.TechDef t){
+        return canActOnMods()&&ModGameplay.researchBlock(civ,t)==null;
+    }
+    void researchMod(net.notaglitch.solarsim.api.registry.TechDef t){
+        if(!canActOnMods()){v.toast("Only the host can change mod content");return;}
+        if(!ModGameplay.research(civ,t)){v.toast(ModGameplay.researchBlock(civ,t));return;}
+        var mm=net.notaglitch.SolarSim.mods.ModManager.get();
+        if(mm!=null){civ.modState.vanilla=civ.res;mm.fireRuleTrigger("tech_researched",(int)civ.day,t.id().toString(),null,ModWatch.speciesId(civ),civ.modState,true,v::toast,v::toast);}
+        modChanged();v.toast("Researched "+t.name());
+    }
+    private void modResearchRows(){
+        var defs=ModGameplay.techs();if(defs.isEmpty())return;
+        String branch="";
+        float dp=v.dp;
+        for(var t:defs){
+            if(!branch.equals(t.id().namespace())){branch=t.id().namespace();heading(branch.replace('_',' '));}
+            String block=ModGameplay.researchBlock(civ,t);
+            RectF r=rowCard(84*dp,0x1A66C8FF);
+            var icon=modIcon(t.id(),t.iconPath());
+            float tx=icon==null?14*dp:58*dp,tw=r.width()-126*dp-tx;
+            if(icon!=null)oc.drawBitmap(icon,null,new RectF(r.left+10*dp,r.top+10*dp,r.left+50*dp,r.top+50*dp),null);
+            rowText(r,t.name(),tx,20*dp,13,0xFFFFFFFF,true,tw);
+            rowText(r,t.description(),tx,37*dp,10,0xCCFFFFFF,false,tw);
+            rowText(r,block==null?Civ.fmt(t.scienceCost())+" science":block,tx,54*dp,11,block==null?0xFF66C8FF:0xFFB9C2D6,false,tw);
+            if(!t.unlocksCraft().isEmpty())rowText(r,"Unlocks: "+t.unlocksCraft().stream().map(x->x.path()).collect(java.util.stream.Collectors.joining(", ")),tx,70*dp,10,0xFFB9C2D6,false,tw);
+            obtn(modAction(()->researchMod(t)),block==null?"Research":block.equals("Researched")?"Researched":"Locked",Icons.FLASK,false,block==null&&canActOnMods(),
+                    r.right-120*dp,r.top+14*dp,r.right-8*dp,r.bottom-14*dp);
+        }
+    }
+
+    private void modCraftRows(){
+        var defs=ModCraft.definitions();if(defs.isEmpty()&&civ.modState.craft.isEmpty())return;
+        float dp=v.dp;heading("Mod spacecraft");
+        for(var d:defs){
+            String block=ModCraft.buildBlock(civ,d,civ.homeSys);
+            RectF r=rowCard(82*dp,0x1A66C8FF);
+            rowText(r,d.name(),14*dp,20*dp,13,0xFFFFFFFF,true,r.width()-136*dp);
+            rowText(r,d.description(),14*dp,38*dp,10,0xCCFFFFFF,false,r.width()-136*dp);
+            String costs=d.buildCosts().entrySet().stream().map(e->Civ.fmt(e.getValue())+" "+e.getKey().path()).collect(java.util.stream.Collectors.joining(", "));
+            rowText(r,costs,14*dp,53*dp,10,0xCCFFFFFF,false,r.width()-136*dp);
+            rowText(r,block==null?"Build at home spaceport":block,14*dp,69*dp,11,0xFFB9C2D6,false,r.width()-136*dp);
+            obtn(modAction(()->{if(ModCraft.build(civ,d,civ.homeSys)!=null){modChanged();v.toast("Built "+d.name());}}),
+                "Build",Icons.PLUS,false,block==null&&canActOnMods(),r.right-112*dp,r.top+20*dp,r.right-8*dp,r.bottom-20*dp);
+        }
+        for(var k:civ.modState.craft){
+            var d=ModCraft.definition(k);var g=civ.galaxyRef;
+            String name=d==null?k.type:d.name();
+            String place=g!=null&&k.system>=0&&k.system<g.systems.size()?g.systems.get(k.system).name:"System "+k.system;
+            RectF r=rowCard(72*dp,0x18FFFFFF);
+            rowText(r,name,14*dp,20*dp,13,0xFFFFFFFF,true,r.width()-130*dp);
+            rowText(r,place+" | Hull "+Civ.fmt(k.hull),14*dp,39*dp,11,0xCCFFFFFF,false,r.width()-130*dp);
+            rowText(r,d==null?"Mod disabled":!k.launched?"Docked":k.destination>=0?"In transit: "+Civ.fmt(k.remaining)+" days":"Active",14*dp,56*dp,11,0xFFB9C2D6,false,r.width()-130*dp);
+            if(d==null)continue;
+            if(!k.launched){
+                obtn(modAction(()->{if(ModCraft.launch(civ,k)){
+                    var mm=net.notaglitch.SolarSim.mods.ModManager.get();
+                    if(mm!=null)mm.fireRuleTrigger("craft_launched",(int)civ.day,null,k.type,ModWatch.speciesId(civ),civ.modState,true,v::toast,v::toast);
+                    arriveLive();modChanged();v.toast("Launched "+name);
+                }}),"Launch",Icons.ROCKET,false,canActOnMods()&&civ.hasPort(k.system),r.right-112*dp,r.top+14*dp,r.right-8*dp,r.bottom-14*dp);
+            }else if(!d.orbitalStation()&&k.destination<0&&g!=null&&g.neighbors!=null&&k.system>=0&&k.system<g.neighbors.length&&g.neighbors[k.system]!=null){
+                for(int target:g.neighbors[k.system]){
+                    if(target<0||target>=g.systems.size()||!ModCraft.canEnter(civ,k,target))continue;
+                    if(!civ.seen.contains(target)&&!civ.visited.contains(target))continue;
+                    RectF dest=rowCard(40*dp,0x0FFFFFFF);
+                    obtn(modAction(()->{if(ModCraft.move(civ,k,target))modChanged();else v.toast("Route unavailable");}),
+                        "Travel to "+g.systems.get(target).name,Icons.ROCKET,false,canActOnMods(),dest.left+5*dp,dest.top+3*dp,dest.right-5*dp,dest.bottom-3*dp);
+                }
+            }
+        }
+    }
+
+    private void modOverrideRows(){
+        var mm=net.notaglitch.SolarSim.mods.ModManager.get();if(mm==null||civ==null)return;
+        var registry=mm.registries();var proposals=registry.overrideProposals();var grants=registry.overrideGrants(civ.modState);
+        if(proposals.isEmpty()&&grants.isEmpty())return;
+        heading("Mod overrides");text("Overrides require approval for this civilization save. Changed proposals require reapproval.",12,0xCCFFFFFF,false);
+        float dp=v.dp;var displayed=new java.util.HashSet<String>();
+        for(var proposal:proposals){
+            boolean approved=registry.isApproved(civ.modState,proposal);boolean conflict=grants.containsKey(proposal.key())&&!approved;
+            if(approved)displayed.add(proposal.key());
+            text(proposal.owner()+" / "+proposal.key(),12,0xFFFFFFFF,true);
+            text(proposal.description(),12,0xCCFFFFFF,false);
+            if(conflict)text("Another or changed proposal is granted; revoke it first.",11,0xFFFFCA80,false);
+            RectF row=rowCard(44*dp,0x18FFFFFF);
+            obtn(modAction(()->{boolean changed=approved?registry.revokeOverride(civ.modState,proposal.key()):registry.approveOverride(civ.modState,proposal);if(changed){modChanged();v.toast(approved?"Override revoked":"Override approved");}}),approved?"Revoke":"Approve",Icons.PICK,false,canActOnMods()&&!conflict,row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
+        }
+        for(String key:grants.keySet())if(!displayed.contains(key)){
+            text("Inactive grant: "+key,12,0xFFFFCA80,false);
+            RectF row=rowCard(44*dp,0x18FFFFFF);
+            obtn(modAction(()->{if(registry.revokeOverride(civ.modState,key))modChanged();}),"Revoke inactive grant",Icons.PICK,false,canActOnMods(),row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
+        }
+    }
+
+    private void modEventRows(){
+        var event=ModGameplay.pendingEvent(civ);if(event==null)return;
+        heading(event.title());
+        text(event.body(),12,0xCCFFFFFF,false);
+        for(var choice:event.choices()){
+            float dp=v.dp;
+            RectF row=rowCard(44*dp,0x1A66C8FF);
+            obtn(modAction(()->{
+                if(ModGameplay.chooseEvent(civ,event,choice)){
+                    modChanged();v.toast(choice.outcomeText());
+                }else v.toast("Choice unavailable");
+            }),choice.label(),Icons.PICK,false,canActOnMods(),row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
+        }
+    }    private void modResourceRows(boolean market){
+        var defs=ModGameplay.resources();if(defs.isEmpty())return;
+        float dp=v.dp;heading(market?"Mod resource market":"Mod resources");
+        for(var r:defs){
+            RectF row=rowCard((market?70:44)*dp,0x18FFFFFF);
+            v.paint.setColor(r.argbColor());oc.drawCircle(row.left+16*dp,row.top+18*dp,5*dp,v.paint);
+            rowText(row,r.displayName()+"  "+Civ.fmt(ModGameplay.stock(civ,r)),28*dp,22*dp,13,0xFFFFFFFF,true,row.width()*0.65f);
+            if(!market){rowText(row,Civ.fmtRate(r.defaultDailyPerColony()*civ.colonies.size())+"/day",row.width()*.66f,22*dp,11,0xFF8BE38B,false,row.width()*.3f);continue;}
+            rowText(row,Civ.fmt(r.tradeBaseValue())+" cr/unit",row.width()*.67f,22*dp,11,0xCCFFFFFF,false,row.width()*.30f);
+            boolean port=civ.hasPort(civ.homeSys)&&canActOnMods()&&r.tradeBaseValue()>0;
+            float bw=(row.width()-30*dp)/2;
+            for(int i=0;i<2;i++){
+                boolean buy=i==1;
+                obtn(modAction(()->{if(ModGameplay.trade(civ,r,buy,1)){modChanged();v.toast((buy?"Bought ":"Sold ")+r.displayName());}else v.toast("Trade unavailable");}),
+                    buy?"Buy 1":"Sell 1",buy?Icons.PLUS:Icons.MINUS,false,port&&(buy?civ.res[Civ.CR]>=r.tradeBaseValue():ModGameplay.stock(civ,r)>=1),
+                    row.left+10*dp+i*(bw+10*dp),row.top+32*dp,row.left+10*dp+i*(bw+10*dp)+bw,row.bottom-8*dp);
+            }
+        }
+    }
+
     void recommended() {
+        modResearchRows();
         float dp = v.dp;
         double speed = civ.researchSpeed();
         text("The research that moves you toward the Ascension Gate fastest, and buffs that help everywhere. Every tech also sits in its own branch.", 11, 0x99FFFFFF, false);
@@ -15820,6 +16027,8 @@ final class CivView {
 
     void economy() {
         float dp = v.dp;
+        modEventRows();modResourceRows(false);modCraftRows();modOverrideRows();
+        if(civ.customSpecies()!=null)text("Species: "+civ.speciesName(),12,0xFFB9C2D6,false);
         heading("Civilization identity");
         RectF identity=rowCard(67*dp,0x1AFFFFFF);
         rowText(identity,civ.civName==null||civ.civName.isEmpty()?"Unnamed Civilization":civ.civName,
@@ -15994,6 +16203,7 @@ final class CivView {
                 }
             }
         }
+        modResourceRows(true);
         supplyOverview();
         heading("Lines");
         if (!civ.tech[Civ.T_JUMP]) {
