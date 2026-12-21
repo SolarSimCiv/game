@@ -24,6 +24,10 @@ jobs:
       - name: Run native console HAL regression tests
         run: bash console/hal/test/run.sh
 
+      - name: Install SolarSim modding SDK
+        shell: bash
+        run: sh .github/scripts/install-solarsim-sdk.sh
+
       - name: Run desktop unit tests & generate TeaVM C bundle
         run: |
           chmod +x gradlew
