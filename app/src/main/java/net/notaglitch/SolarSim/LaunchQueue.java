@@ -17,7 +17,7 @@ final class LaunchQueue {
     static Plan add(Civ c, int system, String site, int kind, String destination, double dueDay) {
         if (c == null || system < 0 || site == null || site.isBlank() ||
             destination == null || destination.isBlank() ||
-            kind <= 0 || kind >= Civ.KIND_NAMES.length ||
+            kind <= 0 || kind >= Civ.K_MOD ||
             !Double.isFinite(dueDay) || !Double.isFinite(c.day) ||
             dueDay < c.day || c.launchPlans.size() >= MAX_PLANS ||
             c.launchPlanSeq >= Integer.MAX_VALUE - 1) return null;
@@ -107,7 +107,7 @@ final class LaunchQueue {
             p.note = f.length >= 10 ? f[9] : "";
             if (p.id < 1 || p.system < 0 || p.site.isBlank() ||
                 p.destination.isBlank() || p.kind <= 0 ||
-                p.kind >= Civ.KIND_NAMES.length || !Double.isFinite(p.dueDay) ||
+                p.kind >= Civ.K_MOD || !Double.isFinite(p.dueDay) ||
                 !Double.isFinite(p.createdDay) || p.state < 0 || p.state > BLOCKED) return;
             for (Plan old : c.launchPlans) if (old.id == p.id) return;
             c.launchPlans.add(p);

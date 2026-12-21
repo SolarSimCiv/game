@@ -1,0 +1,93 @@
+package net.notaglitch.SolarSim;
+
+import net.notaglitch.SolarSim.mods.ModManager;
+import net.notaglitch.solarsim.api.ModId;
+import net.notaglitch.solarsim.api.registry.*;
+import java.util.List;
+
+/** Gameplay operations on active SDK registries. Vanilla resource/tech numbers stay unchanged. */
+final class ModGameplay {
+    private ModGameplay() {}
+    static List<ResourceTypeDef> resources() {
+        var mm=ModManager.get();
+        return mm==null?List.of():mm.registries().customResources();
+    }
+    static List<TechDef> techs() {
+        var mm=ModManager.get();
+        if(mm==null)return List.of();
+        java.util.ArrayList<TechDef> out=new java.util.ArrayList<>();
+        for(var t:mm.registries().techs().all())if(!"solarsim".equals(t.id().namespace()))out.add(t);
+        out.sort(java.util.Comparator.comparing(t->t.id().toString()));return out;
+    }
+    static boolean unlocked(Civ c, ModId id) {
+        if(c.modState.unlockedTechs.contains(id.toString()))return true;
+        if("solarsim".equals(id.namespace()))for(int i=0;i<c.tech.length;i++)
+            if(c.tech[i]&&ModWatch.techId(i).equals(id.toString()))return true;
+        return false;
+    }
+    static String researchBlock(Civ c, TechDef t) {
+        if(!techs().contains(t))return "Mod not active";
+        if(unlocked(c,t.id()))return "Researched";
+        if(c.age()<t.era())return "Requires age "+t.era();
+        for(ModId req:t.prerequisites())if(!unlocked(c,req))return "Requires "+req.path();
+        if(!Double.isFinite(t.scienceCost())||t.scienceCost()<=0||c.res[Civ.SCI]<t.scienceCost())return "Not enough science";
+        return null;
+    }
+    static boolean research(Civ c, TechDef t) {
+        if(researchBlock(c,t)!=null)return false;
+        c.res[Civ.SCI]-=t.scienceCost();
+        c.modState.unlockedTechs.add(t.id().toString());
+        return true;
+    }
+    static RandomEventDef pendingEvent(Civ c) {
+        var mm=ModManager.get();
+        if(mm==null||c.modState.pendingEventId.isEmpty())return null;
+        return mm.registries().events().get(ModId.of(c.modState.pendingEventId)).orElse(null);
+    }
+    /** Each newly explored system may offer one eligible, previously unseen weighted discovery. */
+    static RandomEventDef explore(Civ c,int day,double roll) {
+        var mm=ModManager.get();
+        if(mm==null||pendingEvent(c)!=null)return null;
+        var defs=new java.util.ArrayList<RandomEventDef>();
+        double total=0;
+        for(var e:mm.registries().events().all()){
+            if(day<e.minDay()||!Double.isFinite(e.weight())||e.weight()<=0||e.choices().isEmpty()||c.modState.resolvedEvents.contains(e.id().toString()))continue;
+            defs.add(e);total+=e.weight();
+        }
+        if(defs.isEmpty()||!Double.isFinite(total))return null;
+        defs.sort(java.util.Comparator.comparing(e->e.id().toString()));
+        double choice=Math.max(0,Math.min(Math.nextDown(1.0),roll))*total;
+        for(var e:defs){
+            choice-=e.weight();
+            if(choice<0){c.modState.pendingEventId=e.id().toString();return e;}
+        }
+        return null;
+    }
+    static boolean chooseEvent(Civ c,RandomEventDef e,RandomEventDef.EventChoiceDef choice){
+        var mm=ModManager.get();
+        if(mm==null||!e.equals(pendingEvent(c))||!e.choices().contains(choice))return false;
+        c.modState.vanilla=c.res;
+        for(var d:choice.resourceDeltas().entrySet()){
+            if(!mm.registries().resources().contains(d.getKey())||!Double.isFinite(d.getValue())||
+                c.modState.getResource(d.getKey())+d.getValue()<0)return false;
+        }
+        if(choice.unlockTech()!=null&&!mm.registries().techs().contains(choice.unlockTech()))return false;
+        for(var d:choice.resourceDeltas().entrySet())c.modState.addResource(d.getKey(),d.getValue());
+        if(choice.unlockTech()!=null){
+            if("solarsim".equals(choice.unlockTech().namespace())){
+                for(int i=0;i<c.tech.length;i++)if(ModWatch.techId(i).equals(choice.unlockTech().toString()))c.tech[i]=true;
+            }else c.modState.unlockedTechs.add(choice.unlockTech().toString());
+        }
+        c.modState.resolvedEvents.add(e.id().toString());c.modState.pendingEventId="";
+        return true;
+    }
+    static double stock(Civ c, ResourceTypeDef r) { return c.modState.getResource(r.id()); }
+    static boolean trade(Civ c, ResourceTypeDef r, boolean buy, double amount) {
+        if(!resources().contains(r)||!c.hasPort(c.homeSys)||!Double.isFinite(amount)||amount<=0)return false;
+        double cost=r.tradeBaseValue()*amount;
+        if(!Double.isFinite(cost)||cost<=0)return false;
+        if(buy){if(c.res[Civ.CR]<cost)return false;c.res[Civ.CR]-=cost;c.modState.addResource(r.id(),amount);}
+        else {if(!c.modState.consumeResource(r.id(),amount))return false;c.res[Civ.CR]+=cost;}
+        return true;
+    }
+}

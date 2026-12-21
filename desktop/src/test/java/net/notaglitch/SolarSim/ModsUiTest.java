@@ -79,6 +79,81 @@ public class ModsUiTest {
         }
     }
 
+    @Test public void installedModSpeciesCanBeSelectedInNewGalaxyMenu() throws Exception {
+        java.nio.file.Path tmp=java.nio.file.Files.createTempDirectory("solarsim-species-ui");
+        java.io.File mods=tmp.resolve("mods").toFile(),dev=tmp.resolve("dev").toFile();
+        mods.mkdirs();dev.mkdirs();
+        java.nio.file.Files.copy(java.nio.file.Path.of("../server/src/test/resources/antimatter_frontier.ssmod"),
+                dev.toPath().resolve("frontier.ssmod"));
+        var previous=ModManager.get();
+        var mm=new ModManager(new net.notaglitch.SolarSim.mods.JvmModBackend(
+                net.notaglitch.solarsim.api.ModPlatform.DESKTOP,mods,tmp.resolve("cache").toFile(),List.of(dev),null,null));
+        ModManager.install(mm);
+        try {
+            SimView v=new SimView(new android.content.Context());
+            v.desktopSetSize(1280,720);v.screen=1;v.openCreate();
+            for(int n=0;n<Civ.NSPECIES+1&&!v.createSpeciesName().equals("Crystalline");n++)
+                v.onScreenUi(SimView.U_C_SPEC_NEXT);
+            assertEquals("Crystalline",v.createSpeciesName());
+            v.buildCreateUi();
+            boolean shown=false;
+            for(int i=0;i<v.uiN;i++)if("Crystalline".equals(v.ui.get(i).label))shown=true;
+            assertTrue("Crystalline appears in the actual creation UI",shown);
+            v.onScreenUi(SimView.U_C_SPEC_NEXT);
+            assertNotEquals("Crystalline",v.createSpeciesName());
+        } finally {ModManager.install(previous);}
+    }
+    @Test public void antimatterTechnologyCanBeResearchedFromAtlas() throws Exception {
+        java.nio.file.Path tmp=java.nio.file.Files.createTempDirectory("solarsim-mod-atlas");
+        java.io.File mods=tmp.resolve("mods").toFile(),dev=tmp.resolve("dev").toFile();mods.mkdirs();dev.mkdirs();
+        java.nio.file.Files.copy(java.nio.file.Path.of("../server/src/test/resources/antimatter_frontier.ssmod"),dev.toPath().resolve("frontier.ssmod"));
+        var previous=ModManager.get();
+        var mm=new ModManager(new net.notaglitch.SolarSim.mods.JvmModBackend(net.notaglitch.solarsim.api.ModPlatform.DESKTOP,mods,tmp.resolve("cache").toFile(),List.of(dev),null,null));
+        ModManager.install(mm);
+        try {
+            mm.scanInstalledMods();assertTrue(mm.activateForWorldSlot(1).isEmpty());
+            SimView v=new SimView(new android.content.Context());v.desktopSetSize(1280,720);
+            v.civ=Civ.found(0,"Sol","Earth",10,Civ.SP_TERRESTRIAL);v.civView.civ=v.civ;
+            v.civ.tech[Civ.AGE_TECH[1]]=true;v.civ.tech[Civ.AGE_TECH[2]]=true;v.civ.res[Civ.SCI]=200;
+            var atlas=v.civView.techTree;var image=new java.awt.image.BufferedImage(1280,720,java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            var g=image.createGraphics();try {
+                atlas.draw(new Canvas(g),1280,720);
+                assertTrue(atlas.isModNode(TechTreeMap.MOD_NODE));
+                atlas.onUi(TechTreeMap.MOD_FOCUS);atlas.draw(new Canvas(g),1280,720);
+                assertTrue(atlas.cardOpen());assertTrue(atlas.cardOf(TechTreeMap.MOD_NODE));assertTrue(atlas.canStart());
+                atlas.start();assertTrue(ModGameplay.unlocked(v.civ,ModGameplay.techs().get(0).id()));
+                assertEquals(20,v.civ.res[Civ.SCI],1e-9);assertFalse(atlas.canStart());
+                atlas.closeCard();assertFalse(atlas.cardOpen());
+            }finally{g.dispose();}
+        }finally{ModManager.install(previous);}
+    }
+    @Test public void modTechnologyPngIsDecodedFromActiveArchive() throws Exception {
+        var dir=java.nio.file.Files.createTempDirectory("mod-tech-png");var dev=java.nio.file.Files.createDirectories(dir.resolve("dev"));
+        var image=new java.awt.image.BufferedImage(32,32,java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        var png=new java.io.ByteArrayOutputStream();javax.imageio.ImageIO.write(image,"png",png);
+        try(var zip=new java.util.zip.ZipOutputStream(java.nio.file.Files.newOutputStream(dev.resolve("icons.ssmod")))){
+            var json=java.util.Map.of("mod.json","{\"id\":\"icons\",\"name\":\"Icons\",\"version\":\"1.0.0\",\"apiVersion\":\"0.1.0\",\"side\":\"universal\",\"platforms\":[\"desktop\"]}",
+                "data/techs/power.json","{\"id\":\"icons:power\",\"name\":\"Power\",\"icon\":\"icons/power.png\",\"scienceCost\":10}");
+            for(var e:json.entrySet()){zip.putNextEntry(new java.util.zip.ZipEntry(e.getKey()));zip.write(e.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8));zip.closeEntry();}
+            zip.putNextEntry(new java.util.zip.ZipEntry("assets/icons/power.png"));zip.write(png.toByteArray());zip.closeEntry();
+        }
+        var previous=ModManager.get();
+        var mm=new ModManager(new net.notaglitch.SolarSim.mods.JvmModBackend(net.notaglitch.solarsim.api.ModPlatform.DESKTOP,
+            java.nio.file.Files.createDirectories(dir.resolve("mods")).toFile(),dir.resolve("cache").toFile(),List.of(dev.toFile()),null,null));
+        ModManager.install(mm);
+        try{
+            mm.scanInstalledMods();assertTrue(mm.activateForWorldSlot(1).isEmpty());
+            var t=ModGameplay.techs().get(0);assertEquals("icons/power.png",t.iconPath());
+            SimView v=new SimView(new android.content.Context());v.desktopSetSize(740,360);
+            v.civ=Civ.found(0,"Sol","Earth",10,Civ.SP_TERRESTRIAL);v.civView.civ=v.civ;
+            assertNotNull(v.civView.modIcon(t.id(),t.iconPath()));
+            assertNull(v.civView.modIcon(t.id(),"../power.png"));
+            var atlas=v.civView.techTree;
+            var scene=new java.awt.image.BufferedImage(740,360,java.awt.image.BufferedImage.TYPE_INT_ARGB);var g=scene.createGraphics();
+            try{atlas.draw(new Canvas(g),740,360);atlas.onUi(TechTreeMap.MOD_FOCUS);atlas.draw(new Canvas(g),740,360);assertTrue(atlas.cardOpen());}finally{g.dispose();}
+            mm.deactivateMod("icons");assertNull(v.civView.modIcon(t.id(),t.iconPath()));
+        }finally{ModManager.install(previous);}
+    }
     private static ModRegistryClient.RemoteMod remote(int i) throws Exception {
         java.lang.reflect.Constructor<?> c = ModRegistryClient.RemoteMod.class.getDeclaredConstructors()[0];
         Object[] args = new Object[c.getParameterCount()];

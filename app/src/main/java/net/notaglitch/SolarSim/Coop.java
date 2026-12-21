@@ -1868,6 +1868,7 @@ final class Coop {
             Body b = (Body) k.body;
             boolean live = b != null && b.alive;
             k.staff = s.staff; // crew is the host's economy
+            k.modInstance = s.modInstance;
             k.inbound = s.inbound;
             boolean steered = steer.contains(k.name);
             if (protect.contains(k.name) || (keepLive && live && k.sys == liveSys && !steered)) continue;
@@ -1878,6 +1879,10 @@ final class Coop {
             // is what made it rubber-band
             if (live && moved && !discrete && !steered && k.sys == liveSys) {
                 if (samePath(cv, b, s)) {
+                    moved = false;
+                } else if (cv.keplerRailed(b) && s.orbit && same(k.host, s.host)) {
+                    // A locked craft is already on the host's Kepler path. The snapshot is delayed,
+                    // so respawning it from that older phase yanked fast orbits backward every packet.
                     moved = false;
                 } else if (!cv.railed(b) && !Double.isNaN(s.rx)) {
                     Body ref = s.ref != null ? cv.find(s.ref) : null;

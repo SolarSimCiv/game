@@ -21,6 +21,92 @@ final class TechTreeMap {
             RESEARCH = 51006, CLOSE = 51007;
     static final int[] COLORS = {0xFF9F8CFF, 0xFF71CDE9, 0xFFFFC574,
             0xFFFF9269, 0xFF7CDDA2, 0xFFDE9AEF};
+    static final int MOD_NODE=60000, MOD_RESEARCH=51009, MOD_FOCUS=51010;
+    private java.util.List<net.notaglitch.solarsim.api.registry.TechDef> modNodes=java.util.List.of();
+    private float[] modX=new float[0],modY=new float[0];
+    private net.notaglitch.solarsim.api.ModId selectedMod;
+    private float modExtent;
+    boolean isModNode(int id){return id>=MOD_NODE&&id<MOD_NODE+modNodes.size();}
+    private int modIndex(net.notaglitch.solarsim.api.ModId id){
+        if(id==null)return -1;
+        for(int i=0;i<modNodes.size();i++)if(id.equals(modNodes.get(i).id()))return i;
+        return -1;
+    }
+    private net.notaglitch.solarsim.api.registry.TechDef modSelected(){
+        int i=modIndex(selectedMod);return i>=0?modNodes.get(i):null;
+    }
+    private void layoutMods(){
+        var defs=ModGameplay.techs();
+        if(defs.equals(modNodes)&&modX.length==defs.size()&&modExtent>=farthestTechnologyRadius)return;
+        modNodes=defs;modX=new float[defs.size()];modY=new float[defs.size()];modExtent=farthestTechnologyRadius;
+        float base=farthestTechnologyRadius+170;
+        int perRing=Math.max(8,(int)(2*Math.PI*base/150));
+        for(int i=0;i<defs.size();i++){
+            int ring=i/perRing,j=i%perRing,count=Math.min(perRing,defs.size()-ring*perRing);
+            double angle=-Math.PI/2+2*Math.PI*j/count+ring*.24;
+            float r=base+ring*150;
+            modX[i]=(float)(r*Math.cos(angle));modY[i]=(float)(r*Math.sin(angle));
+            modExtent=Math.max(modExtent,r+NODE_RADIUS);
+        }
+        if(modIndex(selectedMod)<0)selectedMod=null;
+    }
+    private float mx(int i){return width/2+panX+modX[i]*zoom*density;}
+    private float my(int i){return height/2+panY+modY[i]*zoom*density;}
+    private int vanillaIndex(String id){
+        for(Civ.Tech t:Civ.TECHS)if(ModWatch.techId(t.id).equals(id))return t.id;
+        return -1;
+    }
+    private void drawModNodes(Canvas c,float top,float bottom){
+        Paint p=view.v.paint;
+        for(int i=0;i<modNodes.size();i++){
+            var t=modNodes.get(i);float x=mx(i),y=my(i);boolean connected=false;
+            for(var req:t.prerequisites()){
+                int custom=modIndex(req),vanilla=custom<0?vanillaIndex(req.toString()):-1;
+                if(custom<0&&(vanilla<0||(!positioned[vanilla]&&!Civ.isAge(vanilla))))continue;
+                float px=custom>=0?mx(custom):Civ.isAge(vanilla)?width/2+panX:sx(vanilla),
+                      py=custom>=0?my(custom):Civ.isAge(vanilla)?height/2+panY:sy(vanilla);
+                p.setColor(ModGameplay.unlocked(view.civ,req)?0x99B79CFF:0x55777B9C);
+                float angle=laneAngle(px,py,x,y);curvedLink(c,px,py,x,y,angle,angle,2);connected=true;
+            }
+            if(!connected){
+                float px=width/2+panX,py=height/2+panY;
+                if(i>0&&modNodes.get(i-1).id().namespace().equals(t.id().namespace())){px=mx(i-1);py=my(i-1);}
+                p.setColor(0x55777B9C);float angle=laneAngle(px,py,x,y);curvedLink(c,px,py,x,y,angle,angle,1);
+            }
+        }
+        float r=NODE_RADIUS*zoom*density;
+        for(int i=0;i<modNodes.size();i++){
+            var t=modNodes.get(i);float x=mx(i),y=my(i);
+            if(x+r<0||x-r>width||y+r<top||y-r>bottom)continue;
+            boolean done=ModGameplay.unlocked(view.civ,t.id()),ready=ModGameplay.researchBlock(view.civ,t)==null;
+            paint(c,done?0xFF675095:0xFF252D48);c.drawCircle(x,y,r,p);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth((t.id().equals(selectedMod)?3:2)*Math.max(.6f,zoom)*density);
+            p.setColor(done?0xFF6FE1A4:ready?0xFFB8BDC8:0xFF777B9C);c.drawCircle(x,y,r,p);p.setStyle(Paint.Style.FILL);
+            var image=view.modIcon(t.id(),t.iconPath());
+            if(image!=null){float s=r*.65f;c.drawBitmap(image,null,new RectF(x-s,y-s,x+s,y+s),null);}
+            else view.v.icons.draw(c,Icons.FLASK,x,y,r*.7f,0xFFB79CFF);
+            if(zoom>=.35f){
+                view.v.text.setTextSize(11*density);label(c,ellipsize(t.name(),Math.max(95*density,r*3)),x,y+r+13*density,10,0xFFE4E9F9,true);
+                if(i==0||!modNodes.get(i-1).id().namespace().equals(t.id().namespace()))
+                    label(c,t.id().namespace().replace('_',' '),x,y-r-8*density,10,0xFFB79CFF,true);
+            }
+            view.v.btn(MOD_NODE+i,11,0,t.name(),false,x-r,y-r,x+r,y+r);
+            shownCount++;
+        }
+    }
+    private void drawModSelection(Canvas c,float w,float h){
+        var t=modSelected();if(t==null)return;
+        float m=10*density,left=28*density,top=h-cardH-m,usable=w-56*density;
+        tmp.set(m,top,w-m,h-m);paint(c,0xF3131B34);c.drawRoundRect(tmp,14*density,14*density,view.v.paint);
+        view.v.text.setTextSize(16*density);labelLeft(c,ellipsize(t.name(),usable),left,top+24*density,16,0xFFFFFFFF,true);
+        view.v.text.setTextSize(11*density);String block=ModGameplay.researchBlock(view.civ,t);
+        labelLeft(c,ellipsize(t.description(),usable),left,top+43*density,11,0xFFBDCCEB,false);
+        labelLeft(c,ellipsize(block==null?Civ.fmt(t.scienceCost())+" science":block,usable),left,top+60*density,11,block==null?0xFF8BE1AF:0xFFFFCB81,true);
+        if(!t.prerequisites().isEmpty())labelLeft(c,ellipsize("Requires: "+t.prerequisites(),usable),left,top+77*density,10,0xFFBDCCEB,false);
+        if(!t.unlocksCraft().isEmpty())labelLeft(c,ellipsize("Unlocks: "+t.unlocksCraft(),usable),left,top+94*density,10,0xFFBDCCEB,false);
+        if(view.canResearchMod(t))button(c,MOD_RESEARCH,"Research",w-170*density,h-53*density,146*density,36*density);
+    }
+
     private final CivView view;
     private final float[] nx = new float[Civ.TECHS.length];
     private final float[] ny = new float[Civ.TECHS.length];
@@ -286,7 +372,7 @@ final class TechTreeMap {
     private float calculateMinZoom(float w,float h,float dp) {
         float fitRadius = Math.min(w/2f, (h-headerH-2f*dp)/2f);
         return Math.max(0.015f, Math.min(0.85f,
-                fitRadius / (Math.max(172f,farthestTechnologyRadius)*dp*1.12f)));
+                fitRadius / (Math.max(172f,Math.max(farthestTechnologyRadius,modExtent))*dp*1.12f)));
     }
     void pan(float dx, float dy) {
         panX += dx;
@@ -295,10 +381,10 @@ final class TechTreeMap {
 
     /** brings a technology in from the edges, clear of the header and the card below */
     void show(int id) {
-        if (id != CENTER && (id < NODE || id >= NODE + Civ.TECHS.length)) return; // a button of the header or the card
-        float x = id == CENTER ? width / 2 + panX : sx(id - NODE), y = id == CENTER ? height / 2 + panY : sy(id - NODE);
+        if (id != CENTER && !isModNode(id) && (id < NODE || id >= NODE + Civ.TECHS.length)) return; // a button of the header or the card
+        float x = isModNode(id)?mx(id-MOD_NODE):id == CENTER ? width / 2 + panX : sx(id - NODE), y = isModNode(id)?my(id-MOD_NODE):id == CENTER ? height / 2 + panY : sy(id - NODE);
         float low = height * 0.62f, high = headerH + height * 0.12f;
-        if (selected >= 0) low = Math.min(low, height - cardH - 14 * density - NODE_RADIUS * zoom * density);
+        if (selected >= 0 || selectedMod!=null) low = Math.min(low, height - cardH - 14 * density - NODE_RADIUS * zoom * density);
         if (low < high) low = high = Math.max(headerH + 2 * density, (headerH + height - cardH - 12 * density) / 2); // a small screen: the middle of what the card leaves
         panX += Math.max(0, width * 0.2f - x) - Math.max(0, x - width * 0.8f);
         panY += Math.max(0, high - y) - Math.max(0, y - low);
@@ -309,15 +395,15 @@ final class TechTreeMap {
 
     /** whether the open card is the one this node opens */
     boolean cardOf(int id) {
-        return selected >= 0 && (id == CENTER ? Civ.isAge(selected) : id == NODE + selected);
+        return isModNode(id)?modNodes.get(id-MOD_NODE).id().equals(selectedMod):selected >= 0 && (id == CENTER ? Civ.isAge(selected) : id == NODE + selected);
     }
 
     boolean cardOpen() {
-        return selected >= 0;
+        return selected >= 0||selectedMod!=null;
     }
 
     void closeCard() {
-        selected = -1;
+        selected = -1;selectedMod=null;
     }
 
     /** keeps the chosen technology in sight above its card, once the card's height is known */
@@ -326,11 +412,12 @@ final class TechTreeMap {
     }
 
     boolean canStart() {
-        return selected >= 0 && view.civ.canResearch(Civ.TECHS[selected]);
+        return modSelected()!=null?view.canResearchMod(modSelected()):selected >= 0 && view.civ.canResearch(Civ.TECHS[selected]);
     }
 
     /** starts the chosen technology, or says what it still needs. Never cancels research under way */
     void start() {
+        if(modSelected()!=null){if(view.canResearchMod(modSelected()))view.researchMod(modSelected());return;}
         if (selected < 0 || view.civ.tech[selected] || view.civ.slotOf(selected) >= 0) return;
         view.onUi(CivView.C_TECH + selected);
     }
@@ -342,10 +429,11 @@ final class TechTreeMap {
             if (Civ.isAge(t.id) || !nodeRepresentative(t)) continue;
             pad.addNode(out, NODE + t.id, sx(t.id), sy(t.id), r);
         }
+        for(int i=0;i<modNodes.size();i++)pad.addNode(out,MOD_NODE+i,mx(i),my(i),r);
         pad.addNode(out, CENTER, width / 2 + panX, height / 2 + panY, r);
     }
 
-    void reset() { panX = panY = 0; zoom = 0.85f; selected = -1; }
+    void reset() { panX = panY = 0; zoom = 0.85f; selected = -1;selectedMod=null; }
     void zoomAt(float factor, float x, float y) {
         float old = zoom;
         zoom = Math.max(minimumZoom, Math.min(2.3f, old * factor));
@@ -633,11 +721,14 @@ final class TechTreeMap {
             layout();
             laidOutSpecies = view.civ.species;
         }
+        layoutMods();
+        if(selectedMod!=null)cardH=Math.min(150*density,h-headerH-16*density);
         minimumZoom = calculateMinZoom(w,h,density);
         if (zoom < minimumZoom) zoom = minimumZoom;
         if (reveal) {
             reveal = false;
-            if (selected >= 0) {
+            if(selectedMod!=null)show(MOD_NODE+modIndex(selectedMod));
+            else if (selected >= 0) {
                 measureCard(w, h);
                 show(Civ.isAge(selected) ? CENTER : NODE + selected);
             }
@@ -646,7 +737,7 @@ final class TechTreeMap {
         paint(c,0xFF060A1A); c.drawColor(0xFF060A1A);
         // Light radial grid clarifies that the origin is the common research start.
         c.save();
-        float top = headerH+2*density, bottom=height - (selected>=0 ? cardH+14*density : 20*density);
+        float top = headerH+2*density, bottom=height - (cardOpen() ? cardH+14*density : 20*density);
         c.clipRect(0,top,width,bottom);
         drawGalaxyGlow(c, w/2+panX, h/2+panY);
         for (Civ.Tech t : Civ.TECHS) if (!Civ.isAge(t.id)) starLit[t.id] = litOf(t.id); // every level, moons included
@@ -828,6 +919,7 @@ final class TechTreeMap {
                 centerX-rootRadius,centerY-rootRadius,
                 centerX+rootRadius,centerY+rootRadius);
         drawNodeLabels(c,top,bottom);
+        drawModNodes(c,top,bottom);
         c.restore();
         paint(c,0xF0101527);
         c.drawRect(0,0,w,headerH,p);
@@ -871,7 +963,9 @@ final class TechTreeMap {
             legendPaint.setFakeBoldText(false);
             c.drawText(Civ.BRANCH_NAMES[branch],lx+11*density,ly,legendPaint);
         }
-        if(selected>=0) drawSelection(c,w,h);
+        if(!modNodes.isEmpty())button(c,MOD_FOCUS,"Mod technologies",10*density,headerH+6*density,126*density,28*density);
+        if(selectedMod!=null)drawModSelection(c,w,h);
+        else if(selected>=0) drawSelection(c,w,h);
     }
 
     /**
@@ -1265,10 +1359,13 @@ final class TechTreeMap {
     }
 
     void onUi(int id) {
-        if(id>=NODE&&id<NODE+Civ.TECHS.length){selected=id-NODE;return;}
+        if(isModNode(id)){selected=-1;selectedMod=modNodes.get(id-MOD_NODE).id();return;}
+        if(id>=NODE&&id<NODE+Civ.TECHS.length){selectedMod=null;selected=id-NODE;return;}
         switch(id) {
+            case MOD_RESEARCH: if(modSelected()!=null&&view.canResearchMod(modSelected()))view.researchMod(modSelected());break;
+            case MOD_FOCUS: if(!modNodes.isEmpty()){selected=-1;selectedMod=modNodes.get(0).id();reveal=true;}break;
             case CENTER:
-                if(view.civ.age()<Civ.MAX_TIER)selected=Civ.AGE_TECH[view.civ.age()+1];
+                selectedMod=null;if(view.civ.age()<Civ.MAX_TIER)selected=Civ.AGE_TECH[view.civ.age()+1];
                 break;
             case RESET: reset();break;
             case ZOOM_IN: zoomAt(1.35f,width/2,height/2);break;
@@ -1291,7 +1388,8 @@ final class TechTreeMap {
         // The HUD under the atlas still lists its buttons (Menu, Galaxy, Guide...):
         // the atlas covers them, so only the atlas's own controls take a tap.
         boolean strip=id>=CivView.C_UTAB && id<CivView.C_UTAB+CivView.TAB_C.length;
-        if(!strip && (id<CENTER || id>=NODE+Civ.TECHS.length)) return -1;
+        if(!strip && !isModNode(id) && (id<CENTER || id>=NODE+Civ.TECHS.length)) return -1;
+        if(isModNode(id)&&Math.hypot(x-mx(id-MOD_NODE),y-my(id-MOD_NODE))>NODE_RADIUS*zoom*density)return -1;
         if(id>=NODE && id<NODE+Civ.TECHS.length) {
             int tech=id-NODE;
             float radius=NODE_RADIUS*zoom*density;
@@ -1340,11 +1438,11 @@ final class TechTreeMap {
                     int touched=hitCircle(b,x,y);
                     if(touched!=-1 && touched==pressed) view.onUi(touched);
                     else if(touched==-1 && pressed==-1 && y>headerH &&
-                            !(selected>=0 && x>=10*density && x<=width-10*density
+                            !(cardOpen() && x>=10*density && x<=width-10*density
                                     && y>=height-cardH-10*density && y<=height-10*density)) {
                         // Empty-space tap dismisses the research detail popup,
                         // without leaving the atlas or interfering with gestures.
-                        selected=-1;
+                        selected=-1;selectedMod=null;
                     }
                 }
                 pressed=-1;view.v.activeButton=-1;dragging=pinch=false;return true;

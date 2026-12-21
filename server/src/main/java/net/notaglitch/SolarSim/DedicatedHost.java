@@ -1388,9 +1388,36 @@ public final class DedicatedHost {
         return "Reloaded server mods (" + mm.activeMods().size() + " active / " + count + " found).";
     }
 
+    /** Host-only persistent policy. Approval requires the exact fingerprint shown by list. */
+    private String serverOverrideCommand(String input) {
+        var mm=ModManager.get();if(mm==null)return "Error: mods are disabled";
+        var r=mm.registries();
+        var args=input.trim().split("\\s+");
+        if(args.length==3&&args[2].equals("list")){
+            var out=new StringBuilder("Server override proposals:");
+            var grants=r.serverOverrideGrants();
+            for(var p:r.overrideProposals())out.append("\n").append(p.owner()).append(" ").append(p.key()).append(" ").append(p.fingerprint()).append(" ").append(p.description()).append(" ").append((p.owner()+"|"+p.fingerprint()).equals(grants.get(p.key()))?"[approved]":"[not approved]");
+            for(var e:grants.entrySet())out.append("\nGrant: ").append(e.getKey()).append(" ").append(e.getValue());
+            return out.toString();
+        }
+        String previous=r.serverOverridePolicyJson();boolean changed=false;
+        if(args.length==6&&args[2].equals("approve")){
+            for(var p:r.overrideProposals())if(p.owner().equals(args[3])&&p.key().equals(args[4])&&p.fingerprint().equals(args[5])){
+                changed=r.approveServerOverride(p);break;
+            }
+        }else if(args.length==4&&args[2].equals("revoke"))changed=r.revokeServerOverride(args[3]);
+        else return "Usage: mods override list | approve <modId> <key> <sha256> | revoke <key>";
+        if(!changed)return "Error: override not found, already granted, or conflicting; revoke the existing grant first.";
+        if(!sim.prefs().edit().putString("mods.serverOverridePolicy",r.serverOverridePolicyJson()).commit()){
+            r.loadServerOverridePolicy(previous);return "Error: could not persist override policy";
+        }
+        return "Server override policy saved.";
+    }
+
     private String adminOnGameThread(String input) {
         if ("mods reload".equals(input)) return reloadMods();
         if (input == null) return "empty command";
+        if(input.startsWith("mods override "))return serverOverrideCommand(input);
         String[] args = input.trim().replaceFirst("^/","").split("\\s+");
         if (args.length < 1 || args[0].isBlank()) return "empty command";
         switch (args[0].toLowerCase(java.util.Locale.ROOT)) {
@@ -1529,6 +1556,7 @@ public final class DedicatedHost {
                 ModPlatform.SERVER, modsDir, cacheDir, devDirs, null, null);
         ModManager mgr = new ModManager(backend);
         mgr.attachPrefs(sim.prefs(), sim.prefs());
+        mgr.registries().loadServerOverridePolicy(sim.prefs().getString("mods.serverOverridePolicy",""));
         java.util.Set<String> pins = new java.util.HashSet<>();
         if (opt.modsTrustedMods != null && !opt.modsTrustedMods.isBlank()) {
             for (String p : opt.modsTrustedMods.split(",")) if (!p.isBlank()) pins.add(p.trim());

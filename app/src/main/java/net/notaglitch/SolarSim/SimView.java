@@ -409,6 +409,32 @@ public class SimView extends View {
     static final int U_T_ACHIEVEMENTS = 576, U_T_LEADERBOARDS = 577;
     /** the species of a new civilisation (Civ.SP_*) */
     int cSpecies = Civ.SP_TERRESTRIAL;
+    String cCustomSpecies = "";
+    java.util.List<net.notaglitch.solarsim.api.registry.SpeciesDef> cModSpecies = java.util.List.of();
+    private void readCreateSpecies() {
+        var mm = net.notaglitch.SolarSim.mods.ModManager.get();
+        if (mm != null) mm.scanInstalledMods();
+        cModSpecies = mm == null ? java.util.List.of() : mm.previewSpeciesForSlot(prefs().getInt("nextSlot", 1));
+        if (selectedCustomSpecies() == null) cCustomSpecies = "";
+    }
+    private net.notaglitch.solarsim.api.registry.SpeciesDef selectedCustomSpecies() {
+        for (var def : cModSpecies) if (def.id().toString().equals(cCustomSpecies)) return def;
+        return null;
+    }
+    String createSpeciesName() {
+        var def = selectedCustomSpecies();
+        return def == null ? Civ.SPECIES_NAMES[cSpecies] : def.name();
+    }
+    void cycleCreateSpecies(int delta) {
+        int index = cSpecies;
+        for (int n=0;n<cModSpecies.size();n++)
+            if(cModSpecies.get(n).id().toString().equals(cCustomSpecies)) index=Civ.NSPECIES+n;
+        index=Math.floorMod(index+delta,Civ.NSPECIES+cModSpecies.size());
+        if(index<Civ.NSPECIES){cSpecies=index;cCustomSpecies="";}
+        else {cSpecies=Civ.SP_TERRESTRIAL;cCustomSpecies=cModSpecies.get(index-Civ.NSPECIES).id().toString();}
+        var def=selectedCustomSpecies();
+        toast(createSpeciesName()+": "+(def==null?Civ.SPECIES_DESC[cSpecies]:def.description()));
+    }
     /** create screen: a civilisation galaxy with no fog of war */
     boolean cReveal;
     /** a new galaxy's computer-run civilizations: off leaves the galaxy to the players */
@@ -2066,8 +2092,15 @@ public class SimView extends View {
 
     void step(double d) {
         int size = this.bodies.size();
+        boolean analytic = civActive();
         for (int i = 0; i < size; i++) {
             Body body = this.bodies.get(i);
+            // Locked spacecraft follow Kepler propagation exclusively, never a
+            // competing N-body integration that will be snapped back next frame.
+            if (analytic && civView.keplerRailed(body)) {
+                body.age += d;
+                continue;
+            }
             body.vx += 0.5d * d * body.ax;
             body.vy += 0.5d * d * body.ay;
             body.x += body.vx * d;
@@ -2077,9 +2110,12 @@ public class SimView extends View {
         computeAccelerations();
         for (int i2 = 0; i2 < size; i2++) {
             Body body2 = this.bodies.get(i2);
+            if (analytic && civView.keplerRailed(body2)) continue;
             body2.vx += 0.5d * d * body2.ax;
             body2.vy += 0.5d * d * body2.ay;
         }
+        this.galTime += d;
+        if (analytic) civView.propagateRailedBodies();
         handleCollisions();
         blackHoles(d);
         this.simTime += d;
@@ -2115,6 +2151,10 @@ public class SimView extends View {
                     dMax = d2;
                 }
                 step(dMax);
+                if (civActive()) {
+                    civView.substep();
+                    civView.tugStep(dMax);
+                }
                 // trails sample the path every TRAIL_DT of sim time inside the steps, so at any warp a trail spans the
                 // same stretch of orbit: sampled once a frame, fast warps strung a comet's trail over many orbits
                 this.trailClock += dMax;
@@ -2122,17 +2162,12 @@ public class SimView extends View {
                     this.trailClock = Math.min(this.trailClock - TRAIL_DT, TRAIL_DT);
                     for (int t = 0; t < this.bodies.size(); t++) this.bodies.get(t).recordTrail();
                 }
-                if (civActive()) {
-                    civView.substep();
-                    civView.tugStep(dMax);
-                }
                 d2 -= dMax;
                 i++;
             }
             if (this.coop != null) this.coop.smoothBodies();
             this.lastSteps = i;
             updateParticles(d);
-            this.galTime += d;
             galaxyTick(d);
             if (civActive()) {
                 civView.tick(eco);
@@ -3862,6 +3897,10 @@ public class SimView extends View {
 
     private void modRule(net.notaglitch.SolarSim.mods.ModManager mm, boolean act, String trigger, int day, String tech, String craft, String species) {
         if (act && trigger.equals("day_elapsed")) mm.applyDailyCustomResources(this.civ.modState, this.civ.colonies.size());
+        if (act && trigger.equals("system_explored")) {
+            var event=ModGameplay.explore(this.civ,day,new java.util.Random(31L*day+this.civ.visited.hashCode()).nextDouble());
+            if(event!=null)toast(event.title()+" — see Empire for choices");
+        }
         mm.fireRuleTrigger(trigger, day, tech, craft, species, this.civ.modState, act, this::toast, msg -> {
             toast(msg);
             if (this.coop != null) this.coop.net.broadcast("EV", msg, null);
@@ -3876,7 +3915,7 @@ public class SimView extends View {
         this.civ.modState.vanilla = act ? this.civ.res : null;
         if (act) mm.initializeCustomResources(this.civ.modState);
         modWatch.reset(this.civ);
-        modRule(mm, act, "galaxy_loaded", (int) Math.floor(this.civ.day), null, null, ModWatch.speciesId(this.civ.species));
+        modRule(mm, act, "galaxy_loaded", (int) Math.floor(this.civ.day), null, null, ModWatch.speciesId(this.civ));
         mm.refreshEffects(this.civ.modState, this.civ.fx, act);
     }
 
@@ -10271,11 +10310,7 @@ public class SimView extends View {
             if (this.civ != null) {
                 String modStateJson = prefs().getString("civ.mods." + i, null);
                 if (modStateJson != null) {
-                    net.notaglitch.SolarSim.mods.ModCivState loaded = net.notaglitch.SolarSim.mods.ModCivState.fromJson(modStateJson);
-                    this.civ.modState.customResources.putAll(loaded.customResources);
-                    this.civ.modState.unlockedTechs.addAll(loaded.unlockedTechs);
-                    this.civ.modState.modifiers.putAll(loaded.modifiers);
-                    this.civ.modState.customSpeciesId = loaded.customSpeciesId;
+                    this.civ.modState.load(modStateJson);
                 }
             }
             net.notaglitch.SolarSim.mods.ModManager _mmLoad = net.notaglitch.SolarSim.mods.ModManager.get();
@@ -10892,6 +10927,7 @@ public class SimView extends View {
         this.galaxyOpen = false;
         boolean fromTitle = this.screen == 1;
         this.screen = 2;
+        readCreateSpecies();
         Random random = new Random();
         this.cName = Galaxy.randomName(random);
         this.cSeed = random.nextInt(999999) + 1;
@@ -10952,14 +10988,16 @@ public class SimView extends View {
             toast("Creative galaxy: every tool is yours, no civilization. Saved separately");
             return;
         }
+        net.notaglitch.SolarSim.mods.ModManager _mmNew = net.notaglitch.SolarSim.mods.ModManager.get();
+        if (_mmNew != null) _mmNew.activateForWorldSlot(this.currentSlot);
         Galaxy.Planet homePlanet = CivView.ensureHome(homeSys, null, this.cSpecies);
         this.civ = Civ.found(homeSys.index, homeSys.name, homePlanet != null ? homePlanet.name : homeSys.name, homePlanet != null ? homePlanet.type : 10, this.cSpecies);
         this.civ.fog = !this.cReveal;
         if (!this.cRivals) this.civ.rivalsPlaced = true; // placed, and there are none
         this.civ.seen.add(homeSys.index);
-        net.notaglitch.SolarSim.mods.ModManager _mmNew = net.notaglitch.SolarSim.mods.ModManager.get();
-        if (_mmNew != null) {
-            _mmNew.activateForWorldSlot(this.currentSlot);
+        if (_mmNew != null && !cCustomSpecies.isEmpty()) {
+            var selected = _mmNew.registries().species().get(net.notaglitch.solarsim.api.ModId.of(cCustomSpecies)).orElse(null);
+            if (selected != null) this.civ.modState.customSpeciesId = cCustomSpecies;
         }
         civView.civ = this.civ;
         civView.wonShown = false;
@@ -11934,8 +11972,8 @@ public class SimView extends View {
         selector(U_C_HAZ_PREV, U_C_HAZ_NEXT, Galaxy.HAZ_NAMES[this.cHaz] + (this.cHaz == 0 ? "" : " · " + Math.round(this.cStars * Galaxy.HAZ_STEPS[this.cHaz] / 100.0f)), null, f12, f14, f2, f14 + fMax2);
         f14 += fMax2;
         if (!this.createCreative) {
-            btn(0, 14, 0, "SPECIES", false, f, f14, f + fMin2, f14 + fMax2).sub = this.cSpecies == Civ.SP_AQUATIC ? "ocean dwellers" : this.cSpecies == Civ.SP_ROBOTIC ? "rock dwellers" : "land dwellers";
-            selector(U_C_SPEC_PREV, U_C_SPEC_NEXT, Civ.SPECIES_NAMES[this.cSpecies], null, f12, f14, f2, f14 + fMax2);
+            btn(0, 14, 0, "SPECIES", false, f, f14, f + fMin2, f14 + fMax2).sub = selectedCustomSpecies() != null ? "modded species" : this.cSpecies == Civ.SP_AQUATIC ? "ocean dwellers" : this.cSpecies == Civ.SP_ROBOTIC ? "rock dwellers" : "land dwellers";
+            selector(U_C_SPEC_PREV, U_C_SPEC_NEXT, createSpeciesName(), null, f12, f14, f2, f14 + fMax2);
             f14 += fMax2;
             btn(0, 14, 0, "MAP", false, f, f14, f + fMin2, f14 + fMax2).sub = this.cReveal ? "all known" : "fog of war";
             selector(U_C_MAP_PREV, U_C_MAP_NEXT, this.cReveal ? "Reveal whole map" : "Explore", null, f12, f14, f2, f14 + fMax2);
@@ -12761,8 +12799,7 @@ public class SimView extends View {
                 break;
             case U_C_SPEC_PREV:
             case U_C_SPEC_NEXT:
-                this.cSpecies = (this.cSpecies + (i == U_C_SPEC_NEXT ? 1 : Civ.NSPECIES - 1)) % Civ.NSPECIES;
-                toast(Civ.SPECIES_NAMES[this.cSpecies] + ": " + Civ.SPECIES_DESC[this.cSpecies]);
+                cycleCreateSpecies(i == U_C_SPEC_NEXT ? 1 : -1);
                 break;
             case U_T_HOST_PRIVACY:
             case U_C_PRIV_PREV:

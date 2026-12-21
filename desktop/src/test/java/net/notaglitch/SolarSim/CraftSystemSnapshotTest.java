@@ -38,6 +38,41 @@ public class CraftSystemSnapshotTest {
         v.onTouchEvent(MotionEvent.obtainPointer(MotionEvent.ACTION_UP,x,y));
         frames(v,1);
     }
+    @Test public void antimatterCruiserHasNativeOrbitalBodyAndCanBeLost() throws Exception {
+        String old=System.getProperty("solarsim.data.dir");
+        java.nio.file.Path tmp=Files.createTempDirectory("solarsim-native-mod-craft-");
+        System.setProperty("solarsim.data.dir",tmp.toString());
+        var oldManager=net.notaglitch.SolarSim.mods.ModManager.get();
+        var dev=Files.createDirectories(tmp.resolve("dev"));
+        Files.copy(java.nio.file.Path.of("../server/src/test/resources/antimatter_frontier.ssmod"),dev.resolve("frontier.ssmod"));
+        var mm=new net.notaglitch.SolarSim.mods.ModManager(new net.notaglitch.SolarSim.mods.JvmModBackend(
+            net.notaglitch.solarsim.api.ModPlatform.DESKTOP,Files.createDirectories(tmp.resolve("mods")).toFile(),tmp.resolve("cache").toFile(),List.of(dev.toFile()),null,null));
+        net.notaglitch.SolarSim.mods.ModManager.install(mm);
+        try{
+            mm.scanInstalledMods();
+            DisplayMetrics dm=new DisplayMetrics();dm.widthPixels=1280;dm.heightPixels=720;dm.density=1f;
+            SimView v=new SimView(new Context(dm));v.desktopSetSize(1280,720);
+            TitleGalaxy.reroll();frames(v,3);tap(v,SimView.U_T_NEW);tap(v,SimView.U_T_SINGLE);tap(v,SimView.U_C_CREATE);
+            v.paused=true;frames(v,5);
+            var c=v.civ;assertNotNull(c);assertTrue(mm.activateForWorldSlot(1).isEmpty());
+            c.colonies.get(0).port=true;c.res[Civ.METAL]=500;c.res[Civ.CR]=500;
+            var d=ModCraft.definitions().get(0);c.modState.unlockedTechs.add(d.requiredTech().toString());
+            c.modState.vanilla=c.res;mm.initializeCustomResources(c.modState);
+            var k=ModCraft.build(c,d,c.homeSys);assertNotNull(k);assertTrue(ModCraft.launch(c,k));
+            v.civView.arriveLive();
+            var body=ModCraft.nativeRecord(c,k);assertNotNull(body);assertTrue(body.body instanceof Body);
+            Body live=(Body)body.body;assertTrue(live.alive);assertTrue(v.bodies.contains(live));assertEquals(Civ.K_MOD,live.craft);
+            frames(v,2);v.civView.syncCrafts();assertTrue(Double.isFinite(body.rx));
+            var home=v.currentSystem;var other=v.galaxy.systems.stream().filter(x->x!=home&&x.owner==v.galaxy).findFirst().orElseThrow();
+            v.enterSystem(other);v.enterSystem(home);
+            assertTrue(ModCraft.nativeRecord(c,k).body instanceof Body);
+            v.civView.crash((Body)ModCraft.nativeRecord(c,k).body,v.anchorBody());ModCraft.syncNative(c);
+            assertTrue(c.modState.craft.isEmpty());
+        }finally{
+            net.notaglitch.SolarSim.mods.ModManager.install(oldManager);
+            if(old==null)System.clearProperty("solarsim.data.dir");else System.setProperty("solarsim.data.dir",old);
+        }
+    }
     @Test public void craftKeepsSystemSnapshotWhenLeavingAndReturning() throws Exception {
         String old=System.getProperty("solarsim.data.dir");
         java.nio.file.Path tmp=Files.createTempDirectory("solarsim-craft-snapshot-");

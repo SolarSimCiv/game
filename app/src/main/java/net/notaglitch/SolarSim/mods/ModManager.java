@@ -246,6 +246,7 @@ public final class ModManager {
             c.status = ModContainer.Status.ACTIVE;
             c.statusMessage = "Active";
             active.put(c.id(), c);
+            presentationRevision++;
             return true;
         } catch (Throwable t) {
             isolator.isolateImmediately(c.id(), "Activation failed", t);
@@ -255,6 +256,26 @@ public final class ModManager {
             registries.removeMod(c.id());
             return false;
         }
+    }
+
+    /** Read only declarative species from the mods selected for a future world.
+     * No entrypoints run and the currently open world's registry is not changed. */
+    public synchronized List<net.notaglitch.solarsim.api.registry.SpeciesDef> previewSpeciesForSlot(int slot) {
+        GameContentRegistry preview = new GameContentRegistry();
+        Set<String> wanted = new LinkedHashSet<>(savedModsForSlot(slot));
+        wanted.addAll(globalEnabledClientMods());
+        for (ModContainer c : discovered.values()) {
+            if (c.source != ModContainer.Source.DEV_DIR && !wanted.contains(c.id())) continue;
+            if (c.manifest == null || !c.inspection.passed() || !c.manifest.supportsPlatform(backend.platform())
+                    || c.manifest.side() == ModSide.SERVER) continue;
+            try { preview.loadDataFromArchive(c.id(), Files.readAllBytes(c.archiveFile.toPath())); }
+            catch (Exception e) { preview.removeMod(c.id()); }
+        }
+        List<net.notaglitch.solarsim.api.registry.SpeciesDef> out = new ArrayList<>();
+        for (var species : preview.species().all())
+            if (!"solarsim".equals(species.id().namespace())) out.add(species);
+        out.sort(java.util.Comparator.comparing(x -> x.id().toString()));
+        return List.copyOf(out);
     }
 
     /** Activates all enabled mods for a newly created or loaded save slot, unloading previous session mods first. */
@@ -331,6 +352,7 @@ public final class ModManager {
 
     public synchronized void deactivateMod(String modId) {
         ModContainer c = active.remove(modId);
+        if(c!=null)presentationRevision++;
         if (c == null) return;
         if (c.instance != null) {
             isolator.runGuarded(modId, "onDisable", () -> c.instance.onDisable());
@@ -441,7 +463,7 @@ public final class ModManager {
     /** works out what the mods change for this civilization: their rules' modifiers, and those of the technologies they unlocked */
     public void refreshEffects(ModCivState state, net.notaglitch.SolarSim.ModEffects fx, boolean act) {
         fx.clear();
-        if (state.modifiers.isEmpty() && (!act || state.unlockedTechs.isEmpty())) return;
+        if (state.modifiers.isEmpty() && (!act || (state.unlockedTechs.isEmpty() && (state.customSpeciesId == null || state.customSpeciesId.isEmpty())))) return;
         for (Map.Entry<String, Map<String, Double>> e : (act ? activeModifiers(state) : state.modifiers).entrySet())
             for (Map.Entry<String, Double> m : e.getValue().entrySet()) fx.multiply(m.getKey(), m.getValue());
     }
@@ -452,6 +474,16 @@ public final class ModManager {
         for (Map.Entry<String, Map<String, Double>> e : state.modifiers.entrySet()) {
             int colon = e.getKey().indexOf(':');
             if (active.containsKey(colon < 0 ? e.getKey() : e.getKey().substring(0, colon))) out.put(e.getKey(), e.getValue());
+        }
+        if (state.customSpeciesId != null && !state.customSpeciesId.isEmpty()) {
+            try {
+                var species = registries.species().get(ModId.of(state.customSpeciesId)).orElse(null);
+                if (species != null && !species.passiveModifiers().isEmpty()) {
+                    Map<String, Double> m = new java.util.TreeMap<>();
+                    for (var k : species.passiveModifiers().entrySet()) m.put(k.getKey().name(), k.getValue());
+                    out.put(state.customSpeciesId + "#species", m);
+                }
+            } catch (RuntimeException ignored) {}
         }
         for (String id : state.unlockedTechs) {
             net.notaglitch.solarsim.api.registry.TechDef t = null;
@@ -469,9 +501,12 @@ public final class ModManager {
     public String stateForClients(ModCivState state) {
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("resources", new java.util.TreeMap<>(state.customResources));
+        root.put("overrideGrants",new java.util.TreeMap<>(registries.overrideGrants(state)));
         root.put("techs", List.copyOf(new java.util.TreeSet<>(state.unlockedTechs)));
         root.put("species", state.customSpeciesId == null ? "" : state.customSpeciesId);
         root.put("modifiers", activeModifiers(state));
+        root.put("pendingEvent", state.pendingEventId);
+        root.put("resolvedEvents", List.copyOf(new java.util.TreeSet<>(state.resolvedEvents)));
         return net.notaglitch.solarsim.api.json.ModJson.stringify(root);
     }
 
@@ -507,6 +542,31 @@ public final class ModManager {
         }
         return platforms.get(0).id() + ", " + platforms.get(1).id() + ", +" + (platforms.size() - 2) + " more";
     }
+
+    /** Read only small PNG presentation assets from active mods; no external or filesystem paths. */
+    public byte[] readPresentationIcon(ModId id,String path) {
+        if(id==null||path==null||path.length()>160||path.startsWith("/")||path.contains("..")||
+            !path.matches("[A-Za-z0-9_./-]+[.]png"))return null;
+        ModContainer c=active.get(id.namespace());
+        if(c==null)return null;
+        String target=path.startsWith("assets/")?path:"assets/"+path;
+        try(var zip=new java.util.zip.ZipFile(c.archiveFile)){
+            var e=zip.getEntry(target);
+            if(e==null||e.getSize()<24||e.getSize()>262144)return null;
+            try(var in=zip.getInputStream(e)){
+                var out=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;
+                while((n=in.read(b))!=-1){if(out.size()+n>262144)return null;out.write(b,0,n);}
+                byte[] a=out.toByteArray();
+                if(a.length<24||!java.util.Arrays.equals(java.util.Arrays.copyOf(a,8),new byte[]{(byte)137,80,78,71,13,10,26,10}))return null;
+                var header=java.nio.ByteBuffer.wrap(a);
+                if(header.getInt(8)!=13||header.getInt(12)!=0x49484452)return null;
+                int w=header.getInt(16),h=header.getInt(20);
+                return w>0&&h>0&&w<=256&&h<=256?a:null;
+            }
+        }catch(IOException|RuntimeException e){return null;}
+    }
+    private volatile long presentationRevision;
+    public long presentationRevision(){return presentationRevision;}
 
     private ModContext buildContext(ModManifest manifest, byte[] archiveBytes, ModStorage storage) {
         String id = manifest.id();
@@ -575,7 +635,7 @@ public final class ModManager {
             @Override public ModLogger logger() { return log; }
             @Override public EventBus events() { return bus; }
             @Override public CommandRegistry commands() { return cmdReg; }
-            @Override public ContentRegistries registries() { return registries; }
+            @Override public ContentRegistries registries() { return registries.scoped(id); }
             @Override public ModStorage storage() { return storage; }
             @Override public ModNetwork network() { return net; }
             @Override public ModScheduler scheduler() { return sched; }
