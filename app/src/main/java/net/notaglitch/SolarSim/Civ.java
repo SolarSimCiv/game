@@ -92,6 +92,7 @@ final class Civ {
             K_SPECTRAL = 12, K_IMAGER = 13, K_RINGSURV = 14, K_RADAR = 15, K_STARBASE = 16, K_DEFENSE = 17, K_MOD = 18;
     static final String[] KIND_NAMES = {"", "Orbital Station", "Survey Satellite", "Orbital Lab", "Comm Relay",
             "Gas Harvester", "Solar Mirror", "Ring Habitat", "Terraforming Array", "Dyson Collector",
+            "Ascension Gate", "Colony Starship", "Hyperspectral Imager", "Orbital Imager", "Ring Surveyor", "Subsurface Radar", "Star Base", "Defence Platform", "Mod spacecraft"};
     static final String[] KIND_DESC = {"",
             "Reaches orbit, then drops colonies, mining rigs and spaceports onto the body below",
             "Orbiter: maps the deposits of its world and moons at once, then the whole star system in 10 days. +1 science/day",
