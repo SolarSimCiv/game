@@ -4275,6 +4275,19 @@ public class SimView extends View {
 
     /** menus, panels and cards: what the XR host shows on its flat HUD panel */
     void renderHud2D(Canvas canvas) {
+        renderMenus(canvas);
+        ModSound.tick();
+        var art = CivView.art();
+        if (art == null) return;
+        long now = System.nanoTime();
+        art.density(this.dp);
+        art.frame(canvas, this.modFrameAt == 0 ? 0 : Math.min(0.1f, (now - this.modFrameAt) / 1e9f));
+        this.modFrameAt = now;
+    }
+
+    private long modFrameAt;
+
+    private void renderMenus(Canvas canvas) {
         if (this.frameKind == FRAME_SCREEN) {
             drawScreen(canvas);
             drawModSurface(canvas);

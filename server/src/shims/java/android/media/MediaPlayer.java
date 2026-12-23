@@ -43,6 +43,12 @@ public class MediaPlayer {
         }
     }
 
+    public void setDataSource(String path) throws IOException {
+        try (InputStream in = new java.io.FileInputStream(path)) {
+            this.oggBytes = OggDecoder.readAllBytes(in);
+        }
+    }
+
     public void prepare() throws IOException {
         if (oggBytes == null) throw new IOException("No Ogg data loaded");
         OggDecoder.HeaderInfo info = OggDecoder.probeHeader(oggBytes);

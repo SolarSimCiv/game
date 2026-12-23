@@ -68,9 +68,16 @@ public final class ModManager {
     private final ModEventDispatcher events = new ModEventDispatcher(isolator);
     private final ModNetworkImpl network = new ModNetworkImpl(isolator);
     private final ModSchedulerImpl scheduler = new ModSchedulerImpl(isolator);
-    private final ModUiBridge ui = new ModUiBridge(isolator, events, this::readUiImage, this::refreshMenuMods, this::menuModsSettled);
-    private final ModAudioBridge audio = new ModAudioBridge();
     private final GameContentRegistry registries = new GameContentRegistry();
+    private final ModArt art = new ModArt(this::readFile, registries);
+    private final net.notaglitch.SolarSim.ModSound sound = new net.notaglitch.SolarSim.ModSound(this::readFile, registries,
+            () -> events.has(net.notaglitch.solarsim.api.event.ClientEvents.SoundPlayEvent.class), p -> {
+        var e = events.dispatch(new net.notaglitch.solarsim.api.event.ClientEvents.SoundPlayEvent(p.sound, p.volume));
+        p.sound = e.soundId();
+        p.volume = e.volume();
+        p.cancelled = e.isCancelled();
+    });
+    private final ModUiBridge ui = new ModUiBridge(isolator, events, art, this::refreshMenuMods, this::menuModsSettled);
     private final Map<String, ModContainer> discovered = Collections.synchronizedMap(new LinkedHashMap<>());
     private final Map<String, ModContainer> active = Collections.synchronizedMap(new LinkedHashMap<>());
     private final Map<String, ModContainer> serverSessionTemp = Collections.synchronizedMap(new LinkedHashMap<>());
@@ -94,6 +101,7 @@ public final class ModManager {
     public static void install(ModManager mgr) {
         instance = mgr;
         net.notaglitch.SolarSim.ModScreen.install(mgr == null ? null : mgr.ui);
+        net.notaglitch.SolarSim.ModSound.install(mgr == null ? null : mgr.sound);
     }
 
     public void attachPrefs(SharedPreferences configPrefs, SharedPreferences worldPrefs) {
@@ -110,7 +118,8 @@ public final class ModManager {
     public ModNetworkImpl network() { return network; }
     public ModSchedulerImpl scheduler() { return scheduler; }
     public ModUiBridge ui() { return ui; }
-    public ModAudioBridge audio() { return audio; }
+    public ModArt art() { return art; }
+    public net.notaglitch.SolarSim.ModSound sound() { return sound; }
     public GameContentRegistry registries() { return registries; }
 
     /** Scans persistent mods/ and dev directories, running SHA-256, Ed25519, and bytecode sandbox checks. */
@@ -222,6 +231,7 @@ public final class ModManager {
 
         try {
             byte[] bytes = Files.readAllBytes(c.archiveFile.toPath());
+            loading = c;
             registries.loadDataFromArchive(c.id(), bytes);
             String entry = c.manifest.entrypointFor(isClient);
             if (entry != null && backend.bytecodeLoadingEnabled()) {
@@ -238,6 +248,8 @@ public final class ModManager {
                     c.statusMessage = isolator.lastError(c.id());
                     c.closeQuietly();
                     ui.removeMod(c.id());
+                    art.removeMod(c.id());
+                    sound.removeMod(c.id());
                     events.removeMod(c.id());
                     registries.removeMod(c.id());
                     return false;
@@ -249,14 +261,21 @@ public final class ModManager {
             c.statusMessage = "Active";
             active.put(c.id(), c);
             presentationRevision++;
+            sound.refresh();
             return true;
         } catch (Throwable t) {
             isolator.isolateImmediately(c.id(), "Activation failed", t);
             c.status = ModContainer.Status.CRASHED;
             c.statusMessage = isolator.lastError(c.id());
             c.closeQuietly();
+            ui.removeMod(c.id());
+            events.removeMod(c.id());
             registries.removeMod(c.id());
+            art.removeMod(c.id());
+            sound.removeMod(c.id());
             return false;
+        } finally {
+            loading = null;
         }
     }
 
@@ -398,6 +417,8 @@ public final class ModManager {
         ui.removeMod(modId);
         commands.entrySet().removeIf(e -> modId.equals(e.getValue().modId));
         registries.removeMod(modId);
+        art.removeMod(modId);
+        sound.removeMod(modId);
         c.closeQuietly();
         if (c.status == ModContainer.Status.ACTIVE) c.status = ModContainer.Status.VERIFIED;
     }
@@ -578,32 +599,32 @@ public final class ModManager {
         return platforms.get(0).id() + ", " + platforms.get(1).id() + ", +" + (platforms.size() - 2) + " more";
     }
 
-    /** Read only small PNG presentation assets from active mods; no external or filesystem paths. */
-    public byte[] readPresentationIcon(ModId id,String path) { return readPng(id,path,262144,256); }
+    /** the mod being started, which may already use its files */
+    private volatile ModContainer loading;
 
-    private byte[] readUiImage(ModId id) { return readPng(id,id==null?null:id.path(),2<<20,2048); }
-
-    private byte[] readPng(ModId id,String path,int maxBytes,int maxSide) {
-        if(id==null||path==null||path.length()>160||path.startsWith("/")||path.contains("..")||
-            !path.matches("[A-Za-z0-9_./-]+[.]png"))return null;
-        ModContainer c=active.get(id.namespace());
-        if(c==null)return null;
-        String target=path.startsWith("assets/")?path:"assets/"+path;
-        try(var zip=new java.util.zip.ZipFile(c.archiveFile)){
-            var e=zip.getEntry(target);
-            if(e==null||e.getSize()<24||e.getSize()>maxBytes)return null;
-            try(var in=zip.getInputStream(e)){
-                var out=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;
-                while((n=in.read(b))!=-1){if(out.size()+n>maxBytes)return null;out.write(b,0,n);}
-                byte[] a=out.toByteArray();
-                if(a.length<24||!java.util.Arrays.equals(java.util.Arrays.copyOf(a,8),new byte[]{(byte)137,80,78,71,13,10,26,10}))return null;
-                var header=java.nio.ByteBuffer.wrap(a);
-                if(header.getInt(8)!=13||header.getInt(12)!=0x49484452)return null;
-                int w=header.getInt(16),h=header.getInt(20);
-                return w>0&&h>0&&w<=maxSide&&h<=maxSide?a:null;
+    /** one file from a running mod's assets/, or null: never anything outside its archive */
+    private byte[] readFile(String modId, String path, int maxBytes) {
+        ModContainer c = active.get(modId), starting = loading;
+        if (c == null && starting != null && modId.equals(starting.id())) c = starting;
+        if (c == null || path == null || !ModId.isValid(modId + ":" + path)) return null;
+        try (var zip = new java.util.zip.ZipFile(c.archiveFile)) {
+            var e = zip.getEntry("assets/" + path);
+            if (e == null || e.getSize() > maxBytes) return null;
+            try (var in = zip.getInputStream(e)) {
+                var out = new ByteArrayOutputStream();
+                byte[] b = new byte[8192];
+                int n;
+                while ((n = in.read(b)) != -1) {
+                    if (out.size() + n > maxBytes) return null;
+                    out.write(b, 0, n);
+                }
+                return out.toByteArray();
             }
-        }catch(IOException|RuntimeException e){return null;}
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
+
     private volatile long presentationRevision;
     public long presentationRevision(){return presentationRevision;}
 
@@ -626,7 +647,7 @@ public final class ModManager {
 
     private ModContext buildContext(ModManifest manifest, byte[] archiveBytes, ModStorage storage) {
         String id = manifest.id();
-        ClientHandle client = backend.platform() == ModPlatform.SERVER ? null : ui.client(id, audio,
+        ClientHandle client = backend.platform() == ModPlatform.SERVER ? null : ui.client(id, new ModAudioBridge(id, sound),
                 new ModTextsImpl(Locale.getDefault(), path -> readAsset(archiveBytes, path).map(b -> new String(b, StandardCharsets.UTF_8))));
         EventBus bus = events.forMod(id);
         ModNetwork net = network.forMod(id);

@@ -55,6 +55,18 @@ public class SoundPool {
         }
     }
 
+    public int load(String path, int priority) {
+        int id = nextId.getAndIncrement();
+        try (InputStream in = new java.io.FileInputStream(path)) {
+            sounds.put(id, OggDecoder.decodeAll(in));
+            return id;
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    public boolean unload(int soundID) { return sounds.remove(soundID) != null; }
+
     public int play(int soundID, float leftVolume, float rightVolume, int priority, int loop, float rate) {
         OggDecoder.DecodedAudio audio = sounds.get(soundID);
         if (audio == null || audio.pcm.length == 0) return 0;
