@@ -143,6 +143,7 @@ public final class ModManager {
         root.put("techs", List.copyOf(new TreeSet<>(state.unlockedTechs)));
         root.put("species", state.customSpeciesId == null ? "" : state.customSpeciesId);
         root.put("modifiers", activeModifiers(state));
+        root.put("buildings", new java.util.TreeMap<>(state.buildings));
         root.put("pendingEvent", state.pendingEventId);
         root.put("resolvedEvents", List.copyOf(new TreeSet<>(state.resolvedEvents)));
         var ships = new ArrayList<Map<String, Object>>();

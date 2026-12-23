@@ -68,7 +68,7 @@ public final class ModManager {
     private final ModEventDispatcher events = new ModEventDispatcher(isolator);
     private final ModNetworkImpl network = new ModNetworkImpl(isolator);
     private final ModSchedulerImpl scheduler = new ModSchedulerImpl(isolator);
-    private final ModUiBridge ui = new ModUiBridge(isolator);
+    private final ModUiBridge ui = new ModUiBridge(isolator, events);
     private final ModAudioBridge audio = new ModAudioBridge();
     private final GameContentRegistry registries = new GameContentRegistry();
     private final Map<String, ModContainer> discovered = Collections.synchronizedMap(new LinkedHashMap<>());
@@ -80,7 +80,6 @@ public final class ModManager {
     private volatile SharedPreferences configPrefs;
     private volatile SharedPreferences worldPrefs;
     private volatile ServerHandle serverHandle;
-    private volatile ClientHandle clientHandle;
     private volatile String activeSessionCacheName;
     private volatile Set<String> trustedModPins = Collections.emptySet();
 
@@ -95,6 +94,7 @@ public final class ModManager {
 
     public static void install(ModManager mgr) {
         instance = mgr;
+        net.notaglitch.SolarSim.ModScreen.install(mgr == null ? null : mgr.ui);
     }
 
     public void attachPrefs(SharedPreferences configPrefs, SharedPreferences worldPrefs) {
@@ -103,7 +103,6 @@ public final class ModManager {
     }
 
     public void setServerHandle(ServerHandle serverHandle) { this.serverHandle = serverHandle; }
-    public void setClientHandle(ClientHandle clientHandle) { this.clientHandle = clientHandle; }
     public void setTrustedModPins(Set<String> pins) { this.trustedModPins = pins == null ? Collections.emptySet() : Set.copyOf(pins); }
 
     public ModPlatformBackend backend() { return backend; }
@@ -239,10 +238,13 @@ public final class ModManager {
                     c.status = ModContainer.Status.CRASHED;
                     c.statusMessage = isolator.lastError(c.id());
                     c.closeQuietly();
+                    ui.removeMod(c.id());
+                    events.removeMod(c.id());
                     registries.removeMod(c.id());
                     return false;
                 }
                 isolator.runGuarded(c.id(), "onEnable", () -> c.instance.onEnable());
+                ctx.client().ifPresent(h -> events.dispatchTo(c.id(), new net.notaglitch.solarsim.api.event.ClientEvents.ClientStartedEvent(h)));
             }
             c.status = ModContainer.Status.ACTIVE;
             c.statusMessage = "Active";
@@ -524,6 +526,7 @@ public final class ModManager {
         root.put("techs", List.copyOf(new java.util.TreeSet<>(state.unlockedTechs)));
         root.put("species", state.customSpeciesId == null ? "" : state.customSpeciesId);
         root.put("modifiers", activeModifiers(state));
+        root.put("buildings", new java.util.TreeMap<>(state.buildings));
         root.put("pendingEvent", state.pendingEventId);
         root.put("resolvedEvents", List.copyOf(new java.util.TreeSet<>(state.resolvedEvents)));
         var ships = new ArrayList<Map<String, Object>>();
@@ -603,6 +606,7 @@ public final class ModManager {
 
     private ModContext buildContext(ModManifest manifest, byte[] archiveBytes, ModStorage storage) {
         String id = manifest.id();
+        ClientHandle client = backend.platform() == ModPlatform.SERVER ? null : ui.client(id, audio);
         EventBus bus = events.forMod(id);
         ModNetwork net = network.forMod(id);
         ModScheduler sched = scheduler.forMod(id);
@@ -674,7 +678,7 @@ public final class ModManager {
             @Override public ModScheduler scheduler() { return sched; }
             @Override public ModAssets assets() { return assets; }
             @Override public Optional<ServerHandle> server() { return Optional.ofNullable(serverHandle); }
-            @Override public Optional<ClientHandle> client() { return Optional.ofNullable(clientHandle); }
+            @Override public Optional<ClientHandle> client() { return Optional.ofNullable(client); }
         };
     }
 

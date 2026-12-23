@@ -164,7 +164,7 @@ final class Hazard {
 
     static double[] cost(Civ c, Galaxy.StarSys s, boolean rig) {
         double[] k = (s != null && s.hz == MAGNETAR ? (rig ? Magnetars.RIG_COST : Magnetars.SURVEY_COST) : rig ? RIG_COST : SURVEY_COST).clone();
-        k[2] *= (c.tech[Civ.T_NANOFAB] ? 0.7 : 1.0);
+        k[2] *= (c.tech[Civ.T_NANOFAB] ? VanillaContent.techBonus(c, Civ.T_NANOFAB, "structuralsCostMultiplier", 0.7) : 1.0);
         return k;
     }
 

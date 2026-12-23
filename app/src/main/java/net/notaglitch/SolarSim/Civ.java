@@ -288,9 +288,18 @@ final class Civ {
 
     static double[] opCost(int op, int level) {
         double[] c = OP_COST[op].clone();
+        return opLevelCost(c, level);
+    }
+
+    private static double[] opLevelCost(double[] c, int level) {
         double f = Math.pow(2, level - 1);
         for (int i = 0; i < c.length; i++) c[i] *= f;
         return c;
+    }
+
+    /** what a level costs in this game, with any approved override */
+    double[] effectiveOpCost(int op, int level) {
+        return opLevelCost(VanillaContent.operationCost(this, op), level);
     }
 
     static final class WorldOp {
@@ -342,7 +351,7 @@ final class Civ {
         WorldOp w = worldOp(sys, body, op);
         int lvl = w == null ? 1 : w.level + 1;
         if (lvl > OP_MAX) return OP_NAMES[op] + " is at its top level";
-        double[] cost = opCost(op, lvl);
+        double[] cost = effectiveOpCost(op, lvl);
         if (!afford(cost)) return missing(cost, 0);
         pay(cost, 0);
         if (w == null) {
@@ -2124,7 +2133,7 @@ final class Civ {
         if (i < 0) return false;
         Tech t = TECHS[id];
         res[SCI] += techSci(t);
-        res[EXO] += t.exo;
+        res[EXO] += VanillaContent.techExotics(this, t);
         slotTech[i] = -1;
         events.add("Cancelled " + t.name + " · refunded");
         return true;
@@ -2270,8 +2279,8 @@ final class Civ {
         ArrayList<Tech> c = new ArrayList<>();
         // the main road's next step (exclude) keeps first call on exotics: a buff that would leave too few for it isn't
         // suggested (the Gate's 4000 went on Ascendant buffs at 200-650 apiece, and one pace galaxy waited 6500 days for it)
-        double keep = exclude >= 0 && exclude < TECHS.length && !tech[exclude] ? TECHS[exclude].exo : 0;
-        for (Tech t : TECHS) if (t.id != exclude && isBuff(t) && techAvailable(t) && (t.exo <= 0 || res[EXO] - t.exo >= keep)) c.add(t);
+        double keep = exclude >= 0 && exclude < TECHS.length && !tech[exclude] ? VanillaContent.techExotics(this, TECHS[exclude]) : 0;
+        for (Tech t : TECHS) if (t.id != exclude && isBuff(t) && techAvailable(t) && (VanillaContent.techExotics(this, t) <= 0 || res[EXO] - VanillaContent.techExotics(this, t) >= keep)) c.add(t);
         final int need = ageTierShort();
         java.util.Collections.sort(c, new java.util.Comparator<Tech>() {
             public int compare(Tech x, Tech y) {
@@ -2286,7 +2295,7 @@ final class Civ {
     }
 
     double buffCost(Tech t) {
-        double c = techSci(t) + t.exo * 20;
+        double c = techSci(t) + VanillaContent.techExotics(this, t) * 20;
         if (t.eff == E_RSPEED || t.eff == E_SLOT || t.eff == E_RCOST) c *= 0.6;
         return c;
     }
@@ -2301,7 +2310,7 @@ final class Civ {
     }
 
     boolean canResearch(Tech t) {
-        return techAvailable(t) && freeSlot() >= 0 && res[SCI] >= techSci(t) && res[EXO] >= t.exo;
+        return techAvailable(t) && freeSlot() >= 0 && res[SCI] >= techSci(t) && res[EXO] >= VanillaContent.techExotics(this, t);
     }
 
     boolean research(Tech t) {
@@ -2311,7 +2320,7 @@ final class Civ {
         int slot = freeSlot();
         if (slot < 0) return false;
         res[SCI] -= techSci(t);
-        res[EXO] -= t.exo;
+        res[EXO] -= VanillaContent.techExotics(this, t);
         slotTech[slot] = t.id;
         slotLeft[slot] = myResearchDays(t); // work left, in unmodified days
         events.add(String.format(Locale.US, "Started researching %s · about %.0f days", techLabel(t), Math.ceil(researchDaysNow(t))));
@@ -2435,7 +2444,7 @@ final class Civ {
         if (tech[t.id]) return null;
         String[] rn = resNames();
         if (t.eff >= 0) {
-            double v = t.val;
+            double v = VanillaContent.techEffect(this, t);
             switch (t.eff) {
                 case E_CR: case E_FOOD: case E_METAL: case E_FUEL: case E_EXO: case E_SCI: {
                     int r = t.eff;
@@ -2456,13 +2465,13 @@ final class Civ {
                     return String.format(Locale.US, "Your upkeep ×%.2f → ×%.2f", a, b) + (save >= 0.05 ? " (about −" + fmt1(save) + " credits a day)" : "");
                 }
                 case E_LFUEL: {
-                    double a = (tech[T_REUSABLE] ? 0.65 : 1.0) * Math.max(0.1, keep(E_LFUEL));
-                    double b = (tech[T_REUSABLE] ? 0.65 : 1.0) * Math.max(0.1, keep(E_LFUEL) * (1 - v));
+                    double a = (tech[T_REUSABLE] ? VanillaContent.techBonus(this, T_REUSABLE, "launchFuelMultiplier", 0.65) : 1.0) * Math.max(0.1, keep(E_LFUEL));
+                    double b = (tech[T_REUSABLE] ? VanillaContent.techBonus(this, T_REUSABLE, "launchFuelMultiplier", 0.65) : 1.0) * Math.max(0.1, keep(E_LFUEL) * (1 - v));
                     return String.format(Locale.US, "Launch volatiles ×%.2f → ×%.2f", a, b);
                 }
                 case E_COST: {
-                    double a = (tech[T_NANOFAB] ? 0.7 : 1.0) * Math.max(0.2, keep(E_COST));
-                    double b = (tech[T_NANOFAB] ? 0.7 : 1.0) * Math.max(0.2, keep(E_COST) * (1 - v));
+                    double a = (tech[T_NANOFAB] ? VanillaContent.techBonus(this, T_NANOFAB, "structuralsCostMultiplier", 0.7) : 1.0) * Math.max(0.2, keep(E_COST));
+                    double b = (tech[T_NANOFAB] ? VanillaContent.techBonus(this, T_NANOFAB, "structuralsCostMultiplier", 0.7) : 1.0) * Math.max(0.2, keep(E_COST) * (1 - v));
                     return String.format(Locale.US, "Craft and payload structurals ×%.2f → ×%.2f", a, b);
                 }
                 case E_RCOST: {
@@ -2471,7 +2480,7 @@ final class Civ {
                     return String.format(Locale.US, "Research costs ×%.2f → ×%.2f", a, b);
                 }
                 case E_PRICE: {
-                    double base = tech[T_COMMERCE] ? 0.95 : 0.85;
+                    double base = tech[T_COMMERCE] ? VanillaContent.techBonus(this, T_COMMERCE, "sellPriceMultiplier", 0.95) : 0.85;
                     double a = Math.min(PRICE_CAP, base + mod(E_PRICE)), b = Math.min(PRICE_CAP, base + mod(E_PRICE) + v);
                     if (b <= a + 1e-9) return "!The market already pays you its best price";
                     return String.format(Locale.US, "The market pays %.0f%% → %.0f%% of its price", a * 100, b * 100);
@@ -2538,11 +2547,11 @@ final class Civ {
     }
 
     double sciMulNow() {
-        return (tech[T_QUANTUM] ? 1.5 : 1.0) * mul(E_SCI) * outMul(SCI) * fx.of(ModEffects.SCIENCE);
+        return (tech[T_QUANTUM] ? VanillaContent.techBonus(this, T_QUANTUM, "scienceMultiplier", 1.5) : 1.0) * mul(E_SCI) * outMul(SCI) * fx.of(ModEffects.SCIENCE);
     }
 
     double crMulNow() {
-        return (tech[T_COMMERCE] ? 1.15 : 1.0) * mul(E_CR) * outMul(CR) * fx.of(ModEffects.CREDITS);
+        return (tech[T_COMMERCE] ? VanillaContent.techBonus(this, T_COMMERCE, "creditsMultiplier", 1.15) : 1.0) * mul(E_CR) * outMul(CR) * fx.of(ModEffects.CREDITS);
     }
 
     /** sum of a generic tech effect over researched techs */
@@ -2553,22 +2562,25 @@ final class Civ {
     void refreshMods() {
         int n = 0;
         for (boolean b : tech) if (b) n++;
-        if (modCache != null && n == modCount && modStamp == modStampSeen) return;
+        int overrides = VanillaContent.overrideStamp(this);
+        if (modCache != null && n == modCount && modStamp == modStampSeen && overrides == overridesSeen) return;
         double[] m = new double[NEFF], k = new double[NEFF];
         java.util.Arrays.fill(k, 1.0);
         for (Tech t : TECHS) if (t.eff >= 0 && tech[t.id]) {
-            m[t.eff] += t.val;
-            k[t.eff] *= 1 - t.val;
+            double val = VanillaContent.techEffect(this, t);
+            m[t.eff] += val;
+            k[t.eff] *= 1 - val;
         }
         modCache = m;
         keepCache = k;
         modCount = n;
         modStampSeen = modStamp;
+        overridesSeen = overrides;
     }
 
     /** bumped when something other than researched techs changes the effect totals (doctrines) */
     int modStamp;
-    private int modStampSeen;
+    private int modStampSeen, overridesSeen;
     private double[] keepCache;
 
     /**
@@ -2591,26 +2603,26 @@ final class Civ {
     }
 
     double upkeepFactor() {
-        return Math.max(0.1, (tech[T_AUTOMATION] ? 0.7 : 1.0) * keep(E_UPKEEP)) * Doctrine.upkeep(this) * fx.of(ModEffects.UPKEEP);
+        return Math.max(0.1, (tech[T_AUTOMATION] ? VanillaContent.techBonus(this, T_AUTOMATION, "upkeepMultiplier", 0.7) : 1.0) * keep(E_UPKEEP)) * Doctrine.upkeep(this) * fx.of(ModEffects.UPKEEP);
     }
 
     // ---- craft performance ----
     double launchDv() {
-        double b = tech[T_ANTIMATTER] ? 20 : tech[T_FUSION] ? 13 : tech[T_NTR] ? 8 : 5;
+        double b = tech[T_ANTIMATTER] ? VanillaContent.techBonus(this, T_ANTIMATTER, "launchDeltaV", 20) : tech[T_FUSION] ? VanillaContent.techBonus(this, T_FUSION, "launchDeltaV", 13) : tech[T_NTR] ? VanillaContent.techBonus(this, T_NTR, "launchDeltaV", 8) : 5;
         return b + mod(E_LDV);
     }
 
     double craftDv(int kind) {
-        double d = 2 + (tech[T_ION] ? 3 : 0) + (tech[T_FUSION] ? 4 : 0) + mod(E_CDV) + (tech[T_SP_LIVESHIP] ? 2 : 0);
+        double d = 2 + (tech[T_ION] ? VanillaContent.techBonus(this, T_ION, "craftDeltaV", 3) : 0) + (tech[T_FUSION] ? VanillaContent.techBonus(this, T_FUSION, "craftDeltaV", 4) : 0) + mod(E_CDV) + (tech[T_SP_LIVESHIP] ? VanillaContent.techBonus(this, T_SP_LIVESHIP, "craftDeltaV", 2) : 0);
         return kind == K_STARSHIP ? d + 4 : d;
     }
 
     double launchFuel(int kind, double dv) {
-        return Math.ceil(8 * dv * KIND_MASS[kind] * (tech[T_REUSABLE] ? 0.65 : 1.0) * Math.max(0.1, keep(E_LFUEL)) * fx.of(ModEffects.LAUNCH_FUEL));
+        return Math.ceil(8 * dv * VanillaContent.launchMass(this, kind) * (tech[T_REUSABLE] ? VanillaContent.techBonus(this, T_REUSABLE, "launchFuelMultiplier", 0.65) : 1.0) * Math.max(0.1, keep(E_LFUEL)) * fx.of(ModEffects.LAUNCH_FUEL));
     }
 
     double launchFuel(int kind, double dv, boolean fromPlanet) {
-        return Math.ceil(8 * dv * KIND_MASS[kind] * (tech[T_REUSABLE] ? 0.65 : 1.0) * (fromPlanet && tech[T_ELEVATOR] ? 0.5 : 1.0) * Math.max(0.1, keep(E_LFUEL)) * fx.of(ModEffects.LAUNCH_FUEL));
+        return Math.ceil(8 * dv * VanillaContent.launchMass(this, kind) * (tech[T_REUSABLE] ? VanillaContent.techBonus(this, T_REUSABLE, "launchFuelMultiplier", 0.65) : 1.0) * (fromPlanet && tech[T_ELEVATOR] ? VanillaContent.techBonus(this, T_ELEVATOR, "launchFuelMultiplier", 0.5) : 1.0) * Math.max(0.1, keep(E_LFUEL)) * fx.of(ModEffects.LAUNCH_FUEL));
     }
 
     int jumpRange() {
@@ -2714,11 +2726,11 @@ final class Civ {
 
     /** food per day from one farm level on this colony (before upkeep) */
     double farmYield(Colony c, double fert) {
-        double mul = (tech[T_HYDRO] ? 1.25 : 1.0) * mul(E_FOOD) * VanillaContent.buildingMultiplier(this,true,"outputMultiplier");
-        if (robotic()) return 2.6 * Math.max(0.6, fert) * mul * (tech[T_CROPS] ? 1.3 : 1.0); // power plants: fert is the world's energy richness
+        double mul = (tech[T_HYDRO] ? VanillaContent.techBonus(this, T_HYDRO, "foodMultiplier", 1.25) : 1.0) * mul(E_FOOD) * VanillaContent.buildingMultiplier(this,true,"outputMultiplier");
+        if (robotic()) return 2.6 * Math.max(0.6, fert) * mul * (tech[T_CROPS] ? VanillaContent.techBonus(this, T_CROPS, "foodMultiplier", 1.3) : 1.0); // power plants: fert is the world's energy richness
         // open farms (bio worlds): rich soil, Crop Genetics; pollution reaches them. Dome farms: sealed, the same everywhere, Habitat Domes
-        return openFarm(c) ? 2.5 * Math.max(0.6, fert) * mul * (tech[T_CROPS] ? 1.3 : 1.0) * (1 - POL_FARM * c.pol)
-                : 1.2 * mul * (tech[T_DOMES] ? 1.2 : 1.0);
+        return openFarm(c) ? 2.5 * Math.max(0.6, fert) * mul * (tech[T_CROPS] ? VanillaContent.techBonus(this, T_CROPS, "foodMultiplier", 1.3) : 1.0) * (1 - POL_FARM * c.pol)
+                : 1.2 * mul * (tech[T_DOMES] ? VanillaContent.techBonus(this, T_DOMES, "foodMultiplier", 1.2) : 1.0);
     }
 
     /** A3: open farms grow in the open air of a bio world; every other farm is a sealed dome (robots build power plants) */
@@ -2891,7 +2903,7 @@ final class Civ {
     static final double ROBOT_METAL = 0.25;
 
     double farmUpkeep() {
-        return 0.3 * (tech[T_VERTICAL] ? 0.5 : 1.0) * upkeepFactor() * VanillaContent.buildingMultiplier(this,true,"upkeepMultiplier");
+        return 0.3 * (tech[T_VERTICAL] ? VanillaContent.techBonus(this, T_VERTICAL, "farmUpkeepMultiplier", 0.5) : 1.0) * upkeepFactor() * VanillaContent.buildingMultiplier(this,true,"upkeepMultiplier");
     }
 
     /** a dome farm's seals and pumps cost half as much again to run */
@@ -2900,13 +2912,13 @@ final class Civ {
     }
 
     double foodPerPop() {
-        return (tech[T_SYNTHFOOD] ? 0.7 : 1.0) * (tech[T_SP_OVERCLOCK] ? 1.1 : 1.0);
+        return (tech[T_SYNTHFOOD] ? VanillaContent.techBonus(this, T_SYNTHFOOD, "foodNeedMultiplier", 0.7) : 1.0) * (tech[T_SP_OVERCLOCK] ? VanillaContent.techBonus(this, T_SP_OVERCLOCK, "foodNeedMultiplier", 1.1) : 1.0);
     }
 
     // ---- costs with tech discounts ----
     double[] kindCost(int kind) {
         double[] c = VanillaContent.craftBaseCosts(this,kind);
-        c[2] *= (tech[T_NANOFAB] ? 0.7 : 1.0) * Math.max(0.2, keep(E_COST));
+        c[2] *= (tech[T_NANOFAB] ? VanillaContent.techBonus(this, T_NANOFAB, "structuralsCostMultiplier", 0.7) : 1.0) * Math.max(0.2, keep(E_COST));
         if (tech[T_SP_REPLICATE]) c[2] *= 0.8;
         if (kind == K_STARSHIP && tech[T_CRYO]) c[1] *= 0.5;
         if (kind == K_STARSHIP && tech[T_SP_LIVESHIP]) c[1] = 0;
@@ -2922,23 +2934,23 @@ final class Civ {
     }
 
     double[] payloadCost(int p) {
-        double[] c = PAYLOAD_COST[p].clone();
-        c[2] *= (tech[T_NANOFAB] ? 0.7 : 1.0) * Math.max(0.2, keep(E_COST)) * (tech[T_SP_REPLICATE] ? 0.8 : 1.0);
+        double[] c = VanillaContent.payloadCost(this, p);
+        c[2] *= (tech[T_NANOFAB] ? VanillaContent.techBonus(this, T_NANOFAB, "structuralsCostMultiplier", 0.7) : 1.0) * Math.max(0.2, keep(E_COST)) * (tech[T_SP_REPLICATE] ? VanillaContent.techBonus(this, T_SP_REPLICATE, "structuralsCostMultiplier", 0.8) : 1.0);
         if (p == P_SETTLE) for (int i = 0; i < c.length; i++) c[i] = Math.round(c[i] * Doctrine.colonyCost(this));
         return modCost(c);
     }
 
     // ---- key materials: recipes and local stockpiles ----
     double[] kindMats(int kind) {
-        double[] m = KIND_MATS[kind] == null ? new double[Materials.NKEY] : KIND_MATS[kind].clone();
-        double f = (tech[T_NANOFAB] ? 0.7 : 1.0) * (tech[T_SP_REPLICATE] ? 0.8 : 1.0);
+        double[] m = VanillaContent.craftMaterials(this, kind);
+        double f = (tech[T_NANOFAB] ? VanillaContent.techBonus(this, T_NANOFAB, "materialsMultiplier", 0.7) : 1.0) * (tech[T_SP_REPLICATE] ? VanillaContent.techBonus(this, T_SP_REPLICATE, "materialsMultiplier", 0.8) : 1.0);
         for (int i = 0; i < m.length; i++) m[i] = Math.round(m[i] * f);
         return m;
     }
 
     double[] payloadMats(int p) {
-        double[] m = PAYLOAD_MATS[p].clone();
-        double f = (tech[T_NANOFAB] ? 0.7 : 1.0) * (tech[T_SP_REPLICATE] ? 0.8 : 1.0);
+        double[] m = VanillaContent.payloadMaterials(this, p);
+        double f = (tech[T_NANOFAB] ? VanillaContent.techBonus(this, T_NANOFAB, "materialsMultiplier", 0.7) : 1.0) * (tech[T_SP_REPLICATE] ? VanillaContent.techBonus(this, T_SP_REPLICATE, "materialsMultiplier", 0.8) : 1.0);
         for (int i = 0; i < m.length; i++) m[i] = Math.round(m[i] * f);
         return m;
     }
@@ -3507,15 +3519,15 @@ final class Civ {
         double[] colonyOutput=new double[NRES];
         for(int i=0;i<NRES;i++)colonyOutput[i]=VanillaContent.colonyOutput(this,i);
         double upkeepMul = upkeepFactor();
-        double metalMul = (tech[T_DEEPCORE] ? 1.4 : 1.0) * mul(E_METAL) * outMul(METAL) * fx.of(ModEffects.STRUCTURALS);
-        double mineMul = tech[T_PROSPECT] ? 1.25 : 1.0;
-        double crMul = (tech[T_COMMERCE] ? 1.15 : 1.0) * mul(E_CR) * outMul(CR) * fx.of(ModEffects.CREDITS);
-        double fuelMul = (tech[T_REFINE] ? 1.4 : 1.0) * mul(E_FUEL) * outMul(FUEL) * fx.of(ModEffects.VOLATILES);
-        double foodMul = (tech[T_HYDRO] ? 1.25 : 1.0) * mul(E_FOOD) * outMul(FOOD) * fx.of(ModEffects.FOOD);
-        double sciMul = (tech[T_QUANTUM] ? 1.5 : 1.0) * mul(E_SCI) * outMul(SCI) * fx.of(ModEffects.SCIENCE);
+        double metalMul = (tech[T_DEEPCORE] ? VanillaContent.techBonus(this, T_DEEPCORE, "structuralsMultiplier", 1.4) : 1.0) * mul(E_METAL) * outMul(METAL) * fx.of(ModEffects.STRUCTURALS);
+        double mineMul = tech[T_PROSPECT] ? VanillaContent.techBonus(this, T_PROSPECT, "mineMultiplier", 1.25) : 1.0;
+        double crMul = (tech[T_COMMERCE] ? VanillaContent.techBonus(this, T_COMMERCE, "creditsMultiplier", 1.15) : 1.0) * mul(E_CR) * outMul(CR) * fx.of(ModEffects.CREDITS);
+        double fuelMul = (tech[T_REFINE] ? VanillaContent.techBonus(this, T_REFINE, "volatilesMultiplier", 1.4) : 1.0) * mul(E_FUEL) * outMul(FUEL) * fx.of(ModEffects.VOLATILES);
+        double foodMul = (tech[T_HYDRO] ? VanillaContent.techBonus(this, T_HYDRO, "foodMultiplier", 1.25) : 1.0) * mul(E_FOOD) * outMul(FOOD) * fx.of(ModEffects.FOOD);
+        double sciMul = (tech[T_QUANTUM] ? VanillaContent.techBonus(this, T_QUANTUM, "scienceMultiplier", 1.5) : 1.0) * mul(E_SCI) * outMul(SCI) * fx.of(ModEffects.SCIENCE);
         double exoMul = mul(E_EXO) * outMul(EXO) * fx.of(ModEffects.EXOTICS);
-        double capMul = (tech[T_ARCOLOGY] ? 1.5 : 1.0) * (tech[T_GENE] ? 1.25 : 1.0) * mul(E_CAP) * Doctrine.cap(this) * fx.of(ModEffects.POP_CAP);
-        double growMul = (tech[T_GENE] ? 2.0 : 1.0) * (tech[T_MEDICINE] ? 1.5 : 1.0) * mul(E_GROW) * Doctrine.grow(this) * (tech[T_SP_TERRACE] ? 1.1 : 1.0) * fx.of(ModEffects.POP_GROWTH);
+        double capMul = (tech[T_ARCOLOGY] ? VanillaContent.techBonus(this, T_ARCOLOGY, "capacityMultiplier", 1.5) : 1.0) * (tech[T_GENE] ? VanillaContent.techBonus(this, T_GENE, "capacityMultiplier", 1.25) : 1.0) * mul(E_CAP) * Doctrine.cap(this) * fx.of(ModEffects.POP_CAP);
+        double growMul = (tech[T_GENE] ? VanillaContent.techBonus(this, T_GENE, "growthMultiplier", 2.0) : 1.0) * (tech[T_MEDICINE] ? VanillaContent.techBonus(this, T_MEDICINE, "growthMultiplier", 1.5) : 1.0) * mul(E_GROW) * Doctrine.grow(this) * (tech[T_SP_TERRACE] ? VanillaContent.techBonus(this, T_SP_TERRACE, "growthMultiplier", 1.1) : 1.0) * fx.of(ModEffects.POP_GROWTH);
         if (reformIn > 0) reformIn = Math.max(0, reformIn - dt);
         Arms.daily(this, dt);
         double labMul = mul(E_LAB), dysonMul = mul(E_DYSON);
@@ -3524,8 +3536,9 @@ final class Civ {
         // station / orbiter effects
         HashSet<Integer> relaySys = new HashSet<>();
         double craftUpkeep = 0, baseFood = 0;
+        double[] kindUpkeep = VanillaContent.craftUpkeeps(this);
         for (CraftRec k : crafts) {
-            craftUpkeep += KIND_UPKEEP[k.kind] * upkeepMul;
+            craftUpkeep += kindUpkeep[k.kind] * upkeepMul;
             if (k.blackout > 0) {
                 k.blackout = Math.max(0, k.blackout - dt);
                 if (k.blackout <= 0) events.add(k.name + " has power again");
@@ -3608,12 +3621,12 @@ final class Civ {
         }
         for (Colony c : colonies) {
             if (!c.scope) continue;
-            craftUpkeep += SCOPE_UPKEEP * upkeepMul;
-            if (!idle) prod[SCI] += SCOPE_SCI * sciMul * scopeView(c) * focusMul(c, F_SCOPE);
+            craftUpkeep += VanillaContent.scopeUpkeep(this) * upkeepMul;
+            if (!idle) prod[SCI] += VanillaContent.scopeScience(this) * sciMul * scopeView(c) * focusMul(c, F_SCOPE);
         }
         for (WorldOp w : ops) {
             java.util.Arrays.fill(w.out, 0);
-            craftUpkeep += 0.5 * w.level * upkeepMul;
+            craftUpkeep += VanillaContent.operationUpkeep(this, w.op) * w.level * upkeepMul;
             if (w.down > 0) {
                 w.down = Math.max(0, w.down - dt);
                 w.status = String.format(Locale.US, "offline · %.0f days to repair", Math.ceil(w.down));
@@ -3639,7 +3652,7 @@ final class Civ {
             }
             double m = OP_LEVEL_MUL[w.level - 1] * (1 + SENSOR_BUFF * sensors);
             for (int i = 0; i < NRES; i++) {
-                double o = OP_OUT[w.op][i] * m * modOf(w.sys, i) * (i == SCI ? sciMul : 1);
+                double o = VanillaContent.operationOutput(this, w.op, i) * m * modOf(w.sys, i) * (i == SCI ? sciMul : 1);
                 w.out[i] = o;
                 prod[i] += o;
             }
@@ -3661,7 +3674,7 @@ final class Civ {
         use[CR] += craftUpkeep;
         if (fleet > 0) { // warships at the ready
             use[CR] += fleet * War.shipUpkeep(this) * upkeepMul;
-            use[FUEL] += fleet * War.SHIP_UPKEEP_FUEL;
+            use[FUEL] += fleet * War.shipUpkeepFuel(this);
         }
         use[FOOD] += baseFood;
         liftStars(dt); // Y2: frames lift from their stars
@@ -3841,7 +3854,7 @@ final class Civ {
             }
         }
         specialResearch = sage;
-        for (Rival r : rivals) if (r.institute && !r.gone) specialResearch += INSTITUTE_RESEARCH;
+        for (Rival r : rivals) if (r.institute && !r.gone) specialResearch += Diplomacy.instituteBonus(this);
         // harvesters skim helium-3 into their system's stockpile from giants beyond the home system
         if (!idle) for (CraftRec k : crafts) {
             if (k.orbit && k.kind == K_HARVEST && k.blackout <= 0) addMat(k.sys, Materials.K_HE3, HE3_HARVEST * he3Factor(k.sys, k.host) * dt);
@@ -3998,6 +4011,7 @@ final class Civ {
             price[i] += (BASE_PRICE[i] - price[i]) * Math.min(1, 0.02 * dt);
         }
         ModCraft.tick(this,dt);
+        ModBuildings.tick(this,dt);
         // starships
         hzTick(dt);
         for (int i = transit.size() - 1; i >= 0; i--) {
@@ -4278,7 +4292,7 @@ final class Civ {
     static final double PRICE_CAP = 1.2;
 
     double sellPrice(int r) {
-        return price[r] * (Math.min(PRICE_CAP, (tech[T_COMMERCE] ? 0.95 : 0.85) + mod(E_PRICE)) + Doctrine.market(this)) * VanillaContent.tradeMultiplier(this,r);
+        return price[r] * (Math.min(PRICE_CAP, (tech[T_COMMERCE] ? VanillaContent.techBonus(this, T_COMMERCE, "sellPriceMultiplier", 0.95) : 0.85) + mod(E_PRICE)) + Doctrine.market(this)) * VanillaContent.tradeMultiplier(this,r);
     }
 
     double buyPrice(int r) {

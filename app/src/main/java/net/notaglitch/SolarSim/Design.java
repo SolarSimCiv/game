@@ -120,40 +120,43 @@ final class Design {
         return partsBlock(civ, kind, hull, weapon, drive);
     }
 
-    /** credits, food, structurals, volatiles, exotics to build one. A warship's base (War.SHIP_*) has its railgun in it */
-    static double[] cost(int kind, int weapon) {
+    /** credits, food, structurals, volatiles, exotics to build one. A warship's base (War.SHIP_*) has the game's own railgun in it */
+    static double[] cost(Civ civ, int kind, int weapon) {
+        double[] w = VanillaContent.weaponCost(civ, weapon);
         if (kind == WARSHIP) {
-            double[] c = {War.SHIP_CR, 0, War.SHIP_METAL, War.SHIP_FUEL, 0};
-            for (int i = 0; i < c.length; i++) c[i] = Math.max(0, c[i] + Weapon.COST[weapon][i] - Weapon.COST[Weapon.RAIL][i]);
+            double[] c = {VanillaContent.warship(civ, "creditsCost", War.SHIP_CR), 0,
+                    VanillaContent.warship(civ, "structuralsCost", War.SHIP_METAL), VanillaContent.warship(civ, "volatilesCost", War.SHIP_FUEL), 0};
+            for (int i = 0; i < c.length; i++) c[i] = Math.max(0, c[i] + w[i] - Weapon.COST[Weapon.RAIL][i]);
             return c;
         }
-        double[] c = Logistics.V_COST[kind].clone();
-        for (int i = 0; i < c.length; i++) c[i] += Weapon.COST[weapon][i];
+        double[] c = VanillaContent.vesselCost(civ, kind);
+        for (int i = 0; i < c.length; i++) c[i] += w[i];
         return c;
     }
 
     /** key materials to build one. An iron-frame railgun warship needs none (as warships always have); a better hull
      *  needs what it adds over iron for an escort's frame, and another weapon what it adds over a railgun */
     static double[] mats(Civ civ, int kind, int hull, int weapon) {
+        double[] wm = VanillaContent.weaponMaterials(civ, weapon);
         if (kind == WARSHIP) {
             double[] h = Hull.mats(civ, Logistics.V_ESCORT, hull), iron = Hull.mats(civ, Logistics.V_ESCORT, Hull.IRON);
             double[] m = new double[h.length];
             for (int i = 0; i < m.length; i++)
-                m[i] = Math.max(0, h[i] - iron[i]) + Math.max(0, Weapon.MATS[weapon][i] - Weapon.MATS[Weapon.RAIL][i]);
+                m[i] = Math.max(0, h[i] - iron[i]) + Math.max(0, wm[i] - Weapon.MATS[Weapon.RAIL][i]);
             return m;
         }
         double[] m = Hull.mats(civ, kind, hull);
-        for (int i = 0; i < m.length; i++) m[i] += Weapon.MATS[weapon][i];
+        for (int i = 0; i < m.length; i++) m[i] += wm[i];
         return m;
     }
 
     /** how hard one warship of these parts fights: toughness × weapon, so an iron-frame railgun warship is 1 */
-    static double power(int hull, int weapon) {
-        return Hull.TOUGH[hull] * Weapon.FIGHT[weapon] / Weapon.FIGHT[Weapon.RAIL];
+    static double power(Civ civ, int hull, int weapon) {
+        return VanillaContent.hullTough(civ, hull) * VanillaContent.weaponStrength(civ, weapon) / Weapon.FIGHT[Weapon.RAIL];
     }
 
-    double power() {
-        return power(hull, weapon);
+    double power(Civ civ) {
+        return power(civ, hull, weapon);
     }
 
     /** 1, 1.4, 0.6, 1.75 */
@@ -162,8 +165,8 @@ final class Design {
         return t.replaceAll("0+$", "").replaceAll("\\.$", "");
     }
 
-    double[] cost() {
-        return cost(kind, weapon);
+    double[] cost(Civ civ) {
+        return cost(civ, kind, weapon);
     }
 
     double[] mats(Civ civ) {
@@ -171,21 +174,21 @@ final class Design {
     }
 
     /** its hold, toughness and mass against an unarmed iron ship of its kind */
-    double cargo() {
-        return kind == Logistics.V_ESCORT || kind == WARSHIP ? 0 : Hull.CARGO[hull] * Weapon.CARGO[weapon];
+    double cargo(Civ civ) {
+        return kind == Logistics.V_ESCORT || kind == WARSHIP ? 0 : VanillaContent.hullCargo(civ, hull) * VanillaContent.weaponCargo(civ, weapon);
     }
 
-    double tough() {
-        return Hull.TOUGH[hull];
+    double tough(Civ civ) {
+        return VanillaContent.hullTough(civ, hull);
     }
 
-    double mass() {
-        return Logistics.V_MASS[kind == WARSHIP ? Logistics.V_ESCORT : kind] * Hull.MASS[hull] + Weapon.MASS[weapon];
+    double mass(Civ civ) {
+        return VanillaContent.vesselMass(civ, kind == WARSHIP ? Logistics.V_ESCORT : kind) * VanillaContent.hullMass(civ, hull) + VanillaContent.weaponMass(civ, weapon);
     }
 
     /** one line for a list: "Titanium · Railgun · Fusion" */
-    String parts() {
-        if (kind == WARSHIP) return Hull.SHORT[hull] + " · " + Weapon.SHORT[weapon] + " · power " + num(power());
+    String parts(Civ civ) {
+        if (kind == WARSHIP) return Hull.SHORT[hull] + " · " + Weapon.SHORT[weapon] + " · power " + num(power(civ));
         return Hull.SHORT[hull] + " · " + Weapon.SHORT[weapon] + " · " + (drive == Drive.AUTO ? "Auto drive" : Drive.SHORT[drive]);
     }
 

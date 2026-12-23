@@ -700,13 +700,13 @@ final class VsGame {
     boolean acceptCharts(int toId, int fromId) {
         Profile to = bySeat(toId), from = bySeat(fromId);
         if (to == null || from == null || atWar(toId, fromId) || !from.token.equals(chartOffers.get(to.token))) return false;
-        if (to.civ.res[Civ.CR] < Diplomacy.CHARTS_CR) {
-            if (to.peer != null) to.peer.send("EV", "Shared star charts needs " + Civ.fmt(Diplomacy.CHARTS_CR) + " credits");
-            else if (to.token.equals(HOST)) v.toast("Shared star charts needs " + Civ.fmt(Diplomacy.CHARTS_CR) + " credits");
+        if (to.civ.res[Civ.CR] < Diplomacy.chartsCr(to.civ)) {
+            if (to.peer != null) to.peer.send("EV", "Shared star charts needs " + Civ.fmt(Diplomacy.chartsCr(to.civ)) + " credits");
+            else if (to.token.equals(HOST)) v.toast("Shared star charts needs " + Civ.fmt(Diplomacy.chartsCr(to.civ)) + " credits");
             return false;
         }
         chartOffers.remove(to.token);
-        applyCharge(to, 0, -Diplomacy.CHARTS_CR, 0, 0);
+        applyCharge(to, 0, -Diplomacy.chartsCr(to.civ), 0, 0);
         sharedCharts.add(key(to.token, from.token));
         revealTwoJumpCharts(to, from);
         revealTwoJumpCharts(from, to);

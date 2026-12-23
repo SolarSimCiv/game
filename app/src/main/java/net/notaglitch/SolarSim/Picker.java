@@ -251,9 +251,9 @@ final class Picker {
             Opt o = new Opt();
             o.value = h;
             o.name = Hull.SHORT[h];
-            o.lines.add("cargo " + x(Hull.CARGO[h]));
-            o.lines.add("tough " + x(Hull.TOUGH[h]));
-            o.lines.add("mass " + x(Hull.MASS[h]));
+            o.lines.add("cargo " + x(VanillaContent.hullCargo(civ, h)));
+            o.lines.add("tough " + x(VanillaContent.hullTough(civ, h)));
+            o.lines.add("mass " + x(VanillaContent.hullMass(civ, h)));
             if (!Hull.has(civ, h)) o.why = "Needs " + Hull.need(h);
             else o.lines.add(Civ.matsText(Hull.mats(civ, kind, h)));
             g.opts.add(o);
@@ -270,9 +270,9 @@ final class Picker {
             o.name = Weapon.SHORT[w];
             if (w == Weapon.NONE) o.lines.add("full hold, no extra mass");
             else {
-                o.lines.add("raids " + x(Weapon.RAID[w]) + (Weapon.BELT[w] < 1 ? " · rocks " + x(Weapon.BELT[w]) : ""));
-                o.lines.add("cargo " + x(Weapon.CARGO[w]) + " · mass +" + Weapon.MASS[w]);
-                o.lines.add("+" + Civ.fullCostText(Weapon.COST[w], 0, Weapon.MATS[w]));
+                o.lines.add("raids " + x(VanillaContent.weaponRaid(civ, w)) + (VanillaContent.weaponBelt(civ, w) < 1 ? " · rocks " + x(VanillaContent.weaponBelt(civ, w)) : ""));
+                o.lines.add("cargo " + x(VanillaContent.weaponCargo(civ, w)) + " · mass +" + Design.num(VanillaContent.weaponMass(civ, w)));
+                o.lines.add("+" + Civ.fullCostText(VanillaContent.weaponCost(civ, w), 0, VanillaContent.weaponMaterials(civ, w)));
             }
             if (!Weapon.has(civ, w)) o.why = "Needs Warships";
             g.opts.add(o);
@@ -289,9 +289,9 @@ final class Picker {
         int cur = newHull(civ), h = sel[0];
         for (Opt o : g.opts) o.now = o.value == cur;
         s.groups.add(g);
-        s.diffs.add(diffN("Cargo", Hull.CARGO[cur], Hull.CARGO[h], x(Hull.CARGO[cur]), x(Hull.CARGO[h]), 1));
-        s.diffs.add(diffN("Toughness", Hull.TOUGH[cur], Hull.TOUGH[h], x(Hull.TOUGH[cur]), x(Hull.TOUGH[h]), 1));
-        s.diffs.add(diffN("Mass (fuel a run)", Hull.MASS[cur], Hull.MASS[h], x(Hull.MASS[cur]), x(Hull.MASS[h]), -1));
+        s.diffs.add(diffN("Cargo", VanillaContent.hullCargo(civ, cur), VanillaContent.hullCargo(civ, h), x(VanillaContent.hullCargo(civ, cur)), x(VanillaContent.hullCargo(civ, h)), 1));
+        s.diffs.add(diffN("Toughness", VanillaContent.hullTough(civ, cur), VanillaContent.hullTough(civ, h), x(VanillaContent.hullTough(civ, cur)), x(VanillaContent.hullTough(civ, h)), 1));
+        s.diffs.add(diffN("Mass (fuel a run)", VanillaContent.hullMass(civ, cur), VanillaContent.hullMass(civ, h), x(VanillaContent.hullMass(civ, cur)), x(VanillaContent.hullMass(civ, h)), -1));
         s.diffs.add(diff("A freighter needs", Civ.matsText(Hull.mats(civ, Logistics.V_FREIGHTER, cur)), Civ.matsText(Hull.mats(civ, Logistics.V_FREIGHTER, h)), 0));
         s.block = Hull.has(civ, h) ? null : Hull.NAME[h] + " needs " + Hull.need(h);
         s.ok = "Use " + Hull.SHORT[h].toLowerCase(Locale.US);
@@ -307,11 +307,11 @@ final class Picker {
         int cur = newWeapon(civ), w = sel[0];
         for (Opt o : g.opts) o.now = o.value == cur;
         s.groups.add(g);
-        s.diffs.add(diffN("Raid losses", Weapon.RAID[cur], Weapon.RAID[w], x(Weapon.RAID[cur]), x(Weapon.RAID[w]), -1));
-        s.diffs.add(diffN("Belt strikes", Weapon.BELT[cur], Weapon.BELT[w], x(Weapon.BELT[cur]), x(Weapon.BELT[w]), -1));
-        s.diffs.add(diffN("Cargo", Weapon.CARGO[cur], Weapon.CARGO[w], x(Weapon.CARGO[cur]), x(Weapon.CARGO[w]), 1));
-        s.diffs.add(diffN("Extra mass", Weapon.MASS[cur], Weapon.MASS[w], "+" + Weapon.MASS[cur], "+" + Weapon.MASS[w], -1));
-        s.total = w == Weapon.NONE ? "No extra cost" : "Each new ship costs " + Civ.fullCostText(Weapon.COST[w], 0, Weapon.MATS[w]) + " more";
+        s.diffs.add(diffN("Raid losses", VanillaContent.weaponRaid(civ, cur), VanillaContent.weaponRaid(civ, w), x(VanillaContent.weaponRaid(civ, cur)), x(VanillaContent.weaponRaid(civ, w)), -1));
+        s.diffs.add(diffN("Belt strikes", VanillaContent.weaponBelt(civ, cur), VanillaContent.weaponBelt(civ, w), x(VanillaContent.weaponBelt(civ, cur)), x(VanillaContent.weaponBelt(civ, w)), -1));
+        s.diffs.add(diffN("Cargo", VanillaContent.weaponCargo(civ, cur), VanillaContent.weaponCargo(civ, w), x(VanillaContent.weaponCargo(civ, cur)), x(VanillaContent.weaponCargo(civ, w)), 1));
+        s.diffs.add(diffN("Extra mass", VanillaContent.weaponMass(civ, cur), VanillaContent.weaponMass(civ, w), "+" + Design.num(VanillaContent.weaponMass(civ, cur)), "+" + Design.num(VanillaContent.weaponMass(civ, w)), -1));
+        s.total = w == Weapon.NONE ? "No extra cost" : "Each new ship costs " + Civ.fullCostText(VanillaContent.weaponCost(civ, w), 0, VanillaContent.weaponMaterials(civ, w)) + " more";
         s.block = Weapon.has(civ, w) ? null : "Weapons need Warships";
         s.ok = "Use " + Weapon.SHORT[w].toLowerCase(Locale.US);
         return s;
@@ -324,15 +324,15 @@ final class Picker {
     /** the drive a ship would fly now on this setting (AUTO picks the fastest fuelled; -1: none can go) */
     int flies(Logistics.Vessel s, int drive, int j) {
         double au = j <= 0 ? Drive.IN_SYS_AU : 0;
-        int d = Drive.pick(cv.civ, drive, s.sys, Math.max(0, j), au, 2 * Logistics.mass(s), -1, 0);
+        int d = Drive.pick(cv.civ, drive, s.sys, Math.max(0, j), au, 2 * Logistics.mass(cv.civ, s), -1, 0);
         return d;
     }
 
     /** a freighter's earnings for one round trip on a drive */
-    static double earn(Logistics.Vessel s, int drive, int j) {
+    double earn(Logistics.Vessel s, int drive, int j) {
         if (s.kind != Logistics.V_FREIGHTER || j < 0) return 0;
         double total = Drive.trip(drive, j, j <= 0 ? Drive.IN_SYS_AU : 0);
-        return Logistics.FREIGHT_CR_DAY * total * 2 * (j == 0 ? 0.5 : 1) * Logistics.cargoMul(s);
+        return Logistics.FREIGHT_CR_DAY * total * 2 * (j == 0 ? 0.5 : 1) * Logistics.cargoMul(cv.civ, s);
     }
 
     Sheet driveSheet() {
@@ -344,7 +344,7 @@ final class Picker {
         String to = s.to < 0 ? null : cv.sysName(s.to);
         sh.sub = to == null ? "No route yet: numbers are for one jump." : "Numbers are for its run to " + to + (j == 0 ? " (inside the system)" : " (" + j + (j == 1 ? " jump)" : " jumps)"));
         int jj = j < 0 ? 1 : j;
-        double au = jj <= 0 ? Drive.IN_SYS_AU : 0, mass = 2 * Logistics.mass(s);
+        double au = jj <= 0 ? Drive.IN_SYS_AU : 0, mass = 2 * Logistics.mass(civ, s);
         Group g = new Group();
         g.title = "Drive";
         Opt auto = new Opt();
@@ -392,7 +392,7 @@ final class Picker {
             double safe = j < 0 || v.galaxy == null ? -1 : Logistics.safeRun(cv.civ, v.galaxy, s, 1, 0);
             int d = s.drive >= 0 ? s.drive : Drive.CHEM;
             double fuel = j < 0 ? -1 : Logistics.legFuel(cv.civ, d, s, j);
-            return new double[]{Logistics.cargoMul(s), Hull.TOUGH[Hull.of(s)], Logistics.mass(s), safe, fuel, earn(s, d, j)};
+            return new double[]{Logistics.cargoMul(cv.civ, s), VanillaContent.hullTough(cv.civ, Hull.of(s)), Logistics.mass(cv.civ, s), safe, fuel, earn(s, d, j)};
         } finally {
             s.hull = h0;
             s.weapon = w0;
@@ -500,7 +500,7 @@ final class Picker {
             o.value = i;
             o.name = d.name;
             o.lines.add(Design.kindName(d.kind) + " · " + Civ.fmt(costOf(civ, d)[0]) + " cr");
-            o.lines.add(d.parts());
+            o.lines.add(d.parts(civ));
             if (i == sel[0]) o.lines.add("Tap again to rename");
             String b = d.block(civ);
             if (b != null) o.warn = b;
@@ -523,17 +523,17 @@ final class Picker {
         sh.groups.add(hg);
         sh.groups.add(wg);
         if (!war) { // warships don't fly routes: no drive
-            Group drg = driveGroup(civ, now.mass());
+            Group drg = driveGroup(civ, now.mass(civ));
             for (Opt o : drg.opts) o.now = cur != null && o.value == cur.drive;
             sh.groups.add(drg);
         }
-        if (kind != Logistics.V_ESCORT && !war) sh.diffs.add(diffN("Cargo", ref.cargo(), now.cargo(), x(ref.cargo()), x(now.cargo()), 1));
-        sh.diffs.add(diffN("Toughness", ref.tough(), now.tough(), x(ref.tough()), x(now.tough()), 1));
+        if (kind != Logistics.V_ESCORT && !war) sh.diffs.add(diffN("Cargo", ref.cargo(civ), now.cargo(civ), x(ref.cargo(civ)), x(now.cargo(civ)), 1));
+        sh.diffs.add(diffN("Toughness", ref.tough(civ), now.tough(civ), x(ref.tough(civ)), x(now.tough(civ)), 1));
         if (war) {
-            sh.diffs.add(diffN("Power a ship", ref.power(), now.power(), Design.num(ref.power()), Design.num(now.power()), 1));
+            sh.diffs.add(diffN("Power a ship", ref.power(civ), now.power(civ), Design.num(ref.power(civ)), Design.num(now.power(civ)), 1));
         } else {
-            sh.diffs.add(diffN("Raids on its group", Weapon.RAID[ref.weapon], Weapon.RAID[w], x(Weapon.RAID[ref.weapon]), x(Weapon.RAID[w]), -1));
-            sh.diffs.add(diffN("Mass (fuel a run)", ref.mass(), now.mass(), String.format(Locale.US, "%.2f", ref.mass()), String.format(Locale.US, "%.2f", now.mass()), -1));
+            sh.diffs.add(diffN("Raids on its group", VanillaContent.weaponRaid(civ, ref.weapon), VanillaContent.weaponRaid(civ, w), x(VanillaContent.weaponRaid(civ, ref.weapon)), x(VanillaContent.weaponRaid(civ, w)), -1));
+            sh.diffs.add(diffN("Mass (fuel a run)", ref.mass(civ), now.mass(civ), String.format(Locale.US, "%.2f", ref.mass(civ)), String.format(Locale.US, "%.2f", now.mass(civ)), -1));
             sh.diffs.add(diff("Drive", driveName(ref.drive), driveName(dr), 0));
         }
         sh.diffs.add(diff("Builds for", Civ.fullCostText(costOf(civ, ref), 0, matsOf(civ, ref)), Civ.fullCostText(costOf(civ, now), 0, matsOf(civ, now)), 0));
@@ -573,10 +573,10 @@ final class Picker {
             Opt o = new Opt();
             o.value = i;
             o.name = d.name;
-            o.lines.add(d.parts());
-            if (war) o.lines.add("tough " + x(d.tough()) + " · fight " + x(Weapon.FIGHT[d.weapon] / Weapon.FIGHT[Weapon.RAIL]));
-            else if (d.kind != Logistics.V_ESCORT) o.lines.add("cargo " + x(d.cargo()) + " · tough " + x(d.tough()));
-            else o.lines.add("raids " + x(Weapon.RAID[d.weapon]) + " · tough " + x(d.tough()));
+            o.lines.add(d.parts(civ));
+            if (war) o.lines.add("tough " + x(d.tough(civ)) + " · fight " + x(VanillaContent.weaponStrength(civ, d.weapon) / Weapon.FIGHT[Weapon.RAIL]));
+            else if (d.kind != Logistics.V_ESCORT) o.lines.add("cargo " + x(d.cargo(civ)) + " · tough " + x(d.tough(civ)));
+            else o.lines.add("raids " + x(VanillaContent.weaponRaid(civ, d.weapon)) + " · tough " + x(d.tough(civ)));
             o.lines.add(Civ.costText(costOf(civ, d), 0));
             o.lines.add(Civ.matsText(matsOf(civ, d)));
             o.why = d.block(civ);
@@ -592,7 +592,7 @@ final class Picker {
             sh.diffs.add(diffN("Credits", cr, cr - c0, Civ.fmt(cr), Civ.fmt(cr - c0), 1));
             if (war) {
                 double n = Math.floor(civ.fleet + 1e-6), s0 = War.yourStrength(civ);
-                double avg1 = n <= 0 ? d.power() : (n * civ.fleetAvg + d.power()) / (n + 1);
+                double avg1 = n <= 0 ? d.power(civ) : (n * civ.fleetAvg + d.power(civ)) / (n + 1);
                 double mul = War.yourMul(civ) * Doctrine.fleet(civ) * civ.fx.of(ModEffects.ATTACK);
                 double s1 = s0 - civ.fleet * civ.fleetAvg * mul + (n + 1) * avg1 * mul;
                 sh.diffs.add(diff("Warships", String.valueOf((int) n), String.valueOf((int) n + 1), 0));
@@ -607,7 +607,7 @@ final class Picker {
         }
         String err = dock == null ? "No dockyard" : d == null ? "Pick a design" : Logistics.shipBlock(civ, buildKind);
         if (err == null) err = d.block(civ);
-        if (err == null && !civ.afford(d.cost())) err = civ.missing(d.cost(), 0);
+        if (err == null && !civ.afford(d.cost(civ))) err = civ.missing(d.cost(civ), 0);
         if (err == null && !civ.affordMats(dock.sys, d.mats(civ))) err = civ.needMats(dock.sys, d.mats(civ));
         sh.block = err;
         sh.ok = "Build";
@@ -821,7 +821,7 @@ final class Picker {
 
     /** what a design costs you to build: a warship's cost is scaled by your doctrine */
     static double[] costOf(Civ civ, Design d) {
-        return d.kind == Design.WARSHIP ? War.cost(civ, d) : d.cost();
+        return d.kind == Design.WARSHIP ? War.cost(civ, d) : d.cost(civ);
     }
 
     static double[] matsOf(Civ civ, Design d) {
@@ -888,7 +888,7 @@ final class Picker {
                 break;
             case WEAPON:
                 civ.shipWeapon = sel[0];
-                msg = "New ships: " + Weapon.blurb(sel[0]) + (sel[0] != Weapon.NONE ? " · costs " + Civ.fullCostText(Weapon.COST[sel[0]], 0, Weapon.MATS[sel[0]]) + " more a ship" : "");
+                msg = "New ships: " + Weapon.blurb(civ, sel[0]) + (sel[0] != Weapon.NONE ? " · costs " + Civ.fullCostText(VanillaContent.weaponCost(civ, sel[0]), 0, VanillaContent.weaponMaterials(civ, sel[0])) + " more a ship" : "");
                 break;
             case DRIVE:
                 s.drive = sel[0];
@@ -916,7 +916,7 @@ final class Picker {
                     }
                     String err = Design.change(civ, d, sel[1], sel[2], sel[3]);
                     if (err != null) return err;
-                    return d.name + " saved · " + d.parts() + " · refit ships to it from their rows";
+                    return d.name + " saved · " + d.parts(civ) + " · refit ships to it from their rows";
                 }
                 int k = designKind();
                 String nm = Design.autoName(civ, k, sel[1], sel[2], sel[3]);

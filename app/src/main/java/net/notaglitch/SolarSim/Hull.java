@@ -41,7 +41,7 @@ final class Hull {
     /** key materials a ship of this kind needs with this hull: the iron frame's, with some iron swapped for titanium,
      *  silicates or rare metals; Hull Printing cuts them all */
     static double[] mats(Civ civ, int kind, int h) {
-        double[] m = Logistics.V_MATS[kind].clone();
+        double[] m = VanillaContent.vesselMaterials(civ, kind);
         double fe = m[Materials.K_IRON];
         switch (h) {
             case TITANIUM:

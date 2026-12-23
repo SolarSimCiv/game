@@ -256,7 +256,7 @@ final class RivalSupply {
                 c.moon = s.moon;
                 c.mass = s.mass;
                 c.cap = Rivals.capOf(civ, r, s.to, s.body, s.ptype, s.mass, s.moon, z);
-                c.pop = Rivals.SETTLERS;
+                c.pop = Rivals.settlers(civ);
                 c.runIn = SUPPLY_EVERY;
                 civ.rcols.add(c);
                 Rivals.settledNews(civ, g, r, c);
@@ -268,14 +268,14 @@ final class RivalSupply {
     }
 
     /** how hard a ship of theirs is to stop: its hull's toughness times its weapon's fight, as for your ships */
-    static double guard(Civ.Rival r, Ship s) {
-        return 0.5 * Hull.TOUGH[hullOf(r, s)] * Weapon.FIGHT[weaponOf(r, s)];
+    static double guard(Civ civ, Civ.Rival r, Ship s) {
+        return 0.5 * VanillaContent.hullTough(civ, hullOf(r, s)) * VanillaContent.weaponStrength(civ, weaponOf(r, s));
     }
 
     /** a ship coming into a system meets pirates lurking there, and in a war your platforms and fleet; true if lost */
     static boolean meet(Civ civ, Galaxy g, Civ.Rival r, Ship s, Random rnd) {
         int sys = s.sys;
-        double gd = guard(r, s);
+        double gd = guard(civ, r, s);
         for (Pirates.Raider pr : Pirates.in(civ, sys)) {
             if (pr.state == Pirates.HOME) continue;
             double p = Pirates.RAIDER * 2 / (Pirates.RAIDER * 2 + gd) * 0.5;
