@@ -143,7 +143,7 @@ public class JSONObject {
     static final class Parser {
         private final String s;
         private int i, depth;
-        Parser(String s) { this.s = s; }
+        Parser(String s) { this.s = s; if (s.startsWith("\uFEFF")) i = 1; } // some editors save a byte order mark first
 
         private void ws() {
             while (i < s.length()) {
