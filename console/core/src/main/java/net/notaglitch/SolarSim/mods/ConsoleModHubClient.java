@@ -2,6 +2,7 @@ package net.notaglitch.SolarSim.mods;
 
 import java.util.ArrayList;
 import java.util.List;
+import net.notaglitch.SolarSim.BuildConfig;
 import net.notaglitch.SolarSim.ConsoleNative;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -53,7 +54,8 @@ public final class ConsoleModHubClient {
     public void search(String platformSlug, String query, SearchCallback cb) {
         if (searchReq >= 0) { ConsoleNative.httpRelease(searchReq); searchReq = -1; }
         this.searchCb = cb;
-        String url = BASE_URL + "/v1/search?platform=" + urlEnc(platformSlug) + "&limit=20";
+        String url = BASE_URL + "/v1/search?platform=" + urlEnc(platformSlug) + "&limit=20"
+                + "&gameVersion=" + urlEnc(BuildConfig.VERSION_NAME); // only releases that run on this version
         if (query != null && !query.trim().isEmpty()) url += "&q=" + urlEnc(query.trim());
         searchReq = ConsoleNative.httpGet(url);
         if (searchReq < 0 && cb != null) {
