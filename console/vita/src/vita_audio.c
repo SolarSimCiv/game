@@ -183,11 +183,19 @@ void vita_audio_shutdown(void) {
     g_init = 0;
 }
 
+static void full_path(char* out, size_t cap, const char* name) {
+    if (strncmp(name, "file:", 5) == 0) snprintf(out, cap, "%s", name + 5);
+    else snprintf(out, cap, "app0:assets/%s", name);
+}
+
 int32_t hb_audio_sfx_load(const void* assetName) {
-    if (!assetName || g_sfx_count >= MAX_SFX) return 0;
+    if (!assetName) return 0;
     hb_audio_init();
+    int32_t slot = 0;
+    while (slot < g_sfx_count && g_sfx[slot].pcm) slot++;
+    if (slot >= MAX_SFX) return 0;
     char path[256];
-    snprintf(path, sizeof(path), "app0:assets/%s", (const char*) assetName);
+    full_path(path, sizeof(path), (const char*) assetName);
     OggVorbis_File vf;
     if (ov_fopen(path, &vf) != 0) return 0;
     vorbis_info* vi = ov_info(&vf, -1);
@@ -204,13 +212,27 @@ int32_t hb_audio_sfx_load(const void* assetName) {
         pos += (size_t) got;
     }
     ov_clear(&vf);
-    VitaSfx* s = &g_sfx[g_sfx_count];
+    VitaSfx* s = &g_sfx[slot];
+    lock();
     s->pcm = pcm; s->samples = (int32_t) (pos / (size_t) (ch * 2)); s->ch = ch; s->rate = (int32_t) vi->rate;
-    return ++g_sfx_count;
+    if (slot == g_sfx_count) g_sfx_count++;
+    unlock();
+    return slot + 1;
+}
+
+void hb_audio_sfx_unload(int32_t sfxId) {
+    if (!g_init || sfxId <= 0 || sfxId > g_sfx_count) return;
+    lock();
+    for (int i = 0; i < MAX_VOICES; i++) if (g_voices[i].active && g_voices[i].sfxIdx == sfxId - 1) g_voices[i].active = 0;
+    int16_t* pcm = g_sfx[sfxId - 1].pcm;
+    g_sfx[sfxId - 1].pcm = NULL;
+    g_sfx[sfxId - 1].samples = 0;
+    unlock();
+    free(pcm);
 }
 
 void hb_audio_sfx_play(int32_t sfxId, float leftVol, float rightVol) {
-    if (!g_init || sfxId <= 0 || sfxId > g_sfx_count) return;
+    if (!g_init || sfxId <= 0 || sfxId > g_sfx_count || !g_sfx[sfxId - 1].pcm) return;
     lock();
     int at = 0;
     for (int i = 0; i < MAX_VOICES; i++) {
@@ -229,7 +251,7 @@ void hb_audio_music_play(const void* assetName, float vol, int32_t loop) {
     if (!assetName) return;
     hb_audio_init();
     lock();
-    snprintf(g_music_path, sizeof(g_music_path), "app0:assets/%s", (const char*) assetName);
+    full_path(g_music_path, sizeof(g_music_path), (const char*) assetName);
     g_music_vol = vol;
     g_music_loop = loop ? 1 : 0;
     g_music_paused = 0;

@@ -18,6 +18,13 @@ public class SoundPool {
         return ConsoleNative.sfxLoad(afd.getAssetPath());
     }
 
+    public int load(String path, int priority) { return path == null ? 0 : ConsoleNative.sfxLoad("file:" + path); }
+
+    public boolean unload(int soundID) {
+        if (soundID > 0) ConsoleNative.sfxUnload(soundID);
+        return soundID > 0;
+    }
+
     public int play(int soundID, float leftVolume, float rightVolume, int priority, int loop, float rate) {
         if (soundID > 0) ConsoleNative.sfxPlay(soundID, leftVolume, rightVolume);
         return soundID;

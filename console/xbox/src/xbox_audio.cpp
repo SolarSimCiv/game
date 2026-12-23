@@ -20,6 +20,7 @@
 
 struct SfxData {
     std::vector<int16_t> pcm; // always stereo 44.1 kHz
+    bool gone = false; // unloaded: let go when the slot is used again, as a voice may still be reading it
 };
 
 struct SfxVoice {
@@ -147,13 +148,37 @@ int32_t hb_audio_sfx_load(const void* assetName) {
     }
     free(out);
     std::lock_guard<std::mutex> lk(g_mtx);
+    for (size_t i = 0; i < g_sfx.size(); i++) {
+        if (!g_sfx[i].gone) continue;
+        bool reading = false;
+        for (int p = 0; p < SFX_POOL_SIZE; p++) {
+            XAUDIO2_VOICE_STATE st = {};
+            if (!g_pool[p].voice || g_pool[p].sfxIdx != (int) i) continue;
+            g_pool[p].voice->GetState(&st);
+            reading |= st.BuffersQueued != 0;
+        }
+        if (reading) continue;
+        g_sfx[i] = std::move(s);
+        return (int32_t) i + 1;
+    }
     g_sfx.push_back(std::move(s));
     return (int32_t) g_sfx.size();
 }
 
+void hb_audio_sfx_unload(int32_t sfxId) {
+    std::lock_guard<std::mutex> lk(g_mtx);
+    if (sfxId <= 0 || sfxId > (int32_t) g_sfx.size()) return;
+    for (int i = 0; i < SFX_POOL_SIZE; i++) {
+        if (!g_pool[i].voice || g_pool[i].sfxIdx != sfxId - 1) continue;
+        g_pool[i].voice->Stop();
+        g_pool[i].voice->FlushSourceBuffers();
+    }
+    g_sfx[(size_t) (sfxId - 1)].gone = true;
+}
+
 void hb_audio_sfx_play(int32_t sfxId, float leftVol, float rightVol) {
     std::lock_guard<std::mutex> lk(g_mtx);
-    if (!g_xa || sfxId <= 0 || sfxId > (int32_t) g_sfx.size()) return;
+    if (!g_xa || sfxId <= 0 || sfxId > (int32_t) g_sfx.size() || g_sfx[(size_t) (sfxId - 1)].gone) return;
     int pick = -1;
     for (int i = 0; i < SFX_POOL_SIZE; i++) {
         int idx = (g_pool_cursor + i) % SFX_POOL_SIZE;
@@ -168,6 +193,7 @@ void hb_audio_sfx_play(int32_t sfxId, float leftVol, float rightVol) {
     if (!v) return;
     v->Stop();
     v->FlushSourceBuffers();
+    g_pool[pick].sfxIdx = sfxId - 1;
     const SfxData& s = g_sfx[(size_t) (sfxId - 1)];
     float vols[2] = { leftVol, rightVol };
     v->SetChannelVolumes(2, vols);

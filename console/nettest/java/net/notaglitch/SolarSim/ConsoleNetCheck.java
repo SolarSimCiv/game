@@ -111,6 +111,24 @@ public final class ConsoleNetCheck {
                 }
                 case "modstate": say("mods: " + mods().stateForClients() + ", income x" + sim.civ.fx.of(ModEffects.CREDITS)
                         + ", res " + java.util.Arrays.toString(sim.civ.res)); break;
+                case "craft": { // a craft of that kind circling the homeworld, and the camera on it
+                    Body host = null;
+                    for (Body b : sim.bodies) if (b.name != null && b.name.equals(sim.civ.homeBody)) host = b;
+                    double dist = host.r * 2.4, speed = SimView.circularSpeed(host.m, dist);
+                    Civ.CraftRec k = new Civ.CraftRec();
+                    k.sys = sim.currentSystem.index;
+                    k.kind = Integer.parseInt(a[1]);
+                    k.name = "Craft";
+                    k.ref = k.host = host.name;
+                    k.orbit = true;
+                    k.rx = dist;
+                    k.rvy = speed;
+                    sim.civ.crafts.add(k);
+                    sim.civView.spawnLive(k);
+                    frames(100);
+                    break;
+                }
+                case "overlay": sim.civView.openOverlay(Integer.parseInt(a[1])); frames(300); break;
                 case "load": sim.loadSlot(Integer.parseInt(a[1])); break;
                 case "save": sim.saveGame(); break;
                 case "days": sim.civ.day += Integer.parseInt(a[1]); frames(100); break;

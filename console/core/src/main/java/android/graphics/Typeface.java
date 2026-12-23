@@ -17,6 +17,9 @@ public final class Typeface {
         this.fontId = fontId;
     }
 
+    /** the fonts here are built in: a file's can't be used */
+    public static Typeface createFromFile(java.io.File file) { return DEFAULT; }
+
     public static Typeface createFromAsset(AssetManager assets, String name) {
         if (name != null && (name.contains("Bd") || name.toLowerCase(java.util.Locale.ROOT).contains("bold"))) {
             return DEFAULT_BOLD;

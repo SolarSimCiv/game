@@ -45,6 +45,27 @@ public final class GameContentRegistry implements ContentRegistries {
     private final SimpleRegistry<TechDef> techs = new SimpleRegistry<>();
     private final SimpleRegistry<CraftDef> craft = new SimpleRegistry<>();
     private final Map<ModId,Double> craftAttack=Collections.synchronizedMap(new LinkedHashMap<>());
+    /** the look or sound a mod gives something */
+    public record OwnedVisual(String owner, net.notaglitch.solarsim.api.asset.VisualDef def) {}
+    private final Map<String, java.util.List<OwnedVisual>> visuals = new java.util.concurrent.ConcurrentHashMap<>();
+    /** every mod's look for something, the one loaded last first */
+    public java.util.List<OwnedVisual> visuals(net.notaglitch.solarsim.api.asset.VisualDef.Kind kind, ModId target) {
+        return visuals.isEmpty() || target == null ? java.util.List.of() : visuals.getOrDefault(kind.name() + " " + target, java.util.List.of());
+    }
+    private void addVisual(String owner, net.notaglitch.solarsim.api.asset.VisualDef d) {
+        String key = d.kind().name() + " " + d.target();
+        var all = new java.util.ArrayList<OwnedVisual>();
+        all.add(new OwnedVisual(owner, d));
+        all.addAll(visuals.getOrDefault(key, java.util.List.of()));
+        visuals.put(key, java.util.List.copyOf(all));
+    }
+    private void removeVisuals(String owner) {
+        for (String key : new java.util.ArrayList<>(visuals.keySet())) {
+            var left = new java.util.ArrayList<OwnedVisual>();
+            for (OwnedVisual v : visuals.get(key)) if (!owner.equals(v.owner())) left.add(v);
+            if (left.isEmpty()) visuals.remove(key); else visuals.put(key, java.util.List.copyOf(left));
+        }
+    }
     public double craftAttack(ModId id){return craftAttack.getOrDefault(id,0.0);}
     private final SimpleRegistry<SpeciesDef> species = new SimpleRegistry<>();
     private final SimpleRegistry<RandomEventDef> events = new SimpleRegistry<>();
@@ -288,6 +309,8 @@ public final class GameContentRegistry implements ContentRegistries {
                     readTechCostProposal(modId,json);
                 } else if (numericCategory(name) != null) {
                     readNumericProposal(numericCategory(name),modId,json);
+                } else if (name.startsWith("data/visuals/")) {
+                    for (var visual : net.notaglitch.solarsim.api.asset.VisualDef.parse(json, modId)) addVisual(modId, visual);
                 } else if (name.startsWith("data/resources/")) {
                     ResourceTypeDef r = RegistryJsonLoader.parseResource(json, modId);
                     if (!modId.equals(r.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + r.id());
@@ -343,6 +366,7 @@ public final class GameContentRegistry implements ContentRegistries {
         events.clearMod(modId);
         lore.clearMod(modId);
         rules.clearMod(modId);
+        removeVisuals(modId);
     }
 
     public void resetToVanilla() {
@@ -356,6 +380,7 @@ public final class GameContentRegistry implements ContentRegistries {
         events.map.clear();
         lore.map.clear();
         rules.map.clear();
+        visuals.clear();
         registerVanillaDefaults();
     }
 

@@ -34,7 +34,12 @@ void hb_platform_init(void) {
 }
 int32_t hb_platform_poll_frame(void) { if (!getenv("HB_FAST")) usleep(16000); return 1; } /* HB_FAST: as many frames as it can */
 void hb_platform_shutdown(void) { hb_net_close(); fflush(stdout); _exit(0); }
-int32_t hb_platform_id(void) { return atoi(env("HB_PLAT", "2")); }
+int32_t hb_platform_id(void) { /* its name or its number */
+    static const char* const names[] = { "", "wii", "vita", "ios", "tvos", "xbox" };
+    const char* p = env("HB_PLAT", "2");
+    for (int i = 1; i < 6; i++) if (strcmp(p, names[i]) == 0) return i;
+    return atoi(p);
+}
 float hb_screen_density(void) { return (float) atof(env("HB_DENSITY", "0.9")); }
 int32_t hb_screen_refresh_hz(void) { return 60; }
 int64_t hb_time_uptime_ms(void) {
@@ -47,7 +52,8 @@ int32_t hb_fs_home_dir_into(void* out, int32_t cap) { return copy(hb_fs_home_dir
 int32_t hb_fs_asset_dir_into(void* out, int32_t cap) { return copy("/nowhere", out, cap); }
 static FILE* asset(const void* p) {
     char f[600];
-    snprintf(f, sizeof(f), "%s/%s", env("HB_ASSETS", HB_ASSETS_DIR), (const char*) p);
+    if (strncmp((const char*) p, "file:", 5) == 0) snprintf(f, sizeof(f), "%s", (const char*) p + 5); /* a whole path */
+    else snprintf(f, sizeof(f), "%s/%s", env("HB_ASSETS", HB_ASSETS_DIR), (const char*) p);
     return fopen(f, "rb");
 }
 int32_t hb_fs_asset_size(const void* p) {
@@ -121,3 +127,18 @@ void hb_http_platform_start(int32_t slot, const char* method, const char* url, c
     pthread_create(&t, NULL, fetch, j);
     pthread_detach(t);
 }
+
+/* No sound here, but what the game asks for is opened and looked at. HB_AUDIO=1 says so */
+static int32_t sound_there(const char* what, const char* name) {
+    int32_t n = hb_fs_asset_size(name);
+    char head[4] = {0};
+    if (n > 4) { uint8_t* all = malloc((size_t) n); if (all && hb_fs_read_asset_into(name, all, n) == n) memcpy(head, all, 4); free(all); }
+    int32_t ok = memcmp(head, "OggS", 4) == 0;
+    if (getenv("HB_AUDIO")) fprintf(stderr, "%s %s: %s\n", what, name, ok ? "OK" : "NOT THERE");
+    return ok;
+}
+static int32_t g_sounds;
+int32_t hb_audio_sfx_load(const void* name) { return sound_there("sound", (const char*) name) ? ++g_sounds : 0; }
+void hb_audio_sfx_unload(int32_t id) { if (getenv("HB_AUDIO")) fprintf(stderr, "unload sound %d\n", id); }
+void hb_audio_sfx_play(int32_t id, float l, float r) { if (getenv("HB_AUDIO")) fprintf(stderr, "play sound %d %.2f %.2f\n", id, l, r); }
+void hb_audio_music_play(const void* name, float vol, int32_t loop) { (void) vol; (void) loop; sound_there("music", (const char*) name); }

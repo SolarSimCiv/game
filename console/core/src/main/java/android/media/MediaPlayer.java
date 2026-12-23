@@ -32,6 +32,11 @@ public class MediaPlayer {
         assetPath = afd.getAssetPath();
     }
 
+    public void setDataSource(String path) throws IOException {
+        if (path == null || !new java.io.File(path).isFile()) throw new IOException("No such file: " + path);
+        assetPath = "file:" + path;
+    }
+
     public void setLooping(boolean looping) { this.looping = looping; }
 
     public void setVolume(float leftVolume, float rightVolume) {

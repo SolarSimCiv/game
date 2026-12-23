@@ -15,7 +15,15 @@ public final class ConsoleZipReader {
 
     private ConsoleZipReader() {}
 
-    public static Map<String, byte[]> readAll(byte[] zip, int maxTotalBytes, int maxEntryBytes) {
+    public static Map<String, byte[]> readAll(byte[] zip, int maxTotalBytes, int maxEntryBytes) { return read(zip, maxTotalBytes, maxEntryBytes, null); }
+
+    /** one file, without unpacking the others; null if it isn't there or is bigger than maxBytes */
+    public static byte[] readOne(byte[] zip, String name, int maxBytes) {
+        try { return read(zip, maxBytes, maxBytes, name).get(name); }
+        catch (RuntimeException e) { return null; }
+    }
+
+    private static Map<String, byte[]> read(byte[] zip, int maxTotalBytes, int maxEntryBytes, String only) {
         if (zip == null || zip.length < 22) throw new IllegalArgumentException("Damaged, or not a mod");
         int eocd = findEocd(zip);
         if (eocd < 0) throw new IllegalArgumentException("Damaged, or not a mod");
@@ -53,7 +61,7 @@ public final class ConsoleZipReader {
             String rawName = asciiUtf8(zip, pos + 46, nameLen).replace('\\', '/');
             pos += 46 + nameLen + extraLen + commentLen;
 
-            if (rawName.endsWith("/")) continue;
+            if (rawName.endsWith("/") || only != null && !only.equals(rawName)) continue;
             if (!isSafeEntryPath(rawName)) {
                 throw new SecurityException("Rejected unsafe archive path: " + rawName);
             }

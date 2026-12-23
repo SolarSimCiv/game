@@ -23,6 +23,7 @@ typedef struct SfxClip {
     u32 bytes;
     u32 freq;
     int32_t stereo;
+    int32_t gone; /* unloaded: its memory is let go when the slot is used again, as a voice may still be reading it */
 } SfxClip;
 
 static int32_t g_init = 0;
@@ -49,6 +50,7 @@ static volatile u32 g_stream_len[2] = { 0, 0 };
 static AESNDPB* g_voice[SFX_VOICES];
 static volatile u32 g_voice_since[SFX_VOICES]; /* 0: free */
 static u32 g_plays;
+static int32_t g_voice_sfx[SFX_VOICES];
 static void sfx_voice_cb(AESNDPB* pb, u32 state) {
     if (state == VOICE_STATE_STOPPED) for (int i = 0; i < SFX_VOICES; i++) if (g_voice[i] == pb) g_voice_since[i] = 0;
 }
@@ -162,11 +164,19 @@ void wii_audio_shutdown(void) {
 
 extern const char* wii_fs_asset_dir(void);
 
+static void full_path(char* out, size_t cap, const char* name) {
+    if (strncmp(name, "file:", 5) == 0) snprintf(out, cap, "%s", name + 5);
+    else snprintf(out, cap, "%s/%s", wii_fs_asset_dir(), name);
+}
+
 int32_t hb_audio_sfx_load(const void* assetName) {
-    if (!assetName || g_sfx_count >= MAX_SFX) return 0;
+    if (!assetName) return 0;
     hb_audio_init();
+    int32_t slot = 0;
+    while (slot < g_sfx_count && !g_sfx[slot].gone) slot++;
+    if (slot >= MAX_SFX) return 0;
     char path[256];
-    snprintf(path, sizeof(path), "%s/%s", wii_fs_asset_dir(), (const char*) assetName);
+    full_path(path, sizeof(path), (const char*) assetName);
     OggVorbis_File vf;
     if (ov_fopen(path, &vf) != 0) return 0;
     vorbis_info* vi = ov_info(&vf, -1);
@@ -185,18 +195,28 @@ int32_t hb_audio_sfx_load(const void* assetName) {
         pos += (u32) got;
     }
     ov_clear(&vf);
-    SfxClip* c = &g_sfx[g_sfx_count];
+    SfxClip* c = &g_sfx[slot];
+    if (c->gone) free(c->pcm);
+    c->gone = 0;
     c->pcm = pcm;
     c->bytes = pos;
     c->freq = (u32) vi->rate;
     c->stereo = (ch == 2);
-    return ++g_sfx_count;
+    if (slot == g_sfx_count) g_sfx_count++;
+    return slot + 1;
+}
+
+void hb_audio_sfx_unload(int32_t sfxId) {
+    if (!g_init || sfxId <= 0 || sfxId > g_sfx_count || g_sfx[sfxId - 1].gone) return;
+    for (int i = 0; i < SFX_VOICES; i++)
+        if (g_voice[i] && g_voice_since[i] && g_voice_sfx[i] == sfxId) AESND_SetVoiceStop(g_voice[i], true);
+    g_sfx[sfxId - 1].gone = 1;
 }
 
 void hb_audio_sfx_play(int32_t sfxId, float leftVol, float rightVol) {
     if (!g_init || sfxId <= 0 || sfxId > g_sfx_count) return;
     SfxClip* c = &g_sfx[sfxId - 1];
-    if (!c->pcm || c->bytes == 0) return;
+    if (!c->pcm || c->bytes == 0 || c->gone) return;
     int at = 0;
     for (int i = 0; i < SFX_VOICES; i++) {
         if (!g_voice_since[i]) { at = i; break; }
@@ -206,6 +226,7 @@ void hb_audio_sfx_play(int32_t sfxId, float leftVol, float rightVol) {
     if (!pb) return;
     AESND_SetVoiceStop(pb, true);
     g_voice_since[at] = ++g_plays;
+    g_voice_sfx[at] = sfxId;
     u16 vl = (u16) (leftVol * 255.0f);
     u16 vr = (u16) (rightVol * 255.0f);
     AESND_SetVoiceVolume(pb, vl > 255 ? 255 : vl, vr > 255 ? 255 : vr);
@@ -218,7 +239,7 @@ void hb_audio_music_play(const void* assetName, float vol, int32_t loop) {
     hb_audio_music_stop();
     LWP_SemDestroy(g_music_sem); /* what stopping it posted would have the next one fill a piece too early */
     LWP_SemInit(&g_music_sem, 0, 2);
-    snprintf(g_music_path, sizeof(g_music_path), "%s/%s", wii_fs_asset_dir(), (const char*) assetName);
+    full_path(g_music_path, sizeof(g_music_path), (const char*) assetName);
     g_music_vol = vol;
     g_music_loop = loop ? 1 : 0;
     g_music_stop_req = 0;

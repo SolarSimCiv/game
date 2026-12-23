@@ -161,6 +161,7 @@ public final class ConsoleNative {
 
     @Import(name = "hb_audio_init") public static native void audioInit();
     @Import(name = "hb_audio_sfx_load") private static native int hbSfxLoad(Address assetName);
+    @Import(name = "hb_audio_sfx_unload") public static native void sfxUnload(int sfxId);
     @Import(name = "hb_audio_sfx_play") public static native void sfxPlay(int sfxId, float leftVol, float rightVol);
     @Import(name = "hb_audio_music_play") private static native void hbMusicPlay(Address assetName, float vol, int loop);
     @Import(name = "hb_audio_music_volume") public static native void musicVolume(float vol);

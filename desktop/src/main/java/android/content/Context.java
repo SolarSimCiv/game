@@ -25,6 +25,8 @@ public class Context {
         return assets;
     }
 
+    public java.io.File getFilesDir() { return FileSharedPreferences.getDataDir(); }
+
     public SharedPreferences getSharedPreferences(String name, int mode) {
         return FileSharedPreferences.open(name);
     }

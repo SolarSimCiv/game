@@ -336,7 +336,8 @@ void hb_log_line(const void* msg) {
 }
 
 static void asset_path(const char* rel, char* out, size_t cap) {
-    snprintf(out, cap, "%s/%s", g_asset_dir, rel ? rel : "");
+    if (rel && strncmp(rel, "file:", 5) == 0) snprintf(out, cap, "%s", rel + 5); /* a whole path */
+    else snprintf(out, cap, "%s/%s", g_asset_dir, rel ? rel : "");
 }
 int32_t hb_fs_file_size(const char* fullPath) {
     if (!fullPath) return -1;

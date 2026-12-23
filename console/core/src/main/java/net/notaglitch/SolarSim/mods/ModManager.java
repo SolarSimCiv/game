@@ -29,6 +29,8 @@ public final class ModManager {
     private static volatile ModManager instance;
     private final GameContentRegistry registries = new GameContentRegistry();
     private final Map<String, byte[]> activeArchives = new LinkedHashMap<>();
+    private final ModArt art = new ModArt(this::readFile, registries);
+    private final net.notaglitch.SolarSim.ModSound sound = new net.notaglitch.SolarSim.ModSound(this::readFile, registries, () -> false, null);
     private final Set<String> active = new LinkedHashSet<>();
     private final Set<String> pushed = new LinkedHashSet<>();
     private SharedPreferences configPrefs, worldPrefs;
@@ -36,7 +38,24 @@ public final class ModManager {
     private volatile long presentationRevision;
 
     public static ModManager get() { return instance; }
-    public static void install(ModManager mgr) { instance = mgr; }
+    public static void install(ModManager mgr) {
+        instance = mgr;
+        net.notaglitch.SolarSim.ModSound.install(mgr == null ? null : mgr.sound);
+    }
+    public ModArt art() { return art; }
+    public net.notaglitch.SolarSim.ModSound sound() { return sound; }
+
+    private byte[] readFile(String modId, String path, int maxBytes) {
+        byte[] archive = activeArchives.get(modId);
+        return archive == null || !ModId.isValid(modId + ":" + path) ? null : ConsoleZipReader.readOne(archive, "assets/" + path, maxBytes);
+    }
+
+    /** everything kept of a mod that is going */
+    private void forget(String id) {
+        registries.removeMod(id);
+        art.removeMod(id);
+        sound.removeMod(id);
+    }
 
     public void attachPrefs(SharedPreferences configPrefs, SharedPreferences worldPrefs) {
         this.configPrefs = configPrefs;
@@ -88,6 +107,7 @@ public final class ModManager {
                 active.add(id);
                 activeArchives.put(id, bytes);
                 presentationRevision++;
+                sound.refresh();
             } catch (RuntimeException ignored) {
                 registries.removeMod(id);
             }
@@ -96,7 +116,7 @@ public final class ModManager {
     }
 
     public synchronized void deactivateWorldMods() {
-        for (String id : new ArrayList<>(active)) registries.removeMod(id);
+        for (String id : new ArrayList<>(active)) forget(id);
         active.clear();
         activeArchives.clear();
         registries.resetToVanilla();
@@ -153,25 +173,6 @@ public final class ModManager {
         return ModJson.stringify(root);
     }
 
-    public byte[] readPresentationIcon(ModId id, String path) {
-        if (id == null || path == null || path.length() > 160 || path.startsWith("/") || path.contains("..")
-                || !path.matches("[A-Za-z0-9_./-]+[.]png")) return null;
-        byte[] archive = activeArchives.get(id.namespace());
-        if (archive == null) return null;
-        try {
-            Map<String, byte[]> files = ConsoleZipReader.readAll(archive, 24 * 1024 * 1024, 8 * 1024 * 1024);
-            String target = path.startsWith("assets/") ? path : "assets/" + path;
-            byte[] a = files.get(target);
-            if (a == null || a.length < 24 || a.length > 262144) return null;
-            if (a[0] != (byte) 137 || a[1] != 80 || a[2] != 78 || a[3] != 71) return null;
-            int w = ((a[16] & 255) << 24) | ((a[17] & 255) << 16) | ((a[18] & 255) << 8) | (a[19] & 255);
-            int h = ((a[20] & 255) << 24) | ((a[21] & 255) << 16) | ((a[22] & 255) << 8) | (a[23] & 255);
-            return w > 0 && h > 0 && w <= 256 && h <= 256 ? a : null;
-        } catch (RuntimeException e) {
-            return null;
-        }
-    }
-
     public List<ModContainerView> activeMods() {
         List<ModContainerView> out = new ArrayList<>();
         for (String id : active) out.add(new ModContainerView(id));
@@ -222,6 +223,7 @@ public final class ModManager {
             activeArchives.put(id, bytes);
             pushed.add(id);
             presentationRevision++;
+            sound.refresh();
         } catch (RuntimeException ignored) {
             registries.removeMod(id);
         }
@@ -229,7 +231,7 @@ public final class ModManager {
 
     public synchronized void unloadServerSessionMods() {
         for (String id : new ArrayList<>(pushed)) {
-            registries.removeMod(id);
+            forget(id);
             active.remove(id);
             activeArchives.remove(id);
         }

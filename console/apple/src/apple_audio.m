@@ -160,12 +160,25 @@ int32_t hb_audio_sfx_load(const void* assetName) {
         dstR[i] = pcm[si * ch + (ch > 1 ? 1 : 0)] / 32768.0f;
     }
     free(pcm);
+    for (NSUInteger i = 0; i < g_sfx.count; i++) {
+        if (g_sfx[i].frameLength != 0) continue; /* one that was unloaded */
+        g_sfx[i] = buf;
+        return (int32_t) i + 1;
+    }
     [g_sfx addObject:buf];
     return (int32_t) g_sfx.count;
 }
 
+/* a player that is still on it keeps the old buffer until it is done */
+void hb_audio_sfx_unload(int32_t sfxId) {
+    if (!g_sfx || sfxId <= 0 || sfxId > (int32_t) g_sfx.count) return;
+    AVAudioPCMBuffer* none = [[AVAudioPCMBuffer alloc] initWithPCMFormat:g_pool_fmt frameCapacity:1];
+    none.frameLength = 0;
+    g_sfx[(NSUInteger) (sfxId - 1)] = none;
+}
+
 void hb_audio_sfx_play(int32_t sfxId, float leftVol, float rightVol) {
-    if (!g_engine || !g_engine.running || sfxId <= 0 || sfxId > (int32_t) g_sfx.count) return;
+    if (!g_engine || !g_engine.running || sfxId <= 0 || sfxId > (int32_t) g_sfx.count || g_sfx[(NSUInteger) (sfxId - 1)].frameLength == 0) return;
     AVAudioPlayerNode* node = g_pool[g_pool_cursor];
     g_pool_cursor = (g_pool_cursor + 1) % SFX_POOL_SIZE;
     if (!node) return;

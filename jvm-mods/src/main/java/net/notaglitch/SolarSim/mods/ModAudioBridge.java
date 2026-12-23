@@ -1,31 +1,39 @@
 package net.notaglitch.SolarSim.mods;
 
+import net.notaglitch.SolarSim.ModSound;
 import net.notaglitch.solarsim.api.ModId;
 import net.notaglitch.solarsim.api.client.ModAudio;
 
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-
-/** Tracks sound overrides and routes mod audio requests without leaking platform audio APIs. */
+/** One mod's way to the game's sound: its own sounds and music, and the game's. */
 public final class ModAudioBridge implements ModAudio {
-    private final Map<ModId, ModId> overrides = new ConcurrentHashMap<>();
+    private final String modId;
+    private final ModSound sound;
 
-    @Override public void playSfx(ModId soundId, float volume) {}
-    @Override public void playMusic(ModId trackId, boolean loop, float volume) {}
-    @Override public void stopMusic() {}
-
-    @Override
-    public void overrideSound(ModId vanillaSoundId, ModId replacementAssetId) {
-        if (vanillaSoundId != null && replacementAssetId != null) {
-            overrides.put(vanillaSoundId, replacementAssetId);
-        }
+    ModAudioBridge(String modId, ModSound sound) {
+        this.modId = modId;
+        this.sound = sound;
     }
 
-    public ModId resolveOverride(ModId soundId) {
-        return overrides.getOrDefault(soundId, soundId);
+    private void check(ModId id, boolean gameToo) {
+        if (id == null || !modId.equals(id.namespace()) && !(gameToo && "solarsim".equals(id.namespace())))
+            throw new IllegalArgumentException("Foreign namespace: " + id);
     }
 
-    public void clear() {
-        overrides.clear();
+    @Override public void playSfx(ModId soundId, float volume) {
+        check(soundId, true);
+        sound.play(soundId, volume);
+    }
+
+    @Override public void playMusic(ModId trackId, boolean loop, float volume) {
+        check(trackId, false);
+        sound.playMusic(modId, trackId, loop, volume);
+    }
+
+    @Override public void stopMusic() { sound.stopMusic(modId); }
+
+    @Override public void overrideSound(ModId vanillaSoundId, ModId replacementAssetId) {
+        if (vanillaSoundId == null || !"solarsim".equals(vanillaSoundId.namespace())) throw new IllegalArgumentException("Not one of the game's sounds: " + vanillaSoundId);
+        if (replacementAssetId != null) check(replacementAssetId, false);
+        sound.override(modId, vanillaSoundId, replacementAssetId);
     }
 }

@@ -168,7 +168,10 @@ void hb_input_set_rear_zoom(int32_t enabled);
 
 /* Audio */
 void hb_audio_init(void);
+/* an asset's name, or "file:" and the whole path of a file; so for music */
 int32_t hb_audio_sfx_load(const void* assetName);
+/* its number may be given to another sound afterwards */
+void hb_audio_sfx_unload(int32_t sfxId);
 void hb_audio_sfx_play(int32_t sfxId, float leftVol, float rightVol);
 void hb_audio_music_play(const void* assetName, float vol, int32_t loop);
 void hb_audio_music_volume(float vol);

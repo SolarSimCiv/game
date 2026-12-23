@@ -340,10 +340,12 @@ int32_t hb_fs_asset_exists(const void* path) {
 }
 
 int32_t hb_fs_asset_size(const void* path) {
+    if (path && strncmp((const char*) path, "file:", 5) == 0) return hb_fs_file_size((const char*) path + 5);
     return hb_fs_file_size(asset_full_path((const char*) path).c_str());
 }
 
 int32_t hb_fs_read_asset_into(const void* path, void* out, int32_t cap) {
+    if (path && strncmp((const char*) path, "file:", 5) == 0) return hb_fs_copy_file((const char*) path + 5, (uint8_t*) out, cap);
     return hb_fs_copy_file(asset_full_path((const char*) path).c_str(), (uint8_t*) out, cap);
 }
 
