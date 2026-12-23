@@ -17327,19 +17327,47 @@ final class CivView {
     }
 
     /** the wild regions' shading and rims, and the fog over uncharted space, drawn through m */
+    /** the influence map comes in steps, so the next image can be drawn a few steps a frame: the fog's fill and its
+     *  edge, then each wild region, then each people's territory */
+    int infSteps() {
+        return (fogPath != null ? 2 : 0) + wildPaths.size() + terrPaths.size();
+    }
+
+    /** step s of the influence map, through m, at zoom z (strokes keep their width in screen dp at that zoom) */
+    void drawInfStep(Canvas c, android.graphics.Matrix m, float far, float z, int s) {
+        if (fogPath != null) {
+            if (s < 2) {
+                drawFog(c, m, z, s == 1);
+                return;
+            }
+            s -= 2;
+        }
+        if (s < wildPaths.size()) {
+            drawWildShape(c, m, far, z, s);
+            return;
+        }
+        s -= wildPaths.size();
+        if (s < terrPaths.size()) drawTerrShape(c, m, z, s);
+    }
+
+    /** the fog and the wild regions, straight through m */
     void drawWildShapes(Canvas c, android.graphics.Matrix m, float far) {
-        if (wildPaths.isEmpty() && fogPath == null) return;
-        float z = (float) v.gzoom, dp = v.dp;
+        float z = (float) v.gzoom;
+        int n = (fogPath != null ? 2 : 0) + wildPaths.size();
+        for (int s = 0; s < n; s++) drawInfStep(c, m, far, z, s);
+    }
+
+    /** the fog of the unknown: its fill, or its edge */
+    void drawFog(Canvas c, android.graphics.Matrix m, float z, boolean edge) {
         Paint p = v.paint;
-        float near = 1 - far;
-        boolean lens = regionLens;
+        float px1 = v.dp / z;
         c.save();
         c.concat(m);
-        float px1 = dp / z;
-        if (fogPath != null) {
+        if (!edge) {
             p.setStyle(Paint.Style.FILL);
             p.setColor(0xC0020409);
             c.drawPath(fogPath, p);
+        } else {
             c.save();
             c.clipPath(fogPath);
             p.setStyle(Paint.Style.STROKE);
@@ -17353,39 +17381,48 @@ final class CivView {
             c.drawPath(fogEdge, p);
             p.setPathEffect(null);
         }
-        for (int i = 0; i < wildPaths.size(); i++) {
-            int col = wildTone(wildColors.get(i));
-            Path fill = wildPaths.get(i), edge = wildEdges.get(i);
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(((lens ? 0x30 : (int) (0x06 + 0x0A * near)) << 24) | col);
-            c.drawPath(fill, p);
-            c.save();
-            c.clipPath(fill); // inner half only: the edge is a soft haze inside the region, like a nebula's rim
-            p.setStyle(Paint.Style.STROKE);
-            if (lens) {
-                p.setStrokeWidth(12 * px1);
-                p.setColor(0x44000000 | col);
+        p.setStyle(Paint.Style.FILL);
+        c.restore();
+    }
+
+    /** wild region i: a faint fill and a soft haze inside its rim */
+    void drawWildShape(Canvas c, android.graphics.Matrix m, float far, float z, int i) {
+        Paint p = v.paint;
+        float near = 1 - far, px1 = v.dp / z;
+        boolean lens = regionLens;
+        c.save();
+        c.concat(m);
+        int col = wildTone(wildColors.get(i));
+        Path fill = wildPaths.get(i), edge = wildEdges.get(i);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(((lens ? 0x30 : (int) (0x06 + 0x0A * near)) << 24) | col);
+        c.drawPath(fill, p);
+        c.save();
+        c.clipPath(fill); // inner half only: the edge is a soft haze inside the region, like a nebula's rim
+        p.setStyle(Paint.Style.STROKE);
+        if (lens) {
+            p.setStrokeWidth(12 * px1);
+            p.setColor(0x44000000 | col);
+            c.drawPath(edge, p);
+            p.setStrokeWidth(2.2f * px1);
+            p.setColor(0xC8000000 | col);
+            c.drawPath(edge, p);
+        } else {
+            p.setStrokeWidth(26 * px1);
+            p.setColor(((int) (0x08 + 0x06 * near) << 24) | col);
+            c.drawPath(edge, p);
+            p.setStrokeWidth(11 * px1);
+            p.setColor(((int) (0x08 + 0x08 * near) << 24) | col);
+            c.drawPath(edge, p);
+            if (near > 0.3f) { // a faint dashed rim, only close up
+                p.setStrokeWidth(1.2f * px1);
+                p.setColor(((int) (0x60 * (near - 0.3f) / 0.7f) << 24) | col);
+                p.setPathEffect(new android.graphics.DashPathEffect(new float[]{6 * px1, 6 * px1}, 0));
                 c.drawPath(edge, p);
-                p.setStrokeWidth(2.2f * px1);
-                p.setColor(0xC8000000 | col);
-                c.drawPath(edge, p);
-            } else {
-                p.setStrokeWidth(26 * px1);
-                p.setColor(((int) (0x08 + 0x06 * near) << 24) | col);
-                c.drawPath(edge, p);
-                p.setStrokeWidth(11 * px1);
-                p.setColor(((int) (0x08 + 0x08 * near) << 24) | col);
-                c.drawPath(edge, p);
-                if (near > 0.3f) { // a faint dashed rim, only close up
-                    p.setStrokeWidth(1.2f * px1);
-                    p.setColor(((int) (0x60 * (near - 0.3f) / 0.7f) << 24) | col);
-                    p.setPathEffect(new android.graphics.DashPathEffect(new float[]{6 * px1, 6 * px1}, 0));
-                    c.drawPath(edge, p);
-                    p.setPathEffect(null);
-                }
+                p.setPathEffect(null);
             }
-            c.restore();
         }
+        c.restore();
         p.setStyle(Paint.Style.FILL);
         c.restore();
     }
@@ -17700,33 +17737,35 @@ final class CivView {
 
     /** the peoples' territories: a faint fill, a soft glow just inside each border and the border itself, drawn through m */
     void drawTerrShapes(Canvas c, android.graphics.Matrix m) {
-        if (terrPaths.isEmpty()) return;
-        float z = (float) v.gzoom, dp = v.dp;
+        float z = (float) v.gzoom;
+        for (int i = 0; i < terrPaths.size(); i++) drawTerrShape(c, m, z, i);
+    }
+
+    /** people i's territory */
+    void drawTerrShape(Canvas c, android.graphics.Matrix m, float z, int i) {
         Paint p = v.paint;
         c.save();
         c.concat(m);
-        float px1 = dp / z; // one screen dp in galaxy units
-        for (int i = 0; i < terrPaths.size(); i++) {
-            int col = terrColors.get(i) & 0xFFFFFF;
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(0x1A000000 | col);
-            c.drawPath(terrPaths.get(i), p);
-            Path e = terrEdges.get(i);
-            c.save();
-            c.clipPath(terrPaths.get(i)); // only the inner half of each stroke: two neighbours' lines sit side by side
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeCap(Paint.Cap.ROUND);
-            p.setStrokeJoin(Paint.Join.ROUND);
-            p.setStrokeWidth(14 * px1); // a soft glow just inside the border
-            p.setColor(0x1C000000 | col);
-            c.drawPath(e, p);
-            p.setStrokeWidth(2.6f * px1);
-            p.setColor(0xB0000000 | col);
-            c.drawPath(e, p);
-            c.restore();
-            p.setStrokeCap(Paint.Cap.BUTT);
-            p.setStyle(Paint.Style.FILL);
-        }
+        float px1 = v.dp / z; // one screen dp in galaxy units
+        int col = terrColors.get(i) & 0xFFFFFF;
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0x1A000000 | col);
+        c.drawPath(terrPaths.get(i), p);
+        Path e = terrEdges.get(i);
+        c.save();
+        c.clipPath(terrPaths.get(i)); // only the inner half of each stroke: two neighbours' lines sit side by side
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        p.setStrokeWidth(14 * px1); // a soft glow just inside the border
+        p.setColor(0x1C000000 | col);
+        c.drawPath(e, p);
+        p.setStrokeWidth(2.6f * px1);
+        p.setColor(0xB0000000 | col);
+        c.drawPath(e, p);
+        c.restore();
+        p.setStrokeCap(Paint.Cap.BUTT);
+        p.setStyle(Paint.Style.FILL);
         c.restore();
     }
 
@@ -17736,65 +17775,112 @@ final class CivView {
     static boolean terrCacheOn = true;
     /** the image's margin round the screen on each side, as a share of its size: a pan this small needs no redraw */
     static final float TERR_PAD = 0.12f;
-    /** zoom the image may be stretched by: moving (pinching) and still. Once still it is redrawn sharp */
+    /** zoom the image may be stretched by: moving (pinching) and still. Past half the first, or the second once still, the
+     *  next image is started, a few steps a frame; past the first it is finished at once */
     static final float TERR_ZOOM_MOVING = 0.22f, TERR_ZOOM_STILL = 0.03f;
     android.graphics.Bitmap terrBmp;
     Canvas terrCv;
     /** the transform the image was drawn with, the one last frame, and scratch */
-    final android.graphics.Matrix terrBmpM = new android.graphics.Matrix(), terrLastM = new android.graphics.Matrix(), terrD = new android.graphics.Matrix(),
-            terrPadM = new android.graphics.Matrix();
+    final android.graphics.Matrix terrBmpM = new android.graphics.Matrix(), terrLastM = new android.graphics.Matrix(), terrD = new android.graphics.Matrix();
     String terrBmpKey;
     boolean terrBmpLens;
     int terrBmpFar = -1;
     final Paint terrBmpPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
-    /** times the image was redrawn (tests) */
-    int terrRenders;
+    /** times the image was redrawn, and of those, finished in one frame because the old one no longer served (tests) */
+    int terrRenders, terrForced;
     final float[] terrPts = new float[8], terrVals = new float[9];
+
+    // the next image is drawn a few steps a frame while the current one still serves, then swapped in: drawing it whole
+    // in one frame was the galaxy map's slowest frame, every time a zoom or pan used up the image's margin
+    android.graphics.Bitmap terrBack;
+    Canvas terrBackCv;
+    final android.graphics.Matrix terrBackM = new android.graphics.Matrix(), terrBackPadM = new android.graphics.Matrix(),
+            terrFitInv = new android.graphics.Matrix();
+    /** the next image's next step (-1: none under way), and what it is drawn for */
+    int terrBackStep = -1, terrBackFar;
+    float terrBackZ;
+    String terrBackKey;
+    boolean terrBackLens;
+    /** time a frame the next image may take while the current one still serves */
+    static final long TERR_BUDGET_NS = 4_000_000L;
+
+    /**
+     * How an image drawn for imgM fits the screen as terrM places it now: 2 comfortably, 1 it still serves but the next
+     * one should be started (past half the margin, or past half the zoom it may be stretched by while moving, or past
+     * the sharp limit once still), 0 not at all. Leaves terrD as the image's screen to today's screen.
+     */
+    int terrFit(android.graphics.Matrix imgM, int W, int H, int pw, int ph, boolean moving) {
+        if (!imgM.invert(terrD)) return 0;
+        terrD.postConcat(terrM);
+        terrD.getValues(terrVals);
+        float d = Math.abs((float) Math.hypot(terrVals[0], terrVals[3]) - 1);
+        if (d >= TERR_ZOOM_MOVING || !terrD.invert(terrFitInv)) return 0;
+        terrPts[0] = 0; terrPts[1] = 0; terrPts[2] = W; terrPts[3] = 0; terrPts[4] = 0; terrPts[5] = H; terrPts[6] = W; terrPts[7] = H;
+        terrFitInv.mapPoints(terrPts);
+        float into = 0; // how far the screen reaches into the image's margin, as a share of it (past 1: off its edge)
+        for (int i = 0; i < 8; i += 2) {
+            into = Math.max(into, Math.max(-terrPts[i], terrPts[i] - W) / Math.max(1, pw));
+            into = Math.max(into, Math.max(-terrPts[i + 1], terrPts[i + 1] - H) / Math.max(1, ph));
+        }
+        if (into > 1) return 0;
+        return into <= 0.5f && d < (moving ? TERR_ZOOM_MOVING / 2 : TERR_ZOOM_STILL) ? 2 : 1;
+    }
 
     void drawTerrCached(Canvas c, float far) {
         int W = v.getWidth(), H = v.getHeight();
-        if (W <= 0 || H <= 0) return;
+        if (W <= 0 || H <= 0 || terrKey == null) return;
         int pw = Math.round(W * TERR_PAD), ph = Math.round(H * TERR_PAD), bw = W + 2 * pw, bh = H + 2 * ph;
         int farQ = Math.round(far * 20);
         boolean moving = !terrM.equals(terrLastM);
         terrLastM.set(terrM);
-        boolean ok = terrBmp != null && terrBmp.getWidth() == bw && terrBmp.getHeight() == bh && terrKey != null && terrKey.equals(terrBmpKey)
-                && terrBmpLens == regionLens && terrBmpFar == farQ && terrBmpM.invert(terrD);
-        if (ok) {
-            terrD.postConcat(terrM); // the image's screen to today's screen
-            terrD.getValues(terrVals);
-            float sc = (float) Math.hypot(terrVals[0], terrVals[3]);
-            float tol = moving ? TERR_ZOOM_MOVING : TERR_ZOOM_STILL;
-            ok = sc > 1 - tol && sc < 1 + tol;
-            if (ok) { // the screen must lie inside the image
-                android.graphics.Matrix inv = terrPadM;
-                ok = terrD.invert(inv);
-                if (ok) {
-                    terrPts[0] = 0; terrPts[1] = 0; terrPts[2] = W; terrPts[3] = 0; terrPts[4] = 0; terrPts[5] = H; terrPts[6] = W; terrPts[7] = H;
-                    inv.mapPoints(terrPts);
-                    for (int i = 0; i < 8 && ok; i += 2)
-                        ok = terrPts[i] >= -pw && terrPts[i] <= W + pw && terrPts[i + 1] >= -ph && terrPts[i + 1] <= H + ph;
-                }
+        int fit = terrBmp == null || terrBmp.getWidth() != bw || terrBmp.getHeight() != bh || terrBmpLens != regionLens ? 0
+                : terrFit(terrBmpM, W, H, pw, ph, moving);
+        if (fit == 2 && (!terrKey.equals(terrBmpKey) || terrBmpFar != farQ)) fit = 1; // new borders or a new fade: serve the old meanwhile
+        // the next image: dropped when what it shows has changed since it was started, or (when the current image no
+        // longer serves) when it would not serve either
+        if (terrBackStep >= 0 && (!terrKey.equals(terrBackKey) || terrBackLens != regionLens || terrBack.getWidth() != bw || terrBack.getHeight() != bh
+                || fit == 0 && terrFit(terrBackM, W, H, pw, ph, moving) == 0)) terrBackStep = -1;
+        if (fit < 2 && terrBackStep < 0) {
+            if (terrBack == null || terrBack.getWidth() != bw || terrBack.getHeight() != bh) {
+                if (terrBack != null) terrBack.recycle();
+                terrBack = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888);
+                terrBackCv = new Canvas(terrBack);
+            }
+            terrBack.eraseColor(0);
+            terrBackM.set(terrM);
+            terrBackPadM.set(terrM);
+            terrBackPadM.postTranslate(pw, ph);
+            terrBackZ = (float) v.gzoom;
+            terrBackFar = farQ;
+            terrBackKey = terrKey;
+            terrBackLens = regionLens;
+            terrBackStep = 0;
+        }
+        if (terrBackStep >= 0) { // a few steps this frame; all of them if the current image no longer serves
+            int n = infSteps();
+            long t0 = System.nanoTime();
+            while (terrBackStep < n) {
+                drawInfStep(terrBackCv, terrBackPadM, terrBackFar / 20f, terrBackZ, terrBackStep++);
+                if (fit > 0 && System.nanoTime() - t0 > TERR_BUDGET_NS) break;
+            }
+            if (terrBackStep >= n) {
+                android.graphics.Bitmap b = terrBmp;
+                Canvas bc = terrCv;
+                terrBmp = terrBack;
+                terrCv = terrBackCv;
+                terrBack = b;
+                terrBackCv = bc;
+                terrBmpM.set(terrBackM);
+                terrBmpKey = terrBackKey;
+                terrBmpLens = terrBackLens;
+                terrBmpFar = terrBackFar;
+                terrBackStep = -1;
+                terrRenders++;
+                if (fit == 0) terrForced++;
             }
         }
-        if (!ok) {
-            if (terrBmp == null || terrBmp.getWidth() != bw || terrBmp.getHeight() != bh) {
-                if (terrBmp != null) terrBmp.recycle();
-                terrBmp = android.graphics.Bitmap.createBitmap(bw, bh, android.graphics.Bitmap.Config.ARGB_8888);
-                terrCv = new Canvas(terrBmp);
-            }
-            terrBmp.eraseColor(0);
-            terrPadM.set(terrM);
-            terrPadM.postTranslate(pw, ph);
-            drawWildShapes(terrCv, terrPadM, farQ / 20f);
-            drawTerrShapes(terrCv, terrPadM);
-            terrBmpM.set(terrM);
-            terrBmpKey = terrKey;
-            terrBmpLens = regionLens;
-            terrBmpFar = farQ;
-            terrD.reset();
-            terrRenders++;
-        }
+        if (terrBmp == null || terrBmpLens != regionLens) return;
+        terrFit(terrBmpM, W, H, pw, ph, moving); // sets terrD for the image being shown
         c.save();
         c.concat(terrD);
         c.drawBitmap(terrBmp, -pw, -ph, terrBmpPaint);

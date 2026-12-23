@@ -59,6 +59,12 @@ public class WildRunner {
         check(p, off<=W*H/1000, "the stored influence map matches drawing it directly (step "+step+": "+off+" px differ)");
         if (step==1) check(p, redraws==0, "a small pan and zoom reuses the stored image ("+redraws+" redraws)");
       } }
+    // a long, smooth zoom (the benchmark's pace) draws new images a few steps a frame while the old one serves, never a
+    // whole one in a single frame: that frame was the galaxy map's slowest, its 1% low
+    { int r0=c.terrRenders, f0=c.terrForced; for (int i=0;i<400;i++) { v.gzoom*=1.003; p.frames(1); }
+      p.log("TERRZOOM steps "+c.infSteps()+", new images "+(c.terrRenders-r0)+", drawn whole in one frame "+(c.terrForced-f0));
+      check(p, c.terrRenders-r0>=2, "a long zoom draws new images ("+(c.terrRenders-r0)+")");
+      check(p, c.terrForced==f0, "a smooth zoom never draws a whole image in one frame ("+(c.terrForced-f0)+")"); }
     // the screen-edge darkening drawn only in the bands outside its clear middle, and the galaxy disc's glow from gradients
     // made once, look the same as a full-screen fill and gradients made for the spot
     { int W=v.getWidth(), H=v.getHeight(); android.graphics.Paint pt=v.paint;
