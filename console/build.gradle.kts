@@ -15,13 +15,13 @@ val generatedBuildConfigDir = layout.buildDirectory.dir("generated/buildconfig/j
 fun parseAppVersionName(): String {
     val appBuild = file("../app/build.gradle.kts").readText()
     val m = Regex("""versionName\s*=\s*"([^"]+)"""").find(appBuild)
-    return m?.groupValues?.get(1) ?: "0.8.8c8.7-snapshot1"
+    return m?.groupValues?.get(1) ?: "0.8.8c8.7-snapshot2"
 }
 
 fun parseAppVersionCode(): Int {
     val appBuild = file("../app/build.gradle.kts").readText()
     val m = Regex("""versionCode\s*=\s*(\d+)""").find(appBuild)
-    return m?.groupValues?.get(1)?.toIntOrNull() ?: 261220100
+    return m?.groupValues?.get(1)?.toIntOrNull() ?: 261223100
 }
 
 val generateBuildConfig = tasks.register("generateBuildConfig") {
