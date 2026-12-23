@@ -92,6 +92,11 @@ final class Doctrine {
         return o >= 0 && NATIVE[sp][d] == o;
     }
 
+    /** what each way marked as your people's adds to everything you make */
+    static double nativeBonus(Civ c) {
+        return VanillaContent.trait(c, c.species, "nativeWayBonus", NATIVE_BONUS);
+    }
+
     static double reformCost(Civ c) {
         return 200 * (c.age() + 1);
     }
@@ -138,7 +143,7 @@ final class Doctrine {
         double m = 1;
         int native_ = 0;
         for (int d = 0; d < NDEC; d++) if (isNative(c, d, c.doctrine[d])) native_++;
-        m += NATIVE_BONUS * native_;
+        m += nativeBonus(c) * native_;
         if (is(c, D_FOREIGN, ISOLATION)) m += 0.10;
         if (is(c, D_DESTINY, COMMONWEALTH)) {
             int pacts = 0;
@@ -334,6 +339,6 @@ final class Doctrine {
 
     static String nativeText(Civ c) {
         int sp = Math.max(0, Math.min(Civ.NSPECIES - 1, c.species));
-        return String.format(Locale.US, "%s: each way marked as your people's gives +%.0f%% to everything you make", NATIVE_WHY[sp], NATIVE_BONUS * 100);
+        return String.format(Locale.US, "%s: each way marked as your people's gives +%.0f%% to everything you make", NATIVE_WHY[sp], nativeBonus(c) * 100);
     }
 }

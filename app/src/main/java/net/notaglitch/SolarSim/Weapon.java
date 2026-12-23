@@ -29,7 +29,7 @@ final class Weapon {
     static final double AMMO_METAL = 4, AMMO_FUEL = 4;
 
     static boolean has(Civ civ, int w) {
-        return w == NONE || (w > 0 && w < N && civ.tech[Civ.T_WARSHIP]);
+        return w == NONE || (w > 0 && w < N && (civ.tech[Civ.T_WARSHIP] || VanillaContent.weaponFree(civ, w)));
     }
 
     static int of(Logistics.Vessel s) {

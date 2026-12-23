@@ -3929,7 +3929,10 @@ public class SimView extends View {
 
     /** the host's word on what its mods have done (MOD_STATE) */
     void receiveModState(String json) {
-        if (this.civ != null) this.civ.modState.load(json);
+        if (this.civ != null) {
+            this.civ.modState.load(json);
+            this.civ.refreshMods();
+        }
     }
 
     /** a server's mods are in: what they say about starting up */

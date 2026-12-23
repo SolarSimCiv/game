@@ -1780,7 +1780,6 @@ final class Coop {
         dst.gateFed = src.gateFed;
         System.arraycopy(src.res, 0, dst.res, 0, Civ.NRES);
         System.arraycopy(src.price, 0, dst.price, 0, Civ.NRES);
-        boolean[] had = dst.tech.clone();
         System.arraycopy(src.tech, 0, dst.tech, 0, dst.tech.length);
         System.arraycopy(src.goals, 0, dst.goals, 0, dst.goals.length);
         System.arraycopy(src.slotTech, 0, dst.slotTech, 0, dst.slotTech.length);
@@ -1823,12 +1822,7 @@ final class Coop {
         dst.reconIntel.putAll(src.reconIntel);
         dst.reconCooldown.clear();
         dst.reconCooldown.putAll(src.reconCooldown);
-        for (int i = 0; i < had.length; i++) {
-            if (!had[i] && dst.tech[i]) {
-                dst.refreshMods();
-                break;
-            }
-        }
+        dst.refreshMods(); // a guest runs no days of its own: new research and changed approvals take hold here
 
         // colonies, keeping the objects
         HashMap<String, Civ.Colony> oldCols = new HashMap<>();

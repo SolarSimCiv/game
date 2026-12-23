@@ -298,10 +298,157 @@ public class RegistryCoverageTest {
         assertEquals(1, War.shipCr(on), 0);
     }
 
+    private static String id(int tech) {
+        return ModWatch.techId(tech).substring("solarsim:".length());
+    }
+
+    @Test public void prerequisitesFollowApprovedValues() throws Exception {
+        var jump = Civ.TECHS[Civ.T_JUMP];
+        assertTrue(jump.req.length > 0);
+        load("a", "technology", id(Civ.T_JUMP), "\"requires\":[]");
+        load("b", "technology", id(Civ.T_HYDRO), "\"requires\":[\"" + ModWatch.techId(Civ.T_SURVEY) + "\"]");
+        load("c", "technology", id(Civ.T_AGE2), "\"previousAgeTechnologies\":0,\"requiresGoals\":0");
+        load("d", "technology", id(Civ.T_AUTOPILOT), "\"requiresGoals\":0");
+        for (Civ c : List.of(on, off)) c.tech[Civ.T_AGE1] = true;
+        approveAll(on);
+        for (Civ c : List.of(on, off)) c.refreshMods();
+        assertEquals(0, on.reqOf(jump).length);
+        assertSame(jump.req, off.reqOf(jump));
+        assertArrayEquals(new int[]{Civ.T_SURVEY}, on.reqOf(Civ.TECHS[Civ.T_HYDRO]));
+        assertFalse(on.techAvailable(Civ.TECHS[Civ.T_HYDRO]));
+        assertEquals("the guide points at the new prerequisite", on.stepToward(Civ.T_SURVEY, 0), on.stepToward(Civ.T_HYDRO, 0));
+        on.tech[Civ.T_SURVEY] = true;
+        assertTrue(on.techAvailable(Civ.TECHS[Civ.T_HYDRO]));
+        assertTrue(on.ageReady(2));
+        assertFalse(off.ageReady(2));
+        assertFalse(on.needsHomeSetup(Civ.TECHS[Civ.T_AUTOPILOT]));
+        assertTrue(off.needsHomeSetup(Civ.TECHS[Civ.T_AUTOPILOT]));
+        assertTrue(r.revokeOverride(on.modState, "technology|" + ModWatch.techId(Civ.T_JUMP)));
+        on.refreshMods();
+        assertArrayEquals(jump.req, on.reqOf(jump));
+    }
+
+    @Test public void prerequisitesNeverLoopOrWaitForSomethingUnreachable() throws Exception {
+        // each is fine alone; together they would wait for each other forever
+        load("a", "technology", id(Civ.T_HYDRO), "\"requires\":[\"" + ModWatch.techId(Civ.T_SURVEY) + "\"]");
+        load("b", "technology", id(Civ.T_SURVEY), "\"requires\":[\"" + ModWatch.techId(Civ.T_HYDRO) + "\"]");
+        approveAll(on);
+        on.refreshMods();
+        boolean one = on.reqOf(Civ.TECHS[Civ.T_HYDRO]).length == 1 && on.reqOf(Civ.TECHS[Civ.T_HYDRO])[0] == Civ.T_SURVEY;
+        boolean two = on.reqOf(Civ.TECHS[Civ.T_SURVEY]).length == 1 && on.reqOf(Civ.TECHS[Civ.T_SURVEY])[0] == Civ.T_HYDRO;
+        assertTrue("one of the two holds, never both", one ^ two);
+        String[] bad = {"\"nope:tech\"", "\"" + ModWatch.techId(Civ.T_ANTIMATTER) + "\"", "\"" + ModWatch.techId(Civ.T_SP_TERRACE) + "\"",
+                "\"" + ModWatch.techId(Civ.T_ION) + "\"", "4"};
+        for (String b : bad) {
+            try {
+                load("bad", "technology", id(Civ.T_ION), "\"requires\":[" + b + "]");
+                fail(b);
+            } catch (IllegalArgumentException expected) {
+            }
+        }
+    }
+
+    @Test public void technologyRulesUseApprovedValues() throws Exception {
+        for (Civ c : List.of(on, off)) for (int t : new int[]{Civ.T_CRYO, Civ.T_FUSION, Civ.T_ANTIMATTER, Civ.T_TELESCOPE,
+                Civ.T_AUTOMATION, Civ.T_HARDENED, Civ.T_XTURBOPUMPS1, Civ.T_SP_REPLICATE}) c.tech[t] = true;
+        load("a", "technology", id(Civ.T_CRYO), "\"starshipSettlers\":500");
+        load("b", "technology", id(Civ.T_FUSION), "\"starshipDaysPerJump\":7,\"engineRiskMultiplier\":0");
+        load("c", "technology", id(Civ.T_ANTIMATTER), "\"jumpRange\":5");
+        load("d", "technology", id(Civ.T_TELESCOPE), "\"sensorRange\":4");
+        load("e", "technology", id(Civ.T_AUTOMATION), "\"mineLevels\":3");
+        load("f", "technology", id(Civ.T_HARDENED), "\"flareOutageMultiplier\":0");
+        load("g", "technology", id(Civ.T_XTURBOPUMPS1), "\"chemicalThrustBonus\":0.5");
+        load("h", "technology", id(Civ.T_SP_REPLICATE), "\"structuralsCostMultiplier\":0.4");
+        approveAll(on);
+        on.refreshMods();
+        assertEquals(500, on.settlers(), 0);
+        assertEquals(60, off.settlers(), 0);
+        assertEquals(off.starshipDaysPerJump() / 2, on.starshipDaysPerJump(), 1e-9);
+        assertEquals(5, on.jumpRange());
+        assertEquals(2, off.jumpRange());
+        assertEquals(4, on.sensorRange());
+        assertEquals(off.maxMine() + 2, on.maxMine());
+        assertEquals(0, on.flareDays(10), 0);
+        assertEquals(5, off.flareDays(10), 0);
+        assertEquals(1.5, Drive.chemThrust(on), 1e-9);
+        assertEquals(1.05, Drive.chemThrust(off), 0);
+        assertEquals(off.kindCost(Civ.K_STATION)[Civ.METAL] / 2, on.kindCost(Civ.K_STATION)[Civ.METAL], 1e-6);
+    }
+
+    @Test public void shipPartsCanDropTheirResearch() throws Exception {
+        load("a", "vessel", "escort", "\"requiresResearch\":0");
+        load("b", "hull", "rare_metal_hull", "\"requiresResearch\":0");
+        load("c", "weapon", "railgun", "\"requiresResearch\":0");
+        load("d", "warship", "warship", "\"requiresResearch\":0");
+        approveAll(on);
+        assertNull(Design.partsBlock(on, Logistics.V_ESCORT, Hull.RARE, Weapon.RAIL, Drive.AUTO));
+        assertNotNull(Design.partsBlock(off, Logistics.V_ESCORT, Hull.RARE, Weapon.RAIL, Drive.AUTO));
+        assertNull(War.fleetBlock(on));
+        assertNotNull(War.fleetBlock(off));
+        assertFalse(Weapon.has(on, Weapon.MISSILE));
+    }
+
+    @Test public void startingStockFollowsApprovalWhileYoung() throws Exception {
+        double credits = on.res[Civ.CR];
+        load("a", "start", "homeworld", "\"credits\":1000,\"structurals\":50,\"titaniumMaterial\":70,\"population\":900");
+        VanillaContent.settleStart(on);
+        assertEquals("a proposal alone changes nothing", credits, on.res[Civ.CR], 0);
+        approveAll(on);
+        for (int i = 0; i < 3; i++) VanillaContent.settleStart(on); // given once
+        assertEquals(1000, on.res[Civ.CR], 0);
+        assertEquals(50, on.res[Civ.METAL], 0);
+        assertEquals(70, on.matStock.get(on.homeSys)[1], 0);
+        assertEquals(900, on.colonies.get(0).pop, 0);
+        assertEquals(650, off.colonies.get(0).pop, 0);
+        // the save remembers what was given, and spent stock can't be had again
+        var saved = ModCivState.fromJson(on.modState.toJson());
+        assertEquals(on.modState.startApplied, saved.startApplied);
+        on.res[Civ.CR] = 100;
+        assertTrue(r.revokeOverride(on.modState, VanillaContent.START_KEY));
+        VanillaContent.settleStart(on);
+        assertEquals(0, on.res[Civ.CR], 0);
+        approveAll(on);
+        VanillaContent.settleStart(on);
+        assertEquals(100, on.res[Civ.CR], 0);
+        // an old civilization keeps its stock
+        off.day = VanillaContent.START_WINDOW + 1;
+        approveAll(off);
+        VanillaContent.settleStart(off);
+        assertEquals(credits, off.res[Civ.CR], 0);
+        // under a server's policy a new civilization has it from the start
+        r.loadServerOverridePolicy("");
+        assertTrue(r.approveServerOverride(r.overrideProposals().get(0)));
+        assertEquals(1000, Civ.found(0, "Sol", "Earth", 10, Civ.SP_TERRESTRIAL).res[Civ.CR], 0);
+    }
+
+    @Test public void speciesTraitsUseApprovedValues() throws Exception {
+        load("a", "species", "terrestrial", "\"needsDomes\":0,\"researchResearchCost\":0.5,\"nativeWayBonus\":1,\"openFarmOutput\":5,\"rivalHomeCapacity\":5");
+        load("b", "species", "robotic", "\"needsDomes\":1,\"rockFit\":0.5,\"powerPlantOutput\":5.2");
+        approveAll(on);
+        assertTrue(on.canSettle(0));
+        assertFalse(off.canSettle(0));
+        assertFalse(on.needsDomes(0));
+        assertEquals(0.5, on.branchCost(Civ.TECHS[Civ.T_SCIMETHOD]), 0);
+        assertEquals(1.1, off.branchCost(Civ.TECHS[Civ.T_SCIMETHOD]), 0);
+        assertEquals(1, Doctrine.nativeBonus(on), 0);
+        assertEquals(2 * off.farmYield(off.colonies.get(0), 1), on.farmYield(on.colonies.get(0), 1), 1e-9);
+        assertEquals(5, Rivals.homeMin(on, Civ.SP_TERRESTRIAL), 0);
+        // the peoples of the galaxy live by the same rules
+        assertFalse(Rivals.suits(on, Civ.SP_ROBOTIC, 0, 0));
+        assertTrue(Rivals.suits(off, Civ.SP_ROBOTIC, 0, 0));
+        assertEquals(Civ.baseCap(Civ.SP_ROBOTIC, 0, 1, null, false) / 2, Civ.baseCap(on, Civ.SP_ROBOTIC, 0, 1, null, false), 1e-9);
+        var robot = Civ.found(0, "Sol", "Earth", 0, Civ.SP_ROBOTIC);
+        assertTrue(robot.canSettle(0));
+        double before = robot.farmYield(robot.colonies.get(0), 1);
+        approveAll(robot);
+        assertFalse(robot.canSettle(0));
+        assertEquals(2 * before, robot.farmYield(robot.colonies.get(0), 1), 1e-9);
+    }
+
     @Test public void badTargetsAndValuesAreRejected() {
         String[][] bad = {{"npc", "rivals", "\"growthPerDay\":5"}, {"npc", "aliens", "\"growthPerDay\":0.01"},
                 {"payload", "mining_rig", "\"sciencePerDay\":1"}, {"warship", "warship", "\"creditsCost\":-1"},
-                {"operation", "magma_tap", "\"unknown\":1"}, {"weapon", "railgun", "\"strength\":0"}, {"hull", "wood", "\"toughness\":1"}, {"spacecraft", "station", "\"launchMass\":0"}};
+                {"operation", "magma_tap", "\"unknown\":1"}, {"weapon", "railgun", "\"strength\":0"}, {"start", "homeworld", "\"credits\":-5"}, {"species", "robotic", "\"openFarmOutput\":1"}, {"hull", "iron_hull", "\"requires\":[]"}, {"hull", "wood", "\"toughness\":1"}, {"spacecraft", "station", "\"launchMass\":0"}};
         for (String[] b : bad) {
             try {
                 load("bad", b[0], b[1], b[2]);

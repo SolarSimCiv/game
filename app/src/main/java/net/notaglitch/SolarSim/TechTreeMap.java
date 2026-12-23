@@ -614,8 +614,8 @@ final class TechTreeMap {
         if (selected<0 || selected>=Civ.TECHS.length || sameNode(id,selected)) return false;
         if (predecessor[selected]>=0 && sameNode(predecessor[selected],id)) return true;
         if (predecessor[id]>=0 && sameNode(predecessor[id],selected)) return true;
-        for (int r : Civ.TECHS[selected].req) if (r>=0 && sameNode(r,id)) return true;
-        for (int r : Civ.TECHS[id].req) if (r>=0 && sameNode(r,selected)) return true;
+        for (int r : view.civ.reqOf(Civ.TECHS[selected])) if (r>=0 && sameNode(r,id)) return true;
+        for (int r : view.civ.reqOf(Civ.TECHS[id])) if (r>=0 && sameNode(r,selected)) return true;
         return false;
     }
 
@@ -823,7 +823,7 @@ final class TechTreeMap {
         if (selected>=0 && selected<Civ.TECHS.length &&
                 positioned[selected] && view.civ.techShown(Civ.TECHS[selected])) {
             Civ.Tech t=Civ.TECHS[selected];
-            for (int req:t.req) {
+            for (int req:view.civ.reqOf(t)) {
                 if (req<0 || req>=positioned.length ||
                         !positioned[req] || !view.civ.techShown(Civ.TECHS[req]))
                     continue;
@@ -1210,10 +1210,10 @@ final class TechTreeMap {
         if(Civ.isAge(tech.id)) {
             int age=tech.tier;
             if(age>0 && age<Civ.AGE_GOALS.length) {
-                for(int goal:Civ.AGE_GOALS[age])
+                for(int goal:civ.ageGoals(age))
                     all.add(new Requirement(civ.goals[goal],Civ.GOALS[goal]));
                 int count=civ.techsInTier(age-1);
-                int needed=Civ.AGE_TECHS[age];
+                int needed=civ.ageTechs(age);
                 if(needed>0)
                     all.add(new Requirement(count>=needed,
                             Civ.ERA_NAMES[age-1]+" technologies: "+count+" / "+needed));
@@ -1223,12 +1223,12 @@ final class TechTreeMap {
                 all.add(new Requirement(false,
                         "Reach "+Civ.ERA_NAMES[tech.tier]));
             }
-            if(tech.id==Civ.T_AUTOPILOT) {
+            if(tech.id==Civ.T_AUTOPILOT && VanillaContent.needsGoals(civ,tech.id)) {
                 all.add(new Requirement(civ.goals[Civ.G_HOMESETUP],
                         Civ.GOALS[Civ.G_HOMESETUP]));
             }
         }
-        for(int dep:tech.req) {
+        for(int dep:civ.reqOf(tech)) {
             all.add(new Requirement(civ.tech[dep],
                     "Research "+upgradeLabel(Civ.TECHS[dep])));
         }

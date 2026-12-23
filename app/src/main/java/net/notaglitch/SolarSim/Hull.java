@@ -18,9 +18,9 @@ final class Hull {
     static boolean has(Civ civ, int h) {
         switch (h) {
             case IRON: return true;
-            case TITANIUM: return civ.tech[Civ.T_FOUNDRY];
-            case COMPOSITE: return civ.tech[Civ.T_ASSEMBLERS];
-            case RARE: return civ.tech[Civ.T_ARCFURNACE];
+            case TITANIUM: return civ.tech[Civ.T_FOUNDRY] || VanillaContent.hullFree(civ, h);
+            case COMPOSITE: return civ.tech[Civ.T_ASSEMBLERS] || VanillaContent.hullFree(civ, h);
+            case RARE: return civ.tech[Civ.T_ARCFURNACE] || VanillaContent.hullFree(civ, h);
             default: return false;
         }
     }

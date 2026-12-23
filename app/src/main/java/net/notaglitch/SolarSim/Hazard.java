@@ -106,7 +106,7 @@ final class Hazard {
 
     /** how far a hardened satellite flies from its star base, in galaxy units */
     static double range(Civ c, Galaxy g) {
-        return (150 + (c.tech[Civ.T_FUSION] ? 70 : 0) + (c.tech[Civ.T_ANTIMATTER] ? 80 : 0)) * g.scale;
+        return (150 + (c.tech[Civ.T_FUSION] ? VanillaContent.techBonus(c, Civ.T_FUSION, "hazardRange", 70) : 0) + (c.tech[Civ.T_ANTIMATTER] ? VanillaContent.techBonus(c, Civ.T_ANTIMATTER, "hazardRange", 80) : 0)) * g.scale;
     }
 
     static double dist(Galaxy.StarSys a, Galaxy.StarSys b) {
@@ -157,8 +157,8 @@ final class Hazard {
 
     static int days(Civ c, Galaxy g, Galaxy.StarSys a, Galaxy.StarSys b) {
         double d = 12 + dist(a, b) / g.scale * 0.4; // about 70 days at full reach
-        if (c.tech[Civ.T_FUSION]) d *= 0.7;
-        if (c.tech[Civ.T_ANTIMATTER]) d *= 0.7;
+        if (c.tech[Civ.T_FUSION]) d *= VanillaContent.techBonus(c, Civ.T_FUSION, "hazardTravelMultiplier", 0.7);
+        if (c.tech[Civ.T_ANTIMATTER]) d *= VanillaContent.techBonus(c, Civ.T_ANTIMATTER, "hazardTravelMultiplier", 0.7);
         return (int) Math.round(d);
     }
 
