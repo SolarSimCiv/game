@@ -3046,6 +3046,10 @@ public class SimView extends View {
                 cancelAim();
             }
             advance();
+            if (civActive()) {
+                civView.civ = this.civ;
+                civView.galaxyFrame();
+            }
             if (this.selected != null && !this.selected.alive) {
                 this.selected = null;
             }

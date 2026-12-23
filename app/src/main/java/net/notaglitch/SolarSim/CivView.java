@@ -5696,6 +5696,14 @@ final class CivView {
         return new double[]{k[Materials.C_STRUCT] * u, k[Materials.C_VOLATILE] * u, k[Materials.C_EXOTIC] * u};
     }
 
+    /** a frame with the galaxy map open: the system behind it runs on, and so does the autopilot waiting there */
+    void galaxyFrame() {
+        if (civ == null || autoPhase == 0) return;
+        v.updateWormBody();
+        computeHill();
+        autoStep();
+    }
+
     /** every frame, even when paused */
     void frame() {
         if (civ == null) return;
@@ -6411,6 +6419,7 @@ final class CivView {
             mode = M_NONE;
             aimDown = false;
             predN = 0;
+            autoLeft();
         }
     }
 
@@ -6609,6 +6618,13 @@ final class CivView {
     boolean implicitOn;
     int autoPhase; // 0 idle, 1 coarse scan, 2 refine, 3 waiting to retry
     Body autoSite, autoDest;
+    /** where and for whom the autopilot is working: it holds while another system is open, and ends with the game */
+    int autoSys = -1;
+    Civ autoCiv;
+    /** it already said that it goes on with the launch screen closed */
+    boolean autoSaid;
+    /** it said that it holds until you are back in its system */
+    boolean autoHeld;
     /** the moon this flight is really for, when it parks round the moon's planet instead (null: none) */
     Body autoMoon;
     /** how careful the autopilot is with paths open at once: each one that turns out not to work makes it pickier */
@@ -7066,7 +7082,7 @@ final class CivView {
         Body s = site(), d = aimTarget;
         Body sh = mmWorld(s), dh = d != null && d.alive ? mmWorld(d) : null;
         boolean aiming = aimDown && predN > 1 && (mode == M_LAUNCH || mode == M_BURN);
-        boolean lean = (aimDown || autoPhase != 0) && sh != null && dh != null && sh != dh;
+        boolean lean = (aimDown || autoHere()) && sh != null && dh != null && sh != dh;
         mmLean += ((lean ? 1 : 0) - mmLean) * 0.15f;
         if (sh != null && dh != null) {
             double near = 1.35 * Math.max(Math.hypot(sh.x - star.x, sh.y - star.y), Math.hypot(dh.x - star.x, dh.y - star.y));
@@ -7280,7 +7296,7 @@ final class CivView {
         if (best == null || bd > 22 * v.dp) return;
         if (best != aimTarget) {
             aimTarget = best;
-            stopAuto(null);
+            if (autoHere()) stopAuto("Autopilot cancelled");
         }
     }
 
@@ -7293,7 +7309,28 @@ final class CivView {
         int i = aimTarget == null ? (d > 0 ? -1 : 0) : ds.indexOf(aimTarget);
         i = ((i + d) % ds.size() + ds.size()) % ds.size();
         aimTarget = ds.get(i);
-        stopAuto(null);
+        if (autoHere()) stopAuto("Autopilot cancelled");
+    }
+
+    /** the autopilot is plotting or waiting in the system on screen (elsewhere it holds until you are back) */
+    boolean autoHere() {
+        return autoPhase != 0 && civ == autoCiv && v.currentSystem != null && v.currentSystem.index == autoSys;
+    }
+
+    /** the launch screen opens on the launch the autopilot is working on, so its button and the choices beside it agree */
+    void showAuto() {
+        if (!autoHere()) return;
+        launchKind = autoKind;
+        siteIdx = Math.max(0, launchSites().indexOf(autoSite));
+        aimTarget = autoMoon != null ? autoMoon : autoDest;
+    }
+
+    /** the launch screen closes: the autopilot goes on without it, and says so once */
+    void autoLeft() {
+        if (!autoHere() || autoSaid) return;
+        autoSaid = true;
+        v.toast((autoPhase == 3 && autoWaitSim > 0 ? "Autopilot still waiting: it launches to " + autoDest.name + " in " + fmtDays(autoWindowDays())
+                : "Autopilot still working on the launch to " + autoDest.name) + " · open Launch to cancel it");
     }
 
     void stopAuto(String why) {
@@ -7336,8 +7373,12 @@ final class CivView {
             v.toast("Autopilot: " + tripBlock(s, to, t.why, t.brake, t.days));
             return;
         }
+        if (civ == autoCiv && autoDest != null) stopAuto("Autopilot: the launch to " + autoDest.name + " is off"); // one on hold in another system
         autoSite = s;
         autoKind = launchKind;
+        autoSys = v.currentSystem.index;
+        autoCiv = civ;
+        autoSaid = false;
         autoTries = 0;
         autoHead(to, to == aimTarget ? null : aimTarget);
         if (autoPhase == 1) v.toast("Autopilot plotting a course to " + autoDest.name + (autoMoon == null ? "..." : ": " + autoMoon.name + " is too small to orbit, but drops reach it from there"));
@@ -7442,11 +7483,53 @@ final class CivView {
         return sc;
     }
 
+    /** works on the launch, whatever screen is open: the launch screen's own craft choice may have moved on meanwhile */
     void autoStep() {
-        if (autoDest == null || !autoDest.alive || autoSite == null || !autoSite.alive || site() != autoSite || launchKind != autoKind || mode != M_LAUNCH) {
-            stopAuto("Autopilot cancelled");
+        if (civ != autoCiv) { // another game was loaded
+            autoPhase = 0;
             return;
         }
+        if (!autoHere()) { // another system is open: hold until you are back
+            if (!autoHeld) v.toast("Autopilot on hold: it goes on with the launch to " + autoDest.name + " when you are back in " + v.galaxy.systems.get(autoSys).name);
+            autoHeld = true;
+            return;
+        }
+        autoHeld = false;
+        int kind = launchKind;
+        launchKind = autoKind;
+        try {
+            if (autoFind()) autoWork();
+        } finally {
+            launchKind = kind;
+        }
+    }
+
+    /** the site and destination as they are in the scene now (coming back to a system makes its bodies anew), or false
+     *  if either is gone and the autopilot had to stop */
+    boolean autoFind() {
+        ArrayList<Body> sites = launchSites();
+        Body s = autoSite, d = find(autoDest.name), m = autoMoon == null ? null : find(autoMoon.name);
+        if (!sites.contains(s)) {
+            s = null;
+            for (Body b : sites) if (b.name.equals(autoSite.name)) s = b;
+        }
+        if (s == null || d == null) {
+            stopAuto("Autopilot cancelled: " + (s == null ? "nothing can launch from " + autoSite.name + " now" : autoDest.name + " is gone"));
+            return false;
+        }
+        boolean anew = s != autoSite || d != autoDest;
+        autoSite = s;
+        autoDest = d;
+        autoMoon = m;
+        if (mode == M_LAUNCH) siteIdx = sites.indexOf(s); // a new site can shift the list
+        if (anew) {
+            if (autoPhase != 3) autoScan();
+            else if (autoWaitSim > 0) autoWaitSim = v.simTime; // the worlds moved on: work the window out again
+        }
+        return true;
+    }
+
+    void autoWork() {
         if (autoPhase == 3) {
             if (autoWaitSim > 0 && v.simTime >= autoWaitSim) { // a step closer to the window: is it open yet?
                 double[] w = autoWindow();
@@ -7649,7 +7732,7 @@ final class CivView {
 
     /** the autopilot button's words */
     String autoLabel(boolean shortForm) {
-        if (autoPhase == 0) return "Auto-launch";
+        if (!autoHere()) return "Auto-launch";
         if (autoPhase != 3) return "Plotting " + autoProgress() + "%";
         if (autoWaitSim > 0) return (shortForm ? "Window " : "Window in ") + fmtDays(autoWindowDays());
         return shortForm ? "Waiting" : "Waiting for window";
@@ -7657,9 +7740,14 @@ final class CivView {
 
     void autoLaunch(double a, double p) {
         double[] st = launchStateAt(autoSite, new double[]{Math.cos(a), Math.sin(a)}, p);
+        Body sel = v.selected;
         Civ.CraftRec k = launchWith(autoSite, st, autoKind, autoDest.name);
         autoPhase = 0;
-        if (k == null) return;
+        if (k == null) { // launchWith said what is missing
+            v.toast("Autopilot: the launch to " + autoDest.name + " is off");
+            return;
+        }
+        if (mode != M_LAUNCH) v.selected = sel; // you are busy with something else: leave it open
         autoUsed = true;
         k.autoNext = v.frame + 60;
         if (autoDest.name.equals(k.origin)) v.toast("Autopilot: " + k.name + " parks around " + autoDest.name + (autoMoon == null ? "" : " · " + (canOrbit(autoMoon) ? "drops reach " + autoMoon.name + " from here" : autoMoon.name + " is too small to orbit, but drops reach it from here")));
@@ -8887,7 +8975,7 @@ final class CivView {
     }
 
     void cancelMode() {
-        autoPhase = 0;
+        if (mode == M_LAUNCH) autoLeft();
         mode = M_NONE;
         aimTarget = null;
         burnCraft = null;
@@ -8986,6 +9074,7 @@ final class CivView {
                         return;
                     }
                     mode = M_LAUNCH;
+                    showAuto();
                     v.selected = null;
                     trackOn = true;
                     v.toast(freeNow() ? "Free aim: drag back and release · press on the world to pick the side it leaves from · the path follows your drag exactly" : "Drag back and release · press on the world to pick the side it leaves from. Green path = stable orbit · inside the green band it snaps into orbit");
@@ -9027,11 +9116,12 @@ final class CivView {
                     at = (at + dir + ord.length) % ord.length;
                     if (kindUnlocked(ord[at])) break;
                 }
+                if (autoHere() && ord[at] != launchKind) stopAuto("Autopilot cancelled");
                 launchKind = ord[at];
                 return;
             }
-            case C_SITE_PREV: siteIdx--; trackOn = true; return;
-            case C_SITE_NEXT: siteIdx++; trackOn = true; return;
+            case C_SITE_PREV: if (autoHere() && launchSites().size() > 1) stopAuto("Autopilot cancelled"); siteIdx--; trackOn = true; return;
+            case C_SITE_NEXT: if (autoHere() && launchSites().size() > 1) stopAuto("Autopilot cancelled"); siteIdx++; trackOn = true; return;
             case C_DESELECT: v.selected = null; return;
             case C_FOLLOW: v.follow = !v.follow; return;
             case C_BURN:
@@ -9059,7 +9149,7 @@ final class CivView {
             case C_TGT_NEXT: cycleDest(1); return;
             case C_MINIMAP: pickOnMiniMap(v.downX, v.downY); return;
             case C_AUTO:
-                if (autoPhase != 0) stopAuto("Autopilot cancelled");
+                if (autoHere()) stopAuto("Autopilot cancelled");
                 else startAuto();
                 return;
             case C_TUT_SKIP:
@@ -9179,8 +9269,10 @@ final class CivView {
                     ArrayList<Body> s = launchSites();
                     int i = s.indexOf(sel);
                     if (i >= 0) {
+                        if (autoHere() && sel != autoSite) stopAuto("Autopilot cancelled");
                         siteIdx = i;
                         mode = M_LAUNCH;
+                        showAuto();
                         trackOn = true;
                         v.selected = null;
                         v.toast(freeNow() ? "Free aim: drag back and release · press on the world to pick the side it leaves from · the path follows your drag exactly" : "Drag back and release · press on the world to pick the side it leaves from. Green path = stable orbit · inside the green band it snaps into orbit");
@@ -13266,11 +13358,11 @@ final class CivView {
                 if (!hasAuto) {
                     y += autoH - rowH;
                 } else if (wideAuto) {
-                    v.btn(C_AUTO, 2, Icons.ROCKET, al, autoPhase != 0, mx1 + g, sy, x1, sy + rowH);
+                    v.btn(C_AUTO, 2, Icons.ROCKET, al, autoHere(), mx1 + g, sy, x1, sy + rowH);
                     y += autoH - rowH;
                 } else {
                     y += autoH + g;
-                    v.btn(C_AUTO, 2, Icons.ROCKET, al, autoPhase != 0, x0, y, x1, y + autoBtnH);
+                    v.btn(C_AUTO, 2, Icons.ROCKET, al, autoHere(), x0, y, x1, y + autoBtnH);
                     y += autoBtnH - rowH;
                 }
             }
@@ -13334,7 +13426,7 @@ final class CivView {
                 float ax = hasAuto ? x0 + W * 0.62f : x1 + g / 2;
                 selector(C_TGT_PREV, C_TGT_NEXT, aimTarget == null ? "Select" : aimTarget.name, "DESTINATION", x0, y, ax - g / 2, y + rowH);
                 String al = autoLabel(true);
-                if (hasAuto) v.btn(C_AUTO, 2, Icons.ROCKET, al, autoPhase != 0, ax + g / 2, y, x1, y + rowH);
+                if (hasAuto) v.btn(C_AUTO, 2, Icons.ROCKET, al, autoHere(), ax + g / 2, y, x1, y + rowH);
                 y += rowH + g;
                 float pv = Math.min(visH, W * 0.36f);
                 drawDestPreview(c, x0, y, x0 + pv, y + visH);
