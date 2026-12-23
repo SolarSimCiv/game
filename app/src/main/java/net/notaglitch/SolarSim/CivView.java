@@ -6634,6 +6634,8 @@ final class CivView {
     static final double[] AUTO_SHARE = {0.92, 0.8, 0};
     /** the least braking any launch tried would need, when all that got there were too fast to stop (0: none got there) */
     double autoLack;
+    /** on a quick trip: a launch that takes more days than this gets there the long way round, and won't do (0: any will) */
+    double autoSlow;
     int autoKind, autoIdx, autoRefine, autoRetryAt, autoBudget = 3, autoTries;
     /** waiting for a transfer window: the sim time it opens at (0: not waiting for one) */
     double autoWaitSim, autoWindowAt;
@@ -6855,7 +6857,7 @@ final class CivView {
         ang = ((ang % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
         if (Math.abs(Math.sin(ang)) < 0.02) return null;
         double A = Math.sin(ang) * Math.sqrt(r1 * r2 / (1 - Math.cos(ang))), lo = -400, hi = 4 * Math.PI * Math.PI - 1e-6, y = 0;
-        for (int i = 0; i < 46; i++) { // the time grows steadily with z
+        for (int i = 0; i < 36; i++) { // the time grows steadily with z
             double z = (lo + hi) / 2, q = Math.sqrt(Math.abs(z)), C, S;
             if (q < 1e-3) {
                 C = 0.5;
@@ -6885,13 +6887,15 @@ final class CivView {
         double wait, every, days; // sim days until the launch, between two such moments, and in flight
         double goX, goY, brake; // the push it needs beyond its world's own motion, once clear of it; the braking on arrival
         boolean far; // the least-fuel trip takes longer than PRED_T: a quicker one is picked
+        boolean quick; // by a direct path, open now or soon, that gets there before any gentler trip
     }
 
     /**
-     * The next good launch from one world to another, or null when there's nothing to wait for. Near worlds: the least-fuel
-     * trip, half-way round the star. Far worlds, where that takes many years: the launch that arrives soonest and still
-     * leaves a fifth of the craft's burns for corrections (or, failing that, the one that needs the least braking). That is
-     * a push along its world's own path at the right moment, or whatever direct path is open right now.
+     * The next good launch from one world to another, or null when there's nothing to wait for. Whichever arrives soonest of:
+     * a direct path, open now or after a wait, that asks no more of the craft's burns on arrival than atOnce allows; and the
+     * gentle trip. That is the least-fuel one, half-way round the star, or for far worlds, where it takes many years, a push
+     * along the home world's own path that still leaves a fifth of the burns for corrections (or, failing that, the one that
+     * needs the least braking).
      */
     Trip meetPlan(Body site, Body dest) {
         return meetPlan(site, dest, 0.8);
@@ -6916,6 +6920,7 @@ final class CivView {
         t.brake = brakeAt(dest, b, 0, ra * least / rb - way * wb * rb);
         if (lv < Math.abs(least - vc)) t.why = TRIP_FAR;
         else if (t.brake > 1.25 * dv && !t.far) t.why = TRIP_FAST;
+        double most = t.why == TRIP_OK ? t.wait * SimView.DAY + half : PRED_MAX; // when a direct path has to be there by
         if (t.far) {
             double hi = vc + 0.98 * lv, soon = 1e18, soft = 1e18, dw = wb - wa, now = Math.atan2(by, bx) - Math.atan2(ay, ax), syn = 2 * Math.PI / Math.abs(dw);
             boolean inTime = false;
@@ -6937,31 +6942,52 @@ final class CivView {
                 speed = vp;
                 t.brake = br;
             }
-            double vx = a.vx - star.vx, vy = a.vy - star.vy, most = Math.min(0.9 * PRED_MAX, soon);
-            for (int i = 1; i <= 90 && atOnce > 0 && lv > 0; i++) {
-                double time = most * i / 90 * Math.sqrt(i / 90.0), to = Math.atan2(by, bx) + wb * time, ex = rb * Math.cos(to), ey = rb * Math.sin(to);
-                double[] q = pathIn(m, ax, ay, ex, ey, time, way);
+            if (inTime) t.why = t.brake > 1.1 * dv ? TRIP_FAST : TRIP_OK;
+            else if (hi > least) { // how long the fastest one would take, to say so
+                double[] q = tripTo(m, ra, rb, hi);
+                if (q != null) t.days = q[1] / SimView.DAY;
+            }
+            most = Math.min(PRED_MAX, soon);
+        }
+        // direct paths: leaving now, or after a wait (looked at more closely the shorter it is), whichever gets there first
+        double A = Math.atan2(ay, ax), B = Math.atan2(by, bx), longest = Math.min(most, t.every * SimView.DAY);
+        double top = Math.sqrt((vc + lv) * (vc + lv) + Math.max(0, 2 * m * (1 / rb - 1 / ra))); // no path is flown faster than this
+        for (int k = 0; k <= 16 && atOnce > 0 && lv > 0; k++) {
+            double wait = longest * k / 16 * k / 16;
+            int steps = k == 0 ? 90 : 45;
+            if (wait >= most) break;
+            double sx = ra * Math.cos(A + wa * wait), sy = ra * Math.sin(A + wa * wait), vx, vy;
+            if (k == 0) {
+                vx = a.vx - star.vx;
+                vy = a.vy - star.vy;
+            } else {
+                vx = -wa * sy;
+                vy = wa * sx;
+            }
+            for (int i = 1; i <= steps; i++) {
+                double time = Math.min(most, 0.9 * PRED_MAX) * i / steps * Math.sqrt((double) i / steps), to = B + wb * (wait + time), ex = rb * Math.cos(to), ey = rb * Math.sin(to);
+                if (wait + time >= most) break;
+                if (Math.hypot(ex - sx, ey - sy) > top * time) continue;
+                double[] q = pathIn(m, sx, sy, ex, ey, time, way);
                 if (q == null || Math.hypot(q[0] - vx, q[1] - vy) > 0.97 * lv) continue;
                 double out = (ex * q[2] + ey * q[3]) / rb, round = (ex * q[3] - ey * q[2]) / rb - wb * rb, br = brakeAt(dest, b, out, round);
                 if (br > atOnce * dv) continue;
-                double h = ax * q[1] - ay * q[0], e = Math.sqrt(Math.max(0, 1 + (q[0] * q[0] + q[1] * q[1] - 2 * m / ra) * h * h / (m * m)));
-                if (ax * q[0] + ay * q[1] < 0 && h * h / (m * (1 + e)) < 2 * star.r) continue; // it would skim the star
+                double h = sx * q[1] - sy * q[0], e = Math.sqrt(Math.max(0, 1 + (q[0] * q[0] + q[1] * q[1] - 2 * m / ra) * h * h / (m * m)));
+                if (sx * q[0] + sy * q[1] < 0 && h * h / (m * (1 + e)) < 2 * star.r) continue; // it would skim the star
+                most = wait + time;
                 t.why = TRIP_OK;
-                t.wait = 0;
+                t.quick = true;
+                t.wait = wait / SimView.DAY;
                 t.days = time / SimView.DAY;
                 t.brake = br;
                 t.goX = q[0] - vx;
                 t.goY = q[1] - vy;
                 t.x = star.x + ex;
                 t.y = star.y + ey;
-                return t;
-            }
-            if (inTime) t.why = t.brake > 1.1 * dv ? TRIP_FAST : TRIP_OK;
-            else if (hi > least) { // how long the fastest one would take, to say so
-                double[] q = tripTo(m, ra, rb, hi);
-                if (q != null) t.days = q[1] / SimView.DAY;
+                break;
             }
         }
+        if (t.quick) return t;
         double at = Math.atan2(ay, ax) + wa * t.wait * SimView.DAY + way * sweep;
         t.x = star.x + rb * Math.cos(at);
         t.y = star.y + rb * Math.sin(at);
@@ -7018,9 +7044,9 @@ final class CivView {
     private Trip planAt;
     private int planFrame;
 
-    /** meetPlan for the map, worked out again twice a second */
+    /** meetPlan for the map, worked out again once a second */
     Trip planNow(Body site, Body dest) {
-        if (site != planFrom || dest != planTo || v.frame - planFrame >= 30 || v.frame < planFrame) {
+        if (site != planFrom || dest != planTo || v.frame - planFrame >= 60 || v.frame < planFrame) {
             planAt = meetPlan(site, dest);
             planFrom = site;
             planTo = dest;
@@ -7392,14 +7418,14 @@ final class CivView {
         autoAgain = false;
         autoWaitSim = 0;
         Trip t = autoTrip();
-        if (t != null && !atWindow(new double[]{t.wait, t.every})) autoWait(new double[]{t.wait, t.every}, t); // no use looking before then
+        if (t != null && (t.quick ? t.wait > windowFine(new double[]{t.wait, t.every}) : !atWindow(new double[]{t.wait, t.every}))) autoWait(new double[]{t.wait, t.every}, t); // no use looking before then
         else autoScan();
     }
 
-    /** the worked-out trip when the destination is a far world (near ones: null, the first way found will do) */
+    /** the worked-out trip to a far world, or straight to a near one (null: the least-fuel trip, any way found will do) */
     Trip autoTrip() {
         Trip t = meetPlan(autoSite, autoDest, AUTO_SHARE[autoCare]);
-        return t != null && t.far && t.why == TRIP_OK ? t : null;
+        return t != null && (t.far || t.quick) && t.why == TRIP_OK ? t : null;
     }
 
     /** the moment the autopilot waits for: {sim days until it, sim days between two of them}, or null if there is none */
@@ -7421,6 +7447,7 @@ final class CivView {
         autoIdx = 0;
         autoTop.clear();
         autoLack = 0;
+        autoSlow = 0;
         autoPhase = 1;
         Body s = autoSite;
         if (autoDest.name.equals(launchOrigin(s))) { // round the world it leaves from: an orbit, not a trip
@@ -7433,12 +7460,13 @@ final class CivView {
             return;
         }
         Trip t = autoTrip();
+        if (t != null && t.quick) autoSlow = 1.3 * t.days;
         Body star = v.anchorBody();
-        if (t != null && autoTries == 0 && s.craft == 0 && orbiterOf(s, star) == s) { // a far world: the launch is known, only the fine aim is missing
+        if (t != null && autoTries == 0 && s.craft == 0 && orbiterOf(s, star) == s) { // the launch is known, only the fine aim is missing
             double R = Math.max(s.r * 1.35, s.r + 0.08), g = SimView.G * s.m;
             double away = Math.max(0.05, Math.hypot(t.goX, t.goY)), dv = Math.sqrt(away * away + 2 * g / R);
             // a push along its own path is aimed for where the world is now: the plan's was for the moment itself
-            double dir = (t.wait > 0 ? Math.atan2(s.vy - star.vy, s.vx - star.vx) : Math.atan2(t.goY, t.goX)) - Math.asin(1 / (1 + R * away * away / g)); // the world's pull turns the path on its way out
+            double dir = (t.wait > 0 && !t.quick ? Math.atan2(s.vy - star.vy, s.vx - star.vx) : Math.atan2(t.goY, t.goX)) - Math.asin(1 / (1 + R * away * away / g)); // the world's pull turns the path on its way out
             double pw = Math.pow(dv / civ.launchDv(), 1 / 1.3);
             for (int ring = 0; ring <= 6; ring++)
                 for (int i = -ring; i <= ring; i++)
@@ -7466,6 +7494,7 @@ final class CivView {
         predict(st[0], st[1], st[2], st[3], null, autoKind, launchOrigin(autoSite), civ.craftDv(autoKind));
         predOnlyTarget = false;
         double sc = transferScore();
+        if (sc < 0 && autoSlow > 0 && predDays > autoSlow) sc = 1.5;
         if (predLack > 0 && (autoLack == 0 || predLack < autoLack)) autoLack = predLack;
         aimTarget = keep;
         return sc;
@@ -7625,7 +7654,7 @@ final class CivView {
 
     void autoFail() {
         Trip open = autoCare < AUTO_SHARE.length - 1 ? autoTrip() : null;
-        if (open != null && open.wait == 0) { // the direct path that looked open isn't: a gentler one, or else a proper window
+        if (open != null && (open.quick || open.wait == 0)) { // the direct path that looked open isn't: a gentler one, or else a proper window
             autoCare++;
             autoTries = 0;
             Trip t = autoTrip();

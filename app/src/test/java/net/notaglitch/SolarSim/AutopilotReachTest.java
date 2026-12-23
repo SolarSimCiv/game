@@ -109,7 +109,7 @@ public class AutopilotReachTest {
         }
     }
 
-    /** a planet six times as far out as home, with the rockets you start with: a trip longer than the old planning limit */
+    /** a planet six times as far out as home, with the rockets you start with: no longer than it has to be */
     @Test
     public void aFarPlanetIsReachedWithStartingRockets() {
         setUp(3);
@@ -117,6 +117,20 @@ public class AutopilotReachTest {
         assertTrue("a far one", r(d) > 4 * r(home));
         Civ.CraftRec k = launch(d);
         assertNotNull("it launches", k);
+        double told = c.calDays(c.predDays);
+        assertTrue("a quick trip, for so far: " + told, told < 1300);
+        double flew = fly(k);
+        assertEquals("parked there", d.name, k.host);
+        assertEquals("when it said", told, flew, 0.03 * told);
+    }
+
+    /** the next world out from there: a trip longer than the old planning limit */
+    @Test
+    public void aTripLongerThanTheOldLimitIsFlown() {
+        setUp(3);
+        Body d = planet(3);
+        Civ.CraftRec k = launch(d);
+        assertNotNull("it launches: " + v.toastText, k);
         double told = c.calDays(c.predDays);
         assertTrue("too long for the old limit: " + told, told > c.calDays(CivView.PRED_T / SimView.DAY));
         double flew = fly(k);

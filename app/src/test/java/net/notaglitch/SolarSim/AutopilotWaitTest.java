@@ -81,7 +81,7 @@ public class AutopilotWaitTest {
         c.onUi(CivView.C_LAUNCH);
         c.aimTarget = tgt;
         c.onUi(CivView.C_AUTO);
-        if (c.autoPhase == 1) c.autoFail(); // as if no launch worked now
+        for (int i = 0; i < 3 && c.autoPhase != 3; i++) c.autoFail(); // as if no launch worked now
         assertEquals("it waits", 3, c.autoPhase);
         assertTrue(c.autoWaitSim > 0);
         v.toastText.clear();

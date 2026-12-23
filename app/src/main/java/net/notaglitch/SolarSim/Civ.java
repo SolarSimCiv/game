@@ -2565,13 +2565,19 @@ final class Civ {
     }
 
     // ---- craft performance ----
+    /** the push of a full-power launch before any research */
+    static final double LAUNCH_DV = 6;
+
     double launchDv() {
-        double b = tech[T_ANTIMATTER] ? 20 : tech[T_FUSION] ? 13 : tech[T_NTR] ? 8 : 5;
+        double b = tech[T_ANTIMATTER] ? 20 : tech[T_FUSION] ? 13 : tech[T_NTR] ? 8 : LAUNCH_DV;
         return b + mod(E_LDV);
     }
 
+    /** what every craft carries for burns before any research: enough to stop at the next world after a quick trip */
+    static final double CRAFT_DV = 4;
+
     double craftDv(int kind) {
-        double d = 2 + (tech[T_ION] ? 3 : 0) + (tech[T_FUSION] ? 4 : 0) + mod(E_CDV) + (tech[T_SP_LIVESHIP] ? 2 : 0);
+        double d = CRAFT_DV + (tech[T_ION] ? 3 : 0) + (tech[T_FUSION] ? 4 : 0) + mod(E_CDV) + (tech[T_SP_LIVESHIP] ? 2 : 0);
         return kind == K_STARSHIP ? d + 4 : d;
     }
 

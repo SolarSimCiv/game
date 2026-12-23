@@ -128,7 +128,7 @@ public class WindowTest {
         double[] w = awayFromAWindow();
         c.onUi(CivView.C_AUTO);
         assertTrue(c.autoPhase == 1);
-        c.autoFail(); // as if no launch reached it now
+        for (int i = 0; i < 3 && c.autoPhase != 3; i++) c.autoFail(); // as if no launch reached it now
         assertEquals(3, c.autoPhase);
         assertTrue(c.autoWaitSim > v.simTime);
         String label = c.autoLabel(false);
@@ -162,7 +162,7 @@ public class WindowTest {
         setUp(2);
         double[] w = awayFromAWindow();
         c.onUi(CivView.C_AUTO);
-        c.autoFail();
+        for (int i = 0; i < 3 && c.autoPhase != 3; i++) c.autoFail();
         assertEquals(3, c.autoPhase);
         double d0 = c.autoWindowDays(), day0 = v.civ.day, wait = c.autoWaitSim;
         assertEquals("in calendar days", w[0] / v.physMul(), d0, 1e-6 * d0);
@@ -188,7 +188,7 @@ public class WindowTest {
         assertTrue("some way off: " + wait + "/" + every, wait >= 0.2 * every && wait <= 0.8 * every);
         c.onUi(CivView.C_AUTO);
         int fails = 0;
-        while (c.autoPhase != 3 && fails++ < 3) c.autoFail(); // as if no launch worked now
+        while ((c.autoPhase != 3 || c.autoCare < CivView.AUTO_SHARE.length - 1) && fails++ < 4) c.autoFail(); // as if no launch worked now, or soon
         assertEquals("it waits once the direct paths are used up", 3, c.autoPhase);
         assertEquals("for the world's own best launch", c.calDays(wait), c.autoWindowDays(), 0.02 * c.calDays(every));
         assertTrue(c.autoLabel(false), c.autoLabel(false).startsWith("Window in "));
