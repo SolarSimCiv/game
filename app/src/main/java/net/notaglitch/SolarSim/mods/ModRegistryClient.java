@@ -1,5 +1,6 @@
 package net.notaglitch.SolarSim.mods;
 
+import net.notaglitch.SolarSim.BuildConfig;
 import net.notaglitch.solarsim.api.json.ModJson;
 import net.notaglitch.solarsim.sandbox.Ed25519Signer;
 import net.notaglitch.solarsim.sandbox.ModArchiveInspector;
@@ -137,7 +138,7 @@ public final class ModRegistryClient {
         RemoteMod mod = getMod(slug);
         String verId = (versionId != null && !versionId.isBlank()) ? versionId : mod.latestVersionId;
         if (verId == null || verId.isBlank()) {
-            throw new IOException("No downloadable version found for mod '" + slug + "'");
+            throw new IOException("No version of '" + slug + "' runs on SolarSim " + BuildConfig.VERSION_NAME);
         }
         String expectedSha = mod.latestSha256;
         String fileName = (mod.latestFileName != null && !mod.latestFileName.isBlank())
@@ -202,6 +203,7 @@ public final class ModRegistryClient {
         conn.setReadTimeout(30_000);
         conn.setInstanceFollowRedirects(false);
         conn.setRequestProperty("Accept", "application/json, application/zip");
+        conn.setRequestProperty("X-SolarSim-Game-Version", BuildConfig.VERSION_NAME); // the site then offers only releases that run on this version
         int code = conn.getResponseCode();
         if (code < 200 || code >= 300) {
             throw new IOException("mods.solarsim.fun returned HTTP " + code);

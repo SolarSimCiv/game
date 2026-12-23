@@ -177,7 +177,9 @@ public class ModLoaderIntegrationTest {
             ex.getResponseBody().write(resp);
             ex.close();
         });
+        java.util.concurrent.atomic.AtomicReference<String> askedFor = new java.util.concurrent.atomic.AtomicReference<>();
         srv.createContext("/v1/mods/test_am", ex -> {
+            askedFor.set(ex.getRequestHeaders().getFirst("X-SolarSim-Game-Version"));
             byte[] resp = ("{\"id\":\"1\",\"slug\":\"test_am\",\"name\":\"Test AM\",\"summary\":\"hi\",\"side\":\"universal\",\"author\":\"T\",\"downloads\":5,\"latestVersion\":{\"id\":\"v1\",\"version\":\"1.0.0\",\"fileName\":\"test_am-1.0.0.ssmod\",\"sha256\":\"" + sha + "\",\"fileSize\":" + goodArchive.length + ",\"signed\":true}}").getBytes(StandardCharsets.UTF_8);
             ex.sendResponseHeaders(200, resp.length);
             ex.getResponseBody().write(resp);
@@ -196,6 +198,7 @@ public class ModLoaderIntegrationTest {
             File dlDir = tmp.newFolder("dl-mods");
             File installed = ModRegistryClient.downloadAndInstall("test_am", null, dlDir, false);
             assertTrue(installed.isFile());
+            assertEquals(net.notaglitch.SolarSim.BuildConfig.VERSION_NAME, askedFor.get());
             assertTrue(ModRegistryClient.removeMod("test_am", dlDir));
             assertFalse(installed.exists());
         } finally {
