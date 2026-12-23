@@ -26,9 +26,13 @@ final class Sfx {
 
     private SoundPool pool;
     private final int[] ids = new int[FILES.length];
-    private final long[] last = new long[FILES.length];
+    private static final long[] last = new long[FILES.length];
+
+    static float left() { return gainL; }
+    static float right() { return gainR; }
 
     static void init(Context ctx) {
+        ModCache.init(ctx);
         if (inst != null) return;
         try {
             Sfx s = new Sfx();
@@ -53,11 +57,13 @@ final class Sfx {
     }
 
     static void play(int which, float vol) {
-        if (!enabled || level <= 0.001f || inst == null || which < 0 || which >= FILES.length) return;
+        if (!enabled || level <= 0.001f || which < 0 || which >= FILES.length) return;
         try {
             long now = System.currentTimeMillis();
-            if (now - inst.last[which] < GAP_MS) return;
-            inst.last[which] = now;
+            if (now - last[which] < GAP_MS) return;
+            last[which] = now;
+            vol = ModSound.vanilla(which, vol);
+            if (vol <= 0 || inst == null) return; // a mod's sound took its place, or silenced it
             float v = VOL * vol * level;
             inst.pool.play(inst.ids[which], v * gainL, v * gainR, 1, 0, 1f);
         } catch (Throwable ignored) {

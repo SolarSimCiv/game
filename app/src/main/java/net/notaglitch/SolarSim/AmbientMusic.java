@@ -20,6 +20,13 @@ final class AmbientMusic {
         /** an alarm theme: whatever was playing just fades out under its intro (no outro), and when it ends, its own
          *  ending plays out before the next song starts */
         boolean urgent;
+        /** a mod's: the names are whole paths, and intro and outro may be null */
+        boolean file;
+        /** a mod's: played through once instead of repeating; finished once it has been */
+        boolean once, finished;
+        /** a mod's: could not be played, so the game's own is */
+        boolean broken;
+        float gain = 1;
 
         Song(String intro, String loop, String outro) {
             this.intro = intro;
@@ -76,7 +83,7 @@ final class AmbientMusic {
         }
 
         void volume() {
-            float v = (float) Math.sin(gain * Math.PI / 2) * MAX_VOL * level; // equal-power crossfades, at the player's music volume
+            float v = (float) Math.sin(gain * Math.PI / 2) * MAX_VOL * level * song.gain; // equal-power crossfades, at the player's music volume
             if (cur != null) cur.setVolume(v, v);
             if (next != null) next.setVolume(v, v);
         }
@@ -92,6 +99,7 @@ final class AmbientMusic {
         void ended(MediaPlayer done) {
             if (done != cur) return;
             if (next == null) { // outro (or a lone player) finished
+                if (song.once && !outro) song.finished = true;
                 kill();
                 return;
             }
@@ -149,6 +157,7 @@ final class AmbientMusic {
     void update(Song want) {
         if (failed) return;
         if (!enabled) want = null;
+        want = ModSound.song(want);
         try {
             if (paused) {
                 paused = false;
@@ -188,6 +197,17 @@ final class AmbientMusic {
 
     /** start a song: from its real beginning, or straight into the loop if its outro is still ringing (you came right back) */
     private Voice enter(Song s) throws Exception {
+        if (!s.file) return begin(s);
+        try {
+            return begin(s);
+        } catch (Exception e) { // one bad mod song must not silence the game's
+            s.broken = true;
+            System.err.println("[Mods] could not play " + s.loop + ": " + e);
+            return null;
+        }
+    }
+
+    private Voice begin(Song s) throws Exception {
         boolean back = false;
         for (Voice v : voices) {
             if (v.song == s && v.outro && !v.dead) {
@@ -197,7 +217,7 @@ final class AmbientMusic {
             }
         }
         Voice v = new Voice(s, false);
-        if (back) {
+        if (back || s.intro == null) {
             v.cur = make(s.loop, v);
             v.gain = 0;
             v.rate = QUICK;
@@ -207,13 +227,13 @@ final class AmbientMusic {
             v.rate = QUICK;
         }
         v.target = 1;
-        try {
+        if (!s.once) try {
             v.next = make(s.loop, v);
             v.cur.setNextMediaPlayer(v.next); // starts on the exact sample the current piece ends
         } catch (Throwable t) {
             free(v.next);
             v.next = null;
-            if (back) v.cur.setLooping(true);
+            if (back || s.intro == null) v.cur.setLooping(true);
         }
         v.volume();
         v.cur.start();
@@ -238,6 +258,7 @@ final class AmbientMusic {
     private void leave(Voice v) {
         v.target = 0;
         v.rate = XFADE;
+        if (v.song.outro == null) return;
         try {
             Voice o = new Voice(v.song, true);
             o.cur = make(v.song.outro, o);
@@ -280,7 +301,7 @@ final class AmbientMusic {
     }
 
     private MediaPlayer make(String asset, final Voice owner) throws Exception {
-        File downloaded = AudioAssets.asset(ctx,asset);
+        File downloaded = owner.song.file ? new File(asset) : AudioAssets.asset(ctx,asset);
         AssetFileDescriptor fd = downloaded.isFile() ? null : ctx.getAssets().openFd(asset);
         MediaPlayer p = new MediaPlayer();
         if (android.os.Build.VERSION.SDK_INT >= 21) {

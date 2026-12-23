@@ -21,4 +21,12 @@ public final class Typeface {
     }
 
     Font awtFont() { return font; }
+
+    public static Typeface createFromFile(java.io.File file) {
+        try {
+            return new Typeface(Font.createFont(Font.TRUETYPE_FONT, file));
+        } catch (Exception exception) {
+            throw new RuntimeException("Unable to load font " + file, exception);
+        }
+    }
 }

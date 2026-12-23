@@ -56,18 +56,20 @@ public final class ModUiBridge implements ModScreen.Provider {
     private volatile ModScreen.View view;
 
     private final ModScreens screens;
+    private final ModArt art;
     /** starts the title screen's mods; true if they were left off because the last start never finished */
     private final java.util.function.BooleanSupplier startMenuMods;
     private final Runnable menuModsSettled;
     private long settleAt;
 
-    ModUiBridge(CrashIsolator isolator, ModEventDispatcher events, java.util.function.Function<ModId, byte[]> readImage,
+    ModUiBridge(CrashIsolator isolator, ModEventDispatcher events, ModArt art,
                 java.util.function.BooleanSupplier startMenuMods, Runnable menuModsSettled) {
         this.isolator = isolator;
         this.events = events;
         this.startMenuMods = startMenuMods;
         this.menuModsSettled = menuModsSettled;
-        this.screens = new ModScreens(isolator, events, readImage);
+        this.art = art;
+        this.screens = new ModScreens(isolator, events, art);
     }
 
     public void setToastHandler(Consumer<String> toastHandler) {
@@ -118,11 +120,21 @@ public final class ModUiBridge implements ModScreen.Provider {
     ClientHandle client(String modId, ModAudio audio, ModTexts texts) {
         ModUi ui = forMod(modId);
         ModAccessibility accessibility = screens.accessibility();
+        var visuals = new net.notaglitch.solarsim.api.client.ModVisuals() {
+            @Override public void playEffect(ModId effect, float x, float y) {
+                ModScreen.View v = view;
+                if (v == null || !v.reduceMotion()) art.play(own(modId, effect), x, y, v == null ? 1 : v.density());
+            }
+            @Override public boolean preload(ModId asset) { return art.preload(own(modId, asset)); }
+            @Override public long memoryUsed() { return art.used(modId); }
+            @Override public long memoryBudget() { return art.budget(); }
+        };
         return new ClientHandle() {
             @Override public ModTexts texts() { return texts; }
             @Override public ModAccessibility accessibility() { return accessibility; }
             @Override public ModUi ui() { return ui; }
             @Override public ModAudio audio() { return audio; }
+            @Override public net.notaglitch.solarsim.api.client.ModVisuals visuals() { return visuals; }
             @Override public int currentScreen() { ModScreen.View v = view; return v == null ? 0 : v.screen(); }
             @Override public float screenWidth() { ModScreen.View v = view; return v == null ? 0 : v.width(); }
             @Override public float screenHeight() { ModScreen.View v = view; return v == null ? 0 : v.height(); }

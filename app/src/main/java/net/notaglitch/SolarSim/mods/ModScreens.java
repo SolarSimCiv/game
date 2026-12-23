@@ -40,7 +40,6 @@ import java.util.function.Function;
  */
 final class ModScreens {
     private static final long TRANSITION_MS = 180;
-    private static final long IMAGE_PIXELS = 16L << 20;
     private static final int MAX_TOUCH_BUTTONS = 4;
     /** opened without asking the mods: a player always has to be able to get there */
     private static final Set<GameScreen> ALWAYS_OPEN =
@@ -71,7 +70,7 @@ final class ModScreens {
 
     private final CrashIsolator isolator;
     private final ModEventDispatcher events;
-    private final Function<ModId, byte[]> readImage;
+    private final ModArt art;
     private volatile ModScreen.View view;
 
     private final List<Front> stack = new CopyOnWriteArrayList<>();
@@ -98,10 +97,10 @@ final class ModScreens {
     private List<Touch> touches = List.of();
     private final Map<Integer, String> fingers = new HashMap<>();
 
-    ModScreens(CrashIsolator isolator, ModEventDispatcher events, Function<ModId, byte[]> readImage) {
+    ModScreens(CrashIsolator isolator, ModEventDispatcher events, ModArt art) {
         this.isolator = isolator;
         this.events = events;
-        this.readImage = readImage;
+        this.art = art;
     }
 
     void attach(ModScreen.View v) {
@@ -503,34 +502,7 @@ final class ModScreens {
         if (id != null) input(id, false);
     }
 
-    // ---- pictures ----
-    private final LinkedHashMap<ModId, Bitmap> images = new LinkedHashMap<>(16, 0.75f, true);
-    private long imagePixels;
-
-    ModCanvasBridge pen(Canvas canvas) { return new ModCanvasBridge(canvas, this::image); }
-
-    private static long pixels(Bitmap b) { return b == null ? 0 : (long) b.getWidth() * b.getHeight(); }
-
-    /** null, also kept, for one that isn't there */
-    private Bitmap image(ModId id) {
-        if (images.containsKey(id)) return images.get(id);
-        Bitmap b = null;
-        try {
-            byte[] png = readImage.apply(id);
-            if (png != null) b = BitmapFactory.decodeStream(new ByteArrayInputStream(png));
-        } catch (RuntimeException e) {
-            System.err.println("[Mods] " + id + ": " + e.getMessage());
-        }
-        images.put(id, b);
-        imagePixels += pixels(b);
-        for (Iterator<Map.Entry<ModId, Bitmap>> it = images.entrySet().iterator(); it.hasNext() && (imagePixels > IMAGE_PIXELS || images.size() > 256); ) {
-            Map.Entry<ModId, Bitmap> old = it.next();
-            if (old.getKey().equals(id)) break;
-            imagePixels -= pixels(old.getValue());
-            it.remove();
-        }
-        return b;
-    }
+    ModCanvasBridge pen(Canvas canvas) { return new ModCanvasBridge(canvas, art); }
 
     /** everything of a mod's, without another word to it */
     void removeMod(String modId) {
@@ -543,11 +515,5 @@ final class ModScreens {
         actions.removeIf(o -> o.modId.equals(modId));
         held.values().removeIf(o -> o.modId.equals(modId));
         themes.removeIf(o -> o.modId.equals(modId));
-        for (Iterator<Map.Entry<ModId, Bitmap>> it = images.entrySet().iterator(); it.hasNext(); ) {
-            Map.Entry<ModId, Bitmap> e = it.next();
-            if (!modId.equals(e.getKey().namespace())) continue;
-            imagePixels -= pixels(e.getValue());
-            it.remove();
-        }
     }
 }

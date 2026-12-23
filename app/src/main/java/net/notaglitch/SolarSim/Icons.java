@@ -72,7 +72,19 @@ final class Icons {
         this.p.setStrokeJoin(Paint.Join.ROUND);
     }
 
+    /** the interface's icons as mods know them: solarsim:ui/ and the name */
+    private static final String[] NAMES = {"none", "fling", "planet", "moon", "star", "comet", "well", "shock", "detonate", "stabilize", "pause", "play", "slower", "faster", "follow", "reset", "scene", "trails", "help", "hide", "show", "plus", "minus", "left", "right", "close", "grow", "shrink", "supernova", "nova", "wind", "menu", "bio", "galaxy", "rocket", "flask", "dome", "coins", "flag", "drop", "burn", "station", "home", "orbit", "pick", "port", "chart", "farm", "brake", "note", "book", "regions", "gear", "shield", "medic", "chip"};
+    private static final net.notaglitch.solarsim.api.ModId[] IDS = new net.notaglitch.solarsim.api.ModId[NAMES.length];
+
+    private static boolean modded(Canvas canvas, int i, float x, float y, float half, int alpha) {
+        var art = CivView.art();
+        if (art == null || i < 0 || i >= NAMES.length || NAMES[i] == null) return false;
+        if (IDS[i] == null) IDS[i] = net.notaglitch.solarsim.api.ModId.of("solarsim", "ui/" + NAMES[i]);
+        return art.drawIcon(canvas, IDS[i], null, x - half, y - half, x + half, y + half, alpha);
+    }
+
     void draw(Canvas canvas, int i, float f, float f2, float f3, int i2) {
+        if (modded(canvas, i, f, f2, f3, i2 >>> 24)) return;
         this.p.setColor(i2);
         this.p.setStrokeWidth(Math.max(1.5f, 0.15f * f3));
         switch (i) {

@@ -10071,16 +10071,16 @@ final class CivView {
             if (swarmUnit) {
                 c.save();
                 c.scale(SWARM_UNIT_SCALE, SWARM_UNIT_SCALE, sx, sy);
-                drawCraft(c, k.kind, sx, sy, (float) Math.atan2(b.vy, b.vx), false);
+                drawCraft(c, k, sx, sy, (float) Math.atan2(b.vy, b.vx), false);
                 c.restore();
                 continue;
             }
             if (k.kind == Civ.K_DYSON) { // a collector in flight: smaller, so it doesn't cover the world it leaves
                 c.save();
                 c.scale(DYSON_FLIGHT_SCALE, DYSON_FLIGHT_SCALE, sx, sy);
-                drawCraft(c, k.kind, sx, sy, (float) Math.atan2(b.vy, b.vx), b == v.selected);
+                drawCraft(c, k, sx, sy, (float) Math.atan2(b.vy, b.vx), b == v.selected);
                 c.restore();
-            } else drawCraft(c, k.kind, sx, sy, (float) Math.atan2(b.vy, b.vx), b == v.selected);
+            } else drawCraft(c, k, sx, sy, (float) Math.atan2(b.vy, b.vx), b == v.selected);
             // The name tries a few spots round the craft (up-right first, then outward from the world
             // it orbits, then left, then below) and takes the first that is clear of that world, other
             // names, the colony's numbers and the HUD. Without room it is left out, unless the craft is
@@ -10323,6 +10323,47 @@ final class CivView {
         return (nx - cx) * (nx - cx) + (ny - cy) * (ny - cy) < rad * rad;
     }
 
+    static net.notaglitch.SolarSim.mods.ModArt art() {
+        var mm = net.notaglitch.SolarSim.mods.ModManager.get();
+        return mm == null ? null : mm.art();
+    }
+    private static final net.notaglitch.solarsim.api.ModId[] KIND_IDS = new net.notaglitch.solarsim.api.ModId[Civ.K_MOD + 1];
+    static net.notaglitch.solarsim.api.ModId kindId(int kind) {
+        if (kind < 1 || kind >= Civ.K_MOD) return null;
+        if (KIND_IDS[kind] == null) KIND_IDS[kind] = net.notaglitch.solarsim.api.ModId.of(ModWatch.craftId(kind));
+        return KIND_IDS[kind];
+    }
+    private static final net.notaglitch.solarsim.api.ModId[] SHIP_IDS = {net.notaglitch.solarsim.api.ModId.of("solarsim:freighter"),
+            net.notaglitch.solarsim.api.ModId.of("solarsim:tanker"), net.notaglitch.solarsim.api.ModId.of("solarsim:miner"), net.notaglitch.solarsim.api.ModId.of("solarsim:escort")};
+    private static final net.notaglitch.solarsim.api.ModId WARSHIP_ID = net.notaglitch.solarsim.api.ModId.of("solarsim:warship");
+    private static final net.notaglitch.solarsim.api.ModId[] RES_IDS = new net.notaglitch.solarsim.api.ModId[Civ.NRES];
+    /** a mod's icon for one of the game's resources; false if there is none */
+    private boolean resourceIcon(Canvas c, int res, float x, float y, float half) {
+        var a = art();
+        if (a == null) return false;
+        if (RES_IDS[res] == null) RES_IDS[res] = net.notaglitch.solarsim.api.registry.VanillaIds.resourceByIndex(res);
+        return a.drawIcon(c, RES_IDS[res], null, x - half, y - half, x + half, y + half, 255);
+    }
+    private static net.notaglitch.solarsim.api.ModId[] techIds;
+    private static net.notaglitch.solarsim.api.ModId techId(int id) {
+        if (techIds == null) techIds = new net.notaglitch.solarsim.api.ModId[Civ.TECHS.length];
+        if (techIds[id] == null) techIds[id] = net.notaglitch.solarsim.api.ModId.of(ModWatch.techId(id));
+        return techIds[id];
+    }
+
+    /** whose art the craft being drawn uses, when that isn't its kind's */
+    private net.notaglitch.solarsim.api.ModId craftArt;
+    private boolean craftMoving = true;
+
+    void drawCraft(Canvas c, Civ.CraftRec k, float x, float y, float ang, boolean sel) {
+        var ship = ModCraft.state(civ, k);
+        craftArt = ship == null ? null : net.notaglitch.solarsim.api.ModId.of(ship.type);
+        craftMoving = !k.orbit;
+        drawCraft(c, k.kind, x, y, ang, sel);
+        craftArt = null;
+        craftMoving = true;
+    }
+
     void drawCraft(Canvas c, int kind, float x, float y, float ang, boolean sel) {
         float dp = v.dp;
         Paint p = v.paint;
@@ -10343,7 +10384,9 @@ final class CivView {
         c.drawCircle(0, 0, gr, p);
         p.setShader(null);
         float ph = (kind * 37) % 60;
-        switch (kind) {
+        var modArt = art();
+        boolean modDrawn = modArt != null && modArt.drawShip(c, craftArt == null ? kindId(kind) : craftArt, 0, 0, ang, dp, v.playFrame / 60.0, craftMoving, 1);
+        if (!modDrawn) switch (kind) {
             case Civ.K_STARSHIP: { // a long colony ship: drive section, radiators, ring of habitat pods, a glazed bridge
                 c.rotate((float) Math.toDegrees(ang));
                 float fl = (3.2f + 0.9f * (float) Math.sin(v.playFrame * 0.5)) * dp; // engine plume (still while paused): a soft outer flame round a hot core
@@ -12255,7 +12298,7 @@ final class CivView {
             for (int i = 0; i < Civ.NRES; i++) {
                 float cx = tmp.left + cw * i;
                 paint.setColor(civ.resColor(i));
-                c.drawCircle(cx + 9 * dp, ry + 12 * dp, 3.2f * dp, paint);
+                if (!resourceIcon(c, i, cx + 8 * dp, ry + 12 * dp, 6 * dp)) c.drawCircle(cx + 9 * dp, ry + 12 * dp, 3.2f * dp, paint);
                 v.text.setTextAlign(Paint.Align.LEFT);
                 v.text.setFakeBoldText(true);
                 String val = Civ.fmt(civ.res[i]);
@@ -12394,7 +12437,7 @@ final class CivView {
         for (int i = 0; i < Civ.NRES; i++) {
             float cx = rl + cw * i;
             paint.setColor(civ.resColor(i));
-            c.drawCircle(cx + 4 * dp, ry + 13 * dp, 3 * dp, paint);
+            if (!resourceIcon(c, i, cx + 4 * dp, ry + 13 * dp, 5 * dp)) c.drawCircle(cx + 4 * dp, ry + 13 * dp, 3 * dp, paint);
             v.text.setTextAlign(Paint.Align.LEFT);
             v.text.setFakeBoldText(true);
             String val = Civ.fmt(civ.res[i]);
@@ -14803,6 +14846,9 @@ final class CivView {
         p.setColor(0x55000000 | (tint & 0xFFFFFF));
         c.drawRoundRect(tmp, 10 * dp, 10 * dp, p);
         p.setStyle(Paint.Style.FILL);
+        var modArt = art();
+        float mi = size * 0.4f;
+        if (modArt != null && modArt.drawIcon(c, techId(t.id), null, cx - mi, cy - mi, cx + mi, cy + mi, a)) return;
         int ic = techIcon(t);
         if (ic >= 0) {
             v.icons.draw(c, ic, cx, cy, size * 0.3f, (a << 24) | (tint & 0xFFFFFF));
@@ -15031,6 +15077,8 @@ final class CivView {
         Paint p = v.paint;
         float aft = HULL_AFT[hull] * u, w = HULL_W[hull] * u, df = DECK_F[hull] * u, db = DECK_B[hull] * u;
         float flick = 1 + 0.15f * (float) Math.sin(time * 23 + x * 0.1f);
+        var modArt = art();
+        if (modArt != null && modArt.drawShip(c, role == Design.WARSHIP ? WARSHIP_ID : role >= 0 && role < SHIP_IDS.length ? SHIP_IDS[role] : null, x, y, ang, u, time, true, 1)) return;
         c.save();
         c.translate(x, y);
         c.rotate((float) Math.toDegrees(ang));
@@ -15807,7 +15855,8 @@ final class CivView {
     }
     private void drawModHud(Canvas c,java.util.List<net.notaglitch.solarsim.api.registry.ResourceTypeDef> defs,float x,float y,float w,float dp){
         for(var r:defs){
-            v.paint.setColor(r.argbColor());c.drawCircle(x+5*dp,y+12*dp,3*dp,v.paint);
+            v.paint.setColor(r.argbColor());
+            if(!art().drawIcon(c,r.id(),r.iconPath(),x,y+7*dp,x+10*dp,y+17*dp,255))c.drawCircle(x+5*dp,y+12*dp,3*dp,v.paint);
             v.text.setTextAlign(Paint.Align.LEFT);v.text.setFakeBoldText(true);
             String stock=Civ.fmt(ModGameplay.stock(civ,r));v.fitText(stock,w-13*dp,12*dp);
             v.text.setColor(0xFFFFFFFF);c.drawText(stock,x+11*dp,y+17*dp,v.text);
@@ -15815,21 +15864,9 @@ final class CivView {
             v.text.setColor(r.argbColor());c.drawText(r.shortCode(),x+3*dp,y+30*dp,v.text);x+=w;
         }
     }
-    private final java.util.Map<String,android.graphics.Bitmap> modIconCache=new java.util.LinkedHashMap<>();
-    private net.notaglitch.SolarSim.mods.ModManager iconManager;
-    private long iconRevision=-1;
     android.graphics.Bitmap modIcon(net.notaglitch.solarsim.api.ModId id,String path){
-        var mm=net.notaglitch.SolarSim.mods.ModManager.get();
-        if(mm==null||path==null||path.isBlank())return null;
-        if(mm!=iconManager||iconRevision!=mm.presentationRevision()){
-            modIconCache.clear();iconRevision=mm.presentationRevision();iconManager=mm;
-        }
-        String key=id.namespace()+":"+path;
-        if(modIconCache.containsKey(key))return modIconCache.get(key);
-        if(modIconCache.size()>=128)return null;
-        byte[] bytes=mm.readPresentationIcon(id,path);
-        android.graphics.Bitmap bitmap=bytes==null?null:android.graphics.BitmapFactory.decodeStream(new java.io.ByteArrayInputStream(bytes));
-        modIconCache.put(key,bitmap);return bitmap;
+        var a=art();
+        return a==null?null:a.icon(id,path);
     }
 
     boolean canResearchMod(net.notaglitch.solarsim.api.registry.TechDef t){
@@ -15862,17 +15899,25 @@ final class CivView {
         }
     }
 
+    /** a mod spacecraft's icon, or else its art, at the left of its card */
+    private boolean craftPicture(RectF r,net.notaglitch.solarsim.api.registry.CraftDef d){
+        float dp=v.dp,cx=r.left+30*dp,cy=r.top+30*dp,h=20*dp;
+        return art().drawIcon(oc,d.id(),d.iconPath(),cx-h,cy-h,cx+h,cy+h,255)||
+            art().drawShip(oc,d.id(),cx,cy,(float)-Math.PI/5,1.6f*dp,v.frame/60.0,true,1);
+    }
+
     private void modCraftRows(){
         var defs=ModCraft.definitions();if(defs.isEmpty()&&civ.modState.craft.isEmpty())return;
         float dp=v.dp;heading("Mod spacecraft");
         for(var d:defs){
             String block=ModCraft.buildBlock(civ,d,civ.homeSys);
             RectF r=rowCard(82*dp,0x1A66C8FF);
-            rowText(r,d.name(),14*dp,20*dp,13,0xFFFFFFFF,true,r.width()-136*dp);
-            rowText(r,d.description(),14*dp,38*dp,10,0xCCFFFFFF,false,r.width()-136*dp);
+            float ix=craftPicture(r,d)?56*dp:14*dp,iw=r.width()-122*dp-ix;
+            rowText(r,d.name(),ix,20*dp,13,0xFFFFFFFF,true,iw);
+            rowText(r,d.description(),ix,38*dp,10,0xCCFFFFFF,false,iw);
             String costs=d.buildCosts().entrySet().stream().map(e->Civ.fmt(e.getValue())+" "+e.getKey().path()).collect(java.util.stream.Collectors.joining(", "));
-            rowText(r,costs,14*dp,53*dp,10,0xCCFFFFFF,false,r.width()-136*dp);
-            rowText(r,block==null?"Build at home spaceport":block,14*dp,69*dp,11,0xFFB9C2D6,false,r.width()-136*dp);
+            rowText(r,costs,ix,53*dp,10,0xCCFFFFFF,false,iw);
+            rowText(r,block==null?"Build at home spaceport":block,ix,69*dp,11,0xFFB9C2D6,false,iw);
             obtn(modAction(()->{if(ModCraft.build(civ,d,civ.homeSys)!=null){modChanged();v.toast("Built "+d.name());}}),
                 "Build",Icons.PLUS,false,block==null&&canActOnMods(),r.right-112*dp,r.top+20*dp,r.right-8*dp,r.bottom-20*dp);
         }
@@ -15964,7 +16009,8 @@ final class CivView {
         float dp=v.dp;heading(market?"Mod resource market":"Mod resources");
         for(var r:defs){
             RectF row=rowCard((market?70:44)*dp,0x18FFFFFF);
-            v.paint.setColor(r.argbColor());oc.drawCircle(row.left+16*dp,row.top+18*dp,5*dp,v.paint);
+            v.paint.setColor(r.argbColor());
+            if(!art().drawIcon(oc,r.id(),r.iconPath(),row.left+7*dp,row.top+9*dp,row.left+25*dp,row.top+27*dp,255))oc.drawCircle(row.left+16*dp,row.top+18*dp,5*dp,v.paint);
             rowText(row,r.displayName()+"  "+Civ.fmt(ModGameplay.stock(civ,r)),28*dp,22*dp,13,0xFFFFFFFF,true,row.width()*0.65f);
             if(!market){rowText(row,Civ.fmtRate(r.defaultDailyPerColony()*civ.colonies.size())+"/day",row.width()*.66f,22*dp,11,0xFF8BE38B,false,row.width()*.3f);continue;}
             rowText(row,Civ.fmt(r.tradeBaseValue())+" cr/unit",row.width()*.67f,22*dp,11,0xCCFFFFFF,false,row.width()*.30f);
@@ -16106,7 +16152,14 @@ final class CivView {
     void economy() {
         float dp = v.dp;
         modEventRows();modResourceRows(false);modCraftRows();modBuildingRows();modOverrideRows();
-        if(civ.customSpecies()!=null)text("Species: "+civ.speciesName(),12,0xFFB9C2D6,false);
+        if(civ.customSpecies()!=null){
+            text("Species: "+civ.speciesName(),12,0xFFB9C2D6,false);
+            if(art().icon(civ.customSpecies().id(),null)!=null){
+                RectF r=rowCard(52*v.dp,0x18FFFFFF);
+                art().drawIcon(oc,civ.customSpecies().id(),null,r.left+6*v.dp,r.top+6*v.dp,r.left+46*v.dp,r.top+46*v.dp,255);
+                rowText(r,civ.speciesName(),58*v.dp,31*v.dp,13,0xFFFFFFFF,true,r.width()-66*v.dp);
+            }
+        }
         heading("Civilization identity");
         RectF identity=rowCard(67*dp,0x1AFFFFFF);
         rowText(identity,civ.civName==null||civ.civName.isEmpty()?"Unnamed Civilization":civ.civName,
@@ -16128,7 +16181,7 @@ final class CivView {
         for (int i = 0; i < Civ.NRES; i++) {
             RectF r = rowCard(44 * dp, 0x14FFFFFF);
             v.paint.setColor(civ.resColor(i));
-            oc.drawCircle(r.left + 16 * dp, r.top + 22 * dp, 5 * dp, v.paint);
+            if (!resourceIcon(oc, i, r.left + 16 * dp, r.top + 22 * dp, 10 * dp)) oc.drawCircle(r.left + 16 * dp, r.top + 22 * dp, 5 * dp, v.paint);
             rowText(r, civ.resNames()[i], 30 * dp, 19 * dp, 13, 0xFFFFFFFF, true, 110 * dp);
             rowText(r, Civ.fmt(civ.res[i]) + " in stock", 30 * dp, 35 * dp, 10, 0x99FFFFFF, false, 110 * dp);
             float cx = r.left + r.width() * 0.45f;

@@ -12,17 +12,17 @@ public final class ModCanvasBridge implements ModCanvas {
     private final Canvas canvas;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | 2); // 2: FILTER_BITMAP_FLAG, which the desktop has no name for
     private final RectF rect = new RectF();
-    /** a mod's pictures by asset, or null where there are none to be had */
-    private final java.util.function.Function<ModId, android.graphics.Bitmap> images;
+    /** mods' pictures, or null where there are none to be had */
+    private final ModArt art;
 
     public ModCanvasBridge(Canvas canvas) { this(canvas, null); }
 
-    ModCanvasBridge(Canvas canvas, java.util.function.Function<ModId, android.graphics.Bitmap> images) {
+    ModCanvasBridge(Canvas canvas, ModArt art) {
         this.canvas = canvas;
-        this.images = images;
+        this.art = art;
     }
 
-    private android.graphics.Bitmap image(ModId id) { return images == null || id == null ? null : images.apply(id); }
+    private android.graphics.Bitmap image(ModId id) { return art == null || id == null ? null : art.picture(id); }
 
     /** a picture's width by its height, 0 if there is no such picture */
     float ratio(ModId id) {
@@ -99,9 +99,62 @@ public final class ModCanvasBridge implements ModCanvas {
         return w;
     }
 
+    @Override public void rotate(float degrees) { canvas.rotate(degrees); }
+
+    @Override
+    public void drawPolygon(float[] points, int argbColor, boolean fill, float strokeWidth) {
+        if (points == null || points.length < 6) return;
+        android.graphics.Path p = new android.graphics.Path();
+        p.moveTo(points[0], points[1]);
+        for (int i = 2; i + 1 < points.length; i += 2) p.lineTo(points[i], points[i + 1]);
+        p.close();
+        setup(argbColor, fill, strokeWidth);
+        canvas.drawPath(p, paint);
+    }
+
+    @Override
+    public void drawSprite(ModId sheet, int columns, int rows, int frame, float left, float top, float right, float bottom, float alpha) {
+        if (columns < 1 || rows < 1 || columns > 64 || rows > 64) throw new IllegalArgumentException("A sheet has 1 to 64 columns and rows");
+        picture(art == null ? null : art.sprite(sheet, columns, rows, frame), left, top, right, bottom, alpha);
+    }
+
+    @Override
+    public boolean drawShip(ModId ship, float x, float y, float degrees, float scale) {
+        return art != null && art.drawShip(canvas, ship, x, y, (float) Math.toRadians(degrees), scale * art.density(), System.nanoTime() / 1e9 % 86400, true, 1);
+    }
+
+    @Override
+    public void drawText(String text, float x, float y, float textSize, int argbColor, ModId font) {
+        if (text == null) return;
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(argbColor);
+        paint.setTextSize(textSize);
+        paint.setTypeface(typeface(font));
+        canvas.drawText(text, x, y, paint);
+        paint.setTypeface(Typeface.DEFAULT);
+    }
+
+    @Override
+    public float measureText(String text, float textSize, ModId font) {
+        if (text == null || text.isEmpty()) return 0f;
+        paint.setTextSize(textSize);
+        paint.setTypeface(typeface(font));
+        float w = paint.measureText(text);
+        paint.setTypeface(Typeface.DEFAULT);
+        return w;
+    }
+
+    private Typeface typeface(ModId font) {
+        Typeface t = art == null ? null : art.font(font);
+        return t == null ? Typeface.DEFAULT : t;
+    }
+
     @Override
     public void drawImage(ModId assetId, float left, float top, float right, float bottom, float alpha) {
-        android.graphics.Bitmap b = image(assetId);
+        picture(image(assetId), left, top, right, bottom, alpha);
+    }
+
+    private void picture(android.graphics.Bitmap b, float left, float top, float right, float bottom, float alpha) {
         if (b != null) {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(Math.max(0, Math.min(255, Math.round(alpha * 255))) << 24 | 0xFFFFFF);
