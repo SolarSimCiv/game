@@ -10,11 +10,35 @@ import net.notaglitch.solarsim.api.client.ModCanvas;
 /** Adapts Android/Desktop-shim {@link Canvas} to SolarSim's platform-neutral {@link ModCanvas}. */
 public final class ModCanvasBridge implements ModCanvas {
     private final Canvas canvas;
-    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | 2); // 2: FILTER_BITMAP_FLAG, which the desktop has no name for
     private final RectF rect = new RectF();
+    /** a mod's pictures by asset, or null where there are none to be had */
+    private final java.util.function.Function<ModId, android.graphics.Bitmap> images;
 
-    public ModCanvasBridge(Canvas canvas) {
+    public ModCanvasBridge(Canvas canvas) { this(canvas, null); }
+
+    ModCanvasBridge(Canvas canvas, java.util.function.Function<ModId, android.graphics.Bitmap> images) {
         this.canvas = canvas;
+        this.images = images;
+    }
+
+    private android.graphics.Bitmap image(ModId id) { return images == null || id == null ? null : images.apply(id); }
+
+    /** a picture's width by its height, 0 if there is no such picture */
+    float ratio(ModId id) {
+        android.graphics.Bitmap b = image(id);
+        return b == null ? 0 : b.getWidth() / (float) b.getHeight();
+    }
+
+    /** runs a mod's drawing so that it can only undo saves of its own, and none are left over */
+    void inside(Runnable drawing) {
+        int before = saves;
+        saves = 0;
+        try { drawing.run(); }
+        finally {
+            unwind();
+            saves = before;
+        }
     }
 
     private int saves;
@@ -77,7 +101,15 @@ public final class ModCanvasBridge implements ModCanvas {
 
     @Override
     public void drawImage(ModId assetId, float left, float top, float right, float bottom, float alpha) {
-        // Asset bitmap cache hook (draws subtle placeholder outline if image not yet cached)
+        android.graphics.Bitmap b = image(assetId);
+        if (b != null) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(Math.max(0, Math.min(255, Math.round(alpha * 255))) << 24 | 0xFFFFFF);
+            rect.set(left, top, right, bottom);
+            canvas.drawBitmap(b, null, rect, paint);
+            return;
+        }
+        // no such picture: a faint outline of where it would be
         int a = Math.max(0, Math.min(255, Math.round(alpha * 180)));
         setup((a << 24) | 0x39A0FF, false, 1f);
         canvas.drawRect(left, top, right, bottom, paint);

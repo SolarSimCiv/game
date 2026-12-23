@@ -77,8 +77,8 @@ sourceSets {
 dependencies {
     implementation("org.jcraft:jorbis:0.0.17")
     implementation("org.json:json:20240303")
-    implementation("net.notaglitch.solarsim:solarsim-api:0.1.0")
-    implementation("net.notaglitch.solarsim:solarsim-sandbox:0.1.0")
+    implementation("net.notaglitch.solarsim:solarsim-api:0.1.2-0.8.8c8.7-snapshot2")
+    implementation("net.notaglitch.solarsim:solarsim-sandbox:0.1.2-0.8.8c8.7-snapshot2")
     testImplementation(libs.junit)
 }
 
