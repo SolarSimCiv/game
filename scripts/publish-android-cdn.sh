@@ -6,7 +6,7 @@ version="$1"
 apk="$2"
 root="/srv/solarsim-cdn"
 base="$root/android"
-release_dir="$root/releases/$version"
+case $version in 0.*) release_dir="$root/releases/alpha/$version";; *) release_dir="$root/releases/$version";; esac
 prefix="SolarSimCiv-v$version-"
 
 if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?(-[0-9]+)?$ ]]; then

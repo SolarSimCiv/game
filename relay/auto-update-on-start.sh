@@ -72,7 +72,7 @@ if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?(-[0-9]+)?$ ]]; the
   say WARN "The update information is damaged. Starting the installed version."
   exit 0
 fi
-base="$cdn/releases/$version"
+case $version in 0.*) base="$cdn/releases/alpha/$version";; *) base="$cdn/releases/$version";; esac
 if ! fetch "$base/SHA256SUMS" "$temp/SHA256SUMS"; then
   say WARN "Couldn't check for updates. Starting the installed version."
   exit 0
