@@ -10,6 +10,15 @@ import net.notaglitch.solarsim.api.client.ModAudio;
 import net.notaglitch.solarsim.api.client.ModHudWidget;
 import net.notaglitch.solarsim.api.client.ModPanel;
 import net.notaglitch.solarsim.api.client.ModUi;
+import net.notaglitch.solarsim.api.client.CustomScreen;
+import net.notaglitch.solarsim.api.client.GameMenuItem;
+import net.notaglitch.solarsim.api.client.GameScreen;
+import net.notaglitch.solarsim.api.client.ModAccessibility;
+import net.notaglitch.solarsim.api.client.ModDialog;
+import net.notaglitch.solarsim.api.client.ModInputAction;
+import net.notaglitch.solarsim.api.client.ModMenuButton;
+import net.notaglitch.solarsim.api.client.ModTexts;
+import net.notaglitch.solarsim.api.client.ModTheme;
 import net.notaglitch.solarsim.api.event.ClientEvents;
 import net.notaglitch.solarsim.api.sim.EmpireHandle;
 import net.notaglitch.solarsim.api.sim.GalaxyHandle;
@@ -46,21 +55,72 @@ public final class ModUiBridge implements ModScreen.Provider {
     private volatile Consumer<String> toastHandler;
     private volatile ModScreen.View view;
 
-    public ModUiBridge(CrashIsolator isolator, ModEventDispatcher events) {
+    private final ModScreens screens;
+    /** starts the title screen's mods; true if they were left off because the last start never finished */
+    private final java.util.function.BooleanSupplier startMenuMods;
+    private final Runnable menuModsSettled;
+    private long settleAt;
+
+    ModUiBridge(CrashIsolator isolator, ModEventDispatcher events, java.util.function.Function<ModId, byte[]> readImage,
+                java.util.function.BooleanSupplier startMenuMods, Runnable menuModsSettled) {
         this.isolator = isolator;
         this.events = events;
+        this.startMenuMods = startMenuMods;
+        this.menuModsSettled = menuModsSettled;
+        this.screens = new ModScreens(isolator, events, readImage);
     }
 
     public void setToastHandler(Consumer<String> toastHandler) {
         this.toastHandler = toastHandler;
     }
 
-    @Override public void attach(ModScreen.View view) { this.view = view; }
+    @Override public void attach(ModScreen.View view) {
+        this.view = view;
+        screens.attach(view);
+    }
+
+    @Override public void tick() {
+        if (settleAt != 0 && System.currentTimeMillis() > settleAt) {
+            settleAt = 0;
+            menuModsSettled.run();
+        }
+        screens.tick();
+    }
+
+    @Override public void menuMods() {
+        if (startMenuMods.getAsBoolean()) {
+            ModScreen.View v = view;
+            if (v != null) v.toast("Title screen mods are off this time: the game didn't start properly with them");
+        } else settleAt = System.currentTimeMillis() + 5000;
+    }
+
+    @Override public boolean surface() { return screens.showing(); }
+    @Override public void drawSurface(Canvas canvas, float w, float h, float density) { screens.draw(canvas, w, h, density); }
+    @Override public boolean surfaceTouch(int action, float x, float y) { return screens.touch(action, x, y); }
+    @Override public boolean surfaceBack() { return screens.back(); }
+    @Override public void surfaceWheel(float x, float y, float step) { screens.wheel(step); }
+    @Override public boolean surfaceKey(int key) { return screens.key(key); }
+    @Override public List<android.graphics.RectF> targets() { return screens.targets(); }
+    @Override public boolean nudge(int target, int dir) { return screens.nudge(target, dir); }
+    @Override public int layer() { return screens.layer(); }
+    @Override public List<ModScreen.Entry> entries(String screen) { return screens.entries(screen); }
+    @Override public boolean hidden(String item) { return screens.isHidden(item); }
+    @Override public List<ModScreen.Input> inputs() { return screens.inputs(); }
+    @Override public void input(String id, boolean pressed) { screens.input(id, pressed); }
+
+    @Override public boolean keyEvent(int key, boolean pressed) {
+        if (!events.has(ClientEvents.InputKeyEvent.class)) return false;
+        char c = key >= 29 && key <= 54 ? (char) ('a' + key - 29) : key >= 7 && key <= 16 ? (char) ('0' + key - 7) : key == 62 ? ' ' : 0;
+        return events.dispatch(new ClientEvents.InputKeyEvent(key, c, pressed)).isCancelled();
+    }
 
     /** what a mod gets from ctx.client() */
-    ClientHandle client(String modId, ModAudio audio) {
+    ClientHandle client(String modId, ModAudio audio, ModTexts texts) {
         ModUi ui = forMod(modId);
+        ModAccessibility accessibility = screens.accessibility();
         return new ClientHandle() {
+            @Override public ModTexts texts() { return texts; }
+            @Override public ModAccessibility accessibility() { return accessibility; }
             @Override public ModUi ui() { return ui; }
             @Override public ModAudio audio() { return audio; }
             @Override public int currentScreen() { ModScreen.View v = view; return v == null ? 0 : v.screen(); }
@@ -131,6 +191,23 @@ public final class ModUiBridge implements ModScreen.Provider {
                 if (th != null) th.accept(message);
                 else if (v != null) v.toast(message);
             }
+
+            @Override public void openScreen(CustomScreen s) { screens.open(modId, own(modId, s.id()), s); }
+            @Override public void closeScreen() { screens.closeTop(modId); }
+            @Override public void replaceScreen(GameScreen target, CustomScreen s) { screens.replace(modId, own(modId, s.id()), target, s); }
+            @Override public void restoreScreen(GameScreen target) { screens.restore(modId, target); }
+            @Override public void addMenuButton(ModMenuButton b) { screens.addButton(modId, own(modId, b.id()), b); }
+            @Override public void removeMenuButton(ModId id) { screens.removeButton(modId, id); }
+            @Override public void hideMenuItem(GameMenuItem item) { screens.hide(modId, item, true); }
+            @Override public void showMenuItem(GameMenuItem item) { screens.hide(modId, item, false); }
+            @Override public boolean pressMenuItem(GameMenuItem item) { return screens.pressItem(modId, item); }
+            @Override public GameScreen currentGameScreen() { return screens.screen(); }
+            @Override public boolean openGameScreen(GameScreen s) { return screens.go(modId, s); }
+            @Override public void showDialog(ModDialog d) { screens.dialog(modId, own(modId, d.id()), d); }
+            @Override public void closeDialog(ModId id) { screens.closeDialog(modId, id); }
+            @Override public void setTheme(ModTheme t) { screens.theme(modId, t == null ? null : own(modId, t.id()), t); }
+            @Override public void registerInput(ModInputAction a) { screens.input(modId, own(modId, a.id()), a); }
+            @Override public void unregisterInput(ModId id) { screens.removeInput(modId, id); }
         };
     }
 
@@ -147,7 +224,7 @@ public final class ModUiBridge implements ModScreen.Provider {
 
     /** a mod's drawing, kept to its own rectangle and with the canvas put back as it was; false if it failed */
     private boolean draw(String modId, String phase, Canvas canvas, float x, float y, float w, float h, Consumer<ModCanvasBridge> render) {
-        ModCanvasBridge mc = new ModCanvasBridge(canvas);
+        ModCanvasBridge mc = screens.pen(canvas);
         canvas.save();
         canvas.clipRect(x, y, x + w, y + h);
         boolean ok = isolator.runGuarded(modId, phase, () -> render.accept(mc));
@@ -158,7 +235,7 @@ public final class ModUiBridge implements ModScreen.Provider {
 
     @Override public void drawHud(Canvas canvas, float w, float h, float d, boolean widgets) {
         if (widgets && events.has(ClientEvents.HudRenderEvent.class)) {
-            ModCanvasBridge mc = new ModCanvasBridge(canvas);
+            ModCanvasBridge mc = screens.pen(canvas);
             events.dispatch(new ClientEvents.HudRenderEvent(mc, w, h, d));
             mc.unwind();
         }
@@ -196,6 +273,7 @@ public final class ModUiBridge implements ModScreen.Provider {
             }
         }
         placed = now;
+        if (widgets) screens.drawTouch(canvas, w, h, d);
         drawPanel(canvas, w, h, d);
     }
 
@@ -204,7 +282,7 @@ public final class ModUiBridge implements ModScreen.Provider {
         if (p == null) return;
         float pw = Math.min(w - 32f * d, 460f * d), ph = Math.min(h - 64f * d, 360f * d + TITLE_DP * d);
         float px = (w - pw) * 0.5f, py = (h - ph) * 0.5f, bar = TITLE_DP * d;
-        ModCanvasBridge mc = new ModCanvasBridge(canvas);
+        ModCanvasBridge mc = screens.pen(canvas);
         mc.drawRect(0, 0, w, h, 0x88000000, true, 0);
         mc.drawRoundRect(px, py, px + pw, py + ph, 16f * d, 0xF50B1020, true, 0);
         mc.drawRoundRect(px, py, px + pw, py + ph, 16f * d, 0x4466C8FF, false, 1.2f * d);
@@ -226,7 +304,7 @@ public final class ModUiBridge implements ModScreen.Provider {
     @Override public void drawGalaxy(Canvas canvas, float w, float h, float panX, float panY, float zoom) {
         placed = List.of();
         if (events.has(ClientEvents.GalaxyMapRenderEvent.class)) {
-            ModCanvasBridge mc = new ModCanvasBridge(canvas);
+            ModCanvasBridge mc = screens.pen(canvas);
             events.dispatch(new ClientEvents.GalaxyMapRenderEvent(mc, w, h, panX, panY, zoom));
             mc.unwind();
         }
@@ -234,12 +312,13 @@ public final class ModUiBridge implements ModScreen.Provider {
             judge(mapOverlays, o, draw(o.modId, "overlay:" + o.id, canvas, 0, 0, w, h, mc -> {
                 if (o.item.isGalaxyMapLayer()) o.item.renderGalaxyOverlay(mc, w, h, panX, panY, zoom);
             }));
+        screens.drawTouch(canvas, w, h, density());
         drawPanel(canvas, w, h, density());
     }
 
     @Override public void drawSystem(Canvas canvas, float w, float h, int system) {
         if (events.has(ClientEvents.WorldRenderEvent.class)) {
-            ModCanvasBridge mc = new ModCanvasBridge(canvas);
+            ModCanvasBridge mc = screens.pen(canvas);
             events.dispatch(new ClientEvents.WorldRenderEvent(mc, w, h, system));
             mc.unwind();
         }
@@ -255,6 +334,7 @@ public final class ModUiBridge implements ModScreen.Provider {
     @Override public void screenChanged(int from, int to) {
         activePanel = null;
         placed = List.of();
+        screens.screenChanged();
         events.dispatch(new ClientEvents.ScreenChangedEvent(from, to));
     }
 
@@ -280,6 +360,7 @@ public final class ModUiBridge implements ModScreen.Provider {
             else if (ly >= bar) asked(p.modId, "panel:" + p.id, () -> p.item.onTap(lx, ly - bar, f[2], f[3] - bar));
             return true;
         }
+        if (screens.fingerDown(x, y, pointer)) return true;
         if (cancelled(ClientEvents.InputPointerEvent.ACTION_DOWN, x, y, pointer)) return true;
         List<Placed> now = placed;
         for (int i = now.size() - 1; i >= 0; i--) { // the last one drawn is on top
@@ -297,6 +378,7 @@ public final class ModUiBridge implements ModScreen.Provider {
     }
 
     @Override public void up(float x, float y, int pointer) {
+        screens.fingerUp(pointer);
         if (activePanel == null) cancelled(ClientEvents.InputPointerEvent.ACTION_UP, x, y, pointer);
     }
 
@@ -322,6 +404,7 @@ public final class ModUiBridge implements ModScreen.Provider {
     }
 
     public void removeMod(String modId) {
+        screens.removeMod(modId);
         hudWidgets.removeIf(o -> modId.equals(o.modId));
         bodyActions.removeIf(o -> modId.equals(o.modId));
         mapOverlays.removeIf(o -> modId.equals(o.modId));

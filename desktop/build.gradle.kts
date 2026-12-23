@@ -132,8 +132,8 @@ dependencies {
     implementation("org.json:json:20240303")
     // PNG/JPEG/WebP ImageIO readers for account and social avatars.
     implementation("com.twelvemonkeys.imageio:imageio-webp:3.12.0")
-    implementation("net.notaglitch.solarsim:solarsim-api:0.1.0")
-    implementation("net.notaglitch.solarsim:solarsim-sandbox:0.1.0")
+    implementation("net.notaglitch.solarsim:solarsim-api:0.1.2-0.8.8c8.7-snapshot2")
+    implementation("net.notaglitch.solarsim:solarsim-sandbox:0.1.2-0.8.8c8.7-snapshot2")
     testImplementation(libs.junit)
 }
 
@@ -402,6 +402,10 @@ val buildGamepadNative = tasks.register("buildGamepadNative") {
 }
 
 tasks.named<Test>("test") {
+    // never the player's own folder: tests make galaxies, and the oldest saves go when there are twelve
+    val testData = layout.buildDirectory.dir("test-data").get().asFile
+    systemProperty("solarsim.data.dir", testData.absolutePath)
+    doFirst { testData.deleteRecursively() }
     mustRunAfter(buildGamepadNative)
     // the library must work here, unless it was built for another processor than this Java's
     val here = if (System.getProperty("os.arch").let { it == "aarch64" || it == "arm64" }) "-arm64" else "-x64"

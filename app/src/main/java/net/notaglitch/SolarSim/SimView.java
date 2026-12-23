@@ -1544,8 +1544,7 @@ public class SimView extends View {
     static final int[] ACT_MODE = {-1, 1, 3, 2, 4, -1, -1, -1, -1, -1, -1, 12, -1};
     static final String[][] CATEGORY_NAMES = {new String[]{"Observe"}, new String[]{"Create"}, new String[]{"Move"}, new String[]{"Destroy"}, new String[]{"Star Powers"}};
     static final int[][] CATEGORIES = {new int[]{0}, new int[]{2, 3, 4, 5}, new int[]{1, 9, 6}, new int[]{7, 8}, new int[]{10, 11, 12}};
-    static final int ACCENT = SolarSimTheme.SOLAR;
-    static final int[] CATEGORY_COLORS = {-6641464, ACCENT, -8585296, -30118, -12192};
+    static final int[] CATEGORY_COLORS = {-6641464, 0xffff9817, -8585296, -30118, -12192};
     static final String[] QUALITY_NAMES = {"Fast", "Balanced", "Precise"};
     static final double[] QUALITY_BUDGET = {0.45d, G, 2.2d};
     static final int UI_SCALE_DEFAULT = 1;
@@ -3967,7 +3966,130 @@ public class SimView extends View {
         @Override public float height() { return getHeight(); }
         @Override public float density() { return SimView.this.dp; }
         @Override public void toast(String message) { SimView.this.toast(message); }
+        @Override public String current() { return modCurrent(); }
+        @Override public boolean go(String screen) { return modGo(screen); }
+        @Override public boolean press(String item) { return modPress(item); }
+        @Override public void back() { onBack(); }
+        @Override public void prompt(String title, String initial, java.util.function.Consumer<String> done) {
+            SimView.this.showPrompt(title, initial, TextPrompt.TEXT, done::accept);
+        }
+        @Override public RectF insets() { return SimView.this.host == null ? null : SimView.this.host.safeInsets(); }
+        @Override public float uiScale() { return UI_SCALE_FACTORS[SimView.this.uiScale]; }
+        @Override public boolean reduceMotion() { return SimView.this.reduceMotion; }
+        @Override public boolean highContrast() { return SimView.this.highContrast; }
+        @Override public int using() { return SimView.this.controls.mode; }
+        @Override public void theme(int[] colors) {
+            SolarSimTheme.apply(colors);
+            SimView.this.topGradH = -1.0f;
+        }
     };
+
+    /** Options: no mod screen slides or fades in, and mod screens are black, white and yellow */
+    boolean reduceMotion, highContrast;
+    /** the mods page was open, or the game has just started: the title screen's mods may have to change */
+    private boolean menuModsDue = true;
+
+    static final String[] MOD_TABS = {"EMPIRE", "FLEET", "SUPPLY", "RESEARCH", "DIPLOMACY"}; // CivView.TAB_O's order
+
+    /** the SDK's name for what is showing. SUBMENU: something no mod may cover */
+    private String modCurrent() {
+        if (worldLoad != null || modsUi.open || bench.running || bench.showingResults() || nativeMessagesOpen || socialMenu || vsSetup || upgradeSlot >= 0)
+            return "SUBMENU";
+        switch (this.screen) {
+            case 1: return newChoice || singleMenu || multiMenu || hostMenu || serverMenu || relayMenu || addressMenu || rosterMenu ? "SUBMENU" : "TITLE";
+            case 2: return "CREATE";
+            case 3: return "SAVES";
+            case 4: return showKeys || showCredits ? "SUBMENU" : "OPTIONS";
+            case SCREEN_GUIDE: return "GUIDE";
+        }
+        if (gamePauseMenu) return gamePausePlayers ? "SUBMENU" : "PAUSE";
+        if (menuOpen || helpOpen) return "SUBMENU";
+        if (civActive() && civView.picker.open()) return "SUBMENU";
+        if (galaxyOpen) return "GALAXY";
+        if (!civActive() || civView.overlay == CivView.O_NONE) return "GAME";
+        if (civView.detail != null) return "SUBMENU";
+        if (civView.overlay == CivView.O_GOALS) return "GOALS";
+        for (int i = 0; i < MOD_TABS.length; i++) if (CivView.TAB_O[i] == civView.overlay) return MOD_TABS[i];
+        return "SUBMENU";
+    }
+
+    private boolean modGo(String to) {
+        String from = modCurrent();
+        if (from.equals("SUBMENU")) return false;
+        if (from.equals(to)) return true;
+        if (this.screen == 1) {
+            switch (to) {
+                case "SAVES": onScreenUi(U_T_SAVES); return true;
+                case "OPTIONS": onScreenUi(U_T_OPTIONS); return true;
+                case "CREATE": openCreate(); return true;
+                default: return false;
+            }
+        }
+        if (this.screen != 0) { // only back to where it was opened from
+            boolean game = this.screen == SCREEN_GUIDE || (this.screen == 4 && gamePauseReturnFromOptions) || (this.screen == 2 && this.createBack == 0);
+            if (!to.equals(game ? "GAME" : "TITLE")) return false;
+            onBack();
+            if (game) closeGamePauseMenu();
+            return true;
+        }
+        int tab = java.util.Arrays.asList(MOD_TABS).indexOf(to);
+        if ((tab >= 0 || to.equals("GOALS")) && !civActive()) return false;
+        switch (to) {
+            case "TITLE": case "SAVES": case "CREATE": case "SUBMENU": return false;
+            case "PAUSE": openGamePauseMenu(); return true;
+            case "OPTIONS": openGameOptionsFromPause(); return true;
+        }
+        closeGamePauseMenu();
+        if (to.equals("GUIDE")) openGuide();
+        else if (to.equals("GALAXY")) openGalaxy();
+        else {
+            this.galaxyOpen = false;
+            if (tab >= 0) civView.openTab(tab);
+            else if (civActive()) civView.openOverlay(to.equals("GOALS") ? CivView.O_GOALS : CivView.O_NONE);
+        }
+        return true;
+    }
+
+    private boolean modPress(String item) {
+        String at = modCurrent();
+        if (item.startsWith("TITLE_")) {
+            if (!at.equals("TITLE")) return false;
+            boolean services = platformHooks.services().hasAchievementsUi();
+            switch (item) {
+                case "TITLE_SINGLEPLAYER": onScreenUi(U_T_NEW); return true;
+                case "TITLE_MULTIPLAYER": onScreenUi(U_T_MULTI); return true;
+                case "TITLE_OPTIONS": onScreenUi(U_T_OPTIONS); return true;
+                case "TITLE_MODS": onScreenUi(U_T_MODS); return true;
+                case "TITLE_QUIT": onScreenUi(U_T_QUIT); return true;
+                case "TITLE_ACHIEVEMENTS": if (services) onScreenUi(U_T_ACHIEVEMENTS); return services;
+                case "TITLE_LEADERBOARDS": if (services) onScreenUi(U_T_LEADERBOARDS); return services;
+                default: return false;
+            }
+        }
+        if (item.startsWith("PAUSE_")) {
+            if (!at.equals("PAUSE")) return false;
+            for (int i = 0; i < vanillaPauseActions(); i++) if (item.equals(gamePauseItem(i))) {
+                gamePauseAction(i);
+                return true;
+            }
+            return false;
+        }
+        int tab = item.startsWith("TAB_") ? java.util.Arrays.asList(MOD_TABS).indexOf(item.substring(4)) : -1;
+        return tab >= 0 && this.screen == 0 && !at.equals("SUBMENU") && modGo(MOD_TABS[tab]);
+    }
+
+    /** mods' buttons in the game's menus: one id for each place in the list, whichever menu is open */
+    static final int U_MOD_MENU = 930000, MAX_MOD_MENU = 6;
+
+    static java.util.List<ModScreen.Entry> modEntries(String menu) {
+        java.util.List<ModScreen.Entry> all = ModScreen.entries(menu);
+        return all.size() > MAX_MOD_MENU ? all.subList(0, MAX_MOD_MENU) : all;
+    }
+
+    static void pressModEntry(String menu, int i) {
+        java.util.List<ModScreen.Entry> all = modEntries(menu);
+        if (i >= 0 && i < all.size()) all.get(i).press().run();
+    }
 
     /** the frame meter behind the FPS counter, and the benchmark run */
     final Benchmark bench = new Benchmark();
@@ -4003,8 +4125,15 @@ public class SimView extends View {
         if (this.modScreen != this.screen) {
             int from = this.modScreen;
             this.modScreen = this.screen;
+            if (this.screen == 1) this.menuModsDue = true;
             ModScreen.screenChanged(from, this.screen);
         }
+        if (modsUi.open) this.menuModsDue = true;
+        else if (this.menuModsDue && this.screen == 1 && !hasLiveCoop() && this.worldLoad == null) {
+            this.menuModsDue = false;
+            ModScreen.menuMods();
+        }
+        ModScreen.tick();
         long real = android.os.SystemClock.uptimeMillis();
         if (!this.paused) {
             if (this.playReal >= 0) this.playMs += real - this.playReal;
@@ -4148,6 +4277,7 @@ public class SimView extends View {
     void renderHud2D(Canvas canvas) {
         if (this.frameKind == FRAME_SCREEN) {
             drawScreen(canvas);
+            drawModSurface(canvas);
             if (modsUi.open) modsUi.draw(canvas, getWidth(), getHeight(), this.dp);
             return;
         }
@@ -4155,6 +4285,7 @@ public class SimView extends View {
             ModScreen.drawGalaxy(canvas, getWidth(), getHeight(), (float) this.gcx, (float) this.gcy, (float) this.gzoom);
             if(nativeMessagesOpen) drawNativeMessages(canvas);
             else if(gamePauseMenu) drawGamePauseMenu(canvas);
+            drawModSurface(canvas);
             if (modsUi.open) modsUi.draw(canvas, getWidth(), getHeight(), this.dp);
             return; // drawGalaxy() already drew the map's own panels
         }
@@ -4168,7 +4299,15 @@ public class SimView extends View {
                 && (!civActive() || civView.overlay == CivView.O_NONE));
         if (nativeMessagesOpen) drawNativeMessages(canvas);
         else if (gamePauseMenu) drawGamePauseMenu(canvas);
+        drawModSurface(canvas);
         if (modsUi.open) modsUi.draw(canvas, getWidth(), getHeight(), this.dp);
+    }
+
+    /** a mod's screen or dialog over the game's, with the messages it would hide on top again */
+    private void drawModSurface(Canvas canvas) {
+        if (!ModScreen.surface()) return;
+        ModScreen.drawSurface(canvas, getWidth(), getHeight(), this.dp);
+        drawToasts(canvas);
     }
 
     /** the background nebulae: they only slide (a slow parallax) and repeat every nebPeriod, so they are drawn once into a
@@ -4885,6 +5024,10 @@ public class SimView extends View {
         }
         if (worldLoad != null) return true;
         if (nativeMessagesOpen) return nativeMessagesTouch(motionEvent);
+        if (ModScreen.surfaceTouch(motionEvent.getActionMasked(), motionEvent.getX(), motionEvent.getY())) {
+            invalidate();
+            return true;
+        }
         if (screen==0 && gamePauseMenu) return gamePauseTouch(motionEvent);
         if (socialTouch(motionEvent)) return true;
         String str;
@@ -6218,7 +6361,7 @@ public class SimView extends View {
                 if (btn.on) {
                     this.paint.setStyle(Paint.Style.STROKE);
                     this.paint.setStrokeWidth(1.5f * this.dp);
-                    this.paint.setColor(ACCENT);
+                    this.paint.setColor(SolarSimTheme.SOLAR);
                     canvas.drawRoundRect(rectF, f2, f2, this.paint);
                     this.paint.setStyle(Paint.Style.FILL);
                 }
@@ -6299,7 +6442,7 @@ public class SimView extends View {
                 int i5 = btn.icon;
                 float fHeight3 = (rectF.height() * 0.38f) + rectF.top;
                 if (btn.on) {
-                    i4 = ACCENT;
+                    i4 = SolarSimTheme.SOLAR;
                 }
                 icons.draw(canvas, i5, fCenterX, fHeight3, fMin2, i4);
                 this.text.setTextAlign(Paint.Align.CENTER);
@@ -6557,7 +6700,7 @@ public class SimView extends View {
                     float f9 = f8 + (22.0f * this.dp * fMin2);
                     this.text.setFakeBoldText(true);
                     this.text.setTextSize(15.0f * this.dp * fMin2);
-                    this.text.setColor(ACCENT);
+                    this.text.setColor(SolarSimTheme.SOLAR);
                     canvas.drawText((String) arrayList.get(i4), (20.0f * this.dp) + f2, f9, this.text);
                     this.text.setFakeBoldText(false);
                     f8 = f9 + (8.0f * this.dp * fMin2);
@@ -7628,7 +7771,7 @@ public class SimView extends View {
         if (btn.on) {
             this.paint.setStyle(Paint.Style.STROKE);
             this.paint.setStrokeWidth(1.5f * this.dp);
-            this.paint.setColor(ACCENT);
+            this.paint.setColor(SolarSimTheme.SOLAR);
             canvas.drawRoundRect(rectF, f, f, this.paint);
             this.paint.setStyle(Paint.Style.FILL);
         }
@@ -7707,7 +7850,7 @@ public class SimView extends View {
         this.paint.setStyle(Paint.Style.FILL);
         this.paint.setColor(0xD00A1020);
         canvas.drawRoundRect(this.tmpRect, 7 * this.dp, 7 * this.dp, this.paint);
-        this.text.setColor(ACCENT);
+        this.text.setColor(SolarSimTheme.SOLAR);
         canvas.drawText("YOU ARE HERE", x, base, this.text);
     }
 
@@ -8927,7 +9070,7 @@ public class SimView extends View {
                 i5 = i6 + 1;
             }
             this.routePaint.setStrokeWidth(2.0f * this.dp);
-            this.routePaint.setColor(ACCENT);
+            this.routePaint.setColor(SolarSimTheme.SOLAR);
             this.routePaint.setPathEffect(new DashPathEffect(new float[]{8.0f * this.dp, 6.0f * this.dp}, (-this.frame) * 0.6f * this.dp));
             int i7 = 0;
             while (true) {
@@ -9057,7 +9200,7 @@ public class SimView extends View {
             float fSY4 = sY(this.currentSystem);
             this.paint.setStyle(Paint.Style.STROKE);
             this.paint.setStrokeWidth(2.0f * this.dp);
-            this.paint.setColor(ACCENT);
+            this.paint.setColor(SolarSimTheme.SOLAR);
             this.tmpRect.set(fSX4 - (12.0f * this.dp), fSY4 - (12.0f * this.dp), (12.0f * this.dp) + fSX4, (12.0f * this.dp) + fSY4);
             int i9 = 0;
             while (true) {
@@ -9348,6 +9491,9 @@ public class SimView extends View {
             this.showLabels = sharedPreferencesPrefs.getInt("opt.labels", 1) == 1;
             this.ambientWind = sharedPreferencesPrefs.getInt("opt.wind", 1) == 1;
             this.showFps = sharedPreferencesPrefs.getInt("opt.fps", 0) == 1;
+            this.reduceMotion = sharedPreferencesPrefs.getInt("opt.reduceMotion", 0) == 1;
+            this.highContrast = sharedPreferencesPrefs.getInt("opt.highContrast", 0) == 1;
+            this.controls.loadMods(sharedPreferencesPrefs.getString("opt.modInputs", ""));
             this.uiScale = (int) clamp(sharedPreferencesPrefs.getInt("opt.uiScale", UI_SCALE_DEFAULT), 0.0d, UI_SCALE_FACTORS.length - 1);
             this.controls.load(sharedPreferencesPrefs.getString("opt.keys", ""), false);
             this.controls.load(sharedPreferencesPrefs.getString("opt.pad", ""), true);
@@ -9372,6 +9518,7 @@ public class SimView extends View {
             prefs().edit().putInt("opt.trails", this.trails ? 1 : 0).putInt("opt.labels", this.showLabels ? 1 : 0).putInt("opt.wind", this.ambientWind ? 1 : 0).putInt("opt.fps", this.showFps ? 1 : 0).putInt("opt.uiScale", this.uiScale).putInt("opt.quality", this.quality).putInt("opt.music", this.musicOn ? 1 : 0).putInt("opt.sfx", this.sfxOn ? 1 : 0)
                     .putInt("opt.vol.master", Math.round(this.volMaster * 100)).putInt("opt.vol.music", Math.round(this.volMusic * 100)).putInt("opt.vol.sfx", Math.round(this.volSfx * 100))
                     .putString("opt.keys", this.controls.save(false)).putString("opt.pad", this.controls.save(true)).putString("opt.pad.symbols", this.controls.symbols)
+                    .putInt("opt.reduceMotion", this.reduceMotion ? 1 : 0).putInt("opt.highContrast", this.highContrast ? 1 : 0).putString("opt.modInputs", this.controls.saveMods())
                     .putInt("opt.ev.0", CivView.evAct[0]).putInt("opt.ev.1", CivView.evAct[1]).putInt("opt.ev.2", CivView.evAct[2]).apply();
         } catch (RuntimeException e) {
         }
@@ -10483,7 +10630,45 @@ public class SimView extends View {
         return modsAvailable() && this.currentSlot >= 0 && this.civ != null;
     }
 
+    /** a mod's own row: this and its place in the list */
+    private static final int PAUSE_MOD = 100;
+
+    /** what each row of the pause menu does: the game's actions without those a mod hid, and mods' own above the last */
+    private int[] gamePauseRows() {
+        int n = vanillaPauseActions(), at = 0;
+        int mods = ModScreen.present() ? modEntries("PAUSE").size() : 0;
+        int[] rows = new int[n + mods];
+        for (int i = 0; i < n; i++) {
+            if (i == n - 1) for (int k = 0; k < mods; k++) rows[at++] = PAUSE_MOD + k;
+            String item = gamePauseItem(i);
+            if (item == null || !ModScreen.hidden(item)) rows[at++] = i;
+        }
+        return at == rows.length ? rows : java.util.Arrays.copyOf(rows, at);
+    }
+
+    /** the SDK's name for one of the game's own actions, or null */
+    private String gamePauseItem(int action) {
+        boolean live = hasLiveCoop();
+        if (action == 0) return "PAUSE_RESUME";
+        if (action == 1) return "PAUSE_GALAXY";
+        if (action == vanillaPauseActions() - 1) return "PAUSE_EXIT";
+        if (action == (live ? 3 : 2)) return "PAUSE_SOCIAL";
+        if (action == (live ? 4 : 3)) return "PAUSE_OPTIONS";
+        return !live && action == 4 ? "PAUSE_MODS" : null;
+    }
+
     int gamePauseActions() {
+        return gamePauseRows().length;
+    }
+
+    private void gamePauseRow(int row) {
+        int[] rows = gamePauseRows();
+        if (row >= rows.length) return;
+        if (rows[row] >= PAUSE_MOD) pressModEntry("PAUSE", rows[row] - PAUSE_MOD);
+        else gamePauseAction(rows[row]);
+    }
+
+    private int vanillaPauseActions() {
         return !hasLiveCoop() ? (worldModsHere() ? 6 : 5) : coop.vsMode() ? 7 : 6;
     }
 
@@ -10645,7 +10830,10 @@ public class SimView extends View {
                 gamePausePressed=-1;
                 if(pressed>=0) {
                     RectF rect=gamePausePlayers?gamePauseRosterButton(pressed):gamePauseActionBounds(pressed);
-                    if(rect.contains(x,y)) gamePauseAction(pressed);
+                    if(rect.contains(x,y)) {
+                        if(gamePausePlayers) gamePauseAction(pressed);
+                        else gamePauseRow(pressed);
+                    }
                 }
                 return true;
             }
@@ -10682,10 +10870,12 @@ public class SimView extends View {
         paint.setColor(SolarSimTheme.BORDER);
         canvas.drawRect(rect.left+20.0f*dp,rect.top+69.0f*dp,
                 rect.right-20.0f*dp,rect.top+70.0f*dp,paint);
-        for(int i=0;i<gamePauseActions();i++) {
+        int[] rows=gamePauseRows();
+        java.util.List<ModScreen.Entry> modRows=modEntries("PAUSE");
+        for(int i=0;i<rows.length;i++) {
             RectF button=gamePauseActionBounds(i);
             boolean emphasis=i==0;
-            boolean exit=i==gamePauseActions()-1;
+            boolean exit=i==rows.length-1;
             paint.setColor(emphasis?SolarSimTheme.SOLAR:SolarSimTheme.CARD);
             if(emphasis) paint.setShader(SolarSimTheme.primary(
                     button.left,button.top,button.right,button.bottom));
@@ -10702,8 +10892,8 @@ public class SimView extends View {
                     exit?SolarSimTheme.SOLAR_LIGHT:SolarSimTheme.TEXT);
             text.setFakeBoldText(emphasis);
             text.setTextAlign(Paint.Align.CENTER);
-            String label=gamePauseActionLabel(i);
-            fitText(label,button.width()-20.0f*dp,15.0f*dp);
+            String label=rows[i]<PAUSE_MOD?gamePauseActionLabel(rows[i]):rows[i]-PAUSE_MOD<modRows.size()?modRows.get(rows[i]-PAUSE_MOD).label():"";
+            label=fitLine(label,button.width()-20.0f*dp,15.0f*dp);
             canvas.drawText(label,button.centerX(),button.centerY()+text.getTextSize()*0.35f,text);
         }
         text.setFakeBoldText(false);
@@ -10845,6 +11035,7 @@ public class SimView extends View {
         if (bench.showingResults()) { bench.dismiss(); return true; }
         if (prompt != null) { prompt.cancel(); return true; }
         if(nativeMessagesOpen) {closeNativeMessages();return true;}
+        if (ModScreen.surfaceBack()) return true;
         if (screen == 0 && gamePauseMenu) {
             if(gamePausePlayers) gamePausePlayers=false;
             else closeGamePauseMenu();
@@ -11500,8 +11691,16 @@ public class SimView extends View {
         }
         // Center the entire menu group vertically even when Resume or
         // achievements add optional rows. Keep landscape and portrait aligned.
-        int mainRows = 3 + (hasLiveCoop() ? 2 : 0)
-                + (platformHooks.services().hasAchievementsUi() ? 1 : 0);
+        java.util.List<ModScreen.Entry> mods = modEntries("TITLE");
+        boolean single = !ModScreen.hidden("TITLE_SINGLEPLAYER"), multi = !ModScreen.hidden("TITLE_MULTIPLAYER");
+        boolean services = platformHooks.services().hasAchievementsUi();
+        boolean achievements = services && !ModScreen.hidden("TITLE_ACHIEVEMENTS"), leaderboards = services && !ModScreen.hidden("TITLE_LEADERBOARDS");
+        int mainRows = 1 + (single ? 1 : 0) + (multi ? 1 : 0) + (hasLiveCoop() ? 2 : 0)
+                + (achievements || leaderboards ? 1 : 0) + mods.size();
+        if (!mods.isEmpty()) { // the mods' rows may need the others to be lower
+            f5 = Math.min(f5, (height - 16.0f * dp) / (mainRows * 9.0f));
+            f3 = Math.min(f3, (height - 16.0f * dp - (mainRows - 1) * f5) / mainRows);
+        }
         float mainGroupHeight = mainRows * f3 + (mainRows - 1) * f5;
         float y = Math.max(8.0f * dp, (height - mainGroupHeight) / 2.0f);
         if (hasLiveCoop()) {
@@ -11517,15 +11716,23 @@ public class SimView extends View {
             leave.sub = "Disconnect safely; your local worlds remain saved";
             y += f3 + f5;
         }
-        btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "Singleplayer", true,
-                f, y, f + f4, y + f3)
-                .sub = slotInfo3 == null ? "New Galaxy, Saved Galaxies, Sandbox" :
-                        "Continue Galaxy, New Galaxy, Saved Galaxies, Sandbox";
-        y += f3 + f5;
-        btn(U_T_MULTI, 11, U_GEN_SHAPE_NEXT, "Multiplayer", false,
-                f, y, f + f4, y + f3)
-                .sub = "Host, join, browse servers, manage relays";
-        y += f3 + f5;
+        if (single) {
+            btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "Singleplayer", true,
+                    f, y, f + f4, y + f3)
+                    .sub = slotInfo3 == null ? "New Galaxy, Saved Galaxies, Sandbox" :
+                            "Continue Galaxy, New Galaxy, Saved Galaxies, Sandbox";
+            y += f3 + f5;
+        }
+        if (multi) {
+            btn(U_T_MULTI, 11, U_GEN_SHAPE_NEXT, "Multiplayer", false,
+                    f, y, f + f4, y + f3)
+                    .sub = "Host, join, browse servers, manage relays";
+            y += f3 + f5;
+        }
+        for (int k = 0; k < mods.size(); k++) {
+            btn(U_MOD_MENU + k, 11, U_GEN_SHAPE_NEXT, mods.get(k).label(), false, f, y, f + f4, y + f3).sub = subOf(mods.get(k));
+            y += f3 + f5;
+        }
         float half = (f4 - f5) / 2f;
         if (modsAvailable()) {
             float third = (f4 - 2 * f5) / 3f;
@@ -11538,12 +11745,12 @@ public class SimView extends View {
             btn(U_T_QUIT, 11, U_GAL_BACK, "Quit", false,
                     f + half + f5, y, f + f4, y + f3).sub = "Saves first";
         }
-        if (platformHooks.services().hasAchievementsUi()) {
+        if (achievements || leaderboards) {
             y += f3 + f5;
-            btn(U_T_ACHIEVEMENTS, 11, Icons.FLAG, "Achievements", false,
-                    f, y, f + half, y + f3);
-            btn(U_T_LEADERBOARDS, 11, Icons.STAR, "Leaderboards", false,
-                    f + half + f5, y, f + f4, y + f3);
+            if (achievements) btn(U_T_ACHIEVEMENTS, 11, Icons.FLAG, "Achievements", false,
+                    f, y, leaderboards ? f + half : f + f4, y + f3);
+            if (leaderboards) btn(U_T_LEADERBOARDS, 11, Icons.STAR, "Leaderboards", false,
+                    achievements ? f + half + f5 : f, y, f + f4, y + f3);
         }
     }
 
@@ -12123,7 +12330,7 @@ public class SimView extends View {
                 if (kind == 0) {
                     this.text.setFakeBoldText(true);
                     this.text.setTextSize(11.0f * this.dp);
-                    this.text.setColor(ACCENT);
+                    this.text.setColor(SolarSimTheme.SOLAR);
                     canvas.drawText((String) r[2], lr.left + 4.0f * this.dp, y + 24.0f * this.dp, this.text);
                     this.text.setFakeBoldText(false);
                     if (r[3] != null) {
@@ -12171,7 +12378,7 @@ public class SimView extends View {
                         if (r[4] != null) {
                             ly += 18.0f * this.dp;
                             this.text.setTextSize(11.0f * this.dp);
-                            this.text.setColor(ACCENT);
+                            this.text.setColor(SolarSimTheme.SOLAR);
                             fitText((String) r[4], w - 64.0f * this.dp, 11.0f * this.dp);
                             canvas.drawText((String) r[4], tx, ly, this.text);
                         }
@@ -12206,6 +12413,10 @@ public class SimView extends View {
             y += h + gap;
         }
     }
+
+    private static final int U_O_MOTION = U_MOD_MENU + 100, U_O_CONTRAST = U_MOD_MENU + 101;
+
+    private static String subOf(ModScreen.Entry e) { return e.sub().isEmpty() ? null : e.sub(); }
 
     void buildOptionsUi() {
         String str;
@@ -12294,6 +12505,18 @@ public class SimView extends View {
             bb.off = inGame;
         }
         y += row + gap;
+        if (ModScreen.present()) { // a build that runs no mod code has nothing for these to change
+            y = optHead("MOD SCREENS", f, f2, y + 4.0f * this.dp, head);
+            if (vis(y, row)) btn(U_O_MOTION, 15, 0, "Reduce motion", this.reduceMotion, f, y, f2, y + row).sub = "Mod screens open without sliding or fading";
+            y += row + gap;
+            if (vis(y, row)) btn(U_O_CONTRAST, 15, 0, "High contrast", this.highContrast, f, y, f2, y + row).sub = "Mod screens in black, white and yellow";
+            y += row + gap;
+            java.util.List<ModScreen.Entry> mods = modEntries("OPTIONS");
+            for (int k = 0; k < mods.size(); k++) {
+                if (vis(y, row)) btn(U_MOD_MENU + k, 11, Icons.HELP, mods.get(k).label(), false, f, y, f2, y + row).sub = subOf(mods.get(k));
+                y += row + gap;
+            }
+        }
         y += 2.0f * gap;
         if (vis(y, 54.0f * this.dp)) {
             Btn btn2 = btn(U_O_WIPE, 11, U_GAL_BACK, System.currentTimeMillis() - this.wipeArmed < 4000L ? "Tap again to confirm" : "Delete all saved games", false, f, y, f2, y + (54.0f * this.dp));
@@ -12380,6 +12603,16 @@ public class SimView extends View {
 
     void onScreenUi(int i) {
         if (this.controls.onUi(i)) return;
+        if (i >= U_MOD_MENU && i < U_MOD_MENU + MAX_MOD_MENU) {
+            pressModEntry(this.screen == 1 ? "TITLE" : "OPTIONS", i - U_MOD_MENU);
+            return;
+        }
+        if (i == U_O_MOTION || i == U_O_CONTRAST) {
+            if (i == U_O_MOTION) this.reduceMotion = !this.reduceMotion;
+            else this.highContrast = !this.highContrast;
+            saveOptions();
+            return;
+        }
         if (upgradeSlot >= 0) { if (i == U_UPGRADE_YES) confirmUpgrade(); else if (i == U_UPGRADE_NO) upgradeSlot = -1; return; }
         switch (i) {
             case U_T_SOCIAL:
@@ -13847,7 +14080,7 @@ public class SimView extends View {
                 this.paint.setColor(822083583);
                 this.tmpRect.set(f6, fCenterY - (3.0f * this.dp), f7, (3.0f * this.dp) + fCenterY);
                 canvas.drawRoundRect(this.tmpRect, 3.0f * this.dp, 3.0f * this.dp, this.paint);
-                this.paint.setColor(ACCENT);
+                this.paint.setColor(SolarSimTheme.SOLAR);
                 this.tmpRect.set(f6, fCenterY - (3.0f * this.dp), f8, (3.0f * this.dp) + fCenterY);
                 canvas.drawRoundRect(this.tmpRect, 3.0f * this.dp, 3.0f * this.dp, this.paint);
                 this.paint.setColor(this.activeSlider == btn.id ? 1079686399 : 0);
@@ -13856,7 +14089,7 @@ public class SimView extends View {
                 canvas.drawCircle(f8, fCenterY, 10.0f * this.dp, this.paint);
                 this.paint.setStyle(Paint.Style.STROKE);
                 this.paint.setStrokeWidth(2.0f * this.dp);
-                this.paint.setColor(ACCENT);
+                this.paint.setColor(SolarSimTheme.SOLAR);
                 canvas.drawCircle(f8, fCenterY, 10.0f * this.dp, this.paint);
                 this.paint.setStyle(Paint.Style.FILL);
                 break;
@@ -13876,7 +14109,7 @@ public class SimView extends View {
                 canvas.drawText(btn.label, rectF.left + (12.0f * this.dp), (5.0f * this.dp) + fCenterY, this.text);
                 this.text.setTextAlign(Paint.Align.RIGHT);
                 this.text.setTextSize(10.0f * this.dp);
-                this.text.setColor(ACCENT);
+                this.text.setColor(SolarSimTheme.SOLAR);
                 canvas.drawText("EDIT", rectF.right - (10.0f * this.dp), (4.0f * this.dp) + fCenterY, this.text);
                 break;
             case ST_PANEL:
@@ -13890,7 +14123,7 @@ public class SimView extends View {
                 if (btn.sub != null) {
                     this.text.setFakeBoldText(true);
                     fitText(btn.sub, rectF.width() - (4.0f * this.dp), 15.0f * this.dp);
-                    this.text.setColor(ACCENT);
+                    this.text.setColor(SolarSimTheme.SOLAR);
                     canvas.drawText(btn.sub, rectF.left + (2.0f * this.dp), (14.0f * this.dp) + fCenterY, this.text);
                     this.text.setFakeBoldText(false);
                 }
@@ -13913,7 +14146,7 @@ public class SimView extends View {
                 float f12 = this.dp * 24.0f;
                 float f13 = (rectF.right - (16.0f * this.dp)) - f11;
                 this.tmpRect.set(f13, fCenterY - (f12 / 2.0f), f13 + f11, (f12 / 2.0f) + fCenterY);
-                this.paint.setColor(btn.on ? ACCENT : 1090519039);
+                this.paint.setColor(btn.on ? SolarSimTheme.SOLAR : 1090519039);
                 canvas.drawRoundRect(this.tmpRect, f12 / 2.0f, f12 / 2.0f, this.paint);
                 this.paint.setColor(-1);
                 canvas.drawCircle(btn.on ? (f13 + f11) - (f12 / 2.0f) : (f12 / 2.0f) + f13, fCenterY, (f12 / 2.0f) - (3.0f * this.dp), this.paint);
@@ -13926,7 +14159,7 @@ public class SimView extends View {
                 if (btn.on) {
                     this.paint.setStyle(Paint.Style.STROKE);
                     this.paint.setStrokeWidth(1.5f * this.dp);
-                    this.paint.setColor(ACCENT);
+                    this.paint.setColor(SolarSimTheme.SOLAR);
                     canvas.drawRoundRect(rectF, f14, f14, this.paint);
                     this.paint.setStyle(Paint.Style.FILL);
                 }
