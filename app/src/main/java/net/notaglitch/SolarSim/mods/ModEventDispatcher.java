@@ -91,6 +91,19 @@ public final class ModEventDispatcher {
         listeners.clear();
     }
 
+    /** whether any mod listens for this, so what it would be told needn't be put together */
+    public boolean has(Class<? extends Event> type) {
+        CopyOnWriteArrayList<Entry> list = listeners.get(type);
+        return list != null && !list.isEmpty();
+    }
+
+    /** tells one mod only */
+    public void dispatchTo(String modId, Event event) {
+        CopyOnWriteArrayList<Entry> list = listeners.get(event.getClass());
+        if (list != null) for (Entry e : list)
+            if (e.active && modId.equals(e.modId)) isolator.runGuarded(modId, "event:" + event.getClass().getSimpleName(), () -> e.listener.accept(event));
+    }
+
     public <T extends Event> T dispatch(T event) {
         CopyOnWriteArrayList<Entry> list = listeners.get(event.getClass());
         if (list == null || list.isEmpty()) return event;

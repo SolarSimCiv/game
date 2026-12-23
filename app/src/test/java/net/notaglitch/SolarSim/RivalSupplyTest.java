@@ -142,14 +142,14 @@ public class RivalSupplyTest {
   @Test public void theFortressIsBuiltFromRuns() throws Exception {
     start();
     Civ.Rival r=civ.rivals.get(0);
-    int reach0=Rivals.reach(r);
+    int reach0=Rivals.reach(civ, r);
     Civ.RCol home=civ.rivalAt(r.homeSys, r.homeBody);
     double def0=War.theirWorldDef(r, home);
     r.mega=1-RivalSupply.MEGA_RUN/2;
     RivalSupply.Ship s=new RivalSupply.Ship(); s.rival=r.id; s.kind=RivalSupply.BUILD; s.sys=r.homeSys; s.to=r.homeSys;
     RivalSupply.arrive(civ, g, r, s, c.zoner);
     assertTrue(r.megaDone);
-    assertEquals(reach0+1, Rivals.reach(r));
+    assertEquals(reach0+1, Rivals.reach(civ, r));
     assertEquals(def0*1.5, War.theirWorldDef(r, home), 1e-9);
     // a rival in its third age with enough worlds builds one over time
     Civ.Rival r1=civ.rivals.get(civ.rivals.size()>1?1:0);

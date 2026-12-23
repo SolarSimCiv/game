@@ -33,20 +33,20 @@ final class Supply {
 
     /** what one load carries: HOLD in an iron frame, more in the roomiest hull of your freighter designs (D2) */
     static double hold(Civ civ) {
-        return HOLD * Hull.CARGO[loadHull(civ)];
+        return HOLD * VanillaContent.hullCargo(civ, loadHull(civ));
     }
 
     /** the roomiest researched hull among your freighter designs */
     static int loadHull(Civ civ) {
         int best = Hull.IRON;
         for (Design d : civ.designs) // untouched, the defaults: an iron frame
-            if (d.kind == Logistics.V_FREIGHTER && Hull.has(civ, d.hull) && Hull.CARGO[d.hull] > Hull.CARGO[best]) best = d.hull;
+            if (d.kind == Logistics.V_FREIGHTER && Hull.has(civ, d.hull) && VanillaContent.hullCargo(civ, d.hull) > VanillaContent.hullCargo(civ, best)) best = d.hull;
         return best;
     }
 
     /** what a load of {@code amt} weighs against a freighter hull: a full one, half, scaled by its hull's mass */
     static double loadMass(Civ civ, double amt) {
-        return Drive.LOAD_MASS * Hull.MASS[loadHull(civ)] * amt / hold(civ);
+        return Drive.LOAD_MASS * VanillaContent.hullMass(civ, loadHull(civ)) * amt / hold(civ);
     }
     /** a request smaller than this is done */
     static final double DONE = 0.5;

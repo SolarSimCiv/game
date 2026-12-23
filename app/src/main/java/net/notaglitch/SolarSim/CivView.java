@@ -4411,12 +4411,12 @@ final class CivView {
         heading("War room");
         String st = String.format(Locale.US, "%d warships · strength %.1f%s · upkeep %s credits and %s volatiles a day", (int) Math.floor(civ.fleet + 1e-6), War.yourStrength(civ),
                 civ.fleet >= 1 ? " · power " + Design.num(civ.fleetAvg) + " a ship" : "",
-                Civ.fmt(civ.fleet * War.shipUpkeep(civ)), Civ.fmt(civ.fleet * War.SHIP_UPKEEP_FUEL));
+                Civ.fmt(civ.fleet * War.shipUpkeep(civ)), Civ.fmt(civ.fleet * War.shipUpkeepFuel(civ)));
         java.util.ArrayList<Design> wd = Design.ofKind(civ, Design.WARSHIP);
         Design w0 = wd.isEmpty() ? null : wd.get(0);
         String b = wd.size() > 1 ? War.fleetBlock(civ) : War.buildBlock(civ, w0); // with several designs the build sheet says what each needs
         String what = wd.size() > 1 ? "Tap Build to pick one of your " + wd.size() + " warship designs (" + wd.get(0).name + ", " + wd.get(1).name + (wd.size() > 2 ? "…" : "") + ")"
-                : w0 == null ? "" : "A new ship (" + w0.name + ": " + w0.parts() + ") costs " + Civ.fullCostText(War.cost(civ, w0), 0, War.mats(civ, w0));
+                : w0 == null ? "" : "A new ship (" + w0.name + ": " + w0.parts(civ) + ") costs " + Civ.fullCostText(War.cost(civ, w0), 0, War.mats(civ, w0));
         dealRow("Your fleet", st + ". " + what + ". Fleet's Ship designs button changes warship designs: a tougher hull and a harder weapon fight harder. Defence platforms (launched like any craft) guard the world they circle.",
                 b, "Build ship", -1, false, b == null);
         if (civ.fleet >= 1) obtn(C_WAR_SCRAP, "Scrap one", Icons.CLOSE, false, true, content.left + 4 * dp, oy, content.left + 160 * dp, oy + 34 * dp);
@@ -4566,11 +4566,11 @@ final class CivView {
         dealRow("Send emigrants", eb == null && from != null ? "About " + Civ.fmtPop(Diplomacy.emigrantsNow(civ, r)) + " from crowded " + from.body + " go to join them; they pay " + Civ.fmt(Diplomacy.emigrantsNow(civ, r) * 0.2) + " credits for the skilled hands." : "Let people from a crowded world of yours start over with them.", eb, "Send", DA_EMIGRATE, false, eb == null);
         heading("Joint projects");
         String cb = Diplomacy.chartsBlock(civ, r);
-        dealRow("Shared star charts", r.charts ? "Done: every star within 2 jumps of their worlds is on your charts." : "Pay " + Civ.fmt(Diplomacy.CHARTS_CR) + " credits for the survey work: every star within 2 jumps of their worlds goes on your charts.", r.charts ? null : cb, r.charts ? null : "Share charts", DA_CHARTS, r.charts, cb == null);
+        dealRow("Shared star charts", r.charts ? "Done: every star within 2 jumps of their worlds is on your charts." : "Pay " + Civ.fmt(Diplomacy.chartsCr(civ)) + " credits for the survey work: every star within 2 jumps of their worlds goes on your charts.", r.charts ? null : cb, r.charts ? null : "Share charts", DA_CHARTS, r.charts, cb == null);
         String ib = Diplomacy.instituteBlock(civ, r);
-        dealRow("Joint research institute", r.institute ? "Built: your research runs " + Math.round(Civ.INSTITUTE_RESEARCH * 100) + "% faster." : "Your share: " + Civ.fmt(Diplomacy.instituteCr(civ)) + " credits and " + Civ.fmt(Diplomacy.instituteMetal(civ)) + " structurals. Research runs " + Math.round(Civ.INSTITUTE_RESEARCH * 100) + "% faster for good.", r.institute ? null : ib, r.institute ? null : "Build", DA_INSTITUTE, r.institute, ib == null);
+        dealRow("Joint research institute", r.institute ? "Built: your research runs " + Math.round(Diplomacy.instituteBonus(civ) * 100) + "% faster." : "Your share: " + Civ.fmt(Diplomacy.instituteCr(civ)) + " credits and " + Civ.fmt(Diplomacy.instituteMetal(civ)) + " structurals. Research runs " + Math.round(Diplomacy.instituteBonus(civ) * 100) + "% faster for good.", r.institute ? null : ib, r.institute ? null : "Build", DA_INSTITUTE, r.institute, ib == null);
         String gb = Diplomacy.giftBlock(civ, r);
-        dealRow("Send a gift", Civ.fmt(Diplomacy.GIFT) + " credits to warm relations" + (r.giftIn > 0 ? " (another so soon counts for less)" : "") + ".", gb, "Send gift", DA_GIFT, false, gb == null);
+        dealRow("Send a gift", Civ.fmt(Diplomacy.giftCr(civ)) + " credits to warm relations" + (r.giftIn > 0 ? " (another so soon counts for less)" : "") + ".", gb, "Send gift", DA_GIFT, false, gb == null);
         heading("War");
         String warB = War.declareBlock(civ, r);
         text("The last resort. Every deal with them ends. Your fleet (" + String.format(Locale.US, "%.1f", War.yourStrength(civ)) + ") attacks their nearest world; they can raise about "
@@ -4757,7 +4757,7 @@ final class CivView {
                     if ((err = Diplomacy.shareCharts(civ, v.galaxy, r)) == null) ok = "Star charts shared: their region is on your map";
                     break;
                 case DA_INSTITUTE:
-                    if ((err = Diplomacy.buildInstitute(civ, r)) == null) ok = "The joint research institute opens · research +" + Math.round(Civ.INSTITUTE_RESEARCH * 100) + "%";
+                    if ((err = Diplomacy.buildInstitute(civ, r)) == null) ok = "The joint research institute opens · research +" + Math.round(Diplomacy.instituteBonus(civ) * 100) + "%";
                     break;
                 case DA_GIFT:
                     if ((err = Diplomacy.gift(civ, r)) == null) ok = "The " + r.name + " thank you for the gift";
@@ -8625,8 +8625,9 @@ final class CivView {
     private final java.util.Map<Integer,Runnable> modActions=new java.util.LinkedHashMap<>();
     private int modAction(Runnable action){int id=900000+modActions.size();modActions.put(id,action);return id;}
     private boolean canActOnMods(){return civ!=null && (v.coop==null || v.coop.host()&&!v.coop.vsMode());}
-    private void modChanged(){var mm=net.notaglitch.SolarSim.mods.ModManager.get();if(mm!=null)mm.refreshEffects(civ.modState,civ.fx,true);v.saveGame();if(v.coop!=null)v.coop.stateChanged();}
+    private void modChanged(){var mm=net.notaglitch.SolarSim.mods.ModManager.get();if(mm!=null)mm.refreshEffects(civ.modState,civ.fx,true);civ.refreshMods();v.saveGame();if(v.coop!=null)v.coop.stateChanged();}
     void onUi(int id) {
+        if (id >= C_MOD_BODY && id < C_MOD_BODY + modBody.size()) { modBody.get(id - C_MOD_BODY).press().run(); return; }
         Runnable modAction=modActions.get(id);
         if(modAction!=null){if(canActOnMods())modAction.run();else v.toast("Only the host can change mod content");return;}
         if ((id >= 51000 && id < TechTreeMap.NODE + Civ.TECHS.length) || techTree.isModNode(id)) {
@@ -9075,8 +9076,8 @@ final class CivView {
             int i = id - C_VSCRAP;
             if (i < civ.vessels.size() && civ.vessels.get(i).state == Logistics.DOCKED) {
                 Logistics.Vessel s = civ.vessels.remove(i);
-                civ.res[Civ.METAL] += Logistics.V_COST[s.kind][2] * 0.4;
-                v.toast(s.name + " scrapped · " + Civ.fmt(Logistics.V_COST[s.kind][2] * 0.4) + " structurals recovered");
+                civ.res[Civ.METAL] += VanillaContent.vesselCost(civ, s.kind)[2] * 0.4;
+                v.toast(s.name + " scrapped · " + Civ.fmt(VanillaContent.vesselCost(civ, s.kind)[2] * 0.4) + " structurals recovered");
             }
             return;
         }
@@ -9132,7 +9133,7 @@ final class CivView {
             Civ.WorldOp w0 = civ.worldOp(k.sys, k.host, op);
             int lvl = w0 == null ? 1 : w0.level + 1;
             String err = civ.buildOp(k.sys, k.host, op);
-            if (err != null) v.toast(err + " · costs " + Civ.costText(Civ.opCost(op, Math.min(lvl, Civ.OP_MAX)), 0));
+            if (err != null) v.toast(err + " · costs " + Civ.costText(civ.effectiveOpCost(op, Math.min(lvl, Civ.OP_MAX)), 0));
             else Sfx.play(Sfx.BUILD);
             if (err == null) v.toast(Civ.OP_NAMES[op] + (lvl == 1 ? " built on " : " upgraded to Lv" + lvl + " on ") + k.host);
             return;
@@ -9182,7 +9183,7 @@ final class CivView {
     }
 
     boolean kindUnlocked(int k) {
-        return Civ.KIND_TECH[k] < 0 || civ.tech[Civ.KIND_TECH[k]];
+        return VanillaContent.craftUnlocked(civ, k);
     }
 
     double focusRadius(Body h) {
@@ -13286,7 +13287,7 @@ final class CivView {
             }
             if (k.autoTarget != null) line("Autopilot: heading for " + k.autoTarget + " · corrects course and parks in orbit", 0xFF66C8FF);
             else if (!k.orbit) line("Capture assist: crossing a planet's capture ring brakes into orbit automatically", 0x9966C8FF);
-            line(String.format(Locale.US, "Delta-v %.2f of %.1f  ·  upkeep %s cr/day", k.dv, civ.craftDv(k.kind), Civ.fmt(Civ.KIND_UPKEEP[k.kind])), 0xCCFFFFFF);
+            line(String.format(Locale.US, "Delta-v %.2f of %.1f  ·  upkeep %s cr/day", k.dv, civ.craftDv(k.kind), Civ.fmt(VanillaContent.craftUpkeep(civ, k.kind))), 0xCCFFFFFF);
             line((modDef==null?Civ.KIND_DESC[k.kind]:modDef.description()) + craftStatus(k, o), 0x99FFFFFF);
             acts.add(new int[]{C_BURN, Icons.BURN, k.dv > 0.01 ? 1 : 0});
             actNames.add(mode == M_BURN ? "Cancel" : "Burn");
@@ -13316,7 +13317,7 @@ final class CivView {
                         if (wop != null) line(String.format(Locale.US, "%s Lv%d · %s · %s", Civ.OP_NAMES[op], wop.level, opOutText(wop), wop.status), wop.status.startsWith("running") ? GREEN : AMBER);
                         else line(Civ.OP_NAMES[op] + " · " + Civ.OP_DESC[op], 0xCCFFFFFF);
                         if (lvl <= Civ.OP_MAX) {
-                            acts.add(new int[]{C_OP + op, Icons.PLUS, civ.afford(Civ.opCost(op, lvl)) ? 1 : 0});
+                            acts.add(new int[]{C_OP + op, Icons.PLUS, civ.afford(civ.effectiveOpCost(op, lvl)) ? 1 : 0});
                             actNames.add(wop == null ? Civ.OP_SHORT[op] : Civ.OP_SHORT[op] + " Lv" + lvl);
                         }
                     } else {
@@ -13502,7 +13503,9 @@ final class CivView {
         float lh = 17 * dp;
         float actH = acts.isEmpty() ? 0 : 42 * dp;
         int rows = acts.size() > 3 ? 2 : (acts.isEmpty() ? 0 : 1);
-        float ph = 14 * dp + 22 * dp + 16 * dp + lines.size() * lh + (rows * (actH + g)) + 10 * dp;
+        modBody = b.craft != 0 ? java.util.List.of() : ModScreen.bodyActions(cur, planetIndex(v.currentSystem, b.name));
+        float modH = modBody.isEmpty() ? 0 : 42 * dp + g; // a row of their own, under the game's
+        float ph = 14 * dp + 22 * dp + 16 * dp + lines.size() * lh + (rows * (actH + g)) + modH + 10 * dp;
         v.panelRect.set(left, h - m - ph, right, h - m);
         v.panel(c, v.panelRect, 18 * dp, 0xE60B1020);
         v.btn(0, 4, 0, null, false, v.panelRect.left, v.panelRect.top, v.panelRect.right, v.panelRect.bottom);
@@ -13540,7 +13543,25 @@ final class CivView {
                 SimView.Btn bt = v.btn(acts.get(i)[0], 2, acts.get(i)[1], actNames.get(i), acts.get(i)[0] == C_BURN && mode == M_BURN, bx, by, bx + aw, by + actH);
                 bt.off = acts.get(i)[2] == 0;
             }
+            y += rows * (actH + g);
         }
+        int nm = modBody.size();
+        float mw = nm == 0 ? 0 : (right - left - 28 * dp - (nm - 1) * g) / nm;
+        for (int i = 0; i < nm; i++) {
+            float bx = x0 + i * (mw + g);
+            v.btn(C_MOD_BODY + i, 2, Icons.PLUS, modBody.get(i).label(), false, bx, y, bx + mw, y + 42 * dp);
+        }
+    }
+
+    /** buttons mods put on the open card, C_MOD_BODY + index */
+    private java.util.List<ModScreen.Action> modBody = java.util.List.of();
+    static final int C_MOD_BODY = 910000;
+
+    /** a planet's place in its system, from 0; -1 for a star, a moon or anything else */
+    static int planetIndex(Galaxy.StarSys s, String name) {
+        var planets = s.livePlanets.isEmpty() ? s.planets : s.livePlanets;
+        for (int i = 0; i < planets.size(); i++) if (planets.get(i).name != null && planets.get(i).name.equals(name)) return i;
+        return -1;
     }
 
     static final int C_OP = 2770; // + operation index
@@ -13568,7 +13589,7 @@ final class CivView {
         for (double o : w.out) if (o > 0) live = true;
         double m = Civ.OP_LEVEL_MUL[w.level - 1];
         for (int i = 0; i < Civ.NRES; i++) {
-            double o = live ? w.out[i] : Civ.OP_OUT[w.op][i] * m;
+            double o = live ? w.out[i] : VanillaContent.operationOutput(civ, w.op, i) * m;
             if (o <= 0) continue;
             if (sb.length() > 0) sb.append(' ');
             sb.append('+').append(o < 0.1 ? String.format(Locale.US, "%.2f", o) : Civ.fmt(o)).append(' ').append(civ.resShort()[i].toLowerCase(Locale.US));
@@ -15658,7 +15679,7 @@ final class CivView {
         int sl = civ.slotOf(t.id);
         float bTop = Math.max((hh - 38 * dp) / 2, badgeAbove ? 28 * dp : 0);
         String lab = done ? "Researched" : sl >= 0 ? String.format(Locale.US, "%.0fd left · cancel", Math.ceil(civ.slotLeft[sl] / speed))
-                : Civ.fmt(civ.techSci(t)) + " sci" + (t.exo > 0 ? " · " + Civ.fmt(t.exo) + " exo" : "") + String.format(Locale.US, " · %.0fd", Math.ceil(civ.researchDaysNow(t)));
+                : Civ.fmt(civ.techSci(t)) + " sci" + (VanillaContent.techExotics(civ, t) > 0 ? " · " + Civ.fmt(VanillaContent.techExotics(civ, t)) + " exo" : "") + String.format(Locale.US, " · %.0fd", Math.ceil(civ.researchDaysNow(t)));
         obtn(C_TECH + t.id, lab, done ? Icons.FLAG : Icons.FLASK, done || sl >= 0, can || sl >= 0, r.right - 132 * dp, r.top + bTop, r.right - 10 * dp, r.top + bTop + 38 * dp);
     }
 
@@ -15846,6 +15867,26 @@ final class CivView {
         }
     }
 
+    private void modBuildingRows(){
+        var defs=ModBuildings.definitions();if(defs.isEmpty())return;
+        float dp=v.dp;heading("Mod buildings");
+        for(var d:defs){
+            text(d.name(),13,0xFFFFFFFF,true);
+            if(!d.description().isEmpty())text(d.description(),11,0xCCFFFFFF,false);
+            String makes=ModBuildings.text(d.dailyProduction(),1),uses=ModBuildings.text(d.dailyUpkeep(),1);
+            text("Each level a day: "+(makes.isEmpty()?"nothing":"+"+makes)+(uses.isEmpty()?"":" for "+uses),11,0xCCFFFFFF,false);
+            for(var c:civ.colonies){
+                if(!c.settled)continue;
+                int level=ModBuildings.level(civ,d,c);String block=ModBuildings.buildBlock(civ,d,c);
+                RectF r=rowCard(56*dp,0x1A66C8FF);
+                rowText(r,c.body+(level>0?" · level "+level+" of "+d.maxLevel():""),14*dp,20*dp,12,0xFFFFFFFF,true,r.width()-136*dp);
+                rowText(r,block==null||level<d.maxLevel()&&block.startsWith("Insufficient")?ModBuildings.text(d.buildCosts(),level+1):block,14*dp,40*dp,11,0xFFB9C2D6,false,r.width()-136*dp);
+                obtn(modAction(()->{if(ModBuildings.build(civ,d,c)){modChanged();v.toast(d.name()+" built on "+c.body);}}),
+                    level>0?"Upgrade":"Build",Icons.PLUS,false,block==null&&canActOnMods(),r.right-112*dp,r.top+10*dp,r.right-8*dp,r.bottom-10*dp);
+            }
+        }
+    }
+
     private void modOverrideRows(){
         var mm=net.notaglitch.SolarSim.mods.ModManager.get();if(mm==null||civ==null)return;
         var registry=mm.registries();var proposals=registry.overrideProposals();var grants=registry.overrideGrants(civ.modState);
@@ -16014,7 +16055,7 @@ final class CivView {
         }
         String lab = sl >= 0 ? String.format(Locale.US, "%.0fd left · cancel", Math.ceil(civ.slotLeft[sl] / speed))
                 : !ready ? "Locked"
-                : Civ.fmt(civ.techSci(t)) + " sci" + (t.exo > 0 ? " · " + Civ.fmt(t.exo) + " exo" : "") + String.format(Locale.US, " · %.0fd", Math.ceil(civ.researchDaysNow(t)));
+                : Civ.fmt(civ.techSci(t)) + " sci" + (VanillaContent.techExotics(civ, t) > 0 ? " · " + Civ.fmt(VanillaContent.techExotics(civ, t)) + " exo" : "") + String.format(Locale.US, " · %.0fd", Math.ceil(civ.researchDaysNow(t)));
         obtn(C_TECH + t.id, lab, ready || sl >= 0 ? Icons.FLASK : Icons.FLAG, sl >= 0, civ.canResearch(t) || sl >= 0, r.right - 142 * dp, r.top + (hh - 40 * dp) / 2, r.right - 10 * dp, r.top + (hh + 40 * dp) / 2);
     }
 
@@ -16027,7 +16068,7 @@ final class CivView {
 
     void economy() {
         float dp = v.dp;
-        modEventRows();modResourceRows(false);modCraftRows();modOverrideRows();
+        modEventRows();modResourceRows(false);modCraftRows();modBuildingRows();modOverrideRows();
         if(civ.customSpecies()!=null)text("Species: "+civ.speciesName(),12,0xFFB9C2D6,false);
         heading("Civilization identity");
         RectF identity=rowCard(67*dp,0x1AFFFFFF);
@@ -16061,12 +16102,12 @@ final class CivView {
         ledgers.worlds();
         heading("Upkeep");
         double craftUp = 0;
-        for (Civ.CraftRec k : civ.crafts) craftUp += Civ.KIND_UPKEEP[k.kind] * (civ.tech[Civ.T_AUTOMATION] ? 0.7 : 1);
+        for (Civ.CraftRec k : civ.crafts) craftUp += VanillaContent.craftUpkeep(civ, k.kind) * (civ.tech[Civ.T_AUTOMATION] ? VanillaContent.techBonus(civ, Civ.T_AUTOMATION, "upkeepMultiplier", 0.7) : 1);
         double fr = 0;
-        for (Civ.Freight f : civ.freight) fr += 0.5 * f.jumps * (civ.tech[Civ.T_AUTOMATION] ? 0.7 : 1);
+        for (Civ.Freight f : civ.freight) fr += 0.5 * f.jumps * (civ.tech[Civ.T_AUTOMATION] ? VanillaContent.techBonus(civ, Civ.T_AUTOMATION, "upkeepMultiplier", 0.7) : 1);
         text(civ.crafts.size() + " spacecraft: " + Civ.fmt(craftUp) + " credits/day", 12, 0xCCFFFFFF, false);
         text(civ.freight.size() + " freight lines: " + Civ.fmt(fr) + " credits/day", 12, 0xCCFFFFFF, false);
-        if (civ.fleet > 0.01) text((int) Math.ceil(civ.fleet - 1e-6) + " warships: " + Civ.fmt(civ.fleet * War.shipUpkeep(civ)) + " credits and " + Civ.fmt(civ.fleet * War.SHIP_UPKEEP_FUEL) + " volatiles/day", 12, 0xCCFFFFFF, false);
+        if (civ.fleet > 0.01) text((int) Math.ceil(civ.fleet - 1e-6) + " warships: " + Civ.fmt(civ.fleet * War.shipUpkeep(civ)) + " credits and " + Civ.fmt(civ.fleet * War.shipUpkeepFuel(civ)) + " volatiles/day", 12, 0xCCFFFFFF, false);
         String food = civ.robotic() ? "Every 100M units draw " + Civ.fmt(civ.foodPerPop()) + " energy and " + Civ.fmt(Civ.ROBOT_METAL) + " structurals a day. Every world gives off a little energy itself (heat, fuels in the crust, starlight); the rest comes from power plants. Run out of structurals for repairs and units shut down just as in a blackout. Robots never starve: powered-down units wake when the power returns."
                 : "Every 100M people eat " + Civ.fmt(civ.foodPerPop()) + " food a day. Living worlds feed a little of it themselves; the rest comes from farms. Bio worlds grow real crops, other settlements need Hydroponics.";
         infoRow("Food and upkeep rules", food + " " + civ.say("Daily upkeep: farms " + Civ.fmt(civ.farmUpkeep()) + " cr per level, mines 0.5 cr and 0.2 food per level, spaceports 1 cr, each settlement beyond the homeworld 1 cr."));
@@ -16124,13 +16165,13 @@ final class CivView {
             float bw = (r.width() - 24 * dp - (Logistics.NV - 1) * 6 * dp) / Logistics.NV; // one build button per ship type, a row of their own
             for (int k = 0; k < Logistics.NV; k++) {
                 float bx = r.left + 12 * dp + k * (bw + 6 * dp);
-                obtn(C_VBUILD + i * Logistics.NV + k, Logistics.V_NAME[k], Icons.ROCKET, false, civ.afford(Logistics.V_COST[k]) && Logistics.shipBlock(civ, k) == null, bx, r.top + 52 * dp, bx + bw, r.bottom - 8 * dp);
+                obtn(C_VBUILD + i * Logistics.NV + k, Logistics.V_NAME[k], Icons.ROCKET, false, civ.afford(VanillaContent.vesselCost(civ, k)) && Logistics.shipBlock(civ, k) == null, bx, r.top + 52 * dp, bx + bw, r.bottom - 8 * dp);
                 hold(C_VBUILD + i * Logistics.NV + k, "Build a " + Logistics.V_NAME[k].toLowerCase(Locale.US), buildText(d, k));
             }
         }
-        infoRow("Ship costs and convoys", "A freighter costs " + Civ.costText(Logistics.V_COST[0], 0) + "; a tanker " + Civ.costText(Logistics.V_COST[1], 0) + "; a miner " + Civ.costText(Logistics.V_COST[2], 0)
+        infoRow("Ship costs and convoys", "A freighter costs " + Civ.costText(VanillaContent.vesselCost(civ, 0), 0) + "; a tanker " + Civ.costText(VanillaContent.vesselCost(civ, 1), 0) + "; a miner " + Civ.costText(VanillaContent.vesselCost(civ, 2), 0)
                 + (civ.tech[Civ.T_ASTTRACK] ? " (works an asteroid belt up to " + Logistics.MINER_RANGE + " jumps away)" : " (needs Asteroid Tracking)")
-                + "; an escort " + Civ.costText(Logistics.V_COST[3], 0) + (civ.tech[Civ.T_WARSHIP] ? "" : " (needs Warships)")
+                + "; an escort " + Civ.costText(VanillaContent.vesselCost(civ, 3), 0) + (civ.tech[Civ.T_WARSHIP] ? "" : " (needs Warships)")
                 + ". Ships on one route that leave within " + (int) Logistics.CONVOY_WINDOW + " days fly together; " + Logistics.CONVOY_MIN + " or more make a convoy, which halves each ship's risk from belts and raiders. Hold keeps a ship docked until its convoy is ready.");
     }
 
@@ -16153,7 +16194,7 @@ final class CivView {
         java.util.ArrayList<Design> ks = Design.ofKind(civ, k);
         Design ds = ks.isEmpty() ? new Design("", k, Hull.IRON, Weapon.NONE, Drive.AUTO) : ks.get(0);
         int h = ds.hull, w = ds.weapon;
-        double[] cost = ds.cost(), mats = ds.mats(civ);
+        double[] cost = ds.cost(civ), mats = ds.mats(civ);
         String[] what = {"Earns credits on runs between your systems and links them into your network.", "Hauls fuel home from your harvesters in systems your network doesn't reach.",
                 "Mines an asteroid belt and brings the ore home.", "Guards the routes your other ships from this system fly."};
         String block = Logistics.shipBlock(civ, k);
@@ -16363,7 +16404,7 @@ final class CivView {
             if (Civ.AGE_TECHS[a] > 0) sb.append(civ.techsInTier(a - 1) >= Civ.AGE_TECHS[a] ? "✓ " : "○ ").append(Civ.AGE_TECHS[a]).append(" ").append(Civ.ERA_NAMES[a - 1]).append(" techs. ");
             Civ.Tech t = Civ.TECHS[Civ.AGE_TECH[a]];
             sb.append("Then research it: ").append(Civ.fmt(t.sci)).append(" science");
-            if (t.exo > 0) sb.append(", ").append(Civ.fmt(t.exo)).append(" exotics");
+            if (VanillaContent.techExotics(civ, t) > 0) sb.append(", ").append(Civ.fmt(VanillaContent.techExotics(civ, t))).append(" exotics");
             ArrayList<String> hint = wrapW(sb.toString(), content.width() - 60 * dp, 10.5f * dp);
             RectF r = rowCard(30 * dp + (reached ? 0 : hint.size() * 14 * dp), reached ? 0x225BE37D : 0x18FFFFFF);
             v.icons.draw(oc, reached ? Icons.FLAG : Icons.FLASK, r.left + 18 * dp, r.top + 15 * dp, 6 * dp, reached ? GREEN : 0x88FFFFFF);
@@ -16740,8 +16781,7 @@ final class CivView {
     }
 
     boolean satUnlocked(int kind) {
-        int t = Civ.KIND_TECH[kind];
-        return t < 0 || civ.tech[t];
+        return VanillaContent.craftUnlocked(civ, kind);
     }
 
     /** nearest crewed star base within satellite range of s, or -1 */
@@ -16761,7 +16801,7 @@ final class CivView {
 
     double[] satCost(int kind) {
         double[] c = civ.kindCost(kind);
-        c[3] += 25 * Civ.KIND_MASS[kind] * 2; // the long cruise between stars
+        c[3] += 25 * VanillaContent.launchMass(civ, kind) * 2; // the long cruise between stars
         return c;
     }
 

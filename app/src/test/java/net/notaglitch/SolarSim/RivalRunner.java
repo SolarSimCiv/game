@@ -13,7 +13,7 @@ public class RivalRunner {
     p.log("PLACED after frames: "+civ.rivalsPlaced+" day="+civ.day);
     long t0=System.currentTimeMillis();
     if (!civ.rivalsPlaced) Rivals.place(civ, g, c.zoner);
-    p.log("PLACE ms="+(System.currentTimeMillis()-t0)+" stars="+g.systems.size()+" rivals="+civ.rivals.size()+" expected="+Rivals.count(g));
+    p.log("PLACE ms="+(System.currentTimeMillis()-t0)+" stars="+g.systems.size()+" rivals="+civ.rivals.size()+" expected="+Rivals.count(civ, g));
     int[] dYou=Rivals.bfs(g, Collections.singletonList(civ.homeSys), 9999);
     for (Civ.Rival r: civ.rivals) {
       Civ.RCol h=civ.rivalAt(r.homeSys, r.homeBody);
@@ -39,7 +39,7 @@ public class RivalRunner {
       if (yours.contains(rc.sys)) { bad++; p.log("BAD in your system "+rc.body); }
       Integer o=owner.put(rc.sys, rc.rival); if (o!=null && o!=rc.rival) { bad++; p.log("BAD shared system "+rc.sys); }
       if (!worlds.add(rc.sys+":"+rc.body)) { bad++; p.log("BAD duplicate "+rc.body); }
-      if (!Rivals.suits(r.species, rc.ptype, r.tech)) { bad++; p.log("BAD type "+rc.ptype+" for "+r.name); }
+      if (!Rivals.suits(civ, r.species, rc.ptype, r.tech)) { bad++; p.log("BAD type "+rc.ptype+" for "+r.name); }
     }
     p.log("RULES bad="+bad+" rcols="+civ.rcols.size());
     // type mix per species
@@ -70,7 +70,7 @@ public class RivalRunner {
       Civ tc=Civ.found(0, gg.systems.get(0).name, "X", 3, 1);
       Rivals.place(tc, gg, null);
       int rb=0; for (Civ.Rival r: tc.rivals) if (r.species==Civ.SP_ROBOTIC) rb++;
-      robotMax=Math.max(robotMax, rb- Rivals.maxRobots(Rivals.count(gg)) + 100); fewest=Math.min(fewest, tc.rivals.size()-Rivals.count(gg)); most=Math.max(most, tc.rivals.size());
+      robotMax=Math.max(robotMax, rb- Rivals.maxRobots(Rivals.count(tc, gg)) + 100); fewest=Math.min(fewest, tc.rivals.size()-Rivals.count(tc, gg)); most=Math.max(most, tc.rivals.size());
       if (sd<=5) { StringBuilder sb=new StringBuilder(); for (Civ.Rival r: tc.rivals) sb.append(r.full()).append("/").append(Civ.SPECIES_NAMES[r.species]).append(", "); p.log("GAL "+sd+" stars="+gg.systems.size()+" rivals="+tc.rivals.size()+" "+sb); }
     }
     p.log("ROBOT over-limit="+(robotMax-100)+" missing-rivals(min)="+fewest+" most="+most);

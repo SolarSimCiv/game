@@ -17,8 +17,12 @@ public final class ModCanvasBridge implements ModCanvas {
         this.canvas = canvas;
     }
 
-    @Override public void save() { canvas.save(); }
-    @Override public void restore() { canvas.restore(); }
+    private int saves;
+    @Override public void save() { canvas.save(); saves++; }
+    /** a mod can only undo its own saves */
+    @Override public void restore() { if (saves > 0) { saves--; canvas.restore(); } }
+    /** undoes what a mod left saved */
+    void unwind() { while (saves > 0) restore(); }
     @Override public void translate(float dx, float dy) { canvas.translate(dx, dy); }
     @Override public void scale(float sx, float sy) { canvas.scale(sx, sy); }
     @Override public void clipRect(float left, float top, float right, float bottom) { canvas.clipRect(left, top, right, bottom); }

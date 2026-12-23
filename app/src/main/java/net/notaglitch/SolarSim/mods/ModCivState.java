@@ -28,6 +28,8 @@ public final class ModCivState {
         public double hull, remaining;
     }
     public final java.util.List<Craft> craft=new java.util.ArrayList<>();
+    /** levels of the buildings mods added, by world ("system|body") and then building ID */
+    public final Map<String, Map<String,Integer>> buildings = new LinkedHashMap<>();
     /** Trusted save-local permissions, bound to an exact override proposal fingerprint. */
     final Map<String,String> overrideGrants = new LinkedHashMap<>();
     public final Map<String, Double> customResources = new LinkedHashMap<>();
@@ -91,6 +93,7 @@ public final class ModCivState {
             "launched",k.launched,"hull",k.hull,"remaining",k.remaining,"instance",k.instance,"nativeLinked",k.nativeLinked));
         root.put("craft",ships);
         root.put("overrideGrants",overrideGrants);
+        if(!buildings.isEmpty())root.put("buildings",buildings);
         root.put("techs", List.copyOf(unlockedTechs));
         root.put("species", customSpeciesId == null ? "" : customSpeciesId);
         root.put("modifiers", modifiers);
@@ -118,6 +121,13 @@ public final class ModCivState {
                 k.nativeLinked=Boolean.TRUE.equals(row.get("nativeLinked"));
                 k.hull=hp.doubleValue();k.remaining=rem.doubleValue();k.launched=Boolean.TRUE.equals(row.get("launched"));
                 if(st.craft.stream().noneMatch(existing->existing.instance.equals(k.instance)))st.craft.add(k);
+            }
+            for(var e:ModJson.getObject(root,"buildings").entrySet()) {
+                if(st.buildings.size()>=10000)break;
+                if(!(e.getValue() instanceof Map<?,?> levels)||!e.getKey().matches("\\d{1,9}\\|.{1,200}"))continue;
+                var here=new LinkedHashMap<String,Integer>();
+                for(var l:levels.entrySet())if(l.getKey() instanceof String id&&l.getValue() instanceof Number n&&n.intValue()>=1&&n.intValue()<=20)here.put(id,n.intValue());
+                if(!here.isEmpty())st.buildings.put(e.getKey(),here);
             }
             for(var e:ModJson.getObject(root,"overrideGrants").entrySet()) {
                 if(st.overrideGrants.size()>=1024)break;
@@ -147,6 +157,7 @@ public final class ModCivState {
         customResources.clear();
         customResources.putAll(from.customResources);
         craft.clear();craft.addAll(from.craft);
+        buildings.clear();buildings.putAll(from.buildings);
         overrideGrants.clear();overrideGrants.putAll(from.overrideGrants);
         unlockedTechs.clear();
         unlockedTechs.addAll(from.unlockedTechs);

@@ -3880,6 +3880,13 @@ public class SimView extends View {
         if (this.coop != null && this.coop.vsMode()) {
             this.civ.fx.clear();
             modWatch.reset(this.civ);
+            if (this.coop.host() && (this.frame & 31) == 0) { // everyone in VS plays by the overrides its host approved
+                String policy = mm.registries().policyJson(this.civ.modState);
+                if (!policy.equals(modStateSent)) {
+                    modStateSent = policy;
+                    this.coop.net.broadcast("MOD_POLICY", policy, null);
+                }
+            }
             return;
         }
         boolean act = modsAct();
@@ -3949,6 +3956,16 @@ public class SimView extends View {
         });
     }
 
+    /** the screen mods were last told of */
+    private int modScreen;
+    private final ModScreen.View modView = new ModScreen.View() {
+        @Override public int screen() { return SimView.this.screen; }
+        @Override public float width() { return getWidth(); }
+        @Override public float height() { return getHeight(); }
+        @Override public float density() { return SimView.this.dp; }
+        @Override public void toast(String message) { SimView.this.toast(message); }
+    };
+
     /** the frame meter behind the FPS counter, and the benchmark run */
     final Benchmark bench = new Benchmark();
     /** Options: show the FPS counter */
@@ -3979,6 +3996,12 @@ public class SimView extends View {
     /** one frame of game state: co-op, music, physics, civilization, events and the camera. Draws nothing. Returns frameKind */
     int tickSimulation() {
         this.frame++;
+        ModScreen.attach(modView);
+        if (this.modScreen != this.screen) {
+            int from = this.modScreen;
+            this.modScreen = this.screen;
+            ModScreen.screenChanged(from, this.screen);
+        }
         long real = android.os.SystemClock.uptimeMillis();
         if (!this.paused) {
             if (this.playReal >= 0) this.playMs += real - this.playReal;
@@ -4111,6 +4134,7 @@ public class SimView extends View {
         drawEffects(canvas);
         drawWell(canvas);
         drawAim(canvas);
+        ModScreen.drawSystem(canvas, getWidth(), getHeight(), this.currentSystem == null ? -1 : this.currentSystem.index);
         if (this.vignette != null) {
             this.paint.setStyle(Paint.Style.FILL);
             drawVignette(canvas, getWidth(), getHeight());
@@ -4125,10 +4149,9 @@ public class SimView extends View {
             return;
         }
         if (this.frameKind == FRAME_GALAXY) {
+            ModScreen.drawGalaxy(canvas, getWidth(), getHeight(), (float) this.gcx, (float) this.gcy, (float) this.gzoom);
             if(nativeMessagesOpen) drawNativeMessages(canvas);
             else if(gamePauseMenu) drawGamePauseMenu(canvas);
-            net.notaglitch.SolarSim.mods.ModManager _mmG = net.notaglitch.SolarSim.mods.ModManager.get();
-            if (_mmG != null) _mmG.ui().renderGalaxyOverlays(canvas, getWidth(), getHeight(), 0f, 0f, 1f);
             if (modsUi.open) modsUi.draw(canvas, getWidth(), getHeight(), this.dp);
             return; // drawGalaxy() already drew the map's own panels
         }
@@ -4138,8 +4161,8 @@ public class SimView extends View {
             if (!civActive()) this.viewShiftX = 0;
             drawUi(canvas);
         }
-        net.notaglitch.SolarSim.mods.ModManager _mmH = net.notaglitch.SolarSim.mods.ModManager.get();
-        if (_mmH != null) _mmH.ui().renderHud(canvas, getWidth(), getHeight(), this.dp);
+        ModScreen.drawHud(canvas, getWidth(), getHeight(), this.dp, !this.menuOpen && !this.helpOpen && !gamePauseMenu && !nativeMessagesOpen
+                && (!civActive() || civView.overlay == CivView.O_NONE));
         if (nativeMessagesOpen) drawNativeMessages(canvas);
         else if (gamePauseMenu) drawGamePauseMenu(canvas);
         if (modsUi.open) modsUi.draw(canvas, getWidth(), getHeight(), this.dp);
@@ -4865,6 +4888,10 @@ public class SimView extends View {
         Btn btnHitUi;
         if (this.screen != 0) {
             return screenTouch(motionEvent);
+        }
+        if (ModScreen.touch(motionEvent.getActionMasked(), motionEvent.getX(), motionEvent.getY(), 0, this.galaxyOpen)) {
+            invalidate();
+            return true;
         }
         // the chat (bottom left) takes its own taps and drags ahead of the map and the game
         if (civActive() && (this.galaxyOpen || !this.menuOpen) && civView.hub.chatTouch(motionEvent)) {
@@ -10822,6 +10849,7 @@ public class SimView extends View {
         }
         if (upgradeSlot >= 0) { upgradeSlot = -1; return true; }
         if (this.screen == 0) {
+            if (ModScreen.back()) return true;
             if (this.socialMenu) { // it came from the pause menu: back goes back there
                 this.socialMenu = false;
                 openGamePauseMenu();

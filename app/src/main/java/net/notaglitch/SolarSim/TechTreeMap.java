@@ -1239,10 +1239,10 @@ final class TechTreeMap {
             all.add(new Requirement(civ.res[Civ.SCI]>=civ.techSci(tech),
                     String.format(Locale.US,"Science: %s / %s",
                             Civ.fmt(civ.res[Civ.SCI]),Civ.fmt(civ.techSci(tech)))));
-            if(tech.exo>0)
-                all.add(new Requirement(civ.res[Civ.EXO]>=tech.exo,
+            if(VanillaContent.techExotics(civ,tech)>0)
+                all.add(new Requirement(civ.res[Civ.EXO]>=VanillaContent.techExotics(civ,tech),
                         String.format(Locale.US,"Exotics: %s / %s",
-                                Civ.fmt(civ.res[Civ.EXO]),Civ.fmt(tech.exo))));
+                                Civ.fmt(civ.res[Civ.EXO]),Civ.fmt(VanillaContent.techExotics(civ,tech)))));
         }
         return all;
     }

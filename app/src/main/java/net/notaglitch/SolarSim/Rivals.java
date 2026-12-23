@@ -24,8 +24,9 @@ final class Rivals {
     static final double SETTLERS = 15;
     static final double HOME_POP = 650;
     /** how many rivals a galaxy gets: about one per 70 stars, 2 to 6 */
-    static int count(Galaxy g) {
-        return Math.max(2, Math.min(6, (int) Math.round((g.genStars - g.hazCount) / 70.0)));
+    static int count(Civ civ, Galaxy g) {
+        return Math.max((int) VanillaContent.rivals(civ, "minCount", 2), Math.min((int) VanillaContent.rivals(civ, "maxCount", 6),
+                (int) Math.round((g.genStars - g.hazCount) / VanillaContent.rivals(civ, "starsPerRival", 70))));
     }
 
     /** robot rivals at most ("one or two") */
@@ -34,20 +35,25 @@ final class Rivals {
     }
 
     /** how many jumps from their worlds a rival reaches */
-    static int reach(Civ.Rival r) {
-        return 1 + (int) Math.floor(r.tech) + (r.megaDone ? 1 : 0); // C7: a star fortress reaches further
+    static int reach(Civ civ, Civ.Rival r) {
+        return (int) VanillaContent.rivals(civ, "reachBase", 1) + (int) Math.floor(r.tech) + (r.megaDone ? 1 : 0); // C7: a star fortress reaches further
     }
 
     /** most worlds a rival holds at its level */
-    static int maxWorlds(Civ.Rival r) {
-        return (int) (3 + 2 * r.tech);
+    static int maxWorlds(Civ civ, Civ.Rival r) {
+        return (int) (VanillaContent.rivals(civ, "maxWorldsBase", 3) + VanillaContent.rivals(civ, "maxWorldsPerAge", 2) * r.tech);
+    }
+
+    /** the people who found a new rival world */
+    static double settlers(Civ civ) {
+        return VanillaContent.rivals(civ, "settlerPopulation", SETTLERS);
     }
 
     /** whether a rival of this species can live on a world type at its level (organic species need domes, from their third age, for lifeless worlds) */
-    static boolean suits(int species, int ptype, double tech) {
+    static boolean suits(Civ civ, int species, int ptype, double tech) {
         if (ptype == 9 || !Civ.solid(ptype)) return false;
         if (species == Civ.SP_ROBOTIC) return true;
-        return Civ.habitable(ptype) || tech >= 3;
+        return Civ.habitable(ptype) || tech >= VanillaContent.rivals(civ, "lifelessWorldsAge", 3);
     }
 
     /** a homeworld: a living world for organic species, a dead rocky one for machines */
@@ -129,7 +135,7 @@ final class Rivals {
         civ.rivalsPlaced = true;
         if (g == null || g.systems.isEmpty()) return;
         Random r = new Random(g.seed * 0x9E3779B97F4A7C15L + 0x2F1B);
-        int n = count(g);
+        int n = count(civ, g);
         // the species mix: both organic kinds always, machines in galaxies with three or more rivals (two at most)
         ArrayList<Integer> kinds = new ArrayList<>();
         kinds.add(Civ.SP_AQUATIC);
@@ -214,7 +220,7 @@ final class Rivals {
             h.ptype = bestType;
             h.moon = bestMoon;
             h.mass = bestMass;
-            h.pop = HOME_POP;
+            h.pop = VanillaContent.rivals(civ, "homePopulation", HOME_POP);
             h.cap = capOf(civ, rv, h.sys, h.body, h.ptype, h.mass, h.moon, z);
             civ.rcols.add(h);
             int[] dh = bfs(g, java.util.Collections.singletonList(bestSys), 9999);
@@ -237,6 +243,7 @@ final class Rivals {
         Chokes.daily(civ, g, dt);
         Recon.tickBots(civ, g, dt, new Random(g.seed * 6151L + (long) ((civ.day + offset) * 8)));
         int[] dYou = null;
+        double grow = VanillaContent.rivals(civ, "growthPerDay", GROW), progress = VanillaContent.rivals(civ, "progressMultiplier", 1);
         for (Civ.Rival r : civ.rivals) {
             if (r.gone) continue;
             double pop = 0, cap = 0;
@@ -250,7 +257,7 @@ final class Rivals {
                     continue;
                 }
                 c.cap = capOf(civ, r, c.sys, c.body, c.ptype, c.mass, c.moon, z);
-                c.pop += GROW * c.pop * (1 - c.pop / c.cap) * dt * RivalSupply.growMul(c); // C7: no growth without supply
+                c.pop += grow * c.pop * (1 - c.pop / c.cap) * dt * RivalSupply.growMul(c); // C7: no growth without supply
                 if (c.pop > c.cap) c.pop -= (c.pop - c.cap) * Math.min(1, 0.05 * dt);
                 c.pop = Math.max(1, c.pop);
                 pop += c.pop;
@@ -263,12 +270,12 @@ final class Rivals {
                 continue;
             }
             // progress: faster with more people, levelling off after the sixth age
-            r.tech = Math.min(6, r.tech + dt * 0.0008 * (0.5 + Math.min(2, pop / 2000)) * Doctrine.rivalTech(civ));
+            r.tech = Math.min(6, r.tech + dt * 0.0008 * (0.5 + Math.min(2, pop / 2000)) * Doctrine.rivalTech(civ) * progress);
             r.expandIn -= dt;
             if (r.expandIn <= 0) {
                 Random rnd = new Random(g.seed * 31 + r.id * 7919L + (long) ((civ.day + offset) * 16));
-                r.expandIn = 45 + 65 * rnd.nextDouble();
-                if (pop > 0.6 * cap && civ.rivalWorlds(r.id) < maxWorlds(r)) expand(civ, g, r, z, rnd);
+                r.expandIn = (45 + 65 * rnd.nextDouble()) * VanillaContent.rivals(civ, "expansionIntervalMultiplier", 1);
+                if (pop > VanillaContent.rivals(civ, "crowdingToExpand", 0.6) * cap && civ.rivalWorlds(r.id) < maxWorlds(civ, r)) expand(civ, g, r, z, rnd);
             }
             RivalSupply.day(civ, g, r, dt, new Random(g.seed * 4241 + r.id * 397L + (long) ((civ.day + offset) * 8)), z); // C7
             if (civ.rivalWorlds(r.id) == 0) continue;
@@ -303,10 +310,10 @@ final class Rivals {
             } else others.add(c.sys);
         }
         for (Civ.Colony c : civ.colonies) yours.add(c.sys);
-        int range = reach(r);
+        int range = reach(civ, r);
         int[] d = bfs(g, from, range, Chokes.closedTo(civ, g, r), Chokes.wormShutTo(civ, g, r)); // your closed gates and wormhole ports stop them
         Chokes ch = Chokes.of(g);
-        double best = 0;
+        double best = 0, least = VanillaContent.rivals(civ, "minWorldCapacity", 40);
         Civ.RCol pick = null;
         for (int s = 0; s < g.systems.size(); s++) {
             if (d[s] < 0 || others.contains(s) || (yours.contains(s) && !r.cohab)) continue; // a cohabitation treaty opens your systems to them
@@ -318,11 +325,11 @@ final class Rivals {
                     int type = m < 0 ? p.type : p.moons.get(m).type;
                     double mass = m < 0 ? p.m : p.moons.get(m).m;
                     int tag = m < 0 ? p.tag : p.moons.get(m).tag;
-                    if (!suits(r.species, type, r.tech) || reserved(tag) || civ.rivalAt(s, name) != null || RivalSupply.targeted(civ, s, name)) continue;
+                    if (!suits(civ, r.species, type, r.tech) || reserved(tag) || civ.rivalAt(s, name) != null || RivalSupply.targeted(civ, s, name)) continue;
                     Civ.Colony yc = civ.colony(s, name);
                     if (yc != null && !(r.cohab && yc.settled)) continue; // your mines and outposts aren't for settling
                     double cap = capOf(civ, r, s, name, type, mass, m >= 0, z);
-                    if (cap < 40) continue;
+                    if (cap < least) continue;
                     double sc = cap / (1 + 0.35 * d[s]) * (own.contains(s) ? 1.3 : 1) * (r.species == Civ.SP_ROBOTIC && Civ.habitable(type) ? 0.5 : 1) * gateWorth(ch, s) * (0.8 + 0.4 * rnd.nextDouble()); // a chokepoint is worth holding
                     if (sc > best) {
                         best = sc;
@@ -344,7 +351,7 @@ final class Rivals {
             RivalSupply.settle(civ, g, r, pick);
             return;
         }
-        pick.pop = SETTLERS;
+        pick.pop = settlers(civ);
         pick.runIn = RivalSupply.SUPPLY_EVERY;
         civ.rcols.add(pick);
         settledNews(civ, g, r, pick);
