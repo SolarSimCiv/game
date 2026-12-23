@@ -57,8 +57,8 @@ final class ModBuildings {
         }
     }
     static String text(Map<ModId,Double> amounts,double scale) {
-        var out=new StringJoiner(", ");
-        for(var e:amounts.entrySet())out.add(Civ.fmt(e.getValue()*scale)+" "+e.getKey().path());
+        var out=new StringBuilder(); // StringJoiner is missing from the console runtime
+        for(var e:amounts.entrySet())out.append(out.length()==0?"":", ").append(Civ.fmt(e.getValue()*scale)).append(" ").append(e.getKey().path());
         return out.toString();
     }
 }
