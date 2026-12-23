@@ -74,6 +74,7 @@ final class PadInput {
         java.util.Arrays.fill(axis, 0);
         navDir = -1;
         stopAim();
+        ModScreen.releaseAll();
     }
 
     /** the player went back to touch or the mouse: no highlight, nothing held */
@@ -120,8 +121,8 @@ final class PadInput {
             return;
         }
         Controls c = v.controls;
-        if (c.capture != null) {
-            if (Math.abs(value) > 0.7f && c.capture.stick) c.answer(which <= LY ? Controls.LSTICK : Controls.RSTICK, true);
+        if (c.asking()) {
+            if (Math.abs(value) > 0.7f && c.capture != null && c.capture.stick) c.answer(which <= LY ? Controls.LSTICK : Controls.RSTICK, true);
         }
         // the highlight moves in tick(), once both of the stick's directions are in: one push is one step
     }
@@ -153,7 +154,7 @@ final class PadInput {
 
     int where() {
         if (v.worldLoad != null || v.bench.running || v.bench.showingResults() || v.prompt != null || v.nativeMessagesOpen || v.screen != 0
-                || v.gamePauseMenu || v.socialMenu) return Controls.IN_MENU;
+                || ModScreen.surface() || v.gamePauseMenu || v.socialMenu) return Controls.IN_MENU;
         CivView c = v.civActive() ? v.civView : null;
         if (v.galaxyOpen) return c != null && c.picker.open() ? Controls.IN_MENU : Controls.IN_MAP;
         if (v.menuOpen || v.helpOpen) return Controls.IN_MENU;
@@ -165,16 +166,16 @@ final class PadInput {
     }
 
     private boolean atlas() {
-        return v.screen == 0 && !v.galaxyOpen && v.civActive() && v.civView.overlay == CivView.O_RESEARCH && v.civView.researchMap;
+        return v.screen == 0 && !ModScreen.surface() && !v.galaxyOpen && v.civActive() && v.civView.overlay == CivView.O_RESEARCH && v.civView.researchMap;
     }
 
     // ---- buttons ----
     private void press(int input) {
         held[input] = true;
         Controls c = v.controls;
-        if (c.capture != null) {
+        if (c.asking()) {
             boolean dpad = input >= Controls.UP && input <= Controls.RIGHT;
-            c.answer(c.capture.stick && dpad ? Controls.DPAD : input, true);
+            c.answer(c.capture != null && c.capture.stick && dpad ? Controls.DPAD : input, true);
             return;
         }
         if (clearsSlot(input)) return;
@@ -182,9 +183,16 @@ final class PadInput {
         Controls.Act a = c.padAct(where, input);
         // with a button highlighted the D-pad moves on from it; without, it does its own job
         if (a != null && focused && where == Controls.IN_FLY && input >= Controls.UP && input <= Controls.RIGHT) a = null;
-        if (a == null && where == Controls.IN_MENU && v.screen == 0 && !v.gamePauseMenu) { // the button that opened a panel closes it
+        if (a == null && where == Controls.IN_MENU && v.screen == 0 && !v.gamePauseMenu && !ModScreen.surface()) { // the button that opened a panel closes it
             Controls.Act map = c.padAct(Controls.IN_MAP, input);
             if (map != null && (map.group == Controls.G_PANEL || (atlas() && (map == Controls.Act.ZOOM_IN || map == Controls.Act.ZOOM_OUT)))) a = map;
+        }
+        if (a == null && (where == Controls.IN_MAP || ModScreen.surface())) {
+            ModScreen.Input m = c.modAct(input, true, where);
+            if (m != null) {
+                ModScreen.press(ModScreen.PAD_INPUT + input, m);
+                return;
+            }
         }
         did[input] = a;
         if (a != null) start(a, input);
@@ -194,6 +202,7 @@ final class PadInput {
 
     private void lift(int input) {
         held[input] = false;
+        if (ModScreen.release(ModScreen.PAD_INPUT + input)) return;
         Controls.Act a = did[input];
         did[input] = null;
         if (pressBy == input) endPress();
@@ -222,7 +231,7 @@ final class PadInput {
 
     private void back() {
         CivView c = v.civActive() ? v.civView : null;
-        if (v.bench.running || v.bench.showingResults() || v.prompt != null || ModHooks.isUiOpen()) {
+        if (v.bench.running || v.bench.showingResults() || v.prompt != null || ModHooks.isUiOpen() || ModScreen.surface()) {
             v.onBack();
             return;
         }
@@ -250,6 +259,7 @@ final class PadInput {
 
     /** the tabs or pages of whatever is open */
     private void tab(int d) {
+        if (ModScreen.surface()) return;
         if (v.pc.turnPage(d)) return;
         if (v.screen == 3 || v.screen == 4 || v.screen == SimView.SCREEN_GUIDE) {
             v.listScroll = (float) SimView.clamp(v.listScroll + d * 0.8f * v.listRect.height(), 0, v.listMax);
@@ -379,6 +389,9 @@ final class PadInput {
 
     private static final float[] TRY = {0.5f, 0.15f, 0.85f};
 
+    /** the first thing on a mod's screen; the others follow */
+    private static final int U_MOD_SPOT = 940000;
+
     /** everything that can be pressed now: only the topmost layer, and only where nothing covers it */
     ArrayList<Spot> spots() {
         ArrayList<Spot> out = new ArrayList<>();
@@ -394,6 +407,11 @@ final class PadInput {
         if (ModHooks.isUiOpen()) {
             int i = 1;
             for (RectF r : ModHooks.uiTargets()) add(out, i++, r, r.centerX(), r.centerY(), null);
+            return out;
+        }
+        if (ModScreen.surface()) {
+            int i = U_MOD_SPOT;
+            for (RectF r : ModScreen.targets()) add(out, i++, r, r.centerX(), r.centerY(), null);
             return out;
         }
         if (!v.nativeMessagesOpen && v.screen == 0 && v.gamePauseMenu) {
@@ -435,7 +453,7 @@ final class PadInput {
 
     /** which menu is on top: a new one starts with its own highlight */
     private int layerNow() {
-        int h = v.screen;
+        int h = v.screen + 31 * ModScreen.layer();
         h = mix(h, v.prompt != null);
         h = mix(h, v.worldLoad != null);
         h = mix(h, v.nativeMessagesOpen);
@@ -605,7 +623,7 @@ final class PadInput {
 
     /** one step as soon as a direction is pushed, then again and again while it is held */
     private void navigate() {
-        if (v.controls.capture != null) {
+        if (v.controls.asking()) {
             navDir = -1;
             return;
         }
@@ -634,6 +652,7 @@ final class PadInput {
             touch(MotionEvent.ACTION_UP, x, at.r.centerY());
             return;
         }
+        if (at != null && dir >= 2 && ModScreen.surface() && ModScreen.nudge(at.id - U_MOD_SPOT, dir == 2 ? -1 : 1)) return;
         RectF from = new RectF();
         if (at != null) from.set(at.r);
         else from.set(centerX(), centerY(), centerX(), centerY());
@@ -658,7 +677,7 @@ final class PadInput {
 
     /** long lists that turn pages instead of scrolling */
     private boolean paged() {
-        return v.nativeMessagesOpen || v.gamePauseMenu || v.screen == 1 || v.socialMenu;
+        return !ModScreen.surface() && (v.nativeMessagesOpen || v.gamePauseMenu || v.screen == 1 || v.socialMenu);
     }
 
     private void scroll(float d) {
@@ -727,7 +746,7 @@ final class PadInput {
         float dt = Math.min(0.05f, Math.max(0, now - lastTick) / 1000f);
         lastTick = now;
         v.controls.tick();
-        if (v.controls.mode != Controls.PAD || v.controls.capture != null) return;
+        if (v.controls.mode != Controls.PAD || v.controls.asking()) return;
         navigate();
         int where = where();
         if (where != Controls.IN_FLY && aimed) stopAim();
@@ -777,7 +796,7 @@ final class PadInput {
 
     void draw(Canvas c) {
         if (v.controls.mode != Controls.PAD || v.bench.running) return;
-        if (v.controls.capture != null) return;
+        if (v.controls.asking()) return;
         float dp = v.dp;
         Paint p = v.paint;
         Spot s = spot();
@@ -846,7 +865,7 @@ final class PadInput {
         if (where == Controls.IN_MENU) {
             boolean again = chose(s);
             hint(Controls.Act.CONFIRM, v.helpOpen ? "Close" : !again ? "Select" : !atlas() ? "Confirm" : v.civView.techTree.canStart() ? "Start research" : "Select");
-            if (v.screen != 1 || v.newChoice || v.singleMenu || v.multiMenu || v.vsSetup || v.socialMenu) hint(Controls.Act.BACK, "Back");
+            if (v.screen != 1 || v.newChoice || v.singleMenu || v.multiMenu || v.vsSetup || v.socialMenu || ModScreen.surface()) hint(Controls.Act.BACK, "Back");
             if (v.screen == 4 && v.showKeys && v.controls.padAct(Controls.IN_MENU, Controls.X) == null) {
                 hintIn.add(new int[]{Controls.X, 0});
                 hintText.add("Leave empty");
@@ -877,7 +896,7 @@ final class PadInput {
         c.drawRect(0, 0, w, h, v.paint);
         v.paint.setColor(0xFF1B2048);
         c.drawRect(0, 0, w, Math.max(1, v.dp), v.paint);
-        if (v.controls.mode != Controls.PAD || v.controls.capture != null) return;
+        if (v.controls.mode != Controls.PAD || v.controls.asking()) return;
         listHints();
         Paint t = v.text;
         t.setFakeBoldText(false);
@@ -918,6 +937,7 @@ final class PadInput {
     boolean clearsSlot(int input) {
         if (input != Controls.X || v.screen != 4 || !v.showKeys || v.controls.padAct(Controls.IN_MENU, input) != null) return false;
         Spot s = spot();
+        if (s != null && v.controls.clearMod(s.id)) return true;
         if (s == null || s.id < Controls.U_SLOT || s.id >= Controls.U_RESET) return false;
         int k = s.id - Controls.U_SLOT;
         v.controls.clear(Controls.ACTS[k / 4], k % 4);

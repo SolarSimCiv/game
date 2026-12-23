@@ -168,11 +168,18 @@ final class TechTreeMap {
      */
     /** c7.1-safe atlas tabs: use the current CivView IDs and standard buttons. */
     private void drawC71TabStrip(Canvas c, float w, float top) {
-        int n = CivView.TAB_C.length;
+        int[] shown = CivView.tabsShown();
+        java.util.List<ModScreen.Entry> mods = CivView.modTabs();
+        int n = shown.length+mods.size();
+        if (n==0) return;
         float gap = 5*density, bx = 8*density, tile = (w-16*density-(n-1)*gap)/n;
-        for (int i=0; i<n; i++) {
+        for (int i : shown) {
             int id = CivView.C_UTAB+i;
             button(c,id,CivView.TAB_NAME[i],bx,top,tile,34*density);
+            bx += tile+gap;
+        }
+        for (int i=0; i<mods.size(); i++) {
+            button(c,SimView.U_MOD_MENU+i,mods.get(i).label(),bx,top,tile,34*density);
             bx += tile+gap;
         }
     }
@@ -1406,7 +1413,8 @@ final class TechTreeMap {
         int id=button.id;
         // The HUD under the atlas still lists its buttons (Menu, Galaxy, Guide...):
         // the atlas covers them, so only the atlas's own controls take a tap.
-        boolean strip=id>=CivView.C_UTAB && id<CivView.C_UTAB+CivView.TAB_C.length;
+        boolean strip=id>=CivView.C_UTAB && id<CivView.C_UTAB+CivView.TAB_C.length
+                || id>=SimView.U_MOD_MENU && id<SimView.U_MOD_MENU+SimView.MAX_MOD_MENU;
         if(!strip && !isModNode(id) && (id<CENTER || id>=NODE+Civ.TECHS.length)) return -1;
         if(isModNode(id)&&Math.hypot(x-mx(id-MOD_NODE),y-my(id-MOD_NODE))>NODE_RADIUS*zoom*density)return -1;
         if(id>=NODE && id<NODE+Civ.TECHS.length) {

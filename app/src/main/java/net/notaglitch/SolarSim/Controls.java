@@ -192,6 +192,7 @@ final class Controls {
         if (mode == m) return;
         mode = m;
         capture = null;
+        captureMod = null;
         if (m != PAD) v.pad.leave();
         if (v.showKeys) {
             v.listScroll = 0;
@@ -363,6 +364,70 @@ final class Controls {
         return said;
     }
 
+    // ---- mods' actions. The game's own keys and buttons come first, then the mods in the order they were started ----
+    /** what the player chose for a mod's action, kept while the mod is off: its key and controller button, 0 for none */
+    private final java.util.TreeMap<String, int[]> modBinds = new java.util.TreeMap<>();
+
+    private int modWish(ModScreen.Input m, boolean pad) {
+        int[] own = modBinds.get(m.id());
+        return own != null ? own[pad ? 1 : 0] : pad ? m.pad() : canon(m.key());
+    }
+
+    private boolean usable(int input, boolean pad, int where) {
+        if (input <= 0) return false;
+        if (!pad) return keyAct(input) == null && !keyName(input).isEmpty();
+        return input < LSTICK && padAct(where, input) == null && !(isDpad(input) && stickOn(DPAD) != null);
+    }
+
+    /** the key or button a mod's action has now: 0 if it has none, or something before it has it */
+    int modInput(ModScreen.Input m, boolean pad) {
+        int wish = modWish(m, pad);
+        if (!usable(wish, pad, m.where())) return 0;
+        for (ModScreen.Input o : ModScreen.inputs()) {
+            if (o.id().equals(m.id())) break;
+            if ((o.where() & m.where()) != 0 && modWish(o, pad) == wish) return 0;
+        }
+        return wish;
+    }
+
+    ModScreen.Input modAct(int input, boolean pad, int where) {
+        for (ModScreen.Input m : ModScreen.inputs()) if ((m.where() & where) != 0 && modInput(m, pad) == input) return m;
+        return null;
+    }
+
+    private String assignMod(ModScreen.Input m, int input, boolean pad) {
+        if (input != 0 && !usable(input, pad, m.where())) {
+            Act a = pad ? padAct(m.where(), input) : keyAct(input);
+            return "\"" + (a != null ? a.label : stickOn(DPAD).label) + "\" uses that one. Change it first";
+        }
+        if (input != 0) for (ModScreen.Input o : ModScreen.inputs())
+            if (!o.id().equals(m.id()) && (o.where() & m.where()) != 0 && modInput(o, pad) == input) return "\"" + o.label() + "\" uses that one. Change it first";
+        int[] own = {modWish(m, false), modWish(m, true)};
+        own[pad ? 1 : 0] = input;
+        modBinds.put(m.id(), own);
+        return null;
+    }
+
+    String saveMods() {
+        StringBuilder sb = new StringBuilder();
+        for (java.util.Map.Entry<String, int[]> e : modBinds.entrySet())
+            sb.append(e.getKey()).append('=').append(e.getValue()[0]).append(',').append(e.getValue()[1]).append(';');
+        return sb.toString();
+    }
+
+    void loadMods(String saved) {
+        modBinds.clear();
+        if (saved == null) return;
+        for (String part : saved.split(";")) {
+            int eq = part.indexOf('='), comma = part.indexOf(',', eq + 1);
+            if (eq <= 0 || comma < 0) continue;
+            try {
+                modBinds.put(part.substring(0, eq), new int[]{Integer.parseInt(part.substring(eq + 1, comma)), Integer.parseInt(part.substring(comma + 1))});
+            } catch (NumberFormatException ignored) { // damaged: back to the mod's own
+            }
+        }
+    }
+
     // ---- keeping them: only what differs from the defaults, by name, so later versions can add and reorder actions ----
     String save(boolean pad) {
         StringBuilder sb = new StringBuilder();
@@ -418,6 +483,14 @@ final class Controls {
     // ---- asking for the new key or button ----
     static final int WAIT_MS = 8000;
     Act capture;
+    /** or a mod's action */
+    private ModScreen.Input captureMod;
+
+    /** the controls page is waiting for a key or button */
+    boolean asking() {
+        return capture != null || captureMod != null;
+    }
+
     int captureSlot;
     long captureUntil;
 
@@ -430,6 +503,15 @@ final class Controls {
 
     /** true when the press was taken as the answer */
     boolean answer(int input, boolean pad) {
+        if (captureMod != null) {
+            if (pad != (mode == PAD) || !pad && keyName(input).isEmpty()) return false;
+            if (pad && input >= LSTICK) return true;
+            String said = assignMod(captureMod, input, pad);
+            captureMod = null;
+            if (said != null) v.toast(said);
+            v.saveOptions();
+            return true;
+        }
         if (capture == null || pad != (mode == PAD)) return false;
         if (!pad && keyName(input).isEmpty()) return false; // volume and the like are not the game's
         if (pad && (input >= LSTICK) != capture.stick) return true; // not something this can use: keep waiting
@@ -443,10 +525,13 @@ final class Controls {
 
     void tick() {
         if (capture != null && (System.currentTimeMillis() > captureUntil || v.screen != 4 || !v.showKeys)) capture = null;
+        if (captureMod != null && (System.currentTimeMillis() > captureUntil || v.screen != 4 || !v.showKeys)) captureMod = null;
     }
 
     // ---- the page ----
     static final int U_SLOT = 70000, U_RESET = 70500, U_SYM_PREV = 70501, U_SYM_NEXT = 70502, U_CLEAR = 70503, U_CANCEL = 70504;
+    /** a mod's action: this and its place in the list */
+    static final int U_MOD_SLOT = 931000;
     static final int ST_SLOT = 99; // drawn here, not by SimView
     private long resetArmed;
     private static final String[][] MOUSE = {
@@ -472,8 +557,16 @@ final class Controls {
     }
 
     boolean onUi(int id) {
-        if (id < U_SLOT || id > U_CANCEL) return false;
+        java.util.List<ModScreen.Input> mods = ModScreen.inputs();
+        boolean mod = id >= U_MOD_SLOT && id < U_MOD_SLOT + mods.size();
+        if (!mod && (id < U_SLOT || id > U_CANCEL)) return false;
         if (builtFor != mode) return true; // the press that changed the page was for the old one
+        if (mod) {
+            captureMod = mods.get(id - U_MOD_SLOT);
+            captureUntil = System.currentTimeMillis() + WAIT_MS;
+            v.pc.release();
+            return true;
+        }
         boolean pad = mode == PAD;
         if (id == U_RESET) {
             long now = System.currentTimeMillis();
@@ -483,6 +576,10 @@ final class Controls {
             }
             resetArmed = 0;
             reset(pad);
+            for (ModScreen.Input m : mods) { // the other half of what was chosen stays
+                int[] own = modBinds.get(m.id());
+                if (own != null) own[pad ? 1 : 0] = pad ? m.pad() : canon(m.key());
+            }
             if (pad) symbols = "";
             v.saveOptions();
         } else if (id == U_SYM_PREV || id == U_SYM_NEXT) {
@@ -493,8 +590,16 @@ final class Controls {
             v.saveOptions();
         } else if (id == U_CLEAR) {
             if (capture != null) clear(capture, captureSlot);
+            if (captureMod != null) {
+                assignMod(captureMod, 0, pad);
+                v.saveOptions();
+            }
             capture = null;
-        } else if (id == U_CANCEL) capture = null;
+            captureMod = null;
+        } else if (id == U_CANCEL) {
+            capture = null;
+            captureMod = null;
+        }
         else {
             int k = id - U_SLOT;
             if (k / 4 < ACTS.length) ask(ACTS[k / 4], k % 4);
@@ -506,6 +611,15 @@ final class Controls {
         String said = assign(a, slot, 0, mode == PAD);
         if (said != null) v.toast(said);
         v.saveOptions();
+    }
+
+    /** empties a mod's slot on the page */
+    boolean clearMod(int id) {
+        java.util.List<ModScreen.Input> mods = ModScreen.inputs();
+        if (id < U_MOD_SLOT || id >= U_MOD_SLOT + mods.size()) return false;
+        assignMod(mods.get(id - U_MOD_SLOT), 0, mode == PAD);
+        v.saveOptions();
+        return true;
     }
 
     boolean shown(Act a) {
@@ -552,6 +666,15 @@ final class Controls {
                 y += rowH + gap;
             }
         }
+        java.util.List<ModScreen.Input> mods = ModScreen.inputs();
+        if (!mods.isEmpty()) y = v.optHead("MODS", left, right, y + 4 * dp, head);
+        for (int i = 0; i < mods.size(); i++) {
+            if (v.vis(y, rowH)) {
+                row(mods.get(i).label(), null, y, w - 30 * dp - 56 * dp);
+                v.btn(U_MOD_SLOT + i, ST_SLOT, 0, null, false, right - 62 * dp, y + 4 * dp, right - 10 * dp, y + rowH - 4 * dp);
+            }
+            y += rowH + gap;
+        }
         y += gap;
         if (v.vis(y, rowH)) v.btn(U_RESET, 11, 0, System.currentTimeMillis() - resetArmed < 4000 ? "Press again to reset" : "Reset to defaults",
                 false, left, y, right, y + rowH);
@@ -573,6 +696,7 @@ final class Controls {
             if (w.glyph != null) glyphs.draw(c, w.glyph, "Mouse", right - 36 * dp, cy, 38 * dp);
         }
         boolean pad = mode == PAD;
+        java.util.List<ModScreen.Input> mods = ModScreen.inputs();
         for (int i = 0; i < v.uiN; i++) {
             SimView.Btn b = v.ui.get(i);
             if (b.style != ST_SLOT) continue;
@@ -582,14 +706,15 @@ final class Controls {
             v.paint.setColor(0x505A6EAA);
             c.drawRoundRect(b.r, 8 * dp, 8 * dp, v.paint);
             v.paint.setStyle(Paint.Style.FILL);
-            int k = b.id - U_SLOT, input = (pad ? pads : keys)[k / 4][k % 4];
+            int k = b.id - U_SLOT, m = b.id - U_MOD_SLOT;
+            int input = m >= 0 ? m < mods.size() ? modInput(mods.get(m), pad) : 0 : (pad ? pads : keys)[k / 4][k % 4];
             if (input != 0) drawInput(c, input, pad, b.r.centerX(), b.r.centerY(), 36 * dp);
         }
     }
 
     /** waiting for a key or button: covers the page. Returns false when nothing is being asked */
     boolean drawAsking(Canvas c) {
-        if (capture == null) return false;
+        if (!asking()) return false;
         boolean pad = mode == PAD;
         float dp = v.dp, w = v.getWidth(), h = v.getHeight(), cw = Math.min(w - 24 * dp, 440 * dp), x = (w - cw) / 2, y = h / 2 - 90 * dp;
         v.uiN = 0;
@@ -601,9 +726,9 @@ final class Controls {
         for (int i = 0; i < v.uiN; i++) v.drawBtn(c, v.ui.get(i));
         v.text.setTextAlign(Paint.Align.CENTER);
         v.text.setFakeBoldText(true);
-        line(c, capture.label, w / 2, y + 42 * dp, cw - 30 * dp, 19 * dp, SolarSimTheme.TEXT);
+        line(c, capture != null ? capture.label : captureMod.label(), w / 2, y + 42 * dp, cw - 30 * dp, 19 * dp, SolarSimTheme.TEXT);
         v.text.setFakeBoldText(false);
-        line(c, !pad ? "Press a key" : capture.stick ? "Push a stick or the D-pad" : "Press a button",
+        line(c, !pad ? "Press a key" : capture != null && capture.stick ? "Push a stick or the D-pad" : "Press a button",
                 w / 2, y + 72 * dp, cw - 30 * dp, 15 * dp, SolarSimTheme.SECONDARY_TEXT);
         long left = Math.max(0, captureUntil - System.currentTimeMillis());
         line(c, "Keeps the old one in " + (left / 1000 + 1) + " s", w / 2, y + 96 * dp, cw - 30 * dp, 12 * dp, SolarSimTheme.MUTED_TEXT);

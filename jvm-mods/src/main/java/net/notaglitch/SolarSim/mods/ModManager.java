@@ -68,7 +68,7 @@ public final class ModManager {
     private final ModEventDispatcher events = new ModEventDispatcher(isolator);
     private final ModNetworkImpl network = new ModNetworkImpl(isolator);
     private final ModSchedulerImpl scheduler = new ModSchedulerImpl(isolator);
-    private final ModUiBridge ui = new ModUiBridge(isolator, events);
+    private final ModUiBridge ui = new ModUiBridge(isolator, events, this::readUiImage, this::refreshMenuMods, this::menuModsSettled);
     private final ModAudioBridge audio = new ModAudioBridge();
     private final GameContentRegistry registries = new GameContentRegistry();
     private final Map<String, ModContainer> discovered = Collections.synchronizedMap(new LinkedHashMap<>());
@@ -304,6 +304,38 @@ public final class ModManager {
             }
         }
         return missing;
+    }
+
+    private static final String MENU_STARTING = "mods.menu.starting";
+
+    /**
+     * Client-only mods run on the title screen as well, where no galaxy has chosen any: those that are on for every galaxy.
+     * Universal mods bring content, and wait for a galaxy. If the game went down while they were starting, they are left off
+     * once, so that a broken one can always be turned off. Returns true if that happened.
+     */
+    public synchronized boolean refreshMenuMods() {
+        if (backend.platform() == ModPlatform.SERVER) return false;
+        Set<String> on = globalEnabledClientMods();
+        List<ModContainer> start = new ArrayList<>();
+        for (ModContainer c : discoveredMods()) {
+            if (c.manifest == null || c.manifest.side() != ModSide.CLIENT) continue;
+            boolean wanted = c.source == ModContainer.Source.DEV_DIR || on.contains(c.id());
+            if (wanted && !active.containsKey(c.id())) start.add(c);
+            else if (!wanted) deactivateMod(c.id());
+        }
+        if (start.isEmpty()) return false;
+        if (configPrefs != null && configPrefs.getInt(MENU_STARTING, 0) == 1) {
+            menuModsSettled();
+            return true;
+        }
+        if (configPrefs != null) configPrefs.edit().putInt(MENU_STARTING, 1).commit(); // on the disk before anything can go wrong
+        for (ModContainer c : start) activateMod(c, -1);
+        return false;
+    }
+
+    /** the title screen has been up for a while with its mods running */
+    void menuModsSettled() {
+        if (configPrefs != null && configPrefs.getInt(MENU_STARTING, 0) != 0) configPrefs.edit().putInt(MENU_STARTING, 0).apply();
     }
 
     /** Verifies and loads a temporary server-pushed mod archive into an ephemeral session folder wiped on disconnect. */
@@ -580,7 +612,11 @@ public final class ModManager {
     }
 
     /** Read only small PNG presentation assets from active mods; no external or filesystem paths. */
-    public byte[] readPresentationIcon(ModId id,String path) {
+    public byte[] readPresentationIcon(ModId id,String path) { return readPng(id,path,262144,256); }
+
+    private byte[] readUiImage(ModId id) { return readPng(id,id==null?null:id.path(),2<<20,2048); }
+
+    private byte[] readPng(ModId id,String path,int maxBytes,int maxSide) {
         if(id==null||path==null||path.length()>160||path.startsWith("/")||path.contains("..")||
             !path.matches("[A-Za-z0-9_./-]+[.]png"))return null;
         ModContainer c=active.get(id.namespace());
@@ -588,25 +624,43 @@ public final class ModManager {
         String target=path.startsWith("assets/")?path:"assets/"+path;
         try(var zip=new java.util.zip.ZipFile(c.archiveFile)){
             var e=zip.getEntry(target);
-            if(e==null||e.getSize()<24||e.getSize()>262144)return null;
+            if(e==null||e.getSize()<24||e.getSize()>maxBytes)return null;
             try(var in=zip.getInputStream(e)){
                 var out=new ByteArrayOutputStream();byte[] b=new byte[4096];int n;
-                while((n=in.read(b))!=-1){if(out.size()+n>262144)return null;out.write(b,0,n);}
+                while((n=in.read(b))!=-1){if(out.size()+n>maxBytes)return null;out.write(b,0,n);}
                 byte[] a=out.toByteArray();
                 if(a.length<24||!java.util.Arrays.equals(java.util.Arrays.copyOf(a,8),new byte[]{(byte)137,80,78,71,13,10,26,10}))return null;
                 var header=java.nio.ByteBuffer.wrap(a);
                 if(header.getInt(8)!=13||header.getInt(12)!=0x49484452)return null;
                 int w=header.getInt(16),h=header.getInt(20);
-                return w>0&&h>0&&w<=256&&h<=256?a:null;
+                return w>0&&h>0&&w<=maxSide&&h<=maxSide?a:null;
             }
         }catch(IOException|RuntimeException e){return null;}
     }
     private volatile long presentationRevision;
     public long presentationRevision(){return presentationRevision;}
 
+    private static Optional<byte[]> readAsset(byte[] archiveBytes, String relativePath) {
+        String target = "assets/" + relativePath.replace('\\', '/').replaceFirst("^/", "");
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(archiveBytes))) {
+            ZipEntry ze;
+            while ((ze = zis.getNextEntry()) != null) {
+                if (target.equals(ze.getName().replace('\\', '/'))) {
+                    ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                    byte[] buf = new byte[4096];
+                    int n;
+                    while ((n = zis.read(buf)) >= 0) baos.write(buf, 0, n);
+                    return Optional.of(baos.toByteArray());
+                }
+            }
+        } catch (IOException ignored) {}
+        return Optional.empty();
+    }
+
     private ModContext buildContext(ModManifest manifest, byte[] archiveBytes, ModStorage storage) {
         String id = manifest.id();
-        ClientHandle client = backend.platform() == ModPlatform.SERVER ? null : ui.client(id, audio);
+        ClientHandle client = backend.platform() == ModPlatform.SERVER ? null : ui.client(id, audio,
+                new ModTextsImpl(Locale.getDefault(), path -> readAsset(archiveBytes, path).map(b -> new String(b, StandardCharsets.UTF_8))));
         EventBus bus = events.forMod(id);
         ModNetwork net = network.forMod(id);
         ModScheduler sched = scheduler.forMod(id);
@@ -644,22 +698,7 @@ public final class ModManager {
                 return readBytes(relativePath).map(b -> new String(b, StandardCharsets.UTF_8));
             }
             @Override
-            public Optional<byte[]> readBytes(String relativePath) {
-                String target = "assets/" + relativePath.replace('\\', '/').replaceFirst("^/", "");
-                try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(archiveBytes))) {
-                    ZipEntry ze;
-                    while ((ze = zis.getNextEntry()) != null) {
-                        if (target.equals(ze.getName().replace('\\', '/'))) {
-                            ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                            byte[] buf = new byte[4096];
-                            int n;
-                            while ((n = zis.read(buf)) >= 0) baos.write(buf, 0, n);
-                            return Optional.of(baos.toByteArray());
-                        }
-                    }
-                } catch (IOException ignored) {}
-                return Optional.empty();
-            }
+            public Optional<byte[]> readBytes(String relativePath) { return readAsset(archiveBytes, relativePath); }
             @Override
             public ModId assetId(String relativePath) {
                 return ModId.of(id, relativePath.replace('\\', '/').replaceFirst("^/", ""));

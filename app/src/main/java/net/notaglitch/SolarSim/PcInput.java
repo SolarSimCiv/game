@@ -40,6 +40,10 @@ final class PcInput {
         if (v.bench.running || v.bench.showingResults()) return true;
         if (v.prompt != null && !v.prompt.inline) return true; // the text prompt is modal
         float step = 60 * v.dp * d;
+        if (ModScreen.surface()) {
+            ModScreen.surfaceWheel(x, y, step);
+            return true;
+        }
         if (v.nativeMessagesOpen) { // no page buttons inside a conversation: nothing turns
             page(SimView.U_DM_PREV, SimView.U_DM_NEXT, d);
             return true;
@@ -157,11 +161,13 @@ final class PcInput {
     /** lets go of every held key */
     void release() {
         up = down = left = right = false;
+        ModScreen.releaseAll();
     }
 
     boolean key(int code, KeyEvent e, boolean pressed) {
         boolean repeat = e != null && e.getRepeatCount() > 0;
-        if (v.controls.capture != null && v.controls.mode == Controls.KEYBOARD) // the controls page is waiting for a key
+        if (!pressed && ModScreen.release(Controls.canon(code))) return true;
+        if (v.controls.asking() && v.controls.mode == Controls.KEYBOARD) // the controls page is waiting for a key
             return !pressed || repeat || v.controls.answer(Controls.canon(code), false);
         if (v.prompt != null) { // the text prompt is modal: Enter confirms, Esc cancels, nothing else fires
             release();
@@ -176,11 +182,17 @@ final class PcInput {
             if (pressed && !repeat && a == Controls.Act.BACK) v.onBack();
             return true;
         }
+        if (ModScreen.surface()) { // a mod's screen: the highlight, then the mod's own keys
+            if (pressed && a == Controls.Act.BACK && !repeat) v.onBack();
+            else if (pressed && !ModScreen.surfaceKey(Controls.canon(code)) && !repeat) modKey(code, Controls.IN_MENU);
+            return true;
+        }
         if (v.gamePauseMenu || v.nativeMessagesOpen) {
             if (pressed && !repeat && (a == Controls.Act.BACK || a == Controls.Act.GAME_MENU)) v.onBack();
             return true; // prevent shortcuts from firing through the pause overlay
         }
-        if (a == null) return false;
+        if (!repeat && v.screen == 0 && a != Controls.Act.BACK && a != Controls.Act.GAME_MENU && ModScreen.keyEvent(Controls.canon(code), pressed)) return true;
+        if (a == null) return pressed && !repeat && v.pad.where() == Controls.IN_MAP && modKey(code, Controls.IN_MAP);
         switch (a) { // held pan keys work on key up too
             case PAN_UP: up = pressed; return v.screen == 0;
             case PAN_DOWN: down = pressed; return v.screen == 0;
@@ -201,6 +213,13 @@ final class PcInput {
         }
         if (repeat || v.screen != 0) return false;
         return run(a);
+    }
+
+    private boolean modKey(int code, int where) {
+        ModScreen.Input m = v.controls.modAct(Controls.canon(code), false, where);
+        if (m == null) return false;
+        ModScreen.press(Controls.canon(code), m);
+        return true;
     }
 
     /** does what a key or controller button is for, in the game. False when it has nothing to do here */
@@ -256,8 +275,8 @@ final class PcInput {
                 c.onUi(a == Controls.Act.DEST_PREV ? CivView.C_TGT_PREV : CivView.C_TGT_NEXT);
                 return true;
             case PREV_TAB: case NEXT_TAB: {
-                int t = CivView.tabOf(c.overlay), n = CivView.TAB_O.length;
-                if (t >= 0) c.openTab((t + (a == Controls.Act.NEXT_TAB ? 1 : n - 1)) % n);
+                int t = CivView.tabOf(c.overlay);
+                if (t >= 0) c.openTab(CivView.tabBeside(t, a == Controls.Act.NEXT_TAB ? 1 : -1));
                 return t >= 0;
             }
         }
@@ -265,8 +284,9 @@ final class PcInput {
     }
 
     private static void toggle(CivView c, int overlay, int button) {
+        int t = CivView.tabOf(overlay);
         if (c.overlay == overlay) c.overlay = CivView.O_NONE;
-        else c.onUi(button);
+        else if (t < 0 || !ModScreen.hidden("TAB_" + SimView.MOD_TABS[t])) c.onUi(button);
     }
 
     /** once per frame: held keys pan the view */

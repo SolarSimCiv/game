@@ -60,6 +60,46 @@ final class CivView {
         return t >= 0 && (id == TAB_C[t] || id == C_UTAB + t);
     }
 
+    /** the tabs that show, by their place in TAB_O: all of them unless a mod hides some */
+    static int[] tabsShown() {
+        int[] out = new int[TAB_O.length];
+        int n = 0;
+        for (int i = 0; i < out.length; i++) if (!ModScreen.hidden("TAB_" + SimView.MOD_TABS[i])) out[n++] = i;
+        return n == out.length ? out : java.util.Arrays.copyOf(out, n);
+    }
+
+    /** mods' own tabs, after the game's */
+    static java.util.List<ModScreen.Entry> modTabs() {
+        java.util.List<ModScreen.Entry> all = ModScreen.entries("GAME");
+        return all.size() > 3 ? all.subList(0, 3) : all;
+    }
+
+    /** the tab d places along from t, or t itself */
+    static int tabBeside(int t, int d) {
+        int n = TAB_O.length;
+        for (int k = 1; k < n; k++) {
+            int at = Math.floorMod(t + d * k, n);
+            if (!ModScreen.hidden("TAB_" + SimView.MOD_TABS[at])) return at;
+        }
+        return t;
+    }
+
+    /** Launch, the tabs and mods' tabs, in one row from x0 to x1 */
+    private void tabTiles(float x0, float x1, float y, float tileH, float g) {
+        int[] shown = tabsShown();
+        java.util.List<ModScreen.Entry> mods = modTabs();
+        float tw = (x1 - x0 - (shown.length + mods.size()) * g) / (shown.length + mods.size() + 1); // Phase U: Launch, then the tabs by what you're doing
+        v.btn(C_LAUNCH, 0, Icons.ROCKET, "Launch", mode == M_LAUNCH, x0, y, x0 + tw, y + tileH);
+        float bx = x0 + tw + g;
+        for (int i : shown) {
+            v.btn(TAB_C[i], 0, TAB_ICON[i], TAB_NAME[i], false, bx, y, bx + tw, y + tileH);
+            hold(TAB_C[i], TAB_NAME[i], TAB_HELP[i]);
+            bx += tw + g;
+        }
+        for (int i = 0; i < mods.size(); i++, bx += tw + g)
+            v.btn(SimView.U_MOD_MENU + i, 0, Icons.STAR, mods.get(i).label(), false, bx, y, bx + tw, y + tileH);
+    }
+
     void openTab(int t) {
         if (TAB_O[t] == CivView.O_DIPLO) openDiplomacy(-1);
         else {
@@ -8627,6 +8667,7 @@ final class CivView {
     private boolean canActOnMods(){return civ!=null && (v.coop==null || v.coop.host()&&!v.coop.vsMode());}
     private void modChanged(){var mm=net.notaglitch.SolarSim.mods.ModManager.get();if(mm!=null)mm.refreshEffects(civ.modState,civ.fx,true);civ.refreshMods();VanillaContent.settleStart(civ);v.saveGame();if(v.coop!=null)v.coop.stateChanged();}
     void onUi(int id) {
+        if (id >= SimView.U_MOD_MENU && id < SimView.U_MOD_MENU + SimView.MAX_MOD_MENU) { SimView.pressModEntry("GAME", id - SimView.U_MOD_MENU); return; }
         if (id >= C_MOD_BODY && id < C_MOD_BODY + modBody.size()) { modBody.get(id - C_MOD_BODY).press().run(); return; }
         Runnable modAction=modActions.get(id);
         if(modAction!=null){if(canActOnMods())modAction.run();else v.toast("Only the host can change mod content");return;}
@@ -13126,13 +13167,7 @@ final class CivView {
         v.btn(C_HOME, 5, Icons.HOME, "Home", false, x0 + 5 * f, y, x1, y + rowH);
         y += rowH + g;
         // row 3: actions
-        float tw = (x1 - x0 - 5 * g) / 6; // Phase U: Launch, then the tabs by what you're doing
-        v.btn(C_LAUNCH, 0, Icons.ROCKET, "Launch", mode == M_LAUNCH, x0, y, x0 + tw, y + tileH);
-        for (int i = 0; i < TAB_NAME.length; i++) {
-            float bx = x0 + (i + 1) * (tw + g);
-            v.btn(TAB_C[i], 0, TAB_ICON[i], TAB_NAME[i], false, bx, y, bx + tw, y + tileH);
-            hold(TAB_C[i], TAB_NAME[i], TAB_HELP[i]);
-        }
+        tabTiles(x0, x1, y, tileH, g);
     }
 
     /** landscape: the same controls as the bottom panel, stacked in a column on the right so the world keeps the screen's height */
@@ -13197,13 +13232,7 @@ final class CivView {
         v.btn(C_HOME, 5, Icons.HOME, "Home", false, x0 + 5 * f, y, x1, y + rowH);
         y += rowH + g;
         // tabs
-        float tw = (W - 5 * g) / 6;
-        v.btn(C_LAUNCH, 0, Icons.ROCKET, "Launch", mode == M_LAUNCH, x0, y, x0 + tw, y + tileH);
-        for (int i = 0; i < TAB_NAME.length; i++) {
-            float bx = x0 + (i + 1) * (tw + g);
-            v.btn(TAB_C[i], 0, TAB_ICON[i], TAB_NAME[i], false, bx, y, bx + tw, y + tileH);
-            hold(TAB_C[i], TAB_NAME[i], TAB_HELP[i]);
-        }
+        tabTiles(x0, x1, y, tileH, g);
     }
 
     void selector(int prev, int next, String label, String sub, float x0, float y0, float x1, float y1) {
@@ -14534,13 +14563,20 @@ final class CivView {
     /** Phase U: Empire / Fleet / Supply / Research / Diplomacy, 34dp tall from y; used by the panels and the Technology Atlas */
     void tabStrip(Canvas c, int tab, float left, float right, float y) {
         float dp = v.dp;
-        int nt = TAB_NAME.length;
-        float g5 = 5 * dp, tw = (right - left - (nt - 1) * g5) / nt;
-        for (int i = 0; i < nt; i++) {
-            float bx = left + i * (tw + g5);
+        int[] shown = tabsShown();
+        java.util.List<ModScreen.Entry> mods = modTabs();
+        int nt = shown.length + mods.size();
+        if (nt == 0) return;
+        float g5 = 5 * dp, tw = (right - left - (nt - 1) * g5) / nt, bx = left;
+        for (int k = 0; k < mods.size(); k++) {
+            float mx = right - (mods.size() - k) * tw - (mods.size() - 1 - k) * g5;
+            drawButton(c, v.btn(SimView.U_MOD_MENU + k, 2, -1, mods.get(k).label(), false, mx, y, mx + tw, y + 34 * dp));
+        }
+        for (int i : shown) {
             SimView.Btn b = v.btn(C_UTAB + i, 2, tw > 96 * dp ? TAB_ICON[i] : -1, TAB_NAME[i], tab == i, bx, y, bx + tw, y + 34 * dp);
             hold(C_UTAB + i, TAB_NAME[i], TAB_HELP[i]);
             drawButton(c, b);
+            bx += tw + g5;
         }
     }
 
