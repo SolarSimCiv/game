@@ -1,6 +1,7 @@
 package net.notaglitch.SolarSim;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -122,7 +123,8 @@ public class WindowTest {
      *  out again as it goes, and scans again once it's open, instead of giving up */
     @Test
     public void aFailedScanWaitsForTheWindow() {
-        setUp(1);
+        setUp(2); // a near world: far ones have windows of their own, below
+        assertFalse(c.meetPlan(home, tgt).far);
         double[] w = awayFromAWindow();
         c.onUi(CivView.C_AUTO);
         assertTrue(c.autoPhase == 1);
@@ -157,7 +159,7 @@ public class WindowTest {
      *  days (the planets run at physMul of the calendar's pace) it fell 50 times too slowly and looked stuck */
     @Test
     public void theCountdownKeepsPaceWithTheCalendar() {
-        setUp(1);
+        setUp(2);
         double[] w = awayFromAWindow();
         c.onUi(CivView.C_AUTO);
         c.autoFail();
@@ -173,5 +175,48 @@ public class WindowTest {
         assertEquals("still waiting on the same estimate", wait, c.autoWaitSim, 0);
         assertTrue("the calendar moved on: " + passed, passed > 0.2 * d0);
         assertEquals("a day off the countdown for each day on the calendar", passed, dropped, 0.02 * passed + 0.5);
+    }
+
+    /** a far world: when the direct paths open at once turn out not to work, the autopilot waits for that world's own best
+     *  launch (sooner than the least-fuel trip's), counts down to it, and looks again when it comes */
+    @Test
+    public void aFarWorldWaitsForItsOwnWindow() {
+        setUp(1);
+        assertTrue("a far world", c.meetPlan(home, tgt).far);
+        for (int i = 0; i < 12 && Math.abs(c.meetPlan(home, tgt, 0).wait / c.nextWindow(home, tgt)[1] - 0.5) > 0.3; i++) runTo(v.simTime + 0.1 * c.nextWindow(home, tgt)[1] * SimView.DAY);
+        double wait = c.meetPlan(home, tgt, 0).wait, every = c.nextWindow(home, tgt)[1];
+        assertTrue("some way off: " + wait + "/" + every, wait >= 0.2 * every && wait <= 0.8 * every);
+        c.onUi(CivView.C_AUTO);
+        int fails = 0;
+        while (c.autoPhase != 3 && fails++ < 3) c.autoFail(); // as if no launch worked now
+        assertEquals("it waits once the direct paths are used up", 3, c.autoPhase);
+        assertEquals("for the world's own best launch", c.calDays(wait), c.autoWindowDays(), 0.02 * c.calDays(every));
+        assertTrue(c.autoLabel(false), c.autoLabel(false).startsWith("Window in "));
+        assertTrue(v.toastText.toString(), v.toastText.toString().contains("in flight"));
+        double t0 = v.simTime;
+        v.paused = false;
+        v.speedIdx = 6;
+        for (int f = 0; f < 200000 && c.autoPhase == 3; f++) v.draw(tiny);
+        double waited = (v.simTime - t0) / SimView.DAY;
+        System.out.println("WINDOW far world: expected " + wait + " days, looked again after " + waited);
+        assertTrue("it looks again (or launched) rather than giving up", c.autoPhase == 1 || c.autoPhase == 2 || v.civ.crafts.size() > 0);
+        assertEquals("when that launch comes", wait, waited, 0.06 * every);
+    }
+
+    /** a far world whose best launch has just gone by: it waits for the next one instead of giving up, but only once */
+    @Test
+    public void aWindowJustMissedIsWaitedForAgain() {
+        setUp(1);
+        double wait = 0, every = c.nextWindow(home, tgt)[1];
+        for (int i = 0; i < 400 && (wait = c.meetPlan(home, tgt, 0).wait) < 0.975 * every; i++) runTo(v.simTime + 0.01 * every * SimView.DAY);
+        assertTrue("just gone by: " + wait + "/" + every, wait >= 0.975 * every);
+        c.onUi(CivView.C_AUTO);
+        for (int i = 0; i < 6 && c.autoPhase != 0 && c.autoWaitSim == 0; i++) c.autoFail(); // as if no launch worked now
+        assertEquals("it waits", 3, c.autoPhase);
+        assertEquals("for the next one", c.calDays(wait), c.autoWindowDays(), 0.03 * c.calDays(every));
+        c.autoWaitSim = 0;
+        for (int i = 0; i < 6 && c.autoPhase != 0; i++) c.autoFail();
+        assertEquals("a second time round it says there's no way", 0, c.autoPhase);
+        assertTrue(v.toastText.toString(), v.toastText.toString().contains("found no way") || v.toastText.toString().contains("too fast to stop"));
     }
 }

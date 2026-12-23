@@ -1059,6 +1059,10 @@ final class Civ {
         double blackout; // days without power after a solar flare
         transient double boost, boostMul = 1; // Dyson: a flare's extra light, days and factor
         transient int autoNext, autoFails;
+        /** on its way: the world it will reach (null: none), where that is (from the star) and when (sim time); the frame it was worked out */
+        transient String meetHost;
+        transient double meetX, meetY, meetAt;
+        transient int meetFrame;
         transient boolean wormExit; // came out of a wormhole: appears at the mouth when the system is next shown
         /** star base crew, millions */
         double staff;
