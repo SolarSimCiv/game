@@ -15,7 +15,9 @@ public class PublicGalaxyMapTest {
         SolarSimRelay.mapJson=()->"{\"name\":\"Andromède\"}".getBytes(StandardCharsets.UTF_8);
         SolarSimRelay.mapCode=()->shown;
     }
-    @After public void stopSharing(){
+    @After public void stopSharing()throws Exception{
+        // the relay gives a room up only once it notices its host has gone; until then the next test can't have its code
+        for(int i=0;i<500&&(SolarSimRelay.rooms.containsKey("ABCDEF")||SolarSimRelay.rooms.containsKey("BCDEFG"));i++)Thread.sleep(10);
         SolarSimRelay.publicRelay=wasPublic;
         SolarSimRelay.mapJson=null;SolarSimRelay.mapCode=null;SolarSimRelay.mapAsks.clear();SolarSimRelay.listAsks.clear();
     }
