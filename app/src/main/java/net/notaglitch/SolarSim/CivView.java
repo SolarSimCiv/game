@@ -2209,7 +2209,7 @@ final class CivView {
             ArrayList<Galaxy.StarSys> c = starsOfKind(7, 8);
             if (!c.isEmpty()) {
                 Galaxy.StarSys st = c.get(greatRnd.nextInt(c.size()));
-                double sci = 150 + 150 * (civ.tech[Civ.T_LAB] ? 1 : 0);
+                double sci = 150 + (civ.tech[Civ.T_LAB] ? VanillaContent.techBonus(civ, Civ.T_LAB, "swallowedStarScience", 150) : 0);
                 civ.res[SCI] += sci;
                 announce(st.index, "g," + 0xFF9AD8FF + ",48,25,0", "GALAXY NEWS · STAR SWALLOWED", st.name + " has torn a passing star to shreds. The flare outshines the galaxy for weeks, and your scientists learn a great deal"
                         + String.format(Locale.US, " (+%.0f Science).", sci));
@@ -6398,7 +6398,7 @@ final class CivView {
     }
 
     double burnCap() {
-        return 3 + (civ.tech[Civ.T_ION] ? 2 : 0) + (civ.tech[Civ.T_FUSION] ? 4 : 0);
+        return 3 + (civ.tech[Civ.T_ION] ? VanillaContent.techBonus(civ, Civ.T_ION, "burnDeltaV", 2) : 0) + (civ.tech[Civ.T_FUSION] ? VanillaContent.techBonus(civ, Civ.T_FUSION, "burnDeltaV", 4) : 0);
     }
 
     double maxBurn(Civ.CraftRec k) {
@@ -8625,7 +8625,7 @@ final class CivView {
     private final java.util.Map<Integer,Runnable> modActions=new java.util.LinkedHashMap<>();
     private int modAction(Runnable action){int id=900000+modActions.size();modActions.put(id,action);return id;}
     private boolean canActOnMods(){return civ!=null && (v.coop==null || v.coop.host()&&!v.coop.vsMode());}
-    private void modChanged(){var mm=net.notaglitch.SolarSim.mods.ModManager.get();if(mm!=null)mm.refreshEffects(civ.modState,civ.fx,true);civ.refreshMods();v.saveGame();if(v.coop!=null)v.coop.stateChanged();}
+    private void modChanged(){var mm=net.notaglitch.SolarSim.mods.ModManager.get();if(mm!=null)mm.refreshEffects(civ.modState,civ.fx,true);civ.refreshMods();VanillaContent.settleStart(civ);v.saveGame();if(v.coop!=null)v.coop.stateChanged();}
     void onUi(int id) {
         if (id >= C_MOD_BODY && id < C_MOD_BODY + modBody.size()) { modBody.get(id - C_MOD_BODY).press().run(); return; }
         Runnable modAction=modActions.get(id);
@@ -9110,7 +9110,7 @@ final class CivView {
                 v.toast("Complete this age's goals first. They are listed on the card");
             } else if (!civ.techAvailable(t)) {
                 v.toast(t.tier > civ.age() ? "Reach the " + Civ.ERA_NAMES[t.tier] + " first"
-                        : t.id == Civ.T_AUTOPILOT && !civ.goals[Civ.G_HOMESETUP] ? "Set up your home system first: " + homeSetupText()
+                        : civ.needsHomeSetup(t) ? "Set up your home system first: " + homeSetupText()
                         : "Research its prerequisites first");
             } else if (civ.freeSlot() < 0) {
                 int n = civ.researchSlots();
@@ -13386,9 +13386,9 @@ final class CivView {
                     for (int k = 0; k < Civ.NZONE; k++) {
                         // each people fills its share of a zone (the whole zone when alone) as far as it uses it
                         double you = mine ? zoneUse(zc, k) : 0, them = 0;
-                        if (rv != null) them = Math.min(1, rc.pop / Math.max(1, rc.cap)) * Math.min(1, Civ.ZONE_FIT[rv.species][k]);
+                        if (rv != null) them = Math.min(1, rc.pop / Math.max(1, rc.cap)) * Math.min(1, VanillaContent.zoneFit(civ, rv.species, k));
                         if (mine && rv != null) {
-                            double a = civ.speciesZoneFit(k), bb = Civ.ZONE_FIT[rv.species][k], sh = a + bb <= 0 ? 0.5 : a / (a + bb);
+                            double a = civ.speciesZoneFit(k), bb = VanillaContent.zoneFit(civ, rv.species, k), sh = a + bb <= 0 ? 0.5 : a / (a + bb);
                             you *= sh;
                             them *= 1 - sh;
                         }
@@ -13397,7 +13397,7 @@ final class CivView {
                     }
                     line(ZONE_BAR, 0);
                     line(String.format(Locale.US, "Ocean %.0f%% · Land %.0f%% · Rock %.0f%% · %s", z[0] * 100, z[1] * 100, z[2] * 100,
-                            rv != null && !civ.mayShare(rc) ? "the " + rv.name + " live here" : rv != null && room > 0 ? "room for " + Civ.fmtPop(civ.baseCap(b.ptype, b.m, Civ.sharedZones(civ.species, rv.species, z), b.moon)) + " of your people beside them" : room > 0 ? "room for " + Civ.fmtPop(room) + " of your people" : civ.needsDomes(b.ptype) ? "needs Habitat Domes" : "no room for your species"), 0xFF9FD8FF);
+                            rv != null && !civ.mayShare(rc) ? "the " + rv.name + " live here" : rv != null && room > 0 ? "room for " + Civ.fmtPop(civ.baseCap(b.ptype, b.m, Civ.sharedZones(civ, civ.species, rv.species, z), b.moon)) + " of your people beside them" : room > 0 ? "room for " + Civ.fmtPop(room) + " of your people" : civ.needsDomes(b.ptype) ? "needs Habitat Domes" : "no room for your species"), 0xFF9FD8FF);
                     if (rv != null) {
                         boolean home = cur == rv.homeSys && b.name.equals(rv.homeBody);
                         line("The " + rv.full() + (home ? " homeworld" : " colony") + " · " + Civ.fmtPop(rc.pop) + " of " + Civ.fmtPop(rc.cap) + " · " + SPECIES_WORD[rv.species] + " · " + Civ.moodName(rv.mood).toLowerCase(Locale.US), rv.color);
@@ -15611,12 +15611,12 @@ final class CivView {
                 sb.append("the ").append(Civ.ERA_NAMES[t.tier]);
                 first = false;
             }
-            if (t.id == Civ.T_AUTOPILOT && !civ.goals[Civ.G_HOMESETUP]) {
+            if (civ.needsHomeSetup(t)) {
                 if (!first) sb.append(", ");
                 sb.append("your home system set up (").append(homeSetupText()).append(")");
                 first = false;
             }
-            for (int rq : t.req) {
+            for (int rq : civ.reqOf(t)) {
                 if (civ.tech[rq]) continue;
                 if (!first) sb.append(", ");
                 sb.append(civ.techLabel(Civ.TECHS[rq]));
@@ -15747,7 +15747,7 @@ final class CivView {
             heading("Start here");
             techCard(Civ.TECHS[Civ.T_AUTOPILOT], speed, "★ Next step", AMBER);
         }
-        double bc = Civ.BRANCH_COST[Math.max(0, Math.min(Civ.NSPECIES - 1, civ.species))][researchTab];
+        double bc = VanillaContent.branchCost(civ, Math.max(0, Math.min(Civ.NSPECIES - 1, civ.species)), researchTab);
         if (Math.abs(bc - 1) > 1e-6) text(String.format(Locale.US, "Your people find %s research %s: science costs %s%.0f%%", Civ.BRANCH_NAMES[researchTab], bc < 1 ? "natural" : "hard", bc < 1 ? "−" : "+", Math.abs(bc - 1) * 100), 11, bc < 1 ? GREEN : 0xFFFFB070, false);
         for (int tier = 0; tier <= Civ.MAX_TIER; tier++) {
             boolean any = false;
@@ -15898,6 +15898,7 @@ final class CivView {
             if(approved)displayed.add(proposal.key());
             text(proposal.owner()+" / "+proposal.key(),12,0xFFFFFFFF,true);
             text(proposal.description(),12,0xCCFFFFFF,false);
+            if(proposal.key().equals(VanillaContent.START_KEY))text("Changes your starting stock if approved in the first "+(int)VanillaContent.START_WINDOW+" days",11,0xFFFFCA80,false);
             if(conflict)text("Another or changed proposal is granted; revoke it first.",11,0xFFFFCA80,false);
             RectF row=rowCard(44*dp,0x18FFFFFF);
             obtn(modAction(()->{boolean changed=approved?registry.revokeOverride(civ.modState,proposal.key()):registry.approveOverride(civ.modState,proposal);if(changed){modChanged();v.toast(approved?"Override revoked":"Override approved");}}),approved?"Revoke":"Approve",Icons.PICK,false,canActOnMods()&&!conflict,row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
@@ -15997,7 +15998,7 @@ final class CivView {
                     rowText(r, l, 14 * dp, ty, 11, open ? 0xAAFFFFFF : 0x66FFFFFF, false, r.width() - 150 * dp);
                     ty += 15 * dp;
                 }
-                if (nat) rowText(r, String.format(Locale.US, "Your people's way: +%.0f%% to everything you make", Doctrine.NATIVE_BONUS * 100), 14 * dp, ty, 10, 0xFFB98CFF, false, r.width() - 150 * dp);
+                if (nat) rowText(r, String.format(Locale.US, "Your people's way: +%.0f%% to everything you make", Doctrine.nativeBonus(civ) * 100), 14 * dp, ty, 10, 0xFFB98CFF, false, r.width() - 150 * dp);
                 String lab = on ? "Followed" : !open ? "Locked" : civ.doctrine[d] < 0 ? "Choose" : "Reform · " + Civ.fmt(Doctrine.reformCost(civ)) + " cr";
                 obtn(C_DOC + d * 3 + o, lab, on ? Icons.FLAG : Icons.BOOK, on, b == null, r.right - 132 * dp, r.top + (hh - 38 * dp) / 2, r.right - 10 * dp, r.top + (hh + 38 * dp) / 2);
             }
@@ -16017,11 +16018,11 @@ final class CivView {
         heading("Next space age");
         ArrayList<String> lines = new ArrayList<>();
         ArrayList<Boolean> ok = new ArrayList<>();
-        for (int g : Civ.AGE_GOALS[next]) {
+        for (int g : civ.ageGoals(next)) {
             lines.add(Civ.GOALS[g]);
             ok.add(civ.goals[g]);
         }
-        int need = Civ.AGE_TECHS[next];
+        int need = civ.ageTechs(next);
         if (need > 0) {
             int have = civ.techsInTier(age);
             lines.add("Research " + need + " " + Civ.ERA_NAMES[age] + " techs, each level counting (" + Math.min(have, need) + " of " + need + ")");
@@ -16108,7 +16109,7 @@ final class CivView {
         text(civ.crafts.size() + " spacecraft: " + Civ.fmt(craftUp) + " credits/day", 12, 0xCCFFFFFF, false);
         text(civ.freight.size() + " freight lines: " + Civ.fmt(fr) + " credits/day", 12, 0xCCFFFFFF, false);
         if (civ.fleet > 0.01) text((int) Math.ceil(civ.fleet - 1e-6) + " warships: " + Civ.fmt(civ.fleet * War.shipUpkeep(civ)) + " credits and " + Civ.fmt(civ.fleet * War.shipUpkeepFuel(civ)) + " volatiles/day", 12, 0xCCFFFFFF, false);
-        String food = civ.robotic() ? "Every 100M units draw " + Civ.fmt(civ.foodPerPop()) + " energy and " + Civ.fmt(Civ.ROBOT_METAL) + " structurals a day. Every world gives off a little energy itself (heat, fuels in the crust, starlight); the rest comes from power plants. Run out of structurals for repairs and units shut down just as in a blackout. Robots never starve: powered-down units wake when the power returns."
+        String food = civ.robotic() ? "Every 100M units draw " + Civ.fmt(civ.foodPerPop()) + " energy and " + Civ.fmt(VanillaContent.trait(civ, civ.species, "structuralsPerPopulation", Civ.ROBOT_METAL)) + " structurals a day. Every world gives off a little energy itself (heat, fuels in the crust, starlight); the rest comes from power plants. Run out of structurals for repairs and units shut down just as in a blackout. Robots never starve: powered-down units wake when the power returns."
                 : "Every 100M people eat " + Civ.fmt(civ.foodPerPop()) + " food a day. Living worlds feed a little of it themselves; the rest comes from farms. Bio worlds grow real crops, other settlements need Hydroponics.";
         infoRow("Food and upkeep rules", food + " " + civ.say("Daily upkeep: farms " + Civ.fmt(civ.farmUpkeep()) + " cr per level, mines 0.5 cr and 0.2 food per level, spaceports 1 cr, each settlement beyond the homeworld 1 cr."));
     }
@@ -16170,8 +16171,8 @@ final class CivView {
             }
         }
         infoRow("Ship costs and convoys", "A freighter costs " + Civ.costText(VanillaContent.vesselCost(civ, 0), 0) + "; a tanker " + Civ.costText(VanillaContent.vesselCost(civ, 1), 0) + "; a miner " + Civ.costText(VanillaContent.vesselCost(civ, 2), 0)
-                + (civ.tech[Civ.T_ASTTRACK] ? " (works an asteroid belt up to " + Logistics.MINER_RANGE + " jumps away)" : " (needs Asteroid Tracking)")
-                + "; an escort " + Civ.costText(VanillaContent.vesselCost(civ, 3), 0) + (civ.tech[Civ.T_WARSHIP] ? "" : " (needs Warships)")
+                + (VanillaContent.vesselUnlocked(civ, Logistics.V_MINER) ? " (works an asteroid belt up to " + Logistics.MINER_RANGE + " jumps away)" : " (needs Asteroid Tracking)")
+                + "; an escort " + Civ.costText(VanillaContent.vesselCost(civ, 3), 0) + (VanillaContent.vesselUnlocked(civ, Logistics.V_ESCORT) ? "" : " (needs Warships)")
                 + ". Ships on one route that leave within " + (int) Logistics.CONVOY_WINDOW + " days fly together; " + Logistics.CONVOY_MIN + " or more make a convoy, which halves each ship's risk from belts and raiders. Hold keeps a ship docked until its convoy is ready.");
     }
 
@@ -16400,8 +16401,8 @@ final class CivView {
         for (int a = 1; a <= Civ.MAX_TIER; a++) {
             boolean reached = civ.tech[Civ.AGE_TECH[a]];
             StringBuilder sb = new StringBuilder();
-            for (int g : Civ.AGE_GOALS[a]) sb.append(civ.goals[g] ? "✓ " : "○ ").append(Civ.GOALS[g]).append(". ");
-            if (Civ.AGE_TECHS[a] > 0) sb.append(civ.techsInTier(a - 1) >= Civ.AGE_TECHS[a] ? "✓ " : "○ ").append(Civ.AGE_TECHS[a]).append(" ").append(Civ.ERA_NAMES[a - 1]).append(" techs. ");
+            for (int g : civ.ageGoals(a)) sb.append(civ.goals[g] ? "✓ " : "○ ").append(Civ.GOALS[g]).append(". ");
+            if (civ.ageTechs(a) > 0) sb.append(civ.techsInTier(a - 1) >= civ.ageTechs(a) ? "✓ " : "○ ").append(civ.ageTechs(a)).append(" ").append(Civ.ERA_NAMES[a - 1]).append(" techs. ");
             Civ.Tech t = Civ.TECHS[Civ.AGE_TECH[a]];
             sb.append("Then research it: ").append(Civ.fmt(t.sci)).append(" science");
             if (VanillaContent.techExotics(civ, t) > 0) sb.append(", ").append(Civ.fmt(VanillaContent.techExotics(civ, t))).append(" exotics");

@@ -106,9 +106,9 @@ final class Design {
     /** why these parts can't be built yet, or null */
     static String partsBlock(Civ civ, int kind, int hull, int weapon, int drive) {
         if (!validParts(kind, hull, weapon, drive)) return "That isn't a ship design";
-        if (kind == Logistics.V_MINER && !civ.tech[Civ.T_ASTTRACK]) return "Miners need Asteroid Tracking";
-        if (kind == Logistics.V_ESCORT && !civ.tech[Civ.T_WARSHIP]) return "Escorts need Warships";
-        if (kind == WARSHIP && !civ.tech[Civ.T_WARSHIP]) return "Research Warships first (Stations branch)";
+        if (kind == Logistics.V_MINER && !VanillaContent.vesselUnlocked(civ, kind)) return "Miners need Asteroid Tracking";
+        if (kind == Logistics.V_ESCORT && !VanillaContent.vesselUnlocked(civ, kind)) return "Escorts need Warships";
+        if (kind == WARSHIP && !VanillaContent.warshipUnlocked(civ)) return "Research Warships first (Stations branch)";
         if (kind == WARSHIP && weapon == Weapon.NONE) return "A warship needs a weapon";
         if (!Hull.has(civ, hull)) return Hull.NAME[hull] + " needs " + Hull.need(hull);
         if (!Weapon.has(civ, weapon)) return "Weapons need Warships";

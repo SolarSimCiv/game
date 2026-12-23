@@ -79,7 +79,7 @@ public final class GameContentRegistry implements ContentRegistries {
     private final Map<String,TechCostProposal> techCostProposals=new LinkedHashMap<>();
     /** Internal registry for engine properties which do not yet have a public SDK definition. */
     public record NumericProperty(String category,ModId target,String field,double base,double min,double max) {}
-    private record NumericProposal(String owner,String key,Map<String,Double> values,String fingerprint) {}
+    private record NumericProposal(String owner,String key,Map<String,Double> values,java.util.List<ModId> requires,String fingerprint) {}
     private final Map<String,NumericProperty> numericProperties=new LinkedHashMap<>();
     private final Map<String,NumericProposal> numericProposals=new LinkedHashMap<>();
     /** lets gameplay skip the lookup entirely while no mod proposes a property */
@@ -98,7 +98,7 @@ public final class GameContentRegistry implements ContentRegistries {
         var out=new ModCivState();out.overrideGrants.putAll(new java.util.TreeMap<>(permissionState(state).overrideGrants));return out.toJson();
     }
     private static final Set<String> NUMERIC_CATEGORIES=Set.of("building","resource","species","economy",
-        "spacecraft","payload","operation","warship","diplomacy","npc","technology","vessel","hull","weapon");
+        "spacecraft","payload","operation","warship","diplomacy","npc","technology","vessel","hull","weapon","start");
     /** the category a data/overrides/&lt;category&gt;/ file belongs to, or null */
     private static String numericCategory(String name){
         String prefix="data/overrides/";
@@ -121,17 +121,39 @@ public final class GameContentRegistry implements ContentRegistries {
         var target=ModId.of(net.notaglitch.solarsim.api.json.ModJson.getString(root,"target",""));
         var fields=net.notaglitch.solarsim.api.json.ModJson.getObject(root,"properties");
         var values=new LinkedHashMap<String,Double>();
+        java.util.List<ModId> requires=null;
         for(var entry:fields.entrySet()){
+            if(category.equals("technology")&&entry.getKey().equals("requires")){
+                requires=readRequirements(target,entry.getValue());continue;
+            }
             var property=numericProperties.get(propertyKey(category,target,entry.getKey()));
             if(property==null||!(entry.getValue() instanceof Number n)||!Double.isFinite(n.doubleValue())||n.doubleValue()<property.min()||n.doubleValue()>property.max())
                 throw new IllegalArgumentException("Invalid "+category+" property "+target+"/"+entry.getKey());
             values.put(entry.getKey(),n.doubleValue());
         }
-        if(values.isEmpty())throw new IllegalArgumentException("Empty property override");
+        if(values.isEmpty()&&requires==null)throw new IllegalArgumentException("Empty property override");
         String key=numericKey(category,target);
-        if(numericProposals.putIfAbsent(owner+"|"+key,new NumericProposal(owner,key,Map.copyOf(values),fingerprint(json)))!=null)
+        if(numericProposals.putIfAbsent(owner+"|"+key,new NumericProposal(owner,key,Map.copyOf(values),requires,fingerprint(json)))!=null)
             throw new IllegalArgumentException("Duplicate property override");
         anyNumeric=true;
+    }
+    /** the technologies an override asks for first: vanilla ones the target could ever wait for */
+    private static java.util.List<ModId> readRequirements(ModId target,Object value){
+        if(!(value instanceof java.util.List<?> list)||list.size()>16)throw new IllegalArgumentException("Invalid prerequisites for "+target);
+        var out=new java.util.ArrayList<ModId>();
+        for(Object o:list){
+            if(!(o instanceof String s))throw new IllegalArgumentException("Invalid prerequisites for "+target);
+            var id=ModId.of(s);
+            if(out.contains(id)||!net.notaglitch.SolarSim.VanillaContent.canRequire(target,id))throw new IllegalArgumentException("Invalid prerequisite "+id+" for "+target);
+            out.add(id);
+        }
+        return java.util.List.copyOf(out);
+    }
+    /** the approved prerequisites of a vanilla technology, or null for the game's own */
+    public synchronized java.util.List<ModId> effectiveRequirements(ModId target,ModCivState state){
+        String key=numericKey("technology",target),token=permissionState(state).overrideGrants.get(key);
+        if(token!=null)for(var p:numericProposals.values())if(p.key().equals(key)&&grantToken(p.owner(),p.fingerprint()).equals(token))return p.requires();
+        return null;
     }
     public synchronized double effectiveNumeric(String category,ModId target,String field,ModCivState state,double fallback){
         var property=numericProperties.get(propertyKey(category,target,field));
@@ -150,7 +172,7 @@ public final class GameContentRegistry implements ContentRegistries {
         var out=new java.util.ArrayList<OverrideProposal>();
         for(var p:costProposals.values())out.add(new OverrideProposal("craft_cost|"+p.target(),p.owner(),p.fingerprint(),"Build costs: "+p.costs()));
         for(var p:techCostProposals.values())out.add(new OverrideProposal("tech_cost|"+p.target(),p.owner(),p.fingerprint(),"Science cost: "+p.cost()));
-        for(var p:numericProposals.values())out.add(new OverrideProposal(p.key(),p.owner(),p.fingerprint(),"Properties: "+p.values()));
+        for(var p:numericProposals.values())out.add(new OverrideProposal(p.key(),p.owner(),p.fingerprint(),"Properties: "+p.values()+(p.requires()==null?"":"; requires: "+p.requires())));
         return java.util.List.copyOf(out);
     }
     /** Dedicated hosts choose a single trusted policy rather than honoring individual save grants. */

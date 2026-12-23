@@ -52,7 +52,7 @@ final class Rivals {
     /** whether a rival of this species can live on a world type at its level (organic species need domes, from their third age, for lifeless worlds) */
     static boolean suits(Civ civ, int species, int ptype, double tech) {
         if (ptype == 9 || !Civ.solid(ptype)) return false;
-        if (species == Civ.SP_ROBOTIC) return true;
+        if (!VanillaContent.livesInDomes(civ, species)) return true;
         return Civ.habitable(ptype) || tech >= VanillaContent.rivals(civ, "lifelessWorldsAge", 3);
     }
 
@@ -63,8 +63,8 @@ final class Rivals {
     }
 
     /** the least room a homeworld needs (machine homeworlds are smaller rocks) */
-    static double homeMin(int species) {
-        return species == Civ.SP_ROBOTIC ? 350 : 600;
+    static double homeMin(Civ civ, int species) {
+        return VanillaContent.trait(civ, species, "rivalHomeCapacity", species == Civ.SP_ROBOTIC ? 350 : 600);
     }
 
     /** worlds a rival must never take: wonders kept for you, and places nobody can live */
@@ -82,8 +82,8 @@ final class Rivals {
     static double capOf(Civ civ, Civ.Rival r, int sys, String body, int ptype, double mass, boolean moon, Zoner z) {
         double[] zs = zonesOf(z, sys, body, ptype, mass);
         Civ.Colony you = civ == null ? null : civ.colony(sys, body);
-        if (you != null && you.settled) zs = Civ.sharedZones(r.species, civ.species, zs); // sharing the world with you
-        double base = Civ.baseCap(r.species, ptype, mass, zs, moon);
+        if (you != null && you.settled) zs = Civ.sharedZones(civ, r.species, civ.species, zs); // sharing the world with you
+        double base = Civ.baseCap(civ, r.species, ptype, mass, zs, moon);
         double mul = 0.8 + 0.08 * r.tech;
         if (sys == r.homeSys && body.equals(r.homeBody)) mul *= 1.1;
         return Math.max(1, base * mul);
@@ -178,7 +178,7 @@ final class Rivals {
                     for (int[] dh : dHomes) if (dh[s] >= 0 && dh[s] < Math.max(3, minD - 1)) near = true;
                     if (near) continue;
                     for (Galaxy.Planet p : st.planets) {
-                        double cap = homeSuits(sp, p.type) && p.tag == 0 ? Civ.baseCap(sp, p.type, p.m, Civ.defaultZones(p.type), false) : 0;
+                        double cap = homeSuits(sp, p.type) && p.tag == 0 ? Civ.baseCap(civ, sp, p.type, p.m, Civ.defaultZones(p.type), false) : 0;
                         double sc;
                         if (cap <= 0) sc = 0;
                         else if (i == 0 || dAll[s] < 0) // the first: a neighbour you will meet
@@ -187,7 +187,7 @@ final class Rivals {
                             double q = dAll[s] / (double) Math.max(1, far);
                             sc = q * q * Math.pow(cap, 0.25) * (0.8 + 0.4 * r.nextDouble());
                         }
-                        if (sc > bestScore && Civ.baseCap(sp, p.type, p.m, Civ.defaultZones(p.type), false) > homeMin(sp)) {
+                        if (sc > bestScore && Civ.baseCap(civ, sp, p.type, p.m, Civ.defaultZones(p.type), false) > homeMin(civ, sp)) {
                             bestScore = sc;
                             bestSys = s;
                             bestBody = p.name;

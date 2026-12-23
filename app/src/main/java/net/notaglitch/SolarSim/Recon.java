@@ -170,8 +170,8 @@ final class Recon {
         int jumps = minJumps(g, from, targetSystems);
         double days = BASE_DAYS + DAYS_PER_JUMP * Math.min(jumps, MAX_JUMP_STEPS);
         if (civ != null) {
-            if (civ.tech[Civ.T_ANTIMATTER]) days *= ANTIMATTER_MUL;
-            else if (civ.tech[Civ.T_FUSION]) days *= FUSION_MUL;
+            if (civ.tech[Civ.T_ANTIMATTER]) days *= VanillaContent.techBonus(civ, Civ.T_ANTIMATTER, "reconTimeMultiplier", ANTIMATTER_MUL);
+            else if (civ.tech[Civ.T_FUSION]) days *= VanillaContent.techBonus(civ, Civ.T_FUSION, "reconTimeMultiplier", FUSION_MUL);
         }
         return Math.max(MIN_DAYS, Math.min(MAX_DAYS, Math.round(days)));
     }
@@ -181,7 +181,7 @@ final class Recon {
         double ep = Math.max(0.0, enemyPower);
         double ratio = ep / (ep + yourPower);
         double p = BASE_INTERCEPT + (ratio - 0.5) * 0.50;
-        if (civ != null && civ.tech[Civ.T_TELESCOPE]) p -= TELESCOPE_BONUS;
+        if (civ != null && civ.tech[Civ.T_TELESCOPE]) p -= VanillaContent.techBonus(civ, Civ.T_TELESCOPE, "interceptChanceReduction", TELESCOPE_BONUS);
         return Math.max(MIN_INTERCEPT, Math.min(MAX_INTERCEPT, p));
     }
 

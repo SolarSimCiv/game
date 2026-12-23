@@ -112,9 +112,9 @@ final class Diplomacy {
 
     /** room for species {@code me} on a world that species {@code them} lives on */
     static double roomFor(Civ civ, int me, int them, Civ.RCol c, Rivals.Zoner z) {
-        if (me != Civ.SP_ROBOTIC && !Civ.habitable(c.ptype) && !civ.tech[Civ.T_DOMES]) return 0;
-        double[] zs = Civ.sharedZones(me, them, Rivals.zonesOf(z, c.sys, c.body, c.ptype, c.mass));
-        return Civ.baseCap(me, c.ptype, c.mass, zs, c.moon);
+        if (VanillaContent.livesInDomes(civ, me) && !Civ.habitable(c.ptype) && !civ.tech[Civ.T_DOMES]) return 0;
+        double[] zs = Civ.sharedZones(civ, me, them, Rivals.zonesOf(z, c.sys, c.body, c.ptype, c.mass));
+        return Civ.baseCap(civ, me, c.ptype, c.mass, zs, c.moon);
     }
 
     static double rentFor(double room) {
@@ -532,9 +532,9 @@ final class Diplomacy {
         double bestRoom = 120;
         for (Civ.Colony c : civ.colonies) {
             if (!c.settled || civ.rivalAt(c.sys, c.body) != null) continue;
-            if (r.species != Civ.SP_ROBOTIC && !Civ.habitable(c.ptype) && r.tech < 3) continue;
-            double[] zs = Civ.sharedZones(r.species, civ.species, Rivals.zonesOf(z, c.sys, c.body, c.ptype, c.mass));
-            double room = Civ.baseCap(r.species, c.ptype, c.mass, zs, c.moon);
+            if (VanillaContent.livesInDomes(civ, r.species) && !Civ.habitable(c.ptype) && r.tech < 3) continue;
+            double[] zs = Civ.sharedZones(civ, r.species, civ.species, Rivals.zonesOf(z, c.sys, c.body, c.ptype, c.mass));
+            double room = Civ.baseCap(civ, r.species, c.ptype, c.mass, zs, c.moon);
             if (room > bestRoom) {
                 bestRoom = room;
                 best = c;

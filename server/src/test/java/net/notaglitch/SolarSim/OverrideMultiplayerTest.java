@@ -98,8 +98,10 @@ public class OverrideMultiplayerTest {
 
     private static String list() { return "mods override list"; }
 
-    private String fingerprint() {
-        for (String l : host.admin(list()).split("\n")) if (l.startsWith("cheap " + KEY + " ")) return l.split(" ")[2];
+    private String fingerprint() { return fingerprint(KEY); }
+
+    private String fingerprint(String key) {
+        for (String l : host.admin(list()).split("\n")) if (l.startsWith("cheap " + key + " ")) return l.split(" ")[2];
         throw new AssertionError(host.admin(list()));
     }
 
@@ -109,7 +111,9 @@ public class OverrideMultiplayerTest {
         assertTrue(new File(dir, "mods").mkdirs());
         Files.write(new File(dir, "mods/cheap.ssmod").toPath(), ModRulesTest.mod(
                 "mod.json", "{\"id\":\"cheap\",\"name\":\"Cheap\",\"version\":\"1.0.0\",\"apiVersion\":\"0.1.0\",\"side\":\"universal\",\"platforms\":[\"android\",\"desktop\",\"server\"]}",
-                "data/overrides/warship/warship.json", "{\"target\":\"solarsim:warship\",\"properties\":{\"creditsCost\":7}}"));
+                "data/overrides/warship/warship.json", "{\"target\":\"solarsim:warship\",\"properties\":{\"creditsCost\":7}}",
+                "data/overrides/technology/jump.json", "{\"target\":\"" + ModWatch.techId(Civ.T_JUMP) + "\",\"properties\":{\"requires\":[]}}",
+                "data/overrides/start/start.json", "{\"target\":\"solarsim:homeworld\",\"properties\":{\"credits\":1000000}}"));
         String was = "ship=" + War.SHIP_CR, now = "ship=7.0";
         start(mode, dir, true);
         Client a = join("a"), b = join("b");
@@ -127,6 +131,16 @@ public class OverrideMultiplayerTest {
         assertEquals("Server override policy saved.", host.admin("mods override approve cheap " + KEY + " " + sha));
         a.await("a plays by the approval", now);
         b.await("b plays by the approval", now);
+
+        // what a technology waits for, and what a civilization starts with
+        String jump = "technology|" + ModWatch.techId(Civ.T_JUMP), start = VanillaContent.START_KEY;
+        a.await("the game's own prerequisites and stock", "jump=" + Civ.TECHS[Civ.T_JUMP].req.length + " rich=false");
+        for (String key : List.of(jump, start))
+            assertEquals("Server override policy saved.", host.admin("mods override approve cheap " + key + " " + fingerprint(key)));
+        // a shared young civilization gets it now; in Versus only those founded after it do
+        String rich = "jump=0 rich=" + mode.equals("coop");
+        a.await("a has both", rich);
+        b.await("b has both", rich);
 
         // someone without the mod keeps the game's value: an approval is for one exact file
         Client c = join("c");
@@ -159,6 +173,7 @@ public class OverrideMultiplayerTest {
         d.await("d joins after the restart", "joined=true");
         d.say("accept");
         d.await("the approval outlived the restart", "mods=1 " + now);
+        d.await("a new player starts with the approved stock", "jump=0 rich=true");
         d.say("quit");
     }
 
@@ -194,7 +209,8 @@ public class OverrideMultiplayerTest {
                 }
             }
             p.tick();
-            String s = "joined=" + p.joined() + " mods=" + mm.activeMods().size() + " ship=" + (p.sim.civ == null ? "none" : War.shipCr(p.sim.civ));
+            String s = "joined=" + p.joined() + " mods=" + mm.activeMods().size() + " ship=" + (p.sim.civ == null ? "none" : War.shipCr(p.sim.civ)
+                    + " jump=" + p.sim.civ.reqOf(Civ.TECHS[Civ.T_JUMP]).length + " rich=" + (p.sim.civ.res[Civ.CR] > 5e5));
             if (!s.equals(last)) System.out.println("STATE " + (last = s));
             Thread.sleep(16);
         }

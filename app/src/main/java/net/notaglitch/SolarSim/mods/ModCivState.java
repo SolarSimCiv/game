@@ -32,6 +32,8 @@ public final class ModCivState {
     public final Map<String, Map<String,Integer>> buildings = new LinkedHashMap<>();
     /** Trusted save-local permissions, bound to an exact override proposal fingerprint. */
     final Map<String,String> overrideGrants = new LinkedHashMap<>();
+    /** what approved starting-stock overrides have added to this civilization so far, by property */
+    public final Map<String, Double> startApplied = new LinkedHashMap<>();
     public final Map<String, Double> customResources = new LinkedHashMap<>();
     public final Set<String> unlockedTechs = new HashSet<>();
     public final Map<String, Map<String, Double>> modifiers = new HashMap<>(); // sourceId -> (ModifierKey -> mult)
@@ -94,6 +96,7 @@ public final class ModCivState {
         root.put("craft",ships);
         root.put("overrideGrants",overrideGrants);
         if(!buildings.isEmpty())root.put("buildings",buildings);
+        if(!startApplied.isEmpty())root.put("startApplied",startApplied);
         root.put("techs", List.copyOf(unlockedTechs));
         root.put("species", customSpeciesId == null ? "" : customSpeciesId);
         root.put("modifiers", modifiers);
@@ -134,6 +137,8 @@ public final class ModCivState {
                 if(e.getKey().length()<=256 && e.getValue() instanceof String token && token.matches("[a-zA-Z0-9_.-]+\\|[0-9a-f]{64}"))
                     st.overrideGrants.put(e.getKey(),token);
             }
+            for(var e:ModJson.getObject(root,"startApplied").entrySet())
+                if(st.startApplied.size()<64&&e.getValue() instanceof Number n&&Double.isFinite(n.doubleValue()))st.startApplied.put(e.getKey(),n.doubleValue());
             st.unlockedTechs.addAll(ModJson.getStringList(root, "techs"));
             st.customSpeciesId = ModJson.getString(root, "species", "");
             st.pendingEventId = ModJson.getString(root, "pendingEvent", "");
@@ -159,6 +164,7 @@ public final class ModCivState {
         craft.clear();craft.addAll(from.craft);
         buildings.clear();buildings.putAll(from.buildings);
         overrideGrants.clear();overrideGrants.putAll(from.overrideGrants);
+        startApplied.clear();startApplied.putAll(from.startApplied);
         unlockedTechs.clear();
         unlockedTechs.addAll(from.unlockedTechs);
         modifiers.clear();
