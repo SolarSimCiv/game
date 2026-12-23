@@ -70,25 +70,25 @@ final class Drive {
     // ---- the tech folds: upgrades that already exist raise what the drives do (no new tech list)
 
     /** ranks researched in a three-rank family (I, II, III) */
-    static int ranks(Civ civ, int first) {
-        int n = 0;
-        for (int i = 0; i < 3; i++) if (civ.tech[first + i]) n++;
+    static double ranks(Civ civ, int first, String field, double base) {
+        double n = 0; // a rank counts as 1, or as much more or less as an approved override makes it
+        for (int i = 0; i < 3; i++) if (civ.tech[first + i]) n += VanillaContent.techBonus(civ, first + i, field, base) / base;
         return n;
     }
 
     /** Turbopumps and Engine Clusters: each rank adds 5% to chemical thrust (a kick stage's too), up to +30% */
     static double chemThrust(Civ civ) {
-        return 1 + 0.05 * (ranks(civ, Civ.T_XTURBOPUMPS1) + ranks(civ, Civ.T_XENGINECLUSTERS1));
+        return 1 + 0.05 * (ranks(civ, Civ.T_XTURBOPUMPS1, "chemicalThrustBonus", 0.05) + ranks(civ, Civ.T_XENGINECLUSTERS1, "chemicalThrustBonus", 0.05));
     }
 
     /** Ion Grids (10% a rank) and Plasma Thrusters (10%) raise ion efficiency, up to +40% */
     static double ionEff(Civ civ) {
-        return 1 + 0.1 * ranks(civ, Civ.T_XIONGRIDS1) + (civ.tech[Civ.T_PLASMA] ? 0.1 : 0);
+        return 1 + 0.1 * ranks(civ, Civ.T_XIONGRIDS1, "ionEfficiencyBonus", 0.1) + (civ.tech[Civ.T_PLASMA] ? VanillaContent.techBonus(civ, Civ.T_PLASMA, "ionEfficiencyBonus", 0.1) : 0);
     }
 
     /** Cryogenic Tanks and Propellant Depots: each rank cuts the fuel of a trip by 4%, to 76% at most */
     static double fuelMul(Civ civ) {
-        return 1 - 0.04 * (ranks(civ, Civ.T_XCRYOGENICTANKS1) + ranks(civ, Civ.T_XPROPELLANTDEPO1));
+        return 1 - 0.04 * (ranks(civ, Civ.T_XCRYOGENICTANKS1, "tripFuelReduction", 0.04) + ranks(civ, Civ.T_XPROPELLANTDEPO1, "tripFuelReduction", 0.04));
     }
 
     /** fuel one way for a hull of {@code mass} */

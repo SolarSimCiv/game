@@ -530,13 +530,13 @@ final class Supply {
                 if (raidSys < 0) raidSys = sys;
             }
         }
-        double belt = (1 - Math.pow(1 - BELT_HIT, belts)) * (civ.tech[Civ.T_AVOID] ? AVOID_CUT : 1);
+        double belt = (1 - Math.pow(1 - BELT_HIT, belts)) * (civ.tech[Civ.T_AVOID] ? VanillaContent.techBonus(civ, Civ.T_AVOID, "beltRiskMultiplier", AVOID_CUT) : 1);
         double raid = 1 - Math.pow(1 - ENEMY_HIT, enemy);
         if (escorted(civ, a, b)) raid *= ESCORT_CUT;
         if (defended(civ, a) || defended(civ, b)) raid *= DEFENSE_CUT;
-        if (civ.tech[Civ.T_SHIELDS]) raid *= SHIELDS_CUT;
-        double storm = (1 - Math.pow(1 - STORM_HIT, hop.length)) * (civ.tech[Civ.T_HARDENED] ? HARDEN_CUT : 1) * (civ.tech[Civ.T_SPACEWX] ? SPACEWX_CUT : 1);
-        double engine = ENGINE_HIT * (civ.tech[Civ.T_FUSION] ? FUSION_CUT : 1);
+        if (civ.tech[Civ.T_SHIELDS]) raid *= VanillaContent.techBonus(civ, Civ.T_SHIELDS, "raidRiskMultiplier", SHIELDS_CUT);
+        double storm = (1 - Math.pow(1 - STORM_HIT, hop.length)) * (civ.tech[Civ.T_HARDENED] ? VanillaContent.techBonus(civ, Civ.T_HARDENED, "stormRiskMultiplier", HARDEN_CUT) : 1) * (civ.tech[Civ.T_SPACEWX] ? VanillaContent.techBonus(civ, Civ.T_SPACEWX, "stormRiskMultiplier", SPACEWX_CUT) : 1);
+        double engine = ENGINE_HIT * (civ.tech[Civ.T_FUSION] ? VanillaContent.techBonus(civ, Civ.T_FUSION, "engineRiskMultiplier", FUSION_CUT) : 1);
         return new double[]{belt, raid, storm, engine, LUCKY, beltSys, raidSys};
     }
 

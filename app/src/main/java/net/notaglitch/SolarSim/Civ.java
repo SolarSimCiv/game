@@ -166,6 +166,8 @@ final class Civ {
             {60, 10, 20, 0, 10, 0},
             {20, 0, 20, 0, 0, 0}};
     /** what the home system starts with in its stockpile: tier-1 materials and a little titanium, no rare metals */
+    /** millions on a new homeworld */
+    static final double START_POP = 650;
     static final double[] START_MATS = {220, 30, 120, 0, 80, 0};
     /** helium-3 a day into the stockpile: a level-1 Helium-3 Scoop, and a Gas Harvester (gas giants beyond the home system only) */
     static final double HE3_SCOOP = 3.0, HE3_HARVEST = 1.0;
@@ -1012,8 +1014,8 @@ final class Civ {
 
     /** true once all goals and the tech count for that age are done */
     boolean ageReady(int age) {
-        for (int g : AGE_GOALS[age]) if (!goals[g]) return false;
-        return techsInTier(age - 1) >= AGE_TECHS[age];
+        for (int g : ageGoals(age)) if (!goals[g]) return false;
+        return techsInTier(age - 1) >= ageTechs(age);
     }
 
     // ---- state ----
@@ -1088,7 +1090,7 @@ final class Civ {
 
     /** outage length after a flare, shortened by Radiation Hardening */
     double flareDays(double base) {
-        return base * (tech[T_HARDENED] ? 0.5 : 1.0);
+        return base * (tech[T_HARDENED] ? VanillaContent.techBonus(this, T_HARDENED, "flareOutageMultiplier", 0.5) : 1.0);
     }
 
     static final class Starship {
@@ -1273,9 +1275,14 @@ final class Civ {
      * Returns the zones left to species {@code me}.
      */
     static double[] sharedZones(int me, int them, double[] zones) {
+        return sharedZones(null, me, them, zones);
+    }
+
+    /** the same, with the overrides approved for this civilization's galaxy */
+    static double[] sharedZones(Civ civ, int me, int them, double[] zones) {
         double[] out = new double[NZONE];
         for (int k = 0; k < NZONE; k++) {
-            double a = ZONE_FIT[me][k], b = ZONE_FIT[them][k];
+            double a = VanillaContent.zoneFit(civ, me, k), b = VanillaContent.zoneFit(civ, them, k);
             out[k] = zones[k] * (a + b <= 0 ? 0.5 : a / (a + b));
         }
         return out;
@@ -1456,7 +1463,7 @@ final class Civ {
 
     /** how much of a hazard's danger gets through your shielding */
     double hzShield() {
-        return (tech[T_HARDENED] ? 0.7 : 1.0) * (tech[T_SHIELDS] ? 0.6 : 1.0);
+        return (tech[T_HARDENED] ? VanillaContent.techBonus(this, T_HARDENED, "hazardDamageMultiplier", 0.7) : 1.0) * (tech[T_SHIELDS] ? VanillaContent.techBonus(this, T_SHIELDS, "hazardDamageMultiplier", 0.6) : 1.0);
     }
 
     /** what the rigs bring in per day */
@@ -1604,7 +1611,7 @@ final class Civ {
         h.body = homeBody;
         h.ptype = ptype;
         h.settled = true;
-        h.pop = 650;
+        h.pop = START_POP;
         h.farm = 2;
         h.port = true;
         h.linked = true;
@@ -1613,6 +1620,7 @@ final class Civ {
         c.visited.add(homeSys);
         c.matStock.put(homeSys, START_MATS.clone());
         c.tutStep = 1;
+        VanillaContent.applyStart(c, c.modState);
         return c;
     }
 
@@ -1661,7 +1669,7 @@ final class Civ {
         }
         if (sys == homeSys && body.equals(homeBody)) {
             d[0] = 1.4;
-            d[1] = Math.max(d[1], species == SP_ROBOTIC ? 2.1 : 1.5); // a robotic homeworld is rich in ore
+            d[1] = Math.max(d[1], VanillaContent.trait(this, species, "homeworldStructurals", species == SP_ROBOTIC ? 2.1 : 1.5)); // a robotic homeworld is rich in ore
             d[2] = Math.max(d[2], 1.4);
         }
         return d;
@@ -1697,14 +1705,14 @@ final class Civ {
 
     boolean canSettle(int ptype) {
         if(customSpecies()!=null) return solid(ptype) && ptype != 9 && (speciesTypeFit(ptype)>=0.5 || (tech[T_DOMES] && speciesTypeFit(ptype)>0));
-        if (species == SP_ROBOTIC) return solid(ptype) && ptype != 9; // machines need no air: any solid world but a comet
+        if (!VanillaContent.livesInDomes(this, species)) return solid(ptype) && ptype != 9; // machines need no air: any solid world but a comet
         return habitable(ptype) || (tech[T_DOMES] && solid(ptype) && ptype != 9);
     }
 
     /** settling this world type needs domes (organic species on worlds without life) */
     boolean needsDomes(int ptype) {
         if(customSpecies()!=null)return speciesTypeFit(ptype)<0.5;
-        return species != SP_ROBOTIC && !habitable(ptype);
+        return VanillaContent.livesInDomes(this, species) && !habitable(ptype);
     }
 
     /** a world's size factor: homeworld-sized (mass 4) is 1, small moons bottom out at 0.3 */
@@ -1739,17 +1747,22 @@ final class Civ {
     }
 
     /** how much of a world suits a species: its zones weighed by fit, times how kind the world type is */
-    static double habitability(int species, int ptype, double[] zones) {
+    static double habitability(Civ civ, int species, int ptype, double[] zones) {
         if (ptype < 0 || ptype >= TYPE_FIT[0].length) return 0;
         if (zones == null) zones = defaultZones(ptype);
         double h = 0;
-        for (int z = 0; z < NZONE; z++) h += zones[z] * ZONE_FIT[species][z];
-        return h * TYPE_FIT[species][ptype];
+        for (int z = 0; z < NZONE; z++) h += zones[z] * VanillaContent.zoneFit(civ, species, z);
+        return h * VanillaContent.typeFit(civ, species, ptype);
     }
 
     /** population cap (millions) of a world before buildings and techs: size x habitability */
     static double baseCap(int species, int ptype, double mass, double[] zones, boolean moon) {
-        return CAP_BASE * sizeMul(ptype, mass, moon) * habitability(species, ptype, zones);
+        return baseCap(null, species, ptype, mass, zones, moon);
+    }
+
+    /** the same for any people in this civilization's galaxy, with its approved overrides */
+    static double baseCap(Civ civ, int species, int ptype, double mass, double[] zones, boolean moon) {
+        return CAP_BASE * sizeMul(ptype, mass, moon) * habitability(civ, species, ptype, zones);
     }
 
     double baseCap(int ptype, double mass, double[] zones, boolean moon) {
@@ -1817,7 +1830,7 @@ final class Civ {
     static final double BASE_MIN_CREW = 20, BASE_START_CREW = 8, BASE_UPKEEP_FOOD = 1.0;
 
     double baseCrewCap() {
-        return 60 * (tech[T_TORUS] ? 1.5 : 1.0) * (tech[T_CRYO] ? 1.2 : 1.0);
+        return 60 * (tech[T_TORUS] ? VanillaContent.techBonus(this, T_TORUS, "starBaseCrewMultiplier", 1.5) : 1.0) * (tech[T_CRYO] ? VanillaContent.techBonus(this, T_CRYO, "starBaseCrewMultiplier", 1.2) : 1.0);
     }
 
     /** a star base that is working: in orbit, powered and crewed */
@@ -1955,24 +1968,24 @@ final class Civ {
 
     /** research slots from species discoveries */
     int extraSlots() {
-        return tech[T_SP_HIVEMIND] ? 1 : 0;
+        return tech[T_SP_HIVEMIND] ? (int) Math.round(VanillaContent.techBonus(this, T_SP_HIVEMIND, "researchSlots", 1)) : 0;
     }
 
     /** output multiplier on one resource from doctrines and species discoveries */
     double outMul(int r) {
         double m = Doctrine.out(this, r);
-        if (tech[T_SP_OVERCLOCK] && (r == CR || r == METAL || r == FUEL || r == SCI)) m *= 1.12;
-        if (tech[T_SP_TERRACE] && r == FOOD) m *= 1.20;
-        if (tech[T_SP_GRID] && r == CR) m *= 1.15;
+        if (tech[T_SP_OVERCLOCK] && (r == CR || r == METAL || r == FUEL || r == SCI)) m *= VanillaContent.techBonus(this, T_SP_OVERCLOCK, "outputMultiplier", 1.12);
+        if (tech[T_SP_TERRACE] && r == FOOD) m *= VanillaContent.techBonus(this, T_SP_TERRACE, "foodMultiplier", 1.2);
+        if (tech[T_SP_GRID] && r == CR) m *= VanillaContent.techBonus(this, T_SP_GRID, "creditsMultiplier", 1.15);
         return m;
     }
 
     /** a species discovery's extra room on one world type */
     double speciesCap(int ptype) {
         double m = 1;
-        if (tech[T_SP_DEEPHAB] && ptype == 2) m *= 1.3;
-        if (tech[T_SP_MEGACITY] && (ptype == 3 || ptype == 10)) m *= 1.25;
-        if (robotic() && tech[T_DOMES] && !habitable(ptype)) m *= 1.25; // Cold-Weld Habitats
+        if (tech[T_SP_DEEPHAB] && ptype == 2) m *= VanillaContent.techBonus(this, T_SP_DEEPHAB, "capacityMultiplier", 1.3);
+        if (tech[T_SP_MEGACITY] && (ptype == 3 || ptype == 10)) m *= VanillaContent.techBonus(this, T_SP_MEGACITY, "capacityMultiplier", 1.25);
+        if (robotic() && tech[T_DOMES] && !habitable(ptype)) m *= VanillaContent.techBonus(this, T_DOMES, "machineCapacityMultiplier", 1.25); // Cold-Weld Habitats
         return m;
     }
 
@@ -2003,7 +2016,7 @@ final class Civ {
 
     /** research speed before the cap */
     double rawResearchSpeed() {
-        return (W_POP * popTerm() + W_TECH * techTerm()) * (1 + specialResearch) + Doctrine.researchSpeed(this) + (tech[T_SP_HIVEMIND] ? 0.1 : 0);
+        return (W_POP * popTerm() + W_TECH * techTerm()) * (1 + specialResearch) + Doctrine.researchSpeed(this) + (tech[T_SP_HIVEMIND] ? VanillaContent.techBonus(this, T_SP_HIVEMIND, "researchSpeedBonus", 0.1) : 0);
     }
 
     /** research can at most halve a tech's base time (the Gate takes 5 years at the very least) */
@@ -2160,18 +2173,39 @@ final class Civ {
         }
     }
 
+    /** what must be researched before this technology, with approved overrides */
+    int[] reqOf(Tech t) {
+        if (modCache == null) refreshMods();
+        return reqCache == null ? t.req : reqCache[t.id];
+    }
+
+    /** technologies of the age before that this age asks for */
+    int ageTechs(int age) {
+        return VanillaContent.ageTechs(this, age);
+    }
+
+    /** goals this age asks for (none if an approved override drops them) */
+    int[] ageGoals(int age) {
+        return age > 0 && !VanillaContent.needsGoals(this, AGE_TECH[age]) ? new int[0] : AGE_GOALS[age];
+    }
+
+    /** the Transfer Autopilot still waits for the home system to be set up */
+    boolean needsHomeSetup(Tech t) {
+        return t.id == T_AUTOPILOT && !goals[G_HOMESETUP] && VanillaContent.needsGoals(this, T_AUTOPILOT);
+    }
+
     boolean techAvailable(Tech t) {
         if (tech[t.id] || slotOf(t.id) >= 0) {
             return false;
         }
-        for (int r : t.req) {
+        for (int r : reqOf(t)) {
             if (!tech[r]) {
                 return false;
             }
         }
         if (!forMe(t)) return false;
         if (isAge(t.id)) return ageReady(t.tier);
-        if (t.id == T_AUTOPILOT && !goals[G_HOMESETUP]) return false;
+        if (needsHomeSetup(t)) return false;
         return t.tier <= age();
     }
 
@@ -2190,7 +2224,7 @@ final class Civ {
         if (slotOf(id) >= 0) return STEP_WAIT;
         Tech t = TECHS[id];
         boolean waiting = false;
-        for (int r : t.req) {
+        for (int r : reqOf(t)) {
             if (tech[r]) continue;
             int s = stepToward(r, depth + 1);
             if (s >= 0) return s;
@@ -2199,7 +2233,7 @@ final class Civ {
         }
         if (waiting) return STEP_WAIT;
         if (isAge(id)) return ageReady(t.tier) ? id : STEP_BLOCKED;
-        if (id == T_AUTOPILOT && !goals[G_HOMESETUP]) return STEP_BLOCKED;
+        if (needsHomeSetup(t)) return STEP_BLOCKED;
         if (t.tier > age()) {
             int a = Math.min(MAX_TIER, age() + 1);
             if (slotOf(AGE_TECH[a]) >= 0) return STEP_WAIT;
@@ -2239,7 +2273,7 @@ final class Civ {
     int ageTierShort() {
         int a = age() + 1;
         if (a > MAX_TIER) return -1;
-        return techsInTier(a - 1) < AGE_TECHS[a] ? a - 1 : -1;
+        return techsInTier(a - 1) < ageTechs(a) ? a - 1 : -1;
     }
 
     /** why the main road is waiting, for the research screen (null if it isn't) */
@@ -2248,11 +2282,11 @@ final class Civ {
         int a = age() + 1;
         if (a > MAX_TIER) return null;
         StringBuilder sb = new StringBuilder();
-        for (int g : AGE_GOALS[a]) {
+        for (int g : ageGoals(a)) {
             if (goals[g]) continue;
             sb.append(sb.length() > 0 ? ", " : "").append(GOALS[g]);
         }
-        int more = AGE_TECHS[a] - techsInTier(a - 1);
+        int more = ageTechs(a) - techsInTier(a - 1);
         if (more > 0) sb.append(sb.length() > 0 ? ", and " : "").append(more).append(" more ").append(ERA_NAMES[a - 1]).append(" tech").append(more == 1 ? "" : "s");
         return sb.length() == 0 ? null : "The " + ERA_NAMES[a] + " needs: " + sb;
     }
@@ -2305,8 +2339,8 @@ final class Civ {
         int a = age() + 1;
         if (a > MAX_TIER) return 1;
         boolean goalsMet = true;
-        for (int g : AGE_GOALS[a]) if (!goals[g]) goalsMet = false;
-        return goalsMet && techsInTier(a - 1) < AGE_TECHS[a] ? 2 : 1;
+        for (int g : ageGoals(a)) if (!goals[g]) goalsMet = false;
+        return goalsMet && techsInTier(a - 1) < ageTechs(a) ? 2 : 1;
     }
 
     boolean canResearch(Tech t) {
@@ -2345,7 +2379,7 @@ final class Civ {
     /** this species' science cost for the tech's branch (1 = normal) */
     double branchCost(Tech t) {
         int sp = Math.max(0, Math.min(NSPECIES - 1, species));
-        return t.branch >= 0 && t.branch < NBRANCH ? BRANCH_COST[sp][t.branch] : 1.0;
+        return t.branch >= 0 && t.branch < NBRANCH ? VanillaContent.branchCost(this, sp, t.branch) : 1.0;
     }
 
     /** a tech this species can research at all (species discoveries belong to one species) */
@@ -2576,12 +2610,15 @@ final class Civ {
         modCount = n;
         modStampSeen = modStamp;
         overridesSeen = overrides;
+        reqCache = VanillaContent.requirements(this);
     }
 
     /** bumped when something other than researched techs changes the effect totals (doctrines) */
     int modStamp;
     private int modStampSeen, overridesSeen;
     private double[] keepCache;
+    /** prerequisites by technology while an approved override changes any, else null */
+    private int[][] reqCache;
 
     /**
      * What's left after every reduction of this kind: each one cuts what the others left (4% off, then 4% of the rest
@@ -2626,15 +2663,15 @@ final class Civ {
     }
 
     int jumpRange() {
-        return tech[T_ANTIMATTER] ? 2 : 1;
+        return tech[T_ANTIMATTER] ? (int) Math.round(VanillaContent.techBonus(this, T_ANTIMATTER, "jumpRange", 2)) : 1;
     }
 
     int sensorRange() {
-        return tech[T_TELESCOPE] ? 2 : 1;
+        return tech[T_TELESCOPE] ? (int) Math.round(VanillaContent.techBonus(this, T_TELESCOPE, "sensorRange", 2)) : 1;
     }
 
     double starshipDaysPerJump() {
-        return (tech[T_FUSION] ? 14 : 28) / fx.of(ModEffects.CRAFT_SPEED);
+        return (tech[T_FUSION] ? VanillaContent.techBonus(this, T_FUSION, "starshipDaysPerJump", 14) : 28) / fx.of(ModEffects.CRAFT_SPEED);
     }
 
     boolean afford(double[] cost) {
@@ -2685,7 +2722,7 @@ final class Civ {
     }
 
     int maxMine() {
-        return (tech[T_AUTOMATION] ? 4 : 3) + (int) mod(E_MINE);
+        return 3 + (tech[T_AUTOMATION] ? (int) Math.round(VanillaContent.techBonus(this, T_AUTOMATION, "mineLevels", 1)) : 0) + (int) mod(E_MINE);
     }
 
     /** highest level a mine on the home world or its moons reaches: they never run out, so their output is capped and growth means expanding */
@@ -2709,8 +2746,8 @@ final class Civ {
     }
 
     int maxFarm(Colony c) {
-        int v = (tech[T_VERTICAL] ? 1 : 0) + (int) mod(E_FARM);
-        return c.ptype == 10 ? 3 + (tech[T_CROPS] ? 1 : 0) + v : 2 + v;
+        int v = (tech[T_VERTICAL] ? (int) Math.round(VanillaContent.techBonus(this, T_VERTICAL, "farmLevels", 1)) : 0) + (int) mod(E_FARM);
+        return c.ptype == 10 ? 3 + (tech[T_CROPS] ? (int) Math.round(VanillaContent.techBonus(this, T_CROPS, "farmLevels", 1)) : 0) + v : 2 + v;
     }
 
     static String farmName(Colony c) {
@@ -2727,10 +2764,10 @@ final class Civ {
     /** food per day from one farm level on this colony (before upkeep) */
     double farmYield(Colony c, double fert) {
         double mul = (tech[T_HYDRO] ? VanillaContent.techBonus(this, T_HYDRO, "foodMultiplier", 1.25) : 1.0) * mul(E_FOOD) * VanillaContent.buildingMultiplier(this,true,"outputMultiplier");
-        if (robotic()) return 2.6 * Math.max(0.6, fert) * mul * (tech[T_CROPS] ? VanillaContent.techBonus(this, T_CROPS, "foodMultiplier", 1.3) : 1.0); // power plants: fert is the world's energy richness
+        if (robotic()) return VanillaContent.trait(this, species, "powerPlantOutput", 2.6) * Math.max(0.6, fert) * mul * (tech[T_CROPS] ? VanillaContent.techBonus(this, T_CROPS, "foodMultiplier", 1.3) : 1.0); // power plants: fert is the world's energy richness
         // open farms (bio worlds): rich soil, Crop Genetics; pollution reaches them. Dome farms: sealed, the same everywhere, Habitat Domes
-        return openFarm(c) ? 2.5 * Math.max(0.6, fert) * mul * (tech[T_CROPS] ? VanillaContent.techBonus(this, T_CROPS, "foodMultiplier", 1.3) : 1.0) * (1 - POL_FARM * c.pol)
-                : 1.2 * mul * (tech[T_DOMES] ? VanillaContent.techBonus(this, T_DOMES, "foodMultiplier", 1.2) : 1.0);
+        return openFarm(c) ? VanillaContent.trait(this, species, "openFarmOutput", 2.5) * Math.max(0.6, fert) * mul * (tech[T_CROPS] ? VanillaContent.techBonus(this, T_CROPS, "foodMultiplier", 1.3) : 1.0) * (1 - POL_FARM * c.pol)
+                : VanillaContent.trait(this, species, "domeFarmOutput", 1.2) * mul * (tech[T_DOMES] ? VanillaContent.techBonus(this, T_DOMES, "foodMultiplier", 1.2) : 1.0);
     }
 
     /** A3: open farms grow in the open air of a bio world; every other farm is a sealed dome (robots build power plants) */
@@ -2756,7 +2793,7 @@ final class Civ {
         Logistics.Dock d = Logistics.dockAt(this, c.sys, c.body);
         if (d != null && !d.orbit) t += POL_DOCK * d.level;
         if (t <= 0) return 0;
-        t *= (tech[T_RECYCLING] ? 0.85 : 1.0) * (tech[T_ECOSYS] ? 0.7 : 1.0) * (tech[T_CLIMATE] ? 0.85 : 1.0);
+        t *= (tech[T_RECYCLING] ? VanillaContent.techBonus(this, T_RECYCLING, "pollutionMultiplier", 0.85) : 1.0) * (tech[T_ECOSYS] ? VanillaContent.techBonus(this, T_ECOSYS, "pollutionMultiplier", 0.7) : 1.0) * (tech[T_CLIMATE] ? VanillaContent.techBonus(this, T_CLIMATE, "pollutionMultiplier", 0.85) : 1.0);
         if (stationOver(c) != null) t *= 0.7; // the dirty refining moves up to the station
         return Math.min(1, t);
     }
@@ -2815,7 +2852,7 @@ final class Civ {
         StringBuilder sb = new StringBuilder("Pollution: ").append(polWord(c.pol));
         if (c.pol >= 0.02) {
             if (c.farm > 0 && openFarm(c)) sb.append(" · farms −").append(Math.round(100 * POL_FARM * c.pol)).append('%');
-            if (!robotic() && c.settled && (c.ptype == 3 || c.ptype == Body.P_BIO)) sb.append(" · room for people −").append(Math.round(100 * POL_HEALTH * c.pol)).append('%');
+            if (!robotic() && c.settled && (c.ptype == 3 || c.ptype == Body.P_BIO)) sb.append(" · room for people −").append(Math.round(100 * VanillaContent.trait(this, species, "pollutionCapacityLoss", POL_HEALTH) * c.pol)).append('%');
             if (c.ptype == 4 && c.mine > 0) sb.append(" · water −").append(Math.round(100 * POL_WATER * c.pol)).append('%');
             if (c.scope) sb.append(" · telescope view −").append(Math.round(100 * (1 - scopeView(c)))).append('%');
         }
@@ -2919,9 +2956,9 @@ final class Civ {
     double[] kindCost(int kind) {
         double[] c = VanillaContent.craftBaseCosts(this,kind);
         c[2] *= (tech[T_NANOFAB] ? VanillaContent.techBonus(this, T_NANOFAB, "structuralsCostMultiplier", 0.7) : 1.0) * Math.max(0.2, keep(E_COST));
-        if (tech[T_SP_REPLICATE]) c[2] *= 0.8;
-        if (kind == K_STARSHIP && tech[T_CRYO]) c[1] *= 0.5;
-        if (kind == K_STARSHIP && tech[T_SP_LIVESHIP]) c[1] = 0;
+        if (tech[T_SP_REPLICATE]) c[2] *= VanillaContent.techBonus(this, T_SP_REPLICATE, "structuralsCostMultiplier", 0.8);
+        if (kind == K_STARSHIP && tech[T_CRYO]) c[1] *= VanillaContent.techBonus(this, T_CRYO, "starshipFoodMultiplier", 0.5);
+        if (kind == K_STARSHIP && tech[T_SP_LIVESHIP]) c[1] *= VanillaContent.techBonus(this, T_SP_LIVESHIP, "starshipFoodMultiplier", 0);
         if (kind == K_STARSHIP) for (int i = 0; i < c.length; i++) c[i] = Math.round(c[i] * Doctrine.colonyCost(this));
         return modCost(c);
     }
@@ -3113,7 +3150,7 @@ final class Civ {
     }
 
     double settlers() {
-        return tech[T_CRYO] ? 60 : 20;
+        return tech[T_CRYO] ? VanillaContent.techBonus(this, T_CRYO, "starshipSettlers", 60) : 20;
     }
 
     /** co-op: joiners' craft get a letter (Probe 7b) so two players launching at once never share a name */
@@ -3387,7 +3424,7 @@ final class Civ {
             if (f <= 0) continue;
             addMat(k.sys, Materials.K_HE3, LIFT_HE3 * f * dt);
             prod[EXO] += LIFT_EXO * f;
-            if (robotic()) prod[METAL] += LIFT_METAL * f;
+            if (robotic()) prod[METAL] += VanillaContent.trait(this, species, "starLiftingStructurals", LIFT_METAL) * f;
         }
     }
 
@@ -3396,7 +3433,7 @@ final class Civ {
         ArrayList<String> out = new ArrayList<>();
         double f = mul(E_DYSON) * dysonLight(sys);
         String each = String.format(Locale.US, "+%s credits, +%s science", fmt1(DYSON_CR * f), fmt1(DYSON_SCI * f * sciMulNow() * SCI_RATE * (swarmStage(sys) >= 4 ? SPHERE_SCI : 1)))
-                + (robotic() ? String.format(Locale.US, ", +%s energy", fmt1(DYSON_ENERGY * f)) : "");
+                + (robotic() ? String.format(Locale.US, ", +%s energy", fmt1(VanillaContent.trait(this, species, "collectorEnergy", DYSON_ENERGY) * f)) : "");
         out.add(String.format(Locale.US, "Light for collectors ×%s · each earns %s a day", fmt1(dysonLight(sys)), each));
         int n = collectorsAt(sys), st = swarmStage(sys);
         String now = n == 0 ? "No collectors here yet" : n + " collector" + (n == 1 ? "" : "s") + " · " + STAGE_NAME[st];
@@ -3612,7 +3649,7 @@ final class Civ {
                     double out = dysonMul * dysonLight(k.sys) * flare;
                     prod[CR] += DYSON_CR * out;
                     prod[SCI] += DYSON_SCI * sciMul * out * (swarmStage(k.sys) >= 4 ? SPHERE_SCI : 1);
-                    if (robotic()) prod[FOOD] += DYSON_ENERGY * out; // Y1: robots run on the swarm's power directly
+                    if (robotic()) prod[FOOD] += VanillaContent.trait(this, species, "collectorEnergy", DYSON_ENERGY) * out; // Y1: robots run on the swarm's power directly
                     break;
                 }
                 default:
@@ -3665,7 +3702,7 @@ final class Civ {
             }
         }
         if (tech[T_TELESCOPE]) {
-            prod[SCI] += 2 * sciMul;
+            prod[SCI] += VanillaContent.techBonus(this, T_TELESCOPE, "sciencePerDay", 2) * sciMul;
         }
         prod[SCI] += mod(E_FSCI) * sciMul;
         prod[CR] += mod(E_FCR) * crMul;
@@ -3718,7 +3755,7 @@ final class Civ {
             c.otherPop = other == null ? 0 : other.pop;
             if (c.settled) {
                 double[] cz = c.zones;
-                if (otherR != null) cz = sharedZones(species, otherR.species, cz == null ? defaultZones(c.ptype) : cz);
+                if (otherR != null) cz = sharedZones(this, species, otherR.species, cz == null ? defaultZones(c.ptype) : cz);
                 double cap = baseCap(c.ptype, tg == Galaxy.TG_TWIN ? Math.max(c.mass, 2.0) : c.mass, cz, c.moon && tg != Galaxy.TG_TWIN);
                 if (cap <= 0) cap = 60;
                 if (tg == Galaxy.TG_EDEN || tg == Galaxy.TG_EARTH) cap *= 1.5;
@@ -3730,13 +3767,13 @@ final class Civ {
                         if (k.kind == K_RING && k.blackout <= 0) cap += 400;
                     }
                 }
-                if (robotic() && swarmStage(c.sys) >= 4) cap += SPHERE_CAP / Math.max(1, coloniesIn(c.sys)); // Y4: units live on the shell
+                if (robotic() && swarmStage(c.sys) >= 4) cap += VanillaContent.trait(this, species, "sphereCapacity", SPHERE_CAP) / Math.max(1, coloniesIn(c.sys)); // Y4: units live on the shell
                 double terra = 1.0;
                 for (CraftRec k : crafts) {
                     if (k.orbit && k.sys == c.sys && c.body.equals(k.host) && k.kind == K_TERRA && k.blackout <= 0) terra = 1.6;
                 }
                 c.cap = cap * capMul * speciesCap(c.ptype) * Wilds.cap(wildKind(c.sys)) * terra * starHab(c.sys) * (stationOver(c) != null ? 1 + STATION_BUFF : 1);
-                if (!robotic() && (c.ptype == 3 || c.ptype == Body.P_BIO)) c.cap *= 1 - POL_HEALTH * c.pol; // smog on a living world: fewer healthy people
+                if (!robotic() && (c.ptype == 3 || c.ptype == Body.P_BIO)) c.cap *= 1 - VanillaContent.trait(this, species, "pollutionCapacityLoss", POL_HEALTH) * c.pol; // smog on a living world: fewer healthy people
                 double p = c.pop / 100.0;
                 // the world produces as a whole (everyone living there works it); this civ's share is taken below
                 double pw = (c.pop + Math.max(0, c.otherPop)) / 100.0;
@@ -3745,8 +3782,8 @@ final class Civ {
                 if (!(c.sys == homeSys && c.body.equals(homeBody)) && !Galaxy.isSister(specials == null ? 0 : specials.tag(c.sys, c.body))) cu[CR] += 1.0 * upkeepMul; // colonial administration
                 cp[SCI] += 0.3 * pw * sciMul;
                 if (tech[T_SP_TIDAL] && (c.ptype == 2 || c.ptype == 3 || c.ptype == 10)) { // tidal turbines on any world with a sea
-                    cp[CR] += 3 * crMul;
-                    cp[FUEL] += 1 * fuelMul;
+                    cp[CR] += VanillaContent.techBonus(this, T_SP_TIDAL, "creditsPerDay", 3) * crMul;
+                    cp[FUEL] += VanillaContent.techBonus(this, T_SP_TIDAL, "volatilesPerDay", 1) * fuelMul;
                 }
                 if (tg == Galaxy.TG_STARGAZE) cp[SCI] += 3 * sciMul;
                 double mirror = 1.0;
@@ -3767,8 +3804,8 @@ final class Civ {
                 }
                 cu[FOOD] += foodPerPop() * p; // food for organics, energy for robots
                 if (robotic()) {
-                    cu[METAL] += ROBOT_METAL * p;
-                    if (c.linked) popMetal += ROBOT_METAL * p;
+                    cu[METAL] += VanillaContent.trait(this, species, "structuralsPerPopulation", ROBOT_METAL) * p;
+                    if (c.linked) popMetal += VanillaContent.trait(this, species, "structuralsPerPopulation", ROBOT_METAL) * p;
                 }
                 cp[METAL] += 0.15 * pw * d[1] * metalMul * (tg == Galaxy.TG_OREVEIN ? 1.6 : 1.0);
                 cp[FUEL] += 0.12 * pw * d[2] * fuelMul * (tg == Galaxy.TG_GLACIER ? 2.0 : 1.0);
@@ -3784,7 +3821,7 @@ final class Civ {
                     cp[METAL] += 1.6 * ml * d[1] * metalMul * mineMul * eff * sm;
                     cp[FUEL] += 1.2 * ml * d[2] * fuelMul * mineMul * eff * sf;
                 }
-                if (tech[T_EXOTIC] || tg == Galaxy.TG_STRANGE) cp[EXO] += 0.35 * ml * d[3] * mineMul * exoMul * eff * (tg == Galaxy.TG_STRANGE ? 2.0 : 1.0);
+                if (tech[T_EXOTIC] || tg == Galaxy.TG_STRANGE) cp[EXO] += 0.35 * ml * d[3] * mineMul * exoMul * eff * (tg == Galaxy.TG_STRANGE ? 2.0 : 1.0) * (tech[T_EXOTIC] ? VanillaContent.techBonus(this, T_EXOTIC, "exoticsMultiplier", 1) : 1.0);
                 double mineUpkeep=VanillaContent.buildingMultiplier(this,false,"upkeepMultiplier");
                 cu[CR] += 0.5 * ml * upkeepMul * mineUpkeep;
                 cu[FOOD] += 0.2 * ml * mineUpkeep;
@@ -4185,7 +4222,7 @@ final class Civ {
 
     /** the unrest that crowding alone would bring (0 below 3% crowding, up to 0.6 from 15%) */
     double crowdUnrest() {
-        return Math.max(0, Math.min(CROWD_MAX_UNREST, (crowdShare() - 0.03) * 5 * Doctrine.crowdUnrest(this) * (tech[T_SP_GRID] ? 0.7 : 1.0)));
+        return Math.max(0, Math.min(CROWD_MAX_UNREST, (crowdShare() - 0.03) * 5 * Doctrine.crowdUnrest(this) * (tech[T_SP_GRID] ? VanillaContent.techBonus(this, T_SP_GRID, "crowdUnrestMultiplier", 0.7) : 1.0)));
     }
 
     /** one day of space pressure: settlers leave full worlds for linked worlds with room; the rest wait, then give up */

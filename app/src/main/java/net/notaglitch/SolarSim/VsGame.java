@@ -353,6 +353,7 @@ final class VsGame {
                 Civ c = Civ.found(index, star.name, prepared.name, prepared.type, species);
                 // A galaxy without computer civilizations has none for anyone who joins it either.
                 if (v.civ != null && v.civ.rivalsPlaced && v.civ.rivals.isEmpty()) c.rivalsPlaced = true;
+                if (v.civ != null) VanillaContent.applyStart(c, v.civ.modState); // the host's approvals, for everyone who joins
                 c.day = v.civ != null ? v.civ.day : 0;
                 c.fog = true;
                 c.seen.add(index);

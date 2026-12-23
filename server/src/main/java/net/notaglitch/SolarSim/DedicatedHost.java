@@ -1410,6 +1410,7 @@ public final class DedicatedHost {
         if(!sim.prefs().edit().putString("mods.serverOverridePolicy",r.serverOverridePolicyJson()).commit()){
             r.loadServerOverridePolicy(previous);return "Error: could not persist override policy";
         }
+        if(sim.civ!=null&&!"vs".equals(opt.gameMode)){sim.civ.refreshMods();VanillaContent.settleStart(sim.civ);}
         return "Server override policy saved.";
     }
 

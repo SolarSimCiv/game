@@ -175,7 +175,7 @@ final class War {
 
     /** why you can't build any warship (research, doctrine), or null */
     static String fleetBlock(Civ civ) {
-        if (!civ.tech[Civ.T_WARSHIP]) return "Research Warships first (Stations branch)";
+        if (!VanillaContent.warshipUnlocked(civ)) return "Research Warships first (Stations branch)";
         if (Doctrine.is(civ, Doctrine.D_MILITARY, Doctrine.PACIFISM)) return "Your doctrine of Pacifism forbids warships";
         return null;
     }

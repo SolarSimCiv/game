@@ -236,8 +236,8 @@ final class Logistics {
 
     static String shipBlock(Civ civ, int kind) {
         if (!civ.tech[Civ.T_JUMP]) return "Ships need the Jump Drive";
-        if (kind == V_MINER && !civ.tech[Civ.T_ASTTRACK]) return "Miners need Asteroid Tracking";
-        if (kind == V_ESCORT && !civ.tech[Civ.T_WARSHIP]) return "Escorts need Warships";
+        if (kind == V_MINER && !VanillaContent.vesselUnlocked(civ, kind)) return "Miners need Asteroid Tracking";
+        if (kind == V_ESCORT && !VanillaContent.vesselUnlocked(civ, kind)) return "Escorts need Warships";
         if (civ.docks.isEmpty()) return "Build a dockyard first";
         return null;
     }
