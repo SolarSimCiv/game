@@ -284,7 +284,7 @@ final class Ledgers {
             cv.hold(CivView.C_VDRIVE + i, "Drive", "Auto flies on the fastest drive whose fuel is stocked at the dock; pin one to always use it (the ship waits if its fuel runs out). Tap to compare.");
             cv.hold(CivView.C_VREFIT + i, "Refit", "Swaps hull and weapon on a docked ship. Each new part costs its price less half the old one's, and the ship is out of service " + (int) Logistics.REFIT_DAYS + " days.");
             cv.hold(CivView.C_VHOLD + i, "Hold for a convoy", "Keeps " + s.name + " docked until " + Logistics.CONVOY_MIN + " ships on its route are ready, then they leave together. Ships leaving within " + (int) Logistics.CONVOY_WINDOW + " days fly together; a convoy halves each ship's risk from belts and raiders.");
-            cv.hold(CivView.C_VSCRAP + i, "Scrap", "Breaks up a docked ship: " + Civ.fmt(Logistics.V_COST[s.kind][2] * 0.4) + " structurals back, and its upkeep stops.");
+            cv.hold(CivView.C_VSCRAP + i, "Scrap", "Breaks up a docked ship: " + Civ.fmt(VanillaContent.vesselCost(civ, s.kind)[2] * 0.4) + " structurals back, and its upkeep stops.");
         }
     }
 

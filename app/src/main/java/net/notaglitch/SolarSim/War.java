@@ -113,7 +113,7 @@ final class War {
 
     /** the fleet a rival can raise: grows with its people */
     static double theirPotential(Civ civ, Civ.Rival r) {
-        return (2 + Diplomacy.popOf(civ, r) / 400) * theirMul(r);
+        return (2 + Diplomacy.popOf(civ, r) / 400) * theirMul(r) * VanillaContent.rivals(civ, "fleetMultiplier", 1);
     }
 
     /** defence platforms circling one of your worlds */
@@ -134,25 +134,30 @@ final class War {
 
     // ---------------------------------------------------------------- your fleet
     static double shipCr(Civ civ) {
-        return Math.round(SHIP_CR * Doctrine.shipCost(civ));
+        return Math.round(VanillaContent.warship(civ, "creditsCost", SHIP_CR) * Doctrine.shipCost(civ));
     }
 
     static double shipMetal(Civ civ) {
-        return Math.round(SHIP_METAL * Doctrine.shipCost(civ));
+        return Math.round(VanillaContent.warship(civ, "structuralsCost", SHIP_METAL) * Doctrine.shipCost(civ));
     }
 
     static double shipFuel(Civ civ) {
-        return Math.round(SHIP_FUEL * Doctrine.shipCost(civ));
+        return Math.round(VanillaContent.warship(civ, "volatilesCost", SHIP_FUEL) * Doctrine.shipCost(civ));
     }
 
     /** credits a day one warship costs to keep */
     static double shipUpkeep(Civ civ) {
-        return SHIP_UPKEEP_CR * Doctrine.shipUpkeep(civ);
+        return VanillaContent.warship(civ, "creditsPerDay", SHIP_UPKEEP_CR) * Doctrine.shipUpkeep(civ);
+    }
+
+    /** volatiles a day one warship burns */
+    static double shipUpkeepFuel(Civ civ) {
+        return VanillaContent.warship(civ, "volatilesPerDay", SHIP_UPKEEP_FUEL);
     }
 
     /** what a warship of this design costs you (credits, food, structurals, volatiles, exotics): your doctrine scales it */
     static double[] cost(Civ civ, Design d) {
-        double[] c = d.cost();
+        double[] c = d.cost(civ);
         for (int i = 0; i < c.length; i++) c[i] = Math.round(c[i] * Doctrine.shipCost(civ));
         return c;
     }
@@ -201,7 +206,7 @@ final class War {
         double[] m = mats(civ, d);
         if (m != null) civ.payMats(civ.homeSys, m);
         double n = Math.floor(civ.fleet + 1e-6);
-        civ.fleetAvg = n <= 0 ? d.power() : (n * civ.fleetAvg + d.power()) / (n + 1);
+        civ.fleetAvg = n <= 0 ? d.power(civ) : (n * civ.fleetAvg + d.power(civ)) / (n + 1);
         civ.fleet = n + 1;
         return null;
     }
@@ -210,7 +215,7 @@ final class War {
     static String scrapShip(Civ civ) {
         if (civ.fleet < 1) return "No warships to scrap";
         civ.fleet -= 1;
-        civ.res[Civ.METAL] += SHIP_METAL * 0.3;
+        civ.res[Civ.METAL] += VanillaContent.warship(civ, "structuralsCost", SHIP_METAL) * 0.3;
         return null;
     }
 
@@ -543,7 +548,7 @@ final class War {
             // ... or one you have long blockaded, to break the blockade (likelier the longer it lasts)
             boolean breakOut = r.blockDays > BLOCK_PATIENCE && r.mood < -40 && theirPotential(civ, r) > 1.1 * (yourStrength(civ) + 1);
             if (r.met && r.truce <= 0 && ((r.mood < -60 && Diplomacy.crowded(civ, r) && theirPotential(civ, r) > 1.5 * (yourStrength(civ) + 1)) || breakOut)
-                    && rnd.nextDouble() < dt / (breakOut ? Math.max(60, 250 - r.blockDays) : 250)) {
+                    && rnd.nextDouble() < VanillaContent.rivals(civ, "warChanceMultiplier", 1) * dt / (breakOut ? Math.max(60, 250 - r.blockDays) : 250)) {
                 start(civ, g, r, false);
                 if (r.frontSys >= 0) {
                     r.grievAttack = GRIEV_ATTACK; // a reason for a war of your own, later
@@ -671,7 +676,7 @@ final class War {
             n.ptype = col.ptype;
             n.moon = col.moon;
             n.mass = col.mass;
-            n.pop = Math.max(Rivals.SETTLERS, col.pop * 0.3);
+            n.pop = Math.max(Rivals.settlers(civ), col.pop * 0.3);
             n.cap = Math.max(1, col.cap);
             civ.rcols.add(n);
             civ.worldsLost++;

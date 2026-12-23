@@ -55,6 +55,23 @@ public final class GameContentRegistry implements ContentRegistries {
     private final SimpleRegistry<LoreDef> lore = new SimpleRegistry<>();
     private final SimpleRegistry<RuleDef> rules = new SimpleRegistry<>();
 
+    /** A building mods add to settled worlds, from data/buildings/. Not in the SDK's Java API yet. */
+    public record BuildingDef(ModId id,String name,String description,Map<ModId,Double> buildCosts,Map<ModId,Double> dailyUpkeep,
+                              Map<ModId,Double> dailyProduction,ModId requiredTech,int maxLevel) {}
+    private final SimpleRegistry<BuildingDef> buildings = new SimpleRegistry<>();
+    public Registry<BuildingDef> buildings() { return buildings; }
+    private static BuildingDef parseBuilding(String json,String modId) {
+        var o=net.notaglitch.solarsim.api.json.ModJson.parseObject(json);
+        // a building reads like a craft that stays on the ground
+        CraftDef c=RegistryJsonLoader.parseCraft(json,modId);
+        if(!modId.equals(c.id().namespace()))throw new IllegalArgumentException("Foreign namespace: "+c.id());
+        double max=net.notaglitch.solarsim.api.json.ModJson.getDouble(o,"maxLevel",1);
+        if(!(max>=1&&max<=20)||max!=Math.rint(max))throw new IllegalArgumentException("Invalid building level limit: "+c.id());
+        for(var amounts:java.util.List.of(c.buildCosts(),c.dailyUpkeep(),c.dailyProduction()))for(var e:amounts.entrySet())
+            if(!Double.isFinite(e.getValue())||e.getValue()<0||e.getValue()>1e9)throw new IllegalArgumentException("Invalid building amount: "+c.id());
+        return new BuildingDef(c.id(),c.name(),c.description(),c.buildCosts(),c.dailyUpkeep(),c.dailyProduction(),c.requiredTech(),(int)max);
+    }
+
     /** Explicit owner-granted patches to vanilla base costs. Mod contexts receive no approval capability. */
     private record CostProposal(String owner,ModId target,Map<ModId,Double> costs,String fingerprint) {}
     public record OverrideProposal(String key,String owner,String fingerprint,String description) {}
@@ -65,6 +82,31 @@ public final class GameContentRegistry implements ContentRegistries {
     private record NumericProposal(String owner,String key,Map<String,Double> values,String fingerprint) {}
     private final Map<String,NumericProperty> numericProperties=new LinkedHashMap<>();
     private final Map<String,NumericProposal> numericProposals=new LinkedHashMap<>();
+    /** lets gameplay skip the lookup entirely while no mod proposes a property */
+    private volatile boolean anyNumeric;
+    public boolean hasNumericProposals(){return anyNumeric;}
+    /** changes whenever the effective numbers for this state might: proposals came or went, or approvals changed */
+    public synchronized int overrideStamp(ModCivState state){
+        return anyNumeric?31*numericProposals.hashCode()+permissionState(state).overrideGrants.hashCode():0;
+    }
+    /** what a VS host has approved, while playing in its galaxy: it stands in for this player's own approvals */
+    private ModCivState sessionPolicy;
+    public synchronized void loadSessionPolicy(String json){sessionPolicy=ModCivState.fromJson(json);}
+    public synchronized void clearSessionPolicy(){sessionPolicy=null;}
+    /** the approvals in force for this state, for the players of a VS galaxy */
+    public synchronized String policyJson(ModCivState state){
+        var out=new ModCivState();out.overrideGrants.putAll(new java.util.TreeMap<>(permissionState(state).overrideGrants));return out.toJson();
+    }
+    private static final Set<String> NUMERIC_CATEGORIES=Set.of("building","resource","species","economy",
+        "spacecraft","payload","operation","warship","diplomacy","npc","technology","vessel","hull","weapon");
+    /** the category a data/overrides/&lt;category&gt;/ file belongs to, or null */
+    private static String numericCategory(String name){
+        String prefix="data/overrides/";
+        if(!name.startsWith(prefix))return null;
+        int end=name.indexOf('/',prefix.length());
+        String category=end<0?"":name.substring(prefix.length(),end);
+        return NUMERIC_CATEGORIES.contains(category)?category:null;
+    }
     private static String numericKey(String category,ModId target){return category+"|"+target;}
     private static String propertyKey(String category,ModId target,String field){return numericKey(category,target)+"|"+field;}
     public synchronized void declareNumericProperty(String category,ModId target,String field,double base,double min,double max){
@@ -89,6 +131,7 @@ public final class GameContentRegistry implements ContentRegistries {
         String key=numericKey(category,target);
         if(numericProposals.putIfAbsent(owner+"|"+key,new NumericProposal(owner,key,Map.copyOf(values),fingerprint(json)))!=null)
             throw new IllegalArgumentException("Duplicate property override");
+        anyNumeric=true;
     }
     public synchronized double effectiveNumeric(String category,ModId target,String field,ModCivState state,double fallback){
         var property=numericProperties.get(propertyKey(category,target,field));
@@ -114,19 +157,19 @@ public final class GameContentRegistry implements ContentRegistries {
     private ModCivState serverPolicy;
     public synchronized void loadServerOverridePolicy(String json){serverPolicy=ModCivState.fromJson(json);}
     public synchronized String serverOverridePolicyJson(){if(serverPolicy==null)throw new IllegalStateException("No server policy");return serverPolicy.toJson();}
-    private ModCivState permissionState(ModCivState state){return serverPolicy==null?state:serverPolicy;}
+    private ModCivState permissionState(ModCivState state){return serverPolicy!=null?serverPolicy:sessionPolicy!=null?sessionPolicy:state;}
     public synchronized Map<String,String> overrideGrants(ModCivState state){return Map.copyOf(permissionState(state).overrideGrants);}
     public synchronized boolean approveServerOverride(OverrideProposal proposal){return serverPolicy!=null&&grant(serverPolicy,proposal);}
     public synchronized boolean revokeServerOverride(String key){return serverPolicy!=null&&serverPolicy.overrideGrants.remove(key)!=null;}
     public synchronized Map<String,String> serverOverrideGrants(){return serverPolicy==null?Map.of():Map.copyOf(serverPolicy.overrideGrants);}
     public synchronized boolean approveOverride(ModCivState state,OverrideProposal proposal){
-        return serverPolicy==null&&grant(state,proposal);
+        return serverPolicy==null&&sessionPolicy==null&&grant(state,proposal);
     }
     private boolean grant(ModCivState state,OverrideProposal proposal){
         if(state.overrideGrants.size()>=1024||state.overrideGrants.containsKey(proposal.key())||!overrideProposals().contains(proposal))return false;
         state.overrideGrants.put(proposal.key(),grantToken(proposal.owner(),proposal.fingerprint()));return true;
     }
-    public synchronized boolean revokeOverride(ModCivState state,String key){return serverPolicy==null&&state.overrideGrants.remove(key)!=null;}
+    public synchronized boolean revokeOverride(ModCivState state,String key){return serverPolicy==null&&sessionPolicy==null&&state.overrideGrants.remove(key)!=null;}
     public synchronized boolean isApproved(ModCivState state,OverrideProposal proposal){return grantToken(proposal.owner(),proposal.fingerprint()).equals(permissionState(state).overrideGrants.get(proposal.key()));}
     private synchronized void readTechCostProposal(String owner,String json){
         var root=net.notaglitch.solarsim.api.json.ModJson.parseObject(json);
@@ -228,14 +271,8 @@ public final class GameContentRegistry implements ContentRegistries {
                     readCostProposal(modId,json);
                 } else if (name.startsWith("data/overrides/tech/")) {
                     readTechCostProposal(modId,json);
-                } else if (name.startsWith("data/overrides/building/")) {
-                    readNumericProposal("building",modId,json);
-                } else if (name.startsWith("data/overrides/resource/")) {
-                    readNumericProposal("resource",modId,json);
-                } else if (name.startsWith("data/overrides/species/")) {
-                    readNumericProposal("species",modId,json);
-                } else if (name.startsWith("data/overrides/economy/")) {
-                    readNumericProposal("economy",modId,json);
+                } else if (numericCategory(name) != null) {
+                    readNumericProposal(numericCategory(name),modId,json);
                 } else if (name.startsWith("data/resources/")) {
                     ResourceTypeDef r = RegistryJsonLoader.parseResource(json, modId);
                     if (!modId.equals(r.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + r.id());
@@ -252,6 +289,9 @@ public final class GameContentRegistry implements ContentRegistries {
                     if(!Double.isFinite(attack)||attack<0||attack>1000)throw new IllegalArgumentException("Invalid craft attack power: "+c.id());
                     craft.register(c.id(), c);
                     craftAttack.put(c.id(),attack);
+                } else if (name.startsWith("data/buildings/")) {
+                    BuildingDef b = parseBuilding(json, modId);
+                    buildings.register(b.id(), b);
                 } else if (name.startsWith("data/species/")) {
                     SpeciesDef s = RegistryJsonLoader.parseSpecies(json, modId);
                     if (!modId.equals(s.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + s.id());
@@ -278,10 +318,11 @@ public final class GameContentRegistry implements ContentRegistries {
 
     public void removeMod(String modId) {
         if (VanillaIds.NAMESPACE.equals(modId)) throw new IllegalArgumentException("Reserved namespace");
-        synchronized(this){costProposals.values().removeIf(p->p.owner().equals(modId));approvedCosts.values().removeIf(p->p.owner().equals(modId));techCostProposals.values().removeIf(p->p.owner().equals(modId));numericProposals.values().removeIf(p->p.owner().equals(modId));}
+        synchronized(this){costProposals.values().removeIf(p->p.owner().equals(modId));approvedCosts.values().removeIf(p->p.owner().equals(modId));techCostProposals.values().removeIf(p->p.owner().equals(modId));numericProposals.values().removeIf(p->p.owner().equals(modId));anyNumeric=!numericProposals.isEmpty();}
         resources.clearMod(modId);
         techs.clearMod(modId);
         craft.clearMod(modId);
+        buildings.clearMod(modId);
         synchronized(craftAttack){craftAttack.keySet().removeIf(id->modId.equals(id.namespace()));}
         species.clearMod(modId);
         events.clearMod(modId);
@@ -290,10 +331,11 @@ public final class GameContentRegistry implements ContentRegistries {
     }
 
     public void resetToVanilla() {
-        synchronized(this){costProposals.clear();approvedCosts.clear();techCostProposals.clear();numericProposals.clear();numericProperties.clear();}
+        synchronized(this){costProposals.clear();approvedCosts.clear();techCostProposals.clear();numericProposals.clear();anyNumeric=false;numericProperties.clear();}
         resources.map.clear();
         techs.map.clear();
         craft.map.clear();
+        buildings.map.clear();
         craftAttack.clear();
         species.map.clear();
         events.map.clear();

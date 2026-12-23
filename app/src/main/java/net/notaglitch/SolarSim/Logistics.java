@@ -170,13 +170,13 @@ final class Logistics {
     }
 
     /** D2: what a run's fuel is worked out on: the kind's mass times its hull's, plus its weapon (D3) */
-    static double mass(Vessel s) {
-        return V_MASS[s.kind] * Hull.MASS[Hull.of(s)] + Weapon.MASS[Weapon.of(s)];
+    static double mass(Civ civ, Vessel s) {
+        return VanillaContent.vesselMass(civ, s.kind) * VanillaContent.hullMass(civ, Hull.of(s)) + VanillaContent.weaponMass(civ, Weapon.of(s));
     }
 
     /** D2/D3: its hold: the hull's cargo, less what its weapon takes */
-    static double cargoMul(Vessel s) {
-        return Hull.CARGO[Hull.of(s)] * Weapon.CARGO[Weapon.of(s)];
+    static double cargoMul(Civ civ, Vessel s) {
+        return VanillaContent.hullCargo(civ, Hull.of(s)) * VanillaContent.weaponCargo(civ, Weapon.of(s));
     }
 
     /** D3: days a refit keeps a ship in dock */
@@ -191,10 +191,11 @@ final class Logistics {
         if (hull != Hull.of(s)) {
             double[] nm = Hull.mats(civ, s.kind, hull), om = Hull.mats(civ, s.kind, Hull.of(s));
             for (int i = 0; i < mats.length; i++) mats[i] += Math.max(0, nm[i] - 0.5 * om[i]);
-            cost[0] += Math.round(V_COST[s.kind][0] * REFIT_HULL_CR);
+            cost[0] += Math.round(VanillaContent.vesselCost(civ, s.kind)[0] * REFIT_HULL_CR);
         }
         if (weapon != Weapon.of(s)) {
-            double[] nc = Weapon.COST[weapon], oc = Weapon.COST[Weapon.of(s)], nm = Weapon.MATS[weapon], om = Weapon.MATS[Weapon.of(s)];
+            double[] nc = VanillaContent.weaponCost(civ, weapon), oc = VanillaContent.weaponCost(civ, Weapon.of(s));
+            double[] nm = VanillaContent.weaponMaterials(civ, weapon), om = VanillaContent.weaponMaterials(civ, Weapon.of(s));
             for (int i = 0; i < cost.length; i++) cost[i] += Math.max(0, nc[i] - 0.5 * oc[i]);
             for (int i = 0; i < mats.length; i++) mats[i] += Math.max(0, nm[i] - 0.5 * om[i]);
         }
@@ -261,7 +262,7 @@ final class Logistics {
     }
 
     private static String build(Civ civ, Dock d, int kind, int hull, int weapon, int drive) {
-        double[] cost = Design.cost(kind, weapon);
+        double[] cost = Design.cost(civ, kind, weapon);
         if (!civ.afford(cost)) return civ.missing(cost, 0);
         double[] mats = Design.mats(civ, kind, hull, weapon);
         if (!civ.affordMats(d.sys, mats)) return civ.needMats(d.sys, mats);
@@ -363,12 +364,12 @@ final class Logistics {
     static double liftFuel(Civ civ, Galaxy g, Vessel s) {
         Dock d = dockAt(civ, s.sys, s.dock);
         if (d != null && d.orbit) return 0;
-        return Math.ceil(SURFACE_LIFT * mass(s) * Math.cbrt(Math.max(0.05, worldMass(g, s.sys, s.dock)) / 4.0) * Math.max(0.3, civ.keep(Civ.E_LFUEL)));
+        return Math.ceil(SURFACE_LIFT * mass(civ, s) * Math.cbrt(Math.max(0.05, worldMass(g, s.sys, s.dock)) / 4.0) * Math.max(0.3, civ.keep(Civ.E_LFUEL)));
     }
 
     /** D1: both legs of a run on a drive, in that drive's fuel */
     static double legFuel(Civ civ, int drive, Vessel s, int jumps) {
-        return Math.ceil(Drive.fuel(civ, drive, jumps, jumps <= 0 ? Drive.IN_SYS_AU : 0, 2 * mass(s)));
+        return Math.ceil(Drive.fuel(civ, drive, jumps, jumps <= 0 ? Drive.IN_SYS_AU : 0, 2 * mass(civ, s)));
     }
 
     /** fuel your harvesters have skimmed in a system your network doesn't reach (what a tanker can collect there) */
@@ -439,7 +440,7 @@ final class Logistics {
                 // D1: the drive (its own, or the fastest with its fuel here), burning that drive's fuel from the dock's stock
                 double au = j <= 0 ? Drive.IN_SYS_AU : 0;
                 civ.res[Civ.FUEL] -= lift; // set aside first: a chemical drive may burn volatiles too
-                int dr = Drive.pick(civ, s.drive, s.sys, j, au, 2 * mass(s), -1, 0);
+                int dr = Drive.pick(civ, s.drive, s.sys, j, au, 2 * mass(civ, s), -1, 0);
                 if (dr < 0) {
                     civ.res[Civ.FUEL] += lift;
                     int w = s.drive >= 0 ? s.drive : Drive.CHEM;
@@ -478,7 +479,7 @@ final class Logistics {
                     delivered(civ, g, s);
                     if (s.kind == V_MINER) { // at the belt: work it, then fly home
                         double rich = g != null && s.to < g.systems.size() ? Galaxy.beltRich(g.systems.get(s.to)) : 0;
-                        s.cargo = rich * MINE_DAYS * cargoMul(s);
+                        s.cargo = rich * MINE_DAYS * cargoMul(civ, s);
                         s.state = MINING;
                         s.eta = MINE_DAYS;
                         continue;
@@ -486,7 +487,7 @@ final class Logistics {
                     if (s.kind == V_TANKER) {
                         if (linked == null) linked = civ.linkedSystems();
                         int n = harvestersOffNet(civ, s.to, linked);
-                        s.cargo = Math.min(TANKER_HOLD * cargoMul(s), n * HARVEST_DAY * s.total * 2);
+                        s.cargo = Math.min(TANKER_HOLD * cargoMul(civ, s), n * HARVEST_DAY * s.total * 2);
                     }
                     s.state = BACK;
                     s.eta = s.total + (s.dented ? STRIKE_DELAY : 0); // a ship struck on the way out limps home
@@ -500,7 +501,7 @@ final class Logistics {
                 }
                 if (s.eta <= 0) {
                     if (s.kind == V_FREIGHTER) {
-                        double cr = FREIGHT_CR_DAY * s.total * 2 * (s.to == s.sys ? 0.5 : 1) * (s.dented ? 0.5 : 1) * cargoMul(s);
+                        double cr = FREIGHT_CR_DAY * s.total * 2 * (s.to == s.sys ? 0.5 : 1) * (s.dented ? 0.5 : 1) * cargoMul(civ, s);
                         civ.res[Civ.CR] += cr;
                         civ.shipIncome += cr;
                     } else if (s.kind == V_MINER) {
@@ -563,15 +564,15 @@ final class Logistics {
         double belt = 1, raid = 1;
         if (s.convoy == 0) {
             int w = Weapon.of(s);
-            if (Weapon.armed(civ, w)) { belt = Weapon.BELT[w]; raid = Weapon.RAID[w]; }
+            if (Weapon.armed(civ, w)) { belt = VanillaContent.weaponBelt(civ, w); raid = VanillaContent.weaponRaid(civ, w); }
             return new double[]{belt, raid};
         }
         for (Vessel m : civ.vessels) {
             if (m.convoy != s.convoy || m.state == DOCKED) continue;
             int w = Weapon.of(m);
             if (!Weapon.armed(civ, w)) continue;
-            belt *= Weapon.BELT[w];
-            raid *= Weapon.RAID[w];
+            belt *= VanillaContent.weaponBelt(civ, w);
+            raid *= VanillaContent.weaponRaid(civ, w);
         }
         return new double[]{belt, raid};
     }
@@ -623,8 +624,8 @@ final class Logistics {
         int esc = groupEscorts(civ, s);
         double belt = 1 - Math.pow(1 - BELT_RISK, ex[0]), raid = 1 - Math.pow(1 - RAID_RISK, ex[1]);
         double[] gun = groupGuns(civ, s); // D3: weapons in the group
-        belt *= Math.max(RISK_FLOOR, share * Math.pow(ESCORT_BELT, esc) * gun[0]) / Hull.TOUGH[Hull.of(s)]; // D2: tougher hulls
-        raid *= Math.max(RISK_FLOOR, share * Math.pow(ESCORT_RAID, esc) * gun[1]) / Hull.TOUGH[Hull.of(s)];
+        belt *= Math.max(RISK_FLOOR, share * Math.pow(ESCORT_BELT, esc) * gun[0]) / VanillaContent.hullTough(civ, Hull.of(s)); // D2: tougher hulls
+        raid *= Math.max(RISK_FLOOR, share * Math.pow(ESCORT_RAID, esc) * gun[1]) / VanillaContent.hullTough(civ, Hull.of(s));
         return new double[]{belt, raid};
     }
 
@@ -660,8 +661,8 @@ final class Logistics {
         int[] ex = exposure(civ, g, s.sys, s.to);
         double share = groupSize >= CONVOY_MIN ? CONVOY_SHARE : 1;
         int w = Weapon.of(s);
-        double gun = Weapon.armed(civ, w) ? Weapon.RAID[w] : 1; // D3: its own weapon
-        double raid = (1 - Math.pow(1 - RAID_RISK, ex[1])) * Math.max(RISK_FLOOR, share * Math.pow(ESCORT_RAID, escorts) * gun) / Hull.TOUGH[Hull.of(s)];
+        double gun = Weapon.armed(civ, w) ? VanillaContent.weaponRaid(civ, w) : 1; // D3: its own weapon
+        double raid = (1 - Math.pow(1 - RAID_RISK, ex[1])) * Math.max(RISK_FLOOR, share * Math.pow(ESCORT_RAID, escorts) * gun) / VanillaContent.hullTough(civ, Hull.of(s));
         return (1 - raid) * (1 - raid);
     }
 

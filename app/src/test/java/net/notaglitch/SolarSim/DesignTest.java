@@ -41,7 +41,7 @@ public class DesignTest {
         for (int k = 0; k < Design.NKIND; k++) assertEquals(1, Design.ofKind(civ, k).size());
         Design esc = Design.find(civ, "escort");
         assertEquals(Weapon.RAIL, esc.weapon);
-        assertEquals("an escort has no hold", 0, esc.cargo(), 0);
+        assertEquals("an escort has no hold", 0, esc.cargo(civ), 0);
         assertEquals(Hull.IRON, Design.find(civ, "Freighter").hull);
     }
 
@@ -57,7 +57,7 @@ public class DesignTest {
         assertNull(Design.add(civ, "Armed hauler\tx", Logistics.V_FREIGHTER, Hull.TITANIUM, Weapon.PD, Drive.CHEM));
         Design d = Design.find(civ, "Armed hauler x");
         assertNotNull("tabs are cleaned out of names", d);
-        assertEquals(Hull.CARGO[Hull.TITANIUM] * Weapon.CARGO[Weapon.PD], d.cargo(), 1e-9);
+        assertEquals(Hull.CARGO[Hull.TITANIUM] * Weapon.CARGO[Weapon.PD], d.cargo(civ), 1e-9);
         assertNotNull("the last design of a kind stays", Design.remove(civ, Design.find(civ, "Tanker")));
         assertNull(Design.remove(civ, Design.find(civ, "Freighter")));
         assertNotNull("now it is the last freighter design", Design.remove(civ, d));
@@ -77,7 +77,7 @@ public class DesignTest {
         assertEquals(Hull.TITANIUM, s.hull);
         assertEquals(Weapon.MISSILE, s.weapon);
         assertEquals(Drive.FUSION, s.drive);
-        assertEquals("it costs the kind plus its weapon", d.cost()[0], cr - civ.res[Civ.CR], 1e-9);
+        assertEquals("it costs the kind plus its weapon", d.cost(civ)[0], cr - civ.res[Civ.CR], 1e-9);
         assertEquals(d.mats(civ)[Materials.K_TITANIUM], ti - civ.matStock.get(HOME)[Materials.K_TITANIUM], 1e-9);
         assertSame(d, Design.of(civ, s));
         civ.tech[Civ.T_FUSION] = false;
@@ -121,7 +121,7 @@ public class DesignTest {
         civ.tech[Civ.T_FOUNDRY] = true;
         Design w = Design.firstOf(civ, Design.WARSHIP);
         assertNotNull("a default warship design", w);
-        assertEquals("today's warship: iron frame, railgun", 1.0, w.power(), 1e-9);
+        assertEquals("today's warship: iron frame, railgun", 1.0, w.power(civ), 1e-9);
         assertNull("it needs no materials, like warships always have", War.mats(civ, w));
         double[] c = War.cost(civ, w);
         assertArrayEquals(new double[]{War.SHIP_CR, 0, War.SHIP_METAL, War.SHIP_FUEL, 0}, c, 1e-9);
@@ -134,7 +134,7 @@ public class DesignTest {
         assertNull(War.buildShip(civ));
         assertNull(Design.add(civ, "Lancer", Design.WARSHIP, Hull.TITANIUM, Weapon.MISSILE, Drive.AUTO));
         Design lancer = Design.find(civ, "Lancer");
-        assertEquals(1.75, lancer.power(), 1e-9);
+        assertEquals(1.75, lancer.power(civ), 1e-9);
         assertNotNull("titanium comes from home", War.mats(civ, lancer));
         double ti = civ.matStock.get(HOME)[Materials.K_TITANIUM], cr = civ.res[Civ.CR];
         assertNull(War.buildShip(civ, lancer));
@@ -225,12 +225,12 @@ public class DesignTest {
         assertEquals(Weapon.RAIL, p[1]);
         RivalSupply.Ship s = new RivalSupply.Ship();
         s.hull = Hull.IRON; s.weapon = Weapon.NONE;
-        double plain = RivalSupply.guard(r, s);
+        double plain = RivalSupply.guard(civ, r, s);
         s.hull = Hull.RARE; s.weapon = Weapon.RAIL;
-        assertEquals(plain * Hull.TOUGH[Hull.RARE] * Weapon.FIGHT[Weapon.RAIL], RivalSupply.guard(r, s), 1e-9);
+        assertEquals(plain * Hull.TOUGH[Hull.RARE] * Weapon.FIGHT[Weapon.RAIL], RivalSupply.guard(civ, r, s), 1e-9);
         // an old save's ship takes its parts from the rival's age
         s.hull = -1; s.weapon = -1;
-        assertEquals(RivalSupply.guard(r, s), plain * Hull.TOUGH[p[0]] * Weapon.FIGHT[p[1]], 1e-9);
+        assertEquals(RivalSupply.guard(civ, r, s), plain * Hull.TOUGH[p[0]] * Weapon.FIGHT[p[1]], 1e-9);
     }
 
     @Test

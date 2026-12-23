@@ -544,6 +544,7 @@ final class Coop {
             if (!offers.isEmpty()) {
                 p.send("MOD_OFFER", mm.serializeOffersJson(offers));
             }
+            if (vsMode() && v.civ != null) p.send("MOD_POLICY", mm.registries().policyJson(v.civ.modState));
             if (!vsMode() && v.civ != null) p.send("MOD_STATE", mm.stateForClients(v.civ.modState));
         }
     }
@@ -1191,6 +1192,11 @@ final class Coop {
             case "MOD_STATE":
                 v.receiveModState(m.body);
                 break;
+            case "MOD_POLICY": {
+                ModManager mm = ModManager.get();
+                if (mm != null && vsMode()) mm.registries().loadSessionPolicy(m.body);
+                break;
+            }
             case "MOD_OFFER": {
                 java.util.List<ModManager.OfferedMod> offers =
                         ModPushSession.parseOffersJson(m.body);
@@ -1349,6 +1355,7 @@ final class Coop {
     void end() {
         if (net.host && vsGame != null) vsGame.persist();
         net.close();
+        if (!net.host && ModManager.get() != null) ModManager.get().registries().clearSessionPolicy();
         if (v.coop == this) v.coop = null;
         v.vsSetup = false;
         if (v.worldLoad != null && v.worldLoad.joining) v.worldLoad = null;

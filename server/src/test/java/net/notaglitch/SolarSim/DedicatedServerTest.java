@@ -36,6 +36,10 @@ public class DedicatedServerTest {
 
     @BeforeClass
     public static void relay() throws Exception {
+        if (PORT != 0) { // another test class in this process started it; a second one on its port would end the process
+            System.setProperty("solarsim.data.dir", data.getAbsolutePath());
+            return;
+        }
         // GitHub runners can already be using fixed ports; reserve a free adjacent
         // relay/panel pair instead of hard-coding 47730/47731.
         for (int attempt = 0; attempt < 40 && PORT == 0; attempt++) {

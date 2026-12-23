@@ -50,11 +50,19 @@ final class Weapon {
         return NONE;
     }
 
-    static String blurb(int w) {
+    private static String n(double v) {
+        return Design.num(v);
+    }
+
+    private static String rest(Civ civ, int w, String ammo) {
+        return " raids ×" + n(VanillaContent.weaponRaid(civ, w)) + " for its group" + ammo + " · cargo ×" + n(VanillaContent.weaponCargo(civ, w)) + " · mass +" + n(VanillaContent.weaponMass(civ, w));
+    }
+
+    static String blurb(Civ civ, int w) {
         switch (w) {
-            case PD: return NAME[w] + " · belt strikes ×0.6 and raids ×0.85 for its group · cargo ×0.9 · mass +0.1";
-            case RAIL: return NAME[w] + " · raids ×0.6 for its group · cargo ×0.75 · mass +0.3";
-            case MISSILE: return NAME[w] + " · raids ×0.5 for its group · a salvo of " + (int) AMMO_METAL + " structurals and " + (int) AMMO_FUEL + " volatiles per leg in enemy space · cargo ×0.85 · mass +0.15";
+            case PD: return NAME[w] + " · belt strikes ×" + n(VanillaContent.weaponBelt(civ, w)) + " and" + rest(civ, w, "");
+            case RAIL: return NAME[w] + " ·" + rest(civ, w, "");
+            case MISSILE: return NAME[w] + " ·" + rest(civ, w, " · a salvo of " + (int) AMMO_METAL + " structurals and " + (int) AMMO_FUEL + " volatiles per leg in enemy space");
             default: return NAME[w] + " · full cargo";
         }
     }

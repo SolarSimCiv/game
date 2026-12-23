@@ -47,11 +47,11 @@ final class Pirates {
     }
 
     static int maxRaiders(Civ civ) {
-        return (int) Math.min(4, 2 + civ.day / 500);
+        return (int) Math.min(VanillaContent.pirates(civ, "maxRaiders", 4), 2 + civ.day / 500);
     }
 
     static double baseDef(Civ civ) {
-        return BASE_DEF * (1 + civ.day / BASE_GROW) * Math.max(0.2, civ.pbaseHp);
+        return VanillaContent.pirates(civ, "baseDefense", BASE_DEF) * (1 + civ.day / BASE_GROW) * Math.max(0.2, civ.pbaseHp);
     }
 
     /** the system a raider counts as being in: it's in the next one once past the middle of the jump */
@@ -119,7 +119,7 @@ final class Pirates {
         if (best < 0) return;
         civ.pbase = best;
         civ.pbaseHp = 1;
-        civ.pirateClock = LAUNCH / 2;
+        civ.pirateClock = VanillaContent.pirates(civ, "launchIntervalDays", LAUNCH) / 2;
         civ.events.add("Pirates have set up a base at " + name(g, best) + ", " + d[best] + " jumps from home · their raiders will prey on your cargo · escorts and defence platforms fight them, and warships can storm the base");
     }
 
@@ -129,14 +129,14 @@ final class Pirates {
         if (!on || g == null) return;
         if (civ.pbase < 0) {
             if (civ.pirateRebuild > 0) civ.pirateRebuild -= dt;
-            if (civ.day >= START_DAY && civ.pirateRebuild <= 0) place(civ, g);
+            if (civ.day >= VanillaContent.pirates(civ, "firstDay", START_DAY) && civ.pirateRebuild <= 0) place(civ, g);
             if (civ.pbase < 0) return;
         }
         if (civ.assaultWait > 0) civ.assaultWait -= dt;
         civ.pbaseHp = Math.min(1, civ.pbaseHp + REPAIR * dt);
         civ.pirateClock -= dt;
         if (civ.pirateClock <= 0) {
-            civ.pirateClock = LAUNCH;
+            civ.pirateClock = VanillaContent.pirates(civ, "launchIntervalDays", LAUNCH);
             if (civ.raiders.size() < maxRaiders(civ)) launch(civ, g);
         }
         for (java.util.Iterator<Raider> it = civ.raiders.iterator(); it.hasNext(); ) {
@@ -222,9 +222,10 @@ final class Pirates {
     }
 
     static void sunk(Civ civ, Galaxy g, Raider r, String who) {
-        civ.res[Civ.CR] += BOUNTY_RAIDER;
+        double bounty = VanillaContent.pirates(civ, "raiderBounty", BOUNTY_RAIDER);
+        civ.res[Civ.CR] += bounty;
         civ.piratesSunk++;
-        civ.events.add(who + " destroyed a pirate raider · +" + Civ.fmt(BOUNTY_RAIDER) + " credits bounty");
+        civ.events.add(who + " destroyed a pirate raider · +" + Civ.fmt(bounty) + " credits bounty");
     }
 
     // ---------------------------------------------------------------- meeting your cargo
@@ -341,7 +342,7 @@ final class Pirates {
             Clash.add(civ, sys, Clash.PIRATE, won, s, guns).raider = r.id;
             return false;
         }
-        if (!convoy && esc == 0 && Logistics.rnd.nextDouble() < CAPTURE / Hull.TOUGH[Hull.of(s)] / (Weapon.armed(civ, Weapon.of(s)) ? Weapon.FIGHT[Weapon.of(s)] : 1)) { // D2: a tougher hull is harder to take; D3: and an armed one
+        if (!convoy && esc == 0 && Logistics.rnd.nextDouble() < CAPTURE / VanillaContent.hullTough(civ, Hull.of(s)) / (Weapon.armed(civ, Weapon.of(s)) ? VanillaContent.weaponStrength(civ, Weapon.of(s)) : 1)) { // D2: a tougher hull is harder to take; D3: and an armed one
             civ.shipsLost++;
             r.loot += 30;
             civ.events.add("Pirates near " + name(g, sys) + " seized " + s.name + " · ships in convoys, with escorts, are far safer");
@@ -383,7 +384,7 @@ final class Pirates {
         if (mine * (0.8 + 0.4 * Logistics.rnd.nextDouble()) > theirs) {
             double loss = Math.min(civ.fleet - 0, Math.round(civ.fleet * 0.4 * theirs / mine));
             civ.fleet -= loss;
-            double prize = BOUNTY_BASE + civ.pirateHoard;
+            double prize = VanillaContent.pirates(civ, "baseBounty", BOUNTY_BASE) + civ.pirateHoard;
             civ.res[Civ.CR] += prize;
             civ.pbase = -1;
             civ.pirateHoard = 0;
