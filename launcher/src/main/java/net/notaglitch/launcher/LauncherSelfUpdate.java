@@ -299,7 +299,7 @@ final class LauncherSelfUpdate {
         if (!confirmUpdate(frame, ready, updating, release.version())) return;
         Path download = Files.createTempFile("SolarSimLauncher-update-", ".exe");
         try {
-            URI url = BASE.resolve("releases/" + release.version()
+            URI url = BASE.resolve("releases/launcher/" + release.version()
                     + "/SolarSimCiv-Launcher-Setup-x64-" + release.version() + ".exe");
             downloadAndVerify(url, download, release.installerHash());
             new ProcessBuilder(download.toString(), "/DIR=" + root, "/NORESTART",

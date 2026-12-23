@@ -133,7 +133,7 @@ if [[ $version == latest ]]; then
     echo "Invalid CDN release identifier" >&2; exit 1;
   }
 fi
-base="$cdn/releases/$version"
+case $version in 0.*) base="$cdn/releases/alpha/$version";; *) base="$cdn/releases/$version";; esac
 tmp=$(mktemp -d)
 
 fetch() {

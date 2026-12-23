@@ -505,5 +505,5 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(c[0-9]+(\.[0-9]+)?)?$ ]] || exit 2
           VER="${TAG#v}"
           gh release view "$TAG" >/dev/null || { echo "Release must be created before upload"; exit 4; }
-          FILES=(stage-cdn/releases/"$VER"/*)
+          mapfile -t FILES < <(find stage-cdn/releases -type f ! -name SHA256SUMS ! -name Launcher-MANIFEST; find stage-cdn/releases -path "*/$VER/SHA256SUMS")
           gh release upload "$TAG" "${FILES[@]}" --clobber

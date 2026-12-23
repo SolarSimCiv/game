@@ -60,6 +60,9 @@ public class LauncherSettingsTest {
         assertTrue(CdnUpdate.compareVersions("0.8.8c8.7-snapshot1", "0.8.8c8.6") > 0);
         assertTrue(CdnUpdate.compareVersions("0.8.8c8.7-snapshot1", "0.8.8c8.7") < 0);
         assertTrue(CdnUpdate.validVersion("0.8.8c8.7-snapshot1"));
+        assertEquals("alpha/", CdnUpdate.releaseFolder("0.8.8c8.6"));
+        assertEquals("alpha/snapshots/", CdnUpdate.releaseFolder("0.8.8c8.7-snapshot2"));
+        assertEquals("", CdnUpdate.releaseFolder("1.0.0"));
     }
 
     @Test public void theServerMatchesTheGameVersion() {
@@ -87,8 +90,8 @@ public class LauncherSettingsTest {
         assertFalse(LauncherSelfUpdate.olderThanThis(LauncherMain.VERSION));
         assertTrue(LauncherSelfUpdate.olderThanThis("0.8.9"));
         assertTrue(LauncherSelfUpdate.olderThanThis("0.8.8c8.6"));
-        assertFalse(LauncherSelfUpdate.olderThanThis("1.0.2"));
-        assertTrue(LauncherSelfUpdate.olderThanThis("1.0.1"));
+        assertFalse(LauncherSelfUpdate.olderThanThis("1.0.3"));
+        assertTrue(LauncherSelfUpdate.olderThanThis("1.0.2"));
     }
 
     @Test public void argumentsSplitAndJoinAroundQuotes() {

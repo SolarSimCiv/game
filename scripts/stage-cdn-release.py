@@ -73,6 +73,13 @@ def classify_artifact(name: str) -> tuple[str, str, str, str, str] | None:
     return None
 
 
+def release_folder(version: str) -> str:
+    """Where a game version sits under /cdn/releases/: alphas and their snapshots each have their own folder."""
+    if not version.startswith("0."):
+        return version
+    return f"alpha/snapshots/{version}" if "-snapshot" in version else f"alpha/{version}"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Stage release artifacts & build multi-platform CDN metadata")
     parser.add_argument("--artifacts-dir", required=True, help="Directory holding collected release files")
@@ -87,10 +94,16 @@ def main() -> int:
     artifacts_dir = Path(args.artifacts_dir).resolve()
     out_cdn = Path(args.output_cdn).resolve()
     launcher_ver = args.launcher_version or args.version
-    rel_dir = out_cdn / "releases" / args.version
+    # launcher packages go to releases/launcher/<launcher version>, the game's files to its own folder
+    game_folder = release_folder(args.version)
+    launcher_folder = f"launcher/{launcher_ver}" if args.launcher_version else game_folder
+    rel_dir = out_cdn / "releases" / game_folder
+    launcher_dir = out_cdn / "releases" / launcher_folder
+    launcher_dir.mkdir(parents=True, exist_ok=True)
     rel_dir.mkdir(parents=True, exist_ok=True)
 
     checksums: list[str] = []
+    launcher_checksums: list[str] = []
     catalog_platforms: dict[str, dict] = {}
     if args.existing_catalog and Path(args.existing_catalog).is_file():
         existing = json.loads(Path(args.existing_catalog).read_text(encoding="utf-8"))
@@ -102,16 +115,17 @@ def main() -> int:
     for item in sorted(artifacts_dir.iterdir(), key=lambda p: p.name):
         if not item.is_file() or item.name in ("SHA256SUMS", "Launcher-MANIFEST"):
             continue
-        dst = rel_dir / item.name
+        is_launcher = item.name.startswith("SolarSimCiv-Launcher-")
+        dst = (launcher_dir if is_launcher else rel_dir) / item.name
         if item.resolve() != dst.resolve():
             shutil.copy2(item, dst)
         digest = sha256_file(dst)
-        checksums.append(f"{digest}  {item.name}")
+        (launcher_checksums if is_launcher and launcher_dir != rel_dir else checksums).append(f"{digest}  {item.name}")
 
         classified = classify_artifact(item.name)
         if classified:
             os_key, target, fmt, label, subtitle = classified
-            url = f"/cdn/releases/{args.version}/{item.name}"
+            url = f"/cdn/releases/{launcher_folder if is_launcher else game_folder}/{item.name}"
             full_url = f"https://solarsim.fun{url}"
             launcher_artifacts_by_target.setdefault(target, {})[fmt] = {
                 "filename": item.name,
@@ -134,6 +148,8 @@ def main() -> int:
                 })
 
     (rel_dir / "SHA256SUMS").write_text("\n".join(checksums) + "\n", encoding="utf-8", newline="\n")
+    if launcher_checksums:
+        (launcher_dir / "SHA256SUMS").write_text("\n".join(launcher_checksums) + "\n", encoding="utf-8", newline="\n")
 
     # Copy target CDN trees & mirror windows-x64 -> legacy windows/
     if args.cdn_targets_dir and Path(args.cdn_targets_dir).is_dir():
@@ -178,7 +194,7 @@ def main() -> int:
             legacy_latest.mkdir(parents=True, exist_ok=True)
             legacy_line = f"{launcher_ver} {bin_sha} {jar_sha} {arts['inno']['sha256']}\n"
             (legacy_latest / "MANIFEST").write_text(legacy_line, encoding="utf-8")
-            (rel_dir / "Launcher-MANIFEST").write_text(legacy_line, encoding="utf-8")
+            (launcher_dir / "Launcher-MANIFEST").write_text(legacy_line, encoding="utf-8")
 
     # Update catalog platforms that produced builds in this run
     defaults = {

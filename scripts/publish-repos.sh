@@ -3,7 +3,7 @@
 #
 #   sudo solarsim-publish-repos 0.8.8c8.1 [server-version]
 #
-# Reads packages from /srv/solarsim-cdn/releases/<version>/, builds the solarsim-server
+# Reads packages from the version's folder under /srv/solarsim-cdn/releases/, builds the solarsim-server
 # package (deb, rpm, pacman) from the server release (default: the one server/latest
 # points at), and (re)generates, under
 # /srv/solarsim-cdn/repo/ (served at https://solarsim.fun/cdn/repo/):
@@ -24,12 +24,23 @@ V="${1:?usage: $0 <version>}"
 [ "$(id -u)" = 0 ] || { echo "run as root"; exit 2; }
 
 CDN=/srv/solarsim-cdn
+# a release's folder: alphas, their snapshots and launchers each have their own
+reldir() {
+  local d
+  for d in alpha alpha/snapshots launcher .; do [ -d "$CDN/releases/$d/$1" ] && { echo "$CDN/releases/$d/$1"; return; }; done
+  echo "$CDN/releases/$1"
+}
 SV="${2:-$(basename "$(readlink -f "$CDN/server/latest")")}"
 [[ "$SV" =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?(-[0-9]+)?$ ]] || { echo "bad server version: $SV"; exit 2; }
-SSRC=$CDN/releases/$SV
+# installed servers and launchers up to 1.0.2 look for every alpha at releases/<version>: keep a link there
+for p in "$CDN"/releases/alpha/*/ "$CDN"/releases/alpha/snapshots/*/; do
+  v=$(basename "$p"); [ "$v" != snapshots ] && [ ! -e "$CDN/releases/$v" ] || continue
+  p=${p%/}; ln -s "${p#"$CDN/releases/"}" "$CDN/releases/$v"
+done
+SSRC=$(reldir "$SV")
 [ -f "$SSRC/SolarSimServer.jar" ] || { echo "no server release in $SSRC"; exit 2; }
 PKGDIR=/usr/local/lib/solarsim/server-package
-SRC=$CDN/releases/$V
+SRC=$(reldir "$V")
 REPO=$CDN/repo
 KEYS=/srv/solarsim-repo-keys
 URL=${SOLARSIM_REPO_URL:-https://solarsim.fun/cdn/repo}  # overridable only for local tests

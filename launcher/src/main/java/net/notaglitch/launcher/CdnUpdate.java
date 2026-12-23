@@ -44,7 +44,7 @@ public final class CdnUpdate {
     private static final Pattern VERSION =
             Pattern.compile("[0-9]+\\.[0-9]+\\.[0-9]+(?:c[0-9]+)?(?:\\.[0-9]+)?(?:-snapshot[0-9]+)?");
     private static final Pattern INDEX_LINK = Pattern.compile("href=\"([^\"/]+)/\"");
-    private static final URI SERVERS = URI.create("https://solarsim.fun/cdn/releases/");
+    private static final URI RELEASES = URI.create("https://solarsim.fun/cdn/releases/");
     private static final Pattern HASH = Pattern.compile("[a-f0-9]{64}");
     private static final Pattern FILE = Pattern.compile("[A-Za-z0-9_.+-]+(?:/[A-Za-z0-9_.+-]+)*");
     private static final Pattern MODE = Pattern.compile("0[0-7]{3}");
@@ -130,8 +130,9 @@ public final class CdnUpdate {
     Server server(String gameVersion) throws IOException, InterruptedException {
         if (!validVersion(gameVersion)) throw new IOException("Invalid version");
         String file = target.os() == DesktopPlatform.Os.WINDOWS ? "SolarSimServer.exe" : "SolarSimServer.jar";
-        for (String version : serverVersions(readSmall(SERVERS, 500_000), gameVersion)) {
-            URI uri = SERVERS.resolve(version + "/" + file);
+        URI servers = RELEASES.resolve(releaseFolder(gameVersion));
+        for (String version : serverVersions(readSmall(servers, 500_000), gameVersion)) {
+            URI uri = servers.resolve(version + "/" + file);
             HttpResponse<InputStream> response = send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20))
                     .method("HEAD", HttpRequest.BodyPublishers.noBody()).build());
             response.body().close();
@@ -139,6 +140,12 @@ public final class CdnUpdate {
             if (response.statusCode() != 404) throw new IOException("CDN responded HTTP " + response.statusCode());
         }
         return null;
+    }
+
+    /** the CDN folder a game version's release is in: alphas and their snapshots each have their own */
+    static String releaseFolder(String gameVersion) {
+        if (!gameVersion.startsWith("0.")) return "";
+        return gameVersion.contains("-snapshot") ? "alpha/snapshots/" : "alpha/";
     }
 
     /** a game version's releases in a listing, its newest server patch first and itself last */
