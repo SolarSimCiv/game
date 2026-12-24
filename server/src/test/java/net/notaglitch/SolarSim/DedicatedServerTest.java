@@ -931,6 +931,50 @@ public class DedicatedServerTest {
         }
     }
 
+    /** a joining player's device builds the very same galaxy from the first line it is sent */
+    @Test public void aServerMakesItAndJoinersSeeTheSame() throws Exception { aServerMakesIt("coop"); }
+    @Test public void aVersusServerMakesItToo() throws Exception { aServerMakesIt("vs"); }
+    private void aServerMakesIt(String gameMode) throws Exception {
+        java.nio.file.Path work = java.nio.file.Files.createTempDirectory("solarsim-worldgen"), mods = java.nio.file.Files.createDirectories(work.resolve("mods"));
+        net.notaglitch.SolarSim.mods.ModManager old = net.notaglitch.SolarSim.mods.ModManager.get();
+        java.nio.file.Files.copy(WorldAndAiTest.archive(work), mods.resolve("ai.ssmod"));
+        DedicatedHost.Options o = new DedicatedHost.Options();
+        o.relay = RELAY;
+        o.accountRequired = false; o.offlineRegistration = false;
+        o.name = "Worlds";
+        o.gameMode = gameMode;
+        o.seed = 93;
+        o.galaxyStars = 120;
+        o.newGalaxy = true;
+        o.modsDir = mods.toString();
+        o.galaxyWorldGen = "ai:missing";
+        try { new DedicatedHost(o).start(); org.junit.Assert.fail("no such world generation"); } catch (java.io.IOException expected) { }
+        o.galaxyWorldGen = "ai:coded";
+        DedicatedHost host = new DedicatedHost(o);
+        host.start();
+        String line;
+        try {
+            assertFalse(host.sim.galaxy.recipe.edits.isEmpty());
+            if (gameMode.equals("coop")) assertTrue(host.sim.galaxy.systems.get(host.sim.civ.homeSys).habitable);
+            line = host.sim.coop.galaxyLine();
+            String[] f = line.split("\t", -1);
+            assertEquals(9, f.length);
+            Galaxy theirs = new Galaxy(f[0], Long.parseLong(f[1]), Integer.parseInt(f[2]), Integer.parseInt(f[3]), Integer.parseInt(f[4]), Integer.parseInt(f[5]), Integer.parseInt(f[6]), WorldGen.read(f[8]));
+            assertEquals(WorldAndAiTest.hash(host.sim.galaxy.remade(host.sim.galaxy.recipe)), WorldAndAiTest.hash(theirs));
+        } finally {
+            host.stop();
+        }
+        o.newGalaxy = false;
+        host = new DedicatedHost(o);
+        host.start();
+        try {
+            assertEquals("after a restart", line, host.sim.coop.galaxyLine());
+        } finally {
+            host.stop();
+            net.notaglitch.SolarSim.mods.ModManager.install(old);
+        }
+    }
+
     static void press(SimView v, int id) {
         v.buildTitleUi();
         for (int i = 0; i < v.uiN; i++) if (v.ui.get(i).id == id && !v.ui.get(i).off) {

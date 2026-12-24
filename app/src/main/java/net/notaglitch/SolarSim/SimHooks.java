@@ -75,6 +75,9 @@ class SimHooks {
     /** why a colony or craft is about to be missing */
     void lost(Object record, String reason) {}
 
+    void quest(net.notaglitch.solarsim.api.ModId id, String stage) {}
+    void appeared(Civ.Rival r) {}
+
     // ---- calculations a mod may replace
     double researchSpeed(double vanilla) { return vanilla; }
     double upkeep(double vanilla) { return vanilla; }
@@ -93,6 +96,15 @@ class SimHooks {
     boolean victory(boolean vanilla) { return vanilla; }
     double launchFuel(int kind, double dv, boolean fromSurface, double vanilla) { return vanilla; }
     boolean acceptsPeace(Civ.Rival r, boolean vanilla) { return vanilla; }
+    /** whether a mod decides where others settle, and which of these they take: -1 for none */
+    boolean settles() { return false; }
+    int settle(Civ.Rival r, java.util.List<Rivals.Choice> choices) { return 0; }
+    double rivalGrowth(Civ.Rival r, Civ.RCol c, double vanilla) { return vanilla; }
+    double rivalProgress(Civ.Rival r, double vanilla) { return vanilla; }
+    double rivalShips(Civ.Rival r, double vanilla) { return vanilla; }
+    boolean attacks(Civ.Rival r, boolean ready, boolean vanilla) { return vanilla; }
+    /** one of Diplomacy.OF_* */
+    int offer(Civ.Rival r, int vanilla) { return vanilla; }
     /** {your losses, their losses, change of the siege}, changed in place */
     void combat(Civ.Rival r, double yours, double theirs, double days, double[] out) {}
 }

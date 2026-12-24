@@ -408,6 +408,13 @@ public final class ModManager {
         return List.copyOf(out);
     }
 
+    /** the ways to make a galaxy those mods offer */
+    public synchronized List<net.notaglitch.solarsim.api.registry.WorldGenDef> previewWorldGensForSlot(int slot) {
+        List<net.notaglitch.solarsim.api.registry.WorldGenDef> out = new ArrayList<>(previewForSlot(slot).worldGen().all());
+        out.sort(java.util.Comparator.comparing(x -> x.id().toString()));
+        return List.copyOf(out);
+    }
+
     private GameContentRegistry previewForSlot(int slot) {
         GameContentRegistry preview = new GameContentRegistry();
         Set<String> wanted = new LinkedHashSet<>(savedModsForSlot(slot));
@@ -787,7 +794,11 @@ public final class ModManager {
         return simTasks.getOrDefault(modId, Map.of()).get(task);
     }
     public Map<String, StateSchema> stateSchemas() { return simSchemas; }
+    /** the code mods gave their ways to make galaxies */
+    private final Map<ModId, net.notaglitch.solarsim.api.sim.WorldGenerator> worldGenerators = new ConcurrentHashMap<>();
+    public net.notaglitch.solarsim.api.sim.WorldGenerator worldGenerator(ModId id) { return worldGenerators.get(id); }
     private void dropSimulation(String modId) {
+        worldGenerators.keySet().removeIf(id -> id.namespace().equals(modId));
         simTasks.remove(modId);
         simSchemas.remove(modId);
     }
@@ -834,6 +845,12 @@ public final class ModManager {
                 var mine = simTasks.computeIfAbsent(modId, k -> new ConcurrentHashMap<>());
                 if (mine.size() >= 256) throw new IllegalStateException("At most 256 tasks");
                 if (mine.putIfAbsent(name(task), work) != null) throw new IllegalArgumentException("Already a task: " + task);
+            }
+            @Override public void worldGenerator(ModId worldGen, net.notaglitch.solarsim.api.sim.WorldGenerator generator) {
+                loadingOnly("World generators are given");
+                if (generator == null) throw new IllegalArgumentException("No generator given");
+                if (worldGen == null || !modId.equals(worldGen.namespace())) throw new IllegalArgumentException("Not this mod's: " + worldGen);
+                if (worldGenerators.putIfAbsent(worldGen, generator) != null) throw new IllegalArgumentException("Already has a generator: " + worldGen);
             }
             @Override public void schedule(String task, double day, double everyDays) {
                 if (simulationTask(modId, name(task)) == null) throw new IllegalArgumentException("No task was named " + task + " in onLoad");

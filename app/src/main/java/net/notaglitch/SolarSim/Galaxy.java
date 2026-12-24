@@ -58,6 +58,8 @@ final class Galaxy {
     private final double ellQ;
     private final double ellRot;
     final int gen;
+    /** the mod's way this galaxy was made, or null for the usual one */
+    final WorldGen recipe;
     final int habPct;
     int habitableCount;
     int[] laneA;
@@ -104,6 +106,8 @@ final class Galaxy {
         int host = -1; // >= 0: orbits sStars[host] instead of the system centre
         double a;
         int color;
+        /** what it yields against the usual, by resource (WorldGen); null for the usual */
+        double[] yields;
         double m;
         final ArrayList<Moon> moons = new ArrayList<>();
         String name;
@@ -222,6 +226,10 @@ final class Galaxy {
         this(str, j, i, i2, i3, i4, GEN);
     }
 
+    Galaxy(String str, long j, int i, int i2, int i3, int i4, int i5) {
+        this(str, j, i, i2, i3, i4, i5, null);
+    }
+
     /* JADX WARN: Code duplicated, block: B:157:0x03d9 A[SYNTHETIC] */
     /* JADX WARN: Code duplicated, block: B:44:0x01f2  */
     /* JADX WARN: Code duplicated, block: B:53:0x0250  */
@@ -240,7 +248,7 @@ final class Galaxy {
     /* JADX WARN: Code duplicated, block: B:79:0x03b3  */
     /* JADX WARN: Code duplicated, block: B:84:0x03c6  */
     /* JADX WARN: Code duplicated, block: B:86:0x03eb  */
-    Galaxy(String str, long j, int i, int i2, int i3, int i4, int i5) {
+    Galaxy(String str, long j, int i, int i2, int i3, int i4, int i5, WorldGen recipe) {
         int i6;
         int iMax;
         StringBuilder sb;
@@ -255,6 +263,7 @@ final class Galaxy {
         this.laneA = new int[0];
         this.laneB = new int[0];
         this.gen = i5;
+        this.recipe = recipe;
         this.scale = scaleFor(i2, i5);
         this.genStars = i2;
         this.lanesArg = i4;
@@ -292,7 +301,8 @@ final class Galaxy {
             dArr[0] = dArr[0] + dArr[7];
             dArr[7] = 0.0d;
         }
-        double[] dArr2 = dArr;
+        double[] dArr2 = recipe == null ? dArr : recipe.starOdds(dArr);
+        final int leftover = recipe == null ? 0 : WorldGen.likeliest(dArr2);
         boolean z2 = i5 >= 2 && i != 4;
         HashSet hashSet = new HashSet();
         double dMax = i5 >= 7 ? Math.max(15.0d, 29.0d * Math.sqrt(330.0d / ((double) i2))) : Math.max(12.0d, 24.0d * Math.sqrt(330.0d / ((double) i2))); // gen 7: stars kept further apart
@@ -366,7 +376,7 @@ final class Galaxy {
                 starSys.hy = fSin;
                 double dNextDouble5 = random.nextDouble();
                 double d = 0.0d;
-                starSys.kind = 0;
+                starSys.kind = leftover;
                 for (int i12 = 0; i12 < dArr2.length; i12++) {
                     d += dArr2[i12];
                     if (dNextDouble5 < d) {
@@ -441,6 +451,7 @@ final class Galaxy {
                     } else {
                         iMax = Math.max(1, Math.round(i2 / 300.0f));
                     }
+                    if (recipe != null) iMax = recipe.blackHoles(iMax);
                     ArrayList arrayList = new ArrayList();
                     for (StarSys starSys2 : this.systems) {
                         if (starSys2.kind == 0 || starSys2.kind == 1 || starSys2.kind == 3) {
@@ -474,6 +485,7 @@ final class Galaxy {
                     ((StarSys) arrayList2.get(i15)).habitable = true;
                 }
                 this.habitableCount = iMin;
+                if (recipe != null) recipe.name(this, hashSet);
                 for (StarSys starSys5 : this.systems) {
                     if (starSys5.kind == 8) {
                         buildCore(starSys5);
@@ -487,6 +499,7 @@ final class Galaxy {
                 int strays = nHaz > 0 && i5 >= 9 ? convertStrays(j) : 0;
                 if (nHaz > 0) addHazards(j, nHaz, dMax);
                 this.hazCount += strays;
+                if (recipe != null) recipe.place(this);
                 if (this.scale != 1.0d) {
                     for (StarSys q : this.systems) {
                         q.x = (float) (q.x * this.scale);
@@ -521,6 +534,9 @@ final class Galaxy {
             }
         }
     }
+
+    /** the same galaxy by another recipe */
+    Galaxy remade(WorldGen by) { return new Galaxy(this.name, this.seed, this.type, this.genStars, this.habPct, this.lanesArg, this.gen, by); }
 
     /** gen 9: across an arm, a normal spread with the long tails cut off, so few stars stray into the gaps */
     private double armSpread(Random random) {
@@ -1229,7 +1245,7 @@ final class Galaxy {
     }
 
     /** a star's mass (and a binary's companion), by kind */
-    private static void starMass(StarSys st, Random random) {
+    static void starMass(StarSys st, Random random) {
         switch (st.kind) {
             case 0: st.m1 = 1500.0d + (random.nextDouble() * 1900.0d); break;
             case 1: st.m1 = 4000.0d + (random.nextDouble() * 4500.0d); break;
@@ -1754,7 +1770,13 @@ final class Galaxy {
         return hz;
     }
 
-    private static void buildPlanets(StarSys starSys, int gen) {
+    /** the type of a world forming where any of these can, or -1 for none */
+    private static int form(WorldGen by, Random random, boolean temperate, int... types) {
+        return by == null || by.def.worlds().isEmpty() ? pick(random, types) : by.pick(random, temperate, types);
+    }
+
+    static void buildPlanets(StarSys starSys, int gen) {
+        final WorldGen by = starSys.owner == null ? null : starSys.owner.recipe;
         int iPick;
         double dMin;
         double d;
@@ -1779,7 +1801,8 @@ final class Galaxy {
         if (z) {
             dMax2 = (1.2d + random.nextDouble()) * dMax;
         }
-        int iNextInt = random.nextInt(6) + 2;
+        int iNextInt = by == null || by.def.planets() == null ? random.nextInt(6) + 2 : by.planetCount(random, starSys.habitable);
+        if (iNextInt == 0) return;
         int iNextInt2 = random.nextInt(Math.min(iNextInt, 3));
         ArrayList arrayList = new ArrayList();
         arrayList.add(Double.valueOf(dMax2));
@@ -1811,21 +1834,29 @@ final class Galaxy {
             if (i2 == size && starSys.habitable) {
                 iPick = 10;
             } else if (z) {
-                iPick = pick(random, 0, 0, 4, 5, 1);
+                iPick = form(by, random, false, 0, 0, 4, 5, 1);
             } else if (i2 == size) {
-                iPick = pick(random, 1, 6, 0, 2, 1);
+                iPick = form(by, random, true, 1, 6, 0, 2, 1);
             } else if (dMax3 < 0.55d) {
-                iPick = pick(random, 5, 5, 0, 1);
+                iPick = form(by, random, false, 5, 5, 0, 1);
             } else if (dMax3 < 0.9d) {
-                iPick = pick(random, 0, 1, 6);
+                iPick = form(by, random, false, 0, 1, 6);
             } else if (dMax3 < 1.4d) {
-                iPick = pick(random, 1, 2, 0, 6);
+                iPick = form(by, random, true, 1, 2, 0, 6);
             } else {
-                iPick = dMax3 < 2.3d ? pick(random, 0, 4, 1, 8) : pick(random, 7, 7, 8, 8, 4);
+                iPick = dMax3 < 2.3d ? form(by, random, false, 0, 4, 1, 8) : form(by, random, false, 7, 7, 8, 8, 4);
+            }
+            if (iPick < 0) { // the recipe leaves out everything that could form here
+                i2++;
+                continue;
             }
             if (iPick == 7) {
                 dMin = Math.min(120.0d, (0.003d + (random.nextDouble() * 0.003d)) * d5);
                 if (dMin < 15.0d) {
+                    if (by != null && !by.forms(8)) { // too light a star for a gas giant, and no ice giants here
+                        i2++;
+                        continue;
+                    }
                     iPick = 8;
                 }
             } else {
@@ -1907,6 +1938,7 @@ final class Galaxy {
             i2++;
             c = c2;
         }
+        if (by != null) by.thinMoons(starSys);
         spaceGiants(starSys, d5);
         addBelt(starSys);
     }
@@ -1945,14 +1977,17 @@ final class Galaxy {
      * from a neighbour: close enough to throw it out within a few years. Push the outer world of such a pair (and
      * every world beyond it) outward until there is room.
      */
-    static void spaceGiants(StarSys st, double M) {
+    static void spaceGiants(StarSys st, double M) { space(st, M, false); }
+
+    /** @param all between any two worlds, not only where one is a giant */
+    static void space(StarSys st, double M, boolean all) {
         ArrayList<Planet> ps = new ArrayList<>();
         for (Planet p : st.planets) if (p.host < 0) ps.add(p);
         Collections.sort(ps, BY_ORBIT);
         for (int i = 1; i < ps.size(); i++) {
             Planet in = ps.get(i - 1), out = ps.get(i);
             boolean giant = in.type == 7 || in.type == 8 || out.type == 7 || out.type == 8;
-            if (!giant) continue;
+            if (!giant && !all) continue;
             double k = Math.cbrt((in.m + out.m) / (3 * M)), want = out.a;
             // out - in >= G·k·(in + out)/2, solved for out
             double need = in.a * (1 + GIANT_GAP_HILL * k / 2) / (1 - GIANT_GAP_HILL * k / 2);
@@ -2090,7 +2125,7 @@ final class Galaxy {
         }
     }
 
-    private static String roman(int i) {
+    static String roman(int i) {
         if (i == 1) {
             return "I";
         }
@@ -2163,6 +2198,7 @@ final class Galaxy {
         preview.m2 = st.m2;
         preview.sep = st.sep;
         preview.habitable = true;
+        preview.owner = st.owner; // its recipe
         buildPlanets(preview, st.owner != null ? st.owner.gen : GEN); // the rules its own galaxy was made with: older saves stay as they were
         fitMoons(preview);
         if (naturalSpawnHome(preview) == null) return false;

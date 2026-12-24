@@ -113,7 +113,7 @@ final class War {
 
     /** the fleet a rival can raise: grows with its people */
     static double theirPotential(Civ civ, Civ.Rival r) {
-        return (2 + Diplomacy.popOf(civ, r) / 400) * theirMul(r) * VanillaContent.rivals(civ, "fleetMultiplier", 1);
+        return (2 + Diplomacy.popOf(civ, r) / 400) * theirMul(r) * VanillaContent.rivals(civ, "fleetMultiplier", 1) * Roles.policy(r, "fleet");
     }
 
     /** defence platforms circling one of your worlds */
@@ -570,9 +570,11 @@ final class War {
             // a crowded, hostile and far stronger people may come for your worlds: rare, and never during a truce
             // ... or one you have long blockaded, to break the blockade (likelier the longer it lasts)
             boolean breakOut = r.blockDays > BLOCK_PATIENCE && r.mood < -40 && theirPotential(civ, r) > 1.1 * (yourStrength(civ) + 1);
-            if (r.met && r.truce <= 0 && ((r.mood < -60 && Diplomacy.crowded(civ, r) && theirPotential(civ, r) > 1.5 * (yourStrength(civ) + 1)) || breakOut)
-                    && rnd.nextDouble() < VanillaContent.rivals(civ, "warChanceMultiplier", 1) * dt / (breakOut ? Math.max(60, 250 - r.blockDays) : 250)
-                    && !GameModes.off(civ, "war") && civ.hooks.declareWar(r, false) == null) {
+            boolean ready = r.met && r.truce <= 0 && !GameModes.off(civ, "war");
+            boolean hostile = r.mood < Roles.policy(r, "warAttitude") && (Roles.policy(r, "needsRoom") < 0.5 || Diplomacy.crowded(civ, r)) && theirPotential(civ, r) > Roles.policy(r, "warOdds") * (yourStrength(civ) + 1);
+            boolean attack = r.met && r.truce <= 0 && (hostile || breakOut)
+                    && rnd.nextDouble() < VanillaContent.rivals(civ, "warChanceMultiplier", 1) * Roles.policy(r, "aggression") * dt / (breakOut ? Math.max(60, 250 - r.blockDays) : 250);
+            if (civ.hooks.attacks(r, ready, attack) && ready && civ.hooks.declareWar(r, false) == null) {
                 start(civ, g, r, false);
                 if (r.frontSys >= 0) {
                     r.grievAttack = GRIEV_ATTACK; // a reason for a war of your own, later
@@ -592,7 +594,7 @@ final class War {
             col = r.frontMine ? civ.colony(r.frontSys, r.frontBody) : null;
         }
         // they keep building ships while the war lasts
-        r.fleet += 0.012 * theirPotential(civ, r) / theirMul(r) * dt;
+        r.fleet += civ.hooks.rivalShips(r, 0.012 * theirPotential(civ, r) / theirMul(r)) * dt;
         double wear = 0.002 * dt; // a war wears both peoples down, front or no front
         civ.warWeary = Math.min(1, civ.warWeary + wear * CB_WEARY[r.warReason] * Doctrine.weariness(civ));
         r.weary = Math.min(1, r.weary + wear);

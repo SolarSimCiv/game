@@ -106,6 +106,7 @@ public final class SolarSimServer {
         opts.galaxyReveal = config.galaxyReveal;
         opts.galaxyRivals = config.galaxyRivals;
         opts.galaxyScenario = config.galaxyScenario;
+        opts.galaxyWorldGen = config.galaxyWorldGen;
         opts.fogOfWar = config.fogOfWar;
         opts.modsEnabled = config.modsEnabled;
         opts.modsPushClientMods = config.modsPushClientMods;
@@ -323,6 +324,7 @@ public final class SolarSimServer {
         opts.galaxyReveal = c.galaxyReveal;
         opts.galaxyRivals = c.galaxyRivals;
         opts.galaxyScenario = c.galaxyScenario;
+        opts.galaxyWorldGen = c.galaxyWorldGen;
         opts.modsEnabled = c.modsEnabled;
         opts.modsPushClientMods = c.modsPushClientMods;
         opts.modsMaxPushMb = c.modsMaxPushMb;
@@ -364,6 +366,7 @@ public final class SolarSimServer {
         o.galaxyReveal = opts.galaxyReveal;
         o.galaxyRivals = opts.galaxyRivals;
         o.galaxyScenario = opts.galaxyScenario;
+        o.galaxyWorldGen = opts.galaxyWorldGen;
         o.modsEnabled = opts.modsEnabled;
         o.modsPushClientMods = opts.modsPushClientMods;
         o.modsMaxPushMb = opts.modsMaxPushMb;

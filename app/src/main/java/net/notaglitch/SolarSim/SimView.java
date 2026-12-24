@@ -220,7 +220,7 @@ public class SimView extends View {
     int serverPage;
     String coopPassword = "";
     java.util.List<Net.Found> servers = new java.util.ArrayList<>();
-    static final int U_C_MAP_PREV = 580, U_C_MAP_NEXT = 581, U_C_RIVALS_PREV = 12500, U_C_RIVALS_NEXT = 12501, U_C_MODE_PREV = 12502, U_C_MODE_NEXT = 12503;
+    static final int U_C_MAP_PREV = 580, U_C_MAP_NEXT = 581, U_C_RIVALS_PREV = 12500, U_C_RIVALS_NEXT = 12501, U_C_MODE_PREV = 12502, U_C_MODE_NEXT = 12503, U_C_GEN_PREV = 12504, U_C_GEN_NEXT = 12505;
     static final int U_C_SPEC_PREV = 582, U_C_SPEC_NEXT = 583;
     static final int U_C_PRIV_PREV = 584, U_C_PRIV_NEXT = 585, U_T_HOST_PRIVACY = 586;
     static final int U_T_LEAVE_COOP = 587;
@@ -417,6 +417,8 @@ public class SimView extends View {
         cModSpecies = mm == null ? java.util.List.of() : mm.previewSpeciesForSlot(prefs().getInt("nextSlot", 1));
         cModes = mm == null ? java.util.List.of() : mm.previewModesForSlot(prefs().getInt("nextSlot", 1));
         cMode = ""; // every new galaxy starts from the usual game
+        cWorldGens = mm == null ? java.util.List.of() : mm.previewWorldGensForSlot(prefs().getInt("nextSlot", 1));
+        cWorldGen = "";
         if (selectedCustomSpecies() == null) cCustomSpecies = "";
     }
     /** the game mode of a new galaxy ("" = the usual game), and those the chosen mods offer */
@@ -425,6 +427,24 @@ public class SimView extends View {
     net.notaglitch.solarsim.api.registry.GameModeDef createMode() {
         for (var d : cModes) if (d.id().toString().equals(cMode)) return d;
         return null;
+    }
+    /** how a new galaxy is made ("" = the usual way), and what the chosen mods offer */
+    String cWorldGen = "";
+    java.util.List<net.notaglitch.solarsim.api.registry.WorldGenDef> cWorldGens = java.util.List.of();
+    net.notaglitch.solarsim.api.registry.WorldGenDef createWorldGenDef() {
+        if (createCreative) return null;
+        for (var d : cWorldGens) if (d.id().toString().equals(cWorldGen)) return d;
+        return null;
+    }
+    private WorldGen createWorldGen() { return WorldGen.of(createWorldGenDef()); }
+    void cycleCreateWorldGen(int delta) {
+        int at = 0;
+        for (int n = 0; n < cWorldGens.size(); n++) if (cWorldGens.get(n).id().toString().equals(cWorldGen)) at = n + 1;
+        at = Math.floorMod(at + delta, cWorldGens.size() + 1);
+        cWorldGen = at == 0 ? "" : cWorldGens.get(at - 1).id().toString();
+        var d = createWorldGenDef();
+        regenPreview();
+        toast(d == null ? "Stars and worlds as usual" : (d.name() + ": " + d.description()).trim());
     }
     void cycleCreateMode(int delta) {
         int at = 0;
@@ -655,7 +675,7 @@ public class SimView extends View {
     private Galaxy builtGalaxy;
 
     private static Galaxy slotGalaxy(SlotInfo s) {
-        return new Galaxy(s.name, s.seed, s.type, s.n, s.hab, s.lanes, s.creative ? Galaxy.GEN : Math.max(3, Math.min(s.gen, Galaxy.GEN))); // creative saves regenerate with today's rules; a civilization keeps the galaxy it was founded in
+        return new Galaxy(s.name, s.seed, s.type, s.n, s.hab, s.lanes, s.creative ? Galaxy.GEN : Math.max(3, Math.min(s.gen, Galaxy.GEN)), WorldGen.read(s.recipe)); // creative saves regenerate with today's rules; a civilization keeps the galaxy it was founded in
     }
 
     /** the Create button: the preview is the new galaxy, unless something changed since it was drawn */
@@ -668,7 +688,8 @@ public class SimView extends View {
         String name = cName;
         long seed = cSeed;
         int type = cType, stars = cStars, hab = cHab, lanes = Galaxy.lanesArg(cLanes, Galaxy.HAZ_STEPS[cHaz]);
-        worldLoad = WorldLoad.own("Generating world", name, () -> ready != null ? ready : new Galaxy(name, seed, type, stars, hab, lanes), g -> {
+        WorldGen recipe = createWorldGen();
+        worldLoad = WorldLoad.own("Generating world", name, () -> ready != null ? ready : new Galaxy(name, seed, type, stars, hab, lanes, Galaxy.GEN, recipe), g -> {
             cPreview = g;
             cDirty = false;
             createGalaxy();
@@ -678,7 +699,7 @@ public class SimView extends View {
     private static Galaxy joinedGalaxy(String welcome) {
         String[] g = welcome.split("\n", 2)[0].split("\t", -1);
         return new Galaxy(g[0], Long.parseLong(g[1]), Integer.parseInt(g[2]), Integer.parseInt(g[3]), Integer.parseInt(g[4]), Integer.parseInt(g[5]),
-                Math.max(3, Math.min(Integer.parseInt(g[6]), Galaxy.GEN)));
+                Math.max(3, Math.min(Integer.parseInt(g[6]), Galaxy.GEN)), g.length > 8 ? WorldGen.read(g[8]) : null);
     }
 
     /** let into someone's game: their galaxy is built behind the loading screen before the rest of it is read */
@@ -3956,6 +3977,7 @@ public class SimView extends View {
             var event=ModGameplay.explore(this.civ,day,new java.util.Random(31L*day+this.civ.visited.hashCode()).nextDouble());
             if(event!=null)toast(event.title()+" — see Empire for choices");
         }
+        if (act && trigger.equals("day_elapsed")) Quests.day(this.civ, this.galaxy, day);
         mm.fireRuleTrigger(trigger, day, tech, craft, species, this.civ.modState, act, this::toast, msg -> {
             toast(msg);
             if (this.coop != null) this.coop.net.broadcast("EV", msg, null);
@@ -9522,6 +9544,7 @@ public class SimView extends View {
         boolean creative; // saved without a civilization: a free-play creative galaxy
         boolean old;      // a civilization saved by an older version of the game: can't be loaded
         String visited;
+        String recipe = ""; // the mod's way it was made (WorldGen)
 
         private SlotInfo() {
         }
@@ -9622,6 +9645,7 @@ public class SimView extends View {
                         slotInfo.visited = strArrSplit[9];
                         slotInfo.lifeOnly = "1".equals(strArrSplit[10]);
                         slotInfo.gen = Math.max(1, Integer.parseInt(strArrSplit[11]));
+                        slotInfo.recipe = prefs().getString("worldgen." + i, "");
                         slotInfo.creative = !prefs().contains("civ." + i);
                         slotInfo.old = !slotInfo.creative && !oldSaveOk(prefs().getString("civ." + i, null));
                         this.slots.add(slotInfo);
@@ -9677,6 +9701,7 @@ public class SimView extends View {
                 }
                 boolean z = this.currentSystem != null && this.currentSystem.owner == this.galaxy;
                 prefs().edit().putString("slot." + this.currentSlot, esc(this.galaxy.name) + "\t" + this.galaxy.type + "\t" + this.galaxy.genStars + "\t" + this.galaxy.habPct + "\t" + this.galaxy.lanesArg + "\t" + this.galaxy.seed + "\t" + (z ? this.currentSystem.index : -1) + "\t" + esc(z ? this.currentSystem.name : this.sceneName) + "\t" + System.currentTimeMillis() + "\t" + ((Object) sb) + "\t" + (this.lifeOnly ? 1 : 0) + "\t" + this.galaxy.gen).putString("state." + this.currentSlot, snapshot()).putString("gstate." + this.currentSlot, galState()).putString("guide." + this.currentSlot, this.guide.save()).putInt("lastSlot", this.currentSlot).putFloat("orbit.rate." + this.currentSlot, (float) this.orbitRate).apply();
+                if (this.galaxy.recipe != null) prefs().edit().putString("worldgen." + this.currentSlot, this.galaxy.recipe.text()).apply();
                 if (z) {
                     storeCurrentSystem();
                 }
@@ -10364,7 +10389,7 @@ public class SimView extends View {
             }
         }
         prefs().edit().remove("syslist." + i).apply();
-        prefs().edit().remove("slot." + i).remove("state." + i).remove("gstate." + i)
+        prefs().edit().remove("slot." + i).remove("state." + i).remove("gstate." + i).remove("worldgen." + i)
                 .remove("civ." + i).remove("civ.backup." + i).remove("state.backup." + i)
                 .remove("orbit.rate." + i).apply();
         for (int size = this.slots.size() - 1; size >= 0; size--) {
@@ -11238,7 +11263,7 @@ public class SimView extends View {
 
     /* JADX INFO: Access modifiers changed from: private */
     public void regenPreview() {
-        this.cPreview = new Galaxy(this.cName, this.cSeed, this.cType, this.cStars, this.cHab, Galaxy.lanesArg(this.cLanes, Galaxy.HAZ_STEPS[this.cHaz]));
+        this.cPreview = new Galaxy(this.cName, this.cSeed, this.cType, this.cStars, this.cHab, Galaxy.lanesArg(this.cLanes, Galaxy.HAZ_STEPS[this.cHaz]), Galaxy.GEN, createWorldGen());
         this.cDirty = false;
     }
 
@@ -11270,6 +11295,10 @@ public class SimView extends View {
         this.orbitRate = PHYS_MUL; // a new galaxy is not a converted legacy world
         this.lifeOnly = false;
         this.guide = new Guide(); // a new run starts a new guidebook
+        net.notaglitch.SolarSim.mods.ModManager _mmNew = net.notaglitch.SolarSim.mods.ModManager.get();
+        if (!this.createCreative && _mmNew != null) _mmNew.activateForWorldSlot(this.currentSlot);
+        WorldGen coded = this.createCreative ? null : WorldGen.coded(this.galaxy); // what the mod's own code adds, once its mod runs
+        if (coded != null && coded != this.galaxy.recipe) this.galaxy = this.galaxy.remade(coded);
         Galaxy.StarSys homeSys = homeSystem();
         if (this.createCreative) { // a separate creative galaxy: every sandbox tool, no civilization
             CivView.ensureHome(homeSys, null, Civ.SP_TERRESTRIAL); // same generation as a civilization galaxy: living homeworld, moons, sister world
@@ -11284,8 +11313,6 @@ public class SimView extends View {
             toast("Creative galaxy: every tool is yours, no civilization. Saved separately");
             return;
         }
-        net.notaglitch.SolarSim.mods.ModManager _mmNew = net.notaglitch.SolarSim.mods.ModManager.get();
-        if (_mmNew != null) _mmNew.activateForWorldSlot(this.currentSlot);
         Galaxy.Planet homePlanet = CivView.ensureHome(homeSys, null, this.cSpecies);
         this.civ = Civ.found(homeSys.index, homeSys.name, homePlanet != null ? homePlanet.name : homeSys.name, homePlanet != null ? homePlanet.type : 10, this.cSpecies);
         this.civ.fog = !this.cReveal;
@@ -12229,8 +12256,8 @@ public class SimView extends View {
         float f6 = this.dp * 56.0f;
         float f7 = 6.0f * this.dp;
         boolean z2 = width > height * 1.15f;
-        boolean modes = !this.createCreative && !this.cModes.isEmpty(); // GAME MODE, only with mods that have some
-        int rows = this.createCreative ? 7 : (this.hostNext && discordJoin ? 11 : 10) + (modes ? 1 : 0); // civilisations get SPECIES, MAP and OTHER CIVS rows (+ DISCORD JOIN when hosting)
+        boolean modes = !this.createCreative && !this.cModes.isEmpty(), gens = !this.createCreative && !this.cWorldGens.isEmpty(); // GAME MODE and GENERATION, only with mods that have some
+        int rows = this.createCreative ? 7 : (this.hostNext && discordJoin ? 11 : 10) + (modes ? 1 : 0) + (gens ? 1 : 0); // civilisations get SPECIES, MAP and OTHER CIVS rows (+ DISCORD JOIN when hosting)
         float fMax2 = Math.max(this.dp * 38.0f, Math.min(this.dp * 54.0f, ((((f5 - f4) - f6) - (2.0f * f7)) - (z2 ? 0.0f : (120.0f * this.dp) + (2.0f * f7))) / rows));
         float f8 = (z2 || (((rows * fMax2) + f6) + (4.0f * f7)) + (110.0f * this.dp) <= f5 - f4) ? f6 : 50.0f * this.dp;
         if (rows * fMax2 + f7 + f8 > f5 - f4) { // no room, and the page doesn't scroll: lower rows, so the last button stays on it
@@ -12296,6 +12323,12 @@ public class SimView extends View {
             var d = createMode();
             btn(0, 14, 0, "GAME MODE", false, f, f14, f + fMin2, f14 + fMax2).sub = d == null ? "the usual game" : "from a mod";
             selector(U_C_MODE_PREV, U_C_MODE_NEXT, d == null ? "Standard" : d.name(), null, f12, f14, f2, f14 + fMax2);
+            f14 += fMax2;
+        }
+        if (gens) {
+            var d = createWorldGenDef();
+            btn(0, 14, 0, "GENERATION", false, f, f14, f + fMin2, f14 + fMax2).sub = d == null ? "stars as usual" : "from a mod";
+            selector(U_C_GEN_PREV, U_C_GEN_NEXT, d == null ? "Standard" : d.name(), null, f12, f14, f2, f14 + fMax2);
             f14 += fMax2;
         }
         if (!this.createCreative) {
@@ -13165,6 +13198,10 @@ public class SimView extends View {
             case U_C_MODE_PREV:
             case U_C_MODE_NEXT:
                 cycleCreateMode(i == U_C_MODE_NEXT ? 1 : -1);
+                break;
+            case U_C_GEN_PREV:
+            case U_C_GEN_NEXT:
+                if (!modeDecides(net.notaglitch.solarsim.api.registry.GameModeDef.Setup::worldgen)) cycleCreateWorldGen(i == U_C_GEN_NEXT ? 1 : -1);
                 break;
             case U_C_SPEC_PREV:
             case U_C_SPEC_NEXT:

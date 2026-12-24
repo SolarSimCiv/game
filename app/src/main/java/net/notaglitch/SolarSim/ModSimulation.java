@@ -45,6 +45,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
     public static void install(ModManager mgr) {
         SimulationHost.Current.set(null);
         ModPlayers.install(mgr);
+        WorldGen.coder = mgr == null ? null : (def, g) -> ModWorldGen.run(mgr, def, g);
         SimHooks.install(mgr == null ? null : new Provider() {
             private ModSimulation session;
             @Override public SimHooks open(SimView v, Civ civ, boolean act) {
@@ -275,6 +276,48 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
     @Override int stance(Civ.Rival judge, Civ.Rival foe, int reason, int vanilla) {
         int s = replaced(SimulationSystems.WAR_STANCE, () -> new SimulationSystems.StanceInput(empire, new Riv(judge), new Riv(foe), REASONS[reason]), vanilla);
         return s >= War.ST_EMBARGO && s <= War.ST_AID ? s : vanilla;
+    }
+
+    @Override boolean settles() { return systems.containsKey(SimulationSystems.RIVAL_EXPANSION.id().toString()); }
+
+    @Override int settle(Civ.Rival r, List<Rivals.Choice> choices) {
+        List<SimulationSystems.WorldChoice> all = new ArrayList<>();
+        for (Rivals.Choice c : choices) all.add(new SimulationSystems.WorldChoice(c.world.sys, c.world.body,
+                net.notaglitch.solarsim.api.registry.WorldGenDef.WORLDS.get(Math.max(0, Math.min(10, c.world.ptype))), c.world.cap, c.jumps, c.worth));
+        int i = replaced(SimulationSystems.RIVAL_EXPANSION, () -> new SimulationSystems.ExpansionInput(empire, new Riv(r), List.copyOf(all), civ.day), 0);
+        return i >= -1 && i < all.size() ? i : 0;
+    }
+
+    private SimulationSystems.RivalInput of(Civ.Rival r) { return new SimulationSystems.RivalInput(empire, new Riv(r), civ.day); }
+
+    @Override double rivalGrowth(Civ.Rival r, Civ.RCol c, double vanilla) {
+        return within(replaced(SimulationSystems.RIVAL_GROWTH, () -> new SimulationSystems.RivalColonyInput(empire, new Riv(r), new RivalCol(c), civ.day), vanilla), 1, vanilla);
+    }
+
+    @Override double rivalProgress(Civ.Rival r, double vanilla) { return within(replaced(SimulationSystems.RIVAL_PROGRESS, () -> of(r), vanilla), 1, vanilla); }
+
+    @Override double rivalShips(Civ.Rival r, double vanilla) { return within(replaced(SimulationSystems.RIVAL_SHIPBUILDING, () -> of(r), vanilla), 1000, vanilla); }
+
+    @Override boolean attacks(Civ.Rival r, boolean ready, boolean vanilla) {
+        return replaced(SimulationSystems.RIVAL_WAR, () -> new SimulationSystems.WarInput(empire, new Riv(r), ready, War.yourStrength(civ), War.theirPotential(civ, r), civ.day), vanilla);
+    }
+
+    /** by Diplomacy.OF_* */
+    private static final String[] OFFERS = {"none", "trade", "cohabitation", "migrants", "tenants", "peace", "favour", "passage", "buy_passage"};
+
+    @Override int offer(Civ.Rival r, int vanilla) {
+        String s = replaced(SimulationSystems.RIVAL_OFFER, () -> of(r), OFFERS[vanilla]);
+        if (s.equals(OFFERS[vanilla])) return vanilla;
+        return s.equals("none") ? Diplomacy.OF_NONE : s.equals("trade") && !r.trade ? Diplomacy.OF_TRADE : s.equals("cohabitation") && !r.cohab ? Diplomacy.OF_COHAB
+                : s.equals("passage") && !r.passage ? Diplomacy.OF_PASSAGE : vanilla;
+    }
+
+    @Override void quest(ModId id, String stage) {
+        if (act && heard(SimulationEvents.QuestChangedEvent.class)) mm.events().dispatch(new SimulationEvents.QuestChangedEvent(empire, id, stage));
+    }
+
+    @Override void appeared(Civ.Rival r) {
+        if (act && heard(SimulationEvents.CivilizationAppearedEvent.class)) mm.events().dispatch(new SimulationEvents.CivilizationAppearedEvent(empire, new Riv(r)));
     }
 
     @Override boolean victory(boolean vanilla) { return replaced(SimulationSystems.VICTORY, this::now, vanilla); }
@@ -765,6 +808,37 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
             var d = GameModes.of(civ);
             return d == null ? Optional.empty() : Optional.of(d.id());
         }
+        @Override public Optional<ModId> worldGen() {
+            look();
+            return v.galaxy.recipe == null ? Optional.empty() : Optional.of(v.galaxy.recipe.def.id());
+        }
+        @Override public Optional<RivalHandle> spawnCivilization(ModId id) {
+            var d = GameModes.registry().civilizations().get(id).orElseThrow(() -> new IllegalArgumentException("No such civilization: " + id));
+            if (!change()) return Optional.empty();
+            Civ.Rival r = Roles.arrive(civ, v.galaxy, d);
+            return r == null ? Optional.empty() : Optional.of(new Riv(r));
+        }
+        @Override public Map<ModId, String> quests() {
+            look();
+            Map<ModId, String> out = new LinkedHashMap<>();
+            for (var e : civ.modState.quests.entrySet()) out.put(ModId.of(e.getKey()), e.getValue().stage);
+            return java.util.Collections.unmodifiableMap(out);
+        }
+        private net.notaglitch.solarsim.api.registry.QuestDef quest(ModId id) {
+            return GameModes.registry().quests().get(id).orElseThrow(() -> new IllegalArgumentException("No such quest: " + id));
+        }
+        @Override public boolean startQuest(ModId id) {
+            var d = quest(id);
+            return change() && Quests.start(civ, v.galaxy, d);
+        }
+        @Override public boolean setQuestStage(ModId id, String stage) {
+            var d = quest(id);
+            if (d.stage(stage) == null && !stage.equals(net.notaglitch.solarsim.api.registry.QuestDef.DONE) && !stage.equals(net.notaglitch.solarsim.api.registry.QuestDef.FAILED)) throw new IllegalArgumentException("No such stage: " + stage);
+            var q = civ.modState.quests.get(id.toString());
+            if (!change() || q == null || Quests.ended(q)) return false;
+            Quests.go(civ, v.galaxy, d, q, stage);
+            return true;
+        }
     }
 
     /** whether a system is the one simulated in detail */
@@ -991,6 +1065,13 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         }
         @Override public boolean startWar(boolean empireAttacks) { return mine() ? War.force(civ, v.galaxy, r, empireAttacks) : r.war; }
         @Override public void makePeace() { if (mine() && r.war) War.makePeace(civ, r); }
+        private Optional<ModId> id(String s) { return ModId.isValid(s) ? Optional.of(ModId.of(s)) : Optional.empty(); }
+        @Override public Optional<ModId> role() { return id(r.role); }
+        @Override public void setRole(ModId role) {
+            if (role != null && !GameModes.registry().roles().contains(role)) throw new IllegalArgumentException("No such role: " + role);
+            if (mine()) r.role = role == null ? "" : role.toString();
+        }
+        @Override public Optional<ModId> civilizationId() { return id(r.def); }
     }
 
     private CraftHandle craft(Object record) { return new Craft(record); }

@@ -55,6 +55,19 @@ public final class ModCivState {
     public final Map<String, Integer> schemas = new java.util.TreeMap<>();
     /** the game mode the galaxy was started with ("" = the usual game), and how it ended: "", "won" or "lost" */
     public String gameMode = "", modeResult = "";
+    /** a story under way or over (Quests) */
+    public static final class Quest {
+        /** the stage it is in, or "done" or "failed", and the day it got there */
+        public String stage="";
+        public double since;
+        /** counts every move, so that what a stage does can tell it was moved on meanwhile */
+        public transient int moves;
+    }
+    public final Map<String, Quest> quests = new java.util.TreeMap<>();
+    /** when an event that can come up again was last answered */
+    public final Map<String, Double> eventDays = new java.util.TreeMap<>();
+    /** mods' civilizations whose dice are cast for this galaxy, or that have come */
+    public final Set<String> civilizations = new java.util.TreeSet<>();
     public String customSpeciesId = "";
     public String pendingEventId = "";
     public final Set<String> resolvedEvents = new HashSet<>();
@@ -142,6 +155,13 @@ public final class ModCivState {
     void modeJson(Map<String,Object> root) {
         if(!gameMode.isEmpty())root.put("gameMode",gameMode);
         if(!modeResult.isEmpty())root.put("modeResult",modeResult);
+        if(!quests.isEmpty()){
+            var out=new LinkedHashMap<String,Object>();
+            for(var e:quests.entrySet())out.put(e.getKey(),Map.of("stage",e.getValue().stage,"since",e.getValue().since));
+            root.put("quests",out);
+        }
+        if(!eventDays.isEmpty())root.put("eventDays",new java.util.TreeMap<>(eventDays));
+        if(!civilizations.isEmpty())root.put("civilizations",List.copyOf(civilizations));
     }
 
     static List<Object> fieldsJson(java.util.Collection<net.notaglitch.solarsim.api.sim.ForceField> fields) {
@@ -224,6 +244,15 @@ public final class ModCivState {
             if(!ModId.isValid(st.gameMode))st.gameMode="";
             String result=ModJson.getString(root,"modeResult","");
             st.modeResult=result.equals("won")||result.equals("lost")?result:"";
+            for(var e:ModJson.getObject(root,"quests").entrySet())
+                if(st.quests.size()<4096&&ModId.isValid(e.getKey())&&e.getValue() instanceof Map<?,?> m&&m.get("stage") instanceof String stage&&!stage.isEmpty()
+                    &&m.get("since") instanceof Number since&&Double.isFinite(since.doubleValue())){
+                    Quest q=new Quest();q.stage=stage;q.since=since.doubleValue();
+                    st.quests.put(e.getKey(),q);
+                }
+            for(var e:ModJson.getObject(root,"eventDays").entrySet())
+                if(st.eventDays.size()<4096&&e.getValue() instanceof Number n&&Double.isFinite(n.doubleValue()))st.eventDays.put(e.getKey(),n.doubleValue());
+            st.civilizations.addAll(ModJson.getStringList(root,"civilizations"));
             for(var e:ModJson.getObject(root,"overrideGrants").entrySet()) {
                 if(st.overrideGrants.size()>=1024)break;
                 if(e.getKey().length()<=256 && e.getValue() instanceof String token && token.matches("[a-zA-Z0-9_.-]+\\|[0-9a-f]{64}"))
@@ -265,6 +294,9 @@ public final class ModCivState {
         streams.clear();streams.putAll(from.streams);
         schemas.clear();schemas.putAll(from.schemas);
         gameMode=from.gameMode;modeResult=from.modeResult;
+        quests.clear();quests.putAll(from.quests);
+        eventDays.clear();eventDays.putAll(from.eventDays);
+        civilizations.clear();civilizations.addAll(from.civilizations);
         unlockedTechs.clear();
         unlockedTechs.addAll(from.unlockedTechs);
         modifiers.clear();

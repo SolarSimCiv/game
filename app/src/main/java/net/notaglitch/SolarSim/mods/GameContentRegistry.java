@@ -76,6 +76,10 @@ public final class GameContentRegistry implements ContentRegistries {
     private final SimpleRegistry<LoreDef> lore = new SimpleRegistry<>();
     private final SimpleRegistry<RuleDef> rules = new SimpleRegistry<>();
     private final SimpleRegistry<net.notaglitch.solarsim.api.registry.GameModeDef> gameModes = new SimpleRegistry<>();
+    private final SimpleRegistry<net.notaglitch.solarsim.api.registry.WorldGenDef> worldGen = new SimpleRegistry<>();
+    private final SimpleRegistry<net.notaglitch.solarsim.api.registry.RoleDef> roles = new SimpleRegistry<>();
+    private final SimpleRegistry<net.notaglitch.solarsim.api.registry.CivilizationDef> civilizations = new SimpleRegistry<>();
+    private final SimpleRegistry<net.notaglitch.solarsim.api.registry.QuestDef> quests = new SimpleRegistry<>();
 
     /** A building mods add to settled worlds, from data/buildings/. Not in the SDK's Java API yet. */
     public record BuildingDef(ModId id,String name,String description,Map<ModId,Double> buildCosts,Map<ModId,Double> dailyUpkeep,
@@ -378,6 +382,22 @@ public final class GameContentRegistry implements ContentRegistries {
                     var mode = RegistryJsonLoader.parseGameMode(json, modId);
                     if (!modId.equals(mode.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + mode.id());
                     gameModes.register(mode.id(), mode);
+                } else if (name.startsWith("data/worldgen/")) {
+                    var d = RegistryJsonLoader.parseWorldGen(json, modId);
+                    if (!modId.equals(d.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + d.id());
+                    worldGen.register(d.id(), d);
+                } else if (name.startsWith("data/roles/")) {
+                    var d = RegistryJsonLoader.parseRole(json, modId);
+                    if (!modId.equals(d.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + d.id());
+                    roles.register(d.id(), d);
+                } else if (name.startsWith("data/civilizations/")) {
+                    var d = RegistryJsonLoader.parseCivilization(json, modId);
+                    if (!modId.equals(d.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + d.id());
+                    civilizations.register(d.id(), d);
+                } else if (name.startsWith("data/quests/")) {
+                    var d = RegistryJsonLoader.parseQuest(json, modId);
+                    if (!modId.equals(d.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + d.id());
+                    quests.register(d.id(), d);
                 }
             }
         } catch (Exception failure) {
@@ -400,6 +420,10 @@ public final class GameContentRegistry implements ContentRegistries {
         lore.clearMod(modId);
         rules.clearMod(modId);
         gameModes.clearMod(modId);
+        worldGen.clearMod(modId);
+        roles.clearMod(modId);
+        civilizations.clearMod(modId);
+        quests.clearMod(modId);
         removeVisuals(modId);
     }
 
@@ -416,6 +440,10 @@ public final class GameContentRegistry implements ContentRegistries {
         lore.map.clear();
         rules.map.clear();
         gameModes.map.clear();
+        worldGen.map.clear();
+        roles.map.clear();
+        civilizations.map.clear();
+        quests.map.clear();
         visuals.clear();
         registerVanillaDefaults();
     }
@@ -452,6 +480,10 @@ public final class GameContentRegistry implements ContentRegistries {
             public Registry<LoreDef> lore(){return scopedRegistry(owner,lore,LoreDef::id);}
             public Registry<RuleDef> rules(){return scopedRegistry(owner,rules,RuleDef::id);}
             public Registry<net.notaglitch.solarsim.api.registry.GameModeDef> gameModes(){return scopedRegistry(owner,gameModes,net.notaglitch.solarsim.api.registry.GameModeDef::id);}
+            public Registry<net.notaglitch.solarsim.api.registry.WorldGenDef> worldGen(){return scopedRegistry(owner,worldGen,net.notaglitch.solarsim.api.registry.WorldGenDef::id);}
+            public Registry<net.notaglitch.solarsim.api.registry.RoleDef> roles(){return scopedRegistry(owner,roles,net.notaglitch.solarsim.api.registry.RoleDef::id);}
+            public Registry<net.notaglitch.solarsim.api.registry.CivilizationDef> civilizations(){return scopedRegistry(owner,civilizations,net.notaglitch.solarsim.api.registry.CivilizationDef::id);}
+            public Registry<net.notaglitch.solarsim.api.registry.QuestDef> quests(){return scopedRegistry(owner,quests,net.notaglitch.solarsim.api.registry.QuestDef::id);}
         };
     }
     @Override public Registry<ResourceTypeDef> resources() { return resources; }
@@ -462,4 +494,8 @@ public final class GameContentRegistry implements ContentRegistries {
     @Override public Registry<LoreDef> lore() { return lore; }
     @Override public Registry<RuleDef> rules() { return rules; }
     @Override public Registry<net.notaglitch.solarsim.api.registry.GameModeDef> gameModes() { return gameModes; }
+    @Override public Registry<net.notaglitch.solarsim.api.registry.WorldGenDef> worldGen() { return worldGen; }
+    @Override public Registry<net.notaglitch.solarsim.api.registry.RoleDef> roles() { return roles; }
+    @Override public Registry<net.notaglitch.solarsim.api.registry.CivilizationDef> civilizations() { return civilizations; }
+    @Override public Registry<net.notaglitch.solarsim.api.registry.QuestDef> quests() { return quests; }
 }
