@@ -4836,7 +4836,9 @@ final class CivView {
                     ok = "You declined. The " + r.name + " are disappointed";
                     break;
                 case DA_PEACE:
+                    if (v.coop != null) v.coop.beforeAction();
                     err = War.offerPeace(civ, r);
+                    if (err == null && v.coop != null) v.coop.afterAction();
                     break;
                 case DA_RECON:
                     if ((err = Recon.launchBot(civ, v.galaxy, r)) == null) ok = "Reconnaissance ship dispatched to map " + r.name;
@@ -4857,7 +4859,9 @@ final class CivView {
                         ok = "Are you sure? Tap again to declare war on the " + r.name + " (" + War.CB_SHORT[cb] + ")";
                     } else {
                         warArm = -1;
+                        if (v.coop != null) v.coop.beforeAction();
                         err = War.declare(civ, v.galaxy, r, cb);
+                        if (err == null && v.coop != null) v.coop.afterAction();
                     }
                     break;
                 }
@@ -6646,6 +6650,7 @@ final class CivView {
 
     /** whether a mod keeps this craft from launching; the player is told why */
     private boolean modStops(int kind, int sys, String target) {
+        if (v.coop != null) v.coop.beforeAction();
         String no = civ.hooks.launch(ModWatch.craftId(kind), sys, target);
         if (no != null) v.toast(no);
         return no != null;
@@ -8426,6 +8431,7 @@ final class CivView {
         sh.name = civ.newCraftName(Civ.K_STARSHIP);
         sh.toName = s.name;
         civ.transit.add(sh);
+        if (v.coop != null) v.coop.afterAction();
         v.toast(sh.name + " departed for " + s.name + " · arrives in " + Math.round(sh.eta) + " days" + (v.galaxy.viaWorm(r) ? " · through a wormhole" : "") + (toll > 0 ? " · toll " + Math.round(toll) + " cr" : ""));
         Sfx.play(Sfx.JUMP);
     }
@@ -9184,8 +9190,10 @@ final class CivView {
                 int n = civ.researchSlots();
                 v.toast(n >= Civ.RESEARCH_SLOTS ? "All " + n + " research slots are busy"
                         : (n == 1 ? "Your research slot is busy" : "All " + n + " research slots are busy") + " · settle another habitable world for more");
-            } else if (!civ.research(t)) {
-                v.toast(civ.refused != null ? civ.refused : "Not enough " + (civ.res[Civ.SCI] < civ.techSci(t) ? "science" : "exotics"));
+            } else {
+                if (v.coop != null) v.coop.beforeAction();
+                if (!civ.research(t)) v.toast(civ.refused != null ? civ.refused : "Not enough " + (civ.res[Civ.SCI] < civ.techSci(t) ? "science" : "exotics"));
+                else if (v.coop != null) v.coop.afterAction();
             }
             return;
         }
@@ -16975,6 +16983,7 @@ final class CivView {
         sh.name = civ.newCraftName(satKind);
         sh.toName = s.name;
         civ.transit.add(sh);
+        if (v.coop != null) v.coop.afterAction();
         v.toast(sh.name + " left " + v.galaxy.systems.get(src).name + "'s star base for " + s.name + " · arrives in " + Math.round(sh.eta) + " days");
         Sfx.play(Sfx.LAUNCH);
     }
