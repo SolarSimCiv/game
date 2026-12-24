@@ -66,7 +66,7 @@ final class Demands {
         double others = 0;
         for (Civ.Rival o : civ.rivals) if (o != r && o.met) others += 0.4 * o.mGave + 0.15 * o.mHaggled - 0.3 * o.mCalled;
         double p = 1 + 0.4 * r.mGave + 0.15 * r.mHaggled - 0.3 * r.mCalled + others / 3;
-        return Math.max(0.3, Math.min(2.5, p)) * VanillaContent.diplomacy(civ, "demandFrequency", 1);
+        return Math.max(0.3, Math.min(2.5, p)) * VanillaContent.diplomacy(civ, "demandFrequency", 1) * Roles.policy(r, "demands");
     }
 
     /** how much they ask, against the first time: more after you gave in */

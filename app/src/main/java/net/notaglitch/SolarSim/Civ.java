@@ -1171,6 +1171,8 @@ final class Civ {
         int id;
         /** the people's name ("Velari"); the polity's is name + " " + polity */
         String name, polity;
+        /** the mod's role it plays by and the civilization it came from (Roles), or "" */
+        String role = "", def = "";
         int species;
         int color;
         int homeSys;
@@ -3882,6 +3884,7 @@ final class Civ {
             // restless people work less, but farmers keep farming (and robots keep their power plants and ore lines running)
             if (unrest > 0) for (int i = 0; i < NRES; i++) if (i != FOOD && !(i == METAL && robotic())) cp[i] *= unrestMul();
             for (int i = 0; i < NRES; i++) cp[i] *= colonyOutput[i];
+            WorldGen.output(galaxyRef, c.sys, c.body, cp);
             hooks.output(c, cp);
             for (int i = 0; i < NRES; i++) c.net[i] = cp[i] - cu[i];
             if (rv != null && (cp[METAL] > 0 || cp[FUEL] > 0 || cp[EXO] > 0)) digOut(c, rv, cp[METAL] * dt, cp[FUEL] * dt, cp[EXO] * dt, richW);
@@ -4512,6 +4515,7 @@ final class Civ {
                         .append('\t').append(r.warReason).append('\t').append(r.warGoal).append('\t').append(r.warTaken).append('\t').append(r.grievTreaty).append('\t').append(r.grievAttack)
                         .append('\t').append(esc(r.claims)).append('\t').append(r.stance).append('\t').append(r.embargo).append('\t').append(r.aidIn).append('\t').append(r.lent).append('\n');
         }
+        for (Rival r : rivals) if (!r.role.isEmpty() || !r.def.isEmpty()) sb.append("rrole\t").append(r.id).append('\t').append(esc(r.role)).append('\t').append(esc(r.def)).append('\n');
         for (RCol c : rcols) {
             sb.append("rcol\t").append(c.rival).append('\t').append(c.sys).append('\t').append(esc(c.body)).append('\t').append(c.ptype)
                     .append('\t').append(c.moon ? 1 : 0).append('\t').append(c.mass).append('\t').append(c.pop).append('\t').append(c.cap)
@@ -5021,6 +5025,14 @@ final class Civ {
                             r.offerSeq = f.length > 33 ? Integer.parseInt(f[33]) : 0;
                         } else r.base = r.mood;
                         c.rivals.add(r);
+                        break;
+                    }
+                    case "rrole": {
+                        Rival r = c.rival(Integer.parseInt(f[1]));
+                        if (r != null) {
+                            r.role = f[2];
+                            r.def = f[3];
+                        }
                         break;
                     }
                     case "rcol": {

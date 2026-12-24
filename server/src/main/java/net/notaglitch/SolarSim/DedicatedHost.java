@@ -41,6 +41,7 @@ public final class DedicatedHost {
         public boolean galaxyReveal = false, galaxyRivals = true;
         /** a mod's game mode for a new co-op galaxy, as "mod:mode"; "" = the usual game */
         public String galaxyScenario = "";
+        public String galaxyWorldGen = "";
         public boolean fogOfWar = false;
         public boolean modsEnabled = true;
         public boolean modsPushClientMods = true;
@@ -161,7 +162,13 @@ public final class DedicatedHost {
             sim.cHaz = opt.galaxyHazards / 10;
             sim.cReveal = opt.galaxyReveal;
             sim.cRivals = opt.galaxyRivals;
+            sim.cWorldGen = opt.galaxyWorldGen.trim();
             if (mode != null) GameModes.setup(sim, mode);
+            if (!sim.cWorldGen.isEmpty()) {
+                var made = opt.modsEnabled ? WorldGen.find(modArchives(), sim.cWorldGen) : null;
+                if (made == null) throw new java.io.IOException("No mod on this server has the world generation " + sim.cWorldGen);
+                sim.cWorldGens = java.util.List.of(made);
+            }
             sim.cDirty = true;
             sim.createGalaxy();
             p.edit().putInt("server.slot", sim.currentSlot).putString("server.code", "")
@@ -175,6 +182,17 @@ public final class DedicatedHost {
         chatHistory=new ServerChatHistory(data.resolve("chat-history.jsonl"));
         privateMessages=new PrivateMessageStore(data.resolve("private-conversations.json"));
         initServerMods(data);
+        if (fresh) {
+            WorldGen coded = WorldGen.coded(sim.galaxy); // the mods run only now: their code has its say, and people start there instead
+            if (coded != sim.galaxy.recipe) {
+                int first = sim.currentSlot;
+                sim.cPreview = sim.galaxy.remade(coded);
+                sim.cDirty = false;
+                sim.createGalaxy();
+                sim.deleteSlot(first);
+                p.edit().putInt("server.slot", sim.currentSlot).apply();
+            }
+        }
         if (mode != null) {
             if (GameModes.registry() == null || !GameModes.registry().gameModes().contains(mode.id())) {
                 p.edit().putInt("server.slot", -1).apply(); // don't come back to a galaxy that never got its mode

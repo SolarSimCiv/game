@@ -48,6 +48,36 @@ final class ModGameplay {
         if(mm==null||c.modState.pendingEventId.isEmpty())return null;
         return mm.registries().events().get(ModId.of(c.modState.pendingEventId)).orElse(null);
     }
+    private static boolean eligible(Civ c,RandomEventDef e,String on,int day) {
+        var s=e.spawn();
+        if(!on.equals(s==null?"explore":s.on())||day<e.minDay()||e.choices().isEmpty()||c.modState.resolvedEvents.contains(e.id().toString())||!GameModes.here(c,e.id()))return false;
+        if(s==null)return true;
+        if(s.maxDay()>0&&day>s.maxDay())return false;
+        Double last=c.modState.eventDays.get(e.id().toString());
+        if(last!=null&&c.day-last<s.repeatEvery())return false;
+        for(var x:s.conditions())if(!GameModes.met(c,x))return false;
+        return true;
+    }
+    /** events that come up by the day, one at a time */
+    static void daily(Civ c,Galaxy g,int day) {
+        var mm=ModManager.get();
+        if(mm==null||pendingEvent(c)!=null)return;
+        var defs=new java.util.ArrayList<>(mm.registries().events().all());
+        defs.sort(java.util.Comparator.comparing(e->e.id().toString()));
+        for(var e:defs)if(e.spawn()!=null&&eligible(c,e,"day",day)&&Quests.roll(g,e.id().toString(),day)<e.spawn().chance()){
+            c.modState.pendingEventId=e.id().toString();
+            c.events.add(e.title()+": see Empire for choices");
+            return;
+        }
+    }
+    static void learn(Civ c,ModId tech) {
+        if("solarsim".equals(tech.namespace())){
+            for(int i=0;i<c.tech.length;i++)if(ModWatch.techId(i).equals(tech.toString()))c.tech[i]=true;
+        }else{
+            var mm=ModManager.get();
+            if(mm!=null&&mm.registries().techs().contains(tech))c.modState.unlockedTechs.add(tech.toString());
+        }
+    }
     /** Each newly explored system may offer one eligible, previously unseen weighted discovery. */
     static RandomEventDef explore(Civ c,int day,double roll) {
         var mm=ModManager.get();
@@ -55,7 +85,8 @@ final class ModGameplay {
         var defs=new java.util.ArrayList<RandomEventDef>();
         double total=0;
         for(var e:mm.registries().events().all()){
-            if(day<e.minDay()||!Double.isFinite(e.weight())||e.weight()<=0||e.choices().isEmpty()||c.modState.resolvedEvents.contains(e.id().toString()))continue;
+            if(!Double.isFinite(e.weight())||e.weight()<=0||!eligible(c,e,"explore",day))continue;
+            if(e.spawn()!=null&&e.spawn().chance()<1&&new java.util.Random(Double.doubleToLongBits(roll)*31+e.id().toString().hashCode()).nextDouble()>=e.spawn().chance())continue;
             defs.add(e);total+=e.weight();
         }
         if(defs.isEmpty()||!Double.isFinite(total))return null;
@@ -77,12 +108,11 @@ final class ModGameplay {
         }
         if(choice.unlockTech()!=null&&!mm.registries().techs().contains(choice.unlockTech()))return false;
         for(var d:choice.resourceDeltas().entrySet())c.modState.addResource(d.getKey(),d.getValue());
-        if(choice.unlockTech()!=null){
-            if("solarsim".equals(choice.unlockTech().namespace())){
-                for(int i=0;i<c.tech.length;i++)if(ModWatch.techId(i).equals(choice.unlockTech().toString()))c.tech[i]=true;
-            }else c.modState.unlockedTechs.add(choice.unlockTech().toString());
-        }
-        c.modState.resolvedEvents.add(e.id().toString());c.modState.pendingEventId="";
+        if(choice.unlockTech()!=null)learn(c,choice.unlockTech());
+        if(e.spawn()!=null&&e.spawn().repeatEvery()>0)c.modState.eventDays.put(e.id().toString(),c.day);
+        else c.modState.resolvedEvents.add(e.id().toString());
+        c.modState.pendingEventId="";
+        for(var x:choice.effects())Quests.apply(c,c.galaxyRef,e.id(),x); // one of them may offer the next event
         return true;
     }
     static double stock(Civ c, ResourceTypeDef r) { return c.modState.getResource(r.id()); }
