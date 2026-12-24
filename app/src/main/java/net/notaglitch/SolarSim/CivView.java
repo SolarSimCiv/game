@@ -8733,7 +8733,8 @@ final class CivView {
             return;
         }
         if (id == C_PLAN_ADD) {
-            LaunchQueue.Plan order = LaunchQueue.add(civ, planSystem, planSite, planKind, planDestination, planDueDay);
+            LaunchQueue.Plan order = LaunchQueue.add(civ, planSystem, planSite, planKind, planDestination, planDueDay,
+                    v.coop != null && !v.coop.host() && !v.coop.vsMode());
             if (order == null) v.toast("Unable to queue launch - select a valid transfer window");
             else {
                 v.toast("Queued " + Civ.KIND_NAMES[order.kind] + " for game day " + String.format(Locale.US, "%.1f", order.dueDay));

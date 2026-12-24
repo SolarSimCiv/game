@@ -106,6 +106,11 @@ public class ModSimulationMultiplayerTest {
             return a;
         }
 
+        void tell(String line) throws Exception {
+            in.write(line + "\n");
+            in.flush();
+        }
+
         private String tail() {
             String l = log.toString();
             return l.substring(Math.max(0, l.length() - 4000));
@@ -276,12 +281,13 @@ public class ModSimulationMultiplayerTest {
 
         var met = new java.util.concurrent.CompletableFuture<Integer>();
         host.posted.add(() -> {
-            for (Civ.Rival r : host.sim.civ.rivals) if (!r.gone) { r.met = true; r.weary = 1; met.complete(r.id); return; }
+            for (Civ.Rival r : host.sim.civ.rivals) if (!r.gone) { r.met = true; r.weary = 1; host.sim.civ.fleet = 20; met.complete(r.id); return; }
             met.complete(-1);
         });
         int rival = met.get(30, TimeUnit.SECONDS);
         assertTrue("there is someone to fight", rival >= 0);
         c.await("c met them", "met=true");
+        c.await("and has the shared warships", "fleet=20.0/");
         assertEquals("done", c.ask("war " + rival));
         c.await("no war", "Keep the peace");
         c.await("no war", "war=false");
@@ -309,6 +315,93 @@ public class ModSimulationMultiplayerTest {
         b.ask("accept");
         b.await("the same again", "mods=1 asked=true hooks=true fast=true");
         b.await("the name too", "home=Harbor");
+    }
+
+    /** warships are the shared civilization's: whoever buys, scraps or loses them, everyone has the same fleet */
+    @Test(timeout = 300000) public void warshipsAreShared() throws Exception {
+        start("coop");
+        Client a = join("a"), b = join("b");
+        a.ask("ready");
+        b.ask("ready");
+        var first = new java.util.concurrent.CompletableFuture<Void>();
+        host.posted.add(() -> {
+            host.sim.civ.fleet = 4;
+            host.sim.civ.fleetAvg = 2;
+            first.complete(null);
+        });
+        first.get(30, TimeUnit.SECONDS);
+        both(a, b, "the host's fleet", "fleet=4.0/2.0");
+        assertEquals("done", a.ask("ship"));
+        both(a, b, "a's new ship", "fleet=5.0/");
+        double power = Double.parseDouble(a.ask("shippower"));
+        assertEquals("its strength counts in the average", (8 + power) / 5, host.sim.civ.fleetAvg, 1e-3);
+
+        a.tell("ship"); // both at once: neither is lost
+        b.tell("ship");
+        both(a, b, "both ships", "fleet=7.0/");
+        Thread.sleep(2500);
+        assertEquals("and only once each", 7, host.sim.civ.fleet, 1e-6);
+        assertEquals((8 + 3 * power) / 7, host.sim.civ.fleetAvg, 1e-3);
+        double avg = host.sim.civ.fleetAvg;
+        assertEquals("done", b.ask("scrap"));
+        both(a, b, "one fewer", "fleet=6.0/");
+        assertEquals("of average strength", avg, host.sim.civ.fleetAvg, 1e-3);
+
+        host.posted.add(() -> { host.sim.civ.fleet -= 2.5; host.sim.civ.worldsTaken = 3; host.sim.civ.warWeary = 0.5; });
+        both(a, b, "losses in a war the host fights", "fleet=3.5/");
+        both(a, b, "and what the war has taken", "taken=3");
+        Client c = join("c");
+        c.await("someone new sees the same", "fleet=3.5/");
+    }
+
+    /** everything else the shared civilization has: hazard space, launch orders, tugs, flying by hand, its name */
+    @Test(timeout = 300000) public void theRestIsShared() throws Exception {
+        start("coop");
+        Client a = join("a"), b = join("b");
+        a.ask("ready");
+        b.ask("ready");
+        host.posted.add(() -> {
+            Civ c = host.sim.civ;
+            c.hzCharted.add(7);
+            Civ.HzRig r = new Civ.HzRig();
+            r.name = "Rig One"; r.sys = 7; r.type = 0; r.mag = -1;
+            c.hzRigs.add(r);
+            c.crowdMoved = 12;
+            c.colonies.get(0).pol = 0.25;
+            for (int i = 0; i < 3; i++) {
+                Civ.Tug t = new Civ.Tug();
+                t.sys = 900; t.body = "Far " + i; t.host = "Star"; t.days = t.total = 9000; t.mode = Arms.TUG_LOWER;
+                c.tugs.add(t);
+            }
+            LaunchQueue.add(c, 901, "Port", 1, "There", c.day + 9000);
+            LaunchQueue.add(c, 901, "Port", 1, "There", c.day + 9001);
+        });
+        both(a, b, "the host's hazards", "charted=1 rigs=1 moved=12 pol=true ");
+        both(a, b, "all three tugs and both orders", "tugs=3 plans=2 ");
+
+        a.tell("order"); // both at once
+        b.tell("order");
+        both(a, b, "both players' orders", "tugs=3 plans=4 ");
+        assertEquals("each with a number of its own", 4, host.sim.civ.launchPlans.stream().map(p -> p.id).distinct().count());
+        assertEquals("and the host's tugs all still there", 3, host.sim.civ.tugs.size());
+        assertEquals("done", b.ask("unorder"));
+        both(a, b, "a cancelled order", "plans=3 ");
+        LaunchQueue.Plan host3 = LaunchQueue.add(host.sim.civ, 901, "Port", 1, "There", host.sim.civ.day + 9002);
+        assertNotNull("the host can still order", host3);
+        assertEquals(3, host3.id);
+        both(a, b, "the host's next order", "plans=4 ");
+
+        double science = host.sim.civ.flySci;
+        a.tell("flew 11");
+        b.tell("flew 12");
+        both(a, b, "flights by hand", "flown=2 ");
+        both(a, b, "and the systems they reached", "been=true/true ");
+        assertEquals("the daily limit is one for everyone", host.sim.civ.flySci - science, host.sim.civ.flyDaySum, 1e-6);
+        assertTrue(host.sim.civ.visited.contains(11) && host.sim.civ.visited.contains(12));
+
+        assertEquals("ok", a.ask("name New Dawn"));
+        both(a, b, "the new name", "name=New Dawn ");
+        assertEquals("New Dawn", host.sim.civ.civName);
     }
 
     @Test(timeout = 300000) public void versus() throws Exception {
@@ -372,10 +465,22 @@ public class ModSimulationMultiplayerTest {
                             v.civ.tech[FIRST] = true;
                         }
                         case "credits" -> answer = "" + v.civ.res[Civ.CR];
+                        case "ship", "scrap" -> {
+                            v.civ.tech[Civ.T_WARSHIP] = true;
+                            String no = w[0].equals("ship") ? War.buildShip(v.civ) : War.scrapShip(v.civ);
+                            answer = no == null ? "done" : no;
+                        }
+                        case "order" -> LaunchQueue.add(v.civ, 901, "Port", 1, "There", v.civ.day + 9000, true);
+                        case "unorder" -> {
+                            var orders = LaunchQueue.pending(v.civ);
+                            answer = LaunchQueue.cancel(v.civ, orders.get(orders.size() - 1).id) ? "done" : "nothing to cancel";
+                        }
+                        case "flew" -> v.civ.flyArrived(Integer.parseInt(w[1]), "World", false, true);
+                        case "name" -> v.civ.civName = "New Dawn";
+                        case "shippower" -> answer = "" + Design.firstOf(v.civ, Design.WARSHIP).power(v.civ);
                         case "earn" -> v.civ.res[Civ.CR] += Double.parseDouble(w[1]);
                         case "war", "peace" -> {
                             Civ.Rival r = v.civ.rivals.stream().filter(x -> x.id == Integer.parseInt(w[1])).findFirst().orElseThrow();
-                            v.civ.fleet = 20; // a guest isn't told of the shared warships
                             v.coop.beforeAction();
                             String no = w[0].equals("war") ? War.declare(v.civ, v.galaxy, r) : War.offerPeace(v.civ, r);
                             v.coop.afterAction();
@@ -408,7 +513,10 @@ public class ModSimulationMultiplayerTest {
                     + " fast=" + (c.researchSpeed() == 100) + " rich=" + (c.res[Civ.SCI] > 5e5) + " home=" + v.galaxy.systems.get(c.homeSys).name
                     + " free=" + c.tech[FREE] + " blocked=" + c.tech[BLOCKED] + " researching=" + Arrays.stream(c.slotTech).filter(x -> x >= 0).mapToObj(String::valueOf).reduce((x, y) -> x + "," + y).orElse("-")
                     + " other=" + c.tech[OTHER] + " crafts=" + c.crafts.size() + " met=" + c.rivals.stream().anyMatch(r -> r.met) + " war=" + c.rivals.stream().anyMatch(r -> r.war)
-                    + " said=" + v.toastText);
+                    + " charted=" + c.hzCharted.size() + " rigs=" + c.hzRigs.size() + " moved=" + Math.round(c.crowdMoved)
+                                    + " pol=" + (c.colonies.get(0).pol > 0.05) + " tugs=" + c.tugs.size() + " plans=" + LaunchQueue.pending(c).size()
+                                    + " flown=" + c.flown.size() + " been=" + c.visited.contains(11) + "/" + c.visited.contains(12) + " name=" + c.civName
+                                    + " fleet=" + c.fleet + "/" + Math.round(c.fleetAvg * 100) / 100.0 + " taken=" + c.worldsTaken + " said=" + v.toastText);
             if (!s.equals(last)) System.out.println("STATE " + (last = s));
             Thread.sleep(16);
         }

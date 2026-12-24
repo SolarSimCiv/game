@@ -13,8 +13,13 @@ final class LaunchQueue {
         String site, destination, note = "";
         double dueDay, createdDay;
     }
+    /** orders from here up were placed by a player who joined a co-op game: numbered at random, so two never share one */
+    private static final int JOINED = 1 << 30;
     private LaunchQueue() {}
     static Plan add(Civ c, int system, String site, int kind, String destination, double dueDay) {
+        return add(c, system, site, kind, destination, dueDay, false);
+    }
+    static Plan add(Civ c, int system, String site, int kind, String destination, double dueDay, boolean joined) {
         if (c == null || system < 0 || site == null || site.isBlank() ||
             destination == null || destination.isBlank() ||
             kind <= 0 || kind >= Civ.K_MOD ||
@@ -22,7 +27,7 @@ final class LaunchQueue {
             dueDay < c.day || c.launchPlans.size() >= MAX_PLANS ||
             c.launchPlanSeq >= Integer.MAX_VALUE - 1) return null;
         Plan p = new Plan();
-        p.id = ++c.launchPlanSeq;
+        p.id = joined ? JOINED + (int) (Math.random() * (JOINED >> 1)) : ++c.launchPlanSeq;
         p.system = system;
         p.site = Civ.esc(site);
         p.kind = kind;
@@ -71,6 +76,17 @@ final class LaunchQueue {
         return true;
     }
 
+    /** the host takes in a player's orders: new ones, and cancellations of those still waiting (only the host launches) */
+    static void merge(Civ c, List<Plan> theirs) {
+        for (Plan p : theirs) {
+            Plan own = null;
+            for (Plan o : c.launchPlans) if (o.id == p.id) own = o;
+            if (own == null) {
+                if (p.state <= CANCELLED && p.state != LAUNCHED && c.launchPlans.size() < MAX_PLANS) c.launchPlans.add(p);
+            } else if (p.state == CANCELLED && own.state == QUEUED) own.state = CANCELLED;
+        }
+    }
+
     static List<Plan> pending(Civ c) {
         ArrayList<Plan> out = new ArrayList<>();
         if (c != null) for (Plan p : c.launchPlans) if (p.state == QUEUED) out.add(p);
@@ -111,7 +127,7 @@ final class LaunchQueue {
                 !Double.isFinite(p.createdDay) || p.state < 0 || p.state > BLOCKED) return;
             for (Plan old : c.launchPlans) if (old.id == p.id) return;
             c.launchPlans.add(p);
-            c.launchPlanSeq = Math.max(c.launchPlanSeq, p.id);
+            if (p.id < JOINED) c.launchPlanSeq = Math.max(c.launchPlanSeq, p.id);
         } catch (RuntimeException invalid) {
             // A malformed plan must not destroy a galaxy save.
         }
