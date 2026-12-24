@@ -575,6 +575,9 @@ final class Net {
             }
         }
 
+        /** messages still waiting to go out */
+        int backlog() { return outQ.size(); }
+
         /** sends what's queued, then hangs up (so a FULL or BYE still reaches the other side) */
         void closeAfterSend() {
             if (!enqueue(CLOSE)) close();
@@ -631,7 +634,10 @@ final class Net {
                 ByteArrayOutputStream bo = new ByteArrayOutputStream(n * 4);
                 byte[] buf = new byte[16384];
                 int r;
-                while ((r = gz.read(buf)) > 0) bo.write(buf, 0, r);
+                while ((r = gz.read(buf)) > 0) {
+                    if (bo.size() + r > 64 * 1024 * 1024) throw new IOException("message too large");
+                    bo.write(buf, 0, r);
+                }
                 data = bo.toByteArray();
             }
             String all = new String(data, UTF8);
@@ -828,7 +834,7 @@ final class Net {
     boolean kick(int id) {
         for (Peer p : peers) {
             if (p.alive && p.id == id) {
-                p.send("FULL", "");
+                p.send("KICK", "");
                 p.closeAfterSend();
                 return true;
             }

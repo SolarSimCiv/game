@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import net.notaglitch.SolarSim.ModEffects;
+import net.notaglitch.solarsim.api.ModDependency;
 import net.notaglitch.solarsim.api.ModId;
 import net.notaglitch.solarsim.api.json.ModJson;
 import net.notaglitch.solarsim.api.registry.ResourceTypeDef;
@@ -24,7 +25,8 @@ import net.notaglitch.solarsim.api.registry.TechDef;
  */
 public final class ModManager {
     public record OfferedMod(String id, String name, String version, long sizeBytes, String sha256, boolean signed,
-                             String signerFingerprint, String signerLabel, String description, List<String> platforms) {}
+                             String signerFingerprint, String signerLabel, String description, List<String> platforms,
+                             List<ModDependency> dependencies, boolean download) {}
 
     private static volatile ModManager instance;
     private final GameContentRegistry registries = new GameContentRegistry();
@@ -107,11 +109,8 @@ public final class ModManager {
         wanted.addAll(globalEnabledClientMods());
         if (console == null) return missing;
         console.scanInstalled(false);
-        for (String id : wanted) {
-            ConsoleModManager.InstalledEntry found = null;
-            for (ConsoleModManager.InstalledEntry e : console.installedList()) if (id.equals(e.archive.id)) found = e;
-            if (found == null) { missing.add(id); continue; }
-            if (!found.archive.usable()) continue;
+        for (ConsoleModManager.InstalledEntry found : console.inOrder(wanted, missing)) {
+            String id = found.archive.id;
             try {
                 byte[] bytes = read(found.file);
                 registries.loadDataFromArchive(id, bytes);
@@ -267,6 +266,43 @@ public final class ModManager {
         presentationRevision++;
     }
 
+    /** the player's own, while a server's take their place */
+    synchronized void restWorldMods() {
+        for (String id : new ArrayList<>(active)) if (!pushed.contains(id)) {
+            forget(id);
+            active.remove(id);
+            activeArchives.remove(id);
+        }
+        presentationRevision++;
+    }
+
+    /** the mods every player of this game needs, in the order they start in */
+    public List<String> offeredIds() {
+        List<String> out = new ArrayList<>();
+        for (OfferedMod o : buildServerOfferList()) out.add(o.id);
+        return out;
+    }
+
+    /** @param push whether players are sent what they don't have, as long as all of it is no more than {@code maxBytes} */
+    public String offersJson(boolean push, long maxBytes) {
+        List<OfferedMod> out = new ArrayList<>();
+        for (OfferedMod o : buildServerOfferList())
+            out.add(new OfferedMod(o.id, o.name, o.version, o.sizeBytes, o.sha256, o.signed, o.signerFingerprint, o.signerLabel, o.description, o.platforms,
+                    o.dependencies, push && mayPush(o.id, maxBytes)));
+        return serializeOffersJson(out);
+    }
+
+    /** the first mods in the list, until they are more than {@code maxBytes} together */
+    public boolean mayPush(String modId, long maxBytes) {
+        long total = 0;
+        for (OfferedMod o : buildServerOfferList()) {
+            boolean fits = total + o.sizeBytes <= maxBytes;
+            if (fits) total += o.sizeBytes;
+            if (o.id.equals(modId)) return fits;
+        }
+        return false;
+    }
+
     public List<OfferedMod> buildServerOfferList() {
         List<OfferedMod> out = new ArrayList<>();
         if (console == null) return out;
@@ -276,8 +312,10 @@ public final class ModManager {
             ConsoleModArchive archive = found != null ? found.archive : null;
             byte[] bytes = activeArchives.get(id);
             if (archive == null || bytes == null || !archive.usable()) continue;
+            List<ModDependency> needs = new ArrayList<>();
+            for (ModDependency d : archive.dependencies) if (!d.optional()) needs.add(d);
             out.add(new OfferedMod(archive.id, archive.name, archive.version, bytes.length, archive.sha256,
-                    archive.signed, archive.signerFingerprint, archive.signerLabel, archive.description, archive.platforms));
+                    archive.signed, archive.signerFingerprint, archive.signerLabel, archive.description, archive.platforms, needs, true));
         }
         return out;
     }
@@ -295,40 +333,36 @@ public final class ModManager {
             if (o.signerFingerprint != null) m.put("signerFingerprint", o.signerFingerprint);
             if (o.signerLabel != null) m.put("signerLabel", o.signerLabel);
             m.put("description", o.description);
+            if (!o.dependencies.isEmpty()) {
+                List<Map<String, Object>> needs = new ArrayList<>();
+                for (ModDependency d : o.dependencies) {
+                    Map<String, Object> n = new LinkedHashMap<>();
+                    n.put("id", d.id());
+                    n.put("version", d.versionRange());
+                    needs.add(n);
+                }
+                m.put("dependencies", needs);
+            }
+            if (!o.download) m.put("download", false);
             if (o.platforms != null && !o.platforms.isEmpty()) m.put("platforms", o.platforms);
             arr.add(m);
         }
         return ModJson.stringify(arr);
     }
 
-    public List<String> activeModIds() {
-        return new ArrayList<>(active);
-    }
-
-    public List<String> buildChunksFor(String modId) {
-        byte[] bytes = activeArchives.get(modId);
-        if (bytes == null && console != null) bytes = console.archiveBytes(modId);
-        if (bytes == null) return List.of();
-        String sha = ConsoleCrypto.sha256Hex(bytes);
-        String version = "1.0.0";
-        if (console != null) {
-            for (ConsoleModManager.InstalledEntry e : console.installedList())
-                if (modId.equals(e.archive.id)) version = e.archive.version;
+    /** one piece of a mod's file for a player, or null past its end */
+    public String pushFrame(String modId, int seq) {
+        for (OfferedMod o : buildServerOfferList()) {
+            if (!o.id.equals(modId)) continue;
+            byte[] bytes = activeArchives.get(modId);
+            int chunk = 48 * 1024, total = Math.max(1, (bytes.length + chunk - 1) / chunk);
+            if (seq < 0 || seq >= total) return null;
+            byte[] slice = new byte[Math.min(chunk, bytes.length - seq * chunk)];
+            System.arraycopy(bytes, seq * chunk, slice, 0, slice.length);
+            return modId + "\t" + o.version + "\t" + o.sha256 + "\t" + seq + "\t" + total + "\t" + ConsoleCrypto.encodeBase64(slice);
         }
-        List<String> frames = new ArrayList<>();
-        int chunk = 48 * 1024;
-        int total = Math.max(1, (bytes.length + chunk - 1) / chunk);
-        for (int i = 0; i < total; i++) {
-            int off = i * chunk;
-            int len = Math.min(chunk, bytes.length - off);
-            byte[] slice = new byte[len];
-            System.arraycopy(bytes, off, slice, 0, len);
-            frames.add(modId + "\t" + version + "\t" + sha + "\t" + i + "\t" + total + "\t" + ConsoleCrypto.encodeBase64(slice));
-        }
-        return frames;
+        return null;
     }
-
-    public void dispatchModPacket(String channel, String payload) {}
 
     private static byte[] read(File file) {
         try (java.io.FileInputStream in = new java.io.FileInputStream(file)) {

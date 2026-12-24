@@ -19,9 +19,23 @@ final class DesktopModHooks implements ModHooks.Provider {
     @Override public boolean isUiOpen() { return ui.open; }
     @Override public void openManager() { ui.openManager(null); }
     @Override public void openWorldPicker(int slot, Runnable onClose) { ui.openWorldPicker(slot, onClose); }
-    @Override public void openConsent(String server, String offersJson, Runnable accept, Runnable decline) {
-        ui.openConsentDialog(server, ModPushSession.parseOffersJson(offersJson), accept, decline);
+    @Override public String offer(String server, String offersJson, Runnable yes, Runnable no) {
+        ModManager m = mm();
+        String problem = m == null ? null : push.offer(offersJson, m);
+        if (m == null || problem != null) return problem;
+        if (push.needsConsent()) ui.openConsentDialog(server, push.offers(), yes, no);
+        else yes.run();
+        return null;
     }
+    @Override public String agree() throws java.io.IOException {
+        ModManager m = mm();
+        try {
+            return m == null ? "" : push.accept(m);
+        } catch (Exception e) {
+            throw new java.io.IOException(e.getMessage() == null ? "Server mod rejected" : e.getMessage(), e);
+        }
+    }
+    @Override public String setAside() { return push.setAside(); }
     @Override public void drawUi(Canvas canvas, float w, float h, float dp) { ui.draw(canvas, w, h, dp); }
     @Override public void onTap(float x, float y) { ui.onTap(x, y); }
     @Override public void closeUi() { ui.close(); }

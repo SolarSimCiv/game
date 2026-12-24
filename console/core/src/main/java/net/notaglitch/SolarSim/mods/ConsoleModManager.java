@@ -19,6 +19,8 @@ import java.util.function.Consumer;
 import net.notaglitch.SolarSim.ConsoleNative;
 import net.notaglitch.SolarSim.ModEffects;
 import net.notaglitch.SolarSim.ModHooks;
+import net.notaglitch.solarsim.api.ModDependency;
+import net.notaglitch.solarsim.api.ModId;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -45,6 +47,9 @@ public final class ConsoleModManager implements ModHooks.Provider {
         public final String id, name, version, sha256, signerFingerprint, refused;
         public final long sizeBytes;
         public final boolean signed;
+        /** whether the host sends it */
+        boolean download = true;
+        List<ModDependency> dependencies = new ArrayList<>();
 
         OfferInfo(String id, String name, String version, long sizeBytes, String sha256, boolean signed, String signerFingerprint, String refused) {
             this.id = id;
@@ -77,6 +82,11 @@ public final class ConsoleModManager implements ModHooks.Provider {
     private final Map<String, Download> downloads = new LinkedHashMap<>();
     /** what the player agreed to when joining: nothing else may be sent */
     private final Map<String, OfferInfo> offered = new LinkedHashMap<>();
+    /** those of the offered mods whose files are here */
+    private final Map<String, ConsoleModArchive> arrived = new LinkedHashMap<>();
+    private final Map<String, byte[]> arrivedBytes = new LinkedHashMap<>();
+    private boolean agreed;
+    private String setAside;
 
     public ConsoleModManager(String platformSlug, String platformLabel, SharedPreferences configPrefs, SharedPreferences worldPrefs) {
         this.platformSlug = platformSlug;
@@ -201,18 +211,120 @@ public final class ConsoleModManager implements ModHooks.Provider {
     @Override public void closeUi() { ui.close(); }
     @Override public List<RectF> uiTargets() { return ui.targets(); }
 
-    @Override
-    public void openConsent(String server, String offersJson, Runnable accept, Runnable decline) {
-        List<OfferInfo> offers = parseOffers(offersJson);
+    private void forgetOffer() {
         offered.clear();
         downloads.clear();
-        if (offers.isEmpty()) return;
-        boolean all = true;
+        arrived.clear();
+        arrivedBytes.clear();
+        agreed = false;
+        setAside = null;
+    }
+
+    @Override
+    public String offer(String server, String offersJson, Runnable yes, Runnable no) {
+        forgetOffer();
+        List<OfferInfo> offers = parseOffers(offersJson);
+        if (offers == null || offers.size() > 64) return "The server's list of mods can't be read";
+        boolean all = true, news = false;
+        long total = 0;
         for (OfferInfo o : offers) {
+            if (!ModId.isValidNamespace(o.id) || o.sha256.length() != 64 || o.sizeBytes <= 0 || offered.containsKey(o.id)) return "The server's list of mods can't be read";
+            for (ModDependency d : o.dependencies) {
+                OfferInfo needed = offered.get(d.id()); // they come in the order they start in
+                if (needed == null || !d.matches(needed.version)) return "The server's mods don't fit together: " + o.name + " " + o.version + " needs " + d.id() + " " + d.versionRange();
+            }
             offered.put(o.id, o);
             all &= o.refused == null;
+            total += o.sizeBytes;
+            InstalledEntry mine = installed.get(o.id);
+            boolean have = mine != null && mine.archive.usable() && mine.archive.sha256.equalsIgnoreCase(o.sha256);
+            if (!have && !o.download) return "This server needs " + o.name + " " + o.version + ", and doesn't send it. Install that version first";
+            news |= !have || !active.containsKey(o.id);
         }
-        ui.openConsent(server, offers, all, accept, decline);
+        if (total > 4L * maxTotalArchiveBytes) return "The server's mods are too big for " + platformLabel;
+        if (all && !news) yes.run();
+        else ui.openConsent(server, offers, all, yes, no);
+        return null;
+    }
+
+    @Override
+    public String agree() throws IOException {
+        agreed = true;
+        List<String> resting = new ArrayList<>(), wanted = new ArrayList<>();
+        for (ConsoleModArchive m : active.values()) {
+            OfferInfo o = offered.get(m.id);
+            if (o == null || !o.sha256.equalsIgnoreCase(m.sha256)) resting.add(m.name + " " + m.version);
+        }
+        active.clear();
+        ModManager sdk = ModManager.get();
+        if (sdk != null) sdk.restWorldMods();
+        setAside = resting.isEmpty() ? null : "Off while you're in this game: " + String.join(", ", resting);
+        for (OfferInfo o : offered.values()) {
+            InstalledEntry mine = installed.get(o.id);
+            byte[] bytes = mine != null && mine.archive.usable() && mine.archive.sha256.equalsIgnoreCase(o.sha256) ? readFile(mine.file) : null;
+            if (bytes != null && ConsoleCrypto.sha256Hex(bytes).equalsIgnoreCase(o.sha256)) {
+                arrived.put(o.id, mine.archive);
+                arrivedBytes.put(o.id, bytes);
+            } else if (o.download) wanted.add(o.id);
+            else throw new IOException("This server needs " + o.name + " " + o.version + ", and doesn't send it");
+        }
+        if (wanted.isEmpty()) turnOn();
+        return String.join(",", wanted);
+    }
+
+    @Override public String setAside() { return setAside; }
+
+    /** everything is here: on with them, in the host's order */
+    private void turnOn() {
+        ModManager sdk = ModManager.get();
+        for (String id : offered.keySet()) {
+            fromServer.put(id, arrived.get(id));
+            fromServerBytes.put(id, arrivedBytes.get(id));
+            if (sdk != null) sdk.activatePushed(id, arrivedBytes.get(id));
+        }
+        arrived.clear();
+        arrivedBytes.clear();
+    }
+
+    /** these mods and those they need, each after what it needs and otherwise by id; {@code problems} says why others can't start */
+    List<InstalledEntry> inOrder(Set<String> wanted, List<String> problems) {
+        List<InstalledEntry> out = new ArrayList<>();
+        Map<String, Boolean> done = new LinkedHashMap<>();
+        for (String id : new TreeSet<>(wanted)) {
+            if (!installed.containsKey(id)) problems.add(id);
+            else visit(installed.get(id), wanted, done, out, problems);
+        }
+        return out;
+    }
+
+    /** the value is null while a mod is being looked at, then whether it can start */
+    private boolean visit(InstalledEntry e, Set<String> wanted, Map<String, Boolean> done, List<InstalledEntry> out, List<String> problems) {
+        String id = e.archive.id;
+        if (done.containsKey(id)) return Boolean.TRUE.equals(done.get(id));
+        if (!e.archive.usable()) {
+            done.put(id, false);
+            return false;
+        }
+        done.put(id, null);
+        String lacks = null;
+        for (ModDependency d : e.archive.dependencies) {
+            InstalledEntry other = installed.get(d.id());
+            boolean circle = done.containsKey(d.id()) && done.get(d.id()) == null;
+            if (d.optional()) {
+                if (other != null && wanted.contains(d.id()) && !circle) visit(other, wanted, done, out, problems);
+                continue;
+            }
+            String what = d.id() + (d.versionRange().equals("*") ? "" : " " + d.versionRange());
+            if (other == null) lacks = "needs " + what;
+            else if (!d.matches(other.archive.version)) lacks = "needs " + what + ", but " + other.archive.version + " is installed";
+            else if (circle) lacks = "needs " + d.id() + ", which needs it as well";
+            else if (!visit(other, wanted, done, out, problems)) lacks = "needs " + d.id() + ", which can't start";
+            if (lacks != null) break;
+        }
+        done.put(id, lacks == null);
+        if (lacks == null) out.add(e);
+        else problems.add(e.archive.name + " (" + lacks + ")");
+        return lacks == null;
     }
 
     // ---------------------------------------------------------------- a galaxy and its mods
@@ -228,11 +340,7 @@ public final class ConsoleModManager implements ModHooks.Provider {
         List<String> missing = new ArrayList<>();
         Set<String> wanted = slotEnabledIds(slot);
         wanted.addAll(globalEnabledIds());
-        for (String id : wanted) {
-            InstalledEntry e = installed.get(id);
-            if (e == null) missing.add(id);
-            else if (e.archive.usable()) active.put(id, e.archive);
-        }
+        for (InstalledEntry e : inOrder(wanted, missing)) active.put(e.archive.id, e.archive);
         ModManager sdk = ModManager.get();
         if (sdk != null) {
             List<String> sdkMissing = sdk.activateForWorldSlot(slot);
@@ -279,13 +387,13 @@ public final class ConsoleModManager implements ModHooks.Provider {
 
     // ---------------------------------------------------------------- mods a server sends
 
-    /** one MOD_CHUNK (id, version, SHA-256, number, how many, Base64); true when that mod is complete, checked and on */
+    /** one MOD_CHUNK (id, version, SHA-256, number, how many, Base64); true when all mods are complete, checked and on */
     @Override
     public boolean receiveChunk(String body) throws IOException {
         String[] f = body.split("\t", 6);
-        if (f.length < 6) return false;
+        if (f.length < 6) throw new IOException("A mod arrived damaged");
         OfferInfo offer = offered.get(f[0]);
-        if (offer == null) throw new IOException("The server sent a mod it hadn't announced");
+        if (offer == null || !agreed || arrived.containsKey(offer.id) || fromServer.containsKey(offer.id)) throw new IOException("The server sent a mod it hadn't announced");
         int seq, total;
         try {
             seq = Integer.parseInt(f[3]);
@@ -297,7 +405,7 @@ public final class ConsoleModManager implements ModHooks.Provider {
         if (d == null) downloads.put(offer.id, d = new Download());
         if (seq != d.next) throw new IOException(offer.name + " arrived damaged");
         byte[] part = ConsoleCrypto.decodeBase64(f[5]);
-        if (d.data.size() + part.length > maxTotalArchiveBytes) throw new IOException(offer.name + " is too big for " + platformLabel);
+        if (d.data.size() + part.length > Math.min(offer.sizeBytes, maxTotalArchiveBytes)) throw new IOException(offer.name + " is too big for " + platformLabel);
         d.data.write(part, 0, part.length);
         d.next++;
         if (d.next < total) return false;
@@ -306,10 +414,11 @@ public final class ConsoleModManager implements ModHooks.Provider {
         if (!ConsoleCrypto.sha256Hex(bytes).equalsIgnoreCase(offer.sha256)) throw new IOException(offer.name + " arrived damaged");
         ConsoleModArchive mod = inspect(bytes, offer.name);
         if (!mod.usable()) throw new IOException(mod.name + ": " + mod.statusMessage);
-        fromServer.put(mod.id, mod);
-        fromServerBytes.put(mod.id, bytes);
-        ModManager sdk = ModManager.get();
-        if (sdk != null) sdk.activatePushed(mod.id, bytes);
+        if (!mod.id.equals(offer.id)) throw new IOException(offer.name + " isn't what the server said it was");
+        arrived.put(mod.id, mod);
+        arrivedBytes.put(mod.id, bytes);
+        if (arrived.size() < offered.size()) return false;
+        turnOn();
         return true;
     }
 
@@ -317,8 +426,7 @@ public final class ConsoleModManager implements ModHooks.Provider {
     public void onDisconnectServer() {
         fromServer.clear();
         fromServerBytes.clear();
-        downloads.clear();
-        offered.clear();
+        forgetOffer();
         ModManager sdk = ModManager.get();
         if (sdk != null) sdk.unloadServerSessionMods();
     }
@@ -349,12 +457,15 @@ public final class ConsoleModManager implements ModHooks.Provider {
                 JSONArray on = o.optJSONArray("platforms");
                 if (on != null) for (int j = 0; j < on.length(); j++) here |= platformSlug.equalsIgnoreCase(on.optString(j, ""));
                 long size = o.optLong("sizeBytes", 0L);
-                out.add(new OfferInfo(o.optString("id", "mod"), o.optString("name", "Mod"), o.optString("version", "1.0.0"), size,
+                OfferInfo info = new OfferInfo(o.optString("id", "mod"), o.optString("name", "Mod"), o.optString("version", "1.0.0"), size,
                         o.optString("sha256", ""), o.optBoolean("signed", false), o.optString("signerFingerprint", ""),
-                        !here ? "Not made for " + platformLabel : size > maxTotalArchiveBytes ? "Too big for " + platformLabel : null));
+                        !here ? "Not made for " + platformLabel : size > maxTotalArchiveBytes ? "Too big for " + platformLabel : null);
+                info.download = o.optBoolean("download", true);
+                info.dependencies = ConsoleModArchive.dependencies(o.optJSONArray("dependencies"));
+                out.add(info);
             }
         } catch (JSONException | RuntimeException broken) {
-            out.clear();
+            return null;
         }
         return out;
     }

@@ -50,6 +50,7 @@ public final class DedicatedHost {
         public String modDevDir = "";
         public String modsAllowedHttpHosts = "";
         public String modsTrustedMods = "";
+        public ServerModPolicy modsPolicy = new ServerModPolicy();
         /** Only public read-only snapshots; never authenticated map sessions. */
         public java.util.function.Supplier<byte[]> publicMapSupplier;
     }
@@ -109,7 +110,7 @@ public final class DedicatedHost {
                 running = false;
             }
             ready.countDown();
-            if (running) run();
+            if (err[0] == null) run(); // even when it was stopped at once: leaving saves the galaxy
         }, "dedicated-host");
         loop.setDaemon(true);
         loop.start();
@@ -181,8 +182,10 @@ public final class DedicatedHost {
                 throw new java.io.IOException("The mod with the game mode " + mode.id() + " couldn't start");
             }
             GameModes.begin(sim.civ, sim.galaxy, mode);
+            sim.saveGame(); // it was first saved without its mode
         }
         if (!"vs".equals(opt.gameMode)) sim.modsLoaded(fresh); // the galaxy was opened before its mods
+        if (PlayerHooks.on instanceof ModPlayers mods) mods.starting();
         loadCoopMembers();
         sim.speedIdx = opt.speedIndex;
         sim.paused = false;
@@ -206,6 +209,10 @@ public final class DedicatedHost {
         o.publicMapSupplier = opt.publicMapSupplier;
         net = Net.startHost("Server", opt.name != null && !opt.name.isBlank() ? opt.name : sim.galaxy.name, o);
         sim.coop = new Coop(sim, net);
+        sim.coop.share.push = opt.modsPushClientMods;
+        sim.coop.share.maxBytes = (long) opt.modsMaxPushMb << 20;
+        sim.coop.share.packetsPerSecond = opt.modsPolicy.packetsPerSecond;
+        sim.coop.share.bytesPerSecond = opt.modsPolicy.packetKbPerSecond * 1024.0;
         sim.coop.acceptedChat = this::recordAcceptedChat;
         sim.coop.privateMessageHandler = (peer,content,mutate) -> {
             if (privateMessages == null || peer == null || !peer.nagAuthenticated ||
@@ -215,8 +222,17 @@ public final class DedicatedHost {
                 return "{\"error\":\"Join the galaxy with Not a Glitch first\"}";
             try {
                 org.json.JSONObject response;
-                if (mutate) response=privateMessages.mutate(peer.token,peer.name,
-                        new org.json.JSONObject(content),members);
+                if (mutate) {
+                    org.json.JSONObject asked=new org.json.JSONObject(content);
+                    if ("send".equals(asked.optString("action")) && PlayerHooks.on instanceof ModPlayers mods
+                            && ChatChannels.clean(asked.optString("text"))!=null) {
+                        StringBuilder why=new StringBuilder();
+                        String text=mods.privateMessage(peer,privateMessages.others(peer.token,asked.optString("id"),members),asked.optString("text"),why);
+                        if(text==null)return new org.json.JSONObject().put("error",why.length()==0?"Invalid message":why.toString()).toString();
+                        asked.put("text",text);
+                    }
+                    response=privateMessages.mutate(peer.token,peer.name,asked,members);
+                }
                 else if (content == null || content.isBlank()) response=privateMessages.list(peer.token,members);
                 else if (content.matches("[0-9a-f-]{36}"))
                     response=privateMessages.read(peer.token,content,members);
@@ -257,7 +273,10 @@ public final class DedicatedHost {
             catch (RuntimeException failure) {
                 System.err.println("[scheduled-launch] Shutdown scene restore failed: " + failure);
             }
+            if (sim.coop != null) PlayerHooks.on.closing(sim.coop); // before the save, so that mods can still write to it
             save();
+            ModManager mods = ModManager.get();
+            if (mods != null) mods.deactivateWorldMods(); // lets go of their files: a server can be stopped, changed and started again
             Net n = net;
             if (n != null) n.close();
             status = "Stopped";
@@ -1205,7 +1224,8 @@ public final class DedicatedHost {
             {"/pause, /resume", "stop or restart galaxy time"},
             {"/speed <x>", "galaxy speed: 0.25 to 4"},
             {"/save, /backup", "save the galaxy, or save and back it up"},
-            {"/kick <id>", "disconnect a player (ids: /status, /players)"},
+            {"/kick <id or name> [reason]", "disconnect a player (ids: /status)"},
+            {"/ban <id or name> [reason], /unban <name>, /bans", "keep players out"},
             {"/say <message>", "announce as [Server]"},
             {"/ops", "list the operators"},
             {"/alliances, /wars", "VS. diplomacy"},
@@ -1214,7 +1234,7 @@ public final class DedicatedHost {
     /** Console commands an operator may also run from chat. Granting operator, stopping
      *  and resetting the server stay with the trusted console. */
     private static final java.util.Set<String> OPERATOR_CONSOLE = java.util.Set.of(
-            "status", "pause", "resume", "speed", "save", "backup", "kick", "say", "ops",
+            "status", "pause", "resume", "speed", "save", "backup", "kick", "ban", "unban", "bans", "say", "ops",
             "alliances", "wars", "war", "peace");
 
     /** Every "/" line a connected player types; never null for a command. */
@@ -1230,26 +1250,15 @@ public final class DedicatedHost {
         }
         boolean console=OPERATOR_CONSOLE.contains(bare);
         if (bare.equals("mods")) {
-            ModManager mm = ModManager.get();
-            if (mm == null || !opt.modsEnabled) return "Mods are disabled on this server.";
             if (fields.length > 1 && fields[1].equalsIgnoreCase("reload")) {
                 if (!operator) return "Permission denied: operator account required";
                 return reloadMods();
             }
-            StringBuilder sb = new StringBuilder("Active mods (").append(mm.activeMods().size()).append("):");
-            for (ModContainer c : mm.activeMods()) {
-                sb.append("\n- ").append(c.manifest.name()).append(" v").append(c.manifest.version())
-                        .append(" [").append(c.manifest.side()).append("] ")
-                        .append(c.isSigned() ? "SIGNED" : "UNSIGNED");
-            }
-            return sb.toString();
+            return listMods();
         }
         if(!verb.equals("/cheats") && !verb.equals("/sandbox") && !console){
-            ModManager mm = ModManager.get();
-            if (mm != null) {
-                String modReply = mm.executeCommand(bare, text, java.util.Optional.empty(), operator);
-                if (modReply != null) return modReply;
-            }
+            String modReply = PlayerHooks.on.run(peer, operator, bare, text);
+            if (modReply != null) return modReply;
             if(bare.equals("op")||bare.equals("deop")||bare.equals("stop")||bare.equals("start")||
                     bare.equals("restart")||bare.equals("reset"))
                 return operator?"/"+bare+" can only be run from the server console":
@@ -1396,6 +1405,20 @@ public final class DedicatedHost {
         }
     }
 
+    private String listMods() {
+        ModManager mm = ModManager.get();
+        if (mm == null || !opt.modsEnabled) return "Mods are disabled on this server.";
+        StringBuilder sb = new StringBuilder("Active mods (").append(mm.activeMods().size()).append("):");
+        for (ModContainer c : mm.activeMods()) {
+            sb.append("\n- ").append(c.manifest.name()).append(" v").append(c.manifest.version())
+                    .append(" [").append(c.manifest.side()).append("] ")
+                    .append(c.isSigned() ? "SIGNED" : "UNSIGNED");
+            if (mm.isolator().isIsolated(c.id())) sb.append(" STOPPED: ").append(mm.isolator().lastError(c.id()));
+        }
+        for (ModContainer c : mm.discoveredMods()) if (!mm.isActive(c.id())) sb.append("\n- ").append(c.id()).append(" is off: ").append(c.statusMessage);
+        return sb.toString();
+    }
+
     private String reloadMods() {
         ModManager mm = ModManager.get();
         if (mm == null || !opt.modsEnabled) return "Mods are disabled on this server.";
@@ -1403,6 +1426,7 @@ public final class DedicatedHost {
         int count = mm.scanInstalledMods().size();
         mm.activateForWorldSlot(sim.currentSlot);
         if (!"vs".equals(opt.gameMode)) sim.modsLoaded();
+        if (sim.coop != null) sim.coop.share.changed();
         return "Reloaded server mods (" + mm.activeMods().size() + " active / " + count + " found).";
     }
 
@@ -1440,7 +1464,7 @@ public final class DedicatedHost {
         String[] args = input.trim().replaceFirst("^/","").split("\\s+");
         if (args.length < 1 || args[0].isBlank()) return "empty command";
         switch (args[0].toLowerCase(java.util.Locale.ROOT)) {
-            case "help": return "help, say <message>, stop, start, restart, /op <username>, /deop <username>, /ops, status, players, pause, resume, speed [0.25|0.5|0.75|1|1.5|2|4], save, backup, kick <id>, alliances, wars, war <a> <b> [alliance], peace <a> <b>, reset confirm";
+            case "help": return "help, say <message>, stop, start, restart, /op <username>, /deop <username>, /ops, status, players, pause, resume, speed [0.25|0.5|0.75|1|1.5|2|4], save, backup, kick <id or name> [reason], ban <id or name> [reason], unban <name>, bans, mods, alliances, wars, war <a> <b> [alliance], peace <a> <b>, reset confirm";
             case "status": return "galaxy=" + galaxyName() + " code=" + code() + " players=" + players()
                     + "/" + opt.maxPlayers + " mode=" + opt.gameMode + " paused=" + sim.paused
                     + " speed=" + SimView.CIV_SPEEDS[sim.speedIdx] + "x day=" + gameDays();
@@ -1481,9 +1505,11 @@ public final class DedicatedHost {
                 try { return "backup created: " + backup().toAbsolutePath(); }
                 catch (java.io.IOException ex) { return "backup failed: " + ex.getMessage(); }
             case "kick":
-                if (args.length != 2) return "usage: kick <player-id>";
-                try { return kick(Integer.parseInt(args[1])) ? "player kicked" : "player not found"; }
-                catch (NumberFormatException ignored) { return "invalid player ID"; }
+            case "ban":
+            case "unban":
+            case "bans":
+                return sim.coop == null ? "the server is starting" : HostBans.command(sim, sim.coop, input.trim().replaceFirst("^/", ""));
+            case "mods": return listMods();
             case "alliances":
                 return sim.coop != null && sim.coop.vsGame != null
                         ? sim.coop.vsGame.alliancesSummary() : "not a VS. server";
@@ -1505,7 +1531,11 @@ public final class DedicatedHost {
                     return sim.coop.vsGame.adminPeace(Integer.parseInt(args[1]), Integer.parseInt(args[2]))
                             ? "peace declared" : "no active war for those players";
                 } catch (NumberFormatException ignored) { return "invalid player IDs"; }
-            default: return "unknown command: " + args[0] + " (use help)";
+            default: {
+                String verb = args[0].toLowerCase(java.util.Locale.ROOT), line = input.trim();
+                String reply = PlayerHooks.on.run(null, true, verb, line.startsWith("/") ? line : "/" + line);
+                return reply != null ? reply : "unknown command: " + args[0] + " (use help)";
+            }
         }
     }
 
@@ -1602,25 +1632,20 @@ public final class DedicatedHost {
         }
         final ModHttpClient httpClient = allowedHosts.isEmpty()
                 ? null : JvmModBackend.createServerHttpClient(allowedHosts);
-        mgr.setServerHandle(new ServerHandle() {
-            @Override public String serverName() { return opt.name == null ? "SolarSim Server" : opt.name; }
-            @Override public String gameMode() { return opt.gameMode; }
-            @Override public int maxPlayers() { return opt.maxPlayers; }
-            @Override public java.util.List<PlayerHandle> players() { return java.util.List.of(); }
-            @Override public java.util.Optional<PlayerHandle> findPlayer(String q) { return java.util.Optional.empty(); }
-            @Override public void broadcast(String msg) { if (net != null) net.broadcast("CHAT", SERVER_NAME + "\t" + msg, null); }
-            @Override public void kick(PlayerHandle p, String r) {}
-            @Override public void ban(String a, String r) {}
-            @Override public boolean isOperator(PlayerHandle p) { return false; }
-            @Override public int speedIndex() { return sim.speedIdx; }
-            @Override public void setSpeedIndex(int idx) { sim.speedIdx = Math.max(0, Math.min(6, idx)); }
-            @Override public boolean isPaused() { return sim.paused; }
-            @Override public void setPaused(boolean paused) { sim.paused = paused; }
-            @Override public java.util.Optional<GalaxyHandle> galaxy() { return SimulationHost.Current.galaxy(); }
-            @Override public void triggerSave() { save(); }
-            @Override public java.util.Optional<ModHttpClient> http() { return java.util.Optional.ofNullable(httpClient); }
-        });
+        ServerModPolicy policy = opt.modsPolicy;
+        mgr.setBlockedMods(policy.blocked);
+        mgr.setCommandRules(policy.commands);
+        mgr.setPermissions(policy::allows);
+        mgr.scheduler().setLimit(policy.maxTasks);
+        mgr.isolator().setBudget(policy.maxTickMs);
         ModManager.install(mgr);
+        ((ModPlayers) PlayerHooks.on).dedicate(sim, new ModPlayers.Dedicated() {
+            @Override public String name() { return opt.name == null || opt.name.isBlank() ? "SolarSim Server" : opt.name; }
+            @Override public boolean operator(Net.Peer p) { return serverOperators != null && serverOperators.isOperator(p); }
+            @Override public void say(String text) { if (net != null) DedicatedHost.this.say(text == null ? "" : text); }
+            @Override public void save() { DedicatedHost.this.save(); }
+            @Override public ModHttpClient http() { return httpClient; }
+        });
         int found = mgr.scanInstalledMods().size();
         mgr.activateForWorldSlot(sim.currentSlot);
         SolarSimLog.log("Server", "INFO", "Mods initialized: " + mgr.activeMods().size() + " active / " + found + " discovered");

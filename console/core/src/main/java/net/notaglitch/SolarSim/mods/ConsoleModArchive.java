@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import net.notaglitch.solarsim.api.ModDependency;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -44,6 +45,7 @@ public final class ConsoleModArchive {
     public final List<JSONObject> lore = new ArrayList<>();
     public final List<JSONObject> rules = new ArrayList<>();
     public final Map<String, byte[]> assets = new LinkedHashMap<>();
+    public final List<ModDependency> dependencies = new ArrayList<>();
 
     private ConsoleModArchive(String id, String name, String version, String description,
                               List<String> platforms, String sha256, boolean signed,
@@ -73,6 +75,15 @@ public final class ConsoleModArchive {
         return new ConsoleModArchive(fileName, fileName, "", "", new ArrayList<>(), "", false, "", "", STATUS_CORRUPT, why, size);
     }
 
+    static List<ModDependency> dependencies(JSONArray in) {
+        List<ModDependency> out = new ArrayList<>();
+        for (int i = 0; in != null && i < in.length(); i++) {
+            JSONObject o = in.optJSONObject(i);
+            if (o != null) out.add(new ModDependency(o.optString("id", ""), o.optString("version", "*"), o.optBoolean("optional", false)));
+        }
+        return out;
+    }
+
     public static ConsoleModArchive inspect(byte[] bytes, String fileName, String currentPlatformSlug, String platformLabel,
                                             int maxTotalBytes, int maxEntryBytes) {
         String archiveSha = ConsoleCrypto.sha256Hex(bytes);
@@ -90,6 +101,7 @@ public final class ConsoleModArchive {
 
         String id, name, version, desc;
         List<String> platforms = new ArrayList<>();
+        List<ModDependency> needs = new ArrayList<>();
         try {
             JSONObject obj = new JSONObject(ConsoleCrypto.utf8(modJsonBytes));
             id = obj.getString("id").trim();
@@ -97,6 +109,7 @@ public final class ConsoleModArchive {
             name = obj.optString("name", id);
             version = obj.optString("version", "0.1.0");
             desc = obj.optString("description", "");
+            needs.addAll(dependencies(obj.optJSONArray("dependencies")));
             JSONArray pa = obj.optJSONArray("platforms");
             if (pa != null) {
                 for (int i = 0; i < pa.length(); i++) {
@@ -147,6 +160,7 @@ public final class ConsoleModArchive {
         boolean hasBytecode = false;
         ConsoleModArchive arch = new ConsoleModArchive(id, name, version, desc, platforms, archiveSha,
                 signed, fp, label, STATUS_VERIFIED, signed ? "Signed " + fp : "Not signed", bytes.length);
+        arch.dependencies.addAll(needs);
         for (Map.Entry<String, byte[]> e : entries.entrySet()) {
             String path = e.getKey();
             if (path.endsWith(".class") || path.endsWith(".dex")) {

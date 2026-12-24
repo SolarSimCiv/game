@@ -131,6 +131,18 @@ public final class ConsoleNetCheck {
                     if (n >= 0 && n < t.size()) mods().onTap(t.get(n).centerX(), t.get(n).centerY());
                     break;
                 }
+                case "accept": { // says yes to a server's mods, and waits until they are on
+                    long end = System.currentTimeMillis() + 20000;
+                    while ((sim.coop == null || !sim.coop.joinedMods.accept()) && System.currentTimeMillis() < end) frames(50);
+                    frames(3000);
+                    break;
+                }
+                case "running": { // the mods that are on, in the order they started in, and what the game last said
+                    StringBuilder on = new StringBuilder();
+                    for (var m : net.notaglitch.SolarSim.mods.ModManager.get().activeMods()) on.append(' ').append(m.id());
+                    say("running:" + on + " | " + sim.toastText);
+                    break;
+                }
                 case "modstate": say("mods: " + mods().stateForClients() + ", income x" + sim.civ.fx.of(ModEffects.CREDITS)
                         + ", res " + java.util.Arrays.toString(sim.civ.res)); break;
                 case "craft": { // a craft of that kind circling the homeworld, and the camera on it

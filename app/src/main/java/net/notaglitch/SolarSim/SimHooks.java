@@ -11,6 +11,8 @@ class SimHooks {
         /** the hooks for this galaxy; the same ones as long as it's open. {@code act}: what mods change counts here */
         SimHooks open(SimView v, Civ civ, boolean act);
         void close();
+        /** the hooks of a player's civilization in Versus, where the host's mods may only refuse what is begun */
+        SimHooks referee(SimView v, Civ civ);
     }
 
     private static volatile Provider provider;
@@ -38,6 +40,11 @@ class SimHooks {
         if (p != null) p.close();
     }
 
+    static SimHooks referee(SimView v, Civ civ) {
+        Provider p = provider;
+        return p == null ? NONE : p.referee(v, civ);
+    }
+
     void tick() {}
     void loaded(boolean created) {}
     void saving() {}
@@ -47,6 +54,8 @@ class SimHooks {
     String launch(String craftId, int sys, String targetBody) { return null; }
     String declareWar(Civ.Rival r, boolean byYou) { return null; }
     String offerPeace(Civ.Rival r, boolean byYou) { return null; }
+    /** one player's war on another, or the offer to end it */
+    String playerWar(String from, String to, boolean peace) { return null; }
     /** the demand they are about to make, already set up on {@code r} */
     String demand(Civ.Rival r) { return null; }
     boolean clash(Civ.Rival r, double attack, double defense) { return true; }

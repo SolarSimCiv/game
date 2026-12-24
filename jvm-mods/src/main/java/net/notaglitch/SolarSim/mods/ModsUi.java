@@ -255,6 +255,7 @@ public final class ModsUi {
                 int accent = (c.status == ModContainer.Status.REJECTED_SANDBOX
                         || c.status == ModContainer.Status.REJECTED_SIGNATURE
                         || c.status == ModContainer.Status.INCOMPATIBLE_PLATFORM
+                        || c.status == ModContainer.Status.MISSING_DEPENDENCY
                         || c.status == ModContainer.Status.CRASHED)
                         ? 0xFFFF5252 : (on ? 0xFF26D07C : 0xFF6B85A6);
                 drawRow(canvas, cx + 16f * d, y, cw - 32f * d, 48f * d, titleLine, subLine, accent, d,

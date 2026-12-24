@@ -909,6 +909,8 @@ public class DedicatedServerTest {
             DedicatedHost host = new DedicatedHost(o);
             host.start();
             try {
+                String saved = host.sim.prefs().getString("civ.mods." + host.sim.currentSlot, "");
+                assertTrue("saved before the first autosave: " + saved, saved.contains("ctl:short"));
                 assertEquals(60, host.sim.galaxy.genStars);
                 assertEquals(9, host.sim.civ.fleet, 0.5);
                 assertTrue(GameModes.off(host.sim.civ, "war"));

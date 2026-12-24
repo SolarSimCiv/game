@@ -19,7 +19,6 @@ public final class ModHooks {
         boolean isUiOpen();
         void openManager();
         void openWorldPicker(int slot, Runnable onClose);
-        void openConsent(String server, String offersJson, Runnable accept, Runnable decline);
         void drawUi(Canvas canvas, float w, float h, float dp);
         void onTap(float x, float y);
         void closeUi();
@@ -40,6 +39,13 @@ public final class ModHooks {
         void loadState(String json);
 
         // mods a server sends, kept in memory until leaving it
+        /** The list of a game's mods. Asks the player if any of them would be new here, else says yes at once. Returns why the game can't be joined, or null. */
+        String offer(String server, String offersJson, Runnable yes, Runnable no);
+        /** The player's yes. Returns the ids to ask the host for, with commas between; when there are none, everything is on. */
+        String agree() throws java.io.IOException;
+        /** what the player had on that rests during this game, in words, or null */
+        String setAside();
+        /** one MOD_CHUNK; true when it was the last, and everything is on */
         boolean receiveChunk(String body) throws java.io.IOException;
         void onDisconnectServer();
         byte[] resolveAssetOverride(String assetPath);

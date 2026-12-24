@@ -53,6 +53,7 @@ final class ServerConfig {
     int modsMaxPushMb = 32;
     String modsAllowedHttpHosts = "";
     String modsTrustedMods = "";
+    final net.notaglitch.SolarSim.ServerModPolicy modsPolicy = new net.notaglitch.SolarSim.ServerModPolicy();
 
     static ServerConfig load(Path file) throws IOException {
         ServerConfig c = new ServerConfig();
@@ -73,7 +74,7 @@ final class ServerConfig {
             if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
             if (!line.startsWith(" ") && trimmed.endsWith(":") && !trimmed.contains(" ")) {
                 section = trimmed.substring(0, trimmed.length() - 1);
-                if (!section.equals("server") && !section.equals("relay") && !section.equals("galaxy") && !section.equals("map"))
+                if (!section.equals("server") && !section.equals("relay") && !section.equals("galaxy") && !section.equals("map") && !section.equals("mods"))
                     throw new IOException("Unknown YAML section at " + lineNo + ": " + section);
                 continue;
             }
@@ -137,7 +138,15 @@ final class ServerConfig {
                     case "mods.max_push_mb": c.modsMaxPushMb = Integer.parseInt(v); break;
                     case "mods.allowed_http_hosts": c.modsAllowedHttpHosts = v; break;
                     case "mods.trusted_mods": c.modsTrustedMods = v; break;
-                    default: throw new IOException("Unknown configuration key: " + k);
+                    default:
+                        try {
+                            if (k.startsWith("mods.") && c.modsPolicy.set(k.substring(5), v)) break;
+                        } catch (NumberFormatException ex) {
+                            throw ex;
+                        } catch (IllegalArgumentException ex) {
+                            throw new IOException(k + " " + ex.getMessage());
+                        }
+                        throw new IOException("Unknown configuration key: " + k);
                 }
             } catch (NumberFormatException ex) {
                 throw new IOException("Invalid integer setting " + k + ": " + v, ex);
@@ -169,6 +178,7 @@ final class ServerConfig {
             throw new IOException("galaxy.hazard_percentage must be 0..50 in multiples of 10");
         if (!c.galaxyScenario.isEmpty() && !net.notaglitch.solarsim.api.ModId.isValid(c.galaxyScenario))
             throw new IOException("galaxy.scenario must be a mod's game mode, such as mymod:last_stand, or empty");
+        if (c.modsMaxPushMb < 0 || c.modsMaxPushMb > 256) throw new IOException("mods.max_push_mb must be 0..256");
         if (c.name.isBlank() || c.name.length() > 80) throw new IOException("server.name must be 1..80 characters");
         if (c.dataDir.isBlank()) throw new IOException("server.data_dir must not be empty");
         return c;

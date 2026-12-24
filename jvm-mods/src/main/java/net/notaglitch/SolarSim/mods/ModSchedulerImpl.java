@@ -37,6 +37,19 @@ public final class ModSchedulerImpl {
         return t;
     });
     private long tickCounter;
+    /** tasks one mod may have waiting */
+    private volatile int most = 1024;
+    private final java.util.Map<String, java.util.concurrent.atomic.AtomicInteger> background = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public void setLimit(int tasks) { most = tasks; }
+
+    private void add(TickJob job) {
+        if (job.task == null) throw new IllegalArgumentException("No task given");
+        int n = 0;
+        for (TickJob j : jobs) if (j.modId.equals(job.modId) && !j.cancelled.get()) n++;
+        if (n >= most) throw new IllegalStateException("A mod can have at most " + most + " tasks waiting");
+        jobs.add(job);
+    }
 
     public ModSchedulerImpl(CrashIsolator isolator) {
         this.isolator = isolator;
@@ -47,24 +60,32 @@ public final class ModSchedulerImpl {
             @Override
             public ScheduledTask runLater(long delayTicks, Runnable task) {
                 TickJob job = new TickJob(modId, task, tickCounter + Math.max(0, delayTicks), 0);
-                jobs.add(job);
+                add(job);
                 return job;
             }
 
             @Override
             public ScheduledTask runRepeating(long initialDelayTicks, long periodTicks, Runnable task) {
                 TickJob job = new TickJob(modId, task, tickCounter + Math.max(0, initialDelayTicks), Math.max(1, periodTicks));
-                jobs.add(job);
+                add(job);
                 return job;
             }
 
             @Override
             public ScheduledTask runAsync(Runnable task) {
+                if (task == null) throw new IllegalArgumentException("No task given");
                 AtomicBoolean cancelled = new AtomicBoolean(false);
+                var waiting = background.computeIfAbsent(modId, k -> new java.util.concurrent.atomic.AtomicInteger());
+                if (waiting.incrementAndGet() > most) {
+                    waiting.decrementAndGet();
+                    throw new IllegalStateException("A mod can have at most " + most + " tasks waiting");
+                }
                 asyncPool.submit(() -> {
                     CrashIsolator.markAsync();
-                    if (!cancelled.get()) {
-                        isolator.runGuarded(modId, "async", task);
+                    try {
+                        if (!cancelled.get()) isolator.runGuarded(modId, "async", task);
+                    } finally {
+                        waiting.decrementAndGet();
                     }
                 });
                 return new ScheduledTask() {

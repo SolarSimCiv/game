@@ -187,17 +187,8 @@ public class OverrideMultiplayerTest {
         var mm = new ModManager(new net.notaglitch.SolarSim.mods.JvmModBackend(net.notaglitch.solarsim.api.ModPlatform.DESKTOP,
                 new File(dir, "mods"), new File(dir, "cache"), List.of(), null, null));
         ModManager.install(mm);
-        // here the game takes a server's mods through ModHooks; this is what DesktopModHooks does with them
         var push = new net.notaglitch.SolarSim.mods.ModPushSession();
-        ModHooks.install((ModHooks.Provider) java.lang.reflect.Proxy.newProxyInstance(ModHooks.class.getClassLoader(),
-                new Class<?>[]{ModHooks.Provider.class}, (self, m, a) -> switch (m.getName()) {
-                    case "receiveChunk" -> push.acceptChunk((String) a[0], mm);
-                    case "onDisconnectServer" -> { push.clear(); mm.unloadServerSessionMods(); yield null; }
-                    case "isUiOpen" -> false;
-                    case "uiTargets", "activateForWorldSlot" -> List.of();
-                    case "worldSelection", "stateForClients" -> "";
-                    default -> null;
-                }));
+        ModHooks.install(new DesktopModHooks());
         var p = new DedicatedServerTest.Player(args[2]);
         var commands = new java.util.concurrent.ConcurrentLinkedQueue<String>();
         Thread t = new Thread(() -> {
@@ -210,10 +201,12 @@ public class OverrideMultiplayerTest {
         t.start();
         p.sim.joinRelayAt(args[0], args[1], "", "Overrides");
         String last = "";
+        boolean accepting = false;
         while (true) {
+            if (accepting && p.sim.coop != null && p.sim.coop.joinedMods.accept()) accepting = false;
             for (String c; (c = commands.poll()) != null; ) {
                 switch (c) {
-                    case "accept" -> p.sim.coop.net.link.send("MOD_ACCEPT", "1");
+                    case "accept" -> accepting = true;
                     case "leave" -> p.sim.leaveCoop();
                     case "join" -> p.sim.joinRelayAt(args[0], args[1], "", "Overrides");
                     case "quit" -> { if (p.sim.coop != null) p.sim.leaveCoop(); Net.stop(); System.exit(0); }

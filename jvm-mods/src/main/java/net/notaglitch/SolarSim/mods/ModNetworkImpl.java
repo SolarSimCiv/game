@@ -24,6 +24,18 @@ public final class ModNetworkImpl {
 
     private record RegisteredHandler(String modId, ModPacketHandler handler) {}
 
+    static final int MAX_CHANNELS = 64;
+    /** whether a mod may use packets at all */
+    private volatile java.util.function.Predicate<String> allowed = m -> true;
+
+    public void setAllowed(java.util.function.Predicate<String> allowed) { this.allowed = allowed; }
+
+    private boolean may(String modId, ModId channel) {
+        if (channel == null) throw new IllegalArgumentException("No channel given");
+        if (!modId.equals(channel.namespace())) throw new IllegalArgumentException("A channel's namespace is the mod's own id, not " + channel);
+        return allowed.test(modId);
+    }
+
     public ModNetworkImpl(CrashIsolator isolator) {
         this.isolator = isolator;
     }
@@ -37,6 +49,9 @@ public final class ModNetworkImpl {
             @Override
             public void registerChannel(ModId channel, ModPacketHandler handler) {
                 if (channel == null || handler == null) return;
+                if (!may(modId, channel)) return;
+                if (!handlers.containsKey(channel) && handlers.values().stream().filter(h -> h.modId.equals(modId)).count() >= MAX_CHANNELS)
+                    throw new IllegalStateException("A mod can have at most " + MAX_CHANNELS + " channels");
                 handlers.put(channel, new RegisteredHandler(modId, handler));
             }
 
@@ -44,21 +59,21 @@ public final class ModNetworkImpl {
             public void sendToServer(ModId channel, byte[] payload) {
                 validate(payload);
                 Sender s = sender;
-                if (s != null) s.sendToServer(channel.toString(), encode(payload));
+                if (may(modId, channel) && s != null) s.sendToServer(channel.toString(), encode(payload));
             }
 
             @Override
             public void sendToPlayer(PlayerHandle player, ModId channel, byte[] payload) {
                 validate(payload);
                 Sender s = sender;
-                if (s != null && player != null) s.sendToPlayer(player.seatId(), channel.toString(), encode(payload));
+                if (may(modId, channel) && s != null && player != null) s.sendToPlayer(player.seatId(), channel.toString(), encode(payload));
             }
 
             @Override
             public void broadcastToAll(ModId channel, byte[] payload) {
                 validate(payload);
                 Sender s = sender;
-                if (s != null) s.broadcast(channel.toString(), encode(payload));
+                if (may(modId, channel) && s != null) s.broadcast(channel.toString(), encode(payload));
             }
         };
     }
@@ -67,7 +82,7 @@ public final class ModNetworkImpl {
         if (!ModId.isValid(channelStr)) return;
         ModId id = ModId.of(channelStr);
         RegisteredHandler rh = handlers.get(id);
-        if (rh == null) return;
+        if (rh == null || !allowed.test(rh.modId)) return;
         byte[] bytes;
         try {
             bytes = (payloadB64 == null || payloadB64.isEmpty()) ? new byte[0] : Base64.getDecoder().decode(payloadB64);

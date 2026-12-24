@@ -44,6 +44,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
     /** makes this the way simulations meet the mods of {@link ModManager#get()}; null takes it away */
     public static void install(ModManager mgr) {
         SimulationHost.Current.set(null);
+        ModPlayers.install(mgr);
         SimHooks.install(mgr == null ? null : new Provider() {
             private ModSimulation session;
             @Override public SimHooks open(SimView v, Civ civ, boolean act) {
@@ -54,6 +55,9 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
                 if (session == null || session.v != v || session.civ != civ || session.act != act) session = new ModSimulation(mgr, v, civ, act);
                 SimulationHost.Current.set(session);
                 return session;
+            }
+            @Override public SimHooks referee(SimView v, Civ civ) {
+                return civ == null || !mgr.runsCode() ? NONE : new Referee(new ModSimulation(mgr, v, civ, false, true));
             }
             @Override public void close() {
                 session = null;
@@ -72,11 +76,35 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
     /** the replacements in use, by system */
     private Map<String, GameContentRegistry.SystemProposal> systems = Map.of();
 
-    private ModSimulation(ModManager mm, SimView v, Civ civ, boolean act) {
+    /** the civilization of one player in Versus, as part of the open galaxy but not the one on this screen */
+    private final boolean others;
+
+    /** what mods have to say in Versus: only whether something may begin, the same for everyone */
+    private static final class Referee extends SimHooks {
+        private final ModSimulation s;
+        Referee(ModSimulation s) { this.s = s; }
+        @Override String research(String techId) { return s.research(techId); }
+        @Override String launch(String craftId, int sys, String target) { return s.launch(craftId, sys, target); }
+        @Override String declareWar(Civ.Rival r, boolean byYou) { return byYou ? s.declareWar(r, true) : null; }
+        @Override String offerPeace(Civ.Rival r, boolean byYou) { return byYou ? s.offerPeace(r, true) : null; }
+        @Override String playerWar(String from, String to, boolean peace) { return s.playerWar(from, to, peace); }
+        @Override String build(Civ.Colony c, String id, int level) { return s.build(c, id, level); }
+        @Override String trade(String partner, int res, boolean buy, double amount, double credits) { return s.trade(partner, res, buy, amount, credits); }
+        @Override String treaty(Civ.Rival r, int treaty) { return s.treaty(r, treaty); }
+    }
+
+    /** a player's empire in Versus, to look at */
+    static EmpireHandle empireOf(ModManager mm, SimView v, Civ civ) { return new ModSimulation(mm, v, civ, false, true).empire; }
+
+    private ModSimulation(ModManager mm, SimView v, Civ civ, boolean act) { this(mm, v, civ, act, false); }
+
+    private ModSimulation(ModManager mm, SimView v, Civ civ, boolean act, boolean others) {
+        this.others = others;
         this.mm = mm;
         this.v = v;
         this.civ = civ;
         this.act = act;
+        if (others) return;
         systems = mm.registries().effectiveSystems(civ.modState);
         applyNames();
     }
@@ -84,7 +112,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
     @Override public GalaxyHandle galaxy() { return galaxy; }
     @Override public EmpireHandle empire() { return empire; }
     @Override public boolean authoritative() { return act; }
-    @Override public boolean open() { return v.civ == civ && v.galaxy != null; }
+    @Override public boolean open() { return (others || v.civ == civ) && v.galaxy != null; }
     @Override public String replacedBy(String id) {
         var p = systems.get(id);
         return p == null ? null : p.owner();
@@ -112,6 +140,11 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
     @Override String declareWar(Civ.Rival r, boolean byYou) {
         if (!heard(SimulationEvents.WarDeclaredEvent.class)) return null;
         return ask(new SimulationEvents.WarDeclaredEvent(byYou ? empire.name() : r.full(), byYou ? r.full() : empire.name()));
+    }
+
+    @Override String playerWar(String from, String to, boolean peace) {
+        if (!heard(peace ? SimulationEvents.PeaceProposedEvent.class : SimulationEvents.WarDeclaredEvent.class)) return null;
+        return ask(peace ? new SimulationEvents.PeaceProposedEvent(from, to) : new SimulationEvents.WarDeclaredEvent(from, to));
     }
 
     @Override String offerPeace(Civ.Rival r, boolean byYou) {
