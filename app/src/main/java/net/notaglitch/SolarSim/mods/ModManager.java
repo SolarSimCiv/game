@@ -2,6 +2,7 @@ package net.notaglitch.SolarSim.mods;
 
 import android.content.SharedPreferences;
 import net.notaglitch.solarsim.api.ModContext;
+import net.notaglitch.solarsim.api.ModDependency;
 import net.notaglitch.solarsim.api.ModId;
 import net.notaglitch.solarsim.api.ModLogger;
 import net.notaglitch.solarsim.api.ModManifest;
@@ -55,7 +56,11 @@ import java.util.zip.ZipInputStream;
 public final class ModManager {
     public record CommandEntry(String modId, String name, String description, String usage, boolean operatorOnly, CommandHandler handler) {}
 
-    public record OfferedMod(String id, String name, String version, long sizeBytes, String sha256, boolean signed, String signerFingerprint, String signerLabel, String description, List<String> platforms) {
+    public record OfferedMod(String id, String name, String version, long sizeBytes, String sha256, boolean signed, String signerFingerprint, String signerLabel, String description, List<String> platforms,
+                             List<ModDependency> dependencies, boolean download) {
+        public OfferedMod(String id, String name, String version, long sizeBytes, String sha256, boolean signed, String signerFingerprint, String signerLabel, String description, List<String> platforms) {
+            this(id, name, version, sizeBytes, sha256, signed, signerFingerprint, signerLabel, description, platforms, List.of(), true);
+        }
         public OfferedMod(String id, String name, String version, long sizeBytes, String sha256, boolean signed, String signerFingerprint, String signerLabel, String description) {
             this(id, name, version, sizeBytes, sha256, signed, signerFingerprint, signerLabel, description, List.of("android", "desktop", "server"));
         }
@@ -81,7 +86,12 @@ public final class ModManager {
     private final Map<String, ModContainer> discovered = Collections.synchronizedMap(new LinkedHashMap<>());
     private final Map<String, ModContainer> active = Collections.synchronizedMap(new LinkedHashMap<>());
     private final Map<String, ModContainer> serverSessionTemp = Collections.synchronizedMap(new LinkedHashMap<>());
-    private final Map<String, CommandEntry> commands = new ConcurrentHashMap<>();
+    /** by the name that is typed: "name" for the first mod that has it, and always "mod:name" */
+    private final Map<String, CommandEntry> commands = new java.util.concurrent.ConcurrentSkipListMap<>();
+    /** the game's own, which come first where the game has them: in chat and on a server's console */
+    private static final Set<String> GAME_COMMANDS = Set.of("help", "players", "kick", "ban", "unban", "bans", "mods", "op", "deop", "ops", "stop", "start",
+            "restart", "reset", "status", "pause", "resume", "speed", "save", "backup", "say", "alliances", "wars", "war", "peace", "cheats", "sandbox");
+    private static final int MAX_COMMANDS = 256;
     private final Map<String, ModStorageImpl> storages = new ConcurrentHashMap<>();
 
     private volatile SharedPreferences configPrefs;
@@ -89,6 +99,9 @@ public final class ModManager {
     private volatile ServerHandle serverHandle;
     private volatile String activeSessionCacheName;
     private volatile Set<String> trustedModPins = Collections.emptySet();
+    private volatile Set<String> blockedMods = Set.of();
+    private volatile Map<String, String> commandRules = Map.of();
+    private volatile java.util.function.BiPredicate<String, net.notaglitch.solarsim.api.server.ServerPermission> permissions = (mod, what) -> true;
 
     public ModManager(ModPlatformBackend backend) {
         this.backend = backend;
@@ -112,6 +125,17 @@ public final class ModManager {
 
     public void setServerHandle(ServerHandle serverHandle) { this.serverHandle = serverHandle; }
     public void setTrustedModPins(Set<String> pins) { this.trustedModPins = pins == null ? Collections.emptySet() : Set.copyOf(pins); }
+
+    /** mods that never start here */
+    public void setBlockedMods(Set<String> ids) { this.blockedMods = Set.copyOf(ids); }
+    /** who may use a mod's command, by its name: "everyone", "operator" or "nobody" */
+    public void setCommandRules(Map<String, String> rules) { this.commandRules = Map.copyOf(rules); }
+    public void setPermissions(java.util.function.BiPredicate<String, net.notaglitch.solarsim.api.server.ServerPermission> allowed) {
+        this.permissions = allowed;
+        network.setAllowed(mod -> allowed.test(mod, net.notaglitch.solarsim.api.server.ServerPermission.PACKETS));
+    }
+    public boolean allows(String modId, net.notaglitch.solarsim.api.server.ServerPermission what) { return modId == null || permissions.test(modId, what); }
+    public ServerHandle serverHandle() { return serverHandle; }
 
     public ModPlatformBackend backend() { return backend; }
     public CrashIsolator isolator() { return isolator; }
@@ -155,6 +179,10 @@ public final class ModManager {
                         c.status = ModContainer.Status.INCOMPATIBLE_PLATFORM;
                         c.statusMessage = "Incompatible with " + backend.platform().id()
                                 + " (supports: " + formatPlatforms(c.manifest.platforms()) + ")";
+                    }
+                    if (blockedMods.contains(c.id())) {
+                        c.status = ModContainer.Status.DISABLED;
+                        c.statusMessage = "Blocked by this server's settings";
                     }
                     discovered.put(c.id(), c);
                 } catch (IOException e) {
@@ -212,11 +240,92 @@ public final class ModManager {
         }
     }
 
+    /** whether it could start here, as far as it alone is concerned */
+    private boolean usable(ModContainer c) {
+        return c.manifest != null && c.status != ModContainer.Status.REJECTED_SANDBOX && c.status != ModContainer.Status.REJECTED_SIGNATURE
+                && c.status != ModContainer.Status.INCOMPATIBLE_PLATFORM && c.status != ModContainer.Status.DISABLED
+                && c.manifest.supportsPlatform(backend.platform());
+    }
+
+    /** whether a mod for this side only is of no concern here, so that nothing can wait for it */
+    private boolean elsewhere(ModContainer c) {
+        return c.manifest != null && c.manifest.side() == (backend.platform() == ModPlatform.SERVER ? ModSide.CLIENT : ModSide.SERVER);
+    }
+
+    /**
+     * The mods that can start, each after those it needs, and otherwise by id: the same order on every machine. A mod
+     * that is needed starts even if nobody turned it on. {@code problems} gets those that can't, and what they lack.
+     */
+    private List<ModContainer> inOrder(Collection<String> wanted, Map<ModContainer, String> problems) {
+        List<ModContainer> out = new ArrayList<>();
+        Map<String, Boolean> done = new java.util.HashMap<>();
+        for (String id : new java.util.TreeSet<>(wanted)) {
+            ModContainer c = discovered.get(id);
+            if (c != null) visit(c, wanted, done, out, problems);
+        }
+        return out;
+    }
+
+    /** null while a mod is being looked at, then whether it can start */
+    private boolean visit(ModContainer c, Collection<String> wanted, Map<String, Boolean> done, List<ModContainer> out, Map<ModContainer, String> problems) {
+        if (done.containsKey(c.id())) return Boolean.TRUE.equals(done.get(c.id()));
+        if (!usable(c)) {
+            done.put(c.id(), false);
+            return false;
+        }
+        done.put(c.id(), null);
+        String lacks = null;
+        List<ModDependency> needs = new ArrayList<>(c.manifest.dependencies());
+        needs.sort(java.util.Comparator.comparing(ModDependency::id));
+        for (ModDependency d : needs) {
+            ModContainer other = discovered.get(d.id());
+            if (d.optional()) {
+                if (other != null && wanted.contains(d.id()) && !(done.containsKey(d.id()) && done.get(d.id()) == null)) visit(other, wanted, done, out, problems);
+                continue;
+            }
+            if (other != null && elsewhere(other)) continue;
+            String what = d.id() + (d.versionRange().equals("*") ? "" : " " + d.versionRange());
+            if (other == null) lacks = "Needs " + what;
+            else if (!d.matches(other.manifest == null ? null : other.manifest.version()))
+                lacks = "Needs " + what + (other.manifest == null ? "" : ", but " + other.manifest.version() + " is installed");
+            else if (done.containsKey(d.id()) && done.get(d.id()) == null) lacks = "Needs " + d.id() + ", which needs it as well";
+            else if (!visit(other, wanted, done, out, problems)) lacks = "Needs " + d.id() + ", which can't start";
+            if (lacks != null) break;
+        }
+        done.put(c.id(), lacks == null);
+        if (lacks == null) out.add(c);
+        else problems.put(c, lacks);
+        return lacks == null;
+    }
+
+    /** starts these mods and those they need; returns what is missing, for people to read */
+    private List<String> activateInOrder(Collection<String> wanted, int slot) {
+        synchronized (discovered) {
+            for (ModContainer c : discovered.values()) if (c.status == ModContainer.Status.MISSING_DEPENDENCY) c.status = ModContainer.Status.VERIFIED;
+        }
+        Map<ModContainer, String> problems = new LinkedHashMap<>();
+        for (ModContainer c : inOrder(wanted, problems)) {
+            for (ModDependency d : c.manifest.dependencies()) {
+                ModContainer other = discovered.get(d.id());
+                if (!d.optional() && other != null && !elsewhere(other) && !active.containsKey(d.id())) problems.put(c, "Needs " + d.id() + ", which didn't start");
+            }
+            if (!problems.containsKey(c)) activateMod(c, slot);
+        }
+        List<String> missing = new ArrayList<>();
+        problems.forEach((c, why) -> {
+            c.status = ModContainer.Status.MISSING_DEPENDENCY;
+            c.statusMessage = why;
+            missing.add(c.manifest.name() + " (" + why.substring(0, 1).toLowerCase(Locale.ROOT) + why.substring(1) + ")");
+            System.err.println("[Mod:" + c.id() + "] Not started: " + why);
+        });
+        return missing;
+    }
+
     /** Loads and enables a verified mod container cleanly on the current side. */
     public synchronized boolean activateMod(ModContainer c, int worldSlot) {
         if (c == null || c.manifest == null || c.status == ModContainer.Status.REJECTED_SANDBOX
                 || c.status == ModContainer.Status.REJECTED_SIGNATURE
-                || c.status == ModContainer.Status.INCOMPATIBLE_PLATFORM) {
+                || c.status == ModContainer.Status.INCOMPATIBLE_PLATFORM || c.status == ModContainer.Status.DISABLED) {
             return false;
         }
         if (active.containsKey(c.id())) return true;
@@ -303,8 +412,8 @@ public final class ModManager {
         GameContentRegistry preview = new GameContentRegistry();
         Set<String> wanted = new LinkedHashSet<>(savedModsForSlot(slot));
         wanted.addAll(globalEnabledClientMods());
-        for (ModContainer c : discovered.values()) {
-            if (c.source != ModContainer.Source.DEV_DIR && !wanted.contains(c.id())) continue;
+        for (ModContainer c : discovered.values()) if (c.source == ModContainer.Source.DEV_DIR) wanted.add(c.id());
+        for (ModContainer c : inOrder(wanted, new LinkedHashMap<>())) {
             if (c.manifest == null || !c.inspection.passed() || !c.manifest.supportsPlatform(backend.platform())
                     || c.manifest.side() == ModSide.SERVER) continue;
             try { preview.loadDataFromArchive(c.id(), Files.readAllBytes(c.archiveFile.toPath())); }
@@ -327,14 +436,8 @@ public final class ModManager {
         for (ModContainer c : discovered.values()) {
             if (c.source == ModContainer.Source.DEV_DIR) wanted.add(c.id());
         }
-        for (String id : wanted) {
-            ModContainer c = discovered.get(id);
-            if (c == null) {
-                missing.add(id);
-            } else {
-                activateMod(c, slot);
-            }
-        }
+        for (String id : wanted) if (!discovered.containsKey(id)) missing.add(id);
+        missing.addAll(activateInOrder(wanted, slot));
         return missing;
     }
 
@@ -361,7 +464,9 @@ public final class ModManager {
             return true;
         }
         if (configPrefs != null) configPrefs.edit().putInt(MENU_STARTING, 1).commit(); // on the disk before anything can go wrong
-        for (ModContainer c : start) activateMod(c, -1);
+        List<String> ids = new ArrayList<>();
+        for (ModContainer c : start) ids.add(c.id());
+        activateInOrder(ids, -1);
         return false;
     }
 
@@ -370,15 +475,41 @@ public final class ModManager {
         if (configPrefs != null && configPrefs.getInt(MENU_STARTING, 0) != 0) configPrefs.edit().putInt(MENU_STARTING, 0).apply();
     }
 
+    /** the mod with exactly this content, running or installed, or null */
+    synchronized ModContainer withSha(String id, String sha256) {
+        for (ModContainer c : new ModContainer[]{active.get(id), discovered.get(id)})
+            if (c != null && usable(c) && sha256.equalsIgnoreCase(c.inspection.archiveSha256()) && c.archiveFile.isFile()) return c;
+        return null;
+    }
+
+    /** starts a mod for the game that was joined; it counts as the host's, wherever it came from */
+    synchronized boolean joinSession(ModContainer c) {
+        serverSessionTemp.put(c.id(), c);
+        return activateMod(c, -1);
+    }
+
+    synchronized void leaveSession(String id) {
+        serverSessionTemp.remove(id);
+        deactivateMod(id);
+    }
+
     /** Verifies and loads a temporary server-pushed mod archive into an ephemeral session folder wiped on disconnect. */
     public synchronized ModContainer installAndActivateServerPushedMod(String filename, byte[] archiveBytes) throws IOException {
+        ModContainer c = receiveServerPushedMod(filename, archiveBytes);
+        joinSession(c);
+        return c;
+    }
+
+    /** checks a mod the server sent and keeps it in the session's folder, without starting it */
+    synchronized ModContainer receiveServerPushedMod(String filename, byte[] archiveBytes) throws IOException {
         boolean isAndroid = backend.platform() == ModPlatform.ANDROID;
         ModArchiveInspector.InspectionResult res = ModArchiveInspector.inspect(archiveBytes, !isAndroid, isAndroid);
         if (!res.passed()) {
             throw new SecurityException("Server-pushed mod rejected by SolarSim sandbox: "
                     + (res.violations().isEmpty() ? "invalid archive" : res.violations().get(0)));
         }
-        if (res.manifest() != null && !res.manifest().supportsPlatform(backend.platform())) {
+        if (res.manifest() == null) throw new SecurityException("Server-pushed mod has no mod.json");
+        if (!res.manifest().supportsPlatform(backend.platform())) {
             throw new IllegalStateException("Mod " + res.manifest().id() + " does not support "
                     + backend.platform().id() + " (supports: " + formatPlatforms(res.manifest().platforms()) + ")");
         }
@@ -392,17 +523,14 @@ public final class ModManager {
         File out = new File(sessDir, safeName);
         Files.write(out.toPath(), archiveBytes);
 
-        ModContainer c = new ModContainer(out, ModContainer.Source.SERVER_PUSHED_TEMP, res);
-        serverSessionTemp.put(c.id(), c);
-        activateMod(c, -1);
-        return c;
+        return new ModContainer(out, ModContainer.Source.SERVER_PUSHED_TEMP, res);
     }
 
     /** Unloads all temporary server-pushed mods and recursively wipes their ephemeral cache folder. */
     public synchronized void unloadServerSessionMods() {
-        for (ModContainer c : new ArrayList<>(serverSessionTemp.values())) {
-            deactivateMod(c.id());
-        }
+        List<String> ids = new ArrayList<>(serverSessionTemp.keySet());
+        Collections.reverse(ids); // what others need goes last
+        for (String id : ids) deactivateMod(id);
         serverSessionTemp.clear();
         if (activeSessionCacheName != null && backend.ephemeralCacheDir() != null) {
             deleteRecursive(new File(backend.ephemeralCacheDir(), activeSessionCacheName));
@@ -411,9 +539,9 @@ public final class ModManager {
     }
 
     public synchronized void deactivateWorldMods() {
-        for (String id : new ArrayList<>(active.keySet())) {
-            deactivateMod(id);
-        }
+        List<String> ids = new ArrayList<>(active.keySet());
+        Collections.reverse(ids);
+        for (String id : ids) deactivateMod(id);
         registries.resetToVanilla();
     }
 
@@ -440,6 +568,7 @@ public final class ModManager {
 
     public void tick() {
         scheduler.tick();
+        isolator.tick();
     }
 
     public <T extends Event> T dispatch(T event) {
@@ -452,6 +581,11 @@ public final class ModManager {
             if (c.manifest == null || c.manifest.side() != ModSide.UNIVERSAL) continue;
             List<String> plats = new ArrayList<>();
             for (ModPlatform mp : c.manifest.platforms()) plats.add(mp.id());
+            List<ModDependency> needs = new ArrayList<>(); // those the players get as well
+            for (ModDependency d : c.manifest.dependencies()) {
+                ModContainer other = active.get(d.id());
+                if (other != null && other.manifest.side() == ModSide.UNIVERSAL && !d.optional()) needs.add(d);
+            }
             out.add(new OfferedMod(
                     c.manifest.id(),
                     c.manifest.name(),
@@ -462,16 +596,63 @@ public final class ModManager {
                     c.inspection.signerFingerprint(),
                     c.inspection.signerLabel(),
                     c.manifest.description(),
-                    plats
+                    plats, needs, true
             ));
         }
         return out;
     }
 
+    /** the mods every player of this game needs, in the order they start in */
+    public List<String> offeredIds() {
+        List<String> out = new ArrayList<>();
+        for (OfferedMod o : buildServerOfferList()) out.add(o.id);
+        return out;
+    }
+
+    /** @param push whether players are sent what they don't have, as long as all of it is no more than {@code maxBytes} */
+    public String offersJson(boolean push, long maxBytes) {
+        List<OfferedMod> out = new ArrayList<>();
+        for (OfferedMod o : buildServerOfferList())
+            out.add(new OfferedMod(o.id, o.name, o.version, o.sizeBytes, o.sha256, o.signed, o.signerFingerprint, o.signerLabel, o.description, o.platforms,
+                    o.dependencies, push && mayPush(o.id, maxBytes)));
+        return serializeOffersJson(out);
+    }
+
+    /** the first mods in the list, until they are more than {@code maxBytes} together */
+    public boolean mayPush(String modId, long maxBytes) {
+        long total = 0;
+        for (OfferedMod o : buildServerOfferList()) {
+            boolean fits = o.sizeBytes <= ModPushSession.MAX_MOD_BYTES && total + o.sizeBytes <= maxBytes;
+            if (fits) total += o.sizeBytes;
+            if (o.id.equals(modId)) return fits;
+        }
+        return false;
+    }
+
+    /** the files that are being sent to players */
+    private final Map<String, java.lang.ref.SoftReference<byte[]>> pushing = new ConcurrentHashMap<>();
+
+    /** one piece of a mod's file for a player, or null past its end */
+    public String pushFrame(String modId, int seq) {
+        ModContainer c = active.get(modId);
+        if (c == null || c.manifest.side() != ModSide.UNIVERSAL) return null;
+        String sha = c.inspection.archiveSha256();
+        var kept = pushing.get(sha);
+        byte[] bytes = kept == null ? null : kept.get();
+        if (bytes == null) {
+            try { bytes = Files.readAllBytes(c.archiveFile.toPath()); }
+            catch (IOException gone) { return null; }
+            pushing.put(sha, new java.lang.ref.SoftReference<>(bytes));
+        }
+        return ModPushSession.piece(c, bytes, seq);
+    }
+
     public String[][] commandHelpLines() {
         List<String[]> lines = new ArrayList<>();
-        for (CommandEntry ce : commands.values()) {
-            lines.add(new String[]{ce.usage, ce.description + " [" + ce.modId + "]"});
+        for (Map.Entry<String, CommandEntry> e : commands.entrySet()) {
+            CommandEntry ce = e.getValue();
+            if (e.getKey().indexOf(':') < 0) lines.add(new String[]{ce.usage, ce.description + " [" + ce.modId + "]"});
+            else if (commands.get(ce.name) != ce) lines.add(new String[]{"/" + e.getKey(), ce.description + " [" + ce.modId + "]"}); // someone else has the short name
         }
         return lines.toArray(new String[0][]);
     }
@@ -479,7 +660,9 @@ public final class ModManager {
     public String executeCommand(String verb, String rawInput, Optional<PlayerHandle> sender, boolean isOp) {
         CommandEntry ce = commands.get(verb.toLowerCase(Locale.ROOT));
         if (ce == null) return null;
-        if (ce.operatorOnly && !isOp) return "Operator permission required for /" + verb;
+        String rule = commandRules.getOrDefault(ce.modId + ":" + ce.name, commandRules.getOrDefault(ce.name, ""));
+        if (rule.equals("nobody") || !allows(ce.modId, net.notaglitch.solarsim.api.server.ServerPermission.COMMANDS)) return "/" + verb + " is turned off here";
+        if ((rule.isEmpty() ? ce.operatorOnly : rule.equals("operator")) && !isOp) return "Operator permission required for /" + verb;
         String[] parts = rawInput.trim().split("\\s+");
         List<String> args = new ArrayList<>();
         for (int i = 1; i < parts.length; i++) args.add(parts[i]);
@@ -494,7 +677,8 @@ public final class ModManager {
             @Override public void error(String msg) { reply("Error: " + msg); }
             @Override public Optional<ServerHandle> server() { return Optional.ofNullable(serverHandle); }
         };
-        isolator.runGuarded(ce.modId, "command:/" + verb, () -> ce.handler.execute(ctx));
+        boolean ran = isolator.runGuarded(ce.modId, "command:/" + verb, () -> ce.handler.execute(ctx));
+        if (!ran) reply.append(reply.length() == 0 ? "" : "\n").append("/").append(verb).append(" failed");
         return reply.length() == 0 ? "Done." : reply.toString();
     }
 
@@ -702,6 +886,12 @@ public final class ModManager {
             if (o.signerFingerprint != null) m.put("signerFingerprint", o.signerFingerprint);
             if (o.signerLabel != null) m.put("signerLabel", o.signerLabel);
             m.put("description", o.description);
+            if (!o.dependencies.isEmpty()) {
+                List<Map<String, Object>> needs = new ArrayList<>();
+                for (ModDependency d : o.dependencies) needs.add(Map.of("id", d.id(), "version", d.versionRange()));
+                m.put("dependencies", needs);
+            }
+            if (!o.download) m.put("download", false);
             if (o.platforms != null && !o.platforms.isEmpty()) m.put("platforms", o.platforms);
             arr.add(m);
         }
@@ -787,17 +977,22 @@ public final class ModManager {
             @Override
             public void register(String name, String description, String usage, boolean operatorOnly, CommandHandler handler) {
                 String clean = name.toLowerCase(Locale.ROOT).replaceFirst("^/", "");
-                commands.put(clean, new CommandEntry(id, clean, description, usage, operatorOnly, handler));
+                if (!clean.matches("[a-z0-9_.-]{1,64}")) throw new IllegalArgumentException("Bad command name: " + name);
+                if (handler == null) throw new IllegalArgumentException("No handler given");
+                if (commands.values().stream().filter(c -> c.modId.equals(id)).count() >= MAX_COMMANDS) throw new IllegalStateException("Too many commands");
+                CommandEntry entry = new CommandEntry(id, clean, description, usage, operatorOnly, handler);
+                commands.put(id + ":" + clean, entry);
+                CommandEntry had = commands.putIfAbsent(clean, entry);
+                if (had != null && had.modId.equals(id)) commands.put(clean, entry);
+                boolean game = GAME_COMMANDS.contains(clean);
+                if (game || had != null && !had.modId.equals(id)) log.warn("/" + clean + " is also " + (game ? "the game's" : had.modId + "'s") + "; /" + id + ":" + clean + " always works");
             }
             @Override
             public boolean unregister(String name) {
                 String clean = name.toLowerCase(Locale.ROOT).replaceFirst("^/", "");
-                CommandEntry prev = commands.get(clean);
-                if (prev != null && id.equals(prev.modId)) {
-                    commands.remove(clean);
-                    return true;
-                }
-                return false;
+                CommandEntry mine = commands.remove(id + ":" + clean);
+                if (mine != null) commands.remove(clean, mine);
+                return mine != null;
             }
         };
         ModAssets assets = new ModAssets() {

@@ -23,6 +23,7 @@ public final class ModContainer {
         REJECTED_SIGNATURE,
         INCOMPATIBLE_PLATFORM,
         CRASHED,
+        MISSING_DEPENDENCY,
         DISABLED
     }
 

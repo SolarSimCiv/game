@@ -1,9 +1,6 @@
 package net.notaglitch.SolarSim;
 
-import net.notaglitch.SolarSim.mods.ModContainer;
 import net.notaglitch.SolarSim.mods.ModManager;
-import net.notaglitch.SolarSim.mods.ModPushSession;
-import net.notaglitch.solarsim.api.ModSide;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -68,7 +65,14 @@ final class Coop {
     final HashSet<String> localCraftTouched = new HashSet<>();
     final HashSet<String> localCraftDeleted = new HashSet<>();
     String status = "";
-    final ModPushSession modPush = new ModPushSession();
+    /** host: its mods and the players */
+    final ModShare share = new ModShare(this);
+    /** joiner: the mods of this game */
+    final JoinedMods joinedMods = new JoinedMods(this);
+    private boolean opened;
+    /** host, Versus: what players traded since their last state, and those who were told to go back a step */
+    private final java.util.IdentityHashMap<Net.Peer, java.util.List<String>> vsDeals = new java.util.IdentityHashMap<>();
+    private final java.util.IdentityHashMap<Net.Peer, Boolean> vsBack = new java.util.IdentityHashMap<>();
 
     static final class OrbitCorr {
         Body parent;
@@ -160,6 +164,8 @@ final class Coop {
         final ArrayList<String> sets = new ArrayList<>();
         final ArrayList<String> dels = new ArrayList<>();
         final ArrayList<String> touched = new ArrayList<>();
+        /** trades, which the host's mods are asked about */
+        final ArrayList<String> deals = new ArrayList<>();
 
         boolean empty() {
             if (!sets.isEmpty() || !dels.isEmpty() || !touched.isEmpty()) return false;
@@ -216,6 +222,14 @@ final class Coop {
                 : allianceWar ? "WAR_ALLIANCE" : "WAR_DECLARE";
         if (net.host) {
             if (vsGame == null) return;
+            String no = null;
+            if (action.equals("WAR_DECLARE") || action.equals("WAR_ALLIANCE"))
+                no = vsGame.askedWar(0, seat, false);
+            else if (action.equals("PEACE_OFFER")) no = vsGame.askedWar(0, seat, true);
+            if (no != null) {
+                v.toast(no);
+                return;
+            }
             if (action.equals("WAR_DECLARE") || action.equals("WAR_ALLIANCE"))
                 vsGame.declareWar(0, seat, allianceWar);
             else if (action.equals("PEACE_OFFER")) vsGame.proposePeace(0, seat);
@@ -399,6 +413,10 @@ final class Coop {
 
     void poll() {
         if (net.closed) return;
+        if (net.host && !opened) {
+            opened = true;
+            PlayerHooks.on.hosting(this);
+        }
         ArrayList<Net.Msg> batch = new ArrayList<>();
         Net.Msg m;
         int guard = 0;
@@ -457,6 +475,7 @@ final class Coop {
                 break;
             }
         }
+        if (net.host) share.tick();
         long now = nowMs();
         if (net.host && v.civ != null && net.players() > 1) {
             if (lastHostSpeed < 0) {
@@ -483,6 +502,10 @@ final class Coop {
             if (vsMode()) {
                 nextSendAt = now + 2000;
                 v.civView.syncCrafts();
+                if (v.civ.deals != null && !v.civ.deals.isEmpty()) {
+                    net.send("VS_DEALS", String.join("\n", v.civ.deals));
+                    v.civ.deals.clear();
+                }
                 net.send("VS_STATE", v.civ.save());
             } else {
                 nextSendAt = now + 500;
@@ -538,15 +561,30 @@ final class Coop {
         Sfx.play(Sfx.ORBIT);
         net.broadcast("EV", p.name + " joined the game", p);
         net.publishRoster();
+        share.joined(p);
+        PlayerHooks.on.joined(this, p);
+        share.offer(p);
         ModManager mm = ModManager.get();
         if (mm != null) {
-            java.util.List<ModManager.OfferedMod> offers = mm.buildServerOfferList();
-            if (!offers.isEmpty()) {
-                p.send("MOD_OFFER", mm.serializeOffersJson(offers));
-            }
             if (vsMode() && v.civ != null) p.send("MOD_POLICY", mm.registries().policyJson(v.civ.modState));
             if (!vsMode() && v.civ != null) p.send("MOD_STATE", mm.stateForClients(v.civ.modState));
         }
+    }
+
+    /** what a player says in the end, or null; their own game already shows what they typed */
+    private String said(Net.Peer p, String channel, String text) {
+        String said = PlayerHooks.on.chat(this, p, channel, text);
+        if (said != null && !said.equals(text)) p.send("ADMIN_FEEDBACK", "Sent as: " + said);
+        return said;
+    }
+
+    /** sends a player away, who is told why */
+    void kick(Net.Peer p, String reason) {
+        String why = reason == null ? "" : Net.clean(reason).trim();
+        if (why.length() > 200) why = why.substring(0, 200);
+        share.leaving(p, why.isEmpty() ? "kicked" : "kicked: " + why);
+        p.send("KICK", why);
+        p.closeAfterSend();
     }
 
     void hostMsg(Net.Msg m) {
@@ -579,6 +617,14 @@ final class Coop {
                 if (v.civ == null || v.galaxy == null) {
                     p.send("FULL", "");
                     p.closeAfterSend();
+                    return;
+                }
+                String refused = HostBans.refusal(v, p);
+                if (refused == null) refused = PlayerHooks.on.joining(this, p);
+                if (refused != null) {
+                    SolarSimLog.log("Multiplayer", "INFO", p.name + " was turned away: " + refused);
+                    kick(p, refused);
+                    p.name = "left"; // nobody saw them come
                     return;
                 }
                 if (vsGame != null && p.canSetup && vsGame.isNew(p)) { // the first time here: they choose how to start
@@ -706,7 +752,23 @@ final class Coop {
                 }
                 break;
             case "VS_STATE":
-                if (vsGame != null && p != null) vsGame.receiveState(p, m.body);
+                if (vsGame != null && p != null && !vsBack.containsKey(p)) {
+                    String no = vsGame.receiveState(p, m.body, vsDeals.remove(p));
+                    if (no != null) { // what they send until they know was built on it
+                        vsBack.put(p, true);
+                        p.send("VS_BACK", Net.clean(no) + "\n" + vsGame.forPeer(p).civ.save());
+                    }
+                }
+                break;
+            case "VS_DEALS":
+                if (vsGame != null && share.has(p)) {
+                    java.util.List<String> deals = vsDeals.computeIfAbsent(p, k -> new ArrayList<>());
+                    for (String line : m.body.split("\n")) if (deals.size() < 256) deals.add(line);
+                }
+                break;
+            case "VS_BACK_OK":
+                vsBack.remove(p);
+                vsDeals.remove(p);
                 break;
             case "ALLY_REQ":
             case "ALLY_ACCEPT":
@@ -726,6 +788,11 @@ final class Coop {
             case "PEACE_ACCEPT":
                 if (vsGame != null && p != null) try {
                     int target = Integer.parseInt(m.body.trim());
+                    String no = m.type.equals("PEACE_ACCEPT") ? null : vsGame.askedWar(p.id, target, m.type.equals("PEACE_OFFER"));
+                    if (no != null) {
+                        p.send("EV", no);
+                        break;
+                    }
                     if (m.type.equals("WAR_DECLARE")) vsGame.declareWar(p.id, target, false);
                     else if (m.type.equals("WAR_ALLIANCE")) vsGame.declareWar(p.id, target, true);
                     else if (m.type.equals("PEACE_OFFER")) vsGame.proposePeace(p.id, target);
@@ -801,27 +868,18 @@ final class Coop {
                 v.civView.hub.event(m.body);
                 net.broadcast("EV", m.body, p);
                 break;
-            case "MOD_ACCEPT": {
-                ModManager mm = ModManager.get();
-                if (mm == null) break;
-                for (ModContainer c : mm.activeMods()) {
-                    if (c.manifest == null || c.manifest.side() != ModSide.UNIVERSAL) continue;
-                    try {
-                        for (String frame : ModPushSession.buildChunks(c)) {
-                            p.send("MOD_CHUNK", frame);
-                        }
-                    } catch (Exception ex) {
-                        SolarSimLog.log("Mods", "WARN", "Failed sending MOD_CHUNK for " + c.id() + ": " + ex.getMessage());
-                    }
-                }
+            case "MOD_ACCEPT":
+                share.accept(p, m.body);
                 break;
-            }
+            case "MOD_ACK":
+                share.arrived(p);
+                break;
+            case "MOD_READY":
+                share.saidReady(p);
+                break;
             case "MOD_PKT": {
-                ModManager mm = ModManager.get();
-                if (mm != null) {
-                    int tab = m.body.indexOf('\t');
-                    if (tab > 0) mm.network().dispatchIncoming(m.body.substring(0, tab), java.util.Optional.empty(), m.body.substring(tab + 1));
-                }
+                int tab = m.body.indexOf('\t');
+                if (tab > 0 && share.allows(p, m.body.length())) PlayerHooks.on.packet(this, p, m.body.substring(0, tab), m.body.substring(tab + 1));
                 break;
             }
             case "CHAT": {
@@ -833,6 +891,8 @@ final class Coop {
                     p.send("ADMIN_FEEDBACK",runCommand(p,message));
                     break;
                 }
+                message = said(p, ChatChannels.GLOBAL, message);
+                if (message == null) break;
                 String body=p.id+"\t"+message;
                 social("CHAT",body);
                 net.broadcast("CHAT",body,p);
@@ -842,7 +902,8 @@ final class Coop {
                 ChatChannels.Packet incoming = ChatChannels.fromClient(m.body);
                 if (incoming == null || p == null) break;
                 if (vsMode() && vsGame != null && vsGame.forPeer(p) == null) break;
-                relayChat(p.id, incoming.channel, incoming.text, p);
+                String said = said(p, incoming.channel, incoming.text);
+                if (said != null) relayChat(p.id, incoming.channel, said, p);
                 break;
             }
             case "MARK": {
@@ -853,6 +914,10 @@ final class Coop {
             }
             case "BYE":
             case "GONE":
+                String went = share.left(p);
+                if (went != null) PlayerHooks.on.left(this, p, went.isEmpty() ? "left" : went);
+                vsDeals.remove(p);
+                vsBack.remove(p);
                 if (vsGame != null && p != null) vsGame.left(p);
                 if (p.id > 0 && p.alive) p.close();
                 if (p.id > 0 && p.setupUntil == 0 && !"left".equals(p.name)) { // not someone who never got past the setup menu
@@ -1002,7 +1067,7 @@ final class Coop {
         for (String line : d.sets) if (!addMats(map, line)) map.put(keyOf(line), line);
         Civ tmp = Civ.load(join(map));
         if (tmp == null) return null;
-        String refused = askMods(v.civ, tmp);
+        String refused = askMods(v.civ, tmp, d.deals, false);
         if (refused != null) return refused;
         absorb(v.civ, tmp, mySys(), true, new HashSet<String>(), steer);
         for (int i = 0; i < Civ.NRES; i++) v.civ.res[i] += d.res[i];
@@ -1017,8 +1082,10 @@ final class Coop {
     /**
      * Asks the host's mods about what a player began. That player's own copy of a mod was asked already, but a console
      * can't run its code. Rivals, days and arrivals are the host's, so what is new in {@code then} is the player's doing.
+     * In Versus they are the player's own, and only what a player can have begun is asked about.
+     * @param deals the player's trades, as {@link Civ#deals} has them, or null
      */
-    static String askMods(Civ now, Civ then) {
+    static String askMods(Civ now, Civ then, java.util.List<String> deals, boolean versus) {
         SimHooks mods = now.hooks;
         if (mods == SimHooks.NONE) return null;
         String no;
@@ -1028,6 +1095,34 @@ final class Coop {
             for (int o : now.slotTech) known |= o == t;
             if (!known && (no = mods.research(ModWatch.techId(t))) != null) return no;
         }
+        if (versus) for (int t = 0; t < Math.min(now.tech.length, then.tech.length); t++) { // begun and done since the last state
+            if (!then.tech[t] || now.tech[t]) continue;
+            boolean known = false;
+            for (int o : now.slotTech) known |= o == t;
+            if (!known && (no = mods.research(ModWatch.techId(t))) != null) return no;
+        }
+        for (Civ.Colony k : then.colonies) {
+            Civ.Colony o = now.colony(k.sys, k.body);
+            if (o == null) continue;
+            if (k.mine > o.mine && (no = mods.build(o, "mine", k.mine)) != null) return no;
+            if (k.farm > o.farm && (no = mods.build(o, "farm", k.farm)) != null) return no;
+        }
+        for (Logistics.Dock k : then.docks) {
+            int had = 0;
+            for (Logistics.Dock o : now.docks) if (o.sys == k.sys && o.orbit == k.orbit && o.body.equals(k.body)) had = o.level;
+            Civ.Colony at = now.colony(k.sys, k.body);
+            if (k.level > had && at != null && (no = mods.build(at, "dockyard", k.level)) != null) return no;
+        }
+        if (deals != null) for (String line : deals) {
+            String[] f = line.split("\t", -1);
+            try {
+                int res = Integer.parseInt(f[1]);
+                double amount = Double.parseDouble(f[3]), credits = Double.parseDouble(f[4]);
+                if (res < 0 || res >= Civ.NRES || !Double.isFinite(amount) || !Double.isFinite(credits)) continue;
+                if ((no = mods.trade(f[0].isEmpty() ? null : f[0], res, f[2].equals("1"), amount, credits)) != null) return no;
+            } catch (RuntimeException damaged) {
+            }
+        }
         HashSet<String> had = new HashSet<>();
         for (Civ.CraftRec k : now.crafts) had.add(k.name);
         for (Civ.Starship s : now.transit) had.add(s.name);
@@ -1036,7 +1131,11 @@ final class Coop {
         for (Civ.Starship s : then.transit)
             if (s.kind != Civ.K_STARBASE && s.hz == 0 && !had.contains(s.name) && (no = mods.launch(ModWatch.craftId(s.kind), s.from, null)) != null) return no;
         for (Civ.Rival r : then.rivals) for (Civ.Rival o : now.rivals) {
-            if (o.id != r.id || o.war == r.war) continue;
+            if (o.id != r.id) continue;
+            if (r.trade && !o.trade && (no = mods.treaty(o, SimHooks.TRADE)) != null) return no;
+            if (r.cohab && !o.cohab && (no = mods.treaty(o, SimHooks.COHABITATION)) != null) return no;
+            if (r.passage && !o.passage && (no = mods.treaty(o, SimHooks.PASSAGE)) != null) return no;
+            if (o.war == r.war || versus && !(r.war && r.warAgg)) continue;
             // peace they offered was asked about when they did
             no = r.war ? mods.declareWar(o, true) : o.offer == Diplomacy.OF_PEACE ? null : mods.offerPeace(o, true);
             if (no != null) return no;
@@ -1052,7 +1151,7 @@ final class Coop {
     void joinMsg(Net.Msg m) {
         // news meant for those already playing must not reach the title screen behind the setup menu
         if (choosing) switch (m.type) {
-            case "WELCOME": case "FULL": case "SETUP_LATE": case "BYE": case "GONE": break;
+            case "WELCOME": case "FULL": case "KICK": case "SETUP_LATE": case "BYE": case "GONE": break;
             default: return;
         }
         switch (m.type) {
@@ -1243,42 +1342,15 @@ final class Coop {
                 if (mm != null && vsMode()) mm.registries().loadSessionPolicy(m.body);
                 break;
             }
-            case "MOD_OFFER": {
-                java.util.List<ModManager.OfferedMod> offers =
-                        ModPushSession.parseOffersJson(m.body);
-                if (!offers.isEmpty()) {
-                    v.modsUi.openConsentDialog(
-                            net.gameName.isEmpty() ? "Server" : net.gameName,
-                            offers,
-                            () -> { if (net.link != null) net.link.send("MOD_ACCEPT", "1"); },
-                            this::end
-                    );
-                }
+            case "MOD_OFFER":
+                joinedMods.offer(m.body);
                 break;
-            }
-            case "MOD_CHUNK": {
-                ModManager mm = ModManager.get();
-                if (mm != null) {
-                    try {
-                        boolean finished = modPush.acceptChunk(m.body, mm);
-                        if (finished) v.serverModsReady();
-                        if (finished && net.link != null) net.link.send("MOD_READY", "1");
-                    } catch (Exception ex) {
-                        SolarSimLog.log("Mods", "ERROR", "Server mod rejected: " + ex.getMessage());
-                        v.toast("Server mod blocked by sandbox: " + ex.getMessage());
-                        modPush.clear();
-                        mm.unloadServerSessionMods();
-                        end();
-                    }
-                }
+            case "MOD_CHUNK":
+                joinedMods.chunk(m.body);
                 break;
-            }
             case "MOD_PKT": {
-                ModManager mm = ModManager.get();
-                if (mm != null) {
-                    int tab = m.body.indexOf('\t');
-                    if (tab > 0) mm.network().dispatchIncoming(m.body.substring(0, tab), java.util.Optional.empty(), m.body.substring(tab + 1));
-                }
+                int tab = m.body.indexOf('\t');
+                if (tab > 0) PlayerHooks.on.packet(this, null, m.body.substring(0, tab), m.body.substring(tab + 1));
                 break;
             }
             case "CHAT":
@@ -1305,6 +1377,23 @@ final class Coop {
                 } catch (NumberFormatException ignored) {
                 }
                 break;
+            case "KICK":
+                v.toast(m.body.isBlank() ? "The host removed you from the game" : Net.clean(m.body));
+                end();
+                v.openTitleMenu();
+                break;
+            case "VS_BACK": { // the host's mods refused something of what this civilization did last
+                int nl = m.body.indexOf('\n');
+                Civ back = nl < 0 || !vsMode() || !started || v.civ == null ? null : Civ.load(m.body.substring(nl + 1));
+                if (back != null) {
+                    absorb(v.civ, back, mySys(), false, new HashSet<String>(), new HashSet<String>());
+                    if (v.civ.deals != null) v.civ.deals.clear();
+                    v.toast(m.body.substring(0, nl));
+                    v.civView.hub.event(m.body.substring(0, nl));
+                }
+                net.send("VS_BACK_OK", "");
+                break;
+            }
             case "FULL":
                 v.toast(started ? "The host closed the game" : "That server is full");
                 end();
@@ -1399,9 +1488,16 @@ final class Coop {
     }
 
     void end() {
+        if (net.host) PlayerHooks.on.closing(this);
         if (net.host && vsGame != null) vsGame.persist();
         net.close();
-        if (!net.host && ModManager.get() != null) ModManager.get().registries().clearSessionPolicy();
+        if (!net.host) {
+            joinedMods.clear();
+            if (ModManager.get() != null) {
+                ModManager.get().registries().clearSessionPolicy();
+                ModManager.get().unloadServerSessionMods();
+            }
+        }
         if (v.coop == this) v.coop = null;
         v.vsSetup = false;
         if (v.worldLoad != null && v.worldLoad.joining) v.worldLoad = null;
@@ -1550,6 +1646,10 @@ final class Coop {
         exploredDelta(local, base, d);
         d.ctr = v.civ.craftCounter;
         if (actionsOnly && d.empty()) return;
+        if (v.civ.deals != null) {
+            d.deals.addAll(v.civ.deals);
+            v.civ.deals.clear();
+        }
         if (!d.empty()) {
             d.seq = ++seq;
             pending.add(d);
@@ -1824,12 +1924,13 @@ final class Coop {
         for (int i = 0; i < a.length && i < f.length; i++) a[i] = Double.parseDouble(f[i]);
     }
 
-    String diffText(Diff d, int sys) {
+    static String diffText(Diff d, int sys) {
         StringBuilder sb = new StringBuilder();
         sb.append(d.seq).append('\t').append(sys).append('\t').append(d.ctr).append('\t').append(csv(d.res)).append('\n');
         for (String s : d.sets) sb.append('+').append(s).append('\n');
         for (String k : d.dels) sb.append('-').append(k.replace('\t', '\u0001')).append('\n');
         for (String t : d.touched) sb.append('!').append(t).append('\n');
+        for (String t : d.deals) sb.append('?').append(t).append('\n');
         return sb.toString();
     }
 
@@ -1853,6 +1954,7 @@ final class Coop {
             if (l.startsWith("+")) d.sets.add(l.substring(1));
             else if (l.startsWith("-")) d.dels.add(l.substring(1).replace('\u0001', '\t'));
             else if (l.startsWith("!")) d.touched.add(l.substring(1));
+            else if (l.startsWith("?") && d.deals.size() < 256) d.deals.add(l.substring(1));
         }
         return d;
     }
@@ -2380,7 +2482,10 @@ final class Coop {
             command(clean);
             return;
         }
-        if (net.host) relayChat(net.myId, key, clean, null);
+        if (net.host) {
+            String said = PlayerHooks.on.chat(this, null, key, clean);
+            if (said != null) relayChat(net.myId, key, said, null);
+        }
         else {
             v.civView.hub.chat(net.myId, key, clean);
             net.send("CHAT2", ChatChannels.clientWire(key, clean));
@@ -2402,11 +2507,23 @@ final class Coop {
     /** The host's answer to a command from {@code peer} (null: the phone host itself). */
     String runCommand(Net.Peer peer, String text) {
         String verb = ChatCommands.verb(text);
+        String stopped = PlayerHooks.on.command(this, peer, text);
+        if (stopped != null) return stopped;
         if (net.dedicated && net.operatorCommands != null && peer != null) {
             String result = net.operatorCommands.execute(peer, text);
             return result != null ? result : ChatCommands.unknown(verb);
         }
-        String result = ChatCommands.player(verb, ChatCommands.names(net), null);
+        String result = null;
+        if (peer == null) { // whoever hosts looks after their own game
+            result = HostBans.command(v, this, text.trim().substring(1));
+        }
+        java.util.List<String> names = ChatCommands.names(net);
+        if (peer == null) { // with the numbers that /kick and /ban take
+            names.clear();
+            for (String line : net.roster()) names.add(line.substring(line.indexOf('\t') + 1).trim() + (line.startsWith("0\t") ? "" : " (" + line.substring(0, line.indexOf('\t')) + ")"));
+        }
+        if (result == null) result = ChatCommands.player(verb, names, peer == null ? HostBans.HELP : null);
+        if (result == null) result = PlayerHooks.on.run(peer, peer == null, verb, text);
         return result != null ? result : ChatCommands.unknown(verb);
     }
 

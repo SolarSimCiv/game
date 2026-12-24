@@ -38,6 +38,30 @@ galaxy:
   fog_of_war: false
   # false: no computer-run civilizations, only players.
   computer_civilizations: true
+mods:
+  # Mods for this server go in the mods folder of the data directory. Players get those they need when they join.
+  enabled: true
+  # false: players have to install the same versions themselves before they can join.
+  push_client_mods: true
+  # All mods sent to one player together, 0-256 MB.
+  max_push_mb: 32
+  # Mods that run here even if the sandbox check refuses them, as id=SHA-256, separated by commas. Only for code you trust.
+  trusted_mods: ""
+  # Web addresses mods may ask, separated by commas. Empty = none.
+  allowed_http_hosts: ""
+  # Ids of mods that never start here, separated by commas.
+  blocked_mods: ""
+  # What mods may not do, as mod:permission or *:permission. Permissions: players (kick and ban), time, chat, packets, commands, save, http.
+  denied_permissions: ""
+  # Who may use a mod's command: everyone, operator or nobody. Such as gift=operator, some_mod:motd=nobody
+  command_access: ""
+  # What the mods of one player may send to the server. More is dropped.
+  max_packets_per_second: 40
+  max_packet_kb_per_second: 512
+  # Scheduled tasks one mod can have waiting.
+  max_tasks: 1024
+  # A mod that takes longer than this of each tick (there are 60 a second), on average over 100 ticks, is stopped. 0 = no limit.
+  max_tick_ms: 0
 map:
   # Read-only interactive galaxy map, server port minus one (47619 by default).
   # A public server also shows its public map on solarsim.fun/servers/map/<code>, through the server port itself.

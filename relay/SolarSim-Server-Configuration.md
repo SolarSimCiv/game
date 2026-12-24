@@ -64,6 +64,17 @@ Settings are parsed as a restricted, safe YAML subset: two-space-indented scalar
 | `galaxy.reveal_map` | Boolean | Start with the map fully explored. |
 | `galaxy.computer_civilizations` | Boolean | Computer-run civilizations to meet, trade with and fight. `false` leaves the galaxy to the players. Applies to a new galaxy. |
 | `galaxy.scenario` | `mod:mode` or empty | A game mode from an installed mod, for a new co-op galaxy (`server.game_mode: coop`). What the mode fixes, such as the number of stars, replaces the settings above. |
+| `mods.enabled` | Boolean | Run the mods in the `mods` folder of the data directory. |
+| `mods.push_client_mods` | Boolean | Send players the mods they don't have. With `false` they must install the same versions themselves before they can join. |
+| `mods.max_push_mb` | 0–256 | The most that all mods sent to one player may be together. |
+| `mods.trusted_mods` | `id=SHA-256, …` | Mods that run here even if the sandbox check refuses them. Only for code you trust. |
+| `mods.allowed_http_hosts` | `host, …` | Web hosts mods may ask. Empty: none. |
+| `mods.blocked_mods` | `id, …` | Mods that never start here. |
+| `mods.denied_permissions` | `mod:permission, *:permission` | What mods may not do: `players` (kick and ban), `time`, `chat`, `packets`, `commands`, `save`, `http`. |
+| `mods.command_access` | `command=who, mod:command=who` | Who may use a mod's command: `everyone`, `operator` or `nobody`. |
+| `mods.max_packets_per_second`, `mods.max_packet_kb_per_second` | 1–1000, 1–65536 | What the mods of one player may send; more is dropped. |
+| `mods.max_tasks` | 1–100000 | Scheduled tasks one mod can have waiting. |
+| `mods.max_tick_ms` | 0–1000 | A mod that takes longer of each tick, on average over 100 ticks, is stopped. 0: no limit. |
 | `relay.connections_per_ip` | 8–1024 | Relay connection limit for clients sharing a public NAT address. This is **not** room capacity. |
 
 ## Admin console
@@ -91,7 +102,9 @@ Only loopback requests are accepted, and the endpoint requires POST and the pane
 | `save` | Persist active galaxy and VS. diplomacy. |
 | `backup` | Save and create a ZIP under `/opt/solarsim-java/backups/`. |
 | `reset confirm` | Disconnect players, save, **create a backup first**, then generate a new galaxy using settings.yml. |
-| `kick <id>` | Kick a player by seat ID. |
+| `kick <id or name> [reason]` | Disconnect a player. |
+| `ban <id or name> [reason]`, `unban <name>`, `bans` | Keep a player out, let them back in, list who is banned. Bans outlast restarts and resets. |
+| `mods` | List the mods that run, and why others don't. |
 | `alliances`, `wars` | List diplomacy relationships. |
 | `war <id> <id>` | Declare war between two connected civilizations. |
 | `war <id> <id> alliance` | Expand the declaration to both sides' allied factions. |

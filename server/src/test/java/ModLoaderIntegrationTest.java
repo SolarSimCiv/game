@@ -161,6 +161,9 @@ public class ModLoaderIntegrationTest {
         List<String> frames = ModPushSession.buildChunks(good);
         ModManager clientMgr = new ModManager(new JvmModBackend(ModPlatform.DESKTOP, tmp.newFolder("cmods"), tmp.newFolder("ccache"), List.of(), null, null));
         ModPushSession session = new ModPushSession();
+        assertNull(session.offer(mgr.offersJson(true, 1 << 20), clientMgr));
+        assertTrue(session.needsConsent());
+        assertEquals("test_am", session.accept(clientMgr));
         boolean done = false;
         for (String f : frames) done = session.acceptChunk(f, clientMgr);
         assertTrue(done);

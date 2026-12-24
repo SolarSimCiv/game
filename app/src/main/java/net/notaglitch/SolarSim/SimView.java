@@ -1228,6 +1228,7 @@ public class SimView extends View {
             String[] g = parts[0].split("\t", -1);
             Civ c = Civ.load(civText);
             if (c == null) return false;
+            c.deals = new java.util.ArrayList<>();
             saveGame(); // persist any owned solo galaxy before entering a remote session
             this.multiplayerGuest = true;
             this.currentSlot = -1;
@@ -3903,6 +3904,13 @@ public class SimView extends View {
         return this.civ != null && (this.coop == null || this.coop.host() && !this.coop.vsMode());
     }
 
+    /** what mods scheduled, and packets that stay in this game; once a tick wherever a galaxy is on screen */
+    private void tickMods() {
+        PlayerHooks.on.tick(this);
+    }
+
+    private SimHooks referee = SimHooks.NONE;
+
     /** the rules of the active mods, and what they change; once a tick */
     private void modTick() {
         net.notaglitch.SolarSim.mods.ModManager mm = net.notaglitch.SolarSim.mods.ModManager.get();
@@ -3912,6 +3920,10 @@ public class SimView extends View {
         }
         if (this.coop != null && this.coop.vsMode()) {
             SimHooks.leave(this.civ);
+            if (this.coop.host() && !this.coop.net.dedicated) { // the player who hosts answers to the mods like everyone else
+                if ((this.frame & 31) == 0) referee = SimHooks.referee(this, this.civ);
+                this.civ.hooks = referee;
+            }
             this.civ.fx.clear();
             modWatch.reset(this.civ);
             if (this.coop.host() && (this.frame & 31) == 0) { // everyone in VS plays by the overrides its host approved
@@ -3999,6 +4011,7 @@ public class SimView extends View {
             if (this.currentSlot != slot || before.equals(mm.savedModsForSlot(slot))) return;
             mm.activateForWorldSlot(slot);
             modsLoaded();
+            if (this.coop != null && this.coop.host()) this.coop.share.changed();
         });
     }
 
@@ -4218,6 +4231,7 @@ public class SimView extends View {
                 cancelAim();
             }
             advance();
+            tickMods();
             if (this.selected != null && !this.selected.alive) {
                 this.selected = null;
             }
@@ -4228,8 +4242,7 @@ public class SimView extends View {
             cancelAim();
         }
         advance();
-        net.notaglitch.SolarSim.mods.ModManager _mm = net.notaglitch.SolarSim.mods.ModManager.get();
-        if (_mm != null) _mm.tick();
+        tickMods();
         if (civActive()) {
             civView.civ = this.civ;
             civView.frame();

@@ -79,4 +79,27 @@ public class ServerConfigTest {
             }
         } finally { Files.deleteIfExists(f); }
     }
+
+    @Test public void modRules() throws Exception {
+        Path f=Files.createTempFile("solarsim-mods", ".yml");
+        try {
+            Files.writeString(f,"mods:\n  enabled: true\n  push_client_mods: false\n  max_push_mb: 8\n  blocked_mods: 'one, two'\n  denied_permissions: 'one:players, *:http'\n"
+                + "  command_access: 'gift=operator, one:motd=nobody'\n  max_packets_per_second: 5\n  max_packet_kb_per_second: 64\n  max_tasks: 9\n  max_tick_ms: 3\n");
+            ServerConfig c=ServerConfig.load(f);
+            var p=c.modsPolicy;
+            assertFalse(c.modsPushClientMods);
+            assertEquals(java.util.Set.of("one","two"),p.blocked);
+            assertFalse(p.allows("one",net.notaglitch.solarsim.api.server.ServerPermission.PLAYERS));
+            assertTrue(p.allows("two",net.notaglitch.solarsim.api.server.ServerPermission.PLAYERS));
+            assertFalse(p.allows("two",net.notaglitch.solarsim.api.server.ServerPermission.HTTP));
+            assertEquals(java.util.Map.of("gift","operator","one:motd","nobody"),p.commands);
+            assertEquals("5 64 9 3",p.packetsPerSecond+" "+p.packetKbPerSecond+" "+p.maxTasks+" "+p.maxTickMs);
+            for (String bad: new String[]{"denied_permissions: 'one:everything'","denied_permissions: players","command_access: 'gift=me'","blocked_mods: 'No Such Id'",
+                "max_tasks: 0","max_tasks: many","max_push_mb: 999","misspelled: 1"}) {
+                Files.writeString(f,"mods:\n  "+bad+"\n");
+                try { ServerConfig.load(f); fail(bad); }
+                catch (java.io.IOException expected) { }
+            }
+        } finally { Files.deleteIfExists(f); }
+    }
 }

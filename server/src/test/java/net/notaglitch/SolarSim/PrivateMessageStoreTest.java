@@ -103,6 +103,9 @@ public class PrivateMessageStoreTest {
             assertEquals(0,read(store,EVE,id).getJSONArray("messages").length());
             accept(store,EVE,id);
             assertEquals(0,read(store,EVE,id).getJSONArray("messages").length());
+            String others=store.others(ALICE,id,PLAYERS);
+            for (String who : new String[]{BOB,CAROL,EVE}) assertTrue(others,others.contains(PLAYERS.get(who)));
+            assertFalse(others,others.contains(PLAYERS.get(ALICE)));
             assertTrue(store.mutate(ALICE,"Alice",op("kick").put("id",id).put("member",CAROL),PLAYERS).optBoolean("ok"));
             assertTrue(read(store,CAROL,id).has("error"));
         } finally { cleanup(dir); }

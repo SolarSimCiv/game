@@ -67,13 +67,7 @@ final class ChatCommands {
             case "players":
                 if (names == null || names.isEmpty()) return "No players are connected";
                 return names.size() + (names.size() == 1 ? " player: " : " players: ") + String.join(", ", names);
-            default: {
-                net.notaglitch.SolarSim.mods.ModManager mods = net.notaglitch.SolarSim.mods.ModManager.get();
-                if (mods != null) {
-                    return mods.executeCommand(verb, "/" + verb, java.util.Optional.empty(), false);
-                }
-                return null;
-            }
+            default: return null;
         }
     }
 

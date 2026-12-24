@@ -398,15 +398,20 @@ final class VsGame {
         return p;
     }
 
-    void receiveState(Net.Peer sender, String text) {
+    /** @return why the host's mods won't have it, and then nothing changed here; or null */
+    String receiveState(Net.Peer sender, String text, java.util.List<String> deals) {
         Profile p = forPeer(sender);
-        if (p == null || text == null || text.length() > 2_000_000) return;
+        if (p == null || text == null || text.length() > 2_000_000) return null;
         Civ incoming = Civ.load(text);
         if (incoming == null || incoming.homeSys != p.civ.homeSys || incoming.species != p.species
                 || incoming.homeBody == null || !incoming.homeBody.equals(p.civ.homeBody)
                 || !Double.isFinite(incoming.day) || incoming.day + 2 < p.civ.day
-                || incoming.day > p.civ.day + 10000) return;
-        for (double n : incoming.res) if (!Double.isFinite(n) || n < -0.001 || n > 1e16) return;
+                || incoming.day > p.civ.day + 10000) return null;
+        for (double n : incoming.res) if (!Double.isFinite(n) || n < -0.001 || n > 1e16) return null;
+        p.civ.hooks = SimHooks.referee(v, p.civ);
+        String no = Coop.askMods(p.civ, incoming, deals, true);
+        p.civ.hooks = SimHooks.NONE;
+        if (no != null) return no;
         incoming.seen.addAll(p.civ.seen);
         incoming.visited.addAll(p.civ.visited);
         // Civilization names are host-authoritative. VS_STATE is not a rename API:
@@ -415,6 +420,14 @@ final class VsGame {
         p.civ = incoming;
         shareDiscovery(p);
         if (System.currentTimeMillis() - lastPersist >= 30_000L) persist();
+        return null;
+    }
+
+    /** why the host's mods stop a player's war, or offer of peace, or null */
+    String askedWar(int fromId, int toId, boolean peace) {
+        Profile from = bySeat(fromId), to = bySeat(toId);
+        return from == null || to == null || from == to ? null : SimHooks.referee(v, from.civ).playerWar(
+                Recon.civDisplayName(from.civ, from.name), Recon.civDisplayName(to.civ, to.name), peace);
     }
 
     /** Authoritative rename: the caller is derived from the live authenticated peer. */

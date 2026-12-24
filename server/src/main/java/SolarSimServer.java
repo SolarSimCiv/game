@@ -111,7 +111,7 @@ public final class SolarSimServer {
         opts.modsPushClientMods = config.modsPushClientMods;
         opts.modsMaxPushMb = config.modsMaxPushMb;
         opts.modsAllowedHttpHosts = config.modsAllowedHttpHosts;
-        opts.modsTrustedMods = config.modsTrustedMods;
+        opts.modsTrustedMods = config.modsTrustedMods; opts.modsPolicy = config.modsPolicy;
         java.util.ArrayList<String> relayArgs = new java.util.ArrayList<>();
         if (config.noBrowser) relayArgs.add("--no-browser");
         if (config.publicRelay) relayArgs.add("--public-relay");
@@ -327,7 +327,7 @@ public final class SolarSimServer {
         opts.modsPushClientMods = c.modsPushClientMods;
         opts.modsMaxPushMb = c.modsMaxPushMb;
         opts.modsAllowedHttpHosts = c.modsAllowedHttpHosts;
-        opts.modsTrustedMods = c.modsTrustedMods;
+        opts.modsTrustedMods = c.modsTrustedMods; opts.modsPolicy = c.modsPolicy;
         opts.fogOfWar = c.fogOfWar;
         // Not the relay address or port: the relay (or the gateway to an external one) that this process already runs
         // can't change under it. Taking them here left the game registering with a gateway that hosts nothing, so it
@@ -368,7 +368,7 @@ public final class SolarSimServer {
         o.modsPushClientMods = opts.modsPushClientMods;
         o.modsMaxPushMb = opts.modsMaxPushMb;
         o.modsAllowedHttpHosts = opts.modsAllowedHttpHosts;
-        o.modsTrustedMods = opts.modsTrustedMods;
+        o.modsTrustedMods = opts.modsTrustedMods; o.modsPolicy = opts.modsPolicy;
         o.modsDir = opts.modsDir;
         o.modDevDir = opts.modDevDir;
         o.fogOfWar = opts.fogOfWar;
