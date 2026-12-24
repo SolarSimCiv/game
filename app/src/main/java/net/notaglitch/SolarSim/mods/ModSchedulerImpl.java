@@ -62,6 +62,7 @@ public final class ModSchedulerImpl {
             public ScheduledTask runAsync(Runnable task) {
                 AtomicBoolean cancelled = new AtomicBoolean(false);
                 asyncPool.submit(() -> {
+                    CrashIsolator.markAsync();
                     if (!cancelled.get()) {
                         isolator.runGuarded(modId, "async", task);
                     }

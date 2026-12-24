@@ -14,6 +14,15 @@ public final class CrashIsolator {
     private final Map<String, String> lastErrors = new ConcurrentHashMap<>();
     private final Map<String, Boolean> isolated = new ConcurrentHashMap<>();
 
+    private static final ThreadLocal<String> CURRENT = new ThreadLocal<>();
+    private static final ThreadLocal<Boolean> ASYNC = new ThreadLocal<>();
+
+    /** the mod whose code this thread is running, or null */
+    public static String current() { return CURRENT.get(); }
+    /** whether this is one of the threads mods run background work on, where the simulation is out of reach */
+    public static boolean async() { return ASYNC.get() != null; }
+    static void markAsync() { ASYNC.set(Boolean.TRUE); }
+
     public boolean isIsolated(String modId) {
         return Boolean.TRUE.equals(isolated.get(modId));
     }
@@ -35,6 +44,8 @@ public final class CrashIsolator {
 
     public boolean runGuarded(String modId, String phase, Runnable action) {
         if (isIsolated(modId)) return false;
+        String before = CURRENT.get();
+        CURRENT.set(modId);
         try {
             action.run();
             errorCounts.remove(modId);
@@ -47,6 +58,8 @@ public final class CrashIsolator {
                 isolated.put(modId, Boolean.TRUE);
             }
             return false;
+        } finally {
+            CURRENT.set(before);
         }
     }
 }

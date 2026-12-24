@@ -37,6 +37,12 @@ public final class ModCivState {
     public final Map<String, Double> customResources = new LinkedHashMap<>();
     public final Set<String> unlockedTechs = new HashSet<>();
     public final Map<String, Map<String, Double>> modifiers = new HashMap<>(); // sourceId -> (ModifierKey -> mult)
+    /** what mods keep about the galaxy, by "mod|key" */
+    public final Map<String, String> metadata = new java.util.TreeMap<>();
+    /** what mods make a colony produce or use each day, by world ("system|body") and then "mod|resource" */
+    public final Map<String, Map<String, Double>> colonyRates = new java.util.TreeMap<>();
+    /** the names mods gave to stars */
+    public final Map<Integer, String> systemNames = new java.util.TreeMap<>();
     public String customSpeciesId = "";
     public String pendingEventId = "";
     public final Set<String> resolvedEvents = new HashSet<>();
@@ -97,12 +103,21 @@ public final class ModCivState {
         root.put("overrideGrants",overrideGrants);
         if(!buildings.isEmpty())root.put("buildings",buildings);
         if(!startApplied.isEmpty())root.put("startApplied",startApplied);
+        if(!metadata.isEmpty())root.put("metadata",metadata);
+        if(!colonyRates.isEmpty())root.put("colonyRates",colonyRates);
+        if(!systemNames.isEmpty())root.put("systemNames",namesJson());
         root.put("techs", List.copyOf(unlockedTechs));
         root.put("species", customSpeciesId == null ? "" : customSpeciesId);
         root.put("modifiers", modifiers);
         root.put("pendingEvent", pendingEventId);
         root.put("resolvedEvents", List.copyOf(resolvedEvents));
         return ModJson.stringify(root);
+    }
+
+    Map<String,String> namesJson() {
+        Map<String,String> out=new LinkedHashMap<>();
+        for(var e:systemNames.entrySet())out.put(e.getKey().toString(),e.getValue());
+        return out;
     }
 
     public static ModCivState fromJson(String json) {
@@ -131,6 +146,17 @@ public final class ModCivState {
                 var here=new LinkedHashMap<String,Integer>();
                 for(var l:levels.entrySet())if(l.getKey() instanceof String id&&l.getValue() instanceof Number n&&n.intValue()>=1&&n.intValue()<=20)here.put(id,n.intValue());
                 if(!here.isEmpty())st.buildings.put(e.getKey(),here);
+            }
+            for(var e:ModJson.getObject(root,"metadata").entrySet())
+                if(e.getValue() instanceof String value&&e.getKey().indexOf('|')>0)st.metadata.put(e.getKey(),value);
+            for(var e:ModJson.getObject(root,"systemNames").entrySet())
+                if(e.getKey().matches("\\d{1,6}")&&e.getValue() instanceof String n&&!n.isBlank()&&n.length()<=40)st.systemNames.put(Integer.parseInt(e.getKey()),n);
+            for(var e:ModJson.getObject(root,"colonyRates").entrySet()) {
+                if(!(e.getValue() instanceof Map<?,?> rates)||!e.getKey().matches("\\d{1,9}\\|.{1,200}"))continue;
+                var here=new java.util.TreeMap<String,Double>();
+                for(var r:rates.entrySet())if(r.getKey() instanceof String id&&id.indexOf('|')>0&&ModId.isValid(id.substring(id.indexOf('|')+1))
+                    &&r.getValue() instanceof Number n&&Double.isFinite(n.doubleValue()))here.put(id,n.doubleValue());
+                if(!here.isEmpty())st.colonyRates.put(e.getKey(),here);
             }
             for(var e:ModJson.getObject(root,"overrideGrants").entrySet()) {
                 if(st.overrideGrants.size()>=1024)break;
@@ -165,6 +191,9 @@ public final class ModCivState {
         buildings.clear();buildings.putAll(from.buildings);
         overrideGrants.clear();overrideGrants.putAll(from.overrideGrants);
         startApplied.clear();startApplied.putAll(from.startApplied);
+        metadata.clear();metadata.putAll(from.metadata);
+        colonyRates.clear();colonyRates.putAll(from.colonyRates);
+        systemNames.clear();systemNames.putAll(from.systemNames);
         unlockedTechs.clear();
         unlockedTechs.addAll(from.unlockedTechs);
         modifiers.clear();
