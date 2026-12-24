@@ -4361,10 +4361,15 @@ final class Civ {
         return hooks.price(r, true, price[r] * 1.2 * VanillaContent.tradeMultiplier(this,r));
     }
 
+    /** in a game someone else hosts: the trades it hasn't been told of, which its mods may still refuse */
+    ArrayList<String> deals;
+
     /** why the market is shut to this trade; anything that stands in its way is in {@link #refused} afterwards */
     private boolean mayTrade(String partner, int r, boolean buy, double amt, double credits) {
         refused = GameModes.off(this, "market") ? "There is no trading in this game mode" : null;
         if (refused == null) refused = hooks.trade(partner, r, buy, amt, credits);
+        if (refused == null && deals != null && deals.size() < 256)
+            deals.add((partner == null ? "" : Net.clean(partner)) + "\t" + r + "\t" + (buy ? 1 : 0) + "\t" + amt + "\t" + credits);
         return refused == null;
     }
 

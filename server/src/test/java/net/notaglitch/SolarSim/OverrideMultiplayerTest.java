@@ -199,10 +199,12 @@ public class OverrideMultiplayerTest {
         t.start();
         p.sim.joinRelayAt(args[0], args[1], "", "Overrides");
         String last = "";
+        boolean accepting = false;
         while (true) {
+            if (accepting && p.sim.coop != null && p.sim.coop.joinedMods.accept()) accepting = false;
             for (String c; (c = commands.poll()) != null; ) {
                 switch (c) {
-                    case "accept" -> p.sim.coop.net.link.send("MOD_ACCEPT", "1");
+                    case "accept" -> accepting = true;
                     case "leave" -> p.sim.leaveCoop();
                     case "join" -> p.sim.joinRelayAt(args[0], args[1], "", "Overrides");
                     case "quit" -> { if (p.sim.coop != null) p.sim.leaveCoop(); Net.stop(); System.exit(0); }

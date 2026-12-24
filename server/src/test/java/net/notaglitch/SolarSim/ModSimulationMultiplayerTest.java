@@ -521,13 +521,15 @@ public class ModSimulationMultiplayerTest {
         SimView v = p.sim;
         v.joinRelayAt(args[0], args[1], "", "Co");
         String last = "";
+        boolean accepting = false;
         while (true) {
+            if (accepting && v.coop != null && v.coop.joinedMods.accept()) accepting = false;
             for (String c; (c = commands.poll()) != null; ) {
                 String[] w = c.split(" ", 2);
                 String answer = "ok";
                 try {
                     switch (w[0]) {
-                        case "accept" -> v.coop.net.link.send("MOD_ACCEPT", "1");
+                        case "accept" -> accepting = true;
                         case "leave" -> v.leaveCoop();
                         case "back" -> v.onBack();
                         case "join" -> v.joinRelayAt(args[0], args[1], "", "Co");

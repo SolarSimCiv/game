@@ -167,6 +167,16 @@ final class PrivateMessageStore {
     }
 
     /** All state mutations are transactional. No success is acknowledged until an atomic disk write. */
+    /** the names of the others in a conversation */
+    synchronized String others(String viewer, String id, Map<String,String> known) {
+        JSONObject chat = find(state, id);
+        if (chat == null || !contains(chat.getJSONArray("accepted"), viewer)) return "";
+        ArrayList<String> out = new ArrayList<>();
+        JSONArray in = chat.getJSONArray("accepted");
+        for (int i = 0; i < in.length(); i++) if (!in.getString(i).equals(viewer)) out.add(known.getOrDefault(in.getString(i), "someone"));
+        return String.join(", ", out);
+    }
+
     synchronized JSONObject mutate(String viewer, String verifiedName, JSONObject request,
                                    Map<String,String> known) {
         if (!token(viewer) || !known.containsKey(viewer))

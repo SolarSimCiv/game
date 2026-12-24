@@ -23,6 +23,29 @@ public final class CrashIsolator {
     public static boolean async() { return ASYNC.get() != null; }
     static void markAsync() { ASYNC.set(Boolean.TRUE); }
 
+    /** nanoseconds a mod may take of each tick, on average; 0 for as long as it likes */
+    private volatile long budget;
+    private static final int TICKS = 100;
+    private final Map<String, long[]> spent = new ConcurrentHashMap<>();
+    private int ticks;
+
+    public void setBudget(double millisPerTick) { budget = (long) (millisPerTick * 1e6); }
+
+    /** once a tick, on the game's thread: stops mods that kept taking more than their share */
+    void tick() {
+        if (++ticks < TICKS) return;
+        ticks = 0;
+        long most = budget * TICKS;
+        for (Map.Entry<String, long[]> e : spent.entrySet()) {
+            long took = e.getValue()[0];
+            e.getValue()[0] = 0;
+            if (budget > 0 && took > most && !isIsolated(e.getKey())) {
+                isolateImmediately(e.getKey(), "Stopped: it took " + took / TICKS / 1000 / 1000.0 + " ms of each tick, and may take " + budget / 1e6, null);
+                System.err.println("[Mod:" + e.getKey() + "] " + lastError(e.getKey()));
+            }
+        }
+    }
+
     public boolean isIsolated(String modId) {
         return Boolean.TRUE.equals(isolated.get(modId));
     }
@@ -35,6 +58,7 @@ public final class CrashIsolator {
         errorCounts.remove(modId);
         lastErrors.remove(modId);
         isolated.remove(modId);
+        spent.remove(modId);
     }
 
     public void isolateImmediately(String modId, String reason, Throwable err) {
@@ -46,6 +70,7 @@ public final class CrashIsolator {
         if (isIsolated(modId)) return false;
         String before = CURRENT.get();
         CURRENT.set(modId);
+        long from = before == null && budget > 0 && !async() ? System.nanoTime() : 0; // what one mod sets off in another counts for the first
         try {
             action.run();
             errorCounts.remove(modId);
@@ -59,6 +84,7 @@ public final class CrashIsolator {
             }
             return false;
         } finally {
+            if (from != 0) spent.computeIfAbsent(modId, k -> new long[1])[0] += System.nanoTime() - from;
             CURRENT.set(before);
         }
     }
