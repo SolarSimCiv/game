@@ -771,7 +771,14 @@ final class Coop {
                             if (k.startsWith("craft\t") || k.startsWith("col\t")) { craftChange = true; break; }
                         }
                     }
-                    if (!d.empty()) applyAtHost(d);
+                    String refused = d.empty() ? null : applyAtHost(d);
+                    if (refused != null) { // nothing of it was done: the next snapshot takes it back
+                        p.ack = Math.max(p.ack, d.seq);
+                        p.send("EV", refused);
+                        sendSnapshots();
+                        nextSendAt = nowMs() + 1000;
+                        break;
+                    }
                     if (d.ctr > v.civ.craftCounter) v.civ.craftCounter = d.ctr;
                     p.ack = Math.max(p.ack, d.seq);
                     if (craftChange) {
@@ -971,7 +978,8 @@ final class Coop {
     }
 
     /** a player's changes go into the shared civilisation */
-    void applyAtHost(Diff d) {
+    /** @return why a mod here won't have it, and then nothing of the change was applied; or null */
+    String applyAtHost(Diff d) {
         CivView cv = v.civView;
         cv.syncCrafts();
         LinkedHashMap<String, String> map = parse(v.civ.save(), null);
@@ -986,9 +994,42 @@ final class Coop {
         }
         for (String line : d.sets) if (!addMats(map, line)) map.put(keyOf(line), line);
         Civ tmp = Civ.load(join(map));
-        if (tmp == null) return;
+        if (tmp == null) return null;
+        String refused = askMods(v.civ, tmp);
+        if (refused != null) return refused;
         absorb(v.civ, tmp, mySys(), true, new HashSet<String>(), steer);
         for (int i = 0; i < Civ.NRES; i++) v.civ.res[i] += d.res[i];
+        return null;
+    }
+
+    /**
+     * Asks the host's mods about what a player began. That player's own copy of a mod was asked already, but a console
+     * can't run its code. Rivals, days and arrivals are the host's, so what is new in {@code then} is the player's doing.
+     */
+    static String askMods(Civ now, Civ then) {
+        SimHooks mods = now.hooks;
+        if (mods == SimHooks.NONE) return null;
+        String no;
+        for (int t : then.slotTech) {
+            if (t < 0 || now.tech[t]) continue;
+            boolean known = false;
+            for (int o : now.slotTech) known |= o == t;
+            if (!known && (no = mods.research(ModWatch.techId(t))) != null) return no;
+        }
+        HashSet<String> had = new HashSet<>();
+        for (Civ.CraftRec k : now.crafts) had.add(k.name);
+        for (Civ.Starship s : now.transit) had.add(s.name);
+        for (Civ.CraftRec k : then.crafts)
+            if (k.kind != Civ.K_MOD && !had.contains(k.name) && (no = mods.launch(ModWatch.craftId(k.kind), k.sys, k.autoTarget)) != null) return no;
+        for (Civ.Starship s : then.transit)
+            if (s.kind != Civ.K_STARBASE && s.hz == 0 && !had.contains(s.name) && (no = mods.launch(ModWatch.craftId(s.kind), s.from, null)) != null) return no;
+        for (Civ.Rival r : then.rivals) for (Civ.Rival o : now.rivals) {
+            if (o.id != r.id || o.war == r.war) continue;
+            // peace they offered was asked about when they did
+            no = r.war ? mods.declareWar(o, true) : o.offer == Diplomacy.OF_PEACE ? null : mods.offerPeace(o, true);
+            if (no != null) return no;
+        }
+        return null;
     }
 
     // =========================================================== joiner
@@ -2291,6 +2332,16 @@ final class Coop {
             sendDiff();
             nextSendAt = nowMs() + 500;
         }
+    }
+
+    /** before a guest begins something a mod may stop: it travels by itself, so that the host can turn down just that */
+    void beforeAction() {
+        if (!net.host && !net.closed && started && !vsMode() && v.civ != null) sendDiff();
+    }
+
+    /** the guest began it */
+    void afterAction() {
+        if (!net.host && !vsMode()) stateChanged();
     }
 
     void stateChanged() {

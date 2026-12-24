@@ -71,6 +71,28 @@ public final class ConsoleNetCheck {
                     sim.startHosting();
                     break;
                 case "shop": sim.civ.res[0] += 12345; break;
+                case "rich": { // far enough along to research and launch
+                    java.util.Arrays.fill(sim.civ.res, 1e6);
+                    java.util.Arrays.fill(sim.civ.goals, true);
+                    for (double[] m : sim.civ.matStock.values()) java.util.Arrays.fill(m, 1e6);
+                    break;
+                }
+                case "research": { // the first technology that can be, as a tap on it does
+                    for (Civ.Tech t : Civ.TECHS) if (sim.civ.canResearch(t)) {
+                        say("starting " + t.name);
+                        sim.civView.onUi(CivView.C_TECH + t.id);
+                        break;
+                    }
+                    slots(sim);
+                    break;
+                }
+                case "slots": slots(sim); break;
+                case "launch": { // a station from the homeworld
+                    Body home = sim.civView.find(sim.civ.homeBody);
+                    Object k = sim.civView.launchWith(home, sim.civView.launchStateAt(home, new double[]{1, 0}, 0.5), Civ.K_STATION);
+                    say("launched " + (k != null) + ", crafts " + sim.civ.crafts.size());
+                    break;
+                }
                 case "chat": sim.coop.net.send("CHAT", a[1]); break;
                 case "numbers": { // every number must read back as it was written
                     java.util.Random r = new java.util.Random(Long.parseLong(a[1]));
@@ -196,6 +218,10 @@ public final class ConsoleNetCheck {
             Net.runJobs();
             toasts(ConsoleMain.instance.sim);
         }
+    }
+
+    private static void slots(SimView sim) {
+        say("researching " + java.util.Arrays.toString(sim.civ.slotTech) + ", crafts " + sim.civ.crafts.size() + ", science " + (long) sim.civ.res[Civ.SCI]);
     }
 
     private static void toasts(SimView sim) {

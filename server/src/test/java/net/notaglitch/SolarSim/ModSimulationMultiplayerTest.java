@@ -1,0 +1,430 @@
+package net.notaglitch.SolarSim;
+
+import static org.junit.Assert.*;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.*;
+import net.notaglitch.SolarSim.mods.*;
+import org.junit.*;
+
+/**
+ * A Java mod that changes the simulation, on a dedicated host with two players who each run it in a process of their
+ * own ({@link #main}): the shared civilization of co-op, and Versus, where mods have no say.
+ */
+public class ModSimulationMultiplayerTest {
+    private static final String MOD = """
+            package com.test.co;
+            import java.util.*;
+            import net.notaglitch.solarsim.api.*;
+            import net.notaglitch.solarsim.api.event.SimulationEvents.*;
+            import net.notaglitch.solarsim.api.sim.*;
+            public class CoMod implements SolarSimMod {
+                final List<String> log = new ArrayList<>(); int days; boolean war;
+                @Override public void onLoad(ModContext ctx) {
+                    SimulationHandle sim = ctx.simulation().orElseThrow();
+                    ctx.events().subscribe(GalaxyLoadedEvent.class, e -> log.add("loaded"));
+                    ctx.events().subscribe(DayElapsedEvent.class, e -> days++);
+                    ctx.events().subscribe(TechResearchedEvent.class, e -> log.add("tech " + e.techId));
+                    ctx.events().subscribe(TechResearchStartEvent.class, e -> {
+                        log.add("ask " + e.techId);
+                        if (e.techId.toString().equals("BLOCKED")) e.cancel("Forbidden knowledge");
+                    });
+                    ctx.events().subscribe(CraftLaunchedEvent.class, e -> { log.add("launch " + e.craftKindId.path()); e.cancel("The range is closed"); });
+                    ctx.events().subscribe(WarDeclaredEvent.class, e -> { log.add("war"); if (!war) e.cancel("Keep the peace"); });
+                    ctx.events().subscribe(PeaceProposedEvent.class, e -> { log.add("peace"); e.cancel("Fight on"); });
+                    ctx.commands().register("co_war", "", c -> war = true);
+                    sim.replace(SimulationSystems.RESEARCH_SPEED, "Instant research", (in, vanilla) -> 100.0);
+                    ctx.commands().register("co_log", "", c -> { c.reply("[" + String.join(",", log) + "]"); log.clear(); });
+                    ctx.commands().register("co_days", "", c -> c.reply("" + days));
+                    ctx.commands().register("co_give", "", c -> {
+                        if (sim.empire().isEmpty()) { c.reply("no empire " + sim.galaxy().isPresent() + " " + sim.authoritative()); return; }
+                        EmpireHandle me = sim.empire().get();
+                        for (String r : new String[]{"credits", "science", "exotics", "volatiles", "metals"})
+                            try { me.addResource(ModId.of("solarsim:" + r), 1e6); } catch (IllegalArgumentException unknown) {}
+                        me.colonies().get(0).setCustomDailyRate(ModId.of("solarsim:credits"), 9);
+                        sim.galaxy().get().system(me.colonies().get(0).systemId()).get().setName("Harbor");
+                        c.reply(sim.authoritative() + " " + sim.galaxy().get().systemCount());
+                    });
+                }
+            }
+            """;
+
+    private final List<Client> clients = new ArrayList<>();
+    private DedicatedHost host;
+    private ModManager old;
+
+    @BeforeClass public static void relay() throws Exception { DedicatedServerTest.relay(); }
+
+    @Before public void setUp() { old = ModManager.get(); }
+
+    @After public void tearDown() {
+        for (Client c : clients) c.process.destroyForcibly();
+        if (host != null && host.isRunning()) host.stop();
+        ModManager.install(old);
+        System.setProperty("solarsim.data.dir", DedicatedServerTest.data.getAbsolutePath());
+    }
+
+    /** a player in another process, and the last thing it said of its game */
+    private static final class Client {
+        final Process process;
+        final Writer in;
+        final StringBuffer log = new StringBuffer();
+        final java.util.concurrent.LinkedBlockingQueue<String> answers = new java.util.concurrent.LinkedBlockingQueue<>();
+        volatile String state = "";
+
+        Client(String name, String code) throws Exception {
+            File dir = new File(DedicatedServerTest.data, "co-" + name + "-" + System.nanoTime());
+            assertTrue(dir.mkdirs());
+            process = new ProcessBuilder(System.getProperty("java.home") + File.separator + "bin" + File.separator + "java",
+                    "-Djava.awt.headless=true", "-Dsolarsim.silent=true", "-Dsolarsim.data.dir=" + dir.getAbsolutePath(),
+                    "-cp", System.getProperty("java.class.path"), ModSimulationMultiplayerTest.class.getName(),
+                    DedicatedServerTest.RELAY, code, name, dir.getAbsolutePath()).redirectErrorStream(true).start();
+            in = new OutputStreamWriter(process.getOutputStream());
+            Thread t = new Thread(() -> {
+                try (var r = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                    for (String l; (l = r.readLine()) != null; ) {
+                        log.append(l).append('\n');
+                        if (l.startsWith("STATE ")) state = l.substring(6);
+                        if (l.startsWith("ANSWER ")) answers.add(l.substring(7));
+                    }
+                } catch (IOException ignored) {}
+            }, "co-" + name);
+            t.setDaemon(true);
+            t.start();
+        }
+
+        String ask(String line) throws Exception {
+            answers.clear();
+            in.write(line + "\n");
+            in.flush();
+            String a = answers.poll(30, TimeUnit.SECONDS);
+            assertNotNull(line + "\n" + tail(), a);
+            return a;
+        }
+
+        private String tail() {
+            String l = log.toString();
+            return l.substring(Math.max(0, l.length() - 4000));
+        }
+
+        void await(String what, String wanted) throws Exception {
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+            while (!state.contains(wanted)) {
+                if (System.nanoTime() > end || !process.isAlive()) fail(what + ": wanted \"" + wanted + "\", last \"" + state + "\"\n" + tail());
+                Thread.sleep(50);
+            }
+        }
+    }
+
+    private Client join(String name) throws Exception {
+        var c = new Client(name, host.code());
+        clients.add(c);
+        c.await(name + " joins", "joined=true");
+        return c;
+    }
+
+    /** the only technology a new civilization can start on: known already here, so there is a choice */
+    private static final int FIRST;
+    /** three technologies a young civilization can start on: one the mod forbids, two it allows */
+    private static final int BLOCKED, FREE, OTHER;
+    static {
+        Civ c = Civ.found(0, "Sol", "Earth", 10, Civ.SP_TERRESTRIAL);
+        java.util.Arrays.fill(c.res, 1e6);
+        java.util.Arrays.fill(c.goals, true);
+        FIRST = Arrays.stream(Civ.TECHS).filter(c::canResearch).findFirst().orElseThrow().id;
+        c.tech[FIRST] = true;
+        int[] some = Arrays.stream(Civ.TECHS).filter(c::canResearch).mapToInt(t -> t.id).limit(3).toArray();
+        BLOCKED = some[0];
+        FREE = some[1];
+        OTHER = some[2];
+    }
+
+    private void start(String mode) throws Exception {
+        File dir = new File(DedicatedServerTest.data, "co-" + mode);
+        DedicatedServerTest.deleteTree(dir);
+        Path mods = Files.createDirectories(dir.toPath().resolve("mods"));
+        Path src = Files.createDirectories(dir.toPath().resolve("src/com/test/co")).resolve("CoMod.java"), out = Files.createDirectories(dir.toPath().resolve("out"));
+        Files.writeString(src, MOD.replace("BLOCKED", ModWatch.techId(BLOCKED)));
+        assertEquals(0, javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null, "--release", "17",
+                "-cp", System.getProperty("java.class.path"), "-d", out.toString(), src.toString()));
+        try (var zip = new ZipOutputStream(Files.newOutputStream(mods.resolve("comod.ssmod"))); var files = Files.walk(out)) {
+            zip.putNextEntry(new ZipEntry("mod.json"));
+            zip.write(("{\"id\":\"comod\",\"name\":\"Co\",\"version\":\"1.0.0\",\"apiVersion\":\"0.1.0\",\"side\":\"universal\",\"entrypoint\":\"com.test.co.CoMod\","
+                    + "\"packages\":[\"com.test.co\"],\"platforms\":[\"desktop\",\"server\",\"android\"]}").getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            for (Path p : files.filter(Files::isRegularFile).toList()) {
+                zip.putNextEntry(new ZipEntry(out.relativize(p).toString().replace('\\', '/')));
+                zip.write(Files.readAllBytes(p));
+                zip.closeEntry();
+            }
+        }
+        System.setProperty("solarsim.data.dir", dir.getAbsolutePath());
+        var o = new DedicatedHost.Options();
+        o.relay = DedicatedServerTest.RELAY;
+        o.accountRequired = false;
+        o.offlineRegistration = false;
+        o.name = "Co";
+        o.gameMode = mode;
+        o.seed = 4242;
+        o.newGalaxy = true;
+        o.maxPlayers = 4;
+        o.modsEnabled = true;
+        o.modsDir = mods.toString();
+        host = new DedicatedHost(o);
+        host.start();
+        for (int i = 0; i < 200 && host.code().isEmpty(); i++) Thread.sleep(50);
+        assertFalse("got a room code", host.code().isEmpty());
+    }
+
+    /** a command of the mod's, on the server's own game thread */
+    private String server(String command) throws Exception {
+        var out = new java.util.concurrent.CompletableFuture<String>();
+        host.posted.add(() -> out.complete(ModManager.get().executeCommand(command, command, Optional.empty(), true)));
+        return out.get(30, TimeUnit.SECONDS);
+    }
+
+    private void approve() {
+        for (String l : host.admin("mods override list").split("\n"))
+            if (l.startsWith("comod system|")) {
+                String[] p = l.split(" ");
+                assertEquals("Server override policy saved.", host.admin("mods override approve comod " + p[1] + " " + p[2]));
+                return;
+            }
+        fail(host.admin("mods override list"));
+    }
+
+    private void both(Client a, Client b, String what, String wanted) throws Exception {
+        a.await("a: " + what, wanted);
+        b.await("b: " + what, wanted);
+    }
+
+    @Test(timeout = 300000) public void coop() throws Exception {
+        start("coop");
+        Client a = join("a"), b = join("b");
+        a.ask("accept");
+        b.ask("accept");
+        both(a, b, "the mod runs", "mods=1 asked=true hooks=true");
+        both(a, b, "not until the server says so", "fast=false");
+
+        // what the host's copy changes reaches everyone
+        String gift = server("co_give");
+        assertTrue(gift, gift.startsWith("true"));
+        both(a, b, "the host's gift", "rich=true");
+        both(a, b, "the host's star name", "home=Harbor");
+        String had = a.ask("credits");
+        assertTrue("a player's copy only reads: " + had, a.ask("run co_give").startsWith("false"));
+        Thread.sleep(3000);
+        assertTrue(Double.parseDouble(a.ask("credits")) < Double.parseDouble(had) + 5e5);
+
+        // each player's own actions are asked of the mod, and only those
+        a.ask("ready");
+        b.ask("ready");
+        a.ask("run co_log");
+        b.ask("run co_log");
+        assertEquals("Forbidden knowledge", a.ask("research " + BLOCKED));
+        assertEquals("Forbidden knowledge", b.ask("research " + BLOCKED));
+        assertEquals("[ask " + ModWatch.techId(BLOCKED) + "]", a.ask("run co_log"));
+        String launch = a.ask("launch");
+        assertTrue(launch, launch.contains("The range is closed"));
+        assertEquals("[launch station]", a.ask("run co_log"));
+
+        server("co_log");
+        b.ask("run co_log");
+        assertEquals("started", b.ask("research " + FREE));
+        a.await("a sees b's research", "researching=" + FREE);
+        approve();
+        both(a, b, "approved", "fast=true");
+        both(a, b, "done at that speed", "free=true");
+        String log = "";
+        for (int i = 0; i < 100 && !log.contains("tech"); i++) { log += server("co_log"); Thread.sleep(50); }
+        assertTrue("the host's mod hears what a player's research led to: " + log, log.contains("tech " + ModWatch.techId(FREE)));
+        assertEquals("the players' copies aren't told: the host's is", "[ask " + ModWatch.techId(FREE) + "]", b.ask("run co_log"));
+        assertEquals("[]", a.ask("run co_log"));
+        assertTrue("days pass for the host's", Integer.parseInt(server("co_days")) > 0);
+        assertEquals("0", a.ask("run co_days"));
+
+        // a console can't run a mod's code: the host asks its own copy about what such a player does
+        Client c = join("c");
+        c.await("c hasn't the mod", "mods=0 asked=true hooks=false");
+        c.ask("ready");
+        Thread.sleep(1500);
+        server("co_log");
+        double credits = host.sim.civ.res[Civ.CR], science = host.sim.civ.res[Civ.SCI];
+        c.ask("earn 50000");
+        assertEquals("started", c.ask("research " + BLOCKED));
+        c.await("told why", "Forbidden knowledge");
+        c.await("and it is undone", "researching=-");
+        assertFalse(c.state, c.state.contains("blocked=true"));
+        assertEquals("[ask " + ModWatch.techId(BLOCKED) + "]", server("co_log"));
+        assertTrue("what it cost is back", host.sim.civ.res[Civ.SCI] >= science);
+        assertTrue("what the player did just before stays", host.sim.civ.res[Civ.CR] >= credits + 50000);
+        assertTrue("for the player too", Double.parseDouble(c.ask("credits")) >= credits + 50000);
+
+        int crafts = host.sim.civ.crafts.size();
+        double fuel = host.sim.civ.res[Civ.FUEL];
+        launch = c.ask("launch");
+        assertTrue(launch, launch.contains("launched from"));
+        c.await("the launch is called off", "The range is closed");
+        c.await("and the craft is gone", "crafts=" + crafts + " ");
+        assertEquals(crafts, host.sim.civ.crafts.size());
+        assertTrue("with its fuel", host.sim.civ.res[Civ.FUEL] >= fuel);
+        assertEquals("[launch station]", server("co_log"));
+
+        var met = new java.util.concurrent.CompletableFuture<Integer>();
+        host.posted.add(() -> {
+            for (Civ.Rival r : host.sim.civ.rivals) if (!r.gone) { r.met = true; r.weary = 1; met.complete(r.id); return; }
+            met.complete(-1);
+        });
+        int rival = met.get(30, TimeUnit.SECONDS);
+        assertTrue("there is someone to fight", rival >= 0);
+        c.await("c met them", "met=true");
+        assertEquals("done", c.ask("war " + rival));
+        c.await("no war", "Keep the peace");
+        c.await("no war", "war=false");
+        server("co_war");
+        assertEquals("done", c.ask("war " + rival));
+        a.await("this one is allowed, for everyone", "war=true");
+        assertEquals("done", c.ask("peace " + rival));
+        c.await("no peace", "Fight on");
+        c.await("no peace", "war=true");
+        a.await("still", "war=true");
+        server("co_log");
+
+        assertEquals("started", c.ask("research " + OTHER));
+        a.await("what the mod allows goes ahead", "other=true");
+        assertTrue(server("co_log").contains("ask " + ModWatch.techId(OTHER)));
+
+        // on this device the question covers the game, and going back from it leaves
+        c.ask("back");
+        c.await("no is no", "joined=false");
+
+        b.ask("leave");
+        b.await("the mod went with the game", "joined=false mods=0");
+        b.ask("join");
+        b.await("back", "joined=true");
+        b.ask("accept");
+        b.await("the same again", "mods=1 asked=true hooks=true fast=true");
+        b.await("the name too", "home=Harbor");
+    }
+
+    @Test(timeout = 300000) public void versus() throws Exception {
+        start("vs");
+        Client a = join("a"), b = join("b");
+        a.ask("accept");
+        b.ask("accept");
+        both(a, b, "the mod is there but has no say", "mods=1 asked=true hooks=false");
+        approve();
+        Thread.sleep(3000);
+        both(a, b, "nor when its system is approved", "mods=1 asked=true hooks=false fast=false");
+        assertEquals("no galaxy for its handles", "no empire false false", a.ask("run co_give"));
+        assertEquals("nor on the server", "no empire false false", server("co_give"));
+        a.ask("ready");
+        b.ask("ready");
+        String did = a.ask("research " + BLOCKED);
+        assertEquals("started", did);
+        String launch = b.ask("launch");
+        assertFalse(launch, launch.contains("The range is closed"));
+        assertEquals("[]", a.ask("run co_log"));
+        assertEquals("[]", b.ask("run co_log"));
+        assertEquals("[]", server("co_log"));
+        assertEquals("0", server("co_days"));
+        assertTrue(launch, launch.contains("launched from"));
+    }
+
+    /** one player: relay, room code, name, data folder; told what to do on stdin */
+    public static void main(String[] args) throws Exception {
+        File dir = new File(args[3]);
+        var mm = new ModManager(new JvmModBackend(net.notaglitch.solarsim.api.ModPlatform.DESKTOP,
+                new File(dir, "mods"), new File(dir, "cache"), List.of(), null, null));
+        ModManager.install(mm);
+        // here the game takes a server's mods through ModHooks; this is what DesktopModHooks does with them
+        var ui = new ModsUi();
+        var push = new ModPushSession();
+        ModHooks.install((ModHooks.Provider) java.lang.reflect.Proxy.newProxyInstance(ModHooks.class.getClassLoader(),
+                new Class<?>[]{ModHooks.Provider.class}, (self, m, a) -> switch (m.getName()) {
+                    case "receiveChunk" -> push.acceptChunk((String) a[0], mm);
+                    case "onDisconnectServer" -> { push.clear(); mm.unloadServerSessionMods(); yield null; }
+                    case "openConsent" -> { ui.openConsentDialog((String) a[0], ModPushSession.parseOffersJson((String) a[1]), (Runnable) a[2], (Runnable) a[3]); yield null; }
+                    case "isUiOpen" -> ui.open;
+                    case "closeUi" -> { ui.close(); yield null; }
+                    case "uiTargets", "activateForWorldSlot" -> List.of();
+                    case "worldSelection", "stateForClients" -> "";
+                    default -> null;
+                }));
+        var p = new DedicatedServerTest.Player(args[2]);
+        var commands = new java.util.concurrent.ConcurrentLinkedQueue<String>();
+        Thread t = new Thread(() -> {
+            try (var r = new BufferedReader(new InputStreamReader(System.in))) {
+                for (String l; (l = r.readLine()) != null; ) commands.add(l);
+            } catch (IOException ignored) {}
+            System.exit(0);
+        }, "commands");
+        t.setDaemon(true);
+        t.start();
+        SimView v = p.sim;
+        v.joinRelayAt(args[0], args[1], "", "Co");
+        String last = "";
+        while (true) {
+            for (String c; (c = commands.poll()) != null; ) {
+                String[] w = c.split(" ", 2);
+                String answer = "ok";
+                try {
+                    switch (w[0]) {
+                        case "accept" -> v.coop.net.link.send("MOD_ACCEPT", "1");
+                        case "leave" -> v.leaveCoop();
+                        case "back" -> v.onBack();
+                        case "join" -> v.joinRelayAt(args[0], args[1], "", "Co");
+                        case "ready" -> { // far enough along to research
+                            Arrays.fill(v.civ.goals, true);
+                            Arrays.fill(v.civ.res, 1e6);
+                            for (double[] m : v.civ.matStock.values()) Arrays.fill(m, 1e6);
+                            v.civ.colonies.get(0).port = true;
+                            v.civ.tech[FIRST] = true;
+                        }
+                        case "credits" -> answer = "" + v.civ.res[Civ.CR];
+                        case "earn" -> v.civ.res[Civ.CR] += Double.parseDouble(w[1]);
+                        case "war", "peace" -> {
+                            Civ.Rival r = v.civ.rivals.stream().filter(x -> x.id == Integer.parseInt(w[1])).findFirst().orElseThrow();
+                            v.civ.fleet = 20; // a guest isn't told of the shared warships
+                            v.coop.beforeAction();
+                            String no = w[0].equals("war") ? War.declare(v.civ, v.galaxy, r) : War.offerPeace(v.civ, r);
+                            v.coop.afterAction();
+                            answer = no == null ? "done" : no;
+                        }
+                        case "run" -> answer = mm.executeCommand(w[1], w[1], Optional.empty(), true);
+                        case "research" -> {
+                            Civ.Tech tech = Civ.TECHS[Integer.parseInt(w[1])];
+                            v.coop.beforeAction(); // as the research screen does
+                            boolean could = v.civ.canResearch(tech), did = v.civ.research(tech);
+                            v.coop.afterAction();
+                            answer = did ? "started" : v.civ.refused != null ? v.civ.refused : "refused, could=" + could;
+                        }
+                        case "launch" -> {
+                            v.toastText.clear();
+                            Body home = v.civView.find(v.civ.homeBody);
+                            Object k = home == null ? "no home in view" : v.civView.launchWith(home, v.civView.launchStateAt(home, new double[]{1, 0}, 0.5), Civ.K_STATION);
+                            answer = k + " " + v.toastText;
+                        }
+                    }
+                } catch (Throwable e) {
+                    e.printStackTrace();
+                    answer = "threw " + e;
+                }
+                System.out.println("ANSWER " + String.valueOf(answer).replace('\n', ' '));
+            }
+            p.tick();
+            Civ c = v.civ;
+            String s = "joined=" + p.joined() + " mods=" + mm.activeMods().size() + " asked=" + ModHooks.isUiOpen() + (c == null ? "" : " hooks=" + (c.hooks != SimHooks.NONE)
+                    + " fast=" + (c.researchSpeed() == 100) + " rich=" + (c.res[Civ.SCI] > 5e5) + " home=" + v.galaxy.systems.get(c.homeSys).name
+                    + " free=" + c.tech[FREE] + " blocked=" + c.tech[BLOCKED] + " researching=" + Arrays.stream(c.slotTech).filter(x -> x >= 0).mapToObj(String::valueOf).reduce((x, y) -> x + "," + y).orElse("-")
+                    + " other=" + c.tech[OTHER] + " crafts=" + c.crafts.size() + " met=" + c.rivals.stream().anyMatch(r -> r.met) + " war=" + c.rivals.stream().anyMatch(r -> r.war)
+                    + " said=" + v.toastText);
+            if (!s.equals(last)) System.out.println("STATE " + (last = s));
+            Thread.sleep(16);
+        }
+    }
+}
