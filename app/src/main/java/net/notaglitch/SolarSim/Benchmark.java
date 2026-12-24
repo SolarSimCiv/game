@@ -12,11 +12,13 @@ import java.util.Locale;
  * Frame timing for the FPS counter, and a fixed, repeatable benchmark run for finding the hardware the game
  * needs for 30 and 60 FPS.
  *
- * The run builds its own galaxy (same seed, the largest size a player can pick, every system revealed, computer
- * civilizations on) and plays six scenes with a scripted camera: the home system at normal speed, the same system
- * at the fastest speed, the whole galaxy map zooming in on home, the home system crowded with spacecraft, the tech
- * tree and the main menu. It never touches the player's saves: the save
- * slot is cleared while it runs, so saveGame() does nothing, and the test galaxy is dropped when it ends.
+ * The run builds its own galaxy (same seed, the settings a new galaxy starts with, every system revealed, computer
+ * civilizations on) and plays seven scenes with a scripted camera: the home system at normal speed, the same system
+ * at the fastest speed, the home system crowded with spacecraft, the tech tree, the main menu and the whole galaxy
+ * map zooming in on home. The last scene plays that map again in a galaxy of the largest size a player can pick.
+ * The crowded system and the largest galaxy are stress tests: shown, but left out of the overall result. It never
+ * touches the player's saves: the save slot is cleared while it runs, so saveGame() does nothing, and the test
+ * galaxies are dropped when it ends.
  *
  * Every frame records two times: the gap since the last frame started (what the player sees, capped by the screen's
  * refresh rate or the desktop's 16 ms timer) and the work, the time the game spent simulating and drawing that frame
@@ -48,15 +50,21 @@ final class Benchmark {
     }
 
     static final long SEED = 7919L * 4;
-    static final int S_FAST = 1, S_GALAXY = 2, S_FLEET = 3, S_TECH = 4, S_MENU = 5;
+    static final int S_FAST = 1, S_FLEET = 2, S_TECH = 3, S_MENU = 4, S_GALAXY = 5, S_GALAXY_MAX = 6;
     /** spacecraft in the crowded scene */
     static final int FLEET = 120;
     /** points of each scene's graph, each a quarter of a second */
     static final int POINTS = 48;
-    static final String[] SCENE_KEYS = {"home", "home-fast", "galaxy", "fleet", "tech", "menu"}; // their names on the site
+    static final String[] SCENE_KEYS = {"home", "home-fast", "fleet", "tech", "menu", "galaxy-base", "galaxy"}; // their names on the site: "galaxy" has always been the largest one
     static final float WARMUP_S = 2.5f, SCENE_S = 12f;
-    static final String[] SCENES = {"Home system, normal speed", "Home system, fastest speed", "Galaxy map, whole to home",
-            "Stress test, " + FLEET + " spacecraft", "Tech tree", "Main menu"};
+    static final String[] SCENES = {"Home system, normal speed", "Home system, fastest speed",
+            "Stress test, " + FLEET + " spacecraft", "Tech tree", "Main menu",
+            "Galaxy map, " + SimView.DEFAULT_STARS + " stars", "Stress test, " + SimView.MAX_STARS + "-star galaxy"};
+
+    /** far more crowded than a normal game: shown, but left out of the overall result */
+    static boolean stress(int scene) {
+        return scene == S_FLEET || scene == S_GALAXY_MAX;
+    }
 
     // ---- the always-on meter behind the FPS counter ----
     static final int RING = 120;
@@ -135,10 +143,23 @@ final class Benchmark {
         v.leaveCoop();
         screenW = v.getWidth();
         screenH = v.getHeight();
-        Galaxy g = new Galaxy("Benchmark", SEED, 0, SimView.MAX_STARS, SimView.U_GEN_SHAPE_NEXT,
-                Galaxy.lanesArg(1, Galaxy.HAZ_STEPS[3]));
         v.currentSlot = -1; // from here on saveGame() writes nothing
         v.multiplayerGuest = false;
+        v.paused = false;
+        build(v, SimView.DEFAULT_STARS);
+        v.toastText.clear();
+        running = true;
+        cancelled = share = false;
+        report = savedTo = shareText = device = null;
+        Arrays.fill(results, null);
+        beginScene(v, 0);
+        return true;
+    }
+
+    /** a new test galaxy with this many stars, its civilization and its home system */
+    private void build(SimView v, int stars) {
+        Galaxy g = new Galaxy("Benchmark", SEED, 0, stars, SimView.U_GEN_SHAPE_NEXT,
+                Galaxy.lanesArg(1, Galaxy.HAZ_STEPS[3]));
         v.galaxy = g;
         v.galTime = 0.0d;
         v.seedDice();
@@ -160,7 +181,6 @@ final class Benchmark {
         v.screen = 0;
         v.galaxyOpen = false;
         v.menuOpen = v.helpOpen = false;
-        v.paused = false;
         Body hb = v.civView.find(v.civ.homeBody);
         v.selected = null;
         baseZoom = hb == null ? v.zoom : SimView.clamp((0.42d * Math.min(screenW, screenH)) / Math.max(2.5d, v.civView.focusRadius(hb)), 0.02d, 300.0d);
@@ -169,18 +189,12 @@ final class Benchmark {
         v.updGalRot();
         homeGx = v.rX(home.x, home.y);
         homeGy = v.rY(home.x, home.y);
-        v.toastText.clear();
-        running = true;
-        cancelled = share = false;
-        report = savedTo = shareText = device = null;
-        Arrays.fill(results, null);
-        beginScene(v, 0);
-        return true;
     }
 
     private void beginScene(SimView v, int s) {
         scene = s;
-        sceneStartNs = now();
+        if (s == S_GALAXY_MAX) build(v, SimView.MAX_STARS);
+        sceneStartNs = now(); // after building, which takes a while on slow devices and is not part of the scene
         curN = 0;
         // the camera follows the homeworld without selecting it, so no planet card covers the view
         v.selected = null;
@@ -188,7 +202,7 @@ final class Benchmark {
         if (s != S_FLEET) clearFleet(v);
         v.civView.overlay = CivView.O_NONE;
         v.screen = s == S_MENU ? 1 : 0;
-        if (s != S_GALAXY) {
+        if (s != S_GALAXY && s != S_GALAXY_MAX) {
             v.galaxyOpen = false;
             v.follow = v.followTarget != null;
             v.speedIdx = s == S_FAST ? SimView.CIV_SPEEDS.length - 1 : SimView.CIV_SPEED_DEFAULT;
@@ -266,7 +280,7 @@ final class Benchmark {
         v.toastText.clear();
         if (scene == S_TECH) { // in from the whole tree along one arm, and back out
             v.civView.techTree.fly((float) (0.5 - 0.5 * Math.cos(t * 2 * Math.PI / 8.0)));
-        } else if (scene != S_GALAXY) {
+        } else if (scene != S_GALAXY && scene != S_GALAXY_MAX) {
             // breathe out to the whole system and back in to the homeworld
             v.zoom = baseZoom * Math.pow(0.12, 0.5 - 0.5 * Math.cos(t * 2 * Math.PI / 8.0));
         } else {
@@ -490,12 +504,12 @@ final class Benchmark {
         return "below 30 FPS";
     }
 
-    /** what the game holds in every scene but the stress test, which is far more crowded than a normal game */
+    /** what the game holds in every scene but the stress tests, which are far more crowded than a normal game */
     String overall() {
         String worst = "60 FPS";
         for (SceneResult r : results) if (r == null) return cancelled ? "cancelled" : "incomplete";
         for (int i = 0; i < results.length; i++) {
-            if (i == S_FLEET) continue;
+            if (stress(i)) continue;
             SceneResult r = results[i];
             if (r.verdict.startsWith("below")) return "below 30 FPS";
             if (r.verdict.equals("30 FPS")) worst = "30 FPS";
@@ -510,7 +524,7 @@ final class Benchmark {
         sb.append("Date: ").append(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new java.util.Date())).append('\n');
         sb.append("Screen: ").append(screenW).append('x').append(screenH).append('\n');
         sb.append(deviceText()).append('\n');
-        sb.append("Galaxy: seed ").append(SEED).append(", ").append(SimView.MAX_STARS).append(" stars, all revealed, computer civilizations on\n\n");
+        sb.append("Galaxy: seed ").append(SEED).append(", ").append(SimView.DEFAULT_STARS).append(" stars (").append(SimView.MAX_STARS).append(" in the galaxy stress test), all revealed, computer civilizations on\n\n");
         for (SceneResult r : results) {
             if (r == null) continue;
             sb.append(String.format(Locale.US, "%s: %s%n  average %.1f FPS, 1%% low %.1f FPS, %d frames%n  work per frame %.2f ms average, %.2f ms 99th percentile (about %.0f FPS uncapped)%n",
