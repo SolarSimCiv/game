@@ -29,7 +29,7 @@ powerpc-eabi-as -o "$OUT/font_bold_ttf.o" "$OUT/font_bold_ttf.s"
 sed 's/^#define _XOPEN_SOURCE$/#define _XOPEN_SOURCE 700/' "$SRC_C/all.c" > "$OUT/all_patched.c"
 
 CPU="-mrvl -mcpu=750 -meabi -mhard-float -ffunction-sections -fdata-sections"
-COMMON="$CPU -DGEKKO -DWII -DHAVE_OGC -DHB_HAVE_BEARSSL -I$HAL_INC -I$DEVKITPRO/libogc/include -I$DEVKITPRO/portlibs/ppc/include -I$DEVKITPRO/portlibs/ppc/include/freetype2 -I$BEARSSL_DIR/inc -I$BEARSSL_DIR/src"
+COMMON="$CPU ${WII_EXTRA:-} -DWII_LOG_VERSION=\"${WII_LOG_VERSION:-development}\" -DGEKKO -DWII -DHAVE_OGC -DHB_HAVE_BEARSSL -I$HAL_INC -I$DEVKITPRO/libogc/include -I$DEVKITPRO/portlibs/ppc/include -I$DEVKITPRO/portlibs/ppc/include/freetype2 -I$BEARSSL_DIR/inc -I$BEARSSL_DIR/src"
 
 if [ ! -f "$OUT/all.o" ] || [ -n "$(find "$SRC_C" -newer "$OUT/all.o" -name '*.[ch]' -print -quit)" ]; then
     echo "[Wii] Compiling TeaVM C (SolarSimCiv ~71k LOC)..."
@@ -61,7 +61,7 @@ for f in hb_input_queue.c hb_path.c hb_grad.c hb_draw.c hb_soft.c hb_font.c hb_p
     powerpc-eabi-gcc $COMMON -O2 -std=gnu11 -Wall -Wno-unused-function -c "$HAL_SRC/$f" -o "$o"
     OBJS="$OBJS $o"
 done
-for f in wii_platform.c wii_gfx.c wii_input.c wii_audio.c wii_net.c wii_http.c; do
+for f in wii_log.c wii_platform.c wii_gfx.c wii_input.c wii_audio.c wii_net.c wii_http.c; do
     o="$OUT/${f%.c}.o"
     powerpc-eabi-gcc $COMMON -O2 -std=gnu11 -Wall -Wno-unused-function -c "$WII_SRC/$f" -o "$o"
     OBJS="$OBJS $o"

@@ -15,13 +15,13 @@ val generatedBuildConfigDir = layout.buildDirectory.dir("generated/buildconfig/j
 fun parseAppVersionName(): String {
     val appBuild = file("../app/build.gradle.kts").readText()
     val m = Regex("""versionName\s*=\s*"([^"]+)"""").find(appBuild)
-    return m?.groupValues?.get(1) ?: "0.8.8c8.7-snapshot2"
+    return m?.groupValues?.get(1) ?: "0.8.8c8.7-snapshot3"
 }
 
 fun parseAppVersionCode(): Int {
     val appBuild = file("../app/build.gradle.kts").readText()
     val m = Regex("""versionCode\s*=\s*(\d+)""").find(appBuild)
-    return m?.groupValues?.get(1)?.toIntOrNull() ?: 261223100
+    return m?.groupValues?.get(1)?.toIntOrNull() ?: 261223200
 }
 
 val generateBuildConfig = tasks.register("generateBuildConfig") {
@@ -253,6 +253,14 @@ val overlayTeaVmRuntime = tasks.register("overlayTeaVmRuntime") {
             double meth_jl_Math_IEEEremainder(double x, double y) {
                 return remainder(x, y);
             }""")
+        // On the Wii and Vita a full path starts with its device ("sd:/", "ux0:"), which Java takes for a name in the game's
+        // folder: "sd:/game/sd:/game/prefs". Nothing the game wrote reached the card
+        val files = out.resolve("c/j/i/File.c")
+        val absolute = "int32_t meth_ji_File_isAbsolutePath(void* teavm_this_, void* teavm_local_1) {\n"
+        val device = "#if TEAVM_WII || TEAVM_VITA\n    if (teavm_local_1 && meth_jl_String_indexOf_0(teavm_local_1, ':') > 0) return 1;\n#endif\n"
+        val fileCode = files.readText().replace("\r\n", "\n")
+        check(absolute in fileCode) { "TeaVM's isAbsolutePath isn't where it was" }
+        if (absolute + device !in fileCode) files.writeText(fileCode.replace(absolute, absolute + device))
         // System.gc() marks the rest of the current chunk as free, and with none left wipes the object after it
         val gc = out.resolve("c/o/t/r/GC.c")
         val fixHeap = "void teavm_gc_fixHeap() {\n    void* teavm_local_1;\n    if ((sfld_otr_GC_freeChunks > INT32_C(0)"

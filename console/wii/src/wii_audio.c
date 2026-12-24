@@ -4,6 +4,7 @@
  *   - Streams ambient music OGG tracks from SD card via double-buffered 16 KB PCM LWP thread.
  */
 #include "hb_hal.h"
+#include "wii_log.h"
 #include <aesndlib.h>
 #include <ogc/lwp.h>
 #include <ogc/semaphore.h>
@@ -68,7 +69,9 @@ static void music_voice_cb(AESNDPB* pb, u32 state) {
 static void* music_worker(void* arg) {
     (void) arg;
     OggVorbis_File vf;
-    if (ov_fopen(g_music_path, &vf) != 0) {
+    int opened = ov_fopen(g_music_path, &vf);
+    wii_log("music: %s: open %d", g_music_path, opened);
+    if (opened != 0) {
         g_music_ended = 1;
         return NULL;
     }
@@ -78,6 +81,7 @@ static void* music_worker(void* arg) {
     double dur = ov_time_total(&vf, -1);
     g_music_dur_ms = dur > 0 ? (int32_t) (dur * 1000.0) : 0;
 
+    wii_log("music: %d channels, %ld Hz, %d ms", vi->channels, vi->rate, (int) g_music_dur_ms);
     if (!g_stream_buf[0]) g_stream_buf[0] = (uint8_t*) memalign(32, STREAM_BYTES);
     if (!g_stream_buf[1]) g_stream_buf[1] = (uint8_t*) memalign(32, STREAM_BYTES);
     if (!g_stream_buf[0] || !g_stream_buf[1]) { ov_clear(&vf); g_music_ended = 1; return NULL; }
@@ -92,6 +96,7 @@ static void* music_worker(void* arg) {
         }
         g_stream_len[b] = pos;
     }
+    wii_log("music: first pieces %u and %u bytes", (unsigned) g_stream_len[0], (unsigned) g_stream_len[1]);
     if (g_stream_len[0] == 0) { ov_clear(&vf); g_music_ended = 1; return NULL; }
     g_stream_idx = 1;
     g_music_ended = 0;
@@ -105,6 +110,8 @@ static void* music_worker(void* arg) {
     AESND_SetVoiceStream(g_music_pb, true);
     AESND_SetVoiceBuffer(g_music_pb, g_stream_buf[0], g_stream_len[0]);
     AESND_SetVoiceStop(g_music_pb, false);
+    wii_log("music: playing, volume %u, paused %d", v, (int) g_music_paused);
+    unsigned pieces = 0;
 
     while (!g_music_stop_req) {
         LWP_SemWait(g_music_sem);
@@ -122,8 +129,10 @@ static void* music_worker(void* arg) {
         }
         g_stream_len[fillIdx] = pos;
         g_music_pos_ms = (int32_t) (ov_time_tell(&vf) * 1000.0);
+        if (++pieces < 4 || pos == 0) wii_log("music: piece %u: %u bytes, at %d ms", pieces, (unsigned) pos, (int) g_music_pos_ms);
         if (pos == 0) break;
     }
+    wii_log("music: ends after %u pieces, asked to stop: %d", pieces, (int) g_music_stop_req);
 
     if (g_music_pb) {
         AESND_SetVoiceStop(g_music_pb, true);
@@ -137,10 +146,12 @@ static void* music_worker(void* arg) {
 
 void hb_audio_init(void) {
     if (g_init) return;
+    wii_log("starting sound");
     AESND_Init();
     for (int i = 0; i < SFX_VOICES; i++) g_voice[i] = AESND_AllocateVoice(sfx_voice_cb);
     if (!g_sem_init) { LWP_SemInit(&g_music_sem, 0, 2); g_sem_init = 1; }
     g_init = 1;
+    wii_log("sound ready");
 }
 
 void wii_audio_shutdown(void) {
@@ -242,11 +253,12 @@ void hb_audio_music_play(const void* assetName, float vol, int32_t loop) {
     full_path(g_music_path, sizeof(g_music_path), (const char*) assetName);
     g_music_vol = vol;
     g_music_loop = loop ? 1 : 0;
+    wii_log("music: asked for %s, volume %d%%", g_music_path, (int) (vol * 100));
     g_music_stop_req = 0;
     g_music_paused = 0;
     g_music_pos_ms = 0;
     g_music_ended = 0;
-    if (LWP_CreateThread(&g_music_thread, music_worker, NULL, NULL, 32768, 50) != 0) {
+    if (LWP_CreateThread(&g_music_thread, music_worker, NULL, NULL, 32768, 80) != 0) {
         g_music_thread = LWP_THREAD_NULL;
         g_music_ended = 1;
     }

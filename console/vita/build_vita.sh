@@ -48,7 +48,7 @@ for f in vita_platform.c vita_gfx.c vita_input.c vita_audio.c vita_net.c; do
 done
 
 echo "[Vita] Linking solarsimciv.elf..."
-arm-vita-eabi-gcc -Wl,--gc-sections -Wl,-q $OBJS \
+arm-vita-eabi-gcc -Wl,--gc-sections -Wl,-q -Wl,--wrap=inet_pton $OBJS \
     -lvita2d -lcurl -lssl -lcrypto -lzstd -lpthread \
     -lvorbisfile -lvorbis -logg -lfreetype -lbz2 -lpng16 -lz \
     -lSceDisplay_stub -lSceGxm_stub -lSceCtrl_stub -lSceTouch_stub -lSceAudio_stub \

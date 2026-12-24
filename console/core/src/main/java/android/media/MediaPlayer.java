@@ -15,7 +15,10 @@ public class MediaPlayer {
     private boolean paused;
     private OnCompletionListener completionListener;
     private MediaPlayer nextPlayer;
-    private static final java.util.ArrayList<MediaPlayer> ACTIVE = new java.util.ArrayList<>();
+    /** the one that is heard: the console plays a single piece at a time, so only this one may stop or change it */
+    private static MediaPlayer current;
+    /** cut off by another piece before their end */
+    private static final java.util.ArrayList<MediaPlayer> CUT = new java.util.ArrayList<>();
 
     public void setAudioAttributes(AudioAttributes attrs) {}
     public void setAudioStreamType(int type) {}
@@ -41,7 +44,7 @@ public class MediaPlayer {
 
     public void setVolume(float leftVolume, float rightVolume) {
         this.volume = Math.max(0f, Math.min(1f, (leftVolume + rightVolume) * 0.5f));
-        if (started) ConsoleNative.musicVolume(volume);
+        if (current == this) ConsoleNative.musicVolume(volume);
     }
 
     public void prepare() throws IOException {
@@ -50,42 +53,52 @@ public class MediaPlayer {
 
     public void start() {
         if (assetPath == null) return;
-        if (paused && started) {
+        if (started) { // paused, or playing already: never from its beginning again
+            if (paused && current == this) ConsoleNative.musicPause(0);
             paused = false;
-            ConsoleNative.musicPause(0);
             return;
         }
         started = true;
         paused = false;
-        if (!ACTIVE.contains(this)) ACTIVE.add(this);
+        if (current != null && current != this && !CUT.contains(current)) CUT.add(current);
+        CUT.remove(this);
+        current = this;
         ConsoleNative.musicPlay(assetPath, volume, looping ? 1 : 0);
     }
 
     public void pause() {
         if (started && !paused) {
             paused = true;
-            ConsoleNative.musicPause(1);
+            if (current == this) ConsoleNative.musicPause(1);
         }
     }
 
     public void stop() {
         started = false;
         paused = false;
-        ACTIVE.remove(this);
+        CUT.remove(this);
+        if (current != this) return; // freeing a piece that ended must not silence the one that took over
+        current = null;
         ConsoleNative.musicStop();
     }
 
     public void reset() { stop(); assetPath = null; }
     public void release() { stop(); assetPath = null; }
-    public boolean isPlaying() { return started && !paused && ConsoleNative.musicEnded() == 0; }
-    public int getCurrentPosition() { return ConsoleNative.musicPosMs(); }
-    public int getDuration() { return ConsoleNative.musicDurMs(); }
+    public boolean isPlaying() { return current == this && started && !paused && ConsoleNative.musicEnded() == 0; }
+    public int getCurrentPosition() { return current == this ? ConsoleNative.musicPosMs() : 0; }
+    public int getDuration() { return current == this ? ConsoleNative.musicDurMs() : 0; }
 
     public static void pollCompletions() {
-        if (ACTIVE.isEmpty() || ConsoleNative.musicEnded() == 0) return;
-        MediaPlayer mp = ACTIVE.get(0);
+        while (!CUT.isEmpty()) {
+            MediaPlayer cut = CUT.remove(0);
+            if (!cut.started || cut.looping || cut.nextPlayer != null) continue; // its owner fades it out and frees it
+            cut.started = false;
+            if (cut.completionListener != null) cut.completionListener.onCompletion(cut);
+        }
+        MediaPlayer mp = current;
+        if (mp == null || ConsoleNative.musicEnded() == 0) return;
         if (!mp.looping) {
-            ACTIVE.remove(0);
+            current = null;
             mp.started = false;
             MediaPlayer nxt = mp.nextPlayer;
             mp.nextPlayer = null;

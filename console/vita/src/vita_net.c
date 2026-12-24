@@ -69,6 +69,13 @@ static size_t write_cb(void* data, size_t sz, size_t nm, void* user) {
     return n;
 }
 
+/* libcurl asks this whether a host is a bare address, and takes the error code some systems answer for a name as a yes.
+ * It then leaves the name out of the secure connection, which the server refuses. Linked in with --wrap=inet_pton */
+int __real_inet_pton(int af, const char* src, void* dst);
+int __wrap_inet_pton(int af, const char* src, void* dst) {
+    return __real_inet_pton(af, src, dst) > 0 ? 1 : 0;
+}
+
 typedef struct HttpJob {
     int32_t slot;
     char method[12];

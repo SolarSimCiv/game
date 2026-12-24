@@ -9,6 +9,7 @@
 #include <ogc/lwp_watchdog.h>
 #include <ogc/mutex.h>
 #include <string.h>
+#include "wii_log.h"
 #include <time.h>
 #include <unistd.h>
 #include "bearssl.h"
@@ -38,7 +39,7 @@ int wii_net_ensure_init(void) {
             g_mask = quad(mask);
             g_up = 1;
         }
-        SYS_Report("[WiiNet] %s (%d)\n", r >= 0 ? "up" : "no network", (int) r);
+        wii_log("[WiiNet] %s (%d)", r >= 0 ? "up" : "no network", (int) r);
     }
     LWP_MutexUnlock(g_turn);
     return g_up;

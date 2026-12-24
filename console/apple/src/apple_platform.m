@@ -78,6 +78,28 @@ static void init_paths(void) {
     strncpy(g_asset_dir, assets.UTF8String, sizeof(g_asset_dir) - 1);
 }
 
+/** what the controls stay clear of. On the main thread */
+static void update_safe_insets(UIView* v) {
+    UIEdgeInsets ei = v.safeAreaInsets;
+    CGFloat sc = v.contentScaleFactor > 0 ? v.contentScaleFactor : 1.0, top = ei.top;
+#if !TARGET_OS_TV
+    /* an iPad draws its bar (time, battery, the way back to the last app) over the game without always counting it in
+       the safe area; it is up to 32 points tall */
+    if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad) {
+        top = MAX(top, 32.0);
+        UIStatusBarManager* bar = v.window.windowScene.statusBarManager;
+        if (bar && !bar.statusBarHidden) top = MAX(top, bar.statusBarFrame.size.height);
+    }
+#endif
+    float now[4] = { (float) (ei.left * sc), (float) (top * sc), (float) (ei.right * sc), (float) (ei.bottom * sc) };
+    int changed = 0;
+    for (int i = 0; i < 4; i++) {
+        if (g_safe_insets[i] != now[i]) changed = 1;
+        g_safe_insets[i] = now[i];
+    }
+    if (changed) NSLog(@"SolarSim safe area: left %.0f top %.0f (reported %.0f) right %.0f bottom %.0f", now[0], now[1], ei.top * sc, now[2], now[3]);
+}
+
 @interface SolarSimMTKView : MTKView
 @end
 
@@ -108,12 +130,7 @@ static void init_paths(void) {
 #endif
 - (void)safeAreaInsetsDidChange {
     [super safeAreaInsetsDidChange];
-    UIEdgeInsets ei = self.safeAreaInsets;
-    CGFloat sc = self.contentScaleFactor > 0 ? self.contentScaleFactor : 1.0;
-    g_safe_insets[0] = (float) (ei.left * sc);
-    g_safe_insets[1] = (float) (ei.top * sc);
-    g_safe_insets[2] = (float) (ei.right * sc);
-    g_safe_insets[3] = (float) (ei.bottom * sc);
+    update_safe_insets(self);
 }
 @end
 
@@ -159,14 +176,7 @@ static void init_paths(void) {
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    if (g_mtk_view) {
-        UIEdgeInsets ei = self.view.safeAreaInsets;
-        CGFloat sc = g_mtk_view.contentScaleFactor > 0 ? g_mtk_view.contentScaleFactor : 1.0;
-        g_safe_insets[0] = (float) (ei.left * sc);
-        g_safe_insets[1] = (float) (ei.top * sc);
-        g_safe_insets[2] = (float) (ei.right * sc);
-        g_safe_insets[3] = (float) (ei.bottom * sc);
-    }
+    if (g_mtk_view) update_safe_insets(g_mtk_view);
 }
 
 - (void)mtkView:(MTKView*)view drawableSizeWillChange:(CGSize)size {
@@ -180,7 +190,8 @@ static void init_paths(void) {
 }
 
 - (void)drawInMTKView:(MTKView*)view {
-    (void) view;
+    static unsigned n;
+    if (n++ % 60 == 0) update_safe_insets(view); /* the bar can come and go without a layout */
     if (!g_exit) ask_frame();
 }
 @end

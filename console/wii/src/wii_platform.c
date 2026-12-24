@@ -6,6 +6,7 @@
  *   - Hardware specs for Benchmark upload (no web browser -> manual phone link!)
  */
 #include "hb_hal.h"
+#include "wii_log.h"
 #include <gccore.h>
 #include <fat.h>
 #include <ogc/lwp_watchdog.h>
@@ -48,7 +49,10 @@ void hb_platform_init(void) {
     g_start_ticks = gettime();
     SYS_SetResetCallback(on_reset);
     SYS_SetPowerCallback(on_power);
+    wii_log_screen_init();
+    wii_log("getting the SD card ready");
     g_fat_ok = fatInitDefault() ? 1 : 0;
+    wii_log("SD card or USB drive: %s", g_fat_ok ? "ready" : "NOT FOUND");
     if (g_fat_ok) {
         const char* dev = "sd:";
         if ((!path_exists("sd:/apps/solarsimciv/assets") && path_exists("usb:/apps/solarsimciv/assets")) ||
@@ -62,6 +66,7 @@ void hb_platform_init(void) {
         snprintf(dir, sizeof(dir), "%s/apps", dev);
         mkdir(dir, 0777);
         mkdir(g_home_dir, 0777);
+        wii_log_file_init(g_home_dir);
         snprintf(dir, sizeof(dir), "%s/prefs", g_home_dir);
         mkdir(dir, 0777);
         snprintf(dir, sizeof(dir), "%s/saves", g_home_dir);
@@ -69,14 +74,17 @@ void hb_platform_init(void) {
         snprintf(dir, sizeof(dir), "%s/benchmarks", g_home_dir);
         mkdir(dir, 0777);
     }
+    wii_log("folders ready");
     int isWide = (CONF_GetAspectRatio() == CONF_ASPECT_16_9);
     g_w = isWide ? 854 : 640;
     g_h = 480;
     g_dp = isWide ? 0.72f : 0.68f;
     wii_net_boot();
+    wii_log("network lock ready, starting graphics");
     wii_gfx_init();
+    wii_log("graphics ready, starting controllers");
     wii_input_init(g_w, g_h);
-    SYS_Report("[SolarSim-Wii] Initialized %dx%d (wide=%d, fat=%d, home=%s)\n", g_w, g_h, isWide, g_fat_ok, g_home_dir);
+    wii_log("controllers ready, starting the game: %dx%d (wide=%d, fat=%d, home=%s)", g_w, g_h, isWide, g_fat_ok, g_home_dir);
 }
 
 int32_t hb_platform_poll_frame(void) {
@@ -87,6 +95,8 @@ void hb_platform_shutdown(void) {
     hb_net_close();
     wii_audio_shutdown();
     wii_gfx_shutdown();
+    wii_log("closed normally");
+    wii_log_close();
     exit(0);
 }
 
@@ -149,6 +159,7 @@ void hb_log_write(const char* utf8, int len) {
         memcpy(tmp, utf8, (size_t) n);
         tmp[n] = '\0';
         SYS_Report("%s", tmp);
+        wii_log_write(tmp, n);
         utf8 += n;
         len -= n;
     }
@@ -157,6 +168,7 @@ void hb_log_write(const char* utf8, int len) {
 void hb_log_line(const void* msg) {
     if (!msg) return;
     SYS_Report("%s\n", (const char*) msg);
+    wii_log("%s", (const char*) msg);
 }
 
 static int32_t find_embedded(const char* path, const uint8_t** outPtr) {
@@ -181,6 +193,7 @@ int32_t hb_fs_copy_file(const char* fullPath, uint8_t* out, int32_t cap) {
     if (!f) return -1;
     size_t got = fread(out, 1, (size_t) cap, f);
     fclose(f);
+    wii_log("read %s: %d of %d bytes", fullPath, (int) got, (int) cap);
     return (int32_t) got;
 }
 

@@ -7,6 +7,8 @@
 #include "hb_draw.h"
 #include <gccore.h>
 #include <malloc.h>
+#include <math.h>
+#include "wii_log.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -44,6 +46,7 @@ static int32_t g_layer;
 static float g_z;
 
 static void invalidate(void) {
+    GX_PixModeSync(); /* what is being drawn first gets what it still needs of the old one */
     GX_InvalidateTexAll(); /* the chip keeps what it read of a texture */
     g_bound = NULL;
 }
@@ -203,10 +206,9 @@ static void set_kind(int kind) {
     if (kind == g_kind) return;
     GX_ClearVtxDesc();
     GX_SetVtxDesc(GX_VA_POS, GX_DIRECT);
-    GX_SetNumChans(0);
     if (kind == KIND_FLAT) {
         GX_SetNumTexGens(0);
-        GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLORNULL);
+        GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORDNULL, GX_TEXMAP_NULL, GX_COLOR0A0);
         GX_SetTevColorIn(GX_TEVSTAGE0, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO, GX_CC_C0);
         GX_SetTevAlphaIn(GX_TEVSTAGE0, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_A0);
     } else {
@@ -222,7 +224,23 @@ static void set_kind(int kind) {
     GX_SetTevAlphaOp(GX_TEVSTAGE0, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
     g_kind = kind;
 }
+/* the chip can't cope with numbers that aren't any, or are endless */
+static int sane(float x, float y) { return fabsf(x) < 1e6f && fabsf(y) < 1e6f; }
+static int32_t only_sane(const HbDrawVert** v, int32_t n) {
+    static HbDrawVert ok[3072];
+    int32_t bad = 0, k = 0;
+    const HbDrawVert* s = *v;
+    for (int32_t i = 0; i < n; i++) if (!sane(s[i].x, s[i].y)) bad++;
+    if (!bad) return n;
+    wii_log_bad_shapes(bad);
+    for (int32_t i = 0; i + 2 < n && k + 3 <= 3072; i += 3)
+        if (sane(s[i].x, s[i].y) && sane(s[i + 1].x, s[i + 1].y) && sane(s[i + 2].x, s[i + 2].y)) { ok[k++] = s[i]; ok[k++] = s[i + 1]; ok[k++] = s[i + 2]; }
+    *v = ok;
+    return k;
+}
 void hb_be_tris(int32_t tex, const HbDrawVert* v, int32_t n, uint32_t argb) {
+    n = only_sane(&v, n);
+    if (n <= 0) return;
     GXColor c = { (u8) (argb >> 16), (u8) (argb >> 8), (u8) argb, (u8) (argb >> 24) };
     if (!tex) set_kind(KIND_FLAT);
     else {
@@ -261,7 +279,7 @@ void hb_be_clip(const HbClip* c) {
     for (int32_t i = 0; i < c->n; ) {
         int32_t k = c->n - i > 3072 ? 3072 : c->n - i;
         GX_Begin(GX_TRIANGLES, GX_VTXFMT0, (u16) k);
-        for (int32_t j = 0; j < k; j++, i++) GX_Position3f32(c->tri[i].x, c->tri[i].y, g_z);
+        for (int32_t j = 0; j < k; j++, i++) { float x = c->tri[i].x, y = c->tri[i].y; int ok = sane(x, y); GX_Position3f32(ok ? x : 0, ok ? y : 0, g_z); }
         GX_End();
     }
     GX_SetColorUpdate(GX_TRUE);
@@ -278,14 +296,20 @@ void wii_gfx_init(void) {
     VIDEO_ClearFrameBuffer(g_rmode, g_xfb[0], COLOR_BLACK);
     VIDEO_ClearFrameBuffer(g_rmode, g_xfb[1], COLOR_BLACK);
     VIDEO_Configure(g_rmode);
-    VIDEO_SetNextFramebuffer(g_xfb[g_fb]);
+    if (!wii_log_on_screen()) VIDEO_SetNextFramebuffer(g_xfb[g_fb]);
     VIDEO_SetBlack(FALSE);
     VIDEO_Flush();
     VIDEO_WaitVSync();
     if (g_rmode->viTVMode & VI_NON_INTERLACE) VIDEO_WaitVSync();
 
-    g_fifo = memalign(32, FIFO_SIZE);
+    /* The chip's queue has to be in the main memory (MEM1): malloc gives out MEM2 once the Java heap has its memory, and
+       there the chip can read a command before all of it has arrived, and hangs. */
+    u32 top = ((u32) SYS_GetArena1Hi() - FIFO_SIZE) & ~31u;
+    if (top > (u32) SYS_GetArena1Lo()) { SYS_SetArena1Hi((void*) top); g_fifo = (void*) top; }
+    else g_fifo = memalign(32, FIFO_SIZE);
     memset(g_fifo, 0, FIFO_SIZE);
+    DCFlushRange(g_fifo, FIFO_SIZE);
+    wii_log_fifo(g_fifo, FIFO_SIZE);
     GX_Init(g_fifo, FIFO_SIZE);
 
     GXColor bg = { 3, 6, 12, 255 };
@@ -304,6 +328,11 @@ void wii_gfx_init(void) {
     GX_SetAlphaUpdate(GX_TRUE);
     GX_SetDispCopyGamma(GX_GM_1_0);
     GX_SetNumTevStages(1);
+    /* The colour comes from the TEV register, but the chip hangs on shapes that carry neither a colour nor a texture
+       (Dolphin draws them anyway): so every shape carries this white, which nothing reads. */
+    GX_SetNumChans(1);
+    GX_SetChanCtrl(GX_COLOR0A0, GX_DISABLE, GX_SRC_REG, GX_SRC_REG, GX_LIGHTNULL, GX_DF_NONE, GX_AF_NONE);
+    GX_SetChanMatColor(GX_COLOR0A0, (GXColor) { 255, 255, 255, 255 });
     GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_POS, GX_POS_XYZ, GX_F32, 0);
     GX_SetVtxAttrFmt(GX_VTXFMT0, GX_VA_TEX0, GX_TEX_ST, GX_F32, 0);
 
@@ -327,6 +356,7 @@ void wii_gfx_shutdown(void) {
 }
 
 void hb_gfx_begin_frame(void) {
+    wii_log_frame_begin();
     g_kind = KIND_NONE;
     g_layer = 0;
     invalidate();
@@ -341,9 +371,11 @@ void hb_gfx_end_frame(void) {
     GX_SetAlphaUpdate(GX_TRUE);
     g_fb ^= 1;
     GX_CopyDisp(g_xfb[g_fb], GX_TRUE);
+    wii_log_frame_step("waiting for the graphics chip");
     GX_DrawDone();
     while (g_olds) free(g_old[--g_olds]);
     VIDEO_SetNextFramebuffer(g_xfb[g_fb]);
     VIDEO_Flush();
     VIDEO_WaitVSync();
+    wii_log_frame_done();
 }

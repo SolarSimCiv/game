@@ -65,10 +65,11 @@ static void music_close(void) {
     g_music_ended = 1;
 }
 static void music_open(const char* path) {
-    music_close();
-    if (ov_fopen(path, &g_vf) != 0) return;
+    if (g_vf_open) ov_clear(&g_vf); /* not over in between: the game would go on to the piece after this one */
+    g_vf_open = 0;
+    if (ov_fopen(path, &g_vf) != 0) { g_music_ended = 1; return; }
     vorbis_info* vi = ov_info(&g_vf, -1);
-    if (!vi || vi->channels < 1 || vi->channels > 2 || vi->rate < 8000) { ov_clear(&g_vf); return; }
+    if (!vi || vi->channels < 1 || vi->channels > 2 || vi->rate < 8000) { ov_clear(&g_vf); g_music_ended = 1; return; }
     g_vf_open = 1;
     g_vf_ch = vi->channels;
     g_mstep = (float) vi->rate / 48000.0f;

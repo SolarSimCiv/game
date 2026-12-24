@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "wii_log.h"
 #include <time.h>
 #include <unistd.h>
 
@@ -62,9 +63,10 @@ static int parse_url(const char* url, char* host, size_t hcap, int* outPort, cha
 
 static int wii_tcp_connect(const char* host, int port) {
     struct in_addr addr;
-    if (!wii_net_resolve(host, &addr)) return -1;
+    if (!wii_net_resolve(host, &addr)) { wii_log("download: no address for %s", host); return -1; }
+    wii_log("download: found the address");
     int s = net_socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
-    if (s < 0) return -1;
+    if (s < 0) { wii_log("download: no socket (%d)", s); return -1; }
     struct sockaddr_in sin;
     memset(&sin, 0, sizeof(sin));
     sin.sin_family = AF_INET;
@@ -76,7 +78,7 @@ static int wii_tcp_connect(const char* host, int port) {
     for (;;) {
         s32 r = net_connect(s, (struct sockaddr*) &sin, sizeof(sin));
         if (r >= 0 || r == -EISCONN) return s;
-        if ((r != -EINPROGRESS && r != -EALREADY && r != -EAGAIN) || diff_sec(since, gettime()) >= 10) break;
+        if ((r != -EINPROGRESS && r != -EALREADY && r != -EAGAIN) || diff_sec(since, gettime()) >= 10) { wii_log("download: connecting gave %d", (int) r); break; }
         usleep(20000);
     }
     net_close(s);
@@ -225,6 +227,7 @@ static void free_job(WiiHttpJob* j) {
 static void wii_http_run(WiiHttpJob* j) {
     char host[128], path[384];
     int port = 443, isTls = 1;
+    wii_log("download: %s %s", j->method, j->url);
     if (!parse_url(j->url, host, sizeof(host), &port, path, sizeof(path), &isTls) || !wii_net_ensure_init()) {
         hb_http_complete(j->slot, -1, "", 0);
         free_job(j);
@@ -233,7 +236,7 @@ static void wii_http_run(WiiHttpJob* j) {
 
     int fd = wii_tcp_connect(host, port);
     if (fd < 0) {
-        SYS_Report("[WiiHttp] Connect failed: %s:%d\n", host, port);
+        wii_log("[WiiHttp] Connect failed: %s:%d", host, port);
         hb_http_complete(j->slot, -1, "", 0);
         free_job(j);
         return;
@@ -289,6 +292,7 @@ static void wii_http_run(WiiHttpJob* j) {
             free_job(j);
             return;
         }
+        wii_log("download: connected");
         br_ssl_client_init_full(sc, xc, WII_TRUST_ANCHORS, WII_TRUST_ANCHOR_COUNT);
         uint8_t seed[32];
         wii_random(seed, sizeof(seed));
@@ -311,6 +315,7 @@ static void wii_http_run(WiiHttpJob* j) {
         if (br_sslio_write_all(&ioc, hdr, (size_t) hlen) == 0 &&
             (bodyLen == 0 || br_sslio_write_all(&ioc, j->body, bodyLen) == 0) &&
             br_sslio_flush(&ioc) == 0) {
+            wii_log("download: secure, asked");
             for (;;) {
                 int r = br_sslio_read(&ioc, resp + respLen, respCap - respLen - 1);
                 if (r <= 0) break;
@@ -326,7 +331,7 @@ static void wii_http_run(WiiHttpJob* j) {
             }
             ok = (respLen > 0);
         } else {
-            SYS_Report("[WiiHttp] BearSSL error=%d on %s\n", br_ssl_engine_last_error(&sc->eng), host);
+            wii_log("[WiiHttp] BearSSL error=%d on %s", br_ssl_engine_last_error(&sc->eng), host);
         }
         br_sslio_close(&ioc);
         free(iobuf);
@@ -335,7 +340,7 @@ static void wii_http_run(WiiHttpJob* j) {
     } else
 #else
     if (isTls) {
-        SYS_Report("[WiiHttp] TLS disabled (no HB_HAVE_BEARSSL): %s\n", host);
+        wii_log("[WiiHttp] TLS disabled (no HB_HAVE_BEARSSL): %s", host);
         free(resp);
         net_close(fd);
         hb_http_complete(j->slot, -2, "", 0);
@@ -364,16 +369,19 @@ static void wii_http_run(WiiHttpJob* j) {
 
     net_close(fd);
     if (!ok || tooBig) {
+        wii_log("download: nothing usable, %u bytes, too big: %d", (unsigned) respLen, tooBig);
         free(resp);
         hb_http_complete(j->slot, -1, "", 0);
         free_job(j);
         return;
     }
     resp[respLen] = '\0';
+    wii_log("download: %u bytes came in", (unsigned) respLen);
     char* pBody = NULL;
     size_t pBodyLen = 0;
     int status = parse_http_response(resp, respLen, &pBody, &pBodyLen);
     free(resp);
+    wii_log("download: status %d, %u bytes of content", status, (unsigned) pBodyLen);
     hb_http_complete(j->slot, status > 0 ? status : -1, pBody ? pBody : "", (int32_t) pBodyLen);
     if (pBody) free(pBody);
     free_job(j);
@@ -413,7 +421,7 @@ void hb_http_platform_start(int32_t slot, const char* method, const char* url,
         lwp_t t;
         if (g_queue == LWP_MUTEX_NULL) LWP_MutexInit(&g_queue, false);
         if (g_waiting == LWP_SEM_NULL) LWP_SemInit(&g_waiting, 0, 1000);
-        running = LWP_CreateThread(&t, wii_http_worker, NULL, NULL, 65536, 45) == 0;
+        running = LWP_CreateThread(&t, wii_http_worker, NULL, NULL, 65536, 70) == 0;
         if (!running) {
             free_job(j);
             hb_http_complete(slot, -1, "", 0);

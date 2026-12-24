@@ -5,6 +5,7 @@
  *   - GameCube Controller (PAD_ScanPads ports 0..3)
  */
 #include "hb_hal.h"
+#include "wii_log.h"
 #include <gccore.h>
 #include <wiiuse/wpad.h>
 #include <math.h>
