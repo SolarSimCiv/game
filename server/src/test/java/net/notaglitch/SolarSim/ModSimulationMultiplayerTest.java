@@ -348,7 +348,16 @@ public class ModSimulationMultiplayerTest {
         both(a, b, "one fewer", "fleet=6.0/");
         assertEquals("of average strength", avg, host.sim.civ.fleetAvg, 1e-3);
 
-        host.posted.add(() -> { host.sim.civ.fleet -= 2.5; host.sim.civ.worldsTaken = 3; host.sim.civ.warWeary = 0.5; });
+        for (int i = 0; i < 24; i++) { // whenever the host's next update comes in, it must not undo what a player just did
+            (i % 2 == 0 ? a : b).tell(i % 4 < 2 ? "ship" : "scrap");
+            if (i % 6 == 0) a.tell("ship");
+            Thread.sleep(170);
+        }
+        both(a, b, "every ship bought and scrapped", "fleet=10.0/");
+        Thread.sleep(2500);
+        assertEquals("and only once each", 10, host.sim.civ.fleet, 1e-6);
+
+        host.posted.add(() -> { host.sim.civ.fleet = 3.5; host.sim.civ.worldsTaken = 3; host.sim.civ.warWeary = 0.5; });
         both(a, b, "losses in a war the host fights", "fleet=3.5/");
         both(a, b, "and what the war has taken", "taken=3");
         Client c = join("c");
