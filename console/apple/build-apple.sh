@@ -77,6 +77,13 @@ build_target() {
     cp "$plist" "$app/Info.plist"
     /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $SHORT_VER" "$app/Info.plist" || true
     /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $VER_CODE" "$app/Info.plist" || true
+    [ "$name" = tvos-sim ] && /usr/libexec/PlistBuddy -c "Set :CFBundleSupportedPlatforms:0 AppleTVSimulator" "$app/Info.plist"
+    # icons: make_icons.py draws them, and the names in Info.plist are the ones actool gives
+    local icons="$APPLE_DIR/ios.xcassets" icon_name=AppIcon devices="--target-device iphone --target-device ipad"
+    case "$name" in tvos*) icons="$APPLE_DIR/tvos.xcassets"; icon_name=Brand; devices="--target-device tv";; esac
+    xcrun --sdk "$sdk" actool "$icons" --compile "$app" --platform "$sdk" --minimum-deployment-target 15.0 \
+        --app-icon "$icon_name" $devices --output-partial-info-plist "$work/icons.plist" --errors --warnings
+    [ -s "$app/Assets.car" ] || { echo "No icons were made" >&2; exit 1; }
     mkdir -p "$app/assets/fonts" "$app/assets/prompts"
     cp -R "$APP_ASSETS/fonts/." "$app/assets/fonts/"
     [ -d "$APP_ASSETS/prompts/xbox" ] && cp -R "$APP_ASSETS/prompts/xbox" "$app/assets/prompts/xbox"

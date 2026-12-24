@@ -13,6 +13,7 @@
 #import <sys/utsname.h>
 #import <pthread.h>
 #include "hb_hal.h"
+#include "hb_remote.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +25,8 @@ extern void apple_gfx_init(MTKView* view);
 extern void apple_input_attach(UIView* view);
 extern void apple_input_touches(int32_t n, const int64_t* ids, const float* xs, const float* ys, int32_t cancelled);
 extern void apple_input_push_key(int32_t androidKeyCode, int32_t down);
+extern void apple_input_remote(uint32_t button, int32_t down);
+extern void apple_input_remote_touch(float x, float y);
 extern void apple_audio_shutdown(void);
 extern void apple_audio_set_interrupted(int paused);
 
@@ -57,6 +60,8 @@ static void* game_thread_fn(void* arg) {
     char* argv[] = { arg0, NULL };
     teavm_main_entry(1, argv);
     g_exit = 1;
+    /* the game has saved and closed: without this its last picture would stay up, frozen */
+    dispatch_async(dispatch_get_main_queue(), ^{ exit(0); });
     return NULL;
 }
 
@@ -164,7 +169,7 @@ static void update_safe_insets(UIView* v) {
     g_w = (int32_t) (sz.width > 0 ? sz.width : v.bounds.size.width);
     g_h = (int32_t) (sz.height > 0 ? sz.height : v.bounds.size.height);
 #if TARGET_OS_TV
-    self.controllerUserInteractionEnabled = NO;
+    self.controllerUserInteractionEnabled = YES; /* the remote's presses come through here too, and work the keyboard */
     g_dp = (float) g_h / 540.0f;
 #else
     g_dp = (float) [UIScreen mainScreen].scale * 0.65f;
@@ -173,6 +178,39 @@ static void update_safe_insets(UIView* v) {
     pthread_create(&th, NULL, game_thread_fn, NULL);
     pthread_detach(th);
 }
+
+#if TARGET_OS_TV
+- (BOOL)canBecomeFirstResponder { return YES; }
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [self becomeFirstResponder];
+}
+/* not handed on to super: tvOS would take Back as leaving the game */
+- (void)presses:(NSSet<UIPress*>*)presses down:(int32_t)down {
+    for (UIPress* p in presses) {
+        uint32_t b = p.type == UIPressTypeSelect ? HB_RC_CLICK : p.type == UIPressTypeMenu ? HB_RC_BACK
+                : p.type == UIPressTypePlayPause ? HB_RC_PLAY : p.type == UIPressTypeUpArrow ? HB_RC_UP : p.type == UIPressTypeDownArrow ? HB_RC_DOWN
+                : p.type == UIPressTypeLeftArrow ? HB_RC_LEFT : p.type == UIPressTypeRightArrow ? HB_RC_RIGHT : 0;
+        if (b) apple_input_remote(b, down);
+    }
+}
+- (void)pressesBegan:(NSSet<UIPress*>*)presses withEvent:(UIPressesEvent*)event { (void) event; [self presses:presses down:1]; }
+- (void)pressesEnded:(NSSet<UIPress*>*)presses withEvent:(UIPressesEvent*)event { (void) event; [self presses:presses down:0]; }
+- (void)pressesCancelled:(NSSet<UIPress*>*)presses withEvent:(UIPressesEvent*)event { (void) event; [self presses:presses down:0]; }
+/* a finger on the remote starts in the middle of the screen wherever it is put down. Never exactly 0, which is no finger */
+- (void)finger:(NSSet<UITouch*>*)touches {
+    static CGPoint from;
+    UITouch* t = touches.anyObject;
+    CGPoint p = [t locationInView:self.view];
+    if (t.phase == UITouchPhaseBegan) from = p;
+    CGFloat reach = MAX(1.0, self.view.bounds.size.height * 0.5);
+    apple_input_remote_touch((float) ((p.x - from.x) / reach) + 0.001f, (float) ((from.y - p.y) / reach) + 0.001f);
+}
+- (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event { (void) event; [self finger:touches]; }
+- (void)touchesMoved:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event { (void) event; [self finger:touches]; }
+- (void)touchesEnded:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event { (void) touches; (void) event; apple_input_remote_touch(0, 0); }
+- (void)touchesCancelled:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event { (void) touches; (void) event; apple_input_remote_touch(0, 0); }
+#endif
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
