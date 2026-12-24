@@ -185,9 +185,23 @@ public class Canvas {
 
     public void drawCircle(float cx, float cy, float radius, Paint paint) {
         if (radius <= 0f || !Float.isFinite(radius)) return;
-        if (paint != null && paint.getShader() == null && paint.isAntiAlias()
-                && (paint.getStyle() == Paint.Style.FILL ? Dots.draw(g, cx, cy, radius, paint.getColor())
-                : paint.getStyle() == Paint.Style.STROKE && !paint.dashed() && Dots.ring(g, cx, cy, radius, paint.getStrokeWidth(), paint.getColor()))) return;
+        if (paint != null && paint.getShader() == null && paint.isAntiAlias()) {
+            int color = paint.getColor();
+            if (paint.getStyle() == Paint.Style.FILL) {
+                if (Dots.draw(g, cx, cy, radius, color) || Dots.large(g, cx, cy, radius, 0, color)) return;
+            } else if (paint.getStyle() == Paint.Style.STROKE && !paint.dashed()) {
+                float w = paint.getStrokeWidth();
+                if (Dots.ring(g, cx, cy, radius, w, color) || w > 0 && Dots.large(g, cx, cy, radius, w, color)) return;
+                if (curve(new Ellipse2D.Float(cx - radius, cy - radius, radius * 2f, radius * 2f), paint)) return;
+            }
+        }
+        if (paint != null && paint.getStyle() == Paint.Style.FILL && paint.getShader() instanceof RadialGradient glow && glow.fadesWithin(cx, cy, radius)) {
+            // nothing shows at the rim, so the graphics card can fill the square around it: smoothing a big glow's edge is slow
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+            g.setPaint(paint.awtPaint());
+            g.fill(new Rectangle2D.Float(cx - radius, cy - radius, radius * 2f, radius * 2f));
+            return;
+        }
         renderShape(new Ellipse2D.Float(cx - radius, cy - radius, radius * 2f, radius * 2f), paint);
     }
 
@@ -206,13 +220,13 @@ public class Canvas {
 
     public void drawRoundRect(RectF rect, float rx, float ry, Paint paint) {
         if (rect == null || rect.width() <= 0f || rect.height() <= 0f) return;
-        renderShape(new RoundRectangle2D.Float(rect.left, rect.top, rect.width(), rect.height(), rx * 2f, ry * 2f), paint);
+        roundRect(new RoundRectangle2D.Float(rect.left, rect.top, rect.width(), rect.height(), rx * 2f, ry * 2f), paint);
     }
 
     public void drawRoundRect(float left, float top, float right, float bottom, float rx, float ry, Paint paint) {
         float w = right - left, h = bottom - top;
         if (w <= 0f || h <= 0f) return;
-        renderShape(new RoundRectangle2D.Float(left, top, w, h, rx * 2f, ry * 2f), paint);
+        roundRect(new RoundRectangle2D.Float(left, top, w, h, rx * 2f, ry * 2f), paint);
     }
 
     public void drawOval(RectF oval, Paint paint) {
@@ -233,8 +247,21 @@ public class Canvas {
         renderShape(new Arc2D.Float(left, top, w, h, -startAngle, -sweepAngle, closure), paint);
     }
 
+    private boolean curve(Shape shape, Paint paint) {
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        return Lines.draw(g, shape, paint);
+    }
+
+    /** buttons and cards: drawn once and kept while they stay where they are */
+    private void roundRect(RoundRectangle2D.Float rect, Paint paint) {
+        if (paint != null && paint.getShader() == null && paint.isAntiAlias() && !paint.dashed() && paint.getStyle() != Paint.Style.FILL_AND_STROKE
+                && Dots.button(g, rect, paint.getStyle() == Paint.Style.FILL ? 0 : Math.max(0.05f, paint.getStrokeWidth()), paint.getColor())) return;
+        renderShape(rect, paint);
+    }
+
     public void drawPath(Path path, Paint paint) {
-        if (path != null) renderShape(path.toShape(), paint);
+        if (path == null || paint == null || paint.getStyle() == Paint.Style.STROKE && curve(path.toShape(), paint)) return;
+        renderShape(path.toShape(), paint);
     }
 
     /** Draw at native resolution into an Android-style target rect. */

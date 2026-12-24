@@ -21,6 +21,12 @@ public class RadialGradient extends Shader {
         this(centerX, centerY, radius, new int[]{centerColor, edgeColor}, null, tileMode);
     }
 
+    /** a glow that has faded to nothing by the edge of this circle, so the edge needs no smoothing */
+    boolean fadesWithin(float x, float y, float r) {
+        return tile == TileMode.CLAMP && localMatrix == null && radius >= 1e-4f && radius <= r * 1.0001f
+                && Math.abs(x - cx) <= r * 1e-4f && Math.abs(y - cy) <= r * 1e-4f && stops.colors[stops.colors.length - 1].getAlpha() == 0;
+    }
+
     @Override
     java.awt.Paint resolveAwtPaint() {
         if (!Float.isFinite(radius) || radius < 1e-4f) {

@@ -102,8 +102,6 @@ public class SweepGradient extends Shader {
         public Raster getRaster(int x, int y, int w, int h) {
             WritableRaster raster = argbModel.createCompatibleWritableRaster(w, h);
             int[] data = ((DataBufferInt) raster.getDataBuffer()).getData();
-            final double inv2Pi = 1.0 / (Math.PI * 2.0);
-            int n = colors.length;
             int idx = 0;
             for (int j = 0; j < h; j++) {
                 double py = y + j + 0.5;
@@ -113,34 +111,70 @@ public class SweepGradient extends Shader {
                     double px = x + i + 0.5;
                     double ux = m00 * px + rowUx - cx;
                     double uy = m10 * px + rowUy - cy;
-                    double a = Math.atan2(uy, ux) * inv2Pi;
-                    if (a < 0) a += 1.0;
-                    float f = (float) a;
-                    int c;
-                    if (f <= fractions[0]) {
-                        c = colors[0];
-                    } else if (f >= fractions[n - 1]) {
-                        c = colors[n - 1];
-                    } else {
-                        int k = 1;
-                        while (k < n - 1 && fractions[k] < f) k++;
-                        float f0 = fractions[k - 1], f1 = fractions[k];
-                        float t = (f1 > f0) ? (f - f0) / (f1 - f0) : 0f;
-                        int c0 = colors[k - 1], c1 = colors[k];
-                        int ca = lerp((c0 >>> 24) & 0xFF, (c1 >>> 24) & 0xFF, t);
-                        int cr = lerp((c0 >>> 16) & 0xFF, (c1 >>> 16) & 0xFF, t);
-                        int cg = lerp((c0 >>> 8) & 0xFF, (c1 >>> 8) & 0xFF, t);
-                        int cb = lerp(c0 & 0xFF, c1 & 0xFF, t);
-                        c = (ca << 24) | (cr << 16) | (cg << 8) | cb;
-                    }
-                    data[idx++] = c;
+                    data[idx++] = color(colors, fractions, ux, uy);
                 }
             }
             return raster;
         }
+    }
 
-        private static int lerp(int a, int b, float t) {
-            return Math.round(a + (b - a) * t);
+    int maxAlpha() {
+        int m = 0;
+        for (int c : colors) m = Math.max(m, c >>> 24);
+        return m;
+    }
+
+    /** the way from the screen back to the gradient, for colorAt */
+    double[] onScreen(AffineTransform screen) {
+        AffineTransform t = new AffineTransform(screen);
+        t.concatenate(localTransform());
+        double[] m = new double[6];
+        try {
+            t.createInverse().getMatrix(m);
+        } catch (NoninvertibleTransformException e) {
+            m[0] = m[3] = 1;
         }
+        return m;
+    }
+
+    int colorAt(double[] m, double x, double y) {
+        return color(colors, fractions, m[0] * x + m[2] * y + m[4] - cx, m[1] * x + m[3] * y + m[5] - cy);
+    }
+
+    private static int color(int[] colors, float[] fractions, double ux, double uy) {
+        int n = colors.length;
+        float f = turn(ux, uy);
+        if (f <= fractions[0]) return colors[0];
+        if (f >= fractions[n - 1]) return colors[n - 1];
+        int k = 1;
+        while (k < n - 1 && fractions[k] < f) k++;
+        float f0 = fractions[k - 1], f1 = fractions[k];
+        float t = (f1 > f0) ? (f - f0) / (f1 - f0) : 0f;
+        int c0 = colors[k - 1], c1 = colors[k];
+        return lerp(c0 >>> 24, c1 >>> 24, t) << 24 | lerp((c0 >>> 16) & 0xFF, (c1 >>> 16) & 0xFF, t) << 16
+                | lerp((c0 >>> 8) & 0xFF, (c1 >>> 8) & 0xFF, t) << 8 | lerp(c0 & 0xFF, c1 & 0xFF, t);
+    }
+
+    private static final int STEPS = 1024;
+    private static final float[] ATAN = new float[STEPS + 2];
+    static {
+        for (int i = 0; i < ATAN.length; i++) ATAN[i] = (float) (Math.atan(i / (double) STEPS) / (2 * Math.PI));
+    }
+
+    /** the direction as a part of a full turn, 0 to 1: Math.atan2 is far too slow for every pixel, and this is within a
+     *  millionth of a turn of it */
+    private static float turn(double x, double y) {
+        double ax = Math.abs(x), ay = Math.abs(y), hi = Math.max(ax, ay);
+        if (!(hi > 0)) return 0f;
+        double q = Math.min(ax, ay) / hi * STEPS;
+        int i = (int) q;
+        double a = ATAN[i] + (ATAN[i + 1] - ATAN[i]) * (q - i);
+        if (ay > ax) a = 0.25 - a;
+        if (x < 0) a = 0.5 - a;
+        return (float) (y < 0 ? 1 - a : a);
+    }
+
+    private static int lerp(int a, int b, float t) {
+        return Math.round(a + (b - a) * t);
     }
 }
