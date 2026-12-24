@@ -21,8 +21,7 @@ static void push_pt(HbVec2* outPts, int32_t* count, int32_t maxPts, float x, flo
 static void flatten_quad(HbVec2* outPts, int32_t* count, int32_t maxPts,
                          float x0, float y0, float cx, float cy, float x1, float y1) {
     float dx = fabsf(x0 - 2.0f * cx + x1) + fabsf(y0 - 2.0f * cy + y1);
-    int steps = (int) (sqrtf(dx * g_px) * 1.15f);
-    if (steps < 4) steps = 4;
+    int steps = 1 + (int) (sqrtf(dx * g_px) * 1.15f); /* never more than a fifth of a pixel off the curve */
     if (steps > 20) steps = 20;
     for (int i = 1; i <= steps; i++) {
         float t = (float) i / (float) steps;

@@ -4,10 +4,20 @@
 #include <string.h>
 
 #define MAX_STATE 64
+/* the outline of a big galaxy's uncharted space is 18000 points and 105000 corners of triangles */
+#if defined(GEKKO) || defined(__vita__)
 #define MAX_PTS 6144
 #define MAX_CONTOURS 512
-#define FILL_VERTS 18432
-#define CLIP_VERTS 18432
+#define FILL_VERTS 24576
+#define CLIP_VERTS 24576
+#define KEEP_VERTS 262144 /* 2 MB, given out only as it is used */
+#else
+#define MAX_PTS 32768
+#define MAX_CONTOURS 2048
+#define FILL_VERTS 196608
+#define CLIP_VERTS 196608
+#define KEEP_VERTS 786432 /* 6 MB */
+#endif
 #define OUT_VERTS 1536
 #define TRI_PTS 1536
 #define TAU 6.28318530718f
@@ -27,6 +37,8 @@ static int32_t g_w = 640, g_h = 480;
 static uint32_t g_clipSeq, g_clipGiven;
 static HbVec2 g_clipTri[CLIP_VERTS];
 static HbVec2 g_fill[FILL_VERTS];
+static uint32_t g_frame; /* counts frames, and the kept shapes cut again in this one */
+static int32_t g_recut;
 
 static int32_t g_kind, g_shTex; /* 0 plain, 1 linear, 2 radial, 3 sweep, 4 picture */
 static float g_sh[4], g_shInv[6], g_compose = 1.0f;
@@ -134,6 +146,8 @@ static void tris_out(int32_t tex, const HbDrawVert* v, int32_t n, uint32_t argb)
 
 void hb_draw_begin(int32_t w, int32_t h) {
     leave_picture();
+    g_frame++;
+    g_recut = 0;
     g_screenW = g_w = w; g_screenH = g_h = h;
     g_st = g_screen;
     g_sp = 0; g_lost = 0; g_textN = 0; g_triN = 0;
@@ -246,11 +260,91 @@ static void tri_box(const HbVec2* t, float* b) {
 static int32_t flatten(const void* ops, int32_t n, const void* coords) {
     return hb_path_flatten_at(scale_now(), (const uint8_t*) ops, n, (const float*) coords, g_pts, MAX_PTS, g_cStart, g_cLen, g_cClosed, MAX_CONTOURS);
 }
+
+/* ---- the triangles of big shapes, kept from one frame to the next: cutting up the regions of the galaxy map every frame
+ * was most of its cost. A shape is known by its commands and points, so one that changes is simply another shape ---- */
+#define KEEP_SHAPES 256
+#define KEEP_OPS 24 /* smaller ones are quick to do again */
+typedef struct Kept { uint64_t key; HbVec2* tri; int32_t n; float px; uint32_t used; } Kept;
+static Kept g_kept[KEEP_SHAPES];
+static uint64_t g_seen[512]; /* shapes drawn once: only one that comes back is worth keeping */
+static int32_t g_keptVerts;
+
+static uint64_t shape_key(const uint8_t* ops, int32_t n, const float* xy, int32_t rule) {
+    static const uint8_t floats[8] = { 0, 2, 2, 4, 6, 0, 0, 0 };
+    uint64_t h = 1469598103934665603ull ^ (uint64_t) (rule != 0);
+    int32_t k = 0;
+    for (int32_t i = 0; i < n; i++) {
+        h = (h ^ ops[i]) * 1099511628211ull;
+        for (int32_t e = k + floats[ops[i] & 7]; k < e; k++) {
+            uint32_t w;
+            memcpy(&w, &xy[k], 4);
+            h = (h ^ w) * 1099511628211ull;
+            h ^= h >> 29;
+        }
+    }
+    return h ? h : 1;
+}
+static void unkeep(Kept* k) {
+    g_keptVerts -= k->n;
+    free(k->tri);
+    memset(k, 0, sizeof(*k));
+}
+static int32_t cut(float px, const void* ops, int32_t opCount, const void* coords, int32_t rule) {
+    int32_t nc = hb_path_flatten_at(px, (const uint8_t*) ops, opCount, (const float*) coords, g_pts, MAX_PTS, g_cStart, g_cLen, g_cClosed, MAX_CONTOURS);
+    return hb_path_fill(g_pts, g_cStart, g_cLen, nc, rule, g_fill, FILL_VERTS);
+}
+/* the triangles that fill a path, in its own coordinates. Good until the next call */
+static const HbVec2* filled(const void* ops, int32_t opCount, const void* coords, int32_t rule, int32_t* n) {
+    float px = scale_now();
+    *n = 0;
+    if (!ops || !coords || opCount <= 0) return g_fill;
+    if (opCount < KEEP_OPS) { *n = cut(px, ops, opCount, coords, rule); return g_fill; }
+    uint64_t key = shape_key((const uint8_t*) ops, opCount, (const float*) coords, rule);
+    Kept *mine = NULL, *room = NULL;
+    for (int32_t i = 0; i < KEEP_SHAPES; i++) {
+        Kept* k = &g_kept[i];
+        if (k->key == key) { mine = k; break; }
+        if (!k->key) { if (!room) room = k; }
+    }
+    if (mine) {
+        /* cut for another zoom: fine while it is close, and a little longer when others are being cut again this frame */
+        float by = mine->px / (px > 1e-9f ? px : 1e-9f);
+        if ((by >= 0.8f && by <= 2.5f) || (g_recut >= 2 && by >= 0.4f && by <= 6.0f)) {
+            mine->used = g_frame;
+            *n = mine->n;
+            return mine->tri;
+        }
+        g_recut++;
+        unkeep(mine);
+        room = mine;
+    } else {
+        uint64_t* seen = &g_seen[key & 511];
+        if (*seen != key) { *seen = key; *n = cut(px, ops, opCount, coords, rule); return g_fill; }
+    }
+    float fine = px * 1.4f;
+    *n = cut(fine, ops, opCount, coords, rule);
+    if (*n + 6 > FILL_VERTS) { fine = px; *n = cut(px, ops, opCount, coords, rule); }
+    while (!room || g_keptVerts + *n > KEEP_VERTS) { /* the one unused longest goes, but none still on the screen */
+        Kept* old = NULL;
+        for (int32_t i = 0; i < KEEP_SHAPES; i++)
+            if (g_kept[i].key && g_frame - g_kept[i].used > 2 && (!old || g_frame - g_kept[i].used > g_frame - old->used)) old = &g_kept[i];
+        if (!old) return g_fill;
+        unkeep(old);
+        if (!room) room = old;
+    }
+    HbVec2* t = (HbVec2*) malloc(sizeof(HbVec2) * (size_t) (*n > 0 ? *n : 1));
+    if (!t) return g_fill;
+    memcpy(t, g_fill, sizeof(HbVec2) * (size_t) *n);
+    room->key = key; room->tri = t; room->n = *n; room->px = fine; room->used = g_frame;
+    g_keptVerts += *n;
+    return t;
+}
 int32_t hb_gfx_clip_path(const void* ops, int32_t opCount, const void* coords, int32_t fillType) {
     State* s = &g_st[g_sp];
-    int32_t nc = flatten(ops, opCount, coords);
-    int32_t n = hb_path_fill(g_pts, g_cStart, g_cLen, nc, fillType == 1, g_fill, FILL_VERTS);
-    for (int32_t i = 0; i < n; i++) g_fill[i] = at(g_fill[i].x, g_fill[i].y);
+    int32_t n = 0;
+    const HbVec2* tri = filled(ops, opCount, coords, fillType == 1, &n);
+    for (int32_t i = 0; i < n; i++) g_fill[i] = at(tri[i].x, tri[i].y);
     int32_t o = s->to;
     if (!s->shaped) {
         if (n > CLIP_VERTS - o) n = (CLIP_VERTS - o) / 3 * 3;
@@ -601,13 +695,14 @@ void hb_gfx_draw_arc(float l, float t, float r, float b, float start, float swee
 }
 void hb_gfx_draw_path(const void* ops, int32_t opCount, const void* coords, int32_t fillType, int32_t style, float sw, int32_t argb, int32_t cap, int32_t join, int32_t aa) {
     (void) join; (void) aa;
-    int32_t nc = flatten(ops, opCount, coords);
     if (style != HB_STYLE_STROKE) {
-        int32_t n = hb_path_fill(g_pts, g_cStart, g_cLen, nc, fillType == 1, g_fill, FILL_VERTS);
-        fill(g_fill, n, (uint32_t) argb);
+        int32_t n = 0;
+        const HbVec2* tri = filled(ops, opCount, coords, fillType == 1, &n);
+        fill(tri, n, (uint32_t) argb);
     }
-    if (style != HB_STYLE_FILL)
-        for (int32_t c = 0; c < nc; c++) stroke(&g_pts[g_cStart[c]], g_cLen[c], g_cClosed[c], sw, cap, (uint32_t) argb);
+    if (style == HB_STYLE_FILL) return;
+    int32_t nc = flatten(ops, opCount, coords);
+    for (int32_t c = 0; c < nc; c++) stroke(&g_pts[g_cStart[c]], g_cLen[c], g_cClosed[c], sw, cap, (uint32_t) argb);
 }
 void hb_gfx_draw_bitmap(int32_t tex, float sl, float st, float sr, float sb, float dl, float dt, float dr, float db, int32_t alpha, int32_t filter) {
     (void) filter;
