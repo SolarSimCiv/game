@@ -126,6 +126,7 @@ final class ModCraft {
             k.hull=Math.max(0,k.hull-damage*(power/total));
             if(k.hull<=0){
                 var d=definition(k);c.events.add((d==null?k.type:d.name())+" destroyed at the war front");
+                c.hooks.lost(k,"war");
                 detach(c,k);it.remove();
             }
         }

@@ -4012,8 +4012,12 @@ public class SimView extends View {
     private void modTick() {
         net.notaglitch.SolarSim.mods.ModManager mm = net.notaglitch.SolarSim.mods.ModManager.get();
         ModHooks.Provider mods = ModHooks.get();
-        if ((mm == null && mods == null) || this.civ == null) return;
+        if ((mm == null && mods == null) || this.civ == null) {
+            SimHooks.leave(null);
+            return;
+        }
         if (this.coop != null && this.coop.vsMode()) {
+            SimHooks.leave(this.civ);
             this.civ.fx.clear();
             modWatch.reset(this.civ);
             if (this.coop.host() && (this.frame & 31) == 0) { // everyone in VS plays by the overrides its host approved
@@ -4029,6 +4033,7 @@ public class SimView extends View {
         this.civ.modState.vanilla = act ? this.civ.res : null;
         if (mm != null) {
             modWatch.poll(this.civ, (trigger, day, tech, craft, species) -> modRule(mm, act, trigger, day, tech, craft, species));
+            SimHooks.tick(this, this.civ, act);
             mm.refreshEffects(this.civ.modState, this.civ.fx, act);
             if (act && this.coop != null && (this.frame & 31) == 0) {
                 String state = mm.stateForClients(this.civ.modState);
@@ -4060,6 +4065,11 @@ public class SimView extends View {
 
     /** a galaxy with mods has been opened or started, or its mods have changed */
     void modsLoaded() {
+        modsLoaded(false);
+    }
+
+    /** @param created the galaxy has just been made */
+    private void modsLoaded(boolean created) {
         net.notaglitch.SolarSim.mods.ModManager mm = net.notaglitch.SolarSim.mods.ModManager.get();
         ModHooks.Provider mods = ModHooks.get();
         if (this.civ == null) return;
@@ -4069,6 +4079,8 @@ public class SimView extends View {
             if (act) mm.initializeCustomResources(this.civ.modState);
             modWatch.reset(this.civ);
             modRule(mm, act, "galaxy_loaded", (int) Math.floor(this.civ.day), null, null, ModWatch.speciesId(this.civ));
+            if (this.coop != null && this.coop.vsMode()) SimHooks.leave(this.civ);
+            else SimHooks.loaded(this, this.civ, act, created);
             mm.refreshEffects(this.civ.modState, this.civ.fx, act);
             return;
         }
@@ -9730,6 +9742,7 @@ public class SimView extends View {
                     if (z) {
                         civView.syncCrafts();
                     }
+                    this.civ.hooks.saving();
                     prefs().edit().putString("civ." + this.currentSlot, this.civ.save()).putString("civ.mods." + this.currentSlot, this.civ.modState.toJson()).apply();
                     if (ModHooks.get() != null) ModHooks.get().saveSlot(this.currentSlot);
                 } else {
@@ -11343,7 +11356,6 @@ public class SimView extends View {
             ModHooks.get().loadState("");
             if (mmNew == null) ModHooks.get().activateForWorldSlot(this.currentSlot);
         }
-        modsLoaded();
         civView.civ = this.civ;
         civView.wonShown = false;
         this.speedIdx = CIV_SPEED_DEFAULT;
@@ -11360,7 +11372,7 @@ public class SimView extends View {
         }
         saveGame();
         toast("Your people await on " + this.civ.homeBody + ". Launch a station to begin");
-        modsLoaded(); // after the messages above: only the last few are kept
+        modsLoaded(true); // after the messages above: only the last few are kept
         if (this.hostNext) {
             this.hostNext = false;
             startHosting();

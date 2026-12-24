@@ -140,8 +140,8 @@ public final class ModUiBridge implements ModScreen.Provider {
             @Override public float screenHeight() { ModScreen.View v = view; return v == null ? 0 : v.height(); }
             @Override public float density() { ModScreen.View v = view; return v == null ? 1 : v.density(); }
             // the galaxy and empire handles are not connected to the game yet
-            @Override public Optional<GalaxyHandle> galaxy() { return Optional.empty(); }
-            @Override public Optional<EmpireHandle> primaryEmpire() { return Optional.empty(); }
+            @Override public Optional<GalaxyHandle> galaxy() { return SimulationHost.Current.galaxy(); }
+            @Override public Optional<EmpireHandle> primaryEmpire() { return SimulationHost.Current.empire(); }
         };
     }
 

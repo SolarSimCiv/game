@@ -743,6 +743,7 @@ final class CivView {
             if (st == null) continue;
             double p = st.kind < FLARE_P.length ? FLARE_P[st.kind] : 0;
             double r = flareRnd.nextDouble();
+            if (r < p && !civ.hooks.hazard(sys, r < p * 0.03 ? "great_storm" : "flare")) continue;
             if (r < p * 0.03) flare(st, 2.2 + flareRnd.nextDouble() * 0.6, true); // a great storm: rare, always announced
             else if (r < p) flare(st, 0.6 + flareRnd.nextDouble(), false);
         }
@@ -1571,6 +1572,7 @@ final class CivView {
         Civ.Colony sc = civ.colony(sys, small.name);
         if (sc != null && !War.isHome(civ, sc)) {
             if (sc.settled) mineLost += sc.pop;
+            civ.hooks.lost(sc, "impact");
             civ.colonies.remove(sc);
         }
         for (int i = civ.rcols.size() - 1; i >= 0; i--) {
@@ -2170,6 +2172,10 @@ final class CivView {
             double left = e.getValue();
             if (left <= 0) continue;
             left -= days;
+            if (left <= 0 && !civ.hooks.hazard(e.getKey(), "supernova")) { // a mod saved the star
+                civ.novae.remove(e.getKey());
+                continue;
+            }
             e.setValue(left);
             civ.novae.put(e.getKey(), left);
             if (left <= 0) supernova(e.getKey());
@@ -2212,6 +2218,7 @@ final class CivView {
             for (int q = c.size() - 1; q >= 0; q--) if (c.get(q).hz == Hazard.MAGNETAR && Hazard.rigsAt(civ, c.get(q).index) > 0) c.remove(q); // their own starquakes (Civ.magQuake)
             if (!c.isEmpty()) {
                 Galaxy.StarSys st = c.get(greatRnd.nextInt(c.size()));
+                if (!civ.hooks.hazard(st.index, "starquake")) return;
                 HashSet<Integer> near = within(st.index, 2);
                 int hit = 0;
                 int fried = 0;
@@ -2380,6 +2387,7 @@ final class CivView {
         int lostCol = 0, lostCraft = 0, dimmed = 0;
         for (int i = civ.colonies.size() - 1; i >= 0; i--) {
             if (civ.colonies.get(i).sys == sys) {
+                civ.hooks.lost(civ.colonies.get(i), "supernova");
                 civ.colonies.remove(i);
                 lostCol++;
             }
@@ -2388,6 +2396,7 @@ final class CivView {
             Civ.CraftRec k = civ.crafts.get(i);
             if (k.sys == sys) {
                 if (k.body != null) ((Body) k.body).alive = false;
+                civ.hooks.lost(k, "supernova");
                 civ.crafts.remove(i);
                 lostCraft++;
             }
@@ -2602,6 +2611,7 @@ final class CivView {
         for (int i = civ.colonies.size() - 1; i >= 0; i--) {
             Civ.Colony c = civ.colonies.get(i);
             if (c.sys == bi) {
+                civ.hooks.lost(c, "star_collision");
                 civ.colonies.remove(i);
                 lostCol++;
             } else if (c.sys == ai) c.pop *= 0.75;
@@ -2610,6 +2620,7 @@ final class CivView {
             Civ.CraftRec k = civ.crafts.get(i);
             if (k.sys == bi) {
                 if (k.body != null) ((Body) k.body).alive = false;
+                civ.hooks.lost(k, "star_collision");
                 civ.crafts.remove(i);
                 lostCraft++;
             } else if (k.sys == ai && !Civ.flareProof(k.kind)) k.blackout = Math.max(k.blackout, civ.flareDays(20));
@@ -2682,6 +2693,7 @@ final class CivView {
                     c.pop *= 0.85;
                     keptCol++;
                 } else {
+                    civ.hooks.lost(c, "star_collision");
                     civ.colonies.remove(i);
                     lostCol++;
                 }
@@ -2691,6 +2703,7 @@ final class CivView {
             Civ.CraftRec k = civ.crafts.get(i);
             if (k.sys == bi) {
                 if (k.body != null) ((Body) k.body).alive = false;
+                civ.hooks.lost(k, "star_collision");
                 civ.crafts.remove(i);
                 lostCraft++;
             } else if (k.sys == ai && !Civ.flareProof(k.kind)) k.blackout = Math.max(k.blackout, civ.flareDays(10));
@@ -5602,7 +5615,11 @@ final class CivView {
     void crash(Body craft, Body other) {
         craft.alive = false;
         Civ.CraftRec k = (Civ.CraftRec) craft.civ;
-        if (k != null && civ != null) civ.crafts.remove(k);
+        if (k != null && civ != null) {
+            Object mod = ModCraft.state(civ, k);
+            civ.hooks.lost(mod == null ? k : mod, "crash");
+            civ.crafts.remove(k);
+        }
         v.addFx(craft.x, craft.y, Math.max(0.6, other.r * 0.6), 0xFFFFA040, 0.5f, true);
         v.toast(craft.name + " crashed into " + other.name);
         if (burnCraft == craft) cancelMode();
@@ -6604,6 +6621,8 @@ final class CivView {
             v.toast(civ.needMats(here, mats));
             return null;
         }
+        if (modStops(kind, here, autoTarget)) return null;
+        if (!civ.afford(cost, fuel) || built == null && !civ.affordMats(here, mats)) return null; // the mod may have spent it
         civ.pay(cost, fuel);
         if (built != null) Sites.use(civ, built);
         else civ.payMats(here, mats);
@@ -6623,6 +6642,13 @@ final class CivView {
         Sfx.play(Sfx.LAUNCH);
         if (v.coop != null) v.coop.craftChanged(k.name, false);
         return k;
+    }
+
+    /** whether a mod keeps this craft from launching; the player is told why */
+    private boolean modStops(int kind, int sys, String target) {
+        String no = civ.hooks.launch(ModWatch.craftId(kind), sys, target);
+        if (no != null) v.toast(no);
+        return no != null;
     }
 
     /** C6: why a big build can't launch from this system yet (no finished site), or null */
@@ -8387,6 +8413,7 @@ final class CivView {
             v.toast("The wormhole toll on this route is " + Math.round(toll) + " credits: not enough credits");
             return;
         }
+        if (modStops(Civ.K_STARSHIP, src, null) || !civ.afford(civ.kindCost(Civ.K_STARSHIP)) || !civ.affordMats(src, civ.kindMats(Civ.K_STARSHIP))) return;
         civ.pay(civ.kindCost(Civ.K_STARSHIP), 0);
         civ.payMats(src, civ.kindMats(Civ.K_STARSHIP));
         if (toll > 0) civ.res[Civ.CR] -= toll; // the ports' keepers take their fee
@@ -9158,7 +9185,7 @@ final class CivView {
                 v.toast(n >= Civ.RESEARCH_SLOTS ? "All " + n + " research slots are busy"
                         : (n == 1 ? "Your research slot is busy" : "All " + n + " research slots are busy") + " · settle another habitable world for more");
             } else if (!civ.research(t)) {
-                v.toast("Not enough " + (civ.res[Civ.SCI] < civ.techSci(t) ? "science" : "exotics"));
+                v.toast(civ.refused != null ? civ.refused : "Not enough " + (civ.res[Civ.SCI] < civ.techSci(t) ? "science" : "exotics"));
             }
             return;
         }
@@ -15895,7 +15922,7 @@ final class CivView {
     }
     void researchMod(net.notaglitch.solarsim.api.registry.TechDef t){
         if(!canActOnMods()){v.toast("Only the host can change mod content");return;}
-        if(!ModGameplay.research(civ,t)){v.toast(ModGameplay.researchBlock(civ,t));return;}
+        if(!ModGameplay.research(civ,t)){v.toast(civ.refused!=null?civ.refused:ModGameplay.researchBlock(civ,t));return;}
         var mm=net.notaglitch.SolarSim.mods.ModManager.get();
         if(mm!=null){civ.modState.vanilla=civ.res;mm.fireRuleTrigger("tech_researched",(int)civ.day,t.id().toString(),null,ModWatch.speciesId(civ),civ.modState,true,v::toast,v::toast);}
         modChanged();v.toast("Researched "+t.name());
@@ -15952,7 +15979,7 @@ final class CivView {
             rowText(r,d==null?"Mod disabled":!k.launched?"Docked":k.destination>=0?"In transit: "+Civ.fmt(k.remaining)+" days":"Active",14*dp,56*dp,11,0xFFB9C2D6,false,r.width()-130*dp);
             if(d==null)continue;
             if(!k.launched){
-                obtn(modAction(()->{if(ModCraft.launch(civ,k)){
+                obtn(modAction(()->{String no=civ.hooks.launch(k.type,k.system,null);if(no!=null)v.toast(no);else if(ModCraft.launch(civ,k)){
                     var mm=net.notaglitch.SolarSim.mods.ModManager.get();
                     if(mm!=null)mm.fireRuleTrigger("craft_launched",(int)civ.day,null,k.type,ModWatch.speciesId(civ),civ.modState,true,v::toast,v::toast);
                     arriveLive();modChanged();v.toast("Launched "+name);
@@ -16956,6 +16983,7 @@ final class CivView {
             v.toast(civ.needMats(src, civ.kindMats(satKind)));
             return;
         }
+        if (modStops(satKind, src, null) || !civ.afford(cost) || !civ.affordMats(src, civ.kindMats(satKind))) return;
         civ.pay(cost, 0);
         civ.payMats(src, civ.kindMats(satKind));
         int[] r = routeFor(src, s.index);

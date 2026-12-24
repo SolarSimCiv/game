@@ -59,7 +59,7 @@ public final class ModEventDispatcher {
                 Entry entry = new Entry(modId, eventType, priority, ignoreCancelled, (Consumer<Event>) listener);
                 CopyOnWriteArrayList<Entry> list = listeners.computeIfAbsent(eventType, k -> new CopyOnWriteArrayList<>());
                 list.add(entry);
-                list.sort(Comparator.comparingInt(e -> e.priority.ordinal()));
+                list.sort(Comparator.comparingInt((Entry e) -> e.priority.ordinal()).thenComparing(e -> e.modId)); // the same order on every machine
                 synchronized (own) { own.add(entry); }
                 return () -> {
                     entry.active = false;

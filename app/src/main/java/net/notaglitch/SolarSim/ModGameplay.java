@@ -34,7 +34,10 @@ final class ModGameplay {
         return null;
     }
     static boolean research(Civ c, TechDef t) {
+        c.refused=null;
         if(researchBlock(c,t)!=null)return false;
+        c.refused=c.hooks.research(t.id().toString());
+        if(c.refused!=null||researchBlock(c,t)!=null)return false;
         c.res[Civ.SCI]-=t.scienceCost();
         c.modState.unlockedTechs.add(t.id().toString());
         return true;

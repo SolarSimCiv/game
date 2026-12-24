@@ -103,6 +103,7 @@ public final class ModManager {
         instance = mgr;
         net.notaglitch.SolarSim.ModScreen.install(mgr == null ? null : mgr.ui);
         net.notaglitch.SolarSim.ModSound.install(mgr == null ? null : mgr.sound);
+        net.notaglitch.SolarSim.ModSimulation.install(mgr);
     }
 
     public void attachPrefs(SharedPreferences configPrefs, SharedPreferences worldPrefs) {
@@ -571,6 +572,44 @@ public final class ModManager {
         return out;
     }
 
+    public boolean isActive(String modId) { return active.containsKey(modId); }
+
+    /** whether any mod that is on brings code, rather than only data */
+    public boolean runsCode() {
+        synchronized (active) {
+            for (ModContainer c : active.values()) if (c.instance != null) return true;
+        }
+        return false;
+    }
+
+    private net.notaglitch.solarsim.api.sim.SimulationHandle simulation(String modId) {
+        return new net.notaglitch.solarsim.api.sim.SimulationHandle() {
+            @Override public Optional<net.notaglitch.solarsim.api.sim.GalaxyHandle> galaxy() { check(); return SimulationHost.Current.galaxy(); }
+            @Override public Optional<net.notaglitch.solarsim.api.sim.EmpireHandle> empire() { check(); return SimulationHost.Current.empire(); }
+            @Override public boolean authoritative() {
+                check();
+                SimulationHost h = SimulationHost.Current.get();
+                return h != null && h.authoritative();
+            }
+            @Override public <I, O> void replace(net.notaglitch.solarsim.api.sim.SimulationSystem<I, O> system, String description,
+                                                 net.notaglitch.solarsim.api.sim.SystemReplacement<I, O> replacement) {
+                ModContainer c = loading;
+                if (c == null || !modId.equals(c.id())) throw new IllegalStateException("Systems can only be replaced during onLoad");
+                if (replacement == null) throw new IllegalArgumentException("No replacement given");
+                String what = description == null ? "" : description.replaceAll("\\p{Cntrl}", " ").trim();
+                registries.proposeSystem(new GameContentRegistry.SystemProposal(modId, system.id().toString(), system.revision(), system.title(),
+                        what.length() > 160 ? what.substring(0, 160) : what, replacement, c.inspection.archiveSha256()));
+            }
+            @Override public boolean replaces(net.notaglitch.solarsim.api.sim.SimulationSystem<?, ?> system) {
+                SimulationHost h = SimulationHost.Current.get();
+                return h != null && modId.equals(h.replacedBy(system.id().toString()));
+            }
+            private void check() {
+                if (CrashIsolator.async()) throw new IllegalStateException("The simulation can't be used from runAsync");
+            }
+        };
+    }
+
     /** what joiners need to know of the host's mods; the same text as long as nothing has changed */
     public String stateForClients(ModCivState state) {
         Map<String, Object> root = new LinkedHashMap<>();
@@ -580,6 +619,7 @@ public final class ModManager {
         root.put("species", state.customSpeciesId == null ? "" : state.customSpeciesId);
         root.put("modifiers", activeModifiers(state));
         root.put("buildings", new java.util.TreeMap<>(state.buildings));
+        if (!state.systemNames.isEmpty()) root.put("systemNames", state.namesJson());
         root.put("pendingEvent", state.pendingEventId);
         root.put("resolvedEvents", List.copyOf(new java.util.TreeSet<>(state.resolvedEvents)));
         var ships = new ArrayList<Map<String, Object>>();
@@ -684,6 +724,7 @@ public final class ModManager {
                 new ModTextsImpl(Locale.getDefault(), path -> readAsset(archiveBytes, path).map(b -> new String(b, StandardCharsets.UTF_8))));
         EventBus bus = events.forMod(id);
         ModNetwork net = network.forMod(id);
+        net.notaglitch.solarsim.api.sim.SimulationHandle sim = simulation(id);
         ModScheduler sched = scheduler.forMod(id);
         ModLogger log = new ModLogger() {
             @Override public void debug(String m) { System.out.println("[Mod:" + id + "] " + m); }
@@ -739,6 +780,7 @@ public final class ModManager {
             @Override public ModAssets assets() { return assets; }
             @Override public Optional<ServerHandle> server() { return Optional.ofNullable(serverHandle); }
             @Override public Optional<ClientHandle> client() { return Optional.ofNullable(client); }
+            @Override public Optional<net.notaglitch.solarsim.api.sim.SimulationHandle> simulation() { return Optional.of(sim); }
         };
     }
 

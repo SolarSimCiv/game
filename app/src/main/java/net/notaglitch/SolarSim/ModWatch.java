@@ -10,7 +10,7 @@ import java.util.Locale;
  */
 final class ModWatch {
     interface Sink {
-        /** ids are like "solarsim:orbital_rocketry"; the ones that don't belong to the trigger are null */
+        /** ids are like "solarsim:ion_drives"; the ones that don't belong to the trigger are null */
         void fire(String trigger, int day, String techId, String craftId, String speciesId);
     }
 
@@ -112,7 +112,7 @@ final class ModWatch {
         return "solarsim:" + (kind > 0 && kind < KINDS.length ? KINDS[kind] : "craft_" + kind);
     }
 
-    /** a technology's id is its English name in small letters: "Orbital Rocketry" is solarsim:orbital_rocketry */
+    /** a technology's id is its English name in small letters: "Ion Drives" is solarsim:ion_drives */
     static String techId(int id) {
         String name = Civ.TECHS[id].name.toLowerCase(Locale.US);
         StringBuilder sb = new StringBuilder("solarsim:");
