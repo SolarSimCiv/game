@@ -1006,6 +1006,11 @@ final class Coop {
         if (refused != null) return refused;
         absorb(v.civ, tmp, mySys(), true, new HashSet<String>(), steer);
         for (int i = 0; i < Civ.NRES; i++) v.civ.res[i] += d.res[i];
+        for (String line : d.sets) if (line.startsWith("fdelta\t")) {
+            double[] f = joined(v.civ.fleet, v.civ.fleetAvg, line);
+            v.civ.fleet = f[0];
+            v.civ.fleetAvg = f[1];
+        }
         return null;
     }
 
@@ -1529,6 +1534,8 @@ final class Coop {
             d.dels.add(k);
         }
         mstockDeltas(local, base, d);
+        fleetDelta(local, base, d);
+        exploredDelta(local, base, d);
         d.ctr = v.civ.craftCounter;
         if (!d.empty()) {
             d.seq = ++seq;
@@ -1545,7 +1552,46 @@ final class Coop {
     // =========================================================== merging
 
     static boolean skip(String k) {
-        return k.equals("home") || k.equals("res") || k.equals("scope") || k.equals(Civ.SAVE_TAG) || k.startsWith("mstock\t");
+        return k.equals("home") || k.equals("res") || k.equals("scope") || k.equals(Civ.SAVE_TAG) || k.equals("war") || k.equals("visit") || k.equals("flyday") || k.startsWith("mstock\t");
+    }
+
+    /** the systems a player newly reached, and what their flying by hand earned: added to everyone else's */
+    static void exploredDelta(LinkedHashMap<String, String> local, LinkedHashMap<String, String> base, Diff d) {
+        String now = local.get("visit"), was = base.get("visit");
+        if (now != null && !now.equals(was)) {
+            HashSet<String> had = new HashSet<>(java.util.Arrays.asList((was == null ? "" : was).split("\t")));
+            StringBuilder sb = new StringBuilder("vdelta");
+            for (String s : now.split("\t")) if (!s.equals("visit") && !had.contains(s)) sb.append('\t').append(s);
+            if (sb.length() > 6) d.sets.add(sb.toString());
+        }
+        double[] a = flownOf(local.get("flyday")), b = flownOf(base.get("flyday"));
+        if (a[2] - b[2] > 1e-9) d.sets.add("flydelta\t" + a[0] + "\t" + (a[0] == b[0] ? a[1] - b[1] : a[1]) + "\t" + (a[2] - b[2]));
+    }
+
+    /** a save's {@code flyday} line: the day, what flying by hand earned that day, and altogether */
+    private static double[] flownOf(String line) {
+        String[] f = line == null ? new String[0] : line.split("\t", -1);
+        return f.length < 4 ? new double[]{-1, 0, 0} : new double[]{Double.parseDouble(f[1]), Double.parseDouble(f[2]), Double.parseDouble(f[3])};
+    }
+
+    /** warships are shared like credits: a player's change is how many joined or left the fleet, and their strength together */
+    static void fleetDelta(LinkedHashMap<String, String> local, LinkedHashMap<String, String> base, Diff d) {
+        double[] a = fleetOf(local.get("war")), b = fleetOf(base.get("war"));
+        double ships = a[0] - b[0], power = a[0] * a[1] - b[0] * b[1];
+        if (Math.abs(ships) > 1e-9 || Math.abs(power) > 1e-9) d.sets.add("fdelta\t" + ships + "\t" + power);
+    }
+
+    /** the warships of a save's {@code war} line, and the average strength of one */
+    private static double[] fleetOf(String line) {
+        String[] f = line == null ? new String[0] : line.split("\t", -1);
+        return new double[]{f.length > 1 ? Double.parseDouble(f[1]) : 0, f.length > 5 ? Double.parseDouble(f[5]) : 1};
+    }
+
+    /** a fleet and its average strength after an {@code fdelta} line */
+    private static double[] joined(double ships, double avg, String line) {
+        String[] f = line.split("\t", -1);
+        double n = Math.max(0, ships + Double.parseDouble(f[1])), power = ships * avg + Double.parseDouble(f[2]);
+        return new double[]{n, n < 1e-6 ? avg : Math.max(0.1, power / n)};
     }
 
     /** a stockpile is shared and spent from both ends, so like credits it travels as a change, not a value */
@@ -1579,8 +1625,31 @@ final class Coop {
         return m;
     }
 
-    /** puts a {@code mdelta} line into a save map; false for any other line */
+    /** puts a line that is a change ({@code mdelta}, {@code fdelta}, {@code vdelta}, {@code flydelta}) into a save map; false for any other line */
     static boolean addMats(LinkedHashMap<String, String> map, String line) {
+        if (line.startsWith("vdelta\t")) {
+            map.put("visit", (map.containsKey("visit") ? map.get("visit") : "visit") + line.substring(6));
+            return true;
+        }
+        if (line.startsWith("flydelta\t")) {
+            double[] a = flownOf(map.get("flyday"));
+            String[] f = line.split("\t", -1);
+            double day = Double.parseDouble(f[1]), sum = Double.parseDouble(f[2]);
+            if (day > a[0]) {
+                a[0] = day;
+                a[1] = sum;
+            } else if (day == a[0]) a[1] += sum;
+            map.put("flyday", "flyday\t" + a[0] + "\t" + a[1] + "\t" + (a[2] + Double.parseDouble(f[3])));
+            return true;
+        }
+        if (line.startsWith("fdelta\t")) {
+            String war = map.get("war");
+            if (war == null) return true;
+            String[] w = war.split("\t", -1);
+            double[] had = fleetOf(war), f = joined(had[0], had[1], line);
+            map.put("war", "war\t" + f[0] + "\t" + w[2] + "\t" + w[3] + "\t" + w[4] + "\t" + f[1]);
+            return true;
+        }
         if (!line.startsWith("mdelta\t")) return false;
         String[] f = line.split("\t", -1);
         String k = "mstock\t" + f[1];
@@ -1652,6 +1721,12 @@ final class Coop {
             case "hzc":
             case "supply": // one per convoy delivered to a front (L5)
                 return line;
+            case "tug": // one per world being pushed
+                return f.length > 6 ? "tug\t" + f[1] + "\t" + f[6] : line;
+            case "slug":
+                return f.length > 5 ? "slug\t" + f[5] : line;
+            case "launchplan":
+                return "launchplan\t" + f[1];
             case "flown": // one per world flown to by hand (A5)
                 return "flown\t" + f[1];
             case "req": // one per request: system, material, priority, source (Phase C)
@@ -1827,6 +1902,37 @@ final class Coop {
         System.arraycopy(src.slotLeft, 0, dst.slotLeft, 0, dst.slotLeft.length);
         System.arraycopy(src.doctrine, 0, dst.doctrine, 0, dst.doctrine.length);
         dst.reformIn = src.reformIn;
+        if (!net.host) { // the host fights the wars; what players do to the fleet comes to it as changes
+            dst.fleet = src.fleet;
+            dst.fleetAvg = src.fleetAvg;
+            dst.warWeary = src.warWeary;
+            dst.worldsTaken = src.worldsTaken;
+            dst.worldsLost = src.worldsLost;
+            // hazard space, crowding and launch orders are the host's economy too
+            dst.hzCharted.clear();
+            dst.hzCharted.addAll(src.hzCharted);
+            dst.hzRigs.clear();
+            dst.hzRigs.addAll(src.hzRigs);
+            dst.hzRoll = src.hzRoll;
+            dst.crowdPool = src.crowdPool;
+            dst.crowded = src.crowded;
+            dst.crowdMoved = src.crowdMoved;
+            dst.crowdFlow = src.crowdFlow;
+            dst.launchPlans.clear();
+            dst.launchPlans.addAll(src.launchPlans);
+            dst.launchPlanSeq = src.launchPlanSeq;
+            dst.visited.clear();
+            dst.flown.clear();
+        } else LaunchQueue.merge(dst, src.launchPlans);
+        dst.visited.addAll(src.visited);
+        for (Map.Entry<String, Double> e : src.flown.entrySet()) {
+            Double had = dst.flown.get(e.getKey());
+            if (had == null || had < e.getValue()) dst.flown.put(e.getKey(), e.getValue());
+        }
+        dst.flyDayAt = src.flyDayAt;
+        dst.flyDaySum = src.flyDaySum;
+        dst.flySci = src.flySci;
+        if (src.civName != null && !src.civName.isEmpty()) dst.civName = src.civName;
         dst.infamy = src.infamy;
         dst.slugIn = src.slugIn;
         dst.atrocities = src.atrocities;
@@ -1882,6 +1988,12 @@ final class Coop {
                 k.port = s.port;
                 k.scope = s.scope;
                 k.sysName = s.sysName;
+                if (!net.host) {
+                    k.dormant = s.dormant;
+                    k.pol = s.pol;
+                    if (s.mass > 0) k.mass = s.mass;
+                    if (s.zones != null) k.zones = s.zones;
+                }
                 System.arraycopy(s.stock, 0, k.stock, 0, Civ.NRES);
             }
             cols.add(k);

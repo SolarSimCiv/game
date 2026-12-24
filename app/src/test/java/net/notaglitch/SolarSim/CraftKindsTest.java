@@ -14,7 +14,7 @@ import org.robolectric.annotation.Config;
 public class CraftKindsTest {
     @Test
     public void everyKindHasEveryTableAndAName() {
-        int n = Civ.K_DEFENSE + 1; // the last kind
+        int n = Civ.K_MOD + 1; // the last kind
         assertEquals("CRAFT_PREFIX", n, Civ.CRAFT_PREFIX.length);
         assertEquals("KIND_NAMES", n, Civ.KIND_NAMES.length);
         assertEquals("KIND_DESC", n, Civ.KIND_DESC.length);
