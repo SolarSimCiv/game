@@ -220,7 +220,7 @@ public class SimView extends View {
     int serverPage;
     String coopPassword = "";
     java.util.List<Net.Found> servers = new java.util.ArrayList<>();
-    static final int U_C_MAP_PREV = 580, U_C_MAP_NEXT = 581, U_C_RIVALS_PREV = 12500, U_C_RIVALS_NEXT = 12501;
+    static final int U_C_MAP_PREV = 580, U_C_MAP_NEXT = 581, U_C_RIVALS_PREV = 12500, U_C_RIVALS_NEXT = 12501, U_C_MODE_PREV = 12502, U_C_MODE_NEXT = 12503;
     static final int U_C_SPEC_PREV = 582, U_C_SPEC_NEXT = 583;
     static final int U_C_PRIV_PREV = 584, U_C_PRIV_NEXT = 585, U_T_HOST_PRIVACY = 586;
     static final int U_T_LEAVE_COOP = 587;
@@ -415,7 +415,34 @@ public class SimView extends View {
         var mm = net.notaglitch.SolarSim.mods.ModManager.get();
         if (mm != null) mm.scanInstalledMods();
         cModSpecies = mm == null ? java.util.List.of() : mm.previewSpeciesForSlot(prefs().getInt("nextSlot", 1));
+        cModes = mm == null ? java.util.List.of() : mm.previewModesForSlot(prefs().getInt("nextSlot", 1));
+        cMode = ""; // every new galaxy starts from the usual game
         if (selectedCustomSpecies() == null) cCustomSpecies = "";
+    }
+    /** the game mode of a new galaxy ("" = the usual game), and those the chosen mods offer */
+    String cMode = "";
+    java.util.List<net.notaglitch.solarsim.api.registry.GameModeDef> cModes = java.util.List.of();
+    net.notaglitch.solarsim.api.registry.GameModeDef createMode() {
+        for (var d : cModes) if (d.id().toString().equals(cMode)) return d;
+        return null;
+    }
+    void cycleCreateMode(int delta) {
+        int at = 0;
+        for (int n = 0; n < cModes.size(); n++) if (cModes.get(n).id().toString().equals(cMode)) at = n + 1;
+        at = Math.floorMod(at + delta, cModes.size() + 1);
+        cMode = at == 0 ? "" : cModes.get(at - 1).id().toString();
+        var d = createMode();
+        if (d != null) GameModes.setup(this, d);
+        regenPreview();
+        toast(d == null ? "The usual game" : (d.name() + ": " + d.description() + " " + GameModes.goal(d)
+                + (d.rules().overrides() ? " Choosing it lets its mod change the game's own numbers and calculations." : "")).trim());
+    }
+    /** whether the game mode has already decided this row of the screen; the player is told */
+    private boolean modeDecides(java.util.function.Function<net.notaglitch.solarsim.api.registry.GameModeDef.Setup, Object> what) {
+        var d = createCreative ? null : createMode();
+        if (d == null || what.apply(d.setup()) == null) return false;
+        toast(d.name() + " decides this");
+        return true;
     }
     private net.notaglitch.solarsim.api.registry.SpeciesDef selectedCustomSpecies() {
         for (var def : cModSpecies) if (def.id().toString().equals(cCustomSpecies)) return def;
@@ -2090,6 +2117,7 @@ public class SimView extends View {
                 body6.ay += d17 * dSqrt3;
             }
         }
+        if (this.civ != null && !this.civ.modState.fieldsNow.isEmpty()) SimFields.accelerate(this);
     }
 
     void step(double d) {
@@ -3898,6 +3926,7 @@ public class SimView extends View {
         boolean act = modsAct();
         this.civ.modState.vanilla = act ? this.civ.res : null;
         modWatch.poll(this.civ, (trigger, day, tech, craft, species) -> modRule(mm, act, trigger, day, tech, craft, species));
+        if (act) GameModes.tick(this.civ);
         SimHooks.tick(this, this.civ, act);
         mm.refreshEffects(this.civ.modState, this.civ.fx, act);
         if (act && this.coop != null && (this.frame & 31) == 0) { // joiners are told what the mods have done
@@ -3927,7 +3956,7 @@ public class SimView extends View {
     }
 
     /** @param created the galaxy has just been made */
-    private void modsLoaded(boolean created) {
+    void modsLoaded(boolean created) {
         net.notaglitch.SolarSim.mods.ModManager mm = net.notaglitch.SolarSim.mods.ModManager.get();
         if (mm == null || this.civ == null) return;
         boolean act = modsAct();
@@ -9696,22 +9725,23 @@ public class SimView extends View {
 
     /** Reject malformed saved or network values rather than corrupting a galaxy's physics clock. */
     static double validatedOrbitRate(double value) {
-        return Double.isFinite(value) && value >= PHYS_MUL - 0.000001d
-                && value <= LEGACY_PHYS_MUL + 0.000001d ? value : PHYS_MUL;
+        // a host's mods may slow it to a hundredth or speed it up tenfold
+        return Double.isFinite(value) && value >= PHYS_MUL * 0.01 - 0.000001d
+                && value <= LEGACY_PHYS_MUL * 10 + 0.000001d ? value : PHYS_MUL;
     }
 
     /** Existing converted saves have civ.backup.N but no orbit rate. Pick up the fix on load. */
     static double slotOrbitRate(android.content.SharedPreferences preferences, int slot) {
         String key = "orbit.rate." + slot;
         if (preferences.contains(key))
-            return validatedOrbitRate(preferences.getFloat(key, (float) PHYS_MUL));
+            return Math.max(PHYS_MUL, Math.min(LEGACY_PHYS_MUL, validatedOrbitRate(preferences.getFloat(key, (float) PHYS_MUL))));
         String old = preferences.getString("civ.backup." + slot, null);
         return Civ.canUpgrade(old) ? LEGACY_PHYS_MUL : PHYS_MUL;
     }
 
     /** Real orbital integration pace, independent from economy/calendar progression. */
     double physMul() {
-        return orbitRate;
+        return civ == null ? orbitRate : orbitRate * civ.hooks.orbitSpeed();
     }
 
     String calendar() {
@@ -11252,6 +11282,10 @@ public class SimView extends View {
             var selected = _mmNew.registries().species().get(net.notaglitch.solarsim.api.ModId.of(cCustomSpecies)).orElse(null);
             if (selected != null) this.civ.modState.customSpeciesId = cCustomSpecies;
         }
+        if (_mmNew != null && !cMode.isEmpty()) {
+            var mode = _mmNew.registries().gameModes().get(net.notaglitch.solarsim.api.ModId.of(cMode)).orElse(null);
+            if (mode != null) GameModes.begin(this.civ, this.galaxy, mode);
+        }
         civView.civ = this.civ;
         civView.wonShown = false;
         this.speedIdx = CIV_SPEED_DEFAULT;
@@ -12182,9 +12216,14 @@ public class SimView extends View {
         float f6 = this.dp * 56.0f;
         float f7 = 6.0f * this.dp;
         boolean z2 = width > height * 1.15f;
-        int rows = this.createCreative ? 7 : (this.hostNext && discordJoin ? 11 : 10); // civilisations get SPECIES, MAP and OTHER CIVS rows (+ DISCORD JOIN when hosting)
+        boolean modes = !this.createCreative && !this.cModes.isEmpty(); // GAME MODE, only with mods that have some
+        int rows = this.createCreative ? 7 : (this.hostNext && discordJoin ? 11 : 10) + (modes ? 1 : 0); // civilisations get SPECIES, MAP and OTHER CIVS rows (+ DISCORD JOIN when hosting)
         float fMax2 = Math.max(this.dp * 38.0f, Math.min(this.dp * 54.0f, ((((f5 - f4) - f6) - (2.0f * f7)) - (z2 ? 0.0f : (120.0f * this.dp) + (2.0f * f7))) / rows));
         float f8 = (z2 || (((rows * fMax2) + f6) + (4.0f * f7)) + (110.0f * this.dp) <= f5 - f4) ? f6 : 50.0f * this.dp;
+        if (rows * fMax2 + f7 + f8 > f5 - f4) { // no room, and the page doesn't scroll: lower rows, so the last button stays on it
+            f8 = Math.min(f8, 40.0f * this.dp);
+            fMax2 = Math.max(this.dp * 18.0f, (f5 - f4 - f7 - f8) / rows);
+        }
         float f9 = (rows * fMax2) + f7 + f8;
         if (z) {
             f = (0.5f * width) + (f3 / 2.0f);
@@ -12240,6 +12279,12 @@ public class SimView extends View {
         btn(0, 14, 0, "HAZARD STARS", false, f, f14, f + fMin2, f14 + fMax2).sub = this.cHaz == 0 ? "none" : "off the lanes";
         selector(U_C_HAZ_PREV, U_C_HAZ_NEXT, Galaxy.HAZ_NAMES[this.cHaz] + (this.cHaz == 0 ? "" : " · " + Math.round(this.cStars * Galaxy.HAZ_STEPS[this.cHaz] / 100.0f)), null, f12, f14, f2, f14 + fMax2);
         f14 += fMax2;
+        if (modes) {
+            var d = createMode();
+            btn(0, 14, 0, "GAME MODE", false, f, f14, f + fMin2, f14 + fMax2).sub = d == null ? "the usual game" : "from a mod";
+            selector(U_C_MODE_PREV, U_C_MODE_NEXT, d == null ? "Standard" : d.name(), null, f12, f14, f2, f14 + fMax2);
+            f14 += fMax2;
+        }
         if (!this.createCreative) {
             btn(0, 14, 0, "SPECIES", false, f, f14, f + fMin2, f14 + fMax2).sub = selectedCustomSpecies() != null ? "modded species" : this.cSpecies == Civ.SP_AQUATIC ? "ocean dwellers" : this.cSpecies == Civ.SP_ROBOTIC ? "rock dwellers" : "land dwellers";
             selector(U_C_SPEC_PREV, U_C_SPEC_NEXT, createSpeciesName(), null, f12, f14, f2, f14 + fMax2);
@@ -12258,6 +12303,12 @@ public class SimView extends View {
         }
         float f16 = f14 + f7;
         btn(U_C_CREATE, 11, U_GEN_SHAPE_NEXT, "Create Galaxy", true, f, f16, f2, f16 + f8).sub = previewStats();
+        if (fMax2 < 32.0f * this.dp) for (int i = 0; i < this.uiN; i++) { // low rows have room for one line
+            Btn b = this.ui.get(i);
+            if (b.id != 0 || b.sub == null) continue;
+            if (b.label.equals("STARS") || b.label.equals("LIFE")) b.label += " " + b.sub;
+            b.sub = null;
+        }
     }
 
     String previewStats() {
@@ -13062,38 +13113,49 @@ public class SimView extends View {
                 break;
             case U_C_SHAPE_PREV /* 512 */:
             case U_C_SHAPE_NEXT /* 513 */:
+                if (modeDecides(net.notaglitch.solarsim.api.registry.GameModeDef.Setup::shape)) break;
                 this.cType = (((i != U_C_SHAPE_NEXT ? -1 : 1) + this.cType) + Galaxy.TYPE_NAMES.length) % Galaxy.TYPE_NAMES.length;
                 regenPreview();
                 break;
             case U_C_LANE_PREV /* 516 */:
             case U_C_LANE_NEXT /* 517 */:
+                if (modeDecides(net.notaglitch.solarsim.api.registry.GameModeDef.Setup::lanes)) break;
                 this.cLanes = (int) clamp((i != U_C_LANE_NEXT ? -1 : 1) + this.cLanes, 0.0d, Galaxy.LANE_NAMES.length - 1);
                 regenPreview();
                 break;
             case U_C_HAZ_PREV:
             case U_C_HAZ_NEXT:
+                if (modeDecides(net.notaglitch.solarsim.api.registry.GameModeDef.Setup::hazards)) break;
                 this.cHaz = (int) clamp((i != U_C_HAZ_NEXT ? -1 : 1) + this.cHaz, 0.0d, Galaxy.HAZ_STEPS.length - 1);
                 if (this.cHaz > 0) toast("Hazard stars: " + Galaxy.HAZ_STEPS[this.cHaz] + "% of the stars are deadly, uninhabitable ones off the hyperlanes. Reach them with hardened satellites from a star base, and mine them for big rewards");
                 regenPreview();
                 break;
             case U_C_SEED_DICE /* 518 */:
+                if (modeDecides(net.notaglitch.solarsim.api.registry.GameModeDef.Setup::seed)) break;
                 this.cSeed = new Random().nextInt(999999) + 1;
                 regenPreview();
                 break;
             case U_C_RIVALS_PREV:
             case U_C_RIVALS_NEXT:
+                if (modeDecides(net.notaglitch.solarsim.api.registry.GameModeDef.Setup::rivals)) break;
                 this.cRivals = !this.cRivals;
                 toast(this.cRivals ? "Computer civilizations: peoples to meet, trade with and fight share the galaxy"
                         : "No computer civilizations: the galaxy belongs to you and the other players");
                 break;
             case U_C_MAP_PREV:
             case U_C_MAP_NEXT:
+                if (modeDecides(net.notaglitch.solarsim.api.registry.GameModeDef.Setup::reveal)) break;
                 this.cReveal = !this.cReveal;
                 toast(this.cReveal ? "Reveal whole map: every star's worlds and wonders are known from the start"
                         : "Explore: you see every star, but its worlds stay unknown until sensors, telescopes or a visit chart them");
                 break;
+            case U_C_MODE_PREV:
+            case U_C_MODE_NEXT:
+                cycleCreateMode(i == U_C_MODE_NEXT ? 1 : -1);
+                break;
             case U_C_SPEC_PREV:
             case U_C_SPEC_NEXT:
+                if (modeDecides(net.notaglitch.solarsim.api.registry.GameModeDef.Setup::speciesId)) break;
                 cycleCreateSpecies(i == U_C_SPEC_NEXT ? 1 : -1);
                 break;
             case U_T_HOST_PRIVACY:
@@ -13225,6 +13287,10 @@ public class SimView extends View {
                 else this.volSfx = vv;
                 applyVolumes();
                 return;
+            }
+            if (i == U_C_STARS || i == U_C_HAB) {
+                var decided = createCreative ? null : createMode();
+                if (decided != null && (i == U_C_STARS ? decided.setup().stars() : decided.setup().habitable()) != null) return;
             }
             if (i == U_C_STARS) {
                 int iRound2 = (Math.round((fClamp * (MAX_STARS - 50)) / 10.0f) * 10) + 50;

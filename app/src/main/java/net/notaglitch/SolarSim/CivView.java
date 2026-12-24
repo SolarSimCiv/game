@@ -743,7 +743,7 @@ final class CivView {
             if (st == null) continue;
             double p = st.kind < FLARE_P.length ? FLARE_P[st.kind] : 0;
             double r = flareRnd.nextDouble();
-            if (r < p && !civ.hooks.hazard(sys, r < p * 0.03 ? "great_storm" : "flare")) continue;
+            if (r < p && !GameModes.hazard(civ, sys, r < p * 0.03 ? "great_storm" : "flare")) continue;
             if (r < p * 0.03) flare(st, 2.2 + flareRnd.nextDouble() * 0.6, true); // a great storm: rare, always announced
             else if (r < p) flare(st, 0.6 + flareRnd.nextDouble(), false);
         }
@@ -2172,7 +2172,7 @@ final class CivView {
             double left = e.getValue();
             if (left <= 0) continue;
             left -= days;
-            if (left <= 0 && !civ.hooks.hazard(e.getKey(), "supernova")) { // a mod saved the star
+            if (left <= 0 && !GameModes.hazard(civ, e.getKey(), "supernova")) { // a mod saved the star
                 civ.novae.remove(e.getKey());
                 continue;
             }
@@ -2218,7 +2218,7 @@ final class CivView {
             for (int q = c.size() - 1; q >= 0; q--) if (c.get(q).hz == Hazard.MAGNETAR && Hazard.rigsAt(civ, c.get(q).index) > 0) c.remove(q); // their own starquakes (Civ.magQuake)
             if (!c.isEmpty()) {
                 Galaxy.StarSys st = c.get(greatRnd.nextInt(c.size()));
-                if (!civ.hooks.hazard(st.index, "starquake")) return;
+                if (!GameModes.hazard(civ, st.index, "starquake")) return;
                 HashSet<Integer> near = within(st.index, 2);
                 int hit = 0;
                 int fried = 0;
@@ -4333,7 +4333,8 @@ final class CivView {
             int r = (id - C_TR) / 10, op = (id - C_TR) % 10;
             double amt = (op == 0 || op == 2) ? 10 : 50;
             boolean ok = op < 2 ? civ.traderSell(t, r, amt) : civ.traderBuy(t, r, amt);
-            if (!ok) v.toast(op < 2 ? (civ.res[r] < amt ? "Not enough " + civ.resNames()[r].toLowerCase(Locale.US) : "They won't take that much more") : (t.stock[r] < amt ? "They don't have that much left" : "Not enough credits"));
+            if (!ok && civ.refused != null) v.toast(civ.refused);
+            else if (!ok) v.toast(op < 2 ? (civ.res[r] < amt ? "Not enough " + civ.resNames()[r].toLowerCase(Locale.US) : "They won't take that much more") : (t.stock[r] < amt ? "They don't have that much left" : "Not enough credits"));
             return true;
         }
         return false;
@@ -6745,6 +6746,27 @@ final class CivView {
         return no != null;
     }
 
+    /** whether a mod keeps this from being built; asked only when it could be, and the player is told why */
+    private boolean modStopsBuild(Civ.Colony c, String what, int level, boolean could) {
+        if (!could) return false;
+        if (v.coop != null) v.coop.beforeAction();
+        String no = civ.hooks.build(c, what, level);
+        if (no != null) v.toast(no);
+        return no != null;
+    }
+
+    /** a mod changes a craft's speed; false if it isn't flying in the system on screen */
+    boolean push(Civ.CraftRec k, double dvx, double dvy) {
+        if (!(k.body instanceof Body b) || !b.alive || v.currentSystem == null || k.sys != v.currentSystem.index || approaches.containsKey(k)) return false;
+        k.autoTarget = null;
+        setOrigin(k, burnOrigin(k));
+        unrail(b);
+        b.vx += dvx;
+        b.vy += dvy;
+        if (v.coop != null) v.coop.craftChanged(k.name, false);
+        return true;
+    }
+
     /** C6: why a big build can't launch from this system yet (no finished site), or null */
     String siteBlock(int sys, int kind) {
         if (Strand.stranded(civ, sys)) return "Stranded: out of fuel · nothing launches or is built here until water arrives";
@@ -8218,6 +8240,16 @@ final class CivView {
         return h != null && !h.star && canOrbit(h) ? h : null;
     }
 
+    private static void fieldPush(java.util.List<net.notaglitch.solarsim.api.sim.ForceField> fields, int[] on, double[] bx, double[] by, double[] bvx, double[] bvy,
+                                  double x, double y, double vx, double vy, double[] out) {
+        out[0] = out[1] = 0;
+        for (int f = 0; f < on.length; f++) {
+            int i = on[f];
+            if (i == -1) SimFields.add(fields.get(f), 0, 0, 0, 0, x, y, vx, vy, out);
+            else if (i >= 0) SimFields.add(fields.get(f), bx[i], by[i], bvx[i], bvy[i], x, y, vx, vy, out);
+        }
+    }
+
     void predict(double x, double y, double vx, double vy, Body exclude, int kind, String origin, double dvAvail) {
         ArrayList<Body> all = new ArrayList<>();
         for (Body b : v.bodies) if (b.craft == 0 && b.alive && b.eater == null && b != exclude) all.add(b);
@@ -8232,6 +8264,16 @@ final class CivView {
         if (aimTarget != null && aimTarget.alive && !list.contains(aimTarget)) list.add(aimTarget);
         Body worm = v.wormBody;
         if (worm != null && !list.contains(worm)) list.add(worm);
+        // mods' force fields, with the bodies they go along with
+        java.util.List<net.notaglitch.solarsim.api.sim.ForceField> fields = SimFields.in(civ, v.currentSystem == null ? -1 : v.currentSystem.index);
+        int[] fieldOn = new int[fields.size()];
+        for (int f = 0; f < fieldOn.length; f++) {
+            String on = fields.get(f).bodyName();
+            Body b = on == null ? null : find(on);
+            if (b != null && !list.contains(b)) list.add(b);
+            fieldOn[f] = on == null ? -1 : b == null ? -2 : list.indexOf(b);
+        }
+        double[] push = new double[2];
         int wi = worm == null ? -1 : list.indexOf(worm);
         boolean avoid = civ != null && civ.tech[Civ.T_AVOID];
         int dodgedBody = -1;
@@ -8283,6 +8325,7 @@ final class CivView {
                 ay[j] -= bm[i] * dy * f;
             }
         }
+        if (fieldOn.length > 0) fieldPush(fields, fieldOn, bx, by, bvx, bvy, x, y, vx, vy, push);
         int impact = -1, captured = -1, assisted = -1, lacking = -1;
         predLack = 0;
         double assistCost = 0, lackCost = 0;
@@ -8332,8 +8375,8 @@ final class CivView {
             }
             double dtRaw = 0.03 * (dmin > 0.02 ? dmin : 0.02) / (vrel + 0.2);
             double dt = dtRaw < 0.002 ? 0.002 : (dtRaw > 0.12 ? 0.12 : dtRaw);
-            vx += 0.5 * dt * cax;
-            vy += 0.5 * dt * cay;
+            vx += 0.5 * dt * (cax + push[0]);
+            vy += 0.5 * dt * (cay + push[1]);
             x += dt * vx;
             y += dt * vy;
             for (int i = 0; i < n; i++) {
@@ -8396,8 +8439,9 @@ final class CivView {
                     crossSide[i] = side;
                 }
             }
-            vx += 0.5 * dt * cax;
-            vy += 0.5 * dt * cay;
+            if (fieldOn.length > 0) fieldPush(fields, fieldOn, bx, by, bvx, bvy, x, y, vx, vy, push);
+            vx += 0.5 * dt * (cax + push[0]);
+            vy += 0.5 * dt * (cay + push[1]);
             for (int i = 0; i < n; i++) {
                 bvx[i] += 0.5 * dt * ax[i];
                 bvy[i] += 0.5 * dt * ay[i];
@@ -9507,6 +9551,7 @@ final class CivView {
                     if (c != null && civ.canFarm(c) && c.farm < civ.maxFarm(c)) {
                         double[] cost = civ.effectiveFarmCost(c.farm);
                         double[] fm = civ.farmMats(c, c.farm); // dome farms: silicates and water too
+                        if (modStopsBuild(c, "farm", c.farm + 1, civ.afford(cost) && civ.affordMats(c.sys, fm))) return;
                         if (!civ.afford(cost)) {
                             v.toast(civ.missing(cost, 0));
                         } else if (!civ.affordMats(c.sys, fm)) {
@@ -9525,6 +9570,7 @@ final class CivView {
                 if (sel != null) {
                     Civ.Colony c = civ.colony(v.currentSystem.index, sel.name);
                     Logistics.Dock had = c == null ? null : Logistics.dockAt(civ, c.sys, c.body);
+                    if (c != null && modStopsBuild(c, "dockyard", had == null ? 1 : had.level + 1, Logistics.dockBlock(civ, c, id == C_DOCK_ORBIT) == null)) return;
                     String err = Logistics.buildDock(civ, c, id == C_DOCK_ORBIT);
                     if (err != null) v.toast(err);
                     else {
@@ -9539,6 +9585,7 @@ final class CivView {
                     Civ.Colony c = civ.colony(v.currentSystem.index, sel.name);
                     if (c != null && c.mine > 0 && c.mine < civ.maxMine(c)) {
                         double[] cost = civ.effectiveMineUpgradeCost(c.mine);
+                        if (modStopsBuild(c, "mine", c.mine + 1, civ.afford(cost))) return;
                         if (!civ.afford(cost)) {
                             v.toast(civ.missing(cost, 0));
                         } else {
@@ -9837,7 +9884,7 @@ final class CivView {
                 civ.famineLesson = 2;
                 v.toast(civ.say("Food is on its way to your worlds. Farms are the lasting fix: tap a world and upgrade its Farm"));
             }
-            if (!ok) v.toast(op < 2 ? "Not enough " + civ.resNames()[r].toLowerCase(Locale.US) : "Not enough credits");
+            if (!ok) v.toast(civ.refused != null ? civ.refused : op < 2 ? "Not enough " + civ.resNames()[r].toLowerCase(Locale.US) : "Not enough credits");
             return;
         }
         if (id >= C_DROPT && id < C_DROPT + 4000 && sel != null && sel.craft != 0) {
@@ -17217,7 +17264,8 @@ final class CivView {
     void victory() {
         float dp = v.dp;
         oy += 20 * dp;
-        text("The Ascension Gate is complete.", 20, 0xFFFFD166, true);
+        var gameMode = GameModes.of(civ);
+        text(gameMode != null && !gameMode.victory().isEmpty() ? gameMode.name() + " is won." : civ.goals[9] ? "The Ascension Gate is complete." : "You have won.", 20, 0xFFFFD166, true);
         oy += 8 * dp;
         text("From a single world your people spread across " + civ.colonySystems() + " star systems. " + Civ.fmtPop(civ.totalPop()) + " souls now look outward through the gate to the next galaxy.", 13, 0xDDFFFFFF, false);
         oy += 8 * dp;

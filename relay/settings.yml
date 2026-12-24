@@ -32,6 +32,8 @@ galaxy:
   hyperlanes: normal
   hazard_percentage: 30
   reveal_map: false
+  # A mod's game mode for a new co-op galaxy, such as mymod:last_stand. Empty = the usual game.
+  scenario: ""
   # C8.1: hide civilization territories without diplomatic map access. Off preserves existing public maps.
   fog_of_war: false
   # false: no computer-run civilizations, only players.

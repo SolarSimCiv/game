@@ -222,6 +222,7 @@ final class War {
     // ---------------------------------------------------------------- declaring war
     static String declareBlock(Civ civ, Civ.Rival r) {
         if (r.gone) return "They are gone";
+        if (GameModes.off(civ, "war")) return "There are no wars in this game mode";
         if (r.war) return "You are already at war";
         if (r.truce > 0) return "A truce holds for " + (int) Math.ceil(r.truce) + " more days";
         if (civ.fleet < 1 && !ModCraft.canDeclare(civ)) return "You have no warships to fight with";
@@ -294,6 +295,10 @@ final class War {
     // ---------------------------------------------------------------- what the others think
     /** how another civilization o judges a war between you and r (cb from your side), as one of ST_* */
     static int stanceFor(Civ civ, Civ.Rival o, Civ.Rival r, int cb) {
+        return o.war ? ST_NEUTRAL : civ.hooks.stance(o, r, cb, judge(civ, o, r, cb));
+    }
+
+    private static int judge(Civ civ, Civ.Rival o, Civ.Rival r, int cb) {
         double s = CB_JUDGE[cb] + 0.4 * o.mood;
         if (o.trade) s += 8;
         if (o.cohab) s += 8;
@@ -303,7 +308,6 @@ final class War {
         if (o.species == Civ.SP_ROBOTIC && (cb == CB_TREATY || cb == CB_NONE)) s += cb == CB_TREATY ? 12 : -10; // machines care about rules kept
         if (o.species == Civ.SP_TERRESTRIAL && cb == CB_CROWD) s += 10; // land peoples know land hunger
         if (cb == CB_CROWD && Diplomacy.crowded(civ, o)) s += 8; // so does anyone crowded
-        if (o.war) return ST_NEUTRAL; // at war with you themselves
         int st = s >= 45 ? ST_AID : s >= 20 ? ST_SUPPORT : s >= -5 ? ST_NEUTRAL : s >= -30 ? ST_CONDEMN : ST_EMBARGO;
         if (cb == CB_DEFENCE) st = Math.max(st, ST_NEUTRAL); // nobody punishes you for being attacked
         return st;
@@ -407,6 +411,24 @@ final class War {
 
     /** days a people bears your blockade before it may fight to break it */
     static final double BLOCK_PATIENCE = 90;
+
+    /** a war nobody decided on (a mod's doing): every deal ends, as when one is declared. False if there's nowhere to fight */
+    static boolean force(Civ civ, Galaxy g, Civ.Rival r, boolean youAttack) {
+        if (r.war || r.gone || GameModes.off(civ, "war")) return r.war;
+        r.trade = false;
+        r.cohab = false;
+        Diplomacy.endLease(civ, r, false);
+        r.offer = Diplomacy.OF_NONE;
+        r.truce = 0;
+        r.met = true;
+        r.warReason = CB_NONE;
+        r.warGoal = 99;
+        r.warTaken = 0;
+        start(civ, g, r, youAttack);
+        if (r.frontSys < 0) r.war = false;
+        else civ.events.add((youAttack ? "You are at war with the " + r.full() : "The " + r.full() + " are at war with you") + "! The front is " + r.frontBody);
+        return r.war;
+    }
 
     static void start(Civ civ, Galaxy g, Civ.Rival r, boolean youAttack) {
         if (!youAttack) {
@@ -550,7 +572,7 @@ final class War {
             boolean breakOut = r.blockDays > BLOCK_PATIENCE && r.mood < -40 && theirPotential(civ, r) > 1.1 * (yourStrength(civ) + 1);
             if (r.met && r.truce <= 0 && ((r.mood < -60 && Diplomacy.crowded(civ, r) && theirPotential(civ, r) > 1.5 * (yourStrength(civ) + 1)) || breakOut)
                     && rnd.nextDouble() < VanillaContent.rivals(civ, "warChanceMultiplier", 1) * dt / (breakOut ? Math.max(60, 250 - r.blockDays) : 250)
-                    && civ.hooks.declareWar(r, false) == null) {
+                    && !GameModes.off(civ, "war") && civ.hooks.declareWar(r, false) == null) {
                 start(civ, g, r, false);
                 if (r.frontSys >= 0) {
                     r.grievAttack = GRIEV_ATTACK; // a reason for a war of your own, later

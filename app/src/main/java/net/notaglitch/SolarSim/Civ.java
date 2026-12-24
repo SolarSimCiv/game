@@ -1344,7 +1344,7 @@ final class Civ {
 
     /** credits a day a trade pact earns: grows with both peoples' numbers */
     double tradeIncome(Rival r) {
-        return 0.0012 * Math.sqrt(Math.max(0, totalPop()) * Math.max(0, rivalPop(r.id))) * Doctrine.trade(this);
+        return hooks.tradeIncome(r, 0.0012 * Math.sqrt(Math.max(0, totalPop()) * Math.max(0, rivalPop(r.id))) * Doctrine.trade(this));
     }
 
     static String moodName(double m) {
@@ -1373,8 +1373,9 @@ final class Civ {
     boolean traderBuy(Trader t, int r, double amt) {
         amt = Math.min(amt, Math.floor(t.stock[r]));
         if (amt <= 0) return false;
+        refused = null;
         double c = traderBuyPrice(t, r) * amt;
-        if (res[CR] < c) return false;
+        if (res[CR] < c || !mayTrade(t.name, r, true, amt, c) || res[CR] < c || t.stock[r] < amt) return false;
         res[CR] -= c;
         res[r] += amt;
         t.stock[r] -= amt;
@@ -1384,7 +1385,8 @@ final class Civ {
 
     boolean traderSell(Trader t, int r, double amt) {
         amt = Math.min(amt, Math.floor(t.demand[r]));
-        if (amt <= 0 || res[r] < amt) return false;
+        refused = null;
+        if (amt <= 0 || res[r] < amt || !mayTrade(t.name, r, false, amt, traderSellPrice(t, r) * amt) || res[r] < amt || t.demand[r] < amt) return false;
         res[r] -= amt;
         res[CR] += traderSellPrice(t, r) * amt;
         t.demand[r] -= amt;
@@ -1550,7 +1552,7 @@ final class Civ {
             int sys = e.getKey(), mag = e.getValue();
             if (mag == Magnetars.HYBRID && Magnetars.glitch(day, sys) && !Magnetars.glitch(day - dt, sys))
                 events.add("GLITCH at " + sysLabel(sys) + ": the hybrid's spin jumped. Your rigs there haul three times as much for a few days");
-            if (hzRand() < dt / Magnetars.quakeDays(mag) && hooks.hazard(sys, "starquake")) magQuake(sys); // the hybrid quakes twice as often
+            if (hzRand() < dt / Magnetars.quakeDays(mag) && GameModes.hazard(this, sys, "starquake")) magQuake(sys); // the hybrid quakes twice as often
         }
         for (int i = hzRigs.size() - 1; i >= 0; i--) {
             HzRig r = hzRigs.get(i);
@@ -2050,7 +2052,7 @@ final class Civ {
 
     /** work-days a tech takes for you (Ascension shortens the Gate) */
     double myResearchDays(Tech t) {
-        return (soloClock ? soloDays(t) : researchDays(t)) * researchPace * (t.id == T_GATE ? Doctrine.gateDays(this) : 1.0);
+        return hooks.researchTime(t.id, (soloClock ? soloDays(t) : researchDays(t)) * researchPace * (t.id == T_GATE ? Doctrine.gateDays(this) : 1.0));
     }
 
     /** standard single player runs the faster Phase P0 clock (soloDays); co-op keeps the listed days (researchDays).
@@ -2212,7 +2214,7 @@ final class Civ {
     }
 
     boolean techAvailable(Tech t) {
-        if (tech[t.id] || slotOf(t.id) >= 0) {
+        if (tech[t.id] || slotOf(t.id) >= 0 || GameModes.locked(this, t.id)) {
             return false;
         }
         for (int r : reqOf(t)) {
@@ -2693,7 +2695,7 @@ final class Civ {
     }
 
     double starshipDaysPerJump() {
-        return (tech[T_FUSION] ? VanillaContent.techBonus(this, T_FUSION, "starshipDaysPerJump", 14) : 28) / fx.of(ModEffects.CRAFT_SPEED);
+        return hooks.jumpDays((tech[T_FUSION] ? VanillaContent.techBonus(this, T_FUSION, "starshipDaysPerJump", 14) : 28) / fx.of(ModEffects.CRAFT_SPEED));
     }
 
     boolean afford(double[] cost) {
@@ -3796,6 +3798,7 @@ final class Civ {
                 }
                 c.cap = cap * capMul * speciesCap(c.ptype) * Wilds.cap(wildKind(c.sys)) * terra * starHab(c.sys) * (stationOver(c) != null ? 1 + STATION_BUFF : 1);
                 if (!robotic() && (c.ptype == 3 || c.ptype == Body.P_BIO)) c.cap *= 1 - VanillaContent.trait(this, species, "pollutionCapacityLoss", POL_HEALTH) * c.pol; // smog on a living world: fewer healthy people
+                c.cap = hooks.capacity(c, c.cap);
                 double p = c.pop / 100.0;
                 // the world produces as a whole (everyone living there works it); this civ's share is taken below
                 double pw = (c.pop + Math.max(0, c.otherPop)) / 100.0;
@@ -3878,10 +3881,9 @@ final class Civ {
             if (c.settled && c.otherPop > 0) for (int i = 0; i < NRES; i++) cp[i] *= c.share();
             // restless people work less, but farmers keep farming (and robots keep their power plants and ore lines running)
             if (unrest > 0) for (int i = 0; i < NRES; i++) if (i != FOOD && !(i == METAL && robotic())) cp[i] *= unrestMul();
-            for (int i = 0; i < NRES; i++) {
-                cp[i] *= colonyOutput[i];
-                c.net[i] = cp[i] - cu[i];
-            }
+            for (int i = 0; i < NRES; i++) cp[i] *= colonyOutput[i];
+            hooks.output(c, cp);
+            for (int i = 0; i < NRES; i++) c.net[i] = cp[i] - cu[i];
             if (rv != null && (cp[METAL] > 0 || cp[FUEL] > 0 || cp[EXO] > 0)) digOut(c, rv, cp[METAL] * dt, cp[FUEL] * dt, cp[EXO] * dt, richW);
             if (cp[METAL] > 0 || cp[FUEL] > 0 || cp[EXO] > 0) { // the key materials come up with them, and stay where they're dug
                 Materials.Comp mc = dep.comp(c);
@@ -3931,7 +3933,7 @@ final class Civ {
         }
         // gate construction
         for (CraftRec k : crafts) {
-            if (k.kind == K_GATE && k.orbit && !won) {
+            if (k.kind == K_GATE && k.orbit && !won && !goals[9]) {
                 double feed = Math.min(dt * 5, Math.min(res[EXO] / 1.0, res[METAL] / 5.0));
                 feed = Math.max(0, Math.min(feed, gateNeed() - gateFed));
                 res[EXO] -= feed;
@@ -3940,12 +3942,13 @@ final class Civ {
                 use[EXO] += 5;
                 use[METAL] += 25;
                 if (gateFed >= gateNeed() - 1e-6) {
-                    won = true;
                     goals[9] = true;
                     events.add("The Ascension Gate is complete!");
                 }
             }
         }
+
+        if (!won && hooks.victory(GameModes.victory(this))) won = true;
 
         // diplomacy: trade pacts pay, leases cost rent, tenants pay it
         for (Rival r : rivals) {
@@ -4025,7 +4028,7 @@ final class Civ {
                 double surplus = c.linked ? growGlobal : Math.max(0, Math.min(1, c.net[FOOD] / Math.max(1e-6, 0.05 * foodPerPop() * c.pop / 100.0)));
                 gf = Math.min(gf, surplus);
                 c.foodLimited = gf < 0.35 && c.pop < c.cap * 0.97;
-                c.pop += 0.015 * growMul * Wilds.grow(wildKind(c.sys)) * (pocketKind(c.sys) == Galaxy.PK_GARDEN ? 1.25 : 1) * (c.pop < c.cap / 3 ? Doctrine.youngGrow(this) : 1.0) * c.pop * (1 - c.pop / Math.max(1, c.cap)) * gf * dt;
+                c.pop += hooks.growth(c, 0.015 * growMul * Wilds.grow(wildKind(c.sys)) * (pocketKind(c.sys) == Galaxy.PK_GARDEN ? 1.25 : 1) * (c.pop < c.cap / 3 ? Doctrine.youngGrow(this) : 1.0) * c.pop * (1 - c.pop / Math.max(1, c.cap)) * gf) * dt;
                 // space pressure: a world past 90% full has families who want room it doesn't have
                 double fill = c.pop / Math.max(1, c.cap);
                 if (fill > CROWD_FILL && crowdOn()) {
@@ -4351,15 +4354,23 @@ final class Civ {
     static final double PRICE_CAP = 1.2;
 
     double sellPrice(int r) {
-        return price[r] * (Math.min(PRICE_CAP, (tech[T_COMMERCE] ? VanillaContent.techBonus(this, T_COMMERCE, "sellPriceMultiplier", 0.95) : 0.85) + mod(E_PRICE)) + Doctrine.market(this)) * VanillaContent.tradeMultiplier(this,r);
+        return hooks.price(r, false, price[r] * (Math.min(PRICE_CAP, (tech[T_COMMERCE] ? VanillaContent.techBonus(this, T_COMMERCE, "sellPriceMultiplier", 0.95) : 0.85) + mod(E_PRICE)) + Doctrine.market(this)) * VanillaContent.tradeMultiplier(this,r));
     }
 
     double buyPrice(int r) {
-        return price[r] * 1.2 * VanillaContent.tradeMultiplier(this,r);
+        return hooks.price(r, true, price[r] * 1.2 * VanillaContent.tradeMultiplier(this,r));
+    }
+
+    /** why the market is shut to this trade; anything that stands in its way is in {@link #refused} afterwards */
+    private boolean mayTrade(String partner, int r, boolean buy, double amt, double credits) {
+        refused = GameModes.off(this, "market") ? "There is no trading in this game mode" : null;
+        if (refused == null) refused = hooks.trade(partner, r, buy, amt, credits);
+        return refused == null;
     }
 
     boolean sell(int r, double amt) {
-        if (res[r] < amt) return false;
+        refused = null;
+        if (res[r] < amt || !mayTrade(null, r, false, amt, sellPrice(r) * amt) || res[r] < amt) return false;
         res[r] -= amt;
         res[CR] += sellPrice(r) * amt;
         price[r] = Math.max(BASE_PRICE[r] * 0.3, price[r] * Math.pow(0.985, amt / 10));
@@ -4371,8 +4382,9 @@ final class Civ {
 
     boolean buy(int r, double amt) {
         if (r == EXO) return false; // exotics are only sold by visiting merchants
+        refused = null;
         double c = buyPrice(r) * amt;
-        if (res[CR] < c) return false;
+        if (res[CR] < c || !mayTrade(null, r, true, amt, c) || res[CR] < c) return false;
         res[CR] -= c;
         res[r] += amt;
         price[r] = Math.min(BASE_PRICE[r] * 4, price[r] * Math.pow(1.015, amt / 10));

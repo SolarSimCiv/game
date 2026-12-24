@@ -20,6 +20,9 @@ import net.notaglitch.solarsim.api.ModId;
 import net.notaglitch.solarsim.api.event.CancellableEvent;
 import net.notaglitch.solarsim.api.event.Event;
 import net.notaglitch.solarsim.api.event.SimulationEvents;
+import net.notaglitch.solarsim.api.contract.StateMigration;
+import net.notaglitch.solarsim.api.json.ModJson;
+import net.notaglitch.solarsim.api.registry.VanillaIds;
 import net.notaglitch.solarsim.api.sim.*;
 
 /**
@@ -36,7 +39,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
             SimulationEvents.SimulationTickEvent.class, SimulationEvents.DayElapsedEvent.class, SimulationEvents.ColonyFoundedEvent.class,
             SimulationEvents.ColonyLostEvent.class, SimulationEvents.TechResearchedEvent.class, SimulationEvents.CraftArrivedEvent.class,
             SimulationEvents.CraftDestroyedEvent.class, SimulationEvents.DiplomacyChangedEvent.class, SimulationEvents.RivalDemandAnsweredEvent.class,
-            SimulationEvents.GoalCompletedEvent.class, SimulationEvents.AscensionVictoryEvent.class);
+            SimulationEvents.GoalCompletedEvent.class, SimulationEvents.AscensionVictoryEvent.class, SimulationEvents.GameModeEndedEvent.class);
 
     /** makes this the way simulations meet the mods of {@link ModManager#get()}; null takes it away */
     public static void install(ModManager mgr) {
@@ -136,6 +139,25 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         return s == null || ask(new SimulationEvents.HazardTriggeredEvent(s, type)) == null;
     }
 
+    @Override String build(Civ.Colony c, String id, int level) {
+        if (!heard(SimulationEvents.ConstructionStartEvent.class)) return null;
+        return ask(new SimulationEvents.ConstructionStartEvent(empire, new Col(c), ModId.of(id.indexOf(':') < 0 ? "solarsim:" + id : id), level));
+    }
+
+    @Override String trade(String partner, int res, boolean buy, double amount, double credits) {
+        if (!heard(SimulationEvents.TradeEvent.class)) return null;
+        return ask(new SimulationEvents.TradeEvent(empire, partner == null ? "market" : partner, GOODS[res], buy, amount, credits));
+    }
+
+    @Override String treaty(Civ.Rival r, int treaty) {
+        if (!heard(SimulationEvents.TreatySigningEvent.class)) return null;
+        return ask(new SimulationEvents.TreatySigningEvent(empire, new Riv(r), RivalHandle.Treaty.values()[treaty]));
+    }
+
+    /** the game's resources by number */
+    private static final ModId[] GOODS = {VanillaIds.RES_CREDITS, VanillaIds.RES_FOOD, VanillaIds.RES_STRUCTURALS, VanillaIds.RES_VOLATILES,
+            VanillaIds.RES_EXOTICS, VanillaIds.RES_SCIENCE};
+
     // ---------------------------------------------------------------- replaced calculations
 
     @SuppressWarnings("unchecked")
@@ -170,6 +192,177 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
                 War.theirStrength(r), r.weary, r.siege, r.warDays, r.warAgg), vanilla);
     }
 
+    private static double between(double value, double min, double max, double vanilla) {
+        return value >= min && value <= max ? value : vanilla;
+    }
+
+    private SimulationSystems.EmpireInput now() { return new SimulationSystems.EmpireInput(empire, civ.day); }
+
+    @Override double researchTime(int tech, double vanilla) {
+        return between(replaced(SimulationSystems.RESEARCH_TIME, () -> new SimulationSystems.ResearchInput(empire, ModId.of(ModWatch.techId(tech))), vanilla), 0.1, 1e6, vanilla);
+    }
+
+    /** the host's pace reaches everyone else with this already in it */
+    @Override double orbitSpeed() { return !act ? 1 : between(replaced(SimulationSystems.ORBIT_SPEED, this::now, 1.0), 0.01, 10, 1); }
+
+    @Override double jumpDays(double vanilla) { return between(replaced(SimulationSystems.JUMP_DAYS, this::now, vanilla), 0.1, 1000, vanilla); }
+
+    @Override double capacity(Civ.Colony c, double vanilla) {
+        return between(replaced(SimulationSystems.COLONY_CAPACITY, () -> new SimulationSystems.ColonyInput(empire, new Col(c), civ.day), vanilla), 1, 1e6, vanilla);
+    }
+
+    @Override double growth(Civ.Colony c, double vanilla) {
+        return between(replaced(SimulationSystems.COLONY_GROWTH, () -> new SimulationSystems.ColonyInput(empire, new Col(c), civ.day), vanilla), -1e4, 1e4, vanilla);
+    }
+
+    @Override void output(Civ.Colony c, double[] made) {
+        if (!systems.containsKey(SimulationSystems.COLONY_OUTPUT.id().toString())) return;
+        var vanilla = new SimulationSystems.Goods(made[Civ.CR], made[Civ.FOOD], made[Civ.METAL], made[Civ.FUEL], made[Civ.EXO], made[Civ.SCI]);
+        var g = replaced(SimulationSystems.COLONY_OUTPUT, () -> new SimulationSystems.ColonyInput(empire, new Col(c), civ.day), vanilla);
+        if (g == vanilla) return;
+        double[] n = {g.credits(), g.food(), g.structurals(), g.volatiles(), g.exotics(), g.science()};
+        for (double x : n) if (!(x >= 0 && x <= 1e6)) return;
+        System.arraycopy(n, 0, made, 0, n.length);
+    }
+
+    @Override double price(int res, boolean buy, double vanilla) {
+        return within(replaced(SimulationSystems.MARKET_PRICE, () -> new SimulationSystems.PriceInput(empire, GOODS[res], buy, civ.day), vanilla), 1e6, vanilla);
+    }
+
+    @Override double tradeIncome(Civ.Rival r, double vanilla) {
+        return within(replaced(SimulationSystems.TRADE_INCOME, () -> new SimulationSystems.RivalInput(empire, new Riv(r), civ.day), vanilla), 1e6, vanilla);
+    }
+
+    @Override double attitude(Civ.Rival r, double vanilla) {
+        return between(replaced(SimulationSystems.ATTITUDE, () -> new SimulationSystems.RivalInput(empire, new Riv(r), civ.day), vanilla), -100, 100, vanilla);
+    }
+
+    private static final String[] REASONS = {"none", "crowding", "reclaim", "broken_treaty", "attacked", "blockade", "defence"};
+
+    @Override int stance(Civ.Rival judge, Civ.Rival foe, int reason, int vanilla) {
+        int s = replaced(SimulationSystems.WAR_STANCE, () -> new SimulationSystems.StanceInput(empire, new Riv(judge), new Riv(foe), REASONS[reason]), vanilla);
+        return s >= War.ST_EMBARGO && s <= War.ST_AID ? s : vanilla;
+    }
+
+    @Override boolean victory(boolean vanilla) { return replaced(SimulationSystems.VICTORY, this::now, vanilla); }
+
+    // ---------------------------------------------------------------- the calendar, chance, and older data
+
+    /** what is due at most this often in one tick */
+    private static final int MAX_DUE = 1000;
+
+    @Override public void schedule(String mod, String task, double day, double every) {
+        if (!change()) return;
+        String k = mod + "|" + task;
+        if (!civ.modState.plans.containsKey(k) && civ.modState.plans.size() >= 4096) throw new IllegalStateException("Too many plans");
+        civ.modState.plans.put(k, new double[]{day, every});
+    }
+
+    @Override public boolean unschedule(String mod, String task) { return change() && civ.modState.plans.remove(mod + "|" + task) != null; }
+
+    @Override public Map<String, Double> scheduled(String mod) {
+        look();
+        Map<String, Double> out = new TreeMap<>();
+        for (var e : civ.modState.plans.entrySet()) if (e.getKey().startsWith(mod + "|")) out.put(e.getKey().substring(mod.length() + 1), e.getValue()[0]);
+        return java.util.Collections.unmodifiableMap(out);
+    }
+
+    /** runs everything due, in order of day, mod and name: the same order however long the ticks are */
+    private void due() {
+        for (int n = 0; n < MAX_DUE && open(); n++) {
+            String first = null;
+            double day = 0;
+            for (var e : civ.modState.plans.entrySet()) {
+                double at = e.getValue()[0];
+                String k = e.getKey();
+                int bar = k.indexOf('|');
+                if (at > civ.day || !mm.isActive(k.substring(0, bar)) || mm.simulationTask(k.substring(0, bar), k.substring(bar + 1)) == null) continue;
+                if (first != null && (at > day || at == day && k.replace('|', '\0').compareTo(first.replace('|', '\0')) > 0)) continue;
+                first = k;
+                day = at;
+            }
+            if (first == null) return;
+            double[] p = civ.modState.plans.get(first);
+            if (p[1] == 0) civ.modState.plans.remove(first);
+            else {
+                p[0] = day + p[1];
+                if (civ.day - p[0] > MAX_CATCH_UP) p[0] += Math.floor((civ.day - p[0] - MAX_CATCH_UP) / p[1]) * p[1]; // its mod was off for years
+            }
+            int bar = first.indexOf('|');
+            String mod = first.substring(0, bar), task = first.substring(bar + 1);
+            SimulationTask work = mm.simulationTask(mod, task);
+            double on = day;
+            mm.isolator().runGuarded(mod, "scheduled:" + task, () -> work.run(on));
+        }
+    }
+
+    @Override public SimRandom random(String mod, String stream) {
+        look();
+        String k = mod + "|" + stream;
+        return () -> {
+            look();
+            if (!open()) throw new IllegalStateException("This galaxy has been closed");
+            Long at = civ.modState.streams.get(k);
+            long s;
+            if (at != null) s = at;
+            else {
+                s = 0xcbf29ce484222325L ^ v.galaxy.seed;
+                for (int i = 0; i < k.length(); i++) s = (s ^ k.charAt(i)) * 0x100000001b3L;
+            }
+            s += 0x9E3779B97F4A7C15L;
+            if (act) {
+                if (at == null && civ.modState.streams.keySet().stream().filter(x -> x.startsWith(mod + "|")).count() >= 256) throw new IllegalStateException("At most 256 streams");
+                civ.modState.streams.put(k, s);
+            }
+            long z = (s ^ (s >>> 30)) * 0xBF58476D1CE4E5B9L;
+            z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+            return z ^ (z >>> 31);
+        };
+    }
+
+    /** the mods whose data here can't be used, and why */
+    private final Map<String, String> stateProblems = new TreeMap<>();
+
+    @Override public String stateProblem(String mod) { look(); return stateProblems.get(mod); }
+
+    /** brings what each mod keeps in the galaxy up to the version the mod now writes; all of it or nothing */
+    private void migrate() {
+        stateProblems.clear();
+        for (var e : mm.stateSchemas().entrySet()) {
+            String mod = e.getKey(), mine = mod + "|";
+            if (!mm.isActive(mod)) continue;
+            int target = e.getValue().version(), from = civ.modState.schemas.getOrDefault(mod, 0);
+            if (from == target) continue;
+            if (from > target) {
+                stateProblems.put(mod, "Its data here was saved by a newer version of the mod (" + from + ", this one knows " + target + ")");
+                continue;
+            }
+            Map<String, Object> was = new TreeMap<>();
+            for (var m : civ.modState.metadata.entrySet()) if (m.getKey().startsWith(mine)) was.put(m.getKey().substring(mine.length()), m.getValue());
+            if (!was.isEmpty()) {
+                Map<String, String> now = new TreeMap<>();
+                String[] bad = new String[1];
+                boolean ran = mm.isolator().runGuarded(mod, "migration", () -> {
+                    var out = StateMigration.migrate(new StateMigration.Envelope(from, ModJson.stringify(was)), target, e.getValue().steps());
+                    for (var m : ModJson.parseObject(out.payload()).entrySet()) {
+                        if (!(m.getValue() instanceof String s)) bad[0] = m.getKey() + " is not text";
+                        else if (m.getKey().isBlank() || m.getKey().length() > 128 || s.length() > MAX_METADATA) bad[0] = m.getKey() + " is too long";
+                        else now.put(m.getKey(), s);
+                    }
+                    if (now.size() > MAX_METADATA_KEYS) bad[0] = "too many keys";
+                });
+                if (!ran || bad[0] != null) {
+                    stateProblems.put(mod, "Its data couldn't be brought from version " + from + " to " + target + ": " + (bad[0] != null ? bad[0] : mm.isolator().lastError(mod)));
+                    continue;
+                }
+                civ.modState.metadata.keySet().removeIf(k -> k.startsWith(mine));
+                for (var m : now.entrySet()) civ.modState.metadata.put(mine + m.getKey(), m.getValue());
+            }
+            civ.modState.schemas.put(mod, target);
+        }
+        for (var p : stateProblems.entrySet()) v.toast(p.getKey() + ": " + p.getValue());
+    }
+
     @Override void combat(Civ.Rival r, double yours, double theirs, double days, double[] out) {
         var vanilla = new SimulationSystems.CombatResult(out[0], out[1], out[2]);
         var res = replaced(SimulationSystems.COMBAT, () -> new SimulationSystems.CombatInput(empire, r.full(), r.frontSys, r.warAgg,
@@ -196,6 +389,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
     private final Set<String> modTechs = new HashSet<>();
     private boolean[] tech, goals;
     private boolean won;
+    private String modeResult = "";
     private final Map<Object, String> reasons = new IdentityHashMap<>();
     /** worlds that changed hands: reported already */
     private final Set<String> taken = new HashSet<>();
@@ -220,6 +414,8 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         applyNames();
         watching = false;
         if (!act) return;
+        migrate();
+        modeResult = civ.modState.modeResult;
         if (created && heard(SimulationEvents.GalaxyCreateEvent.class)) mm.events().dispatch(new SimulationEvents.GalaxyCreateEvent(galaxy, true));
         if (heard(SimulationEvents.GalaxyLoadedEvent.class)) mm.events().dispatch(new SimulationEvents.GalaxyLoadedEvent(galaxy, empire, v.currentSlot));
     }
@@ -235,6 +431,8 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
             applyNames();
             return;
         }
+        if (!civ.modState.plans.isEmpty()) due();
+        if (!open()) return;
         boolean any = !civ.modState.colonyRates.isEmpty();
         for (var t : WATCHED) if (!any && mm.events().has(t)) any = true;
         // the first look at a galaxy, or an older save of it: what it already has isn't news
@@ -264,6 +462,10 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         }
         if (civ.won && !won) mm.events().dispatch(new SimulationEvents.AscensionVictoryEvent(empire, (long) Math.floor(civ.day)));
         won = civ.won;
+        if (!civ.modState.modeResult.equals(modeResult)) {
+            modeResult = civ.modState.modeResult;
+            if (!modeResult.isEmpty()) mm.events().dispatch(new SimulationEvents.GameModeEndedEvent(empire, ModId.of(civ.modState.gameMode), modeResult.equals("won")));
+        }
         int now = (int) Math.floor(civ.day);
         for (int d = Math.max(day + 1, now - MAX_CATCH_UP + 1); d <= now && open(); d++) {
             rates();
@@ -278,6 +480,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         tech = civ.tech.clone();
         goals = civ.goals.clone();
         won = civ.won;
+        modeResult = civ.modState.modeResult;
         modTechs.clear();
         modTechs.addAll(civ.modState.unlockedTechs);
         colonies.clear();
@@ -484,10 +687,11 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
             for (Galaxy.StarSys s : v.galaxy.systems) if (s.name.equalsIgnoreCase(name)) return Optional.of(new Sys(s));
             return Optional.empty();
         }
-        @Override public Optional<String> metadata(String key) { look(); return Optional.ofNullable(civ.modState.metadata.get(caller() + "|" + key)); }
+        @Override public Optional<String> metadata(String key) { look(); return stateProblems.containsKey(caller()) ? Optional.empty() : Optional.ofNullable(civ.modState.metadata.get(caller() + "|" + key)); }
         @Override public void setMetadata(String key, String value) {
             if (!change()) return;
             String mine = caller() + "|", id = mine + key;
+            if (stateProblems.containsKey(caller())) throw new IllegalStateException(stateProblems.get(caller()));
             if (key == null || key.isBlank() || key.length() > 128) throw new IllegalArgumentException("Metadata keys are 1 to 128 characters");
             if (value == null) {
                 civ.modState.metadata.remove(id);
@@ -498,7 +702,42 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
                 throw new IllegalStateException("A mod can keep at most " + MAX_METADATA_KEYS + " metadata keys");
             civ.modState.metadata.put(id, value);
         }
+        @Override public List<RivalHandle> rivals() {
+            look();
+            List<RivalHandle> out = new ArrayList<>();
+            for (Civ.Rival r : civ.rivals) out.add(new Riv(r));
+            return List.copyOf(out);
+        }
+        @Override public List<ForceField> forceFields(int systemId) {
+            look();
+            List<ForceField> out = new ArrayList<>();
+            for (ForceField f : civ.modState.fields.values()) if (f.systemId() == systemId && (!act || mm.isActive(f.id().namespace()))) out.add(f);
+            return List.copyOf(out);
+        }
+        @Override public void setForceField(ForceField f) {
+            if (!caller().equals(f.id().namespace())) throw new IllegalArgumentException("A field's id must be in the mod's own namespace, not " + f.id());
+            if (sys(f.systemId()) == null) throw new IllegalArgumentException("No such system");
+            if (!change()) return;
+            String k = net.notaglitch.SolarSim.mods.ModCivState.fieldKey(f.systemId(), f.id());
+            if (!civ.modState.fields.containsKey(k) && civ.modState.fields.values().stream().filter(o -> o.id().namespace().equals(f.id().namespace())).count() >= 64)
+                throw new IllegalStateException("At most 64 fields a mod");
+            civ.modState.fields.put(k, f);
+        }
+        @Override public boolean removeForceField(int systemId, ModId id) {
+            if (!caller().equals(id.namespace())) throw new IllegalArgumentException("Not this mod's field: " + id);
+            return change() && civ.modState.fields.remove(net.notaglitch.SolarSim.mods.ModCivState.fieldKey(systemId, id)) != null;
+        }
+        @Override public Optional<ModId> gameMode() {
+            look();
+            var d = GameModes.of(civ);
+            return d == null ? Optional.empty() : Optional.of(d.id());
+        }
     }
+
+    /** whether a system is the one simulated in detail */
+    private boolean shown(int sys) { return v.currentSystem != null && v.currentSystem.index == sys; }
+
+    private static Motion motion(Body b) { return new Motion(b.x, b.y, b.vx, b.vy, b.m); }
 
     private final class Sys implements StarSystemHandle {
         private final Galaxy.StarSys s;
@@ -557,6 +796,17 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
             Civ.Colony c = civ.colony(s.index, p.name);
             return c == null ? Optional.empty() : Optional.of(new Col(c));
         }
+        @Override public Optional<Motion> motion() {
+            look();
+            Body b = shown(s.index) ? v.civView.find(p.name) : null;
+            return b == null || !b.alive ? Optional.empty() : Optional.of(ModSimulation.motion(b));
+        }
+    }
+
+    private static int good(ModId id) {
+        int own = ModEffects.vanillaResource(id.toString());
+        if (own < 0) throw new IllegalArgumentException("Not one of the game's resources: " + id);
+        return own;
     }
 
     private final class Col implements ColonyHandle {
@@ -592,6 +842,60 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
             if (rate == 0) here.remove(k); else here.put(k, rate);
             if (here.isEmpty()) civ.modState.colonyRates.remove(at);
         }
+        @Override public boolean isSettled() { return c.settled; }
+        @Override public boolean isSupplied() { return c.linked; }
+        @Override public double localStock(ModId id) { look(); return c.stock[good(id)]; }
+        @Override public double dailyNet(ModId id) { look(); return c.net[good(id)]; }
+        @Override public double pollution() { return c.pol; }
+
+        private GameContentRegistry.BuildingDef modBuilding(ModId id) {
+            return mm.registries().buildings().get(id).orElseThrow(() -> new IllegalArgumentException("Unknown building " + id));
+        }
+        @Override public int buildingLevel(ModId id) {
+            look();
+            switch (id.toString()) {
+                case "solarsim:mine": return c.mine;
+                case "solarsim:farm": return c.farm;
+                case "solarsim:spaceport": return c.port ? 1 : 0;
+                case "solarsim:telescope": return c.scope ? 1 : 0;
+                case "solarsim:dockyard": {
+                    Logistics.Dock d = Logistics.dockAt(civ, c.sys, c.body);
+                    return d == null ? 0 : d.level;
+                }
+                default: return ModBuildings.level(civ, modBuilding(id), c);
+            }
+        }
+        @Override public int maxBuildingLevel(ModId id) {
+            look();
+            switch (id.toString()) {
+                case "solarsim:mine": return c.scope ? 0 : civ.maxMine(c);
+                case "solarsim:farm": return civ.canFarm(c) ? civ.maxFarm(c) : 0;
+                case "solarsim:spaceport": return c.settled ? 1 : 0;
+                case "solarsim:telescope": return c.moon && c.mine == 0 ? 1 : 0;
+                case "solarsim:dockyard": return buildingLevel(id);
+                default: return c.settled ? modBuilding(id).maxLevel() : 0;
+            }
+        }
+        @Override public void setBuildingLevel(ModId id, int level) {
+            if (id.toString().equals("solarsim:dockyard")) throw new IllegalArgumentException("Dockyards can only be read");
+            if (level < 0 || level > Math.max(maxBuildingLevel(id), buildingLevel(id))) throw new IllegalArgumentException(id + " goes from 0 to " + maxBuildingLevel(id) + " here");
+            if (!mine()) return;
+            switch (id.toString()) {
+                case "solarsim:mine": c.mine = level; break;
+                case "solarsim:farm": c.farm = level; break;
+                case "solarsim:spaceport": c.port = level > 0; break;
+                case "solarsim:telescope": c.scope = level > 0; break;
+                default: {
+                    var all = civ.modState.buildings;
+                    String at = ModBuildings.place(c);
+                    if (level > 0) all.computeIfAbsent(at, k -> new LinkedHashMap<>()).put(id.toString(), level);
+                    else if (all.containsKey(at)) {
+                        all.get(at).remove(id.toString());
+                        if (all.get(at).isEmpty()) all.remove(at);
+                    }
+                }
+            }
+        }
     }
 
     /** a world of another civilization: only to read */
@@ -608,6 +912,52 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         @Override public void setMorale(double morale) {}
         @Override public Map<ModId, Double> customDailyRates() { return Map.of(); }
         @Override public void setCustomDailyRate(ModId id, double rate) {}
+        @Override public boolean isSettled() { return true; }
+        @Override public boolean isSupplied() { return true; }
+        @Override public double localStock(ModId id) { return 0; }
+        @Override public double dailyNet(ModId id) { return 0; }
+        @Override public double pollution() { return 0; }
+        @Override public int buildingLevel(ModId id) { return 0; }
+        @Override public void setBuildingLevel(ModId id, int level) {}
+        @Override public int maxBuildingLevel(ModId id) { return 0; }
+    }
+
+    private final class Riv implements RivalHandle {
+        private final Civ.Rival r;
+        Riv(Civ.Rival r) { this.r = r; }
+        private boolean mine() { return change() && civ.rivals.contains(r) && !r.gone; }
+        @Override public int id() { return r.id; }
+        @Override public String name() { return r.full(); }
+        @Override public ModId speciesId() { return ModId.of(ModWatch.speciesId(r.species)); }
+        @Override public boolean met() { return r.met; }
+        @Override public boolean gone() { return r.gone; }
+        @Override public int homeSystem() { return r.homeSys; }
+        @Override public double population() { look(); return Diplomacy.popOf(civ, r); }
+        @Override public List<ColonyHandle> colonies() { return new RivalEmpire(r).colonies(); }
+        @Override public double techAge() { return r.tech; }
+        @Override public void setTechAge(double age) { finite(age); if (mine()) r.tech = Math.max(1, Math.min(6, age)); }
+        @Override public double attitude() { return r.mood; }
+        @Override public void setAttitude(double a) { finite(a); if (mine()) r.mood = Math.max(-100, Math.min(100, a)); }
+        @Override public String relation() { return ModSimulation.relation(r); }
+        @Override public boolean atWar() { return r.war; }
+        @Override public double warships() { return r.fleet; }
+        @Override public void setWarships(double f) { finite(f); if (mine()) r.fleet = Math.max(0, Math.min(1e6, f)); }
+        @Override public double weariness() { return r.weary; }
+        @Override public double siege() { return r.siege; }
+        @Override public int stance() { return r.stance; }
+        @Override public boolean hasTreaty(Treaty t) { return t == Treaty.TRADE ? r.trade : t == Treaty.COHABITATION ? r.cohab : r.passage; }
+        @Override public boolean setTreaty(Treaty t, boolean signed) {
+            if (mine() && !(signed && (r.war || !r.met))) {
+                switch (t) {
+                    case TRADE: r.trade = signed; break;
+                    case COHABITATION: r.cohab = signed; break;
+                    default: r.passage = signed;
+                }
+            }
+            return hasTreaty(t) == signed;
+        }
+        @Override public boolean startWar(boolean empireAttacks) { return mine() ? War.force(civ, v.galaxy, r, empireAttacks) : r.war; }
+        @Override public void makePeace() { if (mine() && r.war) War.makePeace(civ, r); }
     }
 
     private CraftHandle craft(Object record) { return new Craft(record); }
@@ -659,6 +1009,29 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
                 return d != null && d.orbitalStation();
             }
             return o instanceof Civ.CraftRec k && (k.kind == Civ.K_STATION || k.kind == Civ.K_STARBASE);
+        }
+        private Body flying() {
+            look();
+            Civ.CraftRec k = rec();
+            return k != null && shown(k.sys) && k.body instanceof Body b && b.alive ? b : null;
+        }
+        @Override public Optional<Motion> motion() {
+            Body b = flying();
+            return b == null ? Optional.empty() : Optional.of(ModSimulation.motion(b));
+        }
+        @Override public Optional<OrbitInfo> orbit() {
+            Body b = flying();
+            CivView.Orbit q = b == null ? null : v.civView.orbits.get(rec());
+            if (q == null || !q.bound || q.host == null) return Optional.empty();
+            return Optional.of(new OrbitInfo(q.host.name, q.a, q.e, q.peri, q.apo, q.railed));
+        }
+        @Override public boolean push(double dvx, double dvy) {
+            if (Math.hypot(finite(dvx), finite(dvy)) > 1000) throw new IllegalArgumentException("Pushes are at most 1000");
+            return change() && flying() != null && v.civView.push(rec(), dvx, dvy);
+        }
+        @Override public void setFuel(double dv) {
+            if (finite(dv) < 0 || dv > 1000) throw new IllegalArgumentException("Delta-v is 0 to 1000");
+            if (change() && rec() != null) rec().dv = dv;
         }
     }
 
@@ -723,10 +1096,84 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         }
         @Override public void removeModifier(ModId source, ModifierKey key) { own(source); if (change()) civ.modState.removeModifier(source, key); }
         @Override public double modifier(ModifierKey key) { look(); return civ.modState.modifier(key); }
+        @Override public double dailyRate(ModId id) { look(); return civ.rate[good(id)]; }
+        /** food, structurals, volatiles or exotics */
+        private int traded(ModId id) {
+            int r = good(id);
+            if (r < Civ.FOOD || r > Civ.EXO) throw new IllegalArgumentException("Not traded: " + id);
+            return r;
+        }
+        @Override public double marketPrice(ModId id) { look(); return civ.price[traded(id)]; }
+        @Override public void setMarketPrice(ModId id, double price) {
+            int r = traded(id);
+            finite(price);
+            if (change()) civ.price[r] = Math.max(Civ.BASE_PRICE[r] * 0.1, Math.min(Civ.BASE_PRICE[r] * 10, price));
+        }
+        @Override public List<SupplyLine> supplyLines() {
+            look();
+            List<SupplyLine> out = new ArrayList<>();
+            for (Civ.Freight f : civ.freight) out.add(new SupplyLine(f.a, f.b, f.jumps));
+            return List.copyOf(out);
+        }
+        @Override public List<CargoShip> cargoShips() {
+            look();
+            List<CargoShip> out = new ArrayList<>();
+            for (Logistics.Vessel s : civ.vessels) out.add(new CargoShip(s.name, SHIPS[s.kind], s.sys, s.to, STATES[s.state], s.state == Logistics.DOCKED ? 0 : s.eta, s.cargo));
+            return List.copyOf(out);
+        }
+        @Override public boolean sendCargoShip(String name, int systemId) {
+            if (!change()) return false;
+            for (Logistics.Vessel s : civ.vessels) {
+                if (!s.name.equals(name)) continue;
+                if (s.state != Logistics.DOCKED || systemId != -1 && !Logistics.destinations(civ, v.galaxy, s).contains(systemId)) return false;
+                s.to = systemId;
+                s.supplyRun = false;
+                s.wait = null;
+                return true;
+            }
+            return false;
+        }
+        @Override public Optional<ColonyHandle> foundColony(int systemId, int bodyIndex, double population) {
+            if (!(finite(population) > 0)) throw new IllegalArgumentException("Nobody to settle there");
+            Galaxy.StarSys s = sys(systemId);
+            if (s == null || bodyIndex < 0 || bodyIndex >= planets(s).size() || !change()) return Optional.empty();
+            Galaxy.Planet p = planets(s).get(bodyIndex);
+            return GameModes.free(civ, s, p) ? Optional.of(new Col(GameModes.settle(civ, s, p, Math.min(1e5, population)))) : Optional.empty();
+        }
+        private int slot() {
+            for (int i = 0; i < civ.slotTech.length; i++) if (civ.slotTech[i] >= 0) return i;
+            return -1;
+        }
+        @Override public Optional<ResearchStatus> research() {
+            look();
+            int i = slot();
+            if (i < 0) return Optional.empty();
+            double all = civ.myResearchDays(Civ.TECHS[civ.slotTech[i]]);
+            return Optional.of(new ResearchStatus(ModId.of(ModWatch.techId(civ.slotTech[i])), Math.max(0, all - civ.slotLeft[i]), all));
+        }
+        @Override public void addResearchWork(double days) {
+            if (finite(days) < 0) throw new IllegalArgumentException("Research isn't undone");
+            int i = change() ? slot() : -1;
+            if (i >= 0) civ.slotLeft[i] = Math.max(1e-9, civ.slotLeft[i] - days); // the next tick finishes it
+        }
+        @Override public double warships() { return civ.fleet; }
+        @Override public void setWarships(double fleet) { finite(fleet); if (change()) civ.fleet = Math.max(0, Math.min(1e6, fleet)); }
+        @Override public double reputation() { return civ.reputation; }
+        @Override public void setReputation(double r) { finite(r); if (change()) civ.reputation = Math.max(0, Math.min(100, r)); }
+        @Override public Set<Integer> completedGoals() {
+            look();
+            Set<Integer> out = new java.util.TreeSet<>();
+            for (int i = 0; i < civ.goals.length; i++) if (civ.goals[i]) out.add(i);
+            return java.util.Collections.unmodifiableSet(out);
+        }
+        @Override public double gateProgress() { look(); return civ.goals[9] ? 1 : Math.max(0, Math.min(1, civ.gateFed / Math.max(1e-9, civ.gateNeed()))); }
+        @Override public void declareVictory() { if (change()) civ.won = true; }
         private void own(ModId source) {
             if (!caller().equals(source.namespace())) throw new IllegalArgumentException("A modifier's source must be in the mod's own namespace, not " + source);
         }
     }
+
+    private static final String[] SHIPS = {"freighter", "tanker", "miner", "escort"}, STATES = {"docked", "outbound", "returning", "mining"};
 
     /** another civilization: only to read, and only what players can see */
     private final class RivalEmpire implements EmpireHandle {
@@ -761,5 +1208,21 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         @Override public void addModifier(ModId source, ModifierKey key, double multiplier) {}
         @Override public void removeModifier(ModId source, ModifierKey key) {}
         @Override public double modifier(ModifierKey key) { return 1; }
+        @Override public double dailyRate(ModId id) { return 0; }
+        @Override public double marketPrice(ModId id) { return empire.marketPrice(id); }
+        @Override public void setMarketPrice(ModId id, double price) {}
+        @Override public List<SupplyLine> supplyLines() { return List.of(); }
+        @Override public List<CargoShip> cargoShips() { return List.of(); }
+        @Override public boolean sendCargoShip(String name, int systemId) { return false; }
+        @Override public Optional<ColonyHandle> foundColony(int systemId, int bodyIndex, double population) { return Optional.empty(); }
+        @Override public Optional<ResearchStatus> research() { return Optional.empty(); }
+        @Override public void addResearchWork(double days) {}
+        @Override public double warships() { return r.fleet; }
+        @Override public void setWarships(double fleet) {}
+        @Override public double reputation() { return 50; }
+        @Override public void setReputation(double reputation) {}
+        @Override public Set<Integer> completedGoals() { return Set.of(); }
+        @Override public double gateProgress() { return 0; }
+        @Override public void declareVictory() {}
     }
 }

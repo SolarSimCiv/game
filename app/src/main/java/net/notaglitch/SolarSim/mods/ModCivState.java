@@ -43,6 +43,18 @@ public final class ModCivState {
     public final Map<String, Map<String, Double>> colonyRates = new java.util.TreeMap<>();
     /** the names mods gave to stars */
     public final Map<Integer, String> systemNames = new java.util.TreeMap<>();
+    /** pulls, pushes and drag mods put in star systems, by "system|field" */
+    public final Map<String, net.notaglitch.solarsim.api.sim.ForceField> fields = new java.util.TreeMap<>();
+    /** the fields that count now: those of mods that are on */
+    public transient java.util.List<net.notaglitch.solarsim.api.sim.ForceField> fieldsNow = java.util.List.of();
+    /** what mods have planned, by "mod|task": {the day it is due, days between} */
+    public final Map<String, double[]> plans = new java.util.TreeMap<>();
+    /** how far each stream of random numbers has got, by "mod|stream" */
+    public final Map<String, Long> streams = new java.util.TreeMap<>();
+    /** the version of each mod's metadata, by mod */
+    public final Map<String, Integer> schemas = new java.util.TreeMap<>();
+    /** the game mode the galaxy was started with ("" = the usual game), and how it ended: "", "won" or "lost" */
+    public String gameMode = "", modeResult = "";
     public String customSpeciesId = "";
     public String pendingEventId = "";
     public final Set<String> resolvedEvents = new HashSet<>();
@@ -106,6 +118,19 @@ public final class ModCivState {
         if(!metadata.isEmpty())root.put("metadata",metadata);
         if(!colonyRates.isEmpty())root.put("colonyRates",colonyRates);
         if(!systemNames.isEmpty())root.put("systemNames",namesJson());
+        if(!fields.isEmpty())root.put("fields",fieldsJson(fields.values()));
+        if(!plans.isEmpty()){
+            var out=new LinkedHashMap<String,Object>();
+            for(var e:plans.entrySet())out.put(e.getKey(),List.of(e.getValue()[0],e.getValue()[1]));
+            root.put("plans",out);
+        }
+        if(!streams.isEmpty()){
+            var out=new LinkedHashMap<String,Object>();
+            for(var e:streams.entrySet())out.put(e.getKey(),Long.toString(e.getValue())); // too long for a JSON number
+            root.put("streams",out);
+        }
+        if(!schemas.isEmpty())root.put("schemas",schemas);
+        modeJson(root);
         root.put("techs", List.copyOf(unlockedTechs));
         root.put("species", customSpeciesId == null ? "" : customSpeciesId);
         root.put("modifiers", modifiers);
@@ -113,6 +138,25 @@ public final class ModCivState {
         root.put("resolvedEvents", List.copyOf(resolvedEvents));
         return ModJson.stringify(root);
     }
+
+    void modeJson(Map<String,Object> root) {
+        if(!gameMode.isEmpty())root.put("gameMode",gameMode);
+        if(!modeResult.isEmpty())root.put("modeResult",modeResult);
+    }
+
+    static List<Object> fieldsJson(java.util.Collection<net.notaglitch.solarsim.api.sim.ForceField> fields) {
+        var out=new java.util.ArrayList<Object>();
+        for(var f:fields){
+            var o=new LinkedHashMap<String,Object>();
+            o.put("id",f.id().toString());o.put("system",f.systemId());
+            if(f.bodyName()!=null)o.put("body",f.bodyName());
+            o.put("x",f.x());o.put("y",f.y());o.put("pull",f.pull());o.put("drag",f.drag());o.put("radius",f.radius());
+            out.add(o);
+        }
+        return out;
+    }
+
+    public static String fieldKey(int system,ModId id) { return system+"|"+id; }
 
     Map<String,String> namesJson() {
         Map<String,String> out=new LinkedHashMap<>();
@@ -158,6 +202,28 @@ public final class ModCivState {
                     &&r.getValue() instanceof Number n&&Double.isFinite(n.doubleValue()))here.put(id,n.doubleValue());
                 if(!here.isEmpty())st.colonyRates.put(e.getKey(),here);
             }
+            for(Object x:ModJson.getArray(root,"fields")){
+                if(st.fields.size()>=4096||!(x instanceof Map<?,?> m))continue;
+                @SuppressWarnings("unchecked") var o=(Map<String,Object>)m;
+                try{
+                    var f=new net.notaglitch.solarsim.api.sim.ForceField(ModId.of(ModJson.getString(o,"id","")),ModJson.getInt(o,"system",-1),ModJson.getString(o,"body",null),
+                        ModJson.getDouble(o,"x",0),ModJson.getDouble(o,"y",0),ModJson.getDouble(o,"pull",0),ModJson.getDouble(o,"drag",0),ModJson.getDouble(o,"radius",0));
+                    st.fields.put(fieldKey(f.systemId(),f.id()),f);
+                }catch(IllegalArgumentException bad){}
+            }
+            for(var e:ModJson.getObject(root,"plans").entrySet())
+                if(st.plans.size()<4096&&e.getKey().indexOf('|')>0&&e.getValue() instanceof List<?> l&&l.size()==2&&l.get(0) instanceof Number day&&l.get(1) instanceof Number every
+                    &&Double.isFinite(day.doubleValue())&&(every.doubleValue()==0||every.doubleValue()>=0.25&&Double.isFinite(every.doubleValue())))
+                    st.plans.put(e.getKey(),new double[]{day.doubleValue(),every.doubleValue()});
+            for(var e:ModJson.getObject(root,"streams").entrySet())
+                if(st.streams.size()<16384&&e.getKey().indexOf('|')>0&&e.getValue() instanceof String n&&n.matches("-?\\d{1,19}"))
+                    try{st.streams.put(e.getKey(),Long.parseLong(n));}catch(NumberFormatException bad){}
+            for(var e:ModJson.getObject(root,"schemas").entrySet())
+                if(e.getValue() instanceof Number n&&n.intValue()>=0)st.schemas.put(e.getKey(),n.intValue());
+            st.gameMode=ModJson.getString(root,"gameMode","");
+            if(!ModId.isValid(st.gameMode))st.gameMode="";
+            String result=ModJson.getString(root,"modeResult","");
+            st.modeResult=result.equals("won")||result.equals("lost")?result:"";
             for(var e:ModJson.getObject(root,"overrideGrants").entrySet()) {
                 if(st.overrideGrants.size()>=1024)break;
                 if(e.getKey().length()<=256 && e.getValue() instanceof String token && token.matches("[a-zA-Z0-9_.-]+\\|[0-9a-f]{64}"))
@@ -194,6 +260,11 @@ public final class ModCivState {
         metadata.clear();metadata.putAll(from.metadata);
         colonyRates.clear();colonyRates.putAll(from.colonyRates);
         systemNames.clear();systemNames.putAll(from.systemNames);
+        fields.clear();fields.putAll(from.fields);
+        plans.clear();plans.putAll(from.plans);
+        streams.clear();streams.putAll(from.streams);
+        schemas.clear();schemas.putAll(from.schemas);
+        gameMode=from.gameMode;modeResult=from.modeResult;
         unlockedTechs.clear();
         unlockedTechs.addAll(from.unlockedTechs);
         modifiers.clear();

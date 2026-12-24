@@ -63,6 +63,7 @@ Settings are parsed as a restricted, safe YAML subset: two-space-indented scalar
 | `galaxy.hazard_percentage` | 0–50, steps of 10 | Fraction of hazard stars. |
 | `galaxy.reveal_map` | Boolean | Start with the map fully explored. |
 | `galaxy.computer_civilizations` | Boolean | Computer-run civilizations to meet, trade with and fight. `false` leaves the galaxy to the players. Applies to a new galaxy. |
+| `galaxy.scenario` | `mod:mode` or empty | A game mode from an installed mod, for a new co-op galaxy (`server.game_mode: coop`). What the mode fixes, such as the number of stars, replaces the settings above. |
 | `relay.connections_per_ip` | 8–1024 | Relay connection limit for clients sharing a public NAT address. This is **not** room capacity. |
 
 ## Admin console

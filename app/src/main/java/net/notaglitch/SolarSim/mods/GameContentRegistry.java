@@ -75,6 +75,7 @@ public final class GameContentRegistry implements ContentRegistries {
     private final SimpleRegistry<RandomEventDef> events = new SimpleRegistry<>();
     private final SimpleRegistry<LoreDef> lore = new SimpleRegistry<>();
     private final SimpleRegistry<RuleDef> rules = new SimpleRegistry<>();
+    private final SimpleRegistry<net.notaglitch.solarsim.api.registry.GameModeDef> gameModes = new SimpleRegistry<>();
 
     /** A building mods add to settled worlds, from data/buildings/. Not in the SDK's Java API yet. */
     public record BuildingDef(ModId id,String name,String description,Map<ModId,Double> buildCosts,Map<ModId,Double> dailyUpkeep,
@@ -373,6 +374,10 @@ public final class GameContentRegistry implements ContentRegistries {
                     RuleDef rule = RegistryJsonLoader.parseRule(json, modId);
                     if (!modId.equals(rule.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + rule.id());
                     rules.register(rule.id(), rule);
+                } else if (name.startsWith("data/gamemodes/")) {
+                    var mode = RegistryJsonLoader.parseGameMode(json, modId);
+                    if (!modId.equals(mode.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + mode.id());
+                    gameModes.register(mode.id(), mode);
                 }
             }
         } catch (Exception failure) {
@@ -394,6 +399,7 @@ public final class GameContentRegistry implements ContentRegistries {
         events.clearMod(modId);
         lore.clearMod(modId);
         rules.clearMod(modId);
+        gameModes.clearMod(modId);
         removeVisuals(modId);
     }
 
@@ -409,6 +415,7 @@ public final class GameContentRegistry implements ContentRegistries {
         events.map.clear();
         lore.map.clear();
         rules.map.clear();
+        gameModes.map.clear();
         visuals.clear();
         registerVanillaDefaults();
     }
@@ -444,6 +451,7 @@ public final class GameContentRegistry implements ContentRegistries {
             public Registry<RandomEventDef> events(){return scopedRegistry(owner,events,RandomEventDef::id);}
             public Registry<LoreDef> lore(){return scopedRegistry(owner,lore,LoreDef::id);}
             public Registry<RuleDef> rules(){return scopedRegistry(owner,rules,RuleDef::id);}
+            public Registry<net.notaglitch.solarsim.api.registry.GameModeDef> gameModes(){return scopedRegistry(owner,gameModes,net.notaglitch.solarsim.api.registry.GameModeDef::id);}
         };
     }
     @Override public Registry<ResourceTypeDef> resources() { return resources; }
@@ -453,4 +461,5 @@ public final class GameContentRegistry implements ContentRegistries {
     @Override public Registry<RandomEventDef> events() { return events; }
     @Override public Registry<LoreDef> lore() { return lore; }
     @Override public Registry<RuleDef> rules() { return rules; }
+    @Override public Registry<net.notaglitch.solarsim.api.registry.GameModeDef> gameModes() { return gameModes; }
 }
