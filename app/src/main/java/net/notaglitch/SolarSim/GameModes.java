@@ -26,6 +26,18 @@ final class GameModes {
         return reg == null ? null : reg.gameModes().get(ModId.of(c.modState.gameMode)).orElse(null);
     }
 
+    /** whether this counts in this galaxy: what belongs to a mode only does in that mode */
+    static boolean here(Civ c, ModId id) {
+        GameContentRegistry reg = registry();
+        if (reg == null) return false;
+        boolean other = false;
+        for (GameModeDef m : reg.gameModes().all()) if (!m.rules().only().isEmpty() && m.rules().only().contains(id)) {
+            if (m.id().toString().equals(c.modState.gameMode)) return true;
+            other = true;
+        }
+        return !other;
+    }
+
     static boolean off(Civ c, String what) {
         GameModeDef d = of(c);
         return d != null && d.rules().off().contains(what);
@@ -63,6 +75,7 @@ final class GameModes {
         if (s.seed() != null) v.cSeed = s.seed();
         if (s.rivals() != null) v.cRivals = s.rivals();
         if (s.reveal() != null) v.cReveal = s.reveal();
+        if (s.worldgen() != null) v.cWorldGen = s.worldgen().toString();
         if (s.speciesId() != null) {
             v.cCustomSpecies = "";
             v.cSpecies = Civ.SP_TERRESTRIAL;
@@ -189,6 +202,18 @@ final class GameModes {
                 return h == null || !h.settled;
             }
             case "bankrupt": return c.res[Civ.CR] < 0;
+            case "met": {
+                int n = 0;
+                for (Civ.Rival r : c.rivals) if (r.met) n++;
+                return n >= x.amount();
+            }
+            case "explored": return c.visited.size() >= x.amount();
+            case "at_war": return War.atWar(c) != null;
+            case "at_peace": return War.atWar(c) == null;
+            case "quest": {
+                var q = c.modState.quests.get(x.target().toString());
+                return q != null && q.stage.equals(net.notaglitch.solarsim.api.registry.QuestDef.DONE);
+            }
             default: return false;
         }
     }
@@ -208,6 +233,14 @@ final class GameModes {
             case "rivals_gone": return "outlast every other civilization";
             case "home_lost": return "losing your homeworld";
             case "bankrupt": return "running out of credits";
+            case "met": return "meet " + n + (x.amount() == 1 ? " civilization" : " civilizations");
+            case "explored": return "explore " + n + " systems";
+            case "at_war": return "being at war";
+            case "at_peace": return "being at peace";
+            case "quest": {
+                var q = Quests.def(x.target().toString());
+                return "finish " + (q == null ? x.target().path().replace('_', ' ') : q.title());
+            }
             default: return x.type();
         }
     }
@@ -242,6 +275,12 @@ final class GameModes {
 
     /** a mod's modes, read straight from its archives: before the server has started its mods */
     static GameModeDef find(java.io.File[] archives, String id) {
+        GameContentRegistry reg = archive(archives, id);
+        return reg == null ? null : reg.gameModes().get(ModId.of(id)).orElse(null);
+    }
+
+    /** the content of the mod this id belongs to, or null */
+    static GameContentRegistry archive(java.io.File[] archives, String id) {
         if (archives == null || !ModId.isValid(id)) return null;
         String mod = ModId.of(id).namespace();
         for (java.io.File f : archives) {
@@ -250,8 +289,7 @@ final class GameModes {
                 byte[] all = java.nio.file.Files.readAllBytes(f.toPath());
                 GameContentRegistry reg = new GameContentRegistry();
                 reg.loadDataFromArchive(mod, all);
-                var d = reg.gameModes().get(ModId.of(id));
-                if (d.isPresent()) return d.get();
+                if (reg.gameModes().contains(ModId.of(id)) || reg.worldGen().contains(ModId.of(id))) return reg;
             } catch (java.io.IOException | RuntimeException notThisOne) {}
         }
         return null;

@@ -18,7 +18,7 @@ final class ServerSettingsEditor {
             "server.autosave_seconds","server.log_retention_days","galaxy.stars","galaxy.habitable_percentage",
             "galaxy.hazard_percentage","relay.connections_per_ip");
     private static final Set<String> TEXT=Set.of("server.name","server.password",
-            "server.relay_address","server.data_dir","galaxy.seed","galaxy.scenario");
+            "server.relay_address","server.data_dir","galaxy.seed","galaxy.scenario","galaxy.worldgen");
     private static final Set<String> ALLOWED;
     static {
         Set<String> all=new HashSet<>();
@@ -52,7 +52,7 @@ final class ServerSettingsEditor {
                 .put("galaxy.shape",new String[]{"spiral","barred_spiral","elliptical","ring","irregular"}[c.galaxyShape])
                 .put("galaxy.stars",c.galaxyStars).put("galaxy.habitable_percentage",c.galaxyHabitable)
                 .put("galaxy.hyperlanes",new String[]{"sparse","normal","dense","very_dense"}[c.galaxyHyperlanes])
-                .put("galaxy.hazard_percentage",c.galaxyHazards).put("galaxy.reveal_map",c.galaxyReveal).put("galaxy.fog_of_war",c.fogOfWar).put("galaxy.computer_civilizations",c.galaxyRivals).put("galaxy.scenario",c.galaxyScenario)
+                .put("galaxy.hazard_percentage",c.galaxyHazards).put("galaxy.reveal_map",c.galaxyReveal).put("galaxy.fog_of_war",c.fogOfWar).put("galaxy.computer_civilizations",c.galaxyRivals).put("galaxy.scenario",c.galaxyScenario).put("galaxy.worldgen",c.galaxyWorldGen)
                 .put("map.enabled",c.mapEnabled).put("relay.public",c.publicRelay)
                 .put("relay.connections_per_ip",c.connectionsPerIp)
                 .put("relay.no_browser",c.noBrowser).put("relay.no_upnp",c.noUpnp);

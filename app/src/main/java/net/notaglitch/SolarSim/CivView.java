@@ -16715,6 +16715,30 @@ final class CivView {
         }
     }
 
+    private void modQuestRows(){
+        for(var quest:Quests.all(civ)){
+            var stage=Quests.stage(civ,quest);if(stage==null)continue;
+            float dp=v.dp;
+            heading(quest.title());
+            if(!stage.text().isEmpty())text(stage.text(),12,0xCCFFFFFF,false);
+            for(var goal:stage.goals()){
+                boolean met=GameModes.met(civ,goal);
+                String t=GameModes.text(goal);
+                text((met?"✓ ":"· ")+Character.toUpperCase(t.charAt(0))+t.substring(1),12,met?GREEN:0xCCFFFFFF,false);
+            }
+            double left=Quests.daysLeft(civ,quest);
+            if(left<1e9)text(Math.max(1,Math.round(left))+(Math.round(left)<=1?" day left":" days left"),11,AMBER,false);
+            for(int i=0;i<stage.choices().size();i++){
+                final int n=i;
+                RectF row=rowCard(44*dp,0x1A66C8FF);
+                obtn(modAction(()->{
+                    if(Quests.choose(civ,v.galaxy,quest,stage,n))modChanged();
+                    else v.toast("Choice unavailable");
+                }),stage.choices().get(i).label(),Icons.PICK,false,canActOnMods(),row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
+            }
+        }
+    }
+
     private void modEventRows(){
         var event=ModGameplay.pendingEvent(civ);if(event==null)return;
         heading(event.title());
@@ -16876,7 +16900,7 @@ final class CivView {
 
     void economy() {
         float dp = v.dp;
-        modEventRows();modResourceRows(false);modCraftRows();modBuildingRows();modOverrideRows();
+        modQuestRows();modEventRows();modResourceRows(false);modCraftRows();modBuildingRows();modOverrideRows();
         if(civ.customSpecies()!=null){
             text("Species: "+civ.speciesName(),12,0xFFB9C2D6,false);
             if(art().icon(civ.customSpecies().id(),null)!=null){

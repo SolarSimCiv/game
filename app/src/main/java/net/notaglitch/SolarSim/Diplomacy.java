@@ -25,7 +25,7 @@ final class Diplomacy {
 
     /** what their attitude would settle at: their nature plus your reputation */
     static double target(Civ civ, Civ.Rival r) {
-        return civ.hooks.attitude(r, r.base + (civ.reputation - 50) / 5 + Doctrine.attitude(civ) - Arms.chill(civ));
+        return civ.hooks.attitude(r, r.base + (civ.reputation - 50) / 5 + Doctrine.attitude(civ) - Arms.chill(civ) + Roles.policy(r, "attitude"));
     }
 
     static void mood(Civ.Rival r, double d) {
@@ -48,7 +48,7 @@ final class Diplomacy {
         if (Doctrine.isolated(civ)) return "Your doctrine of Isolation forbids it";
         if (r.embargo > 0) return "They embargo you over your war" + (War.atWar(civ) != null && r.stance == War.ST_EMBARGO ? " until it ends" : " for " + (int) Math.ceil(r.embargo) + " more days");
         if (r.war) return "You are at war";
-        return moodNeed(r, attitude(civ, "tradeAttitude", TRADE_MOOD));
+        return moodNeed(r, attitude(civ, r, "tradeAttitude", TRADE_MOOD));
     }
 
     static String signTrade(Civ civ, Civ.Rival r) {
@@ -73,7 +73,7 @@ final class Diplomacy {
     static String cohabBlock(Civ civ, Civ.Rival r) {
         if (r.cohab) return "Already signed";
         if (Doctrine.isolated(civ)) return "Your doctrine of Isolation forbids it";
-        return moodNeed(r, attitude(civ, "cohabitationAttitude", COHAB_MOOD) + Doctrine.secrecyNeed(civ));
+        return moodNeed(r, attitude(civ, r, "cohabitationAttitude", COHAB_MOOD) + Doctrine.secrecyNeed(civ));
     }
 
     static String signCohab(Civ civ, Civ.Rival r) {
@@ -127,7 +127,7 @@ final class Diplomacy {
         if (r.leaseSys >= 0) return "You already lease room on " + r.leaseBody;
         if (Doctrine.isolated(civ)) return "Your doctrine of Isolation forbids it";
         if (r.cohab) return "The treaty already lets you settle their worlds";
-        String m = moodNeed(r, attitude(civ, "leaseAttitude", LEASE_MOOD));
+        String m = moodNeed(r, attitude(civ, r, "leaseAttitude", LEASE_MOOD));
         if (m != null) return m;
         if (leaseTarget(civ, r, z) == null) return "None of their worlds has room for your people";
         return null;
@@ -228,7 +228,7 @@ final class Diplomacy {
         if (Doctrine.closedDoors(civ)) return "Your doctrine of Closed Doors forbids it";
         if (!crowded(civ, r)) return "They have room enough at home";
         if (roomiest(civ) == null) return "None of your worlds has room to spare";
-        return moodNeed(r, attitude(civ, "migrationAttitude", MIGRATE_MOOD));
+        return moodNeed(r, attitude(civ, r, "migrationAttitude", MIGRATE_MOOD));
     }
 
     /** their crowded worlds send people to your roomiest one: you gain workers, they are grateful */
@@ -274,7 +274,7 @@ final class Diplomacy {
         if (Doctrine.isolated(civ)) return "Your doctrine of Isolation forbids it";
         if (crowdedColony(civ) == null) return "None of your worlds is crowded";
         if (theirRoomiest(civ, r) == null) return "They have no room to take anyone";
-        return moodNeed(r, attitude(civ, "migrationAttitude", MIGRATE_MOOD) + 10);
+        return moodNeed(r, attitude(civ, r, "migrationAttitude", MIGRATE_MOOD) + 10);
     }
 
     static double emigrantsNow(Civ civ, Civ.Rival r) {
@@ -306,7 +306,7 @@ final class Diplomacy {
 
     static String chartsBlock(Civ civ, Civ.Rival r) {
         if (r.charts) return "Charts already shared";
-        String m = moodNeed(r, attitude(civ, "chartsAttitude", CHARTS_MOOD));
+        String m = moodNeed(r, attitude(civ, r, "chartsAttitude", CHARTS_MOOD));
         if (m != null) return m;
         if (civ.res[Civ.CR] < chartsCr(civ)) return "Needs " + Civ.fmt(chartsCr(civ)) + " credits";
         return null;
@@ -331,7 +331,7 @@ final class Diplomacy {
     static String instituteBlock(Civ civ, Civ.Rival r) {
         if (r.institute) return "Already built";
         if (!r.trade) return "Needs a trade pact first";
-        String m = moodNeed(r, attitude(civ, "instituteAttitude", INSTITUTE_MOOD) + Doctrine.secrecyNeed(civ));
+        String m = moodNeed(r, attitude(civ, r, "instituteAttitude", INSTITUTE_MOOD) + Doctrine.secrecyNeed(civ));
         if (m != null) return m;
         if (civ.res[Civ.CR] < instituteCr(civ) || civ.res[Civ.METAL] < instituteMetal(civ)) return "Needs " + Civ.fmt(instituteCr(civ)) + " credits and " + Civ.fmt(instituteMetal(civ)) + " structurals";
         return null;
@@ -348,8 +348,8 @@ final class Diplomacy {
         return null;
     }
 
-    private static double attitude(Civ civ, String field, double base) {
-        return VanillaContent.diplomacy(civ, field, base);
+    private static double attitude(Civ civ, Civ.Rival r, String field, double base) {
+        return VanillaContent.diplomacy(civ, field, base) + Roles.policy(r, "treaties");
     }
 
     static double giftCr(Civ civ) {
@@ -395,7 +395,7 @@ final class Diplomacy {
         if (r.passage) return "Already agreed";
         if (r.war) return "You are at war";
         if (r.embargo > 0) return "They embargo you";
-        return moodNeed(r, attitude(civ, "passageAttitude", PASSAGE_MOOD));
+        return moodNeed(r, attitude(civ, r, "passageAttitude", PASSAGE_MOOD));
     }
 
     /** passage rights: their gates and ports open to you, yours to them, whatever either side has set */
@@ -419,7 +419,7 @@ final class Diplomacy {
         if (r.war) return "You are at war";
         if (r.passUntil > 0) return "Your pass runs " + (int) Math.ceil(r.passUntil) + " more days";
         if (Chokes.gatesOf(civ, g, r).isEmpty()) return "They hold no gates or wormhole ports";
-        if (r.mood < attitude(civ, "passageSaleAttitude", PASS_MOOD)) return "They won't sell you passage at any price (attitude " + Math.round(r.mood) + ")";
+        if (r.mood < attitude(civ, r, "passageSaleAttitude", PASS_MOOD)) return "They won't sell you passage at any price (attitude " + Math.round(r.mood) + ")";
         double c = Chokes.passPrice(civ, g, r);
         if (civ.res[Civ.CR] < c) return "You need " + Civ.fmt(c) + " credits";
         return null;
@@ -622,16 +622,16 @@ final class Diplomacy {
         // kept treaties slowly build a good name
         if ((r.trade || r.cohab) && civ.reputation < Doctrine.repCap(civ)) civ.reputation = Math.min(Doctrine.repCap(civ), civ.reputation + 0.004 * dt);
         // they walk away from deals when relations sour
-        if (r.trade && r.mood < attitude(civ, "tradeAttitude", TRADE_MOOD) - 20) {
+        if (r.trade && r.mood < attitude(civ, r, "tradeAttitude", TRADE_MOOD) - 20) {
             r.trade = false;
             civ.events.add("The " + r.name + " ended the trade pact");
         }
-        if (r.cohab && r.mood < attitude(civ, "cohabitationAttitude", COHAB_MOOD) - 25) {
+        if (r.cohab && r.mood < attitude(civ, r, "cohabitationAttitude", COHAB_MOOD) - 25) {
             r.cohab = false;
             r.grievTreaty = War.GRIEV_TREATY;
             civ.events.add("The " + r.name + " withdrew from the cohabitation treaty · those already sharing worlds stay. A broken treaty: for a year, grounds for war");
         }
-        if (r.leaseSys >= 0 && (civ.inDebt || r.mood < attitude(civ, "leaseAttitude", LEASE_MOOD) - 20)) {
+        if (r.leaseSys >= 0 && (civ.inDebt || r.mood < attitude(civ, r, "leaseAttitude", LEASE_MOOD) - 20)) {
             if (!civ.inDebt) r.grievTreaty = War.GRIEV_TREATY;
             civ.events.add("The " + r.name + " ended your lease on " + r.leaseBody + (civ.inDebt ? ": the rent went unpaid" : ". A broken treaty: for a year, grounds for war"));
             endLease(civ, r, civ.inDebt);
@@ -658,15 +658,26 @@ final class Diplomacy {
             return;
         }
         if (r.war) return; // no deals while the fighting lasts (peace offers come from the war itself)
-        r.offerIn -= dt;
+        r.offerIn -= dt * Roles.policy(r, "offers");
         if (r.offerIn > 0) return;
         r.offerIn = crowded(civ, r) ? 45 + 60 * rnd.nextDouble() : 90 + 120 * rnd.nextDouble(); // a crowded people asks more often
         if (Doctrine.isolated(civ)) return; // nobody bothers asking
-        if (crowded(civ, r) && r.mood >= attitude(civ, "migrationAttitude", MIGRATE_MOOD) && r.migrateIn <= 0 && !Doctrine.closedDoors(civ) && r.dKind != Demands.D_ROOM) {
+        int seq = r.offerSeq;
+        offer(civ, g, r, z, rnd);
+        int want = civ.hooks.offer(r, r.offer);
+        if (want == r.offer) return;
+        r.offerSeq = seq;
+        clearOffer(r, -1);
+        if (want != OF_NONE) propose(r, want, -1, "", 0);
+    }
+
+    /** what they propose now, if anything */
+    private static void offer(Civ civ, Galaxy g, Civ.Rival r, Rivals.Zoner z, Random rnd) {
+        if (crowded(civ, r) && r.mood >= attitude(civ, r, "migrationAttitude", MIGRATE_MOOD) && r.migrateIn <= 0 && !Doctrine.closedDoors(civ) && r.dKind != Demands.D_ROOM) {
             double[] room = new double[1];
             Civ.Colony tc = r.tenantSys < 0 ? tenantTarget(civ, r, z, room) : null;
             Civ.Colony to = roomiest(civ);
-            if (tc != null && r.mood >= attitude(civ, "leaseAttitude", LEASE_MOOD) && rnd.nextBoolean()) {
+            if (tc != null && r.mood >= attitude(civ, r, "leaseAttitude", LEASE_MOOD) && rnd.nextBoolean()) {
                 propose(r, OF_TENANT, tc.sys, tc.body, rentFor(room[0]));
                 return;
             }
@@ -678,15 +689,15 @@ final class Diplomacy {
         }
         int hurt = r.met ? hurtBy(civ, g, r) : 0;
         if (hurt > 0 && r.mood >= -45) { // your gate stands in their way: they want a deal
-            if (r.mood >= attitude(civ, "passageAttitude", PASSAGE_MOOD) + 10 && !Chokes.gatesOf(civ, g, r).isEmpty()) propose(r, OF_PASSAGE, -1, "", 0);
+            if (r.mood >= attitude(civ, r, "passageAttitude", PASSAGE_MOOD) + 10 && !Chokes.gatesOf(civ, g, r).isEmpty()) propose(r, OF_PASSAGE, -1, "", 0);
             else propose(r, OF_BUYPASS, -1, "", Math.round(80 + 40 * Math.min(hurt, 6)));
             return;
         }
-        if (!r.trade && r.mood >= attitude(civ, "tradeAttitude", TRADE_MOOD) + 10) {
+        if (!r.trade && r.mood >= attitude(civ, r, "tradeAttitude", TRADE_MOOD) + 10) {
             propose(r, OF_TRADE, -1, "", 0);
             return;
         }
-        if (!r.cohab && r.trade && r.mood >= attitude(civ, "cohabitationAttitude", COHAB_MOOD) + 10) propose(r, OF_COHAB, -1, "", 0);
+        if (!r.cohab && r.trade && r.mood >= attitude(civ, r, "cohabitationAttitude", COHAB_MOOD) + 10) propose(r, OF_COHAB, -1, "", 0);
     }
 
     static void propose(Civ.Rival r, int kind, int sys, String body, double amt) {
@@ -729,7 +740,7 @@ final class Diplomacy {
         if (crowded(civ, r)) return "Their worlds are full: they want room for their people";
         if (r.swarmSeen > 0) return r.species == Civ.SP_ROBOTIC ? "They covet the power of your Dyson swarm" : "Your Dyson swarm darkens a star near them: it frightens them";
         if (!r.trade) return "They would welcome trade";
-        if (!r.cohab && r.mood >= attitude(civ, "cohabitationAttitude", COHAB_MOOD)) return "They are open to sharing worlds";
+        if (!r.cohab && r.mood >= attitude(civ, r, "cohabitationAttitude", COHAB_MOOD)) return "They are open to sharing worlds";
         if (r.near > 0) return "They want you to keep your distance from their borders";
         return "They are content";
     }

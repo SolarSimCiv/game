@@ -957,7 +957,8 @@ final class Coop {
 
     String galaxyLine() {
         Galaxy g = v.galaxy;
-        return Net.clean(g.name) + "\t" + g.seed + "\t" + g.type + "\t" + g.genStars + "\t" + g.habPct + "\t" + g.lanesArg + "\t" + g.gen + "\t" + v.physMul();
+        return Net.clean(g.name) + "\t" + g.seed + "\t" + g.type + "\t" + g.genStars + "\t" + g.habPct + "\t" + g.lanesArg + "\t" + g.gen + "\t" + v.physMul()
+                + (g.recipe == null ? "" : "\t" + g.recipe.text());
     }
 
     String snapshotText() {

@@ -88,6 +88,13 @@ public final class ModManager {
         return List.copyOf(out);
     }
 
+    /** the ways to make a galaxy those mods offer */
+    public synchronized List<net.notaglitch.solarsim.api.registry.WorldGenDef> previewWorldGensForSlot(int slot) {
+        List<net.notaglitch.solarsim.api.registry.WorldGenDef> out = new ArrayList<>(previewForSlot(slot).worldGen().all());
+        out.sort(java.util.Comparator.comparing(x -> x.id().toString()));
+        return List.copyOf(out);
+    }
+
     private GameContentRegistry previewForSlot(int slot) {
         GameContentRegistry preview = new GameContentRegistry();
         Set<String> wanted = savedModsForSlot(slot);

@@ -36,12 +36,12 @@ final class Rivals {
 
     /** how many jumps from their worlds a rival reaches */
     static int reach(Civ civ, Civ.Rival r) {
-        return (int) VanillaContent.rivals(civ, "reachBase", 1) + (int) Math.floor(r.tech) + (r.megaDone ? 1 : 0); // C7: a star fortress reaches further
+        return (int) VanillaContent.rivals(civ, "reachBase", 1) + (int) Math.floor(r.tech) + (r.megaDone ? 1 : 0) + (int) Roles.policy(r, "reach"); // C7: a star fortress reaches further
     }
 
     /** most worlds a rival holds at its level */
     static int maxWorlds(Civ civ, Civ.Rival r) {
-        return (int) (VanillaContent.rivals(civ, "maxWorldsBase", 3) + VanillaContent.rivals(civ, "maxWorldsPerAge", 2) * r.tech);
+        return (int) ((VanillaContent.rivals(civ, "maxWorldsBase", 3) + VanillaContent.rivals(civ, "maxWorldsPerAge", 2) * r.tech) * Roles.policy(r, "worlds"));
     }
 
     /** the people who found a new rival world */
@@ -153,6 +153,13 @@ final class Rivals {
         }
         while (kinds.size() > n) kinds.remove(kinds.size() - 1);
         java.util.Collections.shuffle(kinds, r);
+        java.util.List<net.notaglitch.solarsim.api.registry.CivilizationDef> known = Roles.founders(civ, g); // mods' civilizations take the first places
+        for (int i = 0; i < known.size(); i++) {
+            int sp = Roles.species(known.get(i).speciesId());
+            if (i < kinds.size()) kinds.set(i, sp);
+            else kinds.add(sp);
+        }
+        n = kinds.size();
         ArrayList<Integer> mine = new ArrayList<>();
         for (Civ.Colony c : civ.colonies) mine.add(c.sys);
         int[] dYou = bfs(g, mine, 9999);
@@ -165,12 +172,11 @@ final class Rivals {
         int[] dAll = dYou.clone(); // jumps to the nearest home so far (yours or a rival's)
         for (int i = 0; i < n; i++) {
             int sp = kinds.get(i);
+            net.notaglitch.solarsim.api.registry.CivilizationDef def = i < known.size() ? known.get(i) : null;
             int bestSys = -1;
-            String bestBody = null;
-            int bestType = 0;
-            boolean bestMoon = false;
-            double bestMass = 0, bestScore = 0;
-            for (int minD = 6; minD >= 2 && bestSys < 0; minD--) {
+            Galaxy.Planet best = null;
+            double bestScore = 0;
+            for (int minD = def == null ? 6 : Math.max(6, def.spawn().distance()); minD >= 2 && bestSys < 0; minD--) {
                 for (int s = 0; s < g.base(); s++) {
                     Galaxy.StarSys st = g.systems.get(s);
                     if (!livable(st) || dYou[s] < minD) continue; // unreachable stars (-1) are skipped too
@@ -190,39 +196,16 @@ final class Rivals {
                         if (sc > bestScore && Civ.baseCap(civ, sp, p.type, p.m, Civ.defaultZones(p.type), false) > homeMin(civ, sp)) {
                             bestScore = sc;
                             bestSys = s;
-                            bestBody = p.name;
-                            bestType = p.type;
-                            bestMoon = false;
-                            bestMass = p.m;
+                            best = p;
                         }
                     }
                 }
             }
             if (bestSys < 0) continue;
-            Civ.Rival rv = new Civ.Rival();
-            rv.id = civ.rivals.size();
             String nm;
             do nm = peopleName(r, sp); while (!names.add(nm));
-            rv.name = nm;
-            rv.polity = r.nextBoolean() ? Civ.POLITY[sp] : Civ.POLITY_ALT[sp];
-            rv.species = sp;
-            rv.color = Civ.RIVAL_COLORS[rv.id % Civ.RIVAL_COLORS.length];
-            rv.homeSys = bestSys;
-            rv.homeBody = bestBody;
-            rv.mood = -10 + 40 * r.nextDouble();
-            rv.base = rv.mood;
-            rv.expandIn = 30 + 60 * r.nextDouble();
-            civ.rivals.add(rv);
-            Civ.RCol h = new Civ.RCol();
-            h.rival = rv.id;
-            h.sys = bestSys;
-            h.body = bestBody;
-            h.ptype = bestType;
-            h.moon = bestMoon;
-            h.mass = bestMass;
-            h.pop = VanillaContent.rivals(civ, "homePopulation", HOME_POP);
-            h.cap = capOf(civ, rv, h.sys, h.body, h.ptype, h.mass, h.moon, z);
-            civ.rcols.add(h);
+            Civ.Rival rv = found(civ, r, nm, sp, bestSys, best, z);
+            Roles.begin(civ, g, rv, civ.rcols.get(civ.rcols.size() - 1), def);
             int[] dh = bfs(g, java.util.Collections.singletonList(bestSys), 9999);
             dHomes.add(dh);
             for (int s = 0; s < dAll.length; s++) if (dh[s] >= 0 && (dAll[s] < 0 || dh[s] < dAll[s])) dAll[s] = dh[s];
@@ -230,6 +213,32 @@ final class Rivals {
         // a game already under way: the rivals have been growing all along
         double catchUp = Math.min(2000, civ.day);
         for (double d = 0; d < catchUp; d += 5) tick(civ, g, 5, z, d);
+    }
+
+    /** a civilization on its homeworld, which is the last of {@code rcols} */
+    static Civ.Rival found(Civ civ, Random r, String name, int sp, int sys, Galaxy.Planet home, Zoner z) {
+        Civ.Rival rv = new Civ.Rival();
+        rv.id = civ.rivals.size();
+        rv.name = name;
+        rv.polity = r.nextBoolean() ? Civ.POLITY[sp] : Civ.POLITY_ALT[sp];
+        rv.species = sp;
+        rv.color = Civ.RIVAL_COLORS[rv.id % Civ.RIVAL_COLORS.length];
+        rv.homeSys = sys;
+        rv.homeBody = home.name;
+        rv.mood = -10 + 40 * r.nextDouble();
+        rv.base = rv.mood;
+        rv.expandIn = 30 + 60 * r.nextDouble();
+        civ.rivals.add(rv);
+        Civ.RCol h = new Civ.RCol();
+        h.rival = rv.id;
+        h.sys = sys;
+        h.body = home.name;
+        h.ptype = home.type;
+        h.mass = home.m;
+        h.pop = VanillaContent.rivals(civ, "homePopulation", HOME_POP);
+        h.cap = capOf(civ, rv, h.sys, h.body, h.ptype, h.mass, h.moon, z);
+        civ.rcols.add(h);
+        return rv;
     }
 
     /** one step of every rival's life: growth, progress, settling new worlds, and contact with you */
@@ -246,7 +255,7 @@ final class Rivals {
         double grow = VanillaContent.rivals(civ, "growthPerDay", GROW), progress = VanillaContent.rivals(civ, "progressMultiplier", 1);
         for (Civ.Rival r : civ.rivals) {
             if (r.gone) continue;
-            double pop = 0, cap = 0;
+            double pop = 0, cap = 0, bold = Roles.policy(r, "growth");
             for (int i = civ.rcols.size() - 1; i >= 0; i--) {
                 Civ.RCol c = civ.rcols.get(i);
                 if (c.rival != r.id) continue;
@@ -257,7 +266,9 @@ final class Rivals {
                     continue;
                 }
                 c.cap = capOf(civ, r, c.sys, c.body, c.ptype, c.mass, c.moon, z);
-                c.pop += grow * c.pop * (1 - c.pop / c.cap) * dt * RivalSupply.growMul(c); // C7: no growth without supply
+                double was = c.pop;
+                c.pop += civ.hooks.rivalGrowth(r, c, grow * RivalSupply.growMul(c) * bold) * c.pop * (1 - c.pop / c.cap) * dt; // C7: no growth without supply
+                if (was < c.cap) c.pop = Math.min(c.pop, c.cap);
                 if (c.pop > c.cap) c.pop -= (c.pop - c.cap) * Math.min(1, 0.05 * dt);
                 c.pop = Math.max(1, c.pop);
                 pop += c.pop;
@@ -270,12 +281,14 @@ final class Rivals {
                 continue;
             }
             // progress: faster with more people, levelling off after the sixth age
-            r.tech = Math.min(6, r.tech + dt * 0.0008 * (0.5 + Math.min(2, pop / 2000)) * Doctrine.rivalTech(civ) * progress);
+            r.tech = Math.min(6, r.tech + dt * civ.hooks.rivalProgress(r, 0.0008 * (0.5 + Math.min(2, pop / 2000)) * Doctrine.rivalTech(civ) * progress * Roles.policy(r, "progress")));
             r.expandIn -= dt;
             if (r.expandIn <= 0) {
                 Random rnd = new Random(g.seed * 31 + r.id * 7919L + (long) ((civ.day + offset) * 16));
                 r.expandIn = (45 + 65 * rnd.nextDouble()) * VanillaContent.rivals(civ, "expansionIntervalMultiplier", 1);
-                if (pop > VanillaContent.rivals(civ, "crowdingToExpand", 0.6) * cap && civ.rivalWorlds(r.id) < maxWorlds(civ, r)) expand(civ, g, r, z, rnd);
+                double eager = Roles.policy(r, "expansion");
+                r.expandIn /= Math.max(0.05, eager);
+                if (eager > 0 && pop > VanillaContent.rivals(civ, "crowdingToExpand", 0.6) * cap && civ.rivalWorlds(r.id) < maxWorlds(civ, r)) expand(civ, g, r, z, rnd);
             }
             RivalSupply.day(civ, g, r, dt, new Random(g.seed * 4241 + r.id * 397L + (long) ((civ.day + offset) * 8)), z); // C7
             if (civ.rivalWorlds(r.id) == 0) continue;
@@ -299,6 +312,18 @@ final class Rivals {
         }
     }
 
+    /** a world to settle, for a mod to choose from */
+    static final class Choice {
+        final Civ.RCol world;
+        final int jumps;
+        final double worth;
+        Choice(Civ.RCol world, int jumps, double worth) {
+            this.world = world;
+            this.jumps = jumps;
+            this.worth = worth;
+        }
+    }
+
     /** settles the best free world within reach: roomy, close to home, and in systems they already hold */
     static void expand(Civ civ, Galaxy g, Civ.Rival r, Zoner z, Random rnd) {
         ArrayList<Integer> from = new ArrayList<>();
@@ -315,6 +340,8 @@ final class Rivals {
         Chokes ch = Chokes.of(g);
         double best = 0, least = VanillaContent.rivals(civ, "minWorldCapacity", 40);
         Civ.RCol pick = null;
+        net.notaglitch.solarsim.api.registry.RoleDef role = Roles.of(r);
+        ArrayList<Choice> choices = civ.hooks.settles() ? new ArrayList<>() : null; // a mod decides
         for (int s = 0; s < g.systems.size(); s++) {
             if (d[s] < 0 || others.contains(s) || (yours.contains(s) && !r.cohab)) continue; // a cohabitation treaty opens your systems to them
             Galaxy.StarSys st = g.systems.get(s);
@@ -330,20 +357,30 @@ final class Rivals {
                     if (yc != null && !(r.cohab && yc.settled)) continue; // your mines and outposts aren't for settling
                     double cap = capOf(civ, r, s, name, type, mass, m >= 0, z);
                     if (cap < least) continue;
-                    double sc = cap / (1 + 0.35 * d[s]) * (own.contains(s) ? 1.3 : 1) * (r.species == Civ.SP_ROBOTIC && Civ.habitable(type) ? 0.5 : 1) * gateWorth(ch, s) * (0.8 + 0.4 * rnd.nextDouble()); // a chokepoint is worth holding
-                    if (sc > best) {
-                        best = sc;
-                        pick = new Civ.RCol();
-                        pick.rival = r.id;
-                        pick.sys = s;
-                        pick.body = name;
-                        pick.ptype = type;
-                        pick.moon = m >= 0;
-                        pick.mass = mass;
-                        pick.cap = cap;
+                    double sc = cap / (1 + 0.35 * d[s]) * (own.contains(s) ? 1.3 : 1) * (r.species == Civ.SP_ROBOTIC && Civ.habitable(type) ? 0.5 : 1) * gateWorth(ch, s) * (0.8 + 0.4 * rnd.nextDouble()) * Roles.likes(role, type); // a chokepoint is worth holding
+                    if (sc > best || choices != null && sc > 0) {
+                        Civ.RCol at = new Civ.RCol();
+                        at.rival = r.id;
+                        at.sys = s;
+                        at.body = name;
+                        at.ptype = type;
+                        at.moon = m >= 0;
+                        at.mass = mass;
+                        at.cap = cap;
+                        if (choices != null) choices.add(new Choice(at, d[s], sc));
+                        if (sc > best) {
+                            best = sc;
+                            pick = at;
+                        }
                     }
                 }
             }
+        }
+        if (choices != null && pick != null) {
+            java.util.Collections.sort(choices, (x, y) -> Double.compare(y.worth, x.worth)); // the game's own pick comes first
+            while (choices.size() > 64) choices.remove(choices.size() - 1);
+            int i = civ.hooks.settle(r, choices);
+            pick = i < 0 ? null : choices.get(i).world;
         }
         if (pick == null) return;
         // C7: a world in a system they don't hold yet is founded by a settler ship that has to get there

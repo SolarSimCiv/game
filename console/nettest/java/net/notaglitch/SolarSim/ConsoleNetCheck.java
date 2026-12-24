@@ -212,6 +212,37 @@ public final class ConsoleNetCheck {
                             + " sys16=" + s16 + " sys21=" + s21 + " hash=" + hash);
                     break;
                 }
+                case "gen": { // a galaxy made the way a mod makes them: gen ID SEED STARS, or gen - for the usual kind
+                    var def = a[1].equals("-") ? null : net.notaglitch.SolarSim.mods.ModManager.get().previewWorldGensForSlot(-1).stream()
+                            .filter(d -> d.id().toString().equals(a[1])).findFirst().orElseThrow();
+                    WorldGen w = def == null ? null : WorldGen.of(def);
+                    long at = System.nanoTime();
+                    Galaxy g = new Galaxy("Check", Long.parseLong(a[2]), 0, Integer.parseInt(a[3]), 40, 1, Galaxy.GEN, w);
+                    long ms = (System.nanoTime() - at) / 1000000;
+                    boolean same = w == null || shape(g) == shape(g.remade(WorldGen.read(w.text())));
+                    say("gen " + a[1] + " shape=" + shape(g) + " same=" + same + " in " + ms + " ms");
+                    if (def != null) {
+                        sim.openCreate();
+                        sim.cStars = Integer.parseInt(a[3]);
+                        while (!sim.cWorldGen.equals(a[1])) sim.cycleCreateWorldGen(1);
+                    }
+                    break;
+                }
+                case "create": sim.createGalaxy(); frames(500); break;
+                case "day": { // that many whole days, one at a time
+                    for (int i = Integer.parseInt(a[1]); i > 0; i--) {
+                        sim.civ.day = Math.floor(sim.civ.day) + 1;
+                        Quests.day(sim.civ, sim.galaxy, (int) sim.civ.day);
+                    }
+                    break;
+                }
+                case "story": {
+                    StringBuilder s = new StringBuilder();
+                    for (var q : sim.civ.modState.quests.entrySet()) s.append(' ').append(q.getKey()).append('=').append(q.getValue().stage);
+                    for (Civ.Rival r : sim.civ.rivals) if (!r.def.isEmpty()) s.append(" | ").append(r.full()).append(' ').append(r.role).append(' ').append(sim.civ.rivalWorlds(r.id));
+                    say("recipe " + (sim.galaxy.recipe == null ? "-" : sim.galaxy.recipe.def.id()) + " shape=" + shape(sim.galaxy) + s + ", ships " + sim.civ.fleet);
+                    break;
+                }
                 case "state": state(sim); break;
                 default: say("unknown: " + a[0]);
             }
@@ -222,6 +253,17 @@ public final class ConsoleNetCheck {
     }
 
     private static net.notaglitch.SolarSim.mods.ConsoleModManager mods() { return ConsoleMain.instance.mods; }
+
+    /** what every device must agree on */
+    static long shape(Galaxy g) {
+        long hash = 1125899906842597L;
+        for (Galaxy.StarSys s : g.systems) {
+            hash = 31 * hash + s.name.hashCode();
+            hash = 31 * hash + s.kind;
+            for (Galaxy.Planet p : s.planets) hash = 31 * (31 * hash + p.name.hashCode()) + p.type * 9 + p.moons.size();
+        }
+        return hash;
+    }
 
     private static void frames(long ms) {
         long end = System.currentTimeMillis() + ms;

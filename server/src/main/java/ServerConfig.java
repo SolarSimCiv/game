@@ -45,6 +45,8 @@ final class ServerConfig {
     boolean galaxyRivals = true;
     /** a mod's game mode for a new co-op galaxy ("mod:mode"), or "" */
     String galaxyScenario = "";
+    /** a mod's way to make a new galaxy ("mod:name"), or "" */
+    String galaxyWorldGen = "";
     boolean noBrowser = true;
     boolean noUpnp = true;
     int connectionsPerIp = 256;
@@ -130,6 +132,7 @@ final class ServerConfig {
                     case "galaxy.fog_of_war": c.fogOfWar = bool(v, k); break;
                     case "galaxy.computer_civilizations": c.galaxyRivals = bool(v, k); break;
                     case "galaxy.scenario": c.galaxyScenario = v; break;
+                    case "galaxy.worldgen": c.galaxyWorldGen = v; break;
                     case "relay.no_browser": c.noBrowser = bool(v, k); break;
                     case "relay.no_upnp": c.noUpnp = bool(v, k); break;
                     case "relay.connections_per_ip": c.connectionsPerIp = Integer.parseInt(v); break;
@@ -178,6 +181,8 @@ final class ServerConfig {
             throw new IOException("galaxy.hazard_percentage must be 0..50 in multiples of 10");
         if (!c.galaxyScenario.isEmpty() && !net.notaglitch.solarsim.api.ModId.isValid(c.galaxyScenario))
             throw new IOException("galaxy.scenario must be a mod's game mode, such as mymod:last_stand, or empty");
+        if (!c.galaxyWorldGen.isEmpty() && !net.notaglitch.solarsim.api.ModId.isValid(c.galaxyWorldGen))
+            throw new IOException("galaxy.worldgen must be a mod's world generation, such as mymod:frozen_reach, or empty");
         if (c.modsMaxPushMb < 0 || c.modsMaxPushMb > 256) throw new IOException("mods.max_push_mb must be 0..256");
         if (c.name.isBlank() || c.name.length() > 80) throw new IOException("server.name must be 1..80 characters");
         if (c.dataDir.isBlank()) throw new IOException("server.data_dir must not be empty");

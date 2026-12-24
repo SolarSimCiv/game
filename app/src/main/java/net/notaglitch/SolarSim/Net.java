@@ -32,7 +32,7 @@ final class Net {
     static final int DISC_PORT = 47615, GAME_PORT = 47616;
     static final String MAGIC = "SSCIV1";
     /** co-op protocol version: players on different versions are refused (bump whenever the shared save changes shape) */
-    static final int PROTO = 81; // 81: supply loads ride dockyard ships, rival demands (0.8.8c8.7-snapshot3); 80: more approved mod overrides, custom buildings and the host's policy in VS (0.8.8c8.7-snapshot2); 79: snapshot native mod craft and server override policy; 78: Alpha 0.8.8c8.6 Modding SDK + console/iDevice declarative mod support; 77: VS setup on the first join, changeable spawn placement
+    static final int PROTO = 82; // 82: galaxies shaped by mods, roles and quests (0.8.8c8.7-snapshot4); 81: supply loads ride dockyard ships, rival demands (0.8.8c8.7-snapshot3); 80: more approved mod overrides, custom buildings and the host's policy in VS (0.8.8c8.7-snapshot2); 79: snapshot native mod craft and server override policy; 78: Alpha 0.8.8c8.6 Modding SDK + console/iDevice declarative mod support; 77: VS setup on the first join, changeable spawn placement
     static final String UPDATE_MSG = "Your friend needs to update";
     /** the version this app announces when joining (tests lower it to play an older app) */
     static int helloVersion = PROTO;
