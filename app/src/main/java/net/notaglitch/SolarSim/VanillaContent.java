@@ -144,6 +144,11 @@ public final class VanillaContent {
         r.declareNumericProperty("diplomacy",RELATIONS,"instituteCredits",Diplomacy.INSTITUTE_CR,0,1e9);
         r.declareNumericProperty("diplomacy",RELATIONS,"instituteStructurals",Diplomacy.INSTITUTE_METAL,0,1e9);
         r.declareNumericProperty("diplomacy",RELATIONS,"instituteResearchBonus",Civ.INSTITUTE_RESEARCH,0,10);
+        r.declareNumericProperty("diplomacy",RELATIONS,"demandFrequency",1,0,100);
+        r.declareNumericProperty("diplomacy",RELATIONS,"demandDeadlineDays",Demands.DEADLINE,1,3600);
+        r.declareNumericProperty("diplomacy",RELATIONS,"demandStallDays",Demands.STALL_DAYS,0,3600);
+        r.declareNumericProperty("diplomacy",RELATIONS,"demandStallCredits",Demands.STALL_CR,0,1e9);
+        r.declareNumericProperty("diplomacy",RELATIONS,"demandEmbargoDays",Demands.EMBARGO,1,3600);
         // growth stays small enough for the five-day catch-up steps an old save takes
         r.declareNumericProperty("npc",RIVALS,"growthPerDay",Rivals.GROW,0,0.1);
         r.declareNumericProperty("npc",RIVALS,"homePopulation",Rivals.HOME_POP,1,1e6);

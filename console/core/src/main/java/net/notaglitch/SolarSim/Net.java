@@ -21,7 +21,7 @@ import java.util.Locale;
 final class Net {
     static final int DISC_PORT = 47615, GAME_PORT = 47616, RELAY_PORT = 47620;
     static final String MAGIC = "SSCIV1";
-    static final int PROTO = 80;
+    static final int PROTO = 81;
     static final String UPDATE_MSG = "Your friend needs to update";
     static int helloVersion = PROTO;
     static final Charset UTF8 = StandardCharsets.UTF_8;

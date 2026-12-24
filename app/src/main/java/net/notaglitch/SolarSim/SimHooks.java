@@ -47,6 +47,8 @@ class SimHooks {
     String launch(String craftId, int sys, String targetBody) { return null; }
     String declareWar(Civ.Rival r, boolean byYou) { return null; }
     String offerPeace(Civ.Rival r, boolean byYou) { return null; }
+    /** the demand they are about to make, already set up on {@code r} */
+    String demand(Civ.Rival r) { return null; }
     boolean clash(Civ.Rival r, double attack, double defense) { return true; }
     boolean raid(int sys, double severity) { return true; }
     boolean hazard(int sys, String type) { return true; }

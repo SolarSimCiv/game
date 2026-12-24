@@ -330,7 +330,7 @@ final class Ledgers {
             x.a = Math.min(l[0], l[1]);
             x.b = Math.max(l[0], l[1]);
             x.jumps = l[2];
-            x.loads = l[3];
+            x.loads = Supply.loadsBetween(civ, l[0], l[1]); // what's on its way along it now
             m.put(x.a * 100003L + x.b, x);
             lines.add(x);
         }
@@ -393,7 +393,7 @@ final class Ledgers {
             if (l.freight > 0) what.append(l.freight == 1 ? "freight line" : l.freight + " freight lines");
             if (l.ships > 0) what.append(what.length() > 0 ? " · " : "").append(l.ships).append(l.ships == 1 ? " freighter" : " freighters");
             if (l.bases > 0) what.append(what.length() > 0 ? " · " : "").append("star-base link");
-            cv.rowText(r, l.jumps + (l.jumps == 1 ? " jump" : " jumps") + " · " + (l.stalled ? "stalled" : l.loads + (l.loads == 1 ? " load a day" : " loads a day")) + " · " + (lv == 2 && !l.stalled ? "high risk" : lv == 1 ? "some risk" : l.stalled ? "" : "low risk"),
+            cv.rowText(r, l.jumps + (l.jumps == 1 ? " jump" : " jumps") + " · " + (l.stalled ? "stalled" : l.loads + (l.loads == 1 ? " load on the way" : " loads on the way")) + " · " + (lv == 2 && !l.stalled ? "high risk" : lv == 1 ? "some risk" : l.stalled ? "" : "low risk"),
                     r.width() * 0.57f, 22 * dp, 10.5f, 0xCCFFFFFF, false, r.width() * 0.42f);
             String st = l.stalled && l.ship != null && l.ship.wait != null ? l.ship.wait : what.toString();
             cv.rowText(r, st, 24 * dp, 42 * dp, 10.5f, l.stalled ? BAD : 0x99FFFFFF, false, r.width() * 0.55f);

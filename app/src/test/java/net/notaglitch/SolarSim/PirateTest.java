@@ -54,13 +54,13 @@ public class PirateTest {
         civ.freight.add(f);
         route = Pirates.path(civ, g, home, far);
         assertEquals(6, route.length);
+        TestKit.fleet(civ, home, 1, 0); // the freighter supply cargo rides
     }
 
     void days(int n) {
         for (int i = 0; i < n; i++) {
             civ.day += 1;
-            Supply.day(civ, g, 1);
-            Pirates.day(civ, g, 1);
+            Logistics.day(civ, g, 1); // supply, its ships, and the pirates they meet
         }
     }
 
@@ -122,7 +122,7 @@ public class PirateTest {
         assertTrue(Supply.riskText(civ, g, home, far).startsWith("Risk: high · pirates at "));
         Supply.Load l = ship(40);
         days(30);
-        assertTrue(civ.events.toString(), said("plundered a freighter"));
+        assertTrue(civ.events.toString(), said("plundered Freighter"));
         assertTrue(civ.supplyLost >= 1);
         assertTrue("at most 35% of the month's 40", civ.supplyLost <= 14);
         assertEquals(Supply.EV_PIRATES, l.ev);
@@ -136,14 +136,14 @@ public class PirateTest {
         lurker(route[2]);
         ship(40);
         int id = civ.loads.get(civ.loads.size() - 1).id;
-        for (int d = 0; d < 80 && !said("plundered a freighter"); d++) {
+        for (int d = 0; d < 80 && !said("plundered Freighter"); d++) {
             rebuild(); // what Coop.applyAtHost does
             days(1);
         }
-        assertTrue(civ.events.toString(), said("plundered a freighter"));
+        assertTrue(civ.events.toString(), said("plundered Freighter"));
         Supply.Load l = Supply.loadById(civ, id);
         assertTrue("it lost cargo", l == null || l.amount < 40);
-        assertEquals("once, not again on a later day", 1, count("plundered a freighter"));
+        assertEquals("once, not again on a later day", 1, count("plundered Freighter"));
     }
 
     /** as Coop.absorb does on the host: the civ stays, its lists are refilled with objects parsed from the save */

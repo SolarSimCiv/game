@@ -167,6 +167,8 @@ final class Logistics {
         /** D3: its weapon, and days left in a refit (docked, out of service) */
         int weapon = Weapon.NONE;
         double refit;
+        /** sent by supply (it had no route): it carries its loads, comes home and waits for orders again */
+        boolean supplyRun;
     }
 
     /** D2: what a run's fuel is worked out on: the kind's mass times its hull's, plus its weapon (D3) */
@@ -412,6 +414,10 @@ final class Logistics {
                 continue;
             }
             if (s.state == DOCKED) {
+                if (s.supplyRun && !Supply.wants(civ, s)) { // what it was sent for is met (or gone): it stays home
+                    s.supplyRun = false;
+                    s.to = -1;
+                }
                 if (s.to < 0) {
                     s.wait = null;
                     continue;
@@ -461,6 +467,7 @@ final class Logistics {
                 s.eta = s.total;
                 s.dented = false;
                 join(civ, s);
+                Supply.board(civ, g, s); // its hold slots: supply loads for where it's going
                 flying++;
             } else if (s.state == MINING) {
                 s.eta -= dt;
@@ -477,6 +484,7 @@ final class Logistics {
                         continue;
                     }
                     delivered(civ, g, s);
+                    Supply.arrive(civ, g, s); // the loads it carried, unloaded
                     if (s.kind == V_MINER) { // at the belt: work it, then fly home
                         double rich = g != null && s.to < g.systems.size() ? Galaxy.beltRich(g.systems.get(s.to)) : 0;
                         s.cargo = rich * MINE_DAYS * cargoMul(civ, s);
@@ -512,6 +520,10 @@ final class Logistics {
                         s.cargo = 0;
                     }
                     s.trips++;
+                    if (s.supplyRun) { // a supply run done: back to waiting for orders
+                        s.supplyRun = false;
+                        s.to = -1;
+                    }
                     s.state = DOCKED;
                     s.eta = 0;
                     s.convoy = 0;
@@ -818,7 +830,7 @@ final class Logistics {
             sb.append("vessel\t").append(Civ.esc(s.name)).append('\t').append(s.kind).append('\t').append(s.sys).append('\t').append(Civ.esc(s.dock)).append('\t').append(s.to)
                     .append('\t').append(s.state).append('\t').append(s.eta).append('\t').append(s.total).append('\t').append(s.cargo).append('\t').append(s.trips)
                     .append('\t').append(s.hold ? 1 : 0).append('\t').append(s.convoy).append('\t').append(s.dented ? 1 : 0)
-                    .append('\t').append(s.drive).append('\t').append(s.used).append('\t').append(s.hull).append('\t').append(s.weapon).append('\t').append(s.refit).append('\n');
+                    .append('\t').append(s.drive).append('\t').append(s.used).append('\t').append(s.hull).append('\t').append(s.weapon).append('\t').append(s.refit).append('\t').append(s.supplyRun ? 1 : 0).append('\n');
         sb.append("vseq\t").append(civ.vesselSeq).append('\n');
         if (civ.shipHull != Hull.IRON) sb.append("vhull\t").append(civ.shipHull).append('\n');
         if (civ.shipWeapon != Weapon.NONE) sb.append("vweap\t").append(civ.shipWeapon).append('\n');
@@ -864,6 +876,7 @@ final class Logistics {
                     s.weapon = Integer.parseInt(f[17]);
                     s.refit = Double.parseDouble(f[18]);
                 }
+                s.supplyRun = f.length > 19 && "1".equals(f[19]);
                 c.vessels.add(s);
                 return true;
             }

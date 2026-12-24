@@ -46,6 +46,8 @@ public class ModSimulationTest {
                     b.subscribe(CombatClashEvent.class, e -> ask("clash", e));
                     b.subscribe(WarDeclaredEvent.class, e -> ask("war", e));
                     b.subscribe(PeaceProposedEvent.class, e -> ask("peace", e));
+                    b.subscribe(RivalDemandEvent.class, e -> { log.add("demand " + e.demand + " " + e.systemId + " " + Math.round(e.daysToAnswer)); ask("demand", e); });
+                    b.subscribe(RivalDemandAnsweredEvent.class, e -> log.add("answered " + e.demand + " " + e.answer));
                     b.subscribe(DiplomacyChangedEvent.class, e -> log.add("relations " + e.newState));
                     b.subscribe(GoalCompletedEvent.class, e -> log.add("goal" + e.goalIndex));
                     b.subscribe(AscensionVictoryEvent.class, e -> log.add("victory"));
@@ -181,6 +183,42 @@ public class ModSimulationTest {
         assertEquals("arrived starship " + civ.homeBody, log());
         civ.crafts.remove(k);
         assertEquals("destroyed starship lost", log());
+    }
+
+    private static java.util.Random dice(double x) {
+        return new java.util.Random() { @Override public double nextDouble() { return x; } };
+    }
+
+    @Test public void rivalDemandsAskModsAndTellThemTheAnswer() {
+        Civ.Rival r = rival();
+        Civ.RCol out = new Civ.RCol();
+        out.rival = 1; out.sys = far + 1; out.body = "Farworld"; out.pop = 400; out.cap = 600; out.unsup = Demands.SUPPLY_FROM + 1;
+        civ.rcols.add(out);
+        log();
+        run("sim_stop demand");
+        r.dIn = 0;
+        Demands.daily(civ, v.galaxy, r, 1, dice(0.5));
+        assertEquals("stopped", Demands.D_NONE, r.dKind);
+        assertTrue("they wait before asking again", r.dIn > 100);
+        assertTrue(log().startsWith("demand supply " + out.sys + " 90"));
+
+        run("sim_stop none");
+        r.dIn = 0;
+        Demands.daily(civ, v.galaxy, r, 1, dice(0.5));
+        assertEquals(Demands.D_SUPPLY, r.dKind);
+        assertTrue(log().startsWith("demand supply " + out.sys + " 90"));
+        civ.res[Civ.FOOD] = civ.res[Civ.FUEL] = 1e6;
+        assertNull(Demands.give(civ, r));
+        assertEquals("answered supply accepted", log());
+
+        Demands.make(civ, v.galaxy, r, Demands.D_SUPPLY);
+        assertEquals("", log());
+        Demands.refuse(civ, r, dice(0));
+        assertEquals("answered supply embargoed", log());
+        Demands.make(civ, v.galaxy, r, Demands.D_SUPPLY);
+        log();
+        Demands.refuse(civ, r, dice(0.99));
+        assertEquals("answered supply backed_down", log());
     }
 
     @Test public void modsCanStopThings() {

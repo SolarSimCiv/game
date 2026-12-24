@@ -206,30 +206,28 @@ final class Materials {
     }
 
     // ---- map colours: how a material reads on a cargo trail against dark space ----
-    /** colours for materials whose real colour is grey, pale or dark (iron, titanium, rock, hydrogen...): the colour
-     *  people picture for them, kept apart from each other and from the trade-goods gold */
+    /** each material's colour on a supply line, one clear hue each so no two key cargoes read alike: iron the red of
+     *  its rust, titanium the teal of anodised titanium, rare metals a rose pink, silicates tan, water blue, helium-3
+     *  violet, hydrogen fuel orange, all kept clear of the trade-goods yellow. Gold stays gold, methane green, helium
+     *  the pale pink of its glow */
     private static final java.util.HashMap<String, Integer> IDEAL = new java.util.HashMap<>();
 
     static {
-        IDEAL.put("Iron", 0xFF8E959E); // metals in shades of grey: iron a dark steel
-        IDEAL.put("Iron oxide", 0xFFD9573B);
-        IDEAL.put("Molten metals", 0xFF8E959E);
-        IDEAL.put("Titanium", 0xFFBEC4CC); // titanium a light silver-grey
-        IDEAL.put("Silicates", 0xFFF3E6C4); // pale cream sand: kept clear of trade gold and fuel orange
-        IDEAL.put("Basalt", 0xFFF3E6C4);
-        IDEAL.put("Dust", 0xFFF3E6C4);
-        IDEAL.put("Rare metals", 0xFFF4F6FA); // rare metals a bright platinum white
-        IDEAL.put("Platinum", 0xFFF4F6FA);
-        IDEAL.put("Iridium", 0xFFF4F6FA);
-        IDEAL.put("Rare earths", 0xFFF4F6FA);
-        IDEAL.put("Water", 0xFF7FB8FF);
-        IDEAL.put("Water ice", 0xFF9FD8FF);
-        IDEAL.put("Helium-3", 0xFFB98CFF); // exotic violet
-        IDEAL.put("Hydrogen", 0xFFFF8A2E); // deep fuel orange
-        IDEAL.put("Deuterium", 0xFFFF8A2E);
-        IDEAL.put("Helium", 0xFFFFE066);
-        IDEAL.put("Magnesium", 0xFFD6DAE0);
-        IDEAL.put("Nickel", 0xFFA6ACB4);
+        for (String n : new String[]{"Iron", "Molten metals"}) IDEAL.put(n, 0xFFE0503C); // rust red
+        IDEAL.put("Iron oxide", 0xFFB4502E); // rust
+        IDEAL.put("Titanium", 0xFF3CCDB8); // anodised teal
+        for (String n : new String[]{"Rare metals", "Platinum", "Iridium", "Rare earths"}) IDEAL.put(n, 0xFFF070B4); // rose pink
+        IDEAL.put("Gold", 0xFFE8C04C);
+        IDEAL.put("Nickel", 0xFFA89F86); // warm grey
+        IDEAL.put("Magnesium", 0xFFC8CDD2); // pale silver
+        for (String n : new String[]{"Silicates", "Basalt", "Dust"}) IDEAL.put(n, 0xFFE6C07A); // sand tan
+        IDEAL.put("Water", 0xFF6FA8FF); // blue
+        IDEAL.put("Water ice", 0xFFA8DCFF); // pale ice blue
+        IDEAL.put("Helium-3", 0xFFB98CFF); // violet
+        IDEAL.put("Hydrogen", 0xFFFF9A3C); // fuel orange
+        IDEAL.put("Deuterium", 0xFFFF9A3C);
+        IDEAL.put("Methane", 0xFF8EE05A); // green
+        IDEAL.put("Helium", 0xFFFFA8C0); // the pink of its glow
     }
 
     /** the colour each key material's cargo is drawn in (KEY_NAMES order) */
@@ -244,12 +242,12 @@ final class Materials {
         return max < 140 || sat < 0.4;
     }
 
-    /** how a material is drawn on a cargo trail: its own colour if it stands out against space, else its idealised colour
-     *  (or, for one with none, its own hue pushed bright and strong enough to read) */
+    /** how a material is drawn on a cargo trail: its map colour above, else its own colour if it stands out against
+     *  space, else its own hue pushed bright and strong enough to read */
     static int mapColor(String material, int col) {
-        if (!poorContrast(col)) return col | 0xFF000000;
         Integer ideal = material == null ? null : IDEAL.get(material);
         if (ideal != null) return ideal;
+        if (!poorContrast(col)) return col | 0xFF000000;
         float[] hsv = new float[3];
         int r = (col >> 16) & 255, g = (col >> 8) & 255, b = col & 255;
         int max = Math.max(r, Math.max(g, b)), min = Math.min(r, Math.min(g, b));

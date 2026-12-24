@@ -8,9 +8,11 @@ import java.util.Locale;
  * Phase C1–C3: supply lines. Every system keeps its own stockpile of key materials and builds draw only on it
  * (C1). Anything a place needs and doesn't have is a request: where, what, how much, how urgent (C2). Each day the
  * network takes requests from most to least urgent, finds the nearest system with spare stock along your lines, and
- * sends a load; a request shrinks as its cargo arrives (C3). Lines join hubs (your home, spaceports, star bases):
- * freight lines, freighter runs and star-base links. Each line starts one load a day, plus one for each freighter
- * running it. Cargo in flight is saved. Plain Java, run by the host (like Logistics); the stockpile changes travel to
+ * sends a load; a request shrinks as its cargo arrives (C3). Every load rides a real dockyard ship: a freighter (or a
+ * tanker, for water and helium-3) leaving a system with spare stock takes up to three loads for where it's going, and
+ * an idle one with no route is sent where supply needs it, then waits at its dock again. No ship, no delivery: the
+ * request waits for one. Lines (freight lines, freighter runs, star-base links) only mark the routes. Cargo in flight
+ * is saved. Plain Java, run by the host (like Logistics); the stockpile changes travel to
  * co-op players as mdelta lines.
  *
  * Who writes requests: a build that's short (priority 3, set to the largest shortfall asked for), the player by hand
@@ -103,6 +105,62 @@ final class Supply {
         double evAt, evAmt;
         int evSys = -1;
         boolean evDone;
+        /** the dockyard ship carrying it (Logistics.Vessel.name); null only for a load from an older save, which
+         *  flies on its own timer as loads did before */
+        String ship;
+    }
+
+    /** loads a ship carries in one run: its three hold slots */
+    static final int SLOTS = 3;
+
+    /** water and helium-3 go by tanker; everything else by freighter */
+    static boolean tankerKey(int key) {
+        return key == Materials.K_WATER || key == Materials.K_HE3;
+    }
+
+    /** the dockyard kind that carries a material */
+    static int carrier(int key) {
+        return tankerKey(key) ? Logistics.V_TANKER : Logistics.V_FREIGHTER;
+    }
+
+    /** one hold slot of a ship: a load's worth in its hull (less what its weapon takes) */
+    static double slot(Civ civ, Logistics.Vessel s) {
+        return HOLD * Logistics.cargoMul(civ, s);
+    }
+
+    /** the ship a load rides (null: none, or it's gone) */
+    static Logistics.Vessel shipOf(Civ civ, Load l) {
+        if (l.ship == null) return null;
+        for (Logistics.Vessel s : civ.vessels) if (l.ship.equals(s.name)) return s;
+        return null;
+    }
+
+    /** whether you have any freighter or tanker of a kind (-1: either) to carry supplies */
+    static boolean hasCarrier(Civ civ, int kind) {
+        for (Logistics.Vessel s : civ.vessels)
+            if (kind < 0 ? s.kind == Logistics.V_FREIGHTER || s.kind == Logistics.V_TANKER : s.kind == kind) return true;
+        return false;
+    }
+
+    /** whether a ship of a kind can bring supplies to a system: one already running there, or one with no route that
+     *  supply can send */
+    static boolean served(Civ civ, int sys, int kind) {
+        for (Logistics.Vessel s : civ.vessels) if (s.kind == kind && s.sys != sys && (s.to == sys || s.to < 0)) return true;
+        return false;
+    }
+
+    /** loads on their way between two systems, either way */
+    static int loadsBetween(Civ civ, int a, int b) {
+        int n = 0;
+        for (Load l : civ.loads) if (l.from == a && l.to == b || l.from == b && l.to == a) n++;
+        return n;
+    }
+
+    /** the loads a ship carries */
+    static ArrayList<Load> aboard(Civ civ, Logistics.Vessel s) {
+        ArrayList<Load> out = new ArrayList<>();
+        for (Load l : civ.loads) if (s.name.equals(l.ship)) out.add(l);
+        return out;
     }
 
     // ---------------------------------------------------------------- requests
@@ -161,9 +219,9 @@ final class Supply {
 
     /** what happens to an order for a system: it goes out, or why it can't yet */
     static String reachNote(Civ civ, int sys) {
-        if (!hub(civ, sys)) return "but no line can reach this system until it has a spaceport";
-        if (!reachable(civ, sys)) return "but no line reaches this system yet: open a freight line";
-        return "it leaves with the next day's dispatch";
+        if (!hub(civ, sys)) return "but no ship can unload in this system until it has a spaceport";
+        if (!hasCarrier(civ, -1)) return "but you have no freighters or tankers to carry it: build one at a dockyard";
+        return "it leaves with the next freighter or tanker that has room";
     }
 
     static String days(double d) {
@@ -268,6 +326,15 @@ final class Supply {
         double f = rushFuel(l);
         if (civ.res[Civ.FUEL] < f) return "Rushing it needs " + Civ.fmt(f) + " fuel";
         civ.res[Civ.FUEL] -= f;
+        Logistics.Vessel s = shipOf(civ, l);
+        if (s != null) { // the ship carrying it is pushed: everything aboard arrives sooner
+            if (s.state == Logistics.OUT) s.eta *= 0.5;
+            for (Load o : aboard(civ, s)) {
+                o.eta = s.eta;
+                o.rushed = true;
+            }
+            return null;
+        }
         l.eta *= 0.5;
         l.rushed = true;
         return null;
@@ -281,7 +348,7 @@ final class Supply {
         return false;
     }
 
-    /** the lines between hubs: {a, b, jumps, loads a day} */
+    /** the routes between hubs (they only mark routes: cargo rides ships): {a, b, jumps, how many lines and runs} */
     static ArrayList<int[]> lines(Civ civ, Galaxy g) {
         HashMap<Long, int[]> m = new HashMap<>();
         for (Civ.Freight f : civ.freight) if (!f.cut && hub(civ, f.a) && hub(civ, f.b)) addLine(m, f.a, f.b, Math.max(1, f.jumps));
@@ -337,11 +404,29 @@ final class Supply {
     }
 
     // ---------------------------------------------------------------- the day
-    /** one day: loads arrive, stock levels are checked, and requests are answered from most to least urgent */
+    /** one day: loads arrive, stock levels are checked, and requests find ships to carry them, most urgent first */
     static void day(Civ civ, Galaxy g, double dt) {
-        // arrivals
+        // arrivals: a load on a ship keeps its ship's time and arrives with it (Logistics.day calls arrive); a ship
+        // that's gone (raided, seized) took its loads with it, and their requests ask again
         for (java.util.Iterator<Load> it = civ.loads.iterator(); it.hasNext(); ) {
             Load l = it.next();
+            if (l.ship != null) {
+                Logistics.Vessel s = shipOf(civ, l);
+                if (s == null || s.state != Logistics.OUT) {
+                    civ.supplyLost += l.amount;
+                    routeLog(civ, l.from, l.to)[2] += l.amount;
+                    it.remove();
+                    continue;
+                }
+                l.eta = s.eta;
+                // C4: what happens to it on the way; a storm or an engine failure holds up the whole ship
+                if (!l.evDone && l.ev != EV_NONE && l.eta <= l.evAt) {
+                    happen(civ, g, l);
+                    if (l.eta > s.eta) s.eta = l.eta;
+                }
+                if (l.amount <= 1e-9) it.remove(); // all of it lost on the way: its request asks again
+                continue;
+            }
             l.eta -= dt;
             if (!l.evDone && l.ev != EV_NONE && l.eta <= l.evAt) happen(civ, g, l);
             if (l.amount <= 1e-9) { // all of it lost on the way: its request asks again
@@ -350,17 +435,7 @@ final class Supply {
             }
             if (l.eta > 0) continue;
             it.remove();
-            civ.addMat(l.to, l.key, l.amount);
-            civ.supplied += l.amount;
-            Req r = byId(civ, l.req);
-            if (r != null) {
-                r.amount -= l.amount;
-                if (r.amount <= DONE) {
-                    civ.reqs.remove(r);
-                    if (r.prio <= P_BUILD)
-                        civ.events.add((g != null && l.to < g.systems.size() ? g.systems.get(l.to).name : "System " + l.to) + ": " + Materials.KEY_NAMES[l.key].toLowerCase(Locale.US) + (r.prio == P_BUILD ? " for a build" : r.prio == P_MANUAL ? " you ordered" : "") + " delivered");
-                }
-            }
+            deliver(civ, g, l);
         }
         keepRequests(civ);
         // a request with a target is what its system still lacks: one that's met there (by mining, a refund...) ends
@@ -372,12 +447,13 @@ final class Supply {
             if (r.amount <= DONE) it.remove();
         }
         if (civ.reqs.isEmpty()) return;
-        ArrayList<int[]> lines = lines(civ, g);
-        int[] cap = new int[lines.size()];
-        for (int i = 0; i < cap.length; i++) cap[i] = lines.get(i)[3];
         ArrayList<Req> order = new ArrayList<>(civ.reqs);
         java.util.Collections.sort(order, (x, y) -> x.prio != y.prio ? Integer.compare(x.prio, y.prio) : Double.compare(x.made, y.made));
-        HashMap<Integer, HashMap<Integer, int[]>> pathCache = new HashMap<>();
+        // what each ship at its dock will take when it leaves, as promised to requests today: slots left
+        HashMap<Logistics.Vessel, Integer> free = new HashMap<>();
+        for (Logistics.Vessel s : civ.vessels)
+            if (s.state == Logistics.DOCKED && s.refit <= 0 && (s.kind == Logistics.V_FREIGHTER || s.kind == Logistics.V_TANKER)
+                    && Logistics.dockAt(civ, s.sys, s.dock) != null) free.put(s, SLOTS);
         for (Req r : order) {
             double need = r.amount - onWay(civ, r);
             if (need <= DONE) {
@@ -385,89 +461,127 @@ final class Supply {
                 continue;
             }
             if (!hub(civ, r.sys)) {
-                r.status = "No line can reach it: it needs a spaceport";
+                r.status = "No ship can unload there: it needs a spaceport";
                 continue;
             }
-            HashMap<Integer, int[]> p = pathCache.get(r.sys);
-            if (p == null) {
-                p = paths(lines, r.sys);
-                pathCache.put(r.sys, p);
-            }
-            if (p.size() <= 1) {
-                r.status = "No line reaches it: open a freight line";
-                continue;
-            }
-            // sources nearest first
+            String kindName = Logistics.V_NAME[carrier(r.key)].toLowerCase(Locale.US);
+            // sources nearest first: systems with spare stock
             ArrayList<Integer> src = new ArrayList<>();
-            for (int s : p.keySet()) if (s != r.sys && (r.src < 0 || s == r.src)) src.add(s);
-            final HashMap<Integer, int[]> pp = p;
-            java.util.Collections.sort(src, (x, y) -> pp.get(x)[0] != pp.get(y)[0] ? Integer.compare(pp.get(x)[0], pp.get(y)[0]) : Integer.compare(x, y));
-            boolean anySpare = false, busy = false, dry = false;
+            HashMap<Integer, Integer> dist = new HashMap<>();
+            for (int s : civ.matStock.keySet()) {
+                if (s == r.sys || (r.src >= 0 && s != r.src) || spare(civ, s, r.key) < 1) continue;
+                int j = Logistics.jumps(civ, g, s, r.sys);
+                if (j < 0) continue;
+                src.add(s);
+                dist.put(s, j);
+            }
+            java.util.Collections.sort(src, (x, y) -> !dist.get(x).equals(dist.get(y)) ? Integer.compare(dist.get(x), dist.get(y)) : Integer.compare(x, y));
+            String ready = null, noShip = null;
             for (int s : src) {
                 if (need <= DONE) break;
                 double sp = spare(civ, s, r.key);
-                if (sp < 1) continue;
-                anySpare = true;
-                while (need > DONE && sp >= 1) {
-                    double amt = Math.min(Math.min(need, sp), hold(civ));
-                    int jumps = p.get(s)[0];
-                    // D1: the fastest drive with its fuel at the source (the load itself set aside)
-                    int dr = Drive.pick(civ, Drive.AUTO, s, jumps, Drive.IN_SYS_AU, loadMass(civ, amt), r.key, amt);
-                    if (dr < 0) {
-                        dry = true;
+                // a ship already running there takes it on its next run; else an idle one is sent
+                Logistics.Vessel ship = null;
+                for (Logistics.Vessel v : free.keySet())
+                    if (v.sys == s && v.kind == carrier(r.key) && v.to == r.sys && free.get(v) > 0) ship = v;
+                if (ship == null) for (Logistics.Vessel v : free.keySet())
+                    if (v.sys == s && v.kind == carrier(r.key) && v.to < 0 && free.get(v) > 0) {
+                        ship = v;
+                        v.to = r.sys;
+                        v.supplyRun = true;
                         break;
                     }
-                    if (!take(lines, cap, p, s)) {
-                        busy = true;
-                        break;
-                    }
-                    send(civ, g, r, s, jumps, amt, dr);
+                if (ship == null) {
+                    if (noShip == null) noShip = name(g, s);
+                    continue;
+                }
+                while (need > DONE && sp >= 1 && free.get(ship) > 0) {
+                    double amt = Math.min(Math.min(need, sp), slot(civ, ship));
+                    free.put(ship, free.get(ship) - 1);
                     sp -= amt;
                     need -= amt;
                 }
-                if (busy) break;
+                if (ready == null) ready = ship.wait != null ? ship.name + " at " + name(g, s) + ", held up: " + ship.wait : ship.name + " at " + name(g, s);
             }
-            if (onWay(civ, r) > 0) r.status = "On its way · " + days(nextFor(civ, r)) + (need > DONE ? " · " + Civ.fmt(need) + " more to find" : "");
-            else if (busy) r.status = "Waiting: the lines are full today";
-            else if (dry) r.status = "No fuel to fly it: the systems with spare stock have no water or volatiles for the trip";
-            else if (!anySpare) r.status = r.src >= 0 ? "None spare there" : "No spare " + Materials.KEY_NAMES[r.key].toLowerCase(Locale.US) + " anywhere your lines reach";
+            if (onWay(civ, r) > 0) r.status = "On its way · " + days(nextFor(civ, r)) + (ready != null ? " · more loading on " + ready : "");
+            else if (ready != null) r.status = "Loading on " + ready;
+            else if (noShip != null) r.status = "Waiting for a " + kindName + ": spare at " + noShip + ", but no free " + kindName + " docked there";
+            else r.status = r.src >= 0 ? "None spare there" : "No spare " + Materials.KEY_NAMES[r.key].toLowerCase(Locale.US) + " anywhere a ship can fly from";
         }
     }
 
-    /** uses one load of capacity on every line from {@code s} to the request's system; false if one is full */
-    private static boolean take(ArrayList<int[]> lines, int[] cap, HashMap<Integer, int[]> p, int s) {
-        ArrayList<Integer> used = new ArrayList<>();
-        int cur = s;
-        while (p.get(cur)[1] >= 0) {
-            int li = p.get(cur)[1];
-            if (cap[li] <= 0) return false;
-            used.add(li);
-            int[] l = lines.get(li);
-            cur = l[0] == cur ? l[1] : l[0];
+    /** a load reaches its system: into the stockpile, and off its request */
+    static void deliver(Civ civ, Galaxy g, Load l) {
+        civ.addMat(l.to, l.key, l.amount);
+        civ.supplied += l.amount;
+        Req r = byId(civ, l.req);
+        if (r != null) {
+            r.amount -= l.amount;
+            if (r.amount <= DONE) {
+                civ.reqs.remove(r);
+                if (r.prio <= P_BUILD)
+                    civ.events.add((g != null && l.to < g.systems.size() ? g.systems.get(l.to).name : "System " + l.to) + ": " + Materials.KEY_NAMES[l.key].toLowerCase(Locale.US) + (r.prio == P_BUILD ? " for a build" : r.prio == P_MANUAL ? " you ordered" : "") + " delivered");
+            }
         }
-        for (int li : used) cap[li]--;
-        return true;
     }
 
-    private static void send(Civ civ, Galaxy g, Req r, int from, int jumps, double amt, int drive) {
-        double[] m = civ.matStock.get(from);
-        amt = Math.min(amt, m[r.key]);
-        m[r.key] -= amt;
-        Drive.burn(civ, drive, from, Drive.fuel(civ, drive, jumps, Drive.IN_SYS_AU, loadMass(civ, amt)), -1, 0);
-        Load l = new Load();
-        l.id = ++civ.loadSeq;
-        l.from = from;
-        l.to = r.sys;
-        l.key = r.key;
-        l.amount = amt;
-        l.jumps = jumps;
-        l.drive = drive;
-        l.total = Drive.trip(civ, drive, jumps, Drive.IN_SYS_AU);
-        l.eta = l.total;
-        l.req = r.id();
-        roll(civ, g, l);
-        routeLog(civ, from, r.sys)[1] += amt;
-        civ.loads.add(l);
+    /** a freighter or tanker leaves its dock: it takes up to three loads for where it's going, most urgent first, from
+     *  the spare stock there (the ship has paid its own fuel: the loads ride along) */
+    static void board(Civ civ, Galaxy g, Logistics.Vessel s) {
+        if (s.kind != Logistics.V_FREIGHTER && s.kind != Logistics.V_TANKER) return;
+        if (s.to < 0 || s.to == s.sys || !hub(civ, s.to)) return;
+        ArrayList<Req> order = new ArrayList<>();
+        for (Req r : civ.reqs) if (r.sys == s.to && carrier(r.key) == s.kind && (r.src < 0 || r.src == s.sys)) order.add(r);
+        java.util.Collections.sort(order, (x, y) -> x.prio != y.prio ? Integer.compare(x.prio, y.prio) : Double.compare(x.made, y.made));
+        int slots = SLOTS - aboard(civ, s).size();
+        int jumps = Math.max(0, Logistics.jumps(civ, g, s.sys, s.to));
+        for (Req r : order) {
+            double need = r.amount - onWay(civ, r);
+            while (slots > 0 && need > DONE) {
+                double sp = spare(civ, s.sys, r.key);
+                if (sp < 1) break;
+                double amt = Math.min(Math.min(need, sp), slot(civ, s));
+                double[] m = civ.matStock.get(s.sys);
+                m[r.key] -= amt;
+                Load l = new Load();
+                l.id = ++civ.loadSeq;
+                l.from = s.sys;
+                l.to = s.to;
+                l.key = r.key;
+                l.amount = amt;
+                l.jumps = jumps;
+                l.drive = s.used;
+                l.total = s.total;
+                l.eta = s.eta;
+                l.req = r.id();
+                l.ship = s.name;
+                roll(civ, g, l);
+                routeLog(civ, s.sys, s.to)[1] += amt;
+                civ.loads.add(l);
+                need -= amt;
+                slots--;
+                r.status = "On its way · " + days(nextFor(civ, r)) + " on " + s.name;
+            }
+            if (slots <= 0) break;
+        }
+    }
+
+    /** whether a ship leaving now would find anything to take (a supply run with nothing left to carry stays home) */
+    static boolean wants(Civ civ, Logistics.Vessel s) {
+        if (s.to < 0 || s.to == s.sys || !hub(civ, s.to)) return false;
+        for (Req r : civ.reqs)
+            if (r.sys == s.to && carrier(r.key) == s.kind && (r.src < 0 || r.src == s.sys) && r.amount - onWay(civ, r) > DONE && spare(civ, s.sys, r.key) >= 1) return true;
+        return false;
+    }
+
+    /** a ship reaches the end of its outbound run: what it carries is delivered */
+    static void arrive(Civ civ, Galaxy g, Logistics.Vessel s) {
+        for (java.util.Iterator<Load> it = civ.loads.iterator(); it.hasNext(); ) {
+            Load l = it.next();
+            if (!s.name.equals(l.ship)) continue;
+            it.remove();
+            deliver(civ, g, l);
+        }
     }
 
     static double onWay(Civ civ, Req r) {
@@ -653,7 +767,7 @@ final class Supply {
         for (Load l : civ.loads)
             sb.append("load\t").append(l.id).append('\t').append(l.from).append('\t').append(l.to).append('\t').append(l.key).append('\t').append(l.jumps)
                     .append('\t').append(l.amount).append('\t').append(l.eta).append('\t').append(l.total).append('\t').append(l.req).append('\t').append(l.rushed ? 1 : 0)
-                    .append('\t').append(l.ev).append('\t').append(l.evAt).append('\t').append(l.evAmt).append('\t').append(l.evSys).append('\t').append(l.evDone ? 1 : 0).append('\t').append(l.drive).append('\n');
+                    .append('\t').append(l.ev).append('\t').append(l.evAt).append('\t').append(l.evAmt).append('\t').append(l.evSys).append('\t').append(l.evDone ? 1 : 0).append('\t').append(l.drive).append('\t').append(l.ship == null ? "-" : Civ.esc(l.ship)).append('\n');
         for (java.util.Map.Entry<String, double[]> e : civ.routeLog.entrySet())
             sb.append("rlog\t").append(e.getKey()).append('\t').append(e.getValue()[0]).append('\t').append(e.getValue()[1]).append('\t').append(e.getValue()[2]).append('\n');
         for (java.util.Map.Entry<Integer, double[]> e : civ.keep.entrySet()) {
@@ -700,6 +814,7 @@ final class Supply {
                     l.evDone = f[15].equals("1");
                 }
                 if (f.length > 16) l.drive = Integer.parseInt(f[16]);
+                if (f.length > 17 && !f[17].equals("-")) l.ship = f[17];
                 c.loads.add(l);
                 return true;
             }
