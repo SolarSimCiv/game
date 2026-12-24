@@ -28,6 +28,7 @@ final class ModGameplay {
     static String researchBlock(Civ c, TechDef t) {
         if(!techs().contains(t))return "Mod not active";
         if(unlocked(c,t.id()))return "Researched";
+        if(GameModes.locked(c,t.id()))return "Not in this game mode";
         if(c.age()<t.era())return "Requires age "+t.era();
         for(ModId req:t.prerequisites())if(!unlocked(c,req))return "Requires "+req.path();
         if(!Double.isFinite(t.scienceCost())||t.scienceCost()<=0||c.res[Civ.SCI]<t.scienceCost())return "Not enough science";
@@ -87,6 +88,7 @@ final class ModGameplay {
     static double stock(Civ c, ResourceTypeDef r) { return c.modState.getResource(r.id()); }
     static boolean trade(Civ c, ResourceTypeDef r, boolean buy, double amount) {
         if(!resources().contains(r)||!c.hasPort(c.homeSys)||!Double.isFinite(amount)||amount<=0)return false;
+        if(GameModes.off(c,"market"))return false;
         double cost=r.tradeBaseValue()*amount;
         if(!Double.isFinite(cost)||cost<=0)return false;
         if(buy){if(c.res[Civ.CR]<cost)return false;c.res[Civ.CR]-=cost;c.modState.addResource(r.id(),amount);}

@@ -72,6 +72,21 @@ public final class ModManager {
     }
 
     public synchronized List<SpeciesDef> previewSpeciesForSlot(int slot) {
+        List<SpeciesDef> out = new ArrayList<>();
+        for (SpeciesDef species : previewForSlot(slot).species().all())
+            if (!"solarsim".equals(species.id().namespace())) out.add(species);
+        out.sort(java.util.Comparator.comparing(x -> x.id().toString()));
+        return List.copyOf(out);
+    }
+
+    /** the game modes those mods offer */
+    public synchronized List<net.notaglitch.solarsim.api.registry.GameModeDef> previewModesForSlot(int slot) {
+        List<net.notaglitch.solarsim.api.registry.GameModeDef> out = new ArrayList<>(previewForSlot(slot).gameModes().all());
+        out.sort(java.util.Comparator.comparing(x -> x.id().toString()));
+        return List.copyOf(out);
+    }
+
+    private GameContentRegistry previewForSlot(int slot) {
         GameContentRegistry preview = new GameContentRegistry();
         Set<String> wanted = savedModsForSlot(slot);
         wanted.addAll(globalEnabledClientMods());
@@ -82,11 +97,7 @@ public final class ModManager {
                 catch (RuntimeException ignored) { preview.removeMod(e.archive.id); }
             }
         }
-        List<SpeciesDef> out = new ArrayList<>();
-        for (SpeciesDef species : preview.species().all())
-            if (!"solarsim".equals(species.id().namespace())) out.add(species);
-        out.sort(java.util.Comparator.comparing(x -> x.id().toString()));
-        return List.copyOf(out);
+        return preview;
     }
 
     public synchronized List<String> activateForWorldSlot(int slot) {
@@ -142,15 +153,30 @@ public final class ModManager {
         }
     }
 
+    private boolean inMode(ModCivState state, ModId rule) {
+        if (state.gameMode.isEmpty()) return false;
+        var mode = registries.gameModes().get(ModId.of(state.gameMode)).orElse(null);
+        return mode != null && mode.rules().only().contains(rule);
+    }
+
     public void fireRuleTrigger(String trigger, int day, String techId, String craftId, String speciesId,
                                 ModCivState state, boolean act, java.util.function.Consumer<String> toast,
                                 java.util.function.Consumer<String> broadcast) {
-        RuleEngine.evaluate(registries.rules().all(), trigger, day, techId, craftId, speciesId, state, act, toast, broadcast);
+        var rules = new ArrayList<>(registries.rules().all());
+        for (var mode : registries.gameModes().all()) // rules that belong to a mode this galaxy isn't in
+            if (!mode.id().toString().equals(state.gameMode)) rules.removeIf(r -> mode.rules().only().contains(r.id()) && !inMode(state, r.id()));
+        RuleEngine.evaluate(rules, trigger, day, techId, craftId, speciesId, state, act, toast, broadcast);
     }
 
     public void refreshEffects(ModCivState state, ModEffects fx, boolean act) {
         fx.clear();
         if (state == null) return;
+        if (state.fields.isEmpty()) state.fieldsNow = List.of();
+        else {
+            List<net.notaglitch.solarsim.api.sim.ForceField> now = new ArrayList<>();
+            for (var f : state.fields.values()) if (!act || active.contains(f.id().namespace())) now.add(f);
+            state.fieldsNow = now;
+        }
         if (state.modifiers.isEmpty() && (!act || (state.unlockedTechs.isEmpty() && (state.customSpeciesId == null || state.customSpeciesId.isEmpty())))) return;
         for (Map.Entry<String, Map<String, Double>> e : (act ? activeModifiers(state) : state.modifiers).entrySet())
             for (Map.Entry<String, Double> m : e.getValue().entrySet()) fx.multiply(m.getKey(), m.getValue());
@@ -164,6 +190,8 @@ public final class ModManager {
         root.put("species", state.customSpeciesId == null ? "" : state.customSpeciesId);
         root.put("modifiers", activeModifiers(state));
         root.put("buildings", new java.util.TreeMap<>(state.buildings));
+        if (!state.fieldsNow.isEmpty()) root.put("fields", ModCivState.fieldsJson(state.fieldsNow));
+        state.modeJson(root);
         root.put("pendingEvent", state.pendingEventId);
         root.put("resolvedEvents", List.copyOf(new TreeSet<>(state.resolvedEvents)));
         var ships = new ArrayList<Map<String, Object>>();

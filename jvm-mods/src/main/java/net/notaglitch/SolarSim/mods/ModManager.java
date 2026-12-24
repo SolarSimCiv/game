@@ -254,6 +254,7 @@ public final class ModManager {
                     sound.removeMod(c.id());
                     events.removeMod(c.id());
                     registries.removeMod(c.id());
+                    dropSimulation(c.id());
                     return false;
                 }
                 isolator.runGuarded(c.id(), "onEnable", () -> c.instance.onEnable());
@@ -273,6 +274,7 @@ public final class ModManager {
             ui.removeMod(c.id());
             events.removeMod(c.id());
             registries.removeMod(c.id());
+            dropSimulation(c.id());
             art.removeMod(c.id());
             sound.removeMod(c.id());
             return false;
@@ -284,6 +286,21 @@ public final class ModManager {
     /** Read only declarative species from the mods selected for a future world.
      * No entrypoints run and the currently open world's registry is not changed. */
     public synchronized List<net.notaglitch.solarsim.api.registry.SpeciesDef> previewSpeciesForSlot(int slot) {
+        List<net.notaglitch.solarsim.api.registry.SpeciesDef> out = new ArrayList<>();
+        for (var species : previewForSlot(slot).species().all())
+            if (!"solarsim".equals(species.id().namespace())) out.add(species);
+        out.sort(java.util.Comparator.comparing(x -> x.id().toString()));
+        return List.copyOf(out);
+    }
+
+    /** the game modes those mods offer */
+    public synchronized List<net.notaglitch.solarsim.api.registry.GameModeDef> previewModesForSlot(int slot) {
+        List<net.notaglitch.solarsim.api.registry.GameModeDef> out = new ArrayList<>(previewForSlot(slot).gameModes().all());
+        out.sort(java.util.Comparator.comparing(x -> x.id().toString()));
+        return List.copyOf(out);
+    }
+
+    private GameContentRegistry previewForSlot(int slot) {
         GameContentRegistry preview = new GameContentRegistry();
         Set<String> wanted = new LinkedHashSet<>(savedModsForSlot(slot));
         wanted.addAll(globalEnabledClientMods());
@@ -294,11 +311,7 @@ public final class ModManager {
             try { preview.loadDataFromArchive(c.id(), Files.readAllBytes(c.archiveFile.toPath())); }
             catch (Exception e) { preview.removeMod(c.id()); }
         }
-        List<net.notaglitch.solarsim.api.registry.SpeciesDef> out = new ArrayList<>();
-        for (var species : preview.species().all())
-            if (!"solarsim".equals(species.id().namespace())) out.add(species);
-        out.sort(java.util.Comparator.comparing(x -> x.id().toString()));
-        return List.copyOf(out);
+        return preview;
     }
 
     /** Activates all enabled mods for a newly created or loaded save slot, unloading previous session mods first. */
@@ -416,6 +429,7 @@ public final class ModManager {
         events.removeMod(modId);
         network.removeMod(modId);
         scheduler.cancelMod(modId);
+        dropSimulation(modId);
         ui.removeMod(modId);
         commands.entrySet().removeIf(e -> modId.equals(e.getValue().modId));
         registries.removeMod(modId);
@@ -521,11 +535,22 @@ public final class ModManager {
         }
     }
 
+    private boolean inMode(ModCivState state, ModId rule) {
+        if (state.gameMode.isEmpty()) return false;
+        var mode = registries.gameModes().get(ModId.of(state.gameMode)).orElse(null);
+        return mode != null && mode.rules().only().contains(rule);
+    }
+
     public void fireRuleTrigger(String trigger, int day, String techId, String craftId, String speciesId,
                                 ModCivState state, boolean act, java.util.function.Consumer<String> toast,
                                 java.util.function.Consumer<String> broadcast) {
         java.util.Collection<net.notaglitch.solarsim.api.registry.RuleDef> rules = registries.rules().all();
         if (rules.isEmpty()) return;
+        for (var mode : registries.gameModes().all()) if (!mode.rules().only().isEmpty() && !mode.id().toString().equals(state.gameMode)) {
+            java.util.List<net.notaglitch.solarsim.api.registry.RuleDef> left = new ArrayList<>(); // rules that belong to a mode this galaxy isn't in
+            for (var r : rules) if (!mode.rules().only().contains(r.id()) || inMode(state, r.id())) left.add(r);
+            rules = left;
+        }
         if (!act) { // in someone else's game only the mods their server sent have a say
             java.util.List<net.notaglitch.solarsim.api.registry.RuleDef> theirs = new ArrayList<>();
             for (net.notaglitch.solarsim.api.registry.RuleDef r : rules)
@@ -538,6 +563,12 @@ public final class ModManager {
     /** works out what the mods change for this civilization: their rules' modifiers, and those of the technologies they unlocked */
     public void refreshEffects(ModCivState state, net.notaglitch.SolarSim.ModEffects fx, boolean act) {
         fx.clear();
+        if (state.fields.isEmpty()) state.fieldsNow = List.of();
+        else {
+            List<net.notaglitch.solarsim.api.sim.ForceField> now = new ArrayList<>();
+            for (var f : state.fields.values()) if (!act || active.containsKey(f.id().namespace())) now.add(f);
+            state.fieldsNow = now;
+        }
         if (state.modifiers.isEmpty() && (!act || (state.unlockedTechs.isEmpty() && (state.customSpeciesId == null || state.customSpeciesId.isEmpty())))) return;
         for (Map.Entry<String, Map<String, Double>> e : (act ? activeModifiers(state) : state.modifiers).entrySet())
             for (Map.Entry<String, Double> m : e.getValue().entrySet()) fx.multiply(m.getKey(), m.getValue());
@@ -582,6 +613,20 @@ public final class ModManager {
         return false;
     }
 
+    /** what a mod's onLoad said about the galaxy's calendar and its own saved data, by mod */
+    private final Map<String, Map<String, net.notaglitch.solarsim.api.sim.SimulationTask>> simTasks = new ConcurrentHashMap<>();
+    public record StateSchema(int version, Map<Integer, net.notaglitch.solarsim.api.contract.StateMigration.Step> steps) {}
+    private final Map<String, StateSchema> simSchemas = new java.util.concurrent.ConcurrentSkipListMap<>();
+    /** null for a task the mod no longer has */
+    public net.notaglitch.solarsim.api.sim.SimulationTask simulationTask(String modId, String task) {
+        return simTasks.getOrDefault(modId, Map.of()).get(task);
+    }
+    public Map<String, StateSchema> stateSchemas() { return simSchemas; }
+    private void dropSimulation(String modId) {
+        simTasks.remove(modId);
+        simSchemas.remove(modId);
+    }
+
     private net.notaglitch.solarsim.api.sim.SimulationHandle simulation(String modId) {
         return new net.notaglitch.solarsim.api.sim.SimulationHandle() {
             @Override public Optional<net.notaglitch.solarsim.api.sim.GalaxyHandle> galaxy() { check(); return SimulationHost.Current.galaxy(); }
@@ -604,6 +649,42 @@ public final class ModManager {
                 SimulationHost h = SimulationHost.Current.get();
                 return h != null && modId.equals(h.replacedBy(system.id().toString()));
             }
+            private void loadingOnly(String what) {
+                ModContainer c = loading;
+                if (c == null || !modId.equals(c.id())) throw new IllegalStateException(what + " only during onLoad");
+            }
+            private String name(String task) {
+                if (task == null || !task.matches("[A-Za-z0-9._-]{1,64}")) throw new IllegalArgumentException("Bad name: " + task);
+                return task;
+            }
+            private SimulationHost host() {
+                check();
+                SimulationHost h = SimulationHost.Current.get();
+                if (h == null) throw new IllegalStateException("No galaxy is open");
+                return h;
+            }
+            @Override public void onScheduled(String task, net.notaglitch.solarsim.api.sim.SimulationTask work) {
+                loadingOnly("Tasks are named");
+                if (work == null) throw new IllegalArgumentException("No work given");
+                var mine = simTasks.computeIfAbsent(modId, k -> new ConcurrentHashMap<>());
+                if (mine.size() >= 256) throw new IllegalStateException("At most 256 tasks");
+                if (mine.putIfAbsent(name(task), work) != null) throw new IllegalArgumentException("Already a task: " + task);
+            }
+            @Override public void schedule(String task, double day, double everyDays) {
+                if (simulationTask(modId, name(task)) == null) throw new IllegalArgumentException("No task was named " + task + " in onLoad");
+                if (!Double.isFinite(day) || !(everyDays == 0 || everyDays >= 0.25 && everyDays <= 1e9)) throw new IllegalArgumentException("Bad day");
+                host().schedule(modId, task, day, everyDays);
+            }
+            @Override public boolean unschedule(String task) { return host().unschedule(modId, name(task)); }
+            @Override public Map<String, Double> scheduled() { return host().scheduled(modId); }
+            @Override public net.notaglitch.solarsim.api.sim.SimRandom random(String stream) { return host().random(modId, name(stream)); }
+            @Override public void stateSchema(int schema, Map<Integer, net.notaglitch.solarsim.api.contract.StateMigration.Step> steps) {
+                loadingOnly("The version of a mod's data is set");
+                if (schema < 1) throw new IllegalArgumentException("Versions start at 1");
+                for (int i = 0; i < schema; i++) if (steps == null || steps.get(i) == null) throw new IllegalArgumentException("Missing migration " + i + " -> " + (i + 1));
+                if (simSchemas.putIfAbsent(modId, new StateSchema(schema, Map.copyOf(steps))) != null) throw new IllegalStateException("Already set");
+            }
+            @Override public Optional<String> stateProblem() { return Optional.ofNullable(host().stateProblem(modId)); }
             private void check() {
                 if (CrashIsolator.async()) throw new IllegalStateException("The simulation can't be used from runAsync");
             }
@@ -620,6 +701,8 @@ public final class ModManager {
         root.put("modifiers", activeModifiers(state));
         root.put("buildings", new java.util.TreeMap<>(state.buildings));
         if (!state.systemNames.isEmpty()) root.put("systemNames", state.namesJson());
+        if (!state.fieldsNow.isEmpty()) root.put("fields", ModCivState.fieldsJson(state.fieldsNow));
+        state.modeJson(root);
         root.put("pendingEvent", state.pendingEventId);
         root.put("resolvedEvents", List.copyOf(new java.util.TreeSet<>(state.resolvedEvents)));
         var ships = new ArrayList<Map<String, Object>>();

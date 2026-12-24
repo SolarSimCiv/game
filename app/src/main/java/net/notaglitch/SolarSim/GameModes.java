@@ -1,0 +1,259 @@
+package net.notaglitch.SolarSim;
+
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import net.notaglitch.SolarSim.mods.GameContentRegistry;
+import net.notaglitch.SolarSim.mods.ModManager;
+import net.notaglitch.solarsim.api.ModId;
+import net.notaglitch.solarsim.api.registry.GameModeDef;
+import net.notaglitch.solarsim.api.sim.ModifierKey;
+
+/** The game mode a galaxy was started with: a mod's scenario, ruleset or total conversion (data/gamemodes/). */
+final class GameModes {
+    private GameModes() {}
+
+    static GameContentRegistry registry() {
+        ModManager mm = ModManager.get();
+        return mm == null ? null : mm.registries();
+    }
+
+    /** the mode in force, or null: the usual game, or one whose mod is off */
+    static GameModeDef of(Civ c) {
+        if (c == null || c.modState.gameMode.isEmpty()) return null;
+        GameContentRegistry reg = registry();
+        return reg == null ? null : reg.gameModes().get(ModId.of(c.modState.gameMode)).orElse(null);
+    }
+
+    static boolean off(Civ c, String what) {
+        GameModeDef d = of(c);
+        return d != null && d.rules().off().contains(what);
+    }
+
+    static boolean locked(Civ c, int tech) {
+        GameModeDef d = of(c);
+        return d != null && (tech == Civ.T_GATE && d.rules().off().contains("ascension")
+                || !d.rules().lockedTechs().isEmpty() && d.rules().lockedTechs().contains(ModId.of(ModWatch.techId(tech))));
+    }
+
+    static boolean locked(Civ c, ModId tech) {
+        GameModeDef d = of(c);
+        return d != null && d.rules().lockedTechs().contains(tech);
+    }
+
+    /** whether a star may act up: the mode has a say, then mods */
+    static boolean hazard(Civ c, int sys, String type) { return !off(c, "hazards") && c.hooks.hazard(sys, type); }
+
+    // ---------------------------------------------------------------- the start
+
+    /** how a new galaxy is made: what the mode leaves open stays as the player set it */
+    static void setup(SimView v, GameModeDef d) {
+        GameModeDef.Setup s = d.setup();
+        if (s.stars() != null) v.cStars = Math.min(SimView.MAX_STARS, s.stars());
+        if (s.habitable() != null) v.cHab = s.habitable();
+        if (s.shape() != null) v.cType = Math.min(Galaxy.TYPE_NAMES.length - 1, s.shape());
+        if (s.lanes() != null) v.cLanes = Math.min(Galaxy.LANE_NAMES.length - 1, s.lanes());
+        if (s.hazards() != null) {
+            int best = 0;
+            for (int i = 0; i < Galaxy.HAZ_STEPS.length; i++)
+                if (Math.abs(Galaxy.HAZ_STEPS[i] - s.hazards()) < Math.abs(Galaxy.HAZ_STEPS[best] - s.hazards())) best = i;
+            v.cHaz = best;
+        }
+        if (s.seed() != null) v.cSeed = s.seed();
+        if (s.rivals() != null) v.cRivals = s.rivals();
+        if (s.reveal() != null) v.cReveal = s.reveal();
+        if (s.speciesId() != null) {
+            v.cCustomSpecies = "";
+            v.cSpecies = Civ.SP_TERRESTRIAL;
+            boolean own = false;
+            for (int i = 0; i < Civ.NSPECIES; i++) if (ModWatch.speciesId(i).equals(s.speciesId().toString())) {
+                v.cSpecies = i;
+                own = true;
+            }
+            if (!own) v.cCustomSpecies = s.speciesId().toString();
+        }
+        v.cDirty = true;
+    }
+
+    /** a galaxy just created takes on its mode */
+    static void begin(Civ c, Galaxy g, GameModeDef d) {
+        GameContentRegistry reg = registry();
+        if (reg == null || g == null) return;
+        c.galaxyRef = g;
+        c.modState.gameMode = d.id().toString();
+        c.modState.modeResult = "";
+        String mod = d.id().namespace();
+        if (d.rules().overrides()) for (var p : reg.overrideProposals()) if (p.owner().equals(mod) && !reg.isApproved(c.modState, p)) {
+            if (!reg.approveOverride(c.modState, p)) reg.approveServerOverride(p);
+        }
+        c.modState.vanilla = c.res;
+        for (var e : d.start().resources().entrySet()) if (reg.resources().contains(e.getKey())) c.modState.setResource(e.getKey(), e.getValue());
+        for (ModId t : d.start().techs()) {
+            boolean own = false;
+            for (int i = 0; i < c.tech.length; i++) if (ModWatch.techId(i).equals(t.toString())) {
+                c.tech[i] = true;
+                own = true;
+            }
+            if (!own && reg.techs().contains(t)) c.modState.unlockedTechs.add(t.toString());
+        }
+        for (var e : d.rules().modifiers().entrySet()) c.modState.addModifier(d.id(), ModifierKey.valueOf(e.getKey()), e.getValue());
+        c.fleet = d.start().warships();
+        c.refreshMods();
+        for (GameModeDef.World w : d.start().worlds()) world(c, g, w);
+    }
+
+    /** the nearest free world the species can live on, at least so far from home */
+    private static void world(Civ c, Galaxy g, GameModeDef.World w) {
+        int[] far = Rivals.bfs(g, List.of(c.homeSys), g.systems.size());
+        Galaxy.StarSys at = null;
+        Galaxy.Planet best = null;
+        for (Galaxy.StarSys s : g.systems) {
+            int j = far[s.index];
+            if (j < w.jumps() || at != null && j >= far[at.index]) continue;
+            Galaxy.Planet p = null;
+            for (Galaxy.Planet q : s.planets) if (free(c, s, q) && (p == null || c.speciesTypeFit(q.type) > c.speciesTypeFit(p.type))) p = q;
+            if (p == null) continue;
+            at = s;
+            best = p;
+        }
+        if (at == null) return;
+        Civ.Colony k = settle(c, at, best, w.population() > 0 ? w.population() : c.settlers());
+        k.mine = Math.min(w.mine(), c.maxMine(k));
+        k.farm = Math.max(k.farm, Math.min(w.farm(), c.maxFarm(k)));
+        k.port = w.spaceport();
+    }
+
+    /** whether people could be put on this world now */
+    static boolean free(Civ c, Galaxy.StarSys s, Galaxy.Planet p) {
+        Civ.Colony had = c.colony(s.index, p.name);
+        return !s.merged && s.hz < 0 && (had == null || !had.settled) && c.canSettle(p.type) && c.rivalAt(s.index, p.name) == null && c.settleBlock(s.index, p.name) == null;
+    }
+
+    /** a colony out of nothing */
+    static Civ.Colony settle(Civ c, Galaxy.StarSys s, Galaxy.Planet p, double pop) {
+        Civ.Colony k = c.colony(s.index, p.name);
+        if (k == null) {
+            k = new Civ.Colony();
+            k.sys = s.index;
+            k.sysName = s.name;
+            k.body = p.name;
+            k.ptype = p.type;
+            k.mass = p.m;
+            c.colonies.add(k);
+        }
+        k.settled = true;
+        k.pop = Math.max(1, pop);
+        k.cap = Math.max(k.cap, k.pop); // until it is worked out at the next tick
+        if (p.type == 10 && k.farm == 0) k.farm = 1;
+        c.surveyed.add(Civ.key(s.index, p.name));
+        c.visited.add(s.index);
+        c.seen.add(s.index);
+        return k;
+    }
+
+    // ---------------------------------------------------------------- the end
+
+    /** whether the game is won: by the mode's own conditions, or by the Gate */
+    static boolean victory(Civ c) {
+        GameModeDef d = of(c);
+        if (d != null && c.modState.modeResult.equals("lost")) return false;
+        if (d == null || d.victory().isEmpty()) return c.goals[9];
+        for (GameModeDef.Condition x : d.victory()) if (!met(c, x)) return false;
+        return true;
+    }
+
+    static boolean met(Civ c, GameModeDef.Condition x) {
+        switch (x.type()) {
+            case "day": return c.day >= x.amount();
+            case "population": return c.totalPop() >= x.amount();
+            case "systems": return c.settledSystems() >= x.amount();
+            case "worlds": {
+                int n = 0;
+                for (Civ.Colony k : c.colonies) if (k.settled) n++;
+                return n >= x.amount();
+            }
+            case "warships": return c.fleet >= x.amount();
+            case "resource": {
+                int own = ModEffects.vanillaResource(x.target().toString());
+                return (own >= 0 ? c.res[own] : c.modState.getResource(x.target())) >= x.amount();
+            }
+            case "tech": return ModGameplay.unlocked(c, x.target());
+            case "ascension": return c.goals[9];
+            case "rivals_gone": {
+                for (Civ.Rival r : c.rivals) if (!r.gone) return false;
+                return !c.rivals.isEmpty();
+            }
+            case "home_lost": {
+                Civ.Colony h = c.homeColony();
+                return h == null || !h.settled;
+            }
+            case "bankrupt": return c.res[Civ.CR] < 0;
+            default: return false;
+        }
+    }
+
+    /** what the player is after, in a line */
+    static String text(GameModeDef.Condition x) {
+        String n = Civ.fmt(x.amount());
+        switch (x.type()) {
+            case "day": return "reach day " + n;
+            case "population": return Civ.fmtPop(x.amount()) + " people";
+            case "systems": return n + " settled systems";
+            case "worlds": return n + " settled worlds";
+            case "warships": return n + " warships";
+            case "resource": return n + " " + x.target().path().replace('_', ' ');
+            case "tech": return "research " + x.target().path().replace('_', ' ');
+            case "ascension": return "build the Ascension Gate";
+            case "rivals_gone": return "outlast every other civilization";
+            case "home_lost": return "losing your homeworld";
+            case "bankrupt": return "running out of credits";
+            default: return x.type();
+        }
+    }
+
+    private static String list(List<GameModeDef.Condition> all, String join) {
+        StringBuilder b = new StringBuilder();
+        for (GameModeDef.Condition x : all) b.append(b.length() == 0 ? "" : join).append(text(x));
+        return b.toString();
+    }
+
+    static String goal(GameModeDef d) {
+        String win = d.victory().isEmpty() ? "" : "To win: " + list(d.victory(), ", ") + ".";
+        return d.defeat().isEmpty() ? win : (win + " You lose by " + list(d.defeat(), " or ").replace("reach day", "reaching day") + ".").trim();
+    }
+
+    /** after a tick, where the game is decided: how the mode ended, once */
+    static void tick(Civ c) {
+        if (!c.modState.modeResult.isEmpty()) return;
+        GameModeDef d = of(c);
+        if (d == null) return;
+        if (c.won) {
+            c.modState.modeResult = "won";
+            return;
+        }
+        if (c.day <= 0) return;
+        for (GameModeDef.Condition x : d.defeat()) if (met(c, x)) {
+            c.modState.modeResult = "lost";
+            c.events.add(d.name() + " is lost: " + text(x) + ". You can play on, but it no longer counts");
+            return;
+        }
+    }
+
+    /** a mod's modes, read straight from its archives: before the server has started its mods */
+    static GameModeDef find(java.io.File[] archives, String id) {
+        if (archives == null || !ModId.isValid(id)) return null;
+        String mod = ModId.of(id).namespace();
+        for (java.io.File f : archives) {
+            if (!f.getName().toLowerCase(Locale.ROOT).endsWith(".ssmod")) continue;
+            try {
+                byte[] all = java.nio.file.Files.readAllBytes(f.toPath());
+                GameContentRegistry reg = new GameContentRegistry();
+                reg.loadDataFromArchive(mod, all);
+                var d = reg.gameModes().get(ModId.of(id));
+                if (d.isPresent()) return d.get();
+            } catch (java.io.IOException | RuntimeException notThisOne) {}
+        }
+        return null;
+    }
+}

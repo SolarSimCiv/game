@@ -25,7 +25,7 @@ final class Diplomacy {
 
     /** what their attitude would settle at: their nature plus your reputation */
     static double target(Civ civ, Civ.Rival r) {
-        return r.base + (civ.reputation - 50) / 5 + Doctrine.attitude(civ) - Arms.chill(civ);
+        return civ.hooks.attitude(r, r.base + (civ.reputation - 50) / 5 + Doctrine.attitude(civ) - Arms.chill(civ));
     }
 
     static void mood(Civ.Rival r, double d) {
@@ -53,6 +53,7 @@ final class Diplomacy {
 
     static String signTrade(Civ civ, Civ.Rival r) {
         String b = tradeBlock(civ, r);
+        if (b == null) b = civ.hooks.treaty(r, SimHooks.TRADE);
         if (b != null) return b;
         r.trade = true;
         mood(r, 4);
@@ -77,6 +78,7 @@ final class Diplomacy {
 
     static String signCohab(Civ civ, Civ.Rival r) {
         String b = cohabBlock(civ, r);
+        if (b == null) b = civ.hooks.treaty(r, SimHooks.COHABITATION);
         if (b != null) return b;
         r.cohab = true;
         mood(r, 6);
@@ -399,6 +401,7 @@ final class Diplomacy {
     /** passage rights: their gates and ports open to you, yours to them, whatever either side has set */
     static String signPassage(Civ civ, Civ.Rival r) {
         String b = passageBlock(civ, r);
+        if (b == null) b = civ.hooks.treaty(r, SimHooks.PASSAGE);
         if (b != null) return b;
         r.passage = true;
         mood(r, 3);
@@ -453,6 +456,9 @@ final class Diplomacy {
     }
 
     static String accept(Civ civ, Galaxy g, Civ.Rival r, Rivals.Zoner z) {
+        String no = r.offer == OF_TRADE ? civ.hooks.treaty(r, SimHooks.TRADE) : r.offer == OF_COHAB ? civ.hooks.treaty(r, SimHooks.COHABITATION)
+                : r.offer == OF_PASSAGE ? civ.hooks.treaty(r, SimHooks.PASSAGE) : null;
+        if (no != null) return no;
         switch (r.offer) {
             case OF_TRADE:
                 r.trade = true;
