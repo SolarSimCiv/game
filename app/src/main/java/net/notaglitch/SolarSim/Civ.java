@@ -60,6 +60,10 @@ final class Civ {
 
     /** Extension state for mod-registered resources, techs, species, and modifiers (saved separately in civ.mods.<slot>). */
     final net.notaglitch.SolarSim.mods.ModCivState modState = new net.notaglitch.SolarSim.mods.ModCivState();
+    /** where mods step into this civilization's simulation (SimHooks.NONE: nowhere) */
+    transient SimHooks hooks = SimHooks.NONE;
+    /** why a mod stopped the last research from starting, or null */
+    transient String refused;
 
     // ---- species: decides which zones of a world your people can live in ----
     static final int SP_AQUATIC = 0, SP_TERRESTRIAL = 1, SP_ROBOTIC = 2, NSPECIES = 3;
@@ -1533,7 +1537,7 @@ final class Civ {
             int sys = e.getKey(), mag = e.getValue();
             if (mag == Magnetars.HYBRID && Magnetars.glitch(day, sys) && !Magnetars.glitch(day - dt, sys))
                 events.add("GLITCH at " + sysLabel(sys) + ": the hybrid's spin jumped. Your rigs there haul three times as much for a few days");
-            if (hzRand() < dt / Magnetars.quakeDays(mag)) magQuake(sys); // the hybrid quakes twice as often
+            if (hzRand() < dt / Magnetars.quakeDays(mag) && hooks.hazard(sys, "starquake")) magQuake(sys); // the hybrid quakes twice as often
         }
         for (int i = hzRigs.size() - 1; i >= 0; i--) {
             HzRig r = hzRigs.get(i);
@@ -2011,7 +2015,7 @@ final class Civ {
 
     /** weighted research speed: work-days completed per calendar day */
     double researchSpeed() {
-        return softSpeed(rawResearchSpeed());
+        return hooks.researchSpeed(softSpeed(rawResearchSpeed()));
     }
 
     /** research speed before the cap */
@@ -2348,11 +2352,14 @@ final class Civ {
     }
 
     boolean research(Tech t) {
+        refused = null;
         if (!canResearch(t)) {
             return false;
         }
         int slot = freeSlot();
         if (slot < 0) return false;
+        refused = hooks.research(ModWatch.techId(t.id));
+        if (refused != null || slotTech[slot] >= 0 || !canResearch(t)) return false; // the mod may have spent the science itself
         res[SCI] -= techSci(t);
         res[EXO] -= VanillaContent.techExotics(this, t);
         slotTech[slot] = t.id;
@@ -2640,7 +2647,7 @@ final class Civ {
     }
 
     double upkeepFactor() {
-        return Math.max(0.1, (tech[T_AUTOMATION] ? VanillaContent.techBonus(this, T_AUTOMATION, "upkeepMultiplier", 0.7) : 1.0) * keep(E_UPKEEP)) * Doctrine.upkeep(this) * fx.of(ModEffects.UPKEEP);
+        return hooks.upkeep(Math.max(0.1, (tech[T_AUTOMATION] ? VanillaContent.techBonus(this, T_AUTOMATION, "upkeepMultiplier", 0.7) : 1.0) * keep(E_UPKEEP)) * Doctrine.upkeep(this) * fx.of(ModEffects.UPKEEP));
     }
 
     // ---- craft performance ----
@@ -2655,11 +2662,11 @@ final class Civ {
     }
 
     double launchFuel(int kind, double dv) {
-        return Math.ceil(8 * dv * VanillaContent.launchMass(this, kind) * (tech[T_REUSABLE] ? VanillaContent.techBonus(this, T_REUSABLE, "launchFuelMultiplier", 0.65) : 1.0) * Math.max(0.1, keep(E_LFUEL)) * fx.of(ModEffects.LAUNCH_FUEL));
+        return hooks.launchFuel(kind, dv, false, Math.ceil(8 * dv * VanillaContent.launchMass(this, kind) * (tech[T_REUSABLE] ? VanillaContent.techBonus(this, T_REUSABLE, "launchFuelMultiplier", 0.65) : 1.0) * Math.max(0.1, keep(E_LFUEL)) * fx.of(ModEffects.LAUNCH_FUEL)));
     }
 
     double launchFuel(int kind, double dv, boolean fromPlanet) {
-        return Math.ceil(8 * dv * VanillaContent.launchMass(this, kind) * (tech[T_REUSABLE] ? VanillaContent.techBonus(this, T_REUSABLE, "launchFuelMultiplier", 0.65) : 1.0) * (fromPlanet && tech[T_ELEVATOR] ? VanillaContent.techBonus(this, T_ELEVATOR, "launchFuelMultiplier", 0.5) : 1.0) * Math.max(0.1, keep(E_LFUEL)) * fx.of(ModEffects.LAUNCH_FUEL));
+        return hooks.launchFuel(kind, dv, fromPlanet, Math.ceil(8 * dv * VanillaContent.launchMass(this, kind) * (tech[T_REUSABLE] ? VanillaContent.techBonus(this, T_REUSABLE, "launchFuelMultiplier", 0.65) : 1.0) * (fromPlanet && tech[T_ELEVATOR] ? VanillaContent.techBonus(this, T_ELEVATOR, "launchFuelMultiplier", 0.5) : 1.0) * Math.max(0.1, keep(E_LFUEL)) * fx.of(ModEffects.LAUNCH_FUEL)));
     }
 
     int jumpRange() {

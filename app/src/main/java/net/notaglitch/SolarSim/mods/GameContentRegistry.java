@@ -184,6 +184,25 @@ public final class GameContentRegistry implements ContentRegistries {
             return p.values().getOrDefault(field,property.base());
         return property.base();
     }
+    /** a mod's own version of one of the game's calculations (SimulationSystem), waiting for or holding the owner's approval */
+    public record SystemProposal(String owner,String system,int revision,String title,String description,Object replacement,String fingerprint){
+        String key(){return "system|"+system;}
+    }
+    private final java.util.List<SystemProposal> systemProposals=new java.util.concurrent.CopyOnWriteArrayList<>();
+    public synchronized void proposeSystem(SystemProposal p){
+        if(!p.fingerprint().matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Bad fingerprint");
+        for(var o:systemProposals)if(o.owner().equals(p.owner())&&o.system().equals(p.system()))throw new IllegalArgumentException("Already replacing "+p.system());
+        systemProposals.add(p);
+    }
+    /** the approved replacements, by system */
+    public Map<String,SystemProposal> effectiveSystems(ModCivState state){
+        if(systemProposals.isEmpty())return Map.of();
+        synchronized(this){
+            var out=new LinkedHashMap<String,SystemProposal>();var grants=permissionState(state).overrideGrants;
+            for(var p:systemProposals)if(grantToken(p.owner(),p.fingerprint()).equals(grants.get(p.key())))out.put(p.system(),p);
+            return out;
+        }
+    }
     private static String fingerprint(String json){
         try{byte[] bytes=java.security.MessageDigest.getInstance("SHA-256").digest(json.getBytes(StandardCharsets.UTF_8));StringBuilder out=new StringBuilder(64);for(byte b:bytes){out.append(Character.forDigit((b>>>4)&15,16));out.append(Character.forDigit(b&15,16));}return out.toString();}
         catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
@@ -194,6 +213,7 @@ public final class GameContentRegistry implements ContentRegistries {
         for(var p:costProposals.values())out.add(new OverrideProposal("craft_cost|"+p.target(),p.owner(),p.fingerprint(),"Build costs: "+p.costs()));
         for(var p:techCostProposals.values())out.add(new OverrideProposal("tech_cost|"+p.target(),p.owner(),p.fingerprint(),"Science cost: "+p.cost()));
         for(var p:numericProposals.values())out.add(new OverrideProposal(p.key(),p.owner(),p.fingerprint(),"Properties: "+p.values()+(p.requires()==null?"":"; requires: "+p.requires())));
+        for(var p:systemProposals)out.add(new OverrideProposal(p.key(),p.owner(),p.fingerprint(),p.title()+": "+p.description()));
         return java.util.List.copyOf(out);
     }
     /** Dedicated hosts choose a single trusted policy rather than honoring individual save grants. */
@@ -364,6 +384,7 @@ public final class GameContentRegistry implements ContentRegistries {
     public void removeMod(String modId) {
         if (VanillaIds.NAMESPACE.equals(modId)) throw new IllegalArgumentException("Reserved namespace");
         synchronized(this){costProposals.values().removeIf(p->p.owner().equals(modId));approvedCosts.values().removeIf(p->p.owner().equals(modId));techCostProposals.values().removeIf(p->p.owner().equals(modId));numericProposals.values().removeIf(p->p.owner().equals(modId));anyNumeric=!numericProposals.isEmpty();}
+        systemProposals.removeIf(p->p.owner().equals(modId));
         resources.clearMod(modId);
         techs.clearMod(modId);
         craft.clearMod(modId);
@@ -378,6 +399,7 @@ public final class GameContentRegistry implements ContentRegistries {
 
     public void resetToVanilla() {
         synchronized(this){costProposals.clear();approvedCosts.clear();techCostProposals.clear();numericProposals.clear();anyNumeric=false;numericProperties.clear();}
+        systemProposals.clear();
         resources.map.clear();
         techs.map.clear();
         craft.map.clear();

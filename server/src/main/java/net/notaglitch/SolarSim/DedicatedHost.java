@@ -3,6 +3,7 @@ package net.notaglitch.SolarSim;
 import net.notaglitch.SolarSim.mods.JvmModBackend;
 import net.notaglitch.SolarSim.mods.ModContainer;
 import net.notaglitch.SolarSim.mods.ModManager;
+import net.notaglitch.SolarSim.mods.SimulationHost;
 import net.notaglitch.solarsim.api.ModPlatform;
 import net.notaglitch.solarsim.api.server.ModHttpClient;
 import net.notaglitch.solarsim.api.server.PlayerHandle;
@@ -1584,7 +1585,7 @@ public final class DedicatedHost {
             @Override public void setSpeedIndex(int idx) { sim.speedIdx = Math.max(0, Math.min(6, idx)); }
             @Override public boolean isPaused() { return sim.paused; }
             @Override public void setPaused(boolean paused) { sim.paused = paused; }
-            @Override public java.util.Optional<GalaxyHandle> galaxy() { return java.util.Optional.empty(); }
+            @Override public java.util.Optional<GalaxyHandle> galaxy() { return SimulationHost.Current.galaxy(); }
             @Override public void triggerSave() { save(); }
             @Override public java.util.Optional<ModHttpClient> http() { return java.util.Optional.ofNullable(httpClient); }
         });

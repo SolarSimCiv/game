@@ -383,6 +383,7 @@ final class War {
     static String declare(Civ civ, Galaxy g, Civ.Rival r, int cb) {
         String b = declareBlock(civ, r);
         if (b == null) b = reasonBlock(civ, r, cb);
+        if (b == null) b = civ.hooks.declareWar(r, true);
         if (b != null) return b;
         // every deal with them ends at once
         r.trade = false;
@@ -548,7 +549,8 @@ final class War {
             // ... or one you have long blockaded, to break the blockade (likelier the longer it lasts)
             boolean breakOut = r.blockDays > BLOCK_PATIENCE && r.mood < -40 && theirPotential(civ, r) > 1.1 * (yourStrength(civ) + 1);
             if (r.met && r.truce <= 0 && ((r.mood < -60 && Diplomacy.crowded(civ, r) && theirPotential(civ, r) > 1.5 * (yourStrength(civ) + 1)) || breakOut)
-                    && rnd.nextDouble() < VanillaContent.rivals(civ, "warChanceMultiplier", 1) * dt / (breakOut ? Math.max(60, 250 - r.blockDays) : 250)) {
+                    && rnd.nextDouble() < VanillaContent.rivals(civ, "warChanceMultiplier", 1) * dt / (breakOut ? Math.max(60, 250 - r.blockDays) : 250)
+                    && civ.hooks.declareWar(r, false) == null) {
                 start(civ, g, r, false);
                 if (r.frontSys >= 0) {
                     r.grievAttack = GRIEV_ATTACK; // a reason for a war of your own, later
@@ -572,6 +574,7 @@ final class War {
         double wear = 0.002 * dt; // a war wears both peoples down, front or no front
         civ.warWeary = Math.min(1, civ.warWeary + wear * CB_WEARY[r.warReason] * Doctrine.weariness(civ));
         r.weary = Math.min(1, r.weary + wear);
+        fight:
         if (r.frontSys >= 0 && (rc != null || col != null)) {
             double nativePower=ModCraft.frontPower(civ,r.frontSys)*yourMul(civ)*civ.fx.of(ModEffects.ATTACK);
             double baseline=yourStrength(civ);
@@ -584,20 +587,25 @@ final class War {
                 A = theirs;
                 D = yours + yourWorldDef(civ, col);
             }
+            if (!civ.hooks.clash(r, A, D)) break fight; // a quiet day
             // losses: each side loses ships in proportion to the strength it faces
             double hitYou = r.warAgg ? D : A, hitThem = r.warAgg ? A : D;
             double modShare=nativePower<=0?0:nativePower/Math.max(1e-9,baseline+nativePower);
             double yourLoss = Math.min(civ.fleet, 0.006 * hitYou * (1-modShare) / (yourMul(civ) * civ.fleetAvg * civ.fx.of(ModEffects.DEFENSE)) * dt); // tougher ships: fewer lost for the same blow
+            double theirLoss = Math.min(r.fleet, 0.006 * hitThem / theirMul(r) * dt);
+            double[] round = {yourLoss, theirLoss, A > 0.05 ? 0.05 * (A / Math.max(1e-6, A + D) - 0.45) * dt : -0.02 * dt};
+            civ.hooks.combat(r, r.warAgg ? A : D, r.warAgg ? D : A, dt, round);
+            yourLoss = round[0];
+            theirLoss = round[1];
             // 100 hull represents one reference fleet hull. Existing combat cadence stays unchanged for vanilla fleets.
             ModCraft.combatDamage(civ,r.frontSys,0.6*hitYou*modShare*dt/Math.max(0.01,civ.fx.of(ModEffects.DEFENSE)));
-            double theirLoss = Math.min(r.fleet, 0.006 * hitThem / theirMul(r) * dt);
             civ.fleet -= yourLoss;
             r.fleet -= theirLoss;
             civ.warWeary = Math.min(1, civ.warWeary + 0.03 * yourLoss * Doctrine.weariness(civ));
             r.weary = Math.min(1, r.weary + 0.03 * theirLoss);
             // the siege advances while the attacker holds the upper hand, and slips back when it doesn't
+            r.siege += round[2];
             if (A > 0.05) {
-                r.siege += 0.05 * (A / Math.max(1e-6, A + D) - 0.45) * dt;
                 // fighting in the contested zone costs lives and buildings
                 if (col != null) {
                     col.pop = Math.max(1, col.pop - 0.004 * col.pop * dt);
@@ -605,12 +613,12 @@ final class War {
                     if (col.mine > 0 && rnd.nextDouble() < 0.01 * dt) col.mine--;
                 }
                 if (rc != null) rc.pop = Math.max(1, rc.pop - 0.004 * rc.pop * dt);
-            } else r.siege -= 0.02 * dt;
+            }
             r.siege = Math.max(0, Math.min(1, r.siege));
             if (r.siege >= 1) capture(civ, g, r, rc, col);
         }
         // tired of it, they offer peace (a proposal, like any other)
-        if (r.weary > 0.55 && r.offer == Diplomacy.OF_NONE && rnd.nextDouble() < 0.03 * dt) Diplomacy.propose(r, Diplomacy.OF_PEACE, -1, "", 0);
+        if (r.weary > 0.55 && r.offer == Diplomacy.OF_NONE && rnd.nextDouble() < 0.03 * dt && civ.hooks.offerPeace(r, false) == null) Diplomacy.propose(r, Diplomacy.OF_PEACE, -1, "", 0);
     }
 
     static Civ.RCol findRCol(Civ civ, Civ.Rival r, int sys, String body) {
@@ -641,6 +649,7 @@ final class War {
             r.weary = Math.min(1, r.weary + 0.15);
             civ.warWeary = Math.max(0, civ.warWeary - 0.05);
             civ.events.add((back ? "You took back " : "You took ") + rc.body + " from the " + r.name + ". Its people fled" + (settle ? "; your settlers move in" : ", but your kind can't live there"));
+            civ.hooks.captured(r, rc, null);
             if (r.warAgg && r.warReason != CB_NONE && r.warTaken > r.warGoal) overreach(civ, r);
             if (civ.rivalWorlds(r.id) == 0) {
                 r.gone = true;
@@ -665,6 +674,7 @@ final class War {
             for (int i = civ.crafts.size() - 1; i >= 0; i--) {
                 Civ.CraftRec k = civ.crafts.get(i);
                 if (k.orbit && k.sys == col.sys && col.body.equals(k.host)) {
+                    civ.hooks.lost(k, "war");
                     civ.crafts.remove(i);
                     civ.destroyed.add(k);
                 }
@@ -684,6 +694,7 @@ final class War {
             civ.warWeary = Math.min(1, civ.warWeary + 0.2);
             r.weary = Math.max(0, r.weary - 0.05);
             civ.events.add("The " + r.name + " took " + col.body + "! Your people there fled or live under their rule now");
+            civ.hooks.captured(r, null, col);
         }
         pickFront(civ, g, r);
     }
@@ -704,6 +715,10 @@ final class War {
     // ---------------------------------------------------------------- peace
     /** they take peace when tired, when losing, or when their own attack has stalled for a while */
     static boolean theyAccept(Civ civ, Civ.Rival r) {
+        return civ.hooks.acceptsPeace(r, wouldAccept(civ, r));
+    }
+
+    private static boolean wouldAccept(Civ civ, Civ.Rival r) {
         if (r.weary > 0.35) return true;
         if (theirStrength(r) < 0.6 * yourStrength(civ)) return true;
         return !r.warAgg && r.siege < 0.15 && r.warDays > 90;
@@ -712,6 +727,8 @@ final class War {
     static String offerPeace(Civ civ, Civ.Rival r) {
         if (!r.war) return "You are not at war";
         if (!theyAccept(civ, r)) return "The " + r.name + " refuse: they think the war is going their way. Win at the front, or wear them down";
+        String no = civ.hooks.offerPeace(r, true);
+        if (no != null) return no;
         makePeace(civ, r);
         return null;
     }

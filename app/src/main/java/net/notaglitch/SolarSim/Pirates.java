@@ -160,10 +160,12 @@ final class Pirates {
     static void launch(Civ civ, Galaxy g) {
         ArrayList<Integer> t = traffic(civ, g);
         if (t.isEmpty()) return; // nothing worth raiding in reach yet
+        int target = t.get(Logistics.rnd.nextInt(t.size()));
+        if (!civ.hooks.raid(target, civ.raiders.size() + 1)) return;
         Raider r = new Raider();
         r.id = ++civ.raiderSeq;
         r.sys = civ.pbase;
-        r.target = t.get(Logistics.rnd.nextInt(t.size()));
+        r.target = target;
         r.state = OUT;
         civ.raiders.add(r);
         step(civ, g, r, r.target);
