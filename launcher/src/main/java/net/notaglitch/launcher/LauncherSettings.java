@@ -15,7 +15,7 @@ final class LauncherSettings {
     private final Path file;
     private final Path defaultInstall;
     Path installDir;
-    /** the game version to play, or blank for whichever is the latest release */
+    /** the game version to play, blank for whichever is the latest release, or CdnUpdate.LATEST_SNAPSHOT */
     String version = "";
     /** "windowed", "fullscreen", or blank to open the game the way it was last left */
     String windowMode = "";
@@ -45,7 +45,7 @@ final class LauncherSettings {
             if (!dir.isEmpty()) installDir = inThisSnap(Path.of(dir).toAbsolutePath().normalize(), System.getenv("SNAP_USER_DATA"));
         } catch (RuntimeException ignored) { /* not a path on this system: keep the default */ }
         String v = p.getProperty("version", "").trim();
-        version = CdnUpdate.validVersion(v) ? v : "";
+        version = CdnUpdate.validVersion(v) || v.equals(CdnUpdate.LATEST_SNAPSHOT) ? v : "";
         String mode = p.getProperty("windowMode", "").trim();
         windowMode = mode.equals("windowed") || mode.equals("fullscreen") ? mode : "";
         int w = number(p.getProperty("windowWidth")), h = number(p.getProperty("windowHeight"));

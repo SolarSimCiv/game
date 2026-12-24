@@ -54,7 +54,7 @@ final class LauncherSettingsPanel extends JPanel {
         page.setBorder(new EmptyBorder(16, 32, 20, 32));
 
         version.setPreferredSize(new Dimension(300, 34));
-        section(page, "Game version", "Pick \"Latest release\" to stay up to date, or keep one version. Press Play or Install on the Play tab afterwards.",
+        section(page, "Game version", "Pick \"Latest release\" to stay up to date, \"Latest snapshot\" to always test the newest build, or keep one version. Press Play or Install on the Play tab afterwards.",
                 row(version), row(check, verify));
         check.setToolTipText("Looks for a newer game and launcher");
         verify.setToolTipText("Checks every game file and downloads any that are damaged or missing");

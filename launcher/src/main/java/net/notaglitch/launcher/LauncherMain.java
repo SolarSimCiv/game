@@ -38,7 +38,7 @@ import net.notaglitch.SolarSim.DesktopPlatform;
  * replaced safely. Game saves are outside the managed file manifest.
  */
 public final class LauncherMain {
-    public static final String VERSION = "1.0.3";
+    public static final String VERSION = "1.0.4";
     private static final Color BACK = new Color(12, 19, 43);
     private static final Color BLUE = new Color(72, 151, 255);
     private static final Color FORE = new Color(238, 244, 255);
@@ -50,6 +50,9 @@ public final class LauncherMain {
     private final LauncherSettings settings = new LauncherSettings(configFile, configDirectory.resolve("game"));
     /** set while the version list is being filled in, which isn't the player choosing */
     private boolean fillingVersions;
+    /** the CDN's versions as last read, and the latest release: what the "latest" choices stand for */
+    private List<String> listed = List.of();
+    private String listedNewest = "";
     private CdnUpdate.Manifest latest;
     private List<CdnUpdate.Entry> changed = List.of();
     private JFrame frame;
@@ -255,7 +258,8 @@ public final class LauncherMain {
         String channel = DesktopPlatform.current().displayName();
         launcherVersion.setText("Launcher "+VERSION);
         latestGameVersion.setText(manifest==null?"  ·  "+channel:
-                "  ·  "+(settings.version.isEmpty()?"Latest":"Chosen")+" game "+manifest.version());
+                "  ·  "+(settings.version.isEmpty()?"Latest game ":!settings.version.equals(CdnUpdate.LATEST_SNAPSHOT)?"Chosen game ":
+                    CdnUpdate.isSnapshot(manifest.version())?"Latest snapshot ":"Latest game ")+manifest.version());
         installedGameVersion.setText(installed.isBlank()?"":"  ·  Installed "+installed);
         String launcherHash=executableHash(
             Path.of(ProcessHandle.current().info().command().orElse("missing-launcher")));
@@ -303,10 +307,15 @@ public final class LauncherMain {
                 String newest = updater.latestVersion();
                 List<String> all;
                 try { all = updater.versions(); }
-                catch (IOException noList) { all = List.of(); } // the list is an extra: the game itself can still update
+                catch (IOException noList) { // the list is an extra: the game itself can still update, unless it's what says which
+                    if (wanted.equals(CdnUpdate.LATEST_SNAPSHOT)) throw noList;
+                    all = List.of();
+                }
                 List<String> versions = all;
                 SwingUtilities.invokeLater(() -> fillVersions(versions, newest));
-                CdnUpdate.Manifest manifest = updater.release(wanted.isEmpty() ? newest : wanted);
+                String resolved = CdnUpdate.resolve(wanted, versions, newest);
+                if (resolved.isEmpty()) throw new IOException("The list of snapshots is not available");
+                CdnUpdate.Manifest manifest = updater.release(resolved);
                 List<CdnUpdate.Entry> dirty = updater.scan(manifest, gameDirectory, null);
                 SwingUtilities.invokeLater(() -> {
                     latest = manifest;
@@ -469,14 +478,18 @@ public final class LauncherMain {
         }
     }
 
-    /** whether installing this would change to a version the player picked, not update or repair the one they have */
+    /** whether installing this would change to a version the player picked, or back to an older one, not update or repair */
     private boolean switching(CdnUpdate.Manifest manifest) {
         String have = CdnUpdate.installedVersion(settings.installDir);
-        return !settings.version.isEmpty() && !have.isEmpty() && !have.equals(manifest.version());
+        if (have.isEmpty() || have.equals(manifest.version())) return false;
+        boolean follows = settings.version.isEmpty() || settings.version.equals(CdnUpdate.LATEST_SNAPSHOT);
+        return !follows || CdnUpdate.validVersion(have) && CdnUpdate.compareVersions(manifest.version(), have) < 0;
     }
 
-    /** the version boxes: the latest release, then every version on the CDN, newest first */
+    /** the version boxes: the latest release, the latest snapshot, then every version on the CDN, newest first */
     private void fillVersions(List<String> all, String newest) {
+        listed = all;
+        listedNewest = newest;
         fillingVersions = true;
         try {
             var model = launcherView.versions;
@@ -491,8 +504,13 @@ public final class LauncherMain {
     static List<LauncherSettingsPanel.Choice> versionChoices(List<String> all, String newest, String chosen) {
         List<LauncherSettingsPanel.Choice> out = new java.util.ArrayList<>();
         out.add(new LauncherSettingsPanel.Choice("", newest.isEmpty() ? "Latest release" : "Latest release (" + newest + ")"));
+        boolean snapshots = chosen.equals(CdnUpdate.LATEST_SNAPSHOT);
+        if (snapshots || all.stream().anyMatch(CdnUpdate::isSnapshot)) {
+            String now = CdnUpdate.resolve(CdnUpdate.LATEST_SNAPSHOT, all, newest);
+            out.add(new LauncherSettingsPanel.Choice(CdnUpdate.LATEST_SNAPSHOT, now.isEmpty() ? "Latest snapshot" : "Latest snapshot (" + now + ")"));
+        }
         // a chosen version stays on the list even while the list can't be fetched
-        if (!chosen.isEmpty() && !all.contains(chosen)) out.add(new LauncherSettingsPanel.Choice(chosen, "Alpha " + chosen));
+        if (!chosen.isEmpty() && !snapshots && !all.contains(chosen)) out.add(new LauncherSettingsPanel.Choice(chosen, "Alpha " + chosen));
         for (String v : all) {
             boolean test = !newest.isEmpty() && CdnUpdate.compareVersions(v, newest) > 0;
             out.add(new LauncherSettingsPanel.Choice(v, "Alpha " + v + (test ? " (test build)" : "")));
@@ -510,7 +528,7 @@ public final class LauncherMain {
             String say;
             boolean problem = true;
             try {
-                String game = chosen.isEmpty() ? updater.latestVersion() : chosen;
+                String game = updater.resolve(chosen);
                 CdnUpdate.Server found = updater.server(game);
                 if (found == null) say = "No server was published for Alpha " + game + ".";
                 else if (!DesktopPlatform.openUrl(found.download())) say = "Could not open your browser. The server is at " + found.download();
@@ -537,8 +555,9 @@ public final class LauncherMain {
         if (!(launcherView.versions.getSelectedItem() instanceof LauncherSettingsPanel.Choice pick)
                 || pick.version().equals(settings.version)) return;
         String have = CdnUpdate.installedVersion(settings.installDir);
-        if (!pick.version().isEmpty() && !have.isEmpty() && CdnUpdate.compareVersions(pick.version(), have) < 0
-                && !LauncherUpdateDialog.confirm(frame, "Switch to an older version?", "Alpha " + pick.version()
+        String target = CdnUpdate.resolve(pick.version(), listed, listedNewest);
+        if (!target.isEmpty() && CdnUpdate.validVersion(have) && CdnUpdate.compareVersions(target, have) < 0
+                && !LauncherUpdateDialog.confirm(frame, "Switch to an older version?", "Alpha " + target
                 + " may not open galaxies saved by a newer version. Back up your saves folder first (Settings has a button to open it).",
                 "Switch", "Cancel")) {
             fillingVersions = true;

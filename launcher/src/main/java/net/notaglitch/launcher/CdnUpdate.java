@@ -114,6 +114,36 @@ public final class CdnUpdate {
         return parseIndex(readSmall(cdn.resolve("releases/"), 500_000));
     }
 
+    /** what a player can choose instead of one version: whichever snapshot is the newest */
+    static final String LATEST_SNAPSHOT = "snapshot";
+
+    static boolean isSnapshot(String version) {
+        return version.contains("-snapshot");
+    }
+
+    /**
+     * The version a choice stands for: itself, the latest release for a blank one, or the newest snapshot. Once a newer
+     * release is out the snapshot choice gives that instead, so nobody is left behind on an old test build. The list is
+     * newest first; "" when the answer isn't known.
+     */
+    static String resolve(String choice, List<String> all, String newest) {
+        if (choice.isEmpty()) return newest;
+        if (!choice.equals(LATEST_SNAPSHOT)) return choice;
+        for (String v : all)
+            if (isSnapshot(v)) return !newest.isEmpty() && compareVersions(newest, v) > 0 ? newest : v;
+        return all.isEmpty() ? "" : newest;
+    }
+
+    /** as resolve, asking the CDN; fails if the list can't be read, as a guess could replace a snapshot with an older game */
+    String resolve(String choice) throws IOException, InterruptedException {
+        if (!choice.isEmpty() && !choice.equals(LATEST_SNAPSHOT)) return choice;
+        String newest = latestVersion();
+        if (choice.isEmpty()) return newest;
+        String found = resolve(choice, versions(), newest);
+        if (found.isEmpty()) throw new IOException("The list of snapshots is not available");
+        return found;
+    }
+
     static List<String> parseIndex(String html) {
         Set<String> found = new HashSet<>();
         java.util.regex.Matcher m = INDEX_LINK.matcher(html);

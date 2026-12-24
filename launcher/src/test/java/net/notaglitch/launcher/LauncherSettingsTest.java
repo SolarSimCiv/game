@@ -85,13 +85,35 @@ public class LauncherSettingsTest {
         assertEquals("0.8.8c8", list.get(1).version());
     }
 
+    @Test public void latestSnapshotFollowsTheNewestTestBuild() throws Exception {
+        String pick = CdnUpdate.LATEST_SNAPSHOT;
+        List<String> all = List.of("0.8.8c8.7-snapshot10", "0.8.8c8.7-snapshot3", "0.8.8c8.6");
+        var list = LauncherMain.versionChoices(all, "0.8.8c8.6", pick);
+        assertEquals("Latest release (0.8.8c8.6)", list.get(0).label());
+        assertEquals("Latest snapshot (0.8.8c8.7-snapshot10)", list.get(1).label());
+        assertEquals(pick, list.get(1).version());
+        assertEquals(5, list.size());
+        assertEquals("0.8.8c8.7-snapshot10", CdnUpdate.resolve(pick, all, "0.8.8c8.6"));
+        assertEquals("a newer release wins", "0.8.8c8.7", CdnUpdate.resolve(pick, List.of("0.8.8c8.7", "0.8.8c8.7-snapshot10"), "0.8.8c8.7"));
+        assertEquals("0.8.8c8.6", CdnUpdate.resolve("", all, "0.8.8c8.6"));
+        assertEquals("0.8.8c8.5", CdnUpdate.resolve("0.8.8c8.5", all, "0.8.8c8.6"));
+        assertEquals("never guesses without the list", "", CdnUpdate.resolve(pick, List.of(), "0.8.8c8.6"));
+        list = LauncherMain.versionChoices(List.of(), "", pick); // offline: it stays chosen
+        assertEquals(2, list.size());
+        assertEquals("Latest snapshot", list.get(1).label());
+        LauncherSettings s = settings();
+        s.version = pick;
+        s.save();
+        assertEquals(pick, settings().version);
+    }
+
     @Test public void aTestLauncherIsNotReplacedByTheOlderPublishedOne() {
         assertTrue(LauncherSelfUpdate.olderThanThis("0.8.8c8.1"));
         assertFalse(LauncherSelfUpdate.olderThanThis(LauncherMain.VERSION));
         assertTrue(LauncherSelfUpdate.olderThanThis("0.8.9"));
         assertTrue(LauncherSelfUpdate.olderThanThis("0.8.8c8.6"));
-        assertFalse(LauncherSelfUpdate.olderThanThis("1.0.3"));
-        assertTrue(LauncherSelfUpdate.olderThanThis("1.0.2"));
+        assertFalse(LauncherSelfUpdate.olderThanThis("1.0.4"));
+        assertTrue(LauncherSelfUpdate.olderThanThis("1.0.3"));
     }
 
     @Test public void argumentsSplitAndJoinAroundQuotes() {
