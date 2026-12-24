@@ -129,7 +129,7 @@ sourceSets {
 
 dependencies {
     implementation(teavm.libs.interop)
-    implementation("net.notaglitch.solarsim:solarsim-api:0.1.2-0.8.8c8.7-snapshot4")
+    implementation("net.notaglitch.solarsim:solarsim-api:0.1.2-0.8.8c8.7-snapshot3")
 }
 
 tasks.named<JavaCompile>("compileJava") {
