@@ -129,7 +129,9 @@ if [[ $check == false && $dry_run == false && $yes == true ]]; then
 fi
 
 cdn=https://solarsim.fun/cdn
+follow=false
 if [[ $version == latest ]]; then
+  follow=true
   # Resolve the mutable "latest" pointer once, then fetch every file from an
   # immutable release path. This prevents CDN caches mixing JARs and checksums
   # from different versions when /cdn/latest/ changes.
@@ -188,6 +190,13 @@ cli_only=false
 if [[ $mode == update && $current == "$expected" ]]; then
   cli_only=true
   echo "Server JAR already current; checking permissions, CLI, and service agent without game restart."
+fi
+# A snapshot newer than the last release stays: the release couldn't open its galaxy. (~ sorts before the finished version)
+installed=$(cat /opt/solarsim-java/.server-auto-update/installed-version 2>/dev/null || true)
+if [[ $mode == update && $follow == true && $installed == *-snapshot* &&
+      $(printf '%s\n' "${installed/-snapshot/~snapshot}" "$version" | sort -V | tail -n1) != "$version" ]]; then
+  cli_only=true
+  echo "$installed is newer than $version; only the maintenance tools are updated."
 fi
 
 echo "Installed JAR SHA-256: $current"

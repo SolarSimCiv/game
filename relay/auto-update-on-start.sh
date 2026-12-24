@@ -14,6 +14,8 @@ state="$root/.server-auto-update"
 [[ -f /usr/share/solarsim-server/managed-by ]] && exit 0
 command -v curl >/dev/null && command -v sha256sum >/dev/null || exit 0
 mkdir -p "$state"
+# Someone chose a version in the server panel or with "solarsim switch": stay on it.
+[[ -s "$state/pinned-version" ]] && { echo "[SolarSim updater] Staying on $(head -c 40 "$state/pinned-version" | tr -cd '0-9a-z.-'), as chosen."; exit 0; }
 # Progress for the server panel's console. The management agent sends these lines on
 # while the game is stopped; "active" tells it an update is under way.
 progress=/run/solarsim-updater
@@ -70,6 +72,12 @@ fi
 version=$(tr -d '\r\n' < "$temp/RELEASE")
 if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?(-[0-9]+)?$ ]]; then
   say WARN "The update information is damaged. Starting the installed version."
+  exit 0
+fi
+# A snapshot is newer than the last release. Keep it until a release passes it. (~ sorts before the finished version)
+installed=$(cat "$state/installed-version" 2>/dev/null || true)
+if [[ $installed == *-snapshot* && $(printf '%s\n' "${installed/-snapshot/~snapshot}" "$version" | sort -V | tail -n1) != "$version" ]]; then
+  [[ $within_update == true ]] || say INFO "This server runs $installed, which is newer than $version."
   exit 0
 fi
 case $version in 0.*) base="$cdn/releases/alpha/$version";; *) base="$cdn/releases/$version";; esac

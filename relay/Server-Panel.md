@@ -71,7 +71,8 @@ website; this does not delete a world or stop the game.
   pausing when empty apply at once. Passwords can be changed but never read back.
 - **Galaxy**: options for the next new galaxy, and reset.
 - **Backups**: recent backups, and a button to make one.
-- **Maintenance**: update or restart the server program, and unlink it.
+- **Maintenance**: update or restart the server program, choose its version,
+  turn automatic updates on or off, and unlink it.
 
 Servers older than this version keep the basic commands (start, stop, restart,
 status, players, pause, resume, save and speed) until they are updated.
@@ -84,12 +85,42 @@ The messages stay on the server, which also decides who may read what.
 
 A Linux server installed with the official script also installs the separate
 `solarsim-management.service`, which uses the existing server's revocable NAG
-credential over outbound HTTPS. It accepts only **Update server** and
-**Restart service** actions. The verified updater creates a cold backup, checks
+credential over outbound HTTPS. It accepts only **Update server**,
+**Restart service**, version and automatic update actions, with versions checked
+against a strict format and downloaded only from the official CDN. The verified updater creates a cold backup, checks
 SHA-256 manifests, preserves all settings and the existing world, and rolls
 back after a failed restart. An unlinked or offline maintenance agent cannot
 accept website commands. The root management agent is not installed by the
 portable JAR on Windows or macOS; use the native update method there.
+
+## Choosing a version
+
+Under **Maintenance**, pick any version from 0.8.8c6.3-4 on, including snapshots.
+The running game is told to back up first. The server is then stopped, and its
+program, settings and whole data folder are copied to
+`/var/backups/solarsim-switch.*` before anything changes.
+
+- A newer version keeps the galaxy.
+- An older version can't open a newer galaxy, so it starts a new one. The panel
+  warns you and asks you to type `RESET` and the server's name. Accounts,
+  operators, mods, backups and the panel link stay.
+- Settings the older version doesn't know are commented out with `#newer#` and
+  come back when you return to a newer version.
+- If the version doesn't start, the previous one is put back with its galaxy.
+
+The server stays on a version you choose. Picking the newest one, or turning
+automatic updates on, makes it follow new releases again. In the panel's console,
+type `auto-update on` or `auto-update off`. On the server:
+
+```bash
+sudo solarsim switch 0.8.8c8.5 --reset-galaxy   # older: resets the galaxy
+sudo solarsim switch latest
+sudo solarsim auto-update on|off|status
+```
+
+Older installations get this with their first **Update server**, or by
+themselves when you first choose a version. A server installed by apt, dnf or
+zypper gets its version from there instead.
 
 **Reset galaxy** is separate from updating: the active Java server saves and
 backs up the previous galaxy before creating a fresh one, without changing the

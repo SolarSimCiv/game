@@ -53,6 +53,11 @@ SolarSim Civ dedicated server and relay
   solarsim update [--check|--dry-run|--yes|--version VERSION]
                                 Verified server update with world backup and rollback.
                                 Package installs: runs apt, dnf or zypper instead.
+  solarsim switch VERSION|latest [--reset-galaxy]
+                                Install another version and stay on it, after a full backup.
+                                An older one can't open the galaxy: it needs --reset-galaxy.
+  solarsim auto-update on|off|status
+                                Follow the newest version, or stay on the installed one.
   solarsim status                Show service status and account registration status.
   solarsim auth-check            Test public Accounts DNS, TLS and verification endpoint.
   solarsim help                  Show this help.
@@ -92,10 +97,36 @@ case "$verb" in
     }
     if (( EUID != 0 )); then exec sudo /usr/local/bin/solarsim update "$@"; fi
     if [[ -f $managed_by ]]; then package_update "$@"; fi
+    # Leaving a chosen version for the newest one also brings back settings the chosen one didn't have.
+    if [[ -s "$root/.server-auto-update/pinned-version" && ( $# == 0 || ( $# == 1 && ( $1 == -y || $1 == --yes ) ) ) ]]; then
+      if [[ $# == 0 ]]; then
+        [[ -t 0 ]] || { echo 'Non-interactive terminal: pass --yes to approve a restart' >&2; exit 2; }
+        read -r -p "This server stays on $(cat "$root/.server-auto-update/pinned-version"). Install the newest version instead? [y/N] " answer
+        [[ $answer == y || $answer == Y ]] || { echo 'Cancelled. No changes made.'; exit 0; }
+      fi
+      /usr/bin/python3 "$root/solarsim-agent.py" switch latest
+      set -- --yes
+    fi
     if [[ -f "$root/settings.yml" ]] && grep -Eq '^  mode: relay([[:space:]]|$)' "$root/settings.yml"; then
       exec bash "$root/update-linux.sh" --kind relay "$@"
     fi
     exec bash "$root/update-linux.sh" "$@"
+    ;;
+  switch)
+    [[ $# == 1 || ( $# == 2 && $2 == --reset-galaxy ) ]] || { usage >&2; exit 2; }
+    [[ -f "$root/solarsim-agent.py" ]] && grep -q 'def switch_version' "$root/solarsim-agent.py" || {
+      echo 'Update this server once first: sudo solarsim update' >&2; exit 1;
+    }
+    if (( EUID != 0 )); then exec sudo /usr/local/bin/solarsim switch "$@"; fi
+    exec /usr/bin/python3 "$root/solarsim-agent.py" switch "$@"
+    ;;
+  auto-update)
+    [[ $# == 1 && ( $1 == on || $1 == off || $1 == status ) ]] || { usage >&2; exit 2; }
+    [[ -f "$root/solarsim-agent.py" ]] && grep -q 'def set_auto_update' "$root/solarsim-agent.py" || {
+      echo 'Update this server once first: sudo solarsim update' >&2; exit 1;
+    }
+    if (( EUID != 0 )); then exec sudo /usr/local/bin/solarsim auto-update "$1"; fi
+    exec /usr/bin/python3 "$root/solarsim-agent.py" auto-update "$1"
     ;;
   status)
     systemctl --no-pager --full status "$unit" || true

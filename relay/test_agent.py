@@ -2,6 +2,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import shutil
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -103,6 +104,125 @@ class MaintenanceTest(unittest.TestCase):
         self.assertFalse((self.root / ".server-auto-update" / "pending").exists())
         self.assertEqual(len(lines), 2)
         self.assertTrue(lines[1].endswith("[Updater/ERROR]: It broke."))
+
+
+class VersionTest(unittest.TestCase):
+    """Choosing a version, with the service, the download and the game replaced."""
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.base = Path(self.directory.name)
+        self.root = self.base / "root"
+        self.data = self.root / "data"
+        (self.data / "galaxy").mkdir(parents=True)
+        (self.data / "backups").mkdir()
+        for name, text in {"solarsim.properties": "world", "galaxy/a": "map", "operators.txt": "op", "backups/old.zip": "zip"}.items():
+            (self.data / name).write_text(text)
+        self.settings = self.root / "settings.yml"
+        self.text = f'server:\n  name: "G"\n  data_dir: "{self.data.as_posix()}"\nmods:\n  enabled: true\n'
+        self.settings.write_text(self.text)
+        (self.root / "SolarSimServer.jar").write_text("jar 0.8.8c8.6")
+        (self.root / ".server-auto-update").mkdir()
+        startup = self.base / "auto-update.conf"
+        startup.touch()
+        (self.root / "auto-update-on-start.sh").write_text("pinned-version")
+        self.starts = [True]
+        def settings_for(jar, folder):
+            old = agent.version_key(self.fetched) < agent.version_key("0.8.8c8.6")
+            return (self.text.replace("mods:\n  enabled", "#newer# mods:\n#newer#   enabled") if old else self.text), (["mods"] if old else [])
+        def fetch(version, target):
+            self.fetched = version
+            target.write_text("jar " + version)
+        def copy(source, target):
+            (shutil.copytree if Path(source).is_dir() else shutil.copy2)(source, target)
+        for name, value in {"ROOT": self.root, "SETTINGS": self.settings, "PROGRESS": self.base / "progress",
+                            "RESULT_FILE": self.base / "result.json", "BACKUPS": self.base / "copies", "MANAGED_BY": self.base / "none",
+                            "STARTUP_UPDATES": startup, "latest_version": lambda: "0.8.8c8.6", "fetch_server": fetch,
+                            "settings_for": settings_for, "copy_exact": copy, "service": lambda *words: words[0] != "is-active",
+                            "keeps_running": lambda seconds=15: self.starts.pop(0) if self.starts else True,
+                            "jar_version": lambda jar: Path(jar).read_text().split()[1]}.items():
+            patch = mock.patch.object(agent, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def files(self):
+        return {str(p.relative_to(self.data)): p.read_text() for p in self.data.rglob("*") if p.is_file()}
+
+    def test_versions_sort_with_snapshots_before_and_fixes_after(self):
+        wanted = ["0.8.8c6.3", "0.8.8c6.3-4", "0.8.8c7", "0.8.8c8.6", "0.8.8c8.7-snapshot1", "0.8.8c8.7-snapshot2", "0.8.8c8.7", "0.8.8c8.7-1", "0.8.8c8.10"]
+        self.assertEqual(sorted(reversed(wanted), key=agent.version_key), wanted)
+        for bad in ("", "latest", "0.8.8", "0.8.8c8.6;id", "../0.8.8c8.6", "0.8.8c8.6\n"):
+            with self.assertRaises(agent.SwitchError):
+                agent.version_key(bad)
+
+    def test_older_needs_a_reset_and_changes_nothing_without_one(self):
+        before = self.files()
+        ok, text = agent.choose("0.8.8c8.5", False)
+        self.assertFalse(ok)
+        self.assertIn("reset", text)
+        self.assertEqual(self.files(), before)
+        self.assertEqual(agent.installed_version(), "0.8.8c8.6")
+        self.assertFalse((self.base / "copies").exists())
+
+    def test_older_backs_up_resets_only_the_world_and_stays(self):
+        before = self.files()
+        ok, text = agent.choose("0.8.8c8.5", True)
+        self.assertTrue(ok, text)
+        self.assertEqual(self.files(), {k: v for k, v in before.items() if k.startswith(("operators", "backups"))})
+        copy = next((self.base / "copies").iterdir())
+        self.assertEqual((copy / "data" / "solarsim.properties").read_text(), "world")
+        self.assertEqual((copy / "SolarSimServer.jar").read_text(), "jar 0.8.8c8.6")
+        self.assertEqual((copy / "settings.yml").read_text(), self.text)
+        self.assertEqual((agent.installed_version(), agent.pinned_version()), ("0.8.8c8.5", "0.8.8c8.5"))
+        ok, text = agent.choose("on")
+        self.assertTrue(ok, text)
+        self.assertEqual((agent.installed_version(), agent.pinned_version()), ("0.8.8c8.6", None))
+        self.assertEqual(self.settings.read_text(), self.text)
+
+    def test_newer_keeps_the_galaxy(self):
+        before = self.files()
+        self.assertTrue(agent.choose("0.8.8c8.7-snapshot2", False)[0])
+        self.assertEqual(self.files(), before)
+        self.assertEqual(agent.pinned_version(), "0.8.8c8.7-snapshot2")
+        ok, text = agent.choose("latest")  # the last release is older than this snapshot, so it stays
+        self.assertTrue(ok)
+        self.assertEqual(agent.installed_version(), "0.8.8c8.7-snapshot2")
+
+    def test_a_version_that_does_not_start_puts_everything_back(self):
+        before = self.files()
+        self.starts = [False, True]
+        ok, text = agent.choose("0.8.8c8.5", True)
+        self.assertFalse(ok)
+        self.assertIn("runs 0.8.8c8.6 again", text)
+        self.assertEqual(self.files(), before)
+        self.assertEqual(self.settings.read_text(), self.text)
+        self.assertEqual((agent.installed_version(), agent.pinned_version()), ("0.8.8c8.6", None))
+        self.assertEqual(list(self.root.glob(".switch-*")), [])
+
+    def test_automatic_updates_off_stays_put(self):
+        self.assertTrue(agent.choose("off")[0])
+        self.assertEqual(agent.pinned_version(), "0.8.8c8.6")
+        self.assertTrue(agent.choose("on")[0])
+        self.assertIsNone(agent.pinned_version())
+
+    def test_package_installs_are_refused(self):
+        agent.MANAGED_BY.touch()
+        ok, text = agent.choose("0.8.8c8.5", True)
+        self.assertFalse(ok)
+        self.assertIn("package manager", text)
+
+    def test_the_website_cannot_send_anything_but_a_version(self):
+        for version in ("latest", "0.8.8c8.5 --x", None, 5, "https://example.org/x"):
+            agent.carry_out({"id": "55f9d14f-7a01-4400-8f83-b39c431023ca", "action": "switch", "version": version, "reset": True})
+            self.assertFalse(json.loads(agent.RESULT_FILE.read_text())["ok"])
+        self.assertEqual(agent.installed_version(), "0.8.8c8.6")
+
+    def test_unknown_settings_are_set_aside(self):
+        lines = ["server:", "  name: x", "  extra: 1", "mods:", "  enabled: true", "", "map:", "  enabled: true"]
+        self.assertEqual(agent.set_aside(lines, "java.io.IOException: Unknown YAML section at 4: mods"), "mods")
+        self.assertEqual(agent.set_aside(lines, "java.io.IOException: Unknown configuration key: server.extra"), "server.extra")
+        self.assertEqual(lines, ["server:", "  name: x", "#newer#   extra: 1", "#newer# mods:", "#newer#   enabled: true", "", "map:", "  enabled: true"])
+        self.assertIsNone(agent.set_aside(lines, "java.lang.RuntimeException: other"))
 
 
 if __name__ == "__main__":
