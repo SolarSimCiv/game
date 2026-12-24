@@ -7,7 +7,7 @@ set -eu
 
 REF="${SOLARSIM_SDK_REF:-445b43c457f3c3ff244b31223f7d87f1458f8a25}"
 # the version the game's build files ask for: change them together
-VERSION="0.1.2-0.8.8c8.7-snapshot4"
+VERSION="0.1.2-0.8.8c8.7-snapshot3"
 DIR="${SOLARSIM_SDK_SRC:-$HOME/.solarsim-sdk-src}"
 
 rm -rf "$DIR"
