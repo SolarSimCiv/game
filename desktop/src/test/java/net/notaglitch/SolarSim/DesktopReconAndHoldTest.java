@@ -115,8 +115,11 @@ public class DesktopReconAndHoldTest {
             civ.res[Civ.FUEL] = 500;
             civ.res[Civ.METAL] = 500;
             assertNull(Recon.launchBot(civ, g, r));
-            assertEquals("civ25", Civ.SAVE_TAG);
             String saved = civ.save();
+            assertTrue(saved.startsWith(Civ.SAVE_TAG + "\n"));
+            Civ older = Civ.load(Civ.direct("civ25" + saved.substring(saved.indexOf('\n')))); // from before supply ships and demands
+            assertNotNull(older);
+            assertEquals(1, older.reconMissions.size());
             Civ loaded = Civ.load(saved);
             assertNotNull(loaded);
             assertEquals(1, loaded.reconMissions.size());

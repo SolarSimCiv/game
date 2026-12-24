@@ -1468,8 +1468,8 @@ final class Coop {
         lastHostPaused = hp;
         hostAiming = hAim;
         if (v.civ == null) return;
-        // any launch, burn, refuel, or delete since the last diff goes out first, so this snapshot can't undo it before the host hears of it
-        if (hasLocalCraftChanges()) sendDiff();
+        // whatever this player did since the last diff goes out first, so this snapshot can't undo it before the host hears of it
+        sendDiff(!hasLocalCraftChanges());
         for (int i = pending.size() - 1; i >= 0; i--) if (pending.get(i).seq <= ack) pending.remove(i);
         CivView cv = v.civView;
         cv.syncCrafts();
@@ -1505,11 +1505,23 @@ final class Coop {
     }
 
     void sendDiff() {
+        sendDiff(false);
+    }
+
+    /**
+     * @param actionsOnly leaves out craft that only flew on, and sends nothing if that is all that changed: the host
+     *                    answers a craft with a snapshot at once, and answering every snapshot with a craft would never end
+     */
+    private void sendDiff(boolean actionsOnly) {
         CivView cv = v.civView;
         cv.syncCrafts();
         int my = mySys();
         boolean fly = flies(my);
         LinkedHashMap<String, String> local = parse(v.civ.save(), null);
+        if (actionsOnly) {
+            local.keySet().removeIf(k -> k.startsWith("craft\t"));
+            for (Map.Entry<String, String> e : base.entrySet()) if (e.getKey().startsWith("craft\t")) local.put(e.getKey(), e.getValue());
+        }
         Diff d = new Diff();
         double[] lr = resOf(local), br = resOf(base);
         for (int i = 0; i < Civ.NRES; i++) d.res[i] = lr[i] - br[i];
@@ -1537,6 +1549,7 @@ final class Coop {
         fleetDelta(local, base, d);
         exploredDelta(local, base, d);
         d.ctr = v.civ.craftCounter;
+        if (actionsOnly && d.empty()) return;
         if (!d.empty()) {
             d.seq = ++seq;
             pending.add(d);
@@ -1715,6 +1728,8 @@ final class Coop {
                 return "gate\t" + f[1];
             case "rblock":
                 return "rblock\t" + f[1];
+            case "rdemand": // R1: one per rival, its demand and its record of your answers
+                return "rdemand\t" + f[1];
             case "freight":
             case "smod":
             case "surv":

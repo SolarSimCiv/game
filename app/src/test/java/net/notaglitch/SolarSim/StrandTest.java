@@ -30,7 +30,10 @@ public class StrandTest {
         f.a = HOME;
         f.b = NEAR;
         f.jumps = 1;
-        civ.freight.add(f); // FAR has no line: it can't be supplied
+        civ.freight.add(f);
+        // two tankers run home to NEAR, and none to FAR: it can't be supplied
+        TestKit.fleet(civ, HOME, 0, 2);
+        for (Logistics.Vessel s : civ.vessels) s.to = NEAR;
     }
 
     Civ.Colony world(int sys, boolean port, boolean wet) {
@@ -55,8 +58,7 @@ public class StrandTest {
     void days(int n) {
         for (int i = 0; i < n; i++) {
             civ.day += 1;
-            Supply.day(civ, null, 1);
-            Strand.day(civ, null, 1);
+            Logistics.day(civ, null, 1); // supply, the tankers that carry it, and dry worlds' fuel
         }
     }
 
@@ -91,9 +93,11 @@ public class StrandTest {
     public void aSuppliedDryWorldKeepsGoing() {
         days(Math.round((float) (Strand.START_DAYS + 200)));
         assertFalse(civ.events.toString(), said("S1 is stranded"));
-        assertFalse(said("S1: fuel for"));
+        // its tankers take a round trip to answer: it may run low first, but it's told more is coming
+        String low = first("S1: fuel for");
+        assertTrue(civ.events.toString(), low == null || low.contains("more is on order"));
         assertTrue("the cut-off one was warned before it ran dry", said("S3: fuel for"));
-        assertTrue(civ.events.indexOf(first("S3: fuel for")) < civ.events.indexOf(first("S3 is stranded")));
+        assertTrue(civ.events.toString(), civ.events.indexOf(first("S3: fuel for")) < civ.events.indexOf(first("S3 is stranded")));
         assertTrue("water arrived along the line", Strand.water(civ, NEAR) > 0);
         assertTrue(Strand.daysLeft(civ, NEAR) > Strand.WARN_DAYS);
         assertEquals(100, col(NEAR).pop, 1e-9);
@@ -156,7 +160,7 @@ public class StrandTest {
         civ.addMat(FAR, Materials.K_WATER, Strand.burn(civ, FAR) * (Strand.WARN_DAYS - 5));
         days(1);
         assertTrue(said("S3: fuel for"));
-        assertTrue(said("no line reaches it"));
+        assertTrue(said("no tanker runs there"));
         assertEquals(Strand.LOW, Strand.of(civ, FAR).stage);
         assertNotNull("fuel on order", Supply.find(civ, FAR, Materials.K_WATER, Supply.P_FUEL, -1));
     }

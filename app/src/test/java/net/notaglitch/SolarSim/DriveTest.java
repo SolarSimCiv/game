@@ -139,24 +139,26 @@ public class DriveTest {
 
     @Test
     public void supplyLoadsFlyOnTheFastestFuelledDrive() {
-        Civ.Freight f = new Civ.Freight(); f.a = HOME; f.b = VEL; f.jumps = 2;
-        civ.freight.add(f);
-        civ.vessels.clear();
+        // the load rides the freighter, on the drive the freighter picks (Auto: the fastest with its fuel at the dock)
+        ship.to = -1; // idle: supply sends it
         stock(HOME)[Materials.K_IRON] = 500;
         civ.res[Civ.FUEL] = 0;
         Supply.request(civ, VEL, Materials.K_IRON, Supply.P_MANUAL, -1, 30, false);
         day();
+        day();
         Supply.Req r = Supply.find(civ, VEL, Materials.K_IRON, Supply.P_MANUAL, -1);
         assertTrue("no water, no volatiles: it can't fly", civ.loads.isEmpty());
-        assertTrue(r.status, r.status.startsWith("No fuel to fly it"));
+        assertTrue(r.status, r.status.contains("held up") && ship.wait != null);
         civ.tech[Civ.T_NTR] = true;
         stock(HOME)[Materials.K_WATER] = 100;
         day();
         assertEquals(1, civ.loads.size());
         Supply.Load l = civ.loads.get(0);
+        assertEquals(Drive.NTR, ship.used);
         assertEquals(Drive.NTR, l.drive);
-        assertEquals(Drive.trip(Drive.NTR, 2, Drive.IN_SYS_AU), l.total, 1e-9);
-        assertEquals(100 - Drive.fuel(civ, Drive.NTR, 2, Drive.IN_SYS_AU, Drive.LOAD_MASS * 30 / Supply.HOLD), stock(HOME)[Materials.K_WATER], 1e-9);
+        assertEquals(ship.total, l.total, 1e-9);
+        assertEquals(Drive.trip(civ, Drive.NTR, 1, 0), l.total, 1e-9);
+        assertEquals("the ship's own run burns the water", 100 - Logistics.legFuel(civ, Drive.NTR, ship, 1), stock(HOME)[Materials.K_WATER], 1e-9);
     }
 
     @Test
@@ -181,9 +183,6 @@ public class DriveTest {
 
     @Test
     public void aBetterFreighterDesignCarriesBiggerSupplyLoads() {
-        Civ.Freight f = new Civ.Freight(); f.a = HOME; f.b = VEL; f.jumps = 1;
-        civ.freight.add(f);
-        civ.vessels.clear();
         stock(HOME)[Materials.K_IRON] = 500;
         stock(HOME)[Materials.K_WATER] = 1000;
         assertEquals(Supply.HOLD, Supply.hold(civ), 1e-9);
@@ -193,10 +192,12 @@ public class DriveTest {
         civ.tech[Civ.T_FOUNDRY] = false;
         assertEquals("not researched any more: an iron frame", Supply.HOLD, Supply.hold(civ), 1e-9);
         civ.tech[Civ.T_FOUNDRY] = true;
-        Supply.request(civ, VEL, Materials.K_IRON, Supply.P_MANUAL, -1, 100, false);
+        // a load fills one slot of the ship carrying it: a titanium-hulled freighter carries more
+        ship.hull = Hull.TITANIUM;
+        Supply.request(civ, VEL, Materials.K_IRON, Supply.P_MANUAL, -1, 200, false);
         day();
         assertFalse(civ.loads.isEmpty());
-        assertEquals("the first load is a titanium hull's worth", Supply.hold(civ), civ.loads.get(0).amount, 1e-9);
+        assertEquals("the first load is a titanium hull's worth", Supply.HOLD * Hull.CARGO[Hull.TITANIUM], civ.loads.get(0).amount, 1e-9);
         assertTrue("and per unit it burns less than an iron frame's", Supply.loadMass(civ, 40) < Drive.LOAD_MASS);
     }
 

@@ -37,6 +37,7 @@ public class ModSimulationMultiplayerTest {
                     ctx.events().subscribe(WarDeclaredEvent.class, e -> { log.add("war"); if (!war) e.cancel("Keep the peace"); });
                     ctx.events().subscribe(PeaceProposedEvent.class, e -> { log.add("peace"); e.cancel("Fight on"); });
                     ctx.commands().register("co_war", "", c -> war = true);
+                    ctx.events().subscribe(RivalDemandAnsweredEvent.class, e -> log.add(e.demand + " " + e.answer));
                     sim.replace(SimulationSystems.RESEARCH_SPEED, "Instant research", (in, vanilla) -> 100.0);
                     ctx.commands().register("co_log", "", c -> { c.reply("[" + String.join(",", log) + "]"); log.clear(); });
                     ctx.commands().register("co_days", "", c -> c.reply("" + days));
@@ -347,7 +348,16 @@ public class ModSimulationMultiplayerTest {
         both(a, b, "one fewer", "fleet=6.0/");
         assertEquals("of average strength", avg, host.sim.civ.fleetAvg, 1e-3);
 
-        host.posted.add(() -> { host.sim.civ.fleet -= 2.5; host.sim.civ.worldsTaken = 3; host.sim.civ.warWeary = 0.5; });
+        for (int i = 0; i < 24; i++) { // whenever the host's next update comes in, it must not undo what a player just did
+            (i % 2 == 0 ? a : b).tell(i % 4 < 2 ? "ship" : "scrap");
+            if (i % 6 == 0) a.tell("ship");
+            Thread.sleep(170);
+        }
+        both(a, b, "every ship bought and scrapped", "fleet=10.0/");
+        Thread.sleep(2500);
+        assertEquals("and only once each", 10, host.sim.civ.fleet, 1e-6);
+
+        host.posted.add(() -> { host.sim.civ.fleet = 3.5; host.sim.civ.worldsTaken = 3; host.sim.civ.warWeary = 0.5; });
         both(a, b, "losses in a war the host fights", "fleet=3.5/");
         both(a, b, "and what the war has taken", "taken=3");
         Client c = join("c");
@@ -402,6 +412,70 @@ public class ModSimulationMultiplayerTest {
         assertEquals("ok", a.ask("name New Dawn"));
         both(a, b, "the new name", "name=New Dawn ");
         assertEquals("New Dawn", host.sim.civ.civName);
+    }
+
+    /** a rival's demand waits for whoever answers first, and a supply ship keeps its load */
+    @Test(timeout = 300000) public void demandsAndSupplyShipsAreShared() throws Exception {
+        start("coop");
+        Client a = join("a"), b = join("b");
+        a.ask("ready");
+        b.ask("ready");
+        var who = new java.util.concurrent.CompletableFuture<Civ.Rival>();
+        host.posted.add(() -> {
+            Civ c = host.sim.civ;
+            Civ.Rival r = c.rivals.stream().filter(x -> !x.gone).findFirst().orElseThrow();
+            r.met = true;
+            Logistics.Vessel s = new Logistics.Vessel();
+            s.name = "Hauler One"; s.kind = Logistics.V_FREIGHTER; s.sys = c.homeSys; s.dock = c.homeBody; s.to = 900;
+            s.state = Logistics.OUT; s.eta = s.total = 9000; s.supplyRun = true;
+            c.vessels.add(s);
+            Supply.Load l = new Supply.Load();
+            l.id = ++c.loadSeq; l.from = c.homeSys; l.to = 900; l.key = Materials.K_IRON; l.jumps = 1;
+            l.amount = 40; l.eta = l.total = 9000; l.ship = s.name; l.req = "";
+            c.loads.add(l);
+            demand(c, r);
+            who.complete(r);
+        });
+        Civ.Rival first = who.get(30, TimeUnit.SECONDS);
+        int id = first.id;
+        both(a, b, "the demand", "demand=" + Demands.D_SUPPLY + "/0/0 ");
+        both(a, b, "the ship and what it carries", "hauls=Hauler One/true ");
+
+        server("co_log");
+        assertEquals("done", a.ask("give " + id));
+        both(a, b, "a gave in", "demand=0/1/0 ");
+        heard("supply accepted");
+        assertEquals("once", 1, host.sim.civ.rival(id).mGave);
+        assertTrue("their world is supplied", Demands.hungriest(host.sim.civ, host.sim.civ.rival(id), Demands.SUPPLY_FROM) == null);
+
+        host.posted.add(() -> demand(host.sim.civ, host.sim.civ.rival(id)));
+        both(a, b, "another demand", "demand=" + Demands.D_SUPPLY + "/1/0 ");
+        b.ask("refuse " + id);
+        both(a, b, "b refused and they carried it out", "demand=0/1/1 embargo=true ");
+        heard("supply embargoed");
+        assertTrue(host.sim.civ.rival(id).embargo > 0);
+
+        both(a, b, "still on its way after the players' changes", "hauls=Hauler One/true ");
+        assertEquals("Hauler One", host.sim.civ.loads.get(0).ship);
+        assertTrue(host.sim.civ.vessels.stream().anyMatch(x -> x.name.equals("Hauler One") && x.supplyRun));
+    }
+
+    /** a world of theirs has gone hungry, and they want you to feed it */
+    private static void demand(Civ c, Civ.Rival r) {
+        c.rcols.removeIf(x -> x.body.equals("Farworld"));
+        Civ.RCol out = new Civ.RCol();
+        out.rival = r.id; out.sys = r.homeSys + 1; out.body = "Farworld"; out.pop = 40; out.cap = 60; out.unsup = Demands.SUPPLY_FROM + 1;
+        c.rcols.add(out);
+        Demands.make(c, null, r, Demands.D_SUPPLY);
+    }
+
+    private void heard(String what) throws Exception {
+        String all = "";
+        for (int i = 0; i < 100 && !all.contains(what); i++) {
+            all += server("co_log");
+            Thread.sleep(100);
+        }
+        assertTrue(all, all.contains(what));
     }
 
     @Test(timeout = 300000) public void versus() throws Exception {
@@ -470,6 +544,12 @@ public class ModSimulationMultiplayerTest {
                             String no = w[0].equals("ship") ? War.buildShip(v.civ) : War.scrapShip(v.civ);
                             answer = no == null ? "done" : no;
                         }
+                        case "give", "refuse" -> {
+                            Civ.Rival r = v.civ.rival(Integer.parseInt(w[1]));
+                            String no = w[0].equals("give") ? Demands.give(v.civ, r)
+                                    : Demands.refuse(v.civ, r, new java.util.Random() { @Override public double nextDouble() { return 0; } });
+                            answer = no == null ? "done" : no;
+                        }
                         case "order" -> LaunchQueue.add(v.civ, 901, "Port", 1, "There", v.civ.day + 9000, true);
                         case "unorder" -> {
                             var orders = LaunchQueue.pending(v.civ);
@@ -513,6 +593,8 @@ public class ModSimulationMultiplayerTest {
                     + " fast=" + (c.researchSpeed() == 100) + " rich=" + (c.res[Civ.SCI] > 5e5) + " home=" + v.galaxy.systems.get(c.homeSys).name
                     + " free=" + c.tech[FREE] + " blocked=" + c.tech[BLOCKED] + " researching=" + Arrays.stream(c.slotTech).filter(x -> x >= 0).mapToObj(String::valueOf).reduce((x, y) -> x + "," + y).orElse("-")
                     + " other=" + c.tech[OTHER] + " crafts=" + c.crafts.size() + " met=" + c.rivals.stream().anyMatch(r -> r.met) + " war=" + c.rivals.stream().anyMatch(r -> r.war)
+                    + c.rivals.stream().filter(r -> r.met).findFirst().map(r -> " demand=" + r.dKind + "/" + r.mGave + "/" + r.mCarried + " embargo=" + (r.embargo > 0)).orElse("")
+                    + c.loads.stream().filter(l -> l.ship != null).findFirst().map(l -> " hauls=" + l.ship + "/" + c.vessels.stream().anyMatch(x -> x.name.equals(l.ship) && x.supplyRun)).orElse("")
                     + " charted=" + c.hzCharted.size() + " rigs=" + c.hzRigs.size() + " moved=" + Math.round(c.crowdMoved)
                                     + " pol=" + (c.colonies.get(0).pol > 0.05) + " tugs=" + c.tugs.size() + " plans=" + LaunchQueue.pending(c).size()
                                     + " flown=" + c.flown.size() + " been=" + c.visited.contains(11) + "/" + c.visited.contains(12) + " name=" + c.civName

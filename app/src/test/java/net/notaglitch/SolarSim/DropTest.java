@@ -238,13 +238,14 @@ public class DropTest {
         f.b = nb.index;
         f.jumps = 1;
         civ.freight.add(f);
+        TestKit.fleet(civ, home, 2, 1); // the ships supply rides
         // a station there needs iron and water it doesn't have: the build orders them
         double[] need = civ.kindMats(Civ.K_STATION);
         assertTrue(!civ.affordMats(nb.index, need));
         String msg = civ.needMats(nb.index, need);
-        assertTrue(msg, msg.contains("ordered · it leaves with the next day's dispatch"));
+        assertTrue(msg, msg.contains("ordered · it leaves with the next freighter or tanker that has room"));
         Supply.setKeep(civ, nb.index, Materials.K_SILICATES, 50);
-        Supply.day(civ, v.galaxy, 1);
+        Logistics.day(civ, v.galaxy, 1);
         assertTrue("loads left home", !civ.loads.isEmpty());
         for (Supply.Load l : civ.loads) assertEquals(home, l.from);
 
@@ -313,18 +314,21 @@ public class DropTest {
         assertTrue(Supply.riskText(civ, v.galaxy, home, nb.index).startsWith("Risk: "));
         shot("c_supply_lines");
         // C5: the same system stranded: a red banner at the top, with Rush for the water on its way
-        Strand.S st = new Strand.S();
-        st.sys = nb.index;
+        Strand.S st = Strand.of(civ, nb.index); // the day's run may have started tracking this dry world already
+        boolean made = st == null;
+        if (made) { st = new Strand.S(); st.sys = nb.index; civ.strands.add(st); }
+        int stage0 = st.stage;
+        double days0 = st.days;
         st.stage = Strand.STRANDED;
         st.days = 30;
-        civ.strands.add(st);
         boolean water = Strand.soonestWater(civ, nb.index) != null;
         c.scroll = 0;
         for (int i = 0; i < 3; i++) v.draw(new Canvas(b));
         assertTrue(Strand.line(civ, v.galaxy, nb.index).startsWith("Stranded: out of fuel"));
         if (water) assertNotNull("rush the water", find(CivView.C_STRANDRUSH));
         shot("c_supply_stranded");
-        civ.strands.remove(st);
+        if (made) civ.strands.remove(st);
+        else { st.stage = stage0; st.days = days0; }
         // a row's buttons act on the request drawn there, even if the list changed since (a day's dispatch)
         assertTrue(c.supReqIds.size() >= 2);
         String second = c.supReqIds.get(1);
@@ -332,10 +336,10 @@ public class DropTest {
         c.onUi(CivView.C_SUPCANCEL + 1);
         assertNull("the request in row 2 was cancelled", Supply.byId(civ, second));
         civ.needMats(nb.index, need); // put the build's order back if that was it
-        // the loads arrive and the station can be built there
-        for (int d = 0; d < 40; d++) {
+        // the loads arrive (the ships come home and go again for what's left) and the station can be built there
+        for (int d = 0; d < 200 && !civ.affordMats(nb.index, need); d++) {
             civ.day += 1;
-            Supply.day(civ, v.galaxy, 1);
+            Logistics.day(civ, v.galaxy, 1);
         }
         assertTrue("delivered", civ.affordMats(nb.index, need));
         // C6: a Ring Habitat is built at a construction site here: it can't launch until the site is finished; the

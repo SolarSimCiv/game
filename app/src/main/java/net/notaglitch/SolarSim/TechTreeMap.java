@@ -496,7 +496,7 @@ final class TechTreeMap {
         else lit[id] += (target - lit[id]) * 0.025f;
         return lit[id];
     }
-    static final String[] ROMAN = {"I","II","III","IV","V","VI","VII","VIII","IX","X"};
+    static final String[] ROMAN = Civ.ROMAN;
     /** grey disc with the colour spreading from the centre out as L goes 0..1 */
     private void fillCentreOut(Canvas c, float x, float y, float r, int base, int color, float L) {
         Paint p = view.v.paint;
@@ -1191,16 +1191,7 @@ final class TechTreeMap {
         c.restore();
     }
 
-    private String nameOf(Civ.Tech t){return upgradeLabel(t);}
-    /** a tech's name as the atlas says it: level 1 is the tech itself, later levels are its upgrades, as on the moons
-     *  ("Cryogenic Tanks", "Cryogenic Tanks · Upgrade I") */
-    private String upgradeLabel(Civ.Tech t) {
-        int f = Civ.FAM_OF[t.id];
-        if (f < 0) return view.civ.techName(t);
-        int k = 0;
-        for (int i = 0; i < Civ.FAM_RANKS[f].length; i++) if (Civ.FAM_RANKS[f][i] == t.id) k = i;
-        return k == 0 ? Civ.FAM_NAME[f] : Civ.FAM_NAME[f] + " · Upgrade " + ROMAN[Math.min(k - 1, ROMAN.length - 1)];
-    }
+    private String nameOf(Civ.Tech t){return view.civ.techLabel(t);}
     /** User-visible, game-authoritative progress on every research requirement. */
     private static final class Requirement {
         final boolean met;
@@ -1237,7 +1228,7 @@ final class TechTreeMap {
         }
         for(int dep:civ.reqOf(tech)) {
             all.add(new Requirement(civ.tech[dep],
-                    "Research "+upgradeLabel(Civ.TECHS[dep])));
+                    "Research "+view.civ.techLabel(Civ.TECHS[dep])));
         }
         if(!civ.forMe(tech))
             all.add(new Requirement(false,"Not available to your species"));
@@ -1295,9 +1286,9 @@ final class TechTreeMap {
         float left=tmp.left+18*density;
         view.v.text.setTextAlign(Paint.Align.LEFT);
         float titleW=Math.max(180*density,w-260*density);
-        view.v.fitText(upgradeLabel(t),titleW,18*density);
+        view.v.fitText(view.civ.techLabel(t),titleW,18*density);
         view.v.text.setColor(0xFFFFFFFF);
-        c.drawText(ellipsize(upgradeLabel(t),titleW),left,tmp.top+25*density,view.v.text);
+        c.drawText(ellipsize(view.civ.techLabel(t),titleW),left,tmp.top+25*density,view.v.text);
         view.v.text.setTextSize(11*density);
         view.v.text.setColor(0xFFBDCCEB);
         float dy=tmp.top+45*density;
