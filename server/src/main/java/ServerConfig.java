@@ -43,6 +43,8 @@ final class ServerConfig {
     boolean fogOfWar = false;
     /** computer-run civilizations in a new galaxy */
     boolean galaxyRivals = true;
+    /** a mod's game mode for a new co-op galaxy ("mod:mode"), or "" */
+    String galaxyScenario = "";
     boolean noBrowser = true;
     boolean noUpnp = true;
     int connectionsPerIp = 256;
@@ -127,6 +129,7 @@ final class ServerConfig {
                     case "galaxy.reveal_map": c.galaxyReveal = bool(v, k); break;
                     case "galaxy.fog_of_war": c.fogOfWar = bool(v, k); break;
                     case "galaxy.computer_civilizations": c.galaxyRivals = bool(v, k); break;
+                    case "galaxy.scenario": c.galaxyScenario = v; break;
                     case "relay.no_browser": c.noBrowser = bool(v, k); break;
                     case "relay.no_upnp": c.noUpnp = bool(v, k); break;
                     case "relay.connections_per_ip": c.connectionsPerIp = Integer.parseInt(v); break;
@@ -165,6 +168,8 @@ final class ServerConfig {
             throw new IOException("galaxy.habitable_percentage must be 0..100 in multiples of 5");
         if (c.galaxyHazards < 0 || c.galaxyHazards > 50 || c.galaxyHazards % 10 != 0)
             throw new IOException("galaxy.hazard_percentage must be 0..50 in multiples of 10");
+        if (!c.galaxyScenario.isEmpty() && !net.notaglitch.solarsim.api.ModId.isValid(c.galaxyScenario))
+            throw new IOException("galaxy.scenario must be a mod's game mode, such as mymod:last_stand, or empty");
         if (c.name.isBlank() || c.name.length() > 80) throw new IOException("server.name must be 1..80 characters");
         if (c.dataDir.isBlank()) throw new IOException("server.data_dir must not be empty");
         return c;

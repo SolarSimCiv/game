@@ -39,6 +39,8 @@ public final class DedicatedHost {
         public int galaxyShape = 0, galaxyStars = 330, galaxyHabitable = 50;
         public int galaxyHyperlanes = 1, galaxyHazards = 30;
         public boolean galaxyReveal = false, galaxyRivals = true;
+        /** a mod's game mode for a new co-op galaxy, as "mod:mode"; "" = the usual game */
+        public String galaxyScenario = "";
         public boolean fogOfWar = false;
         public boolean modsEnabled = true;
         public boolean modsPushClientMods = true;
@@ -138,7 +140,15 @@ public final class DedicatedHost {
         if (!opt.newGalaxy && slot >= 0 && sim.slotById(slot) != null) {
             sim.loadSlot(slot);
         }
+        net.notaglitch.solarsim.api.registry.GameModeDef mode = null;
+        boolean fresh = false;
         if (sim.civ == null || sim.galaxy == null) {
+            if (!opt.galaxyScenario.isBlank()) {
+                if ("vs".equals(opt.gameMode)) throw new java.io.IOException("Game modes are for co-op servers: set server.game_mode to coop");
+                mode = opt.modsEnabled ? GameModes.find(modArchives(), opt.galaxyScenario.trim()) : null;
+                if (mode == null) throw new java.io.IOException("No mod on this server has the game mode " + opt.galaxyScenario);
+            }
+            fresh = true;
             sim.screen = 1; // from the title: a civilisation galaxy, not a sandbox
             sim.openCreate();
             if (opt.name != null && opt.name.trim().length() > 0) sim.cName = opt.name.trim();
@@ -150,6 +160,7 @@ public final class DedicatedHost {
             sim.cHaz = opt.galaxyHazards / 10;
             sim.cReveal = opt.galaxyReveal;
             sim.cRivals = opt.galaxyRivals;
+            if (mode != null) GameModes.setup(sim, mode);
             sim.cDirty = true;
             sim.createGalaxy();
             p.edit().putInt("server.slot", sim.currentSlot).putString("server.code", "")
@@ -163,7 +174,14 @@ public final class DedicatedHost {
         chatHistory=new ServerChatHistory(data.resolve("chat-history.jsonl"));
         privateMessages=new PrivateMessageStore(data.resolve("private-conversations.json"));
         initServerMods(data);
-        if (!"vs".equals(opt.gameMode)) sim.modsLoaded(); // the galaxy was opened before its mods
+        if (mode != null) {
+            if (GameModes.registry() == null || !GameModes.registry().gameModes().contains(mode.id())) {
+                p.edit().putInt("server.slot", -1).apply(); // don't come back to a galaxy that never got its mode
+                throw new java.io.IOException("The mod with the game mode " + mode.id() + " couldn't start");
+            }
+            GameModes.begin(sim.civ, sim.galaxy, mode);
+        }
+        if (!"vs".equals(opt.gameMode)) sim.modsLoaded(fresh); // the galaxy was opened before its mods
         loadCoopMembers();
         sim.speedIdx = opt.speedIndex;
         sim.paused = false;
@@ -1547,10 +1565,23 @@ public final class DedicatedHost {
         return output;
     }
 
+    private java.io.File modsFolder() {
+        return opt.modsDir != null && !opt.modsDir.isBlank() ? new java.io.File(opt.modsDir)
+                : java.nio.file.Path.of(System.getProperty("solarsim.data.dir", "solarsim-server-data")).resolve("mods").toFile();
+    }
+
+    private java.io.File[] modArchives() {
+        java.util.List<java.io.File> all = new java.util.ArrayList<>();
+        for (java.io.File dir : new java.io.File[]{modsFolder(), opt.modDevDir == null || opt.modDevDir.isBlank() ? null : new java.io.File(opt.modDevDir)}) {
+            java.io.File[] in = dir == null ? null : dir.listFiles();
+            if (in != null) all.addAll(java.util.Arrays.asList(in));
+        }
+        return all.toArray(new java.io.File[0]);
+    }
+
     private void initServerMods(java.nio.file.Path data) {
         if (!opt.modsEnabled) return;
-        java.io.File modsDir = (opt.modsDir != null && !opt.modsDir.isBlank())
-                ? new java.io.File(opt.modsDir) : data.resolve("mods").toFile();
+        java.io.File modsDir = modsFolder();
         java.io.File cacheDir = data.resolve("cache/server-mods").toFile();
         java.util.List<java.io.File> devDirs = new java.util.ArrayList<>();
         if (opt.modDevDir != null && !opt.modDevDir.isBlank()) devDirs.add(new java.io.File(opt.modDevDir));

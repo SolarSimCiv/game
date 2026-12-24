@@ -13,6 +13,12 @@ public interface SimulationHost {
     boolean open();
     /** the owner of the replacement in use for a system, or null */
     String replacedBy(String systemId);
+    void schedule(String mod, String task, double day, double every);
+    boolean unschedule(String mod, String task);
+    java.util.Map<String, Double> scheduled(String mod);
+    net.notaglitch.solarsim.api.sim.SimRandom random(String mod, String stream);
+    /** why a mod's metadata can't be used in this galaxy, or null */
+    String stateProblem(String mod);
 
     /** the one open now */
     final class Current {

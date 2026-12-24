@@ -161,7 +161,7 @@ final class Pirates {
         ArrayList<Integer> t = traffic(civ, g);
         if (t.isEmpty()) return; // nothing worth raiding in reach yet
         int target = t.get(Logistics.rnd.nextInt(t.size()));
-        if (!civ.hooks.raid(target, civ.raiders.size() + 1)) return;
+        if (GameModes.off(civ, "pirates") || !civ.hooks.raid(target, civ.raiders.size() + 1)) return;
         Raider r = new Raider();
         r.id = ++civ.raiderSeq;
         r.sys = civ.pbase;

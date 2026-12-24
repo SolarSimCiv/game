@@ -34,6 +34,8 @@ final class ModBuildings {
     static boolean build(Civ c,BuildingDef d,Civ.Colony col) {
         if(buildBlock(c,d,col)!=null)return false;
         int level=level(c,d,col)+1;
+        c.refused=c.hooks.build(col,d.id().toString(),level);
+        if(c.refused!=null||buildBlock(c,d,col)!=null||level(c,d,col)+1!=level)return false;
         ModCraft.apply(c,d.buildCosts(),-level);
         c.modState.buildings.computeIfAbsent(place(col),k->new LinkedHashMap<>()).put(d.id().toString(),level);
         return true;

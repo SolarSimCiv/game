@@ -48,6 +48,11 @@ public final class SolarSimServer {
             checkPublicAccounts();
             return;
         }
+        if (args.length > 0 && args[0].equals("replay")) {
+            int code = net.notaglitch.SolarSim.SimReplay.main(args, java.nio.file.Path.of(ServerConfig.load(java.nio.file.Path.of("settings.yml")).dataDir), System.out);
+            if (code != 0) System.exit(code);
+            return;
+        }
         if (args.length > 0 && args[0].equals("mods")) {
             ServerConfig modCfg = ServerConfig.load(java.nio.file.Path.of("settings.yml"));
             String sub = args.length > 1 ? args[1].toLowerCase(java.util.Locale.ROOT) : "list";
@@ -100,6 +105,7 @@ public final class SolarSimServer {
         opts.galaxyHazards = config.galaxyHazards;
         opts.galaxyReveal = config.galaxyReveal;
         opts.galaxyRivals = config.galaxyRivals;
+        opts.galaxyScenario = config.galaxyScenario;
         opts.fogOfWar = config.fogOfWar;
         opts.modsEnabled = config.modsEnabled;
         opts.modsPushClientMods = config.modsPushClientMods;
@@ -300,6 +306,12 @@ public final class SolarSimServer {
         opts.galaxyHazards = c.galaxyHazards;
         opts.galaxyReveal = c.galaxyReveal;
         opts.galaxyRivals = c.galaxyRivals;
+        opts.galaxyScenario = c.galaxyScenario;
+        opts.modsEnabled = c.modsEnabled;
+        opts.modsPushClientMods = c.modsPushClientMods;
+        opts.modsMaxPushMb = c.modsMaxPushMb;
+        opts.modsAllowedHttpHosts = c.modsAllowedHttpHosts;
+        opts.modsTrustedMods = c.modsTrustedMods;
         opts.fogOfWar = c.fogOfWar;
         // Not the relay address or port: the relay (or the gateway to an external one) that this process already runs
         // can't change under it. Taking them here left the game registering with a gateway that hosts nothing, so it
@@ -335,6 +347,14 @@ public final class SolarSimServer {
         o.galaxyHazards = opts.galaxyHazards;
         o.galaxyReveal = opts.galaxyReveal;
         o.galaxyRivals = opts.galaxyRivals;
+        o.galaxyScenario = opts.galaxyScenario;
+        o.modsEnabled = opts.modsEnabled;
+        o.modsPushClientMods = opts.modsPushClientMods;
+        o.modsMaxPushMb = opts.modsMaxPushMb;
+        o.modsAllowedHttpHosts = opts.modsAllowedHttpHosts;
+        o.modsTrustedMods = opts.modsTrustedMods;
+        o.modsDir = opts.modsDir;
+        o.modDevDir = opts.modDevDir;
         o.fogOfWar = opts.fogOfWar;
         o.publicMapSupplier = publicMapAllowed ? SolarSimServer::publicMap : null;
         opts.newGalaxy = false; // --new applies to the first start only

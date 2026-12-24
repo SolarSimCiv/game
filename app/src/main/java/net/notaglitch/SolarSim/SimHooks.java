@@ -53,6 +53,13 @@ class SimHooks {
     boolean raid(int sys, double severity) { return true; }
     boolean hazard(int sys, String type) { return true; }
 
+    /** building or improving something on a world: "mine", "farm", "dockyard" or a mod's building */
+    String build(Civ.Colony c, String id, int level) { return null; }
+    /** {@code partner}: null for the market */
+    String trade(String partner, int res, boolean buy, double amount, double credits) { return null; }
+    String treaty(Civ.Rival r, int treaty) { return null; }
+    static final int TRADE = 0, COHABITATION = 1, PASSAGE = 2;
+
     // ---- told afterwards
     /** a world changed hands in a war: exactly one of the two is given */
     void captured(Civ.Rival r, Civ.RCol theirs, Civ.Colony yours) {}
@@ -62,6 +69,19 @@ class SimHooks {
     // ---- calculations a mod may replace
     double researchSpeed(double vanilla) { return vanilla; }
     double upkeep(double vanilla) { return vanilla; }
+    double researchTime(int tech, double vanilla) { return vanilla; }
+    /** how fast everything moves against the calendar, as a multiple of the galaxy's own pace */
+    double orbitSpeed() { return 1; }
+    double jumpDays(double vanilla) { return vanilla; }
+    double capacity(Civ.Colony c, double vanilla) { return vanilla; }
+    double growth(Civ.Colony c, double vanilla) { return vanilla; }
+    /** what a world makes in a day, by resource, changed in place */
+    void output(Civ.Colony c, double[] made) {}
+    double price(int res, boolean buy, double vanilla) { return vanilla; }
+    double tradeIncome(Civ.Rival r, double vanilla) { return vanilla; }
+    double attitude(Civ.Rival r, double vanilla) { return vanilla; }
+    int stance(Civ.Rival judge, Civ.Rival foe, int reason, int vanilla) { return vanilla; }
+    boolean victory(boolean vanilla) { return vanilla; }
     double launchFuel(int kind, double dv, boolean fromSurface, double vanilla) { return vanilla; }
     boolean acceptsPeace(Civ.Rival r, boolean vanilla) { return vanilla; }
     /** {your losses, their losses, change of the siege}, changed in place */

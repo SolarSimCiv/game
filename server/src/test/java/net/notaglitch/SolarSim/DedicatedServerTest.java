@@ -883,6 +883,52 @@ public class DedicatedServerTest {
         }
     }
 
+    /** galaxy.scenario: a co-op server's new galaxy plays a mod's game mode, and keeps it after a restart */
+    @Test
+    public void aServerPlaysAModsGameMode() throws Exception {
+        java.nio.file.Path work = java.nio.file.Files.createTempDirectory("solarsim-scenario");
+        java.nio.file.Path mods = java.nio.file.Files.createDirectories(work.resolve("mods"));
+        String mode = "{\"id\":\"ctl:short\",\"name\":\"Short\",\"setup\":{\"stars\":60},\"start\":{\"warships\":9},\"rules\":{\"off\":[\"war\"]},\"victory\":[{\"type\":\"day\",\"amount\":100000}]}";
+        java.nio.file.Files.copy(ModSimulationControlTest.archive(work, 0, java.util.Map.of("data/gamemodes/short.json", mode)), mods.resolve("ctl.ssmod"));
+        net.notaglitch.SolarSim.mods.ModManager old = net.notaglitch.SolarSim.mods.ModManager.get();
+        DedicatedHost.Options o = new DedicatedHost.Options();
+        o.relay = RELAY;
+        o.accountRequired = false; o.offlineRegistration = false;
+        o.name = "Scenario";
+        o.gameMode = "vs";
+        o.seed = 93;
+        o.newGalaxy = true;
+        o.modsDir = mods.toString();
+        o.galaxyScenario = "ctl:short";
+        try {
+            try { new DedicatedHost(o).start(); org.junit.Assert.fail("not in VS."); } catch (java.io.IOException expected) { }
+            o.gameMode = "coop";
+            o.galaxyScenario = "ctl:missing";
+            try { new DedicatedHost(o).start(); org.junit.Assert.fail("no such mode"); } catch (java.io.IOException expected) { }
+            o.galaxyScenario = "ctl:short";
+            DedicatedHost host = new DedicatedHost(o);
+            host.start();
+            try {
+                assertEquals(60, host.sim.galaxy.genStars);
+                assertEquals(9, host.sim.civ.fleet, 0.5);
+                assertTrue(GameModes.off(host.sim.civ, "war"));
+            } finally {
+                host.stop();
+            }
+            o.newGalaxy = false;
+            host = new DedicatedHost(o);
+            host.start();
+            try {
+                assertEquals("ctl:short", host.sim.civ.modState.gameMode);
+                assertTrue(GameModes.off(host.sim.civ, "war"));
+            } finally {
+                host.stop();
+            }
+        } finally {
+            net.notaglitch.SolarSim.mods.ModManager.install(old);
+        }
+    }
+
     static void press(SimView v, int id) {
         v.buildTitleUi();
         for (int i = 0; i < v.uiN; i++) if (v.ui.get(i).id == id && !v.ui.get(i).off) {

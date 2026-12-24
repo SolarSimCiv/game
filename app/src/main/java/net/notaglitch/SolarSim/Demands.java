@@ -173,7 +173,7 @@ final class Demands {
         r.dIn -= dt * press(civ, r);
         if (r.dIn > 0) return;
         r.dIn = EVERY_MIN + (EVERY_MAX - EVERY_MIN) * rnd.nextDouble();
-        if (open(civ) >= limit(civ)) return;
+        if (open(civ) >= limit(civ) || GameModes.off(civ, "demands")) return;
         int k = pick(civ, g, r);
         if (k == D_NONE) return;
         make(civ, g, r, k);
