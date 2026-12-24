@@ -26,7 +26,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicLong;
 
-/** The benchmark plays its six scenes on its own galaxy, reports them, and leaves the player's saves alone. */
+/** The benchmark plays its seven scenes on its own galaxy, reports them, and leaves the player's saves alone. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 35, manifest = Config.NONE, qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -141,7 +141,8 @@ public class BenchmarkTest {
         assertTrue(v.bench.running);
         assertEquals(0, v.screen);
         assertEquals(-1, v.currentSlot);
-        assertTrue("a full-size galaxy", v.galaxy.systems.size() >= SimView.MAX_STARS);
+        int normal = v.galaxy.systems.size();
+        assertTrue("the size a new galaxy starts at: " + normal, normal >= SimView.DEFAULT_STARS && normal < SimView.MAX_STARS / 2);
         frames(200, false);
         shot("benchmark_running_system");
 
@@ -149,7 +150,13 @@ public class BenchmarkTest {
         while (v.bench.running && guard++ < 20000) {
             frames(1, false);
             if (!v.bench.running) break;
-            if (v.bench.scene == 2 && v.galaxyOpen && guard % 400 == 0) shot("benchmark_running_galaxy");
+            boolean max = v.bench.scene == Benchmark.S_GALAXY_MAX;
+            if (max) assertTrue("the largest galaxy", v.galaxy.systems.size() >= SimView.MAX_STARS);
+            else assertEquals("every other scene keeps the normal galaxy", normal, v.galaxy.systems.size());
+            if (max || v.bench.scene == Benchmark.S_GALAXY) {
+                assertTrue("the map is open", v.galaxyOpen);
+                if (guard % 400 == 0) shot(max ? "benchmark_running_galaxy_max" : "benchmark_running_galaxy");
+            }
             if (v.bench.scene == Benchmark.S_FLEET && guard % 200 == 0) {
                 shot("benchmark_running_fleet");
                 fleet = Math.max(fleet, v.civ.crafts.size());
@@ -170,12 +177,15 @@ public class BenchmarkTest {
             assertEquals("60 FPS", r.verdict);
         }
         assertEquals("60 FPS", v.bench.overall());
-        v.bench.results[Benchmark.S_FLEET].verdict = "below 30 FPS";
-        assertEquals("the stress test does not set the headline", "60 FPS", v.bench.overall());
-        v.bench.results[Benchmark.S_FLEET].verdict = "60 FPS";
+        v.bench.results[Benchmark.S_FLEET].verdict = v.bench.results[Benchmark.S_GALAXY_MAX].verdict = "below 30 FPS";
+        assertEquals("the stress tests do not set the headline", "60 FPS", v.bench.overall());
+        v.bench.results[Benchmark.S_FLEET].verdict = v.bench.results[Benchmark.S_GALAXY_MAX].verdict = "60 FPS";
+        v.bench.results[Benchmark.S_GALAXY].verdict = "below 30 FPS";
+        assertEquals("the normal galaxy does", "below 30 FPS", v.bench.overall());
+        v.bench.results[Benchmark.S_GALAXY].verdict = "60 FPS";
         String report = v.bench.report;
         assertTrue(report, report.contains("Result: 60 FPS"));
-        assertTrue(report, report.contains("Galaxy map, whole to home: 60 FPS"));
+        assertTrue(report, report.contains("Galaxy map, 330 stars: 60 FPS"));
         assertNotNull("the report was saved", v.bench.savedTo);
         assertEquals(report, new String(java.nio.file.Files.readAllBytes(new File(v.bench.savedTo).toPath()), "UTF-8"));
 
@@ -191,18 +201,19 @@ public class BenchmarkTest {
         assertEquals(1, sent.size());
         org.json.JSONObject o = new org.json.JSONObject(sent.get(0));
         assertEquals(new java.util.TreeSet<>(java.util.Arrays.asList("version", "platform", "width", "height", "specs", "scenes")), keys(o));
-        assertTrue("the site refuses anything else", o.getString("version").matches("\\d+\\.\\d+\\.\\d+(c\\d+(\\.\\d+)?)?"));
+        assertTrue("the site refuses anything else", o.getString("version").matches("\\d+\\.\\d+\\.\\d+(c\\d+(\\.\\d+)?)?(-snapshot\\d+)?"));
         assertEquals(1080, o.getInt("width"));
-        assertEquals(6, o.getJSONArray("scenes").length());
-        for (int i = 0; i < 6; i++) {
+        assertEquals(7, o.getJSONArray("scenes").length());
+        for (int i = 0; i < 7; i++) {
             org.json.JSONObject s = o.getJSONArray("scenes").getJSONObject(i);
             assertEquals(48, s.getJSONArray("fps").length());
             assertEquals(48, s.getJSONArray("slowest").length());
             assertEquals(60.0, s.getJSONArray("fps").getDouble(20), 1.0);
         }
         assertTrue("fits the site's limit: " + sent.get(0).length(), sent.get(0).length() < 12000);
-        assertEquals("galaxy", o.getJSONArray("scenes").getJSONObject(2).getString("scene"));
-        assertEquals(60.0, o.getJSONArray("scenes").getJSONObject(2).getDouble("avgFps"), 1.0);
+        assertEquals("galaxy-base", o.getJSONArray("scenes").getJSONObject(5).getString("scene"));
+        assertEquals("galaxy", o.getJSONArray("scenes").getJSONObject(6).getString("scene"));
+        assertEquals(60.0, o.getJSONArray("scenes").getJSONObject(5).getDouble("avgFps"), 1.0);
         assertTrue(sent.get(0), keys(o.getJSONObject("specs")).containsAll(java.util.Arrays.asList("Device", "Chip", "Android", "CPU cores", "Memory")));
         assertFalse("no path is sent", sent.get(0).contains("benchmarks"));
         assertEquals("Results: solarsim.fun/benchmark?b=abcdefghjk23", v.bench.shareText);

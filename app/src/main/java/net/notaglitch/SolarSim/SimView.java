@@ -1277,6 +1277,8 @@ public class SimView extends View {
     boolean cDirty;
     /** the galaxy-size slider's top: 300 notables last to 3000 stars at 10% each */
     static final int MAX_STARS = 2000;
+    /** the size a new galaxy starts at; the benchmark plays its normal scenes at this size */
+    static final int DEFAULT_STARS = 330;
     int cHab;
     int cLanes;
     /** index into Galaxy.HAZ_STEPS: the share of hazard stars */
@@ -1754,7 +1756,7 @@ public class SimView extends View {
         this.screen = 1;
         this.createBack = 1;
         this.cType = 0;
-        this.cStars = 330;
+        this.cStars = DEFAULT_STARS;
         this.cHab = U_GEN_SHAPE_NEXT;
         this.cLanes = 1;
         this.cHaz = 3; // 30%
@@ -12517,7 +12519,7 @@ public class SimView extends View {
         if (vis(y, row)) {
             Btn bb = btn(U_O_BENCH, 11, Icons.HELP, "Run benchmark", false, f, y, f2, y + row);
             boolean inGame = gamePauseReturnFromOptions || hasLiveCoop();
-            bb.sub = inGame ? "Return to the title screen first" : "Takes 90 seconds · sends anonymous specs and results to solarsim.fun";
+            bb.sub = inGame ? "Return to the title screen first" : "Takes 2 minutes · sends anonymous specs and results to solarsim.fun";
             bb.off = inGame;
         }
         y += row + gap;
