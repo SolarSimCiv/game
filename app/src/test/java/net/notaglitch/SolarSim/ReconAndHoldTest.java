@@ -181,11 +181,13 @@ public class ReconAndHoldTest {
         assertEquals(-6.0, r.base, 1e-6);
         assertNotNull("Max 1 active mission per target", Recon.botBlock(civ, r));
 
-        // Save/load compatibility keeping SAVE_TAG = "civ25"
-        assertEquals("civ25", Civ.SAVE_TAG);
+        // Save/load compatibility, with saves from civ25 (before supply ships and demands) too
         String saved = civ.save();
-        assertTrue(saved.startsWith("civ25\n"));
+        assertTrue(saved.startsWith(Civ.SAVE_TAG + "\n"));
         assertTrue(saved.contains("\nrmis\tbot:" + r.id));
+        Civ older = Civ.load(Civ.direct("civ25" + saved.substring(saved.indexOf('\n'))));
+        assertNotNull(older);
+        assertTrue(older.save().contains("\nrmis\tbot:" + r.id));
         Civ loaded = Civ.load(saved);
         assertNotNull(loaded);
         assertEquals(1, loaded.reconMissions.size());

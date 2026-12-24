@@ -86,6 +86,27 @@ public class RegistryCoverageTest {
         assertEquals(10, off.rate[Civ.CR] - on.rate[Civ.CR], 1e-6);
     }
 
+    @Test public void rivalDemandsUseApprovedValues() throws Exception {
+        load("dem", "diplomacy", "relations", "\"demandFrequency\":0,\"demandDeadlineDays\":200,\"demandStallDays\":10,\"demandStallCredits\":5,\"demandEmbargoDays\":30,\"migrationAttitude\":-40");
+        approveAll(on);
+        var r = new Civ.Rival();
+        r.name = "T";
+        assertEquals("never", 0, Demands.press(on, r), 0);
+        assertEquals(1, Demands.press(off, r), 0);
+        assertEquals(-30, Demands.roomMood(on), 0);
+        assertEquals(Diplomacy.MIGRATE_MOOD + 10, Demands.roomMood(off), 0);
+        Demands.make(on, null, r, Demands.D_PASSAGE);
+        assertEquals(200, r.dDays, 0);
+        on.res[Civ.CR] = 5;
+        assertNull(Demands.stall(on, r));
+        assertEquals(0, on.res[Civ.CR], 0);
+        assertEquals(210, r.dDays, 0);
+        assertEquals("If refused: an embargo for 30 days", Demands.threat(on));
+        assertEquals("If refused: an embargo for a year", Demands.threat(off));
+        Demands.refuse(on, r, new java.util.Random() { @Override public double nextDouble() { return 0; } });
+        assertEquals(30, r.embargo, 0);
+    }
+
     @Test public void warshipsAndDiplomacyUseApprovedValues() throws Exception {
         load("ship", "warship", "warship", "\"creditsCost\":50,\"structuralsCost\":100,\"creditsPerDay\":4,\"volatilesPerDay\":2");
         load("dip", "diplomacy", "relations", "\"giftCredits\":10,\"chartsCredits\":20,\"instituteCredits\":30,\"instituteResearchBonus\":0.5");

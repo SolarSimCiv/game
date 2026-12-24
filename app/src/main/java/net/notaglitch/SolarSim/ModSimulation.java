@@ -35,7 +35,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
     private static final List<Class<? extends Event>> WATCHED = List.of(
             SimulationEvents.SimulationTickEvent.class, SimulationEvents.DayElapsedEvent.class, SimulationEvents.ColonyFoundedEvent.class,
             SimulationEvents.ColonyLostEvent.class, SimulationEvents.TechResearchedEvent.class, SimulationEvents.CraftArrivedEvent.class,
-            SimulationEvents.CraftDestroyedEvent.class, SimulationEvents.DiplomacyChangedEvent.class,
+            SimulationEvents.CraftDestroyedEvent.class, SimulationEvents.DiplomacyChangedEvent.class, SimulationEvents.RivalDemandAnsweredEvent.class,
             SimulationEvents.GoalCompletedEvent.class, SimulationEvents.AscensionVictoryEvent.class);
 
     /** makes this the way simulations meet the mods of {@link ModManager#get()}; null takes it away */
@@ -116,6 +116,11 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         return ask(new SimulationEvents.PeaceProposedEvent(byYou ? empire.name() : r.full(), byYou ? r.full() : empire.name()));
     }
 
+    @Override String demand(Civ.Rival r) {
+        if (!heard(SimulationEvents.RivalDemandEvent.class)) return null;
+        return ask(new SimulationEvents.RivalDemandEvent(r.full(), empire.name(), Demands.IDS[r.dKind], r.dSys, r.dAmt, r.dDays));
+    }
+
     @Override boolean clash(Civ.Rival r, double attack, double defense) {
         StarSystemHandle s = heard(SimulationEvents.CombatClashEvent.class) ? system(r.frontSys) : null;
         return s == null || ask(new SimulationEvents.CombatClashEvent(s, r.warAgg ? empire.name() : r.full(), r.warAgg ? r.full() : empire.name(), attack, defense)) == null;
@@ -186,6 +191,8 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
     private final Map<String, Civ.Colony> colonies = new LinkedHashMap<>();
     private final Map<String, Ship> ships = new LinkedHashMap<>();
     private final Map<Integer, String> relations = new TreeMap<>();
+    /** by civilization: {the demand waiting or last waiting, gave in, settled, carried out, backed down} */
+    private final Map<Integer, int[]> demands = new TreeMap<>();
     private final Set<String> modTechs = new HashSet<>();
     private boolean[] tech, goals;
     private boolean won;
@@ -247,6 +254,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         ships();
         techs();
         relations();
+        demands();
         for (int i = 0; i < goals.length; i++) {
             if (civ.goals[i] && !goals[i]) {
                 goals[i] = true;
@@ -277,7 +285,11 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         ships.clear();
         ships.putAll(shipsNow());
         relations.clear();
-        for (Civ.Rival r : civ.rivals) if (r.met) relations.put(r.id, relation(r));
+        demands.clear();
+        for (Civ.Rival r : civ.rivals) if (r.met) {
+            relations.put(r.id, relation(r));
+            demands.put(r.id, demandsOf(r));
+        }
         reasons.clear();
         taken.clear();
     }
@@ -362,6 +374,23 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
             if (!r.met) continue;
             String now = relation(r), was = relations.put(r.id, now);
             if (was != null && !was.equals(now)) mm.events().dispatch(new SimulationEvents.DiplomacyChangedEvent(empire.name(), r.full(), now));
+        }
+    }
+
+    private static int[] demandsOf(Civ.Rival r) { return new int[]{r.dKind, r.mGave, r.mHaggled, r.mCarried, r.mCalled}; }
+
+    private static final String[] ANSWERS = {"", "accepted", "settled", "embargoed", "backed_down"};
+
+    /** answers show in what each civilization remembers, so one given by another player is noticed too */
+    private void demands() {
+        for (Civ.Rival r : List.copyOf(civ.rivals)) {
+            if (!r.met) continue;
+            int[] now = demandsOf(r), was = demands.put(r.id, now);
+            if (was == null) continue;
+            if (now[0] == Demands.D_NONE) now[0] = was[0];
+            for (int i = 1; i < now.length; i++)
+                if (now[i] > was[i] && was[0] != Demands.D_NONE)
+                    mm.events().dispatch(new SimulationEvents.RivalDemandAnsweredEvent(r.full(), empire.name(), Demands.IDS[was[0]], ANSWERS[i]));
         }
     }
 

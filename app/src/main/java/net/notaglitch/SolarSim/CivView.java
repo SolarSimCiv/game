@@ -4581,7 +4581,7 @@ final class CivView {
         rowText(card, Demands.NAMES[r.dKind], 16 * dp, 32 * dp, 16, 0xFFFFFFFF, true, w - pw - 12 * dp);
         rowText(card, Demands.reason(civ, v.galaxy, r), 16 * dp, 60 * dp, 12.5f, 0xCCFFFFFF, false, w);
         v.icons.draw(oc, Icons.SHIELD, card.left + 23 * dp, card.top + 80 * dp, 6.5f * dp, 0xFFFF8A8A);
-        rowText(card, Demands.threat(), 36 * dp, 85 * dp, 12, 0xFFFF8A8A, false, w - 20 * dp);
+        rowText(card, Demands.threat(civ), 36 * dp, 85 * dp, 12, 0xFFFF8A8A, false, w - 20 * dp);
         // the four answers, each with its cost or odds underneath
         float gap = 8 * dp, bw = (w - 3 * gap) / 4, by = card.top + 100 * dp;
         boolean[] can = {Demands.giveBlock(civ, r) == null, !r.dHaggled, Demands.stallBlock(civ, r) == null, true};
@@ -4853,7 +4853,7 @@ final class CivView {
                     break;
                 case Demands.A_STALL:
                     msg = Demands.stall(civ, r);
-                    if (msg == null) msg = "You bought " + Math.round(Demands.STALL_DAYS) + " more days";
+                    if (msg == null) msg = "You bought " + Math.round(Demands.stallDays(civ)) + " more days";
                     break;
                 default:
                     msg = Demands.refuse(civ, r, Demands.roll(civ, r, Demands.A_REFUSE));
@@ -17535,7 +17535,7 @@ final class CivView {
             for (int key : e.getValue()) {
                 float off = (i++ - (m - 1) / 2f) * gap, ox = nx * off, oy = ny * off;
                 p.setColor(keyColor(key) & 0xFFFFFF | 0xB0000000);
-                strand.rewind();
+                strand.reset();
                 strand.moveTo(ax, ay);
                 strand.quadTo(ax + ux * bd * 0.5f + ox, ay + uy * bd * 0.5f + oy, ax + ux * bd + ox, ay + uy * bd + oy);
                 strand.lineTo(bx - ux * bd + ox, by - uy * bd + oy);
@@ -17546,14 +17546,14 @@ final class CivView {
         p.setStyle(Paint.Style.FILL);
         // star names stay readable: no dot is drawn over the name under a star its route passes
         // (the name sits 10dp tall, centred, its baseline 15dp below the star's disc: SimView's galaxy pass)
-        c.save();
         v.text.setTextSize(10f * dp);
+        ArrayList<RectF> names = new ArrayList<>();
         HashSet<Integer> stars = new HashSet<>();
         for (int[] r : routes.values()) for (int sy : r) stars.add(sy);
         for (int sy : stars) {
             Galaxy.StarSys ss = g.systems.get(sy);
             float sx = v.sX(ss), syy = v.sY(ss), hw = v.text.measureText(ss.name) / 2 + 3 * dp;
-            c.clipRect(sx - hw, syy + 6 * dp, sx + hw, syy + 23 * dp, android.graphics.Region.Op.DIFFERENCE);
+            names.add(new RectF(sx - hw, syy + 6 * dp, sx + hw, syy + 23 * dp));
         }
         // the loads: a small flow dot each, on its own material's strand (in a system: the hold slots of the ship carrying it, drawVessel)
         for (Supply.Load l : civ.loads) {
@@ -17593,13 +17593,15 @@ final class CivView {
                 y += dx / len * off;
             }
             if (x < -20 || y < -20 || x > v.getWidth() + 20 || y > v.getHeight() + 20) continue;
+            boolean overName = false;
+            for (RectF nr : names) if (x > nr.left && x < nr.right && y > nr.top && y < nr.bottom) { overName = true; break; }
+            if (overName) continue;
             int rgb = keyColor(l.key) & 0xFFFFFF;
             p.setColor(rgb | 0x38000000);
             c.drawCircle(x, y, 3f * dp, p);
             p.setColor(rgb | 0xFF000000);
             c.drawCircle(x, y, 1.5f * dp, p);
         }
-        c.restore();
     }
 
     /** a key material's cargo colour; anything else is trade goods */

@@ -504,7 +504,7 @@ Not done yet: freighters flown on screen in the system you're watching (they run
 Not done yet: incidents playing out on screen when you watch the system (with freighters flown on screen), routing round a belt, hazard-star and wormhole shortcuts, finds that give a site to survey.
 
 **C4 pirates (done): pirates are on the map, not dice.** Pirates.java, host-run. From day 120 one pirate base sits in unclaimed space 3–8 jumps from home and at least 3 from every world you hold (a belt preferred). It never settles or spreads. Every 30 days, while fewer than 2–4 are out (more as the years pass), it sends a raider along the hyperlanes (8 days a jump) to a system your freight lines or ships fly through within 7 jumps of it. The raider lies in wait there for 30–60 days, or until its hold has 80, then flies home and unloads into the base's hoard. Any load or ship of yours that comes into a system with a raider meets it. Guards fight first: an escort on the line (1.5), the ship's convoy escorts (1.5 each) and convoy (0.5), and defence platforms in that system (3 each), against the raider's 2. Winning destroys the raider (60% of wins; a 60-credit bounty) or drives it off home. Unguarded, it takes 30–70% of the load (at most 35% of what the route carried in 30 days), plunders a freighter (its run earns half) or takes a tanker's or miner's cargo. A lone, unescorted ship is seized 4% of the time. A platform also fires on a raider flying into its system. Your warships can storm the base (defence 8, growing with the years, plus raiders docked there): win and you get a 600-credit bounty plus its hoard, and its raiders scatter; lose and you lose ships, but its defences are damaged and repair slowly. 30 days between assaults; a new gang sets up 400 days after a base falls. Galaxy map: the base is a red diamond with crossed blades, raiders are red darts flying the lanes or circling a star. Star card: a red pirate line and a "Storm the base" button. Opening a system with pirates in it shows a warning and puts it in the news. Line risk reads "Risk: high · pirates at X". The rolled "pirates in unclaimed space" chance is gone. Saved (pbase, raider lines), co-op keys raider:id. PirateTest.
-Not done yet: raiders drawn in the system view, pirates raiding rivals, bribes and pirate havens.
+Not done yet: raiders drawn in the system view, pirates raiding rivals. Bribes and pirate havens moved to Phase R (R3).
 
 **C5. Stranded worlds and rescue.** A world with water can always make basic fuel, so it's never fully stuck. A dry world depends on deliveries and becomes stranded when its lane is cut, its fuel freighter is lost, a storm damages its depot, or a hazard closes its route.
 - Warning first (fuel under 60 days), then the crisis: craft can't leave; the colony rations (slow loss of people and morale) with a countdown.
@@ -777,7 +777,7 @@ The war side changes the idea of war in this game: a moon is a slow, visible, lo
 2. **O2:** the moon engine as a construction site; orbit changes by rule, on and off screen; raise, lower toward its giant (warming) and capture. Replaces the tug's raise mode.
 3. **O3:** war design settled; slow drops with counter-pushing, attacks on the engine and the countdown. Replaces the tug's drop mode.
 4. **O4:** launching a moon at another system as a rogue world, with tracking, deflection and break-up. Replaces the tug's throw-free mode; Orbital Tugs is retired.
-5. **O5:** threats as diplomacy, and guild engines for Phase E.
+5. **O5:** guild engines for Phase E. Threats as diplomacy move to Phase R (R5).
 - Tests: an engine moves a moon by the same amount on screen and off; a warmed moon gains living space; a capture holds; net thrust from two civs decides; a drop gives the warning, the path and the countdown; a launched moon travels as a rogue and arrives by the existing rules; offline catch-up gives the same result as watching.
 
 ### Phase P: pacing the mid game (decided 2026-12-17, before Phase E)
@@ -937,6 +937,7 @@ Each ship's chance is ×0.5 in a convoy, ×0.6 per escort against raids and ×0.
 - Phase M menu changes (proposed, not approved).
 - Phase O war design: moons as slow, visible strikes and threats (drops, launches at other systems), before O3.
 - Phase P: the Ascendant fix (higher research speed limit or a staged Gate), before P4. The Jump Drive road was trimmed by days in P0; whether NTR also becomes a range upgrade is still open.
+- Phase R: rivals pressing each other from R1 or R5, demands open at once by age, factions on today's unrest, and the order against the lane-time proposal in IDEAS.md.
 - Merchants heading for your worlds more often (currently 8% of hops; ask once the UI work is done).
 
 ## Steps 6–8: Multiplayer and servers

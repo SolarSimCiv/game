@@ -124,8 +124,8 @@ final class Supply {
     }
 
     /** one hold slot of a ship: a load's worth in its hull (less what its weapon takes) */
-    static double slot(Logistics.Vessel s) {
-        return HOLD * Logistics.cargoMul(s);
+    static double slot(Civ civ, Logistics.Vessel s) {
+        return HOLD * Logistics.cargoMul(civ, s);
     }
 
     /** the ship a load rides (null: none, or it's gone) */
@@ -496,7 +496,7 @@ final class Supply {
                     continue;
                 }
                 while (need > DONE && sp >= 1 && free.get(ship) > 0) {
-                    double amt = Math.min(Math.min(need, sp), slot(ship));
+                    double amt = Math.min(Math.min(need, sp), slot(civ, ship));
                     free.put(ship, free.get(ship) - 1);
                     sp -= amt;
                     need -= amt;
@@ -540,7 +540,7 @@ final class Supply {
             while (slots > 0 && need > DONE) {
                 double sp = spare(civ, s.sys, r.key);
                 if (sp < 1) break;
-                double amt = Math.min(Math.min(need, sp), slot(s));
+                double amt = Math.min(Math.min(need, sp), slot(civ, s));
                 double[] m = civ.matStock.get(s.sys);
                 m[r.key] -= amt;
                 Load l = new Load();

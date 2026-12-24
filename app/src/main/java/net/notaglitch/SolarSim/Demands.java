@@ -32,6 +32,32 @@ final class Demands {
      *  through (past half that) */
     static final double SUPPLY_FROM = RivalSupply.STALL;
 
+    /** what mods call each kind of demand */
+    static final String[] IDS = {"", "passage", "supply", "settlers"};
+
+    // the same, with what the galaxy's data mods make of them
+    static double deadline(Civ civ) {
+        return VanillaContent.diplomacy(civ, "demandDeadlineDays", DEADLINE);
+    }
+
+    static double stallDays(Civ civ) {
+        return VanillaContent.diplomacy(civ, "demandStallDays", STALL_DAYS);
+    }
+
+    static double stallCr(Civ civ) {
+        return VanillaContent.diplomacy(civ, "demandStallCredits", STALL_CR);
+    }
+
+    static double embargo(Civ civ) {
+        return VanillaContent.diplomacy(civ, "demandEmbargoDays", EMBARGO);
+    }
+
+    /** how long the embargo lasts, in words */
+    static String embargoTime(Civ civ) {
+        double d = embargo(civ);
+        return d == EMBARGO ? "a year" : Math.round(d) == 1 ? "a day" : Math.round(d) + " days";
+    }
+
     // ---------------------------------------------------------------- how hard they press
 
     /** how often they demand: giving in invites more, settling for less a little, a bluff called fewer; what others
@@ -40,7 +66,7 @@ final class Demands {
         double others = 0;
         for (Civ.Rival o : civ.rivals) if (o != r && o.met) others += 0.4 * o.mGave + 0.15 * o.mHaggled - 0.3 * o.mCalled;
         double p = 1 + 0.4 * r.mGave + 0.15 * r.mHaggled - 0.3 * r.mCalled + others / 3;
-        return Math.max(0.3, Math.min(2.5, p));
+        return Math.max(0.3, Math.min(2.5, p)) * VanillaContent.diplomacy(civ, "demandFrequency", 1);
     }
 
     /** how much they ask, against the first time: more after you gave in */
@@ -81,11 +107,13 @@ final class Demands {
     // ---------------------------------------------------------------- reasons
 
     /** a crowded people cooler than this demands room instead of asking for it (Diplomacy's migrant proposal) */
-    static final double ROOM_MOOD = Diplomacy.MIGRATE_MOOD + 10;
+    static double roomMood(Civ civ) {
+        return VanillaContent.diplomacy(civ, "migrationAttitude", Diplomacy.MIGRATE_MOOD) + 10;
+    }
 
     /** their worlds are full, you have room, and they're too cool toward you to ask politely */
     static boolean wantsRoom(Civ civ, Civ.Rival r) {
-        return Diplomacy.crowded(civ, r) && r.mood < ROOM_MOOD && r.migrateIn <= 0 && Diplomacy.migrantsNow(civ, r) >= 20;
+        return Diplomacy.crowded(civ, r) && r.mood < roomMood(civ) && r.migrateIn <= 0 && Diplomacy.migrantsNow(civ, r) >= 20;
     }
 
     /** their world that has gone longest without supply, if long enough to demand help (never the capital's system) */
@@ -149,13 +177,17 @@ final class Demands {
         int k = pick(civ, g, r);
         if (k == D_NONE) return;
         make(civ, g, r, k);
+        if (civ.hooks.demand(r) != null) { // a mod stopped it: they may think of it again next time
+            clear(r);
+            return;
+        }
         civ.events.add("The " + r.name + " make a demand: " + NAMES[k].toLowerCase(Locale.US) + ". " + Math.round(r.dDays) + " days to answer in Diplomacy");
     }
 
     /** sets up a demand of this kind from their state */
     static void make(Civ civ, Galaxy g, Civ.Rival r, int kind) {
         r.dKind = kind;
-        r.dDays = DEADLINE;
+        r.dDays = deadline(civ);
         r.dStalled = false;
         r.dHaggled = false;
         r.dSys = -1;
@@ -273,7 +305,7 @@ final class Demands {
 
     static String stallBlock(Civ civ, Civ.Rival r) {
         if (r.dStalled) return "You've already bought time";
-        if (civ.res[Civ.CR] < STALL_CR) return "You need " + Civ.fmt(STALL_CR) + " credits";
+        if (civ.res[Civ.CR] < stallCr(civ)) return "You need " + Civ.fmt(stallCr(civ)) + " credits";
         return null;
     }
 
@@ -282,9 +314,9 @@ final class Demands {
         if (r.dKind == D_NONE) return "Nothing to answer";
         String b = stallBlock(civ, r);
         if (b != null) return b;
-        civ.res[Civ.CR] -= STALL_CR;
+        civ.res[Civ.CR] -= stallCr(civ);
         Diplomacy.rep(civ, -1);
-        r.dDays += STALL_DAYS;
+        r.dDays += stallDays(civ);
         r.dStalled = true;
         return null;
     }
@@ -294,10 +326,10 @@ final class Demands {
         if (r.dKind == D_NONE) return "Nothing to answer";
         String msg;
         if (rnd.nextDouble() < carryChance(civ, r)) {
-            r.embargo = Math.max(r.embargo, EMBARGO);
+            r.embargo = Math.max(r.embargo, embargo(civ));
             r.mCarried++;
             Diplomacy.mood(r, -8);
-            msg = "The " + r.name + " carry out their threat: an embargo for a year. Their worlds are closed to your ships, and trade with them stops";
+            msg = "The " + r.name + " carry out their threat: an embargo for " + embargoTime(civ) + ". Their worlds are closed to your ships, and trade with them stops";
         } else {
             r.mCalled++;
             Diplomacy.mood(r, -3);
@@ -327,18 +359,18 @@ final class Demands {
                 String ask = r.dHaggled && r.dAmt > 0 ? "They will pay " + Civ.fmt(r.dAmt) + " credits for a year's free passage through your gates and ports."
                         : "They demand a year's free passage through your gates and ports.";
                 return "Your " + (at.length() == 0 ? "gates" : "gate at " + at) + " cuts " + n + (n == 1 ? " of their worlds" : " of their worlds") + " off. " + ask
-                        + " Refused, they threaten an embargo: their worlds closed to your ships and no trade, for a year.";
+                        + " Refused, they threaten an embargo: their worlds closed to your ships and no trade, for " + embargoTime(civ) + ".";
             }
             case D_SUPPLY: {
                 Civ.RCol c = world(civ, r);
                 String where = r.dBody + " (" + Supply.name(g, r.dSys) + ")";
                 String[] rn = civ.resNames();
                 return "Their world " + where + " has had no supply for " + (c == null ? "a long time" : Math.round(c.unsup) + " days") + ". They demand " + Civ.fmt(r.dAmt) + " " + rn[Civ.FOOD].toLowerCase(Locale.US)
-                        + " and " + Civ.fmt(r.dAmt) + " " + rn[Civ.FUEL].toLowerCase(Locale.US) + " to keep it alive. Refused, they threaten an embargo: their worlds closed to your ships and no trade, for a year.";
+                        + " and " + Civ.fmt(r.dAmt) + " " + rn[Civ.FUEL].toLowerCase(Locale.US) + " to keep it alive. Refused, they threaten an embargo: their worlds closed to your ships and no trade, for " + embargoTime(civ) + ".";
             }
             case D_ROOM:
                 return "Their worlds are full (" + Civ.fmtPop(Diplomacy.popOf(civ, r)) + " of " + Civ.fmtPop(Diplomacy.capOf(civ, r)) + "), and they are too cool toward you to ask politely. They demand you take "
-                        + Civ.fmtPop(r.dAmt) + " of their people on " + r.dBody + ". Refused, they threaten an embargo: their worlds closed to your ships and no trade, for a year.";
+                        + Civ.fmtPop(r.dAmt) + " of their people on " + r.dBody + ". Refused, they threaten an embargo: their worlds closed to your ships and no trade, for " + embargoTime(civ) + ".";
             default:
                 return "";
         }
@@ -355,9 +387,9 @@ final class Demands {
                 return r.dHaggled ? "Already tried" : String.format(Locale.US, "About %d%% they %s; if not, they're annoyed and it stands", Math.round(100 * haggleChance(r)),
                         r.dKind == D_PASSAGE ? "pay you for passage instead" : r.dKind == D_ROOM ? "settle for half as many" : "settle for half");
             case A_STALL:
-                return r.dStalled ? "Already bought time" : Math.round(STALL_DAYS) + " more days for " + Civ.fmt(STALL_CR) + " credits and a little reputation";
+                return r.dStalled ? "Already bought time" : Math.round(stallDays(civ)) + " more days for " + Civ.fmt(stallCr(civ)) + " credits and a little reputation";
             case A_REFUSE:
-                return String.format(Locale.US, "About %d%% they embargo you for a year; if they back down, everyone asks less", Math.round(100 * carryChance(civ, r)));
+                return String.format(Locale.US, "About %d%% they embargo you for %s; if they back down, everyone asks less", Math.round(100 * carryChance(civ, r)), embargoTime(civ));
             default:
                 return "";
         }
@@ -387,8 +419,8 @@ final class Demands {
     }
 
     /** the card's one-line threat */
-    static String threat() {
-        return "If refused: an embargo for a year";
+    static String threat(Civ civ) {
+        return "If refused: an embargo for " + embargoTime(civ);
     }
 
     /** under each answer's button: its cost or odds, in a few words */
@@ -402,7 +434,7 @@ final class Demands {
             case A_HAGGLE:
                 return r.dHaggled ? "Tried" : Math.round(100 * haggleChance(r)) + "% " + (r.dKind == D_PASSAGE ? "they pay" : "for half");
             case A_STALL:
-                return r.dStalled ? "Used" : "+" + Math.round(STALL_DAYS) + " d · " + Civ.fmt(STALL_CR) + " cr";
+                return r.dStalled ? "Used" : "+" + Math.round(stallDays(civ)) + " d · " + Civ.fmt(stallCr(civ)) + " cr";
             case A_REFUSE:
                 return Math.round(100 * carryChance(civ, r)) + "% risk";
             default:
