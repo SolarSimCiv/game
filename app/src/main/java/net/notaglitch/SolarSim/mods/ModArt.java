@@ -51,6 +51,7 @@ public final class ModArt {
     }
 
     private final Files files;
+    private final IconPixels.Inflate unpack;
     private final GameContentRegistry registry;
     /** by key ("mod:path" and then what was made of it), the longest unused first; a null bitmap is one that can't be used */
     private final LinkedHashMap<String, Pic> pics = new LinkedHashMap<>(32, 0.75f, true);
@@ -67,8 +68,9 @@ public final class ModArt {
     private boolean freeTextures;
     private int seed = 12345;
 
-    public ModArt(Files files, GameContentRegistry registry) {
+    ModArt(Files files, GameContentRegistry registry, IconPixels.Inflate unpack) {
         this.files = files;
+        this.unpack = unpack;
         this.registry = registry;
     }
 
@@ -224,16 +226,37 @@ public final class ModArt {
     // ---- what things look like ----
 
     /** the newest usable icon for something, from data/visuals or the path in its own definition; null for the game's own */
-    public Bitmap icon(ModId target, String ownPath) {
+    public Bitmap icon(ModId target, String ownPath) { return icon(target, ownPath, 0); }
+
+    /** the same cut to a circle that fills its bubble, in shades of grey until it is unlocked */
+    public Bitmap bubble(ModId target, String ownPath, boolean unlocked) { return icon(target, ownPath, unlocked ? 1 : 2); }
+
+    private Bitmap icon(ModId id, int look) {
+        if (look == 0) return picture(id, AssetRules.MAX_ICON_BYTES, AssetRules.MAX_ICON_SIDE);
+        if (id == null || !id.path().endsWith(".png")) return null;
+        String key = id + (look == 1 ? "#bubble" : "#grey");
+        Pic have = pics.get(key);
+        if (have != null) { have.used = frame; return have.bitmap; }
+        byte[] a = read(id, AssetRules.MAX_ICON_BYTES);
+        if (a == null || AssetRules.pngProblem(a, AssetRules.MAX_ICON_BYTES, Math.min(maxSide, AssetRules.MAX_ICON_SIDE)) != null)
+            return keep(key, icon(id, 0)); // which reports it, and is null
+        IconPixels all = IconPixels.read(a, unpack);
+        if (all == null) return icon(id, 0); // an interlaced one stays as it is
+        IconPixels one = all.round(look == 2);
+        if (full(4L * one.w * one.h)) return null;
+        return keep(key, Bitmap.createBitmap(one.argb, one.w, one.h, Bitmap.Config.ARGB_8888));
+    }
+
+    private Bitmap icon(ModId target, String ownPath, int look) {
         if (target == null) return null;
         for (GameContentRegistry.OwnedVisual v : registry.visuals(VisualDef.Kind.ICON, target)) {
-            Bitmap b = picture(ModId.of(v.owner(), v.def().file()), AssetRules.MAX_ICON_BYTES, AssetRules.MAX_ICON_SIDE);
+            Bitmap b = icon(ModId.of(v.owner(), v.def().file()), look);
             if (b != null) return b;
         }
         if (ownPath == null || ownPath.isBlank() || "solarsim".equals(target.namespace())) return null;
         String path = ownPath.startsWith("assets/") ? ownPath.substring(7) : ownPath;
         if (!ModId.isValid(target.namespace() + ":" + path)) return null;
-        return picture(ModId.of(target.namespace(), path), AssetRules.MAX_ICON_BYTES, AssetRules.MAX_ICON_SIDE);
+        return icon(ModId.of(target.namespace(), path), look);
     }
 
     public boolean drawIcon(Canvas c, ModId target, String ownPath, float left, float top, float right, float bottom, int alpha) {

@@ -245,7 +245,7 @@ final class TechTreeMap {
 
     /** the light and stars of the mods' galaxies, by the same rules as the game's */
     private void drawDwarfSky(Canvas c){
-        for(int i=0;i<modNodes.size();i++)if(dwarfOf[i]!=null){
+        for(int i=0;i<modNodes.size();i++){
             float to=ModGameplay.unlocked(view.civ,modNodes.get(i).id())?1:0;
             modLit[i]=modLit[i]<0?to:modLit[i]+(to-modLit[i])*.025f;
         }
@@ -368,11 +368,19 @@ final class TechTreeMap {
                 if(modLit[i]>.02f)techGlow(c,x,y,r*4.5f,d.def.color(),modLit[i]);
                 fillCentreOut(c,x,y,r,grey(d.def.color(),ready||done?.62f:.40f),d.def.color(),modLit[i]);
             }else{paint(c,done?0xFF675095:0xFF252D48);c.drawCircle(x,y,r,p);}
+            // its own picture fills the bubble, grey until it is unlocked; then the colours spread from the middle
+            float lit=modLit[i]<0?0:modLit[i];
+            Bitmap plain=lit<.995f?view.techIcon(t.id(),t.iconPath(),false):null,colored=lit>.005f?view.techIcon(t.id(),t.iconPath(),true):null;
+            RectF bubble=new RectF(x-r,y-r,x+r,y+r);
+            if(plain!=null)c.drawBitmap(plain,null,bubble,null);
+            if(colored!=null){
+                if(plain!=null){curve.reset();curve.addCircle(x,y,r*(float)Math.sqrt(lit),Path.Direction.CW);c.save();c.clipPath(curve);}
+                c.drawBitmap(colored,null,bubble,null);
+                if(plain!=null)c.restore();
+            }
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth((t.id().equals(selectedMod)?3:2)*Math.max(.6f,zoom)*density);
             p.setColor(done?0xFF6FE1A4:ready?0xFFB8BDC8:d!=null?0x99A0A4AE:0xFF777B9C);c.drawCircle(x,y,r,p);p.setStyle(Paint.Style.FILL);
-            var image=view.modIcon(t.id(),t.iconPath());
-            if(image!=null){float s=r*.65f;c.drawBitmap(image,null,new RectF(x-s,y-s,x+s,y+s),null);}
-            else view.v.icons.draw(c,Icons.FLASK,x,y,r*.7f,d==null?0xFFB79CFF:done?0xFF11182D:UNLIT_ICON);
+            if(plain==null&&colored==null)view.v.icons.draw(c,Icons.FLASK,x,y,r*.7f,d==null?0xFFB79CFF:done?0xFF11182D:UNLIT_ICON);
             if(zoom>=.35f){
                 view.v.text.setTextSize(11*density);label(c,ellipsize(t.name(),Math.max((d==null?95:140)*density,r*3)),x,y+r+13*density,10,0xFFE4E9F9,true);
                 if(d==null&&(i==0||!modNodes.get(i-1).id().namespace().equals(t.id().namespace())))

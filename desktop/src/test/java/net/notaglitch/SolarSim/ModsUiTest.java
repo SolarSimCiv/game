@@ -146,12 +146,12 @@ public class ModsUiTest {
             var t=ModGameplay.techs().get(0);assertEquals("icons/power.png",t.iconPath());
             SimView v=new SimView(new android.content.Context());v.desktopSetSize(740,360);
             v.civ=Civ.found(0,"Sol","Earth",10,Civ.SP_TERRESTRIAL);v.civView.civ=v.civ;
-            assertNotNull(v.civView.modIcon(t.id(),t.iconPath()));
-            assertNull(v.civView.modIcon(t.id(),"../power.png"));
+            assertNotNull(v.civView.techIcon(t.id(),t.iconPath(),true));
+            assertNull(v.civView.techIcon(t.id(),"../power.png",true));
             var atlas=v.civView.techTree;
             var scene=new java.awt.image.BufferedImage(740,360,java.awt.image.BufferedImage.TYPE_INT_ARGB);var g=scene.createGraphics();
             try{atlas.draw(new Canvas(g),740,360);atlas.onUi(TechTreeMap.MOD_FOCUS);atlas.draw(new Canvas(g),740,360);assertTrue(atlas.cardOpen());}finally{g.dispose();}
-            mm.deactivateMod("icons");assertNull(v.civView.modIcon(t.id(),t.iconPath()));
+            mm.deactivateMod("icons");assertNull(v.civView.techIcon(t.id(),t.iconPath(),true));
         }finally{ModManager.install(previous);}
     }
     private static ModRegistryClient.RemoteMod remote(int i) throws Exception {
