@@ -21,6 +21,7 @@ import net.notaglitch.solarsim.api.asset.AssetRules;
 import net.notaglitch.solarsim.api.asset.ModelData;
 import net.notaglitch.solarsim.api.asset.VisualDef;
 import net.notaglitch.solarsim.api.asset.VisualDef.ArtLayer;
+import net.notaglitch.solarsim.api.asset.VisualDef.IconShape;
 import net.notaglitch.solarsim.api.asset.VisualDef.ParticleDef;
 
 /**
@@ -35,6 +36,8 @@ public final class ModArt {
     /** how many turning positions of a spinning 3D model are kept */
     private static final int MODEL_TURNS = 24;
     private static final int MAX_PARTICLES = 600;
+    /** the sizes icons made of shapes are kept at, and the one that is always worked out at once */
+    private static final int SMALLEST_ICON = 32, QUICK_ICON = 64, LARGEST_ICON = 512;
 
     private static final class Pic {
         final Bitmap bitmap;
@@ -63,6 +66,8 @@ public final class ModArt {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | 2); // 2: FILTER_BITMAP_FLAG
     private final RectF rect = new RectF();
     private long bytes, frame;
+    /** whether this frame has already worked out a larger icon */
+    private boolean drewIcon;
     private long budget = 64L << 20;
     private int maxSide = AssetRules.MAX_IMAGE_SIDE;
     private boolean freeTextures;
@@ -226,10 +231,91 @@ public final class ModArt {
     // ---- what things look like ----
 
     /** the newest usable icon for something, from data/visuals or the path in its own definition; null for the game's own */
-    public Bitmap icon(ModId target, String ownPath) { return icon(target, ownPath, 0); }
+    public Bitmap icon(ModId target, String ownPath) { return icon(target, ownPath, 0, QUICK_ICON); }
 
     /** the same cut to a circle that fills its bubble, in shades of grey until it is unlocked */
-    public Bitmap bubble(ModId target, String ownPath, boolean unlocked) { return icon(target, ownPath, unlocked ? 1 : 2); }
+    public Bitmap bubble(ModId target, String ownPath, boolean unlocked) { return bubble(target, ownPath, unlocked, QUICK_ICON); }
+
+    /** the same, sharp when drawn this many pixels wide */
+    public Bitmap bubble(ModId target, String ownPath, boolean unlocked, float wide) { return icon(target, ownPath, unlocked ? 1 : 2, wide); }
+
+    /**
+     * An icon made of shapes, worked out at the size it is seen at. Only one large one is done in a frame: until its turn
+     * comes, an icon is shown at a size there already is, so that zooming stays smooth.
+     */
+    private Bitmap shaped(String owner, ModId target, List<IconShape> shapes, int look, float wide) {
+        int most = Math.min(maxSide, budget < 16L << 20 ? LARGEST_ICON / 2 : LARGEST_ICON), side = SMALLEST_ICON;
+        while (side < wide && side < most) side *= 2;
+        String key = owner + ":" + target + "#shapes" + look + "#";
+        Pic have = pics.get(key + side);
+        if (have == null && side > QUICK_ICON && drewIcon) {
+            for (int other = most; other >= SMALLEST_ICON && have == null; other /= 2) have = pics.get(key + other);
+            if (have == null) side = QUICK_ICON;
+        }
+        if (have != null) { have.used = frame; return have.bitmap; }
+        if (full(4L * side * side)) return null;
+        if (side > QUICK_ICON) drewIcon = true;
+        IconPixels p = IconShapes.draw(shapes, side);
+        if (look > 0) p = p.round(look == 2);
+        return keep(key + side, Bitmap.createBitmap(p.argb, side, side, Bitmap.Config.ARGB_8888));
+    }
+
+    // ---- the game's own technology icons ----
+
+    /** how long a frame may spend on working out small ones, in nanoseconds; the rest wait for the next */
+    private static final long ICON_TIME = 6_000_000;
+    /** assets/tech_icons.txt, and where each icon's line starts and ends in it */
+    private byte[] own;
+    private final Map<String, int[]> ownLines = new HashMap<>();
+    private long iconTime;
+
+    public boolean hasOwnIcons() { return own != null; }
+    public boolean hasOwnIcon(String key) { return ownLines.containsKey(key); }
+
+    /** text: a line for each icon, as scripts/make_tech_icons.py writes them */
+    public void ownIcons(byte[] text) {
+        own = text;
+        ownLines.clear();
+        for (int from = 0, bar = -1, i = 0; i <= text.length; i++) {
+            if (i < text.length && text[i] == '|' && bar < 0) bar = i;
+            if (i < text.length && text[i] != '\n') continue;
+            if (bar > from) ownLines.put(new String(text, from, bar - from, StandardCharsets.UTF_8), new int[]{bar + 1, text[i - 1] == '\r' ? i - 1 : i}); // Git may have given it Windows line ends
+            from = i + 1;
+            bar = -1;
+        }
+    }
+
+    /**
+     * One of the game's own icons cut to a circle, in shades of grey until it is unlocked, and sharp when drawn this many
+     * pixels wide. Null if there is none, or it hasn't been worked out yet.
+     */
+    public Bitmap ownIcon(String key, boolean unlocked, float wide) {
+        int[] line = ownLines.get(key);
+        if (line == null) return null;
+        int most = Math.min(maxSide, budget < 16L << 20 ? LARGEST_ICON / 2 : LARGEST_ICON), side = SMALLEST_ICON;
+        while (side < wide && side < most) side *= 2;
+        String name = "own#" + key + (unlocked ? "#" : "#grey#");
+        Pic have = pics.get(name + side);
+        if (have == null && (side > QUICK_ICON ? drewIcon : iconTime > ICON_TIME)) {
+            for (int other = most; other >= SMALLEST_ICON && have == null; other /= 2) have = pics.get(name + other);
+            if (have == null && iconTime > ICON_TIME) return null;
+            if (have == null) side = QUICK_ICON;
+        }
+        if (have != null) { have.used = frame; return have.bitmap; }
+        if (full(4L * side * side)) return null;
+        if (side > QUICK_ICON) drewIcon = true;
+        long from = System.nanoTime();
+        Bitmap b = null;
+        try {
+            IconPixels p = IconShapes.draw(IconShapes.read(new String(own, line[0], line[1] - line[0], StandardCharsets.UTF_8)), side).round(!unlocked);
+            b = Bitmap.createBitmap(p.argb, side, side, Bitmap.Config.ARGB_8888);
+        } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
+            report("tech_icons.txt " + key, "damaged icon");
+            ownLines.remove(key);
+        }
+        iconTime += System.nanoTime() - from;
+        return b == null ? null : keep(name + side, b);
+    }
 
     private Bitmap icon(ModId id, int look) {
         if (look == 0) return picture(id, AssetRules.MAX_ICON_BYTES, AssetRules.MAX_ICON_SIDE);
@@ -247,10 +333,10 @@ public final class ModArt {
         return keep(key, Bitmap.createBitmap(one.argb, one.w, one.h, Bitmap.Config.ARGB_8888));
     }
 
-    private Bitmap icon(ModId target, String ownPath, int look) {
+    private Bitmap icon(ModId target, String ownPath, int look, float wide) {
         if (target == null) return null;
         for (GameContentRegistry.OwnedVisual v : registry.visuals(VisualDef.Kind.ICON, target)) {
-            Bitmap b = icon(ModId.of(v.owner(), v.def().file()), look);
+            Bitmap b = v.def().file() == null ? shaped(v.owner(), target, v.def().shapes(), look, wide) : icon(ModId.of(v.owner(), v.def().file()), look);
             if (b != null) return b;
         }
         if (ownPath == null || ownPath.isBlank() || "solarsim".equals(target.namespace())) return null;
@@ -260,7 +346,7 @@ public final class ModArt {
     }
 
     public boolean drawIcon(Canvas c, ModId target, String ownPath, float left, float top, float right, float bottom, int alpha) {
-        Bitmap b = icon(target, ownPath);
+        Bitmap b = icon(target, ownPath, 0, right - left);
         if (b == null) return false;
         draw(c, b, left, top, right, bottom, alpha);
         return true;
@@ -490,6 +576,8 @@ public final class ModArt {
     /** call once a frame, after everything effects appear over */
     public void frame(Canvas c, float seconds) {
         frame++;
+        drewIcon = false;
+        iconTime = 0;
         for (int i = letGo.size() - 1; i >= 0; i--) if (frame - letGo.get(i).used > 3) letGo.remove(i).bitmap.recycle();
         for (int i = particles.size() - 1; i >= 0; i--) {
             Particle p = particles.get(i);
