@@ -90,6 +90,7 @@ build_target() {
     [ -d "$APP_ASSETS/prompts/ps5" ] && cp -R "$APP_ASSETS/prompts/ps5" "$app/assets/prompts/ps5"
     [ -d "$APP_ASSETS/prompts/key" ] && cp -R "$APP_ASSETS/prompts/key" "$app/assets/prompts/key"
     [ -f "$APP_ASSETS/trader_lines.txt" ] && cp "$APP_ASSETS/trader_lines.txt" "$app/assets/trader_lines.txt"
+    [ -f "$APP_ASSETS/tech_icons.txt" ] && cp "$APP_ASSETS/tech_icons.txt" "$app/assets/tech_icons.txt"
     for ogg in "$APP_ASSETS"/*.ogg; do
         [ -f "$ogg" ] && cp "$ogg" "$app/assets/$(basename "$ogg")"
     done

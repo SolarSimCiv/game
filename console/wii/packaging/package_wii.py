@@ -3,7 +3,7 @@
 Packages the Nintendo Wii Homebrew Channel bundle:
   dist/wii/apps/solarsimciv/icon.png (128x48)
   dist/wii/apps/solarsimciv/meta.xml
-  dist/wii/apps/solarsimciv/assets/... (fonts, prompts/wii, prompts/wiiu, prompts/key, trader_lines.txt, *.ogg)
+  dist/wii/apps/solarsimciv/assets/... (fonts, prompts/wii, prompts/wiiu, prompts/key, trader_lines.txt, tech_icons.txt, *.ogg)
   dist/wii/SolarSimCiv-Wii-HBC.zip
 """
 import pathlib
@@ -74,7 +74,7 @@ def copy_assets():
         s = APP_ASSETS / rel
         if s.is_dir():
             shutil.copytree(s, dst / rel, dirs_exist_ok=True)
-    for name in ["trader_lines.txt"]:
+    for name in ["trader_lines.txt", "tech_icons.txt"]:
         s = APP_ASSETS / name
         if s.is_file():
             shutil.copy2(s, dst / name)

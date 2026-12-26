@@ -75,6 +75,8 @@ public class ModAssetsTest {
               {"type":"icon","target":"solarsim:credits","image":"pink.png"},
               {"type":"icon","target":"solarsim:ui/gear","image":"pink.png"},
               {"type":"icon","target":"solarsim:food","image":"broken.png"},
+              {"type":"icon","target":"gem","shapes":[{"disc":[0,0,1],"color":"#FFE040FB"}]},
+              {"type":"icon","target":"star","shapes":[{"disc":[0,0,1],"color":"#FFFFFF00"}]},
               {"type":"sound","target":"solarsim:sfx/launch","file":"beep.ogg","volume":0.5},
               {"type":"sound","target":"solarsim:sfx/burn","file":"bad.ogg"},
               {"type":"music","target":"solarsim:music/default","loop":"beep.ogg"},
@@ -243,6 +245,27 @@ public class ModAssetsTest {
         v.civView.openOverlay(CivView.O_ECON);
         frame("mod-art-economy");
         assertTrue(count(img, PINK) > 200);
+    }
+
+    @Test public void iconsMadeOfShapesAreSharpAtEverySize() throws Exception {
+        ModArt art = mm.art();
+        ModId gem = ModId.of("artmod:gem"), star = ModId.of("artmod:star");
+        frame(null);
+        assertEquals(32, art.bubble(gem, null, true, 20).getWidth());
+        assertEquals("zoomed in", 256, art.bubble(gem, null, true, 200).getWidth());
+        assertEquals("one large one a frame, and the next is shown smaller", 64, art.bubble(star, null, true, 200).getWidth());
+        assertEquals("one there already is stands in", 256, art.bubble(gem, null, true, 400).getWidth());
+        frame(null);
+        assertEquals(256, art.bubble(star, null, true, 200).getWidth());
+        frame(null);
+        assertEquals("the largest there is", 512, art.bubble(gem, null, true, 3000).getWidth());
+        var gray = picture(c -> c.drawBitmap(art.bubble(gem, null, false, 100), null, new android.graphics.RectF(50, 50, 150, 150), null));
+        int mid = gray.getRGB(100, 100);
+        assertTrue("grey until it is unlocked: " + Integer.toHexString(mid), mid >>> 24 == 255 && (mid & 255) == (mid >> 8 & 255) && (mid & 255) == (mid >> 16 & 255));
+        assertEquals(0, count(gray, PINK));
+        assertTrue(count(picture(c -> assertTrue(art.drawIcon(c, gem, null, 50, 50, 150, 150, 255))), PINK) > 7000);
+        mm.deactivateMod("artmod");
+        assertNull(art.bubble(gem, null, true, 20));
     }
 
     @Test public void memoryIsBoundedAndEverythingGoesWithTheMod() throws Exception {

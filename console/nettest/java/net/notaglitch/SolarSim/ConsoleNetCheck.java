@@ -254,6 +254,19 @@ public final class ConsoleNetCheck {
                     }
                     break;
                 }
+                case "techs": { // the game's own technologies, this many percent of the usual size, and how long the slowest frame took
+                    sim.civView.openOverlay(CivView.O_RESEARCH);
+                    sim.civView.techTree.reset();
+                    sim.civView.techTree.zoomAt(Integer.parseInt(a[1]) / 100f, sim.getWidth() / 2f, sim.getHeight() / 2f);
+                    long slowest = 0;
+                    for (int i = 0; i < 120; i++) {
+                        long from = System.nanoTime();
+                        frames(1);
+                        slowest = Math.max(slowest, System.nanoTime() - from);
+                    }
+                    say("techs slowest frame " + slowest / 1000000 + " ms");
+                    break;
+                }
                 case "create": sim.createGalaxy(); frames(500); break;
                 case "day": { // that many whole days, one at a time
                     for (int i = Integer.parseInt(a[1]); i > 0; i--) {

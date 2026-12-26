@@ -63,7 +63,7 @@ vita-make-fself -s "$OUT/solarsimciv.velf" "$OUT/stage/eboot.bin"
 VER="$(sed -n 's/.*versionName = "\([0-9]*\)\.\([0-9]\)\.\([0-9]\).*/\1 \2\3/p' "$ROOT/app/build.gradle.kts" | head -1)"
 vita-mksfoex -s TITLE_ID=SSCV00001 -s APP_VER="$(printf '%02d.%s' $VER)" "SolarSim Civ" "$OUT/stage/sce_sys/param.sfo"
 
-# Pack VPK with LiveArea, bundled root CAs, fonts, prompts, trader_lines.txt, and *.ogg
+# Pack VPK with LiveArea, bundled root CAs, fonts, prompts, trader_lines.txt, tech_icons.txt, and *.ogg
 PACK_ARGS=(
     -s sce_sys/param.sfo
     -b eboot.bin
@@ -71,6 +71,7 @@ PACK_ARGS=(
     -a "$ASSETS/fonts/SSTTypwRg.TTF=assets/fonts/SSTTypwRg.TTF"
     -a "$ASSETS/fonts/SSTTypwBd.TTF=assets/fonts/SSTTypwBd.TTF"
     -a "$ASSETS/trader_lines.txt=assets/trader_lines.txt"
+    -a "$ASSETS/tech_icons.txt=assets/tech_icons.txt"
     -a "$ASSETS/prompts/vita=assets/prompts/vita"
     -a "$ASSETS/prompts/key=assets/prompts/key"
 )

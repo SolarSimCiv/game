@@ -98,9 +98,11 @@ public class OlderVersionsTest {
     @Test public void aSaveFromC86WithTheModsLatest() throws Exception { opens("save-0.8.8c8.6.properties", 86.5, "antimatter_frontier-0.3.0.ssmod"); }
     @Test public void aSaveFromSnapshot3() throws Exception { opens("save-0.8.8c8.7-snapshot3.properties", 49.42); }
     @Test public void aSaveFromSnapshot3WithItsMod() throws Exception { opens("save-0.8.8c8.7-snapshot3.properties", 49.42, "antimatter_frontier-0.3.0.ssmod"); }
+    @Test public void aSaveFromSnapshot4() throws Exception { opens("save-0.8.8c8.7-snapshot4.properties", 49.42); }
+    @Test public void aSaveFromSnapshot4WithItsMod() throws Exception { opens("save-0.8.8c8.7-snapshot4.properties", 49.42, "antimatter_frontier-0.4.0.ssmod"); }
 
     @Test public void publishedModsStillRun() throws Exception {
-        for (ModPlatform on : new ModPlatform[]{ModPlatform.DESKTOP, ModPlatform.SERVER}) for (String version : new String[]{"0.1.1", "0.2.1", "0.3.0"}) {
+        for (ModPlatform on : new ModPlatform[]{ModPlatform.DESKTOP, ModPlatform.SERVER}) for (String version : new String[]{"0.1.1", "0.2.1", "0.3.0", "0.4.0"}) {
             mods(on, "antimatter_frontier-" + version + ".ssmod");
             ModContainer c = mm.discoveredMods().iterator().next();
             assertEquals(c.statusMessage, ModContainer.Status.VERIFIED, c.status);

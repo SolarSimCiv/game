@@ -124,6 +124,7 @@ foreach ($rel in @("fonts", "prompts\xbox", "prompts\key")) {
     }
 }
 Copy-Item "$AppAssets\trader_lines.txt" "$Stage\assets\trader_lines.txt" -Force -ErrorAction SilentlyContinue
+Copy-Item "$AppAssets\tech_icons.txt" "$Stage\assets\tech_icons.txt" -Force -ErrorAction SilentlyContinue
 Get-ChildItem $AppAssets -Filter "*.ogg" | ForEach-Object { Copy-Item $_.FullName "$Stage\assets\$($_.Name)" -Force }
 
 # Resolve signing certificate BEFORE writing AppxManifest.xml so Publisher matches exactly
