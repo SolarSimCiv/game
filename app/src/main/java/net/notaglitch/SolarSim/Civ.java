@@ -1614,12 +1614,35 @@ final class Civ {
 
     // ================= setup =================
 
+    /** what the homeworld is made as: a living world, or the type a mod's species comes from */
+    int homeType = Body.P_BIO;
+
+    /** the type of homeworld a mod's species starts on */
+    static int homeTypeOf(net.notaglitch.solarsim.api.registry.SpeciesDef def) {
+        return def == null ? Body.P_BIO : net.notaglitch.solarsim.api.registry.WorldGenDef.WORLDS.indexOf(def.homeworld());
+    }
+
+    /** a homeworld that isn't a bio world, but is as good as one to the people who come from it */
+    boolean cradle(int sys, String body, int ptype) {
+        return homeType != Body.P_BIO && ptype == homeType && sys == homeSys && homeBody != null && homeBody.equals(body);
+    }
+
+    /** a bio world, or the homeworld of people who need none */
+    boolean living(int sys, String body, int ptype) {
+        return ptype == Body.P_BIO || cradle(sys, body, ptype);
+    }
+
+    boolean living(Colony c) {
+        return living(c.sys, c.body, c.ptype);
+    }
+
     /** Starts a new civilisation on a homeworld. */
     static Civ found(int homeSys, String sysName, String homeBody, int ptype, int species) {
         Civ c = new Civ();
         c.species = Math.max(0, Math.min(NSPECIES - 1, species));
         c.homeSys = homeSys;
         c.homeBody = homeBody;
+        c.homeType = ptype;
         c.res[CR] = 400;
         c.res[FOOD] = 250;
         c.res[METAL] = 350;
@@ -1978,7 +2001,7 @@ final class Civ {
     /** settled habitable worlds (ocean, terran, bio): each one runs a research slot */
     int habitableWorlds() {
         int n = 0;
-        for (Colony c : colonies) if (c.settled && habitable(c.ptype)) n++;
+        for (Colony c : colonies) if (c.settled && (habitable(c.ptype) || living(c))) n++;
         return n;
     }
 
@@ -2766,18 +2789,18 @@ final class Civ {
     }
 
     // ---- farms ----
-    /** Bio worlds grow real crops; any other settlement needs Hydroponics */
+    /** Bio worlds and homeworlds grow real crops; any other settlement needs Hydroponics */
     boolean canFarm(Colony c) {
-        return c.settled && (c.ptype == 10 || tech[T_HYDRO]);
+        return c.settled && (living(c) || tech[T_HYDRO]);
     }
 
     int maxFarm(Colony c) {
         int v = (tech[T_VERTICAL] ? (int) Math.round(VanillaContent.techBonus(this, T_VERTICAL, "farmLevels", 1)) : 0) + (int) mod(E_FARM);
-        return c.ptype == 10 ? 3 + (tech[T_CROPS] ? (int) Math.round(VanillaContent.techBonus(this, T_CROPS, "farmLevels", 1)) : 0) + v : 2 + v;
+        return living(c) ? 3 + (tech[T_CROPS] ? (int) Math.round(VanillaContent.techBonus(this, T_CROPS, "farmLevels", 1)) : 0) + v : 2 + v;
     }
 
-    static String farmName(Colony c) {
-        return c.ptype == 10 ? "Farm" : "Hydroponic farm";
+    String farmName(Colony c) {
+        return living(c) ? "Farm" : "Hydroponic farm";
     }
 
     static double[] farmCost(int level) {
@@ -2798,7 +2821,7 @@ final class Civ {
 
     /** A3: open farms grow in the open air of a bio world; every other farm is a sealed dome (robots build power plants) */
     boolean openFarm(Colony c) {
-        return !robotic() && c.ptype == Body.P_BIO;
+        return !robotic() && living(c);
     }
 
     // ---- A3: pollution and focus ----
@@ -3781,8 +3804,13 @@ final class Civ {
             c.otherPop = other == null ? 0 : other.pop;
             if (c.settled) {
                 double[] cz = c.zones;
-                if (otherR != null) cz = sharedZones(this, species, otherR.species, cz == null ? defaultZones(c.ptype) : cz);
-                double cap = baseCap(c.ptype, tg == Galaxy.TG_TWIN ? Math.max(c.mass, 2.0) : c.mass, cz, c.moon && tg != Galaxy.TG_TWIN);
+                int ct = c.ptype;
+                if (cradle(c.sys, c.body, ct) && customSpecies() == null) { // its mod is off: the people who stand in for them would die out here
+                    ct = Body.P_BIO;
+                    cz = null;
+                }
+                if (otherR != null) cz = sharedZones(this, species, otherR.species, cz == null ? defaultZones(ct) : cz);
+                double cap = baseCap(ct, tg == Galaxy.TG_TWIN ? Math.max(c.mass, 2.0) : c.mass, cz, c.moon && tg != Galaxy.TG_TWIN);
                 if (cap <= 0) cap = 60;
                 if (tg == Galaxy.TG_EDEN || tg == Galaxy.TG_EARTH) cap *= 1.5;
                 if (tg == Galaxy.TG_MEADOW) cap *= 1.4;
@@ -3819,7 +3847,7 @@ final class Civ {
                 }
                 // subsistence food from the land itself (living worlds only), the rest must come from farms.
                 // robots tap the world's own energy instead (heat and fuels in the crust, starlight) on any world
-                double fert = robotic() ? energyRich(d) : habitable(c.ptype) ? d[0] : 0.0;
+                double fert = robotic() ? energyRich(d) : habitable(c.ptype) || living(c) ? d[0] : 0.0;
                 // the land yields a fixed harvest: a small population lives off it, a big one needs farms.
                 // (so a famine ends once the population falls to what the harvest feeds, instead of running to zero)
                 double landFood = 0.2 * fert * (c.cap / 100.0);
@@ -4406,6 +4434,7 @@ final class Civ {
         sb.append("home\t").append(homeSys).append('\t').append(esc(homeBody)).append('\t').append(day).append('\t')
                 .append(won ? 1 : 0).append('\t').append(craftCounter).append('\t').append(gateFed).append('\n');
         sb.append("species\t").append(species).append('\n');
+        if (homeType != Body.P_BIO) sb.append("hometype\t").append(homeType).append('\n');
         sb.append("civname\t").append(esc(CivName.safe(civName))).append('\n');
         sb.append("res");
         for (double v : res) sb.append('\t').append(v);
@@ -4626,6 +4655,11 @@ final class Civ {
                     case "species":
                         c.species = Math.max(0, Math.min(NSPECIES - 1, Integer.parseInt(f[1])));
                         break;
+                    case "hometype": {
+                        int t = Integer.parseInt(f[1]);
+                        if (t >= 0 && t < TYPE_DEP.length && solid(t) && t != 9) c.homeType = t;
+                        break;
+                    }
                     case "civname":
                         c.civName = f.length > 1 ? CivName.safe(f[1]) : "";
                         break;

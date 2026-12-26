@@ -158,7 +158,7 @@ final class GameModes {
         k.settled = true;
         k.pop = Math.max(1, pop);
         k.cap = Math.max(k.cap, k.pop); // until it is worked out at the next tick
-        if (p.type == 10 && k.farm == 0) k.farm = 1;
+        if (c.living(k) && k.farm == 0) k.farm = 1;
         c.surveyed.add(Civ.key(s.index, p.name));
         c.visited.add(s.index);
         c.seen.add(s.index);

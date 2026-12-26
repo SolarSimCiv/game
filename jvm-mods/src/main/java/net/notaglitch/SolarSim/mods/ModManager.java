@@ -718,9 +718,14 @@ public final class ModManager {
     }
 
     public void applyDailyCustomResources(ModCivState state, int colonyCount) {
+        applyDailyCustomResources(state, colonyCount, tech -> state.unlockedTechs.contains(tech.toString()));
+    }
+
+    /** @param unlocked whether a technology is researched, also the game's own */
+    public void applyDailyCustomResources(ModCivState state, int colonyCount, java.util.function.Predicate<ModId> unlocked) {
         if (state == null || colonyCount <= 0) return;
         for (ResourceTypeDef r : registries.customResources()) {
-            if (r.defaultDailyPerColony() != 0.0) {
+            if (r.defaultDailyPerColony() != 0.0 && (r.requiredTech() == null || unlocked.test(r.requiredTech()))) {
                 state.addResource(r.id(), r.defaultDailyPerColony() * colonyCount);
             }
         }

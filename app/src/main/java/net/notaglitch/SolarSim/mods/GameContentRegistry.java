@@ -66,6 +66,9 @@ public final class GameContentRegistry implements ContentRegistries {
             if (left.isEmpty()) visuals.remove(key); else visuals.put(key, java.util.List.copyOf(left));
         }
     }
+    /** by mod: the galaxy its technologies have in the atlas */
+    private final Map<String, net.notaglitch.solarsim.api.registry.ResearchGalaxyDef> researchGalaxies = new java.util.concurrent.ConcurrentHashMap<>();
+    public net.notaglitch.solarsim.api.registry.ResearchGalaxyDef researchGalaxy(String modId) { return researchGalaxies.get(modId); }
     public double craftAttack(ModId id){return craftAttack.getOrDefault(id,0.0);}
     private final SimpleRegistry<SpeciesDef> species = new SimpleRegistry<>();
     private final SimpleRegistry<RandomEventDef> events = new SimpleRegistry<>();
@@ -394,6 +397,10 @@ public final class GameContentRegistry implements ContentRegistries {
                     var d = RegistryJsonLoader.parseCivilization(json, modId);
                     if (!modId.equals(d.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + d.id());
                     civilizations.register(d.id(), d);
+                } else if (name.startsWith("data/research/")) {
+                    var d = RegistryJsonLoader.parseResearchGalaxy(json, modId);
+                    if (!modId.equals(d.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + d.id());
+                    if (researchGalaxies.putIfAbsent(modId, d) != null) throw new IllegalArgumentException("A mod has one research galaxy: " + d.id());
                 } else if (name.startsWith("data/quests/")) {
                     var d = RegistryJsonLoader.parseQuest(json, modId);
                     if (!modId.equals(d.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + d.id());
@@ -425,6 +432,7 @@ public final class GameContentRegistry implements ContentRegistries {
         roles.clearMod(modId);
         civilizations.clearMod(modId);
         quests.clearMod(modId);
+        researchGalaxies.remove(modId);
         removeVisuals(modId);
     }
 
@@ -445,6 +453,7 @@ public final class GameContentRegistry implements ContentRegistries {
         roles.map.clear();
         civilizations.map.clear();
         quests.map.clear();
+        researchGalaxies.clear();
         visuals.clear();
         registerVanillaDefaults();
     }

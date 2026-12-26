@@ -234,6 +234,26 @@ public final class ConsoleNetCheck {
                     ParityRun.run(sim);
                     break;
                 }
+                case "people": sim.cCustomSpecies = a[1]; break; // a mod's species, for create
+                case "home": {
+                    for (Galaxy.Planet h : sim.galaxy.systems.get(sim.civ.homeSys).planets) if (h.name.equals(sim.civ.homeBody))
+                        say("home " + sim.civ.speciesName() + ": type " + h.type + ", colony " + sim.civ.colonies.get(0).ptype + ", farms up to " + sim.civ.maxFarm(sim.civ.colonies.get(0)) + ", living " + h.living());
+                    break;
+                }
+                case "atlas": { // the Technology Atlas, zoomed that much at a mod's technologies
+                    sim.civView.openOverlay(CivView.O_RESEARCH);
+                    frames(200);
+                    sim.civView.techTree.zoomAt(0.01f, sim.getWidth() / 2f, sim.getHeight() / 2f);
+                    frames(200);
+                    sim.civView.techTree.onUi(TechTreeMap.MOD_FOCUS);
+                    sim.civView.techTree.closeCard();
+                    for (int i = Integer.parseInt(a[1]); i > 0; i--) {
+                        sim.civView.techTree.show(TechTreeMap.MOD_NODE);
+                        sim.civView.techTree.zoomAt(1.1f, sim.getWidth() / 2f, sim.getHeight() / 2f);
+                        frames(60);
+                    }
+                    break;
+                }
                 case "create": sim.createGalaxy(); frames(500); break;
                 case "day": { // that many whole days, one at a time
                     for (int i = Integer.parseInt(a[1]); i > 0; i--) {

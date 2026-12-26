@@ -324,6 +324,11 @@ final class CivView {
 
     /** Makes sure the home system has a rich habitable homeworld with moons to mine (deterministic). */
     static Galaxy.Planet ensureHome(Galaxy.StarSys s, String preferred, int species) {
+        return ensureHome(s, preferred, species, Body.P_BIO);
+    }
+
+    /** @param type what the homeworld is: a bio world, or what a mod's species comes from */
+    static Galaxy.Planet ensureHome(Galaxy.StarSys s, String preferred, int species, int type) {
         Galaxy.Planet home = null;
         for (Galaxy.Planet p : s.planets) {
             if (preferred != null && p.name.equals(preferred)) home = p;
@@ -345,11 +350,12 @@ final class CivView {
             return null;
         }
         Random r = new Random(s.seed ^ 0x5EEDL);
-        if (home.type != 10) {
-            home.type = 10;
-            home.color = Body.planetColor(10, r);
+        if (home.type != type) {
+            home.type = type;
+            home.color = Body.planetColor(type, r);
             home.rings = false;
         }
+        home.cradle = type != Body.P_BIO;
         home.m = Math.max(3.0, Math.min(9.0, home.m < 1 ? 5.0 : home.m)); // up to a small super-Earth (r 1.04): heavier homes are hard to leave
         double M = s.totalMass();
         double pr = 0.5 * Math.cbrt(home.m);
@@ -3687,7 +3693,7 @@ final class CivView {
     int cargoOf(Galaxy.StarSys st) {
         double food = 0, fuel = 0, metal = 0;
         for (Galaxy.Planet pl : st.planets) {
-            if (Civ.habitable(pl.type)) food += pl.type == 10 ? 3 : 2;
+            if (Civ.habitable(pl.type) || pl.living()) food += pl.living() ? 3 : 2;
             else if (!Civ.solid(pl.type)) fuel += 1.5;
             else metal += 1.4;
             metal += pl.moons.size() * 0.4;
@@ -3702,7 +3708,7 @@ final class CivView {
         Civ.Colony best = null;
         for (Civ.Colony c : civ.colonies) {
             if (c.sys != sys || !c.settled || !(Civ.habitable(c.ptype) || c.port)) continue; // a living, ocean or terran world, or any settled world with a spaceport
-            if (best == null || (c.ptype == 10 && best.ptype != 10) || (c.ptype == best.ptype && c.pop > best.pop)) best = c;
+            if (best == null || (civ.living(c) && !civ.living(best)) || (c.ptype == best.ptype && c.pop > best.pop)) best = c;
         }
         return best;
     }
@@ -5441,7 +5447,7 @@ final class CivView {
                 n++;
                 double[] d = deposits(st.index, name, type);
                 for (int r = 0; r < 4; r++) {
-                    if (r == 0 && !Civ.habitable(type)) continue; // farmland only where people can live
+                    if (r == 0 && !Civ.habitable(type) && !civ.living(st.index, name, type)) continue; // farmland only where people can live
                     if (d[r] > bestV[r]) { bestV[r] = d[r]; bestN[r] = name; }
                 }
                 if (tag > 0 && tag < Galaxy.TAG_NAMES.length) uniq.append(" · ★ ").append(name).append(": ").append(Galaxy.TAG_NAMES[tag]);
@@ -8831,7 +8837,7 @@ final class CivView {
             case Civ.P_SETTLE:
                 c.settled = true;
                 c.pop = Math.max(c.pop, civ.settlers());
-                if (t.ptype == 10 && c.farm == 0) c.farm = 1;
+                if (civ.living(sys, t.name, t.ptype) && c.farm == 0) c.farm = 1;
                 if (p.withPort) c.port = true; // the colonizing package
                 v.toast("Settlers landed on " + t.name + "!" + (p.withPort ? " Their spaceport is open: supply lines can reach " + (p.sysName != null ? p.sysName : "the system") : ""));
                 break;
@@ -13638,7 +13644,8 @@ final class CivView {
         float bs = 34 * dp;
         boolean last = s == Civ.TUT_STEPS - 1;
         ArrayList<String> body = wrapW(civ.say(tutorialText(s)), x1 - x0 - 24 * dp - bs, 13 * dp);
-        String why = tutorialWhy(s, civ.species);
+        String why = s != 1 || civ.homeType == Body.P_BIO ? tutorialWhy(s, civ.species)
+                : tutorialWhy(1, -1) + " Your people feel at home on worlds like the one they come from, and need no living one.";
         ArrayList<String> whyL = why.length() == 0 ? new ArrayList<String>() : wrapW(why, x1 - x0 - 24 * dp - bs, 10.5f * dp);
         float h = 26 * dp + body.size() * 17 * dp + whyL.size() * 13 * dp + (whyL.isEmpty() ? 4 : 8) * dp + (last ? 42 * dp : 0);
         tmp.set(x0, top, x1, top + h);
@@ -14199,7 +14206,7 @@ final class CivView {
             if (col != null) {
                 if (col.settled) {
                     line("Settlement · " + Civ.fmtPop(col.pop) + " of " + Civ.fmtPop(col.cap) + (col.starving ? String.format(Locale.US, " · STARVING (%.0f%% fed)", (col.linked ? civ.foodSupply : col.supply) * 100) : col.foodLimited ? " · food-limited: the harvest only just covers it" : col.pop < col.cap * 0.98 ? " · growing" : civ.crowdPool > 0.5 ? " · full: people want room" : " · at capacity"), col.starving ? RED : col.foodLimited || (col.pop >= col.cap * 0.98 && civ.crowded) ? 0xFFFFB070 : GREEN);
-                    if (b.name.equals(civ.homeBody)) line(civ.aquatic() ? "Your species is aquatic · its cities rise from the seas" : civ.robotic() ? "Your species is robotic · its cities are cut into the rock" : "Your species lives on land · its cities spread over the continents", 0xFF9FD8FF);
+                    if (b.name.equals(civ.homeBody)) line(civ.aquatic() ? "Your species is aquatic · its cities rise from the seas" : civ.robotic() ? "Your species is robotic · its cities are cut into the rock" : civ.homeType != Body.P_BIO ? "Your species comes from this world, and needs no living one" : "Your species lives on land · its cities spread over the continents", 0xFF9FD8FF);
                     else if (waterCities(b)) line("Floating cities out on the ocean", 0xFF9FD8FF);
                     Civ.RCol shc = civ.rivalAt(cur, b.name);
                     if (shc != null && civ.rival(shc.rival) != null) {
@@ -16574,7 +16581,7 @@ final class CivView {
     private java.util.List<net.notaglitch.solarsim.api.registry.ResourceTypeDef> hudResources(float width,float dp) {
         int limit=Math.max(0,Math.min(3,(int)(width/(48*dp))-Civ.NRES));
         var out=new java.util.ArrayList<net.notaglitch.solarsim.api.registry.ResourceTypeDef>();
-        for(var r:ModGameplay.resources())if(r.hudVisible()&&out.size()<limit)out.add(r);
+        for(var r:ModGameplay.resources(civ))if(r.hudVisible()&&out.size()<limit)out.add(r);
         return out;
     }
     private void drawModHud(Canvas c,java.util.List<net.notaglitch.solarsim.api.registry.ResourceTypeDef> defs,float x,float y,float w,float dp){
@@ -16753,21 +16760,21 @@ final class CivView {
             }),choice.label(),Icons.PICK,false,canActOnMods(),row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
         }
     }    private void modResourceRows(boolean market){
-        var defs=ModGameplay.resources();if(defs.isEmpty())return;
+        var defs=ModGameplay.resources(civ);if(defs.isEmpty())return;
         float dp=v.dp;heading(market?"Mod resource market":"Mod resources");
         for(var r:defs){
             RectF row=rowCard((market?70:44)*dp,0x18FFFFFF);
             v.paint.setColor(r.argbColor());
             if(!art().drawIcon(oc,r.id(),r.iconPath(),row.left+7*dp,row.top+9*dp,row.left+25*dp,row.top+27*dp,255))oc.drawCircle(row.left+16*dp,row.top+18*dp,5*dp,v.paint);
             rowText(row,r.displayName()+"  "+Civ.fmt(ModGameplay.stock(civ,r)),28*dp,22*dp,13,0xFFFFFFFF,true,row.width()*0.65f);
-            if(!market){rowText(row,Civ.fmtRate(r.defaultDailyPerColony()*civ.colonies.size())+"/day",row.width()*.66f,22*dp,11,0xFF8BE38B,false,row.width()*.3f);continue;}
+            if(!market){rowText(row,Civ.fmtRate(ModGameplay.available(civ,r)?r.defaultDailyPerColony()*civ.colonies.size():0)+"/day",row.width()*.66f,22*dp,11,0xFF8BE38B,false,row.width()*.3f);continue;}
             rowText(row,Civ.fmt(r.tradeBaseValue())+" cr/unit",row.width()*.67f,22*dp,11,0xCCFFFFFF,false,row.width()*.30f);
             boolean port=civ.hasPort(civ.homeSys)&&canActOnMods()&&r.tradeBaseValue()>0;
             float bw=(row.width()-30*dp)/2;
             for(int i=0;i<2;i++){
                 boolean buy=i==1;
                 obtn(modAction(()->{if(ModGameplay.trade(civ,r,buy,1)){modChanged();v.toast((buy?"Bought ":"Sold ")+r.displayName());}else v.toast("Trade unavailable");}),
-                    buy?"Buy 1":"Sell 1",buy?Icons.PLUS:Icons.MINUS,false,port&&(buy?civ.res[Civ.CR]>=r.tradeBaseValue():ModGameplay.stock(civ,r)>=1),
+                    buy?"Buy 1":"Sell 1",buy?Icons.PLUS:Icons.MINUS,false,port&&(buy?ModGameplay.available(civ,r)&&civ.res[Civ.CR]>=r.tradeBaseValue():ModGameplay.stock(civ,r)>=1),
                     row.left+10*dp+i*(bw+10*dp),row.top+32*dp,row.left+10*dp+i*(bw+10*dp)+bw,row.bottom-8*dp);
             }
         }
