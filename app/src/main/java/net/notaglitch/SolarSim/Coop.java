@@ -2008,6 +2008,7 @@ final class Coop {
         CivView cv = v.civView;
         dst.homeSys = src.homeSys;
         dst.homeBody = src.homeBody;
+        dst.homeType = src.homeType;
         dst.day = src.day;
         dst.won = dst.won || src.won;
         dst.craftCounter = Math.max(dst.craftCounter, src.craftCounter);

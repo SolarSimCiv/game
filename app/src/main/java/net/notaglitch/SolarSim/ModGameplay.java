@@ -12,12 +12,30 @@ final class ModGameplay {
         var mm=ModManager.get();
         return mm==null?List.of():mm.registries().customResources();
     }
+    /** whether its technology is researched, if it needs one */
+    static boolean available(Civ c, ResourceTypeDef r) { return r.requiredTech()==null||unlocked(c,r.requiredTech()); }
+    /** what the player sees: those available, and those there is some of already */
+    static List<ResourceTypeDef> resources(Civ c) {
+        java.util.ArrayList<ResourceTypeDef> out=new java.util.ArrayList<>();
+        for(var r:resources())if(available(c,r)||stock(c,r)>0)out.add(r);
+        return out;
+    }
+    /** the galaxy a mod's technologies have in the atlas, or null */
+    static ResearchGalaxyDef researchGalaxy(String modId) {
+        var mm=ModManager.get();
+        return mm==null?null:mm.registries().researchGalaxy(modId);
+    }
     static List<TechDef> techs() {
         var mm=ModManager.get();
         if(mm==null)return List.of();
         java.util.ArrayList<TechDef> out=new java.util.ArrayList<>();
         for(var t:mm.registries().techs().all())if(!"solarsim".equals(t.id().namespace()))out.add(t);
         out.sort(java.util.Comparator.comparing(t->t.id().toString()));return out;
+    }
+    static String techName(ModId id) {
+        for(var t:techs())if(t.id().equals(id))return t.name();
+        if("solarsim".equals(id.namespace()))for(int i=0;i<Civ.TECHS.length;i++)if(ModWatch.techId(i).equals(id.toString()))return Civ.TECHS[i].name;
+        return id.path().replace('_',' ');
     }
     static boolean unlocked(Civ c, ModId id) {
         if(c.modState.unlockedTechs.contains(id.toString()))return true;
@@ -29,8 +47,8 @@ final class ModGameplay {
         if(!techs().contains(t))return "Mod not active";
         if(unlocked(c,t.id()))return "Researched";
         if(GameModes.locked(c,t.id()))return "Not in this game mode";
-        if(c.age()<t.era())return "Requires age "+t.era();
-        for(ModId req:t.prerequisites())if(!unlocked(c,req))return "Requires "+req.path();
+        if(c.age()<t.era())return "Requires the "+(t.era()<Civ.ERA_NAMES.length?Civ.ERA_NAMES[t.era()]:"age "+t.era());
+        for(ModId req:t.prerequisites())if(!unlocked(c,req))return "Requires "+techName(req);
         if(!Double.isFinite(t.scienceCost())||t.scienceCost()<=0||c.res[Civ.SCI]<t.scienceCost())return "Not enough science";
         return null;
     }
@@ -121,6 +139,7 @@ final class ModGameplay {
         if(GameModes.off(c,"market"))return false;
         double cost=r.tradeBaseValue()*amount;
         if(!Double.isFinite(cost)||cost<=0)return false;
+        if(buy&&!available(c,r))return false;
         if(buy){if(c.res[Civ.CR]<cost)return false;c.res[Civ.CR]-=cost;c.modState.addResource(r.id(),amount);}
         else {if(!c.modState.consumeResource(r.id(),amount))return false;c.res[Civ.CR]+=cost;}
         return true;

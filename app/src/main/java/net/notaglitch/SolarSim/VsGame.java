@@ -404,7 +404,7 @@ final class VsGame {
         if (p == null || text == null || text.length() > 2_000_000) return null;
         Civ incoming = Civ.load(text);
         if (incoming == null || incoming.homeSys != p.civ.homeSys || incoming.species != p.species
-                || incoming.homeBody == null || !incoming.homeBody.equals(p.civ.homeBody)
+                || incoming.homeBody == null || !incoming.homeBody.equals(p.civ.homeBody) || incoming.homeType != p.civ.homeType
                 || !Double.isFinite(incoming.day) || incoming.day + 2 < p.civ.day
                 || incoming.day > p.civ.day + 10000) return null;
         for (double n : incoming.res) if (!Double.isFinite(n) || n < -0.001 || n > 1e16) return null;

@@ -113,8 +113,15 @@ final class Galaxy {
         String name;
         boolean rings;
         int type;
+        /** a homeworld that isn't a bio world (CivView.ensureHome) */
+        boolean cradle;
 
         Planet() {
+        }
+
+        /** a world with life on it: a bio world, or the homeworld of people who need none */
+        boolean living() {
+            return type == 10 || cradle;
         }
     }
 
@@ -183,7 +190,7 @@ final class Galaxy {
 
         Planet bioWorld() {
             for (Planet planet : this.planets) {
-                if (planet.type == 10) {
+                if (planet.living()) {
                     return planet;
                 }
             }
@@ -1764,7 +1771,7 @@ final class Galaxy {
             hz = Math.max(hz, innerOrbit(starSys) * 1.1d);
             // a homeworld widened out to hold its moons still sits in the zone: the zone follows the living world
             double bio = 0;
-            for (Planet p : starSys.planets) if (p.type == 10 && p.host < 0 && (bio == 0 || p.a < bio)) bio = p.a;
+            for (Planet p : starSys.planets) if (p.living() && p.host < 0 && (bio == 0 || p.a < bio)) bio = p.a;
             if (bio > hz * 1.25d) hz = bio / 1.1d;
         }
         return hz;
@@ -2036,7 +2043,7 @@ final class Galaxy {
                     for (Planet p : st.planets) {
                         if (p.host >= 0 || p.m < 0.3) continue;
                         double h = p.a * Math.cbrt(p.m / (3 * M));
-                        boolean strict = p.type == 10 || (p.type != 7 && p.type != 8 && !p.moons.isEmpty());
+                        boolean strict = p.living() || (p.type != 7 && p.type != 8 && !p.moons.isEmpty());
                         double z = (strict ? BELT_CLEAR : 3.5) * h;
                         iv = cut(iv, p.a - z, p.a + z);
                     }
@@ -2667,7 +2674,7 @@ final class Galaxy {
         if (host < 0 || host >= st.sStars.size()) return habitableZone(st);
         double hz = genHzMass(st.sStars.get(host).m);
         double lo = 0, hi = 0;
-        for (Planet p : st.planets) if (p.type == 10 && p.host == host) { if (lo == 0 || p.a < lo) lo = p.a; hi = Math.max(hi, p.a); }
+        for (Planet p : st.planets) if (p.living() && p.host == host) { if (lo == 0 || p.a < lo) lo = p.a; hi = Math.max(hi, p.a); }
         if (lo > 0 && (hi > hz * 1.25d || lo < hz * 0.85d)) hz = Math.sqrt(lo * hi); // centred on its living world(s)
         return hz;
     }

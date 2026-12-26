@@ -25,7 +25,36 @@ final class TechTreeMap {
     private java.util.List<net.notaglitch.solarsim.api.registry.TechDef> modNodes=java.util.List.of();
     private float[] modX=new float[0],modY=new float[0];
     private net.notaglitch.solarsim.api.ModId selectedMod;
-    private float modExtent;
+    private float ringExtent;
+    /** how far the atlas reaches from its middle, sideways and up: a dwarf galaxy may stick out on one side only */
+    private float extentX,extentY;
+    private boolean laidOutTall;
+    private java.util.List<Dwarf> dwarfs=java.util.List.of();
+    /** the dwarf galaxy each mod technology is in, or null for those that circle the game's galaxy */
+    private Dwarf[] dwarfOf=new Dwarf[0];
+    private float[] modLit=new float[0];
+
+    /** A mod's own small galaxy beside the game's: the same light, stars and lanes, with fewer arms. */
+    private static final class Dwarf {
+        static final int STARS=420;
+        final net.notaglitch.solarsim.api.registry.ResearchGalaxyDef def;
+        float x,y,reach;
+        int arms;
+        /** the one technology everything here starts from, which sits in the middle, or -1 */
+        int heart=-1;
+        final float[] starX=new float[STARS],starY=new float[STARS],starSize=new float[STARS];
+        final int[] starColor=new int[STARS],starNode=new int[STARS];
+        final boolean[] starClear=new boolean[STARS];
+        Bitmap glow;
+        Dwarf(net.notaglitch.solarsim.api.registry.ResearchGalaxyDef def){this.def=def;}
+        /** a dwarf winds up nearer its middle than the big galaxy does */
+        static double wind(double r){return 0.9*Math.log1p(r/260);}
+        double arm(int k,double r){return k*Math.PI*2/arms+twist(r/SPREAD)+wind(r);}
+    }
+    /** in a dwarf galaxy: how far out its arms begin, how far apart their rows are, and the technologies in a row */
+    private static final float ARM_START=250,ARM_STEP=205,ARM_GAP=190;
+    /** the technology each one in a dwarf galaxy hangs on, or -1 */
+    int[] modParent=new int[0];
     boolean isModNode(int id){return id>=MOD_NODE&&id<MOD_NODE+modNodes.size();}
     private int modIndex(net.notaglitch.solarsim.api.ModId id){
         if(id==null)return -1;
@@ -37,18 +66,271 @@ final class TechTreeMap {
     }
     private void layoutMods(){
         var defs=ModGameplay.techs();
-        if(defs.equals(modNodes)&&modX.length==defs.size()&&modExtent>=farthestTechnologyRadius)return;
-        modNodes=defs;modX=new float[defs.size()];modY=new float[defs.size()];modExtent=farthestTechnologyRadius;
+        boolean tall=height-headerH>width;
+        boolean same=defs.equals(modNodes)&&modX.length==defs.size()&&ringExtent>=farthestTechnologyRadius&&(tall==laidOutTall||dwarfs.isEmpty());
+        for(int i=0;same&&i<defs.size();i++)same=java.util.Objects.equals(dwarfOf[i]==null?null:dwarfOf[i].def,ModGameplay.researchGalaxy(defs.get(i).id().namespace()));
+        if(same)return;
+        laidOutTall=tall;
+        modNodes=defs;modX=new float[defs.size()];modY=new float[defs.size()];ringExtent=farthestTechnologyRadius;
+        dwarfOf=new Dwarf[defs.size()];modParent=new int[defs.size()];java.util.Arrays.fill(modParent,-1);modLit=new float[defs.size()];java.util.Arrays.fill(modLit,-1f);
+        var galaxies=new java.util.LinkedHashMap<Dwarf,java.util.List<Integer>>();
+        var circling=new java.util.ArrayList<Integer>();
+        Dwarf last=null;
+        for(int i=0;i<defs.size();i++){ // sorted by id, so each mod's are together
+            var def=ModGameplay.researchGalaxy(defs.get(i).id().namespace());
+            if(def==null){circling.add(i);continue;}
+            if(last==null||!last.def.equals(def))galaxies.put(last=new Dwarf(def),new java.util.ArrayList<>());
+            dwarfOf[i]=last;galaxies.get(last).add(i);
+        }
         float base=farthestTechnologyRadius+170;
         int perRing=Math.max(8,(int)(2*Math.PI*base/150));
-        for(int i=0;i<defs.size();i++){
-            int ring=i/perRing,j=i%perRing,count=Math.min(perRing,defs.size()-ring*perRing);
+        for(int n=0;n<circling.size();n++){
+            int i=circling.get(n),ring=n/perRing,j=n%perRing,count=Math.min(perRing,circling.size()-ring*perRing);
             double angle=-Math.PI/2+2*Math.PI*j/count+ring*.24;
             float r=base+ring*150;
             modX[i]=(float)(r*Math.cos(angle));modY[i]=(float)(r*Math.sin(angle));
-            modExtent=Math.max(modExtent,r+NODE_RADIUS);
+            ringExtent=Math.max(ringExtent,r+NODE_RADIUS);
         }
+        extentX=extentY=ringExtent;
+        var placed=new java.util.ArrayList<Dwarf>();
+        for(var e:galaxies.entrySet()){
+            Dwarf d=e.getKey();
+            arrange(d,e.getValue());
+            settle(d,placed,tall);
+            for(int i:e.getValue()){modX[i]+=d.x;modY[i]+=d.y;}
+            placed.add(d);
+            extentX=Math.max(extentX,Math.abs(d.x)+d.reach);extentY=Math.max(extentY,Math.abs(d.y)+d.reach);
+        }
+        dwarfs=placed;
         if(modIndex(selectedMod)<0)selectedMod=null;
+    }
+    /** Places a mod's technologies in its galaxy, each branch of them out along an arm, and scatters its stars. */
+    private void arrange(Dwarf d,java.util.List<Integer> in){
+        int all=modNodes.size();
+        int[] depth=new int[all],children=new int[all],parent=modParent;
+        for(int pass=0;pass<in.size();pass++){ // ends early, and also when technologies need each other
+            boolean moved=false;
+            for(int i:in)for(var req:modNodes.get(i).prerequisites()){
+                int p=modIndex(req);
+                if(p<0||p==i||dwarfOf[p]!=d||depth[p]+1<=depth[i]||depth[p]>=in.size())continue;
+                depth[i]=depth[p]+1;moved=true;
+            }
+            if(!moved)break;
+        }
+        var order=new java.util.ArrayList<>(in);
+        order.sort((a,b)->depth[a]!=depth[b]?Integer.compare(depth[a],depth[b]):Integer.compare(a,b));
+        var heads=new java.util.ArrayList<Integer>();
+        for(int i:order){ // it hangs on the last thing it needs, and of several on the one with the least on it
+            for(var req:modNodes.get(i).prerequisites()){
+                int p=modIndex(req),q=parent[i];
+                if(p<0||dwarfOf[p]!=d||depth[p]>=depth[i])continue;
+                if(q<0||depth[p]>depth[q]||depth[p]==depth[q]&&children[p]<children[q])parent[i]=p;
+            }
+            if(parent[i]<0)heads.add(i);else children[parent[i]]++;
+        }
+        d.heart=heads.size()==1?heads.get(0):-1;
+        if(d.heart>=0){
+            heads.clear();
+            for(int i:order)if(parent[i]==d.heart)heads.add(i);
+        }
+        boolean[] head=new boolean[all];
+        for(int i:heads)head[i]=true;
+        int[] size=new int[all];
+        while(true){ // a branch much bigger than the rest is shared out over more arms
+            for(int n=order.size()-1;n>=0;n--){
+                int i=order.get(n);size[i]=1;
+                for(int k:order)if(parent[k]==i&&!head[k])size[i]+=size[k];
+            }
+            heads.sort((a,b)->size[a]!=size[b]?Integer.compare(size[b],size[a]):Integer.compare(a,b));
+            if(heads.isEmpty()||heads.size()>=6)break;
+            int cut=-1,at=heads.get(0);
+            if(size[at]>Math.max(4,in.size()/(heads.size()+1)))while(at>=0&&cut<0){
+                int first=-1;
+                for(int k:order)if(parent[k]==at&&!head[k]){
+                    if(first<0||size[k]>size[first]){cut=first;first=k;}
+                    else if(cut<0||size[k]>size[cut])cut=k;
+                }
+                at=first;
+            }
+            if(cut<0||size[cut]<2)break;
+            head[cut]=true;heads.add(cut);
+        }
+        d.arms=Math.max(2,Math.min(6,heads.size()));
+        var beside=new java.util.ArrayList<Integer>(); // around the galaxy
+        var laid=new java.util.ArrayList<Integer>(); // each after the branch it left
+        for(int i:heads)if(parent[i]<0||parent[i]==d.heart){beside.add(i);laid.add(i);}
+        for(int n=0;n<laid.size();n++){ // a branch that left another goes on an arm beside it, on either side in turn, the one that left farthest out nearest
+            var left=new java.util.ArrayList<Integer>();
+            for(int i:heads)if(!laid.contains(i)){
+                int up=parent[i];
+                while(!head[up])up=parent[up];
+                if(up==laid.get(n))left.add(i);
+            }
+            left.sort((a,b)->depth[a]!=depth[b]?Integer.compare(depth[a],depth[b]):Integer.compare(b,a));
+            for(int k=0;k<left.size();k++)beside.add(beside.indexOf(laid.get(n))+((left.size()-k)%2),left.get(k));
+            laid.addAll(left);
+        }
+        heads=beside;
+        int[] armOf=new int[all],load=new int[d.arms],place=new int[all];
+        for(int i:heads){
+            int arm=0;
+            for(int k=1;k<d.arms;k++)if(load[k]<load[arm])arm=k;
+            armOf[i]=arm;load[arm]+=size[i];
+        }
+        for(int i:order)if(i!=d.heart&&!head[i])armOf[i]=armOf[parent[i]];
+        double[] aside=new double[all];
+        float far=NODE_RADIUS;
+        for(int turn=0;turn<d.arms;turn++){
+            int arm=heads.size()<=6&&turn<laid.size()?heads.indexOf(laid.get(turn)):turn;
+            var left=new java.util.ArrayList<Integer>();
+            for(int i:order)if(i!=d.heart&&armOf[i]==arm)left.add(i);
+            int start=0;
+            if(heads.size()<=6&&arm<heads.size()&&parent[heads.get(arm)]>=0&&parent[heads.get(arm)]!=d.heart)start=place[parent[heads.get(arm)]]/4+1;
+            for(int row=start;!left.isEmpty();row++){ // what comes from the same technology stays side by side
+                left.sort((a,b)->{
+                    if(depth[a]!=depth[b])return Integer.compare(depth[a],depth[b]);
+                    int pa=parent[a]<0?-1:place[parent[a]],pb=parent[b]<0?-1:place[parent[b]];
+                    return pa!=pb?Integer.compare(pa,pb):Integer.compare(a,b);
+                });
+                double r=ARM_START+row*ARM_STEP;
+                int room=(int)Math.max(1,Math.min(3,2*Math.PI*r/d.arms/(ARM_GAP*1.2))),n=1;
+                while(n<room&&n<left.size()&&depth[left.get(n)]==depth[left.get(0)])n++;
+                for(int k=0;k<n;k++){
+                    int i=left.remove(0);
+                    double side=(k-(n-1)/2.0)*ARM_GAP;
+                    if(n==1)side=parent[i]>=0&&armOf[parent[i]]==arm&&Math.abs(aside[parent[i]])>30?aside[parent[i]]:row%2==0?-28:28;
+                    double a=d.arm(arm,r)+side/r;
+                    aside[i]=side;
+                    place[i]=row*4+k;
+                    modX[i]=(float)(Math.cos(a)*r);modY[i]=(float)(Math.sin(a)*r);
+                }
+                far=Math.max(far,(float)r+NODE_RADIUS);
+            }
+        }
+        d.reach=Math.max(900,far*1.2f+40); // a galaxy even with a technology or two
+        java.util.Random stars=new java.util.Random(d.def.id().toString().hashCode());
+        for(int s=0;s<Dwarf.STARS;s++){
+            double sr=25+(d.reach-25)*Math.min(1,-Math.log(1-stars.nextDouble()*.985)*.32);
+            boolean inArm=stars.nextDouble()<.72;
+            double a=inArm?d.arm(s%d.arms,sr)+stars.nextGaussian()*(26+.16*sr)/Math.max(sr,40):stars.nextDouble()*Math.PI*2;
+            float x=(float)(Math.cos(a)*sr),y=(float)(Math.sin(a)*sr);
+            d.starX[s]=x;d.starY[s]=y;
+            d.starColor[s]=sr<d.reach*.18?0xFFFFE0B0:inArm?(stars.nextDouble()<.25?0xFFFFFFFF:mix(0xFFB8D0FF,d.def.color(),.35f)):0xFFD8CCE8;
+            d.starSize[s]=.5f+(float)Math.pow(stars.nextFloat(),3)*1.6f;
+            int near=-1;double best=300;boolean clear=sr>=90;
+            for(int i:in){
+                double away=Math.hypot(x-modX[i],y-modY[i]);
+                if(away<best){best=away;near=i;}
+                if(away<NODE_RADIUS+40)clear=false;
+                float px=parent[i]<0?0:modX[parent[i]],py=parent[i]<0?0:modY[parent[i]],dx=modX[i]-px,dy=modY[i]-py,len=dx*dx+dy*dy;
+                float t=len<1?0:Math.max(0,Math.min(1,((x-px)*dx+(y-py)*dy)/len));
+                if(Math.hypot(x-px-t*dx,y-py-t*dy)<24)clear=false;
+            }
+            d.starNode[s]=near;d.starClear[s]=clear;
+        }
+    }
+    /** Finds a place for a dwarf galaxy outside the game's, beside it on a wide screen and above or below it on a tall one. */
+    private void settle(Dwarf d,java.util.List<Dwarf> placed,boolean tall){
+        for(float away=ringExtent+110+d.reach;;away+=300)for(int k=0;k<12;k++){
+            int step=k/2;
+            double a=(tall?-Math.PI/2+.3:-.42)+(k%2)*Math.PI+(step+1)/2*.5*(step%2==0?1:-1);
+            d.x=(float)(Math.cos(a)*away);d.y=(float)(Math.sin(a)*away);
+            boolean free=true;
+            for(Dwarf o:placed)if(Math.hypot(d.x-o.x,d.y-o.y)<d.reach+o.reach+60)free=false;
+            if(free)return;
+        }
+    }
+    private float dx(Dwarf d){return width/2+panX+d.x*zoom*density;}
+    private float dy(Dwarf d){return height/2+panY+d.y*zoom*density;}
+
+    /** the light and stars of the mods' galaxies, by the same rules as the game's */
+    private void drawDwarfSky(Canvas c){
+        for(int i=0;i<modNodes.size();i++)if(dwarfOf[i]!=null){
+            float to=ModGameplay.unlocked(view.civ,modNodes.get(i).id())?1:0;
+            modLit[i]=modLit[i]<0?to:modLit[i]+(to-modLit[i])*.025f;
+        }
+        Paint p=view.v.paint;
+        for(Dwarf d:dwarfs){
+            float scale=zoom*density,x=dx(d),y=dy(d),half=d.reach*1.05f*scale;
+            float edge=.15f*Math.max(width,height); // a TV shows some of the sky outside the menu's own edges
+            if(x+half<-edge||x-half>width+edge||y+half<-edge||y-half>height+edge)continue;
+            if(d.glow==null)d.glow=dwarfGlow(d);
+            tmpGlow.set(x-half,y-half,x+half,y+half);
+            glowPaint.setAlpha((int)(255*Math.max(.3f,Math.min(1f,1.35f-zoom*1.2f))));
+            c.drawBitmap(d.glow,null,tmpGlow,glowPaint);
+            p.setShader(null);p.setStyle(Paint.Style.FILL);
+            for(int s=0;s<Dwarf.STARS;s++){
+                float sx=x+d.starX[s]*scale,sy=y+d.starY[s]*scale;
+                if(sx<-edge||sx>width+edge||sy<-edge||sy>height+edge)continue;
+                float L=d.starNode[s]<0?0:modLit[d.starNode[s]];
+                if(zoom>=.3f&&!d.starClear[s]&&L<=.1f)continue;
+                int opacity=zoom<.3f?(s%7==0?0xC0:0x70):(s%9==0?0x55:0x30),color=d.starColor[s];
+                if(d.starNode[s]>=0){
+                    color=mix(grey(color,.7f),color,L);
+                    opacity=Math.min(255,(int)(opacity*(.2f+(zoom<.3f?1.6f:3.5f)*L)));
+                }
+                p.setColor((opacity<<24)|(color&0x00FFFFFF));
+                c.drawCircle(sx,sy,d.starSize[s]*density*Math.max(.4f,Math.min(1f,zoom*4f))*(1+.5f*L),p);
+            }
+        }
+    }
+    private static Bitmap dwarfGlow(Dwarf d){
+        int size=256;
+        Bitmap out=Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888);
+        Canvas g=new Canvas(out);
+        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        float o=size/2f,u=o/(d.reach*1.05f);
+        int disc=mix(0xFF8C9CFF,d.def.color(),.5f)&0xFFFFFF,gas=mix(0xFF9FB6FF,d.def.color(),.5f)&0xFFFFFF;
+        p.setShader(new RadialGradient(o,o,o,new int[]{0x2A000000|disc,0x12000000|disc,0},new float[]{0f,.55f,1f},Shader.TileMode.CLAMP));
+        g.drawCircle(o,o,o,p);
+        for(int k=0;k<d.arms;k++)for(float r=60;r<d.reach*.95f;r+=20+r*.05f){
+            double a=d.arm(k,r);
+            float x=o+(float)Math.cos(a)*r*u,y=o+(float)Math.sin(a)*r*u,gr=(45+.16f*r)*u;
+            int al=(int)(0x24*(1-r/d.reach)+0x06);
+            p.setShader(new RadialGradient(x,y,gr,new int[]{al<<24|gas,al/3<<24|gas,0},new float[]{0f,.5f,1f},Shader.TileMode.CLAMP));
+            g.drawCircle(x,y,gr,p);
+        }
+        float bulge=d.reach*.24f*u;
+        p.setShader(new RadialGradient(o,o,bulge,new int[]{0xC0FFF1D2,0x70FFD9A0,0x20FFB870,0},new float[]{0f,.25f,.6f,1f},Shader.TileMode.CLAMP));
+        g.drawCircle(o,o,bulge,p);
+        return out;
+    }
+    /** the lane to a technology in a mod's own galaxy: from what it hangs on there, or from the middle */
+    private void dwarfLanes(Canvas c,int i){
+        Paint p=view.v.paint;
+        var t=modNodes.get(i);Dwarf d=dwarfOf[i];
+        boolean done=ModGameplay.unlocked(view.civ,t.id());
+        int from=modParent[i];
+        if(i!=d.heart){
+            float ax=from<0?dx(d):mx(from),ay=from<0?dy(d):my(from),angle=laneAngle(ax,ay,mx(i),my(i));
+            if(done){
+                p.setColor(d.def.color()&0x00FFFFFF|0x30000000);curvedLink(c,ax,ay,mx(i),my(i),angle+.1f,angle-.1f,6);
+                p.setColor(d.def.color()&0x00FFFFFF|0xC0000000);curvedLink(c,ax,ay,mx(i),my(i),angle+.1f,angle-.1f,2.2f);
+            }else{p.setColor(UNLIT_LANE);curvedLink(c,ax,ay,mx(i),my(i),angle+.1f,angle-.1f,1.6f);}
+        }
+        if(!t.id().equals(selectedMod))return;
+        for(var req:t.prerequisites()){ // what else it needs shows while it is selected, as in the game's galaxy
+            int custom=modIndex(req),vanilla=custom<0?vanillaIndex(req.toString()):-1;
+            if(custom>=0?custom==from:vanilla<0||!positioned[vanilla])continue;
+            float ax=custom>=0?mx(custom):Civ.isAge(vanilla)?width/2+panX:sx(vanilla),ay=custom>=0?my(custom):Civ.isAge(vanilla)?height/2+panY:sy(vanilla),angle=laneAngle(ax,ay,mx(i),my(i));
+            p.setColor(done?0x99E3D0FF:0x70B8B0D8);
+            if(!done)p.setPathEffect(new android.graphics.DashPathEffect(new float[]{7f*density,6f*density},0f));
+            curvedLink(c,ax,ay,mx(i),my(i),angle+.1f,angle-.1f,1.5f);
+            p.setPathEffect(null);
+        }
+    }
+    private void dwarfCore(Canvas c,Dwarf d){
+        Paint p=view.v.paint;
+        float x=dx(d),y=dy(d),r=NODE_RADIUS*zoom*density*.8f;
+        if(d.heart<0){
+            paint(c,mix(0xFF11182D,d.def.color(),.45f));c.drawCircle(x,y,r,p);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2.5f*Math.max(.6f,zoom)*density);p.setColor(d.def.color());
+            c.drawCircle(x,y,r,p);p.setStyle(Paint.Style.FILL);
+            if(zoom>.16f)view.v.icons.draw(c,Icons.GALAXY,x,y,r*.75f,0xFFFFF1D2);
+        }
+        // far out the name goes under the whole galaxy, where nothing is in its way
+        if(zoom>=.5f)label(c,d.def.name(),x,d.heart<0?y+r+15*density:y-r*1.25f-9*density,11,0xFFE4E9F9,true);
+        else label(c,d.def.name(),x,y+d.reach*zoom*density*.92f+12*density,11,0xFFE4E9F9,true);
     }
     private float mx(int i){return width/2+panX+modX[i]*zoom*density;}
     private float my(int i){return height/2+panY+modY[i]*zoom*density;}
@@ -59,6 +341,7 @@ final class TechTreeMap {
     private void drawModNodes(Canvas c,float top,float bottom){
         Paint p=view.v.paint;
         for(int i=0;i<modNodes.size();i++){
+            if(dwarfOf[i]!=null){dwarfLanes(c,i);continue;}
             var t=modNodes.get(i);float x=mx(i),y=my(i);boolean connected=false;
             for(var req:t.prerequisites()){
                 int custom=modIndex(req),vanilla=custom<0?vanillaIndex(req.toString()):-1;
@@ -74,20 +357,25 @@ final class TechTreeMap {
                 p.setColor(0x55777B9C);float angle=laneAngle(px,py,x,y);curvedLink(c,px,py,x,y,angle,angle,1);
             }
         }
+        for(Dwarf d:dwarfs)dwarfCore(c,d);
         float r=NODE_RADIUS*zoom*density;
         for(int i=0;i<modNodes.size();i++){
             var t=modNodes.get(i);float x=mx(i),y=my(i);
             if(x+r<0||x-r>width||y+r<top||y-r>bottom)continue;
             boolean done=ModGameplay.unlocked(view.civ,t.id()),ready=ModGameplay.researchBlock(view.civ,t)==null;
-            paint(c,done?0xFF675095:0xFF252D48);c.drawCircle(x,y,r,p);
+            Dwarf d=dwarfOf[i];
+            if(d!=null){
+                if(modLit[i]>.02f)techGlow(c,x,y,r*4.5f,d.def.color(),modLit[i]);
+                fillCentreOut(c,x,y,r,grey(d.def.color(),ready||done?.62f:.40f),d.def.color(),modLit[i]);
+            }else{paint(c,done?0xFF675095:0xFF252D48);c.drawCircle(x,y,r,p);}
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth((t.id().equals(selectedMod)?3:2)*Math.max(.6f,zoom)*density);
-            p.setColor(done?0xFF6FE1A4:ready?0xFFB8BDC8:0xFF777B9C);c.drawCircle(x,y,r,p);p.setStyle(Paint.Style.FILL);
+            p.setColor(done?0xFF6FE1A4:ready?0xFFB8BDC8:d!=null?0x99A0A4AE:0xFF777B9C);c.drawCircle(x,y,r,p);p.setStyle(Paint.Style.FILL);
             var image=view.modIcon(t.id(),t.iconPath());
             if(image!=null){float s=r*.65f;c.drawBitmap(image,null,new RectF(x-s,y-s,x+s,y+s),null);}
-            else view.v.icons.draw(c,Icons.FLASK,x,y,r*.7f,0xFFB79CFF);
+            else view.v.icons.draw(c,Icons.FLASK,x,y,r*.7f,d==null?0xFFB79CFF:done?0xFF11182D:UNLIT_ICON);
             if(zoom>=.35f){
-                view.v.text.setTextSize(11*density);label(c,ellipsize(t.name(),Math.max(95*density,r*3)),x,y+r+13*density,10,0xFFE4E9F9,true);
-                if(i==0||!modNodes.get(i-1).id().namespace().equals(t.id().namespace()))
+                view.v.text.setTextSize(11*density);label(c,ellipsize(t.name(),Math.max((d==null?95:140)*density,r*3)),x,y+r+13*density,10,0xFFE4E9F9,true);
+                if(d==null&&(i==0||!modNodes.get(i-1).id().namespace().equals(t.id().namespace())))
                     label(c,t.id().namespace().replace('_',' '),x,y-r-8*density,10,0xFFB79CFF,true);
             }
             view.v.btn(MOD_NODE+i,11,0,t.name(),false,x-r,y-r,x+r,y+r);
@@ -102,7 +390,7 @@ final class TechTreeMap {
         view.v.text.setTextSize(11*density);String block=ModGameplay.researchBlock(view.civ,t);
         labelLeft(c,ellipsize(t.description(),usable),left,top+43*density,11,0xFFBDCCEB,false);
         labelLeft(c,ellipsize(block==null?Civ.fmt(t.scienceCost())+" science":block,usable),left,top+60*density,11,block==null?0xFF8BE1AF:0xFFFFCB81,true);
-        if(!t.prerequisites().isEmpty())labelLeft(c,ellipsize("Requires: "+t.prerequisites(),usable),left,top+77*density,10,0xFFBDCCEB,false);
+        if(!t.prerequisites().isEmpty())labelLeft(c,ellipsize("Requires: "+t.prerequisites().stream().map(ModGameplay::techName).collect(java.util.stream.Collectors.joining(", ")),usable),left,top+77*density,10,0xFFBDCCEB,false);
         if(!t.unlocksCraft().isEmpty())labelLeft(c,ellipsize("Unlocks: "+t.unlocksCraft(),usable),left,top+94*density,10,0xFFBDCCEB,false);
         if(view.canResearchMod(t))button(c,MOD_RESEARCH,"Research",w-170*density,h-53*density,146*density,36*density);
     }
@@ -377,9 +665,9 @@ final class TechTreeMap {
 
     /** Fit the farthest nodes inside the available canvas, with ~12% border. */
     private float calculateMinZoom(float w,float h,float dp) {
-        float fitRadius = Math.min(w/2f, (h-headerH-2f*dp)/2f);
-        return Math.max(0.015f, Math.min(0.85f,
-                fitRadius / (Math.max(172f,Math.max(farthestTechnologyRadius,modExtent))*dp*1.12f)));
+        float least = Math.max(172f, farthestTechnologyRadius);
+        float fit = Math.min(w/2f / Math.max(least, extentX), (h-headerH-2f*dp)/2f / Math.max(least, extentY));
+        return Math.max(0.015f, Math.min(0.85f, fit / (dp*1.12f)));
     }
     void pan(float dx, float dy) {
         panX += dx;
@@ -774,6 +1062,7 @@ final class TechTreeMap {
                 starBoost = 1f;
             }
         }
+        drawDwarfSky(c);
         p.setStyle(Paint.Style.STROKE);
         p.setStrokeWidth(1*density);
         p.setColor(0x132F7AFF);
