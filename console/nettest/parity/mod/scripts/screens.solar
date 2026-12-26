@@ -1,0 +1,33 @@
+// Screens, where the platform has them. Nothing here changes what main.solar prints.
+on started(e) {
+    if supports("screens") {
+        screens.button("game", "Crystals", "stock", "What the parity mod keeps")
+        screens.button("title", "Parity", "stock")
+        screens.display("bar", "top_right", 150, 44)
+    }
+}
+
+screen stock "Crystal stock" (ui) {
+    ui.heading("Crystals")
+    ui.text("There are " + empire.resource("crystal") + " crystals on day " + floor(empire.day) + ".")
+    ui.progress("Towards 50", empire.resource("crystal") / 50)
+    let much = ui.slider("How many", load("much", 5), 1, 20, 1)
+    let sure = ui.toggle("I am sure", load("sure", false))
+    if mod.host {
+        save("much", much)
+        save("sure", sure)
+    }
+    if ui.mainButton("Make " + much, "From nothing", mod.host and sure) { empire.add("crystal", much) }
+    let which = ui.buttons(["One", "Two", "Three"])
+    if which != null { say("You pressed " + which) }
+    ui.divider()
+    ui.picture("bar", 44, "The stock as a bar")
+    ui.caption("Made by scripts/screens.solar")
+}
+
+display bar(d) {
+    let part = clamp(empire.resource("crystal") / 50, 0, 1)
+    d.rect(0, 0, d.width, d.height, "#C0101830", 8)
+    d.rect(6, d.height - 14, (d.width - 12) * part, 8, "#66C8FF", 4)
+    d.text("Crystal " + round(empire.resource("crystal")), 8, 20, 13, "#FFFFFF", true)
+}

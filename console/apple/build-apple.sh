@@ -42,7 +42,7 @@ build_target() {
     local cc sdk_path
     cc="$(xcrun --sdk "$sdk" --find clang)"
     sdk_path="$(xcrun --sdk "$sdk" --show-sdk-path)"
-    local common="-target $triple -isysroot $sdk_path -I$HAL_INC -I$HAL_THIRD -fobjc-arc -O2"
+    local common="-target $triple -isysroot $sdk_path -I$HAL_INC -I$HAL_THIRD -fobjc-arc -ffp-contract=off -O2"
 
     echo "[Apple/$name] Compiling Metal shaders..."
     xcrun --sdk "$sdk" metal -c "$APPLE_DIR/shaders.metal" -o "$work/shaders.air"

@@ -1,0 +1,40 @@
+// Gives the same text on every platform. The console game runs this file as well.
+fn mix(h, x) { return (h * 31 + floor(abs(x) * 1000003) % 1000003) % 1000003 }
+
+fn sums() {
+    let h = 7
+    for i in range(1, 400) {
+        let a = i * 0.37 - 40
+        h = mix(h, sin(a) * 9 + cos(a * 1.7))
+        h = mix(h, exp(a / 9) / 7)
+        h = mix(h, log(i / 3) * sqrt(i))
+        h = mix(h, pow(i, 0.31) + pow(1.01, i))
+        h = mix(h, atan2(a, i - 200) * 100)
+        h = mix(h, i / 7 % 0.3)
+    }
+    return h
+}
+
+fn fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2) }
+
+fn words() {
+    let out = []
+    for x in [0, 1, -1, 0.1, 1 / 3, 2.5e-7, 123456789.125, 1e15, 6.02e22, 1e22 * 10, 1 / 0.0000003] { out.add(x) }
+    let m = {b: 2, a: 1, "c d": [true, null, "x"]}
+    m["e"] = out.size
+    return out.join(" ") + "|" + m + "|" + [3, 1, 2].sorted() + "|" + "a,b,,c".split(",").size + "|" + number("12.50") + "|" + number("x")
+}
+
+fn flow() {
+    let n = 0
+    for i in range(100) {
+        if i % 2 == 0 { continue }
+        if i > 50 { break }
+        n = n + i
+    }
+    let k = 10
+    while k > 0 and n > 0 { k = k - 3 }
+    return n + ":" + k + ":" + (null or "else") + ":" + (not 0) + ":" + ("b" == "b" and 1 == 1.0)
+}
+
+task check(day) { print(sums() + "|" + fib(15) + "|" + words() + "|" + flow()) }

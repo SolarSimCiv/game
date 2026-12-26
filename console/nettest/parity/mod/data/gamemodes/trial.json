@@ -1,0 +1,1 @@
+{"id": "trial", "name": "Trial", "setup": {"stars": 100}, "start": {"resources": {"solarsim:credits": 5000}}, "rules": {"overrides": true}}

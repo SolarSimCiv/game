@@ -58,7 +58,7 @@ sourceSets {
     }
     test {
         java {
-            setSrcDirs(listOf("src/test/java"))
+            setSrcDirs(listOf("src/test/java", "../console/nettest/parity/java"))
         }
     }
 }

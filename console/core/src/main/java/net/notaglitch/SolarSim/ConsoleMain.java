@@ -79,7 +79,7 @@ public final class ConsoleMain implements SimView.Host {
         this.nag = new NagController(ctx, this, slug, label, BuildConfig.VERSION_NAME);
         this.mods = new ConsoleModManager(slug, label, ctx.getSharedPreferences("solarsim", 0), ctx.getSharedPreferences("solarsim_worlds", 0));
         net.notaglitch.SolarSim.mods.ConsoleArchiveReader.install(this.mods.maxTotalArchiveBytes, this.mods.maxEntryBytes);
-        net.notaglitch.SolarSim.mods.ModManager sdk = new net.notaglitch.SolarSim.mods.ModManager();
+        net.notaglitch.SolarSim.mods.ModManager sdk = new net.notaglitch.SolarSim.mods.ModManager(net.notaglitch.solarsim.api.ModPlatform.parse(slug));
         sdk.attachPrefs(ctx.getSharedPreferences("solarsim", 0), ctx.getSharedPreferences("solarsim_worlds", 0));
         sdk.attachConsole(this.mods);
         boolean small = plat == ConsoleNative.PLAT_WII, vita = plat == ConsoleNative.PLAT_VITA;

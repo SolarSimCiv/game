@@ -26,7 +26,7 @@ import net.notaglitch.solarsim.api.registry.VanillaIds;
 import net.notaglitch.solarsim.api.sim.*;
 
 /**
- * A galaxy as Java mods see it: live handles, events before and after things happen, and the calculations a mod
+ * A galaxy as mods in Java and scripts see it: live handles, events before and after things happen, and the calculations a mod
  * replaces. What only needs reporting is noticed by comparing the civilization with how it was a tick ago, as
  * {@link ModWatch} does; what a mod can stop is asked at the spot.
  */
@@ -44,8 +44,6 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
     /** makes this the way simulations meet the mods of {@link ModManager#get()}; null takes it away */
     public static void install(ModManager mgr) {
         SimulationHost.Current.set(null);
-        ModPlayers.install(mgr);
-        WorldGen.coder = mgr == null ? null : (def, g) -> ModWorldGen.run(mgr, def, g);
         SimHooks.install(mgr == null ? null : new Provider() {
             private ModSimulation session;
             @Override public SimHooks open(SimView v, Civ civ, boolean act) {
@@ -117,6 +115,11 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
     @Override public String replacedBy(String id) {
         var p = systems.get(id);
         return p == null ? null : p.owner();
+    }
+
+    @Override public void say(String text, boolean everyone) {
+        v.toast(text);
+        if (everyone && act && v.coop != null && v.coop.net != null) v.coop.net.broadcast("EV", text, null);
     }
 
     private boolean heard(Class<? extends Event> type) { return mm.events().has(type) && open(); }

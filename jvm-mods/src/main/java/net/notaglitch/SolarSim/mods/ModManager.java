@@ -74,6 +74,7 @@ public final class ModManager {
     private final ModNetworkImpl network = new ModNetworkImpl(isolator);
     private final ModSchedulerImpl scheduler = new ModSchedulerImpl(isolator);
     private final GameContentRegistry registries = new GameContentRegistry();
+    private final ModRuntime runtime;
     private final ModArt art = new ModArt(this::readFile, registries);
     private final net.notaglitch.SolarSim.ModSound sound = new net.notaglitch.SolarSim.ModSound(this::readFile, registries,
             () -> events.has(net.notaglitch.solarsim.api.event.ClientEvents.SoundPlayEvent.class), p -> {
@@ -105,6 +106,7 @@ public final class ModManager {
 
     public ModManager(ModPlatformBackend backend) {
         this.backend = backend;
+        this.runtime = new ModRuntime(isolator, events, registries, backend.platform(), backend.platform() == ModPlatform.SERVER ? null : ui::forMod);
         JvmArchiveReader.install();
     }
 
@@ -116,7 +118,7 @@ public final class ModManager {
         instance = mgr;
         net.notaglitch.SolarSim.ModScreen.install(mgr == null ? null : mgr.ui);
         net.notaglitch.SolarSim.ModSound.install(mgr == null ? null : mgr.sound);
-        net.notaglitch.SolarSim.ModSimulation.install(mgr);
+        net.notaglitch.SolarSim.ModJava.install(mgr);
     }
 
     public void attachPrefs(SharedPreferences configPrefs, SharedPreferences worldPrefs) {
@@ -181,6 +183,7 @@ public final class ModManager {
                         c.statusMessage = "Incompatible with " + backend.platform().id()
                                 + " (supports: " + formatPlatforms(c.manifest.platforms()) + ")";
                     }
+                    refuse(c);
                     if (blockedMods.contains(c.id())) {
                         c.status = ModContainer.Status.DISABLED;
                         c.statusMessage = "Blocked by this server's settings";
@@ -192,6 +195,18 @@ public final class ModManager {
             }
         }
         return new ArrayList<>(discovered.values());
+    }
+
+    /** why a mod that is sound can't do its work here: a newer game, or something this platform lacks */
+    private String refusal(ModManifest m) {
+        return net.notaglitch.solarsim.api.contract.ApiCompatibility.refusal(m.requestedCapabilities(), m.minGameVersion(), backend.platform(), net.notaglitch.SolarSim.BuildConfig.VERSION_NAME);
+    }
+
+    private void refuse(ModContainer c) {
+        String why = c.status == ModContainer.Status.VERIFIED && c.manifest != null ? refusal(c.manifest) : null;
+        if (why == null) return;
+        c.status = ModContainer.Status.INCOMPATIBLE_PLATFORM;
+        c.statusMessage = why;
     }
 
     public Collection<ModContainer> discoveredMods() {
@@ -343,8 +358,11 @@ public final class ModManager {
         try {
             byte[] bytes = Files.readAllBytes(c.archiveFile.toPath());
             loading = c;
+            runtime.begin(c.id(), c.inspection.archiveSha256());
             registries.loadDataFromArchive(c.id(), bytes);
             String entry = c.manifest.entrypointFor(isClient);
+            boolean ok = true;
+            ModContext ctx = null;
             if (entry != null && backend.bytecodeLoadingEnabled()) {
                 ModPlatformBackend.LoadedModClass loaded = backend.loadEntrypoint(c.archiveFile, bytes, c.manifest, isClient);
                 c.instance = loaded.instance;
@@ -352,20 +370,22 @@ public final class ModManager {
                 c.closer = loaded.closer;
                 ModStorageImpl storage = storages.computeIfAbsent(c.id(), id -> new ModStorageImpl(id, configPrefs, worldPrefs));
                 storage.setWorldSlot(worldSlot);
-                ModContext ctx = buildContext(c.manifest, bytes, storage);
-                boolean ok = isolator.runGuarded(c.id(), "onLoad", () -> c.instance.onLoad(ctx));
-                if (!ok) {
-                    c.status = ModContainer.Status.CRASHED;
-                    c.statusMessage = isolator.lastError(c.id());
-                    c.closeQuietly();
-                    ui.removeMod(c.id());
-                    art.removeMod(c.id());
-                    sound.removeMod(c.id());
-                    events.removeMod(c.id());
-                    registries.removeMod(c.id());
-                    dropSimulation(c.id());
-                    return false;
-                }
+                ModContext context = ctx = buildContext(c.manifest, bytes, storage);
+                ok = isolator.runGuarded(c.id(), "onLoad", () -> c.instance.onLoad(context));
+            }
+            if (!ok || !runtime.startScripts(c.id(), c.manifest.version(), c.manifest.requestedCapabilities())) {
+                c.status = ModContainer.Status.CRASHED;
+                c.statusMessage = isolator.lastError(c.id());
+                c.closeQuietly();
+                ui.removeMod(c.id());
+                art.removeMod(c.id());
+                sound.removeMod(c.id());
+                events.removeMod(c.id());
+                registries.removeMod(c.id());
+                runtime.drop(c.id());
+                return false;
+            }
+            if (ctx != null) {
                 isolator.runGuarded(c.id(), "onEnable", () -> c.instance.onEnable());
                 ctx.client().ifPresent(h -> events.dispatchTo(c.id(), new net.notaglitch.solarsim.api.event.ClientEvents.ClientStartedEvent(h)));
             }
@@ -383,12 +403,13 @@ public final class ModManager {
             ui.removeMod(c.id());
             events.removeMod(c.id());
             registries.removeMod(c.id());
-            dropSimulation(c.id());
+            runtime.drop(c.id());
             art.removeMod(c.id());
             sound.removeMod(c.id());
             return false;
         } finally {
             loading = null;
+            runtime.end();
         }
     }
 
@@ -521,6 +542,8 @@ public final class ModManager {
             throw new IllegalStateException("Mod " + res.manifest().id() + " does not support "
                     + backend.platform().id() + " (supports: " + formatPlatforms(res.manifest().platforms()) + ")");
         }
+        String why = refusal(res.manifest());
+        if (why != null) throw new IllegalStateException("Mod " + res.manifest().id() + " can't run here: " + why.substring(0, 1).toLowerCase(Locale.ROOT) + why.substring(1));
         if (activeSessionCacheName == null) {
             activeSessionCacheName = "sess-" + UUID.randomUUID().toString().substring(0, 8);
         }
@@ -564,7 +587,7 @@ public final class ModManager {
         events.removeMod(modId);
         network.removeMod(modId);
         scheduler.cancelMod(modId);
-        dropSimulation(modId);
+        runtime.drop(modId);
         ui.removeMod(modId);
         commands.entrySet().removeIf(e -> modId.equals(e.getValue().modId));
         registries.removeMod(modId);
@@ -588,7 +611,8 @@ public final class ModManager {
         for (ModContainer c : active.values()) {
             if (c.manifest == null || c.manifest.side() != ModSide.UNIVERSAL) continue;
             List<String> plats = new ArrayList<>();
-            for (ModPlatform mp : c.manifest.platforms()) plats.add(mp.id());
+            for (ModPlatform mp : c.manifest.platforms())
+                if (net.notaglitch.solarsim.api.ModCapability.missing(c.manifest.requestedCapabilities(), mp).isEmpty()) plats.add(mp.id());
             List<ModDependency> needs = new ArrayList<>(); // those the players get as well
             for (ModDependency d : c.manifest.dependencies()) {
                 ModContainer other = active.get(d.id());
@@ -778,101 +802,19 @@ public final class ModManager {
 
     public boolean isActive(String modId) { return active.containsKey(modId); }
 
-    /** whether any mod that is on brings code, rather than only data */
+    /** whether any mod that is on brings code or scripts, rather than only data */
     public boolean runsCode() {
+        if (runtime.scripted()) return true;
         synchronized (active) {
             for (ModContainer c : active.values()) if (c.instance != null) return true;
         }
         return false;
     }
 
-    /** what a mod's onLoad said about the galaxy's calendar and its own saved data, by mod */
-    private final Map<String, Map<String, net.notaglitch.solarsim.api.sim.SimulationTask>> simTasks = new ConcurrentHashMap<>();
-    public record StateSchema(int version, Map<Integer, net.notaglitch.solarsim.api.contract.StateMigration.Step> steps) {}
-    private final Map<String, StateSchema> simSchemas = new java.util.concurrent.ConcurrentSkipListMap<>();
     /** null for a task the mod no longer has */
-    public net.notaglitch.solarsim.api.sim.SimulationTask simulationTask(String modId, String task) {
-        return simTasks.getOrDefault(modId, Map.of()).get(task);
-    }
-    public Map<String, StateSchema> stateSchemas() { return simSchemas; }
-    /** the code mods gave their ways to make galaxies */
-    private final Map<ModId, net.notaglitch.solarsim.api.sim.WorldGenerator> worldGenerators = new ConcurrentHashMap<>();
-    public net.notaglitch.solarsim.api.sim.WorldGenerator worldGenerator(ModId id) { return worldGenerators.get(id); }
-    private void dropSimulation(String modId) {
-        worldGenerators.keySet().removeIf(id -> id.namespace().equals(modId));
-        simTasks.remove(modId);
-        simSchemas.remove(modId);
-    }
-
-    private net.notaglitch.solarsim.api.sim.SimulationHandle simulation(String modId) {
-        return new net.notaglitch.solarsim.api.sim.SimulationHandle() {
-            @Override public Optional<net.notaglitch.solarsim.api.sim.GalaxyHandle> galaxy() { check(); return SimulationHost.Current.galaxy(); }
-            @Override public Optional<net.notaglitch.solarsim.api.sim.EmpireHandle> empire() { check(); return SimulationHost.Current.empire(); }
-            @Override public boolean authoritative() {
-                check();
-                SimulationHost h = SimulationHost.Current.get();
-                return h != null && h.authoritative();
-            }
-            @Override public <I, O> void replace(net.notaglitch.solarsim.api.sim.SimulationSystem<I, O> system, String description,
-                                                 net.notaglitch.solarsim.api.sim.SystemReplacement<I, O> replacement) {
-                ModContainer c = loading;
-                if (c == null || !modId.equals(c.id())) throw new IllegalStateException("Systems can only be replaced during onLoad");
-                if (replacement == null) throw new IllegalArgumentException("No replacement given");
-                String what = description == null ? "" : description.replaceAll("\\p{Cntrl}", " ").trim();
-                registries.proposeSystem(new GameContentRegistry.SystemProposal(modId, system.id().toString(), system.revision(), system.title(),
-                        what.length() > 160 ? what.substring(0, 160) : what, replacement, c.inspection.archiveSha256()));
-            }
-            @Override public boolean replaces(net.notaglitch.solarsim.api.sim.SimulationSystem<?, ?> system) {
-                SimulationHost h = SimulationHost.Current.get();
-                return h != null && modId.equals(h.replacedBy(system.id().toString()));
-            }
-            private void loadingOnly(String what) {
-                ModContainer c = loading;
-                if (c == null || !modId.equals(c.id())) throw new IllegalStateException(what + " only during onLoad");
-            }
-            private String name(String task) {
-                if (task == null || !task.matches("[A-Za-z0-9._-]{1,64}")) throw new IllegalArgumentException("Bad name: " + task);
-                return task;
-            }
-            private SimulationHost host() {
-                check();
-                SimulationHost h = SimulationHost.Current.get();
-                if (h == null) throw new IllegalStateException("No galaxy is open");
-                return h;
-            }
-            @Override public void onScheduled(String task, net.notaglitch.solarsim.api.sim.SimulationTask work) {
-                loadingOnly("Tasks are named");
-                if (work == null) throw new IllegalArgumentException("No work given");
-                var mine = simTasks.computeIfAbsent(modId, k -> new ConcurrentHashMap<>());
-                if (mine.size() >= 256) throw new IllegalStateException("At most 256 tasks");
-                if (mine.putIfAbsent(name(task), work) != null) throw new IllegalArgumentException("Already a task: " + task);
-            }
-            @Override public void worldGenerator(ModId worldGen, net.notaglitch.solarsim.api.sim.WorldGenerator generator) {
-                loadingOnly("World generators are given");
-                if (generator == null) throw new IllegalArgumentException("No generator given");
-                if (worldGen == null || !modId.equals(worldGen.namespace())) throw new IllegalArgumentException("Not this mod's: " + worldGen);
-                if (worldGenerators.putIfAbsent(worldGen, generator) != null) throw new IllegalArgumentException("Already has a generator: " + worldGen);
-            }
-            @Override public void schedule(String task, double day, double everyDays) {
-                if (simulationTask(modId, name(task)) == null) throw new IllegalArgumentException("No task was named " + task + " in onLoad");
-                if (!Double.isFinite(day) || !(everyDays == 0 || everyDays >= 0.25 && everyDays <= 1e9)) throw new IllegalArgumentException("Bad day");
-                host().schedule(modId, task, day, everyDays);
-            }
-            @Override public boolean unschedule(String task) { return host().unschedule(modId, name(task)); }
-            @Override public Map<String, Double> scheduled() { return host().scheduled(modId); }
-            @Override public net.notaglitch.solarsim.api.sim.SimRandom random(String stream) { return host().random(modId, name(stream)); }
-            @Override public void stateSchema(int schema, Map<Integer, net.notaglitch.solarsim.api.contract.StateMigration.Step> steps) {
-                loadingOnly("The version of a mod's data is set");
-                if (schema < 1) throw new IllegalArgumentException("Versions start at 1");
-                for (int i = 0; i < schema; i++) if (steps == null || steps.get(i) == null) throw new IllegalArgumentException("Missing migration " + i + " -> " + (i + 1));
-                if (simSchemas.putIfAbsent(modId, new StateSchema(schema, Map.copyOf(steps))) != null) throw new IllegalStateException("Already set");
-            }
-            @Override public Optional<String> stateProblem() { return Optional.ofNullable(host().stateProblem(modId)); }
-            private void check() {
-                if (CrashIsolator.async()) throw new IllegalStateException("The simulation can't be used from runAsync");
-            }
-        };
-    }
+    public net.notaglitch.solarsim.api.sim.SimulationTask simulationTask(String modId, String task) { return runtime.task(modId, task); }
+    public Map<String, ModRuntime.StateSchema> stateSchemas() { return runtime.schemas(); }
+    public net.notaglitch.solarsim.api.sim.WorldGenerator worldGenerator(ModId id) { return runtime.worldGenerator(id); }
 
     /** what joiners need to know of the host's mods; the same text as long as nothing has changed */
     public String stateForClients(ModCivState state) {
@@ -996,7 +938,7 @@ public final class ModManager {
                 new ModTextsImpl(Locale.getDefault(), path -> readAsset(archiveBytes, path).map(b -> new String(b, StandardCharsets.UTF_8))));
         EventBus bus = events.forMod(id);
         ModNetwork net = network.forMod(id);
-        net.notaglitch.solarsim.api.sim.SimulationHandle sim = simulation(id);
+        net.notaglitch.solarsim.api.sim.SimulationHandle sim = runtime.simulation(id);
         ModScheduler sched = scheduler.forMod(id);
         ModLogger log = new ModLogger() {
             @Override public void debug(String m) { System.out.println("[Mod:" + id + "] " + m); }

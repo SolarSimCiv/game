@@ -26,7 +26,6 @@ import net.notaglitch.solarsim.api.sim.GalaxyHandle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 
 /**
@@ -45,9 +44,9 @@ public final class ModUiBridge implements ModScreen.Provider {
 
     private final CrashIsolator isolator;
     private final ModEventDispatcher events;
-    private final List<Owned<ModHudWidget>> hudWidgets = new CopyOnWriteArrayList<>();
-    private final List<Owned<ModActionButton>> bodyActions = new CopyOnWriteArrayList<>();
-    private final List<Owned<MapOverlayLayer>> mapOverlays = new CopyOnWriteArrayList<>();
+    private final List<Owned<ModHudWidget>> hudWidgets = new SharedList<>();
+    private final List<Owned<ModActionButton>> bodyActions = new SharedList<>();
+    private final List<Owned<MapOverlayLayer>> mapOverlays = new SharedList<>();
     private volatile List<Placed> placed = List.of();
     private volatile Owned<ModPanel> activePanel;
     /** the panel's frame when last drawn: left, top, width, height, density; null until it has been */

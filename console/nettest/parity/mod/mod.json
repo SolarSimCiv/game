@@ -1,0 +1,5 @@
+{
+  "id": "parity", "name": "Parity", "version": "1.2.3", "apiVersion": "0.1.0", "minGameVersion": "0.8.8c8.7-snapshot4",
+  "side": "universal", "description": "The same on every platform: checked by ParityTest and the console game's parity command",
+  "platforms": ["android", "desktop", "server", "ios", "tvos", "xbox", "vita", "wii"], "capabilities": ["data", "scripts"]
+}

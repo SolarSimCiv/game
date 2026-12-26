@@ -14,6 +14,8 @@ import java.util.TreeSet;
 import net.notaglitch.SolarSim.ModEffects;
 import net.notaglitch.solarsim.api.ModDependency;
 import net.notaglitch.solarsim.api.ModId;
+import net.notaglitch.solarsim.api.ModManifest;
+import net.notaglitch.solarsim.api.ModPlatform;
 import net.notaglitch.solarsim.api.json.ModJson;
 import net.notaglitch.solarsim.api.registry.ResourceTypeDef;
 import net.notaglitch.solarsim.api.registry.SpeciesDef;
@@ -21,7 +23,7 @@ import net.notaglitch.solarsim.api.registry.TechDef;
 
 /**
  * TeaVM host for the same content registries, save state and rule engine as desktop/Android.
- * Console builds load declarative archives only; JVM entrypoints are refused by ConsoleModArchive.
+ * Console builds run a mod's data and scripts, never its Java code.
  */
 public final class ModManager {
     public record OfferedMod(String id, String name, String version, long sizeBytes, String sha256, boolean signed,
@@ -31,6 +33,12 @@ public final class ModManager {
     private static volatile ModManager instance;
     private final GameContentRegistry registries = new GameContentRegistry();
     private final Map<String, byte[]> activeArchives = new LinkedHashMap<>();
+    private final CrashIsolator isolator = new CrashIsolator();
+    private final ModEventDispatcher events = new ModEventDispatcher(isolator);
+    private final ModPlatform platform;
+    private final ModRuntime runtime;
+    /** null on a Wii or Vita, where mods have no screens */
+    private final ModUiBridge ui;
     private final ModArt art = new ModArt(this::readFile, registries);
     private final net.notaglitch.SolarSim.ModSound sound = new net.notaglitch.SolarSim.ModSound(this::readFile, registries, () -> false, null);
     private final Set<String> active = new LinkedHashSet<>();
@@ -39,10 +47,48 @@ public final class ModManager {
     private ConsoleModManager console;
     private volatile long presentationRevision;
 
+    public ModManager(ModPlatform platform) {
+        this.platform = platform;
+        this.ui = net.notaglitch.solarsim.api.ModCapability.SCREENS.on(platform) ? new ModUiBridge(isolator, events, art, () -> false, () -> {}) : null;
+        this.runtime = new ModRuntime(isolator, events, registries, platform, ui == null ? null : ui::forMod);
+    }
+
     public static ModManager get() { return instance; }
     public static void install(ModManager mgr) {
         instance = mgr;
         net.notaglitch.SolarSim.ModSound.install(mgr == null ? null : mgr.sound);
+        net.notaglitch.SolarSim.ModScreen.install(mgr == null ? null : mgr.ui);
+        net.notaglitch.SolarSim.ModSimulation.install(mgr);
+    }
+    public CrashIsolator isolator() { return isolator; }
+    public ModEventDispatcher events() { return events; }
+    public boolean isActive(String modId) { return active.contains(modId); }
+    /** whether any mod that is on brings scripts, rather than only data */
+    public boolean runsCode() { return runtime.scripted(); }
+    public net.notaglitch.solarsim.api.sim.SimulationTask simulationTask(String modId, String task) { return runtime.task(modId, task); }
+    public Map<String, ModRuntime.StateSchema> stateSchemas() { return runtime.schemas(); }
+
+    /** null when it is on, or why it isn't */
+    private String start(String id, byte[] bytes) {
+        try {
+            ModManifest mod = ModManifest.fromJson(ConsoleCrypto.utf8(ConsoleZipReader.readOne(bytes, "mod.json", 1 << 20)));
+            runtime.begin(id, ConsoleCrypto.sha256Hex(bytes));
+            registries.loadDataFromArchive(id, bytes);
+            if (!runtime.startScripts(id, mod.version(), mod.requestedCapabilities())) {
+                forget(id);
+                return isolator.lastError(id);
+            }
+            active.add(id);
+            activeArchives.put(id, bytes);
+            presentationRevision++;
+            sound.refresh();
+            return null;
+        } catch (RuntimeException e) {
+            forget(id);
+            return e.getMessage();
+        } finally {
+            runtime.end();
+        }
     }
     public ModArt art() { return art; }
     public net.notaglitch.SolarSim.ModSound sound() { return sound; }
@@ -54,6 +100,9 @@ public final class ModManager {
 
     /** everything kept of a mod that is going */
     private void forget(String id) {
+        runtime.drop(id);
+        if (ui != null) ui.removeMod(id);
+        events.removeMod(id);
         registries.removeMod(id);
         art.removeMod(id);
         sound.removeMod(id);
@@ -118,16 +167,10 @@ public final class ModManager {
         console.scanInstalled(false);
         for (ConsoleModManager.InstalledEntry found : console.inOrder(wanted, missing)) {
             String id = found.archive.id;
-            try {
-                byte[] bytes = read(found.file);
-                registries.loadDataFromArchive(id, bytes);
-                active.add(id);
-                activeArchives.put(id, bytes);
-                presentationRevision++;
-                sound.refresh();
-            } catch (RuntimeException ignored) {
-                registries.removeMod(id);
-            }
+            String why;
+            try { why = start(id, read(found.file)); }
+            catch (RuntimeException e) { why = e.getMessage(); }
+            if (why != null) missing.add(found.archive.name + " (" + why + ")");
         }
         return missing;
     }
@@ -250,17 +293,7 @@ public final class ModManager {
     }
 
     public synchronized void activatePushed(String id, byte[] bytes) {
-        if (id == null || bytes == null) return;
-        try {
-            registries.loadDataFromArchive(id, bytes);
-            active.add(id);
-            activeArchives.put(id, bytes);
-            pushed.add(id);
-            presentationRevision++;
-            sound.refresh();
-        } catch (RuntimeException ignored) {
-            registries.removeMod(id);
-        }
+        if (id != null && bytes != null && start(id, bytes) == null) pushed.add(id);
     }
 
     public synchronized void unloadServerSessionMods() {
@@ -322,7 +355,7 @@ public final class ModManager {
             List<ModDependency> needs = new ArrayList<>();
             for (ModDependency d : archive.dependencies) if (!d.optional()) needs.add(d);
             out.add(new OfferedMod(archive.id, archive.name, archive.version, bytes.length, archive.sha256,
-                    archive.signed, archive.signerFingerprint, archive.signerLabel, archive.description, archive.platforms, needs, true));
+                    archive.signed, archive.signerFingerprint, archive.signerLabel, archive.description, archive.offeredPlatforms(), needs, true));
         }
         return out;
     }

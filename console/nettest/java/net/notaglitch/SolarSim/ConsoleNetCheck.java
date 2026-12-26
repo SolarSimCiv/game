@@ -228,6 +228,12 @@ public final class ConsoleNetCheck {
                     }
                     break;
                 }
+                case "parity": { // the parity mod's sixty days, to compare with parity/expected.txt
+                    mods().toggleGlobal("parity");
+                    say("missing " + mods().activateForWorldSlot(7));
+                    ParityRun.run(sim);
+                    break;
+                }
                 case "create": sim.createGalaxy(); frames(500); break;
                 case "day": { // that many whole days, one at a time
                     for (int i = Integer.parseInt(a[1]); i > 0; i--) {

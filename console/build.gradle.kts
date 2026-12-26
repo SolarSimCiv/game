@@ -119,6 +119,7 @@ sourceSets {
                 listOfNotNull(
                     "core/src/main/java",
                     if (netCheck) "nettest/java" else null,
+                    if (netCheck) "nettest/parity/java" else null,
                     sharedJavaDir,
                     generatedBuildConfigDir
                 )

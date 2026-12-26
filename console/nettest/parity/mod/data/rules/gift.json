@@ -1,0 +1,1 @@
+{"id": "gift", "trigger": "day_elapsed", "condition": {"everyDays": 10}, "actions": [{"type": "add_resource", "targetId": "crystal", "amount": 1.5}]}

@@ -1,0 +1,1 @@
+{"id": "first", "title": "First", "start": {"day": -1}, "stages": [{"id": "wait", "text": "Wait", "days": 5}, {"id": "end", "text": "End"}]}

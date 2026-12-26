@@ -1,0 +1,48 @@
+// Uses a bit of everything, and prints what it sees.
+let names = ["one", "two", "three"]
+
+fn note(what) { print(galaxy.quests + " " + round(empire.day) + ": " + what) }
+
+fn stars() {
+    let h = 7
+    for s in galaxy.systems {
+        h = (h * 31 + floor(abs(s.x) * 8) + floor(abs(s.y) * 8) * 3 + s.starType * 7 + s.name.size + s.neighbors.size * 11) % 1000003
+        for w in s.worlds { h = (h * 31 + w.type.size + floor(w.mass * 1000) + floor(w.orbit)) % 1000003 }
+    }
+    return h
+}
+
+on galaxy_loaded(e) {
+    print("galaxy " + galaxy.seed + " " + galaxy.systemCount + " " + galaxy.gameMode + " stars " + stars())
+    print("empire " + empire.species + " " + empire.colonies.size + " crystal " + empire.resource("crystal"))
+    print("supports " + supports("scripts") + " " + supports("data") + " " + supports("nonsense"))
+    plan("check", 0)
+    plan("tax", 3, 7)
+    galaxy.startQuest("first")
+}
+
+on day(e) {
+    let seen = load("seen", {days: 0, dice: []})
+    let dice = seen.dice
+    if e.day % 6 == 0 { dice = dice + [random(1, 100)] }
+    save("seen", {days: seen.days + 1, dice: dice})
+    empire.add("crystal", 1 / 3)
+    if e.day == 12 { empire.unlockTech("lattice") }
+    if e.day == 14 { empire.setModifier("boost", "CREDITS_INCOME_MULT", 1.25) }
+    if e.day % 20 == 0 { note("crystal " + empire.resource("crystal") + ", seen " + load("seen") + ", half " + random()) }
+    if e.day == 30 { print(1 / (e.day - 30)) } // a mistake: the rest goes on
+}
+
+on researched(e) { note("researched " + e.tech + ", income x" + empire.modifier("CREDITS_INCOME_MULT")) }
+on quest(e) { note("quest " + e.quest + " " + e.stage) }
+on war(e) { e.cancel("Parity keeps the peace") }
+
+task tax(day) {
+    empire.spend("crystal", 0.5)
+    note("tax on " + day + " " + names[day % 3])
+    say("Taxed on day " + day)
+    if day >= 24 { unplan("tax") }
+}
+
+replace upkeep "A tenth of the usual upkeep, and 1 more" (e, usual) { return usual / 10 + 1 }
+replace colony_output "Twice the food" (e, usual) { return {food: usual.food * 2} }

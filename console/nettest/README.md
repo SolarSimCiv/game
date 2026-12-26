@@ -40,6 +40,21 @@ Set `HB_SCREEN` to any `WIDTHxHEIGHT` (e.g. `960x544` for Vita or `2532x1170` fo
 
 When switching back to real Wii/Vita/Xbox builds, **regenerate the standard TeaVM sources without `-PnetCheck`** before compiling. The mock nettest entry point is not the release game.
 
+## The same mod everywhere
+
+`parity/mod` is a mod made of data and scripts. `ParityTest` plays sixty days with it on the JVM, the `parity` command does
+the same in the console game, and both must print `parity/expected.txt`, to the last digit:
+
+```bash
+./gradlew :server:test --tests '*ParityTest'
+./gradlew -PnetCheck :console:overlayTeaVmRuntime
+bash console/nettest/build.sh /tmp/nettest && bash console/nettest/parity/check.sh /tmp/nettest/nettest
+```
+
+After a change that is meant to give other numbers, copy `server/build/parity.txt` over `expected.txt`. For a real Wii, Vita or
+Xbox build, compile the `-PnetCheck` sources in a copy of the project with an `hb_check_script` that answers
+`frames 1; parity`, put the mod in its `mods` folder and compare its log.
+
 ## Native HAL regression tests
 
 ```bash

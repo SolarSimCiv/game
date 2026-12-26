@@ -155,7 +155,7 @@ public final class ConsoleModsUi {
 
         float top = y + 44 * d;
         if (mode == CONSENT) {
-            text(c, canAccept ? "They are kept in memory while you play there, then removed. No program code is run."
+            text(c, canAccept ? "They are kept in memory while you play there, then removed. Their scripts only reach the game."
                     : "You can't join: not all of them can run on " + mgr.platformLabel + ".", in, top + 8 * d, iw, 11 * d, canAccept ? 0xFF9AC5F0 : 0xFFFF8A80);
             button(c, now, in, bottom - 46 * d, 140 * d, 34 * d, "Don't join", 0xFF5A2328, d, this::close);
             if (canAccept) button(c, now, in + iw - 160 * d, bottom - 46 * d, 160 * d, 34 * d, "Use them and join", 0xFF1F6E43, d, this::accept);

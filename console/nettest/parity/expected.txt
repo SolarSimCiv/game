@@ -1,0 +1,20 @@
+[Mod:parity] galaxy 4242 105 parity:trial stars 637913
+[Mod:parity] empire solarsim:terrestrial 1 crystal 3
+[Mod:parity] supports true true false
+[Mod:parity] {parity:first: wait} 0: quest parity:first wait
+[Mod:parity] 641388|610|0 1 -1 0.1 0.333333 2.5e-7 123456789.125 1e15 6.02e22 1e23 3333333.333333|{b: 2, a: 1, c d: [true, null, x], e: 11}|[1, 2, 3]|4|12.5|null|625:-2:else:false:true
+[Mod:parity] {parity:first: wait} 3: tax on 3 one
+[Mod:parity] {parity:first: end} 5: quest parity:first end
+[Mod:parity] {parity:first: done} 5: quest parity:first done
+[Mod:parity] {parity:first: done} 10: tax on 10 two
+[Mod:parity] {parity:first: done} 13: researched parity:lattice, income x1
+[parity] 15 upkeep 5.0 kept {parity|seen={"days":14,"dice":[62,81]}} streams {parity|script=1208622504264856835} techs [parity:lattice]
+[Mod:parity] {parity:first: done} 17: tax on 17 three
+[Mod:parity] {parity:first: done} 20: crystal 10.833333, seen {days: 19, dice: [62, 81, 24]}, half 0.193076
+[Mod:parity] {parity:first: done} 24: tax on 24 one
+[Mod:parity] event:DayElapsedEvent: scripts/main.solar:33: This comes to no number: too large, or a division by 0
+[parity] 30 upkeep 5.0 kept {parity|seen={"days":29,"dice":[62,81,24,62,46]}} streams {parity|script=-8528750439571004073} techs [parity:lattice]
+[Mod:parity] {parity:first: done} 40: crystal 20, seen {days: 39, dice: [62, 81, 24, 62, 46, 55]}, half 0.21786
+[parity] 45 upkeep 5.0 kept {parity|seen={"days":44,"dice":[62,81,24,62,46,55,37]}} streams {parity|script=7226649944689039766} techs [parity:lattice]
+[Mod:parity] {parity:first: done} 60: crystal 29.666667, seen {days: 59, dice: [62, 81, 24, 62, 46, 55, 37, 12, 96, 84]}, half 0.269347
+[parity] 60 upkeep 5.0 kept {parity|seen={"days":59,"dice":[62,81,24,62,46,55,37,12,96,84]}} streams {parity|script=-2510722999146821142} techs [parity:lattice]

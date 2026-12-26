@@ -40,6 +40,31 @@ jobs:
           path: console/build/generated/teavm/c/
           retention-days: 7
 
+  script-parity:
+    name: Mod scripts give the same on every platform
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install SolarSim modding SDK
+        shell: bash
+        run: sh .github/scripts/install-solarsim-sdk.sh
+
+      - name: Play the parity mod on the JVM and in the console game
+        run: |
+          chmod +x gradlew
+          ./gradlew :server:test --tests '*ParityTest' --tests '*ScriptModTest' --no-daemon
+          ./gradlew -PnetCheck :console:overlayTeaVmRuntime --no-daemon
+          bash console/nettest/build.sh /tmp/nettest
+          bash console/nettest/parity/check.sh /tmp/nettest/nettest
+
   build-wii:
     name: Nintendo Wii (HBC Zip)
     needs: teavm-codegen
