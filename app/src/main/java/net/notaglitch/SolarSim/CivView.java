@@ -15522,6 +15522,14 @@ final class CivView {
         int tint = done ? GREEN : BRANCH_TINT[Math.max(0, Math.min(BRANCH_TINT.length - 1, t.branch))];
         int a = done || avail ? 0xFF : 0x80;
         tmp.set(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
+        int face = Civ.FAM_OF[t.id] >= 0 ? Civ.FAM_RANKS[Civ.FAM_OF[t.id]][0] : t.id;
+        android.graphics.Bitmap own = techIcon(face, done, size);
+        if (own != null) {
+            p.setStyle(Paint.Style.FILL);
+            p.setColor((done || avail ? 0xFF : 0xA0) << 24 | 0xFFFFFF);
+            c.drawBitmap(own, null, tmp, p);
+            return;
+        }
         p.setStyle(Paint.Style.FILL);
         p.setColor(0x22000000 | (tint & 0xFFFFFF));
         c.drawRoundRect(tmp, 10 * dp, 10 * dp, p);
@@ -15530,9 +15538,6 @@ final class CivView {
         p.setColor(0x55000000 | (tint & 0xFFFFFF));
         c.drawRoundRect(tmp, 10 * dp, 10 * dp, p);
         p.setStyle(Paint.Style.FILL);
-        var modArt = art();
-        float mi = size * 0.4f;
-        if (modArt != null && modArt.drawIcon(c, techId(t.id), null, cx - mi, cy - mi, cx + mi, cy + mi, a)) return;
         int ic = techIcon(t);
         if (ic >= 0) {
             v.icons.draw(c, ic, cx, cy, size * 0.3f, (a << 24) | (tint & 0xFFFFFF));
@@ -16574,9 +16579,60 @@ final class CivView {
             v.text.setColor(r.argbColor());c.drawText(r.shortCode(),x+3*dp,y+30*dp,v.text);x+=w;
         }
     }
-    android.graphics.Bitmap techIcon(net.notaglitch.solarsim.api.ModId id,String path,boolean unlocked){
+    android.graphics.Bitmap techIcon(net.notaglitch.solarsim.api.ModId id,String path,boolean unlocked){return techIcon(id,path,unlocked,48*v.dp);}
+    /** sharp when drawn this many pixels wide */
+    android.graphics.Bitmap techIcon(net.notaglitch.solarsim.api.ModId id,String path,boolean unlocked,float wide){
         var a=art();
-        return a==null?null:a.bubble(id,path,unlocked);
+        return a==null?null:a.bubble(id,path,unlocked,wide);
+    }
+
+    private static String[] techIconKeys;
+    /** the name a technology's icon goes by: its own, or that of all its levels, in small letters and underscores */
+    static String techIconKey(int id) {
+        if (techIconKeys == null) {
+            String[] keys = new String[Civ.TECHS.length];
+            for (Civ.Tech t : Civ.TECHS) keys[t.id] = iconKey(Civ.FAM_OF[t.id] >= 0 ? Civ.FAM_NAME[Civ.FAM_OF[t.id]] : t.name);
+            techIconKeys = keys;
+        }
+        return techIconKeys[id];
+    }
+    static String iconKey(String name) {
+        StringBuilder b = new StringBuilder();
+        for (char ch : name.toLowerCase(Locale.US).toCharArray()) {
+            if (ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9') b.append(ch);
+            else if (b.length() > 0 && b.charAt(b.length() - 1) != '_') b.append('_');
+        }
+        return b.toString();
+    }
+    private net.notaglitch.SolarSim.mods.ModArt ownArt() {
+        var a = art();
+        if (a == null || a.hasOwnIcons()) return a;
+        byte[] text = new byte[0];
+        try (java.io.InputStream in = v.getContext().getAssets().open("tech_icons.txt")) {
+            var out = new java.io.ByteArrayOutputStream();
+            byte[] part = new byte[16384];
+            for (int n; (n = in.read(part)) > 0; ) out.write(part, 0, n);
+            text = out.toByteArray();
+        } catch (java.io.IOException | RuntimeException e) {
+            System.err.println("tech_icons.txt: " + e);
+        }
+        a.ownIcons(text); // without it, technologies keep the plain symbol of their branch
+        return a;
+    }
+    boolean hasTechIcon(int id) {
+        var a = ownArt();
+        return a != null && a.hasOwnIcon(techIconKey(id));
+    }
+    /** a technology's icon as a full bubble, grey until it is unlocked: a mod's, if one has changed it. Null while there is none */
+    android.graphics.Bitmap techIcon(int id, boolean unlocked, float wide) {
+        var a = ownArt();
+        if (a == null) return null;
+        var b = a.bubble(techId(id), null, unlocked, wide);
+        return b != null ? b : a.ownIcon(techIconKey(id), unlocked, wide);
+    }
+    android.graphics.Bitmap ownIcon(String key, boolean unlocked, float wide) {
+        var a = ownArt();
+        return a == null ? null : a.ownIcon(key, unlocked, wide);
     }
 
     boolean canResearchMod(net.notaglitch.solarsim.api.registry.TechDef t){

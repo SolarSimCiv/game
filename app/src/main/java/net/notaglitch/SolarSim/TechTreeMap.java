@@ -370,14 +370,9 @@ final class TechTreeMap {
             }else{paint(c,done?0xFF675095:0xFF252D48);c.drawCircle(x,y,r,p);}
             // its own picture fills the bubble, grey until it is unlocked; then the colours spread from the middle
             float lit=modLit[i]<0?0:modLit[i];
-            Bitmap plain=lit<.995f?view.techIcon(t.id(),t.iconPath(),false):null,colored=lit>.005f?view.techIcon(t.id(),t.iconPath(),true):null;
+            Bitmap plain=lit<.995f?view.techIcon(t.id(),t.iconPath(),false,2*r):null,colored=lit>.005f?view.techIcon(t.id(),t.iconPath(),true,2*r):null;
             RectF bubble=new RectF(x-r,y-r,x+r,y+r);
-            if(plain!=null)c.drawBitmap(plain,null,bubble,null);
-            if(colored!=null){
-                if(plain!=null){curve.reset();curve.addCircle(x,y,r*(float)Math.sqrt(lit),Path.Direction.CW);c.save();c.clipPath(curve);}
-                c.drawBitmap(colored,null,bubble,null);
-                if(plain!=null)c.restore();
-            }
+            drawBubble(c,plain,colored,bubble,lit,null);
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth((t.id().equals(selectedMod)?3:2)*Math.max(.6f,zoom)*density);
             p.setColor(done?0xFF6FE1A4:ready?0xFFB8BDC8:d!=null?0x99A0A4AE:0xFF777B9C);c.drawCircle(x,y,r,p);p.setStyle(Paint.Style.FILL);
             if(plain==null&&colored==null)view.v.icons.draw(c,Icons.FLASK,x,y,r*.7f,d==null?0xFFB79CFF:done?0xFF11182D:UNLIT_ICON);
@@ -389,6 +384,33 @@ final class TechTreeMap {
             view.v.btn(MOD_NODE+i,11,0,t.name(),false,x-r,y-r,x+r,y+r);
             shownCount++;
         }
+    }
+    /** an icon that fills its bubble: the colours spread over the grey one from the middle as lit goes from 0 to 1 */
+    private void drawBubble(Canvas c,Bitmap plain,Bitmap colored,RectF bubble,float lit,Paint how){
+        if(plain!=null)c.drawBitmap(plain,null,bubble,how);
+        if(colored==null)return;
+        if(plain!=null){curve.reset();curve.addCircle(bubble.centerX(),bubble.centerY(),bubble.width()/2*(float)Math.sqrt(lit),Path.Direction.CW);c.save();c.clipPath(curve);}
+        c.drawBitmap(colored,null,bubble,null);
+        if(plain!=null)c.restore();
+    }
+    private static final int GOLD=0xFFFFD45A;
+    /** the technologies the Recommended tab names; looked up again twice a second, as it takes a while */
+    private int[] recommended={};
+    private int recommendedAt=-1000;
+    private boolean isRecommended(int id){
+        if(Math.abs(view.v.frame-recommendedAt)>=30){
+            recommendedAt=(int)view.v.frame;
+            Civ civ=view.civ;
+            if(civ.tech[Civ.T_GATE])recommended=new int[0];
+            else{
+                int path=civ.recommendPath();
+                int[] buffs=civ.recommendBuffs(civ.buffsWanted(),path);
+                recommended=java.util.Arrays.copyOf(buffs,buffs.length+(path>=0?1:0));
+                if(path>=0)recommended[buffs.length]=path;
+            }
+        }
+        for(int r:recommended)if(sameNode(r,id))return true;
+        return false;
     }
     private void drawModSelection(Canvas c,float w,float h){
         var t=modSelected();if(t==null)return;
@@ -1179,16 +1201,33 @@ final class TechTreeMap {
             int base = Civ.FAM_OF[t.id] >= 0 ? Civ.FAM_RANKS[Civ.FAM_OF[t.id]][0] : t.id;
             float L = starLit[base];
             if (L > 0.02f) techGlow(c, x, y, radius * 4.5f, color, L);
-            fillCentreOut(c, x, y, radius, grey(color, ready || done || L > 0 ? 0.62f : 0.40f), color, L);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth((active ? 3f : 2f)*Math.max(0.6f,zoom)*density);
+            // Its own icon fills the bubble. From far away it is only a dot of its branch's colour.
+            boolean near = zoom>0.16f;
+            Bitmap plain = near && L<0.995f ? view.techIcon(base,false,2*radius) : null;
+            Bitmap colored = near && L>0.005f ? view.techIcon(base,true,2*radius) : null;
+            boolean pictured = near ? plain!=null || colored!=null : view.hasTechIcon(base);
+            if (near && pictured) {
+                p.setShader(null);
+                p.setColor(0xFF0B0E22);
+                float wide = active ? radius*1.14f : radius; // the selected one stands out by its size
+                c.drawCircle(x,y,wide*0.97f,p);
+                p.setColor(ready || busy || done || L > 0 ? 0xFFFFFFFF : 0xA0FFFFFF); // dim until it can be started
+                drawBubble(c,plain,colored,new RectF(x-wide,y-wide,x+wide,y+wide),L,p);
+            } else fillCentreOut(c, x, y, radius, grey(color, ready || done || L > 0 ? 0.62f : 0.40f), color, L);
+            // The icon has its own ring, so the rim is only for technologies without one, and for what is recommended.
             // rim: green once researched, blue while under way, light grey when it can be started
-            p.setColor(done ? 0xFF6FE1A4 : busy ? 0xFF75C9F8 : ready ? 0xFFB8BDC8 : 0x99A0A4AE);
-            c.drawCircle(x,y,radius,p);
-            p.setStyle(Paint.Style.FILL);
+            boolean gold = !done && !busy && isRecommended(t.id);
+            if (gold || !pictured) {
+                float line = (active || gold ? 3f : 2f)*Math.max(0.6f,zoom)*density;
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(line);
+                p.setColor(gold ? GOLD : done ? 0xFF6FE1A4 : busy ? 0xFF75C9F8 : ready ? 0xFFB8BDC8 : 0x99A0A4AE);
+                c.drawCircle(x,y,gold && near ? (active && pictured ? radius*1.14f : radius)+line : radius,p);
+                p.setStyle(Paint.Style.FILL);
+            }
 
-            if (zoom>0.16f) {
-                drawBranchPlaceholder(c,t.branch,x,y,radius*0.81f,done ? 0xFF11182D : UNLIT_ICON);
+            if (near) {
+                if (!pictured) drawBranchPlaceholder(c,t.branch,x,y,radius*0.81f,done ? 0xFF11182D : UNLIT_ICON);
                 // Keep the separate corner progress light for active research.
                 if (busy && !done) {
                     p.setColor(0xFF75C9F8);
@@ -1207,6 +1246,9 @@ final class TechTreeMap {
         // technology. Its outline follows the same unlocked/completed rule.
         float centerX=cx,centerY=cy;
         float rootRadius=NODE_RADIUS*zoom*density;
+        Bitmap planet = view.ownIcon("planetary_age",true,2*rootRadius);
+        if (planet!=null) c.drawBitmap(planet,null,new RectF(centerX-rootRadius,centerY-rootRadius,centerX+rootRadius,centerY+rootRadius),null);
+        else {
         paint(c,0xFF9475CE); // Planetary research branch surface color.
         c.drawCircle(centerX,centerY,rootRadius,p);
         p.setStyle(Paint.Style.STROKE);
@@ -1216,6 +1258,7 @@ final class TechTreeMap {
         c.drawCircle(centerX,centerY,rootRadius,p);
         p.setStyle(Paint.Style.FILL);
         drawPlanetPlaceholder(c,centerX,centerY,rootRadius*0.81f);
+        }
         if (zoom >= 0.66f) label(c,Civ.ERA_NAMES[0],centerX,centerY+rootRadius+
                 17f*zoom*density,Math.max(7.8f,10.8f*zoom),
                 0xFFE4E9F9,true);
