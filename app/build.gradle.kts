@@ -189,8 +189,8 @@ android {
 dependencies {
     // FileProvider allows Android's system package installer to read the verified APK.
     implementation("androidx.core:core:1.13.1")
-    implementation("net.notaglitch.solarsim:solarsim-api:0.1.2-0.8.8c8.7-snapshot4")
-    implementation("net.notaglitch.solarsim:solarsim-sandbox:0.1.2-0.8.8c8.7-snapshot4")
+    implementation("net.notaglitch.solarsim:solarsim-api:0.2.0-0.8.8c8.7-snapshot4")
+    implementation("net.notaglitch.solarsim:solarsim-sandbox:0.2.0-0.8.8c8.7-snapshot4")
     "playDebugImplementation"(libs.play.games.v2)
     "playReleaseImplementation"(libs.play.games.v2)
     if (discordSocialEnabled) {
