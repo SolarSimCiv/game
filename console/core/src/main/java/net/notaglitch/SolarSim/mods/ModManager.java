@@ -39,7 +39,7 @@ public final class ModManager {
     private final ModRuntime runtime;
     /** null on a Wii or Vita, where mods have no screens */
     private final ModUiBridge ui;
-    private final ModArt art = new ModArt(this::readFile, registries);
+    private final ModArt art = new ModArt(this::readFile, registries, net.notaglitch.SolarSim.ConsoleNative::inflateRaw);
     private final net.notaglitch.SolarSim.ModSound sound = new net.notaglitch.SolarSim.ModSound(this::readFile, registries, () -> false, null);
     private final Set<String> active = new LinkedHashSet<>();
     private final Set<String> pushed = new LinkedHashSet<>();

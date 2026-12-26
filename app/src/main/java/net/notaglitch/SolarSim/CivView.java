@@ -16595,9 +16595,9 @@ final class CivView {
             v.text.setColor(r.argbColor());c.drawText(r.shortCode(),x+3*dp,y+30*dp,v.text);x+=w;
         }
     }
-    android.graphics.Bitmap modIcon(net.notaglitch.solarsim.api.ModId id,String path){
+    android.graphics.Bitmap techIcon(net.notaglitch.solarsim.api.ModId id,String path,boolean unlocked){
         var a=art();
-        return a==null?null:a.icon(id,path);
+        return a==null?null:a.bubble(id,path,unlocked);
     }
 
     boolean canResearchMod(net.notaglitch.solarsim.api.registry.TechDef t){
@@ -16618,7 +16618,7 @@ final class CivView {
             if(!branch.equals(t.id().namespace())){branch=t.id().namespace();heading(branch.replace('_',' '));}
             String block=ModGameplay.researchBlock(civ,t);
             RectF r=rowCard(84*dp,0x1A66C8FF);
-            var icon=modIcon(t.id(),t.iconPath());
+            var icon=techIcon(t.id(),t.iconPath(),ModGameplay.unlocked(civ,t.id()));
             float tx=icon==null?14*dp:58*dp,tw=r.width()-126*dp-tx;
             if(icon!=null)oc.drawBitmap(icon,null,new RectF(r.left+10*dp,r.top+10*dp,r.left+50*dp,r.top+50*dp),null);
             rowText(r,t.name(),tx,20*dp,13,0xFFFFFFFF,true,tw);

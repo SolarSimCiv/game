@@ -11,6 +11,11 @@ public final class Bitmap {
         if (format != Config.ARGB_8888 || width <= 0 || height <= 0) throw new IllegalArgumentException("Invalid bitmap");
         return new Bitmap(width, height);
     }
+    public static Bitmap createBitmap(int[] colors, int width, int height, Config format) {
+        Bitmap b = createBitmap(width, height, format);
+        b.image.setRGB(0, 0, width, height, colors, 0, width);
+        return b;
+    }
     public int getWidth() { return image.getWidth(); }
     public int getHeight() { return image.getHeight(); }
     public void recycle() { image = null; }

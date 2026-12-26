@@ -75,7 +75,20 @@ public final class ModManager {
     private final ModSchedulerImpl scheduler = new ModSchedulerImpl(isolator);
     private final GameContentRegistry registries = new GameContentRegistry();
     private final ModRuntime runtime;
-    private final ModArt art = new ModArt(this::readFile, registries);
+    private final ModArt art = new ModArt(this::readFile, registries, ModManager::unpack);
+
+    /** raw deflated data of a known size, for the icons */
+    private static byte[] unpack(byte[] from, int offset, int length, int size) {
+        java.util.zip.Inflater z = new java.util.zip.Inflater(true);
+        try {
+            z.setInput(from, offset, length);
+            byte[] out = new byte[size];
+            int n = 0;
+            for (int got; n < size && (got = z.inflate(out, n, size - n)) > 0; ) n += got;
+            return n == size ? out : null;
+        } catch (java.util.zip.DataFormatException e) { return null; }
+        finally { z.end(); }
+    }
     private final net.notaglitch.SolarSim.ModSound sound = new net.notaglitch.SolarSim.ModSound(this::readFile, registries,
             () -> events.has(net.notaglitch.solarsim.api.event.ClientEvents.SoundPlayEvent.class), p -> {
         var e = events.dispatch(new net.notaglitch.solarsim.api.event.ClientEvents.SoundPlayEvent(p.sound, p.volume));
