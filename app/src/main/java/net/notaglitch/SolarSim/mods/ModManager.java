@@ -196,9 +196,9 @@ public final class ModManager {
         return new ArrayList<>(discovered.values());
     }
 
-    /** why a mod that is sound can't do its work here: a newer game, or something this platform lacks */
+    /** why a mod that is sound can't do its work here: a newer game, an API it lacks, or something this platform lacks */
     private String refusal(ModManifest m) {
-        return net.notaglitch.solarsim.api.contract.ApiCompatibility.refusal(m.requestedCapabilities(), m.minGameVersion(), backend.platform(), net.notaglitch.SolarSim.BuildConfig.VERSION_NAME);
+        return net.notaglitch.solarsim.api.contract.ApiCompatibility.refusal(m, backend.platform(), net.notaglitch.SolarSim.BuildConfig.VERSION_NAME);
     }
 
     private void refuse(ModContainer c) {
@@ -375,13 +375,7 @@ public final class ModManager {
             if (!ok || !runtime.startScripts(c.id(), c.manifest.version(), c.manifest.requestedCapabilities())) {
                 c.status = ModContainer.Status.CRASHED;
                 c.statusMessage = isolator.lastError(c.id());
-                c.closeQuietly();
-                ui.removeMod(c.id());
-                art.removeMod(c.id());
-                sound.removeMod(c.id());
-                events.removeMod(c.id());
-                registries.removeMod(c.id());
-                runtime.drop(c.id());
+                clear(c);
                 return false;
             }
             if (ctx != null) {
@@ -398,13 +392,7 @@ public final class ModManager {
             isolator.isolateImmediately(c.id(), "Activation failed", t);
             c.status = ModContainer.Status.CRASHED;
             c.statusMessage = isolator.lastError(c.id());
-            c.closeQuietly();
-            ui.removeMod(c.id());
-            events.removeMod(c.id());
-            registries.removeMod(c.id());
-            runtime.drop(c.id());
-            art.removeMod(c.id());
-            sound.removeMod(c.id());
+            clear(c);
             return false;
         } finally {
             loading = null;
@@ -583,6 +571,13 @@ public final class ModManager {
             isolator.runGuarded(modId, "onDisable", () -> c.instance.onDisable());
             isolator.runGuarded(modId, "onUnload", () -> c.instance.onUnload());
         }
+        clear(c);
+        if (c.status == ModContainer.Status.ACTIVE) c.status = ModContainer.Status.VERIFIED;
+    }
+
+    /** takes away all a mod put into the game, whether it ran or failed halfway through its start */
+    private void clear(ModContainer c) {
+        String modId = c.id();
         events.removeMod(modId);
         network.removeMod(modId);
         scheduler.cancelMod(modId);
@@ -593,7 +588,6 @@ public final class ModManager {
         art.removeMod(modId);
         sound.removeMod(modId);
         c.closeQuietly();
-        if (c.status == ModContainer.Status.ACTIVE) c.status = ModContainer.Status.VERIFIED;
     }
 
     public void tick() {
