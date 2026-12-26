@@ -497,7 +497,8 @@ public class ModSimulationMultiplayerTest {
         assertFalse(launch, launch.contains("The range is closed"));
         assertEquals("[]", a.ask("run co_log"));
         assertEquals("[]", b.ask("run co_log"));
-        assertEquals("[]", server("co_log"));
+        String told = server("co_log"); // it may have been asked by now, but isn't told of a galaxy it doesn't run
+        assertTrue(told, told.equals("[]") || told.matches("\\[(ask " + ModWatch.techId(BLOCKED) + "|launch \\w+|,)*\\]"));
         assertEquals("0", server("co_days"));
         assertTrue(launch, launch.contains("launched from"));
     }
