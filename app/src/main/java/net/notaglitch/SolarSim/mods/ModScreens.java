@@ -29,7 +29,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -73,13 +72,13 @@ final class ModScreens {
     private final ModArt art;
     private volatile ModScreen.View view;
 
-    private final List<Front> stack = new CopyOnWriteArrayList<>();
-    private final List<Front> dialogs = new CopyOnWriteArrayList<>();
+    private final List<Front> stack = new SharedList<>();
+    private final List<Front> dialogs = new SharedList<>();
     private final Map<GameScreen, List<Owned<CustomScreen>>> replacements = new EnumMap<>(GameScreen.class);
-    private final List<Owned<ModMenuButton>> buttons = new CopyOnWriteArrayList<>();
+    private final List<Owned<ModMenuButton>> buttons = new SharedList<>();
     private final Map<GameMenuItem, Set<String>> hidden = new ConcurrentHashMap<>();
-    private final List<Owned<ModInputAction>> actions = new CopyOnWriteArrayList<>();
-    private final List<Owned<ModTheme>> themes = new CopyOnWriteArrayList<>();
+    private final List<Owned<ModInputAction>> actions = new SharedList<>();
+    private final List<Owned<ModTheme>> themes = new SharedList<>();
 
     /** the replacement that is up, and what it replaces */
     private Front replacement;
@@ -147,7 +146,7 @@ final class ModScreens {
 
     void replace(String modId, ModId id, GameScreen target, CustomScreen screen) {
         if (target == null || !target.replaceable()) throw new IllegalArgumentException(target + " can't be replaced");
-        List<Owned<CustomScreen>> all = replacements.computeIfAbsent(target, k -> new CopyOnWriteArrayList<>());
+        List<Owned<CustomScreen>> all = replacements.computeIfAbsent(target, k -> new SharedList<>());
         all.removeIf(o -> o.modId.equals(modId));
         all.add(new Owned<>(modId, id, screen));
     }
@@ -166,7 +165,7 @@ final class ModScreens {
 
     void hide(String modId, GameMenuItem item, boolean on) {
         if (item == null || !item.removable()) throw new IllegalArgumentException(item + " can't be hidden");
-        Set<String> by = hidden.computeIfAbsent(item, k -> ConcurrentHashMap.newKeySet());
+        Set<String> by = hidden.computeIfAbsent(item, k -> java.util.Collections.newSetFromMap(new ConcurrentHashMap<>()));
         if (on) by.add(modId);
         else by.remove(modId);
     }

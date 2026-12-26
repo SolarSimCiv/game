@@ -193,7 +193,7 @@ public final class GameContentRegistry implements ContentRegistries {
     public record SystemProposal(String owner,String system,int revision,String title,String description,Object replacement,String fingerprint){
         String key(){return "system|"+system;}
     }
-    private final java.util.List<SystemProposal> systemProposals=new java.util.concurrent.CopyOnWriteArrayList<>();
+    private final java.util.List<SystemProposal> systemProposals=new SharedList<>();
     public synchronized void proposeSystem(SystemProposal p){
         if(!p.fingerprint().matches("[0-9a-f]{64}"))throw new IllegalArgumentException("Bad fingerprint");
         for(var o:systemProposals)if(o.owner().equals(p.owner())&&o.system().equals(p.system()))throw new IllegalArgumentException("Already replacing "+p.system());
@@ -322,6 +322,10 @@ public final class GameContentRegistry implements ContentRegistries {
     }
 
     /** Loads all declarative {@code data/{resources,techs,craft,species,events,lore}/*.json} files from an archive. */
+    /** by mod: its scripts, by path */
+    private final Map<String, Map<String, String>> scripts = new java.util.concurrent.ConcurrentHashMap<>();
+    public Map<String, String> scripts(String modId) { return scripts.getOrDefault(modId, Map.of()); }
+
     public void loadDataFromArchive(String modId, byte[] archiveBytes) {
         if (VanillaIds.NAMESPACE.equals(modId)) throw new IllegalArgumentException("Reserved mod namespace");
         try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(archiveBytes))) {
@@ -329,13 +333,16 @@ public final class GameContentRegistry implements ContentRegistries {
             while ((entry = zis.getNextEntry()) != null) {
                 if (entry.isDirectory()) continue;
                 String name = entry.getName().replace('\\', '/');
-                if (!name.startsWith("data/") || !name.endsWith(".json")) continue;
+                boolean script = net.notaglitch.solarsim.api.script.Script.isScript(name);
+                if (!script && (!name.startsWith("data/") || !name.endsWith(".json"))) continue;
                 ByteArrayOutputStream baos = new ByteArrayOutputStream();
                 byte[] buf = new byte[4096];
                 int n;
                 while ((n = zis.read(buf)) >= 0) baos.write(buf, 0, n);
                 String json = baos.toString(StandardCharsets.UTF_8);
-                if (name.startsWith("data/overrides/craft/")) {
+                if (script) {
+                    scripts.computeIfAbsent(modId, k -> new java.util.TreeMap<>()).put(name, json);
+                } else if (name.startsWith("data/overrides/craft/")) {
                     readCostProposal(modId,json);
                 } else if (name.startsWith("data/overrides/tech/")) {
                     readTechCostProposal(modId,json);
@@ -410,6 +417,7 @@ public final class GameContentRegistry implements ContentRegistries {
         if (VanillaIds.NAMESPACE.equals(modId)) throw new IllegalArgumentException("Reserved namespace");
         synchronized(this){costProposals.values().removeIf(p->p.owner().equals(modId));approvedCosts.values().removeIf(p->p.owner().equals(modId));techCostProposals.values().removeIf(p->p.owner().equals(modId));numericProposals.values().removeIf(p->p.owner().equals(modId));anyNumeric=!numericProposals.isEmpty();}
         systemProposals.removeIf(p->p.owner().equals(modId));
+        scripts.remove(modId);
         resources.clearMod(modId);
         techs.clearMod(modId);
         craft.clearMod(modId);
