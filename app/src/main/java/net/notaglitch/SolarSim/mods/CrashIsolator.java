@@ -79,6 +79,7 @@ public final class CrashIsolator {
             int n = errorCounts.merge(modId, 1, Integer::sum);
             String msg = phase + " failed (" + t.getClass().getSimpleName() + ": " + t.getMessage() + ")";
             lastErrors.put(modId, msg);
+            if (t instanceof net.notaglitch.solarsim.api.script.ScriptException) System.err.println("[Mod:" + modId + "] " + phase + ": " + t.getMessage()); // it has no logger to say it with
             if (n >= MAX_CONSECUTIVE_ERRORS || "onLoad".equals(phase) || "onEnable".equals(phase)) {
                 isolated.put(modId, Boolean.TRUE);
             }

@@ -19,6 +19,8 @@ public interface SimulationHost {
     net.notaglitch.solarsim.api.sim.SimRandom random(String mod, String stream);
     /** why a mod's metadata can't be used in this galaxy, or null */
     String stateProblem(String mod);
+    /** a short message for the player, or for everyone in the game */
+    void say(String text, boolean everyone);
 
     /** the one open now */
     final class Current {
