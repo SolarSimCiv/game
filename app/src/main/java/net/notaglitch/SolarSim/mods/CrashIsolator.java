@@ -75,6 +75,11 @@ public final class CrashIsolator {
             action.run();
             errorCounts.remove(modId);
             return true;
+        } catch (AbstractMethodError left) {
+            // on Android, a mod built with an SDK before snapshot4 lacks the methods it could leave out
+            if (!"onLoad".equals(phase)) return true;
+            isolateImmediately(modId, phase + " failed", left);
+            return false;
         } catch (Throwable t) {
             int n = errorCounts.merge(modId, 1, Integer::sum);
             String msg = phase + " failed (" + t.getClass().getSimpleName() + ": " + t.getMessage() + ")";

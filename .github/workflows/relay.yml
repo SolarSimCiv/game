@@ -114,6 +114,8 @@ jobs:
 
       - name: Install SolarSim modding SDK
         shell: bash
+        env:
+          SOLARSIM_BUILD_EXAMPLES: "1" # the tests play them
         run: sh .github/scripts/install-solarsim-sdk.sh
 
       - name: Test and build SolarSimServer.jar
