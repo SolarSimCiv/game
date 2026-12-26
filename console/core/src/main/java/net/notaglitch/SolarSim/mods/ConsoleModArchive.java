@@ -116,7 +116,7 @@ public final class ConsoleModArchive {
         List<String> platforms = new ArrayList<>();
         List<ModDependency> needs = new ArrayList<>();
         List<String> capabilities = new ArrayList<>();
-        String minGame;
+        String minGame, api;
         try {
             JSONObject obj = new JSONObject(ConsoleCrypto.utf8(modJsonBytes));
             id = obj.getString("id").trim();
@@ -125,6 +125,7 @@ public final class ConsoleModArchive {
             version = obj.optString("version", "0.1.0");
             desc = obj.optString("description", "");
             needs.addAll(dependencies(obj.optJSONArray("dependencies")));
+            api = obj.optString("apiVersion", "0.1.0");
             minGame = obj.has("minGameVersion") ? obj.optString("minGameVersion", "") : null;
             JSONArray ca = obj.optJSONArray("capabilities");
             for (int i = 0; ca != null && i < ca.length(); i++) capabilities.add(ca.getString(i).trim());
@@ -175,7 +176,7 @@ public final class ConsoleModArchive {
                     "Not made for " + platformLabel + " (only " + join(platforms) + ")", bytes.length);
         }
 
-        String refused = net.notaglitch.solarsim.api.contract.ApiCompatibility.refusal(capabilities, minGame,
+        String refused = net.notaglitch.solarsim.api.contract.ApiCompatibility.refusal(api, capabilities, minGame,
                 net.notaglitch.solarsim.api.ModPlatform.parse(currentPlatformSlug), net.notaglitch.SolarSim.BuildConfig.VERSION_NAME);
         if (refused != null) return new ConsoleModArchive(id, name, version, desc, platforms, archiveSha, signed, fp, label, STATUS_INCOMPATIBLE_PLATFORM, refused, bytes.length);
 

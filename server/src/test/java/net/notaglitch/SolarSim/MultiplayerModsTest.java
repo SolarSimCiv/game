@@ -319,6 +319,38 @@ public class MultiplayerModsTest {
         a.await("joined=false", "mods= ");
     }
 
+    /** the SDK's example_network, as its Gradle plugin packs it */
+    @Test(timeout = 120000) public void theExampleBeaconsReachEveryone() throws Exception {
+        File beacons = ExampleModsTest.archives().get("example_network");
+        Game h = new Game("coop", "hanna", null, beacons).await("mods=example_network ");
+        Game a = new Game(h.code(), "ann", null).await("joined=true", "asked=true");
+        a.ask("accept");
+        a.await("mods=example_network ");
+        String one = h.ask("system 1"), two = h.ask("system 2");
+        a.ask("chat /beacon " + one);
+        for (Game g : List.of(h, a)) shows(g, "ann: " + one);
+        h.ask("chat /beacon " + two);
+        for (Game g : List.of(h, a)) shows(g, "ann: " + one + " hanna: " + two);
+        a.ask("chat /beacon Nowhere at all");
+        a.await("There is no such system");
+        Game b = new Game(h.code(), "ben", null).await("joined=true", "asked=true");
+        b.ask("accept");
+        shows(b, "ann: " + one + " hanna: " + two);
+        a.ask("leave");
+        for (Game g : List.of(h, b)) shows(g, "hanna: " + two);
+        h.quit();
+    }
+
+    private static void shows(Game g, String what) throws Exception {
+        String now = "";
+        for (int i = 0; i < 400; i++) {
+            now = g.ask("peek example_network shown").trim();
+            if (now.equals(what)) return;
+            Thread.sleep(50);
+        }
+        fail("wanted " + what + ", shows " + now + "\n" + g.tail());
+    }
+
     @Test(timeout = 240000) public void aPlayerHostsVersus() throws Exception {
         Game h = new Game("vs", "hanna", null, base1, mp).await("mods=base,mp ");
         String code = h.code();
@@ -550,6 +582,16 @@ public class MultiplayerModsTest {
                         case "research" -> {
                             Civ.Tech tech = Civ.TECHS[techs(v.civ)[Integer.parseInt(w[1])]];
                             answer = v.civ.research(tech) ? "started" : v.civ.refused != null ? v.civ.refused : "refused";
+                        }
+                        case "system" -> answer = v.galaxy.systems.get(Integer.parseInt(w[1])).name;
+                        case "peek" -> { // a field of a mod's own: its id and the name
+                            String[] f = w[1].split(" ");
+                            answer = "";
+                            for (var m : mm.activeMods()) if (m.id().equals(f[0])) {
+                                var field = m.instance.getClass().getDeclaredField(f[1]);
+                                field.setAccessible(true);
+                                answer = String.valueOf(field.get(m.instance));
+                            }
                         }
                         case "vswar" -> v.coop.warAction(Integer.parseInt(w[1]), false);
                     }
