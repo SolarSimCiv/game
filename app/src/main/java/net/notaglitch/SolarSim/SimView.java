@@ -1273,7 +1273,7 @@ public class SimView extends View {
             c.craftTag = (this.coop != null && this.coop.net.remoteDedicated) || myId > 3 ? "p" + myId
                     : String.valueOf((char) ('a' + Math.max(1, Math.min(3, myId))));
             Galaxy.StarSys homeSys = c.homeSys >= 0 && c.homeSys < this.galaxy.systems.size() ? this.galaxy.systems.get(c.homeSys) : homeSystem();
-            CivView.ensureHome(homeSys, c.homeBody, c.species);
+            CivView.ensureHome(homeSys, c.homeBody, c.species, c.homeType);
             this.speedIdx = CIV_SPEED_DEFAULT;
             this.startingCoop = true;
             try {
@@ -3972,7 +3972,7 @@ public class SimView extends View {
     }
 
     private void modRule(net.notaglitch.SolarSim.mods.ModManager mm, boolean act, String trigger, int day, String tech, String craft, String species) {
-        if (act && trigger.equals("day_elapsed")) mm.applyDailyCustomResources(this.civ.modState, this.civ.colonies.size());
+        if (act && trigger.equals("day_elapsed")) mm.applyDailyCustomResources(this.civ.modState, this.civ.colonies.size(), t -> ModGameplay.unlocked(this.civ, t));
         if (act && trigger.equals("system_explored")) {
             var event=ModGameplay.explore(this.civ,day,new java.util.Random(31L*day+this.civ.visited.hashCode()).nextDouble());
             if(event!=null)toast(event.title()+" — see Empire for choices");
@@ -8488,7 +8488,7 @@ public class SimView extends View {
             }
             bodyType.rings = planet2.rings;
             bodyType.seed = Body.worldSeed(starSys.seed, planet2.name);
-            Body body6 = planet2.type == 10 ? bodyType : body5;
+            Body body6 = planet2.living() ? bodyType : body5;
             double[] md = moonDists(bodyType, planet2.moons, planet2.host >= 0 ? 0 : periapsis(bodyType, d) * Math.cbrt(planet2.m / (3 * d)));
             for (int mi = 0; mi < planet2.moons.size(); mi++) {
                 Galaxy.Moon moon = planet2.moons.get(mi);
@@ -9436,7 +9436,7 @@ public class SimView extends View {
         planet = planetBioWorld;
         if (z && starSys.liveLife) {
             for (Galaxy.Planet next : starSys.livePlanets) {
-                if (next.type == 10) { planet = next; break; }
+                if (next.living()) { planet = next; break; }
             }
         }
         if (planet != null) {
@@ -9513,7 +9513,7 @@ public class SimView extends View {
                 canvas.drawOval(this.tmpRect, this.paint);
                 this.paint.setStyle(Paint.Style.FILL);
             }
-            if (planet2.type == 10) {
+            if (planet2.living()) {
                 this.paint.setStyle(Paint.Style.STROKE);
                 this.paint.setStrokeWidth(1.5f * this.dp);
                 this.paint.setColor(-8585296);
@@ -10301,7 +10301,8 @@ public class SimView extends View {
             for (Body body2 : bodies) {
                 starSys.liveBodies++;
                 if (!body2.star) {
-                    if (body2.ptype == 10) {
+                    boolean cradle = this.civ != null && this.civ.cradle(starSys.index, body2.name, body2.ptype);
+                    if (body2.ptype == 10 || cradle) {
                         starSys.liveLife = true;
                     }
                     if (body2.moon) {
@@ -10313,6 +10314,7 @@ public class SimView extends View {
                         planet.color = body2.color;
                         planet.rings = body2.rings;
                         planet.type = body2.ptype;
+                        planet.cradle = cradle;
                         planet.a = body == null ? Math.hypot(body2.x, body2.y) : Math.hypot(body2.x - body.x, body2.y - body.y);
                         starSys.livePlanets.add(planet);
                     }
@@ -10601,7 +10603,7 @@ public class SimView extends View {
             civView.wonShown = this.civ != null && this.civ.won;
             civView.overlay = 0;
             if (this.civ != null && this.civ.homeSys >= 0 && this.civ.homeSys < this.galaxy.systems.size()) {
-                CivView.ensureHome(this.galaxy.systems.get(this.civ.homeSys), this.civ.homeBody, this.civ.species);
+                CivView.ensureHome(this.galaxy.systems.get(this.civ.homeSys), this.civ.homeBody, this.civ.species, this.civ.homeType);
             } else if (this.civ == null) {
                 CivView.ensureHome(homeSystem(), null, Civ.SP_TERRESTRIAL); // creative galaxies get the same home system as a civilization
             }
@@ -11313,15 +11315,14 @@ public class SimView extends View {
             toast("Creative galaxy: every tool is yours, no civilization. Saved separately");
             return;
         }
-        Galaxy.Planet homePlanet = CivView.ensureHome(homeSys, null, this.cSpecies);
+        var selected = _mmNew == null || cCustomSpecies.isEmpty() ? null
+                : _mmNew.registries().species().get(net.notaglitch.solarsim.api.ModId.of(cCustomSpecies)).orElse(null);
+        Galaxy.Planet homePlanet = CivView.ensureHome(homeSys, null, this.cSpecies, Civ.homeTypeOf(selected));
         this.civ = Civ.found(homeSys.index, homeSys.name, homePlanet != null ? homePlanet.name : homeSys.name, homePlanet != null ? homePlanet.type : 10, this.cSpecies);
         this.civ.fog = !this.cReveal;
         if (!this.cRivals) this.civ.rivalsPlaced = true; // placed, and there are none
         this.civ.seen.add(homeSys.index);
-        if (_mmNew != null && !cCustomSpecies.isEmpty()) {
-            var selected = _mmNew.registries().species().get(net.notaglitch.solarsim.api.ModId.of(cCustomSpecies)).orElse(null);
-            if (selected != null) this.civ.modState.customSpeciesId = cCustomSpecies;
-        }
+        if (selected != null) this.civ.modState.customSpeciesId = cCustomSpecies;
         if (_mmNew != null && !cMode.isEmpty()) {
             var mode = _mmNew.registries().gameModes().get(net.notaglitch.solarsim.api.ModId.of(cMode)).orElse(null);
             if (mode != null) GameModes.begin(this.civ, this.galaxy, mode);
