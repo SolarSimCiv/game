@@ -79,6 +79,65 @@ public class ModsUiTest {
         }
     }
 
+    /** The label comes from the site's answer, and a source file listed there is never fetched. */
+    @Test public void officialAddOnsAreLabeledAndTheirSourceIsNotDownloaded() throws Exception {
+        byte[] archive = java.nio.file.Files.readAllBytes(java.nio.file.Path.of("../server/src/test/resources/antimatter_frontier.ssmod"));
+        String sha = net.notaglitch.solarsim.sandbox.Ed25519Signer.sha256Hex(archive);
+        String release = "{\"id\":\"v1\",\"version\":\"0.4.1\",\"fileName\":\"antimatter_frontier-0.4.1.ssmod\",\"fileSize\":" + archive.length + ",\"sha256\":\"" + sha
+                + "\",\"downloadUrl\":\"/v1/versions/v1/download\",\"sourceCode\":{\"name\":\"antimatter_frontier-0.4.1-source.zip\",\"size\":9,\"sha256\":\"00\",\"url\":\"/v1/versions/v1/source\"}}";
+        String official = "{\"slug\":\"antimatter_frontier\",\"name\":\"Antimatter Frontier\",\"summary\":\"Run antimatter reactors that can breach\",\"official\":true,\"latestVersion\":" + release + "}";
+        String other = "{\"slug\":\"copycat\",\"name\":\"Copycat\",\"summary\":\"Not from the makers of the game\",\"projectMeta\":{\"official\":true},\"latestVersion\":{\"version\":\"1.0.0\",\"official\":true}}";
+        List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        var site = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        site.createContext("/", x -> {
+            String path = x.getRequestURI().getPath();
+            asked.add(path);
+            byte[] body = path.endsWith("/download") ? archive
+                    : (path.endsWith("/search") ? "{\"hits\":[" + official + "," + other + "]}" : official).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            x.sendResponseHeaders(200, body.length);
+            x.getResponseBody().write(body);
+            x.close();
+        });
+        site.start();
+        String before = System.getProperty("solarsim.modsApiUrl");
+        System.setProperty("solarsim.modsApiUrl", "http://127.0.0.1:" + site.getAddress().getPort() + "/v1");
+        try {
+            List<ModRegistryClient.RemoteMod> found = ModRegistryClient.search("", "", "desktop");
+            assertEquals(2, found.size());
+            assertTrue(found.get(0).official());
+            assertFalse("only the site's own answer counts", found.get(1).official());
+            for (int[] size : new int[][]{{1280, 720}, {360, 740}}) {
+                ModsUi ui = new ModsUi();
+                ui.openManager(null);
+                ui.browseOnline = true;
+                ui.onlineResults = found;
+                draw(ui, size[0], size[1], 1f, "mods-official-" + size[0]);
+                assertTrue("labeled", hasBadge(size[0]));
+                ui.onlineResults = found.subList(1, 2);
+                draw(ui, size[0], size[1], 1f, "mods-official-" + size[0]);
+                assertFalse("not labeled", hasBadge(size[0]));
+                ui.onlineResults = found;
+                draw(ui, size[0], size[1], 1f, "mods-official-" + size[0]);
+            }
+            java.io.File mods = java.nio.file.Files.createTempDirectory("solarsim-official").toFile();
+            java.io.File saved = ModRegistryClient.downloadAndInstall("antimatter_frontier", null, mods, false);
+            assertEquals("antimatter_frontier-0.4.1.ssmod", saved.getName());
+            assertArrayEquals(archive, java.nio.file.Files.readAllBytes(saved.toPath()));
+            assertEquals(1, mods.list().length);
+            assertEquals(List.of("/v1/search", "/v1/mods/antimatter_frontier", "/v1/versions/v1/download"), asked);
+        } finally {
+            site.stop(0);
+            if (before == null) System.clearProperty("solarsim.modsApiUrl"); else System.setProperty("solarsim.modsApiUrl", before);
+        }
+    }
+
+    private static boolean hasBadge(int width) throws Exception {
+        java.awt.image.BufferedImage img = javax.imageio.ImageIO.read(new java.io.File("build/code-shots/mods-official-" + width + ".png"));
+        int gold = 0;
+        for (int y = 0; y < img.getHeight(); y++) for (int x = 0; x < img.getWidth(); x++) if (img.getRGB(x, y) == 0xFFFFD166) gold++;
+        return gold > 200;
+    }
+
     @Test public void installedModSpeciesCanBeSelectedInNewGalaxyMenu() throws Exception {
         java.nio.file.Path tmp=java.nio.file.Files.createTempDirectory("solarsim-species-ui");
         java.io.File mods=tmp.resolve("mods").toFile(),dev=tmp.resolve("dev").toFile();

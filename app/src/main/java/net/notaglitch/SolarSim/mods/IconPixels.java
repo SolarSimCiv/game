@@ -90,6 +90,16 @@ final class IconPixels {
 
     private static int int32(byte[] a, int i) { return (a[i] & 255) << 24 | (a[i + 1] & 255) << 16 | (a[i + 2] & 255) << 8 | a[i + 3] & 255; }
 
+    /** in shades of grey */
+    IconPixels grey() {
+        int[] out = new int[argb.length];
+        for (int i = 0; i < out.length; i++) {
+            int c = argb[i], v = ((c >> 16 & 255) * 77 + (c >> 8 & 255) * 151 + (c & 255) * 28) >> 8;
+            out[i] = c & 0xFF000000 | v << 16 | v << 8 | v;
+        }
+        return new IconPixels(w, h, out);
+    }
+
     /** the largest circle in the middle of the picture, with a smooth edge, in colour or in shades of grey */
     IconPixels round(boolean grey) {
         int side = Math.min(w, h), dx = (w - side) / 2, dy = (h - side) / 2;

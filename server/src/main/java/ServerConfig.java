@@ -43,6 +43,7 @@ final class ServerConfig {
     boolean fogOfWar = false;
     /** computer-run civilizations in a new galaxy */
     boolean galaxyRivals = true;
+    boolean galaxyNatives = true;
     /** a mod's game mode for a new co-op galaxy ("mod:mode"), or "" */
     String galaxyScenario = "";
     /** a mod's way to make a new galaxy ("mod:name"), or "" */
@@ -132,6 +133,7 @@ final class ServerConfig {
                     case "galaxy.reveal_map": c.galaxyReveal = bool(v, k); break;
                     case "galaxy.fog_of_war": c.fogOfWar = bool(v, k); break;
                     case "galaxy.computer_civilizations": c.galaxyRivals = bool(v, k); break;
+                    case "galaxy.native_peoples": c.galaxyNatives = bool(v, k); break;
                     case "galaxy.scenario": c.galaxyScenario = v; break;
                     case "galaxy.worldgen": c.galaxyWorldGen = v; break;
                     case "relay.no_browser": c.noBrowser = bool(v, k); break;

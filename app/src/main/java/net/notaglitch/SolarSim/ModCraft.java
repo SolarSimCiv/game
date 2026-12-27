@@ -40,6 +40,8 @@ final class ModCraft {
     }
     static String buildBlock(Civ c,CraftDef d,int sys) {
         if(!definitions().contains(d))return "Mod not active";
+        String wait=Ages.opens(c,d.id().namespace());
+        if(wait!=null)return wait;
         if(!c.hasPort(sys))return "Requires a spaceport";
         if(d.requiredTech()!=null&&!ModGameplay.unlocked(c,d.requiredTech()))return "Requires "+d.requiredTech().path();
         var mm=ModManager.get();

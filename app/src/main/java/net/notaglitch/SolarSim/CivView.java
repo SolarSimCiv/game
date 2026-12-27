@@ -308,6 +308,66 @@ final class CivView {
         this.picker = new Picker(this);
         this.ledgers = new Ledgers(this);
         this.alerts = new Alerts(this);
+        this.map = new PlanetMapView(this);
+        this.home = new HomeView(this);
+    }
+
+    /** the planet map, and the pages of the time before space travel */
+    static final int O_MAP = 15, O_HOME = 16;
+    final PlanetMapView map;
+    final HomeView home;
+    /** toward the light, as the world last looked at is lit */
+    float lightX = -0.6f, lightY = -0.6f;
+
+    /** a world as it looks from space, with nothing on it */
+    void drawGlobe(Canvas c, Body b, float cx, float cy, float R, double turn) {
+        lightX = lightY = -0.6f;
+        Body light = v.lightSource(b);
+        if (light != null) {
+            float dx = (float) (light.x - b.x), dy = (float) (light.y - b.y), d = (float) Math.hypot(dx, dy);
+            if (d > 0.001f) {
+                lightX = dx / d;
+                lightY = dy / d;
+            }
+        }
+        double spin = v.renderer.spinT;
+        float own = b.spin;
+        b.spin = 1;
+        v.renderer.spinT = PlanetMap.wrap(turn);
+        v.renderer.drawPlanet(c, b, cx, cy, R, lightX, lightY, v.frame);
+        b.spin = own;
+        v.renderer.spinT = spin;
+    }
+
+    /** puts a building on the planet map; why not, or null */
+    String placeBuilding(net.notaglitch.SolarSim.mods.GameContentRegistry.BuildingDef d, String place, Body b, double lon, double lat) {
+        if (v.coop != null && v.coop.vsMode()) return "Not in Versus yet";
+        if (v.coop != null && !v.coop.host()) {
+            v.coop.mapRequest("place", place, d.id().toString(), lon, lat);
+            return null;
+        }
+        String no = ModBuildings.place(civ, d, place, v.renderer, b, lon, lat);
+        if (no == null) modChanged();
+        return no;
+    }
+
+    void upgradeBuilding(net.notaglitch.SolarSim.mods.GameContentRegistry.BuildingDef d, net.notaglitch.SolarSim.mods.ModCivState.Placed p) {
+        if (v.coop != null && v.coop.vsMode()) v.toast("Not in Versus yet");
+        else if (v.coop != null && !v.coop.host()) v.coop.mapRequest("upgrade", map.place, d.id().toString(), p.lon, p.lat);
+        else if (ModBuildings.upgrade(civ, d, p)) modChanged();
+        else v.toast(ModBuildings.upgradeBlock(civ, d, p));
+    }
+
+    /** the time before space travel: the map is where the game is played */
+    void homeFrame() {
+        if (civ == null) return;
+        Ages.speak(civ);
+        if (overlay == O_NONE) map.open(null);
+        while (!civ.events.isEmpty()) {
+            String ev = civ.say(civ.events.remove(0));
+            eventSound(ev);
+            v.toast(ev);
+        }
     }
 
     boolean aiming() {
@@ -1235,6 +1295,7 @@ final class CivView {
             theirs += rc.pop * f;
             rc.pop = Math.max(1, rc.pop * (1 - f));
         }
+        theirs += Natives.harm(civ, st.index, body, f);
         String head = impactWord(f) + " " + body;
         String tail = (broke ? " Your defence platforms broke it apart before it hit, and only fragments fell." : "");
         if (col != null && col.settled && f >= 0.12) {
@@ -1281,7 +1342,7 @@ final class CivView {
     /** anyone (you or a rival) living on this world */
     boolean inhabited(int sys, String body) {
         Civ.Colony c = civ.colony(sys, body);
-        return (c != null && c.settled) || civ.rivalAt(sys, body) != null;
+        return (c != null && c.settled) || civ.rivalAt(sys, body) != null || Natives.at(civ, sys, body) != null;
     }
 
     /** the planet a moon circles (null: it circles the star, or is not a world) */
@@ -1367,7 +1428,12 @@ final class CivView {
         civ.slugs.add(g);
         Civ.Rival owner = ownerOf(g.sys, tgt.name);
         civ.events.add(String.format(Locale.US, "%s fired at %s · it lands in about %.0f days", name, tgt.name, Math.max(1, g.eta - civ.day)));
+        Natives.People below = Natives.at(civ, g.sys, tgt.name);
         if (owner != null) Arms.atrocity(civ, Arms.SEV_BOMB, owner, "you bombarded " + tgt.name + " of the " + owner.name + " from space");
+        else if (below != null) {
+            Natives.wronged(civ, below);
+            Arms.atrocity(civ, Arms.SEV_BOMB, null, "you bombarded " + tgt.name + " of the " + below.name + ", who can't even reach space");
+        }
         if (v.coop != null) v.coop.markSysDirty();
         return null;
     }
@@ -1433,7 +1499,8 @@ final class CivView {
 
     /** how bad an act a push is, judged at the start (dropping a moon is judged when it lands) */
     int tugSeverity(Body b, int mode) {
-        return mode != Arms.TUG_LOWER && ownerOf(v.currentSystem.index, b.name) != null ? Arms.SEV_SHIFT : 0;
+        int sys = v.currentSystem.index;
+        return mode != Arms.TUG_LOWER && (ownerOf(sys, b.name) != null || Natives.at(civ, sys, b.name) != null) ? Arms.SEV_SHIFT : 0;
     }
 
     String startTug(Body b, int mode) {
@@ -1454,8 +1521,10 @@ final class CivView {
         int sev = tugSeverity(b, mode);
         if (sev > 0) {
             Civ.Rival owner = ownerOf(t.sys, b.name);
+            Natives.People on = Natives.at(civ, t.sys, b.name);
             t.shamed = true;
-            Arms.atrocity(civ, sev, owner, "you began to move " + b.name + ", a world of the " + owner.name + ", with its people on it");
+            if (owner == null) Natives.wronged(civ, on);
+            Arms.atrocity(civ, sev, owner, "you began to move " + b.name + ", a world of the " + (owner != null ? owner.name : on.name) + ", with its people on it");
         }
         if (v.coop != null) v.coop.markSysDirty();
         return null;
@@ -1589,6 +1658,8 @@ final class CivView {
                 civ.rcols.remove(i);
             }
         }
+        theirsLost += Natives.harm(civ, sys, small.name, 1);
+        Natives.gone(civ, sys, small.name);
         boolean peopleBelow = !big.star && inhabited(sys, big.name);
         if (!big.star) {
             Civ.Rival below = ownerOf(sys, big.name);
@@ -1604,7 +1675,10 @@ final class CivView {
                     + (mineLost > 0 ? Civ.fmtPop(mineLost) + " of your people died with it. " : "") + (theirsLost > 0 ? Civ.fmtPop(theirsLost) + " people of the " + (victim != null ? victim.name : "others") + " died with it." : ""));
         }
         if (tug != null && tug.mode == Arms.TUG_LOWER && (peopleBelow || mineLost + theirsLost > 0))
+{
+            Natives.wronged(civ, Natives.at(civ, sys, big.name));
             Arms.atrocity(civ, Arms.SEV_MOON, victim, "you dropped the moon " + small.name + " on " + big.name);
+        }
         if (v.coop != null) v.coop.markSysDirty();
     }
 
@@ -1656,6 +1730,10 @@ final class CivView {
             theirs += rc.pop * Arms.FLARE_KILL;
             rc.pop = Math.max(1, rc.pop * (1 - Arms.FLARE_KILL));
         }
+        for (Natives.People n : civ.natives) if (n.sys == sys) {
+            theirs += Natives.harm(civ, sys, n.body, Arms.FLARE_KILL);
+            Natives.wronged(civ, n);
+        }
         for (Civ.CraftRec k : civ.crafts) if (k.sys == sys && !Civ.flareProof(k.kind)) k.blackout = Math.max(k.blackout, civ.flareDays(60));
         newsAt(sys);
         news("SUPERFLARE · " + st.name.toUpperCase(Locale.US), st.name + " is too light to explode, but your engines forced a superflare from it. Its light scorched every world in the system: "
@@ -1695,7 +1773,7 @@ final class CivView {
                     "Atrocity: reputation −" + Math.round(6 * Arms.SEV_STAR * Doctrine.repLoss(civ)) + ", the whole galaxy embargoes you", Civ.fmt(Arms.STAR_CR) + " cr · " + Civ.fmt(Arms.STAR_EXO) + " exo", starBlock(b), civ.tech[Civ.T_STARKILL]);
             return;
         }
-        boolean someone = owner != null;
+        boolean someone = owner != null || Natives.at(civ, sys, b.name) != null;
         armsCard(C_ARMS, "Kinetic bombardment", String.format(Locale.US, "A %.2f-mass slug falls in from the system's edge on a planned path. If it strikes, it would kill about %.0f%% of the people there and wreck buildings. It can miss", Arms.SLUG_M, 100 * impactShare(Arms.SLUG_M, 2.5)),
                 someone ? "Atrocity: reputation −" + Math.round(6 * Arms.SEV_BOMB * Doctrine.repLoss(civ)) + ", their attitude −30, everyone else's −5" : "Nobody lives there: no harm done to anyone",
                 "Fire · " + Civ.fmt(Arms.SLUG_CR) + " cr", bombBlock(b), civ.tech[Civ.T_BOMBARD]);
@@ -2925,6 +3003,7 @@ final class CivView {
         for (Civ.Colony c : civ.colonies) if (c.sys == sys) return true;
         for (Civ.CraftRec k : civ.crafts) if (k.sys == sys) return true;
         for (Civ.RCol rc : civ.rcols) if (rc.sys == sys) return true;
+        for (Natives.People n : civ.natives) if (n.met && n.sys == sys) return true;
         return false;
     }
 
@@ -2969,6 +3048,7 @@ final class CivView {
             if (host && pres) {
                 for (Civ.Colony c : civ.colonies) if (c.sys == st.index) c.pop *= 0.95;
                 for (Civ.RCol rc : civ.rcols) if (rc.sys == st.index) rc.pop *= 0.95;
+                for (Natives.People n : civ.natives) if (n.sys == st.index) n.pop *= 0.95;
                 for (Civ.CraftRec k : civ.crafts) {
                     if (k.sys == st.index && !Civ.flareProof(k.kind)) k.blackout = Math.max(k.blackout, civ.flareDays(10));
                 }
@@ -2994,6 +3074,7 @@ final class CivView {
                     }
                 }
                 for (Civ.RCol rc : civ.rcols) if (rc.sys == st.index && hit.equals(rc.body)) rc.pop *= 0.55;
+                Natives.harm(civ, st.index, hit, 0.45);
                 if (pres) {
                     newsAt(st.index);
                     news("ROGUE WORLD IMPACT", "The rogue world " + rn + " has smashed into " + hit + " in the " + st.name + " system."
@@ -3652,6 +3733,9 @@ final class CivView {
     /** VS. players in the Diplomacy tab: + their seat (seats go up to Net.MAX_DEDICATED_PLAYERS) */
     static final int C_DIP_PLAYER_ALLY = 33000, C_DIP_PLAYER_WAR = 33300,
             C_DIP_PLAYER_CHARTS = 33600, C_DIP_PLAYER_COHAB = 33900, C_DIP_PLAYER_RECON = 34200;
+    /** native peoples: each one's row (by id), what to do with the one shown, and the button on their world */
+    static final int C_NAT_TALK = 34600, C_NAT_ACT = 34700, C_NAT_WORLD = 34750;
+    static final int NA_STUDY = 0, NA_TRADE = 1, NA_ALLY = 2, NA_GIFT = 3, NA_AID = 4, NA_JOIN = 5, NA_RULE = 6, NA_FREE = 7, NA_LEAVE = 8;
     static final int C_DIP_TALK = 2850, C_DIP_BACK = 2870, C_DIP_OPEN = 2871, C_DIP_WORLD = 2872, C_DIP_GAL = 2873, C_DIP_NEWS = 2874, C_DIP_ACT = 2880;
     static final int DA_TRADE = 0, DA_COHAB = 1, DA_LEASE = 2, DA_WELCOME = 3, DA_EMIGRATE = 4, DA_CHARTS = 5, DA_INSTITUTE = 6, DA_GIFT = 7, DA_ACCEPT = 8, DA_DECLINE = 9,
             DA_PEACE = 10, DA_WAR = 11, DA_RECON = 17, DA_PASSAGE = 18, DA_BUYPASS = 19; // DA_WAR + every reason fills 11..16
@@ -3664,6 +3748,10 @@ final class CivView {
     long warArmAt;
     /** the civilization open on the diplomacy page (-1: the list) */
     int diploSel = -1;
+    /** the native people shown in Diplomacy, or -1 */
+    int nativeSel = -1;
+    private int ruleArm = -1;
+    private long ruleArmAt;
     static final int C_TR = 2700, C_TR_TRADE = 2750, C_TR_DECLINE = 2751;
     final Random tradeRnd = new Random(77);
     Civ.Trader tradeOpen;
@@ -4370,6 +4458,7 @@ final class CivView {
         v.galaxyOpen = false;
         openOverlay(O_DIPLO);
         diploSel = rival;
+        nativeSel = -1;
     }
 
     String agreements(Civ.Rival r) {
@@ -4388,7 +4477,9 @@ final class CivView {
 
     void diplomacy() {
         Civ.Rival r = diploSel >= 0 ? civ.rival(diploSel) : null;
-        if (r == null || !r.met) {
+        Natives.People n = nativeSel >= 0 ? Natives.byId(civ, nativeSel) : null;
+        if (n != null && n.met) nativeDetail(n);
+        else if (r == null || !r.met) {
             diploSel = -1;
             diploList();
         } else diploDetail(r);
@@ -4413,7 +4504,102 @@ final class CivView {
         }
         if (n == 0) text("You haven't met another civilization yet. Your sensors, telescopes and starships will find them.", 12, 0x99FFFFFF, false);
         playerDiplomacy();
+        nativeList();
         warRoom();
+    }
+
+    static int nativeColor(Natives.People n) {
+        return n.status == Natives.ALLY || n.status == Natives.JOINED ? GREEN : n.status == Natives.RULED || n.status == Natives.LOST ? RED : n.status == Natives.NEUTRAL ? 0xFFD8D0C0 : 0xFF8FD8E8;
+    }
+
+    /** the peoples without space travel you have met */
+    void nativeList() {
+        if (!civ.nativesOn) return;
+        float dp = v.dp;
+        heading("Native peoples · Experimental");
+        int met = 0;
+        for (Natives.People n : civ.natives) {
+            if (!n.met) continue;
+            met++;
+            int col = nativeColor(n);
+            RectF row = rowCard(78 * dp, (col & 0xFFFFFF) | 0x1C000000);
+            Galaxy.StarSys st = sysAt(n.sys);
+            rowText(row, "The " + n.name, 14 * dp, 22 * dp, 14, col, true, row.width() - 130 * dp);
+            rowText(row, n.speciesName + " · " + Natives.AGES[n.stage()] + " · " + Civ.fmtPop(n.pop) + " · " + n.body + (st == null ? "" : " (" + st.name + ")"),
+                    14 * dp, 41 * dp, 11, 0xCCFFFFFF, false, row.width() - 130 * dp);
+            rowText(row, n.status == Natives.LOST ? "Ruled by " + n.ruler : Natives.STATUS[n.status] + " · " + Civ.moodName(n.mood).toLowerCase(Locale.US)
+                            + (n.status == Natives.RULED ? String.format(Locale.US, " · unrest %.0f%%", n.unrest * 100) : ""),
+                    14 * dp, 60 * dp, 10.5f, n.status == Natives.RULED && n.unrest > 0.6 ? RED : 0x99FFFFFF, false, row.width() - 130 * dp);
+            obtn(C_NAT_TALK + n.id, "Talk", Icons.FLAG, false, true, row.right - 112 * dp, row.top + 18 * dp, row.right - 10 * dp, row.bottom - 18 * dp);
+        }
+        if (met == 0) text("You haven't met a people without space travel yet. Send a craft to other systems with worlds that can hold life.", 12, 0x99FFFFFF, false);
+    }
+
+    /** one native people: who they are, and what you can do */
+    void nativeDetail(Natives.People n) {
+        float dp = v.dp;
+        obtn(C_DIP_BACK, "All civilizations", Icons.LEFT, false, true, content.left + 4 * dp, oy, content.left + 200 * dp, oy + 36 * dp);
+        oy += 44 * dp;
+        Galaxy.StarSys st = sysAt(n.sys);
+        text("The " + n.name, 17, nativeColor(n), true);
+        text(n.speciesName + " people of " + Civ.fmtPop(n.pop) + " on " + n.body + (st == null ? "" : " (" + st.name + ")") + " · " + Natives.AGES[n.stage()]
+                + ". They can't travel in space yet.", 11.5f, 0xCCFFFFFF, false);
+        text((n.status == Natives.LOST ? "Ruled by " + n.ruler : Natives.STATUS[n.status]) + String.format(Locale.US, " · Attitude: %s (%+.0f)", Civ.moodName(n.mood), n.mood), 12.5f, 0xFFFFFFFF, true);
+        if (n.status == Natives.LOST) return;
+        double sci = Natives.science(n) * Civ.SCI_RATE, cr = Natives.credits(civ, n), good = Natives.goods(n);
+        if (sci + cr + good > 0) {
+            String got = String.format(Locale.US, "Each day: %.2f science", sci) + (cr > 0 ? String.format(Locale.US, ", %.2f credits, %.2f %s", cr, good, Civ.RES_NAMES[Natives.good(n)].toLowerCase(Locale.US)) : "");
+            text(Natives.reach(civ, n) ? got : "Nothing reaches you: you have no craft or colony in their system", 11, Natives.reach(civ, n) ? GREEN : AMBER, false);
+        }
+        heading("What to do");
+        boolean mine = n.yours();
+        if (!mine) {
+            if (n.status == Natives.NEUTRAL) nativeRow(NA_STUDY, "Study them", "Watch from orbit without interfering. A little science each day.", Natives.studyBlock(civ, n), "Study");
+            if (n.status < Natives.TRADE) nativeRow(NA_TRADE, "Trade", "Exchange goods for credits. They like you better for it.", Natives.tradeBlock(civ, n), "Trade");
+            if (n.status != Natives.ALLY) nativeRow(NA_ALLY, "Ally", "They come on faster, share more, and your settlers may live beside them.", Natives.allyBlock(civ, n), "Ally");
+            else nativeRow(NA_JOIN, "Invite them to join you", "They become part of your civilization of their own free will.", Natives.joinBlock(civ, n), "Invite");
+        }
+        if (n.status == Natives.ALLY || n.status == Natives.JOINED)
+            nativeRow(NA_AID, "Share knowledge", "They move about a third of an age forward. Costs " + Civ.fmt(Natives.AID_CR) + " credits and " + Civ.fmt(Natives.AID_SCI) + " science.", Natives.aidBlock(civ, n), "Teach");
+        nativeRow(NA_GIFT, "Send gifts", "Costs " + Civ.fmt(Natives.GIFT_CR) + " credits." + (n.giftIn > 0 ? " They had gifts not long ago, so these mean less." : n.status == Natives.RULED ? " Calms their unrest." : ""), Natives.giftBlock(civ, n), "Give");
+        if (n.status == Natives.RULED) text(String.format(Locale.US, "Unrest: %.0f%% · your fleet holds %.0f%% of what it takes to keep the peace. At 100%% they rise up.", n.unrest * 100, Natives.guard(civ) * 100), 11.5f, n.unrest > 0.6 ? RED : AMBER, false);
+        if (!mine) nativeRow(NA_RULE, "Subjugate", String.format(Locale.US, "Rule them by force. You gain their goods and world, but lose %.0f reputation, everyone thinks less of you, and they will resist.", Natives.ruleRep(n) * Doctrine.repLoss(civ)),
+                Natives.ruleBlock(civ, n), ruleArm == n.id && System.currentTimeMillis() - ruleArmAt < 8000 ? "Tap again" : "Subjugate");
+        else nativeRow(NA_FREE, "Set them free", n.status == Natives.RULED ? "They won't forget, but your reputation recovers a little." : "They govern themselves again and stay your allies.", null, "Free them");
+        if (!mine && n.status != Natives.NEUTRAL) nativeRow(NA_LEAVE, "Leave them alone", n.status == Natives.ALLY ? "Ends the alliance. They will be hurt by it, and your reputation falls." : "Ends your dealings with them.", null, "End");
+    }
+
+    private void nativeRow(int act, String title, String desc, String block, String label) {
+        dealRow(title, desc, block, label, C_NAT_ACT - C_DIP_ACT + act, false, block == null);
+    }
+
+    private void nativeAct(Natives.People n, int act) {
+        String err, ok = null;
+        if (v.coop != null) v.coop.beforeNative();
+        switch (act) {
+            case NA_STUDY: if ((err = Natives.study(civ, n)) == null) ok = "Your scientists study the " + n.name; break;
+            case NA_TRADE: if ((err = Natives.trade(civ, n)) == null) ok = "You trade with the " + n.name; break;
+            case NA_ALLY: if ((err = Natives.ally(civ, n)) == null) ok = "The " + n.name + " are your allies"; break;
+            case NA_GIFT: if ((err = Natives.gift(civ, n)) == null) ok = "The " + n.name + " accept your gifts"; break;
+            case NA_AID: if ((err = Natives.aid(civ, n)) == null) ok = "The " + n.name + " learn from you"; break;
+            case NA_JOIN: if ((err = Natives.join(civ, n)) == null) ok = "The " + n.name + " join your civilization"; break;
+            case NA_FREE: if ((err = Natives.free(civ, n)) == null) ok = "The " + n.name + " are free"; break;
+            case NA_LEAVE: if ((err = Natives.leave(civ, n)) == null) ok = "You leave the " + n.name + " alone"; break;
+            case NA_RULE:
+                if ((err = Natives.ruleBlock(civ, n)) != null) break;
+                if (ruleArm != n.id || System.currentTimeMillis() - ruleArmAt > 8000) {
+                    ruleArm = n.id;
+                    ruleArmAt = System.currentTimeMillis();
+                    ok = "Are you sure? Tap again to rule the " + n.name + " by force";
+                    break;
+                }
+                ruleArm = -1;
+                if ((err = Natives.rule(civ, n)) == null) ok = "You rule the " + n.name;
+                break;
+            default: return;
+        }
+        v.toast(err != null ? err : ok);
+        if (err == null && v.coop != null) v.coop.afterAction();
     }
 
     /** other players in a VS. galaxy: no need to meet them first, but they must be online to answer */
@@ -4824,8 +5010,25 @@ final class CivView {
             v.toast(e != null ? e : "Warship scrapped for structurals");
             return true;
         }
+        if (id >= C_NAT_TALK && id < C_NAT_TALK + 100) {
+            nativeSel = id - C_NAT_TALK;
+            scroll = 0;
+            return true;
+        }
+        if (id >= C_NAT_ACT && id < C_NAT_ACT + 20) {
+            Natives.People n = Natives.byId(civ, nativeSel);
+            if (n != null) nativeAct(n, id - C_NAT_ACT);
+            return true;
+        }
+        if (id == C_NAT_WORLD) {
+            Natives.People n = v.selected == null || v.currentSystem == null ? null : Natives.at(civ, v.currentSystem.index, v.selected.name);
+            openDiplomacy(-1);
+            if (n != null) nativeSel = n.id;
+            return true;
+        }
         if (id == C_DIP_BACK) {
             diploSel = -1;
+            nativeSel = -1;
             scroll = 0;
             return true;
         }
@@ -5806,6 +6009,7 @@ final class CivView {
         }
         boolean joiner = v.coop != null && !v.coop.host() && !v.coop.vsMode();
         if (rivalsOn && !joiner && !civ.rivalsPlaced && v.galaxy != null) Rivals.place(civ, v.galaxy, zoner);
+        if (!joiner && civ.nativesOn && !civ.nativesPlaced && v.galaxy != null) Natives.place(civ, v.galaxy);
         flareAccum += simDt / SimView.DAY;
         while (flareAccum >= 1) {
             flareAccum -= 1;
@@ -5815,6 +6019,7 @@ final class CivView {
             if (!joiner) rollVisitors();
             if (!joiner) slugTick();
             if (!joiner) Rivals.tick(civ, v.galaxy, 1, zoner);
+            if (!joiner) Natives.tick(civ, v.galaxy, 1);
             if (!joiner) Logistics.day(civ, v.galaxy, 1);
         }
         if (!civ.destroyed.isEmpty()) { // craft lost in a war
@@ -8750,11 +8955,12 @@ final class CivView {
             case Civ.P_MINE:
                 if (!solid) return "Gas worlds need a Gas Harvester";
                 if (c != null && c.mine > 0) return "Already mined";
+                if (Natives.landBlock(civ, sys, target.name) != null) return Natives.landBlock(civ, sys, target.name);
                 return null; // a telescope base may share the moon (A4): its view pays for the mine's pollution
             case Civ.P_SCOPE:
                 if (!target.moon || !solid) return "Moons only";
                 if (c != null && c.scope) return "Already has one";
-                return null;
+                return Natives.landBlock(civ, sys, target.name);
             case Civ.P_SETTLE:
                 if (c != null && c.settled) return "Already settled";
                 if (civ.settleBlock(sys, target.name) != null) return civ.settleBlock(sys, target.name);
@@ -9128,6 +9334,7 @@ final class CivView {
     }
 
     boolean touch(MotionEvent e) {
+        if (overlay == O_MAP && detail == null && !picker.open()) return map.touch(e);
         if (overlay == O_RESEARCH && researchMap) return techTree.touch(e);
         float x = e.getX(), y = e.getY();
         int act = e.getActionMasked();
@@ -9286,6 +9493,11 @@ final class CivView {
             picker.close();
             return true;
         }
+        if (overlay == O_MAP) {
+            if (map.onBack()) return true;
+            if (Homeland.on(civ)) return false; // there is nothing behind it: the pause menu
+            map.close();
+        }
         if (overlay != O_NONE && overlay != O_VICTORY) {
             overlay = O_NONE;
             return true;
@@ -9325,6 +9537,7 @@ final class CivView {
     }
 
     void openOverlay(int o) {
+        if (Homeland.on(civ) && o != O_MAP && o != O_HOME && o != O_RESEARCH && o != O_NONE) return; // all of that is for later
         if (o == O_RESEARCH) researchMap = true;
         overlay = o;
         scroll = 0;
@@ -9333,12 +9546,14 @@ final class CivView {
     }
 
     private final java.util.Map<Integer,Runnable> modActions=new java.util.LinkedHashMap<>();
-    private int modAction(Runnable action){int id=900000+modActions.size();modActions.put(id,action);return id;}
+    int modAction(Runnable action){int id=900000+modActions.size();modActions.put(id,action);return id;}
     private boolean canActOnMods(){return civ!=null && (v.coop==null || v.coop.host()&&!v.coop.vsMode());}
-    private void modChanged(){var mm=net.notaglitch.SolarSim.mods.ModManager.get();if(mm!=null)mm.refreshEffects(civ.modState,civ.fx,true);civ.refreshMods();VanillaContent.settleStart(civ);v.saveGame();if(v.coop!=null)v.coop.stateChanged();}
+    void modChanged(){var mm=net.notaglitch.SolarSim.mods.ModManager.get();if(mm!=null)mm.refreshEffects(civ.modState,civ.fx,true);civ.refreshMods();VanillaContent.settleStart(civ);v.saveGame();if(v.coop!=null)v.coop.stateChanged();}
     void onUi(int id) {
         if (id >= SimView.U_MOD_MENU && id < SimView.U_MOD_MENU + SimView.MAX_MOD_MENU) { SimView.pressModEntry("GAME", id - SimView.U_MOD_MENU); return; }
         if (id >= C_MOD_BODY && id < C_MOD_BODY + modBody.size()) { modBody.get(id - C_MOD_BODY).press().run(); return; }
+        if (id >= PlanetMapView.FIRST && id <= PlanetMapView.LAST) { map.onUi(id); return; }
+        if (id >= HomeView.C_TAB && id < HomeView.C_TAB + HomeView.TABS.length) { home.open(id - HomeView.C_TAB); return; }
         Runnable modAction=modActions.get(id);
         if(modAction!=null){if(canActOnMods())modAction.run();else v.toast("Only the host can change mod content");return;}
         if ((id >= 51000 && id < TechTreeMap.NODE + Civ.TECHS.length) || techTree.isModNode(id)) {
@@ -10000,14 +10215,25 @@ final class CivView {
         HashMap<String, ArrayList<Object>> on = new HashMap<>();
         for (Civ.Colony col : civ.colonies) if (col.sys == cur) bucket(on, col.body).add(col);
         for (Civ.WorldOp w : civ.ops) if (w.sys == cur) bucket(on, w.body).add(w);
+        for (Natives.People n : civ.natives) if (n.met && n.sys == cur) bucket(on, n.body).add(n);
         Body sun = v.anchorBody();
         for (Body b : v.bodies) {
             if (b.craft != 0 || !b.alive || b.star) continue;
             ArrayList<Object> things = on.get(b.name);
-            if (things == null && b.ptype != 10) continue;
+            boolean built = !civ.modState.placed.isEmpty() && !PlanetMap.placed(civ, cur + "|" + b.name).isEmpty();
+            if (things == null && b.ptype != 10 && !built) continue;
             float R = v.screenRadius(b);
             if (R < 5 * v.dp) continue; // too small: the badges under the planet tell the story
             drawSurface(c, b, things, sun, R);
+            if (built) {
+                Body light = v.lightSource(b) != null ? v.lightSource(b) : sun;
+                float lx = -0.6f, ly = -0.6f;
+                if (light != null) {
+                    float dx = (float) (light.x - b.x), dy = (float) (light.y - b.y), d = (float) Math.hypot(dx, dy);
+                    if (d > 0.001f) { lx = dx / d; ly = dy / d; }
+                }
+                map.placedOn(c, b, v.wx(b.x), v.wy(b.y), R, surfaceTurn(b), lx, ly);
+            }
         }
     }
 
@@ -10224,6 +10450,57 @@ final class CivView {
         return out;
     }
 
+    /** where a native people's settlements lie: {lon, lat} pairs, on the sea or the land as they live. They stay put as more come */
+    float[] nativeSites(Body b, Natives.People n, int count) {
+        boolean water = v.renderer.hasWater(b) && Natives.good(n) == Civ.FUEL;
+        String key = "native|" + b.name + "|" + b.seed + "|" + count + "|" + water;
+        float[] got = citySiteCache.get(key);
+        if (got != null) return got;
+        float[] out = new float[2 * count];
+        for (int k = 0; k < count; k++) {
+            Random r = new Random(b.seed * 31L + 977 + k * 1013904223L);
+            for (int tries = 0; tries < 300; tries++) {
+                out[2 * k] = r.nextFloat() * 6.2832f;
+                out[2 * k + 1] = (float) Math.asin(r.nextFloat() * 1.7f - 0.85f);
+                if (v.renderer.isLand(b, out[2 * k], out[2 * k + 1]) != water) break;
+            }
+        }
+        citySiteCache.put(key, out);
+        return out;
+    }
+
+    /** a native people's settlements: camps and villages at first, walled towns and lit cities in later ages */
+    void drawNatives(Canvas c, Body b, Natives.People n, float rot, float cx, float cy, float R, float sx, float sy) {
+        float dp = v.dp;
+        if (R < 14 * dp) return;
+        int stage = n.stage(), count = 3 + 2 * stage;
+        float[] at = nativeSites(b, n, count);
+        Paint p = v.paint;
+        p.setShader(null);
+        p.setStyle(Paint.Style.FILL);
+        for (int k = 0; k < count; k++) {
+            float lon = at[2 * k] + rot, lat = at[2 * k + 1], cl = (float) Math.cos(lat), z = (float) Math.cos(lon) * cl;
+            if (z < 0.08f) continue;
+            float lx = (float) Math.sin(lon) * cl, ly = (float) Math.sin(lat), x = cx + lx * R, y = cy + ly * R;
+            float night = Math.max(0, Math.min(1, (-(lx * sx + ly * sy) + 0.1f) * 3)), show = Math.min(1, z * 4);
+            float size = R * (0.007f + 0.0016f * stage) * (k == 0 ? 1.5f : 1);
+            int day = stage < 2 ? 0xB08A5A : stage < 5 ? 0xC9B08A : 0xB8B4AE;
+            int homes = 1 + stage / 2 + (k == 0 ? 2 : 0);
+            Random hr = new Random(b.seed * 17L + k * 7919L);
+            for (int h = 0; h < homes; h++) {
+                float hx = x + (h == 0 ? 0 : (hr.nextFloat() - 0.5f) * 5 * size * z), hy = y + (h == 0 ? 0 : (hr.nextFloat() - 0.5f) * 5 * size);
+                p.setColor(((int) (210 * show * (1 - 0.75f * night)) << 24) | day);
+                if (stage < 2) c.drawCircle(hx, hy, Math.max(0.6f * dp, size), p);
+                else c.drawRect(hx - size * z, hy - size, hx + size * z, hy + size, p);
+                // fires by night, then lamps, and electric light in the last age
+                float light = night * show * (0.25f + 0.1f * stage);
+                if (light < 0.05f) continue;
+                p.setColor(((int) (255 * Math.min(1, light)) << 24) | (stage == 7 ? 0xFFE9B8 : 0xFF9A3C));
+                c.drawCircle(hx, hy, Math.max(0.5f * dp, size * (0.5f + 0.06f * stage)), p);
+            }
+        }
+    }
+
     void drawSurface(Canvas c, Body b, ArrayList<Object> things, Body sun, float R) {
         float dp = v.dp, t = v.frame;
         Paint p = v.paint;
@@ -10240,9 +10517,10 @@ final class CivView {
         ArrayList<Civ.WorldOp> wops = new ArrayList<>();
         if (things != null) for (Object o : things) {
             if (o instanceof Civ.Colony) col = (Civ.Colony) o;
-            else wops.add((Civ.WorldOp) o);
+            else if (o instanceof Civ.WorldOp) wops.add((Civ.WorldOp) o);
         }
         float rot = surfaceTurn(b);
+        if (things != null) for (Object o : things) if (o instanceof Natives.People) drawNatives(c, b, (Natives.People) o, rot, cx, cy, R, sx, sy);
         // native biosphere: faint green glints on the land of living worlds, turning with it
         if (b.ptype == 10) {
             float[] ls2 = lifeSites(b);
@@ -12895,6 +13173,24 @@ final class CivView {
         v.uiN = 0;
         float dp = v.dp;
         float w = v.getWidth(), h = v.getHeight();
+        if (overlay == O_MAP || Homeland.on(civ)) {
+            sideW = 0;
+            v.viewShiftX = 0;
+            v.uiN = 0;
+            if (Homeland.on(civ) && overlay != O_MAP && !(overlay == O_RESEARCH && researchMap)) {
+                c.drawColor(0xFF05070F);
+                map.backdrop(c, w, h);
+            }
+            drawOverlay(c, w, h);
+            if (picker.open()) picker.draw(c, w, h);
+            if (detail != null) drawDetail(c, w, h);
+            v.drawSocialOverlay(c);
+            float bar = v.topBarH;
+            v.topBarH = overlay == O_MAP ? h - 210 * dp : h - 150 * dp;
+            v.drawToasts(c);
+            v.topBarH = bar;
+            return;
+        }
         sideW = w >= 640 * dp && w > h * 1.15f && h >= 330 * dp ? Math.max(320 * dp, Math.min(420 * dp, w * 0.36f)) : 0;
         v.viewShiftX = sideW > 0 ? -(sideW + 8 * dp) / 2 : 0;
         float ww = uiW();
@@ -13257,6 +13553,7 @@ final class CivView {
         String sd = Strand.line(civ, v.galaxy, s.index); // C5: a dry world's fuel
         if (sd != null) out.add(new String[]{sd, Strand.stranded(civ, s.index) || Strand.outpostIn(civ, s.index) ? "p" : "r"});
         for (Sites.Site st : Sites.in(civ, s.index)) out.add(new String[]{Sites.status(civ, st), st.ready() ? "m" : "r"}); // C6
+        for (Natives.People n : civ.natives) if (n.met && n.sys == s.index) out.add(new String[]{Natives.text(n), "r"});
         return out;
     }
 
@@ -14159,6 +14456,12 @@ final class CivView {
                         line("The " + rv.full() + (home ? " homeworld" : " colony") + " · " + Civ.fmtPop(rc.pop) + " of " + Civ.fmtPop(rc.cap) + " · " + SPECIES_WORD[rv.species] + " · " + Civ.moodName(rv.mood).toLowerCase(Locale.US), rv.color);
                     }
                 }
+                Natives.People nat = Natives.at(civ, cur, b.name);
+                if (nat != null && nat.met) {
+                    line(Natives.text(nat) + " · " + (nat.status == Natives.LOST ? "ruled by " + nat.ruler : Natives.STATUS[nat.status].toLowerCase(Locale.US)), nativeColor(nat));
+                    acts.add(new int[]{C_NAT_WORLD, Icons.FLAG, 1});
+                    actNames.add("The " + nat.name);
+                }
                 int tg = Galaxy.tagOf(v.currentSystem, b.name);
                 if (tg > 0) line("★ " + Galaxy.TAG_NAMES[tg] + " · " + Galaxy.TAG_DESC[tg], AMBER);
                 if (surv) {
@@ -14243,7 +14546,9 @@ final class CivView {
             } else if (b.impactor != 0) {
                 // a visitor: nothing to settle or mine, it is only passing through (or on its way to a world)
             } else if (!b.star) {
-                line(civ.canSettle(b.ptype) ? "Unclaimed · settle it from an orbiting station" : Civ.solid(b.ptype) ? "Unclaimed · drop a mining rig from orbit" : "Gas world · orbit it with a Gas Harvester", 0x99FFFFFF);
+                Natives.People here = Natives.at(civ, cur, b.name);
+                if (here != null) line(here.open() ? "Your settlers and rigs may land beside them" : "Their world · your settlers and rigs can't land here", here.open() ? GREEN : 0x99FFFFFF);
+                else line(civ.canSettle(b.ptype) ? "Unclaimed · settle it from an orbiting station" : Civ.solid(b.ptype) ? "Unclaimed · drop a mining rig from orbit" : "Gas world · orbit it with a Gas Harvester", 0x99FFFFFF);
             } else {
                 line("Star · mass " + Civ.fmt(b.m) + (civ.tech[Civ.T_DYSON] ? " · Dyson collectors can orbit here" : ""), 0x99FFFFFF);
                 if (civ.tech[Civ.T_DYSON] && v.currentSystem != null) for (String s : civ.swarmCard(v.currentSystem.index)) line(s, 0x99FFFFFF);
@@ -15287,6 +15592,10 @@ final class CivView {
 
     void drawOverlay(Canvas c, float w, float h) {
         modActions.clear();
+        if (overlay == O_MAP) {
+            map.draw(c, w, h);
+            return;
+        }
         if (overlay == O_RESEARCH && researchMap) {
             techTree.draw(c, w, h);
             return;
@@ -15315,6 +15624,7 @@ final class CivView {
             case O_PLANS: title = "Scheduled launches"; break;
             case O_DROP: title = "Drop from orbit"; break;
             case O_ALERTS: title = "Alerts"; break;
+            case O_HOME: title = Ages.now(civ) == null ? "Your people" : Ages.now(civ).name() + " · " + Homeland.date(civ); break;
             default: title = "Ascension"; break;
         }
         v.text.setTextAlign(Paint.Align.LEFT);
@@ -15338,8 +15648,12 @@ final class CivView {
             tabStrip(c, tab, card.left + 18 * dp, card.right - 18 * dp, top - 6 * dp);
             top += 38 * dp;
         }
+        if (overlay == O_HOME) {
+            home.strip(c, card.left + 18 * dp, card.right - 18 * dp, top - 6 * dp);
+            top += 38 * dp;
+        }
         if (overlay == O_RESEARCH) {
-            int nb = Civ.NBRANCH + 2 + (ModGameplay.techs().isEmpty()?0:1), cols = 4;
+            int nb = Civ.NBRANCH + 2 + (ModGameplay.techs(civ).isEmpty()?0:1), cols = 4;
             float tw = (card.width() - 36 * dp - (cols - 1) * 5 * dp) / cols;
             int pend = Doctrine.pending(civ);
             for (int pos = 0; pos < nb; pos++) {
@@ -15376,6 +15690,7 @@ final class CivView {
             case O_PLANS: plans(); break;
             case O_DROP: drop(); break;
             case O_ALERTS: alerts.page(); break;
+            case O_HOME: home.page(); break;
             default: victory(); break;
         }
         c.restore();
@@ -16646,7 +16961,7 @@ final class CivView {
         modChanged();v.toast("Researched "+t.name());
     }
     private void modResearchRows(){
-        var defs=ModGameplay.techs();if(defs.isEmpty())return;
+        var defs=ModGameplay.techs(civ);if(defs.isEmpty())return;
         String branch="";
         float dp=v.dp;
         for(var t:defs){
@@ -16715,7 +17030,9 @@ final class CivView {
     }
 
     private void modBuildingRows(){
-        var defs=ModBuildings.definitions();if(defs.isEmpty())return;
+        var defs=new ArrayList<>(ModBuildings.definitions());
+        defs.removeIf(d->Ages.locked(civ,d.id().namespace())||d.map()!=null&&Ages.block(civ,d.map().age(),d.map().lastAge())!=null);
+        if(defs.isEmpty())return;
         float dp=v.dp;heading("Mod buildings");
         for(var d:defs){
             text(d.name(),13,0xFFFFFFFF,true);
@@ -16724,6 +17041,16 @@ final class CivView {
             text("Each level a day: "+(makes.isEmpty()?"nothing":"+"+makes)+(uses.isEmpty()?"":" for "+uses),11,0xCCFFFFFF,false);
             for(var c:civ.colonies){
                 if(!c.settled)continue;
+                if(d.map()!=null){
+                    int have=0;
+                    for(var p:PlanetMap.placed(civ,ModBuildings.place(c)))if(p.type.equals(d.id().toString()))have++;
+                    String no=v.currentSystem==null||c.sys!=v.currentSystem.index?"Go to its system to place one":ModBuildings.mapBlock(civ,d,ModBuildings.place(c));
+                    RectF r=rowCard(56*dp,0x1A66C8FF);
+                    rowText(r,c.body+(have>0?" · "+have+" built":""),14*dp,20*dp,12,0xFFFFFFFF,true,r.width()-136*dp);
+                    rowText(r,no==null||no.startsWith("Insufficient")?ModBuildings.text(d.buildCosts(),1):no,14*dp,40*dp,11,0xFFB9C2D6,false,r.width()-136*dp);
+                    obtn(modAction(()->{if(map.open(c.body))map.startPlacing(d);}),"Place",Icons.PICK,false,no==null&&canActOnMods(),r.right-112*dp,r.top+10*dp,r.right-8*dp,r.bottom-10*dp);
+                    continue;
+                }
                 int level=ModBuildings.level(civ,d,c);String block=ModBuildings.buildBlock(civ,d,c);
                 RectF r=rowCard(56*dp,0x1A66C8FF);
                 rowText(r,c.body+(level>0?" · level "+level+" of "+d.maxLevel():""),14*dp,20*dp,12,0xFFFFFFFF,true,r.width()-136*dp);
@@ -16757,7 +17084,7 @@ final class CivView {
         }
     }
 
-    private void modQuestRows(){
+    void modQuestRows(){
         for(var quest:Quests.all(civ)){
             var stage=Quests.stage(civ,quest);if(stage==null)continue;
             float dp=v.dp;
@@ -16781,7 +17108,7 @@ final class CivView {
         }
     }
 
-    private void modEventRows(){
+    void modEventRows(){
         var event=ModGameplay.pendingEvent(civ);if(event==null)return;
         heading(event.title());
         text(event.body(),12,0xCCFFFFFF,false);
@@ -18961,6 +19288,20 @@ final class CivView {
             p.setColor(sphere ? 0xC0E0703A : 0x90E0703A);
             c.drawCircle(x, y, r0 * 0.6f, p);
             p.setStyle(Paint.Style.FILL);
+        }
+        for (Natives.People n : civ.natives) { // peoples without space travel: a small diamond by their star
+            if (!n.met || n.sys < 0 || n.sys >= g.systems.size() || !v.charted(g.systems.get(n.sys))) continue;
+            Galaxy.StarSys ss = g.systems.get(n.sys);
+            float x = v.sX(ss) + 7 * dp, y = v.sY(ss) - 7 * dp, q = 3.2f * dp;
+            Path d = new Path();
+            d.moveTo(x, y - q);
+            d.lineTo(x + q, y);
+            d.lineTo(x, y + q);
+            d.lineTo(x - q, y);
+            d.close();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(nativeColor(n));
+            c.drawPath(d, p);
         }
         // rivals you've met: their systems ringed in their colour, the homeworld's twice, with the people's name
         v.text.setTextAlign(Paint.Align.CENTER);

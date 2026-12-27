@@ -159,6 +159,7 @@ final class PadInput {
         if (v.galaxyOpen) return c != null && c.picker.open() ? Controls.IN_MENU : Controls.IN_MAP;
         if (v.menuOpen || v.helpOpen) return Controls.IN_MENU;
         if (c != null) {
+            if (c.overlay == CivView.O_MAP && c.detail == null && !c.picker.open()) return Controls.IN_MAP;
             if (c.overlay != CivView.O_NONE || c.detail != null || c.picker.open()) return Controls.IN_MENU;
             if (c.mode != CivView.M_NONE) return Controls.IN_FLY;
         }
@@ -250,6 +251,7 @@ final class PadInput {
             return;
         }
         if (where == Controls.IN_MAP && !v.galaxyOpen && !(c != null && c.hub.floatingChatOpen)) { // Back on an empty map isn't the pause menu: that has its own button
+            if (v.pc.onMap()) v.civView.onBack();
             v.selected = null;
             return;
         }
@@ -879,9 +881,11 @@ final class PadInput {
             if (v.civView.mode == CivView.M_LAUNCH) hint(Controls.Act.DEST_PREV, Controls.Act.DEST_NEXT, "Destination");
             hint(Controls.Act.BACK, "Cancel");
         } else {
-            hint(Controls.Act.SELECT, !onChosenStar() ? "Select" : v.gSel == v.currentSystem ? "Return here" : v.civ == null ? "Travel here" : "View system");
+            boolean ground = v.pc.onMap();
+            hint(Controls.Act.SELECT, ground ? s == null && v.civView.map.placing != null ? "Build here" : "Select" : !onChosenStar() ? "Select" : v.gSel == v.currentSystem ? "Return here" : v.civ == null ? "Travel here" : "View system");
             hint(Controls.Act.PAUSE, v.paused ? "Resume" : "Pause");
-            hint(Controls.Act.GALAXY, v.galaxyOpen ? "System" : "Galaxy");
+            if (!ground) hint(Controls.Act.GALAXY, v.galaxyOpen ? "System" : "Galaxy");
+            else if (v.civView.map.placing != null) hint(Controls.Act.BACK, "Cancel");
             hint(Controls.Act.SLOWER, Controls.Act.FASTER, "Time");
             hint(Controls.Act.FOCUS, "Buttons");
             hint(Controls.Act.GAME_MENU, "Menu");

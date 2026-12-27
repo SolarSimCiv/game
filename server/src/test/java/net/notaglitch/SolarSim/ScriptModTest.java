@@ -41,6 +41,9 @@ public class ScriptModTest {
         files.put("mod.json", "{\"id\":\"scripted\",\"name\":\"Scripted\",\"version\":\"1.0.0\",\"apiVersion\":\"0.1.0\",\"side\":\"universal\"," + extra + "}");
         files.put("scripts/main.solar", script);
         files.put("data/resources/ore.json", "{\"id\":\"ore\",\"name\":\"Ore\",\"startingAmount\":3}");
+        files.put("data/species/shard.json", "{\"id\":\"shard\",\"name\":\"Shard\",\"zoneFit\":{\"ocean\":0.05,\"land\":0.55,\"rock\":1.0},"
+                + "\"worldTypeFit\":{\"rocky\":0.95,\"desert\":0.8},\"homeworld\":\"rocky\"}");
+        files.put("data/natives/velari.json", "{\"id\":\"velari\",\"name\":\"Velari\",\"species\":\"scripted:shard\",\"age\":\"bronze\",\"attitude\":40}");
         try (var zip = new ZipOutputStream(Files.newOutputStream(to.toPath()))) {
             for (var f : files.entrySet()) {
                 zip.putNextEntry(new ZipEntry(f.getKey()));
@@ -105,6 +108,63 @@ public class ScriptModTest {
         assertEquals("the plan goes on, and isn't made twice", 33, ore(), 1e-9);
         assertEquals("6", civ.modState.metadata.get("scripted|day"));
         assertEquals("Not today", civ.hooks.research(ModWatch.techId(1)));
+    }
+
+    @Test public void nativePeoplesOfModsAndTheirScripts() throws Exception {
+        play("""
+            on galaxy_loaded(e) {
+                for p in galaxy.natives {
+                    if p.name == "Velari" {
+                        save("age", p.ageName)
+                        save("species", p.species)
+                    }
+                }
+            }
+            on native_met(e) { empire.add("ore", 1) }
+            on native_changed(e) {
+                empire.add("ore", 10)
+                save("now", e.people.relation)
+                e.people.setAttitude(77)
+            }
+            """);
+        Natives.People velari = null;
+        int shards = 0;
+        civ.nativesOn = true;
+        if (!civ.nativesPlaced) Natives.place(civ, v.galaxy);
+        for (Natives.People n : civ.natives) {
+            if (n.species.equals("scripted:shard")) shards++;
+            if (n.name.equals("Velari")) velari = n;
+        }
+        assertNotNull("the mod's people are in the galaxy", velari);
+        assertTrue("and others of its species: " + shards, shards >= 1);
+        assertEquals("Bronze Age", Natives.AGES[velari.stage()]);
+        assertTrue("on a world for them: " + velari.ptype, Natives.typeFit(civ, "scripted:shard", velari.ptype) > 0.5);
+        SimHooks.leave(civ);
+        civ.modState.metadata.clear();
+        v.modsLoaded();
+        SimHooks.tick(v, civ, true);
+        assertEquals("\"bronze\"", civ.modState.metadata.get("scripted|age"));
+        assertEquals("\"scripted:shard\"", civ.modState.metadata.get("scripted|species"));
+        double had = ore();
+        civ.visited.add(velari.sys);
+        Civ.CraftRec k = new Civ.CraftRec();
+        k.name = "Envoy";
+        k.sys = velari.sys;
+        k.kind = Civ.K_STATION;
+        k.host = velari.body;
+        civ.crafts.add(k);
+        Natives.tick(civ, v.galaxy, 1);
+        assertTrue(velari.met);
+        assertEquals("native_met", had + 1, ore(), 1e-9);
+        assertNull(Natives.trade(civ, velari));
+        assertEquals("native_changed", had + 11, ore(), 1e-9);
+        assertEquals("\"trading\"", civ.modState.metadata.get("scripted|now"));
+        assertEquals("what the script said, and what trading adds", 77, velari.mood, 6);
+        // without the mod they stay, under the name they had
+        ModManager.install(old);
+        Civ back = Civ.load(civ.save());
+        Natives.tick(back, v.galaxy, 30);
+        assertEquals("Shard", Natives.byId(back, velari.id).speciesName);
     }
 
     @Test public void aGuestChangesNothing() throws Exception {

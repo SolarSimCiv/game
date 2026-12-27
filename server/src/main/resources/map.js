@@ -38,6 +38,13 @@ function detail(){
      'Moon orbit '+Number(m.orbit).toFixed(1))));
   });
  }
+ if(item.natives?.length){
+  panel.append(make('h3','Native peoples'));
+  for(const n of item.natives){
+   panel.append(row(n.name,n.world+' · '+n.species));
+   panel.append(row(n.age,Number(n.population).toFixed(1)+' million'+(n.standing?' · '+n.standing:'')));
+  }
+ }
  if(item.owned){
   panel.append(make('h3','My civilization'));
   for(const c of item.colonies||[]){
