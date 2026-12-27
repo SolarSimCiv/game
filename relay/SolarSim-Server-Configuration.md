@@ -1,4 +1,4 @@
-# SolarSim Civ — Alpha 0.8.8c2 dedicated server
+# SolarSim Civ dedicated server: configuration
 
 The Java server runs both the ordinary matchmaking relay and, by default, **one persistent VS. galaxy**. It reads `settings.yml` in its working directory or the file specified with `--config /absolute/path/settings.yml`.
 
@@ -30,6 +30,7 @@ galaxy:
   hyperlanes: normal
   hazard_percentage: 30
   reveal_map: false
+  fog_of_war: false
   computer_civilizations: true
   native_peoples: true
 relay:
@@ -56,6 +57,8 @@ Settings are parsed as a restricted, safe YAML subset: two-space-indented scalar
 | `server.speed_index` | 0–6 | Startup fixed speed: 0=0.25×, 1=0.5×, 2=0.75×, **3=1×**, 4=1.5×, 5=2×, 6=4×. |
 | `server.visibility` | `public`, `private` | Private servers stay out of the server list; players join with the server code. |
 | `server.autosave_seconds` | 30–86400 | Save interval, default five minutes. |
+| `server.log_retention_days` | 1–365 | How long logs are kept, 30 days by default. |
+| `server.offline_registration` | Boolean | With `account_mode: offline`, players register a name and password of their own for this server. |
 | `galaxy.seed` | `random` or 0–999999 | Deterministic generation seed, applied only on new/reset. |
 | `galaxy.shape` | `spiral`, `barred_spiral`, `elliptical`, `ring`, `irregular` | Same shape options as the game. |
 | `galaxy.stars` | 50–2000, steps of 10 | Star count for a newly generated galaxy. |
@@ -63,6 +66,7 @@ Settings are parsed as a restricted, safe YAML subset: two-space-indented scalar
 | `galaxy.hyperlanes` | `sparse`, `normal`, `dense`, `very_dense` | Density of galaxy connections. |
 | `galaxy.hazard_percentage` | 0–50, steps of 10 | Fraction of hazard stars. |
 | `galaxy.reveal_map` | Boolean | Start with the map fully explored. |
+| `galaxy.fog_of_war` | Boolean | Hides other civilizations' territory from players without diplomatic access to it. |
 | `galaxy.computer_civilizations` | Boolean | Computer-run civilizations to meet, trade with and fight. `false` leaves the galaxy to the players. Applies to a new galaxy. |
 | `galaxy.native_peoples` | Boolean | Experimental. Peoples who can't travel in space yet live on some worlds: players can study, trade with, ally with or rule them. The server keeps them; in VS. each player has their own standing with them. Applies to a new galaxy. |
 | `galaxy.scenario` | `mod:mode` or empty | A game mode from an installed mod, for a new co-op galaxy (`server.game_mode: coop`). What the mode fixes, such as the number of stars, replaces the settings above. |
@@ -78,6 +82,8 @@ Settings are parsed as a restricted, safe YAML subset: two-space-indented scalar
 | `mods.max_packets_per_second`, `mods.max_packet_kb_per_second` | 1–1000, 1–65536 | What the mods of one player may send; more is dropped. |
 | `mods.max_tasks` | 1–100000 | Scheduled tasks one mod can have waiting. |
 | `mods.max_tick_ms` | 0–1000 | A mod that takes longer of each tick, on average over 100 ticks, is stopped. 0: no limit. |
+| `map.enabled`, `map.public` | Boolean | A read-only web map on the port below the server's, and whether other computers can open it. |
+| `relay.no_browser`, `relay.no_upnp` | Boolean | Don't open the panel in a browser, and don't ask the router to open the port. |
 | `relay.connections_per_ip` | 8–1024 | Relay connection limit for clients sharing a public NAT address. This is **not** room capacity. |
 
 ## Admin console

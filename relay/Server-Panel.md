@@ -1,4 +1,4 @@
-# SolarSim Civ Alpha 0.8.8c6.3 — server panel
+# SolarSim Civ — server panel
 
 Server owners authenticate with their **Not a Glitch account** at
 [solarsim.fun/server-panel](https://solarsim.fun/server-panel). They generate a
@@ -69,7 +69,9 @@ website; this does not delete a world or stop the game.
 - **Players**: kick players, and make or remove operators.
 - **Settings**: each one says when it applies. Visibility, password, autosave and
   pausing when empty apply at once. Passwords can be changed but never read back.
-- **Galaxy**: options for the next new galaxy, and reset.
+- **Galaxy**: options for the next new galaxy, and reset. On servers that have
+  them (0.8.8c8.7-snapshot6 and later) this includes native peoples
+  (Experimental), a mod's game mode for co-op, and a mod's galaxy type.
 - **Backups**: recent backups, and a button to make one.
 - **Maintenance**: update or restart the server program, choose its version,
   turn automatic updates on or off, and unlink it.
