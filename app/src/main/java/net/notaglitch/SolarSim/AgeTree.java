@@ -1219,7 +1219,7 @@ final class AgeTree {
         boolean home = t.age() != null, may = view.canResearchMod(t);
         String no = ModGameplay.researchBlock(civ, t);
         m.labelLeft(c, m.fitted(Ages.word(t.id(), t.name()), usable - 170 * dp, 16), l, t0 + 25 * dp, 16, 0xFFFFFFFF, true);
-        String cost = no == null || no.startsWith("Not enough") ? Civ.fmt(t.scienceCost()) + (home ? " knowledge" : " science") + (no == null ? "" : ", you have " + Civ.fmt(civ.res[Civ.SCI])) : no;
+        String cost = no == null || no.startsWith("Not enough") ? ModGameplay.costText(civ, t) + (no == null ? "" : ", you have " + Civ.fmt(civ.res[Civ.SCI])) : no;
         m.labelLeft(c, m.fitted(cost, usable - 170 * dp, 12), l, t0 + 43 * dp, 12, no == null || no.equals("Researched") ? 0xFF8BE1AF : 0xFFFFCB81, true);
         float ty = t0 + 63 * dp;
         for (Object[] row : rows(t, m)) {

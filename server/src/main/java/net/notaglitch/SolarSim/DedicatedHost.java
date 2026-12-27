@@ -39,7 +39,7 @@ public final class DedicatedHost {
         public int galaxyShape = 0, galaxyStars = 330, galaxyHabitable = 50;
         public int galaxyHyperlanes = 1, galaxyHazards = 30;
         public boolean galaxyReveal = false, galaxyRivals = true, galaxyNatives = true;
-        /** a mod's game mode for a new co-op galaxy, as "mod:mode"; "" = the usual game */
+        /** a mod's game mode, "none" for the usual game, or empty: the ages of an installed mod that begins before space travel */
         public String galaxyScenario = "";
         public String galaxyWorldGen = "";
         public boolean fogOfWar = false;
@@ -144,11 +144,24 @@ public final class DedicatedHost {
         }
         net.notaglitch.solarsim.api.registry.GameModeDef mode = null;
         boolean fresh = false;
-        if (sim.civ == null || sim.galaxy == null) {
-            if (!opt.galaxyScenario.isBlank()) {
-                mode = opt.modsEnabled ? GameModes.find(modArchives(), opt.galaxyScenario.trim()) : null;
-                if (mode == null) throw new java.io.IOException("No mod on this server has the game mode " + opt.galaxyScenario);
+        String asked = opt.galaxyScenario.trim();
+        boolean auto = asked.isEmpty();
+        boolean create = sim.civ == null || sim.galaxy == null;
+        // a Versus galaxy that nobody has joined can still take on a mode: the mod is often added after the server first ran
+        boolean unused = !create && "vs".equals(opt.gameMode) && sim.civ.modState.gameMode.isEmpty()
+                && p.getString("vs." + sim.currentSlot + ".players", "").isEmpty();
+        if ((create || unused) && !asked.equals("none")) {
+            if (!auto) {
+                mode = opt.modsEnabled ? GameModes.find(modArchives(), asked) : null;
+                if (mode == null) throw new java.io.IOException("No mod on this server has the game mode " + asked);
+            } else if (opt.modsEnabled) {
+                var aged = GameModes.withAges(modArchives(), opt.modsPolicy.blocked);
+                if (!aged.isEmpty()) mode = aged.get(0);
+                if (aged.size() > 1) SolarSimLog.log("Server", "WARN", "More than one mod begins before space travel. Set galaxy.scenario to choose: "
+                        + String.join(", ", aged.stream().map(d -> d.id().toString()).toList()));
             }
+        }
+        if (create) {
             fresh = true;
             sim.screen = 1; // from the title: a civilisation galaxy, not a sandbox
             sim.openCreate();
@@ -193,13 +206,22 @@ public final class DedicatedHost {
                 p.edit().putInt("server.slot", sim.currentSlot).apply();
             }
         }
+        if (mode != null && auto && (GameModes.registry() == null || !GameModes.registry().gameModes().contains(mode.id()))) {
+            SolarSimLog.log("Server", "WARN", "The mod with the game mode " + mode.id() + " couldn't start, so this galaxy begins in space");
+            mode = null; // nobody asked for it by name: the server runs without
+        }
         if (mode != null) {
             if (GameModes.registry() == null || !GameModes.registry().gameModes().contains(mode.id())) {
-                p.edit().putInt("server.slot", -1).apply(); // don't come back to a galaxy that never got its mode
+                if (create) p.edit().putInt("server.slot", -1).apply(); // don't come back to a galaxy that never got its mode
                 throw new java.io.IOException("The mod with the game mode " + mode.id() + " couldn't start");
             }
             GameModes.begin(sim.civ, sim.galaxy, mode);
             sim.saveGame(); // it was first saved without its mode
+            SolarSimLog.log("Server", "INFO", "This galaxy's game mode is " + mode.name() + " (" + mode.id() + ")"
+                    + (auto ? ". To begin in space instead, set galaxy.scenario to none and start a new galaxy" : ""));
+        } else if (!create && !asked.equals("none") && opt.modsEnabled && sim.civ.modState.gameMode.isEmpty()
+                && !GameModes.withAges(modArchives(), opt.modsPolicy.blocked).isEmpty()) {
+            SolarSimLog.log("Server", "INFO", "An installed mod begins before space travel, but people already play in this galaxy. Its ages need a new galaxy");
         }
         // the galaxy was opened before its mods. In Versus it is nobody's civilization, only the place where the players' are
         if ("vs".equals(opt.gameMode)) SimHooks.commons(sim, sim.civ);
@@ -242,15 +264,15 @@ public final class DedicatedHost {
             try {
                 org.json.JSONObject response;
                 if (mutate) {
-                    org.json.JSONObject asked=new org.json.JSONObject(content);
-                    if ("send".equals(asked.optString("action")) && PlayerHooks.on instanceof ModPlayers mods
-                            && ChatChannels.clean(asked.optString("text"))!=null) {
+                    org.json.JSONObject request=new org.json.JSONObject(content);
+                    if ("send".equals(request.optString("action")) && PlayerHooks.on instanceof ModPlayers mods
+                            && ChatChannels.clean(request.optString("text"))!=null) {
                         StringBuilder why=new StringBuilder();
-                        String text=mods.privateMessage(peer,privateMessages.others(peer.token,asked.optString("id"),members),asked.optString("text"),why);
+                        String text=mods.privateMessage(peer,privateMessages.others(peer.token,request.optString("id"),members),request.optString("text"),why);
                         if(text==null)return new org.json.JSONObject().put("error",why.length()==0?"Invalid message":why.toString()).toString();
-                        asked.put("text",text);
+                        request.put("text",text);
                     }
-                    response=privateMessages.mutate(peer.token,peer.name,asked,members);
+                    response=privateMessages.mutate(peer.token,peer.name,request,members);
                 }
                 else if (content == null || content.isBlank()) response=privateMessages.list(peer.token,members);
                 else if (content.matches("[0-9a-f-]{36}"))

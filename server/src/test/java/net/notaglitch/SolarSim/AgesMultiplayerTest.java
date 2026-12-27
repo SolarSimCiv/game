@@ -232,6 +232,72 @@ public class AgesMultiplayerTest {
         }
     }
 
+    /** nothing is set: whoever joins begins in the installed mod's first age, also when it was added to a galaxy nobody had joined */
+    @Test public void aServerBeginsInTheFirstAgeOfItsMods() throws Exception {
+        DedicatedHost.Options o = options("vs", "", 304);
+        start(o);
+        List<Player> all = new ArrayList<>();
+        try {
+            assertEquals("dawn:dawn", on(() -> host.sim.civ.modState.gameMode));
+            assertEquals("the mode's own galaxy", 80, host.sim.galaxy.genStars);
+            Player a = join("autoA", all), b = join("autoB", all);
+            assertTrue(pump(all, 15000, () -> Homeland.on(a.sim.civ) && Homeland.on(b.sim.civ)));
+            assertEquals("dawn:first", Ages.now(a.sim.civ).id().toString());
+            for (Player p : all) p.sim.leaveCoop();
+        } finally {
+            host.stop();
+        }
+        // added later
+        all.clear();
+        o.seed = 305;
+        o.modsEnabled = false;
+        start(o);
+        host.stop();
+        o.modsEnabled = true;
+        o.newGalaxy = false;
+        start(o);
+        try {
+            Player a = join("autoC", all);
+            assertTrue("the mod came before the first player", pump(all, 15000, () -> Homeland.on(a.sim.civ)));
+            for (Player p : all) p.sim.leaveCoop();
+        } finally {
+            host.stop();
+        }
+        // co-op too
+        o = options("coop", "", 306);
+        start(o);
+        try { assertTrue(on(() -> Homeland.on(host.sim.civ))); } finally { host.stop(); }
+        o.modsPolicy.blocked = java.util.Set.of("dawn");
+        start(o);
+        try { assertEquals("", on(() -> host.sim.civ.modState.gameMode)); } finally { host.stop(); }
+    }
+
+    /** the usual start can still be had, and a galaxy with people in it stays as it is */
+    @Test public void aServerCanStillBeginInSpace() throws Exception {
+        DedicatedHost.Options o = options("vs", "none", 307);
+        start(o);
+        List<Player> all = new ArrayList<>();
+        try {
+            Player a = join("spaceA", all);
+            assertFalse(pump(all, 3000, () -> Homeland.on(a.sim.civ)));
+            assertEquals("", on(() -> host.sim.civ.modState.gameMode));
+            for (Player p : all) p.sim.leaveCoop();
+        } finally {
+            host.stop();
+        }
+        all.clear();
+        o.galaxyScenario = "";
+        o.newGalaxy = false;
+        start(o);
+        try {
+            Player a = join("spaceA", all), b = join("spaceB", all);
+            assertFalse(pump(all, 3000, () -> Homeland.on(a.sim.civ) || Homeland.on(b.sim.civ)));
+            for (Player p : all) p.sim.leaveCoop();
+        } finally {
+            host.stop();
+        }
+    }
+
     private static net.notaglitch.solarsim.api.registry.TechDef tech(String id) {
         for (var t : ModGameplay.techs()) if (t.id().toString().equals(id)) return t;
         throw new AssertionError(id);

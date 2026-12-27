@@ -49,6 +49,16 @@ final class ModGameplay {
             if(c.tech[i]&&ModWatch.techId(i).equals(id.toString()))return true;
         return false;
     }
+    /** what it costs this civilization: less if someone has shown it to them */
+    static double cost(Civ c, TechDef t) { return t.scienceCost()*(1-saved(c,t)); }
+    static double saved(Civ c, TechDef t) { return Homeland.on(c)?c.modState.home.shown.getOrDefault(t.id().toString(),0.0):0; }
+    /** the same for the player to read */
+    static String costText(Civ c, TechDef t) {
+        String s=Civ.fmt(cost(c,t))+(t.age()!=null?" knowledge":" science");
+        return saved(c,t)>0?s+" instead of "+Civ.fmt(t.scienceCost()):s;
+    }
+    /** why a choice of an event can't be made now, or null */
+    static String choiceBlock(Civ c, RandomEventDef.EventChoiceDef x) { return x.requires()==null||unlocked(c,x.requires())?null:"Requires "+techName(x.requires()); }
     static String researchBlock(Civ c, TechDef t) {
         if(!techs().contains(t))return "Mod not active";
         if(unlocked(c,t.id()))return "Researched";
@@ -59,7 +69,7 @@ final class ModGameplay {
         if(wait!=null)return wait;
         if(c.age()<t.era())return "Requires the "+(t.era()<Civ.ERA_NAMES.length?Civ.ERA_NAMES[t.era()]:"age "+t.era());
         for(ModId req:t.prerequisites())if(!unlocked(c,req))return "Requires "+techName(req);
-        if(!Double.isFinite(t.scienceCost())||t.scienceCost()<=0||c.res[Civ.SCI]<t.scienceCost())return Homeland.on(c)?"Not enough knowledge":"Not enough science";
+        if(!Double.isFinite(t.scienceCost())||t.scienceCost()<=0||c.res[Civ.SCI]<cost(c,t))return Homeland.on(c)?"Not enough knowledge":"Not enough science";
         return null;
     }
     static boolean research(Civ c, TechDef t) {
@@ -67,7 +77,7 @@ final class ModGameplay {
         if(researchBlock(c,t)!=null)return false;
         c.refused=c.hooks.research(t.id().toString());
         if(c.refused!=null||researchBlock(c,t)!=null)return false;
-        c.res[Civ.SCI]-=t.scienceCost();
+        c.res[Civ.SCI]-=cost(c,t);
         c.modState.unlockedTechs.add(t.id().toString());
         return true;
     }
@@ -94,7 +104,8 @@ final class ModGameplay {
         defs.sort(java.util.Comparator.comparing(e->e.id().toString()));
         for(var e:defs)if(e.spawn()!=null&&eligible(c,e,"day",day)&&Quests.roll(g,e.id().toString(),day)<e.spawn().chance()){
             c.modState.pendingEventId=e.id().toString();
-            c.events.add(e.title()+": see "+Homeland.page(c)+" for choices");
+            Homeland.speaks(c,e);
+            c.events.add(Homeland.told(c,e.title())+": see "+Homeland.page(c)+" for choices");
             return;
         }
     }
@@ -128,7 +139,7 @@ final class ModGameplay {
     }
     static boolean chooseEvent(Civ c,RandomEventDef e,RandomEventDef.EventChoiceDef choice){
         var mm=ModManager.get();
-        if(mm==null||!e.equals(pendingEvent(c))||!e.choices().contains(choice))return false;
+        if(mm==null||!e.equals(pendingEvent(c))||!e.choices().contains(choice)||choiceBlock(c,choice)!=null)return false;
         c.modState.vanilla=c.res;
         for(var d:choice.resourceDeltas().entrySet()){
             if(!mm.registries().resources().contains(d.getKey())||!Double.isFinite(d.getValue())||
@@ -141,6 +152,7 @@ final class ModGameplay {
         else c.modState.resolvedEvents.add(e.id().toString());
         c.modState.pendingEventId="";
         for(var x:choice.effects())Quests.apply(c,c.galaxyRef,e.id(),x); // one of them may offer the next event
+        if(c.modState.home!=null&&c.modState.pendingEventId.isEmpty())c.modState.home.speaker=-1;
         return true;
     }
     static double stock(Civ c, ResourceTypeDef r) { return c.modState.getResource(r.id()); }

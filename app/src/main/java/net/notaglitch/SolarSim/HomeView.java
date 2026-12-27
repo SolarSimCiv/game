@@ -19,6 +19,18 @@ final class HomeView {
 
     private final CivView view;
     int tab;
+    /** the tribe whose page is open, or -1 */
+    private int talk = -1;
+
+    /** nobody else on this world is known yet */
+    static boolean alone(HomeState h) { return h.countries.isEmpty() && !Homeland.anyMet(h); }
+
+    private String tabName(int i) { return i == COUNTRIES && Homeland.anyMet(home()) ? "Neighbors" : TABS[i]; }
+
+    void talk(int tribe) {
+        open(COUNTRIES);
+        talk = tribe;
+    }
 
     HomeView(CivView view) { this.view = view; }
 
@@ -98,7 +110,7 @@ final class HomeView {
             map.placingCard(c, 0, W);
             return;
         }
-        String warn = h.revolt ? "Revolution! Choose a new government" : h.plague > 0 ? "Plague: " + Homeland.RESPONSES[h.response] : ModGameplay.pendingEvent(civ) != null ? ModGameplay.pendingEvent(civ).title() : null;
+        String warn = h.revolt ? "Revolution! Choose a new government" : h.plague > 0 ? "Plague: " + Homeland.RESPONSES[h.response] : ModGameplay.pendingEvent(civ) != null ? Homeland.told(civ, ModGameplay.pendingEvent(civ).title()) : null;
         if (warn != null) {
             float ww = Math.min(W - 20 * dp, 360 * dp), wy = top;
             SimView.Btn b = v.btn(map.act(() -> open(h.revolt || h.plague > 0 ? PEOPLE : STORY)), 2, Icons.FLAG, warn, true, W / 2 - ww / 2, wy, W / 2 + ww / 2, wy + 34 * dp);
@@ -116,15 +128,15 @@ final class HomeView {
             map.infoCard(c, 0, W);
             return;
         }
-        int n = h.countries.isEmpty() ? 4 : 5, k = 0;
+        int n = alone(h) ? 4 : 5, k = 0;
         float bw = Math.min(150 * dp, (W - 16 * dp - (n - 1) * 6 * dp) / n), bx = (W - n * bw - (n - 1) * 6 * dp) / 2, by = H - 48 * dp;
         p.setColor(0xC00B1020);
         c.drawRoundRect(new RectF(bx - 6 * dp, by - 6 * dp, W - bx + 6 * dp, H + 20 * dp), 14 * dp, 14 * dp, p);
         for (int i = 0; i < 6; i++) {
-            if (i == COUNTRIES && h.countries.isEmpty() || i == 5) continue;
+            if (i == COUNTRIES && alone(h) || i == 5) continue;
             final int to = i;
             boolean now = i == STORY && ModGameplay.pendingEvent(civ) != null || i == PEOPLE && (h.revolt || h.plague > 0);
-            String label = i == 4 ? "Research" : TABS[i];
+            String label = i == 4 ? "Research" : tabName(i);
             v.btn(i == 4 ? CivView.C_RESEARCH : map.act(() -> open(to)), 2, bw > 104 * dp ? new int[]{Icons.HOME, Icons.CHART, Icons.FLAG, Icons.BOOK, Icons.FLASK}[i] : -1, label, now, bx + k * (bw + 6 * dp), by, bx + k * (bw + 6 * dp) + bw, by + 40 * dp);
             k++;
         }
@@ -181,10 +193,11 @@ final class HomeView {
     // ---- the pages ----
     void open(int to) {
         tab = to;
+        talk = -1;
         view.openOverlay(CivView.O_HOME);
     }
 
-    private int[] tabs() { return home().countries.isEmpty() ? new int[]{BUILD, PEOPLE, STORY} : new int[]{BUILD, PEOPLE, COUNTRIES, STORY}; }
+    private int[] tabs() { return alone(home()) ? new int[]{BUILD, PEOPLE, STORY} : new int[]{BUILD, PEOPLE, COUNTRIES, STORY}; }
 
     void strip(Canvas c, float left, float right, float y) {
         float dp = v().dp;
@@ -192,7 +205,7 @@ final class HomeView {
         float w = (right - left - (show.length - 1) * 5 * dp) / show.length;
         for (int i = 0; i < show.length; i++) {
             float x = left + i * (w + 5 * dp);
-            view.drawButton(c, v().btn(C_TAB + show[i], 2, -1, TABS[show[i]], tab == show[i], x, y, x + w, y + 34 * dp));
+            view.drawButton(c, v().btn(C_TAB + show[i], 2, -1, tabName(show[i]), tab == show[i], x, y, x + w, y + 34 * dp));
         }
     }
 
@@ -381,6 +394,12 @@ final class HomeView {
     private void countries() {
         Civ civ = view.civ;
         HomeState h = home();
+        if (talk >= 0 && talk < h.tribes.size() && h.tribes.get(talk).met) {
+            tribe(talk, h.tribes.get(talk));
+            return;
+        }
+        tribes();
+        if (h.countries.isEmpty()) return;
         double mine = Homeland.sums(civ).power;
         view.text("Your strength is " + Civ.fmt(mine) + " and you hold " + Homeland.regions(h, 0) + (Homeland.regions(h, 0) == 1 ? " region" : " regions"), 12.5f, 0xFFFFFFFF, true);
         for (int i = 0; i < h.countries.size(); i++) {
@@ -397,6 +416,47 @@ final class HomeView {
                 row("Declare war", "Battles are fought over the land along your borders", null, "War", "war", i);
             }
         }
+    }
+
+    /** the tribes you have met, as the native peoples of other worlds are listed */
+    private void tribes() {
+        HomeState h = home();
+        if (!Homeland.anyMet(h)) return;
+        float dp = v().dp;
+        view.heading("Other tribes");
+        for (int i = 0; i < h.tribes.size(); i++) {
+            HomeState.Tribe t = h.tribes.get(i);
+            if (!t.met) continue;
+            final int n = i;
+            int col = CivView.nativeColor(t.status);
+            RectF row = view.rowCard(78 * dp, (col & 0xFFFFFF) | 0x1C000000);
+            view.rowText(row, "The " + t.name, 14 * dp, 22 * dp, 14, col, true, row.width() - 130 * dp);
+            view.rowText(row, Homeland.ageName(view.civ, t) + (t.shares ? " · learning with you" : "") + where(t), 14 * dp, 41 * dp, 11, SOFT, false, row.width() - 130 * dp);
+            view.rowText(row, Natives.STATUS[t.status] + " · " + Civ.moodName(t.mood).toLowerCase(Locale.US), 14 * dp, 60 * dp, 10.5f, 0x99FFFFFF, false, row.width() - 130 * dp);
+            view.obtn(view.modAction(() -> talk = n), "Talk", Icons.FLAG, false, true, row.right - 112 * dp, row.top + 18 * dp, row.right - 10 * dp, row.bottom - 18 * dp);
+        }
+    }
+
+    private String where(HomeState.Tribe t) {
+        PlanetMap m = view.map.map;
+        return m == null || t.seat >= m.name.length ? "" : " · " + m.name[t.seat];
+    }
+
+    /** one tribe: who they are, and what you can do */
+    private void tribe(int i, HomeState.Tribe t) {
+        Civ civ = view.civ;
+        HomeState h = home();
+        float dp = v().dp, x = view.content.left + 4 * dp;
+        view.obtn(view.modAction(() -> talk = -1), "All neighbors", Icons.LEFT, false, true, x, view.oy, x + 196 * dp, view.oy + 36 * dp);
+        view.oy += 44 * dp;
+        view.text("The " + t.name, 17, CivView.nativeColor(t.status), true);
+        view.text(Homeland.ageName(civ, t) + where(t) + (t.shares ? ". They go through the ages with you." : "."), 11.5f, SOFT, false);
+        view.text(Natives.STATUS[t.status] + String.format(Locale.US, " · Attitude: %s (%+.0f)", Civ.moodName(t.mood), t.mood), 12.5f, 0xFFFFFFFF, true);
+        view.heading("What to do");
+        if (t.status < Natives.TRADE) row("Trade", "More wealth and knowledge for you. They like you better for it", Homeland.tribeTradeBlock(civ, t), "Trade", "tribe", i, "trade");
+        else if (t.status != Natives.ALLY) row("Ally", "They share more of what they have", Homeland.allyBlock(civ, t), "Ally", "tribe", i, "ally");
+        if (!t.shares) row("Share your age", "They learn what you know, and go through the ages with you", Homeland.shareBlock(civ, t), "Teach", "tribe", i, "share");
+        row("Send gifts", "Costs " + Civ.fmt(Homeland.tribeGift(h)) + " food." + (t.gift > 0 ? " They had gifts not long ago, so these mean less" : " They will like you better"), Homeland.tribeGiftBlock(civ, t), "Give", "tribe", i, "gift");
     }
 
     private void story() {

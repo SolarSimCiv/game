@@ -225,6 +225,7 @@ final class GameModes {
             case "age": return Ages.now(c) != null && Ages.now(c).id().equals(x.target());
             case "choice": return c.modState.home != null && (c.modState.home.choices.containsValue(x.target().toString())
                     || choice(x.target()) == null && c.modState.home.choices.containsKey(x.target().path()));
+            case "tribe_met": case "tribe_unmet": case "tribe_behind": return Homeland.on(c) && Homeland.met(c.modState.home, x.type(), x.amount());
             case "country_war": {
                 if (Homeland.on(c)) for (var k : c.modState.home.countries) if (k.war && !k.gone) return true;
                 return false;
@@ -279,6 +280,9 @@ final class GameModes {
             case "health": return count(x.amount()) + " health";
             case "age": return "reach the " + Ages.name(x.target());
             case "country_war": return "being at war with another country";
+            case "tribe_met": return x.amount() > 1 ? "meet " + n + " other tribes" : "meet another tribe";
+            case "tribe_unmet": return "a tribe you haven't met";
+            case "tribe_behind": return "a tribe that could learn from you";
             case "building": {
                 var d = PlanetMap.def(x.target().toString());
                 String b = d == null ? "a " + x.target().path().replace('_', ' ') : Ages.word(d);
@@ -326,6 +330,27 @@ final class GameModes {
     static GameModeDef find(java.io.File[] archives, String id) {
         GameContentRegistry reg = archive(archives, id);
         return reg == null ? null : reg.gameModes().get(ModId.of(id)).orElse(null);
+    }
+
+    /** the modes in which these mods begin before space travel, in the order of their ids. One file that can't be read doesn't stop the rest */
+    static List<GameModeDef> withAges(java.io.File[] archives, java.util.Set<String> blocked) {
+        java.util.TreeMap<String, GameModeDef> out = new java.util.TreeMap<>();
+        if (archives != null) for (java.io.File f : archives) {
+            if (!f.getName().toLowerCase(Locale.ROOT).endsWith(".ssmod")) continue;
+            try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(f)) {
+                var manifest = zip.getEntry("mod.json");
+                if (manifest == null) continue;
+                String mod;
+                try (var in = zip.getInputStream(manifest)) {
+                    mod = new org.json.JSONObject(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)).optString("id");
+                }
+                if (mod.isEmpty() || blocked.contains(mod)) continue;
+                GameContentRegistry reg = new GameContentRegistry();
+                reg.loadDataFromArchive(mod, java.nio.file.Files.readAllBytes(f.toPath()));
+                for (GameModeDef d : reg.gameModes().all()) if (d.home() != null && d.id().namespace().equals(mod)) out.put(d.id().toString(), d);
+            } catch (Exception notThisOne) {}
+        }
+        return new ArrayList<>(out.values());
     }
 
     /** the content of the mod this id belongs to, or null */

@@ -167,8 +167,9 @@ public class DawnOfAgesTest {
                 if (!k.trade && care > 0 && Homeland.tradeBlock(c, k) == null) { Homeland.trade(c, k); return; }
                 if (care == 0 && !k.war && k.truce <= 0 && r.nextInt(400) == 0) { Homeland.declare(c, k, false); return; }
             }
+            if (care > 0) for (var t : h.tribes) for (String what : new String[]{"trade", "ally", "share"}) if (t.met && t.status < 3 | !t.shares && Homeland.deal(c, t, what) == null) return;
             TechDef best = null;
-            for (TechDef t : ModGameplay.techs(c)) if (ModGameplay.researchBlock(c, t) == null && (best == null || t.scienceCost() < best.scienceCost())) best = t;
+            for (TechDef t : ModGameplay.techs(c)) if (ModGameplay.researchBlock(c, t) == null && (best == null || ModGameplay.cost(c, t) < ModGameplay.cost(c, best))) best = t;
             if (best != null) { assertTrue(ModGameplay.research(c, best)); return; }
             build();
         }
@@ -231,7 +232,8 @@ public class DawnOfAgesTest {
         String line() {
             StringBuilder b = new StringBuilder();
             for (int i = 0; i < began.size(); i++) b.append(String.format(Locale.US, "%5.0f", ((i + 1 < began.size() ? began.get(i + 1) : (int) c.modState.home.time) - began.get(i)) / 60.0));
-            return b + String.format(Locale.US, "  = %4.0f min  plagues %d revolutions %d wars %d built %d", c.modState.home.time / 60, plagues, revolutions, wars, built);
+            return b + String.format(Locale.US, "  = %4.0f min  plagues %d revolutions %d wars %d built %d tribes met %d sharing %d", c.modState.home.time / 60, plagues, revolutions, wars, built,
+                    c.modState.home.tribes.stream().filter(t -> t.met).count(), c.modState.home.tribes.stream().filter(t -> t.shares).count());
         }
     }
 
@@ -265,6 +267,19 @@ public class DawnOfAgesTest {
                 w.map.zoomAt(2.2f, 640, 360);
                 w.map.show(town.lon, town.lat, 0);
                 shot(p.v, when + "near");
+                var known = p.c.modState.home.tribes.stream().filter(t -> t.met).findFirst().orElse(null);
+                if (known != null) {
+                    int at = p.c.modState.home.tribes.indexOf(known);
+                    w.map.show(p.m.lon[known.seat], p.m.lat[known.seat], 0);
+                    w.map.region = known.seat;
+                    shot(p.v, when + "tribe");
+                    w.map.region = -1;
+                    w.map.globe = true;
+                    shot(p.v, when + "globe");
+                    w.map.globe = false;
+                    w.home.talk(at);
+                    shot(p.v, when + "talk");
+                }
                 for (int page : new int[]{HomeView.BUILD, HomeView.PEOPLE, HomeView.COUNTRIES, HomeView.STORY}) {
                     w.home.open(page);
                     shot(p.v, when + "page" + page);
