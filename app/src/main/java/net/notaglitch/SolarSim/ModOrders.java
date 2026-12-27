@@ -48,7 +48,8 @@ final class ModOrders {
                 var e = ModGameplay.pendingEvent(c);
                 if (e == null || !e.id().toString().equals(f[1])) return no("That has been decided already");
                 var choice = e.choices().get(Integer.parseInt(f[2]));
-                return ModGameplay.chooseEvent(c, e, choice) ? yes(choice.outcomeText()) : no("Choice unavailable");
+                String no = ModGameplay.choiceBlock(c, choice), told = Homeland.told(c, choice.outcomeText());
+                return ModGameplay.chooseEvent(c, e, choice) ? yes(told) : no(no == null ? "Choice unavailable" : no);
             }
             case "quest": {
                 for (var q : Quests.all(c)) if (q.id().toString().equals(f[1])) {
@@ -96,6 +97,10 @@ final class ModOrders {
             case "dismiss":
                 h.army = Math.max(0, h.army - 2);
                 return yes("");
+            case "tribe": {
+                String no = Homeland.deal(c, h.tribes.get(Integer.parseInt(f[1])), f[2]);
+                return no == null ? yes("") : no(no);
+            }
             case "peace": case "friends": case "gift": case "war": {
                 HomeState.Country k = h.countries.get(Integer.parseInt(f[1]));
                 if (k.gone) return no(k.name + " is no more");

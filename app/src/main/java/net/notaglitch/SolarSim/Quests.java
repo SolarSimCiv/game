@@ -184,7 +184,10 @@ final class Quests {
                 break;
             }
             case "event":
-                if (c.modState.pendingEventId.isEmpty() && reg.events().contains(e.target())) c.modState.pendingEventId = e.target().toString();
+                if (c.modState.pendingEventId.isEmpty() && reg.events().contains(e.target())) {
+                    c.modState.pendingEventId = e.target().toString();
+                    reg.events().get(e.target()).ifPresent(d -> Homeland.speaks(c, d));
+                }
                 break;
             case "reveal": {
                 int[] d = Rivals.bfs(g, List.of(c.homeSys), (int) e.amount());

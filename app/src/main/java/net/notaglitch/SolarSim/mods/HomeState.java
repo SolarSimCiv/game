@@ -23,6 +23,22 @@ public final class HomeState {
         public boolean gone;
     }
 
+    /** another tribe on the homeworld. It is drawn, and dealt with, as the native peoples of other worlds are */
+    public static final class Tribe {
+        public String name = "";
+        /** the region they live in */
+        public int seat;
+        public boolean met;
+        /** 0 no dealings, 2 trading, 3 allied, as in Natives */
+        public int status;
+        /** what they think of the player, -100 to 100, and what that settles at by itself */
+        public double mood, base;
+        /** they have asked to learn from the player; and they have, so they go from age to age together */
+        public boolean asked, shares;
+        /** seconds until another gift counts in full */
+        public double gift;
+    }
+
     /** the homeworld, "system|body" */
     public String place = "";
     /** which of the mode's ages it is */
@@ -41,6 +57,13 @@ public final class HomeState {
     /** seconds until the next change of heart */
     public double settle;
     public final List<Country> countries = new ArrayList<>();
+    public final List<Tribe> tribes = new ArrayList<>();
+    /** the tribes have their places, even if there was no room for any */
+    public boolean peopled;
+    /** which tribe the latest event was about, or -1 */
+    public int speaker = -1;
+    /** technologies someone has shown the player, and the share of their cost that saves */
+    public final Map<String, Double> shown = new TreeMap<>();
     /** by region: -1 nobody, 0 the player, from 1 on a country */
     public int[] owner = new int[0];
     /** by region, of MapRules.DEPOSITS or null */
@@ -99,6 +122,24 @@ public final class HomeState {
             all.add(m);
         }
         o.put("countries", all);
+        List<Object> folk = new ArrayList<>();
+        for (Tribe t : tribes) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("name", t.name);
+            m.put("seat", t.seat);
+            m.put("met", t.met);
+            m.put("status", t.status);
+            m.put("mood", t.mood);
+            m.put("base", t.base);
+            m.put("asked", t.asked);
+            m.put("shares", t.shares);
+            m.put("gift", t.gift);
+            folk.add(m);
+        }
+        o.put("tribes", folk);
+        o.put("peopled", peopled);
+        o.put("speaker", speaker);
+        o.put("shown", new LinkedHashMap<>(shown));
         List<Object> own = new ArrayList<>(), dep = new ArrayList<>(), st = new ArrayList<>();
         for (int x : owner) own.add(x);
         for (String d : deposits) dep.add(d == null ? "" : d);
@@ -159,6 +200,26 @@ public final class HomeState {
             c.gone = ModJson.getBoolean(m, "gone", false);
             h.countries.add(c);
         }
+        for (Object x : ModJson.getArray(o, "tribes")) {
+            if (h.tribes.size() >= 6 || !(x instanceof Map<?, ?> raw)) continue;
+            @SuppressWarnings("unchecked") var m = (Map<String, Object>) raw;
+            Tribe t = new Tribe();
+            t.name = ModJson.getString(m, "name", "");
+            if (t.name.length() > 80) t.name = t.name.substring(0, 80);
+            t.seat = (int) num(m, "seat", 0, 0, 999);
+            t.met = ModJson.getBoolean(m, "met", false);
+            t.status = (int) num(m, "status", 0, 0, 3);
+            t.mood = num(m, "mood", 0, -100, 100);
+            t.base = num(m, "base", 0, -100, 100);
+            t.asked = ModJson.getBoolean(m, "asked", false);
+            t.shares = ModJson.getBoolean(m, "shares", false);
+            t.gift = num(m, "gift", 0, 0, 1e4);
+            h.tribes.add(t);
+        }
+        h.peopled = ModJson.getBoolean(o, "peopled", false);
+        h.speaker = Math.min(h.tribes.size() - 1, (int) num(o, "speaker", -1, -1, 5));
+        for (var e : ModJson.getObject(o, "shown").entrySet())
+            if (h.shown.size() < 500 && ModId.isValid(e.getKey()) && e.getValue() instanceof Number n && n.doubleValue() > 0 && n.doubleValue() <= 0.9) h.shown.put(e.getKey(), n.doubleValue());
         List<Object> own = ModJson.getArray(o, "owner"), dep = ModJson.getArray(o, "deposits"), st = ModJson.getArray(o, "start");
         h.owner = new int[Math.min(1000, own.size())];
         for (int i = 0; i < h.owner.length; i++) {
