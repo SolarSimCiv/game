@@ -105,6 +105,8 @@ public class AgeTreeTest {
         for (int i = 0; i < 6; i++) {
             java.awt.Graphics2D g = img.createGraphics();
             g.setClip(0, 0, v.getWidth(), v.getHeight());
+            v.toastText.clear(); // a new galaxy's messages stay for a few seconds, so a slow computer showed them in one picture only
+            v.toastTime.clear();
             v.onDraw(new Canvas(g));
             g.dispose();
         }
@@ -119,18 +121,6 @@ public class AgeTreeTest {
         int n = 0;
         for (int y = 140; y < a.getHeight(); y++) for (int x = 0; x < a.getWidth(); x++) if (a.getRGB(x, y) != b.getRGB(x, y)) n++;
         return n;
-    }
-
-    /** the picture once nothing in it moves or fades any more, which takes a slow computer longer */
-    private static BufferedImage still(SimView v, String name) throws Exception {
-        BufferedImage last = shot(v, name);
-        for (int i = 0, same = 0; i < 60 && same < 3; i++) {
-            Thread.sleep(150);
-            BufferedImage now = shot(v, name);
-            same = differ(last, now) == 0 ? same + 1 : 0;
-            last = now;
-        }
-        return last;
     }
 
     private static SimView.Btn node(SimView v, String id) {
@@ -221,13 +211,13 @@ public class AgeTreeTest {
     @Test public void theGalaxyIsAsItWasWithoutThem() throws Exception {
         SimView v = galaxy(1280, 720, "");
         v.civView.openOverlay(CivView.O_RESEARCH);
-        BufferedImage with = still(v, "with");
+        BufferedImage with = shot(v, "with");
         var none = new ModManager(new JvmModBackend(net.notaglitch.solarsim.api.ModPlatform.DESKTOP, tmp.newFolder("nomods"), tmp.newFolder("nocache"), List.of(), null, null));
         ModManager.install(none);
         none.scanInstalledMods();
         SimView w = galaxy(1280, 720, "");
         w.civView.openOverlay(CivView.O_RESEARCH);
-        BufferedImage without = still(w, "without");
+        BufferedImage without = shot(w, "without");
         int other = differ(with, without);
         assertTrue("pixels that differ below the buttons: " + other, other < 580 * 1280 / 200);
     }
