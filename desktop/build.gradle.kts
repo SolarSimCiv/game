@@ -132,8 +132,8 @@ dependencies {
     implementation("org.json:json:20240303")
     // PNG/JPEG/WebP ImageIO readers for account and social avatars.
     implementation("com.twelvemonkeys.imageio:imageio-webp:3.12.0")
-    implementation("net.notaglitch.solarsim:solarsim-api:0.2.0-0.8.8c8.7-snapshot7")
-    implementation("net.notaglitch.solarsim:solarsim-sandbox:0.2.0-0.8.8c8.7-snapshot7")
+    implementation("net.notaglitch.solarsim:solarsim-api:0.2.0-0.8.8c8.7-snapshot8")
+    implementation("net.notaglitch.solarsim:solarsim-sandbox:0.2.0-0.8.8c8.7-snapshot8")
     testImplementation(libs.junit)
 }
 

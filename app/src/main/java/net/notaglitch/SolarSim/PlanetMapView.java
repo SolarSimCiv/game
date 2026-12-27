@@ -450,6 +450,7 @@ final class PlanetMapView {
         }
         if (owned) names(c, all);
         natives(c, u);
+        if (owned) tribes(c, u);
     }
 
     /** a placed thing as it looks from the side: the mod's icon if it has one, or its shape */
@@ -529,9 +530,41 @@ final class PlanetMapView {
     private void natives(Canvas c, float u) {
         Natives.People n = Natives.at(view.civ, view.v.currentSystem.index, body.name);
         if (n == null || !n.met) return;
-        int count = 3 + 2 * n.stage();
-        float[] at = view.nativeSites(body, n, count);
-        for (int i = 0; i < count; i++) MapGlyphs.settlement(c, view.v.paint, x(at[2 * i]), y(at[2 * i + 1]), u, Math.min(5, 1 + n.stage() / 2 + (i == 0 ? 1 : 0)), n.stage(), 0, 1, i * 37);
+        folk(c, u, view.nativeSites(body, n, 3 + 2 * n.stage()), n.stage());
+    }
+
+    private void folk(Canvas c, float u, float[] at, int stage) {
+        for (int i = 0; i < at.length / 2; i++) MapGlyphs.settlement(c, view.v.paint, x(at[2 * i]), y(at[2 * i + 1]), u, Math.min(5, 1 + stage / 2 + (i == 0 ? 1 : 0)), stage, 0, 1, i * 37);
+    }
+
+    /** the tribes of the homeworld you have met: they look just like the native peoples of other worlds */
+    private void tribes(Canvas c, float u) {
+        HomeState h = view.civ.modState.home;
+        for (HomeState.Tribe t : h.tribes) {
+            if (!t.met || t.seat >= map.next.length) continue;
+            folk(c, u, view.tribeSites(body, map, h, t), Homeland.stageOf(h, t));
+            float x = x(map.lon[t.seat]), y = y(map.lat[t.seat]);
+            if (x > -80 * dp && x < W + 80 * dp && y > 0 && y < H + 20 * dp) label(c, "The " + t.name, x, y + u * 1.5f + 11 * dp, 11, CivView.nativeColor(t.status), true);
+        }
+    }
+
+    /** the tribe whose settlement is there, or null */
+    private HomeState.Tribe tribeNear(float x, float y) {
+        if (!Homeland.on(view.civ) || !view.civ.modState.home.place.equals(place)) return null;
+        HomeState h = view.civ.modState.home;
+        HomeState.Tribe near = null;
+        float best = 18 * dp;
+        for (HomeState.Tribe t : h.tribes) if (t.met) {
+            float[] at = view.tribeSites(body, map, h, t);
+            for (int i = 0; i < at.length / 2; i++) {
+                float d = (float) Math.hypot(x(at[2 * i]) - x, y(at[2 * i + 1]) - unit() * 0.5f - y);
+                if (d < best) {
+                    best = d;
+                    near = t;
+                }
+            }
+        }
+        return near;
     }
 
     void label(Canvas c, String s, float x, float y, float size, int color, boolean bold) {
@@ -717,7 +750,8 @@ final class PlanetMapView {
                 chosen = p;
             }
         }
-        int r = map.regionAt(lonAt(x), latAt(y));
+        HomeState.Tribe t = chosen == null ? tribeNear(x, y) : null;
+        int r = t != null ? t.seat : map.regionAt(lonAt(x), latAt(y));
         region = chosen != null ? -1 : r == region ? -1 : r;
     }
 
@@ -851,6 +885,14 @@ final class PlanetMapView {
             HomeState s = civ.modState.home;
             int who = Homeland.on(civ) && s.owner.length > region ? s.owner[region] : -2;
             d = who == -2 ? "" : who == -1 ? "Nobody holds this land" : who == 0 ? "Yours" : "Held by " + s.countries.get(who - 1).name;
+            HomeState.Tribe t = who == -1 ? Homeland.tribeAt(s, region) : null;
+            if (t != null && t.met) {
+                a = "The " + t.name + " · " + map.name[region];
+                d = Homeland.ageName(civ, t) + " · " + Natives.STATUS[t.status] + " · " + Civ.moodName(t.mood).toLowerCase(java.util.Locale.US);
+                int i = s.tribes.indexOf(t);
+                v.btn(act(() -> view.home.talk(i)), 2, Icons.FLAG, "Talk", false, x - 140 * dp, y, x - 44 * dp, y + 36 * dp);
+                tw -= 104 * dp;
+            }
         }
         line(c, a, x0 + 14 * dp, y0 + 23 * dp, tw, 14, 0xFFFFFFFF, true);
         line(c, b, x0 + 14 * dp, y0 + 42 * dp, tw, 11, 0xCCFFFFFF, false);
@@ -885,6 +927,11 @@ final class PlanetMapView {
     void placedOn(Canvas c, Body b, float cx, float cy, float R, float rot, float sx, float sy) {
         if (R < 12 * view.v.dp || view.v.currentSystem == null) return;
         dp = view.v.dp;
+        HomeState h = Homeland.on(view.civ) ? view.civ.modState.home : null;
+        if (h != null && h.place.equals(view.v.currentSystem.index + "|" + b.name)) {
+            PlanetMap m = PlanetMap.of(view.v.renderer, b);
+            if (m != null) for (HomeState.Tribe t : h.tribes) if (t.met) view.drawNatives(c, b, Homeland.stageOf(h, t), view.tribeSites(b, m, h, t), rot, cx, cy, R, sx, sy);
+        }
         for (ModCivState.Placed p : PlanetMap.placed(view.civ, view.v.currentSystem.index + "|" + b.name)) {
             BuildingDef d = PlanetMap.def(p.type);
             double l = p.lon + rot, cl = Math.cos(p.lat), z = Math.cos(l) * cl;

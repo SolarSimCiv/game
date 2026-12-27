@@ -418,7 +418,7 @@ final class TechTreeMap {
         view.v.text.setTextSize(16*density);labelLeft(c,ellipsize(t.name(),usable),left,top+24*density,16,0xFFFFFFFF,true);
         view.v.text.setTextSize(11*density);String block=ModGameplay.researchBlock(view.civ,t);
         labelLeft(c,ellipsize(t.description(),usable),left,top+43*density,11,0xFFBDCCEB,false);
-        labelLeft(c,ellipsize(block==null?Civ.fmt(t.scienceCost())+" science":block,usable),left,top+60*density,11,block==null?0xFF8BE1AF:0xFFFFCB81,true);
+        labelLeft(c,ellipsize(block==null?ModGameplay.costText(view.civ,t):block,usable),left,top+60*density,11,block==null?0xFF8BE1AF:0xFFFFCB81,true);
         if(!t.prerequisites().isEmpty())labelLeft(c,ellipsize("Requires: "+t.prerequisites().stream().map(ModGameplay::techName).collect(java.util.stream.Collectors.joining(", ")),usable),left,top+77*density,10,0xFFBDCCEB,false);
         if(!t.unlocksCraft().isEmpty())labelLeft(c,ellipsize("Unlocks: "+t.unlocksCraft(),usable),left,top+94*density,10,0xFFBDCCEB,false);
         if(view.canResearchMod(t))button(c,MOD_RESEARCH,"Research",w-170*density,h-53*density,146*density,36*density);

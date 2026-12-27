@@ -264,7 +264,7 @@ final class PcInput {
             case RESEARCH: c.onUi(c.overlay == CivView.O_RESEARCH ? CivView.C_CLOSE : CivView.C_RESEARCH); return true;
             case SUPPLY: case FLEET: homePage(c, HomeView.BUILD); return true;
             case EMPIRE: homePage(c, HomeView.PEOPLE); return true;
-            case DIPLOMACY: homePage(c, v.civ.modState.home.countries.isEmpty() ? HomeView.PEOPLE : HomeView.COUNTRIES); return true;
+            case DIPLOMACY: homePage(c, HomeView.alone(v.civ.modState.home) ? HomeView.PEOPLE : HomeView.COUNTRIES); return true;
             case GOALS: homePage(c, HomeView.STORY); return true;
             case PREV_TAB: case NEXT_TAB:
                 if (c.overlay != CivView.O_HOME) return false;

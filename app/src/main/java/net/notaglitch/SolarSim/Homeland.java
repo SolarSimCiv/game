@@ -9,6 +9,7 @@ import net.notaglitch.SolarSim.mods.GameContentRegistry;
 import net.notaglitch.SolarSim.mods.GameContentRegistry.BuildingDef;
 import net.notaglitch.SolarSim.mods.HomeState;
 import net.notaglitch.SolarSim.mods.HomeState.Country;
+import net.notaglitch.SolarSim.mods.HomeState.Tribe;
 import net.notaglitch.SolarSim.mods.ModCivState;
 import net.notaglitch.SolarSim.mods.ModCivState.Placed;
 import net.notaglitch.solarsim.api.ModId;
@@ -151,6 +152,8 @@ final class Homeland {
         if (h.owner.length != PlanetMap.REGIONS) return null; // the very first settlement
         int who = h.owner[region];
         if (who > 0) return "Belongs to " + h.countries.get(who - 1).name;
+        Tribe t = tribeAt(h, region);
+        if (t != null) return t.met ? "The " + t.name + " live here" : "Somebody lives here already";
         if (!d.map().settlement()) return who == 0 ? null : "Outside your borders";
         if (settlements(c).isEmpty()) return null;
         return who == 0 || near(c, region) ? null : "Too far from your borders";
@@ -196,7 +199,7 @@ final class Homeland {
             p.state = 1;
         }
         h.owner[p.region] = 0;
-        for (int k : m.next[p.region]) if (h.owner[k] < 0 && (first || h.next() < 0.7)) h.owner[k] = 0;
+        for (int k : m.next[p.region]) if (h.owner[k] < 0 && tribeAt(h, k) == null && (first || h.next() < 0.7)) h.owner[k] = 0;
     }
 
     static int regions(HomeState h, int who) {
@@ -260,11 +263,13 @@ final class Homeland {
         double open = h.response == 1 && h.plague > 0 ? 0.55 : h.response == 3 && h.plague > 0 ? 0.75 : 1;
         s.food = (idle * 0.115 + s.made("food")) * (1 + s.share("food")) * mood;
         s.materials = (idle * 0.045 + s.made("materials")) * (1 + s.share("materials")) * mood;
-        int friends = 0, wars = 0;
+        double friends = 0;
+        int wars = 0;
         for (Country k : h.countries) if (!k.gone) {
             if (k.trade && !k.war && !(h.plague > 0 && h.response == 3)) friends++;
             if (k.war) wars++;
         }
+        for (Tribe t : h.tribes) if (t.met && !(h.plague > 0 && h.response == 3)) friends += t.status == Natives.ALLY ? 0.75 : t.status == Natives.TRADE ? 0.5 : 0;
         s.wealth = (s.made("wealth") + h.people * 0.004 * h.age) * (1 + s.share("wealth") + 0.06 * friends) * mood * open - h.army * 0.02;
         s.knowledge = (0.05 + idle * 0.012 + h.people * 0.006 + s.made("knowledge")) * (1 + s.share("knowledge") + 0.03 * friends) * mood;
         if (h.plague > 0 && h.response == 2) s.wealth -= 0.3 + h.people * 0.012;
@@ -323,6 +328,7 @@ final class Homeland {
         if ((long) h.time % 15 == 0) settlementsGrow(c, m, s);
         plague(c, h);
         anger(c, h);
+        tribes(c, m, h);
         countries(c, m, h, s);
         h.time++;
         h.inAge++;
@@ -343,7 +349,7 @@ final class Homeland {
             if (p.state < 1 || p.level >= Math.min(most, d.maxLevel()) || h.owner[p.region] != 0) continue;
             p.level++;
             c.events.add(p.name + " has grown into a " + Ages.stage(p.level).toLowerCase(java.util.Locale.US));
-            for (int k : m.next[p.region]) if (h.owner[k] < 0) h.owner[k] = 0;
+            for (int k : m.next[p.region]) if (h.owner[k] < 0 && tribeAt(h, k) == null) h.owner[k] = 0;
             return;
         }
     }
@@ -445,6 +451,208 @@ final class Homeland {
         return true;
     }
 
+    // ---------------------------------------------------------------- other tribes
+
+    /** the tribe whose home a region is, or null */
+    static Tribe tribeAt(HomeState h, int region) {
+        for (Tribe t : h.tribes) if (t.seat == region) return t;
+        return null;
+    }
+
+    static boolean anyMet(HomeState h) {
+        for (Tribe t : h.tribes) if (t.met) return true;
+        return false;
+    }
+
+    /** which age a tribe lives in: the player's own if they learn from each other, or else the one before */
+    static int ageOf(HomeState h, Tribe t) { return t.shares ? h.age : Math.max(0, h.age - 1); }
+
+    static String ageName(Civ c, Tribe t) {
+        List<AgeDef> all = Ages.all(c);
+        int a = ageOf(c.modState.home, t);
+        return a < all.size() ? all.get(a).name() : "";
+    }
+
+    /** how their settlements look, of Natives.AGES */
+    static int stageOf(HomeState h, Tribe t) { return Math.min(Natives.AGES.length - 1, ageOf(h, t)); }
+
+    /** Tribes find their places once the player has settled. They have a chance of their own: everything else goes as it would without them */
+    private static void people(Civ c, PlanetMap m, HomeState h, GameModeDef.Home r) {
+        h.peopled = true;
+        Random luck = new Random(h.random * 31 + 0x7B1BE);
+        int[] mine = new int[PlanetMap.REGIONS];
+        int n = 0;
+        for (int i = 0; i < h.owner.length; i++) if (h.owner[i] == 0) mine[n++] = i;
+        int[] far = hops(m, java.util.Arrays.copyOf(mine, n));
+        ArrayList<Integer> can = new ArrayList<>();
+        for (int reach = 3; reach <= 7 && h.tribes.size() < r.tribes(); reach++) { // the nearest first
+            can.clear();
+            for (int i = 0; i < far.length; i++) if (far[i] >= 2 && far[i] <= reach && h.owner[i] < 0 && Math.abs(m.lat[i]) < 1.15 && PlanetMap.livesOn(c, m.zone[i])) can.add(i);
+            java.util.Collections.shuffle(can, luck);
+            for (int at : can) {
+                int[] d = hops(m, at);
+                boolean apart = true;
+                for (Tribe o : h.tribes) apart &= d[o.seat] >= 3;
+                if (!apart) continue;
+                Tribe t = new Tribe();
+                t.seat = at;
+                ArrayList<String> names = new ArrayList<>(r.tribeNames());
+                for (Tribe o : h.tribes) names.remove(o.name);
+                t.name = names.isEmpty() ? PlanetMap.regionName(luck) : names.get(luck.nextInt(names.size()));
+                t.base = -5 + 20 * luck.nextDouble();
+                t.mood = t.base;
+                h.tribes.add(t);
+                if (h.tribes.size() >= r.tribes() || reach < 7 && h.tribes.size() >= reach - 2) break; // not all of them next door
+            }
+        }
+        // a galaxy from before there were tribes on the map: whoever has come to them already is known
+        GameContentRegistry reg = GameModes.registry();
+        if (reg != null) for (var e : reg.events().all()) if (c.modState.resolvedEvents.contains(e.id().toString()))
+            for (var x : e.choices()) if (x.effects().stream().anyMatch(f -> f.type().equals("meet_tribe"))) {
+                meet(c, m, false);
+                h.speaker = -1;
+                break;
+            }
+    }
+
+    private static void tribes(Civ c, PlanetMap m, HomeState h) {
+        GameModeDef.Home r = Ages.rules(c);
+        if (r == null || r.tribes() == 0 && h.tribes.isEmpty()) return;
+        if (!h.peopled) people(c, m, h, r);
+        for (Tribe t : h.tribes) {
+            if (!t.met) {
+                if ((long) h.time % 5 != 0 || t.seat >= m.next.length) continue;
+                for (int k : m.next[t.seat]) if (h.owner[k] == 0) {
+                    found(c, m, t, "Your people have found");
+                    break;
+                }
+                continue;
+            }
+            t.gift = Math.max(0, t.gift - 1);
+            double goal = t.base + (t.status == Natives.ALLY ? 40 : t.status == Natives.TRADE ? 15 : 0) + (t.shares ? 10 : 0);
+            t.mood = Math.max(-100, Math.min(100, t.mood + (goal - t.mood) * 0.002));
+            if (t.status == Natives.ALLY && t.mood < 0 || t.status == Natives.TRADE && t.mood < -30) {
+                c.events.add("The " + t.name + (t.status == Natives.ALLY ? " end their alliance with you: they no longer trust you" : " stop trading with you"));
+                t.status = Natives.NEUTRAL;
+            }
+        }
+    }
+
+    private static void found(Civ c, PlanetMap m, Tribe t, String how) {
+        t.met = true;
+        c.events.add(how + " the " + t.name + ", who live in " + m.name[t.seat] + " in their " + ageName(c, t) + ". See them on the map");
+    }
+
+    /** contact with the tribe an event was about, or else the nearest nobody has met */
+    static void meet(Civ c, PlanetMap m, boolean news) {
+        HomeState h = c.modState.home;
+        Tribe t = h.speaker >= 0 && h.speaker < h.tribes.size() ? h.tribes.get(h.speaker) : null;
+        if (t != null && t.met) return; // the player's land reached theirs in the meantime
+        if (t == null) for (int i = 0; i < h.tribes.size() && t == null; i++) if (!h.tribes.get(i).met) { // they are in order, nearest first
+            t = h.tribes.get(i);
+            h.speaker = i;
+        }
+        if (t == null) return;
+        if (news && m != null) found(c, m, t, "First contact with");
+        else t.met = true;
+    }
+
+    /** whether a tribe has met the player and could learn from them */
+    private static boolean behind(HomeState h, Tribe t) { return t.met && !t.shares && h.age > 0 && t.mood >= 0; }
+
+    static boolean met(HomeState h, String condition, double amount) {
+        int n = 0;
+        for (Tribe t : h.tribes) if (condition.equals("tribe_met") ? t.met : condition.equals("tribe_unmet") ? !t.met : behind(h, t)) n++;
+        return n >= Math.max(1, amount);
+    }
+
+    /** an event comes up: which tribe is it about? */
+    static void speaks(Civ c, net.notaglitch.solarsim.api.registry.RandomEventDef e) {
+        if (!on(c) || e.spawn() == null) return;
+        HomeState h = c.modState.home;
+        h.speaker = -1;
+        for (var x : e.spawn().conditions()) if (x.type().startsWith("tribe_")) {
+            boolean ask = x.type().equals("tribe_behind");
+            int n = h.tribes.size(), from = x.type().equals("tribe_unmet") || n == 0 ? 0 : (int) h.time % n;
+            for (int i = 0; i < n && h.speaker < 0; i++) {
+                Tribe t = h.tribes.get((from + i) % n);
+                if (ask ? behind(h, t) : t.met == x.type().equals("tribe_met")) h.speaker = (from + i) % n;
+            }
+            if (ask && h.speaker >= 0) h.tribes.get(h.speaker).asked = true;
+            return;
+        }
+    }
+
+    /** what an event says, with the name of the tribe it is about */
+    static String told(Civ c, String text) {
+        if (!text.contains("{tribe}")) return text;
+        HomeState h = c.modState.home;
+        return text.replace("{tribe}", h != null && h.speaker >= 0 && h.speaker < h.tribes.size() ? h.tribes.get(h.speaker).name : "strangers");
+    }
+
+    static String tribeTradeBlock(Civ c, Tribe t) { return !t.met ? "You haven't met them" : t.status >= Natives.TRADE ? "Already trading" : need(t, Natives.TRADE_MOOD); }
+    static String allyBlock(Civ c, Tribe t) { return !t.met ? "You haven't met them" : t.status == Natives.ALLY ? "Already allied" : t.status != Natives.TRADE ? "Trade with them first" : need(t, Natives.ALLY_MOOD); }
+    static String shareBlock(Civ c, Tribe t) { return !t.met ? "You haven't met them" : t.shares ? "They go through the ages with you" : !t.asked ? "They haven't asked to learn from you" : need(t, 0); }
+    static String tribeGiftBlock(Civ c, Tribe t) { return !t.met ? "You haven't met them" : c.res[FOOD] < tribeGift(c.modState.home) ? "Costs " + Civ.fmt(tribeGift(c.modState.home)) + " food" : null; }
+    /** food, which every age has */
+    static double tribeGift(HomeState h) { return 12 + 12 * h.age; }
+    private static String need(Tribe t, double mood) { return t.mood >= mood ? null : String.format(java.util.Locale.US, "Needs an attitude of %+.0f or better (now %+.0f)", mood, t.mood); }
+
+    /** what the player does about a tribe: trade, ally, share or gift. Null when done, or why not */
+    static String deal(Civ c, Tribe t, String what) {
+        HomeState h = c.modState.home;
+        String no = switch (what) {
+            case "trade" -> tribeTradeBlock(c, t);
+            case "ally" -> allyBlock(c, t);
+            case "share" -> shareBlock(c, t);
+            case "gift" -> tribeGiftBlock(c, t);
+            default -> "Not possible here";
+        };
+        if (no != null) return no;
+        switch (what) {
+            case "trade": t.status = Natives.TRADE; mood(t, 5); break;
+            case "ally": t.status = Natives.ALLY; mood(t, 10); break;
+            case "share": share(c, t); break;
+            default:
+                c.res[FOOD] -= tribeGift(h);
+                mood(t, 10 * (t.gift > 0 ? 0.35 : 1) * (1 - Math.max(0, t.mood) / 120));
+                t.gift = 60;
+        }
+        return null;
+    }
+
+    private static void mood(Tribe t, double by) { t.mood = Math.max(-100, Math.min(100, t.mood + by)); }
+
+    private static void share(Civ c, Tribe t) {
+        if (t.shares) return;
+        t.asked = t.shares = true;
+        mood(t, 15);
+        c.events.add("The " + t.name + " learn from you, and enter the " + ageName(c, t));
+    }
+
+    /** someone shows the player a technology: it costs less from now on */
+    private static void hint(Civ c, net.notaglitch.solarsim.api.registry.Effect e) {
+        HomeState h = c.modState.home;
+        TechDef t = null;
+        ArrayList<TechDef> now = new ArrayList<>(), soon = new ArrayList<>();
+        for (TechDef x : ModGameplay.techs(c)) {
+            if (ModGameplay.unlocked(c, x.id())) continue;
+            if (x.id().equals(e.target())) t = x;
+            if (h.shown.containsKey(x.id().toString()) || Ages.block(c, x.age(), null) != null || GameModes.locked(c, x.id())) continue;
+            boolean ready = true;
+            for (ModId need : x.prerequisites()) ready &= ModGameplay.unlocked(c, need);
+            (ready ? now : soon).add(x);
+        }
+        if (t == null) {
+            ArrayList<TechDef> of = now.isEmpty() ? soon : now;
+            if (of.isEmpty()) return;
+            t = of.get(new Random((long) h.time * 31 + 5).nextInt(of.size()));
+        }
+        h.shown.merge(t.id().toString(), e.amount(), Math::max);
+        String who = h.speaker >= 0 && h.speaker < h.tribes.size() && h.tribes.get(h.speaker).met ? "The " + h.tribes.get(h.speaker).name + " have shown your people " : "Your people have been shown ";
+        c.events.add(who + Ages.word(t.id(), t.name()) + String.format(java.util.Locale.US, ": learning it costs %.0f%% less", h.shown.get(t.id().toString()) * 100));
+    }
+
     // ---------------------------------------------------------------- other countries
 
     private static void countries(Civ c, PlanetMap m, HomeState h, Sums s) {
@@ -489,13 +697,14 @@ final class Homeland {
         int[] far = hops(m, mine.length == 0 ? new int[]{0} : mine);
         for (int gap = 3; seats.size() < want && gap >= 1; gap--) for (int tries = 0; tries < 300 && seats.size() < want; tries++) {
             int at = (int) (h.next() * PlanetMap.REGIONS);
-            if (h.owner[at] >= 0 || far[at] < Math.max(2, gap) || Math.abs(m.lat[at]) > 1.15 || !PlanetMap.livesOn(c, m.zone[at]) && tries < 200) continue;
+            if (h.owner[at] >= 0 || tribeAt(h, at) != null || far[at] < Math.max(2, gap) || Math.abs(m.lat[at]) > 1.15 || !PlanetMap.livesOn(c, m.zone[at]) && tries < 200) continue;
             boolean apart = true;
             int[] d = hops(m, at);
             for (int o : seats) apart &= d[o] >= gap;
             if (apart) seats.add(at);
         }
         ArrayList<String> names = new ArrayList<>(r.names());
+        for (Tribe t : h.tribes) names.remove(t.name);
         Random nr = new Random(h.random);
         for (int i = 0; i < seats.size(); i++) {
             Country k = new Country();
@@ -504,7 +713,7 @@ final class Homeland {
             k.attitude = -15 + 30 * h.next();
             h.countries.add(k);
             h.owner[seats.get(i)] = i + 1;
-            for (int n : m.next[seats.get(i)]) if (h.owner[n] < 0 && h.next() < 0.6) h.owner[n] = i + 1;
+            for (int n : m.next[seats.get(i)]) if (h.owner[n] < 0 && tribeAt(h, n) == null && h.next() < 0.6) h.owner[n] = i + 1;
             k.power = (4 + 1.3 * regions(h, i + 1)) * Math.pow(1.42, h.age) * 0.7;
         }
         if (!seats.isEmpty()) c.events.add("Other countries have risen on your world. See them on the map");
@@ -524,7 +733,7 @@ final class Homeland {
             int who = i + 1, at = (int) (h.next() * PlanetMap.REGIONS);
             for (int n = 0; n < PlanetMap.REGIONS; n++) { // the next place from a random one where they could take land
                 int x = (at + n) % PlanetMap.REGIONS;
-                if (h.owner[x] == who || h.owner[x] == 0 || Math.abs(m.lat[x]) > 1.3) continue;
+                if (h.owner[x] == who || h.owner[x] == 0 || tribeAt(h, x) != null || Math.abs(m.lat[x]) > 1.3) continue;
                 boolean beside = false;
                 for (int b : m.next[x]) beside |= h.owner[b] == who;
                 if (!beside) continue;
@@ -645,7 +854,8 @@ final class Homeland {
     /** true if it is one of those that only mean something here */
     static boolean apply(Civ c, net.notaglitch.solarsim.api.registry.Effect e) {
         switch (e.type()) {
-            case "people": case "stability": case "health": case "plague": case "revolution": case "country_war": case "country_attitude": case "choose": break;
+            case "people": case "stability": case "health": case "plague": case "revolution": case "country_war": case "country_attitude": case "choose":
+            case "meet_tribe": case "tribe_attitude": case "share_ages": case "tech_hint": break;
             default: return false;
         }
         if (!on(c)) return true;
@@ -658,6 +868,17 @@ final class Homeland {
             case "revolution": if (!h.revolt) revolution(c); break;
             case "country_war": provoke(c, reachMap); break;
             case "country_attitude": for (Country k : h.countries) k.attitude = Math.max(-100, Math.min(100, k.attitude + e.amount())); break;
+            case "meet_tribe": meet(c, reachMap, true); break;
+            case "tribe_attitude": {
+                if (h.speaker >= 0 && h.speaker < h.tribes.size()) mood(h.tribes.get(h.speaker), e.amount());
+                else for (Tribe t : h.tribes) if (t.met) mood(t, e.amount());
+                break;
+            }
+            case "share_ages": {
+                if (h.speaker >= 0 && h.speaker < h.tribes.size() && h.tribes.get(h.speaker).met) share(c, h.tribes.get(h.speaker));
+                break;
+            }
+            case "tech_hint": hint(c, e); break;
             default: {
                 GameContentRegistry reg = GameModes.registry();
                 ChoiceDef d = reg == null ? null : reg.choices().get(e.target()).orElse(null);
@@ -701,6 +922,7 @@ final class Homeland {
         h.inAge = 0;
         h.settle = 0;
         c.events.add("The " + all.get(h.age).name() + " begins");
+        for (Tribe t : h.tribes) if (t.met && t.shares) c.events.add("The " + t.name + " enter it with you");
         c.hooks.age(all.get(h.age).id());
     }
 

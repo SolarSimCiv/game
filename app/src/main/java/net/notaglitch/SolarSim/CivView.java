@@ -4514,8 +4514,9 @@ final class CivView {
         warRoom();
     }
 
-    static int nativeColor(Natives.People n) {
-        return n.status == Natives.ALLY || n.status == Natives.JOINED ? GREEN : n.status == Natives.RULED || n.status == Natives.LOST ? RED : n.status == Natives.NEUTRAL ? 0xFFD8D0C0 : 0xFF8FD8E8;
+    static int nativeColor(Natives.People n) { return nativeColor(n.status); }
+    static int nativeColor(int status) {
+        return status == Natives.ALLY || status == Natives.JOINED ? GREEN : status == Natives.RULED || status == Natives.LOST ? RED : status == Natives.NEUTRAL ? 0xFFD8D0C0 : 0xFF8FD8E8;
     }
 
     /** the peoples without space travel you have met */
@@ -10486,12 +10487,59 @@ final class CivView {
         return out;
     }
 
+    /**
+     * The same for a tribe of the homeworld before space travel: the first lies in their own region, more follow there and
+     * in the ones beside it, as long as nobody else holds those
+     */
+    float[] tribeSites(Body b, PlanetMap m, net.notaglitch.SolarSim.mods.HomeState h, net.notaglitch.SolarSim.mods.HomeState.Tribe t) {
+        if (t.seat >= m.next.length) return new float[0];
+        String key = "tribe|" + b.name + "|" + b.seed + "|" + t.seat;
+        float[] all = citySiteCache.get(key);
+        if (all == null) {
+            int most = 3 + 2 * (Natives.AGES.length - 1);
+            Random r = new Random(b.seed * 31L + 977 + t.seat * 1013904223L);
+            all = new float[2 * most];
+            int n = 0, ground = m.zone[t.seat];
+            for (int tries = 0; tries < 3000 && n < most; tries++) {
+                double lat = m.lat[t.seat] + (r.nextDouble() - 0.5) * 0.9, lon = PlanetMap.wrap(m.lon[t.seat] + (r.nextDouble() - 0.5) * 0.9 / Math.max(0.3, Math.cos(lat)));
+                int in = m.regionAt(lon, lat);
+                boolean fits = n == 0 || tries > 2000 || v.renderer.zoneAt(b, (float) lon, (float) lat) == ground;
+                for (int k = 0; k < n && fits; k++) fits = PlanetMap.arc(all[2 * k], all[2 * k + 1], lon, lat) > (tries < 1500 ? 0.09 : 0.05);
+                boolean near = in == t.seat;
+                if (n >= 5) for (int k : m.next[t.seat]) near |= in == k;
+                if (!near || !fits) continue;
+                if (n == 0) { // the first is where their name stands
+                    lon = m.lon[t.seat];
+                    lat = m.lat[t.seat];
+                }
+                all[2 * n] = (float) lon;
+                all[2 * n + 1] = (float) lat;
+                n++;
+            }
+            all = java.util.Arrays.copyOf(all, 2 * n);
+            citySiteCache.put(key, all);
+        }
+        float[] out = new float[all.length];
+        int n = 0, count = 3 + 2 * Homeland.stageOf(h, t);
+        for (int i = 0; i < all.length / 2 && n < count; i++) {
+            int in = m.regionAt(all[2 * i], all[2 * i + 1]);
+            if (in != t.seat && in < h.owner.length && h.owner[in] >= 0) continue;
+            out[2 * n] = all[2 * i];
+            out[2 * n + 1] = all[2 * i + 1];
+            n++;
+        }
+        return java.util.Arrays.copyOf(out, 2 * n);
+    }
+
     /** a native people's settlements: camps and villages at first, walled towns and lit cities in later ages */
     void drawNatives(Canvas c, Body b, Natives.People n, float rot, float cx, float cy, float R, float sx, float sy) {
+        drawNatives(c, b, n.stage(), nativeSites(b, n, 3 + 2 * n.stage()), rot, cx, cy, R, sx, sy);
+    }
+
+    void drawNatives(Canvas c, Body b, int stage, float[] at, float rot, float cx, float cy, float R, float sx, float sy) {
         float dp = v.dp;
         if (R < 14 * dp) return;
-        int stage = n.stage(), count = 3 + 2 * stage;
-        float[] at = nativeSites(b, n, count);
+        int count = at.length / 2;
         Paint p = v.paint;
         p.setShader(null);
         p.setStyle(Paint.Style.FILL);
@@ -17008,7 +17056,7 @@ final class CivView {
             if(icon!=null)oc.drawBitmap(icon,null,new RectF(r.left+10*dp,r.top+10*dp,r.left+50*dp,r.top+50*dp),null);
             rowText(r,t.name(),tx,20*dp,13,0xFFFFFFFF,true,tw);
             rowText(r,t.description(),tx,37*dp,10,0xCCFFFFFF,false,tw);
-            rowText(r,block==null?Civ.fmt(t.scienceCost())+" science":block,tx,54*dp,11,block==null?0xFF66C8FF:0xFFB9C2D6,false,tw);
+            rowText(r,block==null?ModGameplay.costText(civ,t):block,tx,54*dp,11,block==null?0xFF66C8FF:0xFFB9C2D6,false,tw);
             if(!t.unlocksCraft().isEmpty())rowText(r,"Unlocks: "+t.unlocksCraft().stream().map(x->x.path()).collect(java.util.stream.Collectors.joining(", ")),tx,70*dp,10,0xFFB9C2D6,false,tw);
             obtn(modAction(()->researchMod(t)),block==null?"Research":block.equals("Researched")?"Researched":"Locked",Icons.FLASK,false,block==null&&canActOnMods(),
                     r.right-120*dp,r.top+14*dp,r.right-8*dp,r.bottom-14*dp);
@@ -17138,13 +17186,14 @@ final class CivView {
 
     void modEventRows(){
         var event=ModGameplay.pendingEvent(civ);if(event==null)return;
-        heading(event.title());
-        text(event.body(),12,0xCCFFFFFF,false);
+        heading(Homeland.told(civ,event.title()));
+        text(Homeland.told(civ,event.body()),12,0xCCFFFFFF,false);
         for(int i=0;i<event.choices().size();i++){
             var choice=event.choices().get(i);final int n=i;
             float dp=v.dp;
-            RectF row=rowCard(44*dp,0x1A66C8FF);
-            obtn(modAction(()->order("event",event.id(),n)),choice.label(),Icons.PICK,false,canActOnMods(),row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
+            String no=ModGameplay.choiceBlock(civ,choice);
+            RectF row=rowCard(44*dp,no==null?0x1A66C8FF:0x10FFFFFF);
+            obtn(modAction(()->order("event",event.id(),n)),Homeland.told(civ,choice.label())+(no==null?"":" · "+no),Icons.PICK,false,canActOnMods()&&no==null,row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
         }
     }    private void modResourceRows(boolean market){
         var defs=ModGameplay.resources(civ);if(defs.isEmpty())return;
