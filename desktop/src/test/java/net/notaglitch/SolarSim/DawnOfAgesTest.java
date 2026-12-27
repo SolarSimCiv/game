@@ -18,18 +18,18 @@ import net.notaglitch.solarsim.api.registry.*;
 import org.junit.*;
 import org.junit.rules.TemporaryFolder;
 
-/** The Dawn of Ages mod from its folder beside this one, played from the first camp to space by players of different kinds. */
+/** The SolarSim: Groundwork mod from its folder beside this one, played from the first camp to space by players of different kinds. */
 public class DawnOfAgesTest {
     private static final Path MOD = Path.of("../../DawnOfAges/src/main/resources");
     @ClassRule public static final TemporaryFolder tmp = new TemporaryFolder();
     private static ModManager old;
 
     @BeforeClass public static void setUp() throws Exception {
-        Assume.assumeTrue("Dawn of Ages is not here", Files.isDirectory(MOD.resolve("data")));
+        Assume.assumeTrue("SolarSim: Groundwork is not here", Files.isDirectory(MOD.resolve("data")));
         Path dev = tmp.newFolder("dev").toPath();
         try (var zip = new ZipOutputStream(Files.newOutputStream(dev.resolve("dawn_of_ages.ssmod"))); var all = Files.walk(MOD)) {
             zip.putNextEntry(new ZipEntry("mod.json"));
-            zip.write("{\"id\":\"dawn_of_ages\",\"name\":\"Dawn of Ages\",\"version\":\"0.1.0\",\"apiVersion\":\"0.2.0\",\"side\":\"universal\",\"platforms\":[\"desktop\",\"server\"]}".getBytes());
+            zip.write("{\"id\":\"dawn_of_ages\",\"name\":\"SolarSim: Groundwork\",\"version\":\"0.1.0\",\"apiVersion\":\"0.2.0\",\"side\":\"universal\",\"platforms\":[\"desktop\",\"server\"]}".getBytes());
             for (Path p : all.filter(Files::isRegularFile).toList()) {
                 zip.putNextEntry(new ZipEntry(MOD.relativize(p).toString().replace('\\', '/')));
                 Files.copy(p, zip);
