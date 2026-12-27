@@ -36,6 +36,8 @@ final class PlanetMap {
     private final short[] near = new short[GW * GH * NEAR];
 
     private static final LinkedHashMap<String, PlanetMap> cache = new LinkedHashMap<>();
+    /** how many are kept: a Versus host whose players begin before space travel needs one for each */
+    static int keep = 4;
 
     /** null for a world without ground */
     static PlanetMap of(BodyRenderer r, Body b) {
@@ -43,7 +45,7 @@ final class PlanetMap {
         String key = b.name + "|" + b.seed + "|" + b.ptype;
         PlanetMap m = cache.get(key);
         if (m != null) return m;
-        if (cache.size() >= 4) cache.remove(cache.keySet().iterator().next());
+        if (cache.size() >= keep) cache.remove(cache.keySet().iterator().next());
         cache.put(key, m = new PlanetMap(r, b));
         return m;
     }

@@ -341,8 +341,8 @@ final class CivView {
 
     /** puts a building on the planet map; why not, or null */
     String placeBuilding(net.notaglitch.SolarSim.mods.GameContentRegistry.BuildingDef d, String place, Body b, double lon, double lat) {
-        if (v.coop != null && v.coop.vsMode()) return "Not in Versus yet";
-        if (v.coop != null && !v.coop.host()) {
+        if (!canActOnMods()) return MODS_STARTING;
+        if (v.coop != null && v.coop.asks()) {
             v.coop.mapRequest("place", place, d.id().toString(), lon, lat);
             return null;
         }
@@ -352,8 +352,8 @@ final class CivView {
     }
 
     void upgradeBuilding(net.notaglitch.SolarSim.mods.GameContentRegistry.BuildingDef d, net.notaglitch.SolarSim.mods.ModCivState.Placed p) {
-        if (v.coop != null && v.coop.vsMode()) v.toast("Not in Versus yet");
-        else if (v.coop != null && !v.coop.host()) v.coop.mapRequest("upgrade", map.place, d.id().toString(), p.lon, p.lat);
+        if (!canActOnMods()) v.toast(MODS_STARTING);
+        else if (v.coop != null && v.coop.asks()) v.coop.mapRequest("upgrade", map.place, d.id().toString(), p.lon, p.lat);
         else if (ModBuildings.upgrade(civ, d, p)) modChanged();
         else v.toast(ModBuildings.upgradeBlock(civ, d, p));
     }
@@ -362,12 +362,18 @@ final class CivView {
     void homeFrame() {
         if (civ == null) return;
         Ages.speak(civ);
-        if (overlay == O_NONE) map.open(null);
+        if (overlay == O_NONE && (v.coop == null || !v.coop.net.dedicated)) map.open(null);
         while (!civ.events.isEmpty()) {
             String ev = civ.say(civ.events.remove(0));
             eventSound(ev);
             v.toast(ev);
+            if (v.coop != null && v.coop.host() && !v.coop.vsMode()) v.coop.share(ev); // one people, so everyone's news
         }
+    }
+
+    /** the galaxy's days go by while the people here still know nothing of it: in Versus, others are in space already */
+    void clock(double simDt) {
+        if (civ != null) civ.day += simDt / SimView.DAY;
     }
 
     boolean aiming() {
@@ -5189,7 +5195,7 @@ final class CivView {
         mode = M_NONE;
         burnCraft = null;
         if (civ == null) return;
-        if(v.coop==null||v.coop.host())ModCraft.syncNative(civ);
+        if(v.coop==null||v.coop.host()||v.coop.vsMode()&&v.coop.modsReady())ModCraft.syncNative(civ);
         for (Civ.CraftRec k : civ.crafts) k.body = null;
         Galaxy.StarSys sys = v.currentSystem;
         if (sys == null || v.galaxy == null || sys.owner != v.galaxy) return;
@@ -9547,15 +9553,26 @@ final class CivView {
 
     private final java.util.Map<Integer,Runnable> modActions=new java.util.LinkedHashMap<>();
     int modAction(Runnable action){int id=900000+modActions.size();modActions.put(id,action);return id;}
-    private boolean canActOnMods(){return civ!=null && (v.coop==null || v.coop.host()&&!v.coop.vsMode());}
-    void modChanged(){var mm=net.notaglitch.SolarSim.mods.ModManager.get();if(mm!=null)mm.refreshEffects(civ.modState,civ.fx,true);civ.refreshMods();VanillaContent.settleStart(civ);v.saveGame();if(v.coop!=null)v.coop.stateChanged();}
+    private static final String MODS_STARTING="This game's mods are still starting";
+    private boolean canActOnMods(){return civ!=null && (v.coop==null || v.coop.modsReady());}
+    /** what mods may override is for whoever runs the galaxy to say */
+    private boolean canApprove(){return civ!=null && (v.coop==null || v.coop.host()&&!v.coop.vsMode());}
+    /** does something with what mods add, or asks the host to (ModOrders) */
+    void order(Object... parts){
+        String line=ModOrders.line(parts);
+        if(v.coop!=null&&v.coop.asks()){v.coop.order(line);return;}
+        var a=ModOrders.give(v,civ,line);
+        if(a.done)modChanged();
+        if(!a.text.isEmpty())v.toast(a.text);
+    }
+    void modChanged(){var mm=net.notaglitch.SolarSim.mods.ModManager.get();if(mm!=null)mm.refreshEffects(civ.modState,civ.fx,true);civ.refreshMods();if(v.coop==null||!v.coop.vsMode())VanillaContent.settleStart(civ);v.saveGame();v.modStateDue=true;if(v.coop!=null)v.coop.stateChanged();}
     void onUi(int id) {
         if (id >= SimView.U_MOD_MENU && id < SimView.U_MOD_MENU + SimView.MAX_MOD_MENU) { SimView.pressModEntry("GAME", id - SimView.U_MOD_MENU); return; }
         if (id >= C_MOD_BODY && id < C_MOD_BODY + modBody.size()) { modBody.get(id - C_MOD_BODY).press().run(); return; }
         if (id >= PlanetMapView.FIRST && id <= PlanetMapView.LAST) { map.onUi(id); return; }
         if (id >= HomeView.C_TAB && id < HomeView.C_TAB + HomeView.TABS.length) { home.open(id - HomeView.C_TAB); return; }
         Runnable modAction=modActions.get(id);
-        if(modAction!=null){if(canActOnMods())modAction.run();else v.toast("Only the host can change mod content");return;}
+        if(modAction!=null){if(canActOnMods())modAction.run();else v.toast(MODS_STARTING);return;}
         if ((id >= 51000 && id < TechTreeMap.NODE + Civ.TECHS.length) || techTree.isModNode(id)) {
             if (id == TechTreeMap.ATLAS) {
                 researchMap = true;
@@ -16954,11 +16971,8 @@ final class CivView {
         return canActOnMods()&&ModGameplay.researchBlock(civ,t)==null;
     }
     void researchMod(net.notaglitch.solarsim.api.registry.TechDef t){
-        if(!canActOnMods()){v.toast("Only the host can change mod content");return;}
-        if(!ModGameplay.research(civ,t)){v.toast(civ.refused!=null?civ.refused:ModGameplay.researchBlock(civ,t));return;}
-        var mm=net.notaglitch.SolarSim.mods.ModManager.get();
-        if(mm!=null){civ.modState.vanilla=civ.res;mm.fireRuleTrigger("tech_researched",(int)civ.day,t.id().toString(),null,ModWatch.speciesId(civ),civ.modState,true,v::toast,v::toast);}
-        modChanged();v.toast("Researched "+t.name());
+        if(!canActOnMods()){v.toast(MODS_STARTING);return;}
+        order("research",t.id());
     }
     private void modResearchRows(){
         var defs=ModGameplay.techs(civ);if(defs.isEmpty())return;
@@ -16999,7 +17013,7 @@ final class CivView {
             String costs=d.buildCosts().entrySet().stream().map(e->Civ.fmt(e.getValue())+" "+e.getKey().path()).collect(java.util.stream.Collectors.joining(", "));
             rowText(r,costs,ix,53*dp,10,0xCCFFFFFF,false,iw);
             rowText(r,block==null?"Build at home spaceport":block,ix,69*dp,11,0xFFB9C2D6,false,iw);
-            obtn(modAction(()->{if(ModCraft.build(civ,d,civ.homeSys)!=null){modChanged();v.toast("Built "+d.name());}}),
+            obtn(modAction(()->order("craft",d.id())),
                 "Build",Icons.PLUS,false,block==null&&canActOnMods(),r.right-112*dp,r.top+20*dp,r.right-8*dp,r.bottom-20*dp);
         }
         for(var k:civ.modState.craft){
@@ -17012,17 +17026,13 @@ final class CivView {
             rowText(r,d==null?"Mod disabled":!k.launched?"Docked":k.destination>=0?"In transit: "+Civ.fmt(k.remaining)+" days":"Active",14*dp,56*dp,11,0xFFB9C2D6,false,r.width()-130*dp);
             if(d==null)continue;
             if(!k.launched){
-                obtn(modAction(()->{String no=civ.hooks.launch(k.type,k.system,null);if(no!=null)v.toast(no);else if(ModCraft.launch(civ,k)){
-                    var mm=net.notaglitch.SolarSim.mods.ModManager.get();
-                    if(mm!=null)mm.fireRuleTrigger("craft_launched",(int)civ.day,null,k.type,ModWatch.speciesId(civ),civ.modState,true,v::toast,v::toast);
-                    arriveLive();modChanged();v.toast("Launched "+name);
-                }}),"Launch",Icons.ROCKET,false,canActOnMods()&&civ.hasPort(k.system),r.right-112*dp,r.top+14*dp,r.right-8*dp,r.bottom-14*dp);
+                obtn(modAction(()->order("launch",k.instance)),"Launch",Icons.ROCKET,false,canActOnMods()&&civ.hasPort(k.system),r.right-112*dp,r.top+14*dp,r.right-8*dp,r.bottom-14*dp);
             }else if(!d.orbitalStation()&&k.destination<0&&g!=null&&g.neighbors!=null&&k.system>=0&&k.system<g.neighbors.length&&g.neighbors[k.system]!=null){
                 for(int target:g.neighbors[k.system]){
                     if(target<0||target>=g.systems.size()||!ModCraft.canEnter(civ,k,target))continue;
                     if(!civ.seen.contains(target)&&!civ.visited.contains(target))continue;
                     RectF dest=rowCard(40*dp,0x0FFFFFFF);
-                    obtn(modAction(()->{if(ModCraft.move(civ,k,target))modChanged();else v.toast("Route unavailable");}),
+                    obtn(modAction(()->order("travel",k.instance,target)),
                         "Travel to "+g.systems.get(target).name,Icons.ROCKET,false,canActOnMods(),dest.left+5*dp,dest.top+3*dp,dest.right-5*dp,dest.bottom-3*dp);
                 }
             }
@@ -17055,7 +17065,7 @@ final class CivView {
                 RectF r=rowCard(56*dp,0x1A66C8FF);
                 rowText(r,c.body+(level>0?" · level "+level+" of "+d.maxLevel():""),14*dp,20*dp,12,0xFFFFFFFF,true,r.width()-136*dp);
                 rowText(r,block==null||level<d.maxLevel()&&block.startsWith("Insufficient")?ModBuildings.text(d.buildCosts(),level+1):block,14*dp,40*dp,11,0xFFB9C2D6,false,r.width()-136*dp);
-                obtn(modAction(()->{if(ModBuildings.build(civ,d,c)){modChanged();v.toast(d.name()+" built on "+c.body);}}),
+                obtn(modAction(()->order("building",d.id(),ModBuildings.place(c))),
                     level>0?"Upgrade":"Build",Icons.PLUS,false,block==null&&canActOnMods(),r.right-112*dp,r.top+10*dp,r.right-8*dp,r.bottom-10*dp);
             }
         }
@@ -17075,12 +17085,12 @@ final class CivView {
             if(proposal.key().equals(VanillaContent.START_KEY))text("Changes your starting stock if approved in the first "+(int)VanillaContent.START_WINDOW+" days",11,0xFFFFCA80,false);
             if(conflict)text("Another or changed proposal is granted; revoke it first.",11,0xFFFFCA80,false);
             RectF row=rowCard(44*dp,0x18FFFFFF);
-            obtn(modAction(()->{boolean changed=approved?registry.revokeOverride(civ.modState,proposal.key()):registry.approveOverride(civ.modState,proposal);if(changed){modChanged();v.toast(approved?"Override revoked":"Override approved");}}),approved?"Revoke":"Approve",Icons.PICK,false,canActOnMods()&&!conflict,row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
+            obtn(modAction(()->{if(!canApprove())return;boolean changed=approved?registry.revokeOverride(civ.modState,proposal.key()):registry.approveOverride(civ.modState,proposal);if(changed){modChanged();v.toast(approved?"Override revoked":"Override approved");}}),approved?"Revoke":"Approve",Icons.PICK,false,canApprove()&&!conflict,row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
         }
         for(String key:grants.keySet())if(!displayed.contains(key)){
             text("Inactive grant: "+key,12,0xFFFFCA80,false);
             RectF row=rowCard(44*dp,0x18FFFFFF);
-            obtn(modAction(()->{if(registry.revokeOverride(civ.modState,key))modChanged();}),"Revoke inactive grant",Icons.PICK,false,canActOnMods(),row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
+            obtn(modAction(()->{if(canApprove()&&registry.revokeOverride(civ.modState,key))modChanged();}),"Revoke inactive grant",Icons.PICK,false,canApprove(),row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
         }
     }
 
@@ -17100,10 +17110,7 @@ final class CivView {
             for(int i=0;i<stage.choices().size();i++){
                 final int n=i;
                 RectF row=rowCard(44*dp,0x1A66C8FF);
-                obtn(modAction(()->{
-                    if(Quests.choose(civ,v.galaxy,quest,stage,n))modChanged();
-                    else v.toast("Choice unavailable");
-                }),stage.choices().get(i).label(),Icons.PICK,false,canActOnMods(),row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
+                obtn(modAction(()->order("quest",quest.id(),stage.id(),n)),stage.choices().get(i).label(),Icons.PICK,false,canActOnMods(),row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
             }
         }
     }
@@ -17112,14 +17119,11 @@ final class CivView {
         var event=ModGameplay.pendingEvent(civ);if(event==null)return;
         heading(event.title());
         text(event.body(),12,0xCCFFFFFF,false);
-        for(var choice:event.choices()){
+        for(int i=0;i<event.choices().size();i++){
+            var choice=event.choices().get(i);final int n=i;
             float dp=v.dp;
             RectF row=rowCard(44*dp,0x1A66C8FF);
-            obtn(modAction(()->{
-                if(ModGameplay.chooseEvent(civ,event,choice)){
-                    modChanged();v.toast(choice.outcomeText());
-                }else v.toast("Choice unavailable");
-            }),choice.label(),Icons.PICK,false,canActOnMods(),row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
+            obtn(modAction(()->order("event",event.id(),n)),choice.label(),Icons.PICK,false,canActOnMods(),row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
         }
     }    private void modResourceRows(boolean market){
         var defs=ModGameplay.resources(civ);if(defs.isEmpty())return;
@@ -17135,7 +17139,7 @@ final class CivView {
             float bw=(row.width()-30*dp)/2;
             for(int i=0;i<2;i++){
                 boolean buy=i==1;
-                obtn(modAction(()->{if(ModGameplay.trade(civ,r,buy,1)){modChanged();v.toast((buy?"Bought ":"Sold ")+r.displayName());}else v.toast("Trade unavailable");}),
+                obtn(modAction(()->order(buy?"buy":"sell",r.id())),
                     buy?"Buy 1":"Sell 1",buy?Icons.PLUS:Icons.MINUS,false,port&&(buy?ModGameplay.available(civ,r)&&civ.res[Civ.CR]>=r.tradeBaseValue():ModGameplay.stock(civ,r)>=1),
                     row.left+10*dp+i*(bw+10*dp),row.top+32*dp,row.left+10*dp+i*(bw+10*dp)+bw,row.bottom-8*dp);
             }

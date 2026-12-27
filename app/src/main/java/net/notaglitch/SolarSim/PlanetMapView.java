@@ -560,6 +560,14 @@ final class PlanetMapView {
         thing(c, placing, p, x, y, s, 0, good ? 0.95f : 0.5f);
     }
 
+    /** the host has told how things are: what was tapped is a new object now, or gone */
+    void refresh() {
+        if (chosen == null) return;
+        ModCivState.Placed was = chosen;
+        chosen = null;
+        for (ModCivState.Placed p : PlanetMap.placed(view.civ, place)) if (p.type.equals(was.type) && p.lon == was.lon && p.lat == was.lat) chosen = p;
+    }
+
     /** why what is being placed can't stand at the chosen spot */
     String why() {
         if (placing == null) return "Nothing chosen";

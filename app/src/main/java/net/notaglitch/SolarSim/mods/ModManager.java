@@ -755,23 +755,60 @@ public final class ModManager {
         return mode != null && mode.rules().only().contains(rule);
     }
 
+    /** without the rules that belong to a mode this galaxy isn't in */
+    private java.util.Collection<net.notaglitch.solarsim.api.registry.RuleDef> inForce(java.util.Collection<net.notaglitch.solarsim.api.registry.RuleDef> rules, ModCivState state) {
+        for (var mode : registries.gameModes().all()) if (!mode.rules().only().isEmpty() && !mode.id().toString().equals(state.gameMode)) {
+            java.util.List<net.notaglitch.solarsim.api.registry.RuleDef> left = new ArrayList<>();
+            for (var r : rules) if (!mode.rules().only().contains(r.id()) || inMode(state, r.id())) left.add(r);
+            rules = left;
+        }
+        return rules;
+    }
+
     public void fireRuleTrigger(String trigger, int day, String techId, String craftId, String speciesId,
                                 ModCivState state, boolean act, java.util.function.Consumer<String> toast,
                                 java.util.function.Consumer<String> broadcast) {
         java.util.Collection<net.notaglitch.solarsim.api.registry.RuleDef> rules = registries.rules().all();
         if (rules.isEmpty()) return;
-        for (var mode : registries.gameModes().all()) if (!mode.rules().only().isEmpty() && !mode.id().toString().equals(state.gameMode)) {
-            java.util.List<net.notaglitch.solarsim.api.registry.RuleDef> left = new ArrayList<>(); // rules that belong to a mode this galaxy isn't in
-            for (var r : rules) if (!mode.rules().only().contains(r.id()) || inMode(state, r.id())) left.add(r);
-            rules = left;
-        }
-        if (!act) { // in someone else's game only the mods their server sent have a say
+        rules = inForce(rules, state);
+        if (!act || visiting) { // in someone else's game only the mods their server sent have a say
             java.util.List<net.notaglitch.solarsim.api.registry.RuleDef> theirs = new ArrayList<>();
             for (net.notaglitch.solarsim.api.registry.RuleDef r : rules)
                 if (serverSessionTemp.containsKey(r.id().namespace())) theirs.add(r);
             rules = theirs;
         }
         RuleEngine.evaluate(rules, trigger, day, techId, craftId, speciesId, state, act, toast, broadcast);
+    }
+
+    /** Versus: the rules of the mods only the host runs, or before space travel all of them, for one player's civilization */
+    public void fireHostRules(String trigger, int day, String techId, String craftId, String speciesId, ModCivState state,
+                              java.util.function.Predicate<String> mods, java.util.function.Consumer<String> toast, java.util.function.Consumer<String> broadcast) {
+        java.util.List<net.notaglitch.solarsim.api.registry.RuleDef> rules = new ArrayList<>();
+        for (var r : inForce(registries.rules().all(), state)) if (mods.test(r.id().namespace())) rules.add(r);
+        if (!rules.isEmpty()) RuleEngine.evaluate(rules, trigger, day, techId, craftId, speciesId, state, true, toast, broadcast);
+    }
+
+    /** playing in someone else's Versus galaxy: only what came from its host may change anything */
+    public volatile boolean visiting;
+    public boolean mayChange(String mod) { return !visiting || serverSessionTemp.containsKey(mod); }
+
+    /** the host's mods whose code can't run on this device, with commas between: here all of it can */
+    public String codeless() { return ""; }
+    /** a mod that runs here but on no player's device */
+    public boolean hostOnly(String mod) {
+        ModContainer c = active.get(mod);
+        return c != null && c.manifest.side() == net.notaglitch.solarsim.api.ModSide.SERVER;
+    }
+    /** a mod with a part in the galaxy, rather than just in what this player sees */
+    public boolean shared(String mod) {
+        ModContainer c = active.get(mod);
+        return c != null && c.manifest.side() != net.notaglitch.solarsim.api.ModSide.CLIENT;
+    }
+    public boolean anyHostOnly() {
+        synchronized (active) {
+            for (ModContainer c : active.values()) if (c.manifest.side() == net.notaglitch.solarsim.api.ModSide.SERVER) return true;
+        }
+        return false;
     }
 
     /** works out what the mods change for this civilization: their rules' modifiers, and those of the technologies they unlocked */
@@ -842,6 +879,7 @@ public final class ModManager {
         root.put("species", state.customSpeciesId == null ? "" : state.customSpeciesId);
         root.put("modifiers", activeModifiers(state));
         root.put("buildings", new java.util.TreeMap<>(state.buildings));
+        if (!state.craft.isEmpty()) state.craftJson(root, true);
         state.placedJson(root);
         if (state.home != null) root.put("home", state.home.toMap());
         if (!state.systemNames.isEmpty()) root.put("systemNames", state.namesJson());

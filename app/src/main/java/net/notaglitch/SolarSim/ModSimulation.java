@@ -55,11 +55,21 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
                 SimulationHost.Current.set(session);
                 return session;
             }
-            @Override public SimHooks referee(SimView v, Civ civ) {
-                return civ == null || !mgr.runsCode() ? NONE : new Referee(new ModSimulation(mgr, v, civ, false, true));
+            @Override public SimHooks player(SimView v, VsGame.Profile p) { return mgr.runsCode() ? of(mgr, v, p) : NONE; }
+            private Commons commons;
+            @Override public SimHooks commons(SimView v, Civ civ) {
+                session = null;
+                if (!mgr.runsCode()) {
+                    SimulationHost.Current.set(null);
+                    return NONE;
+                }
+                if (commons == null || commons.s.v != v || commons.s.civ != civ) commons = new Commons(new ModSimulation(mgr, v, civ, true, null, true));
+                SimulationHost.Current.set(commons.s);
+                return commons;
             }
             @Override public void close() {
                 session = null;
+                commons = null;
                 SimulationHost.Current.set(null);
             }
         });
@@ -67,7 +77,8 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
 
     private final ModManager mm;
     private final SimView v;
-    private final Civ civ;
+    /** the host gets a new one with everything a player in Versus sends */
+    private Civ civ;
     private final boolean act;
     private final Empire empire = new Empire();
     private final Gal galaxy = new Gal();
@@ -75,51 +86,89 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
     /** the replacements in use, by system */
     private Map<String, GameContentRegistry.SystemProposal> systems = Map.of();
 
-    /** the civilization of one player in Versus, as part of the open galaxy but not the one on this screen */
-    private final boolean others;
+    /** on the host of a Versus galaxy: the player whose civilization this is, or null for the one on this screen */
+    private final VsGame.Profile whose;
+    /** a Versus server's galaxy, without a civilization of its own */
+    private final boolean nobodys;
 
-    /** what mods have to say in Versus: only whether something may begin, the same for everyone */
-    private static final class Referee extends SimHooks {
+    /** what a Versus server's galaxy itself has of mods: their data about it, their plans, and how fast everything moves */
+    private static final class Commons extends SimHooks {
         private final ModSimulation s;
-        Referee(ModSimulation s) { this.s = s; }
-        @Override String research(String techId) { return s.research(techId); }
-        @Override String launch(String craftId, int sys, String target) { return s.launch(craftId, sys, target); }
-        @Override String declareWar(Civ.Rival r, boolean byYou) { return byYou ? s.declareWar(r, true) : null; }
-        @Override String offerPeace(Civ.Rival r, boolean byYou) { return byYou ? s.offerPeace(r, true) : null; }
-        @Override String playerWar(String from, String to, boolean peace) { return s.playerWar(from, to, peace); }
-        @Override String build(Civ.Colony c, String id, int level) { return s.build(c, id, level); }
-        @Override String trade(String partner, int res, boolean buy, double amount, double credits) { return s.trade(partner, res, buy, amount, credits); }
-        @Override String treaty(Civ.Rival r, int treaty) { return s.treaty(r, treaty); }
+        private boolean ready;
+        Commons(ModSimulation s) { this.s = s; }
+        @Override double orbitSpeed() { return s.orbitSpeed(); }
+        @Override void tick() {
+            if (!s.open()) return;
+            s.systems = s.mm.registries().effectiveSystems(s.civ.modState);
+            if (!ready) s.migrate();
+            ready = true;
+            if (!s.civ.modState.plans.isEmpty()) s.due();
+        }
+        @Override void loaded(boolean created) { ready = false; }
     }
 
-    /** a player's empire in Versus, to look at */
-    static EmpireHandle empireOf(ModManager mm, SimView v, Civ civ) { return new ModSimulation(mm, v, civ, false, true).empire; }
+    /** a player's civilization in Versus as the host has it. What is changed there reaches the player (VsGame.flush) */
+    static ModSimulation of(ModManager mm, SimView v, VsGame.Profile p) {
+        ModSimulation s = p.mods instanceof ModSimulation had && had.mm == mm ? had : new ModSimulation(mm, v, p.civ, true, p, false);
+        p.mods = s;
+        s.civ = p.civ;
+        return s;
+    }
 
-    private ModSimulation(ModManager mm, SimView v, Civ civ, boolean act) { this(mm, v, civ, act, false); }
+    private ModSimulation(ModManager mm, SimView v, Civ civ, boolean act) { this(mm, v, civ, act, null, false); }
 
-    private ModSimulation(ModManager mm, SimView v, Civ civ, boolean act, boolean others) {
-        this.others = others;
+    private ModSimulation(ModManager mm, SimView v, Civ civ, boolean act, VsGame.Profile whose, boolean nobodys) {
+        this.whose = whose;
+        this.nobodys = nobodys;
         this.mm = mm;
         this.v = v;
         this.civ = civ;
         this.act = act;
-        if (others) return;
         systems = mm.registries().effectiveSystems(civ.modState);
         applyNames();
     }
 
+    /** the mods this copy of the galaxy runs for this civilization */
+    private boolean runs(String mod) { return whose == null ? mm.isActive(mod) : VsGame.hostRuns(mm, whose, mod); }
+
+    private void tell(Event e) {
+        if (whose == null) mm.events().dispatch(e);
+        else inside(() -> mm.events().dispatch(e, this::runs));
+    }
+
+    /** while a mod works on this player's civilization, it is the open one */
+    private void inside(Runnable work) {
+        if (whose == null) {
+            work.run();
+            return;
+        }
+        SimulationHost was = SimulationHost.Current.swap(this);
+        try {
+            work.run();
+        } finally {
+            SimulationHost.Current.swap(was);
+        }
+    }
+
     @Override public GalaxyHandle galaxy() { return galaxy; }
-    @Override public EmpireHandle empire() { return empire; }
+    @Override public EmpireHandle empire() { return nobodys ? null : empire; }
     @Override public boolean authoritative() { return act; }
-    @Override public boolean open() { return (others || v.civ == civ) && v.galaxy != null; }
+    @Override public boolean open() {
+        if (v.galaxy == null) return false;
+        return whose == null ? v.civ == civ : v.coop != null && v.coop.vsGame != null && v.coop.vsGame.profiles.get(whose.token) == whose;
+    }
     @Override public String replacedBy(String id) {
         var p = systems.get(id);
         return p == null ? null : p.owner();
     }
 
     @Override public void say(String text, boolean everyone) {
+        if (whose != null && !everyone) {
+            if (whose.peer != null) whose.peer.send("EV", Net.clean(text));
+            return;
+        }
         v.toast(text);
-        if (everyone && act && v.coop != null && v.coop.net != null) v.coop.net.broadcast("EV", text, null);
+        if (everyone && act && v.coop != null && v.coop.net != null) v.coop.everyone(text);
     }
 
     private boolean heard(Class<? extends Event> type) { return mm.events().has(type) && open(); }
@@ -128,7 +177,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
 
     /** null to go ahead, or why not */
     private String ask(CancellableEvent e) {
-        mm.events().dispatch(e);
+        inside(() -> mm.events().dispatch(e));
         return !e.isCancelled() ? null : e.cancelReason().isBlank() ? STOPPED : e.cancelReason();
     }
 
@@ -240,7 +289,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
     }
 
     /** the host's pace reaches everyone else with this already in it */
-    @Override double orbitSpeed() { return !act ? 1 : between(replaced(SimulationSystems.ORBIT_SPEED, this::now, 1.0), 0.01, 10, 1); }
+    @Override double orbitSpeed() { return !act || whose != null || v.coop != null && !v.coop.host() ? 1 : between(replaced(SimulationSystems.ORBIT_SPEED, this::now, 1.0), 0.01, 10, 1); }
 
     @Override double jumpDays(double vanilla) { return between(replaced(SimulationSystems.JUMP_DAYS, this::now, vanilla), 0.1, 1000, vanilla); }
 
@@ -316,23 +365,23 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
     }
 
     @Override void quest(ModId id, String stage) {
-        if (act && heard(SimulationEvents.QuestChangedEvent.class)) mm.events().dispatch(new SimulationEvents.QuestChangedEvent(empire, id, stage));
+        if (act && heard(SimulationEvents.QuestChangedEvent.class)) tell(new SimulationEvents.QuestChangedEvent(empire, id, stage));
     }
 
     @Override void nativeMet(Natives.People n) {
-        if (act && heard(SimulationEvents.NativesMetEvent.class)) mm.events().dispatch(new SimulationEvents.NativesMetEvent(empire, new Nat(n)));
+        if (act && heard(SimulationEvents.NativesMetEvent.class)) tell(new SimulationEvents.NativesMetEvent(empire, new Nat(n)));
     }
 
     @Override void nativeChanged(Natives.People n) {
-        if (act && heard(SimulationEvents.NativesChangedEvent.class)) mm.events().dispatch(new SimulationEvents.NativesChangedEvent(empire, new Nat(n)));
+        if (act && heard(SimulationEvents.NativesChangedEvent.class)) tell(new SimulationEvents.NativesChangedEvent(empire, new Nat(n)));
     }
 
     @Override void age(ModId id) {
-        if (act && heard(SimulationEvents.AgeBeganEvent.class)) mm.events().dispatch(new SimulationEvents.AgeBeganEvent(empire, id));
+        if (act && heard(SimulationEvents.AgeBeganEvent.class)) tell(new SimulationEvents.AgeBeganEvent(empire, id));
     }
 
     @Override void appeared(Civ.Rival r) {
-        if (act && heard(SimulationEvents.CivilizationAppearedEvent.class)) mm.events().dispatch(new SimulationEvents.CivilizationAppearedEvent(empire, new Riv(r)));
+        if (act && heard(SimulationEvents.CivilizationAppearedEvent.class)) tell(new SimulationEvents.CivilizationAppearedEvent(empire, new Riv(r)));
     }
 
     @Override boolean victory(boolean vanilla) { return replaced(SimulationSystems.VICTORY, this::now, vanilla); }
@@ -367,12 +416,13 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
                 double at = e.getValue()[0];
                 String k = e.getKey();
                 int bar = k.indexOf('|');
-                if (at > civ.day || !mm.isActive(k.substring(0, bar)) || mm.simulationTask(k.substring(0, bar), k.substring(bar + 1)) == null) continue;
+                if (at > civ.day || !runs(k.substring(0, bar)) || mm.simulationTask(k.substring(0, bar), k.substring(bar + 1)) == null) continue;
                 if (first != null && (at > day || at == day && k.replace('|', '\0').compareTo(first.replace('|', '\0')) > 0)) continue;
                 first = k;
                 day = at;
             }
             if (first == null) return;
+            if (whose != null) v.coop.vsGame.touch(whose);
             double[] p = civ.modState.plans.get(first);
             if (p[1] == 0) civ.modState.plans.remove(first);
             else {
@@ -383,7 +433,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
             String mod = first.substring(0, bar), task = first.substring(bar + 1);
             SimulationTask work = mm.simulationTask(mod, task);
             double on = day;
-            mm.isolator().runGuarded(mod, "scheduled:" + task, () -> work.run(on));
+            inside(() -> mm.isolator().runGuarded(mod, "scheduled:" + task, () -> work.run(on)));
         }
     }
 
@@ -401,7 +451,8 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
                 for (int i = 0; i < k.length(); i++) s = (s ^ k.charAt(i)) * 0x100000001b3L;
             }
             s += 0x9E3779B97F4A7C15L;
-            if (act) {
+            if (act && mm.mayChange(mod)) {
+                if (whose != null) v.coop.vsGame.touch(whose);
                 if (at == null && civ.modState.streams.keySet().stream().filter(x -> x.startsWith(mod + "|")).count() >= 256) throw new IllegalStateException("At most 256 streams");
                 civ.modState.streams.put(k, s);
             }
@@ -421,13 +472,14 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         stateProblems.clear();
         for (var e : mm.stateSchemas().entrySet()) {
             String mod = e.getKey(), mine = mod + "|";
-            if (!mm.isActive(mod)) continue;
+            if (!runs(mod)) continue;
             int target = e.getValue().version(), from = civ.modState.schemas.getOrDefault(mod, 0);
             if (from == target) continue;
             if (from > target) {
                 stateProblems.put(mod, "Its data here was saved by a newer version of the mod (" + from + ", this one knows " + target + ")");
                 continue;
             }
+            if (whose != null) v.coop.vsGame.touch(whose);
             Map<String, Object> was = new TreeMap<>();
             for (var m : civ.modState.metadata.entrySet()) if (m.getKey().startsWith(mine)) was.put(m.getKey().substring(mine.length()), m.getValue());
             if (!was.isEmpty()) {
@@ -496,8 +548,8 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         EmpireHandle them = new RivalEmpire(r);
         if (theirs != null) {
             Civ.Colony now = civ.colony(theirs.sys, theirs.body);
-            mm.events().dispatch(new SimulationEvents.ColonyCapturedEvent(empire, them, now != null ? new Col(now) : new RivalCol(theirs)));
-        } else mm.events().dispatch(new SimulationEvents.ColonyCapturedEvent(them, empire, new Col(yours)));
+            tell(new SimulationEvents.ColonyCapturedEvent(empire, them, now != null ? new Col(now) : new RivalCol(theirs)));
+        } else tell(new SimulationEvents.ColonyCapturedEvent(them, empire, new Col(yours)));
     }
 
     @Override void loaded(boolean created) {
@@ -507,12 +559,12 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         if (!act) return;
         migrate();
         modeResult = civ.modState.modeResult;
-        if (created && heard(SimulationEvents.GalaxyCreateEvent.class)) mm.events().dispatch(new SimulationEvents.GalaxyCreateEvent(galaxy, true));
-        if (heard(SimulationEvents.GalaxyLoadedEvent.class)) mm.events().dispatch(new SimulationEvents.GalaxyLoadedEvent(galaxy, empire, v.currentSlot));
+        if (created && heard(SimulationEvents.GalaxyCreateEvent.class)) tell(new SimulationEvents.GalaxyCreateEvent(galaxy, true));
+        if (heard(SimulationEvents.GalaxyLoadedEvent.class)) tell(new SimulationEvents.GalaxyLoadedEvent(galaxy, empire, v.currentSlot));
     }
 
     @Override void saving() {
-        if (act && heard(SimulationEvents.GalaxySavingEvent.class)) mm.events().dispatch(new SimulationEvents.GalaxySavingEvent(galaxy, empire, v.currentSlot));
+        if (act && heard(SimulationEvents.GalaxySavingEvent.class)) tell(new SimulationEvents.GalaxySavingEvent(galaxy, empire, v.currentSlot));
     }
 
     @Override void tick() {
@@ -521,6 +573,10 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         if (!act) {
             applyNames();
             return;
+        }
+        if (whose != null && Homeland.on(civ)) { // their calendar stands still until they reach space
+            lastDay = civ.day;
+            day = (int) Math.floor(civ.day);
         }
         if (!civ.modState.plans.isEmpty()) due();
         if (!open()) return;
@@ -538,7 +594,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         taken.clear();
         double passed = civ.day - lastDay;
         lastDay = civ.day;
-        if (passed > 0) mm.events().dispatch(new SimulationEvents.SimulationTickEvent(galaxy, empire, ++ticks, passed));
+        if (passed > 0) tell(new SimulationEvents.SimulationTickEvent(galaxy, empire, ++ticks, passed));
         colonies();
         ships();
         techs();
@@ -547,20 +603,20 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         for (int i = 0; i < goals.length; i++) {
             if (civ.goals[i] && !goals[i]) {
                 goals[i] = true;
-                mm.events().dispatch(new SimulationEvents.GoalCompletedEvent(empire, i, i < Civ.GOALS.length ? Civ.GOALS[i] : ""));
+                tell(new SimulationEvents.GoalCompletedEvent(empire, i, i < Civ.GOALS.length ? Civ.GOALS[i] : ""));
             }
             goals[i] = civ.goals[i];
         }
-        if (civ.won && !won) mm.events().dispatch(new SimulationEvents.AscensionVictoryEvent(empire, (long) Math.floor(civ.day)));
+        if (civ.won && !won) tell(new SimulationEvents.AscensionVictoryEvent(empire, (long) Math.floor(civ.day)));
         won = civ.won;
         if (!civ.modState.modeResult.equals(modeResult)) {
             modeResult = civ.modState.modeResult;
-            if (!modeResult.isEmpty()) mm.events().dispatch(new SimulationEvents.GameModeEndedEvent(empire, ModId.of(civ.modState.gameMode), modeResult.equals("won")));
+            if (!modeResult.isEmpty()) tell(new SimulationEvents.GameModeEndedEvent(empire, ModId.of(civ.modState.gameMode), modeResult.equals("won")));
         }
         int now = (int) Math.floor(civ.day);
         for (int d = Math.max(day + 1, now - MAX_CATCH_UP + 1); d <= now && open(); d++) {
             rates();
-            mm.events().dispatch(new SimulationEvents.DayElapsedEvent(galaxy, empire, d));
+            tell(new SimulationEvents.DayElapsedEvent(galaxy, empire, d));
         }
         day = now;
     }
@@ -600,11 +656,11 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         for (var e : was.entrySet()) {
             Civ.Colony c = e.getValue();
             if (now.containsKey(e.getKey()) || after.contains(c) || gone.contains(e.getKey())) continue; // two stars that merged take their worlds along
-            mm.events().dispatch(new SimulationEvents.ColonyLostEvent(empire, new Col(c), why.getOrDefault(c, "lost")));
+            tell(new SimulationEvents.ColonyLostEvent(empire, new Col(c), why.getOrDefault(c, "lost")));
         }
         for (var e : now.entrySet())
             if (!was.containsKey(e.getKey()) && !before.contains(e.getValue()) && !gone.contains(e.getKey()))
-                mm.events().dispatch(new SimulationEvents.ColonyFoundedEvent(empire, new Col(e.getValue())));
+                tell(new SimulationEvents.ColonyFoundedEvent(empire, new Col(e.getValue())));
     }
 
     private static Set<Object> identities(java.util.Collection<?> of) {
@@ -635,11 +691,11 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         for (var e : was.entrySet()) {
             Ship old = e.getValue(), s = now.get(e.getKey());
             if (s == null) {
-                if (!after.contains(old.record)) mm.events().dispatch(new SimulationEvents.CraftDestroyedEvent(empire, craft(old.record), why.getOrDefault(old.record, "lost")));
+                if (!after.contains(old.record)) tell(new SimulationEvents.CraftDestroyedEvent(empire, craft(old.record), why.getOrDefault(old.record, "lost")));
             } else if (s.orbit && !old.orbit) {
                 CraftHandle k = craft(s.record);
-                mm.events().dispatch(new SimulationEvents.CraftArrivedEvent(empire, k, body(k.systemId(), k.targetBodyIndex())));
-            } else if (old.sys < 0 && s.sys >= 0) mm.events().dispatch(new SimulationEvents.CraftArrivedEvent(empire, craft(s.record), null));
+                tell(new SimulationEvents.CraftArrivedEvent(empire, k, body(k.systemId(), k.targetBodyIndex())));
+            } else if (old.sys < 0 && s.sys >= 0) tell(new SimulationEvents.CraftArrivedEvent(empire, craft(s.record), null));
         }
     }
 
@@ -647,7 +703,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         for (int i = 0; i < tech.length; i++) {
             boolean fresh = civ.tech[i] && !tech[i];
             tech[i] = civ.tech[i];
-            if (fresh) mm.events().dispatch(new SimulationEvents.TechResearchedEvent(empire, ModId.of(ModWatch.techId(i))));
+            if (fresh) tell(new SimulationEvents.TechResearchedEvent(empire, ModId.of(ModWatch.techId(i))));
         }
         if (civ.modState.unlockedTechs.size() != modTechs.size() || !modTechs.containsAll(civ.modState.unlockedTechs)) {
             List<String> fresh = new ArrayList<>(civ.modState.unlockedTechs);
@@ -655,7 +711,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
             java.util.Collections.sort(fresh);
             modTechs.clear();
             modTechs.addAll(civ.modState.unlockedTechs);
-            for (String id : fresh) if (ModId.isValid(id)) mm.events().dispatch(new SimulationEvents.TechResearchedEvent(empire, ModId.of(id)));
+            for (String id : fresh) if (ModId.isValid(id)) tell(new SimulationEvents.TechResearchedEvent(empire, ModId.of(id)));
         }
     }
 
@@ -667,7 +723,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         for (Civ.Rival r : List.copyOf(civ.rivals)) {
             if (!r.met) continue;
             String now = relation(r), was = relations.put(r.id, now);
-            if (was != null && !was.equals(now)) mm.events().dispatch(new SimulationEvents.DiplomacyChangedEvent(empire.name(), r.full(), now));
+            if (was != null && !was.equals(now)) tell(new SimulationEvents.DiplomacyChangedEvent(empire.name(), r.full(), now));
         }
     }
 
@@ -684,7 +740,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
             if (now[0] == Demands.D_NONE) now[0] = was[0];
             for (int i = 1; i < now.length; i++)
                 if (now[i] > was[i] && was[0] != Demands.D_NONE)
-                    mm.events().dispatch(new SimulationEvents.RivalDemandAnsweredEvent(r.full(), empire.name(), Demands.IDS[was[0]], ANSWERS[i]));
+                    tell(new SimulationEvents.RivalDemandAnsweredEvent(r.full(), empire.name(), Demands.IDS[was[0]], ANSWERS[i]));
         }
     }
 
@@ -696,7 +752,10 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
             if (!there) continue;
             for (var r : e.getValue().entrySet()) {
                 int bar = r.getKey().indexOf('|');
-                if (bar > 0 && mm.isActive(r.getKey().substring(0, bar))) civ.modState.addResource(ModId.of(r.getKey().substring(bar + 1)), r.getValue());
+                if (bar <= 0 || !runs(r.getKey().substring(0, bar))) continue;
+                if (whose != null) v.coop.vsGame.touch(whose);
+                civ.modState.vanilla = civ.res;
+                civ.modState.addResource(ModId.of(r.getKey().substring(bar + 1)), r.getValue());
             }
         }
     }
@@ -710,10 +769,13 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         return mod;
     }
 
-    /** whether a change goes through: not for a joiner, whose host decides */
+    /** whether a change goes through: not for a joiner, whose host decides. In Versus everyone runs their own civilization,
+     *  but only with the mods of the host */
     private boolean change() {
         look();
         if (!open()) throw new IllegalStateException("This galaxy has been closed");
+        if (act && CrashIsolator.current() != null && !mm.mayChange(CrashIsolator.current())) return false;
+        if (whose != null) v.coop.vsGame.touch(whose);
         if (act) civ.modState.vanilla = civ.res;
         return act;
     }
@@ -756,6 +818,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
 
     /** the names mods gave to stars */
     private void applyNames() {
+        if (whose != null) return; // their map, not the host's
         for (var e : civ.modState.systemNames.entrySet()) {
             Galaxy.StarSys s = sys(e.getKey());
             if (s != null && !e.getValue().equals(s.name)) s.name = e.getValue();
@@ -808,7 +871,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         @Override public List<ForceField> forceFields(int systemId) {
             look();
             List<ForceField> out = new ArrayList<>();
-            for (ForceField f : civ.modState.fields.values()) if (f.systemId() == systemId && (!act || mm.isActive(f.id().namespace()))) out.add(f);
+            for (ForceField f : civ.modState.fields.values()) if (f.systemId() == systemId && (!act || whose != null || mm.isActive(f.id().namespace()))) out.add(f);
             return List.copyOf(out);
         }
         @Override public void setForceField(ForceField f) {
@@ -871,13 +934,13 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         private final Galaxy.StarSys s;
         Sys(Galaxy.StarSys s) { this.s = s; }
         @Override public int id() { return s.index; }
-        @Override public String name() { return s.name; }
+        @Override public String name() { return whose == null ? s.name : civ.modState.systemNames.getOrDefault(s.index, s.name); }
         @Override public void setName(String name) {
             String n = name == null ? "" : name.replaceAll("[\\p{Cntrl}]", " ").trim();
             if (n.isEmpty() || n.length() > 40) throw new IllegalArgumentException("Star names are 1 to 40 characters");
             if (!change()) return;
             civ.modState.systemNames.put(s.index, n);
-            s.name = n;
+            if (whose == null) s.name = n;
         }
         @Override public float x() { return s.x; }
         @Override public float y() { return s.y; }

@@ -330,8 +330,7 @@ final class HomeView {
             view.text("It lasts about " + (int) Math.ceil(h.plagueLeft) + " seconds more. What will you do?", 12, 0xFFFFCA80, false);
             String[] what = {"Costs nothing, kills the most", "Far fewer die, but trade suffers and people are unhappy", "Fewest die and it ends soonest. Costs wealth all the while", "Fewer die, and trade stops"};
             for (int i = 0; i < Homeland.RESPONSES.length; i++) {
-                final int to = i;
-                row(Homeland.RESPONSES[i], what[i], h.response == i ? "Chosen" : null, h.response == i ? "Chosen" : "Choose", () -> h.response = to);
+                row(Homeland.RESPONSES[i], what[i], h.response == i ? "Chosen" : null, h.response == i ? "Chosen" : "Choose", "plague", i);
             }
         }
         for (String g : Homeland.groups(civ)) {
@@ -345,14 +344,14 @@ final class HomeView {
                 view.rowText(r, Ages.word(d.id(), d.name()), 14 * dp, 20 * dp, 13, 0xFFFFFFFF, true, r.width() - 130 * dp);
                 view.rowText(r, d.description(), 14 * dp, 37 * dp, 10.5f, SOFT, false, r.width() - 130 * dp);
                 view.rowText(r, does + (after.isEmpty() ? "" : (does.isEmpty() ? "" : " · ") + "later " + after), 14 * dp, 56 * dp, 10.5f, no == null || mine ? GOOD : DIM, false, r.width() - 130 * dp);
-                view.obtn(view.modAction(() -> { if (Homeland.choose(civ, d)) view.modChanged(); else v().toast(Homeland.chooseBlock(civ, d)); }), mine && !forced ? "Yours" : no == null ? "Choose" : no.startsWith("The last") ? "Too soon" : "Refused",
+                view.obtn(view.modAction(() -> view.order("choose", d.id())), mine && !forced ? "Yours" : no == null ? "Choose" : no.startsWith("The last") ? "Too soon" : "Refused",
                         Icons.PICK, mine, no == null, r.right - 112 * dp, r.top + 18 * dp, r.right - 8 * dp, r.bottom - 18 * dp);
             }
         }
         view.heading("Soldiers");
         view.text(Civ.fmt(h.army) + " under arms. Altogether your strength is " + Civ.fmt(s.power), 12, SOFT, false);
-        row("Train 2", "Costs " + Civ.fmt(2 * Homeland.soldierCost(h)) + " wealth, and food and wages for as long as they serve", Homeland.soldierBlock(civ, 2), "Train", () -> Homeland.soldiers(civ, 2));
-        if (h.army > 0) row("Send some home", "They no longer have to be fed and paid", null, "Dismiss", () -> h.army = Math.max(0, h.army - 2));
+        row("Train 2", "Costs " + Civ.fmt(2 * Homeland.soldierCost(h)) + " wealth, and food and wages for as long as they serve", Homeland.soldierBlock(civ, 2), "Train", "train");
+        if (h.army > 0) row("Send some home", "They no longer have to be fed and paid", null, "Dismiss", "dismiss");
     }
 
     private void gauge(String name, double now, double goal, String word) {
@@ -370,13 +369,13 @@ final class HomeView {
         view.oc.drawRoundRect(b, 3 * dp, 3 * dp, p);
     }
 
-    /** a row with one button; block says why it can't be pressed */
-    private void row(String title, String text, String block, String label, Runnable act) {
+    /** a row with one button that gives an order (ModOrders); block says why it can't be pressed */
+    private void row(String title, String text, String block, String label, Object... order) {
         float dp = v().dp;
         RectF r = view.rowCard(56 * dp, 0x1A66C8FF);
         view.rowText(r, title, 14 * dp, 21 * dp, 12.5f, 0xFFFFFFFF, true, r.width() - 136 * dp);
         view.rowText(r, block == null || block.equals("Chosen") ? text : block, 14 * dp, 40 * dp, 10.5f, block == null ? SOFT : DIM, false, r.width() - 136 * dp);
-        view.obtn(view.modAction(() -> { act.run(); view.modChanged(); }), label, Icons.PICK, false, block == null, r.right - 112 * dp, r.top + 10 * dp, r.right - 8 * dp, r.bottom - 10 * dp);
+        view.obtn(view.modAction(() -> view.order(order)), label, Icons.PICK, false, block == null, r.right - 112 * dp, r.top + 10 * dp, r.right - 8 * dp, r.bottom - 10 * dp);
     }
 
     private void countries() {
@@ -391,11 +390,11 @@ final class HomeView {
             boolean beside = Homeland.borders(view.map.map, h, i + 1, 0);
             view.text("Strength " + Civ.fmt(k.power) + " · " + Homeland.regions(h, i + 1) + (Homeland.regions(h, i + 1) == 1 ? " region · " : " regions · ") + (k.attitude > 30 ? "Friendly" : k.attitude > -10 ? "Neutral" : k.attitude > -40 ? "Wary" : "Hostile") + (beside ? " · shares a border with you" : ""),
                     11.5f, k.war ? BAD : SOFT, false);
-            if (k.war) row("Make peace", "Costs " + Civ.fmt(Homeland.peaceCost(h, k)) + " wealth", Homeland.peaceBlock(civ, k), "Peace", () -> Homeland.peace(civ, k));
+            if (k.war) row("Make peace", "Costs " + Civ.fmt(Homeland.peaceCost(h, k)) + " wealth", Homeland.peaceBlock(civ, k), "Peace", "peace", i);
             else {
-                if (!k.trade) row("Open trade", "More wealth and knowledge for you", Homeland.tradeBlock(civ, k), "Trade", () -> Homeland.trade(civ, k));
-                row("Send gifts", "Costs " + Civ.fmt(Homeland.giftCost(h)) + " wealth. They will like you better", Homeland.giftBlock(civ, k), "Send", () -> Homeland.gift(civ, k));
-                row("Declare war", "Battles are fought over the land along your borders", null, "War", () -> Homeland.declare(civ, k, false));
+                if (!k.trade) row("Open trade", "More wealth and knowledge for you", Homeland.tradeBlock(civ, k), "Trade", "friends", i);
+                row("Send gifts", "Costs " + Civ.fmt(Homeland.giftCost(h)) + " wealth. They will like you better", Homeland.giftBlock(civ, k), "Send", "gift", i);
+                row("Declare war", "Battles are fought over the land along your borders", null, "War", "war", i);
             }
         }
     }

@@ -263,8 +263,9 @@ final class ModPlayers extends PlayerHooks implements ModNetworkImpl.Sender {
             if (CrashIsolator.async()) throw new IllegalStateException("The simulation can't be used from runAsync");
             Coop c = coop;
             if (c == null || !c.vsMode()) return SimulationHost.Current.empire();
-            VsGame.Profile p = c.vsGame == null ? null : peer == null ? c.vsGame.bySeat(0) : c.vsGame.forPeer(peer);
-            return p == null ? Optional.empty() : Optional.of(ModSimulation.empireOf(mm, v, p.civ));
+            if (peer == null) return SimulationHost.Current.empire();
+            VsGame.Profile p = c.vsGame == null ? null : c.vsGame.forPeer(peer);
+            return p == null ? Optional.empty() : Optional.of(ModSimulation.of(mm, v, p).empire());
         }
         /** without asking whether a mod may */
         void write(String message) {

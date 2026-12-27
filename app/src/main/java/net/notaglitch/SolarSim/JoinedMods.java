@@ -8,6 +8,9 @@ final class JoinedMods {
     private final Coop coop;
     private final ModPushSession session = new ModPushSession();
     private Runnable yes;
+    private boolean ready;
+    /** all of them run */
+    boolean isReady() { return ready; }
 
     JoinedMods(Coop coop) { this.coop = coop; }
 
@@ -15,6 +18,7 @@ final class JoinedMods {
         ModManager mm = ModManager.get();
         if (mm == null) return;
         yes = null;
+        ready = false;
         String problem = session.offer(json, mm);
         if (problem != null) {
             refuse(problem);
@@ -58,8 +62,10 @@ final class JoinedMods {
     }
 
     private void ready() {
+        ready = true;
         coop.v.serverModsReady();
-        coop.net.send("MOD_READY", "1");
+        ModManager mm = ModManager.get();
+        coop.net.send("MOD_READY", "1\t" + (mm == null ? "" : mm.codeless()));
     }
 
     private void refuse(String why) {
@@ -71,6 +77,7 @@ final class JoinedMods {
     }
 
     void clear() {
+        ready = false;
         yes = null;
         session.clear();
     }

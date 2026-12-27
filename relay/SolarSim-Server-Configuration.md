@@ -69,7 +69,7 @@ Settings are parsed as a restricted, safe YAML subset: two-space-indented scalar
 | `galaxy.fog_of_war` | Boolean | Hides other civilizations' territory from players without diplomatic access to it. |
 | `galaxy.computer_civilizations` | Boolean | Computer-run civilizations to meet, trade with and fight. `false` leaves the galaxy to the players. Applies to a new galaxy. |
 | `galaxy.native_peoples` | Boolean | Experimental. Peoples who can't travel in space yet live on some worlds: players can study, trade with, ally with or rule them. The server keeps them; in VS. each player has their own standing with them. Applies to a new galaxy. |
-| `galaxy.scenario` | `mod:mode` or empty | A game mode from an installed mod, for a new co-op galaxy (`server.game_mode: coop`). What the mode fixes, such as the number of stars, replaces the settings above. |
+| `galaxy.scenario` | `mod:mode` or empty | A game mode from an installed mod, for a new co-op or Versus galaxy. In Versus every player starts with what the mode gives, and wins or loses on their own. What the mode fixes, such as the number of stars, replaces the settings above. |
 | `galaxy.worldgen` | `mod:name` or empty | A galaxy type from an installed mod, for a new galaxy. |
 | `mods.enabled` | Boolean | Run the mods in the `mods` folder of the data directory. |
 | `mods.push_client_mods` | Boolean | Send players the mods they don't have. With `false` they must install the same versions themselves before they can join. |

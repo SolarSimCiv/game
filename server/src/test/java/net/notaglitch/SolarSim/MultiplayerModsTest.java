@@ -66,6 +66,8 @@ public class MultiplayerModsTest {
                     cmd(ctx, "flood", c -> { int n = Integer.parseInt(c.args().get(0)); for (int i = 0; i < n; i++) ctx.network().sendToServer(CH, b("f")); return "ok"; });
                     cmd(ctx, "tasks", c -> { int n = 0; try { for (; n < 5000; n++) ctx.scheduler().runLater(1000000, () -> {}); } catch (IllegalStateException e) { } return "" + n; });
                     cmd(ctx, "later", c -> { ctx.scheduler().runLater(3, () -> log.add("later")); return "ok"; });
+                    cmd(ctx, "fund", c -> { net.notaglitch.solarsim.api.sim.EmpireHandle e = c.server().orElseThrow().findPlayer(c.args().get(0)).orElseThrow().empire().orElseThrow(); e.setWarships(Double.parseDouble(c.args().get(1))); return "" + e.warships(); });
+                    cmd(ctx, "fleet", c -> "" + ctx.simulation().orElseThrow().empire().map(e -> e.warships()).orElse(-1.0));
                     ctx.commands().register("help", "mine", c -> c.reply("mod help"));
                 }
                 boolean blocked;
@@ -379,6 +381,16 @@ public class MultiplayerModsTest {
         h.ask("rich");
         Thread.sleep(700);
         assertEquals("the hosting player answers to the mod as well", "Forbidden knowledge", h.ask("research 1"));
+        // the hosting player's mods can change anyone's civilization, and nobody else's do
+        assertEquals("7.0", h.ask("run /mp_fund hanna 7"));
+        assertEquals("7.0", h.ask("run /mp_fleet"));
+        assertEquals("9.0", h.ask("run /mp_fund ann 9"));
+        String fleet = "";
+        for (int i = 0; i < 100 && !fleet.equals("9.0"); i++) { fleet = a.ask("run /mp_fleet"); Thread.sleep(50); }
+        assertEquals("9.0", fleet);
+        Thread.sleep(3000);
+        assertEquals("it stays", "9.0", a.ask("run /mp_fleet"));
+        assertEquals("7.0", h.ask("run /mp_fleet"));
         a.ask("vswar 0");
         a.await("Keep the peace");
         h.heard("war");

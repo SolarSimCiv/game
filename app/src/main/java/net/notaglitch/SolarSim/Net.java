@@ -32,7 +32,7 @@ final class Net {
     static final int DISC_PORT = 47615, GAME_PORT = 47616;
     static final String MAGIC = "SSCIV1";
     /** co-op protocol version: players on different versions are refused (bump whenever the shared save changes shape) */
-    static final int PROTO = 84; // 84: native peoples, planet map, pre-space ages and custom technology trees (0.8.8c8.7-snapshot6); 83: species start on their own kind of world, resources wait for a technology (0.8.8c8.7-snapshot5); 82: galaxies shaped by mods, roles and quests (0.8.8c8.7-snapshot4); 81: supply loads ride dockyard ships, rival demands (0.8.8c8.7-snapshot3); 80: more approved mod overrides, custom buildings and the host's policy in VS (0.8.8c8.7-snapshot2); 79: snapshot native mod craft and server override policy; 78: Modding SDK & server-to-client sandboxed mod push (0.8.8c8.6); 77: VS setup on the first join, changeable spawn placement; 76: Fog of War diplomacy, VS charts/cohab, Map territory recon (0.8.8c8.1); 75: other players' territory on the map, chat commands (0.8.8c8); 74: private servers and owner chat (0.8.8c7.3); 73: GEN 16 giants' moon families (0.8.8c7.2); 72: 0.8.8c7.1
+    static final int PROTO = 85; // 85: ages before space travel and mod content for every player (0.8.8c8.7-snapshot7); 84: native peoples, planet map, pre-space ages and custom technology trees (0.8.8c8.7-snapshot6); 83: species start on their own kind of world, resources wait for a technology (0.8.8c8.7-snapshot5); 82: galaxies shaped by mods, roles and quests (0.8.8c8.7-snapshot4); 81: supply loads ride dockyard ships, rival demands (0.8.8c8.7-snapshot3); 80: more approved mod overrides, custom buildings and the host's policy in VS (0.8.8c8.7-snapshot2); 79: snapshot native mod craft and server override policy; 78: Modding SDK & server-to-client sandboxed mod push (0.8.8c8.6); 77: VS setup on the first join, changeable spawn placement; 76: Fog of War diplomacy, VS charts/cohab, Map territory recon (0.8.8c8.1); 75: other players' territory on the map, chat commands (0.8.8c8); 74: private servers and owner chat (0.8.8c7.3); 73: GEN 16 giants' moon families (0.8.8c7.2); 72: 0.8.8c7.1
     static final String UPDATE_MSG = "Your friend needs to update";
     /** the version this app announces when joining (tests lower it to play an older app) */
     static int helloVersion = PROTO;
@@ -525,6 +525,7 @@ final class Net {
         volatile String spawnNearName = "";
         volatile boolean allowNearbySpawns;
         volatile boolean canSetup; // host: this player's app has the VS setup menu
+        String modSpecies = "";    // the species of a mod they chose in the VS setup menu, or ""
         long setupUntil;           // host: waiting for that menu's answer until then (0 = settled, -1 = took too long)
         volatile boolean nagPending, nagAuthenticated, greeted;
         volatile boolean offlinePending, offlineRegister, offlineAuthenticated, cheatsEnabled;

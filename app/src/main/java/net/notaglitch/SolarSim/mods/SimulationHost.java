@@ -27,6 +27,12 @@ public interface SimulationHost {
         private Current() {}
         private static volatile SimulationHost host;
         public static void set(SimulationHost h) { host = h; }
+        /** @return the one before */
+        public static SimulationHost swap(SimulationHost h) {
+            SimulationHost was = host;
+            host = h;
+            return was;
+        }
         /** null when no galaxy is open, or mods have no say in it */
         public static SimulationHost get() {
             SimulationHost h = host;
