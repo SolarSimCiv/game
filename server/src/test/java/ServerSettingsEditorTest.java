@@ -52,6 +52,16 @@ public class ServerSettingsEditorTest {
         assertEquals("Original Galaxy",ServerConfig.load(configDir.resolve("settings.yml.bak")).name);
         assertEquals("keep",Files.readString(save));
     }
+    @Test public void nativePeoplesAreOnUntilTurnedOff() throws Exception {
+        Path config=settings(); // written before the setting existed
+        assertTrue(ServerConfig.load(config).galaxyNatives);
+        assertTrue(ServerSettingsEditor.read(config).getBoolean("galaxy.native_peoples"));
+        ServerSettingsEditor.apply(config,new JSONObject().put("galaxy.native_peoples",false));
+        assertFalse(ServerConfig.load(config).galaxyNatives);
+        assertThrows(Exception.class,()->ServerSettingsEditor.apply(config,new JSONObject().put("galaxy.native_peoples","off")));
+        Files.writeString(config,Files.readString(config).replace("native_peoples: false","native_peoples: maybe"));
+        assertThrows(Exception.class,()->ServerConfig.load(config));
+    }
     @Test public void serversArePublicUntilMadePrivate() throws Exception {
         Path config=settings();
         assertEquals("public",ServerSettingsEditor.read(config).getString("server.visibility"));

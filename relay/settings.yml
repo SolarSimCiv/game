@@ -38,6 +38,8 @@ galaxy:
   fog_of_war: false
   # false: no computer-run civilizations, only players.
   computer_civilizations: true
+  # Experimental: peoples who can't travel in space yet, on some of a new galaxy's worlds.
+  native_peoples: true
 mods:
   # Mods for this server go in the mods folder of the data directory. Players get those they need when they join.
   enabled: true

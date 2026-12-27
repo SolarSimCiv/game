@@ -32,8 +32,14 @@ final class ModGameplay {
         for(var t:mm.registries().techs().all())if(!"solarsim".equals(t.id().namespace()))out.add(t);
         out.sort(java.util.Comparator.comparing(t->t.id().toString()));return out;
     }
+    /** those of the time it is now, of mods whose age has come */
+    static List<TechDef> techs(Civ c) {
+        java.util.ArrayList<TechDef> out=new java.util.ArrayList<>();
+        for(var t:techs())if(Ages.shows(c,t))out.add(t);
+        return out;
+    }
     static String techName(ModId id) {
-        for(var t:techs())if(t.id().equals(id))return t.name();
+        for(var t:techs())if(t.id().equals(id))return Ages.word(id,t.name());
         if("solarsim".equals(id.namespace()))for(int i=0;i<Civ.TECHS.length;i++)if(ModWatch.techId(i).equals(id.toString()))return Civ.TECHS[i].name;
         return id.path().replace('_',' ');
     }
@@ -47,9 +53,13 @@ final class ModGameplay {
         if(!techs().contains(t))return "Mod not active";
         if(unlocked(c,t.id()))return "Researched";
         if(GameModes.locked(c,t.id()))return "Not in this game mode";
+        String wait=Ages.opens(c,t.id().namespace());
+        if(wait==null)wait=Ages.block(c,t.age(),null);
+        if(wait==null&&t.age()==null&&Homeland.on(c))wait="Belongs to the space ages";
+        if(wait!=null)return wait;
         if(c.age()<t.era())return "Requires the "+(t.era()<Civ.ERA_NAMES.length?Civ.ERA_NAMES[t.era()]:"age "+t.era());
         for(ModId req:t.prerequisites())if(!unlocked(c,req))return "Requires "+techName(req);
-        if(!Double.isFinite(t.scienceCost())||t.scienceCost()<=0||c.res[Civ.SCI]<t.scienceCost())return "Not enough science";
+        if(!Double.isFinite(t.scienceCost())||t.scienceCost()<=0||c.res[Civ.SCI]<t.scienceCost())return Homeland.on(c)?"Not enough knowledge":"Not enough science";
         return null;
     }
     static boolean research(Civ c, TechDef t) {
@@ -72,7 +82,7 @@ final class ModGameplay {
         if(s==null)return true;
         if(s.maxDay()>0&&day>s.maxDay())return false;
         Double last=c.modState.eventDays.get(e.id().toString());
-        if(last!=null&&c.day-last<s.repeatEvery())return false;
+        if(last!=null&&Homeland.clock(c)-last<s.repeatEvery())return false;
         for(var x:s.conditions())if(!GameModes.met(c,x))return false;
         return true;
     }
@@ -84,7 +94,7 @@ final class ModGameplay {
         defs.sort(java.util.Comparator.comparing(e->e.id().toString()));
         for(var e:defs)if(e.spawn()!=null&&eligible(c,e,"day",day)&&Quests.roll(g,e.id().toString(),day)<e.spawn().chance()){
             c.modState.pendingEventId=e.id().toString();
-            c.events.add(e.title()+": see Empire for choices");
+            c.events.add(e.title()+": see "+Homeland.page(c)+" for choices");
             return;
         }
     }
@@ -127,7 +137,7 @@ final class ModGameplay {
         if(choice.unlockTech()!=null&&!mm.registries().techs().contains(choice.unlockTech()))return false;
         for(var d:choice.resourceDeltas().entrySet())c.modState.addResource(d.getKey(),d.getValue());
         if(choice.unlockTech()!=null)learn(c,choice.unlockTech());
-        if(e.spawn()!=null&&e.spawn().repeatEvery()>0)c.modState.eventDays.put(e.id().toString(),c.day);
+        if(e.spawn()!=null&&e.spawn().repeatEvery()>0)c.modState.eventDays.put(e.id().toString(),Homeland.clock(c));
         else c.modState.resolvedEvents.add(e.id().toString());
         c.modState.pendingEventId="";
         for(var x:choice.effects())Quests.apply(c,c.galaxyRef,e.id(),x); // one of them may offer the next event

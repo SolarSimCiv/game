@@ -239,6 +239,12 @@ public final class ModArt {
     /** the same, sharp when drawn this many pixels wide */
     public Bitmap bubble(ModId target, String ownPath, boolean unlocked, float wide) { return icon(target, ownPath, unlocked ? 1 : 2, wide); }
 
+    /** the whole square, for a technology that isn't round */
+    public Bitmap plate(ModId target, String ownPath, boolean unlocked, float wide) { return icon(target, ownPath, unlocked ? 0 : 3, wide); }
+
+    /** shapes for the background of a part of a mod's technology tree, sharp when drawn this many pixels wide */
+    public Bitmap backdrop(ModId atlas, int part, List<IconShape> shapes, float wide) { return shaped(atlas.namespace(), ModId.of(atlas + "/part" + part), shapes, 0, wide); }
+
     /**
      * An icon made of shapes, worked out at the size it is seen at. Only one large one is done in a frame: until its turn
      * comes, an icon is shown at a size there already is, so that zooming stays smooth.
@@ -256,7 +262,7 @@ public final class ModArt {
         if (full(4L * side * side)) return null;
         if (side > QUICK_ICON) drewIcon = true;
         IconPixels p = IconShapes.draw(shapes, side);
-        if (look > 0) p = p.round(look == 2);
+        if (look > 0) p = look == 3 ? p.grey() : p.round(look == 2);
         return keep(key + side, Bitmap.createBitmap(p.argb, side, side, Bitmap.Config.ARGB_8888));
     }
 
@@ -320,7 +326,7 @@ public final class ModArt {
     private Bitmap icon(ModId id, int look) {
         if (look == 0) return picture(id, AssetRules.MAX_ICON_BYTES, AssetRules.MAX_ICON_SIDE);
         if (id == null || !id.path().endsWith(".png")) return null;
-        String key = id + (look == 1 ? "#bubble" : "#grey");
+        String key = id + (look == 1 ? "#bubble" : look == 2 ? "#grey" : "#plate");
         Pic have = pics.get(key);
         if (have != null) { have.used = frame; return have.bitmap; }
         byte[] a = read(id, AssetRules.MAX_ICON_BYTES);
@@ -328,7 +334,7 @@ public final class ModArt {
             return keep(key, icon(id, 0)); // which reports it, and is null
         IconPixels all = IconPixels.read(a, unpack);
         if (all == null) return icon(id, 0); // an interlaced one stays as it is
-        IconPixels one = all.round(look == 2);
+        IconPixels one = look == 3 ? all.grey() : all.round(look == 2);
         if (full(4L * one.w * one.h)) return null;
         return keep(key, Bitmap.createBitmap(one.argb, one.w, one.h, Bitmap.Config.ARGB_8888));
     }

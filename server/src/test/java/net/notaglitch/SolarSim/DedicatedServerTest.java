@@ -689,6 +689,8 @@ public class DedicatedServerTest {
                 mapContainsTerritory(opMap,"RivalPlayer"));
             assertTrue("Operator sees uncharted bot civilizations",
                 mapContainsTerritory(opMap,"UnchartedBot"));
+            assertFalse("Native peoples someone hasn't met are secret",beforeMap.toString().contains("\"natives\""));
+            assertTrue("Operator sees the native peoples",opMap.toString().contains("\"natives\""));
             java.util.concurrent.CompletableFuture<String> operatorTerritory=
                 new java.util.concurrent.CompletableFuture<>();
             host.posted.add(()->{
@@ -889,7 +891,8 @@ public class DedicatedServerTest {
         java.nio.file.Path work = java.nio.file.Files.createTempDirectory("solarsim-scenario");
         java.nio.file.Path mods = java.nio.file.Files.createDirectories(work.resolve("mods"));
         String mode = "{\"id\":\"ctl:short\",\"name\":\"Short\",\"setup\":{\"stars\":60},\"start\":{\"warships\":9},\"rules\":{\"off\":[\"war\"]},\"victory\":[{\"type\":\"day\",\"amount\":100000}]}";
-        java.nio.file.Files.copy(ModSimulationControlTest.archive(work, 0, java.util.Map.of("data/gamemodes/short.json", mode)), mods.resolve("ctl.ssmod"));
+        String early = "{\"id\":\"ctl:early\",\"name\":\"Early\",\"home\":{\"ages\":[\"solarsim:stone\",\"solarsim:copper\"]}}";
+        java.nio.file.Files.copy(ModSimulationControlTest.archive(work, 0, java.util.Map.of("data/gamemodes/short.json", mode, "data/gamemodes/early.json", early)), mods.resolve("ctl.ssmod"));
         net.notaglitch.SolarSim.mods.ModManager old = net.notaglitch.SolarSim.mods.ModManager.get();
         DedicatedHost.Options o = new DedicatedHost.Options();
         o.relay = RELAY;
@@ -905,6 +908,9 @@ public class DedicatedServerTest {
             o.gameMode = "coop";
             o.galaxyScenario = "ctl:missing";
             try { new DedicatedHost(o).start(); org.junit.Assert.fail("no such mode"); } catch (java.io.IOException expected) { }
+            o.galaxyScenario = "ctl:early";
+            try { new DedicatedHost(o).start(); org.junit.Assert.fail("the ages before space are for one player"); }
+            catch (java.io.IOException expected) { assertTrue(expected.getMessage(), expected.getMessage().contains("for one player")); }
             o.galaxyScenario = "ctl:short";
             DedicatedHost host = new DedicatedHost(o);
             host.start();

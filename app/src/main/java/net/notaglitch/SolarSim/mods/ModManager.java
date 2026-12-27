@@ -162,6 +162,12 @@ public final class ModManager {
     public net.notaglitch.SolarSim.ModSound sound() { return sound; }
     public GameContentRegistry registries() { return registries; }
 
+    /** the age a mod says it opens in, or null */
+    public String startsAt(String modId) {
+        ModContainer c = active.get(modId);
+        return c == null ? null : c.manifest.startsAt();
+    }
+
     /** Scans persistent mods/ and dev directories, running SHA-256, Ed25519, and bytecode sandbox checks. */
     public synchronized List<ModContainer> scanInstalledMods() {
         discovered.clear();
@@ -836,6 +842,8 @@ public final class ModManager {
         root.put("species", state.customSpeciesId == null ? "" : state.customSpeciesId);
         root.put("modifiers", activeModifiers(state));
         root.put("buildings", new java.util.TreeMap<>(state.buildings));
+        state.placedJson(root);
+        if (state.home != null) root.put("home", state.home.toMap());
         if (!state.systemNames.isEmpty()) root.put("systemNames", state.namesJson());
         if (!state.fieldsNow.isEmpty()) root.put("fields", ModCivState.fieldsJson(state.fieldsNow));
         state.modeJson(root);

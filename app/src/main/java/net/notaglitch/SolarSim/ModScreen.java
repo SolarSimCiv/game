@@ -26,6 +26,8 @@ public final class ModScreen {
         String current();
         /** goes to a GameScreen; false if it can't be reached from here */
         boolean go(String screen);
+        /** opens the map of a world here, or of the homeworld for null */
+        boolean map(String body);
         /** presses a GameMenuItem; false if it isn't there to be pressed */
         boolean press(String item);
         /** what the Back button does, past any mod's screen */

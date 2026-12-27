@@ -76,6 +76,10 @@ final class PcInput {
             return true;
         } else if (c != null) {
             if (c.detail != null) return true;
+            if (c.overlay == CivView.O_MAP) {
+                c.map.zoomAt((float) Math.pow(1.16, Math.max(-5f, Math.min(5f, d))), x, y);
+                return true;
+            }
             if (c.overlay == CivView.O_RESEARCH && c.researchMap) {
                 c.techTree.zoomAt((float) Math.pow(1.16, d), x, y);
                 return true;
@@ -137,8 +141,15 @@ final class PcInput {
         return true;
     }
 
+    /** the planet map is what keys and the stick move */
+    boolean onMap() { return v.screen == 0 && !v.galaxyOpen && v.civActive() && v.civView.overlay == CivView.O_MAP; }
+
     void zoomAt(float f, float fx, float fy) {
         double w2 = v.getWidth() / 2.0, h2 = v.getHeight() / 2.0;
+        if (onMap()) {
+            v.civView.map.zoomAt(f, fx, fy);
+            return;
+        }
         if (v.galaxyOpen) {
             double wx = (fx - w2) / v.gzoom + v.gcx, wy = (fy - h2) / v.gzoom + v.gcy;
             v.gzoom = SimView.clamp(v.gzoom * f, 0.1 * v.dp, 12.0 * v.dp);
@@ -249,6 +260,18 @@ final class PcInput {
                 return true;
         }
         if (c == null || v.galaxyOpen) return false;
+        if (Homeland.on(v.civ)) switch (a) { // the panels of this time have the same buttons
+            case RESEARCH: c.onUi(c.overlay == CivView.O_RESEARCH ? CivView.C_CLOSE : CivView.C_RESEARCH); return true;
+            case SUPPLY: case FLEET: homePage(c, HomeView.BUILD); return true;
+            case EMPIRE: homePage(c, HomeView.PEOPLE); return true;
+            case DIPLOMACY: homePage(c, v.civ.modState.home.countries.isEmpty() ? HomeView.PEOPLE : HomeView.COUNTRIES); return true;
+            case GOALS: homePage(c, HomeView.STORY); return true;
+            case PREV_TAB: case NEXT_TAB:
+                if (c.overlay != CivView.O_HOME) return false;
+                c.home.beside(a == Controls.Act.NEXT_TAB ? 1 : -1);
+                return true;
+            default: return false;
+        }
         switch (a) {
             case NEWS:
                 if (!c.newsQ.isEmpty() && c.overlay == CivView.O_NONE) c.onUi(CivView.C_NEWS_OK);
@@ -283,6 +306,12 @@ final class PcInput {
         return false;
     }
 
+    private static void homePage(CivView c, int page) {
+        if (Homeland.settlements(c.civ).isEmpty()) return;
+        if (c.overlay == CivView.O_HOME && c.home.tab == page) c.overlay = CivView.O_NONE;
+        else c.home.open(page);
+    }
+
     private static void toggle(CivView c, int overlay, int button) {
         int t = CivView.tabOf(overlay);
         if (c.overlay == overlay) c.overlay = CivView.O_NONE;
@@ -293,13 +322,17 @@ final class PcInput {
     void tick() {
         if (v.gamePauseMenu || v.nativeMessagesOpen) return;
         if (v.screen != 0 || !(up || down || left || right)) return;
-        if (v.civActive() && v.civView.overlay != CivView.O_NONE && !v.galaxyOpen) return;
+        if (v.civActive() && v.civView.overlay != CivView.O_NONE && !v.galaxyOpen && !onMap()) return;
         float px = 9 * v.dp;
         pan((right ? px : 0) - (left ? px : 0), (down ? px : 0) - (up ? px : 0));
     }
 
     /** moves the view over the map, in pixels */
     void pan(double dx, double dy) {
+        if (onMap()) {
+            v.civView.map.pan(dx, dy);
+            return;
+        }
         if (v.galaxyOpen) {
             double ext = v.galaxy == null ? 1200 : Math.max(1200, v.galaxy.extent() + 150); // as far as a finger can drag it
             v.gcx = SimView.clamp(v.gcx + dx / v.gzoom, -ext, ext);

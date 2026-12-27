@@ -31,6 +31,7 @@ galaxy:
   hazard_percentage: 30
   reveal_map: false
   computer_civilizations: true
+  native_peoples: true
 relay:
   public: true
   connections_per_ip: 256
@@ -63,7 +64,9 @@ Settings are parsed as a restricted, safe YAML subset: two-space-indented scalar
 | `galaxy.hazard_percentage` | 0–50, steps of 10 | Fraction of hazard stars. |
 | `galaxy.reveal_map` | Boolean | Start with the map fully explored. |
 | `galaxy.computer_civilizations` | Boolean | Computer-run civilizations to meet, trade with and fight. `false` leaves the galaxy to the players. Applies to a new galaxy. |
+| `galaxy.native_peoples` | Boolean | Experimental. Peoples who can't travel in space yet live on some worlds: players can study, trade with, ally with or rule them. The server keeps them; in VS. each player has their own standing with them. Applies to a new galaxy. |
 | `galaxy.scenario` | `mod:mode` or empty | A game mode from an installed mod, for a new co-op galaxy (`server.game_mode: coop`). What the mode fixes, such as the number of stars, replaces the settings above. |
+| `galaxy.worldgen` | `mod:name` or empty | A galaxy type from an installed mod, for a new galaxy. |
 | `mods.enabled` | Boolean | Run the mods in the `mods` folder of the data directory. |
 | `mods.push_client_mods` | Boolean | Send players the mods they don't have. With `false` they must install the same versions themselves before they can join. |
 | `mods.max_push_mb` | 0–256 | The most that all mods sent to one player may be together. |

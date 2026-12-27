@@ -16,13 +16,76 @@ final class ModBuildings {
         return out;
     }
     static String place(Civ.Colony c) { return c.sys+"|"+c.body; }
-    static int level(Civ c,BuildingDef d,Civ.Colony col) {
-        var here=c.modState.buildings.get(place(col));
+    static int level(Civ c,BuildingDef d,Civ.Colony col) { return level(c,d,place(col)); }
+    static int level(Civ c,BuildingDef d,String place) {
+        if(d.map()!=null){ // each one standing on the map counts with its own level
+            int n=0;
+            for(var p:PlanetMap.placed(c,place))if(p.type.equals(d.id().toString()))n+=p.level;
+            return n;
+        }
+        var here=c.modState.buildings.get(place);
         return here==null?0:here.getOrDefault(d.id().toString(),0);
+    }
+    /** how many of a building with a place on the map this civilization has */
+    static int count(Civ c,BuildingDef d) {
+        int n=0;
+        for(var e:c.modState.placed.entrySet())for(var p:e.getValue())
+            if(p.type.equals(d.id().toString())&&(!Homeland.on(c)||!e.getKey().equals(c.modState.home.place)||c.modState.home.owner.length<=p.region||c.modState.home.owner[p.region]==0))n++;
+        return n;
+    }
+    /** why another can't be built anywhere on this world now, or null */
+    static String mapBlock(Civ c,BuildingDef d,String place) {
+        if(d.map()==null||!definitions().contains(d))return "Mod not active";
+        String no=Ages.block(c,d.map().age(),d.map().lastAge());
+        if(no!=null)return no;
+        if(!Homeland.on(c)||!c.modState.home.place.equals(place)){
+            boolean mine=false;
+            for(var col:c.colonies)mine|=col.settled&&place(col).equals(place);
+            if(!mine)return "Needs a settled world";
+        }
+        if(d.requiredTech()!=null&&!ModGameplay.unlocked(c,d.requiredTech()))return "Requires "+ModGameplay.techName(d.requiredTech());
+        if(d.map().limit()>0&&count(c,d)>=d.map().limit())return d.map().limit()==1?"Only one can be built":"You have all "+d.map().limit();
+        if(d.map().group()!=null)for(var o:definitions())if(!o.equals(d)&&o.map()!=null&&d.map().group().equals(o.map().group())&&count(c,o)>0)return "You chose the "+Ages.word(o);
+        if(PlanetMap.placed(c,place).size()>=1000)return "This world is full";
+        if(!ModCraft.validAmounts(d.buildCosts())||!ModCraft.validAmounts(d.dailyUpkeep())||!ModCraft.validAmounts(d.dailyProduction()))return "Uses an unknown resource";
+        String busy=Homeland.workBlock(c,d);
+        if(busy!=null)return busy;
+        return ModCraft.affordable(c,d.buildCosts(),Homeland.costScale(c,d))?null:"Insufficient resources";
+    }
+    /** puts a building at exactly this point; why not, or null once it stands */
+    static String place(Civ c,BuildingDef d,String place,BodyRenderer r,Body b,double lon,double lat) {
+        PlanetMap m=PlanetMap.of(r,b);
+        if(m==null)return "There is no ground here";
+        String no=mapBlock(c,d,place);
+        if(no==null)no=m.block(c,d,place,r,b,lon,lat);
+        if(no!=null)return no;
+        for(var col:c.colonies)if(place(col).equals(place)&&(no=c.hooks.build(col,d.id().toString(),level(c,d,place)+1))!=null)return no;
+        ModCraft.apply(c,d.buildCosts(),-Homeland.costScale(c,d));
+        var p=new net.notaglitch.SolarSim.mods.ModCivState.Placed();
+        p.type=d.id().toString();
+        p.lon=Math.min(6.28318,Math.round(PlanetMap.wrap(lon)*1e6)/1e6);p.lat=Math.round(lat*1e6)/1e6;
+        p.zone=r.zoneAt(b,(float)p.lon,(float)p.lat);p.region=m.regionAt(p.lon,p.lat);
+        if(d.map().settlement())p.name=m.name[p.region];
+        c.modState.placed.computeIfAbsent(place,k->new ArrayList<>()).add(p);
+        Homeland.placed(c,d,p);
+        return null;
+    }
+    static String upgradeBlock(Civ c,BuildingDef d,net.notaglitch.SolarSim.mods.ModCivState.Placed p) {
+        if(d.map().settlement())return "Grows with its people";
+        if(p.level>=d.maxLevel())return "Highest level";
+        return ModCraft.affordable(c,d.buildCosts(),p.level+1)?null:"Insufficient resources";
+    }
+    static boolean upgrade(Civ c,BuildingDef d,net.notaglitch.SolarSim.mods.ModCivState.Placed p) {
+        if(upgradeBlock(c,d,p)!=null)return false;
+        ModCraft.apply(c,d.buildCosts(),-(p.level+1));
+        p.level++;
+        return true;
     }
     /** why the next level can't be built here, or null; level n costs n times the first */
     static String buildBlock(Civ c,BuildingDef d,Civ.Colony col) {
         if(!definitions().contains(d))return "Mod not active";
+        if(Ages.locked(c,d.id().namespace()))return Ages.opens(c,d.id().namespace());
+        if(d.map()!=null)return "Place it on the planet map";
         if(!c.colonies.contains(col)||!col.settled)return "Needs a settled world";
         int level=level(c,d,col);
         if(level>=d.maxLevel())return "Highest level";
@@ -42,7 +105,7 @@ final class ModBuildings {
     }
     /** Daily upkeep and output. A building that can't pay its upkeep makes nothing; one on a lost world is gone. */
     static void tick(Civ c,double dt) {
-        if(c.modState.buildings.isEmpty()||!Double.isFinite(dt)||dt<=0)return;
+        if(c.modState.buildings.isEmpty()&&c.modState.placed.isEmpty()||!Double.isFinite(dt)||dt<=0)return;
         var settled=new HashSet<String>();
         for(var col:c.colonies)if(col.settled)settled.add(place(col));
         c.modState.buildings.keySet().retainAll(settled);
@@ -50,6 +113,15 @@ final class ModBuildings {
         // a disabled mod's buildings have no definition here: they stay in the save and do nothing
         for(var d:definitions()){
             if(!ModCraft.validAmounts(d.dailyUpkeep())||!ModCraft.validAmounts(d.dailyProduction()))continue;
+            if(d.map()!=null){
+                for(String at:settled){
+                    int level=level(c,d,at);
+                    if(level<=0||!ModCraft.affordable(c,d.dailyUpkeep(),level*dt))continue;
+                    ModCraft.apply(c,d.dailyUpkeep(),-level*dt);
+                    ModCraft.apply(c,d.dailyProduction(),level*dt);
+                }
+                continue;
+            }
             for(var here:c.modState.buildings.values()){
                 int level=here.getOrDefault(d.id().toString(),0);
                 if(level<=0||!ModCraft.affordable(c,d.dailyUpkeep(),level*dt))continue;

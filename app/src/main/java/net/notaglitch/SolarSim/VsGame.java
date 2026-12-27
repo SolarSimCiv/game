@@ -43,6 +43,10 @@ final class VsGame {
     final java.util.Random reconRng = new java.util.Random();
     double lastReconTickDay = Double.NaN;
     long lastPersist;
+    /** the galaxy's native peoples as the host has them; each civilization has its own standing with them */
+    final ArrayList<Natives.People> natives = new ArrayList<>();
+    private double nativeDay = Double.NaN;
+    private long nativesSent;
 
     static final class Profile {
         final String token;
@@ -122,6 +126,11 @@ final class VsGame {
                 } catch (NumberFormatException ignored) { }
             }
         }
+        for (String line : p.getString(prefix + "natives", "").split("\n")) try {
+            if (!line.isEmpty()) natives.add(Natives.read(line.split("\t", -1)));
+        } catch (RuntimeException damaged) {
+            SolarSimLog.log("VS", "WARN", "A native people in the save couldn't be read");
+        }
         lastPersist = System.currentTimeMillis();
     }
 
@@ -137,6 +146,68 @@ final class VsGame {
         if (id == 0) return net.dedicated ? null : profiles.get(HOST);
         for (Profile p : profiles.values()) if (p.seat() == id) return p;
         return null;
+    }
+
+    /** the native peoples are in the galaxy before anyone founds a civilization in it */
+    private void settleNatives() {
+        if (v.civ == null || v.galaxy == null || !v.civ.nativesOn) return;
+        if (!v.civ.nativesPlaced) Natives.place(v.civ, v.galaxy);
+        if (natives.isEmpty()) for (Natives.People n : v.civ.natives) natives.add(Natives.copy(n));
+    }
+
+    /** who rules which native people, but not this one */
+    private HashMap<Integer, String> rulers(Profile but) {
+        HashMap<Integer, String> out = new HashMap<>();
+        for (Profile p : profiles.values()) if (p != but && p.civ != null)
+            for (Natives.People n : p.civ.natives) if (n.yours()) out.put(n.id, Recon.civDisplayName(p.civ, p.name));
+        return out;
+    }
+
+    /** the native peoples' days: they come on as fast as the best company they keep lets them */
+    void nativesDay(double day) {
+        settleNatives();
+        if (Double.isNaN(nativeDay) || day < nativeDay) nativeDay = day;
+        double dt = Math.min(30, day - nativeDay);
+        if (dt < 1 || natives.isEmpty()) return;
+        nativeDay = day;
+        for (int i = natives.size() - 1; i >= 0; i--) {
+            Natives.People w = natives.get(i);
+            Galaxy.StarSys st = w.sys < v.galaxy.systems.size() ? v.galaxy.systems.get(w.sys) : null;
+            if (st == null || st.merged || st.remnant) {
+                natives.remove(i);
+                continue;
+            }
+            int best = Natives.NEUTRAL;
+            boolean beside = false;
+            for (Profile p : profiles.values()) {
+                Natives.People n = Natives.byId(p.civ, w.id);
+                if (n != null && n.status != Natives.LOST) best = n.yours() ? n.status : best == Natives.RULED ? best : Math.max(best, n.status);
+                Civ.Colony c = p.civ.colony(w.sys, w.body);
+                beside |= c != null && c.settled;
+            }
+            Natives.grow(w, best, beside, dt);
+        }
+    }
+
+    /** tells every player how the native peoples are, every few seconds */
+    void shareNatives(boolean now) {
+        long at = System.currentTimeMillis();
+        if (natives.isEmpty() || !now && at - nativesSent < 4000) return;
+        nativesSent = at;
+        for (Profile p : profiles.values()) {
+            if (p.civ == null || p.civ.natives.isEmpty()) continue;
+            String text = Natives.facts(natives, rulers(p));
+            boolean host = p.token.equals(HOST);
+            if (!host && (p.peer == null || !p.peer.alive)) continue;
+            if (host) {
+                Natives.hear(p.civ, text);
+                continue;
+            }
+            int news = p.civ.events.size();
+            Natives.hear(p.civ, text); // the host's record of them; the news is theirs to hear
+            while (p.civ.events.size() > news) p.civ.events.remove(p.civ.events.size() - 1);
+            p.peer.send("VS_NATIVES", text);
+        }
     }
 
     /** what each player's map was last told of the others' territory (by seat) */
@@ -307,6 +378,8 @@ final class VsGame {
         HashSet<Integer> occupied = new HashSet<>();
         for (Profile p : profiles.values()) occupied.add(p.civ.homeSys);
         if (v.civ != null) occupied.add(v.civ.homeSys);
+        settleNatives();
+        for (Natives.People n : natives) occupied.add(n.sys);
         int count = v.galaxy.systems.size();
         ArrayList<Integer> candidates = new ArrayList<>();
         java.util.Random random = new java.security.SecureRandom();
@@ -353,6 +426,11 @@ final class VsGame {
                 Civ c = Civ.found(index, star.name, prepared.name, prepared.type, species);
                 // A galaxy without computer civilizations has none for anyone who joins it either.
                 if (v.civ != null && v.civ.rivalsPlaced && v.civ.rivals.isEmpty()) c.rivalsPlaced = true;
+                if (v.civ != null) {
+                    Natives.copyTo(v.civ, c);
+                    HashMap<Integer, String> by = rulers(null);
+                    for (Natives.People n : c.natives) for (Natives.People w : natives) if (w.id == n.id) Natives.start(n, w, by.get(n.id));
+                }
                 if (v.civ != null) VanillaContent.applyStart(c, v.civ.modState); // the host's approvals, for everyone who joins
                 c.day = v.civ != null ? v.civ.day : 0;
                 c.fog = true;
@@ -412,6 +490,14 @@ final class VsGame {
         String no = Coop.askMods(p.civ, incoming, deals, true);
         p.civ.hooks = SimHooks.NONE;
         if (no != null) return no;
+        no = Natives.check(p.civ, incoming, Math.max(0, incoming.day - p.civ.day));
+        if (no != null) return no;
+        HashMap<Integer, String> rulers = rulers(p);
+        for (Natives.People n : incoming.natives) {
+            Natives.People o = Natives.byId(p.civ, n.id);
+            if (n.yours() && !o.yours() && rulers.containsKey(n.id)) return "The " + n.name + " are ruled by " + rulers.get(n.id) + " already"; // the first claim counts
+        }
+        Natives.merge(natives, rulers, p.civ, incoming);
         incoming.seen.addAll(p.civ.seen);
         incoming.visited.addAll(p.civ.visited);
         // Civilization names are host-authoritative. VS_STATE is not a rename API:
@@ -1039,6 +1125,9 @@ final class VsGame {
         StringBuilder misSb = new StringBuilder();
         for (Recon.Mission m : vsReconMissions.values()) misSb.append(Recon.serializeMission(m)).append('\n');
         edit.putString(prefix + "recon.missions", misSb.toString());
+        StringBuilder nat = new StringBuilder();
+        for (Natives.People n : natives) nat.append(Natives.line(n)).append('\n');
+        edit.putString(prefix + "natives", nat.toString());
         StringBuilder intSb = new StringBuilder();
         for (Recon.Intel in : vsReconIntel.values()) intSb.append(Recon.serializeIntel(in)).append('\n');
         edit.putString(prefix + "recon.intel", intSb.toString());

@@ -672,7 +672,31 @@ final class BodyRenderer {
 
     /** as above, but with clouds on their own transparent map (they turn faster than the ground) when clouds != null */
     void bakeSphereTextures(Body body, int[] albedo, int[] clouds, int[] emissive, int w, int h) {
-        int n = w * h;
+        bakeSurface(body, albedo, clouds, emissive, new Sphere(w, h));
+    }
+
+    /**
+     * Part of the surface as above, without clouds: from lon0 and lat0 (the left and top edges, in radians) as far as dLon
+     * and dLat. zones, when not null, gets the ground under each pixel as zoneAt gives it.
+     */
+    void bakeWindow(Body body, int[] albedo, byte[] zones, int w, int h, double lon0, double dLon, double lat0, double dLat) {
+        Sphere s = new Sphere(w, h, lon0, dLon, lat0, dLat);
+        bakeSurface(body, albedo, new int[w * h], null, s);
+        if (zones == null) return;
+        Look look = look(body);
+        int[] on = new int[w * h];
+        java.util.Arrays.fill(on, 0xFF000000 | (look.allLand ? look.bare : Civ.Z_OCEAN));
+        for (int i = 0; i < look.n; i++) {
+            if (!look.land[i]) continue;
+            int z = 0xFF000000 | (look.rock[i] ? Civ.Z_ROCK : Civ.Z_LAND);
+            if (look.lobed && look.size[i] > 0.06f) s.landMass(on, look.lon[i], look.lat[i], look.size[i], look.aspect[i], i, 0, z);
+            else s.ellipse(on, look.lon[i], look.lat[i], look.size[i], look.size[i] * look.aspect[i], z);
+        }
+        for (int i = 0; i < on.length; i++) zones[i] = (byte) on[i];
+    }
+
+    private void bakeSurface(Body body, int[] albedo, int[] clouds, int[] emissive, Sphere s) {
+        int w = s.w, h = s.h, n = w * h;
         if (emissive != null) java.util.Arrays.fill(emissive, 0, n, 0xFF000000);
         if (clouds != null) java.util.Arrays.fill(clouds, 0, n, 0);
         if (body.blackHole) {
@@ -685,7 +709,6 @@ final class BodyRenderer {
             return;
         }
         Look look = look(body);
-        Sphere s = new Sphere(w, h);
         java.util.Arrays.fill(albedo, 0, n, look.base | 0xFF000000);
         for (int i = 0; i < look.nb; i++) s.band(albedo, look.bandLat[i], (float) Math.min(1.57, look.bandLat[i] + look.bandH[i]), look.bandCol[i]);
         boolean landy = body.ptype == Body.P_TERRAN || body.ptype == Body.P_OCEAN || body.ptype == Body.P_BIO;
@@ -753,27 +776,38 @@ final class BodyRenderer {
         final int w, h;
         final float[] sLat, cLat, sLon, cLon;
 
+        /** the edges at the top left, and how far it reaches from there */
+        final double lon0, dLon, lat0, dLat;
+
         Sphere(int w, int h) {
+            this(w, h, 0, 2 * Math.PI, -Math.PI / 2, Math.PI);
+        }
+
+        Sphere(int w, int h, double lon0, double dLon, double lat0, double dLat) {
             this.w = w;
             this.h = h;
+            this.lon0 = lon0;
+            this.dLon = dLon;
+            this.lat0 = lat0;
+            this.dLat = dLat;
             sLat = new float[h];
             cLat = new float[h];
             sLon = new float[w];
             cLon = new float[w];
             for (int y = 0; y < h; y++) {
-                double lat = -Math.PI / 2 + (y + 0.5) * Math.PI / h;
+                double lat = lat0 + (y + 0.5) * dLat / h;
                 sLat[y] = (float) Math.sin(lat);
                 cLat[y] = (float) Math.cos(lat);
             }
             for (int x = 0; x < w; x++) {
-                double lon = (x + 0.5) * 2 * Math.PI / w;
+                double lon = lon0 + (x + 0.5) * dLon / w;
                 sLon[x] = (float) Math.sin(lon);
                 cLon[x] = (float) Math.cos(lon);
             }
         }
 
         int row(double lat) {
-            return (int) Math.floor((lat + Math.PI / 2) / Math.PI * h);
+            return (int) Math.floor((lat - lat0) / dLat * h);
         }
 
         void band(int[] px, float lat0, float lat1, int col) {
@@ -859,11 +893,11 @@ final class BodyRenderer {
             for (int pole = -1; pole <= 1; pole += 2) {
                 int sd = (int) (seed & 0xFFFF) + (pole > 0 ? 7 : 0);
                 for (int x = 0; x < w; x++) {
-                    double lonW = (x + 0.5) * 2 * Math.PI / w;
+                    double lonW = lon0 + (x + 0.5) * dLon / w;
                     float rag = 0.06f * (float) Math.sin(lonW * 3 + sd) + 0.04f * (float) Math.sin(lonW * 7 + sd * 0.37f) + 0.02f * (float) Math.sin(lonW * 13 + sd * 1.3f);
                     float edge = capLat + rag;
                     for (int y = 0; y < h; y++) {
-                        double lat = -Math.PI / 2 + (y + 0.5) * Math.PI / h;
+                        double lat = lat0 + (y + 0.5) * dLat / h;
                         if (pole * lat >= edge) px[y * w + x] = over(px[y * w + x], col);
                     }
                 }

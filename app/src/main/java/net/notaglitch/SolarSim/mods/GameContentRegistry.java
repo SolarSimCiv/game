@@ -82,11 +82,26 @@ public final class GameContentRegistry implements ContentRegistries {
     private final SimpleRegistry<net.notaglitch.solarsim.api.registry.WorldGenDef> worldGen = new SimpleRegistry<>();
     private final SimpleRegistry<net.notaglitch.solarsim.api.registry.RoleDef> roles = new SimpleRegistry<>();
     private final SimpleRegistry<net.notaglitch.solarsim.api.registry.CivilizationDef> civilizations = new SimpleRegistry<>();
+    private final SimpleRegistry<net.notaglitch.solarsim.api.registry.NativeDef> natives = new SimpleRegistry<>();
     private final SimpleRegistry<net.notaglitch.solarsim.api.registry.QuestDef> quests = new SimpleRegistry<>();
 
     /** A building mods add to settled worlds, from data/buildings/. Not in the SDK's Java API yet. */
     public record BuildingDef(ModId id,String name,String description,Map<ModId,Double> buildCosts,Map<ModId,Double> dailyUpkeep,
-                              Map<ModId,Double> dailyProduction,ModId requiredTech,int maxLevel) {}
+                              Map<ModId,Double> dailyProduction,ModId requiredTech,int maxLevel,
+                              /** how it is put on the planet map, or null for one without a place of its own */
+                              net.notaglitch.solarsim.api.registry.MapRules map) {
+        public BuildingDef(ModId id,String name,String description,Map<ModId,Double> buildCosts,Map<ModId,Double> dailyUpkeep,
+                           Map<ModId,Double> dailyProduction,ModId requiredTech,int maxLevel) {
+            this(id,name,description,buildCosts,dailyUpkeep,dailyProduction,requiredTech,maxLevel,null);
+        }
+    }
+    private final SimpleRegistry<net.notaglitch.solarsim.api.registry.AgeDef> ages = new SimpleRegistry<>();
+    @Override public Registry<net.notaglitch.solarsim.api.registry.AgeDef> ages() { return ages; }
+    private final SimpleRegistry<net.notaglitch.solarsim.api.registry.ChoiceDef> choices = new SimpleRegistry<>();
+    @Override public Registry<net.notaglitch.solarsim.api.registry.ChoiceDef> choices() { return choices; }
+    /** by mod: how the atlas shows its technologies */
+    private final Map<String, net.notaglitch.solarsim.api.registry.AtlasDef> atlases = new java.util.concurrent.ConcurrentHashMap<>();
+    public net.notaglitch.solarsim.api.registry.AtlasDef atlas(String modId) { return atlases.get(modId); }
     private final SimpleRegistry<BuildingDef> buildings = new SimpleRegistry<>();
     public Registry<BuildingDef> buildings() { return buildings; }
     private static BuildingDef parseBuilding(String json,String modId) {
@@ -98,7 +113,8 @@ public final class GameContentRegistry implements ContentRegistries {
         if(!(max>=1&&max<=20)||max!=Math.rint(max))throw new IllegalArgumentException("Invalid building level limit: "+c.id());
         for(var amounts:java.util.List.of(c.buildCosts(),c.dailyUpkeep(),c.dailyProduction()))for(var e:amounts.entrySet())
             if(!Double.isFinite(e.getValue())||e.getValue()<0||e.getValue()>1e9)throw new IllegalArgumentException("Invalid building amount: "+c.id());
-        return new BuildingDef(c.id(),c.name(),c.description(),c.buildCosts(),c.dailyUpkeep(),c.dailyProduction(),c.requiredTech(),(int)max);
+        return new BuildingDef(c.id(),c.name(),c.description(),c.buildCosts(),c.dailyUpkeep(),c.dailyProduction(),c.requiredTech(),(int)max,
+            RegistryJsonLoader.parseMapRules(o,modId));
     }
 
     /** Explicit owner-granted patches to vanilla base costs. Mod contexts receive no approval capability. */
@@ -404,6 +420,22 @@ public final class GameContentRegistry implements ContentRegistries {
                     var d = RegistryJsonLoader.parseCivilization(json, modId);
                     if (!modId.equals(d.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + d.id());
                     civilizations.register(d.id(), d);
+                } else if (name.startsWith("data/natives/")) {
+                    var d = RegistryJsonLoader.parseNative(json, modId);
+                    if (!modId.equals(d.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + d.id());
+                    natives.register(d.id(), d);
+                } else if (name.startsWith("data/ages/")) {
+                    var d = RegistryJsonLoader.parseAge(json, modId);
+                    if (!modId.equals(d.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + d.id());
+                    ages.register(d.id(), d);
+                } else if (name.startsWith("data/choices/")) {
+                    var d = RegistryJsonLoader.parseChoice(json, modId);
+                    if (!modId.equals(d.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + d.id());
+                    choices.register(d.id(), d);
+                } else if (name.startsWith("data/atlas/")) {
+                    var d = RegistryJsonLoader.parseAtlas(json, modId);
+                    if (!modId.equals(d.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + d.id());
+                    if (atlases.putIfAbsent(modId, d) != null) throw new IllegalArgumentException("A mod has one atlas: " + d.id());
                 } else if (name.startsWith("data/research/")) {
                     var d = RegistryJsonLoader.parseResearchGalaxy(json, modId);
                     if (!modId.equals(d.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + d.id());
@@ -438,7 +470,11 @@ public final class GameContentRegistry implements ContentRegistries {
         worldGen.clearMod(modId);
         roles.clearMod(modId);
         civilizations.clearMod(modId);
+        natives.clearMod(modId);
         quests.clearMod(modId);
+        ages.clearMod(modId);
+        choices.clearMod(modId);
+        atlases.remove(modId);
         researchGalaxies.remove(modId);
         removeVisuals(modId);
     }
@@ -459,7 +495,11 @@ public final class GameContentRegistry implements ContentRegistries {
         worldGen.map.clear();
         roles.map.clear();
         civilizations.map.clear();
+        natives.map.clear();
         quests.map.clear();
+        ages.map.clear();
+        choices.map.clear();
+        atlases.clear();
         researchGalaxies.clear();
         visuals.clear();
         registerVanillaDefaults();
@@ -500,6 +540,7 @@ public final class GameContentRegistry implements ContentRegistries {
             public Registry<net.notaglitch.solarsim.api.registry.WorldGenDef> worldGen(){return scopedRegistry(owner,worldGen,net.notaglitch.solarsim.api.registry.WorldGenDef::id);}
             public Registry<net.notaglitch.solarsim.api.registry.RoleDef> roles(){return scopedRegistry(owner,roles,net.notaglitch.solarsim.api.registry.RoleDef::id);}
             public Registry<net.notaglitch.solarsim.api.registry.CivilizationDef> civilizations(){return scopedRegistry(owner,civilizations,net.notaglitch.solarsim.api.registry.CivilizationDef::id);}
+            public Registry<net.notaglitch.solarsim.api.registry.NativeDef> natives(){return scopedRegistry(owner,natives,net.notaglitch.solarsim.api.registry.NativeDef::id);}
             public Registry<net.notaglitch.solarsim.api.registry.QuestDef> quests(){return scopedRegistry(owner,quests,net.notaglitch.solarsim.api.registry.QuestDef::id);}
         };
     }
@@ -514,5 +555,6 @@ public final class GameContentRegistry implements ContentRegistries {
     @Override public Registry<net.notaglitch.solarsim.api.registry.WorldGenDef> worldGen() { return worldGen; }
     @Override public Registry<net.notaglitch.solarsim.api.registry.RoleDef> roles() { return roles; }
     @Override public Registry<net.notaglitch.solarsim.api.registry.CivilizationDef> civilizations() { return civilizations; }
+    @Override public Registry<net.notaglitch.solarsim.api.registry.NativeDef> natives() { return natives; }
     @Override public Registry<net.notaglitch.solarsim.api.registry.QuestDef> quests() { return quests; }
 }

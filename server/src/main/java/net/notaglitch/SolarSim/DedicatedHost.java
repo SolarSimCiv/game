@@ -39,7 +39,7 @@ public final class DedicatedHost {
         public int autosaveSeconds = 300;
         public int galaxyShape = 0, galaxyStars = 330, galaxyHabitable = 50;
         public int galaxyHyperlanes = 1, galaxyHazards = 30;
-        public boolean galaxyReveal = false, galaxyRivals = true;
+        public boolean galaxyReveal = false, galaxyRivals = true, galaxyNatives = true;
         /** a mod's game mode for a new co-op galaxy, as "mod:mode"; "" = the usual game */
         public String galaxyScenario = "";
         public String galaxyWorldGen = "";
@@ -150,6 +150,7 @@ public final class DedicatedHost {
                 if ("vs".equals(opt.gameMode)) throw new java.io.IOException("Game modes are for co-op servers: set server.game_mode to coop");
                 mode = opt.modsEnabled ? GameModes.find(modArchives(), opt.galaxyScenario.trim()) : null;
                 if (mode == null) throw new java.io.IOException("No mod on this server has the game mode " + opt.galaxyScenario);
+                if (mode.home() != null) throw new java.io.IOException(opt.galaxyScenario.trim() + " can't run on a server. " + SimView.HOME_ALONE + ". Choose another galaxy.scenario");
             }
             fresh = true;
             sim.screen = 1; // from the title: a civilisation galaxy, not a sandbox
@@ -163,6 +164,7 @@ public final class DedicatedHost {
             sim.cHaz = opt.galaxyHazards / 10;
             sim.cReveal = opt.galaxyReveal;
             sim.cRivals = opt.galaxyRivals;
+            sim.cNatives = opt.galaxyNatives;
             sim.cWorldGen = opt.galaxyWorldGen.trim();
             if (mode != null) GameModes.setup(sim, mode);
             if (!sim.cWorldGen.isEmpty()) {
@@ -176,6 +178,7 @@ public final class DedicatedHost {
                     .putString("server.coopMembers", "{}").apply();
         }
         if (sim.civ == null || sim.galaxy == null) throw new java.io.IOException("Couldn't create the server's galaxy");
+        if (Homeland.on(sim.civ)) throw new java.io.IOException("This galaxy can't run on a server yet. " + SimView.HOME_ALONE);
         ServerGalaxyFiles.importEdits(sim); // import offline edits on restart
         java.nio.file.Path data=java.nio.file.Path.of(
             System.getProperty("solarsim.data.dir","solarsim-server-data"));
@@ -519,6 +522,23 @@ public final class DedicatedHost {
 
     private static String hex(int color) {
         return String.format(java.util.Locale.ROOT,"#%06x",color & 0xffffff);
+    }
+
+    /** the native peoples of a system someone may look into: the ones they have met, with their standing; an operator sees all of them */
+    private org.json.JSONArray natives(int sys, Civ mine, VsGame vs, boolean operator) {
+        org.json.JSONArray out = new org.json.JSONArray();
+        java.util.List<Natives.People> all = vs != null ? vs.natives : sim.civ == null ? java.util.List.of() : sim.civ.natives;
+        for (Natives.People w : all) {
+            if (w.sys != sys) continue;
+            Natives.People n = mine == null ? null : Natives.byId(mine, w.id);
+            boolean met = n != null && n.met;
+            if (!met && !operator) continue;
+            org.json.JSONObject p = new org.json.JSONObject().put("name", w.name).put("world", w.body)
+                    .put("species", w.speciesName).put("age", Natives.AGES[w.stage()]).put("population", Math.round(w.pop * 10) / 10.0);
+            if (met) p.put("standing", n.status == Natives.LOST && !n.ruler.isEmpty() ? "Ruled by " + n.ruler : Natives.STATUS[n.status]);
+            out.put(p);
+        }
+        return out;
     }
 
     private static org.json.JSONObject region(String name, String color, float reach, boolean home, Recon.Intel intel, double day) {
@@ -1030,6 +1050,8 @@ public final class DedicatedHost {
                     planets.put(planet);
                 }
                 item.put("planets",planets);
+                org.json.JSONArray peoples=natives(s.index,myCiv,vs,operatorViewer);
+                if (peoples.length() > 0) item.put("natives",peoples);
                 if (own) {
                     org.json.JSONArray settlements=new org.json.JSONArray();
                     for (Civ.Colony c : myCiv.colonies)
