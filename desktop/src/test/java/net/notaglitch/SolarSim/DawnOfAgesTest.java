@@ -27,9 +27,9 @@ public class DawnOfAgesTest {
     @BeforeClass public static void setUp() throws Exception {
         Assume.assumeTrue("SolarSim: Groundwork is not here", Files.isDirectory(MOD.resolve("data")));
         Path dev = tmp.newFolder("dev").toPath();
-        try (var zip = new ZipOutputStream(Files.newOutputStream(dev.resolve("dawn_of_ages.ssmod"))); var all = Files.walk(MOD)) {
+        try (var zip = new ZipOutputStream(Files.newOutputStream(dev.resolve("groundwork.ssmod"))); var all = Files.walk(MOD)) {
             zip.putNextEntry(new ZipEntry("mod.json"));
-            zip.write("{\"id\":\"dawn_of_ages\",\"name\":\"SolarSim: Groundwork\",\"version\":\"0.1.0\",\"apiVersion\":\"0.2.0\",\"side\":\"universal\",\"platforms\":[\"desktop\",\"server\"]}".getBytes());
+            zip.write("{\"id\":\"groundwork\",\"name\":\"SolarSim: Groundwork\",\"version\":\"0.1.1\",\"apiVersion\":\"0.2.0\",\"side\":\"universal\",\"platforms\":[\"desktop\",\"server\"]}".getBytes());
             for (Path p : all.filter(Files::isRegularFile).toList()) {
                 zip.putNextEntry(new ZipEntry(MOD.relativize(p).toString().replace('\\', '/')));
                 Files.copy(p, zip);
@@ -66,7 +66,7 @@ public class DawnOfAgesTest {
             v.cStars = 200;
             v.cSeed = seed;
             v.cDirty = true;
-            v.cMode = "dawn_of_ages:dawn";
+            v.cMode = "groundwork:dawn";
             v.createGalaxy();
             c = v.civ;
             assertTrue(Homeland.on(c));
@@ -81,7 +81,7 @@ public class DawnOfAgesTest {
             Homeland.look(m);
             HomeState h = c.modState.home;
             if (began.isEmpty()) {
-                assertNull(put(PlanetMap.def("dawn_of_ages:camp")));
+                assertNull(put(PlanetMap.def("groundwork:camp")));
                 began.add(0);
             }
             boolean war = false;
@@ -288,7 +288,7 @@ public class DawnOfAgesTest {
             String no = p.play(10 * 3600);
             System.out.println(kinds[kind] + " " + seed + p.line() + (no == null ? "" : "  STUCK " + no));
             if (kind == 1) System.out.print(p.log);
-            var order = p.c.modState.quests.get("dawn_of_ages:old_order");
+            var order = p.c.modState.quests.get("groundwork:old_order");
             if (no == null) assertTrue("the old order fell", order != null && !order.stage.equals("streets") && !order.stage.equals("empire"));
             if (no != null) stuck.add(kinds[kind] + " " + seed + " " + no);
             sum[kind] += p.c.modState.home.time / 60 / n;
