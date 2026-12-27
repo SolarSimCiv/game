@@ -44,7 +44,9 @@ public class TechIconsTest {
             assertTrue(t.name + " has no icon: add " + key + " to scripts/make_tech_icons.py", v.civView.hasTechIcon(t.id));
             if (!keys.add(key)) continue;
             frame();
-            Bitmap color = v.civView.techIcon(t.id, true, 60), grey = v.civView.techIcon(t.id, false, 60);
+            Bitmap color = v.civView.techIcon(t.id, true, 60);
+            frame(); // on a slow computer, one can take up all the time a frame has for icons
+            Bitmap grey = v.civView.techIcon(t.id, false, 60);
             assertNotNull(key, color);
             assertNotNull(key, grey);
             assertEquals(64, color.getWidth());
@@ -165,6 +167,7 @@ public class TechIconsTest {
         CivView.art().ownIcons("chemical_rockets|d nonsense\r\nion_drives|d FF0000 0 0 900\r\n".getBytes(StandardCharsets.UTF_8));
         frame();
         assertNull("damaged", v.civView.techIcon(Civ.T_ROCKETS, true, 60));
+        frame();
         assertNotNull(v.civView.techIcon(Civ.T_ION, true, 60));
     }
 }
