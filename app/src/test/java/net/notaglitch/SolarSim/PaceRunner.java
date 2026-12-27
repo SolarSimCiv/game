@@ -15,6 +15,7 @@ public class PaceRunner {
     SimView v = p.v;
     CivView.tradersOn = true; CivView.flaresOn = false; CivView.starEventsOn = false; CivView.rivalsOn = false; CivView.sistersOn = true;
     int seeds = Integer.getInteger("paceSeeds", 3);
+    v.cNatives = !"off".equals(System.getenv("PACE_NATIVES")); // to compare a galaxy with and without native peoples
     int fails = 0;
     ArrayList<double[]> all = new ArrayList<>();
     for (int si = 0; si < seeds; si++) {

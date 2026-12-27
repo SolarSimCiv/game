@@ -6,7 +6,7 @@
 # SOLARSIM_SDK_REF picks the SDK commit, tag or branch; it is pinned so builds stay reproducible.
 set -eu
 
-REF="${SOLARSIM_SDK_REF:-d1c81b38fb7ea1a3d36258aefea81165788054b1}"
+REF="${SOLARSIM_SDK_REF:-cad98b5712d893d599c352b9d10adb8ba3758402}"
 # the version the game's build files ask for: change them together
 VERSION="0.2.0-0.8.8c8.7-snapshot6"
 DIR="${SOLARSIM_SDK_SRC:-$HOME/.solarsim-sdk-src}"
