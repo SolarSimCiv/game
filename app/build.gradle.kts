@@ -64,8 +64,8 @@ android {
         applicationId = "net.notaglitch.SolarSim"
         minSdk = 21
         targetSdk = 36
-        versionCode = 261226200 // Alpha 0.8.8c8.7-snapshot5 (proto 83), synchronized between Android and Windows
-        versionName = "Alpha 0.8.8c8.7-snapshot5"
+        versionCode = 261226300 // Alpha 0.8.8c8.7-snapshot6 (proto 84), synchronized between Android and Windows
+        versionName = "Alpha 0.8.8c8.7-snapshot6"
         buildConfigField("boolean", "DISCORD_SOCIAL_ENABLED", discordSocialEnabled.toString())
         buildConfigField("String", "DISCORD_SOCIAL_APP_ID", "\"$discordAppId\"")
         buildConfigField("boolean", "ENABLE_ANDROID_DEX_MODS", "true")
@@ -189,8 +189,8 @@ android {
 dependencies {
     // FileProvider allows Android's system package installer to read the verified APK.
     implementation("androidx.core:core:1.13.1")
-    implementation("net.notaglitch.solarsim:solarsim-api:0.2.0-0.8.8c8.7-snapshot5")
-    implementation("net.notaglitch.solarsim:solarsim-sandbox:0.2.0-0.8.8c8.7-snapshot5")
+    implementation("net.notaglitch.solarsim:solarsim-api:0.2.0-0.8.8c8.7-snapshot6")
+    implementation("net.notaglitch.solarsim:solarsim-sandbox:0.2.0-0.8.8c8.7-snapshot6")
     "playDebugImplementation"(libs.play.games.v2)
     "playReleaseImplementation"(libs.play.games.v2)
     if (discordSocialEnabled) {
