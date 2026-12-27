@@ -104,6 +104,13 @@ public final class ModEventDispatcher {
             if (e.active && modId.equals(e.modId)) isolator.runGuarded(modId, "event:" + event.getClass().getSimpleName(), () -> e.listener.accept(event));
     }
 
+    /** tells only some mods */
+    public void dispatch(Event event, java.util.function.Predicate<String> mods) {
+        CopyOnWriteArrayList<Entry> list = listeners.get(event.getClass());
+        if (list != null) for (Entry e : list)
+            if (e.active && mods.test(e.modId)) isolator.runGuarded(e.modId, "event:" + event.getClass().getSimpleName(), () -> e.listener.accept(event));
+    }
+
     public <T extends Event> T dispatch(T event) {
         CopyOnWriteArrayList<Entry> list = listeners.get(event.getClass());
         if (list == null || list.isEmpty()) return event;

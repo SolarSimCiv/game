@@ -139,10 +139,7 @@ public final class ModCivState {
     public String toJson() {
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("resources", customResources);
-        var ships=new java.util.ArrayList<Map<String,Object>>();
-        for(Craft k:craft)ships.add(Map.of("type",k.type,"system",k.system,"destination",k.destination,
-            "launched",k.launched,"hull",k.hull,"remaining",k.remaining,"instance",k.instance,"nativeLinked",k.nativeLinked));
-        root.put("craft",ships);
+        craftJson(root,false);
         root.put("overrideGrants",overrideGrants);
         if(!buildings.isEmpty())root.put("buildings",buildings);
         placedJson(root);
@@ -170,6 +167,15 @@ public final class ModCivState {
         root.put("pendingEvent", pendingEventId);
         root.put("resolvedEvents", List.copyOf(resolvedEvents));
         return ModJson.stringify(root);
+    }
+
+    /** @param rough for other players, who don't need to hear of every hundredth of a day */
+    void craftJson(Map<String,Object> root,boolean rough) {
+        var ships=new java.util.ArrayList<Map<String,Object>>();
+        for(Craft k:craft)ships.add(new java.util.TreeMap<>(Map.of("type",k.type,"system",k.system,"destination",k.destination,
+            "launched",k.launched,"hull",rough?Math.ceil(k.hull*10)/10:k.hull,"remaining",rough?Math.ceil(k.remaining*4)/4:k.remaining,
+            "instance",k.instance,"nativeLinked",k.nativeLinked)));
+        root.put("craft",ships);
     }
 
     void placedJson(Map<String,Object> root) {
@@ -336,9 +342,110 @@ public final class ModCivState {
         return st;
     }
 
+    // ---- Versus: a player's game and the host's copy of it tell each other what mods changed
+
+    /** what belongs to a mod only the host runs ("mod|key") stays out of what players get to see */
+    public String without(java.util.function.Predicate<String> hidden) {
+        Map<String,Object> root=ModJson.parseObject(toJson());
+        for(String k:OWNED)if(root.get(k) instanceof Map<?,?> all){
+            var left=new LinkedHashMap<String,Object>();
+            for(var e:all.entrySet())if(!hidden.test(owner(String.valueOf(e.getKey()))))left.put(String.valueOf(e.getKey()),e.getValue());
+            if(left.isEmpty())root.remove(k);else root.put(k,left);
+        }
+        return ModJson.stringify(root);
+    }
+    private static final String[] OWNED={"metadata","plans","streams","schemas"};
+    private static String owner(String key) { int bar=key.indexOf('|');return bar<0?key:key.substring(0,bar); }
+
+    /** what is the host's to say, and what its own mods keep: as the host has it, whatever the player sent */
+    public void keepHosts(ModCivState host,java.util.function.Predicate<String> hidden) {
+        overrideGrants.clear();overrideGrants.putAll(host.overrideGrants);
+        startApplied.clear();startApplied.putAll(host.startApplied);
+        home=host.home;gameMode=host.gameMode;customSpeciesId=host.customSpeciesId;
+        keep(metadata,host.metadata,hidden);keep(plans,host.plans,hidden);keep(streams,host.streams,hidden);keep(schemas,host.schemas,hidden);
+    }
+    private static <T> void keep(Map<String,T> mine,Map<String,T> hosts,java.util.function.Predicate<String> hidden) {
+        mine.keySet().removeIf(k->hidden.test(owner(k)));
+        for(var e:hosts.entrySet())if(hidden.test(owner(e.getKey())))mine.put(e.getKey(),e.getValue());
+    }
+
+    /** lists whose order means nothing, by what tells their entries apart */
+    private static Map<String,Object> byName(Map<String,Object> root) {
+        for(String k:new String[]{"techs","resolvedEvents","civilizations"}){
+            var out=new java.util.TreeMap<String,Object>();
+            for(Object x:ModJson.getArray(root,k))out.put(String.valueOf(x),true);
+            root.put(k,out);
+        }
+        for(String k:new String[]{"craft","fields"}){
+            var out=new java.util.TreeMap<String,Object>();
+            for(Object x:ModJson.getArray(root,k))if(x instanceof Map<?,?> m)out.put(k.equals("craft")?String.valueOf(m.get("instance")):m.get("system")+"|"+m.get("id"),x);
+            root.put(k,out);
+        }
+        root.remove("home");
+        return root;
+    }
+    private static Map<String,Object> listed(Map<String,Object> root) {
+        for(String k:new String[]{"techs","resolvedEvents","civilizations"})root.put(k,new java.util.ArrayList<Object>(ModJson.getObject(root,k).keySet()));
+        for(String k:new String[]{"craft","fields"})root.put(k,new java.util.ArrayList<Object>(ModJson.getObject(root,k).values()));
+        return root;
+    }
+
+    /** what turns one state ({@link #toJson}) into another, or "{}": stores as differences, the rest as it is now */
+    public static String changes(String before,String after) {
+        return ModJson.stringify(changed(byName(ModJson.parseObject(before)),byName(ModJson.parseObject(after)),false));
+    }
+    @SuppressWarnings("unchecked")
+    private static Map<String,Object> changed(Map<String,Object> a,Map<String,Object> b,boolean stores) {
+        var set=new LinkedHashMap<String,Object>();
+        var add=new LinkedHashMap<String,Object>();
+        var in=new LinkedHashMap<String,Object>();
+        var gone=new java.util.ArrayList<Object>();
+        for(var e:b.entrySet()){
+            Object x=a.get(e.getKey()),y=e.getValue();
+            if(y.equals(x))continue;
+            if(stores&&y instanceof Number n)add.put(e.getKey(),n.doubleValue()-(x instanceof Number m?m.doubleValue():0));
+            else if(y instanceof Map<?,?> n&&(x instanceof Map<?,?>||x==null)){
+                var c=changed(x==null?Map.of():(Map<String,Object>)x,(Map<String,Object>)n,e.getKey().equals("resources"));
+                if(!c.isEmpty())in.put(e.getKey(),c);
+            }else set.put(e.getKey(),y);
+        }
+        for(String k:a.keySet())if(!b.containsKey(k))gone.add(k);
+        var out=new LinkedHashMap<String,Object>();
+        if(!set.isEmpty())out.put("set",set);
+        if(!add.isEmpty())out.put("add",add);
+        if(!in.isEmpty())out.put("in",in);
+        if(!gone.isEmpty())out.put("gone",gone);
+        return out;
+    }
+
+    /** makes the changes of {@link #changes} here */
+    public void change(String changes) {
+        if(changes==null||changes.length()<=2)return;
+        HomeState mine=home;
+        var root=byName(ModJson.parseObject(toJson()));
+        change(root,ModJson.parseObject(changes));
+        adopt(fromJson(ModJson.stringify(listed(root))));
+        home=mine;
+    }
+    @SuppressWarnings("unchecked")
+    private static void change(Map<String,Object> to,Map<String,Object> c) {
+        to.putAll(ModJson.getObject(c,"set"));
+        for(var e:ModJson.getObject(c,"add").entrySet())if(e.getValue() instanceof Number n)
+            to.put(e.getKey(),Math.max(0,(to.get(e.getKey()) instanceof Number m?m.doubleValue():0)+n.doubleValue()));
+        for(var e:ModJson.getObject(c,"in").entrySet()){
+            var inner=new LinkedHashMap<String,Object>();
+            if(to.get(e.getKey()) instanceof Map<?,?> m)inner.putAll((Map<String,Object>)m);
+            change(inner,(Map<String,Object>)e.getValue());
+            to.put(e.getKey(),inner);
+        }
+        for(Object k:ModJson.getArray(c,"gone"))to.remove(String.valueOf(k));
+    }
+
     /** takes over everything another state (a save, or the host's) holds */
-    public void load(String json) {
-        ModCivState from = fromJson(json);
+    public void load(String json) { adopt(fromJson(json)); }
+
+    /** takes over everything another state holds; that one isn't used any more */
+    public void adopt(ModCivState from) {
         customResources.clear();
         customResources.putAll(from.customResources);
         craft.clear();craft.addAll(from.craft);

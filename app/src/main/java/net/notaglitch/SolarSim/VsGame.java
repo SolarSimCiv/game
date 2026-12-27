@@ -7,6 +7,9 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import net.notaglitch.SolarSim.mods.ModCivState;
+import net.notaglitch.SolarSim.mods.ModManager;
+import net.notaglitch.solarsim.api.ModId;
 
 /**
  * VS. multiplayer: a single shared galaxy with a separate persistent civilization per identity.
@@ -45,6 +48,8 @@ final class VsGame {
     long lastPersist;
     /** the galaxy's native peoples as the host has them; each civilization has its own standing with them */
     final ArrayList<Natives.People> natives = new ArrayList<>();
+    /** everyone's people begin before space travel here, whenever they join (Homeland) */
+    final boolean ages;
     private double nativeDay = Double.NaN;
     private long nativesSent;
 
@@ -54,6 +59,22 @@ final class VsGame {
         Net.Peer peer;
         String name;
         final int species;
+        /** before space travel: the ground of their homeworld, seconds not yet run, and when they last heard from it */
+        PlanetMap ground;
+        double rest;
+        long toldAt;
+        /** the host's mods and this civilization (ModSimulation), and what their rules have been told of it */
+        Object mods;
+        final ModWatch watch = new ModWatch();
+        /** the mods whose code can't run on this player's device, so the host runs it for them */
+        java.util.Set<String> codeless = java.util.Set.of();
+        /** nothing of it has come from its player yet */
+        boolean fresh;
+        /** what mods added to it as the player last sent it, and as it was before the host's mods changed something */
+        String theirMods, modsBefore, before;
+        /** changes by the host's mods that the player's own game may not have made yet */
+        final ArrayList<Change> changes = new ArrayList<>();
+        int seq;
         Profile(String token, Civ civ, String name) {
             this.token = token;
             this.civ = civ;
@@ -65,6 +86,18 @@ final class VsGame {
         }
     }
 
+    /** what the host's mods did to a civilization its player runs */
+    static final class Change {
+        final Coop.Diff diff;
+        final String mods;
+        final boolean won;
+        Change(Coop.Diff diff, String mods, boolean won) {
+            this.diff = diff;
+            this.mods = mods;
+            this.won = won;
+        }
+    }
+
     VsGame(Coop coop) {
         this.coop = coop;
         this.v = coop.v;
@@ -73,9 +106,11 @@ final class VsGame {
         if (!net.dedicated && v.civ != null)
             profiles.put(HOST, new Profile(HOST, v.civ, net.myName));
         SharedPreferences p = v.prefs();
+        ages = Homeland.on(v.civ) || p.getString(prefix + "ages", "").equals("1");
         for (String token : p.getString(prefix + "players", "").split(",")) {
             if (!validToken(token)) continue;
             Civ saved = Civ.load(p.getString(prefix + "player." + token, null));
+            if (saved != null) saved.modState.load(p.getString(prefix + "mods." + token, ""));
             if (saved != null)
                 profiles.put(token, new Profile(token, saved, p.getString(prefix + "name." + token, "Player")));
         }
@@ -187,6 +222,90 @@ final class VsGame {
             }
             Natives.grow(w, best, beside, dt);
         }
+    }
+
+    // ---- before space travel: the host runs every player's people, so that nobody's own game has a say in it ----
+
+    private long homesAt;
+
+    /** anyone has reached space, so the galaxy's days go by */
+    boolean spaceOpen() {
+        if (ages) for (Profile p : profiles.values()) if (!Homeland.on(p.civ)) return true;
+        return false;
+    }
+
+    /** makes a player's people the ones Homeland is asked about */
+    void attend(Profile p) {
+        PlanetMap.keep = Math.max(PlanetMap.keep, Math.min(300, profiles.size() + 4));
+        if (p.ground == null) p.ground = PlanetMap.of(v.renderer, v.bodyOf(p.civ.homeSys, p.civ.homeBody));
+        p.civ.galaxyRef = v.galaxy;
+        p.civ.modState.vanilla = p.civ.res;
+        if (p.ground != null) Homeland.look(p.ground);
+    }
+
+    /** time goes by for the people of everyone who is here; those of the hosting player have the screen's clock */
+    void homes() {
+        if (!ages) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        double dt = homesAt == 0 || v.paused ? 0 : Math.max(0, Math.min(250, now - homesAt)) / 1000.0;
+        homesAt = now;
+        boolean any = false;
+        for (Profile p : new ArrayList<>(profiles.values())) {
+            if (p.token.equals(HOST) || p.peer == null || !p.peer.alive || !Homeland.on(p.civ)) continue;
+            p.rest = Math.min(4, p.rest + dt * v.speed());
+            if (p.rest < 1) continue;
+            any = true;
+            attend(p);
+            p.civ.day = v.civ.day; // should they reach space in this very step
+            p.civ.hooks = SimHooks.player(v, p);
+            ModManager mm = ModManager.get();
+            if (mm != null) mm.refreshEffects(p.civ.modState, p.civ.fx, true);
+            for (; p.rest >= 1 && Homeland.on(p.civ); p.rest--) Homeland.step(p.civ, v.galaxy, p.ground);
+            if (Homeland.on(p.civ)) p.civ.hooks.tick();
+            p.before = null; // before space travel all of it is told anyway
+            if (!p.civ.events.isEmpty()) {
+                StringBuilder news = new StringBuilder();
+                for (String e : p.civ.events) news.append(p.civ.say(e)).append('\n');
+                p.civ.events.clear();
+                p.peer.send("VS_NEWS", news.toString());
+            }
+            if (!Homeland.on(p.civ)) reached(p);
+            else if (now - p.toldAt >= 900) tellHome(p);
+        }
+        if (any) Ages.speak(v.civ);
+    }
+
+    /** a player's people have reached space: from here on their own game runs them, as in any Versus */
+    void reached(Profile p) {
+        if (net.dedicated && Homeland.on(v.civ)) v.civ.modState.home.done = true; // the galaxy itself was waiting
+        p.watch.reset(p.civ);
+        sendBack(p, "");
+        inSpace(p);
+    }
+
+    /** everyone hears of it */
+    void inSpace(Profile p) {
+        persist();
+        shareTerritory();
+        String news = Net.clean(Recon.civDisplayName(p.civ, p.name)) + " has reached space";
+        net.broadcast("EV", news, p.peer);
+        if (!p.token.equals(HOST)) v.toast(news);
+    }
+
+    /** tells a player how their people are */
+    void tellHome(Profile p) {
+        ModManager mm = ModManager.get();
+        if (!ages || p == null || p.peer == null || mm == null || !Homeland.on(p.civ)) return;
+        p.toldAt = android.os.SystemClock.uptimeMillis();
+        StringBuilder res = new StringBuilder();
+        for (double r : p.civ.res) res.append(res.length() == 0 ? "" : ",").append(r);
+        p.peer.send("VS_HOME", res + "\n" + mm.stateForClients(p.civ.modState));
+    }
+
+    /** why there can't be war between these yet, or null */
+    private String peaceful(Profile... all) {
+        for (Profile p : all) if (Homeland.on(p.civ)) return Recon.civDisplayName(p.civ, p.name) + " hasn't reached space yet";
+        return null;
     }
 
     /** tells every player how the native peoples are, every few seconds */
@@ -373,13 +492,20 @@ final class VsGame {
     }
 
     /** Allocate a unique home in this galaxy. Player species is chosen before joining. */
-    private Civ found(int species, String token, String requestedFriend) {
+    private Civ found(int species, String modSpecies, String requestedFriend) {
         if (v.galaxy == null || v.galaxy.systems.isEmpty()) return null;
         HashSet<Integer> occupied = new HashSet<>();
         for (Profile p : profiles.values()) occupied.add(p.civ.homeSys);
         if (v.civ != null) occupied.add(v.civ.homeSys);
         settleNatives();
         for (Natives.People n : natives) occupied.add(n.sys);
+        var mode = GameModes.of(v.civ);
+        if (mode != null && mode.setup().speciesId() != null) { // the game mode has decided it for everyone
+            modSpecies = mode.setup().speciesId().toString();
+            for (int i = 0; i < Civ.NSPECIES; i++) if (ModWatch.speciesId(i).equals(modSpecies)) species = i;
+        }
+        var custom = speciesOf(modSpecies);
+        if (custom != null) species = Civ.SP_TERRESTRIAL;
         int count = v.galaxy.systems.size();
         ArrayList<Integer> candidates = new ArrayList<>();
         java.util.Random random = new java.security.SecureRandom();
@@ -421,7 +547,7 @@ final class VsGame {
                         Galaxy.seedHomeInPristineSystem(star, random.nextLong(), 128))
                     natural = Galaxy.naturalSpawnHome(star);
                 if (natural == null || (grow && !VsSpawn.canExpand(v.galaxy, star, natural, occupied))) continue;
-                Galaxy.Planet prepared = CivView.ensureHome(star, natural.name, species);
+                Galaxy.Planet prepared = CivView.ensureHome(star, natural.name, species, Civ.homeTypeOf(custom));
                 if (prepared == null) continue;
                 Civ c = Civ.found(index, star.name, prepared.name, prepared.type, species);
                 // A galaxy without computer civilizations has none for anyone who joins it either.
@@ -435,10 +561,31 @@ final class VsGame {
                 c.day = v.civ != null ? v.civ.day : 0;
                 c.fog = true;
                 c.seen.add(index);
+                if (custom != null) c.modState.customSpeciesId = custom.id().toString();
+                for (Profile p : profiles.values()) for (Civ.Colony k : p.civ.colonies) if (k.settled) occupied.add(k.sys);
+                if (mode != null) GameModes.begin(c, v.galaxy, mode, occupied);
+                if (ModManager.get() != null) ModManager.get().initializeCustomResources(c.modState);
                 return c;
             }
         }
         return null;
+    }
+
+    /** a species of a mod that runs here, or null */
+    private static net.notaglitch.solarsim.api.registry.SpeciesDef speciesOf(String id) {
+        ModManager mm = ModManager.get();
+        return mm == null || !ModId.isValid(id) ? null : mm.registries().species().get(ModId.of(id)).orElse(null);
+    }
+
+    /** the species mods offer a new player, a line each: id, name, description */
+    String modSpecies() {
+        ModManager mm = ModManager.get();
+        var mode = GameModes.of(v.civ);
+        if (mm == null || mode != null && mode.setup().speciesId() != null) return "";
+        StringBuilder out = new StringBuilder();
+        for (var d : mm.registries().species().all()) if (!"solarsim".equals(d.id().namespace()))
+            out.append('\n').append(d.id()).append('\t').append(Net.clean(d.name())).append('\t').append(Net.clean(d.description()));
+        return out.toString();
     }
 
     /** No existing, explored, occupied or player-modified system may be rerolled. */
@@ -463,31 +610,62 @@ final class VsGame {
         Profile p = profiles.get(peer.token);
         if (p != null && p.peer != null && p.peer.alive && p.peer != peer) return null;
         if (p == null) {
-            Civ civ = found(peer.species, peer.token, peer.spawnNearName);
+            Civ civ = found(peer.species, peer.modSpecies, peer.spawnNearName);
             if (civ == null) return null;
             p = new Profile(peer.token, civ, peer.name);
+            p.fresh = true;
             profiles.put(peer.token, p);
             SolarSimLog.log("VS","INFO","Founded new civilization for "+peer.name+" at system "+civ.homeSys);
         }
         p.peer = peer;
         p.name = peer.name;
         peer.species = p.species;
+        p.changes.clear();
+        p.before = null;
         persist();
         return p;
     }
 
-    /** @return why the host's mods won't have it, and then nothing changed here; or null */
-    String receiveState(Net.Peer sender, String text, java.util.List<String> deals) {
+    /**
+     * @param mods what mods added to it (ModCivState), or null if that is as it was
+     * @param done the last change by the host's mods that is in it already
+     * @return why the host or its mods won't have it, and then nothing changed here; or null
+     */
+    String receiveState(Net.Peer sender, String text, java.util.List<String> deals, String mods, int done) {
         Profile p = forPeer(sender);
-        if (p == null || text == null || text.length() > 2_000_000) return null;
-        Civ incoming = Civ.load(text);
+        if (p == null || text == null || text.length() > 4_000_000 || mods != null && mods.length() > 4_000_000 || Homeland.on(p.civ)) return null;
+        flush(p);
+        p.changes.removeIf(c -> c.diff.seq <= done);
+        ArrayList<String> derived = new ArrayList<>();
+        LinkedHashMap<String, String> lines = Coop.parse(text, derived);
+        ModManager mm = ModManager.get();
+        Civ incoming = Coop.changed(lines, derived, p.changes);
         if (incoming == null || incoming.homeSys != p.civ.homeSys || incoming.species != p.species
                 || incoming.homeBody == null || !incoming.homeBody.equals(p.civ.homeBody) || incoming.homeType != p.civ.homeType
                 || !Double.isFinite(incoming.day) || incoming.day + 2 < p.civ.day
                 || incoming.day > p.civ.day + 10000) return null;
         for (double n : incoming.res) if (!Double.isFinite(n) || n < -0.001 || n > 1e16) return null;
-        p.civ.hooks = SimHooks.referee(v, p.civ);
+        incoming.galaxyRef = p.civ.galaxyRef = v.galaxy;
+        if (mm == null) incoming.modState.adopt(p.civ.modState); // no mods here: what they once added is only kept
+        else {
+            String theirs = mods != null ? mods : p.theirMods != null ? p.theirMods : outward(p);
+            incoming.modState.load(theirs);
+            String odd = mods == null ? null : ModCheck.unread(theirs, incoming.modState);
+            if (odd != null) return odd;
+            for (Change c : p.changes) incoming.modState.change(c.mods);
+            incoming.modState.keepHosts(p.civ.modState, mm::hostOnly);
+            incoming.refreshMods();
+            String no = ModCheck.why(v.galaxy, p.civ, incoming);
+            if (no != null) {
+                SolarSimLog.log("VS", "WARN", "Refused what " + p.name + " sent: " + no);
+                return no;
+            }
+            p.theirMods = theirs;
+        }
+        SimHooks hooks = SimHooks.player(v, p);
+        p.civ.hooks = hooks;
         String no = Coop.askMods(p.civ, incoming, deals, true);
+        if (no == null) no = ModCheck.ask(hooks, p.civ, incoming);
         p.civ.hooks = SimHooks.NONE;
         if (no != null) return no;
         no = Natives.check(p.civ, incoming, Math.max(0, incoming.day - p.civ.day));
@@ -497,22 +675,149 @@ final class VsGame {
             Natives.People o = Natives.byId(p.civ, n.id);
             if (n.yours() && !o.yours() && rulers.containsKey(n.id)) return "The " + n.name + " are ruled by " + rulers.get(n.id) + " already"; // the first claim counts
         }
+        int had = p.changes.size();
+        flush(p); // a mod that was asked may have done something as well
+        if (p.changes.size() > had) {
+            var last = p.changes.subList(had, p.changes.size());
+            Civ more = Coop.changed(Coop.parse(incoming.save(), null), derived, last);
+            more.modState.adopt(incoming.modState);
+            for (Change c : last) more.modState.change(c.mods);
+            more.galaxyRef = v.galaxy;
+            more.refreshMods();
+            incoming = more;
+        }
         Natives.merge(natives, rulers, p.civ, incoming);
         incoming.seen.addAll(p.civ.seen);
         incoming.visited.addAll(p.civ.visited);
         // Civilization names are host-authoritative. VS_STATE is not a rename API:
         // never accept a forged name in a client-controlled economy snapshot.
         incoming.civName=p.civ.civName;
+        ModCivState was = p.civ.modState;
+        String result = was.modeResult;
         p.civ = incoming;
+        if (!incoming.modState.modeResult.equals(result)) ended(p);
+        p.fresh = false;
         shareDiscovery(p);
+        hostMods(p, was);
         if (System.currentTimeMillis() - lastPersist >= 30_000L) persist();
         return null;
+    }
+
+    // ---- the host's mods and everyone's civilizations
+
+    /** whether the host runs this mod's code for the player: one their device doesn't have or can't run, or, before space travel, any */
+    static boolean hostRuns(ModManager mm, Profile p, String mod) { return Homeland.on(p.civ) ? mm.shared(mod) : mm.hostOnly(mod) || p.codeless.contains(mod); }
+
+    /** what mods added to it, as its player may see it */
+    private static String outward(Profile p) {
+        ModManager mm = ModManager.get();
+        return mm == null ? p.civ.modState.toJson() : p.civ.modState.without(mm::hostOnly);
+    }
+
+    /** a mod of the host is about to change this civilization: its player hears of it at the next {@link #flush} */
+    void touch(Profile p) {
+        if (p.before != null || p.token.equals(HOST)) return;
+        p.before = p.civ.save();
+        p.modsBefore = outward(p);
+    }
+
+    void flush() { for (Profile p : profiles.values()) if (p.before != null) flush(p); }
+
+    /** sends a player what the host's mods have changed in their civilization */
+    private void flush(Profile p) {
+        if (p.before == null) return;
+        String before = p.before;
+        p.before = null;
+        if (p.peer == null || !p.peer.alive) return; // they get all of it when they come back
+        if (Homeland.on(p.civ)) {
+            tellHome(p);
+            return;
+        }
+        String now = p.civ.save();
+        Coop.Diff d = Coop.between(before, now);
+        String mods = ModCivState.changes(p.modsBefore, outward(p));
+        boolean won = p.civ.won && !Civ.load(before).won;
+        if (d.empty() && mods.length() <= 2 && !won) return;
+        d.seq = ++p.seq;
+        d.ctr = p.civ.craftCounter;
+        p.changes.add(new Change(d, mods, won));
+        p.peer.send("VS_DO", mods + "\n" + (won ? 1 : 0) + "\n" + Coop.diffText(d, -1));
+    }
+
+    /** the mods only the host runs get to see a player's civilization as it has just arrived */
+    private void hostMods(Profile p, ModCivState was) {
+        ModManager mm = ModManager.get();
+        if (mm == null || !mm.anyHostOnly() && p.codeless.isEmpty()) return;
+        p.watch.poll(p.civ, (trigger, day, tech, craft, species) -> hostRule(mm, p, trigger, day, tech, craft, species));
+        // what mods added is done by the player (ModOrders.tell), so the watch doesn't see it
+        int today = (int) p.civ.day;
+        String species = ModWatch.speciesId(p.civ);
+        for (String id : new ArrayList<>(p.civ.modState.unlockedTechs))
+            if (!was.unlockedTechs.contains(id)) hostRule(mm, p, "tech_researched", today, id, null, species);
+        for (ModCivState.Craft k : new ArrayList<>(p.civ.modState.craft)) {
+            boolean flew = !k.launched;
+            for (ModCivState.Craft o : was.craft) flew |= o.launched && o.instance.equals(k.instance);
+            if (!flew) hostRule(mm, p, "craft_launched", today, null, k.type, species);
+        }
+        p.civ.hooks = SimHooks.player(v, p);
+        p.civ.hooks.tick();
+        p.civ.hooks = SimHooks.NONE;
+        flush(p);
+    }
+
+    private void hostRule(ModManager mm, Profile p, String trigger, int day, String tech, String craft, String species) {
+        touch(p);
+        p.civ.modState.vanilla = p.civ.res;
+        mm.fireHostRules(trigger, day, tech, craft, species, p.civ.modState, mod -> Homeland.on(p.civ) ? mm.shared(mod) : mm.hostOnly(mod),
+                msg -> { if (p.peer != null) p.peer.send("EV", Net.clean(msg)); }, msg -> coop.everyone(msg));
+    }
+
+    /** a player's game is up: what the mods run here have to say about that. {@code codeless}: see {@link Profile#codeless}, with commas */
+    void opened(Profile p, String codeless) {
+        ModManager mm = ModManager.get();
+        if (mm == null || p == null) return;
+        java.util.HashSet<String> not = new java.util.HashSet<>();
+        for (String id : codeless.split(",")) if (mm.shared(id)) not.add(id);
+        p.codeless = not;
+        p.watch.reset(p.civ);
+        if (!Homeland.on(p.civ) && !mm.anyHostOnly() && p.codeless.isEmpty()) return;
+        hostRule(mm, p, "galaxy_loaded", (int) Math.floor(p.civ.day), null, null, ModWatch.speciesId(p.civ));
+        p.civ.hooks = SimHooks.player(v, p);
+        p.civ.hooks.loaded(p.fresh);
+        if (!Homeland.on(p.civ)) p.civ.hooks = SimHooks.NONE;
+        flush(p);
+    }
+
+    /** a player goes on from what the host has: everything mods added to it, then the rest */
+    void sendBack(Profile p, String why) {
+        p.changes.clear();
+        p.before = null;
+        sendMods(p);
+        coop.sendBack(p.peer, why, p.civ);
+    }
+
+    /** what mods added to a player's civilization: it counts with the next message that brings the civilization */
+    void sendMods(Profile p) {
+        p.theirMods = outward(p);
+        p.peer.send("VS_MODS", (p.fresh ? 1 : 0) + "\n" + p.theirMods);
+    }
+
+    /** everyone hears how a game mode ended for one of the players */
+    void ended(Profile p) {
+        var mode = GameModes.of(p.civ);
+        if (mode == null || p.civ.modState.modeResult.isEmpty()) return;
+        String news = Net.clean(Recon.civDisplayName(p.civ, p.name)) + (p.civ.modState.modeResult.equals("won") ? " has won " : " has lost ") + mode.name();
+        net.broadcast("EV", news, p.peer);
+        if (!p.token.equals(HOST)) v.toast(news);
+        persist();
     }
 
     /** why the host's mods stop a player's war, or offer of peace, or null */
     String askedWar(int fromId, int toId, boolean peace) {
         Profile from = bySeat(fromId), to = bySeat(toId);
-        return from == null || to == null || from == to ? null : SimHooks.referee(v, from.civ).playerWar(
+        String early = from == null || to == null || peace ? null : peaceful(from, to);
+        if (early != null) return early;
+        return from == null || to == null || from == to ? null : SimHooks.player(v, from).playerWar(
                 Recon.civDisplayName(from.civ, from.name), Recon.civDisplayName(to.civ, to.name), peace);
     }
 
@@ -584,10 +889,12 @@ final class VsGame {
 
     boolean declareWar(int senderId, int enemyId, boolean wholeAlliance) {
         Profile sender = bySeat(senderId), enemy = bySeat(enemyId);
-        if (sender == null || enemy == null || sender == enemy) return false;
+        if (sender == null || enemy == null || sender == enemy || peaceful(sender, enemy) != null) return false;
         HashSet<String> attackers = wholeAlliance ? faction(sender.token) : new HashSet<>();
         HashSet<String> defenders = wholeAlliance ? faction(enemy.token) : new HashSet<>();
         if (!wholeAlliance) { attackers.add(sender.token); defenders.add(enemy.token); }
+        attackers.removeIf(t -> peaceful(profiles.get(t)) != null); // an ally who isn't in space yet stays out of it
+        defenders.removeIf(t -> peaceful(profiles.get(t)) != null);
         if (!Collections.disjoint(attackers, defenders)) return false;
         for (String a : attackers) for (String b : defenders)
             if (alliances.contains(key(a, b))) return false;
@@ -1105,8 +1412,10 @@ final class VsGame {
             ids.append(p.token);
             edit.putString(prefix + "player." + p.token, p.civ.save());
             edit.putString(prefix + "name." + p.token, p.name);
+            edit.putString(prefix + "mods." + p.token, p.civ.modState.toJson());
         }
         edit.putString(prefix + "players", ids.toString());
+        if (ages) edit.putString(prefix + "ages", "1");
         ArrayList<String> pairs = new ArrayList<>(alliances);
         Collections.sort(pairs);
         edit.putString(prefix + "alliances", String.join(",", pairs));

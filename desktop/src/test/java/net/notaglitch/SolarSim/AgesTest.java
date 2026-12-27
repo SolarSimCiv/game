@@ -394,8 +394,6 @@ public class AgesTest {
         assertEquals("back on the map", CivView.O_MAP, v.civView.overlay);
         v.openGalaxy();
         assertFalse("nobody can go there yet", v.galaxyOpen);
-        v.startHosting();
-        assertNull("and nobody can join", v.coop);
         v.onBack();
         assertTrue("then the pause menu", v.gamePauseMenu);
     }
@@ -450,5 +448,132 @@ public class AgesTest {
         v.zoom *= 300 / v.screenRadius(v.selected);
         for (int i = 0; i < 40; i++) v.tickSimulation();
         shot(v, "mod-space");
+    }
+
+    // ---------------------------------------------------------------- hosted by a player
+
+    private static final class Guest {
+        final java.util.concurrent.ConcurrentLinkedQueue<Runnable> posted = new java.util.concurrent.ConcurrentLinkedQueue<>();
+        final SimView sim = new SimView(new Context() {
+            @Override public android.content.SharedPreferences getSharedPreferences(String name, int mode) { return android.content.FileSharedPreferences.open("ages-guest-" + name); }
+        });
+    }
+
+    private static boolean run(SimView host, Guest guest, long ms, java.util.function.BooleanSupplier until) throws Exception {
+        for (long end = System.currentTimeMillis() + ms; System.currentTimeMillis() < end; Thread.sleep(8)) {
+            for (Runnable r; (r = guest.posted.poll()) != null; ) r.run();
+            host.tickSimulation();
+            guest.sim.tickSimulation();
+            if (guest.sim.vsSetup) {
+                guest.sim.vsSpawnFriend = "";
+                guest.sim.startVsCivilization();
+            }
+            if (until.getAsBoolean()) return true;
+        }
+        return until.getAsBoolean();
+    }
+
+    /** as startHosting does, without this machine's network */
+    private static Guest join(SimView host, String mode) throws Exception {
+        Net.HostOptions o = new Net.HostOptions();
+        o.lan = false;
+        o.mode = mode;
+        String relay = Net.relayAddr;
+        Net.relayAddr = "";
+        Net n;
+        try { n = Net.startHost("Host", "Ages", o); } finally { Net.relayAddr = relay; }
+        host.coop = new Coop(host, n);
+        host.paused = false;
+        Guest g = new Guest();
+        g.sim.poster = g.posted::add;
+        g.sim.desktopSetSize(1280, 720);
+        Net.Found f = new Net.Found();
+        f.addr = java.net.InetAddress.getLoopbackAddress();
+        f.port = n.server.getLocalPort();
+        f.name = "Ages";
+        f.hostName = "Host";
+        g.sim.joinFound(f);
+        assertTrue("joined", run(host, g, 20000, () -> g.sim.coop != null && g.sim.coop.started && g.sim.civ != null && Homeland.on(g.sim.civ)));
+        return g;
+    }
+
+    private static void settleAsGuest(SimView v) {
+        Body b = v.civView.find(v.civ.homeBody);
+        String at = v.civ.modState.home.place;
+        double[] s = PlanetMap.of(v.renderer, b).findSpot(v.civ, def("dawn:camp"), at, v.renderer, b, 1, 0.3, Math.PI);
+        assertNull(v.civView.placeBuilding(def("dawn:camp"), at, b, s[0], s[1]));
+    }
+
+    /** everything the two ages ask for */
+    private static void ready(SimView v) {
+        Civ c = v.civ;
+        c.modState.unlockedTechs.add("dawn:fire");
+        PlanetMap m = ground(v);
+        for (int i = 0; i < 400 && c.modState.home.age == 0; i++) Homeland.step(c, v.galaxy, m);
+        assertEquals(1, c.modState.home.age);
+        c.res[Homeland.MAT] = 100;
+        assertNull(build(v, "dawn:pyramid"));
+        assertTrue(Homeland.choose(c, choice("dawn:council")));
+    }
+
+    @Test public void aPlayerHostsTheAgesInCoop() throws Exception {
+        SimView v = galaxy(1280, 720, Civ.SP_TERRESTRIAL, "dawn:dawn");
+        assertNull(build(v, "dawn:camp"));
+        Guest g = join(v, "coop");
+        try {
+            assertTrue("the guest sees what is there", run(v, g, 10000, () -> Homeland.settlements(g.sim.civ).size() == 1));
+            assertEquals("on the map", CivView.O_MAP, g.sim.civView.overlay);
+            shot(g.sim, "guest-map");
+            g.sim.civView.home.open(HomeView.PEOPLE);
+            shot(g.sim, "guest-people");
+            double army = v.civ.modState.home.army;
+            g.sim.civView.order("train");
+            run(v, g, 1500, () -> v.civ.modState.home.army != army || !g.sim.toastText.isEmpty());
+            ready(v);
+            assertTrue("both reach space", run(v, g, 20000, () -> !Homeland.on(v.civ) && !Homeland.on(g.sim.civ) && g.sim.civ.day > 0));
+            assertEquals(CivView.O_NONE, g.sim.civView.overlay);
+            shot(g.sim, "guest-space");
+        } finally {
+            g.sim.leaveCoop();
+            v.leaveCoop();
+        }
+    }
+
+    @Test public void aPlayerHostsTheAgesInVersus() throws Exception {
+        SimView v = galaxy(1280, 720, Civ.SP_TERRESTRIAL, "dawn:dawn");
+        assertNull(build(v, "dawn:camp"));
+        Guest g = join(v, "vs");
+        try {
+            assertNotEquals("a world of their own", v.civ.homeSys, g.sim.civ.homeSys);
+            assertTrue(Homeland.settlements(g.sim.civ).isEmpty());
+            shot(g.sim, "guest-settle");
+            settleAsGuest(g.sim);
+            assertTrue("their people settle", run(v, g, 10000, () -> Homeland.settlements(g.sim.civ).size() == 1 && g.sim.civ.modState.home.time > 1));
+            assertEquals("not the host's", 1, Homeland.settlements(v.civ).size());
+            assertEquals(0, v.civ.day, 0);
+            VsGame vs = v.coop.vsGame;
+            VsGame.Profile p = null;
+            for (VsGame.Profile x : vs.profiles.values()) if (!x.token.equals(VsGame.HOST)) p = x;
+            Homeland.toSpace(p.civ);
+            vs.reached(p);
+            assertTrue("the guest is in space", run(v, g, 20000, () -> !Homeland.on(g.sim.civ) && g.sim.civ.day > 0.3));
+            assertTrue("the host isn't", Homeland.on(v.civ));
+            double day = v.civ.day, time = v.civ.modState.home.time;
+            assertTrue("but the galaxy's days go by", day > 0);
+            run(v, g, 1500, () -> false);
+            assertTrue(v.civ.day > day && v.civ.modState.home.time > time);
+            assertEquals("and the map stays open", CivView.O_MAP, v.civView.overlay);
+            assertFalse(vs.declareWar(g.sim.coop.net.myId, 0, false));
+            shot(v, "host-behind");
+            ready(v);
+            assertTrue("now the host too", run(v, g, 20000, () -> !Homeland.on(v.civ)));
+            double at = v.civ.day;
+            assertTrue("at the present day", at >= day);
+            assertTrue(run(v, g, 10000, () -> v.civ.day > at));
+            assertTrue(vs.declareWar(g.sim.coop.net.myId, 0, false));
+        } finally {
+            g.sim.leaveCoop();
+            v.leaveCoop();
+        }
     }
 }

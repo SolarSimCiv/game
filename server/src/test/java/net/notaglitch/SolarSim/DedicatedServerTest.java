@@ -904,13 +904,17 @@ public class DedicatedServerTest {
         o.modsDir = mods.toString();
         o.galaxyScenario = "ctl:short";
         try {
-            try { new DedicatedHost(o).start(); org.junit.Assert.fail("not in VS."); } catch (java.io.IOException expected) { }
+            DedicatedHost versus = new DedicatedHost(o);
+            versus.start();
+            try {
+                assertEquals("in Versus too", "ctl:short", versus.sim.civ.modState.gameMode);
+                assertEquals(60, versus.sim.galaxy.genStars);
+            } finally {
+                versus.stop();
+            }
             o.gameMode = "coop";
             o.galaxyScenario = "ctl:missing";
             try { new DedicatedHost(o).start(); org.junit.Assert.fail("no such mode"); } catch (java.io.IOException expected) { }
-            o.galaxyScenario = "ctl:early";
-            try { new DedicatedHost(o).start(); org.junit.Assert.fail("the ages before space are for one player"); }
-            catch (java.io.IOException expected) { assertTrue(expected.getMessage(), expected.getMessage().contains("for one player")); }
             o.galaxyScenario = "ctl:short";
             DedicatedHost host = new DedicatedHost(o);
             host.start();
