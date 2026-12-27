@@ -11,8 +11,10 @@ class SimHooks {
         /** the hooks for this galaxy; the same ones as long as it's open. {@code act}: what mods change counts here */
         SimHooks open(SimView v, Civ civ, boolean act);
         void close();
-        /** the hooks of a player's civilization in Versus, where the host's mods may only refuse what is begun */
-        SimHooks referee(SimView v, Civ civ);
+        /** the hooks of a player's civilization in Versus, on the host */
+        SimHooks player(SimView v, VsGame.Profile p);
+        /** Versus on a server: the galaxy itself, which is nobody's civilization */
+        SimHooks commons(SimView v, Civ civ);
     }
 
     private static volatile Provider provider;
@@ -40,9 +42,15 @@ class SimHooks {
         if (p != null) p.close();
     }
 
-    static SimHooks referee(SimView v, Civ civ) {
+    static SimHooks player(SimView v, VsGame.Profile who) {
         Provider p = provider;
-        return p == null ? NONE : p.referee(v, civ);
+        return p == null ? NONE : p.player(v, who);
+    }
+
+    static void commons(SimView v, Civ civ) {
+        Provider p = provider;
+        civ.hooks = p == null ? NONE : p.commons(v, civ);
+        civ.hooks.tick();
     }
 
     void tick() {}

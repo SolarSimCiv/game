@@ -79,6 +79,16 @@ public class VsMenusTest {
             fits(v);
             assertEquals("a controller reaches every button, and nothing behind them", 7, v.pad.spots().size());
             shot(v, "vs-setup-" + size[0]);
+            // the host's mods bring species of their own
+            v.openVsSetup("Setup Galaxy\nrocks:stone\tStonefolk\tSlow and sure, at home on barren worlds.\nbad id\tNobody\t-\nrocks:glass\tGlassborn\tThey sing.");
+            v.onScreenUi(SimView.U_T_VS_MOD_SPECIES);
+            v.onScreenUi(SimView.U_T_VS_MOD_SPECIES);
+            assertEquals("rocks:stone", v.vsModSpecies.get(v.vsModSpeciesAt)[0]);
+            fits(v);
+            shot(v, "vs-setup-mods-" + size[0]);
+            assertEquals(8, v.pad.spots().size());
+            v.onScreenUi(SimView.U_T_VS_SPECIES);
+            assertEquals("one of the game's own again", -1, v.vsModSpeciesAt);
             v.onScreenUi(SimView.U_T_NEW_BACK);
             assertFalse(v.vsSetup);
             assertTrue("back where they were", v.multiMenu);

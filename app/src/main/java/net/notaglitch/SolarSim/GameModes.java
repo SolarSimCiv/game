@@ -90,7 +90,10 @@ final class GameModes {
     }
 
     /** a galaxy just created takes on its mode */
-    static void begin(Civ c, Galaxy g, GameModeDef d) {
+    static void begin(Civ c, Galaxy g, GameModeDef d) { begin(c, g, d, java.util.Set.of()); }
+
+    /** @param taken systems where other players are, in Versus: nobody starts with a world there */
+    static void begin(Civ c, Galaxy g, GameModeDef d, java.util.Set<Integer> taken) {
         GameContentRegistry reg = registry();
         if (reg == null || g == null) return;
         c.galaxyRef = g;
@@ -114,17 +117,17 @@ final class GameModes {
         c.fleet = d.start().warships();
         c.refreshMods();
         Homeland.begin(c, d, g.seed);
-        for (GameModeDef.World w : d.start().worlds()) world(c, g, w);
+        for (GameModeDef.World w : d.start().worlds()) world(c, g, w, taken);
     }
 
     /** the nearest free world the species can live on, at least so far from home */
-    private static void world(Civ c, Galaxy g, GameModeDef.World w) {
+    private static void world(Civ c, Galaxy g, GameModeDef.World w, java.util.Set<Integer> taken) {
         int[] far = Rivals.bfs(g, List.of(c.homeSys), g.systems.size());
         Galaxy.StarSys at = null;
         Galaxy.Planet best = null;
         for (Galaxy.StarSys s : g.systems) {
             int j = far[s.index];
-            if (j < w.jumps() || at != null && j >= far[at.index]) continue;
+            if (taken.contains(s.index) || j < w.jumps() || at != null && j >= far[at.index]) continue;
             Galaxy.Planet p = null;
             for (Galaxy.Planet q : s.planets) if (free(c, s, q) && (p == null || c.speciesTypeFit(q.type) > c.speciesTypeFit(p.type))) p = q;
             if (p == null) continue;

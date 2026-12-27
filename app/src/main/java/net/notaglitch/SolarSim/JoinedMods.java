@@ -1,14 +1,20 @@
 package net.notaglitch.SolarSim;
 
+import net.notaglitch.SolarSim.mods.ModManager;
+
 /** The mods of the game this player joined: asked about first, then received, checked and started. */
 final class JoinedMods {
     private final Coop coop;
     private Runnable yes;
+    private boolean ready;
+    /** all of them run */
+    boolean isReady() { return ready; }
 
     JoinedMods(Coop coop) { this.coop = coop; }
 
     void offer(String json) {
         ModHooks.Provider mods = ModHooks.get();
+        ready = mods == null; // nothing here could run them: the host does
         if (mods == null) return;
         yes = () -> {
             yes = null;
@@ -45,8 +51,10 @@ final class JoinedMods {
     }
 
     private void ready() {
+        ready = true;
         coop.v.serverModsReady();
-        coop.net.send("MOD_READY", "1");
+        ModManager mm = ModManager.get();
+        coop.net.send("MOD_READY", "1\t" + (mm == null ? "" : mm.codeless()));
     }
 
     private void refuse(String why) {
@@ -57,6 +65,7 @@ final class JoinedMods {
     }
 
     void clear() {
+        ready = false;
         yes = null;
         ModHooks.onDisconnectServer();
     }

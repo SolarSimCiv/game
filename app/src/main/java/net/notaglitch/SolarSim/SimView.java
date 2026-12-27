@@ -391,6 +391,7 @@ public class SimView extends View {
     static final int U_T_HOST_CAPACITY = 12110;
     static final int U_T_HOST_MODE = 12111, U_T_PLAYER_NAME = 12113;
     static final int U_T_HOST_ACCOUNT = 12114;
+    static final int U_T_VS_MOD_SPECIES = 12115;
     static final int U_T_VS_SPAWN_FRIEND = 12116, U_T_VS_SPAWN_ALLOW = 12117;
     static final int U_T_ROSTER_ALLY = 12120; // 12120..12122
     static final int U_T_DIP_ALLY = 12130, U_T_DIP_WAR = 12131;
@@ -403,6 +404,9 @@ public class SimView extends View {
     /** the first time in a VS galaxy: the menu that chooses the species and where to start. The server waits for the answer */
     boolean vsSetup;
     String vsSetupGalaxy = "";
+    /** the species the host's mods add {id, name, description}, and the one chosen, or -1 for one of the game's own */
+    final java.util.ArrayList<String[]> vsModSpecies = new java.util.ArrayList<>();
+    int vsModSpeciesAt = -1;
     /** the friend to start near, chosen for this galaxy only ("" = anywhere) */
     String vsSpawnFriend = "";
     int rosterPage;
@@ -452,11 +456,6 @@ public class SimView extends View {
         at = Math.floorMod(at + delta, cModes.size() + 1);
         cMode = at == 0 ? "" : cModes.get(at - 1).id().toString();
         var d = createMode();
-        if (d != null && d.home() != null && hostNext) {
-            toast(d.name() + ": the ages before space travel are for one player");
-            cycleCreateMode(delta == 0 ? 1 : delta);
-            return;
-        }
         if (d != null) GameModes.setup(this, d);
         regenPreview();
         toast(d == null ? "The usual game" : (d.name() + ": " + d.description() + " " + GameModes.goal(d)
@@ -536,13 +535,8 @@ public class SimView extends View {
         return best;
     }
 
-    static final String HOME_ALONE = "The ages before space travel are for one player. You can host this galaxy once it reaches the " + Civ.ERA_NAMES[0];
     void startHosting() {
         if (this.civ == null || this.galaxy == null) return;
-        if (Homeland.on(this.civ)) {
-            toast(HOME_ALONE);
-            return;
-        }
         loadRelay();
         try {
             Net.HostOptions o = new Net.HostOptions();
@@ -725,7 +719,15 @@ public class SimView extends View {
     void openVsSetup(String galaxyName) {
         if (screen != 1) openTitleMenu();
         socialMenu = false;
-        vsSetupGalaxy = Net.clean(galaxyName).trim();
+        String[] lines = galaxyName.split("\n");
+        vsSetupGalaxy = Net.clean(lines[0]).trim();
+        vsModSpecies.clear();
+        for (int i = 1; i < lines.length && i <= 64; i++) {
+            String[] f = lines[i].split("\t", -1);
+            if (f.length == 3 && net.notaglitch.solarsim.api.ModId.isValid(f[0])) vsModSpecies.add(new String[]{f[0], Net.clean(f[1]), Net.clean(f[2])});
+        }
+        vsModSpecies.sort((a, b) -> a[1].compareTo(b[1]));
+        vsModSpeciesAt = -1;
         vsSpawnFriend = "";
         vsSetup = true;
     }
@@ -733,7 +735,8 @@ public class SimView extends View {
     void startVsCivilization() {
         if (!vsSetup || coop == null) return;
         vsSetup = false;
-        coop.net.send("VS_SETUP", vsSpecies() + "\t" + vsSpawnFriend + "\t" + (allowVsNearbySpawns() ? 1 : 0));
+        coop.net.send("VS_SETUP", vsSpecies() + "\t" + vsSpawnFriend + "\t" + (allowVsNearbySpawns() ? 1 : 0)
+                + (vsModSpeciesAt < 0 ? "" : "\t" + vsModSpecies.get(vsModSpeciesAt)[0]));
         if (loadingScreens) worldLoad = WorldLoad.join(vsSetupGalaxy);
         else toast("Founding your civilization...");
     }
@@ -1261,6 +1264,8 @@ public class SimView extends View {
             String[] g = parts[0].split("\t", -1);
             Civ c = Civ.load(civText);
             if (c == null) return false;
+            if (this.coop != null) this.coop.takeMods(c);
+            this.modsActed = false;
             c.deals = new java.util.ArrayList<>();
             saveGame(); // persist any owned solo galaxy before entering a remote session
             this.multiplayerGuest = true;
@@ -2233,7 +2238,8 @@ public class SimView extends View {
             updateParticles(d);
             galaxyTick(d);
             if (civActive()) {
-                civView.tick(eco);
+                if (Homeland.on(this.civ)) civView.clock(eco);
+                else civView.tick(eco);
             }
             for (int size = this.bodies.size() - 1; size >= 0; size--) {
                 Body body = this.bodies.get(size);
@@ -4065,65 +4071,73 @@ public class SimView extends View {
     /** what mod rules can react to */
     private final ModWatch modWatch = new ModWatch();
     private String modStateSent = "";
+    /** the other players hear of it at the next tick */
+    boolean modStateDue;
 
-    /** mods act in single player and for the host of a co-op game; everyone in VS plays by the same rules, so not there */
+    /** mods act in single player and for the host of a co-op game. In Versus everyone runs their own civilization, with the
+     *  mods of the host: once those are in, and once it is in space, for until then the host runs it */
     private boolean modsAct() {
-        return this.civ != null && (this.coop == null || this.coop.host() && !this.coop.vsMode());
+        if (this.civ == null) return false;
+        if (this.coop == null) return true;
+        if (this.coop.host()) return !(this.coop.vsMode() && this.coop.net.dedicated);
+        return this.coop.vsMode() && !this.coop.asks() && this.coop.modsReady();
     }
+    /** Versus: mods have been told of this civilization */
+    private boolean modsActed;
 
     /** what mods scheduled, and packets that stay in this game; once a tick wherever a galaxy is on screen */
     private void tickMods() {
         PlayerHooks.on.tick(this);
     }
 
-    private SimHooks referee = SimHooks.NONE;
-
     /** the rules of the active mods, and what they change; once a tick */
     private void modTick() {
         net.notaglitch.SolarSim.mods.ModManager mm = net.notaglitch.SolarSim.mods.ModManager.get();
-        ModHooks.Provider mods = ModHooks.get();
-        if ((mm == null && mods == null) || this.civ == null) {
+        if (mm == null || this.civ == null) {
             SimHooks.leave(null);
             return;
         }
-        if (this.coop != null && this.coop.vsMode()) {
-            SimHooks.leave(this.civ);
-            if (this.coop.host() && !this.coop.net.dedicated) { // the player who hosts answers to the mods like everyone else
-                if ((this.frame & 31) == 0) referee = SimHooks.referee(this, this.civ);
-                this.civ.hooks = referee;
+        boolean vs = this.coop != null && this.coop.vsMode(), act = modsAct();
+        mm.visiting = vs && !this.coop.host();
+        if (vs && this.coop.host() && (this.frame & 31) == 0) { // everyone in VS plays by the overrides its host approved
+            String policy = mm.registries().policyJson(this.civ.modState);
+            if (!policy.equals(modStateSent)) {
+                modStateSent = policy;
+                this.coop.net.broadcast("MOD_POLICY", policy, null);
             }
+        }
+        if (vs && !act) { // a server's own civilization is nobody's; a guest's is the host's to run until it reaches space
+            if (this.coop.host()) SimHooks.commons(this, this.civ);
+            else SimHooks.leave(this.civ);
             this.civ.fx.clear();
             modWatch.reset(this.civ);
-            if (this.coop.host() && (this.frame & 31) == 0) { // everyone in VS plays by the overrides its host approved
-                String policy = mm.registries().policyJson(this.civ.modState);
-                if (!policy.equals(modStateSent)) {
-                    modStateSent = policy;
-                    this.coop.net.broadcast("MOD_POLICY", policy, null);
-                }
-            }
+            this.modsActed = false;
             return;
         }
-        boolean act = modsAct();
+        if (vs && !this.modsActed) modsLoaded(this.coop.takeFresh());
         this.civ.modState.vanilla = act ? this.civ.res : null;
-        if (mm != null) {
-            modWatch.poll(this.civ, (trigger, day, tech, craft, species) -> modRule(mm, act, trigger, day, tech, craft, species));
-            if (act) GameModes.tick(this.civ);
-            SimHooks.tick(this, this.civ, act);
-            mm.refreshEffects(this.civ.modState, this.civ.fx, act);
-            if (act && this.coop != null && (this.frame & 31) == 0) {
-                String state = mm.stateForClients(this.civ.modState);
-                if (!state.equals(modStateSent)) {
-                    modStateSent = state;
-                    this.coop.net.broadcast("MOD_STATE", state, null);
-                }
-            }
-            return;
+        modWatch.poll(this.civ, (trigger, day, tech, craft, species) -> modRule(mm, act, trigger, day, tech, craft, species));
+        if (act) {
+            String result = this.civ.modState.modeResult;
+            GameModes.tick(this.civ);
+            if (vs && this.coop.host() && !result.equals(this.civ.modState.modeResult)) this.coop.vsGame.ended(this.coop.vsGame.profiles.get(VsGame.HOST));
         }
-        modWatch.poll(this.civ, (trigger, day, tech, craft, species) -> mods.rule(trigger, day, tech, craft, species, act ? this.civ.res : null, this.civ.colonies.size(), this::toast, msg -> {
-            toast(msg);
-            if (this.coop != null) this.coop.net.broadcast("EV", msg, null);
-        }));
-        mods.effects(this.civ.fx, act);
+        SimHooks.tick(this, this.civ, act);
+        mm.refreshEffects(this.civ.modState, this.civ.fx, act);
+        if (act && !vs && this.coop != null && ((this.frame & 31) == 0 || this.modStateDue)) { // joiners are told what the mods have done
+            this.modStateDue = false;
+            String state = mm.stateForClients(this.civ.modState);
+            if (!state.equals(modStateSent)) {
+                modStateSent = state;
+                this.coop.net.broadcast("MOD_STATE", state, null);
+            }
+        }
+    }
+
+    /** the host's mods changed this civilization: nothing of that is news to the mods here */
+    void modsHeard() {
+        net.notaglitch.SolarSim.mods.ModManager mm = net.notaglitch.SolarSim.mods.ModManager.get();
+        if (mm != null && this.civ != null && modsAct()) mm.refreshEffects(this.civ.modState, this.civ.fx, true);
     }
 
     private void modRule(net.notaglitch.SolarSim.mods.ModManager mm, boolean act, String trigger, int day, String tech, String craft, String species) {
@@ -4135,7 +4149,7 @@ public class SimView extends View {
         if (act && trigger.equals("day_elapsed")) Quests.day(this.civ, this.galaxy, day);
         mm.fireRuleTrigger(trigger, day, tech, craft, species, this.civ.modState, act, this::toast, msg -> {
             toast(msg);
-            if (this.coop != null) this.coop.net.broadcast("EV", msg, null);
+            if (this.coop != null) this.coop.everyone(msg);
         });
     }
 
@@ -4149,14 +4163,19 @@ public class SimView extends View {
         net.notaglitch.SolarSim.mods.ModManager mm = net.notaglitch.SolarSim.mods.ModManager.get();
         ModHooks.Provider mods = ModHooks.get();
         if (this.civ == null) return;
-        boolean act = modsAct();
+        boolean vs = this.coop != null && this.coop.vsMode(), act = modsAct();
+        this.modsActed = act;
+        if (mm != null) mm.visiting = vs && !this.coop.host();
+        if (vs && !act) {
+            this.civ.hooks.loaded(created); // a server's galaxy looks again at what its mods keep
+            return;
+        }
         this.civ.modState.vanilla = act ? this.civ.res : null;
         if (mm != null) {
             if (act) mm.initializeCustomResources(this.civ.modState);
             modWatch.reset(this.civ);
             modRule(mm, act, "galaxy_loaded", (int) Math.floor(this.civ.day), null, null, ModWatch.speciesId(this.civ));
-            if (this.coop != null && this.coop.vsMode()) SimHooks.leave(this.civ);
-            else SimHooks.loaded(this, this.civ, act, created);
+            SimHooks.loaded(this, this.civ, act, created);
             mm.refreshEffects(this.civ.modState, this.civ.fx, act);
             return;
         }
@@ -4175,6 +4194,7 @@ public class SimView extends View {
         if (this.civ != null && net.notaglitch.SolarSim.mods.ModManager.get() != null) {
             this.civ.modState.load(json);
             this.civ.refreshMods();
+            civView.map.refresh();
         }
         ModHooks.Provider mods = ModHooks.get();
         if (mods != null) mods.loadState(json);
@@ -4188,7 +4208,7 @@ public class SimView extends View {
 
     /** a server's mods are in: what they say about starting up */
     void serverModsReady() {
-        modsLoaded();
+        modsLoaded(this.coop != null && this.coop.vsMode() && modsAct() && this.coop.takeFresh());
     }
 
     boolean modsAvailable() {
@@ -4330,26 +4350,44 @@ public class SimView extends View {
         double dt = this.homeAt == 0 ? 0 : Math.max(0, Math.min(250, now - this.homeAt)) / 1000.0;
         this.homeAt = now;
         this.civ.galaxyRef = this.galaxy;
+        this.wasHome = true;
+        boolean vs = this.coop != null && this.coop.vsMode();
+        // guests see what the host tells them. A server's own civilization in Versus is nobody's, and in co-op it waits for company
+        boolean runs = this.coop == null || this.coop.host() && !(this.coop.net.dedicated && (vs || this.coop.net.players() == 0));
+        if (this.coop != null) tickMods();
+        PlanetMap m = PlanetMap.of(this.renderer, civView.find(this.civ.homeBody));
+        if (m != null) Homeland.look(m); // a Versus host may have looked at another player's people since
         if (!this.paused) {
             this.spinClock += Math.min(0.32, dt * speed());
-            PlanetMap m = PlanetMap.of(this.renderer, civView.find(this.civ.homeBody));
-            if (m != null) Homeland.look(m);
-            int age = this.civ.modState.home.age;
-            Homeland.frame(this.civ, this.galaxy, m, dt * speed());
-            if (!Homeland.on(this.civ)) {
-                civView.map.close();
-                civView.overlay = CivView.O_NONE;
-                this.selected = civView.find(this.civ.homeBody);
-                saveGame();
-                return this.frameKind = FRAME_SCREEN;
-            }
-            if (age != this.civ.modState.home.age || ++this.homeSaves >= 3600) {
-                this.homeSaves = 0;
-                saveGame();
+            if (vs && this.coop.vsGame != null && this.coop.vsGame.spaceOpen()) advance(); // for those who are in space already
+            if (runs) {
+                int age = this.civ.modState.home.age;
+                this.civ.modState.vanilla = this.civ.res;
+                Homeland.frame(this.civ, this.galaxy, m, dt * speed());
+                if (!Homeland.on(this.civ)) {
+                    leaveHome();
+                    saveGame();
+                    if (vs) this.coop.vsGame.inSpace(this.coop.vsGame.profiles.get(VsGame.HOST));
+                    return this.frameKind = FRAME_SCREEN;
+                }
+                if (age != this.civ.modState.home.age || ++this.homeSaves >= 3600) {
+                    this.homeSaves = 0;
+                    saveGame();
+                }
             }
         }
         civView.homeFrame();
         return this.frameKind = FRAME_SYSTEM;
+    }
+
+    private boolean wasHome;
+    /** space travel has begun: the usual screens are back */
+    private void leaveHome() {
+        this.wasHome = false;
+        this.homeAt = 0;
+        civView.map.close();
+        civView.overlay = CivView.O_NONE;
+        this.selected = civView.find(this.civ.homeBody);
     }
 
     int tickSimulation() {
@@ -4390,7 +4428,8 @@ public class SimView extends View {
             if (this.worldLoad != null) return this.frameKind = FRAME_SCREEN;
         }
         if (this.screen != 0) {
-            if (hasLiveCoop()) {
+            if (hasLiveCoop() && civActive() && Homeland.on(this.civ)) homeFrame();
+            else if (hasLiveCoop()) {
                 advance();
                 if (civActive()) {
                     civView.civ = this.civ;
@@ -4403,6 +4442,7 @@ public class SimView extends View {
             return this.frameKind = FRAME_SCREEN;
         }
         if (civActive() && Homeland.on(this.civ)) return homeFrame();
+        if (this.wasHome && civActive()) leaveHome(); // the host's people have reached space
         this.homeAt = 0;
         if (this.galaxyOpen) {
             if (this.aimBody != null && !this.aimBody.alive) {
@@ -11544,12 +11584,18 @@ public class SimView extends View {
         this.socialAvatarRect.setEmpty();
         float w = getWidth(), h = getHeight(), W = Math.min(w - 32 * dp, 480 * dp), x = (w - W) / 2;
         // heading, species row, its description, two choices, the last row: squeezed together on a short window
-        float k = Math.min(1, (h - 16 * dp) / (382 * dp)), gap = 10 * dp * k, row = 54 * dp * k;
-        float y = (h - 382 * dp * k) / 2 + 92 * dp * k;
+        float all = vsSetupHeight();
+        float k = Math.min(1, (h - 16 * dp) / (all * dp)), gap = 10 * dp * k, row = 54 * dp * k;
+        float y = (h - all * dp * k) / 2 + 92 * dp * k;
         float third = (W - 2 * gap) / 3;
         for (int s = 0; s < Civ.NSPECIES; s++) {
             float l = x + s * (third + gap);
-            btn(U_T_VS_SPECIES + s, 0, 0, Civ.SPECIES_NAMES[s], s == vsSpecies(), l, y, l + third, y + row);
+            btn(U_T_VS_SPECIES + s, 0, 0, Civ.SPECIES_NAMES[s], vsModSpeciesAt < 0 && s == vsSpecies(), l, y, l + third, y + row);
+        }
+        if (!vsModSpecies.isEmpty()) {
+            y += row + gap;
+            btn(U_T_VS_MOD_SPECIES, 0, 0, vsModSpeciesAt < 0 ? "Species from mods" : vsModSpecies.get(vsModSpeciesAt)[1], vsModSpeciesAt >= 0, x, y, x + W, y + row)
+                    .sub = vsModSpeciesAt < 0 ? vsModSpecies.size() + " to choose from" : (vsModSpeciesAt + 1) + " of " + vsModSpecies.size() + " from mods";
         }
         y += row + 46 * dp * k;
         btn(U_T_VS_SPAWN_FRIEND, 0, 0, "Start: " + (vsSpawnFriend.isEmpty() ? "Anywhere" : "Near " + vsSpawnFriend), false, x, y, x + W, y + row)
@@ -11563,10 +11609,12 @@ public class SimView extends View {
         btn(U_T_NEW_BACK, 0, 0, "Cancel", false, x + half + gap, y, x + W, y + row);
     }
 
+    private float vsSetupHeight() { return vsModSpecies.isEmpty() ? 382 : 446; }
+
     void drawVsSetup(Canvas canvas) {
         buildVsSetupUi();
         float cx = getWidth() / 2f, W = this.ui.get(uiN - 1).r.right - this.ui.get(0).r.left;
-        float k = Math.min(1, (getHeight() - 16 * dp) / (382 * dp)), top = this.ui.get(0).r.top - 92 * dp * k;
+        float k = Math.min(1, (getHeight() - 16 * dp) / (vsSetupHeight() * dp)), top = this.ui.get(0).r.top - 92 * dp * k;
         text.setTextAlign(Paint.Align.CENTER);
         text.setFakeBoldText(true);
         text.setColor(SolarSimTheme.TEXT);
@@ -11601,15 +11649,15 @@ public class SimView extends View {
             canvas.drawText(b.label, b.r.centerX(), b.sub == null ? mid + text.getTextSize() * 0.35f : mid - 3 * dp * k, text);
             text.setFakeBoldText(false);
             if (b.sub != null) {
-                text.setColor(SolarSimTheme.SECONDARY_TEXT);
+                text.setColor(b.on ? SolarSimTheme.NAVY : SolarSimTheme.SECONDARY_TEXT);
                 fitText(b.sub, room, 11.5f * dp * k);
                 canvas.drawText(b.sub, b.r.centerX(), mid + 14 * dp * k, text);
             }
         }
         text.setColor(SolarSimTheme.SECONDARY_TEXT);
-        String about = Civ.SPECIES_DESC[vsSpecies()];
+        String about = vsModSpeciesAt < 0 ? Civ.SPECIES_DESC[vsSpecies()] : vsModSpecies.get(vsModSpeciesAt)[2];
         fitText(about, W, 13 * dp * k);
-        canvas.drawText(about, cx, this.ui.get(0).r.bottom + 27 * dp * k, text);
+        canvas.drawText(about, cx, this.ui.get(vsModSpecies.isEmpty() ? 0 : Civ.NSPECIES).r.bottom + 27 * dp * k, text);
     }
 
     void buildTitleUi() {
@@ -13152,6 +13200,10 @@ public class SimView extends View {
             case U_T_VS_SPECIES + 1:
             case U_T_VS_SPECIES + 2:
                 prefs().edit().putInt("vsSpecies", i - U_T_VS_SPECIES).apply();
+                vsModSpeciesAt = -1;
+                break;
+            case U_T_VS_MOD_SPECIES:
+                if (!vsModSpecies.isEmpty()) vsModSpeciesAt = (vsModSpeciesAt + 1) % vsModSpecies.size();
                 break;
             case U_T_VS_START:
                 startVsCivilization();

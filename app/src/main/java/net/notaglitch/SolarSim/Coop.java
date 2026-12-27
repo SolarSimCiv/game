@@ -489,6 +489,8 @@ final class Coop {
         if (net.host && v.civ != null && vsGame != null) {
             vsGame.tickVsRecon(v.civ.day, vsGame.reconRng);
             vsGame.nativesDay(v.civ.day);
+            vsGame.homes();
+            vsGame.flush();
         }
         if (now >= nextSysSendAt || (sysDirty && now >= nextSysSendAt - 180)) {
             nextSysSendAt = now + 250;
@@ -500,14 +502,24 @@ final class Coop {
             dropLateSetups(now);
             if (v.civ != null) sendSnapshots();
         } else if (started && v.civ != null) {
-            if (vsMode()) {
+            if (vsMode() && Homeland.on(v.civ)) { // the host has all there is to know
+                nextSendAt = now + 5000;
+                net.send("PING", "");
+            } else if (vsMode()) {
                 nextSendAt = now + 2000;
                 v.civView.syncCrafts();
                 if (v.civ.deals != null && !v.civ.deals.isEmpty()) {
                     net.send("VS_DEALS", String.join("\n", v.civ.deals));
                     v.civ.deals.clear();
                 }
-                net.send("VS_STATE", v.civ.save());
+                if (ModManager.get() != null) {
+                    String mods = v.civ.modState.toJson();
+                    if (!mods.equals(vsModsSent)) {
+                        vsModsSent = mods;
+                        net.send("VS_MODS", mods);
+                    }
+                }
+                net.send("VS_STATE", vsDone + "\n" + snapshotText());
             } else {
                 nextSendAt = now + 500;
                 sendDiff();
@@ -547,6 +559,7 @@ final class Coop {
                 + "\t" + net.mode + "\t" + Net.clean(net.myName) + "\t" + net.maxPlayers + "\n"
                 + galaxyLine() + "\n" + v.galState());
         sendInitialSystems(p);
+        if (vsProfile != null) vsGame.sendMods(vsProfile);
         sendSnapshot(p, vsProfile != null ? vsProfile.civ.save() : snapshotText());
         if (vsProfile != null) {
             vsGame.publishCivilizationNames();
@@ -557,6 +570,7 @@ final class Coop {
             vsGame.publishWars();
             vsGame.publishReconState();
         }
+        if (vsProfile != null) vsGame.tellHome(vsProfile);
         SolarSimLog.log("Multiplayer","INFO",p.name+" joined (mode="+net.mode+")");
         v.toast(p.name + " joined your game");
         v.civView.hub.event(p.name + " joined the game");
@@ -587,6 +601,116 @@ final class Coop {
         share.leaving(p, why.isEmpty() ? "kicked" : "kicked: " + why);
         p.send("KICK", why);
         p.closeAfterSend();
+    }
+
+    /** says something to everyone in the game. In Versus it comes with the name of whose civilization it is about */
+    void everyone(String text) {
+        String t = Net.clean(text);
+        if (net.closed || t.isBlank()) return;
+        if (net.host) net.broadcast("EV", vsMode() && !net.dedicated && v.civ != null ? Recon.civDisplayName(v.civ, net.myName) + ": " + t : t, null);
+        else if (vsMode()) net.send("VS_SAY", t);
+    }
+
+    /** a guest whose host carries out what they do with mods: always in co-op, in Versus only before space travel */
+    boolean asks() { return !net.host && (!vsMode() || Homeland.on(v.civ)); }
+
+    /** guest in Versus: the host's mods are in, so this game may run them */
+    boolean modsReady() { return net.host || joinedMods.isReady(); }
+
+    /** guest in Versus: what mods added to this civilization, as the host said last (until it is taken over) and as the host was told last */
+    private String vsMods, vsModsSent = "";
+    private int vsDone;
+    /** the civilization was founded just now, so mods set it up like a new galaxy's */
+    private boolean vsFresh;
+    boolean takeFresh() {
+        boolean was = vsFresh;
+        vsFresh = false;
+        return was;
+    }
+
+    /** guest: the civilization the host has sent comes with these */
+    void takeMods(Civ c) {
+        if (vsMods == null || c == null) return;
+        c.modState.load(vsMods);
+        vsMods = null;
+        c.refreshMods();
+        vsModsSent = c.modState.toJson();
+    }
+
+    /** host: what came just before a player's state, which it belongs to */
+    private final java.util.IdentityHashMap<Net.Peer, String> vsModsIn = new java.util.IdentityHashMap<>();
+
+    /** guest: the host's mods changed something in this civilization */
+    private void hostChange(String body) {
+        int a = body.indexOf('\n'), b = body.indexOf('\n', a + 1);
+        if (!vsMode() || !started || v.civ == null || a < 0 || b < 0) return;
+        Diff d = parseDiff(body.substring(b + 1));
+        VsGame.Change c = new VsGame.Change(d, body.substring(0, a), body.substring(a + 1, b).equals("1"));
+        v.civView.syncCrafts();
+        Civ tmp = changed(parse(v.civ.save(), null), null, java.util.List.of(c));
+        if (tmp != null) {
+            absorb(v.civ, tmp, mySys(), true, new HashSet<String>(), new HashSet<String>());
+            for (Civ.CraftRec k : v.civ.crafts) for (Civ.CraftRec o : tmp.crafts) if (o != k && o.name.equals(k.name)) k.dv = o.dv;
+        }
+        v.civ.modState.change(c.mods);
+        v.civ.refreshMods();
+        v.civView.map.refresh();
+        v.modsHeard();
+        vsDone = Math.max(vsDone, d.seq);
+    }
+
+    /** what was done between two saves of a civilization */
+    static Diff between(String before, String after) {
+        LinkedHashMap<String, String> was = parse(before, null), now = parse(after, null);
+        Diff d = new Diff();
+        double[] a = resOf(now), b = resOf(was);
+        for (int i = 0; i < Civ.NRES; i++) d.res[i] = a[i] - b[i];
+        for (Map.Entry<String, String> e : now.entrySet()) if (!skip(e.getKey()) && !e.getValue().equals(was.get(e.getKey()))) d.sets.add(e.getValue());
+        for (String k : was.keySet()) if (!skip(k) && !now.containsKey(k)) d.dels.add(k);
+        mstockDeltas(now, was, d);
+        fleetDelta(now, was, d);
+        exploredDelta(now, was, d);
+        return d;
+    }
+
+    /** a civilization with some changes made to it, or null if it can't be read. Its mod state isn't part of this */
+    static Civ changed(LinkedHashMap<String, String> map, java.util.List<String> derived, java.util.List<VsGame.Change> changes) {
+        double[] res = resOf(map);
+        boolean won = false;
+        for (VsGame.Change c : changes) {
+            won |= c.won;
+            for (String k : c.diff.dels) map.remove(k);
+            for (String line : c.diff.sets) {
+                if (line.startsWith("fdelta\t") || addMats(map, line)) continue;
+                String k = keyOf(line), have = map.get(k);
+                if (have != null && k.startsWith("craft\t")) { // it has flown on since: only its fuel can have been changed
+                    String[] f = have.split("\t", -1), g = line.split("\t", -1);
+                    if (f.length > 10 && g.length > 10) {
+                        f[10] = g[10];
+                        line = String.join("\t", f);
+                    }
+                }
+                map.put(k, line);
+            }
+            for (int i = 0; i < Civ.NRES; i++) res[i] = Math.max(Math.min(0, res[i]), res[i] + c.diff.res[i]);
+        }
+        map.put("res", resLine(res));
+        Civ out = Civ.load(join(map));
+        if (out == null) return null;
+        for (VsGame.Change c : changes) for (String line : c.diff.sets) if (line.startsWith("fdelta\t")) {
+            double[] f = joined(out.fleet, out.fleetAvg, line);
+            out.fleet = f[0];
+            out.fleetAvg = f[1];
+        }
+        out.won |= won;
+        if (derived != null) applyDerivedLines(out, derived);
+        return out;
+    }
+
+    /** Versus: a player goes on from what the host has. What they send until they know was built on something else */
+    void sendBack(Net.Peer p, String why, Civ from) {
+        vsBack.put(p, true);
+        p.send("VS_BACK", Net.clean(why) + "\n" + from.save());
     }
 
     void hostMsg(Net.Msg m) {
@@ -631,7 +755,7 @@ final class Coop {
                 }
                 if (vsGame != null && p.canSetup && vsGame.isNew(p)) { // the first time here: they choose how to start
                     p.setupUntil = nowMs() + SETUP_MS;
-                    p.send("VS_SETUP", Net.clean(v.galaxy.name));
+                    p.send("VS_SETUP", Net.clean(v.galaxy.name) + vsGame.modSpecies());
                     return;
                 }
                 admitPlayer(p);
@@ -647,6 +771,7 @@ final class Coop {
                 }
                 p.spawnNearName = Net.spawnName(f.length > 1 ? f[1] : "");
                 p.allowNearbySpawns = f.length > 2 && "1".equals(f[2].trim());
+                p.modSpecies = f.length > 3 ? f[3].trim() : "";
                 admitPlayer(p);
                 break;
             }
@@ -753,13 +878,25 @@ final class Coop {
                             "Invalid civilization name");
                 }
                 break;
+            case "VS_MODS": // part of the state that follows
+                if (vsGame != null && share.has(p)) vsModsIn.put(p, m.body);
+                break;
             case "VS_STATE":
-                if (vsGame != null && p != null && !vsBack.containsKey(p)) {
-                    String no = vsGame.receiveState(p, m.body, vsDeals.remove(p));
-                    if (no != null) { // what they send until they know was built on it
-                        vsBack.put(p, true);
-                        p.send("VS_BACK", Net.clean(no) + "\n" + vsGame.forPeer(p).civ.save());
-                    }
+                if (vsGame != null && p != null) {
+                    String mods = vsModsIn.remove(p);
+                    int nl = m.body.indexOf('\n');
+                    if (vsBack.containsKey(p) || nl < 0) break;
+                    String no = vsGame.receiveState(p, m.body.substring(nl + 1), vsDeals.remove(p), mods, Integer.parseInt(m.body.substring(0, nl).trim()));
+                    if (no != null) vsGame.sendBack(vsGame.forPeer(p), no);
+                }
+                break;
+            case "VS_SAY":
+                if (vsGame != null && share.has(p) && orderly(p) && m.body.length() <= 500) {
+                    VsGame.Profile who = vsGame.forPeer(p);
+                    if (who == null) break;
+                    String said = Net.clean(Recon.civDisplayName(who.civ, who.name) + ": " + m.body);
+                    net.broadcast("EV", said, p);
+                    if (!net.dedicated) v.toast(said);
                 }
                 break;
             case "VS_DEALS":
@@ -871,10 +1008,15 @@ final class Coop {
                 net.broadcast("EV", m.body, p);
                 break;
             case "MAP": { // a joiner's building: the host checks it like one's own
-                String no = mapRequested(m.body);
+                Civ of = ordersFor(p);
+                String no = !orderly(p) ? null : of == null ? "Not possible here" : mapRequested(of, m.body);
                 if (no != null) p.send("EV", no);
+                else if (vsGame != null) vsGame.tellHome(vsGame.forPeer(p));
                 break;
             }
+            case "MOD_DO": // what a player does with what mods add
+                if (orderly(p)) ordered(p, m.body);
+                break;
             case "MOD_ACCEPT":
                 share.accept(p, m.body);
                 break;
@@ -883,6 +1025,7 @@ final class Coop {
                 break;
             case "MOD_READY":
                 share.saidReady(p);
+                if (vsGame != null) vsGame.opened(vsGame.forPeer(p), m.body.indexOf('\t') < 0 ? "" : m.body.substring(m.body.indexOf('\t') + 1));
                 break;
             case "MOD_PKT": {
                 int tab = m.body.indexOf('\t');
@@ -925,6 +1068,7 @@ final class Coop {
                 if (went != null) PlayerHooks.on.left(this, p, went.isEmpty() ? "left" : went);
                 vsDeals.remove(p);
                 vsBack.remove(p);
+                vsModsIn.remove(p);
                 if (vsGame != null && p != null) vsGame.left(p);
                 if (p.id > 0 && p.alive) p.close();
                 if (p.id > 0 && p.setupUntil == 0 && !"left".equals(p.name)) { // not someone who never got past the setup menu
@@ -1260,6 +1404,27 @@ final class Coop {
             case "MOD_STATE":
                 v.receiveModState(m.body);
                 break;
+            case "VS_HOME": { // Versus: how this player's people are, before space travel
+                int nl = m.body.indexOf('\n');
+                if (!vsMode() || !started || v.civ == null || nl < 0) break;
+                String[] res = m.body.substring(0, nl).split(",");
+                for (int i = 0; i < res.length && i < Civ.NRES; i++) v.civ.res[i] = Double.parseDouble(res[i]);
+                v.receiveModState(m.body.substring(nl + 1));
+                break;
+            }
+            case "VS_MODS": {
+                int nl = m.body.indexOf('\n');
+                if (!vsMode() && welcome == null || nl < 0) break;
+                vsFresh |= m.body.startsWith("1\n");
+                vsMods = m.body.substring(nl + 1);
+                break;
+            }
+            case "VS_DO":
+                hostChange(m.body);
+                break;
+            case "VS_NEWS":
+                if (vsMode() && started && v.civ != null) for (String line : m.body.split("\n")) if (!line.isEmpty()) v.civ.events.add(line);
+                break;
             case "MOD_POLICY": {
                 ModManager mm = ModManager.get();
                 if (mm != null && vsMode()) mm.registries().loadSessionPolicy(m.body);
@@ -1403,8 +1568,15 @@ final class Coop {
                 if (back != null) {
                     absorb(v.civ, back, mySys(), false, new HashSet<String>(), new HashSet<String>());
                     if (v.civ.deals != null) v.civ.deals.clear();
-                    v.toast(m.body.substring(0, nl));
-                    v.civView.hub.event(m.body.substring(0, nl));
+                    v.civ.won = back.won;
+                    v.civView.wonShown &= back.won;
+                    takeMods(v.civ);
+                    v.civView.map.refresh();
+                    v.modsHeard();
+                    if (nl > 0) { // nothing to say: their people have just reached space, and this is what they start with
+                        v.toast(m.body.substring(0, nl));
+                        v.civView.hub.event(m.body.substring(0, nl));
+                    }
                 }
                 net.send("VS_BACK_OK", "");
                 break;
@@ -1983,8 +2155,9 @@ final class Coop {
         applyDerivedLines(der);
     }
 
-    void applyDerivedLines(ArrayList<String> der) {
-        Civ c = v.civ;
+    void applyDerivedLines(ArrayList<String> der) { applyDerivedLines(v.civ, der); }
+
+    static void applyDerivedLines(Civ c, java.util.List<String> der) {
         HashMap<String, Civ.Colony> cols = new HashMap<>();
         for (Civ.Colony k : c.colonies) cols.put(k.sys + "\t" + k.body, k);
         for (String line : der) {
@@ -2632,27 +2805,82 @@ final class Coop {
         net.send("MAP", what + "\t" + place + "\t" + building + "\t" + lon + "\t" + lat);
     }
 
+    /** a player asks whoever runs the galaxy to do something with what mods add (ModOrders) */
+    void order(String line) {
+        if (net.closed || !started) return;
+        if (!vsMode()) sendDiff(); // what they spent before this comes first
+        net.send("MOD_DO", line);
+    }
+
+    /** the civilization a player gives such orders to, or null: in Versus only their own, and only before space travel */
+    private Civ ordersFor(Net.Peer p) {
+        if (p == null || v.civ == null || p.setupUntil != 0) return null;
+        if (!vsMode()) return v.civ;
+        VsGame.Profile own = vsGame == null ? null : vsGame.forPeer(p);
+        if (own == null || !Homeland.on(own.civ)) return null;
+        vsGame.attend(own);
+        return own.civ;
+    }
+
+    private final java.util.WeakHashMap<Net.Peer, double[]> orders = new java.util.WeakHashMap<>();
+    /** nobody taps faster than this */
+    private boolean orderly(Net.Peer p) {
+        if (p == null) return false;
+        double[] left = orders.computeIfAbsent(p, k -> new double[]{40, nowMs()});
+        long now = nowMs();
+        left[0] = Math.min(40, left[0] + Math.max(0, now - left[1]) * 0.02);
+        left[1] = now;
+        if (left[0] < 1) return false;
+        left[0]--;
+        return true;
+    }
+
+    private void ordered(Net.Peer p, String line) {
+        Civ c = ordersFor(p);
+        if (c == null) {
+            p.send("EV", "Not possible here");
+            return;
+        }
+        Ages.speak(c);
+        ModOrders.Answer a = ModOrders.give(v, c, line);
+        Ages.speak(v.civ);
+        if (!a.text.isEmpty()) p.send("EV", a.text);
+        if (!a.done) return;
+        if (vsMode()) {
+            vsGame.tellHome(vsGame.forPeer(p));
+            return;
+        }
+        v.civView.modChanged();
+        if (a.text.isEmpty() || line.startsWith("buy\t") || line.startsWith("sell\t")) return;
+        String news = p.name + ": " + a.text; // one civilization: the others hear what became of it
+        v.toast(news);
+        net.broadcast("EV", news, p);
+    }
+
     /** what the host makes of such a request: why not, or null */
-    String mapRequested(String body) {
+    String mapRequested(String body) { return vsMode() ? "Not possible here" : mapRequested(v.civ, body); }
+
+    private String mapRequested(Civ c, String body) {
         String[] f = body.split("\t", -1);
-        if (f.length != 5 || v.civ == null || !host() || vsMode()) return "Not possible here";
+        if (f.length != 5 || c == null || !host()) return "Not possible here";
         try {
             double lon = Double.parseDouble(f[3]), lat = Double.parseDouble(f[4]);
             int bar = f[1].indexOf('|');
             var d = f[2].matches("[a-z0-9_.-]+:[a-z0-9_./-]+") ? PlanetMap.def(f[2]) : null;
             if (d == null || d.map() == null || bar <= 0 || !Double.isFinite(lon) || !Double.isFinite(lat)) return "Not possible here";
             if (f[0].equals("upgrade")) {
-                for (var p : PlanetMap.placed(v.civ, f[1])) if (p.type.equals(f[2]) && p.lon == lon && p.lat == lat) {
-                    String no = ModBuildings.upgradeBlock(v.civ, d, p);
-                    if (no == null && ModBuildings.upgrade(v.civ, d, p)) v.civView.modChanged();
+                for (var p : PlanetMap.placed(c, f[1])) if (p.type.equals(f[2]) && p.lon == lon && p.lat == lat) {
+                    String no = ModBuildings.upgradeBlock(c, d, p);
+                    if (no == null && ModBuildings.upgrade(c, d, p) && c == v.civ) v.civView.modChanged();
                     return no;
                 }
                 return "It is gone";
             }
+            if (vsMode() && !f[1].equals(c.modState.home.place)) return "Not possible here";
             Body b = v.bodyOf(Integer.parseInt(f[1].substring(0, bar)), f[1].substring(bar + 1));
             if (b == null) return "There is no such world";
-            String no = ModBuildings.place(v.civ, d, f[1], v.renderer, b, lon, lat);
-            if (no == null) v.civView.modChanged();
+            String no = ModBuildings.place(c, d, f[1], v.renderer, b, lon, lat);
+            if (no == null && c == v.civ) v.civView.modChanged();
             return no;
         } catch (NumberFormatException bad) {
             return "Not possible here";

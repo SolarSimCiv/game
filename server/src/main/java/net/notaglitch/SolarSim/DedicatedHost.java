@@ -147,10 +147,8 @@ public final class DedicatedHost {
         boolean fresh = false;
         if (sim.civ == null || sim.galaxy == null) {
             if (!opt.galaxyScenario.isBlank()) {
-                if ("vs".equals(opt.gameMode)) throw new java.io.IOException("Game modes are for co-op servers: set server.game_mode to coop");
                 mode = opt.modsEnabled ? GameModes.find(modArchives(), opt.galaxyScenario.trim()) : null;
                 if (mode == null) throw new java.io.IOException("No mod on this server has the game mode " + opt.galaxyScenario);
-                if (mode.home() != null) throw new java.io.IOException(opt.galaxyScenario.trim() + " can't run on a server. " + SimView.HOME_ALONE + ". Choose another galaxy.scenario");
             }
             fresh = true;
             sim.screen = 1; // from the title: a civilisation galaxy, not a sandbox
@@ -178,7 +176,6 @@ public final class DedicatedHost {
                     .putString("server.coopMembers", "{}").apply();
         }
         if (sim.civ == null || sim.galaxy == null) throw new java.io.IOException("Couldn't create the server's galaxy");
-        if (Homeland.on(sim.civ)) throw new java.io.IOException("This galaxy can't run on a server yet. " + SimView.HOME_ALONE);
         ServerGalaxyFiles.importEdits(sim); // import offline edits on restart
         java.nio.file.Path data=java.nio.file.Path.of(
             System.getProperty("solarsim.data.dir","solarsim-server-data"));
@@ -205,7 +202,9 @@ public final class DedicatedHost {
             GameModes.begin(sim.civ, sim.galaxy, mode);
             sim.saveGame(); // it was first saved without its mode
         }
-        if (!"vs".equals(opt.gameMode)) sim.modsLoaded(fresh); // the galaxy was opened before its mods
+        // the galaxy was opened before its mods. In Versus it is nobody's civilization, only the place where the players' are
+        if ("vs".equals(opt.gameMode)) SimHooks.commons(sim, sim.civ);
+        else sim.modsLoaded(fresh);
         if (PlayerHooks.on instanceof ModPlayers mods) mods.starting();
         loadCoopMembers();
         sim.speedIdx = opt.speedIndex;
@@ -1465,7 +1464,7 @@ public final class DedicatedHost {
         mm.deactivateWorldMods();
         int count = mm.scanInstalledMods().size();
         mm.activateForWorldSlot(sim.currentSlot);
-        if (!"vs".equals(opt.gameMode)) sim.modsLoaded();
+        sim.modsLoaded();
         if (sim.coop != null) sim.coop.share.changed();
         return "Reloaded server mods (" + mm.activeMods().size() + " active / " + count + " found).";
     }

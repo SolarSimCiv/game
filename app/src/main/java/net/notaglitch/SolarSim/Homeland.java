@@ -729,8 +729,8 @@ final class Homeland {
         h.title = great == null ? "" : "Builders of the " + great;
         if (h.title.length() > 80) h.title = h.title.substring(0, 80);
         h.done = true;
-        for (ModCivState.Quest q : c.modState.quests.values()) q.since -= t; // their clock starts again at day 0
-        for (var e : c.modState.eventDays.entrySet()) e.setValue(e.getValue() - t);
+        for (ModCivState.Quest q : c.modState.quests.values()) q.since += c.day - t; // they go by days from here on: from day 0, or in Versus from the day it is
+        for (var e : c.modState.eventDays.entrySet()) e.setValue(e.getValue() + c.day - t);
         c.modState.pendingEventId = "";
         if (mode != null) {
             ModId from = ModId.of(mode.id().namespace() + ":legacy");

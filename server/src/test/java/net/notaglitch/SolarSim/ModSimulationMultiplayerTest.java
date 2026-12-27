@@ -13,7 +13,7 @@ import org.junit.*;
 
 /**
  * A Java mod that changes the simulation, on a dedicated host with two players who each run it in a process of their
- * own ({@link #main}): the shared civilization of co-op, and Versus, where mods have no say.
+ * own ({@link #main}): the shared civilization of co-op, and Versus, where each player's copy runs their own.
  */
 public class ModSimulationMultiplayerTest {
     private static final String MOD = """
@@ -70,20 +70,22 @@ public class ModSimulationMultiplayerTest {
     }
 
     /** a player in another process, and the last thing it said of its game */
-    private static final class Client {
+    static final class Client {
         final Process process;
         final Writer in;
         final StringBuffer log = new StringBuffer();
         final java.util.concurrent.LinkedBlockingQueue<String> answers = new java.util.concurrent.LinkedBlockingQueue<>();
         volatile String state = "";
 
-        Client(String name, String code) throws Exception {
+        Client(String name, String code, String... more) throws Exception {
             File dir = new File(DedicatedServerTest.data, "co-" + name + "-" + System.nanoTime());
             assertTrue(dir.mkdirs());
-            process = new ProcessBuilder(System.getProperty("java.home") + File.separator + "bin" + File.separator + "java",
+            List<String> command = new ArrayList<>(List.of(System.getProperty("java.home") + File.separator + "bin" + File.separator + "java",
                     "-Djava.awt.headless=true", "-Dsolarsim.silent=true", "-Dsolarsim.data.dir=" + dir.getAbsolutePath(),
                     "-cp", System.getProperty("java.class.path"), ModSimulationMultiplayerTest.class.getName(),
-                    DedicatedServerTest.RELAY, code, name, dir.getAbsolutePath()).redirectErrorStream(true).start();
+                    DedicatedServerTest.RELAY, code, name, dir.getAbsolutePath()));
+            command.addAll(List.of(more));
+            process = new ProcessBuilder(command).redirectErrorStream(true).start();
             in = new OutputStreamWriter(process.getOutputStream());
             Thread t = new Thread(() -> {
                 try (var r = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
@@ -104,6 +106,7 @@ public class ModSimulationMultiplayerTest {
             in.flush();
             String a = answers.poll(30, TimeUnit.SECONDS);
             assertNotNull(line + "\n" + tail(), a);
+            assertFalse(line + ": " + a + "\n" + tail(), a.startsWith("threw "));
             return a;
         }
 
@@ -483,25 +486,48 @@ public class ModSimulationMultiplayerTest {
         Client a = join("a"), b = join("b");
         a.ask("accept");
         b.ask("accept");
-        both(a, b, "the mod is there but has no say", "mods=1 asked=true hooks=false");
-        approve();
+        both(a, b, "the mod runs in everyone's own game", "mods=1 asked=true hooks=true");
+        both(a, b, "not until the server says so", "fast=false");
+        assertEquals("the server's own galaxy is nobody's", "no empire true true", server("co_give"));
+        Thread.sleep(2500); // the server has their first own state now
+        String gift = a.ask("run co_give");
+        assertTrue(gift, gift.startsWith("true"));
+        a.await("a's mod changes a's civilization", "rich=true home=Harbor");
         Thread.sleep(3000);
-        both(a, b, "nor when its system is approved", "mods=1 asked=true hooks=false fast=false");
-        assertEquals("no galaxy for its handles", "no empire false false", a.ask("run co_give"));
-        assertEquals("nor on the server", "no empire false false", server("co_give"));
+        assertTrue("which stays", a.state.contains("rich=true home=Harbor"));
+        assertTrue("and nobody else's", b.state.contains("rich=false") && !b.state.contains("home=Harbor"));
+        assertTrue(Integer.parseInt(a.ask("run co_days")) > 0);
+        assertEquals("the server has it", 1, vs().stream().filter(p -> p.civ.res[Civ.SCI] > 5e5).count());
+        assertEquals(1, vs().stream().filter(p -> p.civ.modState.systemNames.containsValue("Harbor")).count());
+
         a.ask("ready");
         b.ask("ready");
-        String did = a.ask("research " + BLOCKED);
-        assertEquals("started", did);
+        a.ask("run co_log");
+        b.ask("run co_log");
+        assertEquals("Forbidden knowledge", a.ask("research " + BLOCKED));
+        assertEquals("[ask " + ModWatch.techId(BLOCKED) + "]", a.ask("run co_log"));
         String launch = b.ask("launch");
-        assertFalse(launch, launch.contains("The range is closed"));
-        assertEquals("[]", a.ask("run co_log"));
-        assertEquals("[]", b.ask("run co_log"));
-        String told = server("co_log"); // it may have been asked by now, but isn't told of a galaxy it doesn't run
-        assertTrue(told, told.equals("[]") || told.matches("\\[(ask " + ModWatch.techId(BLOCKED) + "|launch \\w+|,)*\\]"));
-        assertEquals("0", server("co_days"));
-        assertTrue(launch, launch.contains("launched from"));
+        assertTrue(launch, launch.contains("The range is closed"));
+        approve();
+        both(a, b, "approved for everyone", "fast=true");
+        assertEquals("started", b.ask("research " + FREE));
+        b.await("done at that speed", "free=true");
+        String heard = b.ask("run co_log");
+        for (int i = 0; i < 100 && !heard.contains("tech"); i++) { heard += b.ask("run co_log"); Thread.sleep(50); }
+        assertTrue(heard, heard.contains("tech " + ModWatch.techId(FREE)));
+        assertTrue("each has their own research", a.state.contains("free=false"));
+        for (int i = 0; i < 200 && vs().stream().noneMatch(p -> p.civ.tech[FREE]); i++) Thread.sleep(50);
+        assertEquals("the server took it over", 1, vs().stream().filter(p -> p.civ.tech[FREE]).count());
+
+        a.ask("leave");
+        a.await("the mod went with the game", "joined=false mods=0");
+        a.ask("join");
+        a.await("back", "joined=true");
+        a.ask("accept");
+        a.await("as it was", "mods=1 asked=true hooks=true fast=true rich=true home=Harbor");
     }
+
+    private List<VsGame.Profile> vs() { return new ArrayList<>(host.sim.coop.vsGame.profiles.values()); }
 
     /** one player: relay, room code, name, data folder; told what to do on stdin */
     public static void main(String[] args) throws Exception {
@@ -520,6 +546,7 @@ public class ModSimulationMultiplayerTest {
         }, "commands");
         t.setDaemon(true);
         t.start();
+        p.holdSetup = args.length > 4;
         SimView v = p.sim;
         v.joinRelayAt(args[0], args[1], "", "Co");
         String last = "";
@@ -570,6 +597,28 @@ public class ModSimulationMultiplayerTest {
                             v.coop.afterAction();
                             answer = no == null ? "done" : no;
                         }
+                        case "mod" -> v.civView.order((Object[]) w[1].split(" ", w[1].startsWith("building") ? 3 : 0));
+                        case "codeless" -> { // a console: it has the mod's data, but can't run its code
+                            var runtime = ModManager.class.getDeclaredField("runtime");
+                            runtime.setAccessible(true);
+                            ((ModRuntime) runtime.get(mm)).drop(w[1]);
+                            mm.events().removeMod(w[1]);
+                            v.coop.net.send("MOD_READY", "1\t" + w[1]);
+                        }
+                        case "peek" -> answer = v.civ.modState.toJson();
+                        case "colony" -> answer = ModBuildings.place(v.civ.colonies.get(0));
+                        case "species" -> p.sim.vsModSpeciesAt = 0;
+                        case "found" -> p.holdSetup = false;
+                        case "offered" -> answer = v.vsSetup + " " + v.vsModSpecies.stream().map(x -> x[0]).toList();
+                        case "forge" -> { // a changed game: tells the host things that can't be
+                            String[] g = w[1].split(" ");
+                            if (g[0].equals("tech")) v.civ.modState.unlockedTechs.add(g[1]);
+                            else if (g[0].equals("resource")) v.civ.modState.customResources.put(g[1], Double.parseDouble(g[2]));
+                            else if (g[0].equals("modifier")) v.civ.modState.modifiers.computeIfAbsent(g[1], k -> new TreeMap<>()).put(g[2], Double.parseDouble(g[3]));
+                            else if (g[0].equals("building")) v.civ.modState.buildings.computeIfAbsent(ModBuildings.place(v.civ.colonies.get(0)), k -> new TreeMap<>()).put(g[1], Integer.parseInt(g[2]));
+                            else v.civ.won = true;
+                        }
+                        case "vs" -> answer = "won=" + v.civ.won + " result=" + v.civ.modState.modeResult + " fleet=" + v.civ.fleet + " refused=" + v.toastText;
                         case "run" -> answer = mm.executeCommand(w[1], w[1], Optional.empty(), true);
                         case "research" -> {
                             Civ.Tech tech = Civ.TECHS[Integer.parseInt(w[1])];

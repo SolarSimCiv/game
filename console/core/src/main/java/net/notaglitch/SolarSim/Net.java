@@ -21,7 +21,7 @@ import java.util.Locale;
 final class Net {
     static final int DISC_PORT = 47615, GAME_PORT = 47616, RELAY_PORT = 47620;
     static final String MAGIC = "SSCIV1";
-    static final int PROTO = 83;
+    static final int PROTO = 85; // the same as app/.../Net.java: OlderVersionsTest checks it
     static final String UPDATE_MSG = "Your friend needs to update";
     static int helloVersion = PROTO;
     static final Charset UTF8 = StandardCharsets.UTF_8;
@@ -114,6 +114,7 @@ final class Net {
         volatile String spawnNearName = "";
         volatile boolean allowNearbySpawns;
         volatile boolean canSetup; // host: this player's app has the VS setup menu
+        String modSpecies = "";    // the species of a mod they chose in the VS setup menu, or ""
         long setupUntil;           // host: waiting for that menu's answer until then (0 = settled, -1 = took too long)
         volatile boolean nagPending, nagAuthenticated, greeted;
         volatile boolean offlinePending, offlineRegister, offlineAuthenticated, cheatsEnabled;

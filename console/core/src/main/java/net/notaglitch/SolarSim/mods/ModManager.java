@@ -79,6 +79,8 @@ public final class ModManager {
                 return isolator.lastError(id);
             }
             active.add(id);
+            if (mod.entrypointFor(true) != null) inJava.add(id);
+            else inJava.remove(id);
             activeArchives.put(id, bytes);
             presentationRevision++;
             sound.refresh();
@@ -222,11 +224,41 @@ public final class ModManager {
     public void fireRuleTrigger(String trigger, int day, String techId, String craftId, String speciesId,
                                 ModCivState state, boolean act, java.util.function.Consumer<String> toast,
                                 java.util.function.Consumer<String> broadcast) {
-        var rules = new ArrayList<>(registries.rules().all());
-        for (var mode : registries.gameModes().all()) // rules that belong to a mode this galaxy isn't in
-            if (!mode.id().toString().equals(state.gameMode)) rules.removeIf(r -> mode.rules().only().contains(r.id()) && !inMode(state, r.id()));
+        var rules = inForce(state);
+        if (visiting) rules.removeIf(r -> !pushed.contains(r.id().namespace())); // in someone else's game only their mods have a say
         RuleEngine.evaluate(rules, trigger, day, techId, craftId, speciesId, state, act, toast, broadcast);
     }
+
+    /** without the rules that belong to a mode this galaxy isn't in */
+    private ArrayList<net.notaglitch.solarsim.api.registry.RuleDef> inForce(ModCivState state) {
+        var rules = new ArrayList<>(registries.rules().all());
+        for (var mode : registries.gameModes().all())
+            if (!mode.id().toString().equals(state.gameMode)) rules.removeIf(r -> mode.rules().only().contains(r.id()) && !inMode(state, r.id()));
+        return rules;
+    }
+
+    /** Versus: before space travel, the rules for one player's civilization, which the host runs */
+    public void fireHostRules(String trigger, int day, String techId, String craftId, String speciesId, ModCivState state,
+                              java.util.function.Predicate<String> mods, java.util.function.Consumer<String> toast, java.util.function.Consumer<String> broadcast) {
+        var rules = inForce(state);
+        rules.removeIf(r -> !mods.test(r.id().namespace()));
+        if (!rules.isEmpty()) RuleEngine.evaluate(rules, trigger, day, techId, craftId, speciesId, state, true, toast, broadcast);
+    }
+
+    /** playing in someone else's Versus galaxy: only what came from its host may change anything */
+    public volatile boolean visiting;
+    public boolean mayChange(String mod) { return !visiting || pushed.contains(mod); }
+    /** the host's mods with code in Java, which can't run here, with commas between. The host runs it for this player */
+    public String codeless() {
+        List<String> out = new ArrayList<>();
+        for (String id : pushed) if (inJava.contains(id) && registries.scripts(id).isEmpty()) out.add(id);
+        return String.join(",", out);
+    }
+    private final Set<String> inJava = new LinkedHashSet<>();
+    /** a game hosted here sends all its mods to everyone, so none runs only here */
+    public boolean hostOnly(String mod) { return false; }
+    public boolean anyHostOnly() { return false; }
+    public boolean shared(String mod) { return active.contains(mod); }
 
     public void refreshEffects(ModCivState state, ModEffects fx, boolean act) {
         fx.clear();
@@ -256,10 +288,7 @@ public final class ModManager {
         state.modeJson(root);
         root.put("pendingEvent", state.pendingEventId);
         root.put("resolvedEvents", List.copyOf(new TreeSet<>(state.resolvedEvents)));
-        var ships = new ArrayList<Map<String, Object>>();
-        for (ModCivState.Craft k : state.craft) ships.add(Map.of("type", k.type, "system", k.system, "destination", k.destination,
-                "launched", k.launched, "hull", k.hull, "remaining", k.remaining, "instance", k.instance, "nativeLinked", k.nativeLinked));
-        root.put("craft", ships);
+        if (!state.craft.isEmpty()) state.craftJson(root, true);
         return ModJson.stringify(root);
     }
 

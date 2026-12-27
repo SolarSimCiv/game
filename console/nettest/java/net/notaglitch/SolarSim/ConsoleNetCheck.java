@@ -143,6 +143,7 @@ public final class ConsoleNetCheck {
                     say("running:" + on + " | " + sim.toastText);
                     break;
                 }
+                case "order": sim.civView.order((Object[]) a[1].split(",")); break; // something with mod content, as its buttons do
                 case "modstate": say("mods: " + mods().stateForClients() + ", income x" + sim.civ.fx.of(ModEffects.CREDITS)
                         + ", res " + java.util.Arrays.toString(sim.civ.res)); break;
                 case "craft": { // a craft of that kind circling the homeworld, and the camera on it

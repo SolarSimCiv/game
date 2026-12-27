@@ -116,4 +116,10 @@ public class OlderVersionsTest {
             }
         }
     }
+
+    /** the console game has a Net.java of its own; with another version, no server or friend would let it in */
+    @Test public void theConsoleGameSpeaksTheSameVersion() throws Exception {
+        String own = java.nio.file.Files.readString(java.nio.file.Path.of("../console/core/src/main/java/net/notaglitch/SolarSim/Net.java"));
+        assertTrue("console/core Net.PROTO must be " + Net.PROTO, own.contains("int PROTO = " + Net.PROTO + ";"));
+    }
 }
