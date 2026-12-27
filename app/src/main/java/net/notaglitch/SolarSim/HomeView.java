@@ -245,8 +245,28 @@ final class HomeView {
 
     static String legacy(java.util.Map<net.notaglitch.solarsim.api.sim.ModifierKey, Double> of) {
         StringBuilder out = new StringBuilder();
-        for (var e : of.entrySet()) out.append(out.length() == 0 ? "" : ", ").append(String.format(Locale.US, "%+.0f%% ", (e.getValue() - 1) * 100)).append(e.getKey().name().toLowerCase(Locale.US).replace('_', ' '));
+        for (var e : of.entrySet()) out.append(out.length() == 0 ? "" : ", ").append(String.format(Locale.US, "%+.0f%% ", (e.getValue() - 1) * 100)).append(plain(e.getKey()));
         return out.toString();
+    }
+
+    private static String plain(net.notaglitch.solarsim.api.sim.ModifierKey k) {
+        return switch (k) {
+            case CREDITS_INCOME_MULT -> "credits";
+            case FOOD_INCOME_MULT -> "food";
+            case STRUCTURALS_INCOME_MULT -> "structurals";
+            case VOLATILES_INCOME_MULT -> "volatiles";
+            case EXOTICS_INCOME_MULT -> "exotics";
+            case SCIENCE_RATE_MULT -> "science";
+            case UPKEEP_COST_MULT -> "upkeep";
+            case LAUNCH_FUEL_COST_MULT -> "launch fuel";
+            case CRAFT_COST_MULT -> "craft costs";
+            case CRAFT_SPEED_MULT -> "craft speed";
+            case POPULATION_CAP_MULT -> "room for people";
+            case POPULATION_GROWTH_MULT -> "population growth";
+            case COMBAT_ATTACK_MULT -> "attack";
+            case COMBAT_DEFENSE_MULT -> "defense";
+            default -> k.name().toLowerCase(Locale.US).replace('_', ' ');
+        };
     }
 
     private void build() {
@@ -267,7 +287,7 @@ final class HomeView {
             view.rowText(r, Ages.word(d) + (have > 0 ? " × " + have : ""), tx, 20 * dp, 13, 0xFFFFFFFF, true, tw);
             view.rowText(r, d.description(), tx, 36 * dp, 10.5f, SOFT, false, r.width() - tx - 12 * dp);
             String does = d.map().settlement() ? "Room for people, and land" : effects(d.map().home(), true);
-            if (d.map().workers() > 0) does += (does.isEmpty() ? "" : " · ") + num(d.map().workers()) + " workers";
+            if (d.map().workers() > 0) does += (does.isEmpty() ? "" : " · ") + num(d.map().workers()) + (d.map().workers() == 1 ? " worker" : " workers");
             if (!d.map().legacy().isEmpty()) does += (does.isEmpty() ? "" : " · ") + "later " + legacy(d.map().legacy());
             view.rowText(r, does, tx, 53 * dp, 10.5f, GOOD, false, r.width() - tx - 12 * dp);
             String cost = Homeland.costs(civ, d.buildCosts(), Homeland.costScale(civ, d));
@@ -363,13 +383,13 @@ final class HomeView {
         Civ civ = view.civ;
         HomeState h = home();
         double mine = Homeland.sums(civ).power;
-        view.text("Your strength is " + Civ.fmt(mine) + " and you hold " + Homeland.regions(h, 0) + " regions", 12.5f, 0xFFFFFFFF, true);
+        view.text("Your strength is " + Civ.fmt(mine) + " and you hold " + Homeland.regions(h, 0) + (Homeland.regions(h, 0) == 1 ? " region" : " regions"), 12.5f, 0xFFFFFFFF, true);
         for (int i = 0; i < h.countries.size(); i++) {
             HomeState.Country k = h.countries.get(i);
             view.heading(k.name + (k.gone ? " · gone" : k.war ? " · at war" : k.trade ? " · trading" : ""));
             if (k.gone) continue;
             boolean beside = Homeland.borders(view.map.map, h, i + 1, 0);
-            view.text("Strength " + Civ.fmt(k.power) + " · " + Homeland.regions(h, i + 1) + " regions · " + (k.attitude > 30 ? "Friendly" : k.attitude > -10 ? "Neutral" : k.attitude > -40 ? "Wary" : "Hostile") + (beside ? " · shares a border with you" : ""),
+            view.text("Strength " + Civ.fmt(k.power) + " · " + Homeland.regions(h, i + 1) + (Homeland.regions(h, i + 1) == 1 ? " region · " : " regions · ") + (k.attitude > 30 ? "Friendly" : k.attitude > -10 ? "Neutral" : k.attitude > -40 ? "Wary" : "Hostile") + (beside ? " · shares a border with you" : ""),
                     11.5f, k.war ? BAD : SOFT, false);
             if (k.war) row("Make peace", "Costs " + Civ.fmt(Homeland.peaceCost(h, k)) + " wealth", Homeland.peaceBlock(civ, k), "Peace", () -> Homeland.peace(civ, k));
             else {

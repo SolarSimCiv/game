@@ -31,8 +31,8 @@ public class ExampleModsTest {
             if (mods == null || !out.isEmpty()) continue;
             for (File m : mods) for (File f : new File(m, "build/libs").listFiles((d, n) -> n.endsWith("-1.0.0.ssmod"))) out.put(f.getName().replace("-1.0.0.ssmod", ""), f);
         }
-        if (set != null) assertEquals("in " + set, 9, out.size());
-        Assume.assumeTrue("the SDK's examples aren't built", out.size() == 9);
+        if (set != null) assertEquals("in " + set, 10, out.size());
+        Assume.assumeTrue("the SDK's examples aren't built", out.size() == 10);
         return out;
     }
 
@@ -290,7 +290,7 @@ public class ExampleModsTest {
     /** all of them at once in a running galaxy, against the same galaxy without */
     @Test public void togetherTheyTakeLittleTime() throws Exception {
         Map<String, File> all = archives();
-        all.keySet().removeAll(Set.of("example_server_admin", "example_game_mode")); // a galaxy has one mode
+        all.keySet().removeAll(Set.of("example_server_admin", "example_game_mode", "example_ages")); // a galaxy has one mode
         double[] ms = new double[2];
         for (int round = 0; round < 3; round++) for (int with = 0; with < 2; with++) {
             manager(ModPlatform.DESKTOP, with == 0 ? List.of() : all.values());

@@ -65,10 +65,19 @@ final class ModBuildings {
         p.type=d.id().toString();
         p.lon=Math.min(6.28318,Math.round(PlanetMap.wrap(lon)*1e6)/1e6);p.lat=Math.round(lat*1e6)/1e6;
         p.zone=r.zoneAt(b,(float)p.lon,(float)p.lat);p.region=m.regionAt(p.lon,p.lat);
-        if(d.map().settlement())p.name=m.name[p.region];
+        if(d.map().settlement())p.name=settlementName(c,place,m.name[p.region]);
         c.modState.placed.computeIfAbsent(place,k->new ArrayList<>()).add(p);
         Homeland.placed(c,d,p);
         return null;
+    }
+    /** a region's name, or something close to it once a settlement there is called that */
+    static String settlementName(Civ c,String place,String region) {
+        java.util.HashSet<String> used=new java.util.HashSet<>();
+        for(var p:PlanetMap.placed(c,place))used.add(p.name);
+        for(String s:new String[]{"","New ","Upper ","Lower ","High ","Far ","Old "})if(!used.contains(s+region))return s+region;
+        int n=2;
+        while(used.contains(region+" "+n))n++;
+        return region+" "+n;
     }
     static String upgradeBlock(Civ c,BuildingDef d,net.notaglitch.SolarSim.mods.ModCivState.Placed p) {
         if(d.map().settlement())return "Grows with its people";

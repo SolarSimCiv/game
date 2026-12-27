@@ -107,8 +107,8 @@ public class DawnOfAgesTest {
         private void note() {
             var s = Homeland.sums(c);
             HomeState h = c.modState.home;
-            log.append(String.format(Locale.US, "    end of age %d: people %.0f/%.0f in %d, regions %d, food %.0f%+.1f materials %.0f%+.1f wealth %.0f%+.1f knowledge %.0f%+.2f stability %.0f health %.0f army %.0f, power %.0f of %s%n", began.size() - 1, h.people, s.room, Homeland.settlements(c).size(), Homeland.regions(h, 0),
-                    c.res[Civ.FOOD], s.food - s.eaten, c.res[Civ.METAL], s.materials, c.res[Civ.CR], s.wealth, c.res[Civ.SCI], s.knowledge, h.stability, h.health, h.army, s.power, h.countries.stream().map(k -> Math.round(k.power) + (k.gone ? "gone" : "")).toList()));
+            log.append(String.format(Locale.US, "    end of age %d: people %.0f/%.0f in %d, regions %d, food %.0f%+.1f materials %.0f%+.1f wealth %.0f%+.1f knowledge %.0f%+.2f stability %.0f of %.0f (learned %.0f, built %.0f) health %.0f of %.0f army %.0f, power %.0f of %s%n", began.size() - 1, h.people, s.room, Homeland.settlements(c).size(), Homeland.regions(h, 0),
+                    c.res[Civ.FOOD], s.food - s.eaten, c.res[Civ.METAL], s.materials, c.res[Civ.CR], s.wealth, c.res[Civ.SCI], s.knowledge, h.stability, s.stability, s.share("stability"), s.made("stability"), h.health, s.health, h.army, s.power, h.countries.stream().map(k -> Math.round(k.power) + (k.gone ? "gone" : "")).toList()));
         }
 
         private String stuck() {
@@ -142,6 +142,13 @@ public class DawnOfAgesTest {
             if (e != null) {
                 for (int i = 0, k = r.nextInt(e.choices().size()); i < e.choices().size(); i++) if (ModGameplay.chooseEvent(c, e, e.choices().get((k + i) % e.choices().size()))) break;
                 return;
+            }
+            for (QuestDef q : Quests.all(c)) {
+                QuestDef.Stage s = Quests.stage(c, q);
+                if (s != null && !s.choices().isEmpty()) {
+                    assertTrue(Quests.choose(c, v.galaxy, q, s, r.nextInt(s.choices().size())));
+                    return;
+                }
             }
             if (h.plague > 0 && h.response == 0 && care > 0) {
                 h.response = care == 2 ? 2 : 1 + r.nextInt(3);
@@ -246,10 +253,10 @@ public class DawnOfAgesTest {
         for (int species : new int[]{Civ.SP_TERRESTRIAL, Civ.SP_AQUATIC}) {
             Player p = new Player(species, 700 + species, 15, 1);
             String who = species == Civ.SP_AQUATIC ? "sea-" : "";
-            for (int part = 0; part < 2; part++) {
-                p.play(part == 0 ? 1500 : 12500);
+            for (int part = 0; part < 3; part++) {
+                p.play(new int[]{1500, 12500, 14800}[part]);
                 assertTrue(Homeland.on(p.c));
-                String when = who + (part == 0 ? "early-" : "late-");
+                String when = who + new String[]{"early-", "late-", "modern-"}[part];
                 CivView w = p.v.civView;
                 w.overlay = CivView.O_NONE;
                 w.homeFrame();
@@ -281,6 +288,8 @@ public class DawnOfAgesTest {
             String no = p.play(10 * 3600);
             System.out.println(kinds[kind] + " " + seed + p.line() + (no == null ? "" : "  STUCK " + no));
             if (kind == 1) System.out.print(p.log);
+            var order = p.c.modState.quests.get("dawn_of_ages:old_order");
+            if (no == null) assertTrue("the old order fell", order != null && !order.stage.equals("streets") && !order.stage.equals("empire"));
             if (no != null) stuck.add(kinds[kind] + " " + seed + " " + no);
             sum[kind] += p.c.modState.home.time / 60 / n;
         }

@@ -270,10 +270,10 @@ final class Homeland {
         if (h.plague > 0 && h.response == 2) s.wealth -= 0.3 + h.people * 0.012;
         s.eaten = h.people * 0.05 + h.army * 0.02;
         double crowd = Math.max(0, h.people / Math.max(1, s.room) - 0.95) * 100;
-        s.stability = 52 + s.share("stability") + s.made("stability") - crowd * 0.6 - wars * 7 - h.age * 6 - (h.plague > 0 ? 8 + (h.response == 1 ? 6 : 0) : 0);
+        s.stability = 52 + s.share("stability") + s.made("stability") - crowd * 0.6 - wars * 7 - h.age * 6 - Math.max(0, h.age - 3) * 5 - (h.plague > 0 ? 8 + (h.response == 1 ? 6 : 0) : 0);
         if (c.res[FOOD] <= 0 && s.food < s.eaten) s.stability -= 30;
         if (c.res[WEALTH] <= 0 && s.wealth < 0) s.stability -= 12;
-        s.health = 50 + s.share("health") + s.made("health") - crowd - h.age * 1.5;
+        s.health = 50 + s.share("health") + s.made("health") - crowd - h.age * 3 - Math.max(0, h.age - 3) * 6;
         s.power = (h.army * (1 + s.share("defense") / 100) + s.made("defense") + h.people * 0.05) * (0.6 + 0.4 * Math.min(1, h.stability / 60));
         s.grow = 1 + s.share("growth") + s.made("growth");
         return s;

@@ -55,6 +55,10 @@ public class AgesTest {
             put(zip, "data/choices/king.json", "{'id':'king','group':'government','name':'King','age':'second','home':{'materials':0.1}}");
             put(zip, "data/events/storm.json", "{'id':'storm','title':'A storm','body':'It rains.','weight':1,'spawn':{'on':'day','chance':1,'repeatEvery':40,'conditions':[{'type':'age','target':'dawn:first'}]},'choices':[{'label':'Wait','outcomeText':'It passes.','effects':[{'type':'stability','amount':-5}]}]}");
         }
+        try (var zip = new ZipOutputStream(Files.newOutputStream(dev.resolve("gems.ssmod")))) {
+            put(zip, "mod.json", manifest("gems", ""));
+            put(zip, "data/species/crystal.json", "{'id':'crystal','name':'Crystal','homeworld':'rocky','zoneFit':{'ocean':0.05,'land':0.3,'rock':1},'worldTypeFit':{'rocky':0.95,'ocean':0.1}}");
+        }
         try (var zip = new ZipOutputStream(Files.newOutputStream(dev.resolve("later.ssmod")))) {
             put(zip, "mod.json", manifest("later", ",'startsAt':'orbital'"));
             put(zip, "data/techs/thing.json", "{'id':'thing','name':'Thing','scienceCost':1}");
@@ -245,6 +249,39 @@ public class AgesTest {
         }
     }
 
+    /** a species from a mod: it plays the ages on bare rock, and others of its kind live on worlds that fit them */
+    @Test public void aModsSpeciesLivesOnRock() {
+        SimView v = new SimView(new Context());
+        v.desktopSetSize(1280, 720);
+        v.screen = 1;
+        v.openCreate();
+        v.cCustomSpecies = "gems:crystal";
+        v.cType = 0;
+        v.cStars = 200;
+        v.cSeed = 4242;
+        v.cDirty = true;
+        v.cMode = "dawn:dawn";
+        v.createGalaxy();
+        Civ c = v.civ;
+        assertEquals("Crystal", c.speciesName());
+        assertNull(build(v, "dawn:camp"));
+        assertNull(build(v, "dawn:field"));
+        for (var p : PlanetMap.placed(c, c.modState.home.place)) assertEquals(Civ.Z_ROCK, p.zone);
+        int found = 0;
+        for (int seed = 1; seed <= 6; seed++) {
+            Galaxy g = new Galaxy("T", seed, 1, 330, 50, 1);
+            Civ x = Civ.found(0, g.systems.get(0).name, "Home", 3, Civ.SP_TERRESTRIAL);
+            x.nativesOn = true;
+            Natives.place(x, g);
+            for (Natives.People n : x.natives) if (n.species.equals("gems:crystal")) {
+                found++;
+                assertTrue("on " + n.ptype, Natives.rises(x, n.species, n.ptype));
+                assertEquals("rocky", net.notaglitch.solarsim.api.registry.WorldGenDef.WORLDS.get(n.ptype));
+            }
+        }
+        assertTrue("some in six galaxies", found > 0);
+    }
+
     @Test public void placingByTouchLandsWhereItWasTouched() throws Exception {
         for (int[] size : new int[][]{{1280, 720}, {720, 1280}, {640, 360}}) {
             SimView v = galaxy(size[0], size[1], Civ.SP_TERRESTRIAL, "dawn:dawn");
@@ -375,6 +412,22 @@ public class AgesTest {
         Homeland.step(land.civ, land.galaxy, ground(land));
         assertEquals("Camp", Ages.word(def("dawn:camp")));
         assertEquals("build a great work", GameModes.text(new net.notaglitch.solarsim.api.registry.GameModeDef.Condition("building", 0, net.notaglitch.solarsim.api.ModId.of("dawn:great_work"))));
+    }
+
+    @Test public void everySettlementHasItsOwnName() {
+        SimView v = galaxy(1280, 720, Civ.SP_TERRESTRIAL, "dawn:dawn");
+        assertNull(build(v, "dawn:camp"));
+        var here = PlanetMap.placed(v.civ, v.civ.modState.home.place);
+        String first = here.get(0).name;
+        java.util.HashSet<String> names = new java.util.HashSet<>(List.of(first));
+        for (int i = 0; i < 12; i++) {
+            var p = new ModCivState.Placed();
+            p.type = "dawn:camp";
+            p.name = ModBuildings.settlementName(v.civ, v.civ.modState.home.place, first);
+            assertTrue(p.name, names.add(p.name));
+            here.add(p);
+        }
+        assertEquals("New " + first, here.get(1).name);
     }
 
     @Test public void theMapOpensForMods() throws Exception {

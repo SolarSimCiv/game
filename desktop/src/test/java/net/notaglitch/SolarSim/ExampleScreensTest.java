@@ -34,8 +34,8 @@ public class ExampleScreensTest {
             if (mods == null || !out.isEmpty()) continue;
             for (File m : mods) for (File f : new File(m, "build/libs").listFiles((d, n) -> n.endsWith("-1.0.0.ssmod"))) out.put(f.getName().replace("-1.0.0.ssmod", ""), f);
         }
-        if (set != null) assertEquals("in " + set, 9, out.size());
-        Assume.assumeTrue("the SDK's examples aren't built", out.size() == 9);
+        if (set != null) assertEquals("in " + set, 10, out.size());
+        Assume.assumeTrue("the SDK's examples aren't built", out.size() == 10);
         return out;
     }
 
@@ -96,6 +96,53 @@ public class ExampleScreensTest {
         frame(null);
         v.selected = null;
         frame(null);
+    }
+
+    private String place(String id) {
+        Civ c = v.civ;
+        Body b = v.civView.find(c.homeBody);
+        PlanetMap m = PlanetMap.of(v.renderer, b);
+        var d = PlanetMap.def(id);
+        String at = c.modState.home.place, no = ModBuildings.mapBlock(c, d, at);
+        if (no != null) return no;
+        var towns = Homeland.settlements(c);
+        double[] s = m.findSpot(c, d, at, v.renderer, b, towns.isEmpty() ? 1 : towns.get(0).lon, towns.isEmpty() ? 0.3 : towns.get(0).lat, Math.PI);
+        return s == null ? "no spot" : ModBuildings.place(c, d, at, v.renderer, b, s[0], s[1]);
+    }
+
+    @Test public void theTwoAgesAreLivedThrough() throws Exception {
+        open("example_ages");
+        for (int species : new int[]{Civ.SP_TERRESTRIAL, Civ.SP_AQUATIC}) {
+            v.openCreate();
+            v.cSpecies = species;
+            v.cStars = 200;
+            v.cSeed = 11;
+            v.cDirty = true;
+            v.cMode = "example_ages:two_ages";
+            v.createGalaxy();
+            Civ c = v.civ;
+            assertTrue(Homeland.on(c));
+            PlanetMap m = PlanetMap.of(v.renderer, v.civView.find(c.homeBody));
+            Homeland.look(m);
+            assertNull(place("example_ages:camp"));
+            int t = 0;
+            for (; t < 5400 && Homeland.on(c); t++) {
+                Homeland.step(c, v.galaxy, m);
+                c.modState.pendingEventId = "";
+                if (t % 20 != 0) continue;
+                for (var x : ModGameplay.techs(c)) if (ModGameplay.researchBlock(c, x) == null) ModGameplay.research(c, x);
+                for (var x : mm.registries().choices().all()) if (x.id().path().equals("council") && !c.modState.home.choices.containsValue(x.id().toString())) Homeland.choose(c, x);
+                place(c.modState.home.age == 1 && ModGameplay.unlocked(c, ModId.of("example_ages:casting")) ? "example_ages:monument" : t % 40 == 0 ? "example_ages:farm" : "example_ages:camp");
+                if (t == 600) {
+                    v.civView.openOverlay(CivView.O_RESEARCH);
+                    frame("example-ages-tree-" + species);
+                    v.civView.overlay = CivView.O_NONE;
+                }
+            }
+            assertFalse("still in age " + c.modState.home.age + " with " + c.modState.unlockedTechs + " and " + c.modState.home.people + " people", Homeland.on(c));
+            System.out.println("two ages took " + t / 60 + " minutes for species " + species);
+            assertEquals(1.02, c.modState.modifiers.get("example_ages:legacy").get("STRUCTURALS_INCOME_MULT"), 1e-9);
+        }
     }
 
     @Test public void theCaptainsLogOpensAndItsKeyWorks() throws Exception {

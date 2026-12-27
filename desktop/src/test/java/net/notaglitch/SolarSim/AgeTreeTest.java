@@ -114,6 +114,25 @@ public class AgeTreeTest {
         return img;
     }
 
+    /** pixels that differ below the buttons */
+    private static int differ(BufferedImage a, BufferedImage b) {
+        int n = 0;
+        for (int y = 140; y < a.getHeight(); y++) for (int x = 0; x < a.getWidth(); x++) if (a.getRGB(x, y) != b.getRGB(x, y)) n++;
+        return n;
+    }
+
+    /** the picture once nothing in it moves or fades any more, which takes a slow computer longer */
+    private static BufferedImage still(SimView v, String name) throws Exception {
+        BufferedImage last = shot(v, name);
+        for (int i = 0, same = 0; i < 60 && same < 3; i++) {
+            Thread.sleep(150);
+            BufferedImage now = shot(v, name);
+            same = differ(last, now) == 0 ? same + 1 : 0;
+            last = now;
+        }
+        return last;
+    }
+
     private static SimView.Btn node(SimView v, String id) {
         var tree = v.civView.techTree;
         for (int i = v.uiN - 1; i >= 0; i--) {
@@ -202,15 +221,14 @@ public class AgeTreeTest {
     @Test public void theGalaxyIsAsItWasWithoutThem() throws Exception {
         SimView v = galaxy(1280, 720, "");
         v.civView.openOverlay(CivView.O_RESEARCH);
-        BufferedImage with = shot(v, "with");
+        BufferedImage with = still(v, "with");
         var none = new ModManager(new JvmModBackend(net.notaglitch.solarsim.api.ModPlatform.DESKTOP, tmp.newFolder("nomods"), tmp.newFolder("nocache"), List.of(), null, null));
         ModManager.install(none);
         none.scanInstalledMods();
         SimView w = galaxy(1280, 720, "");
         w.civView.openOverlay(CivView.O_RESEARCH);
-        BufferedImage without = shot(w, "without");
-        int other = 0;
-        for (int y = 140; y < 720; y++) for (int x = 0; x < 1280; x++) if (with.getRGB(x, y) != without.getRGB(x, y)) other++;
+        BufferedImage without = still(w, "without");
+        int other = differ(with, without);
         assertTrue("pixels that differ below the buttons: " + other, other < 580 * 1280 / 200);
     }
 }
