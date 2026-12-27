@@ -117,6 +117,16 @@ public final class ModManager {
     public GameContentRegistry registries() { return registries; }
     public long presentationRevision() { return presentationRevision; }
 
+    /** the age a mod says it opens in, or null */
+    public String startsAt(String modId) {
+        if (console != null) {
+            for (ConsoleModManager.InstalledEntry e : console.installedList()) {
+                if (e.archive.id.equals(modId)) return e.archive.startsAt;
+            }
+        }
+        return null;
+    }
+
     public synchronized List<ModContainerView> scanInstalledMods() {
         if (console != null) console.scanInstalled(false);
         return activeMods();
@@ -240,6 +250,8 @@ public final class ModManager {
         root.put("species", state.customSpeciesId == null ? "" : state.customSpeciesId);
         root.put("modifiers", activeModifiers(state));
         root.put("buildings", new java.util.TreeMap<>(state.buildings));
+        state.placedJson(root);
+        if (state.home != null) root.put("home", state.home.toMap());
         if (!state.fieldsNow.isEmpty()) root.put("fields", ModCivState.fieldsJson(state.fieldsNow));
         state.modeJson(root);
         root.put("pendingEvent", state.pendingEventId);

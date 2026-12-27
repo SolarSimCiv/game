@@ -214,6 +214,7 @@ public final class ModUiBridge implements ModScreen.Provider {
             @Override public boolean pressMenuItem(GameMenuItem item) { return screens.pressItem(modId, item); }
             @Override public GameScreen currentGameScreen() { return screens.screen(); }
             @Override public boolean openGameScreen(GameScreen s) { return screens.go(modId, s); }
+            @Override public boolean openPlanetMap(String body) { ModScreen.View v = view; return v != null && v.map(body); }
             @Override public void showDialog(ModDialog d) { screens.dialog(modId, own(modId, d.id()), d); }
             @Override public void closeDialog(ModId id) { screens.closeDialog(modId, id); }
             @Override public void setTheme(ModTheme t) { screens.theme(modId, t == null ? null : own(modId, t.id()), t); }

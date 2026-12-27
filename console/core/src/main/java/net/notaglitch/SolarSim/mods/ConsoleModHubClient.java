@@ -24,9 +24,11 @@ public final class ConsoleModHubClient {
         public final long fileSize;
         public final boolean signed;
         public final List<String> platforms;
+        /** an official add-on: only the site can say so, a mod's own file can't */
+        public final boolean official;
 
         RemoteMod(String slug, String name, String summary, String version, String downloadUrl,
-                  String sha256, long fileSize, boolean signed, List<String> platforms) {
+                  String sha256, long fileSize, boolean signed, List<String> platforms, boolean official) {
             this.slug = slug;
             this.name = name;
             this.summary = summary;
@@ -36,6 +38,7 @@ public final class ConsoleModHubClient {
             this.fileSize = fileSize;
             this.signed = signed;
             this.platforms = platforms;
+            this.official = official;
         }
     }
 
@@ -153,7 +156,8 @@ public final class ConsoleModHubClient {
                         lv != null ? lv.optString("sha256", "") : "",
                         lv != null ? lv.optLong("fileSize", 0L) : 0L,
                         lv != null && lv.optBoolean("signed", false),
-                        plats
+                        plats,
+                        m.optBoolean("official", false)
                 ));
             }
         } catch (Throwable ignored) {}

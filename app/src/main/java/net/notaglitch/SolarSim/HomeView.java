@@ -1,0 +1,395 @@
+package net.notaglitch.SolarSim;
+
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import net.notaglitch.SolarSim.mods.GameContentRegistry.BuildingDef;
+import net.notaglitch.SolarSim.mods.HomeState;
+import net.notaglitch.solarsim.api.registry.AgeDef;
+import net.notaglitch.solarsim.api.registry.ChoiceDef;
+
+/** What is on screen before space travel: the bars round the planet map, and the pages for building, people and countries. */
+final class HomeView {
+    static final int BUILD = 0, PEOPLE = 1, COUNTRIES = 2, STORY = 3;
+    static final String[] TABS = {"Build", "People", "Countries", "Story"};
+    static final int C_TAB = 71000;
+
+    private final CivView view;
+    int tab;
+
+    HomeView(CivView view) { this.view = view; }
+
+    private SimView v() { return view.v; }
+    private HomeState home() { return view.civ.modState.home; }
+
+    private static final int GOLD = 0xFFF2C14E, SOFT = 0xCCFFFFFF, DIM = 0xFFB9C2D6, GOOD = 0xFF7CE38B, BAD = 0xFFFF8A80;
+
+    // ---- round the map ----
+    void draw(Canvas c, float W, float H) {
+        SimView v = v();
+        Civ civ = view.civ;
+        HomeState h = home();
+        PlanetMapView map = view.map;
+        AgeDef age = Ages.now(civ);
+        float dp = v.dp;
+        boolean wide = W >= 900 * dp;
+        float bar = wide ? 46 * dp : 84 * dp;
+        Paint p = v.paint;
+        p.setShader(null);
+        p.setStyle(Paint.Style.FILL);
+        p.setColor(0xE00B1020);
+        c.drawRect(0, 0, W, bar, p);
+        p.setColor(age == null ? GOLD : age.accent());
+        c.drawRect(0, bar, W, bar + 2 * dp, p);
+        v.btn(0, 4, 0, null, false, 0, 0, W, bar + 2 * dp);
+
+        float x = W - 6 * dp;
+        v.btn(SimView.U_MENU_GAME, 1, 31, null, false, x - 36 * dp, 5 * dp, x, 41 * dp);
+        x -= 40 * dp;
+        v.btn(3, 1, Icons.PLUS, null, false, x - 32 * dp, 7 * dp, x, 39 * dp).off = v.speedIdx >= SimView.CIV_SPEEDS.length - 1;
+        x -= 34 * dp;
+        String speed = v.paused ? "Paused" : SimView.fmtNum(v.speed()) + "×";
+        text(c, speed, x - 20 * dp, 27 * dp, 12, v.paused ? 0xFFFFC870 : 0xFFFFFFFF, true, Paint.Align.CENTER, 40 * dp);
+        x -= 42 * dp;
+        v.btn(2, 1, Icons.MINUS, null, false, x - 32 * dp, 7 * dp, x, 39 * dp).off = v.speedIdx <= 0;
+        x -= 34 * dp;
+        v.btn(1, 1, v.paused ? 11 : 10, null, v.paused, x - 34 * dp, 6 * dp, x, 40 * dp);
+        x -= 40 * dp;
+
+        float tw = Math.min(210 * dp, x - 12 * dp);
+        text(c, age == null ? "Waiting for its mod" : age.name(), 12 * dp, 20 * dp, 14, 0xFFFFFFFF, true, Paint.Align.LEFT, tw);
+        text(c, age == null ? civ.modState.gameMode : Homeland.date(civ) + " · " + (h.age + 1) + " of " + Ages.all(civ).size(), 12 * dp, 36 * dp, 11, age == null ? DIM : light(age.accent()), false, Paint.Align.LEFT, tw);
+
+        Homeland.Sums s = Homeland.sums(civ);
+        float l = wide ? 12 * dp + tw + 8 * dp : 8 * dp, r = wide ? x : W - 8 * dp, y = wide ? 0 : 42 * dp;
+        String[] name = {"Food", "Materials", "Wealth", "Knowledge", "People", "Stability", "Health"};
+        double[] have = {civ.res[Homeland.FOOD], civ.res[Homeland.MAT], civ.res[Homeland.WEALTH], civ.res[Homeland.KNOW], h.people, h.stability, h.health};
+        double[] rate = {s.food - s.eaten, s.materials, s.wealth, s.knowledge, 0, 0, 0};
+        int[] tint = {0xFF8BD46A, 0xFFC9A27A, 0xFFF2C94C, 0xFF7FB6FF, 0xFFE8D8C0, 0xFFD9A6FF, 0xFFFF9FA8};
+        float cw = (r - l) / 7;
+        for (int i = 0; i < 7; i++) {
+            float a = l + i * cw + 2 * dp;
+            p.setColor(tint[i]);
+            c.drawRoundRect(new RectF(a, y + 8 * dp, a + 3 * dp, y + 36 * dp), 1.5f * dp, 1.5f * dp, p);
+            boolean low = i >= 5 && have[i] < 30 || i < 3 && have[i] <= 0 && rate[i] < 0;
+            text(c, i == 4 ? Civ.fmt(have[i]) + "/" + Civ.fmt(s.room) : i >= 5 ? String.format(Locale.US, "%.0f", have[i]) : Civ.fmt(have[i]), a + 7 * dp, y + 21 * dp, 12.5f, low ? BAD : 0xFFFFFFFF, true, Paint.Align.LEFT, cw - 10 * dp);
+            String under = i < 4 && cw >= 84 * dp ? name[i] + (rate[i] < 0 ? " -" : " +") + Civ.fmt(Math.abs(rate[i])) + "/s" : i < 4 && cw < 60 * dp ? new String[]{"Food", "Mat.", "Wealth", "Know."}[i] : name[i];
+            text(c, under, a + 7 * dp, y + 35 * dp, 9.5f, i < 4 && rate[i] < -0.005 ? BAD : DIM, false, Paint.Align.LEFT, cw - 10 * dp);
+        }
+
+        float top = bar + 8 * dp;
+        if (age == null) {
+            banner(c, W, top, "This galaxy needs the mod that adds " + civ.modState.gameMode + ". Nothing is lost: turn it on again to go on.");
+            return;
+        }
+        var towns = settled(civ);
+        if (towns.isEmpty()) {
+            if (map.placing == null) map.placing = firstHome();
+            if (map.placing != null) {
+                banner(c, W, top, "Choose where your people settle. They will hold the land around it");
+                map.placingCard(c, 0, W);
+            } else banner(c, W, top, "This mod has no settlement to begin with");
+            return;
+        }
+        if (map.placing != null) {
+            map.placingCard(c, 0, W);
+            return;
+        }
+        String warn = h.revolt ? "Revolution! Choose a new government" : h.plague > 0 ? "Plague: " + Homeland.RESPONSES[h.response] : ModGameplay.pendingEvent(civ) != null ? ModGameplay.pendingEvent(civ).title() : null;
+        if (warn != null) {
+            float ww = Math.min(W - 20 * dp, 360 * dp), wy = top;
+            SimView.Btn b = v.btn(map.act(() -> open(h.revolt || h.plague > 0 ? PEOPLE : STORY)), 2, Icons.FLAG, warn, true, W / 2 - ww / 2, wy, W / 2 + ww / 2, wy + 34 * dp);
+            b.on = true;
+        }
+        // what the age still asks for
+        float gy = top + (warn != null && !wide ? 42 * dp : 0);
+        goals(c, age, gy, Math.min(230 * dp, W * 0.46f));
+        float zx = W - 8 * dp, zy = gy;
+        v.btn(map.act(() -> map.zoomAt(1.4f, W / 2, H / 2)), 1, Icons.PLUS, null, false, zx - 38 * dp, zy, zx, zy + 38 * dp);
+        v.btn(map.act(() -> map.zoomAt(1 / 1.4f, W / 2, H / 2)), 1, Icons.MINUS, null, false, zx - 38 * dp, zy + 42 * dp, zx, zy + 80 * dp);
+        v.btn(map.act(() -> map.globe = true), 1, Icons.PLANET, null, false, zx - 38 * dp, zy + 84 * dp, zx, zy + 122 * dp);
+
+        if (map.chosen != null || map.region >= 0) {
+            map.infoCard(c, 0, W);
+            return;
+        }
+        int n = h.countries.isEmpty() ? 4 : 5, k = 0;
+        float bw = Math.min(150 * dp, (W - 16 * dp - (n - 1) * 6 * dp) / n), bx = (W - n * bw - (n - 1) * 6 * dp) / 2, by = H - 48 * dp;
+        p.setColor(0xC00B1020);
+        c.drawRoundRect(new RectF(bx - 6 * dp, by - 6 * dp, W - bx + 6 * dp, H + 20 * dp), 14 * dp, 14 * dp, p);
+        for (int i = 0; i < 6; i++) {
+            if (i == COUNTRIES && h.countries.isEmpty() || i == 5) continue;
+            final int to = i;
+            boolean now = i == STORY && ModGameplay.pendingEvent(civ) != null || i == PEOPLE && (h.revolt || h.plague > 0);
+            String label = i == 4 ? "Research" : TABS[i];
+            v.btn(i == 4 ? CivView.C_RESEARCH : map.act(() -> open(to)), 2, bw > 104 * dp ? new int[]{Icons.HOME, Icons.CHART, Icons.FLAG, Icons.BOOK, Icons.FLASK}[i] : -1, label, now, bx + k * (bw + 6 * dp), by, bx + k * (bw + 6 * dp) + bw, by + 40 * dp);
+            k++;
+        }
+    }
+
+    private static List<net.notaglitch.SolarSim.mods.ModCivState.Placed> settled(Civ c) { return Homeland.settlements(c); }
+
+    private BuildingDef firstHome() {
+        for (BuildingDef d : ModBuildings.definitions()) if (d.map() != null && d.map().settlement() && ModBuildings.mapBlock(view.civ, d, home().place) == null) return d;
+        return null;
+    }
+
+    private void goals(Canvas c, AgeDef age, float y, float w) {
+        float dp = v().dp;
+        RectF box = new RectF(8 * dp, y, 8 * dp + w, y + (26 + 16 * age.goals().size()) * dp);
+        v().paint.setColor(0xB80B1020);
+        c.drawRoundRect(box, 10 * dp, 10 * dp, v().paint);
+        v().btn(view.map.act(() -> open(STORY)), 4, 0, null, false, box.left, box.top, box.right, box.bottom);
+        text(c, "To the next age", box.left + 10 * dp, y + 16 * dp, 10.5f, light(age.accent()), true, Paint.Align.LEFT, w - 20 * dp);
+        float gy = y + 32 * dp;
+        for (var g : age.goals()) {
+            boolean met = GameModes.met(view.civ, g);
+            text(c, (met ? "✓ " : "· ") + cap(GameModes.text(g)), box.left + 10 * dp, gy, 11, met ? GOOD : SOFT, false, Paint.Align.LEFT, w - 20 * dp);
+            gy += 16 * dp;
+        }
+    }
+
+    private void banner(Canvas c, float W, float y, String s) {
+        float dp = v().dp, w = Math.min(W - 20 * dp, 620 * dp);
+        v().text.setTextSize(12.5f * dp);
+        ArrayList<String> ls = v().wrap(s, w - 24 * dp);
+        v().paint.setColor(0xE0141A30);
+        c.drawRoundRect(new RectF(W / 2 - w / 2, y, W / 2 + w / 2, y + (14 + 17 * ls.size()) * dp), 10 * dp, 10 * dp, v().paint);
+        for (int i = 0; i < ls.size(); i++) text(c, ls.get(i), W / 2, y + (19 + 17 * i) * dp, 12.5f, 0xFFFFFFFF, true, Paint.Align.CENTER, w - 20 * dp);
+    }
+
+    private void text(Canvas c, String s, float x, float y, float size, int color, boolean bold, Paint.Align align, float w) {
+        Paint t = v().text;
+        t.setTextAlign(align);
+        t.setFakeBoldText(bold);
+        v().fitText(s, w, size * v().dp);
+        t.setColor(color);
+        c.drawText(v().ellipsize(s, w), x, y, t);
+        t.setFakeBoldText(false);
+    }
+
+    private static int light(int rgb) {
+        int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;
+        return 0xFF000000 | (r + 255) / 2 << 16 | (g + 255) / 2 << 8 | (b + 255) / 2;
+    }
+
+    static String cap(String s) { return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1); }
+
+    // ---- the pages ----
+    void open(int to) {
+        tab = to;
+        view.openOverlay(CivView.O_HOME);
+    }
+
+    private int[] tabs() { return home().countries.isEmpty() ? new int[]{BUILD, PEOPLE, STORY} : new int[]{BUILD, PEOPLE, COUNTRIES, STORY}; }
+
+    void strip(Canvas c, float left, float right, float y) {
+        float dp = v().dp;
+        int[] show = tabs();
+        float w = (right - left - (show.length - 1) * 5 * dp) / show.length;
+        for (int i = 0; i < show.length; i++) {
+            float x = left + i * (w + 5 * dp);
+            view.drawButton(c, v().btn(C_TAB + show[i], 2, -1, TABS[show[i]], tab == show[i], x, y, x + w, y + 34 * dp));
+        }
+    }
+
+    /** the page beside this one */
+    void beside(int d) {
+        int[] show = tabs();
+        for (int i = 0; i < show.length; i++) if (show[i] == tab) {
+            open(show[Math.floorMod(i + d, show.length)]);
+            return;
+        }
+        open(BUILD);
+    }
+
+    void page() {
+        if (Ages.now(view.civ) == null) {
+            view.text("The mod this galaxy began with is off.", 12, SOFT, false);
+            return;
+        }
+        switch (tab) {
+            case PEOPLE: people(); break;
+            case COUNTRIES: countries(); break;
+            case STORY: story(); break;
+            default: build();
+        }
+    }
+
+    /** what a building or choice does, in words */
+    static String effects(java.util.Map<String, Double> of, boolean building) {
+        StringBuilder out = new StringBuilder();
+        for (String k : new String[]{"food", "materials", "wealth", "knowledge", "growth", "stability", "health", "housing", "defense"}) {
+            Double x = of.get(k);
+            if (x == null || x == 0) continue;
+            boolean points = k.equals("stability") || k.equals("health") || building && (k.equals("defense") || k.equals("housing"));
+            boolean percent = k.equals("housing") || k.equals("defense");
+            String n = points ? num(x) : building && !k.equals("growth") ? num(x) + "/s" : num(percent ? x : x * 100) + "%";
+            out.append(out.length() == 0 ? "" : ", ").append(x > 0 ? "+" : "").append(n).append(" ").append(k);
+        }
+        return out.toString();
+    }
+
+    private static String num(double x) {
+        String s = String.format(Locale.US, Math.abs(x) >= 10 ? "%.0f" : Math.abs(x) >= 1 ? "%.1f" : "%.2f", x);
+        while (s.indexOf('.') > 0 && (s.endsWith("0") || s.endsWith("."))) {
+            boolean dot = s.endsWith(".");
+            s = s.substring(0, s.length() - 1);
+            if (dot) break;
+        }
+        return s;
+    }
+
+    static String legacy(java.util.Map<net.notaglitch.solarsim.api.sim.ModifierKey, Double> of) {
+        StringBuilder out = new StringBuilder();
+        for (var e : of.entrySet()) out.append(out.length() == 0 ? "" : ", ").append(String.format(Locale.US, "%+.0f%% ", (e.getValue() - 1) * 100)).append(e.getKey().name().toLowerCase(Locale.US).replace('_', ' '));
+        return out.toString();
+    }
+
+    private void build() {
+        Civ civ = view.civ;
+        float dp = v().dp;
+        ArrayList<BuildingDef> now = new ArrayList<>(), later = new ArrayList<>();
+        for (BuildingDef d : ModBuildings.definitions()) {
+            if (d.map() == null || Ages.locked(civ, d.id().namespace()) || Ages.block(civ, d.map().age(), d.map().lastAge()) != null) continue;
+            (d.requiredTech() == null || ModGameplay.unlocked(civ, d.requiredTech()) ? now : later).add(d);
+        }
+        now.sort((a, b) -> a.map().settlement() != b.map().settlement() ? a.map().settlement() ? -1 : 1 : Double.compare(cost(a), cost(b)));
+        for (BuildingDef d : now) {
+            String no = ModBuildings.mapBlock(civ, d, home().place);
+            RectF r = view.rowCard(82 * dp, 0x1A66C8FF);
+            picture(r, d);
+            float tx = 62 * dp, tw = r.width() - tx - 108 * dp;
+            int have = ModBuildings.count(civ, d);
+            view.rowText(r, Ages.word(d) + (have > 0 ? " × " + have : ""), tx, 20 * dp, 13, 0xFFFFFFFF, true, tw);
+            view.rowText(r, d.description(), tx, 36 * dp, 10.5f, SOFT, false, r.width() - tx - 12 * dp);
+            String does = d.map().settlement() ? "Room for people, and land" : effects(d.map().home(), true);
+            if (d.map().workers() > 0) does += (does.isEmpty() ? "" : " · ") + num(d.map().workers()) + " workers";
+            if (!d.map().legacy().isEmpty()) does += (does.isEmpty() ? "" : " · ") + "later " + legacy(d.map().legacy());
+            view.rowText(r, does, tx, 53 * dp, 10.5f, GOOD, false, r.width() - tx - 12 * dp);
+            String cost = Homeland.costs(civ, d.buildCosts(), Homeland.costScale(civ, d));
+            view.rowText(r, no == null || no.startsWith("Insufficient") ? "Costs " + cost : no, tx, 70 * dp, 10.5f, no == null ? DIM : 0xFFFFCA80, false, tw);
+            view.obtn(view.modAction(() -> view.map.startPlacing(d)), "Place", Icons.PICK, false, no == null, r.right - 102 * dp, r.top + 42 * dp, r.right - 8 * dp, r.bottom - 8 * dp);
+        }
+        if (!later.isEmpty()) view.heading("After more research");
+        for (BuildingDef d : later) {
+            RectF r = view.rowCard(40 * dp, 0x10FFFFFF);
+            view.rowText(r, Ages.word(d), 14 * dp, 17 * dp, 12, SOFT, true, r.width() - 28 * dp);
+            view.rowText(r, "Requires " + ModGameplay.techName(d.requiredTech()), 14 * dp, 32 * dp, 10.5f, DIM, false, r.width() - 28 * dp);
+        }
+    }
+
+    private static double cost(BuildingDef d) {
+        double n = 0;
+        for (double x : d.buildCosts().values()) n += x;
+        return n;
+    }
+
+    private void picture(RectF r, BuildingDef d) {
+        float dp = v().dp;
+        var p = new net.notaglitch.SolarSim.mods.ModCivState.Placed();
+        p.level = 2;
+        view.map.thing(view.oc, d, p, r.left + 32 * dp, r.top + (d.map().settlement() ? 44 : 56) * dp, (d.map().settlement() ? 11 : 16) * dp, 0, 1);
+    }
+
+    private void people() {
+        Civ civ = view.civ;
+        HomeState h = home();
+        float dp = v().dp;
+        Homeland.Sums s = Homeland.sums(civ);
+        view.text(Civ.fmt(h.people) + " people in " + Homeland.settlements(civ).size() + " of " + Homeland.settlementLimit(h) + " settlements, with room for " + Civ.fmt(s.room), 13, 0xFFFFFFFF, true);
+        view.text(s.needed > s.workers ? "Your buildings need " + Civ.fmt(s.needed) + " workers and have " + Civ.fmt(s.workers) + ", so they make " + num(s.staffed * 100) + "%"
+                : Civ.fmt(s.workers - s.needed) + " of " + Civ.fmt(s.workers) + " workers are free: they gather food and materials", 11.5f, s.needed > s.workers ? 0xFFFFCA80 : SOFT, false);
+        gauge("Stability", h.stability, s.stability, h.stability < 18 ? "Close to revolution" : h.stability < 35 ? "Restless" : h.stability < 65 ? "Calm" : "Content");
+        gauge("Health", h.health, s.health, h.health < 30 ? "Sickly" : h.health < 60 ? "Fair" : "Good");
+        if (h.plague > 0) {
+            view.heading("Plague");
+            view.text("It lasts about " + (int) Math.ceil(h.plagueLeft) + " seconds more. What will you do?", 12, 0xFFFFCA80, false);
+            String[] what = {"Costs nothing, kills the most", "Far fewer die, but trade suffers and people are unhappy", "Fewest die and it ends soonest. Costs wealth all the while", "Fewer die, and trade stops"};
+            for (int i = 0; i < Homeland.RESPONSES.length; i++) {
+                final int to = i;
+                row(Homeland.RESPONSES[i], what[i], h.response == i ? "Chosen" : null, h.response == i ? "Chosen" : "Choose", () -> h.response = to);
+            }
+        }
+        for (String g : Homeland.groups(civ)) {
+            boolean forced = h.revolt && g.equals("government");
+            view.heading(cap(g.replace('_', ' ')) + (forced ? " · your people demand a new one" : ""));
+            for (ChoiceDef d : Homeland.options(civ, g)) {
+                String no = Homeland.chooseBlock(civ, d);
+                boolean mine = d.id().toString().equals(h.choices.get(g));
+                String does = effects(d.home(), false), after = legacy(d.legacy());
+                RectF r = view.rowCard(74 * dp, mine ? 0x3066C8FF : 0x1A66C8FF);
+                view.rowText(r, Ages.word(d.id(), d.name()), 14 * dp, 20 * dp, 13, 0xFFFFFFFF, true, r.width() - 130 * dp);
+                view.rowText(r, d.description(), 14 * dp, 37 * dp, 10.5f, SOFT, false, r.width() - 130 * dp);
+                view.rowText(r, does + (after.isEmpty() ? "" : (does.isEmpty() ? "" : " · ") + "later " + after), 14 * dp, 56 * dp, 10.5f, no == null || mine ? GOOD : DIM, false, r.width() - 130 * dp);
+                view.obtn(view.modAction(() -> { if (Homeland.choose(civ, d)) view.modChanged(); else v().toast(Homeland.chooseBlock(civ, d)); }), mine && !forced ? "Yours" : no == null ? "Choose" : no.startsWith("The last") ? "Too soon" : "Refused",
+                        Icons.PICK, mine, no == null, r.right - 112 * dp, r.top + 18 * dp, r.right - 8 * dp, r.bottom - 18 * dp);
+            }
+        }
+        view.heading("Soldiers");
+        view.text(Civ.fmt(h.army) + " under arms. Altogether your strength is " + Civ.fmt(s.power), 12, SOFT, false);
+        row("Train 2", "Costs " + Civ.fmt(2 * Homeland.soldierCost(h)) + " wealth, and food and wages for as long as they serve", Homeland.soldierBlock(civ, 2), "Train", () -> Homeland.soldiers(civ, 2));
+        if (h.army > 0) row("Send some home", "They no longer have to be fed and paid", null, "Dismiss", () -> h.army = Math.max(0, h.army - 2));
+    }
+
+    private void gauge(String name, double now, double goal, String word) {
+        float dp = v().dp;
+        RectF r = view.rowCard(40 * dp, 0x14FFFFFF);
+        view.rowText(r, name + " " + num(now) + " · " + word, 14 * dp, 17 * dp, 12, 0xFFFFFFFF, true, r.width() * 0.6f);
+        String to = Math.abs(goal - now) < 2 ? "Steady" : goal > now ? "Rising to " + num(Math.min(100, goal)) : "Falling to " + num(Math.max(0, goal));
+        view.rowText(r, to, r.width() * 0.66f, 17 * dp, 11, goal < now - 2 ? 0xFFFFCA80 : GOOD, false, r.width() * 0.32f);
+        Paint p = v().paint;
+        RectF b = new RectF(r.left + 14 * dp, r.top + 26 * dp, r.right - 14 * dp, r.top + 32 * dp);
+        p.setColor(0x33FFFFFF);
+        view.oc.drawRoundRect(b, 3 * dp, 3 * dp, p);
+        b.right = b.left + b.width() * (float) Math.max(0.01, Math.min(1, now / 100));
+        p.setColor(now < 20 ? BAD : now < 45 ? GOLD : GOOD);
+        view.oc.drawRoundRect(b, 3 * dp, 3 * dp, p);
+    }
+
+    /** a row with one button; block says why it can't be pressed */
+    private void row(String title, String text, String block, String label, Runnable act) {
+        float dp = v().dp;
+        RectF r = view.rowCard(56 * dp, 0x1A66C8FF);
+        view.rowText(r, title, 14 * dp, 21 * dp, 12.5f, 0xFFFFFFFF, true, r.width() - 136 * dp);
+        view.rowText(r, block == null || block.equals("Chosen") ? text : block, 14 * dp, 40 * dp, 10.5f, block == null ? SOFT : DIM, false, r.width() - 136 * dp);
+        view.obtn(view.modAction(() -> { act.run(); view.modChanged(); }), label, Icons.PICK, false, block == null, r.right - 112 * dp, r.top + 10 * dp, r.right - 8 * dp, r.bottom - 10 * dp);
+    }
+
+    private void countries() {
+        Civ civ = view.civ;
+        HomeState h = home();
+        double mine = Homeland.sums(civ).power;
+        view.text("Your strength is " + Civ.fmt(mine) + " and you hold " + Homeland.regions(h, 0) + " regions", 12.5f, 0xFFFFFFFF, true);
+        for (int i = 0; i < h.countries.size(); i++) {
+            HomeState.Country k = h.countries.get(i);
+            view.heading(k.name + (k.gone ? " · gone" : k.war ? " · at war" : k.trade ? " · trading" : ""));
+            if (k.gone) continue;
+            boolean beside = Homeland.borders(view.map.map, h, i + 1, 0);
+            view.text("Strength " + Civ.fmt(k.power) + " · " + Homeland.regions(h, i + 1) + " regions · " + (k.attitude > 30 ? "Friendly" : k.attitude > -10 ? "Neutral" : k.attitude > -40 ? "Wary" : "Hostile") + (beside ? " · shares a border with you" : ""),
+                    11.5f, k.war ? BAD : SOFT, false);
+            if (k.war) row("Make peace", "Costs " + Civ.fmt(Homeland.peaceCost(h, k)) + " wealth", Homeland.peaceBlock(civ, k), "Peace", () -> Homeland.peace(civ, k));
+            else {
+                if (!k.trade) row("Open trade", "More wealth and knowledge for you", Homeland.tradeBlock(civ, k), "Trade", () -> Homeland.trade(civ, k));
+                row("Send gifts", "Costs " + Civ.fmt(Homeland.giftCost(h)) + " wealth. They will like you better", Homeland.giftBlock(civ, k), "Send", () -> Homeland.gift(civ, k));
+                row("Declare war", "Battles are fought over the land along your borders", null, "War", () -> Homeland.declare(civ, k, false));
+            }
+        }
+    }
+
+    private void story() {
+        AgeDef age = Ages.now(view.civ);
+        view.text(age.name(), 16, light(age.accent()), true);
+        view.text(age.description(), 12, SOFT, false);
+        view.heading("To the next age");
+        for (var g : age.goals()) {
+            boolean met = GameModes.met(view.civ, g);
+            view.text((met ? "✓ " : "· ") + cap(GameModes.text(g)), 12.5f, met ? GOOD : SOFT, false);
+        }
+        view.modEventRows();
+        view.modQuestRows();
+    }
+}

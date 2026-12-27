@@ -53,7 +53,7 @@ final class TechTreeMap {
     private static final float ARM_START=250,ARM_STEP=205,ARM_GAP=190;
     /** the technology each one in a dwarf galaxy hangs on, or -1 */
     int[] modParent=new int[0];
-    boolean isModNode(int id){return id>=MOD_NODE&&id<MOD_NODE+modNodes.size();}
+    boolean isModNode(int id){if(ages.open())return ages.isNode(id);return id>=MOD_NODE&&id<MOD_NODE+modNodes.size();}
     private int modIndex(net.notaglitch.solarsim.api.ModId id){
         if(id==null)return -1;
         for(int i=0;i<modNodes.size();i++)if(id.equals(modNodes.get(i).id()))return i;
@@ -63,7 +63,8 @@ final class TechTreeMap {
         int i=modIndex(selectedMod);return i>=0?modNodes.get(i):null;
     }
     private void layoutMods(){
-        var defs=ModGameplay.techs();
+        var defs=ModGameplay.techs(view.civ);
+        defs.removeIf(t->AgeTree.atlas(t.id().namespace())!=null); // these have a tree of their own
         boolean tall=height-headerH>width;
         boolean same=defs.equals(modNodes)&&modX.length==defs.size()&&ringExtent>=farthestTechnologyRadius&&(tall==laidOutTall||dwarfs.isEmpty());
         for(int i=0;same&&i<defs.size();i++)same=java.util.Objects.equals(dwarfOf[i]==null?null:dwarfOf[i].def,ModGameplay.researchGalaxy(defs.get(i).id().namespace()));
@@ -425,6 +426,8 @@ final class TechTreeMap {
     static final int[] COLORS = {0xFF9F8CFF, 0xFF71CDE9, 0xFFFFC574,
             0xFFFF9269, 0xFF7CDDA2, 0xFFDE9AEF};
     private final CivView view;
+    /** what is shown instead of the galaxy before space travel, and for mods with a tree of their own */
+    final AgeTree ages;
     private final float[] nx = new float[Civ.TECHS.length];
     private final float[] ny = new float[Civ.TECHS.length];
     private final boolean[] positioned = new boolean[Civ.TECHS.length];
@@ -476,6 +479,7 @@ final class TechTreeMap {
         // CivView creates the atlas before assigning its civilization. Species-
         // specific nodes must only be positioned once a Civ actually exists.
         this.view = view;
+        ages = new AgeTree(view);
     }
 
     /**
@@ -500,6 +504,27 @@ final class TechTreeMap {
             button(c,SimView.U_MOD_MENU+i,mods.get(i).label(),bx,top,tile,34*density);
             bx += tile+gap;
         }
+    }
+    /** as much of a text as fits, in bold letters of this size */
+    String fitted(String s, float maxWidth, float size) {
+        Paint p=view.v.text;
+        p.setFakeBoldText(true);p.setTextSize(size*density);
+        String out=ellipsize(s,maxWidth);
+        p.setFakeBoldText(false);
+        return out;
+    }
+    java.util.List<String> wrapped(String s, float maxWidth, float size, int most) {
+        Paint p=view.v.text;
+        p.setTextSize(size*density);
+        var out=new java.util.ArrayList<String>();
+        String line="";
+        for (String word : s.split(" ")) {
+            String longer=line.isEmpty()?word:line+" "+word;
+            if (line.isEmpty()||p.measureText(longer)<=maxWidth||out.size()==most-1) line=longer;
+            else { out.add(line); line=word; }
+        }
+        if(!line.isEmpty())out.add(ellipsize(line,maxWidth));
+        return out;
     }
     private String ellipsize(String s,float maxWidth) {
         if (s==null) return "";
@@ -699,12 +724,14 @@ final class TechTreeMap {
         return Math.max(0.015f, Math.min(0.85f, fit / (dp*1.12f)));
     }
     void pan(float dx, float dy) {
+        if (ages.open()) { ages.pan(dx, dy); return; }
         panX += dx;
         panY += dy;
     }
 
     /** brings a technology in from the edges, clear of the header and the card below */
     void show(int id) {
+        if (ages.open()) { ages.show(id); return; }
         if (id != CENTER && !isModNode(id) && (id < NODE || id >= NODE + Civ.TECHS.length)) return; // a button of the header or the card
         float x = isModNode(id)?mx(id-MOD_NODE):id == CENTER ? width / 2 + panX : sx(id - NODE), y = isModNode(id)?my(id-MOD_NODE):id == CENTER ? height / 2 + panY : sy(id - NODE);
         float low = height * 0.62f, high = headerH + height * 0.12f;
@@ -719,28 +746,34 @@ final class TechTreeMap {
 
     /** whether the open card is the one this node opens */
     boolean cardOf(int id) {
+        if (ages.open()) return ages.cardOf(id);
         return isModNode(id)?modNodes.get(id-MOD_NODE).id().equals(selectedMod):selected >= 0 && (id == CENTER ? Civ.isAge(selected) : id == NODE + selected);
     }
 
     boolean cardOpen() {
+        if (ages.open()) return ages.cardOpen();
         return selected >= 0||selectedMod!=null;
     }
 
     void closeCard() {
+        if (ages.open()) { ages.closeCard(); return; }
         selected = -1;selectedMod=null;
     }
 
     /** keeps the chosen technology in sight above its card, once the card's height is known */
     void revealSelected() {
+        if (ages.open()) { ages.revealSelected(); return; }
         reveal = true;
     }
 
     boolean canStart() {
+        if (ages.open()) return ages.canStart();
         return modSelected()!=null?view.canResearchMod(modSelected()):selected >= 0 && view.civ.canResearch(Civ.TECHS[selected]);
     }
 
     /** starts the chosen technology, or says what it still needs. Never cancels research under way */
     void start() {
+        if (ages.open()) { ages.start(); return; }
         if(modSelected()!=null){if(view.canResearchMod(modSelected()))view.researchMod(modSelected());return;}
         if (selected < 0 || view.civ.tech[selected] || view.civ.slotOf(selected) >= 0) return;
         view.onUi(CivView.C_TECH + selected);
@@ -748,6 +781,7 @@ final class TechTreeMap {
 
     /** every technology on the atlas, also those off the screen: where the highlight can go */
     void nodes(PadInput pad, java.util.ArrayList<PadInput.Spot> out) {
+        if (ages.open()) { ages.nodes(pad, out); return; }
         float r = NODE_RADIUS * zoom * density;
         for (Civ.Tech t : Civ.TECHS) {
             if (Civ.isAge(t.id) || !nodeRepresentative(t)) continue;
@@ -759,6 +793,7 @@ final class TechTreeMap {
 
     void reset() { panX = panY = 0; zoom = 0.85f; selected = -1;selectedMod=null; }
     void zoomAt(float factor, float x, float y) {
+        if (ages.open()) { ages.zoomAt(factor, x, y); return; }
         float old = zoom;
         zoom = Math.max(minimumZoom, Math.min(2.3f, old * factor));
         float factorApplied = zoom / old;
@@ -891,7 +926,7 @@ final class TechTreeMap {
     }
     /** bottom of the atlas header: toasts start below it, clear of the tech details card */
     float headerH() { return headerH; }
-    private void button(Canvas c, int id, String title, float x, float y, float w, float h) {
+    void button(Canvas c, int id, String title, float x, float y, float w, float h) {
         view.v.btn(id, 11, 0, title, false, x, y, x + w, y + h);
         // Draw compact text buttons directly; the generic style-11 button is
         // icon-only and made +/-/Close illegible on the research atlas.
@@ -1034,6 +1069,12 @@ final class TechTreeMap {
 
     void draw(Canvas c, float w, float h) {
         width=w; height=h; density=view.v.dp;
+        if (ages.open()) {
+            ages.draw(c,w,h,this);
+            headerH=ages.headerH(); // messages start below it
+            cardH=ages.cardH();
+            return;
+        }
         // one row (title + controls) or two on phones, then the panel tab strip
         headerH=(w>=ONE_ROW_DP*density?55:100)*density+STRIP_H*density;
         if(selected<0) cardH=0;
@@ -1295,6 +1336,17 @@ final class TechTreeMap {
             c.drawText(Civ.BRANCH_NAMES[branch],lx+11*density,ly,legendPaint);
         }
         if(!modNodes.isEmpty())button(c,MOD_FOCUS,"Mod technologies",10*density,headerH+6*density,126*density,28*density);
+        {
+            float bx=modNodes.isEmpty()?10*density:142*density; int n=0;
+            for(String m:AgeTree.beside(view.civ)) {
+                String name=AgeTree.atlas(m).name();
+                view.v.text.setTextSize(12*density);
+                float bw=Math.min(190*density,view.v.text.measureText(name)*1.12f+24*density);
+                if(bx+bw>w-8*density) break;
+                button(c,AgeTree.OPEN+n++,name,bx,headerH+6*density,bw,28*density);
+                bx+=bw+6*density;
+            }
+        }
         if(selectedMod!=null)drawModSelection(c,w,h);
         else if(selected>=0) drawSelection(c,w,h);
     }
@@ -1703,7 +1755,7 @@ final class TechTreeMap {
         return met;
     }
 
-    private void labelLeft(Canvas c,String text,float x,float y,float size,
+    void labelLeft(Canvas c,String text,float x,float y,float size,
                            int color,boolean bold) {
         Paint p=view.v.text;
         p.setShader(null);
@@ -1716,6 +1768,12 @@ final class TechTreeMap {
     }
 
     void onUi(int id) {
+        if(ages.open()){ages.onUi(id);return;}
+        if(id>=AgeTree.OPEN&&id<AgeTree.OPEN+AgeTree.MOST){
+            var all=AgeTree.beside(view.civ);
+            if(id-AgeTree.OPEN<all.size())ages.choose(all.get(id-AgeTree.OPEN));
+            return;
+        }
         if(isModNode(id)){selected=-1;selectedMod=modNodes.get(id-MOD_NODE).id();return;}
         if(id>=NODE&&id<NODE+Civ.TECHS.length){selectedMod=null;selected=id-NODE;return;}
         switch(id) {
@@ -1742,6 +1800,7 @@ final class TechTreeMap {
     int hitCircle(SimView.Btn button,float x,float y) {
         if(button==null || button.id==0) return -1;
         int id=button.id;
+        if(ages.open()) return ages.hit(id,x,y)?id:-1;
         // The HUD under the atlas still lists its buttons (Menu, Galaxy, Guide...):
         // the atlas covers them, so only the atlas's own controls take a tap.
         boolean strip=id>=CivView.C_UTAB && id<CivView.C_UTAB+CivView.TAB_C.length
@@ -1783,7 +1842,7 @@ final class TechTreeMap {
                 } else if(!pinch) {
                     if(Math.hypot(x-lastX,y-lastY)>1) {
                         if(pressed==-1 || Math.hypot(x-view.v.downX,y-view.v.downY)>8*density) {
-                            panX+=x-lastX;panY+=y-lastY;dragging=true;pressed=-1;
+                            pan(x-lastX,y-lastY);dragging=true;pressed=-1;
                         }
                     }
                 }
@@ -1800,7 +1859,7 @@ final class TechTreeMap {
                                     && y>=height-cardH-10*density && y<=height-10*density)) {
                         // Empty-space tap dismisses the research detail popup,
                         // without leaving the atlas or interfering with gestures.
-                        selected=-1;selectedMod=null;
+                        closeCard();
                     }
                 }
                 pressed=-1;view.v.activeButton=-1;dragging=pinch=false;return true;

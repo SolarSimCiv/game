@@ -220,7 +220,7 @@ public class SimView extends View {
     int serverPage;
     String coopPassword = "";
     java.util.List<Net.Found> servers = new java.util.ArrayList<>();
-    static final int U_C_MAP_PREV = 580, U_C_MAP_NEXT = 581, U_C_RIVALS_PREV = 12500, U_C_RIVALS_NEXT = 12501, U_C_MODE_PREV = 12502, U_C_MODE_NEXT = 12503, U_C_GEN_PREV = 12504, U_C_GEN_NEXT = 12505;
+    static final int U_C_MAP_PREV = 580, U_C_MAP_NEXT = 581, U_C_NATIVES_PREV = 12520, U_C_NATIVES_NEXT = 12521, U_C_RIVALS_PREV = 12500, U_C_RIVALS_NEXT = 12501, U_C_MODE_PREV = 12502, U_C_MODE_NEXT = 12503, U_C_GEN_PREV = 12504, U_C_GEN_NEXT = 12505;
     static final int U_C_SPEC_PREV = 582, U_C_SPEC_NEXT = 583;
     static final int U_C_PRIV_PREV = 584, U_C_PRIV_NEXT = 585, U_T_HOST_PRIVACY = 586;
     static final int U_T_LEAVE_COOP = 587;
@@ -452,6 +452,11 @@ public class SimView extends View {
         at = Math.floorMod(at + delta, cModes.size() + 1);
         cMode = at == 0 ? "" : cModes.get(at - 1).id().toString();
         var d = createMode();
+        if (d != null && d.home() != null && hostNext) {
+            toast(d.name() + ": the ages before space travel are for one player");
+            cycleCreateMode(delta == 0 ? 1 : delta);
+            return;
+        }
         if (d != null) GameModes.setup(this, d);
         regenPreview();
         toast(d == null ? "The usual game" : (d.name() + ": " + d.description() + " " + GameModes.goal(d)
@@ -486,6 +491,8 @@ public class SimView extends View {
     boolean cReveal;
     /** a new galaxy's computer-run civilizations: off leaves the galaxy to the players */
     boolean cRivals = true;
+    /** a new galaxy's native peoples, who can't travel in space yet (experimental) */
+    boolean cNatives = true;
     /** co-op host: false = Invite Only / Ask to Join (default), true = Open join from Discord status */
     boolean coopOpenJoin;
     /** set by the desktop launcher when Discord can be used (no Discord options on phones) */
@@ -529,8 +536,13 @@ public class SimView extends View {
         return best;
     }
 
+    static final String HOME_ALONE = "The ages before space travel are for one player. You can host this galaxy once it reaches the " + Civ.ERA_NAMES[0];
     void startHosting() {
         if (this.civ == null || this.galaxy == null) return;
+        if (Homeland.on(this.civ)) {
+            toast(HOME_ALONE);
+            return;
+        }
         loadRelay();
         try {
             Net.HostOptions o = new Net.HostOptions();
@@ -3924,6 +3936,7 @@ public class SimView extends View {
         @Override public void toast(String message) { SimView.this.toast(message); }
         @Override public String current() { return modCurrent(); }
         @Override public boolean go(String screen) { return modGo(screen); }
+        @Override public boolean map(String body) { return SimView.this.screen == 0 && civActive() && civView.map.open(body); }
         @Override public boolean press(String item) { return modPress(item); }
         @Override public void back() { onBack(); }
         @Override public void prompt(String title, String initial, java.util.function.Consumer<String> done) {
@@ -4289,6 +4302,56 @@ public class SimView extends View {
     }
 
     /** one frame of game state: co-op, music, physics, civilization, events and the camera. Draws nothing. Returns frameKind */
+    /** a world of any system: the one that is there, or one made just as it would be if someone went there */
+    Body bodyOf(int sys, String name) {
+        if (this.currentSystem != null && this.currentSystem.index == sys) return civView.find(name);
+        if (this.galaxy == null || sys < 0 || sys >= this.galaxy.systems.size()) return null;
+        Galaxy.StarSys s = this.galaxy.systems.get(sys);
+        for (Galaxy.Planet p : s.planets) {
+            Body b = null;
+            if (p.name.equals(name)) b = new Body(p.name, 0, 0, 0, 0, p.m, p.color, false).type(p.type);
+            for (Galaxy.Moon m : p.moons) if (m.name.equals(name)) b = new Body(m.name, 0, 0, 0, 0, m.m, m.color, false).type(m.type);
+            if (b == null) continue;
+            b.seed = Body.worldSeed(s.seed, name);
+            b.magnetar = s.hz == Hazard.MAGNETAR;
+            return b;
+        }
+        return null;
+    }
+
+    /** the time before space travel: only its own clock runs, and the map of the homeworld is the whole game */
+    private long homeAt;
+    private int homeSaves;
+    private int homeFrame() {
+        this.galaxyOpen = false;
+        civView.civ = this.civ;
+        if (this.galaxy != null && (this.currentSystem == null || this.currentSystem.index != this.civ.homeSys)) loadSystem(this.galaxy.systems.get(this.civ.homeSys));
+        long now = android.os.SystemClock.uptimeMillis();
+        double dt = this.homeAt == 0 ? 0 : Math.max(0, Math.min(250, now - this.homeAt)) / 1000.0;
+        this.homeAt = now;
+        this.civ.galaxyRef = this.galaxy;
+        if (!this.paused) {
+            this.spinClock += Math.min(0.32, dt * speed());
+            PlanetMap m = PlanetMap.of(this.renderer, civView.find(this.civ.homeBody));
+            if (m != null) Homeland.look(m);
+            int age = this.civ.modState.home.age;
+            Homeland.frame(this.civ, this.galaxy, m, dt * speed());
+            if (!Homeland.on(this.civ)) {
+                civView.map.close();
+                civView.overlay = CivView.O_NONE;
+                this.selected = civView.find(this.civ.homeBody);
+                saveGame();
+                return this.frameKind = FRAME_SCREEN;
+            }
+            if (age != this.civ.modState.home.age || ++this.homeSaves >= 3600) {
+                this.homeSaves = 0;
+                saveGame();
+            }
+        }
+        civView.homeFrame();
+        return this.frameKind = FRAME_SYSTEM;
+    }
+
     int tickSimulation() {
         this.frame++;
         ModScreen.attach(modView);
@@ -4339,6 +4402,8 @@ public class SimView extends View {
             }
             return this.frameKind = FRAME_SCREEN;
         }
+        if (civActive() && Homeland.on(this.civ)) return homeFrame();
+        this.homeAt = 0;
         if (this.galaxyOpen) {
             if (this.aimBody != null && !this.aimBody.alive) {
                 cancelAim();
@@ -4413,6 +4478,7 @@ public class SimView extends View {
             return;
         }
         canvas.drawColor(-16579573);
+        if (civActive() && civView.overlay == CivView.O_MAP || Homeland.on(this.civ)) return; // the planet map covers it all
         drawBackground(canvas, -16579573);
         if (civActive()) civView.drawNebulaTint(canvas); // inside a nebula: its glow behind everything
         drawRemnants(canvas);
@@ -8047,6 +8113,7 @@ public class SimView extends View {
     }
 
     void openGalaxy() {
+        if (Homeland.on(this.civ)) return; // nobody can go there yet
         if (this.galaxy != null) {
             if (civActive()) civView.refreshSeen();
             this.galaxyOpen = true;
@@ -8378,7 +8445,7 @@ public class SimView extends View {
         this.zoom = clamp((0.44d * ((double) Math.min(getWidth(), getHeight()))) / Math.max(60.0d, starSys.outerOrbit()), 0.02d, 300.0d);
         if (bodyPopulateSystem != null) {
             this.selected = bodyPopulateSystem;
-            toast("Life detected! " + bodyPopulateSystem.name + " is a living world");
+            if (!Homeland.on(this.civ)) toast("Life detected! " + bodyPopulateSystem.name + " is a living world");
         } else {
             toast("Arrived at " + starSys.name + " · " + (starSys.mag == Magnetars.HYBRID ? "Pulsar-magnetar hybrid" : starSys.hz >= 0 ? Hazard.NAMES[starSys.hz] : starSys.special >= 0 ? Galaxy.SPECIAL_NAMES[starSys.special] : Galaxy.KIND_NAMES[starSys.kind]));
         }
@@ -11425,6 +11492,7 @@ public class SimView extends View {
         this.civ = Civ.found(homeSys.index, homeSys.name, homePlanet != null ? homePlanet.name : homeSys.name, homePlanet != null ? homePlanet.type : 10, this.cSpecies);
         this.civ.fog = !this.cReveal;
         if (!this.cRivals) this.civ.rivalsPlaced = true; // placed, and there are none
+        this.civ.nativesOn = this.cNatives;
         this.civ.seen.add(homeSys.index);
         if (selected != null) this.civ.modState.customSpeciesId = cCustomSpecies;
         if (ModHooks.get() != null) {
@@ -11450,7 +11518,10 @@ public class SimView extends View {
             this.zoom = clamp((0.42d * Math.min(getWidth(), getHeight())) / Math.max(2.5d, civView.focusRadius(hb)), 0.02d, 300.0d);
         }
         saveGame();
-        toast("Your people await on " + this.civ.homeBody + ". Launch a station to begin");
+        if (Homeland.on(this.civ)) {
+            civView.map.place = "";
+            civView.map.open(null);
+        } else toast("Your people await on " + this.civ.homeBody + ". Launch a station to begin");
         modsLoaded(true); // after the messages above: only the last few are kept
         if (this.hostNext) {
             this.hostNext = false;
@@ -12366,7 +12437,7 @@ public class SimView extends View {
         float f7 = 6.0f * this.dp;
         boolean z2 = width > height * 1.15f;
         boolean modes = !this.createCreative && !this.cModes.isEmpty(), gens = !this.createCreative && !this.cWorldGens.isEmpty(); // GAME MODE and GENERATION, only with mods that have some
-        int rows = this.createCreative ? 7 : (this.hostNext && discordJoin ? 11 : 10) + (modes ? 1 : 0) + (gens ? 1 : 0); // civilisations get SPECIES, MAP and OTHER CIVS rows (+ DISCORD JOIN when hosting)
+        int rows = this.createCreative ? 7 : (this.hostNext && discordJoin ? 12 : 11) + (modes ? 1 : 0) + (gens ? 1 : 0); // civilisations get SPECIES, MAP, OTHER CIVS and NATIVE PEOPLES rows (+ DISCORD JOIN when hosting)
         float fMax2 = Math.max(this.dp * 38.0f, Math.min(this.dp * 54.0f, ((((f5 - f4) - f6) - (2.0f * f7)) - (z2 ? 0.0f : (120.0f * this.dp) + (2.0f * f7))) / rows));
         float f8 = (z2 || (((rows * fMax2) + f6) + (4.0f * f7)) + (110.0f * this.dp) <= f5 - f4) ? f6 : 50.0f * this.dp;
         if (rows * fMax2 + f7 + f8 > f5 - f4) { // no room, and the page doesn't scroll: lower rows, so the last button stays on it
@@ -12450,6 +12521,9 @@ public class SimView extends View {
             btn(0, 14, 0, "OTHER CIVS", false, f, f14, f + fMin2, f14 + fMax2).sub = this.cRivals ? "computer-run" : "players only";
             selector(U_C_RIVALS_PREV, U_C_RIVALS_NEXT, this.cRivals ? "Computer civilizations" : "None", null, f12, f14, f2, f14 + fMax2);
             f14 += fMax2;
+            btn(0, 14, 0, "NATIVE PEOPLES", false, f, f14, f + fMin2, f14 + fMax2).sub = "experimental";
+            selector(U_C_NATIVES_PREV, U_C_NATIVES_NEXT, this.cNatives ? "On other worlds" : "None", null, f12, f14, f2, f14 + fMax2);
+            f14 += fMax2;
             if (this.hostNext && discordJoin) {
                 btn(0, 14, 0, "DISCORD JOIN", false, f, f14, f + fMin2, f14 + fMax2).sub = this.coopOpenJoin ? "open to friends" : "ask to join";
                 selector(U_C_PRIV_PREV, U_C_PRIV_NEXT, this.coopOpenJoin ? "Open" : "Invite Only", null, f12, f14, f2, f14 + fMax2);
@@ -12483,6 +12557,7 @@ public class SimView extends View {
     }
 
     void guideScan() {
+        if (Homeland.on(this.civ)) return; // its pages are about space
         try {
             java.util.ArrayList<String> fresh = this.guide.scan(this);
             if (civActive() && this.civ != null) fresh.addAll(this.guide.scanMats(this.civ, civView, this.currentSystem != null ? this.currentSystem.name : "home"));
@@ -13296,6 +13371,12 @@ public class SimView extends View {
                 this.cRivals = !this.cRivals;
                 toast(this.cRivals ? "Computer civilizations: peoples to meet, trade with and fight share the galaxy"
                         : "No computer civilizations: the galaxy belongs to you and the other players");
+                break;
+            case U_C_NATIVES_PREV:
+            case U_C_NATIVES_NEXT:
+                this.cNatives = !this.cNatives;
+                toast(this.cNatives ? "Native peoples (experimental): some worlds have people who can't travel in space yet. Study, trade, ally or rule"
+                        : "No native peoples: every world without a colony is empty");
                 break;
             case U_C_MAP_PREV:
             case U_C_MAP_NEXT:

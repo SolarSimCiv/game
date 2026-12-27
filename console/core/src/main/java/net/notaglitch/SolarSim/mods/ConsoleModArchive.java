@@ -28,6 +28,7 @@ public final class ConsoleModArchive {
     public final String name;
     public final String version;
     public final String description;
+    public String startsAt;
     public final List<String> platforms;
     public final String sha256;
     public final boolean signed;
@@ -112,7 +113,7 @@ public final class ConsoleModArchive {
             return refused(fileName, "Not a SolarSim mod (no mod.json)", bytes.length);
         }
 
-        String id, name, version, desc;
+        String id, name, version, desc, startsAt;
         List<String> platforms = new ArrayList<>();
         List<ModDependency> needs = new ArrayList<>();
         List<String> capabilities = new ArrayList<>();
@@ -124,6 +125,8 @@ public final class ConsoleModArchive {
             name = obj.optString("name", id);
             version = obj.optString("version", "0.1.0");
             desc = obj.optString("description", "");
+            String sa = obj.optString("startsAt", "").trim();
+            startsAt = sa.isEmpty() ? null : sa;
             needs.addAll(dependencies(obj.optJSONArray("dependencies")));
             api = obj.optString("apiVersion", "0.1.0");
             minGame = obj.has("minGameVersion") ? obj.optString("minGameVersion", "") : null;
@@ -186,6 +189,7 @@ public final class ConsoleModArchive {
                 signed, fp, label, STATUS_VERIFIED, (signed ? "Signed " + fp : "Not signed") + (hasBytecode ? ". Its Java code doesn't run here" : ""), bytes.length);
         arch.dependencies.addAll(needs);
         arch.capabilities.addAll(capabilities);
+        arch.startsAt = startsAt;
         int scripts = 0;
         for (Map.Entry<String, byte[]> e : entries.entrySet()) {
             String path = e.getKey();

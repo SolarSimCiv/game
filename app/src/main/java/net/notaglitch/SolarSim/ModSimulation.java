@@ -319,6 +319,18 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         if (act && heard(SimulationEvents.QuestChangedEvent.class)) mm.events().dispatch(new SimulationEvents.QuestChangedEvent(empire, id, stage));
     }
 
+    @Override void nativeMet(Natives.People n) {
+        if (act && heard(SimulationEvents.NativesMetEvent.class)) mm.events().dispatch(new SimulationEvents.NativesMetEvent(empire, new Nat(n)));
+    }
+
+    @Override void nativeChanged(Natives.People n) {
+        if (act && heard(SimulationEvents.NativesChangedEvent.class)) mm.events().dispatch(new SimulationEvents.NativesChangedEvent(empire, new Nat(n)));
+    }
+
+    @Override void age(ModId id) {
+        if (act && heard(SimulationEvents.AgeBeganEvent.class)) mm.events().dispatch(new SimulationEvents.AgeBeganEvent(empire, id));
+    }
+
     @Override void appeared(Civ.Rival r) {
         if (act && heard(SimulationEvents.CivilizationAppearedEvent.class)) mm.events().dispatch(new SimulationEvents.CivilizationAppearedEvent(empire, new Riv(r)));
     }
@@ -787,6 +799,12 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
             for (Civ.Rival r : civ.rivals) out.add(new Riv(r));
             return List.copyOf(out);
         }
+        @Override public List<NativeHandle> natives() {
+            look();
+            List<NativeHandle> out = new ArrayList<>();
+            for (Natives.People n : civ.natives) out.add(new Nat(n));
+            return List.copyOf(out);
+        }
         @Override public List<ForceField> forceFields(int systemId) {
             look();
             List<ForceField> out = new ArrayList<>();
@@ -1030,6 +1048,33 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         @Override public int buildingLevel(ModId id) { return 0; }
         @Override public void setBuildingLevel(ModId id, int level) {}
         @Override public int maxBuildingLevel(ModId id) { return 0; }
+    }
+
+    private final class Nat implements NativeHandle {
+        private final Natives.People n;
+        Nat(Natives.People n) { this.n = n; }
+        private boolean mine() { return change() && civ.natives.contains(n); }
+        @Override public int id() { return n.id; }
+        @Override public String name() { return n.name; }
+        @Override public ModId speciesId() { return ModId.of(n.species); }
+        @Override public boolean met() { return n.met; }
+        @Override public int systemId() { return n.sys; }
+        @Override public String bodyName() { return n.body; }
+        @Override public double population() { return n.pop; }
+        @Override public void setPopulation(double p) { finite(p); if (mine()) n.pop = Math.max(0.05, Math.min(n.room, p)); }
+        @Override public double age() { return n.age; }
+        @Override public void setAge(double a) { finite(a); if (mine()) n.age = Math.max(0, Math.min(Natives.AGES.length - 0.001, a)); }
+        @Override public String ageName() { return net.notaglitch.solarsim.api.registry.NativeDef.AGES.get(n.stage()); }
+        @Override public double attitude() { return n.mood; }
+        @Override public void setAttitude(double a) { finite(a); if (mine()) n.mood = Math.max(-100, Math.min(100, a)); }
+        @Override public double unrest() { return n.unrest; }
+        @Override public void setUnrest(double u) { finite(u); if (mine() && n.status == Natives.RULED) n.unrest = Math.max(0, Math.min(1, u)); }
+        @Override public Relation relation() { return Relation.values()[n.status]; }
+        @Override public boolean setRelation(Relation r) {
+            if (r != Relation.RULED_BY_OTHERS && n.status != Natives.LOST && mine()) Natives.change(civ, n, r.ordinal());
+            return n.status == r.ordinal();
+        }
+        @Override public Optional<ModId> nativeId() { return n.def.isEmpty() ? Optional.empty() : Optional.of(ModId.of(n.def)); }
     }
 
     private final class Riv implements RivalHandle {

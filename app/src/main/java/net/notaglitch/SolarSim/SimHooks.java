@@ -64,6 +64,8 @@ class SimHooks {
 
     /** building or improving something on a world: "mine", "farm", "dockyard" or a mod's building */
     String build(Civ.Colony c, String id, int level) { return null; }
+    /** an age before space travel begins, or solarsim:planetary once that is over */
+    void age(net.notaglitch.solarsim.api.ModId id) {}
     /** {@code partner}: null for the market */
     String trade(String partner, int res, boolean buy, double amount, double credits) { return null; }
     String treaty(Civ.Rival r, int treaty) { return null; }
@@ -94,6 +96,9 @@ class SimHooks {
     double attitude(Civ.Rival r, double vanilla) { return vanilla; }
     int stance(Civ.Rival judge, Civ.Rival foe, int reason, int vanilla) { return vanilla; }
     boolean victory(boolean vanilla) { return vanilla; }
+    void nativeMet(Natives.People n) {}
+    /** a native people entered a new age, or became something else to the player */
+    void nativeChanged(Natives.People n) {}
     double launchFuel(int kind, double dv, boolean fromSurface, double vanilla) { return vanilla; }
     boolean acceptsPeace(Civ.Rival r, boolean vanilla) { return vanilla; }
     /** whether a mod decides where others settle, and which of these they take: -1 for none */

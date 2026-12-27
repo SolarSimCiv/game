@@ -1278,6 +1278,11 @@ final class Civ {
     final java.util.HashMap<String, Double> reconCooldown = new java.util.HashMap<>();
     /** rivals have been placed in this galaxy (saves from before step 3 get theirs on load) */
     boolean rivalsPlaced;
+    /** native peoples: whether this galaxy has them, whether they are in it yet, and who they are */
+    boolean nativesOn, nativesPlaced;
+    final ArrayList<Natives.People> natives = new ArrayList<>();
+    /** Versus: the host says how they are; not saved */
+    transient boolean nativesRemote;
     /** how far other civilizations trust your word, 0..100: kept deals raise it, broken ones lower it */
     double reputation = 50;
 
@@ -3545,7 +3550,7 @@ final class Civ {
             Rival r = rival(rc.rival);
             return (r == null ? "Another civilization" : "The " + r.full()) + " lives here. Sign a cohabitation treaty or lease room to settle beside them";
         }
-        return null;
+        return Natives.landBlock(this, sys, body);
     }
 
     // ---- B4: how each system's key-material stockpile is changing (smoothed; not saved, the drop-downs only) ----
@@ -3810,6 +3815,8 @@ final class Civ {
                     cz = null;
                 }
                 if (otherR != null) cz = sharedZones(this, species, otherR.species, cz == null ? defaultZones(ct) : cz);
+                Natives.People host = natives.isEmpty() ? null : Natives.at(this, c.sys, c.body);
+                if (host != null) cz = Natives.shared(this, host, cz == null ? defaultZones(ct) : cz);
                 double cap = baseCap(ct, tg == Galaxy.TG_TWIN ? Math.max(c.mass, 2.0) : c.mass, cz, c.moon && tg != Galaxy.TG_TWIN);
                 if (cap <= 0) cap = 60;
                 if (tg == Galaxy.TG_EDEN || tg == Galaxy.TG_EARTH) cap *= 1.5;
@@ -3988,6 +3995,7 @@ final class Civ {
             if (r.leaseSys >= 0) use[CR] += r.leaseRent / 30;
             if (r.tenantSys >= 0) prod[CR] += r.tenantRent / 30;
         }
+        Natives.income(this, prod);
         prod[SCI] *= SCI_RATE; // global science pace
         double[] hzy = hzYield(); // mining rigs at hazard stars
         for (int i = 0; i < NRES; i++) prod[i] += hzy[i];
@@ -4526,6 +4534,7 @@ final class Civ {
                     .append('\t').append(t.seed).append('\n');
         }
         if (rivalsPlaced) sb.append("rivals\t1\n");
+        Natives.save(this, sb);
         sb.append("rep\t").append(reputation).append('\n');
         for (Rival r : rivals) {
             sb.append("rival\t").append(r.id).append('\t').append(esc(r.name)).append('\t').append(esc(r.polity)).append('\t').append(r.species)
@@ -5017,6 +5026,13 @@ final class Civ {
                         break;
                     case "rivals":
                         c.rivalsPlaced = "1".equals(f[1]);
+                        break;
+                    case "natives":
+                        c.nativesOn = true;
+                        c.nativesPlaced = "1".equals(f[1]);
+                        break;
+                    case "native":
+                        c.natives.add(Natives.read(f));
                         break;
                     case "rep":
                         c.reputation = Double.parseDouble(f[1]);

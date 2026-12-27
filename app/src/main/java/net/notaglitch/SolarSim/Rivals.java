@@ -183,6 +183,9 @@ final class Rivals {
                     boolean near = false;
                     for (int[] dh : dHomes) if (dh[s] >= 0 && dh[s] < Math.max(3, minD - 1)) near = true;
                     if (near) continue;
+                    boolean peopled = false; // in Versus the galaxy's native peoples are there first
+                    for (Natives.People x : civ.natives) if (x.sys == s) peopled = true;
+                    if (peopled) continue;
                     for (Galaxy.Planet p : st.planets) {
                         double cap = homeSuits(sp, p.type) && p.tag == 0 ? Civ.baseCap(civ, sp, p.type, p.m, Civ.defaultZones(p.type), false) : 0;
                         double sc;
@@ -352,7 +355,7 @@ final class Rivals {
                     int type = m < 0 ? p.type : p.moons.get(m).type;
                     double mass = m < 0 ? p.m : p.moons.get(m).m;
                     int tag = m < 0 ? p.tag : p.moons.get(m).tag;
-                    if (!suits(civ, r.species, type, r.tech) || reserved(tag) || civ.rivalAt(s, name) != null || RivalSupply.targeted(civ, s, name)) continue;
+                    if (!suits(civ, r.species, type, r.tech) || reserved(tag) || civ.rivalAt(s, name) != null || Natives.at(civ, s, name) != null || RivalSupply.targeted(civ, s, name)) continue;
                     Civ.Colony yc = civ.colony(s, name);
                     if (yc != null && !(r.cohab && yc.settled)) continue; // your mines and outposts aren't for settling
                     double cap = capOf(civ, r, s, name, type, mass, m >= 0, z);

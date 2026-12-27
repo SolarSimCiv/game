@@ -187,7 +187,7 @@ public final class ConsoleModsUi {
                         o.refused != null ? 0xFFFF5F56 : o.signed ? 0xFF26D07C : 0xFFFFB74D, d);
             } else if (mode == MANAGER && online) {
                 ConsoleModHubClient.RemoteMod m = found.get(i);
-                row(c, in, ry, iw, rowH - 6 * d, 84 * d, m.name + " " + m.version, size(m.fileSize) + " · " + m.summary, m.signed ? 0xFF26D07C : 0xFF66C8FF, d);
+                row(c, in, ry, iw, rowH - 6 * d, 84 * d, m.name + " " + m.version, size(m.fileSize) + " · " + m.summary, m.signed ? 0xFF26D07C : 0xFF66C8FF, d, m.official ? "Official add-on" : null);
                 button(c, now, in + iw - 80 * d, ry + 6 * d, 72 * d, 30 * d, "Install", 0xFF1F6E43, d, () -> install(m));
             } else {
                 ConsoleModArchive a = mgr.installedList().get(i).archive;
@@ -234,12 +234,27 @@ public final class ConsoleModsUi {
     }
 
     private void row(Canvas c, float x, float y, float w, float h, float keep, String title, String sub, int accent, float d) {
+        row(c, x, y, w, h, keep, title, sub, accent, d, null);
+    }
+
+    /** {@code badge}: a label drawn before the second line, or null */
+    private void row(Canvas c, float x, float y, float w, float h, float keep, String title, String sub, int accent, float d, String badge) {
         paint.setColor(0xFF13253D);
         c.drawRoundRect(new RectF(x, y, x + w, y + h), 7 * d, 7 * d, paint);
         paint.setColor(accent);
         c.drawRect(x, y + 6 * d, x + 4 * d, y + h - 6 * d, paint);
         text(c, title, x + 12 * d, y + 17 * d, w - keep - 20 * d, 12.5f * d, 0xFFEAF4FF);
-        text(c, sub, x + 12 * d, y + 33 * d, w - keep - 20 * d, 10.5f * d, 0xFF9AC5F0);
+        float at = 12 * d, room = w - keep - 20 * d;
+        if (badge != null) {
+            paint.setTextSize(10 * d);
+            float bw = paint.measureText(badge) + 12 * d;
+            paint.setColor(0xFFFFD166);
+            c.drawRoundRect(new RectF(x + at, y + 22 * d, x + at + bw, y + 37 * d), 7 * d, 7 * d, paint);
+            text(c, badge, x + at + 6 * d, y + 33 * d, bw, 10 * d, 0xFF1A1405);
+            at += bw + 6 * d;
+            room -= bw + 6 * d;
+        }
+        text(c, sub, x + at, y + 33 * d, room, 10.5f * d, 0xFF9AC5F0);
     }
 
     private void button(Canvas c, List<Hit> into, float x, float y, float w, float h, String label, int color, float d, Runnable act) {

@@ -42,7 +42,8 @@ public final class ModRegistryClient {
             String latestSha256,
             long latestSize,
             boolean signed,
-            List<String> platforms
+            List<String> platforms,
+            boolean official // an official add-on: only the site can say so, a mod's own file can't
     ) {}
 
     private ModRegistryClient() {}
@@ -97,7 +98,8 @@ public final class ModRegistryClient {
                         ModJson.getString(lv, "sha256", ""),
                         ModJson.getLong(lv, "fileSize", 0L),
                         ModJson.getBoolean(lv, "signed", false),
-                        plats.isEmpty() ? List.of("android", "desktop", "server") : plats
+                        plats.isEmpty() ? List.of("android", "desktop", "server") : plats,
+                        ModJson.getBoolean(m, "official", false)
                 ));
             }
         }
@@ -126,7 +128,8 @@ public final class ModRegistryClient {
                 ModJson.getString(lv, "sha256", ""),
                 ModJson.getLong(lv, "fileSize", 0L),
                 ModJson.getBoolean(lv, "signed", false),
-                plats.isEmpty() ? List.of("android", "desktop", "server") : plats
+                plats.isEmpty() ? List.of("android", "desktop", "server") : plats,
+                ModJson.getBoolean(m, "official", false)
         );
     }
 

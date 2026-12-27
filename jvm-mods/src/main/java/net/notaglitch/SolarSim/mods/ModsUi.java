@@ -217,7 +217,7 @@ public final class ModsUi {
                     drawRow(canvas, cx + 16f * d, y, cw - 32f * d, 48f * d, titleLine, subLine,
                             installed ? 0xFF26D07C : 0xFF39A0FF, d,
                             installed ? "REMOVE" : "INSTALL",
-                            installed ? "rm:" + rm.slug() : "in:" + rm.slug());
+                            installed ? "rm:" + rm.slug() : "in:" + rm.slug(), rm.official() ? "Official add-on" : null);
                     y += 54f * d;
                 }
             }
@@ -379,6 +379,11 @@ public final class ModsUi {
     }
 
     private void drawRow(Canvas c, float x, float y, float w, float h, String title, String sub, int accent, float d, String toggleLabel, String modId) {
+        drawRow(c, x, y, w, h, title, sub, accent, d, toggleLabel, modId, null);
+    }
+
+    /** {@code badge}: a label drawn before the second line, or null */
+    private void drawRow(Canvas c, float x, float y, float w, float h, String title, String sub, int accent, float d, String toggleLabel, String modId, String badge) {
         card.set(x, y, x + w, y + h);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xFF152740);
@@ -394,8 +399,19 @@ public final class ModsUi {
         paint.setFakeBoldText(false);
         paint.setTypeface(Typeface.DEFAULT);
         paint.setTextSize(10f * d);
+        float at = 12f * d;
+        if (badge != null) {
+            float bw = paint.measureText(badge) + 12f * d;
+            card.set(x + at, y + 25f * d, x + at + bw, y + 41f * d);
+            paint.setColor(0xFFFFD166);
+            c.drawRoundRect(card, 8f * d, 8f * d, paint);
+            paint.setColor(0xFF1A1405);
+            c.drawText(badge, x + at + 6f * d, y + 36.5f * d, paint);
+            at += bw + 6f * d;
+            room -= bw + 6f * d;
+        }
         paint.setColor(0xFF9AC0E5);
-        c.drawText(cut(sub, room), x + 12f * d, y + 36f * d, paint);
+        c.drawText(cut(sub, room), x + at, y + 36f * d, paint);
         if (toggleLabel != null && modId != null) {
             int btnColor = "ON".equals(toggleLabel) ? 0xFF1F6E43 : 0xFF334766;
             drawButton(c, x + w - 66f * d, y + 10f * d, 54f * d, 28f * d, toggleLabel, btnColor, d, "toggle", modId);

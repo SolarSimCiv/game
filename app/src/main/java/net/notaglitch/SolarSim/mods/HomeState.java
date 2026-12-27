@@ -1,0 +1,176 @@
+package net.notaglitch.SolarSim.mods;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import net.notaglitch.solarsim.api.ModId;
+import net.notaglitch.solarsim.api.json.ModJson;
+
+/** Life on the homeworld before space travel, as it is saved. Homeland has its rules. */
+public final class HomeState {
+    /** another country on the homeworld */
+    public static final class Country {
+        public String name = "";
+        public int color;
+        /** how strong it is, and what it thinks of the player: -100 to 100 */
+        public double power, attitude;
+        /** seconds until it would fight again after a peace */
+        public double truce;
+        public boolean war, trade;
+        /** has no land left */
+        public boolean gone;
+    }
+
+    /** the homeworld, "system|body" */
+    public String place = "";
+    /** which of the mode's ages it is */
+    public int age;
+    /** seconds at normal speed, all in all and in this age */
+    public double time, inAge;
+    public double people, stability = 60, health = 55, army;
+    /** a plague: how bad it is (0 for none), how long it still lasts, and what is done about it (Homeland.RESPONSES) */
+    public double plague, plagueLeft;
+    public int response;
+    /** how long the people have been at the end of their patience, and whether they have overthrown their rulers */
+    public double anger;
+    public boolean revolt;
+    /** by group: what was chosen */
+    public final Map<String, String> choices = new TreeMap<>();
+    /** seconds until the next change of heart */
+    public double settle;
+    public final List<Country> countries = new ArrayList<>();
+    /** by region: -1 nobody, 0 the player, from 1 on a country */
+    public int[] owner = new int[0];
+    /** by region, of MapRules.DEPOSITS or null */
+    public String[] deposits = new String[0];
+    public long random;
+    /** the stores a usual game starts with */
+    public double[] start = new double[0];
+    /** space has been reached: from here on this is only remembered */
+    public boolean done;
+    public String title = "";
+    /** seconds until the next fight, border change and check of borders */
+    public double battle, border;
+
+    public double next() {
+        random += 0x9E3779B97F4A7C15L;
+        long z = random;
+        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+        return ((z ^ (z >>> 31)) >>> 11) * 0x1.0p-53;
+    }
+
+    Map<String, Object> toMap() {
+        Map<String, Object> o = new LinkedHashMap<>();
+        o.put("place", place);
+        o.put("done", done);
+        o.put("title", title);
+        o.put("age", age);
+        o.put("time", time);
+        o.put("choices", new LinkedHashMap<>(choices));
+        if (done) return o;
+        o.put("inAge", inAge);
+        o.put("people", people);
+        o.put("stability", stability);
+        o.put("health", health);
+        o.put("army", army);
+        o.put("plague", plague);
+        o.put("plagueLeft", plagueLeft);
+        o.put("response", response);
+        o.put("anger", anger);
+        o.put("revolt", revolt);
+        o.put("settle", settle);
+        o.put("battle", battle);
+        o.put("border", border);
+        o.put("random", Long.toString(random)); // too long for a JSON number
+        List<Object> all = new ArrayList<>();
+        for (Country c : countries) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("name", c.name);
+            m.put("color", c.color);
+            m.put("power", c.power);
+            m.put("attitude", c.attitude);
+            m.put("truce", c.truce);
+            m.put("war", c.war);
+            m.put("trade", c.trade);
+            m.put("gone", c.gone);
+            all.add(m);
+        }
+        o.put("countries", all);
+        List<Object> own = new ArrayList<>(), dep = new ArrayList<>(), st = new ArrayList<>();
+        for (int x : owner) own.add(x);
+        for (String d : deposits) dep.add(d == null ? "" : d);
+        for (double d : start) st.add(d);
+        o.put("owner", own);
+        o.put("deposits", dep);
+        o.put("start", st);
+        return o;
+    }
+
+    private static double num(Map<String, Object> o, String key, double usual, double min, double max) {
+        double d = ModJson.getDouble(o, key, usual);
+        return Double.isFinite(d) ? Math.max(min, Math.min(max, d)) : usual;
+    }
+
+    static HomeState from(Map<String, Object> o) {
+        if (o.isEmpty()) return null;
+        HomeState h = new HomeState();
+        h.place = ModJson.getString(o, "place", "");
+        if (!h.place.matches("\\d{1,9}\\|.{1,200}")) return null;
+        h.done = ModJson.getBoolean(o, "done", false);
+        h.title = ModJson.getString(o, "title", "");
+        if (h.title.length() > 80) h.title = "";
+        h.age = (int) num(o, "age", 0, 0, 24);
+        h.time = num(o, "time", 0, 0, 1e9);
+        for (var e : ModJson.getObject(o, "choices").entrySet())
+            if (h.choices.size() < 32 && e.getValue() instanceof String s && ModId.isValid(s)) h.choices.put(e.getKey(), s);
+        if (h.done) return h;
+        h.inAge = num(o, "inAge", 0, 0, 1e9);
+        h.people = num(o, "people", 3, 0.5, 1e6);
+        h.stability = num(o, "stability", 60, 0, 100);
+        h.health = num(o, "health", 55, 0, 100);
+        h.army = num(o, "army", 0, 0, 1e6);
+        h.plague = num(o, "plague", 0, 0, 1);
+        h.plagueLeft = num(o, "plagueLeft", 0, 0, 1e4);
+        h.response = (int) num(o, "response", 0, 0, 3);
+        h.anger = num(o, "anger", 0, 0, 1e4);
+        h.revolt = ModJson.getBoolean(o, "revolt", false);
+        h.settle = num(o, "settle", 0, 0, 1e4);
+        h.battle = num(o, "battle", 0, 0, 1e4);
+        h.border = num(o, "border", 0, 0, 1e4);
+        try {
+            h.random = Long.parseLong(ModJson.getString(o, "random", "1"));
+        } catch (NumberFormatException bad) {
+            h.random = 1;
+        }
+        for (Object x : ModJson.getArray(o, "countries")) {
+            if (h.countries.size() >= 12 || !(x instanceof Map<?, ?> raw)) continue;
+            @SuppressWarnings("unchecked") var m = (Map<String, Object>) raw;
+            Country c = new Country();
+            c.name = ModJson.getString(m, "name", "");
+            c.color = ModJson.getInt(m, "color", 0xFFAAAAAA);
+            c.power = num(m, "power", 1, 0, 1e6);
+            c.attitude = num(m, "attitude", 0, -100, 100);
+            c.truce = num(m, "truce", 0, 0, 1e4);
+            c.war = ModJson.getBoolean(m, "war", false);
+            c.trade = ModJson.getBoolean(m, "trade", false);
+            c.gone = ModJson.getBoolean(m, "gone", false);
+            h.countries.add(c);
+        }
+        List<Object> own = ModJson.getArray(o, "owner"), dep = ModJson.getArray(o, "deposits"), st = ModJson.getArray(o, "start");
+        h.owner = new int[Math.min(1000, own.size())];
+        for (int i = 0; i < h.owner.length; i++) {
+            int n = own.get(i) instanceof Number x ? x.intValue() : -1;
+            h.owner[i] = n < -1 || n > h.countries.size() ? -1 : n;
+        }
+        h.deposits = new String[Math.min(1000, dep.size())];
+        for (int i = 0; i < h.deposits.length; i++) h.deposits[i] = dep.get(i) instanceof String s && !s.isEmpty() ? s : null;
+        h.start = new double[Math.min(16, st.size())];
+        for (int i = 0; i < h.start.length; i++) h.start[i] = st.get(i) instanceof Number x && Double.isFinite(x.doubleValue()) ? x.doubleValue() : 0;
+        return h;
+    }
+
+    static HomeState copy(HomeState h) { return h == null ? null : from(ModJson.parseObject(ModJson.stringify(h.toMap()))); }
+}

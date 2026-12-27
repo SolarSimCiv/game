@@ -29,7 +29,7 @@ final class GameModes {
     /** whether this counts in this galaxy: what belongs to a mode only does in that mode */
     static boolean here(Civ c, ModId id) {
         GameContentRegistry reg = registry();
-        if (reg == null) return false;
+        if (reg == null || Ages.locked(c, id.namespace())) return false;
         boolean other = false;
         for (GameModeDef m : reg.gameModes().all()) if (!m.rules().only().isEmpty() && m.rules().only().contains(id)) {
             if (m.id().toString().equals(c.modState.gameMode)) return true;
@@ -113,6 +113,7 @@ final class GameModes {
         for (var e : d.rules().modifiers().entrySet()) c.modState.addModifier(d.id(), ModifierKey.valueOf(e.getKey()), e.getValue());
         c.fleet = d.start().warships();
         c.refreshMods();
+        Homeland.begin(c, d, g.seed);
         for (GameModeDef.World w : d.start().worlds()) world(c, g, w);
     }
 
@@ -140,7 +141,7 @@ final class GameModes {
     /** whether people could be put on this world now */
     static boolean free(Civ c, Galaxy.StarSys s, Galaxy.Planet p) {
         Civ.Colony had = c.colony(s.index, p.name);
-        return !s.merged && s.hz < 0 && (had == null || !had.settled) && c.canSettle(p.type) && c.rivalAt(s.index, p.name) == null && c.settleBlock(s.index, p.name) == null;
+        return !s.merged && s.hz < 0 && (had == null || !had.settled) && c.canSettle(p.type) && c.rivalAt(s.index, p.name) == null && Natives.at(c, s.index, p.name) == null && c.settleBlock(s.index, p.name) == null;
     }
 
     /** a colony out of nothing */
@@ -178,7 +179,7 @@ final class GameModes {
 
     static boolean met(Civ c, GameModeDef.Condition x) {
         switch (x.type()) {
-            case "day": return c.day >= x.amount();
+            case "day": return Homeland.clock(c) >= x.amount();
             case "population": return c.totalPop() >= x.amount();
             case "systems": return c.settledSystems() >= x.amount();
             case "worlds": {
@@ -214,8 +215,36 @@ final class GameModes {
                 var q = c.modState.quests.get(x.target().toString());
                 return q != null && q.stage.equals(net.notaglitch.solarsim.api.registry.QuestDef.DONE);
             }
+            case "people": return Homeland.on(c) && c.modState.home.people >= x.amount();
+            case "regions": return Homeland.on(c) && Homeland.regions(c.modState.home, 0) >= x.amount();
+            case "stability": return Homeland.on(c) && c.modState.home.stability >= x.amount();
+            case "health": return Homeland.on(c) && c.modState.home.health >= x.amount();
+            case "age": return Ages.now(c) != null && Ages.now(c).id().equals(x.target());
+            case "choice": return c.modState.home != null && (c.modState.home.choices.containsValue(x.target().toString())
+                    || choice(x.target()) == null && c.modState.home.choices.containsKey(x.target().path()));
+            case "country_war": {
+                if (Homeland.on(c)) for (var k : c.modState.home.countries) if (k.war && !k.gone) return true;
+                return false;
+            }
+            case "building": {
+                int n = 0;
+                String id = x.target().toString();
+                boolean any = PlanetMap.def(id) == null; // then it means one of a group
+                for (var here : c.modState.placed.values()) for (var p : here) if (p.type.equals(id) || any && inGroup(p.type, x.target().path())) n++;
+                for (var here : c.modState.buildings.values()) if (here.containsKey(id)) n++;
+                return n >= Math.max(1, x.amount());
+            }
             default: return false;
         }
+    }
+
+    private static boolean inGroup(String type, String group) {
+        var d = PlanetMap.def(type);
+        return d != null && d.map() != null && group.equals(d.map().group());
+    }
+    private static net.notaglitch.solarsim.api.registry.ChoiceDef choice(ModId id) {
+        GameContentRegistry reg = registry();
+        return reg == null ? null : reg.choices().get(id).orElse(null);
     }
 
     /** what the player is after, in a line */
@@ -228,7 +257,7 @@ final class GameModes {
             case "worlds": return n + " settled worlds";
             case "warships": return n + " warships";
             case "resource": return n + " " + x.target().path().replace('_', ' ');
-            case "tech": return "research " + x.target().path().replace('_', ' ');
+            case "tech": return "research " + ModGameplay.techName(x.target());
             case "ascension": return "build the Ascension Gate";
             case "rivals_gone": return "outlast every other civilization";
             case "home_lost": return "losing your homeworld";
@@ -240,6 +269,21 @@ final class GameModes {
             case "quest": {
                 var q = Quests.def(x.target().toString());
                 return "finish " + (q == null ? x.target().path().replace('_', ' ') : q.title());
+            }
+            case "people": return count(x.amount()) + " people";
+            case "regions": return "hold " + count(x.amount()) + " regions";
+            case "stability": return count(x.amount()) + " stability";
+            case "health": return count(x.amount()) + " health";
+            case "age": return "reach the " + Ages.name(x.target());
+            case "country_war": return "being at war with another country";
+            case "building": {
+                var d = PlanetMap.def(x.target().toString());
+                String b = d == null ? "a " + x.target().path().replace('_', ' ') : Ages.word(d);
+                return "build " + (x.amount() > 1 ? count(x.amount()) + " × " + b : b);
+            }
+            case "choice": {
+                var d = choice(x.target());
+                return "choose " + (d == null ? "a " + x.target().path().replace('_', ' ') : Ages.word(d.id(), d.name()));
             }
             default: return x.type();
         }
@@ -255,6 +299,8 @@ final class GameModes {
         String win = d.victory().isEmpty() ? "" : "To win: " + list(d.victory(), ", ") + ".";
         return d.defeat().isEmpty() ? win : (win + " You lose by " + list(d.defeat(), " or ").replace("reach day", "reaching day") + ".").trim();
     }
+
+    private static String count(double x) { return x == Math.rint(x) && x < 1e4 ? Long.toString((long) x) : Civ.fmt(x); }
 
     /** after a tick, where the game is decided: how the mode ended, once */
     static void tick(Civ c) {

@@ -488,6 +488,7 @@ final class Coop {
         }
         if (net.host && v.civ != null && vsGame != null) {
             vsGame.tickVsRecon(v.civ.day, vsGame.reconRng);
+            vsGame.nativesDay(v.civ.day);
         }
         if (now >= nextSysSendAt || (sysDirty && now >= nextSysSendAt - 180)) {
             nextSysSendAt = now + 250;
@@ -550,6 +551,7 @@ final class Coop {
         if (vsProfile != null) {
             vsGame.publishCivilizationNames();
             vsGame.shareDiscovery(vsProfile);
+            vsGame.shareNatives(true);
             vsGame.publishAlliances();
             vsGame.publishTreaties();
             vsGame.publishWars();
@@ -868,6 +870,11 @@ final class Coop {
                 v.civView.hub.event(m.body);
                 net.broadcast("EV", m.body, p);
                 break;
+            case "MAP": { // a joiner's building: the host checks it like one's own
+                String no = mapRequested(m.body);
+                if (no != null) p.send("EV", no);
+                break;
+            }
             case "MOD_ACCEPT":
                 share.accept(p, m.body);
                 break;
@@ -1030,7 +1037,10 @@ final class Coop {
                 lastGalBody = gBody;
                 net.broadcast("GAL", gs, null);
             }
-            if (vsGame != null) vsGame.shareTerritory();
+            if (vsGame != null) {
+                vsGame.shareTerritory();
+                vsGame.shareNatives(false);
+            }
             return;
         }
         String text = snapshotText();
@@ -1174,6 +1184,9 @@ final class Coop {
                 break;
             case "VS_TERR":
                 if (vsMode()) applyPlayerTerritory(m.body);
+                break;
+            case "VS_NATIVES":
+                if (vsMode() && v.civ != null) Natives.hear(v.civ, m.body);
                 break;
             case "OP_TERR":
                 if (net.remoteDedicated && !vsMode()) {
@@ -1806,6 +1819,8 @@ final class Coop {
                 return "trader\t" + f[1];
             case "rival":
                 return "rival\t" + f[1];
+            case "native": // their worlds never move: one line each
+                return "native\t" + f[1];
             case "rcol":
                 return "rcol\t" + f[2] + "\t" + f[3];
             case "hzrig":
@@ -2078,6 +2093,10 @@ final class Coop {
         dst.scopeAng = src.scopeAng;
         // rival civilizations: only the host runs them, so its copy is the truth
         dst.rivalsPlaced = src.rivalsPlaced;
+        dst.nativesOn = src.nativesOn;
+        dst.nativesPlaced = src.nativesPlaced;
+        dst.natives.clear();
+        dst.natives.addAll(src.natives);
         dst.reputation = src.reputation;
         dst.rivals.clear();
         dst.rivals.addAll(src.rivals);
@@ -2608,6 +2627,38 @@ final class Coop {
         if (!net.host && !vsMode()) stateChanged();
     }
 
+    /** a joiner asks whoever runs the galaxy to put something on a planet map */
+    void mapRequest(String what, String place, String building, double lon, double lat) {
+        net.send("MAP", what + "\t" + place + "\t" + building + "\t" + lon + "\t" + lat);
+    }
+
+    /** what the host makes of such a request: why not, or null */
+    String mapRequested(String body) {
+        String[] f = body.split("\t", -1);
+        if (f.length != 5 || v.civ == null || !host() || vsMode()) return "Not possible here";
+        try {
+            double lon = Double.parseDouble(f[3]), lat = Double.parseDouble(f[4]);
+            int bar = f[1].indexOf('|');
+            var d = f[2].matches("[a-z0-9_.-]+:[a-z0-9_./-]+") ? PlanetMap.def(f[2]) : null;
+            if (d == null || d.map() == null || bar <= 0 || !Double.isFinite(lon) || !Double.isFinite(lat)) return "Not possible here";
+            if (f[0].equals("upgrade")) {
+                for (var p : PlanetMap.placed(v.civ, f[1])) if (p.type.equals(f[2]) && p.lon == lon && p.lat == lat) {
+                    String no = ModBuildings.upgradeBlock(v.civ, d, p);
+                    if (no == null && ModBuildings.upgrade(v.civ, d, p)) v.civView.modChanged();
+                    return no;
+                }
+                return "It is gone";
+            }
+            Body b = v.bodyOf(Integer.parseInt(f[1].substring(0, bar)), f[1].substring(bar + 1));
+            if (b == null) return "There is no such world";
+            String no = ModBuildings.place(v.civ, d, f[1], v.renderer, b, lon, lat);
+            if (no == null) v.civView.modChanged();
+            return no;
+        } catch (NumberFormatException bad) {
+            return "Not possible here";
+        }
+    }
+
     void stateChanged() {
         if (net.closed || v.civ == null) return;
         if (net.host) {
@@ -2619,6 +2670,11 @@ final class Coop {
             sendDiff();
             nextSendAt = nowMs() + 500;
         }
+    }
+
+    /** a hosting player's claim counts from the moment they make it: first hear who rules whom */
+    void beforeNative() {
+        if (net.host && vsGame != null) vsGame.shareNatives(true);
     }
 
     void podDropped(int sys, Body from, Body to, int payload) {

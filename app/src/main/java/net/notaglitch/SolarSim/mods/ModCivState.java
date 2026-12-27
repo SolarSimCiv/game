@@ -30,6 +30,24 @@ public final class ModCivState {
     public final java.util.List<Craft> craft=new java.util.ArrayList<>();
     /** levels of the buildings mods added, by world ("system|body") and then building ID */
     public final Map<String, Map<String,Integer>> buildings = new LinkedHashMap<>();
+    /** a building a player put somewhere on a world */
+    public static final class Placed {
+        /** the building's ID */
+        public String type="";
+        /** what it is called, or "" */
+        public String name="";
+        /** radians, as the surface is painted: 0 to 2 pi eastward, and -pi/2 at the top of the map to pi/2 */
+        public double lon,lat;
+        /** the ground and the region it stands on, as they were found when it was built */
+        public int zone,region;
+        public int level=1;
+        /** how it is doing: 1 is well, 0 is in ruins */
+        public double state=1;
+    }
+    /** what stands on the planet map, by world ("system|body"), in the order it was built */
+    public final Map<String, java.util.List<Placed>> placed = new LinkedHashMap<>();
+    /** the time before space travel, or null for a galaxy that began in space */
+    public HomeState home;
     /** Trusted save-local permissions, bound to an exact override proposal fingerprint. */
     final Map<String,String> overrideGrants = new LinkedHashMap<>();
     /** what approved starting-stock overrides have added to this civilization so far, by property */
@@ -127,6 +145,8 @@ public final class ModCivState {
         root.put("craft",ships);
         root.put("overrideGrants",overrideGrants);
         if(!buildings.isEmpty())root.put("buildings",buildings);
+        placedJson(root);
+        if(home!=null)root.put("home",home.toMap());
         if(!startApplied.isEmpty())root.put("startApplied",startApplied);
         if(!metadata.isEmpty())root.put("metadata",metadata);
         if(!colonyRates.isEmpty())root.put("colonyRates",colonyRates);
@@ -150,6 +170,43 @@ public final class ModCivState {
         root.put("pendingEvent", pendingEventId);
         root.put("resolvedEvents", List.copyOf(resolvedEvents));
         return ModJson.stringify(root);
+    }
+
+    void placedJson(Map<String,Object> root) {
+        if(placed.isEmpty())return;
+        var worlds=new LinkedHashMap<String,Object>();
+        for(var e:placed.entrySet()){
+            var here=new java.util.ArrayList<Object>();
+            for(Placed p:e.getValue()){
+                var o=new LinkedHashMap<String,Object>();
+                o.put("type",p.type);o.put("lon",p.lon);o.put("lat",p.lat);o.put("zone",p.zone);o.put("region",p.region);o.put("level",p.level);
+                if(!p.name.isEmpty())o.put("name",p.name);
+                if(p.state!=1)o.put("state",p.state);
+                here.add(o);
+            }
+            if(!here.isEmpty())worlds.put(e.getKey(),here);
+        }
+        if(!worlds.isEmpty())root.put("placed",worlds);
+    }
+    private static void readPlaced(ModCivState st,Map<String,Object> root) {
+        for(var e:ModJson.getObject(root,"placed").entrySet()){
+            if(st.placed.size()>=2000)break;
+            if(!(e.getValue() instanceof List<?> all)||!e.getKey().matches("\\d{1,9}\\|.{1,200}"))continue;
+            var here=new java.util.ArrayList<Placed>();
+            for(Object x:all){
+                if(here.size()>=2000||!(x instanceof Map<?,?> m)||!(m.get("type") instanceof String type)||!ModId.isValid(type))continue;
+                @SuppressWarnings("unchecked") var o=(Map<String,Object>)m;
+                Placed p=new Placed();p.type=type;
+                p.lon=ModJson.getDouble(o,"lon",Double.NaN);p.lat=ModJson.getDouble(o,"lat",Double.NaN);
+                p.zone=ModJson.getInt(o,"zone",0);p.region=ModJson.getInt(o,"region",0);p.level=ModJson.getInt(o,"level",1);
+                p.state=ModJson.getDouble(o,"state",1);
+                String n=ModJson.getString(o,"name","");p.name=n.length()<=40?n:"";
+                if(!(p.lon>=0&&p.lon<=6.2832&&Math.abs(p.lat)<=1.5708)||p.zone<0||p.zone>2||p.region<0||p.region>=1000||p.level<1||p.level>20
+                    ||!(p.state>=0&&p.state<=1))continue;
+                here.add(p);
+            }
+            if(!here.isEmpty())st.placed.put(e.getKey(),here);
+        }
     }
 
     void modeJson(Map<String,Object> root) {
@@ -211,6 +268,8 @@ public final class ModCivState {
                 for(var l:levels.entrySet())if(l.getKey() instanceof String id&&l.getValue() instanceof Number n&&n.intValue()>=1&&n.intValue()<=20)here.put(id,n.intValue());
                 if(!here.isEmpty())st.buildings.put(e.getKey(),here);
             }
+            readPlaced(st,root);
+            st.home=HomeState.from(ModJson.getObject(root,"home"));
             for(var e:ModJson.getObject(root,"metadata").entrySet())
                 if(e.getValue() instanceof String value&&e.getKey().indexOf('|')>0)st.metadata.put(e.getKey(),value);
             for(var e:ModJson.getObject(root,"systemNames").entrySet())
@@ -284,6 +343,8 @@ public final class ModCivState {
         customResources.putAll(from.customResources);
         craft.clear();craft.addAll(from.craft);
         buildings.clear();buildings.putAll(from.buildings);
+        placed.clear();placed.putAll(from.placed);
+        home=from.home;
         overrideGrants.clear();overrideGrants.putAll(from.overrideGrants);
         startApplied.clear();startApplied.putAll(from.startApplied);
         metadata.clear();metadata.putAll(from.metadata);
