@@ -31,6 +31,24 @@ fun signingSetting(localKey: String, envVar: String): String? =
 
 val releaseStoreFile = signingSetting("signing.storeFile", "SIGNING_STORE_FILE")
 
+fun resolveFlavorSetting(gradleProp: String, localKey: String, envVar: String, defaultVal: String = ""): String {
+    val g = providers.gradleProperty(gradleProp).orNull?.trim()
+    if (!g.isNullOrEmpty()) return g
+    val l = signingProps.getProperty(localKey)?.trim()
+    if (!l.isNullOrEmpty()) return l
+    val e = System.getenv(envVar)?.trim()
+    if (!e.isNullOrEmpty()) return e
+    return defaultVal
+}
+
+val playGamesProjectId = resolveFlavorSetting("playGamesProjectId", "play.gamesProjectId", "PLAY_GAMES_PROJECT_ID", "")
+val playGamesProjectIdEscaped = playGamesProjectId.replace("\\", "\\\\").replace("\"", "\\\"")
+val pgsSuppressProfileCreation = resolveFlavorSetting("pgsSuppressProfileCreation", "play.suppressProfileCreation", "PGS_SUPPRESS_PROFILE_CREATION", "false")
+val gamejoltGameIdRaw = resolveFlavorSetting("gamejoltGameId", "gamejolt.gameId", "GAMEJOLT_GAME_ID", "1134138")
+val gamejoltGameId = gamejoltGameIdRaw.toIntOrNull() ?: 1134138
+val gamejoltPrivateKey = resolveFlavorSetting("gamejoltPrivateKey", "gamejolt.privateKey", "GAMEJOLT_PRIVATE_KEY", "")
+val gamejoltPrivateKeyEscaped = gamejoltPrivateKey.replace("\\", "\\\\").replace("\"", "\\\"")
+
 // Discord's Android partner SDK is a local proprietary AAR, not a Maven dependency.
 // Leave it out of source control; specify -PdiscordSocialSdkDir=<extracted local SDK root>.
 val discordSdkRoot = (providers.gradleProperty("discordSocialSdkDir").orNull
@@ -71,6 +89,7 @@ android {
         buildConfigField("boolean", "ENABLE_ANDROID_DEX_MODS", "true")
         manifestPlaceholders["discordRedirectScheme"] = "discord-$discordAppId"
         manifestPlaceholders["discordAuthEnabled"] = discordSocialEnabled.toString()
+        manifestPlaceholders["pgsSuppressProfileCreation"] = pgsSuppressProfileCreation
         if (discordSocialEnabled) {
             externalNativeBuild {
                 cmake {
@@ -120,11 +139,26 @@ android {
         create("playDebug") {
             initWith(getByName("debug"))
             matchingFallbacks += listOf("debug")
+            buildConfigField("String", "PGS_PROJECT_ID_OVERRIDE", "\"$playGamesProjectIdEscaped\"")
         }
         create("playRelease") {
             initWith(getByName("release"))
             matchingFallbacks += listOf("release")
             if (releaseSigning) signingConfig = signingConfigs.getByName("release")
+            buildConfigField("String", "PGS_PROJECT_ID_OVERRIDE", "\"$playGamesProjectIdEscaped\"")
+        }
+        create("gamejoltDebug") {
+            initWith(getByName("debug"))
+            matchingFallbacks += listOf("debug")
+            buildConfigField("int", "GAMEJOLT_GAME_ID", gamejoltGameId.toString())
+            buildConfigField("String", "GAMEJOLT_PRIVATE_KEY", "\"$gamejoltPrivateKeyEscaped\"")
+        }
+        create("gamejoltRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            if (releaseSigning) signingConfig = signingConfigs.getByName("release")
+            buildConfigField("int", "GAMEJOLT_GAME_ID", gamejoltGameId.toString())
+            buildConfigField("String", "GAMEJOLT_PRIVATE_KEY", "\"$gamejoltPrivateKeyEscaped\"")
         }
         create("combined") {
             initWith(getByName("release"))
@@ -156,6 +190,13 @@ android {
                 manifest.srcFile("src/play/AndroidManifest.xml")
                 java.directories.add("src/play/java")
                 res.directories.add("src/play/res")
+            }
+        }
+        listOf("gamejoltDebug","gamejoltRelease").forEach { variant ->
+            getByName(variant).apply {
+                manifest.srcFile("src/gamejolt/AndroidManifest.xml")
+                java.directories.add("src/gamejolt/java")
+                res.directories.add("src/gamejolt/res")
             }
         }
     }
@@ -193,6 +234,8 @@ dependencies {
     implementation("net.notaglitch.solarsim:solarsim-sandbox:0.2.0-0.8.8c8.7-snapshot8")
     "playDebugImplementation"(libs.play.games.v2)
     "playReleaseImplementation"(libs.play.games.v2)
+    "gamejoltDebugImplementation"(files("libs-gamejolt/GJAPI.jar"))
+    "gamejoltReleaseImplementation"(files("libs-gamejolt/GJAPI.jar"))
     if (discordSocialEnabled) {
         implementation(files(discordAar!!))
         implementation("androidx.browser:browser:1.8.0")
@@ -233,6 +276,8 @@ androidComponents {
             "standaloneDebug" -> "-debug"
             "playRelease" -> "-gplay"
             "playDebug" -> "-gplay-debug"
+            "gamejoltRelease" -> "-gamejolt"
+            "gamejoltDebug" -> "-gamejolt-debug"
             else -> return@onVariants
         }
         variant.outputs.forEach { output ->
@@ -248,14 +293,19 @@ androidComponents {
 // Combined is a real Android Studio variant; this task runs after its assembly.
 val combinedDistributions = listOf(
     "standalone" to "",
-    "play" to "-gplay"
+    "play" to "-gplay",
+    "gamejolt" to "-gamejolt"
 )
 val collectCombinedApks = tasks.register("collectCombinedApks") {
     // reads the project while it runs: such builds skip the configuration cache (gradle.properties) instead of failing
     notCompatibleWithConfigurationCache("uses the project at execution time")
     group = "distribution"
     description = "Gather all release and debug APKs under dist/combined"
-    dependsOn(":app:assembleStandaloneRelease", ":app:assembleStandaloneDebug", ":app:assemblePlayRelease", ":app:assemblePlayDebug")
+    dependsOn(
+        ":app:assembleStandaloneRelease", ":app:assembleStandaloneDebug",
+        ":app:assemblePlayRelease", ":app:assemblePlayDebug",
+        ":app:assembleGamejoltRelease", ":app:assembleGamejoltDebug"
+    )
     doLast {
         val destination = rootProject.file("dist/combined")
         // Android Studio's Generate Signed APK wizard uses app/combined, not dist/combined.
@@ -308,7 +358,7 @@ val collectCombinedApks = tasks.register("collectCombinedApks") {
                 }
             }
         }
-        check(found == 4) { "Expected 4 APKs, got $found" }
+        check(found == 6) { "Expected 6 APKs, got $found" }
         check(versionCodes.size == 1) { "Variants have different version codes: $versionCodes" }
         check(ready.map { it.second.name }.toSet().size == found) {
             "Two APKs would receive the same output filename"
@@ -338,7 +388,11 @@ val collectCombinedApks = tasks.register("collectCombinedApks") {
 // Build the other distributions, then mirror all resulting APKs into Combined.
 afterEvaluate {
     tasks.named("assembleCombined") {
-        dependsOn(":app:assembleStandaloneRelease", ":app:assembleStandaloneDebug", ":app:assemblePlayRelease", ":app:assemblePlayDebug")
+        dependsOn(
+            ":app:assembleStandaloneRelease", ":app:assembleStandaloneDebug",
+            ":app:assemblePlayRelease", ":app:assemblePlayDebug",
+            ":app:assembleGamejoltRelease", ":app:assembleGamejoltDebug"
+        )
         finalizedBy(collectCombinedApks)
     }
 }
@@ -353,6 +407,8 @@ val solarSimNamingSuffixes = mapOf(
     "standaloneDebug" to "-debug",
     "playRelease" to "-gplay",
     "playDebug" to "-gplay-debug",
+    "gamejoltRelease" to "-gamejolt",
+    "gamejoltDebug" to "-gamejolt-debug",
     "combined" to ""
 )
 androidComponents {
@@ -429,7 +485,7 @@ val collectCombinedBundles = tasks.register("collectCombinedBundles") {
                 ready.add(source to filename)
             }
         }
-        check(ready.size == 4) { "Expected 4 AABs, got ${ready.size}" }
+        check(ready.size == 6) { "Expected 6 AABs, got ${ready.size}" }
         check(codes.size == 1) { "Inconsistent AAB version codes: $codes" }
         check(ready.map { it.second }.distinct().size == ready.size) { "Duplicate AAB names" }
         val combined = solarSimBundleFileProviders["combined"]!!.get().asFile
@@ -456,7 +512,11 @@ val collectCombinedBundles = tasks.register("collectCombinedBundles") {
 }
 afterEvaluate {
     tasks.named("bundleCombined") {
-        dependsOn(":app:bundleStandaloneRelease", ":app:bundleStandaloneDebug", ":app:bundlePlayRelease", ":app:bundlePlayDebug")
+        dependsOn(
+            ":app:bundleStandaloneRelease", ":app:bundleStandaloneDebug",
+            ":app:bundlePlayRelease", ":app:bundlePlayDebug",
+            ":app:bundleGamejoltRelease", ":app:bundleGamejoltDebug"
+        )
         finalizedBy(collectCombinedBundles)
     }
 }

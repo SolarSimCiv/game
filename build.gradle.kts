@@ -7,5 +7,5 @@ plugins {
 tasks.register("assembleAllRelease") {
     group = "build"
     description = "Compile all release APK variants."
-    dependsOn(":app:assembleStandaloneRelease", ":app:assemblePlayRelease")
+    dependsOn(":app:assembleStandaloneRelease", ":app:assemblePlayRelease", ":app:assembleGamejoltRelease")
 }

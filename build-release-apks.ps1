@@ -16,7 +16,7 @@ $folder = Join-Path $project 'dist\combined'
 if (-not (Test-Path -LiteralPath $folder)) {
     throw "No combined APKs found in $folder. Run the script without -SkipBuild first."
 }
-$expectedCount = if (Test-Path -LiteralPath (Join-Path $project 'xr-native')) { 6 } else { 4 }
+$expectedCount = if (Test-Path -LiteralPath (Join-Path $project 'xr-native')) { 8 } else { 6 }
 $apks = @(Get-ChildItem -LiteralPath $folder -Filter 'SolarSimCiv-v*.apk' -File |
     Sort-Object Name)
 if ($apks.Count -lt $expectedCount) {

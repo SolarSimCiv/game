@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Game Jolt Java API v0.999 constructs http://gamejolt.com/api/game/v1_1/ URLs and signs them
+    with MD5(url + privateKey). Allow cleartext strictly for gamejolt.com on the Game Jolt flavor;
+    every other host remains HTTPS-only.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">gamejolt.com</domain>
+    </domain-config>
+</network-security-config>

@@ -1,20 +1,27 @@
 package net.notaglitch.SolarSim;
 
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 
+import com.google.android.gms.common.api.ApiException;
 import com.google.android.gms.games.AchievementsClient;
+import com.google.android.gms.games.GamesClientStatusCodes;
 import com.google.android.gms.games.GamesSignInClient;
 import com.google.android.gms.games.LeaderboardsClient;
 import com.google.android.gms.games.PlayGames;
 import com.google.android.gms.games.PlayGamesSdk;
 
-import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 
 /**
- * Google Play Games Services v2: achievements and leaderboards. Play Games signs the player in by itself when the game
- * starts; anything earned before that finishes waits in a queue, and nothing is sent if they never sign in.
- * Ids come from string resources named pgs_achievement_KEY / pgs_leaderboard_KEY (see res/values/games-ids.xml).
+ * Google Play Games Services v2: achievements and leaderboards.
+ * Cold-start initialization runs in {@link PlayGamesApplication#onCreate()}.
+ * Unlocks, increments, and best scores earned before authentication completes or while offline
+ * are persisted in {@link PlatformUnlockQueue} ("play") and flushed once signed in.
+ * Ids come from string resources named pgs_achievement_KEY / pgs_leaderboard_KEY (see res/values/games-ids.xml),
+ * supporting both legacy keys (goal_0..goal_13) and normalized canonical IDs (solarsim_sp_orbit).
  */
 final class PlayGamesServices implements PlatformServices {
     private static final int RC_UI = 9301;
@@ -23,23 +30,53 @@ final class PlayGamesServices implements PlatformServices {
     private final GamesSignInClient signIn;
     private final AchievementsClient achievements;
     private final LeaderboardsClient leaderboards;
+    private final PlatformUnlockQueue queue;
     private boolean signedIn, checking;
-    private final ArrayList<Runnable> waiting = new ArrayList<>();
+    private volatile String playerName;
 
     /** is a Play Games project id set for this build? */
-    static boolean configured(Activity a) {
-        int id = a.getResources().getIdentifier("game_services_project_id", "string", a.getPackageName());
+    static boolean configured(Context c) {
+        String ov = BuildConfig.PGS_PROJECT_ID_OVERRIDE == null ? "" : BuildConfig.PGS_PROJECT_ID_OVERRIDE.trim();
+        if (ov.length() > 0 && !ov.equals("0")) return true;
+        int id = c.getResources().getIdentifier("game_services_project_id", "string", c.getPackageName());
         if (id == 0) return false;
-        String v = a.getString(id).trim();
+        String v = c.getString(id).trim();
         return v.length() > 0 && !v.equals("0");
     }
 
     PlayGamesServices(Activity activity) {
         this.activity = activity;
-        PlayGamesSdk.initialize(activity.getApplicationContext());
+        this.queue = new PlatformUnlockQueue(
+                activity.getApplicationContext().getSharedPreferences(PlatformUnlockQueue.prefsName("play"), Context.MODE_PRIVATE)
+        );
+        // Safe fallback if PlayGamesApplication was bypassed in a harness/test.
+        try {
+            PlayGamesSdk.initialize(activity.getApplicationContext());
+        } catch (RuntimeException | LinkageError ignored) {
+        }
         this.signIn = PlayGames.getGamesSignInClient(activity);
         this.achievements = PlayGames.getAchievementsClient(activity);
         this.leaderboards = PlayGames.getLeaderboardsClient(activity);
+        checkSignIn();
+    }
+
+    @Override
+    public String flavorName() {
+        return "play";
+    }
+
+    @Override
+    public boolean isSignedIn() {
+        return signedIn;
+    }
+
+    @Override
+    public String signedInUser() {
+        return playerName;
+    }
+
+    @Override
+    public void onResume() {
         checkSignIn();
     }
 
@@ -48,37 +85,76 @@ final class PlayGamesServices implements PlatformServices {
         checking = true;
         signIn.isAuthenticated().addOnCompleteListener(task -> {
             checking = false;
-            signedIn = task.isSuccessful() && task.getResult() != null && task.getResult().isAuthenticated();
-            if (signedIn) flush();
+            boolean ok = task.isSuccessful() && task.getResult() != null && task.getResult().isAuthenticated();
+            signedIn = ok;
+            if (ok) {
+                fetchCurrentPlayer();
+                flush();
+            }
         });
     }
 
+    /** Retrieve the current player's display name for local session UI/logging only (never sent to backend). */
+    private void fetchCurrentPlayer() {
+        try {
+            PlayGames.getPlayersClient(activity).getCurrentPlayer().addOnSuccessListener(player -> {
+                if (player != null) {
+                    playerName = player.getDisplayName();
+                }
+            });
+        } catch (RuntimeException ignored) {
+        }
+    }
+
     private void flush() {
-        ArrayList<Runnable> todo = new ArrayList<>(waiting);
-        waiting.clear();
-        for (Runnable r : todo) {
+        if (!signedIn) return;
+        List<String> pendingUnlocks = queue.pendingUnlocks();
+        for (String key : pendingUnlocks) {
+            final String resId = id("achievement", key);
+            if (resId == null) continue;
             try {
-                r.run();
+                achievements.unlock(resId);
+                queue.markUnlockedSent(key);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        Map<String, Integer> pendingInc = queue.pendingIncrements();
+        for (Map.Entry<String, Integer> entry : pendingInc.entrySet()) {
+            final String key = entry.getKey();
+            final int delta = entry.getValue();
+            final String resId = id("achievement", key);
+            if (resId == null || delta <= 0) continue;
+            try {
+                achievements.increment(resId, delta);
+                queue.clearPendingIncrement(key, delta);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        Map<String, Long> pendingScores = queue.pendingScores();
+        for (Map.Entry<String, Long> entry : pendingScores.entrySet()) {
+            final String boardKey = entry.getKey();
+            final long value = entry.getValue();
+            final String resId = id("leaderboard", boardKey);
+            if (resId == null) continue;
+            try {
+                leaderboards.submitScore(resId, value);
+                queue.markScoreSent(boardKey, value);
             } catch (RuntimeException ignored) {
             }
         }
     }
 
-    /** runs now if signed in, else once sign-in completes (capped, so a player who never signs in costs nothing) */
-    private void whenSignedIn(Runnable r) {
-        if (signedIn) {
-            try {
-                r.run();
-            } catch (RuntimeException ignored) {
-            }
-            return;
-        }
-        if (waiting.size() < 200) waiting.add(r);
-        checkSignIn();
-    }
-
+    /** Resolves exact key first, then normalized key (":" and "." and "-" -> "_"). */
     private String id(String kind, String key) {
-        int res = activity.getResources().getIdentifier("pgs_" + kind + "_" + key, "string", activity.getPackageName());
+        if (key == null || key.trim().isEmpty()) return null;
+        String pkg = activity.getPackageName();
+        int res = activity.getResources().getIdentifier("pgs_" + kind + "_" + key.trim(), "string", pkg);
+        if (res == 0) {
+            String norm = PlatformServices.normalizeKey(key);
+            if (!norm.isEmpty()) {
+                res = activity.getResources().getIdentifier("pgs_" + kind + "_" + norm, "string", pkg);
+            }
+        }
         if (res == 0) return null;
         String v = activity.getString(res).trim();
         return v.length() == 0 ? null : v;
@@ -86,20 +162,54 @@ final class PlayGamesServices implements PlatformServices {
 
     @Override
     public void unlockAchievement(String key) {
-        final String id = id("achievement", key);
-        if (id != null) whenSignedIn(() -> achievements.unlock(id));
+        queue.enqueueUnlock(key);
+        if (signedIn) {
+            final String resId = id("achievement", key);
+            if (resId != null) {
+                try {
+                    achievements.unlock(resId);
+                    queue.markUnlockedSent(key);
+                } catch (RuntimeException ignored) {
+                }
+            }
+        } else {
+            checkSignIn();
+        }
     }
 
     @Override
     public void incrementAchievement(String key, int delta) {
-        final String id = id("achievement", key);
-        if (id != null && delta > 0) whenSignedIn(() -> achievements.increment(id, delta));
+        if (delta <= 0) return;
+        queue.addProgress(key, delta);
+        if (signedIn) {
+            final String resId = id("achievement", key);
+            if (resId != null) {
+                try {
+                    achievements.increment(resId, delta);
+                    queue.clearPendingIncrement(key, delta);
+                } catch (RuntimeException ignored) {
+                }
+            }
+        } else {
+            checkSignIn();
+        }
     }
 
     @Override
     public void submitScore(String boardKey, long value) {
-        final String id = id("leaderboard", boardKey);
-        if (id != null) whenSignedIn(() -> leaderboards.submitScore(id, value));
+        queue.recordScore(boardKey, value, PlatformUnlockQueue.isLowerBetterBoard(boardKey));
+        if (signedIn) {
+            final String resId = id("leaderboard", boardKey);
+            if (resId != null) {
+                try {
+                    leaderboards.submitScore(resId, value);
+                    queue.markScoreSent(boardKey, value);
+                } catch (RuntimeException ignored) {
+                }
+            }
+        } else {
+            checkSignIn();
+        }
     }
 
     @Override
@@ -108,13 +218,37 @@ final class PlayGamesServices implements PlatformServices {
     }
 
     @Override
+    public boolean hasLeaderboardsUi() {
+        return true;
+    }
+
+    @Override
     public void showAchievementsUi() {
-        signInThen(() -> achievements.getAchievementsIntent().addOnSuccessListener(this::open));
+        signInThen(() -> achievements.getAchievementsIntent()
+                .addOnSuccessListener(this::open)
+                .addOnFailureListener(this::handleSignInRequired));
     }
 
     @Override
     public void showLeaderboardsUi() {
-        signInThen(() -> leaderboards.getAllLeaderboardsIntent().addOnSuccessListener(this::open));
+        signInThen(() -> leaderboards.getAllLeaderboardsIntent()
+                .addOnSuccessListener(this::open)
+                .addOnFailureListener(this::handleSignInRequired));
+    }
+
+    private void handleSignInRequired(Exception exception) {
+        if (exception instanceof ApiException
+                && ((ApiException) exception).getStatusCode() == GamesClientStatusCodes.SIGN_IN_REQUIRED) {
+            signedIn = false;
+            signIn.signIn().addOnCompleteListener(task -> {
+                boolean ok = task.isSuccessful() && task.getResult() != null && task.getResult().isAuthenticated();
+                signedIn = ok;
+                if (ok) {
+                    fetchCurrentPlayer();
+                    flush();
+                }
+            });
+        }
     }
 
     /** the player asked for a Play Games screen: sign them in first if they aren't */
@@ -126,6 +260,7 @@ final class PlayGamesServices implements PlatformServices {
         signIn.signIn().addOnCompleteListener(task -> {
             signedIn = task.isSuccessful() && task.getResult() != null && task.getResult().isAuthenticated();
             if (signedIn) {
+                fetchCurrentPlayer();
                 flush();
                 r.run();
             }

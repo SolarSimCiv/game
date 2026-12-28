@@ -4175,15 +4175,16 @@ public class SimView extends View {
         String at = modCurrent();
         if (item.startsWith("TITLE_")) {
             if (!at.equals("TITLE")) return false;
-            boolean services = platformHooks.services().hasAchievementsUi();
+            boolean hasAch = platformHooks.services().hasAchievementsUi();
+            boolean hasLb = platformHooks.services().hasLeaderboardsUi();
             switch (item) {
                 case "TITLE_SINGLEPLAYER": onScreenUi(U_T_NEW); return true;
                 case "TITLE_MULTIPLAYER": onScreenUi(U_T_MULTI); return true;
                 case "TITLE_OPTIONS": onScreenUi(U_T_OPTIONS); return true;
                 case "TITLE_MODS": onScreenUi(U_T_MODS); return true;
                 case "TITLE_QUIT": onScreenUi(U_T_QUIT); return true;
-                case "TITLE_ACHIEVEMENTS": if (services) onScreenUi(U_T_ACHIEVEMENTS); return services;
-                case "TITLE_LEADERBOARDS": if (services) onScreenUi(U_T_LEADERBOARDS); return services;
+                case "TITLE_ACHIEVEMENTS": if (hasAch) onScreenUi(U_T_ACHIEVEMENTS); return hasAch;
+                case "TITLE_LEADERBOARDS": if (hasLb) onScreenUi(U_T_LEADERBOARDS); return hasLb;
                 default: return false;
             }
         }
@@ -6841,6 +6842,85 @@ public class SimView extends View {
             i++;
             f2 += (6.0f * this.dp) + f3;
         }
+        drawAchievementPopup(canvas);
+    }
+
+    // ---- Achievement unlocked popup banner (used by providers without a native OS overlay, e.g., Game Jolt) ----
+    private final java.util.ArrayDeque<String[]> achPopupQueue = new java.util.ArrayDeque<>();
+    private String achPopupTitle;
+    private String achPopupSub;
+    private long achPopupStartMs;
+    private static final long ACH_POPUP_DURATION_MS = 4200L;
+
+    void attachPlatformPopupListener(PlatformServices services) {
+        if (services == null) return;
+        services.setAchievementPopupListener((title, subtitle) -> {
+            synchronized (this.achPopupQueue) {
+                if (this.achPopupQueue.size() < 24) {
+                    this.achPopupQueue.addLast(new String[]{
+                            title == null ? "Achievement Unlocked" : title,
+                            subtitle == null ? "Achievement Unlocked" : subtitle
+                    });
+                }
+            }
+            postInvalidate();
+        });
+    }
+
+    void drawAchievementPopup(Canvas canvas) {
+        long now = System.currentTimeMillis();
+        if (this.achPopupTitle != null && now - this.achPopupStartMs >= ACH_POPUP_DURATION_MS) {
+            this.achPopupTitle = null;
+            this.achPopupSub = null;
+        }
+        if (this.achPopupTitle == null) {
+            synchronized (this.achPopupQueue) {
+                String[] next = this.achPopupQueue.pollFirst();
+                if (next != null) {
+                    this.achPopupTitle = next[0];
+                    this.achPopupSub = next[1];
+                    this.achPopupStartMs = now;
+                }
+            }
+        }
+        if (this.achPopupTitle == null) return;
+        long elapsed = Math.max(0L, now - this.achPopupStartMs);
+        float alpha = elapsed < 320L ? elapsed / 320.0f
+                : elapsed > ACH_POPUP_DURATION_MS - 450L
+                ? Math.max(0.0f, (ACH_POPUP_DURATION_MS - elapsed) / 450.0f) : 1.0f;
+        float slide = (1.0f - Math.min(1.0f, elapsed / 280.0f)) * (-24.0f * this.dp);
+        float width = getWidth();
+        float d = this.dp;
+        float cardW = Math.min(width - 28.0f * d, 360.0f * d);
+        float cardH = 58.0f * d;
+        float left = (width - cardW) / 2.0f;
+        float top = 16.0f * d + slide;
+        this.tmpRect.set(left, top, left + cardW, top + cardH);
+        float rad = 12.0f * d;
+        int plateAlpha = (int) (242.0f * alpha);
+        this.paint.setStyle(Paint.Style.FILL);
+        this.paint.setColor((plateAlpha << 24) | 0x101829);
+        canvas.drawRoundRect(this.tmpRect, rad, rad, this.paint);
+        this.paint.setStyle(Paint.Style.STROKE);
+        this.paint.setStrokeWidth(2.0f * d);
+        this.paint.setColor(((int) (220.0f * alpha) << 24) | (SolarSimTheme.SOLAR & 0xFFFFFF));
+        canvas.drawRoundRect(this.tmpRect, rad, rad, this.paint);
+        this.paint.setStyle(Paint.Style.FILL);
+        float iconSize = 24.0f * d;
+        this.icons.draw(canvas, Icons.FLAG, left + 26.0f * d, top + cardH / 2.0f, iconSize,
+                ((int) (255.0f * alpha) << 24) | (SolarSimTheme.SOLAR & 0xFFFFFF));
+        float textLeft = left + 50.0f * d;
+        float textW = cardW - 64.0f * d;
+        this.text.setTextAlign(Paint.Align.LEFT);
+        this.text.setFakeBoldText(true);
+        this.text.setColor(((int) (255.0f * alpha) << 24) | (SolarSimTheme.SOLAR_LIGHT & 0xFFFFFF));
+        String subLine = fitLine(this.achPopupSub, textW, 11.0f * d);
+        canvas.drawText(subLine, textLeft, top + 22.0f * d, this.text);
+        this.text.setColor(((int) (255.0f * alpha) << 24) | 0xFFFFFF);
+        String titleLine = fitLine(this.achPopupTitle, textW, 14.0f * d);
+        canvas.drawText(titleLine, textLeft, top + 42.0f * d, this.text);
+        this.text.setFakeBoldText(false);
+        postInvalidate();
     }
 
     void drawHelp(Canvas canvas) {
@@ -11340,8 +11420,13 @@ public class SimView extends View {
             this.screen = 0;
             return true;
         }
-        if (this.screen == 4 && (this.showCredits || this.showKeys)) {
-            this.showCredits = this.showKeys = false;
+        if (this.screen == 4 && (this.showCredits || this.showKeys || this.showPlatformSignIn || this.showPlatformTrophies)) {
+            this.showCredits = this.showKeys = this.showPlatformSignIn = this.showPlatformTrophies = false;
+            this.listScroll = 0.0f;
+            if (this.platformSubFromTitle) {
+                this.platformSubFromTitle = false;
+                this.screen = 1;
+            }
             return true;
         }
         if (this.screen == 4 && gamePauseReturnFromOptions) {
@@ -11927,8 +12012,9 @@ public class SimView extends View {
         // achievements add optional rows. Keep landscape and portrait aligned.
         java.util.List<ModScreen.Entry> mods = modEntries("TITLE");
         boolean single = !ModScreen.hidden("TITLE_SINGLEPLAYER"), multi = !ModScreen.hidden("TITLE_MULTIPLAYER");
-        boolean services = platformHooks.services().hasAchievementsUi();
-        boolean achievements = services && !ModScreen.hidden("TITLE_ACHIEVEMENTS"), leaderboards = services && !ModScreen.hidden("TITLE_LEADERBOARDS");
+        boolean hasAch = platformHooks.services().hasAchievementsUi();
+        boolean hasLb = platformHooks.services().hasLeaderboardsUi();
+        boolean achievements = hasAch && !ModScreen.hidden("TITLE_ACHIEVEMENTS"), leaderboards = hasLb && !ModScreen.hidden("TITLE_LEADERBOARDS");
         int mainRows = 1 + (single ? 1 : 0) + (multi ? 1 : 0) + (hasLiveCoop() ? 2 : 0)
                 + (achievements || leaderboards ? 1 : 0) + mods.size();
         if (!mods.isEmpty()) { // the mods' rows may need the others to be lower
@@ -12676,12 +12762,101 @@ public class SimView extends View {
     }
 
     private static final int U_O_MOTION = U_MOD_MENU + 100, U_O_CONTRAST = U_MOD_MENU + 101;
+    private static final int U_O_GJ_ACCOUNT = U_MOD_MENU + 210, U_GJ_USER = U_MOD_MENU + 211,
+            U_GJ_TOKEN = U_MOD_MENU + 212, U_GJ_SIGNIN = U_MOD_MENU + 213,
+            U_GJ_SIGNOUT = U_MOD_MENU + 214, U_GJ_WEB = U_MOD_MENU + 215,
+            U_GJ_OPEN_SIGNIN = U_MOD_MENU + 216, U_GJ_REFRESH = U_MOD_MENU + 217;
+    boolean showPlatformSignIn, showPlatformTrophies, platformSubFromTitle;
+    String gjDraftUser = "", gjDraftToken = "", gjStatusMsg = "";
 
     private static String subOf(ModScreen.Entry e) { return e.sub().isEmpty() ? null : e.sub(); }
+
+    void buildPlatformSignInUi() {
+        this.uiN = 0;
+        PlatformServices ps = platformHooks.services();
+        topBack("Game Jolt Sign In");
+        float width = getWidth();
+        float fMin = Math.min(width - ((12.0f * this.dp) * 2.0f), 480.0f * this.dp);
+        float f = (width - fMin) / 2.0f;
+        float f2 = f + fMin;
+        float y = this.topBarH + (14.0f * this.dp);
+        float row = 56.0f * this.dp, gap = 10.0f * this.dp;
+        String status = ps.accountStatus();
+        Btn st = btn(0, 14, 0, ps.isSignedIn() ? "SIGNED IN AS " + (ps.signedInUser() == null ? "" : ps.signedInUser().toUpperCase(Locale.US)) : "GAME JOLT ACCOUNT", false, f, y, f2, y + row);
+        st.sub = (gjStatusMsg != null && !gjStatusMsg.isEmpty()) ? gjStatusMsg : (status != null ? status : "Enter your Game Jolt username and Game Token");
+        y += row + gap;
+        if (ps.isSignedIn()) {
+            btn(U_GJ_SIGNOUT, 11, U_GAL_BACK, "Sign out", false, f, y, f2, y + row).sub = "Disconnect this Game Jolt account";
+            y += row + gap;
+            btn(U_GJ_WEB, 11, Icons.STAR, "Open on Game Jolt", false, f, y, f2, y + row).sub = "View trophies and scores in your browser";
+        } else {
+            btn(U_GJ_USER, 11, Icons.HELP, gjDraftUser.isEmpty() ? "Username (tap to enter)" : "Username: " + gjDraftUser, false, f, y, f2, y + row).sub = "Your Game Jolt profile username";
+            y += row + gap;
+            String mask = gjDraftToken.isEmpty() ? "Game Token (tap to enter)" : "Game Token: ••••••••";
+            btn(U_GJ_TOKEN, 11, Icons.HELP, mask, false, f, y, f2, y + row).sub = "Found under Game Token on your Game Jolt profile";
+            y += row + gap;
+            Btn go = btn(U_GJ_SIGNIN, 11, Icons.FLAG, "Sign in to Game Jolt", true, f, y, f2, y + row);
+            go.sub = "Verify credentials and sync queued trophies";
+            go.off = gjDraftUser.trim().isEmpty() || gjDraftToken.trim().isEmpty();
+            y += row + gap;
+            btn(U_GJ_WEB, 11, Icons.STAR, "Open Game Jolt page", false, f, y, f2, y + row).sub = "Browse trophies and scores in your browser";
+        }
+    }
+
+    void buildPlatformTrophiesUi() {
+        this.uiN = 0;
+        PlatformServices ps = platformHooks.services();
+        topBack("Game Jolt Achievements");
+        float width = getWidth();
+        float fMin = Math.min(width - ((12.0f * this.dp) * 2.0f), 480.0f * this.dp);
+        float f = (width - fMin) / 2.0f;
+        float f2 = f + fMin;
+        float half = (fMin - 8.0f * this.dp) / 2.0f;
+        float row = 52.0f * this.dp, gap = 8.0f * this.dp;
+        this.listRect.set(f, this.topBarH + (6.0f * this.dp), f2, getHeight() - (20.0f * this.dp));
+        float y = this.listRect.top + (4.0f * this.dp) - this.listScroll;
+        if (vis(y, row)) {
+            btn(U_GJ_OPEN_SIGNIN, 11, Icons.HELP, ps.isSignedIn() ? ("Account: " + ps.signedInUser()) : "Sign in", !ps.isSignedIn(), f, y, f + half, y + row).sub = ps.isSignedIn() ? "Manage account" : "Connect Game Jolt";
+            btn(U_GJ_WEB, 11, Icons.STAR, "Open web page", false, f + half + 8.0f * this.dp, y, f2, y + row).sub = "Game Jolt trophies";
+        }
+        y += row + gap;
+        if (vis(y, 44.0f * this.dp)) {
+            btn(U_GJ_REFRESH, 11, Icons.FLAG, "Refresh trophies", false, f, y, f2, y + 44.0f * this.dp).sub = ps.accountStatus();
+        }
+        y += 44.0f * this.dp + gap;
+        java.util.List<String[]> list = ps.cachedAchievements();
+        if (list == null || list.isEmpty()) {
+            if (vis(y, row)) {
+                Btn empty = btn(0, 14, 0, "NO TROPHIES LOADED", false, f, y, f2, y + row);
+                empty.sub = ps.isSignedIn() ? "Tap Refresh trophies to sync with Game Jolt." : "Sign in to load and sync Game Jolt trophies.";
+            }
+            y += row + gap;
+        } else {
+            for (String[] item : list) {
+                boolean done = item.length > 2 && "1".equals(item[2]);
+                if (vis(y, row)) {
+                    Btn b = btn(0, 11, Icons.FLAG, item[0], done, f, y, f2, y + row);
+                    b.sub = (done ? "Unlocked · " : "Locked · ") + (item.length > 1 && item[1] != null ? item[1] : "");
+                    b.off = !done;
+                }
+                y += row + gap;
+            }
+        }
+        this.listMax = Math.max(0.0f, (y + this.listScroll) - this.listRect.bottom);
+        if (this.listScroll > this.listMax) this.listScroll = this.listMax;
+    }
 
     void buildOptionsUi() {
         String str;
         this.uiN = 0;
+        if (this.showPlatformSignIn) {
+            buildPlatformSignInUi();
+            return;
+        }
+        if (this.showPlatformTrophies) {
+            buildPlatformTrophiesUi();
+            return;
+        }
         if (this.showCredits) {
             buildCreditsUi();
             return;
@@ -12766,6 +12941,18 @@ public class SimView extends View {
             bb.off = inGame;
         }
         y += row + gap;
+        if (platformHooks.services().supportsManualSignIn()) {
+            PlatformServices ps = platformHooks.services();
+            y = optHead("ACCOUNT", f, f2, y + 4.0f * this.dp, head);
+            if (vis(y, row)) {
+                Btn gjBtn = btn(U_O_GJ_ACCOUNT, 11, Icons.FLAG,
+                        ps.isSignedIn() ? "Game Jolt: " + ps.signedInUser() : "Game Jolt: Sign in",
+                        ps.isSignedIn(), f, y, f2, y + row);
+                String st = ps.accountStatus();
+                gjBtn.sub = st != null ? st : "Connect your Game Jolt account for trophies & scores";
+            }
+            y += row + gap;
+        }
         if (ModScreen.present()) { // a build that runs no mod code has nothing for these to change
             y = optHead("MOD SCREENS", f, f2, y + 4.0f * this.dp, head);
             if (vis(y, row)) btn(U_O_MOTION, 15, 0, "Reduce motion", this.reduceMotion, f, y, f2, y + row).sub = "Mod screens open without sliding or fading";
@@ -12872,6 +13059,61 @@ public class SimView extends View {
             if (i == U_O_MOTION) this.reduceMotion = !this.reduceMotion;
             else this.highContrast = !this.highContrast;
             saveOptions();
+            return;
+        }
+        if (i == U_O_GJ_ACCOUNT || i == U_GJ_OPEN_SIGNIN) {
+            this.showPlatformTrophies = false;
+            this.showPlatformSignIn = true;
+            this.gjStatusMsg = "";
+            this.listScroll = 0.0f;
+            if (i == U_O_GJ_ACCOUNT) this.platformSubFromTitle = false;
+            this.screen = 4;
+            return;
+        }
+        if (i == U_GJ_USER) {
+            if (this.host != null) this.host.editText("Game Jolt Username", this.gjDraftUser, val -> {
+                this.gjDraftUser = val == null ? "" : val.trim();
+                postInvalidate();
+            });
+            return;
+        }
+        if (i == U_GJ_TOKEN) {
+            if (this.host != null) this.host.editPassword("Game Jolt Game Token", val -> {
+                this.gjDraftToken = val == null ? "" : val.trim();
+                postInvalidate();
+            });
+            return;
+        }
+        if (i == U_GJ_SIGNIN) {
+            this.gjStatusMsg = "Signing in…";
+            PlatformServices ps = platformHooks.services();
+            ps.signIn(this.gjDraftUser, this.gjDraftToken, msg -> {
+                this.gjStatusMsg = msg == null ? "" : msg;
+                if (ps.isSignedIn()) {
+                    this.gjDraftToken = "";
+                    toast("Signed in to Game Jolt as " + ps.signedInUser());
+                } else if (msg != null && !msg.isEmpty()) {
+                    toast(msg);
+                }
+                postInvalidate();
+            });
+            return;
+        }
+        if (i == U_GJ_SIGNOUT) {
+            platformHooks.services().signOut();
+            this.gjStatusMsg = "Signed out";
+            this.gjDraftToken = "";
+            toast("Signed out of Game Jolt");
+            postInvalidate();
+            return;
+        }
+        if (i == U_GJ_WEB) {
+            platformHooks.services().openStoreAchievementsWeb();
+            return;
+        }
+        if (i == U_GJ_REFRESH) {
+            platformHooks.services().refreshAchievements(this::postInvalidate);
+            toast("Refreshing Game Jolt trophies…");
             return;
         }
         if (upgradeSlot >= 0) { if (i == U_UPGRADE_YES) confirmUpgrade(); else if (i == U_UPGRADE_NO) upgradeSlot = -1; return; }
@@ -13201,7 +13443,22 @@ public class SimView extends View {
                 this.screen = 4;
                 break;
             case U_T_ACHIEVEMENTS:
-                platformHooks.services().showAchievementsUi();
+                if (platformHooks.services().supportsManualSignIn()) {
+                    this.platformSubFromTitle = true;
+                    this.listScroll = 0.0f;
+                    if (platformHooks.services().isSignedIn()) {
+                        this.showPlatformSignIn = false;
+                        this.showPlatformTrophies = true;
+                        platformHooks.services().refreshAchievements(this::postInvalidate);
+                    } else {
+                        this.showPlatformTrophies = false;
+                        this.showPlatformSignIn = true;
+                        this.gjStatusMsg = "";
+                    }
+                    this.screen = 4;
+                } else {
+                    platformHooks.services().showAchievementsUi();
+                }
                 break;
             case U_T_LEADERBOARDS:
                 platformHooks.services().showLeaderboardsUi();

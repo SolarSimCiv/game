@@ -161,6 +161,7 @@ public class MainActivity extends Activity implements SimView.Host {
 
     @Override // android.app.Activity
     protected void onDestroy() {
+        if (this.sim != null) this.sim.platformHooks.services().shutdown();
         if (pads != null) pads.close();
         if (discordSocial != null) discordSocial.shutdown();
         if (nag != null) nag.close();
@@ -183,7 +184,10 @@ public class MainActivity extends Activity implements SimView.Host {
     protected void onResume() {
         super.onResume();
         this.started = true;
-        if (this.sim != null) this.sim.setRunning(true);
+        if (this.sim != null) {
+            this.sim.setRunning(true);
+            this.sim.platformHooks.services().onResume();
+        }
     }
 
     @Override // android.app.Activity

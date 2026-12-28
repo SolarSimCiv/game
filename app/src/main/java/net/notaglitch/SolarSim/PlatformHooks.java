@@ -32,6 +32,9 @@ final class PlatformHooks {
         services = s != null ? s : PlatformServices.NONE;
         coopKey = null;
         nextCheck = 0;
+        if (sim != null) {
+            sim.attachPlatformPopupListener(services);
+        }
     }
 
     /** called every game tick; the real work runs about once a second */

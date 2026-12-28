@@ -1,11 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <application>
+    <application android:name=".PlayGamesApplication">
         <!-- Google Play Games Services v2: the project id from Play Console > Play Games Services > Configuration -->
         <meta-data
             android:name="com.google.android.gms.games.APP_ID"
             android:value="@string/game_services_project_id" />
+        <!-- Optional opt-out from automatic profile creation prompt (defaults to false per PGS v2 guidance) -->
+        <meta-data
+            android:name="com.google.android.gms.games.SUPPRESS_GAME_PROFILE_CREATION"
+            android:value="${pgsSuppressProfileCreation}" />
     </application>
 
 </manifest>

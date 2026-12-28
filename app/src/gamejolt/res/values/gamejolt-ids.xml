@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Game Jolt configuration and trophy/score-table mappings for Game ID 1134138.
+    The Game Jolt Private Key is never committed here; inject it at build time via:
+      - local.properties: gamejolt.privateKey=...
+      - Gradle property:  -PgamejoltPrivateKey=...
+      - Environment var:  GAMEJOLT_PRIVATE_KEY=...
+
+    Map trophies and score tables by exact key or normalized key (":" / "." / "-" -> "_"):
+      <string name="gj_trophy_goal_0" translatable="false">123456</string>
+      <string name="gj_trophy_solarsim_sp_orbit" translatable="false">123456</string>
+      <string name="gj_table_fastest_ascension_days" translatable="false">654321</string>
+-->
+<resources>
+    <string name="gamejolt_game_url" translatable="false">https://gamejolt.com/games/solarsim-civ/1134138</string>
+</resources>
