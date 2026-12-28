@@ -90,6 +90,51 @@ final class ModBuildings {
         p.level++;
         return true;
     }
+    /** why a placed building or settlement can't be demolished, or null */
+    static String demolishBlock(Civ c,BuildingDef d,String place,net.notaglitch.SolarSim.mods.ModCivState.Placed p) {
+        if(p==null||d==null||d.map()==null)return "It is gone";
+        if(!PlanetMap.placed(c,place).contains(p))return "It is gone";
+        if(Homeland.on(c)&&c.modState.home.place.equals(place)&&c.modState.home.owner.length>p.region&&c.modState.home.owner[p.region]!=0)
+            return "Outside your borders";
+        if(Homeland.on(c)&&c.modState.home.place.equals(place)&&d.map().settlement()&&Homeland.settlements(c).size()<=1)
+            return "Move your last settlement instead";
+        return null;
+    }
+    /** removes a placed building or settlement and refunds half its base build cost */
+    static String demolish(Civ c,BuildingDef d,String place,PlanetMap m,net.notaglitch.SolarSim.mods.ModCivState.Placed p) {
+        String no=demolishBlock(c,d,place,p);
+        if(no!=null)return no;
+        var list=c.modState.placed.get(place);
+        if(list==null||!list.remove(p))return "It is gone";
+        double refundScale=d.map().settlement()?0.5:0.5*Math.max(1,p.level);
+        if(ModCraft.validAmounts(d.buildCosts()))ModCraft.apply(c,d.buildCosts(),refundScale);
+        Homeland.demolished(c,m,d,p.region);
+        return null;
+    }
+    /** why a placed building or settlement can't be moved, or null */
+    static String moveBlock(Civ c,BuildingDef d,String place,net.notaglitch.SolarSim.mods.ModCivState.Placed p) {
+        if(p==null||d==null||d.map()==null)return "It is gone";
+        if(!PlanetMap.placed(c,place).contains(p))return "It is gone";
+        if(Homeland.on(c)&&c.modState.home.place.equals(place)&&c.modState.home.owner.length>p.region&&c.modState.home.owner[p.region]!=0)
+            return "Outside your borders";
+        return null;
+    }
+    /** moves a placed building or settlement to a new valid spot on the same world */
+    static String move(Civ c,BuildingDef d,String place,BodyRenderer r,Body b,net.notaglitch.SolarSim.mods.ModCivState.Placed p,double lon,double lat) {
+        String no=moveBlock(c,d,place,p);
+        if(no!=null)return no;
+        PlanetMap m=PlanetMap.of(r,b);
+        if(m==null)return "There is no ground here";
+        no=m.block(c,d,place,r,b,lon,lat,p);
+        if(no!=null)return no;
+        int oldRegion=p.region;
+        p.lon=Math.min(6.28318,Math.round(PlanetMap.wrap(lon)*1e6)/1e6);
+        p.lat=Math.round(lat*1e6)/1e6;
+        p.zone=r.zoneAt(b,(float)p.lon,(float)p.lat);
+        p.region=m.regionAt(p.lon,p.lat);
+        Homeland.moved(c,m,d,p,oldRegion);
+        return null;
+    }
     /** why the next level can't be built here, or null; level n costs n times the first */
     static String buildBlock(Civ c,BuildingDef d,Civ.Colony col) {
         if(!definitions().contains(d))return "Mod not active";

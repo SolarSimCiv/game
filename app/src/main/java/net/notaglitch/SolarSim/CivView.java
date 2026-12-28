@@ -358,6 +358,28 @@ final class CivView {
         else v.toast(ModBuildings.upgradeBlock(civ, d, p));
     }
 
+    String moveBuilding(net.notaglitch.SolarSim.mods.GameContentRegistry.BuildingDef d, String place, Body b, net.notaglitch.SolarSim.mods.ModCivState.Placed p, double lon, double lat) {
+        if (!canActOnMods()) return MODS_STARTING;
+        if (v.coop != null && v.coop.asks()) {
+            v.coop.mapMoveRequest(place, d.id().toString(), p.lon, p.lat, lon, lat);
+            return null;
+        }
+        String no = ModBuildings.move(civ, d, place, v.renderer, b, p, lon, lat);
+        if (no == null) modChanged();
+        return no;
+    }
+
+    String demolishBuilding(net.notaglitch.SolarSim.mods.GameContentRegistry.BuildingDef d, String place, net.notaglitch.SolarSim.mods.ModCivState.Placed p) {
+        if (!canActOnMods()) return MODS_STARTING;
+        if (v.coop != null && v.coop.asks()) {
+            v.coop.mapRequest("demolish", place, d.id().toString(), p.lon, p.lat);
+            return null;
+        }
+        String no = ModBuildings.demolish(civ, d, place, map.map, p);
+        if (no == null) modChanged();
+        return no;
+    }
+
     /** the time before space travel: the map is where the game is played */
     void homeFrame() {
         if (civ == null) return;

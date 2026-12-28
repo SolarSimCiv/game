@@ -2805,6 +2805,11 @@ final class Coop {
         net.send("MAP", what + "\t" + place + "\t" + building + "\t" + lon + "\t" + lat);
     }
 
+    /** a joiner asks whoever runs the galaxy to move a building or settlement on a planet map */
+    void mapMoveRequest(String place, String building, double fromLon, double fromLat, double toLon, double toLat) {
+        net.send("MAP", "move\t" + place + "\t" + building + "\t" + fromLon + "\t" + fromLat + "\t" + toLon + "\t" + toLat);
+    }
+
     /** a player asks whoever runs the galaxy to do something with what mods add (ModOrders) */
     void order(String line) {
         if (net.closed || !started) return;
@@ -2862,7 +2867,8 @@ final class Coop {
 
     private String mapRequested(Civ c, String body) {
         String[] f = body.split("\t", -1);
-        if (f.length != 5 || c == null || !host()) return "Not possible here";
+        boolean isMove = f.length == 7 && f[0].equals("move");
+        if ((!isMove && f.length != 5) || c == null || !host()) return "Not possible here";
         try {
             double lon = Double.parseDouble(f[3]), lat = Double.parseDouble(f[4]);
             int bar = f[1].indexOf('|');
@@ -2879,6 +2885,25 @@ final class Coop {
             if (vsMode() && !f[1].equals(c.modState.home.place)) return "Not possible here";
             Body b = v.bodyOf(Integer.parseInt(f[1].substring(0, bar)), f[1].substring(bar + 1));
             if (b == null) return "There is no such world";
+            if (f[0].equals("demolish")) {
+                PlanetMap m = PlanetMap.of(v.renderer, b);
+                for (var p : PlanetMap.placed(c, f[1])) if (p.type.equals(f[2]) && p.lon == lon && p.lat == lat) {
+                    String no = ModBuildings.demolish(c, d, f[1], m, p);
+                    if (no == null && c == v.civ) v.civView.modChanged();
+                    return no;
+                }
+                return "It is gone";
+            }
+            if (isMove) {
+                double toLon = Double.parseDouble(f[5]), toLat = Double.parseDouble(f[6]);
+                if (!Double.isFinite(toLon) || !Double.isFinite(toLat)) return "Not possible here";
+                for (var p : PlanetMap.placed(c, f[1])) if (p.type.equals(f[2]) && p.lon == lon && p.lat == lat) {
+                    String no = ModBuildings.move(c, d, f[1], v.renderer, b, p, toLon, toLat);
+                    if (no == null && c == v.civ) v.civView.modChanged();
+                    return no;
+                }
+                return "It is gone";
+            }
             String no = ModBuildings.place(c, d, f[1], v.renderer, b, lon, lat);
             if (no == null && c == v.civ) v.civView.modChanged();
             return no;

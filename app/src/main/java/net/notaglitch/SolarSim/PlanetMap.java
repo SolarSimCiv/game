@@ -206,6 +206,41 @@ final class PlanetMap {
         return best;
     }
 
+    /** fast batch region lookup matching regionAt(lon, lat) bit-for-bit using precomputed column sin/cos */
+    void fillRegions(short[] out, int w, int h, double lon0, double dLon, double lat0, double dLat, double[] sl, double[] cl) {
+        int[] gx = new int[w];
+        for (int x = 0; x < w; x++) {
+            double lon = wrap(lon0 + (x + 0.5) * dLon / w);
+            gx[x] = Math.min(GW - 1, (int) (lon / (2 * Math.PI) * GW));
+        }
+        for (int y = 0; y < h; y++) {
+            double la = lat0 + (y + 0.5) * dLat / h;
+            double cy = Math.cos(la), py = Math.sin(la);
+            int gy = Math.max(0, Math.min(GH - 1, (int) ((la + Math.PI / 2) / Math.PI * GH)));
+            int rowCell = gy * GW;
+            int rowOff = y * w;
+            double syx = 0.045 * Math.sin(9 * py + wa) + 0.007 * Math.sin(71 * py + wc);
+            double syz = 0.018 * Math.sin(27 * py + wa);
+            for (int x = 0; x < w; x++) {
+                double x0 = sl[x] * cy, z0 = cl[x] * cy;
+                double qx = x0 + syx + 0.018 * Math.sin(27 * z0 + wb);
+                double qy = py + 0.045 * Math.sin(9 * z0 + wb) + 0.018 * Math.sin(27 * x0 + wc) + 0.007 * Math.sin(71 * z0 + wa);
+                double qz = z0 + 0.045 * Math.sin(9 * x0 + wc) + syz + 0.007 * Math.sin(71 * x0 + wb);
+                int at = (rowCell + gx[x]) * NEAR, best = near[at];
+                double most = -9;
+                for (int k = 0; k < NEAR; k++) {
+                    int i = near[at + k];
+                    double d = qx * px[i] + qy * this.py[i] + qz * pz[i];
+                    if (d > most) {
+                        most = d;
+                        best = i;
+                    }
+                }
+                out[rowOff + x] = (short) best;
+            }
+        }
+    }
+
     // ---- putting things on it ----
 
     static List<ModCivState.Placed> placed(Civ c, String place) {
@@ -230,6 +265,54 @@ final class PlanetMap {
         return fit >= 0.2 || fit >= best;
     }
 
+    /** an aquatic people playing the pre-space homeland ages */
+    static boolean isAquaticHome(Civ c) {
+        return c != null && Homeland.on(c) && c.speciesZoneFit(Civ.Z_OCEAN) >= 0.5 && c.speciesZoneFit(Civ.Z_LAND) < 0.2;
+    }
+
+    /** whether the player has built a Tidal Causeway (groundwork:tide_lock) on their owned homeworld shore */
+    static boolean hasTideLock(Civ c) {
+        if (c == null || !Homeland.on(c)) return false;
+        var h = c.modState.home;
+        for (ModCivState.Placed p : placed(c, h.place)) {
+            if (!"groundwork:tide_lock".equals(p.type)) continue;
+            if (h.owner.length > p.region && h.owner[p.region] != 0) continue;
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean hasShoreAccessTech(Civ c) {
+        if (c == null || !Homeland.on(c)) return false;
+        if (c.modState.unlockedTechs.contains("groundwork:shore_sleds") || hasTideLock(c)) return true;
+        boolean shoreTechExists = false;
+        for (var t : ModGameplay.techs()) {
+            if ("groundwork:shore_sleds".equals(t.id().toString())) {
+                shoreTechExists = true;
+                break;
+            }
+        }
+        return !shoreTechExists && c.modState.home.age >= 1
+                && (c.modState.unlockedTechs.contains("groundwork:copper_smelting")
+                || c.modState.unlockedTechs.contains("groundwork:dugout_boats"));
+    }
+
+    /** whether an aquatic people have crude Copper Age means to work on dry land and bare rock */
+    static boolean aquaticLandAccess(Civ c) {
+        return isAquaticHome(c) && hasShoreAccessTech(c);
+    }
+
+    /** whether a zone can host a "home" building (including crude aquatic shore access) */
+    static boolean fitsHomeZone(Civ c, MapRules m, int zone) {
+        return livesOn(c, zone)
+                || ((zone == Civ.Z_LAND || zone == Civ.Z_ROCK) && aquaticLandAccess(c) && (!m.settlement() || hasTideLock(c)));
+    }
+
+    /** whether a "home" settlement requires a coastline check for aquatic peoples before a Tidal Causeway is built */
+    static boolean aquaticNeedsCoastCheck(Civ c, MapRules m) {
+        return m.settlement() && aquaticLandAccess(c) && !hasTideLock(c);
+    }
+
     /** the ground at a point fits a building; or why it doesn't */
     static String groundBlock(Civ c, MapRules m, BodyRenderer r, Body b, double lon, double lat) {
         int z = r.zoneAt(b, (float) lon, (float) lat);
@@ -237,12 +320,25 @@ final class PlanetMap {
         for (String g : m.ground()) {
             if (g.equals("ocean") && z == Civ.Z_OCEAN || g.equals("land") && z == Civ.Z_LAND || g.equals("rock") && z == Civ.Z_ROCK) return null;
             if (g.equals("home")) {
-                if (livesOn(c, z)) return null;
+                if (fitsHomeZone(c, m, z)) return null;
+                if ((z == Civ.Z_LAND || z == Civ.Z_ROCK) && aquaticNeedsCoastCheck(c, m) && coast(r, b, lon, lat, z)) return null;
                 home = true;
             }
             if (g.equals("coast") && coast(r, b, lon, lat, z)) return null;
         }
-        if (home) return c.speciesName() + " people can't live " + (z == Civ.Z_OCEAN ? "at sea" : z == Civ.Z_ROCK ? "on bare rock" : "on dry land");
+        if (home) {
+            if (isAquaticHome(c) && (z == Civ.Z_LAND || z == Civ.Z_ROCK)) {
+                if (!aquaticLandAccess(c)) {
+                    String techName = Ages.word(net.notaglitch.solarsim.api.ModId.of("groundwork:shore_sleds"), "Shore Sleds");
+                    return "Aquatic people can't work " + (z == Civ.Z_ROCK ? "on bare rock" : "on dry land") + " yet (research " + techName + " in the Copper Age)";
+                }
+                if (m.settlement() && !hasTideLock(c)) {
+                    String lockName = Ages.word(net.notaglitch.solarsim.api.ModId.of("groundwork:tide_lock"), "Tidal Causeway");
+                    return "Inland settlements need a " + lockName + " on the coast first (or settle on the shore)";
+                }
+            }
+            return c.speciesName() + " people can't live " + (z == Civ.Z_OCEAN ? "at sea" : z == Civ.Z_ROCK ? "on bare rock" : "on dry land");
+        }
         if (m.ground().contains("coast")) return "Needs a coast: land with the sea beside it";
         return "Can't stand " + (z == Civ.Z_OCEAN ? "at sea" : z == Civ.Z_ROCK ? "on bare rock" : "on dry land");
     }
@@ -266,6 +362,11 @@ final class PlanetMap {
 
     /** why a building can't stand at a point of this world, or null */
     String block(Civ c, BuildingDef d, String place, BodyRenderer r, Body b, double lon, double lat) {
+        return block(c, d, place, r, b, lon, lat, null);
+    }
+
+    /** why a building can't stand at a point of this world, ignoring one existing placement (when moving it), or null */
+    String block(Civ c, BuildingDef d, String place, BodyRenderer r, Body b, double lon, double lat, ModCivState.Placed ignore) {
         MapRules m = d.map();
         if (m == null) return "Has no place on the map";
         if (!Double.isFinite(lon) || !Double.isFinite(lat) || Math.abs(lat) > POLE) return "Too close to the pole";
@@ -273,13 +374,14 @@ final class PlanetMap {
         if (no != null) return no;
         List<ModCivState.Placed> here = placed(c, place);
         for (ModCivState.Placed p : here) {
+            if (p == ignore) continue;
             BuildingDef o = def(p.type);
             if (arc(lon, lat, p.lon, p.lat) < gap(d, o)) return "Too close to " + (p.name.isEmpty() ? o == null ? "another building" : Ages.word(o) : p.name);
         }
         int region = regionAt(lon, lat);
         String has = deposits(c, place)[region];
         if (m.needs() != null && !m.needs().equals(has)) return "Needs " + depositName(m.needs()) + " in the region";
-        return Homeland.placeBlock(c, d, place, region);
+        return Homeland.placeBlock(c, d, place, region, ignore);
     }
 
     /** the deposits as they are in this galaxy: the early ages make sure of some near where their people begin */
@@ -296,39 +398,43 @@ final class PlanetMap {
         };
     }
 
-    private static boolean roomy(Civ c, String place, double lon, double lat, double room) {
-        for (ModCivState.Placed p : placed(c, place)) if (arc(lon, lat, p.lon, p.lat) < room) return false;
+    private static boolean roomy(Civ c, String place, double lon, double lat, double room, ModCivState.Placed ignore) {
+        for (ModCivState.Placed p : placed(c, place)) if (p != ignore && arc(lon, lat, p.lon, p.lat) < room) return false;
         return true;
     }
 
     /** whether anywhere in a region will do, as far as borders and what lies there go. Much quicker than to look at the ground */
-    private boolean[] open(Civ c, BuildingDef d, String place) {
+    private boolean[] open(Civ c, BuildingDef d, String place, ModCivState.Placed ignore) {
         String[] has = deposits(c, place);
         boolean[] out = new boolean[REGIONS];
-        for (int i = 0; i < REGIONS; i++) out[i] = (d.map().needs() == null || d.map().needs().equals(has[i])) && Homeland.placeBlock(c, d, place, i) == null;
+        for (int i = 0; i < REGIONS; i++) out[i] = (d.map().needs() == null || d.map().needs().equals(has[i])) && Homeland.placeBlock(c, d, place, i, ignore) == null;
         return out;
     }
 
     /** the nearest place to a point where a building can stand, as far as reach radians away, or null */
     double[] findSpot(Civ c, BuildingDef d, String place, BodyRenderer r, Body b, double lon, double lat, double reach) {
-        boolean[] open = open(c, d, place);
+        return findSpot(c, d, place, r, b, lon, lat, reach, null);
+    }
+
+    double[] findSpot(Civ c, BuildingDef d, String place, BodyRenderer r, Body b, double lon, double lat, double reach, ModCivState.Placed ignore) {
+        boolean[] open = open(c, d, place, ignore);
         boolean any = false;
         for (boolean o : open) any |= o;
         if (!any) return null;
-        double[] s = findSpot(c, d, place, r, b, lon, lat, Math.min(reach, 0.3), ROOMY, open); // beside what stands there rather than on top of it
-        return s != null ? s : findSpot(c, d, place, r, b, lon, lat, reach, 0, open);
+        double[] s = findSpot(c, d, place, r, b, lon, lat, Math.min(reach, 0.3), ROOMY, open, ignore); // beside what stands there rather than on top of it
+        return s != null ? s : findSpot(c, d, place, r, b, lon, lat, reach, 0, open, ignore);
     }
 
     private static final double ROOMY = 0.055;
 
-    private double[] findSpot(Civ c, BuildingDef d, String place, BodyRenderer r, Body b, double lon, double lat, double reach, double room, boolean[] open) {
+    private double[] findSpot(Civ c, BuildingDef d, String place, BodyRenderer r, Body b, double lon, double lat, double reach, double room, boolean[] open, ModCivState.Placed ignore) {
         for (double dist = 0; dist <= reach; dist += dist < 0.25 ? 0.02 : 0.05) {
             int n = Math.max(1, (int) (2 * Math.PI * Math.sin(Math.min(dist, Math.PI / 2)) / 0.035));
             for (int k = 0; k < n; k++) {
                 double a = k * 2 * Math.PI / n + dist * 9;
                 double la = Math.asin(Math.max(-1, Math.min(1, Math.sin(lat) * Math.cos(dist) + Math.cos(lat) * Math.sin(dist) * Math.cos(a))));
                 double lo = wrap(lon + Math.atan2(Math.sin(a) * Math.sin(dist) * Math.cos(lat), Math.cos(dist) - Math.sin(lat) * Math.sin(la)));
-                if (open[regionAt(lo, la)] && (room == 0 || roomy(c, place, lo, la, room)) && block(c, d, place, r, b, lo, la) == null) return new double[]{lo, la};
+                if (open[regionAt(lo, la)] && (room == 0 || roomy(c, place, lo, la, room, ignore)) && block(c, d, place, r, b, lo, la, ignore) == null) return new double[]{lo, la};
             }
         }
         return null;
