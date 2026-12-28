@@ -28,6 +28,8 @@ val generateBuildConfig = tasks.register("generateBuildConfig") {
     val outDir = generatedBuildConfigDir
     val versionName = parseAppVersionName()
     val versionCode = parseAppVersionCode()
+    inputs.property("versionName", versionName)
+    inputs.property("versionCode", versionCode)
     outputs.dir(outDir)
     doLast {
         val pkgDir = outDir.get().asFile.resolve("net/notaglitch/SolarSim")
