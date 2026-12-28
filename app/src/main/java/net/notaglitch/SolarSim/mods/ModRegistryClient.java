@@ -167,7 +167,26 @@ public final class ModRegistryClient {
         if (!safeName.endsWith(".ssmod") && !safeName.endsWith(".jar")) safeName += ".ssmod";
         File out = new File(targetModsDir, safeName);
         Files.write(out.toPath(), bytes);
+        if (res.manifest() != null) removeOtherCopies(res.manifest().id(), out, targetModsDir);
         return out;
+    }
+
+    /**
+     * Removes older files of a mod once {@code keep} is in place, so only one is left to load. Windows keeps a file in
+     * use from being deleted; {@link ModManager#scanInstalledMods} then goes by the newest.
+     */
+    private static void removeOtherCopies(String modId, File keep, File modsDir) {
+        File[] files = modsDir.listFiles();
+        if (files == null) return;
+        for (File f : files) {
+            String name = f.getName().toLowerCase(java.util.Locale.ROOT);
+            if (!f.isFile() || name.equals(keep.getName().toLowerCase(java.util.Locale.ROOT))
+                    || !name.endsWith(".ssmod") && !name.endsWith(".jar")) continue;
+            try {
+                ModArchiveInspector.InspectionResult r = ModArchiveInspector.inspect(Files.readAllBytes(f.toPath()), false, false);
+                if (r.manifest() != null && modId.equals(r.manifest().id())) f.delete();
+            } catch (IOException ignored) {}
+        }
     }
 
     /** Removes an installed mod archive matching {@code modId} (or filename prefix) from {@code modsDir}. */

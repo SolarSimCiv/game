@@ -199,7 +199,15 @@ public class ModLoaderIntegrationTest {
             System.setProperty("solarsim.modsApiUrl", "http://127.0.0.1:" + srv.getAddress().getPort() + "/v1");
             assertEquals(1, ModRegistryClient.search("test", "").size());
             File dlDir = tmp.newFolder("dl-mods");
+            // an update takes the place of every older file of the mod, whatever it is called, and of nothing else
+            File old = new File(dlDir, "test_am-0.9.0.ssmod"), renamed = new File(dlDir, "my copy.jar"), another = new File(dlDir, "test_am-extra.ssmod");
+            Files.write(old.toPath(), dataMod("test_am", "0.9.0", "0.8.8c8.6"));
+            Files.write(renamed.toPath(), dataMod("test_am", "0.8.0", "0.8.8c8.6"));
+            Files.write(another.toPath(), dataMod("test_am_extra", "1.0.0", "0.8.8c8.6"));
             File installed = ModRegistryClient.downloadAndInstall("test_am", null, dlDir, false);
+            assertFalse(old.exists());
+            assertFalse(renamed.exists());
+            assertTrue(another.isFile());
             assertTrue(installed.isFile());
             assertEquals(net.notaglitch.SolarSim.BuildConfig.VERSION_NAME, askedFor.get());
             assertTrue(ModRegistryClient.removeMod("test_am", dlDir));
@@ -208,6 +216,33 @@ public class ModLoaderIntegrationTest {
             if (prevProp == null) System.clearProperty("solarsim.modsApiUrl");
             else System.setProperty("solarsim.modsApiUrl", prevProp);
             srv.stop(0);
+        }
+    }
+
+    private static byte[] dataMod(String id, String version, String minGame) throws Exception {
+        ModManifest m = new ModManifest(id, id, version, "0.1.0", ModSide.UNIVERSAL, "", List.of("Tester"), null, null, null,
+                List.of(), List.of(), null, List.of(), List.of(ModPlatform.SERVER, ModPlatform.DESKTOP), minGame);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(out)) {
+            zip.putNextEntry(new ZipEntry("mod.json"));
+            zip.write(m.toJson().getBytes(StandardCharsets.UTF_8));
+        }
+        return out.toByteArray();
+    }
+
+    /** Files left from before updates replaced the old one: the order the folder lists them in must not matter. */
+    @Test
+    public void newestFileThatRunsHereIsUsed() throws Exception {
+        String[][] folders = {{"a", "b", "c"}, {"c", "b", "a"}, {"b", "c", "a"}};
+        for (String[] names : folders) {
+            File dir = tmp.newFolder();
+            Files.write(new File(dir, names[0] + ".ssmod").toPath(), dataMod("twice", "0.9.0", "0.8.8c8.6"));
+            Files.write(new File(dir, names[1] + ".ssmod").toPath(), dataMod("twice", "0.10.0", "0.8.8c8.6"));
+            Files.write(new File(dir, names[2] + ".ssmod").toPath(), dataMod("twice", "0.11.0", "9.9.9c9"));
+            List<ModContainer> found = new ModManager(new JvmModBackend(ModPlatform.SERVER, dir, tmp.newFolder(), List.of(), null, null)).scanInstalledMods();
+            assertEquals(1, found.size());
+            assertEquals("0.10.0", found.get(0).manifest.version());
+            assertEquals(ModContainer.Status.VERIFIED, found.get(0).status);
         }
     }
 
