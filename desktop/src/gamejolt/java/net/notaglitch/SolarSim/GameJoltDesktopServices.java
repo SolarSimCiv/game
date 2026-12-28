@@ -339,10 +339,13 @@ final class GameJoltDesktopServices implements PlatformServices {
     public void unlockAchievement(String key) {
         boolean isNew = queue.enqueueUnlock(key);
         if (isNew) {
-            PopupListener listener = this.popupListener;
-            if (listener != null) {
-                listener.onUnlocked(PlatformUnlockQueue.displayTitle(key),
-                        verified ? "Achievement Unlocked · Game Jolt" : "Achievement Unlocked · Queued");
+            // Canonical catalog unlocks already trigger the square-icon popup via PlatformHooks.
+            if (AchievementCatalog.byId(key) == null) {
+                PopupListener listener = this.popupListener;
+                if (listener != null) {
+                    listener.onUnlocked(PlatformUnlockQueue.displayTitle(key),
+                            verified ? "Achievement Unlocked · Game Jolt" : "Achievement Unlocked · Queued");
+                }
             }
             rebuildLocalTrophyFallback();
         }

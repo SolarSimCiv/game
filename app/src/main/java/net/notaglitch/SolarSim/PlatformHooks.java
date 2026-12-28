@@ -8,6 +8,8 @@ package net.notaglitch.SolarSim;
 final class PlatformHooks {
     private final SimView sim;
     private PlatformServices services = PlatformServices.NONE;
+    private AchievementTracker achievements;
+    private final AchievementWebReporter webReporter = new AchievementWebReporter();
     private long nextCheck;
 
     // what has been reported for the civilization / guidebook being watched
@@ -22,19 +24,54 @@ final class PlatformHooks {
 
     PlatformHooks(SimView sim) {
         this.sim = sim;
+        initTracker(PlatformServices.NONE);
     }
 
     PlatformServices services() {
         return services;
     }
 
+    AchievementTracker achievements() {
+        return achievements;
+    }
+
+    private void initTracker(PlatformServices s) {
+        String flavor = s != null ? s.flavorName() : "standalone";
+        String targetPlatform = AchievementTracker.normalizePlatform(flavor);
+        if (achievements != null && targetPlatform.equals(achievements.platformId())) return;
+        android.content.SharedPreferences prefs = sim != null ? sim.prefs() : null;
+        if (sim != null && sim.getContext() != null) {
+            try {
+                prefs = sim.getContext().getSharedPreferences(AchievementTracker.prefsNameFor(flavor), 0);
+            } catch (RuntimeException ignored) {
+                prefs = sim.prefs();
+            }
+        }
+        AchievementTracker tracker = new AchievementTracker(prefs, flavor);
+        tracker.setUnlockListener(entry -> {
+            services.unlockAchievement(entry.id);
+            if (sim != null) {
+                String subtitle = entry.pack == AchievementCatalog.Pack.PLATINUM
+                        ? "Master of the Cosmos"
+                        : "Achievement Unlocked · " + tracker.platformName();
+                sim.queueAchievementPopup(entry.iconKey, entry.title, subtitle);
+            }
+        });
+        achievements = tracker;
+    }
+
     void setServices(PlatformServices s) {
         services = s != null ? s : PlatformServices.NONE;
+        initTracker(services);
         coopKey = null;
         nextCheck = 0;
         if (sim != null) {
             sim.attachPlatformPopupListener(services);
         }
+    }
+
+    void shutdown() {
+        webReporter.shutdown();
     }
 
     /** called every game tick; the real work runs about once a second */
@@ -46,6 +83,11 @@ final class PlatformHooks {
             checkCiv();
             checkGuide();
             checkCoop();
+            if (achievements != null) {
+                achievements.evaluate(sim);
+                String token = sim != null && sim.host != null ? sim.host.nagAccessToken() : null;
+                webReporter.maybeReport(achievements, token);
+            }
         } catch (RuntimeException e) {
             // a platform must never break the game
         }
