@@ -207,13 +207,38 @@ public final class ModManager {
                         c.status = ModContainer.Status.DISABLED;
                         c.statusMessage = "Blocked by this server's settings";
                     }
-                    discovered.put(c.id(), c);
+                    ModContainer other = discovered.get(c.id());
+                    if (other == null || other.source != src || betterCopy(c, other)) discovered.put(c.id(), c);
                 } catch (IOException e) {
                     // Skip unreadable file
                 }
             }
         }
         return new ArrayList<>(discovered.values());
+    }
+
+    /** of two files of the same mod in one folder: one that can run here comes first, then the newer version */
+    private static boolean betterCopy(ModContainer a, ModContainer b) {
+        boolean runs = a.status == ModContainer.Status.VERIFIED;
+        if (runs != (b.status == ModContainer.Status.VERIFIED)) return runs;
+        if (a.manifest == null || b.manifest == null) return a.manifest != null;
+        return compareVersions(a.manifest.version(), b.manifest.version()) > 0;
+    }
+
+    /** 0.10.0 is newer than 0.9.0, and 0.2.0 is newer than 0.2.0-beta */
+    static int compareVersions(String a, String b) {
+        String[] x = String.valueOf(a).split("[-+]", 2), y = String.valueOf(b).split("[-+]", 2);
+        String[] left = x[0].split("\\."), right = y[0].split("\\.");
+        for (int i = 0; i < Math.max(left.length, right.length); i++) {
+            int n = part(left, i).compareTo(part(right, i));
+            if (n != 0) return n;
+        }
+        if (x.length != y.length) return x.length < y.length ? 1 : -1;
+        return x.length == 1 ? 0 : x[1].compareTo(y[1]);
+    }
+
+    private static java.math.BigInteger part(String[] parts, int i) {
+        return i < parts.length && parts[i].matches("[0-9]{1,30}") ? new java.math.BigInteger(parts[i]) : java.math.BigInteger.ZERO;
     }
 
     /** why a mod that is sound can't do its work here: a newer game, an API it lacks, or something this platform lacks */
