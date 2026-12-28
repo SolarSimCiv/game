@@ -9,7 +9,7 @@
     (":" and "." and "-" replaced with "_"), so both legacy keys and Achievement System Plan IDs work:
       legacy achievements: goal_0 ... goal_13 (one per Civ.GOALS entry), ascension_gate, coop_played,
                            guidebook_entries (incremental), colony_systems (incremental)
-      canonical examples:  pgs_achievement_solarsim_sp_orbit, pgs_achievement_groundwork_sp_copper
+      canonical examples:  pgs_achievement_solarsim_platinum, pgs_achievement_solarsim_sp_orbit, pgs_achievement_groundwork_sp_copper
       leaderboards:        fastest_ascension_days (smaller is better), peak_population_millions, colonized_systems
     For example:
       <string name="pgs_achievement_goal_0" translatable="false">CgkIxxxxxxxxxxxxEAIQAQ</string>

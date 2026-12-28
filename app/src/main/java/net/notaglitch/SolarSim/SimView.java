@@ -6845,26 +6845,31 @@ public class SimView extends View {
         drawAchievementPopup(canvas);
     }
 
-    // ---- Achievement unlocked popup banner (used by providers without a native OS overlay, e.g., Game Jolt) ----
+    // ---- Achievement unlocked popup banner (used for local unlocks & providers without a native OS overlay) ----
     private final java.util.ArrayDeque<String[]> achPopupQueue = new java.util.ArrayDeque<>();
     private String achPopupTitle;
     private String achPopupSub;
+    private String achPopupIconKey;
     private long achPopupStartMs;
     private static final long ACH_POPUP_DURATION_MS = 4200L;
 
+    void queueAchievementPopup(String iconKey, String title, String subtitle) {
+        synchronized (this.achPopupQueue) {
+            if (this.achPopupQueue.size() < 24) {
+                this.achPopupQueue.addLast(new String[]{
+                        title == null ? "Achievement Unlocked" : title,
+                        subtitle == null ? "Achievement Unlocked" : subtitle,
+                        iconKey == null ? "" : iconKey
+                });
+            }
+        }
+        postInvalidate();
+    }
+
     void attachPlatformPopupListener(PlatformServices services) {
         if (services == null) return;
-        services.setAchievementPopupListener((title, subtitle) -> {
-            synchronized (this.achPopupQueue) {
-                if (this.achPopupQueue.size() < 24) {
-                    this.achPopupQueue.addLast(new String[]{
-                            title == null ? "Achievement Unlocked" : title,
-                            subtitle == null ? "Achievement Unlocked" : subtitle
-                    });
-                }
-            }
-            postInvalidate();
-        });
+        services.setAchievementPopupListener((title, subtitle) ->
+                queueAchievementPopup("", title, subtitle));
     }
 
     void drawAchievementPopup(Canvas canvas) {
@@ -6872,6 +6877,7 @@ public class SimView extends View {
         if (this.achPopupTitle != null && now - this.achPopupStartMs >= ACH_POPUP_DURATION_MS) {
             this.achPopupTitle = null;
             this.achPopupSub = null;
+            this.achPopupIconKey = null;
         }
         if (this.achPopupTitle == null) {
             synchronized (this.achPopupQueue) {
@@ -6879,6 +6885,7 @@ public class SimView extends View {
                 if (next != null) {
                     this.achPopupTitle = next[0];
                     this.achPopupSub = next[1];
+                    this.achPopupIconKey = next.length > 2 ? next[2] : "";
                     this.achPopupStartMs = now;
                 }
             }
@@ -6891,8 +6898,8 @@ public class SimView extends View {
         float slide = (1.0f - Math.min(1.0f, elapsed / 280.0f)) * (-24.0f * this.dp);
         float width = getWidth();
         float d = this.dp;
-        float cardW = Math.min(width - 28.0f * d, 360.0f * d);
-        float cardH = 58.0f * d;
+        float cardW = Math.min(width - 28.0f * d, 380.0f * d);
+        float cardH = 62.0f * d;
         float left = (width - cardW) / 2.0f;
         float top = 16.0f * d + slide;
         this.tmpRect.set(left, top, left + cardW, top + cardH);
@@ -6906,19 +6913,30 @@ public class SimView extends View {
         this.paint.setColor(((int) (220.0f * alpha) << 24) | (SolarSimTheme.SOLAR & 0xFFFFFF));
         canvas.drawRoundRect(this.tmpRect, rad, rad, this.paint);
         this.paint.setStyle(Paint.Style.FILL);
-        float iconSize = 24.0f * d;
-        this.icons.draw(canvas, Icons.FLAG, left + 26.0f * d, top + cardH / 2.0f, iconSize,
-                ((int) (255.0f * alpha) << 24) | (SolarSimTheme.SOLAR & 0xFFFFFF));
-        float textLeft = left + 50.0f * d;
-        float textW = cardW - 64.0f * d;
+        float sq = 42.0f * d;
+        float ix = left + 10.0f * d;
+        float iy = top + (cardH - sq) / 2.0f;
+        android.graphics.Bitmap bmp = (this.achPopupIconKey != null && !this.achPopupIconKey.isEmpty())
+                ? achievementIcons().getBitmap(this.achPopupIconKey, Math.max(32, Math.round(sq)), true) : null;
+        if (bmp != null) {
+            this.paint.setAlpha((int) (255.0f * alpha));
+            this.tmpRect.set(ix, iy, ix + sq, iy + sq);
+            canvas.drawBitmap(bmp, null, this.tmpRect, this.paint);
+            this.paint.setAlpha(255);
+        } else {
+            this.icons.draw(canvas, Icons.FLAG, ix + sq / 2.0f, iy + sq / 2.0f, 24.0f * d,
+                    ((int) (255.0f * alpha) << 24) | (SolarSimTheme.SOLAR & 0xFFFFFF));
+        }
+        float textLeft = ix + sq + 12.0f * d;
+        float textW = (left + cardW) - textLeft - 12.0f * d;
         this.text.setTextAlign(Paint.Align.LEFT);
         this.text.setFakeBoldText(true);
         this.text.setColor(((int) (255.0f * alpha) << 24) | (SolarSimTheme.SOLAR_LIGHT & 0xFFFFFF));
         String subLine = fitLine(this.achPopupSub, textW, 11.0f * d);
-        canvas.drawText(subLine, textLeft, top + 22.0f * d, this.text);
+        canvas.drawText(subLine, textLeft, top + 24.0f * d, this.text);
         this.text.setColor(((int) (255.0f * alpha) << 24) | 0xFFFFFF);
         String titleLine = fitLine(this.achPopupTitle, textW, 14.0f * d);
-        canvas.drawText(titleLine, textLeft, top + 42.0f * d, this.text);
+        canvas.drawText(titleLine, textLeft, top + 44.0f * d, this.text);
         this.text.setFakeBoldText(false);
         postInvalidate();
     }
@@ -11420,6 +11438,12 @@ public class SimView extends View {
             this.screen = 0;
             return true;
         }
+        if (this.screen == 4 && this.showAchievementsBrowser) {
+            this.showAchievementsBrowser = false;
+            this.listScroll = 0.0f;
+            this.screen = this.achReturnScreen;
+            return true;
+        }
         if (this.screen == 4 && (this.showCredits || this.showKeys || this.showPlatformSignIn || this.showPlatformTrophies)) {
             this.showCredits = this.showKeys = this.showPlatformSignIn = this.showPlatformTrophies = false;
             this.listScroll = 0.0f;
@@ -12138,12 +12162,12 @@ public class SimView extends View {
         float row = Math.max(26.0f * d, Math.min(42.0f * d,
                 (available - 16.0f * d) / 12.0f));
         float desired = Math.min(620.0f * d, available);
-        int listRows = Math.max(2, (int) ((desired - 2 * pad - 6 * row - 5 * gap) / (row + gap)));
+        int listRows = Math.max(2, (int) ((desired - 2 * pad - 7 * row - 6 * gap) / (row + gap)));
         socialNagRows = Math.max(1, Math.min(3, (listRows + 1) / 3));
         socialDiscordRows = Math.max(1, Math.min(8, listRows - socialNagRows));
         socialRowHeight = row + gap;
-        float contentHeight = 2 * pad + (6 + socialNagRows + socialDiscordRows) * row
-                + (5 + socialNagRows + socialDiscordRows) * gap;
+        float contentHeight = 2 * pad + (7 + socialNagRows + socialDiscordRows) * row
+                + (6 + socialNagRows + socialDiscordRows) * gap;
         socialPopupRect.set(left, popupTop, right, popupTop + contentHeight);
         btn(0, ST_PANEL, 0, null, false,
                 socialPopupRect.left, socialPopupRect.top,
@@ -12276,6 +12300,14 @@ public class SimView extends View {
             }
             y += row + gap;
         }
+        AchievementTracker tr = platformHooks.achievements();
+        String achBtnLabel = tr != null && tr.isPlatinumUnlocked()
+                ? "Master of the Cosmos ★ (" + tr.totalUnlockedCount() + "/" + AchievementCatalog.TOTAL_COUNT + ")"
+                : "Achievements · " + (tr != null ? tr.baseUnlockedCount() : 0) + "/" + AchievementCatalog.BASE_COUNT
+                  + (tr != null ? " (" + tr.platformName() + ")" : "");
+        btn(U_T_SOCIAL_ACHIEVEMENTS, ST_SOCIAL, 0, achBtnLabel, false,
+                insideLeft, y, insideRight, y + row);
+        y += row + gap;
         if (!connected) btn(U_T_SOCIAL_DISCORD, ST_SOCIAL, 0, "Authorize Discord", false,
                 insideLeft, y, insideLeft + third, y + row);
         else btn(0, ST_SOCIAL, 0, "Discord linked", false,
@@ -12766,8 +12798,233 @@ public class SimView extends View {
             U_GJ_TOKEN = U_MOD_MENU + 212, U_GJ_SIGNIN = U_MOD_MENU + 213,
             U_GJ_SIGNOUT = U_MOD_MENU + 214, U_GJ_WEB = U_MOD_MENU + 215,
             U_GJ_OPEN_SIGNIN = U_MOD_MENU + 216, U_GJ_REFRESH = U_MOD_MENU + 217;
+    static final int U_T_SOCIAL_ACHIEVEMENTS = U_MOD_MENU + 220;
+    static final int U_ACH_TAB_BASE = U_MOD_MENU + 221;
+    static final int U_ACH_WEB = U_MOD_MENU + 230;
+    private static final String[] ACH_TAB_LABELS = {
+            "All (120)", "SP (25)", "Co-op (20)", "VS (25)", "Groundwork (25)", "Antimatter (24)"
+    };
     boolean showPlatformSignIn, showPlatformTrophies, platformSubFromTitle;
+    boolean showAchievementsBrowser;
+    int achFilterTab, achReturnScreen = 1;
+    private AchievementIcons achIcons;
+    private final RectF achHeroRect = new RectF();
+    private final RectF achHeroIconRect = new RectF();
+    private final java.util.ArrayList<Object[]> achRowDraws = new java.util.ArrayList<>();
     String gjDraftUser = "", gjDraftToken = "", gjStatusMsg = "";
+
+    AchievementIcons achievementIcons() {
+        if (this.achIcons == null) {
+            this.achIcons = new AchievementIcons();
+            this.achIcons.load(getContext());
+        }
+        return this.achIcons;
+    }
+
+    void openAchievementsBrowser() {
+        this.socialMenu = false;
+        this.showCredits = this.showKeys = this.showPlatformSignIn = this.showPlatformTrophies = false;
+        this.achReturnScreen = this.screen == 4 ? 1 : this.screen;
+        this.showAchievementsBrowser = true;
+        this.listScroll = 0.0f;
+        this.screen = 4;
+    }
+
+    void buildAchievementsBrowserUi() {
+        this.uiN = 0;
+        this.achRowDraws.clear();
+        topBack("Achievements & Trophies");
+        float d = this.dp;
+        float width = getWidth();
+        float panelW = Math.min(width - 24.0f * d, 620.0f * d);
+        float left = (width - panelW) / 2.0f;
+        float right = left + panelW;
+        float y = this.topBarH + 8.0f * d;
+
+        // "Stats on Web" button at top-right of the header strip
+        float webW = 118.0f * d;
+        float webH = 30.0f * d;
+        btn(U_ACH_WEB, ST_SOCIAL, 0, "Stats on Web", false, right - webW, this.topBarH - webH - 8.0f * d, right, this.topBarH - 8.0f * d);
+
+        // Hero card: Master of the Cosmos (square cosmic emblem + per-platform counts)
+        float heroH = 82.0f * d;
+        this.achHeroRect.set(left, y, right, y + heroH);
+        float sqHero = 62.0f * d;
+        this.achHeroIconRect.set(left + 10.0f * d, y + (heroH - sqHero) / 2.0f, left + 10.0f * d + sqHero, y + (heroH + sqHero) / 2.0f);
+        y += heroH + 8.0f * d;
+
+        // 6 category filter tabs
+        float tabGap = 4.0f * d;
+        float tabH = 30.0f * d;
+        float tabW = (panelW - tabGap * (ACH_TAB_LABELS.length - 1)) / ACH_TAB_LABELS.length;
+        for (int t = 0; t < ACH_TAB_LABELS.length; t++) {
+            float tx = left + t * (tabW + tabGap);
+            Btn tb = btn(U_ACH_TAB_BASE + t, 12, 0, ACH_TAB_LABELS[t], this.achFilterTab == t, tx, y, tx + tabW, y + tabH);
+            tb.sub = null;
+        }
+        y += tabH + 8.0f * d;
+
+        this.listRect.set(left, y, right, getHeight() - 32.0f * d);
+        AchievementTracker tr = platformHooks.achievements();
+        java.util.List<AchievementCatalog.Entry> entries = AchievementCatalog.byTab(this.achFilterTab);
+        float rowH = 60.0f * d;
+        float gap = 6.0f * d;
+        float ry = this.listRect.top + 2.0f * d - this.listScroll;
+        for (AchievementCatalog.Entry e : entries) {
+            boolean unlocked = tr != null && tr.isUnlocked(e.id);
+            int curProg = tr != null ? tr.progressOf(e.id) : 0;
+            if (ry + rowH >= this.listRect.top && ry <= this.listRect.bottom) {
+                this.achRowDraws.add(new Object[]{
+                        new RectF(left, ry, right, ry + rowH),
+                        e,
+                        Boolean.valueOf(unlocked),
+                        Integer.valueOf(curProg)
+                });
+            }
+            ry += rowH + gap;
+        }
+        this.listMax = Math.max(0.0f, (ry + this.listScroll) - this.listRect.bottom);
+        if (this.listScroll > this.listMax) this.listScroll = this.listMax;
+    }
+
+    private void drawAchievementsHeroAndRows(Canvas canvas) {
+        float d = this.dp;
+        AchievementTracker tr = platformHooks.achievements();
+        AchievementIcons icons = achievementIcons();
+        int baseDone = tr != null ? tr.baseUnlockedCount() : 0;
+        int totalDone = tr != null ? tr.totalUnlockedCount() : 0;
+        boolean platDone = tr != null && tr.isPlatinumUnlocked();
+        String platName = tr != null ? tr.platformName() : "Standalone";
+
+        // Hero card backdrop
+        this.paint.setStyle(Paint.Style.FILL);
+        this.paint.setColor(0xE8101829);
+        canvas.drawRoundRect(this.achHeroRect, 10.0f * d, 10.0f * d, this.paint);
+        this.paint.setStyle(Paint.Style.STROKE);
+        this.paint.setStrokeWidth(1.5f * d);
+        this.paint.setColor(platDone ? 0xFFE8F0FF : 0xFF4B6B94);
+        canvas.drawRoundRect(this.achHeroRect, 10.0f * d, 10.0f * d, this.paint);
+        this.paint.setStyle(Paint.Style.FILL);
+
+        // Square Master of the Cosmos emblem
+        int heroPx = Math.max(48, Math.round(this.achHeroIconRect.width()));
+        android.graphics.Bitmap heroBmp = icons.getBitmap("solarsim_platinum", heroPx, platDone || baseDone > 0);
+        if (heroBmp != null) {
+            canvas.drawBitmap(heroBmp, null, this.achHeroIconRect, this.paint);
+        }
+
+        float tx = this.achHeroIconRect.right + 12.0f * d;
+        float tw = this.achHeroRect.right - tx - 12.0f * d;
+        this.text.setTextAlign(Paint.Align.LEFT);
+        this.text.setFakeBoldText(true);
+        this.text.setColor(platDone ? 0xFFFFE082 : 0xFFFFFFFF);
+        this.text.setTextSize(15.0f * d);
+        canvas.drawText(fitLine("Master of the Cosmos" + (platDone ? " ★" : ""), tw, 15.0f * d),
+                tx, this.achHeroRect.top + 23.0f * d, this.text);
+
+        this.text.setFakeBoldText(false);
+        this.text.setColor(0xFF9AC4E8);
+        this.text.setTextSize(11.0f * d);
+        String meta = platName + " · Base " + baseDone + "/" + AchievementCatalog.BASE_COUNT
+                + " · Total " + totalDone + "/" + AchievementCatalog.TOTAL_COUNT
+                + " (per-platform)";
+        canvas.drawText(fitLine(meta, tw, 11.0f * d), tx, this.achHeroRect.top + 40.0f * d, this.text);
+
+        // Base progress bar
+        float barTop = this.achHeroRect.top + 48.0f * d;
+        float barH = 8.0f * d;
+        this.tmpRect.set(tx, barTop, tx + tw, barTop + barH);
+        this.paint.setColor(0xFF1F2A44);
+        canvas.drawRoundRect(this.tmpRect, 4.0f * d, 4.0f * d, this.paint);
+        float frac = Math.max(0.0f, Math.min(1.0f, baseDone / (float) AchievementCatalog.BASE_COUNT));
+        if (frac > 0.0f) {
+            this.tmpRect.set(tx, barTop, tx + tw * frac, barTop + barH);
+            this.paint.setColor(platDone ? 0xFFFFE082 : 0xFF71CDE9);
+            canvas.drawRoundRect(this.tmpRect, 4.0f * d, 4.0f * d, this.paint);
+        }
+
+        String statsLine = tr == null ? ""
+                : "Peak Pop: " + tr.stat("peakPop") + "M · Max Systems: " + tr.stat("maxSystems")
+                  + " · Visited: " + tr.stat("systemsVisited") + " · Guide: " + tr.stat("guideEntries");
+        this.text.setColor(0xFFB4C3DC);
+        this.text.setTextSize(10.0f * d);
+        canvas.drawText(fitLine(statsLine, tw, 10.0f * d), tx, this.achHeroRect.bottom - 10.0f * d, this.text);
+
+        // Clipped scrollable rows
+        canvas.save();
+        canvas.clipRect(this.listRect.left - 2.0f * d, this.listRect.top, this.listRect.right + 2.0f * d, this.listRect.bottom);
+        for (Object[] row : this.achRowDraws) {
+            RectF r = (RectF) row[0];
+            AchievementCatalog.Entry e = (AchievementCatalog.Entry) row[1];
+            boolean unlocked = ((Boolean) row[2]).booleanValue();
+            int curProg = ((Integer) row[3]).intValue();
+            boolean masked = e.secret && !unlocked;
+
+            this.paint.setStyle(Paint.Style.FILL);
+            this.paint.setColor(unlocked ? 0xE6142238 : 0xCC0D1326);
+            canvas.drawRoundRect(r, 8.0f * d, 8.0f * d, this.paint);
+            this.paint.setStyle(Paint.Style.STROKE);
+            this.paint.setStrokeWidth(1.0f * d);
+            this.paint.setColor(unlocked ? (e.pack == AchievementCatalog.Pack.PLATINUM ? 0xFFE8F0FF : 0xFF71CDE9) : 0xFF283452);
+            canvas.drawRoundRect(r, 8.0f * d, 8.0f * d, this.paint);
+            this.paint.setStyle(Paint.Style.FILL);
+
+            float sq = 46.0f * d;
+            float ix = r.left + 8.0f * d;
+            float iy = r.top + (r.height() - sq) / 2.0f;
+            String iconKey = e.displayIconKey(unlocked);
+            android.graphics.Bitmap bmp = icons.getBitmap(iconKey, Math.max(32, Math.round(sq)), unlocked || masked);
+            if (bmp != null) {
+                this.tmpRect.set(ix, iy, ix + sq, iy + sq);
+                canvas.drawBitmap(bmp, null, this.tmpRect, this.paint);
+            }
+
+            float rx = ix + sq + 10.0f * d;
+            float rw = r.right - rx - 10.0f * d;
+            String badge = unlocked ? "UNLOCKED" : masked ? "SECRET" : e.conditional ? "CONDITIONAL" : e.mode.name();
+            float badgeW = 68.0f * d;
+
+            this.text.setTextAlign(Paint.Align.LEFT);
+            this.text.setFakeBoldText(true);
+            this.text.setColor(unlocked ? 0xFFFFFFFF : masked ? 0xFFAAB4CE : 0xFFD4DEEE);
+            this.text.setTextSize(13.0f * d);
+            canvas.drawText(fitLine(e.displayTitle(unlocked), rw - badgeW - 6.0f * d, 13.0f * d),
+                    rx, r.top + 20.0f * d, this.text);
+
+            this.text.setTextAlign(Paint.Align.RIGHT);
+            this.text.setTextSize(9.5f * d);
+            this.text.setColor(unlocked ? 0xFF7CDD9E : masked ? 0xFFB894F6 : 0xFF7A8FB4);
+            canvas.drawText(badge, r.right - 10.0f * d, r.top + 19.0f * d, this.text);
+
+            this.text.setTextAlign(Paint.Align.LEFT);
+            this.text.setFakeBoldText(false);
+            this.text.setColor(unlocked ? 0xFFB9CDE8 : 0xFF8395B4);
+            this.text.setTextSize(10.5f * d);
+            canvas.drawText(fitLine(e.displayDescription(unlocked), rw, 10.5f * d),
+                    rx, r.top + 36.0f * d, this.text);
+
+            if (!unlocked && !masked && e.progressTarget > 1) {
+                float pTop = r.top + 45.0f * d;
+                float pH = 5.0f * d;
+                float pW = rw - 54.0f * d;
+                this.tmpRect.set(rx, pTop, rx + pW, pTop + pH);
+                this.paint.setColor(0xFF1D2740);
+                canvas.drawRoundRect(this.tmpRect, 2.5f * d, 2.5f * d, this.paint);
+                float pf = Math.max(0.0f, Math.min(1.0f, curProg / (float) e.progressTarget));
+                if (pf > 0.0f) {
+                    this.tmpRect.set(rx, pTop, rx + pW * pf, pTop + pH);
+                    this.paint.setColor(0xFF71CDE9);
+                    canvas.drawRoundRect(this.tmpRect, 2.5f * d, 2.5f * d, this.paint);
+                }
+                this.text.setTextAlign(Paint.Align.RIGHT);
+                this.text.setTextSize(9.0f * d);
+                this.text.setColor(0xFF9AB0CE);
+                canvas.drawText(curProg + "/" + e.progressTarget, r.right - 10.0f * d, pTop + 5.0f * d, this.text);
+                this.text.setTextAlign(Paint.Align.LEFT);
+            }
+        }
+        canvas.restore();
+    }
 
     private static String subOf(ModScreen.Entry e) { return e.sub().isEmpty() ? null : e.sub(); }
 
@@ -12849,6 +13106,10 @@ public class SimView extends View {
     void buildOptionsUi() {
         String str;
         this.uiN = 0;
+        if (this.showAchievementsBrowser) {
+            buildAchievementsBrowserUi();
+            return;
+        }
         if (this.showPlatformSignIn) {
             buildPlatformSignInUi();
             return;
@@ -13059,6 +13320,21 @@ public class SimView extends View {
             if (i == U_O_MOTION) this.reduceMotion = !this.reduceMotion;
             else this.highContrast = !this.highContrast;
             saveOptions();
+            return;
+        }
+        if (i == U_T_SOCIAL_ACHIEVEMENTS) {
+            openAchievementsBrowser();
+            return;
+        }
+        if (i == U_ACH_WEB) {
+            if (this.host != null && !this.host.openUrl("https://solarsim.fun/achievements")) {
+                toast("Opening your browser is unavailable on this platform");
+            }
+            return;
+        }
+        if (i >= U_ACH_TAB_BASE && i < U_ACH_TAB_BASE + ACH_TAB_LABELS.length) {
+            this.achFilterTab = i - U_ACH_TAB_BASE;
+            this.listScroll = 0.0f;
             return;
         }
         if (i == U_O_GJ_ACCOUNT || i == U_GJ_OPEN_SIGNIN) {
@@ -14358,10 +14634,16 @@ public class SimView extends View {
                 break;
             case Body.P_ICE /* 4 */:
                 buildOptionsUi();
-                drawScreenTop(canvas, this.showCredits ? "Special thanks" : this.showKeys ? this.controls.title() : "Options");
+                drawScreenTop(canvas, this.showAchievementsBrowser ? "Achievements & Trophies"
+                        : this.showCredits ? "Special thanks" : this.showKeys ? this.controls.title() : "Options");
                 break;
         }
-        if (this.screen == 3 || (this.screen == 4 && !this.showCredits)) {
+        if (this.screen == 4 && this.showAchievementsBrowser) {
+            for (int i2 = 0; i2 < this.uiN; i2++) {
+                drawBtn(canvas, this.ui.get(i2));
+            }
+            drawAchievementsHeroAndRows(canvas);
+        } else if (this.screen == 3 || (this.screen == 4 && !this.showCredits)) {
             canvas.save();
             canvas.clipRect(this.listRect.left - (this.dp * 4.0f), this.listRect.top, this.listRect.right + (this.dp * 4.0f), this.listRect.bottom);
             for (int i2 = 0; i2 < this.uiN; i2++) {

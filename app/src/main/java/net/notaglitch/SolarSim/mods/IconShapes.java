@@ -9,7 +9,7 @@ import net.notaglitch.solarsim.api.asset.VisualDef.IconShape;
  * platform's own drawing, so that an icon is the same everywhere. Each shape covers a pixel by how far its middle is
  * inside the shape's edge, which also makes the edges smooth.
  */
-final class IconShapes {
+public final class IconShapes {
     /** rows a pixel is cut into for the edges of polygons */
     private static final int CUTS = 5;
 
@@ -23,6 +23,11 @@ final class IconShapes {
         unit = side / 2.0;
         argb = new int[side * side];
         cover = new float[side * side];
+    }
+
+    public static int[] renderPixels(String line, int side, boolean unlocked) {
+        IconPixels p = draw(read(line), side);
+        return unlocked ? p.argb : p.grey().argb;
     }
 
     static IconPixels draw(List<IconShape> shapes, int side) {

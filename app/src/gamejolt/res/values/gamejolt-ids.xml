@@ -6,11 +6,149 @@
       - Gradle property:  -PgamejoltPrivateKey=...
       - Environment var:  GAMEJOLT_PRIVATE_KEY=...
 
-    Map trophies and score tables by exact key or normalized key (":" / "." / "-" -> "_"):
-      <string name="gj_trophy_goal_0" translatable="false">123456</string>
-      <string name="gj_trophy_solarsim_sp_orbit" translatable="false">123456</string>
-      <string name="gj_table_fastest_ascension_days" translatable="false">654321</string>
+    All 120 canonical Achievement System trophies are mapped below (":" / "." / "-" -> "_").
+    Score tables can be added as gj_table_<name> once created in the Game Jolt dashboard.
 -->
 <resources>
     <string name="gamejolt_game_url" translatable="false">https://gamejolt.com/games/solarsim-civ/1134138</string>
+
+    <!-- Platinum (1) -->
+    <string name="gj_trophy_solarsim_platinum" translatable="false">321084</string>
+
+    <!-- Base game — Singleplayer Co-op (25) -->
+    <string name="gj_trophy_solarsim_sp_orbit" translatable="false">321083</string>
+    <string name="gj_trophy_solarsim_sp_moon_miner" translatable="false">321085</string>
+    <string name="gj_trophy_solarsim_sp_research" translatable="false">321086</string>
+    <string name="gj_trophy_solarsim_sp_home_setup" translatable="false">321087</string>
+    <string name="gj_trophy_solarsim_sp_second_planet" translatable="false">321088</string>
+    <string name="gj_trophy_solarsim_sp_spaceport" translatable="false">321089</string>
+    <string name="gj_trophy_solarsim_sp_manual_transfer" translatable="false">321104</string>
+    <string name="gj_trophy_solarsim_sp_jump_drive" translatable="false">321105</string>
+    <string name="gj_trophy_solarsim_sp_interstellar_colony" translatable="false">321106</string>
+    <string name="gj_trophy_solarsim_sp_four_systems" translatable="false">321107</string>
+    <string name="gj_trophy_solarsim_sp_rival_contact" translatable="false">321090</string>
+    <string name="gj_trophy_solarsim_sp_trade_pact" translatable="false">321108</string>
+    <string name="gj_trophy_solarsim_sp_diplomacy" translatable="false">321109</string>
+    <string name="gj_trophy_solarsim_sp_demand" translatable="false">321110</string>
+    <string name="gj_trophy_solarsim_sp_shipment" translatable="false">321111</string>
+    <string name="gj_trophy_solarsim_sp_population_2b" translatable="false">321091</string>
+    <string name="gj_trophy_solarsim_sp_population_5b" translatable="false">321112</string>
+    <string name="gj_trophy_solarsim_sp_population_10b" translatable="false">321113</string>
+    <string name="gj_trophy_solarsim_sp_ring_habitat" translatable="false">321114</string>
+    <string name="gj_trophy_solarsim_sp_terraform" translatable="false">321115</string>
+    <string name="gj_trophy_solarsim_sp_dyson" translatable="false">321133</string>
+    <string name="gj_trophy_solarsim_sp_visit_50" translatable="false">321134</string>
+    <string name="gj_trophy_solarsim_sp_technology_master" translatable="false">321135</string>
+    <string name="gj_trophy_solarsim_sp_ascension" translatable="false">321136</string>
+    <string name="gj_trophy_solarsim_sp_pacifist" translatable="false">321137</string>
+
+    <!-- Base game — Multiplayer Co-op (20) -->
+    <string name="gj_trophy_solarsim_coop_play" translatable="false">321092</string>
+    <string name="gj_trophy_solarsim_coop_founders" translatable="false">321093</string>
+    <string name="gj_trophy_solarsim_coop_research" translatable="false">321094</string>
+    <string name="gj_trophy_solarsim_coop_launches" translatable="false">321095</string>
+    <string name="gj_trophy_solarsim_coop_second_planet" translatable="false">321096</string>
+    <string name="gj_trophy_solarsim_coop_home_setup" translatable="false">321097</string>
+    <string name="gj_trophy_solarsim_coop_roles" translatable="false">321116</string>
+    <string name="gj_trophy_solarsim_coop_interstellar_colony" translatable="false">321117</string>
+    <string name="gj_trophy_solarsim_coop_exploration" translatable="false">321118</string>
+    <string name="gj_trophy_solarsim_coop_supply_network" translatable="false">321119</string>
+    <string name="gj_trophy_solarsim_coop_deliveries_100" translatable="false">321120</string>
+    <string name="gj_trophy_solarsim_coop_defense" translatable="false">321121</string>
+    <string name="gj_trophy_solarsim_coop_supply_front" translatable="false">321138</string>
+    <string name="gj_trophy_solarsim_coop_peace" translatable="false">321122</string>
+    <string name="gj_trophy_solarsim_coop_population_10b" translatable="false">321123</string>
+    <string name="gj_trophy_solarsim_coop_dyson" translatable="false">321139</string>
+    <string name="gj_trophy_solarsim_coop_technology_branch" translatable="false">321140</string>
+    <string name="gj_trophy_solarsim_coop_systems_25" translatable="false">321141</string>
+    <string name="gj_trophy_solarsim_coop_ascension" translatable="false">321142</string>
+    <string name="gj_trophy_solarsim_coop_founders_ascend" translatable="false">321143</string>
+
+    <!-- Base game — Multiplayer VS (25) -->
+    <string name="gj_trophy_solarsim_vs_join" translatable="false">321098</string>
+    <string name="gj_trophy_solarsim_vs_sovereignty" translatable="false">321099</string>
+    <string name="gj_trophy_solarsim_vs_nearby_spawn" translatable="false">321100</string>
+    <string name="gj_trophy_solarsim_vs_expansion" translatable="false">321101</string>
+    <string name="gj_trophy_solarsim_vs_contact" translatable="false">321102</string>
+    <string name="gj_trophy_solarsim_vs_alliance" translatable="false">321103</string>
+    <string name="gj_trophy_solarsim_vs_shared_charts" translatable="false">321124</string>
+    <string name="gj_trophy_solarsim_vs_three_allies" translatable="false">321125</string>
+    <string name="gj_trophy_solarsim_vs_map_rival" translatable="false">321126</string>
+    <string name="gj_trophy_solarsim_vs_systems_10" translatable="false">321127</string>
+    <string name="gj_trophy_solarsim_vs_credits_1m" translatable="false">321144</string>
+    <string name="gj_trophy_solarsim_vs_population_25b" translatable="false">321145</string>
+    <string name="gj_trophy_solarsim_vs_ascendant_age" translatable="false">321146</string>
+    <string name="gj_trophy_solarsim_vs_defense_platforms" translatable="false">321128</string>
+    <string name="gj_trophy_solarsim_vs_capture" translatable="false">321129</string>
+    <string name="gj_trophy_solarsim_vs_defend" translatable="false">321130</string>
+    <string name="gj_trophy_solarsim_vs_survive_war" translatable="false">321147</string>
+    <string name="gj_trophy_solarsim_vs_supply_front" translatable="false">321148</string>
+    <string name="gj_trophy_solarsim_vs_recapture" translatable="false">321149</string>
+    <string name="gj_trophy_solarsim_vs_peace" translatable="false">321131</string>
+    <string name="gj_trophy_solarsim_vs_alliance_365" translatable="false">321132</string>
+    <string name="gj_trophy_solarsim_vs_coalition_50" translatable="false">321150</string>
+    <string name="gj_trophy_solarsim_vs_peaceful_25" translatable="false">321151</string>
+    <string name="gj_trophy_solarsim_vs_ascension" translatable="false">321152</string>
+    <string name="gj_trophy_solarsim_vs_peaceful_ascension" translatable="false">321153</string>
+
+    <!-- Groundwork — Singleplayer Co-op (15) -->
+    <string name="gj_trophy_groundwork_sp_first_settlement" translatable="false">321154</string>
+    <string name="gj_trophy_groundwork_sp_copper" translatable="false">321155</string>
+    <string name="gj_trophy_groundwork_sp_bronze" translatable="false">321156</string>
+    <string name="gj_trophy_groundwork_sp_iron" translatable="false">321157</string>
+    <string name="gj_trophy_groundwork_sp_ancient" translatable="false">321161</string>
+    <string name="gj_trophy_groundwork_sp_medieval" translatable="false">321162</string>
+    <string name="gj_trophy_groundwork_sp_early_modern" translatable="false">321163</string>
+    <string name="gj_trophy_groundwork_sp_modern" translatable="false">321164</string>
+    <string name="gj_trophy_groundwork_sp_tribe_contact" translatable="false">321158</string>
+    <string name="gj_trophy_groundwork_sp_shared_ages" translatable="false">321165</string>
+    <string name="gj_trophy_groundwork_sp_tech_hint" translatable="false">321166</string>
+    <string name="gj_trophy_groundwork_sp_all_tribes" translatable="false">321171</string>
+    <string name="gj_trophy_groundwork_sp_wonder" translatable="false">321167</string>
+    <string name="gj_trophy_groundwork_sp_planetary" translatable="false">321172</string>
+    <string name="gj_trophy_groundwork_sp_ascension" translatable="false">321173</string>
+
+    <!-- Groundwork — Multiplayer Co-op (5) -->
+    <string name="gj_trophy_groundwork_coop_start" translatable="false">321159</string>
+    <string name="gj_trophy_groundwork_coop_wonder" translatable="false">321168</string>
+    <string name="gj_trophy_groundwork_coop_plague" translatable="false">321169</string>
+    <string name="gj_trophy_groundwork_coop_planetary" translatable="false">321174</string>
+    <string name="gj_trophy_groundwork_coop_ascension" translatable="false">321175</string>
+
+    <!-- Groundwork — Multiplayer VS (5) -->
+    <string name="gj_trophy_groundwork_vs_start" translatable="false">321160</string>
+    <string name="gj_trophy_groundwork_vs_legacy" translatable="false">321170</string>
+    <string name="gj_trophy_groundwork_vs_first_planetary" translatable="false">321176</string>
+    <string name="gj_trophy_groundwork_vs_planetary" translatable="false">321177</string>
+    <string name="gj_trophy_groundwork_vs_ascension" translatable="false">321178</string>
+
+    <!-- Antimatter Frontier — Singleplayer Co-op (12) -->
+    <string name="gj_trophy_official_antimatter_frontier_sp_drives" translatable="false">321185</string>
+    <string name="gj_trophy_official_antimatter_frontier_sp_synthesis" translatable="false">321179</string>
+    <string name="gj_trophy_official_antimatter_frontier_sp_ring" translatable="false">321180</string>
+    <string name="gj_trophy_official_antimatter_frontier_sp_produced" translatable="false">321181</string>
+    <string name="gj_trophy_official_antimatter_frontier_sp_cruiser" translatable="false">321186</string>
+    <string name="gj_trophy_official_antimatter_frontier_sp_first_trap" translatable="false">321187</string>
+    <string name="gj_trophy_official_antimatter_frontier_sp_null_signal" translatable="false">321188</string>
+    <string name="gj_trophy_official_antimatter_frontier_sp_prepared" translatable="false">321189</string>
+    <string name="gj_trophy_official_antimatter_frontier_sp_scholar" translatable="false">321195</string>
+    <string name="gj_trophy_official_antimatter_frontier_sp_crystalline" translatable="false">321196</string>
+    <string name="gj_trophy_official_antimatter_frontier_sp_first_light" translatable="false">321197</string>
+    <string name="gj_trophy_official_antimatter_frontier_sp_crystal_age" translatable="false">321198</string>
+
+    <!-- Antimatter Frontier — Multiplayer Co-op (6) -->
+    <string name="gj_trophy_official_antimatter_frontier_coop_ring" translatable="false">321182</string>
+    <string name="gj_trophy_official_antimatter_frontier_coop_stockpile_300" translatable="false">321190</string>
+    <string name="gj_trophy_official_antimatter_frontier_coop_stable_reactors" translatable="false">321191</string>
+    <string name="gj_trophy_official_antimatter_frontier_coop_quest" translatable="false">321192</string>
+    <string name="gj_trophy_official_antimatter_frontier_coop_first_light" translatable="false">321199</string>
+    <string name="gj_trophy_official_antimatter_frontier_coop_crystal_age" translatable="false">321200</string>
+
+    <!-- Antimatter Frontier — Multiplayer VS (6, conditional) -->
+    <string name="gj_trophy_official_antimatter_frontier_vs_synthesis" translatable="false">321183</string>
+    <string name="gj_trophy_official_antimatter_frontier_vs_ring" translatable="false">321184</string>
+    <string name="gj_trophy_official_antimatter_frontier_vs_stockpile_300" translatable="false">321193</string>
+    <string name="gj_trophy_official_antimatter_frontier_vs_cruiser" translatable="false">321194</string>
+    <string name="gj_trophy_official_antimatter_frontier_vs_tech_master" translatable="false">321201</string>
+    <string name="gj_trophy_official_antimatter_frontier_vs_ascension" translatable="false">321202</string>
 </resources>

@@ -322,7 +322,10 @@ final class GameJoltServices implements PlatformServices {
     public void unlockAchievement(String key) {
         boolean isNew = queue.enqueueUnlock(key);
         if (isNew) {
-            notifyPopup(key);
+            // Canonical catalog unlocks already trigger the square-icon popup via PlatformHooks.
+            if (AchievementCatalog.byId(key) == null) {
+                notifyPopup(key);
+            }
             rebuildLocalTrophyFallback();
         }
         if (verified && api != null && !shutDown) {
