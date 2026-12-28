@@ -45,9 +45,13 @@ public final class LauncherMain {
     private static final Color MUTED = new Color(171, 188, 220);
 
     private final CdnUpdate updater = new CdnUpdate();
+    private final String flavor = DesktopPlatform.flavor();
     private final Path configDirectory = configPath();
-    private final Path configFile = configDirectory.resolve("launcher.properties");
-    private final LauncherSettings settings = new LauncherSettings(configFile, configDirectory.resolve("game"));
+    private final Path configFile = configDirectory.resolve(
+            "standalone".equals(flavor) ? "launcher.properties" : "launcher-" + flavor + ".properties");
+    private final LauncherSettings settings = new LauncherSettings(
+            configFile,
+            configDirectory.resolve("standalone".equals(flavor) ? "game" : "game-" + flavor));
     /** set while the version list is being filled in, which isn't the player choosing */
     private boolean fillingVersions;
     /** the CDN's versions as last read, and the latest release: what the "latest" choices stand for */
@@ -278,6 +282,10 @@ public final class LauncherMain {
     }
 
     private void checkLauncherIfDue() {
+        if (DesktopPlatform.isStoreManagedLauncher()) {
+            launcherCheckDue = false;
+            return;
+        }
         if (!launcherCheckDue || busy || (game != null && game.isAlive())) return;
         launcherCheckDue = false;
         LauncherSelfUpdate.check(frame, () -> {

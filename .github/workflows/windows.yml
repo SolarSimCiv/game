@@ -161,6 +161,72 @@ jobs:
           @{ target = '${{ matrix.target }}'; version = $lver; binarySha256 = $binSha; jarSha256 = $jarSha } | ConvertTo-Json |
             Set-Content -Encoding utf8 "launcher/build/meta/${{ matrix.target }}.launcher.json"
 
+      - name: Package Game Jolt Windows game and launcher (${{ matrix.arch }})
+        if: github.event_name != 'workflow_dispatch' || inputs.launcher_only != true
+        env:
+          DISCORD_APP_ID: ${{ vars.DISCORD_APP_ID || secrets.DISCORD_APP_ID }}
+          GAMEJOLT_GAME_ID: ${{ vars.GAMEJOLT_GAME_ID || '1134138' }}
+          GAMEJOLT_PRIVATE_KEY: ${{ secrets.GAMEJOLT_PRIVATE_KEY }}
+          SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
+        shell: pwsh
+        run: |
+          .\gradlew.bat :desktop:test :desktop:packageDesktop -PsolarSimFlavor=gamejolt -PsolarSimTarget=${{ matrix.target }} -PrequireDiscordSdk=true -PrequireGamepad=true --no-daemon
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $package = 'desktop/build/jpackage-gamejolt/SolarSimCiv'
+          if (!(Test-Path -LiteralPath "$package/app/GJAPI.jar" -PathType Leaf)) { throw "Game Jolt package missing GJAPI.jar" }
+          if (Test-Path -LiteralPath "$package/steam_api64.dll") { throw "Game Jolt package must not include Steam DLLs" }
+          & .github/scripts/sign-windows.ps1 "$package/SolarSimCiv.exe" "$package/solarsim_discord.dll" "$package/app/solarsim_discord.dll" "$package/app/solarsim_gamepad.dll"
+          New-Item -ItemType Directory -Force -Path desktop/build/distributions | Out-Null
+          Compress-Archive -Path $package -DestinationPath "desktop/build/distributions/SolarSimCiv-Windows-${{ matrix.arch }}-gamejolt.zip" -Force
+          $versionLine = Select-String -Path 'app/build.gradle.kts' -Pattern 'versionName\s*=\s*"([^"]+)"' | Select-Object -First 1
+          $version = [regex]::Match($versionLine.Line, 'versionName\s*=\s*"([^"]+)"').Groups[1].Value
+          python scripts/generate_cdn_manifest.py --input $package --version $version --target "${{ matrix.target }}-gamejolt" --output "desktop/build/cdn/${{ matrix.target }}-gamejolt"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          .\gradlew.bat :launcher:packageDesktop -PsolarSimFlavor=gamejolt -PsolarSimTarget=${{ matrix.target }} -PsolarSimPackageFormat=gamejolt --no-daemon --no-configuration-cache --max-workers=2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & .github/scripts/sign-windows.ps1 'launcher/build/jpackage-gamejolt/SolarSimCivLauncher/SolarSimCivLauncher.exe'
+          New-Item -ItemType Directory -Force -Path launcher/build/distributions | Out-Null
+          Compress-Archive -LiteralPath launcher/build/jpackage-gamejolt/SolarSimCivLauncher -DestinationPath "launcher/build/distributions/SolarSimCiv-Launcher-${{ matrix.arch }}-gamejolt.zip" -Force
+
+      - name: Package Steamworks Windows game and launcher (${{ matrix.arch }})
+        if: matrix.arch == 'x64' && (github.event_name != 'workflow_dispatch' || inputs.launcher_only != true) && env.STEAMWORKS_SDK_URL != ''
+        env:
+          DISCORD_APP_ID: ${{ vars.DISCORD_APP_ID || secrets.DISCORD_APP_ID }}
+          STEAM_APP_ID: ${{ vars.STEAM_APP_ID || secrets.STEAM_APP_ID || '0' }}
+          STEAMWORKS_SDK_URL: ${{ secrets.STEAMWORKS_SDK_URL }}
+          STEAMWORKS_SDK_AUTH_HEADER: ${{ secrets.STEAMWORKS_SDK_AUTH_HEADER }}
+          SIGN_PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PFX_PASSWORD }}
+        shell: pwsh
+        run: |
+          $zipPath = "$env:RUNNER_TEMP\steamworks-sdk.zip"
+          $headers = @{}
+          if ($env:STEAMWORKS_SDK_AUTH_HEADER) { $headers["Authorization"] = $env:STEAMWORKS_SDK_AUTH_HEADER }
+          Invoke-WebRequest -MaximumRetryCount 3 -RetryIntervalSec 30 -Uri $env:STEAMWORKS_SDK_URL -Headers $headers -OutFile $zipPath
+          .\gradlew.bat :desktop:test :desktop:packageDesktop -PsolarSimFlavor=steam -PsolarSimTarget=${{ matrix.target }} -PsteamworksSdkZip=$zipPath -PrequireSteamSdk=true -PrequireDiscordSdk=true -PrequireGamepad=true --no-daemon
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $package = 'desktop/build/jpackage-steam/SolarSimCiv'
+          foreach ($dll in @('solarsim_steam.dll', 'steam_api64.dll')) {
+            foreach ($location in @($package, "$package/app")) {
+              $path = Join-Path $location $dll
+              if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required Steamworks binary missing: $path" }
+            }
+          }
+          if (Test-Path -LiteralPath "$package/app/GJAPI.jar") { throw "Steam package must not include GJAPI.jar" }
+          & .github/scripts/sign-windows.ps1 "$package/SolarSimCiv.exe" "$package/solarsim_discord.dll" "$package/app/solarsim_discord.dll" "$package/app/solarsim_gamepad.dll" "$package/solarsim_steam.dll" "$package/app/solarsim_steam.dll"
+          New-Item -ItemType Directory -Force -Path desktop/build/distributions | Out-Null
+          Compress-Archive -Path $package -DestinationPath "desktop/build/distributions/SolarSimCiv-Windows-${{ matrix.arch }}-steam.zip" -Force
+          $versionLine = Select-String -Path 'app/build.gradle.kts' -Pattern 'versionName\s*=\s*"([^"]+)"' | Select-Object -First 1
+          $version = [regex]::Match($versionLine.Line, 'versionName\s*=\s*"([^"]+)"').Groups[1].Value
+          python scripts/generate_cdn_manifest.py --input $package --version $version --target "${{ matrix.target }}-steam" --output "desktop/build/cdn/${{ matrix.target }}-steam"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          .\gradlew.bat :launcher:packageDesktop -PsolarSimFlavor=steam -PsolarSimTarget=${{ matrix.target }} -PsolarSimPackageFormat=steam --no-daemon --no-configuration-cache --max-workers=2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & .github/scripts/sign-windows.ps1 'launcher/build/jpackage-steam/SolarSimCivLauncher/SolarSimCivLauncher.exe'
+          New-Item -ItemType Directory -Force -Path launcher/build/distributions | Out-Null
+          Compress-Archive -LiteralPath launcher/build/jpackage-steam/SolarSimCivLauncher -DestinationPath "launcher/build/distributions/SolarSimCiv-Launcher-${{ matrix.arch }}-steam.zip" -Force
+
       - uses: actions/upload-artifact@v4
         with:
           include-hidden-files: true  # keep jpackage metadata (.jpackage.xml) listed in the CDN manifests

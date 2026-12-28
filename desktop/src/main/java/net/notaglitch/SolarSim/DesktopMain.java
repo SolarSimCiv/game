@@ -52,6 +52,7 @@ public final class DesktopMain implements SimView.Host {
     private Timer timer;
     private Image appIcon;
     private DiscordPresence discord;
+    private PlatformServices platformServices = PlatformServices.NONE;
     private NagController nag;
     private final NagDesktopAvatar nagAvatar = new NagDesktopAvatar();
     private final SocialAvatarCache socialAvatarCache = new SocialAvatarCache();
@@ -91,6 +92,9 @@ public final class DesktopMain implements SimView.Host {
                 System.err.println("No running SolarSim instance is expecting a NAG OAuth callback");
             return;
         }
+        if (DesktopPlatformServicesFactory.preLaunchCheck(args)) {
+            return;
+        }
         Benchmark.outputDir = DesktopPlatform.localStateDir().resolve("benchmarks").toFile();
         Benchmark.deviceInfo = DesktopMain::benchmarkDeviceInfo;
         windowArgs = args;
@@ -103,9 +107,10 @@ public final class DesktopMain implements SimView.Host {
         SwingUtilities.invokeLater(() -> {
             try {UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());}
             catch(Throwable ignored){}
-            // The separate, CDN-managed game launcher already checked and
-            // installed the game. Do not show a second obsolete update splash.
-            if ("1".equals(System.getenv("SOLARSIM_CDN_LAUNCHER"))) {
+            // The separate, CDN-managed game launcher (or store-managed build: Steam / Game Jolt)
+            // already handles updates. Do not show a second obsolete update splash.
+            if ("1".equals(System.getenv("SOLARSIM_CDN_LAUNCHER"))
+                    || !DesktopPlatformServicesFactory.useStandaloneUpdateSplash()) {
                 new DesktopMain().start();
                 return;
             }
@@ -166,6 +171,8 @@ public final class DesktopMain implements SimView.Host {
         DesktopModBackend.install(this.sim, windowArgs);
         this.sim.loadingScreens = true;
         this.sim.setHost(this);
+        this.platformServices = DesktopPlatformServicesFactory.create(this.desktopPrefs, this::onDiscordJoin, windowArgs);
+        this.sim.platformHooks.setServices(this.platformServices);
         this.sim.controls.base = this.sim.controls.mode = Controls.KEYBOARD;
         this.pads = new DesktopPads(this.sim);
         this.echoes = new PadEchoes(this.sim, () -> pads.update(frame != null && frame.isFocused()), System::currentTimeMillis);
@@ -226,6 +233,7 @@ public final class DesktopMain implements SimView.Host {
         timer = new Timer(16, e -> {
             pads.update(frame != null && frame.isFocused());
             echoes.settle();
+            platformServices.tick();
             if (nag != null && System.currentTimeMillis() - lastNagPresenceBuild >= 2000) {
                 lastNagPresenceBuild = System.currentTimeMillis();
                 nagAvatar.update(nag.snapshot().profile.avatarUrl);
@@ -659,6 +667,10 @@ public final class DesktopMain implements SimView.Host {
                 discord.shutdown();
             } catch (Throwable ignored) {
             }
+        }
+        try {
+            platformServices.shutdown();
+        } catch (Throwable ignored) {
         }
         try {
             Net.stop();

@@ -22,3 +22,6 @@ Thumbs.db
 # release keystores stay out of the repo
 *.jks
 *.keystore
+
+# Proprietary Steamworks SDK (never commit)
+desktop/native/steam-sdk/

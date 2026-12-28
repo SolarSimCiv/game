@@ -133,8 +133,13 @@ val packageDesktop = tasks.register("packageDesktop") {
         ).firstOrNull { it.isFile } ?: error("$exeName (JDK 25) not found")
 
         val target = detectHostTarget()
+        val launcherFlavor = (providers.gradleProperty("solarSimFlavor").orNull ?: System.getenv("SOLARSIM_FLAVOR") ?: "standalone")
+            .trim().lowercase()
+        require(launcherFlavor in setOf("standalone", "gamejolt", "steam")) {
+            "Unsupported solarSimFlavor '$launcherFlavor' for launcher"
+        }
         val pkgFormat = providers.gradleProperty("solarSimPackageFormat").orNull?.trim()?.takeIf { it.isNotEmpty() }
-            ?: if (isWin) "inno" else if (isMac) "dmg" else "dev"
+            ?: if (launcherFlavor != "standalone") launcherFlavor else if (isWin) "inno" else if (isMac) "dmg" else "dev"
         val versionRaw = parseLauncherVersion()
         val versionParts = Regex("""\d+(?:\.\d+){0,2}""").find(versionRaw)?.value ?: "0.8.8"
         // jpackage on macOS refuses an app-version whose first number is 0, so it gets a stand-in there; the Info.plist
@@ -144,7 +149,8 @@ val packageDesktop = tasks.register("packageDesktop") {
 
         val input = layout.buildDirectory.dir("jpackage-input").get().asFile
         val work = layout.buildDirectory.dir("jpackage-work").get().asFile
-        val output = layout.buildDirectory.dir("jpackage").get().asFile
+        val outFolder = if (launcherFlavor == "standalone") "jpackage" else "jpackage-$launcherFlavor"
+        val output = layout.buildDirectory.dir(outFolder).get().asFile
         input.deleteRecursively()
         input.mkdirs()
         work.mkdirs()
@@ -171,6 +177,7 @@ val packageDesktop = tasks.register("packageDesktop") {
             "--dest", output.absolutePath,
             "--java-options", "-Dfile.encoding=UTF-8",
             "--java-options", "-Dsolarsim.target=$target",
+            "--java-options", "-Dsolarsim.flavor=$launcherFlavor",
             "--java-options", "-Dsolarsim.packageFormat=$pkgFormat",
             "--add-modules", "java.base,java.desktop,java.net.http,jdk.crypto.ec"
         )

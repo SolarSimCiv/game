@@ -41,6 +41,14 @@ final class GameLaunch {
         command.addAll(gameArgs(s));
         process.directory(s.installDir.toFile());
         process.environment().put("SOLARSIM_CDN_LAUNCHER", "1");
+        if ("gamejolt".equals(DesktopPlatform.flavor())) {
+            String launcherDir = ProcessHandle.current().info().command()
+                    .map(Path::of)
+                    .map(Path::getParent)
+                    .map(Path::toString)
+                    .orElseGet(() -> System.getProperty("user.dir", "."));
+            process.environment().put("SOLARSIM_GJ_CREDENTIALS_DIR", launcherDir);
+        }
         return startsFresh(process);
     }
 

@@ -48,7 +48,7 @@ public final class NagWindowsStore implements NagController.CredentialStore {
 
     /** Package-private isolated location is used by tests, never real player credentials. */
     NagWindowsStore(String purpose, Path location) {
-        if (!"nag".equals(purpose) && !"discord".equals(purpose))
+        if (!"nag".equals(purpose) && !"discord".equals(purpose) && !"gamejolt".equals(purpose))
             throw new IllegalArgumentException("Unknown credential purpose");
         this.purpose = purpose;
         folder = location;

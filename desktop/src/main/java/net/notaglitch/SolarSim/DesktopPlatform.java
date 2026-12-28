@@ -19,8 +19,10 @@ public final class DesktopPlatform {
     public enum Libc { DEFAULT, GLIBC, MUSL }
 
     public static final Set<String> VALID_PACKAGE_FORMATS = Set.of(
-            "inno", "zip", "dmg", "deb", "rpm", "pacman", "apk", "flatpak", "snap", "appimage", "dev"
+            "inno", "zip", "dmg", "deb", "rpm", "pacman", "apk", "flatpak", "snap", "appimage", "dev", "steam", "gamejolt"
     );
+
+    public static final Set<String> VALID_FLAVORS = Set.of("standalone", "gamejolt", "steam");
 
     public record Target(Os os, Arch arch, Libc libc) {
         public String id() {
@@ -81,7 +83,36 @@ public final class DesktopPlatform {
             return libc != Libc.MUSL;
         }
 
+        public String steamApiLibName() {
+            return switch (os) {
+                case WINDOWS -> "steam_api64.dll";
+                case LINUX -> "libsteam_api.so";
+                case MACOS -> "libsteam_api.dylib";
+            };
+        }
+
+        public String steamShimLibName() {
+            return switch (os) {
+                case WINDOWS -> "solarsim_steam.dll";
+                case LINUX -> "libsolarsim_steam.so";
+                case MACOS -> "libsolarsim_steam.dylib";
+            };
+        }
+
+        public boolean supportsSteamworks() {
+            if (libc == Libc.MUSL) return false;
+            return !(os == Os.WINDOWS && arch == Arch.ARM64);
+        }
+
         public String cdnGameBaseUrl() {
+            return cdnGameBaseUrl(DesktopPlatform.flavor());
+        }
+
+        public String cdnGameBaseUrl(String flavor) {
+            String f = flavor == null ? "standalone" : flavor.trim().toLowerCase(Locale.ROOT);
+            if ("steam".equals(f) || "gamejolt".equals(f)) {
+                return "https://solarsim.fun/cdn/targets/" + id() + "-" + f + "/";
+            }
             if (os == Os.WINDOWS && arch == Arch.X64) {
                 return "https://solarsim.fun/cdn/windows/";
             }
@@ -148,6 +179,20 @@ public final class DesktopPlatform {
     public static String packageFormat() {
         String raw = System.getProperty("solarsim.packageFormat", "").trim().toLowerCase(Locale.ROOT);
         return VALID_PACKAGE_FORMATS.contains(raw) ? raw : "dev";
+    }
+
+    public static String flavor() {
+        String raw = System.getProperty("solarsim.flavor", "").trim().toLowerCase(Locale.ROOT);
+        if (VALID_FLAVORS.contains(raw)) return raw;
+        String fmt = packageFormat();
+        if ("steam".equals(fmt) || "gamejolt".equals(fmt)) return fmt;
+        return "standalone";
+    }
+
+    public static boolean isStoreManagedLauncher() {
+        String f = flavor();
+        String fmt = packageFormat();
+        return "steam".equals(f) || "gamejolt".equals(f) || "steam".equals(fmt) || "gamejolt".equals(fmt);
     }
 
     public static Path dataDir() {

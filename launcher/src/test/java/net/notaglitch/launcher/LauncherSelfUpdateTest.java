@@ -77,6 +77,35 @@ public class LauncherSelfUpdateTest {
                 LauncherSelfUpdate.chooseStrategy(macArm, "dmg", macBin, null, true));
         assertEquals(LauncherSelfUpdate.UpdateStrategy.MANUAL_DOWNLOAD,
                 LauncherSelfUpdate.chooseStrategy(macArm, "dmg", macBin, null, false));
+        assertEquals(LauncherSelfUpdate.UpdateStrategy.STORE_MANAGED,
+                LauncherSelfUpdate.chooseStrategy(win64, "steam", winExe, null, true));
+        assertEquals(LauncherSelfUpdate.UpdateStrategy.STORE_MANAGED,
+                LauncherSelfUpdate.chooseStrategy(win64, "gamejolt", winExe, null, true));
+    }
+
+    @Test
+    public void storeManagedLauncherDetectionFollowsFlavorAndFormat() {
+        String prevFlavor = System.getProperty("solarsim.flavor");
+        String prevFmt = System.getProperty("solarsim.packageFormat");
+        try {
+            System.clearProperty("solarsim.flavor");
+            System.setProperty("solarsim.packageFormat", "inno");
+            assertFalse(DesktopPlatform.isStoreManagedLauncher());
+            System.setProperty("solarsim.packageFormat", "steam");
+            assertTrue(DesktopPlatform.isStoreManagedLauncher());
+            assertEquals("steam", DesktopPlatform.flavor());
+            System.setProperty("solarsim.packageFormat", "gamejolt");
+            assertTrue(DesktopPlatform.isStoreManagedLauncher());
+            assertEquals("gamejolt", DesktopPlatform.flavor());
+            System.setProperty("solarsim.packageFormat", "dev");
+            System.setProperty("solarsim.flavor", "steam");
+            assertTrue(DesktopPlatform.isStoreManagedLauncher());
+        } finally {
+            if (prevFlavor == null) System.clearProperty("solarsim.flavor");
+            else System.setProperty("solarsim.flavor", prevFlavor);
+            if (prevFmt == null) System.clearProperty("solarsim.packageFormat");
+            else System.setProperty("solarsim.packageFormat", prevFmt);
+        }
     }
 
     @Test

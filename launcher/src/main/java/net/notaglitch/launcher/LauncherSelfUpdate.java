@@ -92,6 +92,7 @@ final class LauncherSelfUpdate {
         WINDOWS_INNO,
         LINUX_APPIMAGE,
         MACOS_APP_BUNDLE,
+        STORE_MANAGED,
         MANUAL_DOWNLOAD
     }
 
@@ -118,6 +119,9 @@ final class LauncherSelfUpdate {
 
     static UpdateStrategy chooseStrategy(DesktopPlatform.Target target, String packageFormat,
                                          Path exePath, Path appImagePath, boolean writableInstall) {
+        if ("steam".equals(packageFormat) || "gamejolt".equals(packageFormat)) {
+            return UpdateStrategy.STORE_MANAGED;
+        }
         if (!writableInstall) return UpdateStrategy.MANUAL_DOWNLOAD;
         if (target.os() == DesktopPlatform.Os.WINDOWS && ("inno".equals(packageFormat) || "dev".equals(packageFormat))) {
             Path root = exePath == null ? null : exePath.getParent();
@@ -151,6 +155,7 @@ final class LauncherSelfUpdate {
     }
 
     static void check(JFrame frame, BooleanSupplier ready, Consumer<Boolean> updating) {
+        if (DesktopPlatform.isStoreManagedLauncher()) return;
         if (!CHECKING.compareAndSet(false, true)) return;
         Thread.ofVirtual().start(() -> {
             Path download = null;

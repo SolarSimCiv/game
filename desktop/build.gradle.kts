@@ -6,6 +6,7 @@ import java.io.File
 import java.nio.file.Files
 import java.util.Calendar
 import java.util.Properties
+import java.util.zip.ZipFile
 import javax.imageio.ImageIO
 
 plugins {
@@ -41,6 +42,23 @@ val discordSdkDirSetting = resolveSetting(
     file("native/discord-sdk").absolutePath
 )
 
+val desktopFlavor = resolveSetting("solarSimFlavor", "solarsim.flavor", "SOLARSIM_FLAVOR", "standalone").lowercase()
+require(desktopFlavor in setOf("standalone", "gamejolt", "steam")) {
+    "Unsupported solarSimFlavor '$desktopFlavor' (expected standalone, gamejolt, or steam)"
+}
+val gamejoltGameIdSetting = resolveSetting("gamejoltGameId", "gamejolt.gameId", "GAMEJOLT_GAME_ID", "1134138")
+val gamejoltGameId = gamejoltGameIdSetting.toIntOrNull() ?: 1134138
+val gamejoltPrivateKeySetting = resolveSetting("gamejoltPrivateKey", "gamejolt.privateKey", "GAMEJOLT_PRIVATE_KEY", "")
+val steamAppIdSetting = resolveSetting("steamAppId", "steam.appId", "STEAM_APP_ID", "0")
+val steamAppId = steamAppIdSetting.toIntOrNull() ?: 0
+val steamSdkDirSetting = resolveSetting(
+    "steamworksSdkDir",
+    "steam.sdkDir",
+    "STEAMWORKS_SDK_DIR",
+    file("native/steam-sdk").absolutePath
+)
+val steamSdkZipSetting = resolveSetting("steamworksSdkZip", "steam.sdkZip", "STEAMWORKS_SDK_ZIP", "")
+
 fun parseAppVersionName(): String {
     // Windows-only hotfix versions must never bump the independent Android
     // channel or the server's RELEASE pointer.
@@ -71,8 +89,17 @@ val generateBuildConfig = tasks.register("generateBuildConfig") {
     val outDir = generatedBuildConfigDir
     val appBuildFile = file("../app/build.gradle.kts")
     val appIdEscaped = discordAppIdSetting.replace("\\", "\\\\").replace("\"", "\\\"")
+    val flavorVal = desktopFlavor
+    val gjGameId = if (desktopFlavor == "gamejolt") gamejoltGameId else 0
+    val gjKeyEscaped = (if (desktopFlavor == "gamejolt") gamejoltPrivateKeySetting else "")
+        .replace("\\", "\\\\").replace("\"", "\\\"")
+    val stAppId = if (desktopFlavor == "steam") steamAppId else 0
     inputs.file(appBuildFile)
     inputs.property("discordAppId", discordAppIdSetting)
+    inputs.property("desktopFlavor", flavorVal)
+    inputs.property("gamejoltGameId", gjGameId)
+    inputs.property("hasGamejoltKey", gjKeyEscaped.isNotEmpty())
+    inputs.property("steamAppId", stAppId)
     // Read now: the configuration cache keeps values, not the build script.
     val versionName = parseAppVersionName()
     val versionCode = generateVersionCode()
@@ -88,9 +115,13 @@ val generateBuildConfig = tasks.register("generateBuildConfig") {
                 public static final boolean DEBUG = false;
                 public static final String APPLICATION_ID = "net.notaglitch.SolarSim";
                 public static final String BUILD_TYPE = "release";
+                public static final String FLAVOR = "$flavorVal";
                 public static final int VERSION_CODE = $versionCode;
                 public static final String VERSION_NAME = "$versionName";
                 public static final String DISCORD_APP_ID = "$appIdEscaped";
+                public static final int GAMEJOLT_GAME_ID = $gjGameId;
+                public static final String GAMEJOLT_PRIVATE_KEY = "$gjKeyEscaped";
+                public static final int STEAM_APP_ID = $stAppId;
             }
             """.trimIndent() + "\n"
         )
@@ -103,6 +134,7 @@ sourceSets {
             setSrcDirs(
                 listOf(
                     "src/main/java",
+                    "src/$desktopFlavor/java",
                     "../app/src/main/java",
                     generatedBuildConfigDir
                 )
@@ -118,6 +150,10 @@ sourceSets {
         }
         resources {
             srcDir("src/main/resources")
+            val flavorRes = file("src/$desktopFlavor/resources")
+            if (flavorRes.isDirectory) {
+                srcDir(flavorRes)
+            }
         }
     }
     test {
@@ -134,6 +170,9 @@ dependencies {
     implementation("com.twelvemonkeys.imageio:imageio-webp:3.12.0")
     implementation("net.notaglitch.solarsim:solarsim-api:0.2.0-0.8.8c8.7-snapshot8")
     implementation("net.notaglitch.solarsim:solarsim-sandbox:0.2.0-0.8.8c8.7-snapshot8")
+    if (desktopFlavor == "gamejolt") {
+        implementation(files("libs-gamejolt/GJAPI.jar"))
+    }
     testImplementation(libs.junit)
 }
 
@@ -499,12 +538,165 @@ fun writePngAsIco(srcPng: File, dstIco: File) {
     }
 }
 
+val steamNativesDir = layout.buildDirectory.dir("steam-natives")
+
+val buildSteamNative = tasks.register("buildSteamNative") {
+    notCompatibleWithConfigurationCache("uses the project at execution time")
+    group = "build"
+    description = "Builds Steamworks SDK 1.65 C++20 JNI shim when solarSimFlavor=steam"
+    val nativeSrcDir = file("native/steam")
+    val outDirProvider = steamNativesDir
+    onlyIf { desktopFlavor == "steam" }
+    doLast {
+        val outDir = outDirProvider.get().asFile
+        outDir.deleteRecursively()
+
+        val target = detectDesktopTarget()
+        val requireSdk = providers.gradleProperty("requireSteamSdk").orNull?.equals("true", ignoreCase = true) == true
+        if (target.startsWith("linux-musl-") || target == "windows-arm64") {
+            val msg = "Steamworks SDK 1.65 is unsupported on $target"
+            if (requireSdk) error(msg)
+            logger.lifecycle("Skipping Steamworks native build on $target")
+            return@doLast
+        }
+
+        val os = System.getProperty("os.name", "").lowercase()
+        val isWin = os.contains("win")
+        val isMac = os.contains("mac") || os.contains("darwin")
+        val isArm64 = target.endsWith("-arm64")
+        val targetArch = if (isArm64) "arm64" else "x64"
+
+        var sdkRoot = file(steamSdkDirSetting)
+        if (!File(sdkRoot, "public/steam/steam_api.h").isFile && steamSdkZipSetting.isNotEmpty()) {
+            val zipFile = file(steamSdkZipSetting)
+            if (zipFile.isFile) {
+                val extractDir = layout.buildDirectory.dir("steam-sdk").get().asFile
+                val marker = File(extractDir, ".extracted-from")
+                val key = "${zipFile.absolutePath}|${zipFile.length()}|${zipFile.lastModified()}"
+                if (!marker.isFile || marker.readText().trim() != key) {
+                    extractDir.deleteRecursively()
+                    extractDir.mkdirs()
+                    ZipFile(zipFile).use { zf ->
+                        val canonicalDest = extractDir.canonicalPath + File.separator
+                        val entries = zf.entries()
+                        while (entries.hasMoreElements()) {
+                            val entry = entries.nextElement()
+                            val outFile = File(extractDir, entry.name)
+                            check(outFile.canonicalPath.startsWith(canonicalDest)) {
+                                "Unsafe Steamworks SDK zip entry: ${entry.name}"
+                            }
+                            if (entry.isDirectory) {
+                                outFile.mkdirs()
+                            } else {
+                                outFile.parentFile.mkdirs()
+                                zf.getInputStream(entry).use { input ->
+                                    outFile.outputStream().use { output -> input.copyTo(output) }
+                                }
+                            }
+                        }
+                    }
+                    marker.writeText(key)
+                }
+                val foundHdr = extractDir.walkTopDown().firstOrNull {
+                    it.isFile && it.name == "steam_api.h" && it.parentFile.name == "steam"
+                }
+                if (foundHdr != null) {
+                    sdkRoot = foundHdr.parentFile.parentFile.parentFile
+                }
+            }
+        }
+
+        val hdr = File(sdkRoot, "public/steam/steam_api.h")
+        val steamLib = when (target) {
+            "windows-x64" -> File(sdkRoot, "redistributable_bin/win64/steam_api64.lib")
+            "macos-arm64", "macos-x64" -> File(sdkRoot, "redistributable_bin/osx/libsteam_api.dylib")
+            "linux-x64" -> File(sdkRoot, "redistributable_bin/linux64/libsteam_api.so")
+            "linux-arm64" -> File(sdkRoot, "redistributable_bin/linuxarm64/libsteam_api.so")
+            else -> null
+        }
+        val steamRuntime = when (target) {
+            "windows-x64" -> File(sdkRoot, "redistributable_bin/win64/steam_api64.dll")
+            else -> steamLib
+        }
+        if (!hdr.isFile || steamLib == null || !steamLib.isFile || steamRuntime == null || !steamRuntime.isFile) {
+            val msg = "Steamworks SDK 1.65 binary not found at ${steamLib?.absolutePath ?: sdkRoot.absolutePath} for $target"
+            if (requireSdk) error(msg)
+            logger.lifecycle("$msg; skipping Steamworks native shim")
+            return@doLast
+        }
+        val cmakeExe = findCmakeExecutable()
+        if (cmakeExe == null) {
+            val msg = "CMake not found for Steamworks native build on $target"
+            if (requireSdk) error(msg)
+            logger.lifecycle("$msg; skipping Steamworks native shim")
+            return@doLast
+        }
+
+        val cmakeBuildDir = layout.buildDirectory.dir("steam-cmake").get().asFile
+        cmakeBuildDir.deleteRecursively()
+        cmakeBuildDir.mkdirs()
+
+        val javaHome = System.getProperty("java.home")
+        val envSetup: (ProcessBuilder) -> Unit = { pb ->
+            pb.environment()["JAVA_HOME"] = javaHome
+            pb.redirectErrorStream(true)
+        }
+        val buildImage = providers.gradleProperty("solarSimLinuxBuildImage").orNull?.trim().orEmpty()
+        val cmake = if (isWin || isMac || buildImage.isEmpty()) listOf(cmakeExe) else {
+            val owner = listOf("uid", "gid").joinToString(":") { Files.getAttribute(rootDir.toPath(), "unix:$it").toString() }
+            listOf("docker", "run", "--rm", "--user", owner, "-e", "JAVA_HOME=$javaHome", "-v", "$javaHome:$javaHome:ro",
+                "-v", "$rootDir:$rootDir", "-w", rootDir.absolutePath, buildImage, "cmake")
+        }
+
+        val cfgArgs = (cmake + listOf(
+            "-S", nativeSrcDir.absolutePath,
+            "-B", cmakeBuildDir.absolutePath,
+            "-DSTEAMWORKS_SDK_DIR=${sdkRoot.absolutePath.replace('\\', '/')}",
+            "-DSTEAM_TARGET_ARCH=$targetArch"
+        )).toMutableList()
+        if (isWin) {
+            cfgArgs += listOf("-A", "x64")
+        } else if (isMac) {
+            val osxArch = if (isArm64) "arm64" else "x86_64"
+            cfgArgs += listOf("-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_OSX_ARCHITECTURES=$osxArch", "-DCMAKE_OSX_DEPLOYMENT_TARGET=12.0")
+        } else {
+            cfgArgs += listOf("-DCMAKE_BUILD_TYPE=Release")
+        }
+
+        val cfg = ProcessBuilder(cfgArgs).apply(envSetup).start()
+        val cfgOut = cfg.inputStream.bufferedReader().readText()
+        if (cfg.waitFor() != 0) error("Steamworks CMake configure failed:\n$cfgOut")
+
+        val bldArgs = (cmake + listOf("--build", cmakeBuildDir.absolutePath)).toMutableList()
+        if (isWin) bldArgs += listOf("--config", "Release")
+        val bld = ProcessBuilder(bldArgs).apply(envSetup).start()
+        val bldOut = bld.inputStream.bufferedReader().readText()
+        if (bld.waitFor() != 0) error("Steamworks CMake build failed:\n$bldOut")
+
+        val shimName = when {
+            isWin -> "solarsim_steam.dll"
+            isMac -> "libsolarsim_steam.dylib"
+            else -> "libsolarsim_steam.so"
+        }
+        val shimBuilt = cmakeBuildDir.walkTopDown().firstOrNull { it.isFile && it.name == shimName }
+            ?: error("Expected built Steamworks shim missing ($shimName) under ${cmakeBuildDir.absolutePath}")
+
+        outDir.mkdirs()
+        shimBuilt.copyTo(File(outDir, shimName), overwrite = true)
+        steamRuntime.copyTo(File(outDir, steamRuntime.name), overwrite = true)
+        logger.lifecycle("Built Steamworks SDK 1.65 JNI shim for $target into ${outDir.absolutePath}")
+    }
+}
+
 val packageDesktop = tasks.register("packageDesktop") {
     // reads the project while it runs: such builds skip the configuration cache (gradle.properties) instead of failing
     notCompatibleWithConfigurationCache("uses the project at execution time")
     group = "distribution"
-    description = "Packages standalone SolarSimCiv app-image using jpackage for Windows, macOS, or Linux"
+    description = "Packages SolarSimCiv app-image ($desktopFlavor) using jpackage for Windows, macOS, or Linux"
     dependsOn(tasks.named("jar"), buildDiscordNative, buildGamepadNative)
+    if (desktopFlavor == "steam") {
+        dependsOn(buildSteamNative)
+    }
     doLast {
         val osName = System.getProperty("os.name", "").lowercase()
         val isWin = osName.contains("win")
@@ -516,7 +708,8 @@ val packageDesktop = tasks.register("packageDesktop") {
 
         val inputDir = layout.buildDirectory.dir("jpackage-input").get().asFile
         val workDir = layout.buildDirectory.dir("jpackage-work").get().asFile
-        val destDir = layout.buildDirectory.dir("jpackage").get().asFile
+        val destFolderName = if (desktopFlavor == "standalone") "jpackage" else "jpackage-$desktopFlavor"
+        val destDir = layout.buildDirectory.dir(destFolderName).get().asFile
         inputDir.deleteRecursively()
         inputDir.mkdirs()
         workDir.mkdirs()
@@ -556,6 +749,7 @@ val packageDesktop = tasks.register("packageDesktop") {
             "--icon", iconFile.absolutePath,
             "--dest", destDir.absolutePath,
             "--java-options", "-Dsolarsim.target=$target",
+            "--java-options", "-Dsolarsim.flavor=$desktopFlavor",
             "--java-options", "-Xmx1g",
             "--java-options", "--enable-native-access=ALL-UNNAMED",
             "--add-modules", "java.base,java.desktop,java.logging,java.prefs,java.management,java.net.http,jdk.crypto.ec"
@@ -611,17 +805,29 @@ val packageDesktop = tasks.register("packageDesktop") {
         }
 
         val natDir = discordNativesDir.get().asFile
+        val copyTargets = when {
+            isWin -> listOf(destDir.resolve("SolarSimCiv"), destDir.resolve("SolarSimCiv/app"))
+            isMac -> listOf(destDir.resolve("SolarSimCiv.app/Contents/app"), destDir.resolve("SolarSimCiv.app/Contents/Frameworks"))
+            else -> listOf(destDir.resolve("SolarSimCiv/lib/app"))
+        }
         if (natDir.isDirectory) {
             val natFiles = natDir.listFiles()?.filter { it.isFile }.orEmpty()
-            val copyTargets = when {
-                isWin -> listOf(destDir.resolve("SolarSimCiv"), destDir.resolve("SolarSimCiv/app"))
-                isMac -> listOf(destDir.resolve("SolarSimCiv.app/Contents/app"), destDir.resolve("SolarSimCiv.app/Contents/Frameworks"))
-                else -> listOf(destDir.resolve("SolarSimCiv/lib/app"))
-            }
             for (src in natFiles) {
                 for (dstDir in copyTargets) {
                     dstDir.mkdirs()
                     src.copyTo(File(dstDir, src.name), overwrite = true)
+                }
+            }
+        }
+        if (desktopFlavor == "steam") {
+            val stDir = steamNativesDir.get().asFile
+            if (stDir.isDirectory) {
+                val stFiles = stDir.listFiles()?.filter { it.isFile }.orEmpty()
+                for (src in stFiles) {
+                    for (dstDir in copyTargets) {
+                        dstDir.mkdirs()
+                        src.copyTo(File(dstDir, src.name), overwrite = true)
+                    }
                 }
             }
         }
