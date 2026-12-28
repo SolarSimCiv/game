@@ -339,14 +339,6 @@ final class GameJoltDesktopServices implements PlatformServices {
     public void unlockAchievement(String key) {
         boolean isNew = queue.enqueueUnlock(key);
         if (isNew) {
-            // Canonical catalog unlocks already trigger the square-icon popup via PlatformHooks.
-            if (AchievementCatalog.byId(key) == null) {
-                PopupListener listener = this.popupListener;
-                if (listener != null) {
-                    listener.onUnlocked(PlatformUnlockQueue.displayTitle(key),
-                            verified ? "Achievement Unlocked · Game Jolt" : "Achievement Unlocked · Queued");
-                }
-            }
             rebuildLocalTrophyFallback();
         }
         if (verified && api != null && !shutDown) {
@@ -418,6 +410,25 @@ final class GameJoltDesktopServices implements PlatformServices {
         });
     }
 
+    private AchievementCatalog.Entry resolveEntryForTrophy(Trophy t) {
+        if (t == null) return null;
+        String idStr = null;
+        try {
+            idStr = t.getId();
+        } catch (RuntimeException ignored) {
+        }
+        if (idStr != null && !idStr.isBlank()) {
+            String target = idStr.trim();
+            for (AchievementCatalog.Entry e : AchievementCatalog.all()) {
+                int mapped = intMapping("trophy.", e.id);
+                if (mapped > 0 && String.valueOf(mapped).equals(target)) {
+                    return e;
+                }
+            }
+        }
+        return AchievementCatalog.byTitle(t.getTitle());
+    }
+
     private void fetchTrophiesOnWorker() {
         if (!verified || api == null || shutDown) return;
         try {
@@ -426,11 +437,12 @@ final class GameJoltDesktopServices implements PlatformServices {
                 List<String[]> rows = new ArrayList<>(trophies.size());
                 for (Trophy t : trophies) {
                     if (t == null) continue;
-                    rows.add(new String[]{
-                            t.getTitle() == null ? "Trophy" : t.getTitle(),
-                            t.getDescription() == null ? "" : t.getDescription(),
-                            t.isAchieved() ? "1" : "0"
-                    });
+                    boolean done = t.isAchieved();
+                    AchievementCatalog.Entry entry = resolveEntryForTrophy(t);
+                    String title = entry != null ? entry.displayTitle(done) : (t.getTitle() == null ? "Trophy" : t.getTitle());
+                    String desc = entry != null ? entry.displayDescription(done) : (t.getDescription() == null ? "" : t.getDescription());
+                    String iconKey = entry != null ? entry.displayIconKey(done) : "";
+                    rows.add(new String[]{title, desc, done ? "1" : "0", iconKey});
                 }
                 cachedTrophies = Collections.unmodifiableList(rows);
                 return;
@@ -443,10 +455,15 @@ final class GameJoltDesktopServices implements PlatformServices {
     private void rebuildLocalTrophyFallback() {
         List<String[]> rows = new ArrayList<>();
         for (String key : queue.allUnlocked()) {
+            AchievementCatalog.Entry entry = AchievementCatalog.byId(key);
+            if (entry == null) {
+                entry = AchievementCatalog.byNormalizedKey(PlatformServices.normalizeKey(key));
+            }
             rows.add(new String[]{
-                    PlatformUnlockQueue.displayTitle(key),
+                    entry != null ? entry.title : PlatformUnlockQueue.displayTitle(key),
                     verified ? "Unlocked locally (awaiting trophy ID mapping)" : "Unlocked offline (sign in to sync)",
-                    "1"
+                    "1",
+                    entry != null ? entry.iconKey : ""
             });
         }
         cachedTrophies = Collections.unmodifiableList(rows);

@@ -23,14 +23,45 @@ public final class NagController {
         void onAcceptedSession(String sessionId);
     }
 
+    interface Api {
+        NagApi.Tokens refresh(String refreshToken) throws IOException;
+        NagSocial.Snapshot snapshot(String accessToken) throws IOException;
+        void connect(String accessToken, String platform, String installationId, String version) throws IOException;
+        void heartbeat(String accessToken, String instanceId, String rpcStatus) throws IOException;
+        void clearPresence(String accessToken, String instanceId) throws IOException;
+    }
+
+    private static final Api DEFAULT_API = new Api() {
+        @Override public NagApi.Tokens refresh(String refreshToken) throws IOException {
+            return NagApi.refresh(refreshToken);
+        }
+        @Override public NagSocial.Snapshot snapshot(String accessToken) throws IOException {
+            return NagApi.snapshot(accessToken);
+        }
+        @Override public void connect(String accessToken, String platform, String installationId, String version) throws IOException {
+            NagApi.connect(accessToken, platform, installationId, version);
+        }
+        @Override public void heartbeat(String accessToken, String instanceId, String rpcStatus) throws IOException {
+            NagApi.heartbeat(accessToken, instanceId, rpcStatus);
+        }
+        @Override public void clearPresence(String accessToken, String instanceId) throws IOException {
+            NagApi.clearPresence(accessToken, instanceId);
+        }
+    };
+
+    private static final class SessionExpiredException extends IOException {
+        final String failedCredential;
+        SessionExpiredException(String failedCredential, IOException cause) {
+            super(cause.getMessage(), cause);
+            this.failedCredential = failedCredential;
+        }
+    }
+
     private final CredentialStore store;
     private final Launcher launcher;
     private final InvitationHandler handler;
-    private final ScheduledExecutorService io = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread thread = new Thread(r, "solarsim-nag-api");
-        thread.setDaemon(true);
-        return thread;
-    });
+    private final Api api;
+    private final ScheduledExecutorService io;
     private volatile NagSocial.Snapshot snapshot = NagSocial.Snapshot.signedOut("Sign in to Not a Glitch");
     private volatile NagApi.Authorization pending;
     private volatile String access;
@@ -44,22 +75,37 @@ public final class NagController {
 
     public NagController(CredentialStore store, Launcher launcher, InvitationHandler handler,
                          String platform, String installationId, String version) {
+        this(store, launcher, handler, platform, installationId, version, DEFAULT_API,
+                Executors.newSingleThreadScheduledExecutor(r -> {
+                    Thread thread = new Thread(r, "solarsim-nag-api");
+                    thread.setDaemon(true);
+                    return thread;
+                }));
+    }
+
+    NagController(CredentialStore store, Launcher launcher, InvitationHandler handler,
+                  String platform, String installationId, String version,
+                  Api api, ScheduledExecutorService io) {
         this.store = store; this.launcher = launcher; this.handler = handler;
         this.platform = platform; this.installationId = installationId; this.version = version;
-        io.execute(() -> {
-            String stored = store.read();
-            if (stored != null && !stored.isBlank()) {
-                restoreSession();
-            }
-        });
-        // Keep short-lived access credentials refreshed even when the profile drawer is closed.
-        // All HTTP traffic remains on the account IO executor, never the render thread.
-        io.scheduleWithFixedDelay(() -> { if (!closed) sync(); }, 15, 15, TimeUnit.SECONDS);
-        io.scheduleWithFixedDelay(() -> {
-            if (closed || access == null) return;
-            try { NagApi.heartbeat(token(), presenceInstanceId, rpcStatus); }
-            catch (IOException ignored) { /* Lease expires if Accounts is unreachable. */ }
-        }, 1, 25, TimeUnit.SECONDS);
+        this.api = api != null ? api : DEFAULT_API;
+        this.io = io;
+        if (this.io != null) {
+            this.io.execute(() -> {
+                String stored = store.read();
+                if (stored != null && !stored.isBlank()) {
+                    restoreSession();
+                }
+            });
+            // Keep short-lived access credentials refreshed even when the profile drawer is closed.
+            // All HTTP traffic remains on the account IO executor, never the render thread.
+            this.io.scheduleWithFixedDelay(() -> { if (!closed) sync(); }, 15, 15, TimeUnit.SECONDS);
+            this.io.scheduleWithFixedDelay(() -> {
+                if (closed || access == null) return;
+                try { this.api.heartbeat(token(), presenceInstanceId, rpcStatus); }
+                catch (IOException ignored) { /* Lease expires if Accounts is unreachable. */ }
+            }, 1, 25, TimeUnit.SECONDS);
+        }
     }
 
     public NagSocial.Snapshot snapshot() { return snapshot; }
@@ -155,7 +201,7 @@ public final class NagController {
             launcher.onNotice("Signed in to Not a Glitch");
             // Optional social registration must never undo an already-redeemed OAuth login.
             try {
-                NagApi.connect(tokens.access, platform, installationId, version);
+                api.connect(tokens.access, platform, installationId, version);
                 refreshData();
             } catch (IOException e) {
                 snapshot = new NagSocial.Snapshot(tokens.profile,
@@ -176,10 +222,33 @@ public final class NagController {
     }
 
     private String token() throws IOException {
-        if (access != null && expiresAt > System.currentTimeMillis() + 60000) return access;
+        return token(false);
+    }
+
+    private String token(boolean forceRefresh) throws IOException {
+        if (!forceRefresh && access != null && expiresAt > System.currentTimeMillis() + 60000) return access;
         String credential = store.read();
         if (credential == null || credential.isEmpty()) throw new IOException("Not signed in");
-        NagApi.Tokens refreshed = NagApi.refresh(credential);
+        NagApi.Tokens refreshed;
+        try {
+            refreshed = api.refresh(credential);
+        } catch (NagApi.ApiException e) {
+            if (e.code != 400 && e.code != 401) throw e;
+            String latest = store.read();
+            if (latest != null && !latest.isEmpty() && !latest.equals(credential)) {
+                credential = latest;
+                try {
+                    refreshed = api.refresh(credential);
+                } catch (NagApi.ApiException retryErr) {
+                    if (retryErr.code == 400 || retryErr.code == 401) {
+                        throw new SessionExpiredException(credential, retryErr);
+                    }
+                    throw retryErr;
+                }
+            } else {
+                throw new SessionExpiredException(credential, e);
+            }
+        }
         publish(refreshed);
         return refreshed.access;
     }
@@ -188,9 +257,9 @@ public final class NagController {
         if (closed) return;
         try {
             String authorized = token();
-            try { NagApi.connect(authorized, platform, installationId, version); }
+            try { api.connect(authorized, platform, installationId, version); }
             catch (IOException ignored) { }
-            try { NagApi.heartbeat(authorized, presenceInstanceId, rpcStatus); }
+            try { api.heartbeat(authorized, presenceInstanceId, rpcStatus); }
             catch (IOException ignored) { }
             refreshData();
         } catch (IOException error) {
@@ -198,27 +267,49 @@ public final class NagController {
         }
     }
 
+    void syncNow() {
+        sync();
+    }
+
+    void seedAccessForTest(String accessToken, long expiresAtMs, NagSocial.Profile profile) {
+        this.access = accessToken;
+        this.expiresAt = expiresAtMs;
+        this.snapshot = new NagSocial.Snapshot(profile, "Connected to Not a Glitch",
+                java.util.Collections.emptyList(), java.util.Collections.emptyList(), 0);
+    }
+
     private void sync() {
         if (closed || (access == null && store.read() == null)) return;
         try { refreshData(); }
-        catch (IOException error) {
-            if (error instanceof NagApi.ApiException &&
-                    (((NagApi.ApiException) error).code == 401 ||
-                     ((NagApi.ApiException) error).code == 400)) {
+        catch (SessionExpiredException error) {
+            boolean wasSignedIn = snapshot.profile.signedIn();
+            access = null;
+            expiresAt = 0;
+            String currentStored = store.read();
+            if (error.failedCredential != null && error.failedCredential.equals(currentStored)) {
                 store.clear();
-                access = null;
-                snapshot = NagSocial.Snapshot.signedOut("Session expired; sign in again");
-            } else {
-                NagSocial.Snapshot old = snapshot;
-                snapshot = new NagSocial.Snapshot(old.profile, "Account connection unavailable",
-                        old.friends, old.invites, old.incoming);
             }
+            snapshot = NagSocial.Snapshot.signedOut("Session expired; sign in again");
+            if (wasSignedIn) {
+                launcher.onNotice("Not a Glitch session expired — sign in again");
+            }
+        }
+        catch (IOException error) {
+            NagSocial.Snapshot old = snapshot;
+            snapshot = new NagSocial.Snapshot(old.profile, "Account connection unavailable",
+                    old.friends, old.invites, old.incoming);
         }
     }
 
     private void refreshData() throws IOException {
-        String authorized = token();
-        NagSocial.Snapshot loaded = NagApi.snapshot(authorized);
+        boolean usedCached = access != null && expiresAt > System.currentTimeMillis() + 60000;
+        NagSocial.Snapshot loaded;
+        try {
+            loaded = api.snapshot(token(false));
+        } catch (NagApi.ApiException e) {
+            if (e.code != 401 || !usedCached) throw e;
+            loaded = api.snapshot(token(true));
+        }
         if (!closed) snapshot = loaded;
     }
 
@@ -237,12 +328,13 @@ public final class NagController {
         io.execute(() -> {
             try {
                 String authorized = token();
-                try { NagApi.clearPresence(authorized, presenceInstanceId); }
+                try { api.clearPresence(authorized, presenceInstanceId); }
                 catch (IOException ignored) { }
                 NagApi.request("POST", "/api/mobile/disconnect", authorized, new org.json.JSONObject());
             } catch (IOException ignored) { }
             store.clear();
             access = null;
+            expiresAt = 0;
             snapshot = NagSocial.Snapshot.signedOut("Signed out");
             results = java.util.Collections.emptyList();
             launcher.onNotice("Signed out of Not a Glitch");
@@ -303,10 +395,12 @@ public final class NagController {
         String authorized = activeAccessToken();
         closed = true;
         pending = null;
-        if (authorized != null) io.execute(() -> {
-            try { NagApi.clearPresence(authorized, presenceInstanceId); }
-            catch (IOException ignored) { }
-        });
-        io.shutdown();
+        if (io != null) {
+            if (authorized != null) io.execute(() -> {
+                try { api.clearPresence(authorized, presenceInstanceId); }
+                catch (IOException ignored) { }
+            });
+            io.shutdown();
+        }
     }
 }

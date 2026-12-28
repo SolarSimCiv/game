@@ -672,7 +672,7 @@ final class BodyRenderer {
 
     /** as above, but with clouds on their own transparent map (they turn faster than the ground) when clouds != null */
     void bakeSphereTextures(Body body, int[] albedo, int[] clouds, int[] emissive, int w, int h) {
-        bakeSurface(body, albedo, clouds, emissive, new Sphere(w, h));
+        bakeSurface(body, albedo, clouds, emissive, null, new Sphere(w, h), true);
     }
 
     /**
@@ -681,35 +681,27 @@ final class BodyRenderer {
      */
     void bakeWindow(Body body, int[] albedo, byte[] zones, int w, int h, double lon0, double dLon, double lat0, double dLat) {
         Sphere s = new Sphere(w, h, lon0, dLon, lat0, dLat);
-        bakeSurface(body, albedo, new int[w * h], null, s);
-        if (zones == null) return;
-        Look look = look(body);
-        int[] on = new int[w * h];
-        java.util.Arrays.fill(on, 0xFF000000 | (look.allLand ? look.bare : Civ.Z_OCEAN));
-        for (int i = 0; i < look.n; i++) {
-            if (!look.land[i]) continue;
-            int z = 0xFF000000 | (look.rock[i] ? Civ.Z_ROCK : Civ.Z_LAND);
-            if (look.lobed && look.size[i] > 0.06f) s.landMass(on, look.lon[i], look.lat[i], look.size[i], look.aspect[i], i, 0, z);
-            else s.ellipse(on, look.lon[i], look.lat[i], look.size[i], look.size[i] * look.aspect[i], z);
-        }
-        for (int i = 0; i < on.length; i++) zones[i] = (byte) on[i];
+        bakeSurface(body, albedo, null, null, zones, s, false);
     }
 
-    private void bakeSurface(Body body, int[] albedo, int[] clouds, int[] emissive, Sphere s) {
+    private void bakeSurface(Body body, int[] albedo, int[] clouds, int[] emissive, byte[] zones, Sphere s, boolean drawClouds) {
         int w = s.w, h = s.h, n = w * h;
         if (emissive != null) java.util.Arrays.fill(emissive, 0, n, 0xFF000000);
         if (clouds != null) java.util.Arrays.fill(clouds, 0, n, 0);
         if (body.blackHole) {
             java.util.Arrays.fill(albedo, 0, n, 0xFF000000);
+            if (zones != null) java.util.Arrays.fill(zones, 0, n, (byte) 0);
             return;
         }
         if (body.star) {
             java.util.Arrays.fill(albedo, 0, n, body.color | 0xFF000000);
             if (emissive != null) java.util.Arrays.fill(emissive, 0, n, body.color | 0xFF000000);
+            if (zones != null) java.util.Arrays.fill(zones, 0, n, (byte) 0);
             return;
         }
         Look look = look(body);
         java.util.Arrays.fill(albedo, 0, n, look.base | 0xFF000000);
+        if (zones != null) java.util.Arrays.fill(zones, 0, n, (byte) (look.allLand ? look.bare : Civ.Z_OCEAN));
         for (int i = 0; i < look.nb; i++) s.band(albedo, look.bandLat[i], (float) Math.min(1.57, look.bandLat[i] + look.bandH[i]), look.bandCol[i]);
         boolean landy = body.ptype == Body.P_TERRAN || body.ptype == Body.P_OCEAN || body.ptype == Body.P_BIO;
         int shelf = look.hasWater && !look.allLand ? a(lighten(look.base), 90) : 0;
@@ -719,16 +711,25 @@ final class BodyRenderer {
             }
         }
         for (int i = 0; i < look.n; i++) {
-            if (look.kind[i] != 0) continue;
+            byte zb = zones != null && look.land[i] ? (byte) (look.rock[i] ? Civ.Z_ROCK : Civ.Z_LAND) : (byte) -1;
+            if (look.kind[i] != 0) {
+                if (zb >= 0) {
+                    if (look.lobed && look.size[i] > 0.06f) s.landMass(null, zones, zb, look.lon[i], look.lat[i], look.size[i], look.aspect[i], i, 0, 0);
+                    else s.ellipse(null, zones, zb, look.lon[i], look.lat[i], look.size[i], look.size[i] * look.aspect[i], 0);
+                }
+                continue;
+            }
             int col = landy && shelf != 0 && look.land[i] ? (look.col[i] | 0xFF000000) : look.col[i];
-            if (landy && look.size[i] > 0.06f) s.landMass(albedo, look.lon[i], look.lat[i], look.size[i], look.aspect[i], i, 0, col);
-            else s.ellipse(albedo, look.lon[i], look.lat[i], look.size[i], look.size[i] * look.aspect[i], col);
+            if (landy && look.size[i] > 0.06f) s.landMass(albedo, zones, zb, look.lon[i], look.lat[i], look.size[i], look.aspect[i], i, 0, col);
+            else s.ellipse(albedo, zones, zb, look.lon[i], look.lat[i], look.size[i], look.size[i] * look.aspect[i], col);
         }
         if (look.caps != 0) s.caps(albedo, look.capLat, body.seed, look.caps);
-        int[] cl = clouds != null ? clouds : albedo;
-        for (int i = 0; i < look.nc; i++) {
-            if (landy) s.landMass(cl, look.clon[i], look.clat[i], look.csize[i], look.caspect[i] * 0.8f, 100 + i, 0, look.ccol[i]);
-            else s.ellipse(cl, look.clon[i], look.clat[i], look.csize[i], look.csize[i] * look.caspect[i], look.ccol[i]);
+        if (drawClouds) {
+            int[] cl = clouds != null ? clouds : albedo;
+            for (int i = 0; i < look.nc; i++) {
+                if (landy) s.landMass(cl, look.clon[i], look.clat[i], look.csize[i], look.caspect[i] * 0.8f, 100 + i, 0, look.ccol[i]);
+                else s.ellipse(cl, look.clon[i], look.clat[i], look.csize[i], look.csize[i] * look.caspect[i], look.ccol[i]);
+            }
         }
         if (emissive != null) {
             for (int i = 0; i < look.n; i++) {
@@ -775,6 +776,10 @@ final class BodyRenderer {
     private static final class Sphere {
         final int w, h;
         final float[] sLat, cLat, sLon, cLon;
+        private int[] stamp;
+        private int gen;
+        private final float[] loBuf = new float[6], laBuf = new float[6], lwBuf = new float[6], lhBuf = new float[6];
+        private final int[] xr = new int[8];
 
         /** the edges at the top left, and how far it reaches from there */
         final double lon0, dLon, lat0, dLat;
@@ -815,9 +820,37 @@ final class BodyRenderer {
             for (int y = y0; y <= y1; y++) for (int x = 0; x < w; x++) px[y * w + x] = over(px[y * w + x], col);
         }
 
+        private int lonRanges(float lo, float la, float ew, double ang, int y0, int y1) {
+            float minCosLat = Math.min(cLat[y0], cLat[y1]);
+            if (Math.abs(la) + ang >= Math.PI / 2 - 0.02 || minCosLat <= 0.05f || ew >= minCosLat * 0.99f) {
+                xr[0] = 0;
+                xr[1] = w - 1;
+                return 2;
+            }
+            double dLonMax = Math.asin(ew / minCosLat) + 2.0 * dLon / w;
+            double start = lo - dLonMax, end = lo + dLonMax, twoPi = 2 * Math.PI;
+            double shift = Math.floor((lon0 - end) / twoPi) * twoPi;
+            int cnt = 0, lastX = -1;
+            for (; start + shift <= lon0 + dLon && cnt + 2 <= xr.length; shift += twoPi) {
+                if (end + shift < lon0) continue;
+                int x0 = Math.max(0, (int) Math.floor((start + shift - lon0) / dLon * w) - 1);
+                int x1 = Math.min(w - 1, (int) Math.ceil((end + shift - lon0) / dLon * w) + 1);
+                if (x0 <= lastX) x0 = lastX + 1;
+                if (x0 > x1) continue;
+                xr[cnt++] = x0;
+                xr[cnt++] = x1;
+                lastX = x1;
+            }
+            return cnt;
+        }
+
         /** a patch of the sphere ew by ns radii across, centred at (lon, lat): the shape the 2D view draws face-on */
         void ellipse(int[] px, float lon, float lat, float ew, float ns, int col) {
-            if (ew <= 0 || ns <= 0 || (col >>> 24) == 0) return;
+            ellipse(px, null, (byte) -1, lon, lat, ew, ns, col);
+        }
+
+        void ellipse(int[] px, byte[] zones, byte zb, float lon, float lat, float ew, float ns, int col) {
+            if (ew <= 0 || ns <= 0 || (px != null && (col >>> 24) == 0 && (zones == null || zb < 0)) || (px == null && (zones == null || zb < 0))) return;
             float cl = (float) Math.cos(lat), sl = (float) Math.sin(lat), co = (float) Math.cos(lon), so = (float) Math.sin(lon);
             float cx = so * cl, cy = sl, cz = co * cl;          // centre
             float ex = co, ez = -so;                            // east
@@ -825,24 +858,42 @@ final class BodyRenderer {
             float reach = Math.max(ew, ns);
             double ang = reach >= 1 ? Math.PI / 2 : Math.asin(reach);
             int y0 = Math.max(0, row(lat - ang) - 1), y1 = Math.min(h - 1, row(lat + ang) + 1);
+            if (y0 > y1) return;
+            int nRanges = lonRanges(lon, lat, ew, ang, y0, y1);
+            if (nRanges == 0) return;
+            boolean paintPx = px != null && (col >>> 24) != 0;
+            boolean paintZ = zones != null && zb >= 0;
             float iw = 1f / ew, ih = 1f / ns;
             for (int y = y0; y <= y1; y++) {
                 float pcl = cLat[y], psl = sLat[y];
-                for (int x = 0; x < w; x++) {
-                    float pxx = sLon[x] * pcl, pzz = cLon[x] * pcl;
-                    if (pxx * cx + psl * cy + pzz * cz <= 0) continue; // the far side
-                    float u = (pxx * ex + pzz * ez) * iw, v = (pxx * nx + psl * ny + pzz * nz) * ih;
-                    if (u * u + v * v <= 1f) px[y * w + x] = over(px[y * w + x], col);
+                int rowOff = y * w;
+                for (int ri = 0; ri < nRanges; ri += 2) {
+                    int x0 = xr[ri], x1 = xr[ri + 1];
+                    for (int x = x0; x <= x1; x++) {
+                        float pxx = sLon[x] * pcl, pzz = cLon[x] * pcl;
+                        if (pxx * cx + psl * cy + pzz * cz <= 0) continue; // the far side
+                        float u = (pxx * ex + pzz * ez) * iw, v = (pxx * nx + psl * ny + pzz * nz) * ih;
+                        if (u * u + v * v <= 1f) {
+                            int idx = rowOff + x;
+                            if (paintPx) px[idx] = over(px[idx], col);
+                            if (paintZ) zones[idx] = zb;
+                        }
+                    }
                 }
             }
         }
 
         /** a continent: the same main mass and lobes as the 2D landMass, filled once. grow: a margin (the shallows) */
         void landMass(int[] px, float lon, float lat, float size, float aspect, int idx, float grow, int col) {
-            if ((col >>> 24) == 0) return;
+            landMass(px, null, (byte) -1, lon, lat, size, aspect, idx, grow, col);
+        }
+
+        void landMass(int[] px, byte[] zones, byte zb, float lon, float lat, float size, float aspect, int idx, float grow, int col) {
+            boolean paintPx = px != null && (col >>> 24) != 0;
+            boolean paintZ = zones != null && zb >= 0;
+            if (!paintPx && !paintZ) return;
             float clat = Math.max(0.2f, (float) Math.cos(lat));
             int nLobe = 6;
-            float[] lo = new float[nLobe], la = new float[nLobe], lw = new float[nLobe], lh = new float[nLobe];
             for (int k = 0; k < nLobe; k++) {
                 float o = lon, a = lat, ww = size, hh = size * aspect;
                 if (k > 0) {
@@ -856,47 +907,77 @@ final class BodyRenderer {
                     ww *= 0.82f;
                     hh *= 0.82f;
                 }
-                lo[k] = o;
-                la[k] = a;
-                lw[k] = ww + grow;
-                lh[k] = hh + grow;
+                loBuf[k] = o;
+                laBuf[k] = a;
+                lwBuf[k] = ww + grow;
+                lhBuf[k] = hh + grow;
             }
-            // union of the lobes: mark, then paint each pixel once so overlaps don't darken
-            boolean[] in = new boolean[w * h];
-            int yMin = h, yMax = -1;
+            // union of the lobes: stamp with a generation counter, then paint each pixel once so overlaps don't darken
+            if (stamp == null || stamp.length < w * h) {
+                stamp = new int[w * h];
+                gen = 0;
+            }
+            int g = ++gen;
+            if (g == 0) {
+                java.util.Arrays.fill(stamp, 0);
+                g = gen = 1;
+            }
+            int yMin = h, yMax = -1, xMin = w, xMax = -1;
             for (int k = 0; k < nLobe; k++) {
-                float cl = (float) Math.cos(la[k]), sl = (float) Math.sin(la[k]), co = (float) Math.cos(lo[k]), so = (float) Math.sin(lo[k]);
-                float cx = so * cl, cy = sl, cz = co * cl, ex = co, ez = -so, nx = -so * sl, ny = cl, nz = -co * sl;
-                float reach = Math.max(lw[k], lh[k]);
+                float lo = loBuf[k], la = laBuf[k], lw = lwBuf[k], lh = lhBuf[k];
+                float reach = Math.max(lw, lh);
                 double ang = reach >= 1 ? Math.PI / 2 : Math.asin(reach);
-                int y0 = Math.max(0, row(la[k] - ang) - 1), y1 = Math.min(h - 1, row(la[k] + ang) + 1);
-                float iw = 1f / lw[k], ih = 1f / lh[k];
+                int y0 = Math.max(0, row(la - ang) - 1), y1 = Math.min(h - 1, row(la + ang) + 1);
+                if (y0 > y1) continue;
+                int nRanges = lonRanges(lo, la, lw, ang, y0, y1);
+                if (nRanges == 0) continue;
+                float cl = (float) Math.cos(la), sl = (float) Math.sin(la), co = (float) Math.cos(lo), so = (float) Math.sin(lo);
+                float cx = so * cl, cy = sl, cz = co * cl, ex = co, ez = -so, nx = -so * sl, ny = cl, nz = -co * sl;
+                float iw = 1f / lw, ih = 1f / lh;
                 for (int y = y0; y <= y1; y++) {
                     float pcl = cLat[y], psl = sLat[y];
-                    for (int x = 0; x < w; x++) {
-                        float pxx = sLon[x] * pcl, pzz = cLon[x] * pcl;
-                        if (pxx * cx + psl * cy + pzz * cz <= 0) continue;
-                        float u = (pxx * ex + pzz * ez) * iw, v = (pxx * nx + psl * ny + pzz * nz) * ih;
-                        if (u * u + v * v <= 1f) {
-                            in[y * w + x] = true;
-                            if (y < yMin) yMin = y;
-                            if (y > yMax) yMax = y;
+                    int rowOff = y * w;
+                    for (int ri = 0; ri < nRanges; ri += 2) {
+                        int x0 = xr[ri], x1 = xr[ri + 1];
+                        for (int x = x0; x <= x1; x++) {
+                            float pxx = sLon[x] * pcl, pzz = cLon[x] * pcl;
+                            if (pxx * cx + psl * cy + pzz * cz <= 0) continue;
+                            float u = (pxx * ex + pzz * ez) * iw, v = (pxx * nx + psl * ny + pzz * nz) * ih;
+                            if (u * u + v * v <= 1f) {
+                                stamp[rowOff + x] = g;
+                                if (y < yMin) yMin = y;
+                                if (y > yMax) yMax = y;
+                                if (x < xMin) xMin = x;
+                                if (x > xMax) xMax = x;
+                            }
                         }
                     }
                 }
             }
-            for (int y = yMin; y <= yMax; y++) for (int x = 0; x < w; x++) if (in[y * w + x]) px[y * w + x] = over(px[y * w + x], col);
+            for (int y = yMin; y <= yMax; y++) {
+                int rowOff = y * w;
+                for (int x = xMin; x <= xMax; x++) {
+                    int pIdx = rowOff + x;
+                    if (stamp[pIdx] == g) {
+                        if (paintPx) px[pIdx] = over(px[pIdx], col);
+                        if (paintZ) zones[pIdx] = zb;
+                    }
+                }
+            }
         }
 
         /** polar ice with the same ragged edge as the 2D caps, fixed to the ground */
         void caps(int[] px, float capLat, long seed, int col) {
             for (int pole = -1; pole <= 1; pole += 2) {
+                int y0 = pole < 0 ? 0 : Math.max(0, row(capLat - 0.13) - 1);
+                int y1 = pole < 0 ? Math.min(h - 1, row(-capLat + 0.13) + 1) : h - 1;
+                if (y0 > y1) continue;
                 int sd = (int) (seed & 0xFFFF) + (pole > 0 ? 7 : 0);
                 for (int x = 0; x < w; x++) {
                     double lonW = lon0 + (x + 0.5) * dLon / w;
                     float rag = 0.06f * (float) Math.sin(lonW * 3 + sd) + 0.04f * (float) Math.sin(lonW * 7 + sd * 0.37f) + 0.02f * (float) Math.sin(lonW * 13 + sd * 1.3f);
                     float edge = capLat + rag;
-                    for (int y = 0; y < h; y++) {
+                    for (int y = y0; y <= y1; y++) {
                         double lat = lat0 + (y + 0.5) * dLat / h;
                         if (pole * lat >= edge) px[y * w + x] = over(px[y * w + x], col);
                     }

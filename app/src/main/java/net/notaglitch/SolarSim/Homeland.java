@@ -144,6 +144,10 @@ final class Homeland {
     }
 
     static String placeBlock(Civ c, BuildingDef d, String place, int region) {
+        return placeBlock(c, d, place, region, null);
+    }
+
+    static String placeBlock(Civ c, BuildingDef d, String place, int region, Placed ignore) {
         if (!on(c) || !c.modState.home.place.equals(place)) {
             int bar = place.indexOf('|');
             return bar > 0 && Natives.at(c, Integer.parseInt(place.substring(0, bar)), place.substring(bar + 1)) != null ? "Another people lives on this world" : null;
@@ -155,8 +159,14 @@ final class Homeland {
         Tribe t = tribeAt(h, region);
         if (t != null) return t.met ? "The " + t.name + " live here" : "Somebody lives here already";
         if (!d.map().settlement()) return who == 0 ? null : "Outside your borders";
-        if (settlements(c).isEmpty()) return null;
+        if (settlements(c).isEmpty() || (ignore != null && otherSettlements(c, ignore) == 0)) return null;
         return who == 0 || near(c, region) ? null : "Too far from your borders";
+    }
+
+    private static int otherSettlements(Civ c, Placed ignore) {
+        int n = 0;
+        for (Placed p : settlements(c)) if (p != ignore) n++;
+        return n;
     }
 
     /** set by the map before it asks, so that how far a region is needs no search each time */
@@ -186,6 +196,47 @@ final class Homeland {
         if (!on(c)) return;
         p.state = 0.15; // it is being built
         if (d.map().settlement()) claim(c, reachMap, p);
+    }
+
+    static void moved(Civ c, PlanetMap m, BuildingDef d, Placed p, int oldRegion) {
+        if (!on(c) || m == null || c.modState.home.owner.length != PlanetMap.REGIONS) return;
+        if (d.map().settlement() && oldRegion != p.region) {
+            HomeState h = c.modState.home;
+            h.owner[p.region] = 0;
+            for (int k : m.next[p.region]) if (h.owner[k] < 0 && tribeAt(h, k) == null && h.next() < 0.7) h.owner[k] = 0;
+            unclaimAbandoned(c, m, oldRegion);
+        }
+    }
+
+    static void demolished(Civ c, PlanetMap m, BuildingDef d, int oldRegion) {
+        if (!on(c) || !d.map().settlement() || m == null || c.modState.home.owner.length != PlanetMap.REGIONS) return;
+        unclaimAbandoned(c, m, oldRegion);
+    }
+
+    private static boolean hasPlayerPlaced(Civ c, HomeState h, int region) {
+        for (Placed p : PlanetMap.placed(c, h.place)) if (p.region == region) return true;
+        return false;
+    }
+
+    private static boolean nearAnySettlement(Civ c, PlanetMap m, int region) {
+        for (Placed p : settlements(c)) {
+            if (p.region == region) return true;
+            for (int nb : m.next[p.region]) if (nb == region) return true;
+        }
+        return false;
+    }
+
+    private static void unclaimAbandoned(Civ c, PlanetMap m, int oldRegion) {
+        HomeState h = c.modState.home;
+        if (oldRegion < 0 || oldRegion >= h.owner.length) return;
+        if (h.owner[oldRegion] == 0 && !hasPlayerPlaced(c, h, oldRegion) && !nearAnySettlement(c, m, oldRegion)) {
+            h.owner[oldRegion] = -1;
+        }
+        for (int k : m.next[oldRegion]) {
+            if (h.owner[k] == 0 && !hasPlayerPlaced(c, h, k) && !nearAnySettlement(c, m, k)) {
+                h.owner[k] = -1;
+            }
+        }
     }
 
     /** a settlement holds the land around it that nobody else does */

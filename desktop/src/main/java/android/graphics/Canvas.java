@@ -120,7 +120,7 @@ public class Canvas {
 
     public boolean clipRect(float left, float top, float right, float bottom) {
         g.clip(new Rectangle2D.Float(left, top, right - left, bottom - top));
-        return g.getClipBounds() != null;
+        return g.getClip() != null && g.getClipBounds() != null;
     }
 
     public boolean clipRect(RectF rect) {
@@ -129,7 +129,7 @@ public class Canvas {
 
     public boolean clipPath(Path path) {
         if (path != null) g.clip(path.toShape());
-        return g.getClipBounds() != null;
+        return g.getClip() != null && g.getClipBounds() != null;
     }
 
     public void drawColor(int color) {

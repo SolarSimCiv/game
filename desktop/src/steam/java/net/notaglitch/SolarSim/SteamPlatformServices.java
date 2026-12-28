@@ -108,6 +108,11 @@ final class SteamPlatformServices implements PlatformServices {
     }
 
     @Override
+    public boolean hasNativeAchievementPopup() {
+        return true;
+    }
+
+    @Override
     public boolean isSignedIn() {
         return initialized;
     }

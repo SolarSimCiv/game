@@ -69,6 +69,7 @@ public final class AchievementTracker {
     private int cachedBaseUnlocked;
     private int cachedTotalUnlocked;
     private int version = 1;
+    private int syncVersion = 1;
 
     public AchievementTracker(Context context, String flavor) {
         this(context != null ? context.getSharedPreferences(prefsNameFor(flavor), 0) : (SharedPreferences) null, flavor);
@@ -155,7 +156,7 @@ public final class AchievementTracker {
     }
 
     public synchronized String reportSignature() {
-        return platformId + "|" + cachedTotalUnlocked + "|" + version + "|" + stat("peakPop") + "|" + stat("maxSystems");
+        return platformId + "|" + cachedTotalUnlocked + "|" + syncVersion + "|" + stat("peakPop") + "|" + stat("maxSystems");
     }
 
     // ---- persistence (primitive SharedPreferences only) ----
@@ -293,6 +294,7 @@ public final class AchievementTracker {
         }
         recount();
         version++;
+        syncVersion++;
         newly.add(entry);
         return true;
     }
@@ -308,6 +310,7 @@ public final class AchievementTracker {
         progress.put(id, clamped);
         dirtyKeys.add("p." + id);
         version++;
+        syncVersion++;
         if (clamped >= entry.progressTarget) {
             unlockInternal(id, newly);
         }
@@ -327,6 +330,7 @@ public final class AchievementTracker {
             stats.put(key, value);
             dirtyKeys.add("s." + key);
             version++;
+            if (!"playTimeSec".equals(key)) syncVersion++;
         }
     }
 
@@ -336,6 +340,7 @@ public final class AchievementTracker {
         stats.put(key, (cur == null ? 0L : cur) + delta);
         dirtyKeys.add("s." + key);
         version++;
+        if (!"playTimeSec".equals(key)) syncVersion++;
     }
 
     private void notifyUnlocked(List<AchievementCatalog.Entry> newly) {

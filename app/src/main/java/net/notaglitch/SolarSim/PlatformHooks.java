@@ -50,7 +50,7 @@ final class PlatformHooks {
         AchievementTracker tracker = new AchievementTracker(prefs, flavor);
         tracker.setUnlockListener(entry -> {
             services.unlockAchievement(entry.id);
-            if (sim != null) {
+            if (sim != null && !services.hasNativeAchievementPopup()) {
                 String subtitle = entry.pack == AchievementCatalog.Pack.PLATINUM
                         ? "Master of the Cosmos"
                         : "Achievement Unlocked · " + tracker.platformName();
@@ -66,7 +66,7 @@ final class PlatformHooks {
         coopKey = null;
         nextCheck = 0;
         if (sim != null) {
-            sim.attachPlatformPopupListener(services);
+            services.setAchievementPopupListener(null);
         }
     }
 

@@ -13,7 +13,8 @@ public final class Bitmap {
     }
     public static Bitmap createBitmap(int[] colors, int width, int height, Config format) {
         Bitmap b = createBitmap(width, height, format);
-        b.image.setRGB(0, 0, width, height, colors, 0, width);
+        int[] dst = ((java.awt.image.DataBufferInt) b.image.getRaster().getDataBuffer()).getData();
+        System.arraycopy(colors, 0, dst, 0, width * height);
         return b;
     }
     public int getWidth() { return image.getWidth(); }

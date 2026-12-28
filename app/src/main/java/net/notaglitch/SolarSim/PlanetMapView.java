@@ -31,7 +31,8 @@ final class PlanetMapView {
     BuildingDef placing;
     /** where the building being placed would stand, or NaN */
     double atLon = Double.NaN, atLat;
-    ModCivState.Placed chosen;
+    ModCivState.Placed chosen, moving;
+    private boolean confirmDemolish;
     int region = -1;
     /** the world is shown from space instead, with everything built on it */
     boolean globe;
@@ -61,6 +62,8 @@ final class PlanetMapView {
             lon = Math.PI;
             ppr = 0;
             chosen = null;
+            moving = null;
+            confirmDemolish = false;
             region = -1;
             for (ModCivState.Placed p : PlanetMap.placed(c, at)) {
                 lon = p.lon;
@@ -72,6 +75,8 @@ final class PlanetMapView {
         map = m;
         place = at;
         placing = null;
+        moving = null;
+        confirmDemolish = false;
         globe = false;
         Homeland.look(m);
         view.openOverlay(CivView.O_MAP);
@@ -140,11 +145,13 @@ final class PlanetMapView {
     }
     private Ground world, sharp;
     private double lastLon, lastLat, lastPpr;
+    private long lastMoveMs;
     private int still;
     private int[] pix = new int[0];
     private byte[] zones = new byte[0];
     private float[] rough = new float[0];
     private short[] regions = new short[0];
+    private int[] out = new int[0];
     /** times the sharp picture was painted (tests) */
     int paints;
 
@@ -152,25 +159,38 @@ final class PlanetMapView {
         Civ c = view.civ;
         HomeState h = Homeland.on(c) ? c.modState.home : null;
         int k = System.identityHashCode(body) * 31 + (placing == null ? 0 : placing.id().hashCode());
+        k = k * 31 + (moving == null ? 0 : System.identityHashCode(moving));
         if (h != null && h.place.equals(place)) k = k * 31 + java.util.Arrays.hashCode(h.owner);
         return k * 31 + region;
     }
 
     private static final int TW = 512, TH = 256;
 
+    private double effCoarse(double wide, double dLat) {
+        double area = (wide * ppr) * (dLat * ppr);
+        return Math.max(coarse, Math.sqrt(Math.max(1.0, area / 360000.0)));
+    }
+
     private void ground(Canvas c) {
         int key = groundKey();
+        long now = android.os.SystemClock.uptimeMillis();
         boolean moved = Math.abs(lon - lastLon) * ppr > 0.5 || Math.abs(lat - lastLat) * ppr > 0.5 || ppr != lastPpr;
         lastLon = lon;
         lastLat = lat;
         lastPpr = ppr;
-        still = moved ? 0 : still + 1;
+        if (moved) {
+            still = 0;
+            lastMoveMs = now;
+        } else {
+            still++;
+        }
         if (world == null || world.key != key) world = paint(world, TW, TH, 0, 2 * Math.PI, -Math.PI / 2, Math.PI, key);
         boolean fits = sharp != null && sharp.key == key;
-        if (!fits && (sharp == null || still > 0) || fits && still >= 3 && !exact()) {
+        if (!fits && (sharp == null || still > 0) || fits && still >= 3 && (now - lastMoveMs >= 140) && !exact()) {
             double padX = Math.min(0.12, (2 * Math.PI * ppr / W - 1) / 2), wide = W * (1 + 2 * padX) / ppr;
             double t = Math.max(-Math.PI / 2, lat - H * 0.6 / ppr), b = Math.min(Math.PI / 2, lat + H * 0.6 / ppr);
-            int w = Math.max(16, (int) (wide * ppr / coarse)), h = Math.max(16, (int) ((b - t) * ppr / coarse));
+            double effC = effCoarse(wide, b - t);
+            int w = Math.max(16, (int) (wide * ppr / effC)), h = Math.max(16, (int) ((b - t) * ppr / effC));
             sharp = paint(sharp, w, h, lon - wide / 2, wide, t, b - t, key);
             paints++;
         }
@@ -183,12 +203,18 @@ final class PlanetMapView {
     }
 
     private boolean exact() {
-        return covers() && Math.abs(sharp.dLon * ppr / sharp.bmp.getWidth() / coarse - 1) < 0.03;
+        double padX = Math.min(0.12, (2 * Math.PI * ppr / W - 1) / 2), wide = W * (1 + 2 * padX) / ppr;
+        double t = Math.max(-Math.PI / 2, lat - H * 0.6 / ppr), b = Math.min(Math.PI / 2, lat + H * 0.6 / ppr);
+        double effC = effCoarse(wide, b - t);
+        return covers() && Math.abs(sharp.dLon * ppr / sharp.bmp.getWidth() / effC - 1) < 0.03;
     }
 
     private boolean covers() {
+        boolean fullLon = sharp.dLon >= 2 * Math.PI - 1e-5;
         double off = PlanetMap.east(sharp.lon0 + sharp.dLon / 2, lon);
-        return Math.abs(off) + W / 2 / ppr <= sharp.dLon / 2 + 1e-6 && lat - H / 2 / ppr >= sharp.lat0 - 1e-6 && lat + H / 2 / ppr <= sharp.lat0 + sharp.dLat + 1e-6;
+        return (fullLon || Math.abs(off) + W / 2 / ppr <= sharp.dLon / 2 + 1e-6)
+                && lat - H / 2 / ppr >= sharp.lat0 - 1e-6
+                && lat + H / 2 / ppr <= sharp.lat0 + sharp.dLat + 1e-6;
     }
 
     private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -239,12 +265,12 @@ final class PlanetMapView {
             zones = new byte[n];
             rough = new float[n];
             regions = new short[n];
+            out = new int[n];
         }
         view.v.renderer.bakeWindow(body, pix, zones, w, h, lon0, dLon, lat0, dLat);
         double step = dLon / w;
         // hills: rougher the closer you look, and always the same hills
         int octaves = step < 0.0025 ? 4 : step < 0.006 ? 3 : 2;
-        double[] q = new double[3];
         double[] sl = new double[w], cl = new double[w];
         for (int x = 0; x < w; x++) {
             double l = lon0 + (x + 0.5) * dLon / w;
@@ -253,6 +279,7 @@ final class PlanetMapView {
         }
         boolean owned = Homeland.on(view.civ) && view.civ.modState.home.place.equals(place) && view.civ.modState.home.owner.length == PlanetMap.REGIONS;
         boolean lines = owned || placing != null || region >= 0 || h * step < 1.6;
+        if (lines) map.fillRegions(regions, w, h, lon0, dLon, lat0, dLat, sl, cl);
         for (int y = 0; y < h; y++) {
             double la = lat0 + (y + 0.5) * dLat / h, cy = Math.cos(la), py = Math.sin(la);
             for (int x = 0; x < w; x++) {
@@ -266,7 +293,6 @@ final class PlanetMapView {
                 }
                 float mask = noise(px * 4 + 9, py * 4 + 9, pz * 4 + 9); // hills in some places, plains in others
                 rough[y * w + x] = v * (0.25f + 0.75f * Math.max(0, Math.min(1, (mask - 0.42f) * 4)));
-                if (lines) regions[y * w + x] = (short) map.regionAt(lon0 + (x + 0.5) * dLon / w, la, q);
             }
         }
         float hill = (float) (0.021 / Math.max(0.0012, step));
@@ -276,7 +302,8 @@ final class PlanetMapView {
         boolean everywhere = false;
         if (placing != null) { // coarser than the picture: a coast is dear to find
             gx = Math.max(1, w / 128);
-            boolean coast = placing.map().ground().contains("coast");
+            boolean coast = placing.map().ground().contains("coast")
+                    || (placing.map().ground().contains("home") && PlanetMap.aquaticNeedsCoastCheck(view.civ, placing.map()));
             if (coast) {
                 ok = new boolean[(w / gx + 1) * (h / gx + 1)];
                 for (int y = 0; y < h; y += gx) for (int x = 0; x < w; x += gx)
@@ -286,8 +313,7 @@ final class PlanetMapView {
         }
         boolean[] fits = new boolean[3];
         if (everywhere) for (int z = 0; z < 3; z++) for (String g : placing.map().ground())
-            fits[z] |= g.equals("ocean") && z == Civ.Z_OCEAN || g.equals("land") && z == Civ.Z_LAND || g.equals("rock") && z == Civ.Z_ROCK || g.equals("home") && PlanetMap.livesOn(view.civ, z);
-        int[] out = new int[n];
+            fits[z] |= g.equals("ocean") && z == Civ.Z_OCEAN || g.equals("land") && z == Civ.Z_LAND || g.equals("rock") && z == Civ.Z_ROCK || g.equals("home") && PlanetMap.fitsHomeZone(view.civ, placing.map(), z);
         for (int y = 0; y < h; y++) {
             double la = lat0 + (y + 0.5) * dLat / h;
             for (int x = 0; x < w; x++) {
@@ -345,7 +371,10 @@ final class PlanetMapView {
         zones = new byte[0];
         rough = new float[0];
         regions = new short[0];
+        out = new int[0];
         placing = null;
+        moving = null;
+        confirmDemolish = false;
         globe = false;
     }
 
@@ -444,7 +473,10 @@ final class PlanetMapView {
             if (d == null || d.map() == null || x < -60 * dp || x > W + 60 * dp || y < -60 * dp || y > H + 60 * dp) continue;
             boolean lost = owned && p.region < civ.modState.home.owner.length && civ.modState.home.owner[p.region] != 0;
             float s = u * (float) d.map().size(), alpha = lost ? 0.45f : 0.45f + 0.55f * (float) p.state;
-            if (p == chosen) ring(c, x, y, s * 1.7f + 5 * dp, 0xFFFFFFFF);
+            if (p == moving) {
+                alpha *= 0.45f;
+                ring(c, x, y, s * 1.7f + 5 * dp, 0xFFF2C14E);
+            } else if (p == chosen) ring(c, x, y, s * 1.7f + 5 * dp, 0xFFFFFFFF);
             thing(c, d, p, x, y, s, 0, alpha);
             if (p.state < 1) bar(c, x, y + 0.6f * s + 4 * dp, 1.8f * s, (float) p.state);
         }
@@ -534,7 +566,11 @@ final class PlanetMapView {
     }
 
     private void folk(Canvas c, float u, float[] at, int stage) {
-        for (int i = 0; i < at.length / 2; i++) MapGlyphs.settlement(c, view.v.paint, x(at[2 * i]), y(at[2 * i + 1]), u, Math.min(5, 1 + stage / 2 + (i == 0 ? 1 : 0)), stage, 0, 1, i * 37);
+        for (int i = 0; i < at.length / 2; i++) {
+            float fx = x(at[2 * i]), fy = y(at[2 * i + 1]);
+            if (fx < -40 * dp || fx > W + 40 * dp || fy < -40 * dp || fy > H + 40 * dp) continue;
+            MapGlyphs.settlement(c, view.v.paint, fx, fy, u, Math.min(5, 1 + stage / 2 + (i == 0 ? 1 : 0)), stage, 0, 1, i * 37);
+        }
     }
 
     /** the tribes of the homeworld you have met: they look just like the native peoples of other worlds */
@@ -604,31 +640,82 @@ final class PlanetMapView {
     /** why what is being placed can't stand at the chosen spot */
     String why() {
         if (placing == null) return "Nothing chosen";
-        String no = ModBuildings.mapBlock(view.civ, placing, place);
+        String no = moving != null
+                ? ModBuildings.moveBlock(view.civ, placing, place, moving)
+                : ModBuildings.mapBlock(view.civ, placing, place);
         if (no != null) return no;
-        return Double.isNaN(atLon) ? "Pick a place on the map" : map.block(view.civ, placing, place, view.v.renderer, body, atLon, atLat);
+        return Double.isNaN(atLon) ? "Pick a place on the map" : map.block(view.civ, placing, place, view.v.renderer, body, atLon, atLat, moving);
     }
 
     void startPlacing(BuildingDef d) {
         placing = d;
+        moving = null;
         chosen = null;
+        confirmDemolish = false;
         region = -1;
         atLon = Double.NaN;
         view.overlay = CivView.O_MAP;
+    }
+
+    void startMoving(ModCivState.Placed p) {
+        if (p == null) return;
+        BuildingDef d = PlanetMap.def(p.type);
+        if (d == null || d.map() == null) return;
+        String no = ModBuildings.moveBlock(view.civ, d, place, p);
+        if (no != null) {
+            view.v.toast(no);
+            return;
+        }
+        moving = p;
+        placing = d;
+        chosen = null;
+        confirmDemolish = false;
+        region = -1;
+        atLon = Double.NaN;
+        view.overlay = CivView.O_MAP;
+    }
+
+    void demolishChosen() {
+        if (chosen == null) return;
+        BuildingDef d = PlanetMap.def(chosen.type);
+        if (d == null || d.map() == null) return;
+        String label = d.map().settlement() && !chosen.name.isEmpty() ? chosen.name : Ages.word(d);
+        String err = view.demolishBuilding(d, place, chosen);
+        if (err == null) {
+            chosen = null;
+            confirmDemolish = false;
+            view.v.toast((d.map().settlement() ? "Abandoned " : "Demolished ") + label);
+        } else {
+            confirmDemolish = false;
+            view.v.toast(err);
+        }
     }
 
     void build() {
         if (placing == null) return;
         String no = why();
         if (no == null) {
-            String err = view.placeBuilding(placing, place, body, atLon, atLat);
-            if (err == null) {
-                view.v.toast(Ages.word(placing) + (placing.map().settlement() ? " founded" : " begun"));
-                if (placing.map().settlement() || ModBuildings.mapBlock(view.civ, placing, place) != null) placing = null;
-                atLon = Double.NaN;
-                return;
+            if (moving != null) {
+                String label = placing.map().settlement() && !moving.name.isEmpty() ? moving.name : Ages.word(placing);
+                String err = view.moveBuilding(placing, place, body, moving, atLon, atLat);
+                if (err == null) {
+                    view.v.toast("Moved " + label);
+                    moving = null;
+                    placing = null;
+                    atLon = Double.NaN;
+                    return;
+                }
+                no = err;
+            } else {
+                String err = view.placeBuilding(placing, place, body, atLon, atLat);
+                if (err == null) {
+                    view.v.toast(Ages.word(placing) + (placing.map().settlement() ? " founded" : " begun"));
+                    if (placing.map().settlement() || ModBuildings.mapBlock(view.civ, placing, place) != null) placing = null;
+                    atLon = Double.NaN;
+                    return;
+                }
+                no = err;
             }
-            no = err;
         }
         view.v.toast(no);
     }
@@ -642,7 +729,7 @@ final class PlanetMapView {
             l = towns.get(0).lon;
             a = towns.get(0).lat;
         }
-        double[] s = map.findSpot(view.civ, placing, place, view.v.renderer, body, l, a, Math.PI);
+        double[] s = map.findSpot(view.civ, placing, place, view.v.renderer, body, l, a, Math.PI, moving);
         if (s == null) {
             view.v.toast("There is no place for it");
             return;
@@ -727,8 +814,8 @@ final class PlanetMapView {
                 atLon = lonAt(x);
                 atLat = latAt(y);
                 if (pad && why() != null) { // without a pointer it goes to the nearest place that will do
-                    double[] s = map.findSpot(view.civ, placing, place, view.v.renderer, body, atLon, atLat, 0.12);
-                    if (s == null) s = map.findSpot(view.civ, placing, place, view.v.renderer, body, atLon, atLat, Math.PI);
+                    double[] s = map.findSpot(view.civ, placing, place, view.v.renderer, body, atLon, atLat, 0.12, moving);
+                    if (s == null) s = map.findSpot(view.civ, placing, place, view.v.renderer, body, atLon, atLat, Math.PI, moving);
                     if (s != null) {
                         atLon = s[0];
                         atLat = s[1];
@@ -742,6 +829,7 @@ final class PlanetMapView {
             return;
         }
         chosen = null;
+        confirmDemolish = false;
         float best = 24 * dp;
         for (ModCivState.Placed p : PlanetMap.placed(view.civ, place)) {
             float d = (float) Math.hypot(x(p.lon) - x, y(p.lat) - unit() * 0.6f - y);
@@ -758,8 +846,8 @@ final class PlanetMapView {
     /** false once there is nothing left to put away */
     boolean onBack() {
         if (globe) globe = false;
-        else if (placing != null) placing = null;
-        else if (chosen != null) chosen = null;
+        else if (placing != null) { placing = null; moving = null; }
+        else if (chosen != null) { chosen = null; confirmDemolish = false; }
         else if (region >= 0) region = -1;
         else return false;
         return true;
@@ -821,13 +909,22 @@ final class PlanetMapView {
         v.btn(0, 4, 0, null, false, box.left, box.top, box.right, box.bottom);
         String no = why();
         float bw = Math.min(96 * dp, w * 0.24f), tw = w - 28 * dp - 2 * bw - 60 * dp;
-        line(c, Ages.word(placing), x0 + 14 * dp, y0 + 23 * dp, tw, 14, 0xFFFFFFFF, true);
-        line(c, Homeland.costs(view.civ, placing.buildCosts(), Homeland.costScale(view.civ, placing)), x0 + 14 * dp, y0 + 42 * dp, tw, 11, 0xFFB9C2D6, false);
-        line(c, no == null ? "Tap again or press Build" : no, x0 + 14 * dp, y0 + 61 * dp, tw, 11.5f, no == null ? 0xFF7CE38B : 0xFFFFCA80, false);
+        String title = moving != null
+                ? "Move " + (placing.map().settlement() && !moving.name.isEmpty() ? moving.name : Ages.word(placing))
+                : Ages.word(placing);
+        String costText = moving != null
+                ? "Free · pick a new spot on the map"
+                : Homeland.costs(view.civ, placing.buildCosts(), Homeland.costScale(view.civ, placing));
+        String hintText = no == null
+                ? (moving != null ? "Tap again or press Move" : "Tap again or press Build")
+                : no;
+        line(c, title, x0 + 14 * dp, y0 + 23 * dp, tw, 14, 0xFFFFFFFF, true);
+        line(c, costText, x0 + 14 * dp, y0 + 42 * dp, tw, 11, 0xFFB9C2D6, false);
+        line(c, hintText, x0 + 14 * dp, y0 + 61 * dp, tw, 11.5f, no == null ? 0xFF7CE38B : 0xFFFFCA80, false);
         float x = box.right - 10 * dp, y = y0 + 20 * dp;
-        v.btn(act(() -> placing = null), 1, Icons.CLOSE, null, false, x - 36 * dp, y, x, y + 36 * dp);
+        v.btn(act(() -> { placing = null; moving = null; }), 1, Icons.CLOSE, null, false, x - 36 * dp, y, x, y + 36 * dp);
         x -= 42 * dp;
-        SimView.Btn b = v.btn(act(this::build), 2, 0, "Build", true, x - bw, y, x, y + 36 * dp);
+        SimView.Btn b = v.btn(act(this::build), 2, 0, moving != null ? "Move" : "Build", true, x - bw, y, x, y + 36 * dp);
         b.icon = -1;
         b.off = no != null;
         x -= bw + 6 * dp;
@@ -852,33 +949,68 @@ final class PlanetMapView {
     void infoCard(Canvas c, float l, float r) {
         SimView v = view.v;
         Civ civ = view.civ;
-        float h = 76 * dp, w = Math.min(r - l - 16 * dp, 560 * dp), x0 = (l + r - w) / 2, y0 = H - h - 8 * dp;
+        boolean hasChosen = chosen != null;
+        float h = (hasChosen ? 104 : 76) * dp, w = Math.min(r - l - 16 * dp, (hasChosen ? 640 : 560) * dp);
+        float x0 = (l + r - w) / 2, y0 = H - h - 8 * dp;
         RectF box = new RectF(x0, y0, x0 + w, y0 + h);
         v.panel(c, box, 14 * dp, 0xF20D1326);
         v.btn(0, 4, 0, null, false, box.left, box.top, box.right, box.bottom);
-        float x = box.right - 10 * dp, y = y0 + 20 * dp, tw = w - 70 * dp;
-        v.btn(act(() -> { chosen = null; region = -1; }), 1, Icons.CLOSE, null, false, x - 36 * dp, y, x, y + 36 * dp);
+        float x = box.right - 10 * dp, y = y0 + (hasChosen ? 10 : 20) * dp, tw = w - 62 * dp;
+        v.btn(act(() -> { chosen = null; confirmDemolish = false; region = -1; }), 1, Icons.CLOSE, null, false, x - 34 * dp, y, x, y + 34 * dp);
         String a, b, d;
         String[] dep = map.deposits(civ, place);
-        if (chosen != null) {
+        if (hasChosen) {
             BuildingDef f = PlanetMap.def(chosen.type);
             if (f == null) return;
+            ModCivState.Placed p = chosen;
+            boolean showUpgrade = !f.map().settlement() && f.maxLevel() > p.level;
             if (f.map().settlement()) {
-                a = chosen.name + " · " + Ages.stage(chosen.level);
-                b = "Holds " + Civ.fmt(Homeland.ROOM[Math.min(5, chosen.level) - 1]) + " people and the land around it";
+                a = p.name + " · " + Ages.stage(p.level);
+                b = "Holds " + Civ.fmt(Homeland.ROOM[Math.min(5, p.level) - 1]) + " people and the land around it";
             } else {
-                a = Ages.word(f) + (f.maxLevel() > 1 ? " · level " + chosen.level : "");
-                b = f.description();
-                if (f.maxLevel() > chosen.level) {
-                    ModCivState.Placed p = chosen;
+                a = Ages.word(f) + (f.maxLevel() > 1 ? " · level " + p.level : "");
+                if (showUpgrade) {
                     String no = ModBuildings.upgradeBlock(civ, f, p);
-                    SimView.Btn up = v.btn(act(() -> view.upgradeBuilding(f, p)), 2, -1, "Upgrade", false, x - 140 * dp, y, x - 44 * dp, y + 36 * dp);
-                    up.off = no != null;
-                    tw -= 104 * dp;
-                    b = (no == null ? "Next level: " : no + ": ") + Homeland.costs(view.civ, f.buildCosts(), chosen.level + 1);
+                    b = (no == null ? "Next level: " : no + ": ") + Homeland.costs(view.civ, f.buildCosts(), p.level + 1);
+                } else {
+                    b = f.description();
                 }
             }
-            d = "In " + map.name[chosen.region] + (chosen.state < 1 ? String.format(java.util.Locale.US, " · %.0f%% built", chosen.state * 100) : "");
+            d = "In " + map.name[p.region] + (p.state < 1 ? String.format(java.util.Locale.US, " · %.0f%% built", p.state * 100) : "");
+            line(c, a, x0 + 14 * dp, y0 + 21 * dp, tw, 14, 0xFFFFFFFF, true);
+            line(c, b, x0 + 14 * dp, y0 + 39 * dp, tw, 11, 0xCCFFFFFF, false);
+            line(c, d, x0 + 14 * dp, y0 + 56 * dp, tw, 11, 0xFFB9C2D6, false);
+
+            float ay = box.bottom - 38 * dp, ah = 30 * dp, gap = 6 * dp;
+            float ax0 = x0 + 12 * dp, span = w - 24 * dp;
+            int nBtns = showUpgrade ? 3 : 2;
+            float bw = (span - gap * (nBtns - 1)) / nBtns;
+            float bx = ax0;
+            if (showUpgrade) {
+                String noUp = ModBuildings.upgradeBlock(civ, f, p);
+                SimView.Btn up = v.btn(act(() -> view.upgradeBuilding(f, p)), 2, -1, "Upgrade", false, bx, ay, bx + bw, ay + ah);
+                up.off = noUp != null;
+                bx += bw + gap;
+            }
+            String noMove = ModBuildings.moveBlock(civ, f, place, p);
+            SimView.Btn mv = v.btn(act(() -> startMoving(p)), 2, -1, "Move", false, bx, ay, bx + bw, ay + ah);
+            mv.off = noMove != null;
+            bx += bw + gap;
+            String noDem = ModBuildings.demolishBlock(civ, f, place, p);
+            String demLabel = confirmDemolish ? "Confirm?" : "Demolish";
+            SimView.Btn dm = v.btn(act(() -> {
+                String whyNot = ModBuildings.demolishBlock(civ, f, place, p);
+                if (whyNot != null) {
+                    confirmDemolish = false;
+                    view.v.toast(whyNot);
+                } else if (!confirmDemolish) {
+                    confirmDemolish = true;
+                } else {
+                    demolishChosen();
+                }
+            }), 2, -1, demLabel, confirmDemolish, bx, ay, bx + bw, ay + ah);
+            dm.off = noDem != null && !confirmDemolish;
+            return;
         } else {
             a = map.name[region];
             b = PlanetMap.CLIMATES[map.climate[region]] + " " + PlanetMap.GROUNDS[map.zone[region]] + (dep[region] == null ? "" : " with " + PlanetMap.depositName(dep[region]));

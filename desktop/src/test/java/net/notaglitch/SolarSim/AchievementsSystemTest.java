@@ -158,11 +158,147 @@ public class AchievementsSystemTest {
         draw(v);
 
         // Queue and draw popup with square icon
-        v.queueAchievementPopup("solarsim_sp_orbit", "One Small Step", "Achievement Unlocked · Steam");
+        v.queueAchievementPopup("solarsim_sp_orbit", "One Small Step", "Achievement Unlocked · Game Jolt");
         BufferedImage frame = new BufferedImage(1280, 720, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = frame.createGraphics();
         try { v.drawAchievementPopup(new Canvas(g)); }
         finally { g.dispose(); }
+    }
+
+    @Test
+    public void popupsSuppressedOnSteamAndPlayAndShownWithSquareIconOnGameJolt() {
+        DisplayMetrics m = new DisplayMetrics();
+        m.widthPixels = 1280;
+        m.heightPixels = 720;
+        m.density = 1.0f;
+
+        // Steam: native overlay -> custom popup must NOT be queued
+        SimView steamView = new SimView(new Context(m));
+        steamView.desktopSetSize(1280, 720);
+        PlatformServices steamSvc = new PlatformServices() {
+            @Override public String flavorName() { return "steam"; }
+            @Override public boolean hasNativeAchievementPopup() { return true; }
+            @Override public void setAchievementPopupListener(PopupListener listener) {
+                if (listener != null) listener.onUnlocked("solarsim_sp_orbit", "One Small Step", "Steam");
+            }
+        };
+        steamView.platformHooks.setServices(steamSvc);
+        steamView.platformHooks.achievements().unlock("solarsim:sp.orbit");
+        Assert.assertNull("Steam must not show custom popup", drawPopupTitleField(steamView));
+
+        // Google Play: native overlay -> custom popup must NOT be queued
+        SimView playView = new SimView(new Context(m));
+        playView.desktopSetSize(1280, 720);
+        PlatformServices playSvc = new PlatformServices() {
+            @Override public String flavorName() { return "play"; }
+            @Override public boolean hasNativeAchievementPopup() { return true; }
+            @Override public void setAchievementPopupListener(PopupListener listener) {
+                if (listener != null) listener.onUnlocked("solarsim_sp_orbit", "One Small Step", "Play");
+            }
+        };
+        playView.platformHooks.setServices(playSvc);
+        playView.platformHooks.achievements().unlock("solarsim:sp.orbit");
+        Assert.assertNull("Google Play must not show custom popup", drawPopupTitleField(playView));
+
+        // Game Jolt: no native overlay -> custom popup MUST be queued ONCE even if legacy keys also fire
+        SimView gjView = new SimView(new Context(m));
+        gjView.desktopSetSize(1280, 720);
+        PlatformServices gjSvc = new PlatformServices() {
+            private PopupListener listener;
+            @Override public String flavorName() { return "gamejolt"; }
+            @Override public boolean hasNativeAchievementPopup() { return false; }
+            @Override public boolean supportsManualSignIn() { return true; }
+            @Override public boolean hasAchievementsUi() { return true; }
+            @Override public void setAchievementPopupListener(PopupListener l) { this.listener = l; }
+            @Override public void unlockAchievement(String key) {
+                if (this.listener != null) {
+                    this.listener.onUnlocked("", PlatformUnlockQueue.displayTitle(key), "Achievement Unlocked · Stray");
+                }
+            }
+        };
+        gjView.platformHooks.setServices(gjSvc);
+        gjSvc.unlockAchievement(PlatformServices.K_GOAL + 0);
+        gjView.platformHooks.achievements().unlock("solarsim:sp.orbit");
+        // Duplicate manual queue calls must also deduplicate
+        gjView.queueAchievementPopup("solarsim_sp_orbit", "One Small Step", "Achievement Unlocked · Game Jolt");
+
+        Assert.assertEquals("One Small Step", drawPopupTitleField(gjView));
+        Assert.assertEquals("solarsim_sp_orbit", popupIconKeyField(gjView));
+        Assert.assertEquals(0, popupQueueSize(gjView));
+    }
+
+    @Test
+    public void mainMenuAchievementsOpensUnifiedBrowserAndSupportsGameJoltSignInBack() {
+        DisplayMetrics m = new DisplayMetrics();
+        m.widthPixels = 1280;
+        m.heightPixels = 720;
+        m.density = 1.0f;
+        SimView v = new SimView(new Context(m));
+        v.desktopSetSize(1280, 720);
+        v.platformHooks.setServices(new PlatformServices() {
+            @Override public String flavorName() { return "gamejolt"; }
+            @Override public boolean supportsManualSignIn() { return true; }
+            @Override public boolean hasAchievementsUi() { return true; }
+            @Override public boolean isSignedIn() { return false; }
+        });
+
+        v.screen = 1;
+        v.onScreenUi(SimView.U_T_ACHIEVEMENTS);
+        Assert.assertTrue("Main menu Achievements must open unified browser", v.showAchievementsBrowser);
+        Assert.assertEquals(4, v.screen);
+        Assert.assertEquals(1, v.achReturnScreen);
+        draw(v);
+
+        // Game Jolt utility strip exposes sign-in button and Back returns cleanly to browser
+        SimView.Btn signInBtn = null;
+        for (int i = 0; i < v.uiN; i++) {
+            SimView.Btn b = v.ui.get(i);
+            if ("Sign in to Game Jolt".equals(b.label)) {
+                signInBtn = b;
+                break;
+            }
+        }
+        Assert.assertNotNull("Achievements browser must expose Game Jolt sign-in button on Game Jolt flavor", signInBtn);
+        v.onScreenUi(signInBtn.id);
+        Assert.assertTrue(v.showPlatformSignIn);
+        Assert.assertFalse(v.showAchievementsBrowser);
+        Assert.assertTrue(v.onBack());
+        Assert.assertFalse(v.showPlatformSignIn);
+        Assert.assertTrue("Back from Game Jolt sign-in must return to Achievements browser", v.showAchievementsBrowser);
+    }
+
+    private static String popupIconKeyField(SimView v) {
+        try {
+            java.lang.reflect.Field f = SimView.class.getDeclaredField("achPopupIconKey");
+            f.setAccessible(true);
+            return (String) f.get(v);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static int popupQueueSize(SimView v) {
+        try {
+            java.lang.reflect.Field f = SimView.class.getDeclaredField("achPopupQueue");
+            f.setAccessible(true);
+            return ((java.util.Collection<?>) f.get(v)).size();
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static String drawPopupTitleField(SimView v) {
+        BufferedImage frame = new BufferedImage(1280, 720, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = frame.createGraphics();
+        try { v.drawAchievementPopup(new Canvas(g)); }
+        finally { g.dispose(); }
+        try {
+            java.lang.reflect.Field f = SimView.class.getDeclaredField("achPopupTitle");
+            f.setAccessible(true);
+            return (String) f.get(v);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
     }
 
     @Test
@@ -184,6 +320,159 @@ public class AchievementsSystemTest {
             Assert.assertTrue("Duplicate trophy id " + id, seenIds.add(val.trim()));
         }
         Assert.assertEquals(120, seenIds.size());
+    }
+
+    @Test
+    public void webReporterRetriesAfterFailureAndReportsNewUnlocksPromptly() {
+        long[] now = {100_000L};
+        java.util.List<String> payloads = new java.util.ArrayList<>();
+        boolean[] nextOk = {false};
+        java.util.concurrent.AbstractExecutorService directExec = new java.util.concurrent.AbstractExecutorService() {
+            private volatile boolean stopped;
+            @Override public void shutdown() { stopped = true; }
+            @Override public java.util.List<Runnable> shutdownNow() { stopped = true; return java.util.Collections.emptyList(); }
+            @Override public boolean isShutdown() { return stopped; }
+            @Override public boolean isTerminated() { return stopped; }
+            @Override public boolean awaitTermination(long timeout, java.util.concurrent.TimeUnit unit) { return true; }
+            @Override public void execute(Runnable command) { command.run(); }
+        };
+        AchievementWebReporter reporter = new AchievementWebReporter(directExec, (endpoint, token, body) -> {
+            Assert.assertEquals("Bearer test-token", "Bearer " + token);
+            Assert.assertTrue(endpoint.endsWith("/api/achievements/report"));
+            payloads.add(body);
+            return nextOk[0];
+        }, () -> now[0]);
+
+        DisplayMetrics m = new DisplayMetrics();
+        m.widthPixels = 1280;
+        m.heightPixels = 720;
+        m.density = 1.0f;
+        Context ctx = new Context(m);
+        AchievementTracker tracker = new AchievementTracker(
+                ctx.getSharedPreferences(AchievementTracker.prefsNameFor("gamejolt") + ".reportertest", 0), "gamejolt");
+
+        // Initial attempt fails -> must NOT be marked synced, and must retry after 2s
+        reporter.maybeReport(tracker, "test-token");
+        Assert.assertEquals(1, payloads.size());
+        now[0] += 1_000L;
+        reporter.maybeReport(tracker, "test-token");
+        Assert.assertEquals("Should respect 2s urgent retry throttle", 1, payloads.size());
+        nextOk[0] = true;
+        now[0] += 1_000L;
+        reporter.maybeReport(tracker, "test-token");
+        Assert.assertEquals("Failed initial report must retry after 2s", 2, payloads.size());
+
+        // Steady-state ticks (including playTimeSec-only updates via evaluate(sim)) do not re-post before 5 minutes
+        String sigBefore = tracker.reportSignature();
+        SimView dummySim = new SimView(ctx);
+        tracker.evaluate(dummySim);
+        try { Thread.sleep(1_050L); } catch (InterruptedException ignored) { }
+        tracker.evaluate(dummySim);
+        Assert.assertEquals("playTimeSec must not change reportSignature", sigBefore, tracker.reportSignature());
+        now[0] += 60_000L;
+        reporter.maybeReport(tracker, "test-token");
+        Assert.assertEquals("Steady-state must wait for 5-minute heartbeat", 2, payloads.size());
+
+        // Heartbeat fires after 300s
+        now[0] += 240_000L;
+        reporter.maybeReport(tracker, "test-token");
+        Assert.assertEquals("Heartbeat should fire at 5 minutes", 3, payloads.size());
+
+        // New Groundwork unlock fires promptly after 2s (bypassing 15s throttle) and includes the Groundwork ID
+        tracker.unlock("groundwork:sp.first_settlement");
+        now[0] += 1_000L;
+        reporter.maybeReport(tracker, "test-token");
+        Assert.assertEquals("Unlock must still obey 2s spacing", 3, payloads.size());
+        now[0] += 1_000L;
+        reporter.maybeReport(tracker, "test-token");
+        Assert.assertEquals("New unlock must report promptly at 2s", 4, payloads.size());
+        Assert.assertTrue("Payload must contain groundwork:sp.first_settlement",
+                payloads.get(3).contains("\"groundwork:sp.first_settlement\""));
+    }
+
+    @Test
+    public void nagControllerRetries401WithRefreshAndProtectsRotatedTokens() {
+        String[] stored = {"refresh-old"};
+        int[] clears = {0};
+        NagController.CredentialStore store = new NagController.CredentialStore() {
+            @Override public String read() { return stored[0]; }
+            @Override public void save(String refreshToken) { stored[0] = refreshToken; }
+            @Override public void clear() { clears[0]++; stored[0] = null; }
+        };
+        java.util.List<String> notices = new java.util.ArrayList<>();
+        NagController.Launcher launcher = new NagController.Launcher() {
+            @Override public boolean open(String url) { return false; }
+            @Override public void onNotice(String text) { notices.add(text); }
+        };
+        NagSocial.Profile profile = new NagSocial.Profile("0123456789abcdef0123456789abcdef", "TheAndromedaCat", "");
+        NagSocial.Snapshot okSnap = new NagSocial.Snapshot(profile, "Connected to Not a Glitch",
+                java.util.Collections.emptyList(), java.util.Collections.emptyList(), 0);
+
+        java.util.List<String> refreshCalls = new java.util.ArrayList<>();
+        java.util.List<String> snapshotCalls = new java.util.ArrayList<>();
+        int[] refreshMode = {0}; // 0=ok, 1=rotate-race-then-ok, 2=fail-401
+        boolean[] failFirstSnapshot = {true};
+        NagController.Api api = new NagController.Api() {
+            @Override public NagApi.Tokens refresh(String rt) throws IOException {
+                refreshCalls.add(rt);
+                if (refreshMode[0] == 1 && "refresh-old".equals(rt)) {
+                    // Simulate another instance having rotated the token before our call finished
+                    stored[0] = "refresh-rotated-by-other";
+                    throw new NagApi.ApiException(401);
+                }
+                if (refreshMode[0] == 2) {
+                    throw new NagApi.ApiException(401);
+                }
+                return new NagApi.Tokens("access-fresh-" + rt, "refresh-new-" + refreshCalls.size(),
+                        System.currentTimeMillis() + 900_000L, profile);
+            }
+            @Override public NagSocial.Snapshot snapshot(String at) throws IOException {
+                snapshotCalls.add(at);
+                if (failFirstSnapshot[0] && "access-cached".equals(at)) {
+                    failFirstSnapshot[0] = false;
+                    throw new NagApi.ApiException(401);
+                }
+                return okSnap;
+            }
+            @Override public void connect(String a, String p, String i, String v) {}
+            @Override public void heartbeat(String a, String i, String r) {}
+            @Override public void clearPresence(String a, String i) {}
+        };
+
+        NagController controller = new NagController(store, launcher, s -> {}, "windows", "install-1", "test", api, null);
+
+        // Case 1: Cached access token gets 401 -> refresh once, retry snapshot, stay signed in without clearing store
+        controller.seedAccessForTest("access-cached", System.currentTimeMillis() + 600_000L, profile);
+        controller.syncNow();
+        Assert.assertEquals(List.of("access-cached", "access-fresh-refresh-old"), snapshotCalls);
+        Assert.assertEquals(List.of("refresh-old"), refreshCalls);
+        Assert.assertEquals(0, clears[0]);
+        Assert.assertTrue(controller.snapshot().profile.signedIn());
+        Assert.assertNotNull(controller.activeAccessToken());
+
+        // Case 2: Concurrent token rotation -> refresh(refresh-old) 401s, store now holds refresh-rotated-by-other -> retry succeeds
+        stored[0] = "refresh-old";
+        refreshCalls.clear();
+        refreshMode[0] = 1;
+        controller.seedAccessForTest("access-expired", System.currentTimeMillis() - 1_000L, profile);
+        controller.syncNow();
+        Assert.assertEquals(List.of("refresh-old", "refresh-rotated-by-other"), refreshCalls);
+        Assert.assertEquals(0, clears[0]);
+        Assert.assertTrue(controller.snapshot().profile.signedIn());
+        Assert.assertTrue(stored[0].startsWith("refresh-new-"));
+
+        // Case 3: Genuine refresh-token rejection -> clears matching store token, marks signed out, notifies user
+        stored[0] = "refresh-dead";
+        refreshCalls.clear();
+        refreshMode[0] = 2;
+        controller.seedAccessForTest("access-expired", System.currentTimeMillis() - 1_000L, profile);
+        controller.syncNow();
+        Assert.assertEquals(1, clears[0]);
+        Assert.assertNull(stored[0]);
+        Assert.assertNull(controller.activeAccessToken());
+        Assert.assertFalse(controller.snapshot().profile.signedIn());
+        Assert.assertTrue("Should notify user on session expiry",
+                notices.stream().anyMatch(n -> n.toLowerCase(java.util.Locale.ROOT).contains("expired")));
     }
 
     private static void draw(SimView v) {
