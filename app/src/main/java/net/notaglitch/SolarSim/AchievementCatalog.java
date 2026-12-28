@@ -199,6 +199,26 @@ public final class AchievementCatalog {
         return id == null ? null : BY_ID.get(id);
     }
 
+    public static Entry byNormalizedKey(String normalizedKey) {
+        if (normalizedKey == null || normalizedKey.isEmpty()) return null;
+        String needle = normalizedKey.trim().toLowerCase(java.util.Locale.ROOT);
+        for (Entry e : ALL) {
+            if (e.iconKey.equalsIgnoreCase(needle) || PlatformServices.normalizeKey(e.id).equals(needle)) {
+                return e;
+            }
+        }
+        return null;
+    }
+
+    public static Entry byTitle(String title) {
+        if (title == null || title.isEmpty()) return null;
+        String needle = title.trim();
+        for (Entry e : ALL) {
+            if (e.title.equalsIgnoreCase(needle)) return e;
+        }
+        return null;
+    }
+
     public static List<Entry> byPackAndMode(Pack pack, Mode mode) {
         List<Entry> out = new ArrayList<>();
         for (Entry e : ALL) {

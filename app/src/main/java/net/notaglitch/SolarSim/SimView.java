@@ -6854,22 +6854,24 @@ public class SimView extends View {
     private static final long ACH_POPUP_DURATION_MS = 4200L;
 
     void queueAchievementPopup(String iconKey, String title, String subtitle) {
+        String t = title == null ? "Achievement Unlocked" : title;
+        String s = subtitle == null ? "Achievement Unlocked" : subtitle;
+        String k = iconKey == null ? "" : iconKey;
         synchronized (this.achPopupQueue) {
+            if (t.equals(this.achPopupTitle)
+                    && k.equals(this.achPopupIconKey == null ? "" : this.achPopupIconKey)) {
+                return;
+            }
+            for (String[] existing : this.achPopupQueue) {
+                if (existing.length > 2 && t.equals(existing[0]) && k.equals(existing[2])) {
+                    return;
+                }
+            }
             if (this.achPopupQueue.size() < 24) {
-                this.achPopupQueue.addLast(new String[]{
-                        title == null ? "Achievement Unlocked" : title,
-                        subtitle == null ? "Achievement Unlocked" : subtitle,
-                        iconKey == null ? "" : iconKey
-                });
+                this.achPopupQueue.addLast(new String[]{t, s, k});
             }
         }
         postInvalidate();
-    }
-
-    void attachPlatformPopupListener(PlatformServices services) {
-        if (services == null) return;
-        services.setAchievementPopupListener((title, subtitle) ->
-                queueAchievementPopup("", title, subtitle));
     }
 
     void drawAchievementPopup(Canvas canvas) {
@@ -11444,9 +11446,15 @@ public class SimView extends View {
             this.screen = this.achReturnScreen;
             return true;
         }
-        if (this.screen == 4 && (this.showCredits || this.showKeys || this.showPlatformSignIn || this.showPlatformTrophies)) {
-            this.showCredits = this.showKeys = this.showPlatformSignIn = this.showPlatformTrophies = false;
+        if (this.screen == 4 && (this.showCredits || this.showKeys || this.showPlatformSignIn)) {
+            boolean backToAch = this.showPlatformSignIn && this.returnToAchBrowser;
+            this.showCredits = this.showKeys = this.showPlatformSignIn = false;
+            this.returnToAchBrowser = false;
             this.listScroll = 0.0f;
+            if (backToAch) {
+                this.showAchievementsBrowser = true;
+                return true;
+            }
             if (this.platformSubFromTitle) {
                 this.platformSubFromTitle = false;
                 this.screen = 1;
@@ -12797,14 +12805,14 @@ public class SimView extends View {
     private static final int U_O_GJ_ACCOUNT = U_MOD_MENU + 210, U_GJ_USER = U_MOD_MENU + 211,
             U_GJ_TOKEN = U_MOD_MENU + 212, U_GJ_SIGNIN = U_MOD_MENU + 213,
             U_GJ_SIGNOUT = U_MOD_MENU + 214, U_GJ_WEB = U_MOD_MENU + 215,
-            U_GJ_OPEN_SIGNIN = U_MOD_MENU + 216, U_GJ_REFRESH = U_MOD_MENU + 217;
+            U_GJ_OPEN_SIGNIN = U_MOD_MENU + 216;
     static final int U_T_SOCIAL_ACHIEVEMENTS = U_MOD_MENU + 220;
     static final int U_ACH_TAB_BASE = U_MOD_MENU + 221;
     static final int U_ACH_WEB = U_MOD_MENU + 230;
     private static final String[] ACH_TAB_LABELS = {
             "All (120)", "SP (25)", "Co-op (20)", "VS (25)", "Groundwork (25)", "Antimatter (24)"
     };
-    boolean showPlatformSignIn, showPlatformTrophies, platformSubFromTitle;
+    boolean showPlatformSignIn, platformSubFromTitle, returnToAchBrowser;
     boolean showAchievementsBrowser;
     int achFilterTab, achReturnScreen = 1;
     private AchievementIcons achIcons;
@@ -12823,7 +12831,8 @@ public class SimView extends View {
 
     void openAchievementsBrowser() {
         this.socialMenu = false;
-        this.showCredits = this.showKeys = this.showPlatformSignIn = this.showPlatformTrophies = false;
+        this.showCredits = this.showKeys = this.showPlatformSignIn = false;
+        this.returnToAchBrowser = false;
         this.achReturnScreen = this.screen == 4 ? 1 : this.screen;
         this.showAchievementsBrowser = true;
         this.listScroll = 0.0f;
@@ -12852,6 +12861,21 @@ public class SimView extends View {
         float sqHero = 62.0f * d;
         this.achHeroIconRect.set(left + 10.0f * d, y + (heroH - sqHero) / 2.0f, left + 10.0f * d + sqHero, y + (heroH + sqHero) / 2.0f);
         y += heroH + 8.0f * d;
+
+        PlatformServices ps = platformHooks.services();
+        if (ps.supportsManualSignIn()) {
+            float utilH = 30.0f * d;
+            float utilGap = 6.0f * d;
+            float utilHalf = (panelW - utilGap) / 2.0f;
+            String acctLabel = ps.isSignedIn() && ps.signedInUser() != null && !ps.signedInUser().isEmpty()
+                    ? "Game Jolt: " + ps.signedInUser()
+                    : "Sign in to Game Jolt";
+            Btn gjAcctBtn = btn(U_GJ_OPEN_SIGNIN, 12, 0, acctLabel, !ps.isSignedIn(), left, y, left + utilHalf, y + utilH);
+            gjAcctBtn.sub = null;
+            Btn gjWebBtn = btn(U_GJ_WEB, 12, 0, "Open on Game Jolt", false, left + utilHalf + utilGap, y, right, y + utilH);
+            gjWebBtn.sub = null;
+            y += utilH + 8.0f * d;
+        }
 
         // 6 category filter tabs
         float tabGap = 4.0f * d;
@@ -13060,49 +13084,6 @@ public class SimView extends View {
         }
     }
 
-    void buildPlatformTrophiesUi() {
-        this.uiN = 0;
-        PlatformServices ps = platformHooks.services();
-        topBack("Game Jolt Achievements");
-        float width = getWidth();
-        float fMin = Math.min(width - ((12.0f * this.dp) * 2.0f), 480.0f * this.dp);
-        float f = (width - fMin) / 2.0f;
-        float f2 = f + fMin;
-        float half = (fMin - 8.0f * this.dp) / 2.0f;
-        float row = 52.0f * this.dp, gap = 8.0f * this.dp;
-        this.listRect.set(f, this.topBarH + (6.0f * this.dp), f2, getHeight() - (20.0f * this.dp));
-        float y = this.listRect.top + (4.0f * this.dp) - this.listScroll;
-        if (vis(y, row)) {
-            btn(U_GJ_OPEN_SIGNIN, 11, Icons.HELP, ps.isSignedIn() ? ("Account: " + ps.signedInUser()) : "Sign in", !ps.isSignedIn(), f, y, f + half, y + row).sub = ps.isSignedIn() ? "Manage account" : "Connect Game Jolt";
-            btn(U_GJ_WEB, 11, Icons.STAR, "Open web page", false, f + half + 8.0f * this.dp, y, f2, y + row).sub = "Game Jolt trophies";
-        }
-        y += row + gap;
-        if (vis(y, 44.0f * this.dp)) {
-            btn(U_GJ_REFRESH, 11, Icons.FLAG, "Refresh trophies", false, f, y, f2, y + 44.0f * this.dp).sub = ps.accountStatus();
-        }
-        y += 44.0f * this.dp + gap;
-        java.util.List<String[]> list = ps.cachedAchievements();
-        if (list == null || list.isEmpty()) {
-            if (vis(y, row)) {
-                Btn empty = btn(0, 14, 0, "NO TROPHIES LOADED", false, f, y, f2, y + row);
-                empty.sub = ps.isSignedIn() ? "Tap Refresh trophies to sync with Game Jolt." : "Sign in to load and sync Game Jolt trophies.";
-            }
-            y += row + gap;
-        } else {
-            for (String[] item : list) {
-                boolean done = item.length > 2 && "1".equals(item[2]);
-                if (vis(y, row)) {
-                    Btn b = btn(0, 11, Icons.FLAG, item[0], done, f, y, f2, y + row);
-                    b.sub = (done ? "Unlocked · " : "Locked · ") + (item.length > 1 && item[1] != null ? item[1] : "");
-                    b.off = !done;
-                }
-                y += row + gap;
-            }
-        }
-        this.listMax = Math.max(0.0f, (y + this.listScroll) - this.listRect.bottom);
-        if (this.listScroll > this.listMax) this.listScroll = this.listMax;
-    }
-
     void buildOptionsUi() {
         String str;
         this.uiN = 0;
@@ -13112,10 +13093,6 @@ public class SimView extends View {
         }
         if (this.showPlatformSignIn) {
             buildPlatformSignInUi();
-            return;
-        }
-        if (this.showPlatformTrophies) {
-            buildPlatformTrophiesUi();
             return;
         }
         if (this.showCredits) {
@@ -13338,7 +13315,8 @@ public class SimView extends View {
             return;
         }
         if (i == U_O_GJ_ACCOUNT || i == U_GJ_OPEN_SIGNIN) {
-            this.showPlatformTrophies = false;
+            this.returnToAchBrowser = (i == U_GJ_OPEN_SIGNIN && this.showAchievementsBrowser);
+            this.showAchievementsBrowser = false;
             this.showPlatformSignIn = true;
             this.gjStatusMsg = "";
             this.listScroll = 0.0f;
@@ -13385,11 +13363,6 @@ public class SimView extends View {
         }
         if (i == U_GJ_WEB) {
             platformHooks.services().openStoreAchievementsWeb();
-            return;
-        }
-        if (i == U_GJ_REFRESH) {
-            platformHooks.services().refreshAchievements(this::postInvalidate);
-            toast("Refreshing Game Jolt trophies…");
             return;
         }
         if (upgradeSlot >= 0) { if (i == U_UPGRADE_YES) confirmUpgrade(); else if (i == U_UPGRADE_NO) upgradeSlot = -1; return; }
@@ -13719,22 +13692,7 @@ public class SimView extends View {
                 this.screen = 4;
                 break;
             case U_T_ACHIEVEMENTS:
-                if (platformHooks.services().supportsManualSignIn()) {
-                    this.platformSubFromTitle = true;
-                    this.listScroll = 0.0f;
-                    if (platformHooks.services().isSignedIn()) {
-                        this.showPlatformSignIn = false;
-                        this.showPlatformTrophies = true;
-                        platformHooks.services().refreshAchievements(this::postInvalidate);
-                    } else {
-                        this.showPlatformTrophies = false;
-                        this.showPlatformSignIn = true;
-                        this.gjStatusMsg = "";
-                    }
-                    this.screen = 4;
-                } else {
-                    platformHooks.services().showAchievementsUi();
-                }
+                openAchievementsBrowser();
                 break;
             case U_T_LEADERBOARDS:
                 platformHooks.services().showLeaderboardsUi();
@@ -14635,6 +14593,7 @@ public class SimView extends View {
             case Body.P_ICE /* 4 */:
                 buildOptionsUi();
                 drawScreenTop(canvas, this.showAchievementsBrowser ? "Achievements & Trophies"
+                        : this.showPlatformSignIn ? "Game Jolt Account"
                         : this.showCredits ? "Special thanks" : this.showKeys ? this.controls.title() : "Options");
                 break;
         }

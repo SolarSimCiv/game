@@ -22,7 +22,7 @@ public interface PlatformServices {
 
     /** notified when a platform without a native overlay unlocks an achievement */
     interface PopupListener {
-        void onUnlocked(String title, String subtitle);
+        void onUnlocked(String iconKey, String title, String subtitle);
     }
 
     // ---- achievement keys ----
@@ -99,6 +99,11 @@ public interface PlatformServices {
     default void showLeaderboardsUi() {
     }
 
+    /** True when the platform/store displays its own native achievement unlock popup (Steam, Google Play). */
+    default boolean hasNativeAchievementPopup() {
+        return false;
+    }
+
     /** does this platform support in-game username/token sign-in and custom achievement popups (Game Jolt)? */
     default boolean supportsManualSignIn() {
         return false;
@@ -125,7 +130,7 @@ public interface PlatformServices {
     default void setAchievementPopupListener(PopupListener listener) {
     }
 
-    /** cached achievements for custom in-game overlay: each entry is {title, description, achieved ("1"/"0")} */
+    /** cached achievements for custom in-game overlay: {title, description, achieved ("1"/"0")[, iconKey]} */
     default List<String[]> cachedAchievements() {
         return Collections.emptyList();
     }

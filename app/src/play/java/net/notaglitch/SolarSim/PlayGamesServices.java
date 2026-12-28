@@ -66,6 +66,11 @@ final class PlayGamesServices implements PlatformServices {
     }
 
     @Override
+    public boolean hasNativeAchievementPopup() {
+        return true;
+    }
+
+    @Override
     public boolean isSignedIn() {
         return signedIn;
     }

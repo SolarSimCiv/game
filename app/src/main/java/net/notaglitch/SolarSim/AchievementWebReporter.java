@@ -13,23 +13,54 @@ import java.util.concurrent.ThreadFactory;
  * website can display connected accounts per platform. Never pulls unlocks from other platforms.
  */
 public final class AchievementWebReporter {
+    interface Poster {
+        boolean post(String endpoint, String bearerToken, String jsonBody);
+    }
+
+    interface Clock {
+        long nowMs();
+    }
+
     private static final String DEFAULT_ORIGIN = "https://solarsim.fun";
     private static final long MIN_REPORT_INTERVAL_MS = 15_000L;
+    private static final long UNLOCK_REPORT_INTERVAL_MS = 2_000L;
+    private static final long HEARTBEAT_INTERVAL_MS = 300_000L;
 
     private final ExecutorService executor;
-    private volatile String lastSignature;
+    private final Poster poster;
+    private final Clock clock;
+    private volatile String lastSuccessSignature;
+    private volatile long lastSuccessMs;
+    private volatile int lastSuccessUnlockedCount = -1;
     private volatile long lastAttemptMs;
+    private volatile boolean inFlight;
     private volatile boolean shutDown;
 
     public AchievementWebReporter() {
-        this.executor = Executors.newSingleThreadExecutor(new ThreadFactory() {
+        this(Executors.newSingleThreadExecutor(new ThreadFactory() {
             @Override
             public Thread newThread(Runnable r) {
                 Thread t = new Thread(r, "solarsim-ach-report");
                 t.setDaemon(true);
                 return t;
             }
+        }), new Poster() {
+            @Override
+            public boolean post(String endpoint, String bearerToken, String jsonBody) {
+                return postJson(endpoint, bearerToken, jsonBody);
+            }
+        }, new Clock() {
+            @Override
+            public long nowMs() {
+                return System.currentTimeMillis();
+            }
         });
+    }
+
+    AchievementWebReporter(ExecutorService executor, Poster poster, Clock clock) {
+        this.executor = executor;
+        this.poster = poster;
+        this.clock = clock;
     }
 
     public static String siteOrigin() {
@@ -48,12 +79,21 @@ public final class AchievementWebReporter {
      */
     public void maybeReport(AchievementTracker tracker, String accessToken) {
         if (shutDown || tracker == null || accessToken == null || accessToken.trim().isEmpty()) return;
-        long now = System.currentTimeMillis();
-        String sig = tracker.reportSignature();
-        if (sig.equals(lastSignature) && now - lastAttemptMs < 300_000L) return;
-        if (now - lastAttemptMs < MIN_REPORT_INTERVAL_MS) return;
-        lastAttemptMs = now;
-        lastSignature = sig;
+        final String sig;
+        final int unlockedCount;
+        synchronized (this) {
+            if (shutDown || inFlight) return;
+            long now = clock.nowMs();
+            sig = tracker.reportSignature();
+            unlockedCount = tracker.totalUnlockedCount();
+            boolean changed = !sig.equals(lastSuccessSignature);
+            boolean urgent = lastSuccessSignature == null || unlockedCount > lastSuccessUnlockedCount;
+            if (!changed && now - lastSuccessMs < HEARTBEAT_INTERVAL_MS) return;
+            long minInterval = urgent ? UNLOCK_REPORT_INTERVAL_MS : MIN_REPORT_INTERVAL_MS;
+            if (lastAttemptMs > 0L && now - lastAttemptMs < minInterval) return;
+            inFlight = true;
+            lastAttemptMs = now;
+        }
         final String platformId = tracker.platformId();
         final String payload = tracker.toReportPayload(platformId);
         final String token = accessToken.trim();
@@ -62,11 +102,26 @@ public final class AchievementWebReporter {
             executor.execute(new Runnable() {
                 @Override
                 public void run() {
-                    postJson(endpoint, token, payload);
+                    try {
+                        boolean ok = poster.post(endpoint, token, payload);
+                        if (ok) {
+                            synchronized (AchievementWebReporter.this) {
+                                lastSuccessSignature = sig;
+                                lastSuccessMs = clock.nowMs();
+                                lastSuccessUnlockedCount = unlockedCount;
+                            }
+                        }
+                    } finally {
+                        synchronized (AchievementWebReporter.this) {
+                            inFlight = false;
+                        }
+                    }
                 }
             });
         } catch (RuntimeException ignored) {
-            // executor shut down
+            synchronized (this) {
+                inFlight = false;
+            }
         }
     }
 
