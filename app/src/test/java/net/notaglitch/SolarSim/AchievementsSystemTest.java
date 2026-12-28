@@ -101,4 +101,26 @@ public class AchievementsSystemTest {
         }
         Assert.assertEquals(120, ids.size());
     }
+
+    @Test
+    public void all120GooglePlayAchievementXmlMappingsExist() throws IOException {
+        Path xmlPath = resolve("src/play/res/values/games-ids.xml");
+        Assert.assertTrue("Missing games-ids.xml", Files.exists(xmlPath));
+        String xml = new String(Files.readAllBytes(xmlPath), StandardCharsets.UTF_8);
+        Assert.assertTrue("Missing project id 567606936068",
+                xml.contains("name=\"game_services_project_id\" translatable=\"false\">567606936068</string>"));
+        Pattern pat = Pattern.compile("name=\"pgs_achievement_([a-z0-9_]+)\"[^>]*>([^<\\s]+)</string>");
+        Matcher m = pat.matcher(xml);
+        Set<String> keys = new HashSet<>();
+        Set<String> ids = new HashSet<>();
+        while (m.find()) {
+            Assert.assertTrue("Duplicate Play key " + m.group(1), keys.add(m.group(1)));
+            Assert.assertTrue("Duplicate Play id " + m.group(2), ids.add(m.group(2)));
+        }
+        for (AchievementCatalog.Entry e : AchievementCatalog.all()) {
+            String k = PlatformServices.normalizeKey(e.id);
+            Assert.assertTrue("Missing pgs_achievement_" + k, keys.contains(k));
+        }
+        Assert.assertEquals(120, ids.size());
+    }
 }

@@ -5,15 +5,149 @@
     play.gamesProjectId, Gradle -PplayGamesProjectId, or env PLAY_GAMES_PROJECT_ID).
     While it is "0" the game runs with no Play Games at all.
 
-    Achievements and leaderboards are looked up by exact name first, then normalized name
-    (":" and "." and "-" replaced with "_"), so both legacy keys and Achievement System Plan IDs work:
-      legacy achievements: goal_0 ... goal_13 (one per Civ.GOALS entry), ascension_gate, coop_played,
-                           guidebook_entries (incremental), colony_systems (incremental)
-      canonical examples:  pgs_achievement_solarsim_platinum, pgs_achievement_solarsim_sp_orbit, pgs_achievement_groundwork_sp_copper
-      leaderboards:        fastest_ascension_days (smaller is better), peak_population_millions, colonized_systems
-    For example:
-      <string name="pgs_achievement_goal_0" translatable="false">CgkIxxxxxxxxxxxxEAIQAQ</string>
+    All 120 canonical Achievement System achievements are mapped below (":" and "." and "-" -> "_").
+    Leaderboards can be added as pgs_leaderboard_<name> once created in Play Console.
 -->
 <resources>
     <string name="game_services_project_id" translatable="false">567606936068</string>
+
+    <!-- Platinum (1) -->
+    <string name="pgs_achievement_solarsim_platinum" translatable="false">CgkIhISKwMIQEAIQZw</string>
+
+    <!-- Base game — Singleplayer Co-op (25) -->
+    <string name="pgs_achievement_solarsim_sp_orbit" translatable="false">CgkIhISKwMIQEAIQRQ</string>
+    <string name="pgs_achievement_solarsim_sp_moon_miner" translatable="false">CgkIhISKwMIQEAIQdg</string>
+    <string name="pgs_achievement_solarsim_sp_research" translatable="false">CgkIhISKwMIQEAIQOg</string>
+    <string name="pgs_achievement_solarsim_sp_home_setup" translatable="false">CgkIhISKwMIQEAIQMA</string>
+    <string name="pgs_achievement_solarsim_sp_second_planet" translatable="false">CgkIhISKwMIQEAIQbQ</string>
+    <string name="pgs_achievement_solarsim_sp_spaceport" translatable="false">CgkIhISKwMIQEAIQBQ</string>
+    <string name="pgs_achievement_solarsim_sp_manual_transfer" translatable="false">CgkIhISKwMIQEAIQKg</string>
+    <string name="pgs_achievement_solarsim_sp_jump_drive" translatable="false">CgkIhISKwMIQEAIQLg</string>
+    <string name="pgs_achievement_solarsim_sp_interstellar_colony" translatable="false">CgkIhISKwMIQEAIQRA</string>
+    <string name="pgs_achievement_solarsim_sp_four_systems" translatable="false">CgkIhISKwMIQEAIQOQ</string>
+    <string name="pgs_achievement_solarsim_sp_rival_contact" translatable="false">CgkIhISKwMIQEAIQDw</string>
+    <string name="pgs_achievement_solarsim_sp_trade_pact" translatable="false">CgkIhISKwMIQEAIQUA</string>
+    <string name="pgs_achievement_solarsim_sp_diplomacy" translatable="false">CgkIhISKwMIQEAIQLA</string>
+    <string name="pgs_achievement_solarsim_sp_demand" translatable="false">CgkIhISKwMIQEAIQSA</string>
+    <string name="pgs_achievement_solarsim_sp_shipment" translatable="false">CgkIhISKwMIQEAIQWg</string>
+    <string name="pgs_achievement_solarsim_sp_population_2b" translatable="false">CgkIhISKwMIQEAIQaQ</string>
+    <string name="pgs_achievement_solarsim_sp_population_5b" translatable="false">CgkIhISKwMIQEAIQPg</string>
+    <string name="pgs_achievement_solarsim_sp_population_10b" translatable="false">CgkIhISKwMIQEAIQYg</string>
+    <string name="pgs_achievement_solarsim_sp_ring_habitat" translatable="false">CgkIhISKwMIQEAIQIg</string>
+    <string name="pgs_achievement_solarsim_sp_terraform" translatable="false">CgkIhISKwMIQEAIQFw</string>
+    <string name="pgs_achievement_solarsim_sp_dyson" translatable="false">CgkIhISKwMIQEAIQAg</string>
+    <string name="pgs_achievement_solarsim_sp_visit_50" translatable="false">CgkIhISKwMIQEAIQQQ</string>
+    <string name="pgs_achievement_solarsim_sp_technology_master" translatable="false">CgkIhISKwMIQEAIQag</string>
+    <string name="pgs_achievement_solarsim_sp_ascension" translatable="false">CgkIhISKwMIQEAIQGg</string>
+    <string name="pgs_achievement_solarsim_sp_pacifist" translatable="false">CgkIhISKwMIQEAIQFQ</string>
+
+    <!-- Base game — Multiplayer Co-op (20) -->
+    <string name="pgs_achievement_solarsim_coop_play" translatable="false">CgkIhISKwMIQEAIQVg</string>
+    <string name="pgs_achievement_solarsim_coop_founders" translatable="false">CgkIhISKwMIQEAIQVw</string>
+    <string name="pgs_achievement_solarsim_coop_research" translatable="false">CgkIhISKwMIQEAIQUg</string>
+    <string name="pgs_achievement_solarsim_coop_launches" translatable="false">CgkIhISKwMIQEAIQHw</string>
+    <string name="pgs_achievement_solarsim_coop_second_planet" translatable="false">CgkIhISKwMIQEAIQHA</string>
+    <string name="pgs_achievement_solarsim_coop_home_setup" translatable="false">CgkIhISKwMIQEAIQFA</string>
+    <string name="pgs_achievement_solarsim_coop_roles" translatable="false">CgkIhISKwMIQEAIQYA</string>
+    <string name="pgs_achievement_solarsim_coop_interstellar_colony" translatable="false">CgkIhISKwMIQEAIQWA</string>
+    <string name="pgs_achievement_solarsim_coop_exploration" translatable="false">CgkIhISKwMIQEAIQYQ</string>
+    <string name="pgs_achievement_solarsim_coop_supply_network" translatable="false">CgkIhISKwMIQEAIQXA</string>
+    <string name="pgs_achievement_solarsim_coop_deliveries_100" translatable="false">CgkIhISKwMIQEAIQEw</string>
+    <string name="pgs_achievement_solarsim_coop_defense" translatable="false">CgkIhISKwMIQEAIQWQ</string>
+    <string name="pgs_achievement_solarsim_coop_supply_front" translatable="false">CgkIhISKwMIQEAIQcA</string>
+    <string name="pgs_achievement_solarsim_coop_peace" translatable="false">CgkIhISKwMIQEAIQOw</string>
+    <string name="pgs_achievement_solarsim_coop_population_10b" translatable="false">CgkIhISKwMIQEAIQFg</string>
+    <string name="pgs_achievement_solarsim_coop_dyson" translatable="false">CgkIhISKwMIQEAIQEQ</string>
+    <string name="pgs_achievement_solarsim_coop_technology_branch" translatable="false">CgkIhISKwMIQEAIQIA</string>
+    <string name="pgs_achievement_solarsim_coop_systems_25" translatable="false">CgkIhISKwMIQEAIQaw</string>
+    <string name="pgs_achievement_solarsim_coop_ascension" translatable="false">CgkIhISKwMIQEAIQdw</string>
+    <string name="pgs_achievement_solarsim_coop_founders_ascend" translatable="false">CgkIhISKwMIQEAIQCg</string>
+
+    <!-- Base game — Multiplayer VS (25) -->
+    <string name="pgs_achievement_solarsim_vs_join" translatable="false">CgkIhISKwMIQEAIQNg</string>
+    <string name="pgs_achievement_solarsim_vs_sovereignty" translatable="false">CgkIhISKwMIQEAIQOA</string>
+    <string name="pgs_achievement_solarsim_vs_nearby_spawn" translatable="false">CgkIhISKwMIQEAIQJg</string>
+    <string name="pgs_achievement_solarsim_vs_expansion" translatable="false">CgkIhISKwMIQEAIQLQ</string>
+    <string name="pgs_achievement_solarsim_vs_contact" translatable="false">CgkIhISKwMIQEAIQbw</string>
+    <string name="pgs_achievement_solarsim_vs_alliance" translatable="false">CgkIhISKwMIQEAIQcg</string>
+    <string name="pgs_achievement_solarsim_vs_shared_charts" translatable="false">CgkIhISKwMIQEAIQJA</string>
+    <string name="pgs_achievement_solarsim_vs_three_allies" translatable="false">CgkIhISKwMIQEAIQRg</string>
+    <string name="pgs_achievement_solarsim_vs_map_rival" translatable="false">CgkIhISKwMIQEAIQTA</string>
+    <string name="pgs_achievement_solarsim_vs_systems_10" translatable="false">CgkIhISKwMIQEAIQBA</string>
+    <string name="pgs_achievement_solarsim_vs_credits_1m" translatable="false">CgkIhISKwMIQEAIQcw</string>
+    <string name="pgs_achievement_solarsim_vs_population_25b" translatable="false">CgkIhISKwMIQEAIQGQ</string>
+    <string name="pgs_achievement_solarsim_vs_ascendant_age" translatable="false">CgkIhISKwMIQEAIQTg</string>
+    <string name="pgs_achievement_solarsim_vs_defense_platforms" translatable="false">CgkIhISKwMIQEAIQBg</string>
+    <string name="pgs_achievement_solarsim_vs_capture" translatable="false">CgkIhISKwMIQEAIQCQ</string>
+    <string name="pgs_achievement_solarsim_vs_defend" translatable="false">CgkIhISKwMIQEAIQHg</string>
+    <string name="pgs_achievement_solarsim_vs_survive_war" translatable="false">CgkIhISKwMIQEAIQXw</string>
+    <string name="pgs_achievement_solarsim_vs_supply_front" translatable="false">CgkIhISKwMIQEAIQKw</string>
+    <string name="pgs_achievement_solarsim_vs_recapture" translatable="false">CgkIhISKwMIQEAIQKA</string>
+    <string name="pgs_achievement_solarsim_vs_peace" translatable="false">CgkIhISKwMIQEAIQSw</string>
+    <string name="pgs_achievement_solarsim_vs_alliance_365" translatable="false">CgkIhISKwMIQEAIQEg</string>
+    <string name="pgs_achievement_solarsim_vs_coalition_50" translatable="false">CgkIhISKwMIQEAIQdA</string>
+    <string name="pgs_achievement_solarsim_vs_peaceful_25" translatable="false">CgkIhISKwMIQEAIQAw</string>
+    <string name="pgs_achievement_solarsim_vs_ascension" translatable="false">CgkIhISKwMIQEAIQWw</string>
+    <string name="pgs_achievement_solarsim_vs_peaceful_ascension" translatable="false">CgkIhISKwMIQEAIQZg</string>
+
+    <!-- Groundwork — Singleplayer Co-op (15) -->
+    <string name="pgs_achievement_groundwork_sp_first_settlement" translatable="false">CgkIhISKwMIQEAIQUQ</string>
+    <string name="pgs_achievement_groundwork_sp_copper" translatable="false">CgkIhISKwMIQEAIQTQ</string>
+    <string name="pgs_achievement_groundwork_sp_bronze" translatable="false">CgkIhISKwMIQEAIQNw</string>
+    <string name="pgs_achievement_groundwork_sp_iron" translatable="false">CgkIhISKwMIQEAIQRw</string>
+    <string name="pgs_achievement_groundwork_sp_ancient" translatable="false">CgkIhISKwMIQEAIQNQ</string>
+    <string name="pgs_achievement_groundwork_sp_medieval" translatable="false">CgkIhISKwMIQEAIQNA</string>
+    <string name="pgs_achievement_groundwork_sp_early_modern" translatable="false">CgkIhISKwMIQEAIQGA</string>
+    <string name="pgs_achievement_groundwork_sp_modern" translatable="false">CgkIhISKwMIQEAIQVA</string>
+    <string name="pgs_achievement_groundwork_sp_tribe_contact" translatable="false">CgkIhISKwMIQEAIQDg</string>
+    <string name="pgs_achievement_groundwork_sp_shared_ages" translatable="false">CgkIhISKwMIQEAIQSQ</string>
+    <string name="pgs_achievement_groundwork_sp_tech_hint" translatable="false">CgkIhISKwMIQEAIQcQ</string>
+    <string name="pgs_achievement_groundwork_sp_all_tribes" translatable="false">CgkIhISKwMIQEAIQGw</string>
+    <string name="pgs_achievement_groundwork_sp_wonder" translatable="false">CgkIhISKwMIQEAIQJQ</string>
+    <string name="pgs_achievement_groundwork_sp_planetary" translatable="false">CgkIhISKwMIQEAIQSg</string>
+    <string name="pgs_achievement_groundwork_sp_ascension" translatable="false">CgkIhISKwMIQEAIQHQ</string>
+
+    <!-- Groundwork — Multiplayer Co-op (5) -->
+    <string name="pgs_achievement_groundwork_coop_start" translatable="false">CgkIhISKwMIQEAIQZA</string>
+    <string name="pgs_achievement_groundwork_coop_wonder" translatable="false">CgkIhISKwMIQEAIQQA</string>
+    <string name="pgs_achievement_groundwork_coop_plague" translatable="false">CgkIhISKwMIQEAIQAQ</string>
+    <string name="pgs_achievement_groundwork_coop_planetary" translatable="false">CgkIhISKwMIQEAIQYw</string>
+    <string name="pgs_achievement_groundwork_coop_ascension" translatable="false">CgkIhISKwMIQEAIQLw</string>
+
+    <!-- Groundwork — Multiplayer VS (5) -->
+    <string name="pgs_achievement_groundwork_vs_start" translatable="false">CgkIhISKwMIQEAIQeA</string>
+    <string name="pgs_achievement_groundwork_vs_legacy" translatable="false">CgkIhISKwMIQEAIQIQ</string>
+    <string name="pgs_achievement_groundwork_vs_first_planetary" translatable="false">CgkIhISKwMIQEAIQBw</string>
+    <string name="pgs_achievement_groundwork_vs_planetary" translatable="false">CgkIhISKwMIQEAIQEA</string>
+    <string name="pgs_achievement_groundwork_vs_ascension" translatable="false">CgkIhISKwMIQEAIQVQ</string>
+
+    <!-- Antimatter Frontier — Singleplayer Co-op (12) -->
+    <string name="pgs_achievement_official_antimatter_frontier_sp_drives" translatable="false">CgkIhISKwMIQEAIQJw</string>
+    <string name="pgs_achievement_official_antimatter_frontier_sp_synthesis" translatable="false">CgkIhISKwMIQEAIQUw</string>
+    <string name="pgs_achievement_official_antimatter_frontier_sp_ring" translatable="false">CgkIhISKwMIQEAIQbg</string>
+    <string name="pgs_achievement_official_antimatter_frontier_sp_produced" translatable="false">CgkIhISKwMIQEAIQPw</string>
+    <string name="pgs_achievement_official_antimatter_frontier_sp_cruiser" translatable="false">CgkIhISKwMIQEAIQQg</string>
+    <string name="pgs_achievement_official_antimatter_frontier_sp_first_trap" translatable="false">CgkIhISKwMIQEAIQMw</string>
+    <string name="pgs_achievement_official_antimatter_frontier_sp_null_signal" translatable="false">CgkIhISKwMIQEAIQIw</string>
+    <string name="pgs_achievement_official_antimatter_frontier_sp_prepared" translatable="false">CgkIhISKwMIQEAIQDQ</string>
+    <string name="pgs_achievement_official_antimatter_frontier_sp_scholar" translatable="false">CgkIhISKwMIQEAIQCw</string>
+    <string name="pgs_achievement_official_antimatter_frontier_sp_crystalline" translatable="false">CgkIhISKwMIQEAIQbA</string>
+    <string name="pgs_achievement_official_antimatter_frontier_sp_first_light" translatable="false">CgkIhISKwMIQEAIQdQ</string>
+    <string name="pgs_achievement_official_antimatter_frontier_sp_crystal_age" translatable="false">CgkIhISKwMIQEAIQMg</string>
+
+    <!-- Antimatter Frontier — Multiplayer Co-op (6) -->
+    <string name="pgs_achievement_official_antimatter_frontier_coop_ring" translatable="false">CgkIhISKwMIQEAIQMQ</string>
+    <string name="pgs_achievement_official_antimatter_frontier_coop_stockpile_300" translatable="false">CgkIhISKwMIQEAIQPA</string>
+    <string name="pgs_achievement_official_antimatter_frontier_coop_stable_reactors" translatable="false">CgkIhISKwMIQEAIQZQ</string>
+    <string name="pgs_achievement_official_antimatter_frontier_coop_quest" translatable="false">CgkIhISKwMIQEAIQaA</string>
+    <string name="pgs_achievement_official_antimatter_frontier_coop_first_light" translatable="false">CgkIhISKwMIQEAIQPQ</string>
+    <string name="pgs_achievement_official_antimatter_frontier_coop_crystal_age" translatable="false">CgkIhISKwMIQEAIQXg</string>
+
+    <!-- Antimatter Frontier — Multiplayer VS (6, conditional) -->
+    <string name="pgs_achievement_official_antimatter_frontier_vs_synthesis" translatable="false">CgkIhISKwMIQEAIQKQ</string>
+    <string name="pgs_achievement_official_antimatter_frontier_vs_ring" translatable="false">CgkIhISKwMIQEAIQXQ</string>
+    <string name="pgs_achievement_official_antimatter_frontier_vs_stockpile_300" translatable="false">CgkIhISKwMIQEAIQTw</string>
+    <string name="pgs_achievement_official_antimatter_frontier_vs_cruiser" translatable="false">CgkIhISKwMIQEAIQDA</string>
+    <string name="pgs_achievement_official_antimatter_frontier_vs_tech_master" translatable="false">CgkIhISKwMIQEAIQCA</string>
+    <string name="pgs_achievement_official_antimatter_frontier_vs_ascension" translatable="false">CgkIhISKwMIQEAIQQw</string>
 </resources>
