@@ -47,8 +47,10 @@ for f in vita_platform.c vita_gfx.c vita_input.c vita_audio.c vita_net.c; do
     OBJS="$OBJS $o"
 done
 
-echo "[Vita] Linking solarsimciv.elf..."
-arm-vita-eabi-gcc -Wl,--gc-sections -Wl,-q -Wl,--wrap=inet_pton $OBJS \
+link_elf() { # $1: how many unused bytes to put behind the code
+printf 'const unsigned char hb_vita_pad[%d] = {1};\n' "$1" > "$OUT/vita_pad.c"
+arm-vita-eabi-gcc $COMMON -c "$OUT/vita_pad.c" -o "$OUT/vita_pad.o"
+arm-vita-eabi-gcc -Wl,--gc-sections -Wl,-q -Wl,--wrap=inet_pton -Wl,--undefined=hb_vita_pad $OBJS "$OUT/vita_pad.o" \
     -lvita2d -lcurl -lssl -lcrypto -lzstd -lpthread \
     -lvorbisfile -lvorbis -logg -lfreetype -lbz2 -lpng16 -lz \
     -lSceDisplay_stub -lSceGxm_stub -lSceCtrl_stub -lSceTouch_stub -lSceAudio_stub \
@@ -56,8 +58,17 @@ arm-vita-eabi-gcc -Wl,--gc-sections -Wl,-q -Wl,--wrap=inet_pton $OBJS \
     -lSceRtc_stub -lSceCommonDialog_stub -lSceIme_stub -lSceNet_stub -lSceNetCtl_stub \
     -lSceHttp_stub -lSceSsl_stub -lScePgf_stub -lScePvf_stub -lSceAppMgr_stub \
     -lSceGxm_stub -lm -o "$OUT/solarsimciv.elf"
+}
 
-vita-elf-create "$OUT/solarsimciv.elf" "$OUT/solarsimciv.velf"
+# vita-elf-create puts a few KB of its own between the code and the data. When the code happens to end just before
+# the data begins there is no room for that and it crashes; some bytes more move the data on to the next page.
+made=
+for pad in 4 8192 16384 32768; do
+    echo "[Vita] Linking solarsimciv.elf (padding $pad)..."
+    link_elf "$pad"
+    if vita-elf-create "$OUT/solarsimciv.elf" "$OUT/solarsimciv.velf"; then made=1; break; fi
+done
+[ -n "$made" ] || { echo "vita-elf-create failed with every padding"; exit 1; }
 vita-make-fself -s "$OUT/solarsimciv.velf" "$OUT/stage/eboot.bin"
 # 0.8.8c8.6 -> 00.88, the only form the Vita knows
 VER="$(sed -n 's/.*versionName = "\([0-9]*\)\.\([0-9]\)\.\([0-9]\).*/\1 \2\3/p' "$ROOT/app/build.gradle.kts" | head -1)"
