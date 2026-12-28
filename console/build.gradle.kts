@@ -15,7 +15,7 @@ val generatedBuildConfigDir = layout.buildDirectory.dir("generated/buildconfig/j
 fun parseAppVersionName(): String {
     val appBuild = file("../app/build.gradle.kts").readText()
     val m = Regex("""versionName\s*=\s*"([^"]+)"""").find(appBuild)
-    return m?.groupValues?.get(1) ?: "0.8.8c8.7-snapshot8"
+    return m?.groupValues?.get(1) ?: "0.8.8c8.7"
 }
 
 fun parseAppVersionCode(): Int {
@@ -130,7 +130,7 @@ sourceSets {
 
 dependencies {
     implementation(teavm.libs.interop)
-    implementation("net.notaglitch.solarsim:solarsim-api:0.2.0-0.8.8c8.7-snapshot8")
+    implementation("net.notaglitch.solarsim:solarsim-api:0.2.0-0.8.8c8.7")
 }
 
 tasks.named<JavaCompile>("compileJava") {
