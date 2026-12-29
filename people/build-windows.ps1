@@ -10,7 +10,7 @@ New-Item -ItemType Directory -Force "$b/app", "$b/test", "$b/in", "$b/shots", $o
 # of the game, only the drawing classes that the art calls are compiled in
 $src = (Get-ChildItem "$here/art", "$here/shared", "$here/desktop" -Recurse -Filter *.java).FullName
 Invoke-Tool javac --release 17 -nowarn -encoding UTF-8 '-implicit:class' -d "$b/app" -sourcepath "$repo/desktop/src/main/java" $src
-$extra = Get-ChildItem "$b/app/net/notaglitch/SolarSim" -Filter *.class | Where-Object Name -NotMatch '^(People(Art|Creator)|CreatorDesktop)(\$.*)?\.class$'
+$extra = Get-ChildItem "$b/app/net/notaglitch/SolarSim" -Filter *.class | Where-Object Name -NotMatch '^(People(Art|Creator)|NamePrompt|CreatorDesktop)(\$.*)?\.class$'
 if ($extra) { throw "Game classes got in: $($extra.Name -join ', ')" }
 Copy-Item "$here/icons/icon*.png" "$b/app"
 Invoke-Tool javac --release 17 -nowarn -encoding UTF-8 -d "$b/test" -cp "$b/app" (Get-ChildItem "$here/test" -Recurse -Filter *.java).FullName
