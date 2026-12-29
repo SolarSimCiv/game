@@ -6,6 +6,9 @@ import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.Toolkit;
+import java.awt.datatransfer.DataFlavor;
+import java.awt.datatransfer.StringSelection;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
@@ -15,10 +18,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.util.function.Consumer;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
-import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.UIManager;
@@ -30,13 +31,6 @@ public final class CreatorDesktop {
         final Path home, pictures;
 
         Files2(Path home, Path pictures) { this.home = home; this.pictures = pictures; }
-
-        @Override public void askName(String now, Consumer<String> got) {
-            SwingUtilities.invokeLater(() -> {
-                Object s = JOptionPane.showInputDialog(frame, "What are they called?", "Name", JOptionPane.PLAIN_MESSAGE, null, null, now);
-                if (s != null) got.accept(s.toString());
-            });
-        }
 
         @Override public String savePicture(Bitmap b, String name) {
             try {
@@ -115,8 +109,16 @@ public final class CreatorDesktop {
         } catch (Exception ignored) { }
         f.addKeyListener(new KeyAdapter() {
             @Override public void keyPressed(KeyEvent e) {
-                if (e.getKeyCode() == KeyEvent.VK_ESCAPE) creator.back();
-                if (e.getKeyCode() == KeyEvent.VK_Z && e.isControlDown()) creator.undoKey();
+                touched[0] = System.nanoTime();
+                if (creator.prompt != null) promptKey(creator.prompt, e);
+                else if (e.getKeyCode() == KeyEvent.VK_ESCAPE) creator.back();
+                else if (e.getKeyCode() == KeyEvent.VK_Z && e.isControlDown()) creator.undoKey();
+            }
+
+            @Override public void keyTyped(KeyEvent e) {
+                char ch = e.getKeyChar();
+                if (creator.prompt == null || e.isControlDown() && !e.isAltDown() || ch < 32 || ch == 127 || ch == KeyEvent.CHAR_UNDEFINED) return;
+                creator.prompt.insert(String.valueOf(ch));
             }
         });
         f.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -129,5 +131,32 @@ public final class CreatorDesktop {
         new Timer(16, e -> { // half as often while nobody touches it
             if ((f.getExtendedState() & JFrame.ICONIFIED) == 0 && (System.nanoTime() - touched[0] < 1_500_000_000L || tick[0]++ % 2 == 0)) view.repaint();
         }).start();
+    }
+
+    /** the same keys as in the game's prompts */
+    static void promptKey(NamePrompt p, KeyEvent e) {
+        boolean ctrl = e.isControlDown(), shift = e.isShiftDown();
+        int vk = e.getKeyCode();
+        switch (vk) {
+            case KeyEvent.VK_ENTER -> p.ok();
+            case KeyEvent.VK_ESCAPE -> p.cancel();
+            case KeyEvent.VK_BACK_SPACE -> p.backspace();
+            case KeyEvent.VK_DELETE -> p.deleteForward();
+            case KeyEvent.VK_LEFT -> p.left(shift);
+            case KeyEvent.VK_RIGHT -> p.right(shift);
+            case KeyEvent.VK_HOME -> p.move(0, shift);
+            case KeyEvent.VK_END -> p.move(p.text.length(), shift);
+            default -> {
+                if (ctrl && vk == KeyEvent.VK_A) p.selectAll();
+                else if (ctrl && vk == KeyEvent.VK_V || shift && vk == KeyEvent.VK_INSERT) {
+                    try { p.insert((String) Toolkit.getDefaultToolkit().getSystemClipboard().getData(DataFlavor.stringFlavor)); } catch (Exception ignored) { } // nothing to paste
+                } else if (ctrl && (vk == KeyEvent.VK_C || vk == KeyEvent.VK_X) && p.hasSelection()) {
+                    try {
+                        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(p.selected()), null);
+                        if (vk == KeyEvent.VK_X) p.insert("");
+                    } catch (IllegalStateException ignored) { } // another program has the clipboard
+                }
+            }
+        }
     }
 }

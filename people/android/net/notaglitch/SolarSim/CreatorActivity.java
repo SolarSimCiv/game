@@ -1,7 +1,6 @@
 package net.notaglitch.SolarSim;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ContentValues;
 import android.content.Context;
 import android.graphics.Bitmap;
@@ -12,15 +11,21 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.SystemClock;
 import android.provider.MediaStore;
+import android.text.Editable;
+import android.text.InputFilter;
 import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
-import java.util.function.Consumer;
 
 /** The character creator on a phone or tablet */
 public final class CreatorActivity extends Activity implements PeopleCreator.Host {
@@ -75,14 +80,78 @@ public final class CreatorActivity extends Activity implements PeopleCreator.Hos
         }
     }
 
-    @Override public void askName(String now, Consumer<String> got) {
-        EditText box = new EditText(this);
-        box.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
-        box.setSingleLine(true);
-        box.setText(now);
-        box.setSelection(now.length());
-        new AlertDialog.Builder(this).setTitle("What are they called?").setView(box)
-                .setPositiveButton("OK", (d, i) -> got.accept(box.getText().toString())).setNegativeButton("Cancel", null).show();
+    private final NameField keys = new NameField();
+    @Override public NamePrompt.Ime ime() { return keys; }
+
+    /** the soft keyboard for the prompt, as the game does it: a hidden field takes what is typed and mirrors it into the prompt */
+    private final class NameField implements NamePrompt.Ime {
+        private EditText field;
+        private NamePrompt bound;
+        private boolean pushing;
+
+        private EditText field() {
+            if (field != null) return field;
+            field = new EditText(CreatorActivity.this) {
+                @Override protected void onSelectionChanged(int start, int end) {
+                    super.onSelectionChanged(start, end);
+                    mirror();
+                }
+            };
+            field.setSingleLine(true);
+            field.setAlpha(0f);
+            field.setBackground(null);
+            field.setCursorVisible(false);
+            field.setTextSize(1);
+            field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(NamePrompt.MAX_LEN)});
+            field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+            field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
+            field.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+                @Override public void afterTextChanged(Editable s) { mirror(); }
+            });
+            field.setOnEditorActionListener((v, action, e) -> {
+                if (bound == null) return false;
+                bound.ok();
+                return true;
+            });
+            field.setOnKeyListener((v, code, e) -> { // a real keyboard's
+                if (bound == null || e.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (code == KeyEvent.KEYCODE_ESCAPE) { bound.cancel(); return true; }
+                if (code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER) { bound.ok(); return true; }
+                return false;
+            });
+            addContentView(field, new FrameLayout.LayoutParams(1, 1));
+            return field;
+        }
+
+        private void mirror() { if (!pushing && bound != null) bound.fromIme(field.getText(), field.getSelectionStart(), field.getSelectionEnd()); }
+
+        @Override public void open(NamePrompt p) {
+            EditText f = field();
+            if (bound != p) { bound = p; update(p); }
+            f.setVisibility(View.VISIBLE);
+            f.requestFocus();
+            f.post(() -> { if (bound == p) getSystemService(InputMethodManager.class).showSoftInput(f, InputMethodManager.SHOW_IMPLICIT); });
+        }
+
+        @Override public void update(NamePrompt p) {
+            if (field == null || bound != p) return;
+            pushing = true;
+            try {
+                if (!p.value().contentEquals(field.getText())) field.setText(p.value());
+                field.setSelection(p.selMin(), p.selMax());
+            } finally { pushing = false; }
+        }
+
+        @Override public void close(NamePrompt p) {
+            if (field == null || bound != p) return;
+            bound = null;
+            getSystemService(InputMethodManager.class).hideSoftInputFromWindow(field.getWindowToken(), 0);
+            field.setText("");
+            field.clearFocus();
+            field.setVisibility(View.GONE);
+        }
     }
 
     @Override public String savePicture(Bitmap b, String name) {

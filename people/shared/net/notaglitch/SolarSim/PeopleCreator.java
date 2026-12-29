@@ -20,8 +20,8 @@ import net.notaglitch.SolarSim.PeopleArt.Look;
  */
 final class PeopleCreator {
     interface Host {
-        /** asks for a name; got is called later with what was typed, or never */
-        void askName(String now, Consumer<String> got);
+        /** the soft keyboard, or null where keys come straight from a real one */
+        default NamePrompt.Ime ime() { return null; }
         /** saves a picture and says where, or what went wrong */
         String savePicture(Bitmap picture, String name);
         /** what store() was last given, or null */
@@ -281,6 +281,7 @@ final class PeopleCreator {
         fill(PANEL, pl, pt, pr, pb);
         panel(pl + (wide ? 0 : padL), pt + (wide ? padT : 0), pr - padR, pb - padB);
         if (picking != null) picker();
+        if (prompt != null) prompt.draw(c, w, h, u, padT);
         if (!pressed && Math.abs(fling) > 1) { scrollBy(fling * step); fling *= (float) Math.exp(-4 * step); }
     }
 
@@ -292,7 +293,7 @@ final class PeopleCreator {
         float tw = Math.min(r - x - 60 * u, width(title, 19) + 24 * u);
         round(0x0B1020, 0.45f, x, top, x + tw, top + 34 * u, 17 * u);
         text(title, x + 12 * u, top + 23.5f * u, 19, name.isEmpty() ? NOTE : NAME, -1, tw - 24 * u);
-        zone(x, top, x + tw, top + 34 * u, () -> host.askName(name, this::named));
+        zone(x, top, x + tw, top + 34 * u, this::askName);
         String what = PeopleArt.SUBS[k.kind].length > 1 ? PeopleArt.SUBS[k.kind][k.sub] : PeopleArt.KINDS[k.kind];
         what = k.alu ? "Voidmoth" : what;
         round(0x0B1020, 0.45f, x, top + 38 * u, x + width(what, 13) + 24 * u, top + 60 * u, 11 * u);
@@ -960,7 +961,16 @@ final class PeopleCreator {
 
     private boolean onPanel(float x, float y) { return picking == null && x >= inL - 14 * u && x <= w && y >= inT; }
 
+    /** the name being typed, or null; while it is open it has every touch and key */
+    NamePrompt prompt;
+
+    private void askName() {
+        prompt = new NamePrompt("What are they called?", name, host.ime(), this::named, () -> prompt = null);
+        prompt.show();
+    }
+
     void down(float x, float y) {
+        if (prompt != null) { prompt.down(x, y); return; }
         pressed = true;
         moved = sliding = scrolling = false;
         fling = 0;
@@ -972,6 +982,7 @@ final class PeopleCreator {
     }
 
     void move(float x, float y) {
+        if (prompt != null) { prompt.drag(x); return; }
         if (!pressed) return;
         float dx = x - downX, dy = y - downY;
         if (!moved && Math.max(Math.abs(dx), Math.abs(dy)) > 8 * u) {
@@ -989,6 +1000,7 @@ final class PeopleCreator {
     }
 
     void up(float x, float y) {
+        if (prompt != null) { prompt.up(x, y); return; }
         if (!pressed) return;
         pressed = false;
         Zone z = held;
@@ -1000,16 +1012,17 @@ final class PeopleCreator {
         else if (z.tap != null) z.tap.run();
     }
 
-    void cancel() { if (sliding) changed(before); pressed = false; held = null; fling = 0; }
+    void cancel() { if (prompt != null) prompt.release(); if (sliding) changed(before); pressed = false; held = null; fling = 0; }
 
-    void wheel(float x, float y, float by) { if (onPanel(x, y)) { fling = 0; scrollBy(by * 60 * u); } }
+    void wheel(float x, float y, float by) { if (prompt == null && onPanel(x, y)) { fling = 0; scrollBy(by * 60 * u); } }
 
     /** the back button or Escape: true if there was something to close */
     boolean back() {
+        if (prompt != null) { prompt.cancel(); return true; }
         if (picking != null) { picking = null; return true; }
         if (removing) { removing = false; return true; }
         return false;
     }
 
-    void undoKey() { undo(); }
+    void undoKey() { if (prompt == null) undo(); }
 }

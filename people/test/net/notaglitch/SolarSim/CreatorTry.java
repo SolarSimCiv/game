@@ -4,13 +4,11 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import java.io.File;
 import java.util.Random;
-import java.util.function.Consumer;
 
 /** Draws the creator's screens, then taps, drags and scrolls all over it for a while: CreatorTry <folder> [taps] */
 final class CreatorTry {
     static final class Memory implements PeopleCreator.Host {
-        String all; int pictures; String type;
-        public void askName(String now, Consumer<String> got) { if (type != null) got.accept(type); }
+        String all; int pictures;
         public String savePicture(Bitmap b, String name) { pictures++; return "Saved"; }
         public String load() { return all; }
         public void store(String s) { all = s; }
@@ -30,8 +28,15 @@ final class CreatorTry {
         Bitmap tiny = Bitmap.createBitmap(1100, 720, Bitmap.Config.ARGB_8888);
         m.draw(new Canvas(tiny), 1100, 720, 1, 1);
         for (String who : new String[]{"Oli", "molly ", "Alu", "Violet"}) { // old friends answer to their names
-            host.type = who;
             m.down(30, 25); m.up(30, 25);
+            if (m.prompt == null || !m.prompt.selected().equals(m.name)) throw new AssertionError("the prompt starts with the name, all selected");
+            shot(m, 1100, 720, 1, 1, a[0] + "/prompt.png");
+            m.prompt.insert(who + "!?");
+            m.prompt.backspace(); m.prompt.left(false); m.prompt.deleteForward();
+            if (!m.prompt.value().equals(who)) throw new AssertionError("typing: " + m.prompt.value());
+            float x = m.prompt.ok.centerX(), y = m.prompt.ok.centerY();
+            m.down(x, y); m.up(x, y);
+            if (m.prompt != null) throw new AssertionError("OK closes it");
             if (!m.name.equals(who.trim()) || m.k.oli != who.equals("Oli") || m.k.molly != who.equals("molly ") || m.k.alu != who.equals("Alu")) throw new AssertionError("naming " + who);
             shot(m, 1100, 720, 1, 1, a[0] + "/name-" + who.trim() + ".png");
         }
@@ -44,7 +49,6 @@ final class CreatorTry {
         // a restless finger
         int taps = a.length > 1 ? Integer.parseInt(a[1]) : 20000;
         Random r = new Random(3);
-        host.type = "Oli";
         Canvas c = new Canvas(Bitmap.createBitmap(420, 700, Bitmap.Config.ARGB_8888));
         float time = 4;
         int[] seen = new int[7];
@@ -53,7 +57,7 @@ final class CreatorTry {
             int w = wide ? 700 : 400, h = wide ? 420 : 700;
             m.draw(c, w, h, 1, time += 0.03f);
             seen[m.k.kind]++;
-            if (i % 40 == 0) { m.tab = r.nextInt(5); host.type = new String[]{"Oli", "Molly", "Alu", "Violet", "a|b\nc", ""}[r.nextInt(6)]; }
+            if (i % 40 == 0) { m.tab = r.nextInt(5); if (m.prompt != null) m.prompt.insert(new String[]{"Oli", "Molly", "Alu", "Violet", "a|b\nc", ""}[r.nextInt(6)]); }
             float x = r.nextInt(w), y = r.nextInt(h);
             switch (r.nextInt(12)) {
                 case 0 -> m.wheel(x, y, r.nextInt(9) - 4);
