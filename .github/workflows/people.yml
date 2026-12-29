@@ -1,7 +1,7 @@
 name: Build People Creator
 
 env:
-  VERSION: v1.0
+  VERSION: v1.1
 
 on:
   push:

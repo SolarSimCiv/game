@@ -9,7 +9,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("People Creator")]
 [assembly: AssemblyProduct("People Creator")]
 [assembly: AssemblyCompany("Not a Glitch Studios")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 static class Single {
     [STAThread] static int Main() {

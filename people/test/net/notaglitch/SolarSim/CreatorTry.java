@@ -45,13 +45,13 @@ final class CreatorTry {
         for (int kind = 0; kind < 6; kind++) { m.k = PeopleArt.look(kind, kind == 1 ? 0 : -1, 40 + kind, 9 + kind, 5); m.name = ""; m.place = 1 + kind % 5; m.night = kind == 4 ? 1 : 0; m.tab = 1; shot(m, 1100, 720, 1, 3, a[0] + "/kind" + kind + ".png"); }
         m.tab = 2; m.k = PeopleArt.look(4, 0, 4, 5, 8); shot(m, 1100, 720, 1, 3, a[0] + "/parts.png");
         // every look comes back from its words unchanged
-        for (int i = 0; i < 20000; i++) { PeopleArt.Look k = PeopleArt.look(i % 7, -1, i, i * 31L, i % 9); String s = PeopleCreator.encode(k); if (!s.equals(PeopleCreator.encode(PeopleCreator.decode(s)))) throw new AssertionError(s); }
+        for (int i = 0; i < 20000; i++) { PeopleArt.Look k = PeopleArt.look(i % 8, -1, i, i * 31L, i % 9); String s = PeopleCreator.encode(k); if (!s.equals(PeopleCreator.encode(PeopleCreator.decode(s)))) throw new AssertionError(s); }
         // a restless finger
         int taps = a.length > 1 ? Integer.parseInt(a[1]) : 20000;
         Random r = new Random(3);
         Canvas c = new Canvas(Bitmap.createBitmap(420, 700, Bitmap.Config.ARGB_8888));
         float time = 4;
-        int[] seen = new int[7];
+        int[] seen = new int[8];
         for (int i = 0; i < taps; i++) {
             boolean wide = i / 500 % 2 == 0;
             int w = wide ? 700 : 400, h = wide ? 420 : 700;

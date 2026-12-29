@@ -21,8 +21,8 @@ import android.graphics.Shader;
 final class PeopleArt {
     private PeopleArt() {}
 
-    static final int HUMAN = 0, ANIMAL = 1, REPTILE = 2, AQUATIC = 3, ROBOT = 4, INSECT = 5, ASTRO = 6;
-    static final String[] KINDS = {"Human-like", "Animal-like", "Reptile-like", "Aquatic", "Robotic", "Insect-like", "Astrolynx"};
+    static final int HUMAN = 0, ANIMAL = 1, REPTILE = 2, AQUATIC = 3, ROBOT = 4, INSECT = 5, ASTRO = 6, AVIAN = 7;
+    static final String[] KINDS = {"Human-like", "Animal-like", "Reptile-like", "Aquatic", "Robotic", "Insect-like", "Astrolynx", "Avian"};
     static final String[][] SUBS = {
             {"Human-like"},
             {"Cat", "Dog", "Fox", "Wolf", "Rabbit", "Bear", "Mouse", "Deer", "Raccoon", "Goat", "Lion", "Red panda", "Hamster", "Snow leopard", "Desert fox"},
@@ -30,7 +30,8 @@ final class PeopleArt {
             {"Reef fish", "Shark", "Axolotl", "Angler", "Seal", "Orca", "Dolphin", "Walrus"},
             {"Robot"},
             {"Moth", "Butterfly"},
-            {"Astrolynx"}};
+            {"Astrolynx"},
+            {"Corvid", "Jay", "Parrot", "Cockatoo", "Cardinal"}};
     static final int CAT = 0, DOG = 1, FOX = 2, WOLF = 3, RABBIT = 4, BEAR = 5, MOUSE = 6, DEER = 7, RACCOON = 8, GOAT = 9, LION = 10, PANDA = 11, HAMSTER = 12, SNOW = 13, FENNEC = 14;
     static final int GECKO = 0, IGUANA = 1, SNAKE = 2, FROG = 3, CROC = 4, CHAMELEON = 5, TURTLE = 6, HORNED = 7, FRILLED = 8, NEWT = 9;
     static final int REEF = 0, SHARK = 1, AXOLOTL = 2, ANGLER = 3, SEAL = 4, ORCA = 5, DOLPHIN = 6, WALRUS = 7;
@@ -74,7 +75,7 @@ final class PeopleArt {
         boolean tailFur;
         /** this one is Alu */
         boolean alu;
-        /** a moth's wings and fur, as a row of MothArt.KINDS */
+        /** a moth's wings and fur, as a row of MothArt.KINDS, or a bird's shape and feathers, as one of BirdArt.KINDS */
         int[] wing;
         /** how far its wings are held open, 0 to 1, or -1 to leave it to them */
         float spread = -1;
@@ -182,7 +183,7 @@ final class PeopleArt {
         int skins = chance(0.42f) ? roll(2) : roll(SKIN.length), ears = roll(4), mark = roll(5), tones = roll(1 << 20);
         k.glow = any(0x5ADCFF, 0xFFB84C, 0x7CF08A, 0xFF5E5E, 0xC88CFF, 0xF4F6FC);
         boolean laying = chance(0.8f);
-        k.eggs = kind == REPTILE || kind == INSECT || (kind == AQUATIC && (k.sub < SEAL ? laying : false));
+        k.eggs = kind == REPTILE || kind == INSECT || kind == AVIAN || (kind == AQUATIC && (k.sub < SEAL ? laying : false));
         k.scaly = kind == REPTILE && k.sub != FROG && k.sub != NEWT || kind == AQUATIC && k.sub < AXOLOTL;
         seed(self * 7919 + kin);
         k.beat = some(0, 6.28f);
@@ -272,6 +273,7 @@ final class PeopleArt {
                 k.tailItem = k.sub != FROG && k.sub != TURTLE && k.sub != CROC && chance(0.55f) ? any(LANTERN, JAR, FRUIT, FLOWER, age > 1 ? BOOK : BASKET) : 0;
             }
             case INSECT -> MothArt.look(k);
+            case AVIAN -> BirdArt.look(k);
             default -> {
                 int[] f = FISH_SKIN[(tones + roll(3)) % FISH_SKIN.length];
                 if (k.sub == SHARK) f = new int[]{any(0x6C8298, 0x54687E, 0x8A9098), 0xE8EEF0, 0x3C4C5E};
@@ -706,6 +708,8 @@ final class PeopleArt {
         float sh = -13.5f - breath, sx = 2.45f * w;
         boolean holds = k.item != 0 && !k.child;
         float a1 = holds ? 14 + 5 * swing : 12 + 24 * swing, a2 = holds ? 62 + 5 * swing : 18 + 28 * swing;
+        float open = k.kind == AVIAN ? Math.max(0, k.spread) : 0; // wings held out wide
+        if (open > 0 && !holds) { a1 += (98 + 4 * breath - a1) * open; a2 += (116 + 40 * breath - a2) * open; }
         arm(k, sx, sh, a1, a2, true, holds ? k.item : 0, time);
         if (k.kind == INSECT) lowArm(k, sx * 0.8f, sh + 2.7f, 26 + 8 * swing, 64 + 8 * swing, true, time);
         leg(k, footB, true);
@@ -723,7 +727,9 @@ final class PeopleArt {
         if (k.kind == ASTRO) LynxArt.torso(k, w, breath, swing, time);
         else torso(k, w, breath, swing);
         if (k.kind == INSECT) lowArm(k, -sx * 0.62f, sh + 2.9f, 14 - 10 * swing, 74 - 8 * swing, false, time);
-        arm(k, -sx, sh, -13 - 24 * swing, -7 - 16 * swing, false, 0, time);
+        float b1 = -13 - 24 * swing, b2 = -7 - 16 * swing;
+        if (open > 0) { b1 += (-98 - 4 * breath - b1) * open; b2 += (-116 - 40 * breath - b2) * open; }
+        arm(k, -sx, sh, b1, b2, false, 0, time);
         headAt(k, breath);
         head(k, time);
         c.restore();
@@ -752,6 +758,7 @@ final class PeopleArt {
         boolean cloth = k.hem == TROUSERS, half = k.hem == SHORTS;
         int skin = far ? shade(k.skin) : k.skin, legs = far ? shade(k.legs) : k.legs;
         float w = 0.55f + 0.45f * k.wide, end = k.kind == HUMAN ? 0.72f : 0.8f;
+        if (k.kind == AVIAN) { BirdArt.leg(k, f, far, cloth, half, legs, w); return; }
         if (k.digit) {
             limb(cloth || half ? legs : skin, f[0], f[1], 1.45f * w, f[2], f[3], 1.1f * w);
             limb(cloth ? legs : skin, f[2], f[3], 1.05f * w, f[4], f[5], 0.72f * w);
@@ -808,10 +815,16 @@ final class PeopleArt {
     private static void arm(Look k, float x, float y, float a1, float a2, boolean far, int item, float time) {
         float w = 0.5f + 0.5f * k.wide, ex = x + 3.1f * sin(a1), ey = y + 3.1f * cos(a1), hx = ex + 2.9f * sin(a2), hy = ey + 2.9f * cos(a2);
         int fur = hamster(k) ? armFur(k, far) : cat(k) ? catArm(k, far) : k.skin, skin = far ? shade(fur) : fur, top = far ? shade(k.top) : k.top;
+        int low = skin; // the forearm
+        if (k.kind == AVIAN) {
+            BirdArt.wing(k, x, y, ex, ey, hx, hy, a2, far, item != 0 ? 0 : Math.max(0, k.spread));
+            skin = far ? shade(BirdArt.arm(k, false)) : BirdArt.arm(k, false);
+            low = far ? shade(BirdArt.arm(k, true)) : BirdArt.arm(k, true);
+        }
         if (item != 0) carried(k, item, hx + 0.2f, hy - (hamster(k) && (item == SPEAR || item == STAFF) ? 2.3f : 0), time);
         if (k.kind == AQUATIC && k.sub != WALRUS && k.sub != SEAL && k.bodice != LONG && !plain) // a fin along the forearm
             poly(mix(skin, k.mark, 0.6f), ex, ey, ex + (far ? 1.7f : -1.7f), ey + 0.5f, hx + (far ? 0.3f : -0.3f), hy - 0.4f);
-        limb(k.bodice == LONG ? top : skin, ex, ey, 0.8f * w, hx, hy, (k.bodice == LONG ? 0.72f : 0.6f) * w);
+        limb(k.bodice == LONG ? top : low, ex, ey, 0.8f * w, hx, hy, (k.bodice == LONG ? 0.72f : 0.6f) * w);
         limb(k.bodice == LONG ? top : skin, x, y, 1.02f * w, ex, ey, 0.84f * w);
         if (hamster(k) && !plain && k.bodice != LONG && (k.coat == SPOTTED || k.coat == ROAN)) for (int i = 0; i < 3; i++) disc(far ? shade(k.mark) : k.mark, x + (hx - x) * (0.3f + 0.24f * i) + (i % 2 == 0 ? -0.3f : 0.25f), y + (hy - y) * (0.3f + 0.24f * i), k.coat == ROAN ? 0.18f : 0.36f);
         if (snow(k) && !plain && k.bodice != LONG) for (int i = k.bodice == SHORT ? 2 : 0; i < 4; i++) {
@@ -832,6 +845,7 @@ final class PeopleArt {
         else if (k.bodice == SLEEVELESS || (k.bodice == ONE_SHOULDER && !far)) disc(top, x + (far ? -0.35f : 0.35f), y + 0.05f, 0.86f * w);
         if (fine && k.scaly && k.bodice != LONG) for (int i = 0; i < 3; i++) disc(far ? shade(k.mark) : k.mark, ex + (hx - ex) * 0.32f * i - 0.15f, ey + (hy - ey) * 0.32f * i, 0.2f);
         if (fine && k.bodice == LONG && (k.extra & STRIPES) != 0) line(k.trim, hx - 0.7f, hy - 0.75f, hx + 0.7f, hy - 0.75f, 0.4f);
+        if (k.kind == AVIAN) { BirdArt.hand(k, hx, hy, far); return; }
         int hand = k.kind == ANIMAL && (k.pattern == 1 || k.sub == FOX || k.sub == RACCOON || k.sub == PANDA) ? k.mark : k.kind == ANIMAL && k.pattern == 2 ? k.belly : k.skin;
         if (hamster(k)) hand = PAW;
         if (cat(k)) hand = catPaw(k);
@@ -866,6 +880,7 @@ final class PeopleArt {
             else if (k.kind != HUMAN) blob(k.belly, -0.9f * w, t + 0.5f, 1.5f * w, t + 0.5f, 1.7f * w, -10.6f, 1.2f * w, -7.4f, -0.6f * w, -7.4f, -1 * w, -10.6f);
             if (k.kind == REPTILE && !plain && k.sub != FROG) for (int i = 0; i < 4; i++) line(shade(k.belly), -0.8f * w, t + 1.7f + 1.3f * i, 1.5f * w, t + 1.7f + 1.3f * i, 0.16f);
             if (k.kind == INSECT && !plain) for (int i = 0; i < 3; i++) line(mix(k.belly, k.skin, 0.6f), -0.95f * w, t + 3.3f + 1.2f * i, 1.6f * w, t + 3.3f + 1.2f * i, 0.42f);
+            if (k.kind == AVIAN) BirdArt.chest(k, w, t);
             if (k.kind == HUMAN && fine) line(shade(k.skin), 0.4f, t + 1.6f, 0.4f, t + 3, 0.18f);
         }
         if (k.bodice == ONE_SHOULDER) blob(k.top, -sh, t + 0.6f, -sh * 0.45f, t - 0.05f, waist * 0.98f, -11.1f, hip, -7.6f, 0, -6.9f, -hip, -7.6f, -waist, -10.4f);
@@ -990,6 +1005,7 @@ final class PeopleArt {
     private static void tail(Look k, float time, float walk) {
         float sway = (float) Math.sin(time * (1.5f + walk) + k.beat);
         if (k.kind == ASTRO) { LynxArt.tail(k, time, walk); return; }
+        if (k.kind == AVIAN) { BirdArt.tail(k, sway, walk); return; }
         if (k.kind == ANIMAL) {
             switch (k.sub) {
                 case CAT -> catTail(k, sway);
@@ -1110,6 +1126,7 @@ final class PeopleArt {
             case REPTILE -> reptile(k, time);
             case INSECT -> MothArt.head(k, time);
             case ASTRO -> LynxArt.head(k, time);
+            case AVIAN -> BirdArt.head(k, time);
             default -> aquatic(k, time);
         }
     }
@@ -1998,7 +2015,7 @@ final class PeopleArt {
                 disc(mix(k.belly, k.wing[9], 0.12f), ex - 0.06f, ey - 0.07f, 0.45f);
                 if (fine) disc(WHITE, ex - 0.18f, ey - 0.2f, 0.13f);
             }
-        } else if (k.kind == AQUATIC || k.sub == FROG || k.sub == NEWT) {
+        } else if (k.kind == AQUATIC || k.kind == REPTILE && (k.sub == FROG || k.sub == NEWT)) {
             for (int i = 0; i < 9; i++) {
                 float ex = i < 4 ? -2.6f + 1.75f * i : i < 7 ? -1.8f + 1.75f * (i - 4) : -0.9f + 1.75f * (i - 7), ey = i < 4 ? -0.7f : i < 7 ? -2.1f : -3.4f;
                 glaze(mix(k.belly, 0x9CE0E8, 0.5f), 0.62f);
@@ -2014,10 +2031,10 @@ final class PeopleArt {
                 c.save();
                 c.translate(ex, ey);
                 c.rotate(tip);
-                int shell = mix(k.belly, WHITE, 0.45f);
+                int shell = k.kind != AVIAN ? mix(k.belly, WHITE, 0.45f) : k.sub == BirdArt.CORVID ? 0xA6CCC4 : k.sub == BirdArt.JAY ? 0xCCD0A4 : 0xF4F0E8, speck = k.kind != AVIAN ? k.skin : k.sub == BirdArt.PARROT || k.sub == BirdArt.COCKATOO ? 0xE2DCD0 : 0x7C6650;
                 blob(shade(shell), 0, -2.2f, 1.2f, -0.6f, 1.25f, 0.9f, 0, 1.7f, -1.25f, 0.9f, -1.2f, -0.6f);
                 blob(shell, -0.15f, -2.1f, 0.8f, -0.6f, 0.75f, 0.8f, -0.2f, 1.5f, -1.2f, 0.8f, -1.1f, -0.6f);
-                if (!plain) for (int j = 0; j < 4; j++) disc(k.skin, -0.7f + 0.45f * j, -0.9f + 0.95f * (j % 3) * 0.8f, 0.22f + 0.05f * (j % 2));
+                if (!plain) for (int j = 0; j < 4; j++) disc(speck, -0.7f + 0.45f * j, -0.9f + 0.95f * (j % 3) * 0.8f, 0.22f + 0.05f * (j % 2));
                 c.restore();
             }
             for (int i = 0; i < 9; i++) line(i % 2 == 0 ? 0xB08C50 : 0x8A6638, -4 + 0.9f * i, 0.1f - 0.4f * (i % 3), -2.6f + 0.8f * i, -0.8f + 0.5f * (i % 2), 0.42f);
@@ -3098,15 +3115,425 @@ final class PeopleArt {
         }
     }
 
+    // ---------------------------------------------------------------- birds
+
+    /**
+     * Birds. Their arms are their wings: long feathers hang from the whole arm, with a taloned hand at the end of it.
+     * What a kind looks like is one row of KINDS, copied into Look.wing, so all of it can be mixed and changed.
+     */
+    static final class BirdArt {
+        static final int CORVID = 0, JAY = 1, PARROT = 2, COCKATOO = 3, CARDINAL = 4;
+        static final String[][] NAMES = {
+                {"Raven", "Carrion crow", "Hooded crow", "Jackdaw", "Rook", "Magpie", "Chough", "One of a kind"},
+                {"Blue jay", "Eurasian jay", "Steller's jay", "Green jay", "One of a kind"},
+                {"Scarlet macaw", "Blue-and-gold macaw", "Spix's macaw", "Hyacinth macaw", "Blue-fronted amazon", "Pale-headed rosella", "African grey", "Budgerigar", "One of a kind"},
+                {"Pink cockatoo", "Sulphur-crested", "Galah", "Black cockatoo", "Cockatiel", "One of a kind"},
+                {"Northern cardinal", "Rosy cardinal", "Desert cardinal", "Golden cardinal", "One of a kind"}};
+        static final String[] BEAKS = {"Heavy", "Straight", "Short", "Curved", "Hooked", "Small hook", "Cone"};
+        static final String[] CRESTS = {"None", "Pointed", "Tall point", "Fan", "Plumes", "Soft", "Wisps"};
+        static final String[] MARKS = {"Plain", "Collar and bars", "Mustache and bars", "Silver nape", "Bare beak", "Bare cheeks", "Colored brow", "Scalloped", "Cheek spots", "Mask", "Barred tail", "Eye rings"};
+        private static final int NONE = 0, COLLAR = 1, MUSTACHE = 2, NAPE = 3, ROOK = 4, MACAW = 5, BROW = 6, SCALLOP = 7, SPOTS = 8, MASK = 9, BAND = 10, RINGS = 11;
+        /** where each part is in Look.wing */
+        static final int BEAK = 0, CREST = 1, TAIL = 2, MARK = 3, CROWN = 4, BACK = 5, FACE = 6, THROAT = 7, BREAST = 8, SHOULDER = 9, COVERT = 10, FLIGHT = 11, TAILS = 12, BILL = 13, BILL2 = 14, FEET = 15, ACCENT = 16, EYE = 17;
+        /** beak, crest, tail's length in tenths, marks, then the colors as above */
+        private static final int[][][] KINDS = {{
+                {0, 0, 70, 0, 0x33364C, 0x303348, 0x33364C, 0x3A3E5A, 0x373B55, 0x383E60, 0x434A74, 0x2C3050, 0x2E3148, 0x4A4F60, 0x34384A, 0x34343F, 0x6466A8, 0x8A6A4C},
+                {1, 0, 66, 0, 0x2C3444, 0x2A3242, 0x2C3444, 0x303A4E, 0x303A4C, 0x32405A, 0x3C5272, 0x28344C, 0x283246, 0x414858, 0x2E3442, 0x32343E, 0x5C82AC, 0x7C5C44},
+                {1, 0, 66, 0, 0x2C2F3C, 0xB2B0AE, 0x2C2F3C, 0x2C2F3C, 0xCAC8C4, 0x343848, 0x3E4356, 0x2A2D3C, 0x2C2F3E, 0x434855, 0x30333E, 0x34353E, 0x6A7490, 0x7C5C44},
+                {2, 0, 58, 3, 0x2E3342, 0x3C4354, 0x2E3342, 0x3A4050, 0x4A5060, 0x3C465C, 0x4A5876, 0x2E374C, 0x303848, 0x3E4350, 0x2C303A, 0x34353E, 0xBCC4CC, 0xDCEAF0},
+                {1, 0, 64, 4, 0x34304A, 0x322E46, 0x34304A, 0x3C3858, 0x383450, 0x3E3862, 0x4C4478, 0x302C4C, 0x302C48, 0xC0BAB6, 0x9A9494, 0x3A3640, 0x7C6CB0, 0x7C5C44},
+                {1, 0, 104, 0, 0x282C3A, 0x2A2E3E, 0x282C3A, 0x282C3A, 0xF2F2F0, 0xF4F4F2, 0x2E88CC, 0x20609C, 0x1E7C80, 0x3A3E4A, 0x2A2D38, 0x34353E, 0x48B0A0, 0x6A4A3A},
+                {3, 0, 60, 0, 0x2A2E3A, 0x2A2E3C, 0x2A2E3A, 0x303644, 0x303646, 0x323C50, 0x3C4C66, 0x283044, 0x2A3042, 0xE43A2C, 0xB82C28, 0xDC3C30, 0x5C7CA0, 0x7C5C44}
+            }, {
+                {2, 1, 90, 1, 0x5C88D2, 0x7492D0, 0xF0F2F6, 0xF4F5F8, 0xE4E4EA, 0x6C8ED2, 0x4CA0E8, 0x2E68BC, 0x3C92DC, 0x465062, 0x333A48, 0x3E414E, 0x1E2234, 0x5A3A2C},
+                {2, 5, 70, 2, 0xCC9074, 0xC08468, 0xD09A7E, 0xF4EEE6, 0xD6A488, 0xBC8064, 0x4CA8E0, 0x2C2834, 0x2C2834, 0x3E3C44, 0x2E2C34, 0xB08870, 0x242230, 0xB4D4E8},
+                {2, 2, 84, 10, 0x2A2C3C, 0x2C5CA8, 0x2E3044, 0x343C5C, 0x3C74C4, 0x3468B8, 0x3C88D8, 0x2450A0, 0x2C64B8, 0x3A3E4A, 0x2A2D38, 0x34353E, 0x1C2238, 0x6A4A3A},
+                {2, 5, 84, 0, 0x3C74D8, 0x4CA450, 0x3C74D8, 0x24262E, 0xC4DC64, 0x4CA450, 0x5CB85C, 0x358848, 0x3C9A60, 0x34363E, 0x26282E, 0x6A6058, 0xF2D84C, 0xF0DC5C}
+            }, {
+                {4, 0, 112, 5, 0xE43E2A, 0xD83426, 0xF6EAE2, 0xE43E2A, 0xE4402C, 0xDC3828, 0xF8C830, 0x2C66C0, 0xD4362A, 0xEEDCC4, 0x2C2A32, 0x5A545E, 0x2C66C0, 0xEEE6B0},
+                {4, 0, 112, 5, 0x3AACC4, 0x38A6C6, 0xF4ECE8, 0xF9B024, 0xF9B024, 0x40AAC6, 0x3698D2, 0x2662BC, 0x2C74C8, 0x3A3A44, 0x2A2A32, 0x5A545E, 0x62B454, 0xE8E4A8},
+                {4, 0, 104, 11, 0xA8CAD6, 0x34A6D8, 0xC4D8DE, 0x7CBCD0, 0x44B8DC, 0x2C8CDC, 0x2478D6, 0x1C58B0, 0x2068C4, 0x34363E, 0x26282E, 0x5A5A64, 0x5A6470, 0xE8E4C8},
+                {4, 0, 112, 11, 0x2C54D0, 0x2A4EC4, 0x2C54D0, 0x3460DC, 0x3460DC, 0x2A4EC4, 0x3864DC, 0x223C9C, 0x2646B4, 0x34343E, 0x26262E, 0x4A4852, 0xF8D430, 0x4A3428},
+                {5, 0, 50, 6, 0x62AE48, 0x56A042, 0xF4DC50, 0x68B860, 0x7CC058, 0xF4D040, 0x4C9A48, 0x2F7A44, 0x4E9C48, 0x565662, 0x3E3E48, 0x7A7882, 0x68CCD0, 0xEC8A30},
+                {5, 0, 104, 7, 0xF6E45C, 0xE8CC40, 0xFAF6EC, 0xF8F6F2, 0x90C4EE, 0x5C70D4, 0x6C84DC, 0x4C4A94, 0x3C70CC, 0xEAE2D6, 0xC8C0B8, 0x7A7480, 0x2A2838, 0x4A3428},
+                {4, 0, 48, 5, 0x969CA8, 0x8C929E, 0xECEEF0, 0xAEB4BE, 0xB4BAC4, 0x8A909C, 0x9CA2AE, 0x5E6472, 0xD83434, 0x34343C, 0x26262C, 0x6A6A74, 0xD83434, 0xF2E8A0},
+                {5, 0, 88, 8, 0xF6E858, 0xD8D44C, 0xF8EC64, 0xF8EC64, 0x7CD44C, 0xC8D050, 0xA4B44C, 0x4C5C4C, 0x2C5CA8, 0xD8C480, 0xB8A468, 0x8C94A8, 0x3C5CC4, 0x2A2A32}
+            }, {
+                {5, 3, 56, 0, 0xFBEFEA, 0xFAF2F0, 0xF8C4BC, 0xF8BCB2, 0xF8C8C0, 0xFCF6F4, 0xF6EAE8, 0xE8DCDC, 0xF6ECEA, 0xEAE2D8, 0xCCC4BC, 0x948E98, 0xF0502C, 0x5A2E2C},
+                {5, 4, 56, 0, 0xFAFAF6, 0xF6F6F2, 0xFCFCF8, 0xFAFAF4, 0xFCFCF8, 0xF8F8F4, 0xF2F2EC, 0xE4E6E4, 0xF4F4E4, 0x40404A, 0x30303A, 0x5A5A64, 0xF8DC34, 0x3A2A28},
+                {5, 5, 52, 0, 0xFAD8D6, 0xB2B8C4, 0xEE869C, 0xEC7C94, 0xEA7A92, 0xB4BAC6, 0xC4CAD4, 0x7C8494, 0x949CAC, 0xE4DCD0, 0xC4BCB4, 0x8A8890, 0xFCE4E0, 0x5A2A2E},
+                {5, 4, 72, 10, 0x34343E, 0x30303A, 0x383842, 0x3A3A46, 0x3A3A46, 0x363642, 0x42424E, 0x2A2A34, 0x2E2E38, 0x5C5C68, 0x44444E, 0x44444E, 0xE8402C, 0x7A5A44},
+                {5, 6, 96, 8, 0xF6E068, 0x9AA0AC, 0xF8E674, 0xF4E890, 0xB0B6C0, 0xF4F4F4, 0xA4AAB6, 0x6C7282, 0x7C8494, 0xA8A4A8, 0x8A8690, 0xB49C98, 0xF08038, 0x4A2E28}
+            }, {
+                {6, 2, 82, 9, 0xE83A2A, 0xCC3028, 0xF0442E, 0xEC3C2C, 0xEC402E, 0xD2342A, 0xBC3634, 0x923440, 0xC8322C, 0xF88050, 0xD8623C, 0x8A4C48, 0x26222C, 0x4A2C24},
+                {6, 2, 82, 9, 0xD87054, 0xB08C70, 0xDCB48C, 0xDCB48C, 0xE0BC94, 0xB48A70, 0xC4604C, 0x96504C, 0xC05C4C, 0xF48A54, 0xD46C44, 0x8A5C50, 0x6A5450, 0x4A2C24},
+                {6, 2, 84, 9, 0xC84450, 0x9A9CA8, 0xB4B4BC, 0xC84450, 0xC8C6CA, 0x9A9CA8, 0xA84C58, 0x74707E, 0x8C4C5C, 0xF6D460, 0xD0AC48, 0x8A7468, 0xB43444, 0x4A2C24},
+                {6, 2, 82, 9, 0xF6BC34, 0xE0A02C, 0xF8C840, 0xF8C43C, 0xF8CC50, 0xE8A830, 0xD8942C, 0xA8702C, 0xE09C30, 0xF89058, 0xD87040, 0x9A6C4C, 0x2C2630, 0x4A2C24}
+            }};
+
+        static void look(Look k) {
+            int n = NAMES[k.sub].length;
+            int kind = chance(0.1f) ? n - 1 : roll(n - 1); // the last is a mixture
+            k.style = roll(3);
+            k.hat = 0;
+            dress(k, kind);
+            k.digit = true;
+            if (k.sub == PARROT && k.coat == 7) k.tall *= 0.88f;
+            if (k.sub == COCKATOO) k.wide *= 1.06f;
+            if (k.sub == CORVID && k.coat == 0) { k.tall *= 1.05f; k.wide *= 1.06f; }
+            if (k.wing[CREST] == 0) k.hat = chance(0.14f) ? 1 : 0;
+        }
+
+        /** the same bird in another kind's feathers */
+        static void dress(Look k, int kind) {
+            k.coat = kind;
+            int[][] of = KINDS[k.sub];
+            int[] w = of[kind < of.length ? kind : roll(of.length)].clone();
+            if (kind >= of.length) { // its family's shape in some other bird's colors
+                int f = roll(KINDS.length);
+                int[] a = KINDS[f][roll(KINDS[f].length)], b = KINDS[f][roll(KINDS[f].length)];
+                for (int i = CROWN; i <= ACCENT; i++) if (i < BILL || i > FEET || chance(0.4f)) w[i] = (i == COVERT || i == TAILS || i == ACCENT ? b : a)[i];
+                if (k.sub != PARROT) w[MARK] = any(NONE, NONE, COLLAR, SCALLOP, BAND, w[MARK]);
+            }
+            for (int i = CROWN; i <= TAILS; i++) w[i] = near(w[i], 3);
+            k.wing = w;
+            settle(k);
+        }
+
+        /** the rest of a person goes by these */
+        static void settle(Look k) {
+            int[] w = k.wing;
+            k.skin = w[BACK];
+            k.belly = w[BREAST];
+            k.mark = w[ACCENT];
+            k.hair = w[CROWN];
+            k.eye = k.eye2 = w[EYE];
+        }
+
+        /** large enough on screen for each feather to have an edge */
+        private static boolean rich() { return px >= 100; }
+        private static boolean barred(int[] w) { return w[MARK] == COLLAR || w[MARK] == MUSTACHE; }
+
+        /** one feather from (x, y); a: which way, as the arms' angles: 0 is down, 90 to the right */
+        private static void feather(int rgb, float x, float y, float a, float l, float r) {
+            float dx = sin(a), dy = cos(a), nx = dy, ny = -dx;
+            blob(rgb, x, y, x + dx * l * 0.35f + nx * r * 0.85f, y + dy * l * 0.35f + ny * r * 0.85f, x + dx * l * 0.8f + nx * r * 0.9f, y + dy * l * 0.8f + ny * r * 0.9f, x + dx * l, y + dy * l,
+                    x + dx * l * 0.8f - nx * r * 0.9f, y + dy * l * 0.8f - ny * r * 0.9f, x + dx * l * 0.35f - nx * r * 0.85f, y + dy * l * 0.35f - ny * r * 0.85f);
+        }
+
+        /** a narrow one that ends in a point */
+        private static void hackle(int rgb, float x, float y, float a, float l, float r) {
+            float dx = sin(a), dy = cos(a), nx = dy, ny = -dx;
+            poly(rgb, x + nx * r * 0.7f, y + ny * r * 0.7f, x + dx * l * 0.45f + nx * r, y + dy * l * 0.45f + ny * r, x + dx * l * 0.75f + nx * r * 0.7f, y + dy * l * 0.75f + ny * r * 0.7f, x + dx * l, y + dy * l,
+                    x + dx * l * 0.75f - nx * r * 0.7f, y + dy * l * 0.75f - ny * r * 0.7f, x + dx * l * 0.45f - nx * r, y + dy * l * 0.45f - ny * r, x - nx * r * 0.7f, y - ny * r * 0.7f);
+        }
+
+        /** bars across that feather, from f to g of its length */
+        private static void bars(int rgb, float x, float y, float a, float l, float r, int n, float f, float g) {
+            float dx = sin(a), dy = cos(a);
+            for (int i = 0; i < n; i++) {
+                float t = (f + (g - f) * i / Math.max(1, n - 1)) * l;
+                line(rgb, x + dx * t + dy * r, y + dy * t - dx * r, x + dx * t - dy * r, y + dy * t + dx * r, 0.24f);
+            }
+        }
+
+        /** the feathers of one arm, behind it: shoulder, elbow, wrist. open: 0 hanging, 1 held out wide */
+        static void wing(Look k, float x, float y, float ex, float ey, float hx, float hy, float a2, boolean far, float open) {
+            int[] w = k.wing;
+            int flight = far ? shade(w[FLIGHT]) : w[FLIGHT], covert = far ? shade(w[COVERT]) : w[COVERT];
+            float side = far ? 1 : -1, root = side * (4 + 6 * open) - (1 - open) * 7, tip = a2 * (0.35f + 0.65f * open) - (1 - open) * (far ? 0 : 9), back = -0.45f * (1 - open);
+            if (plain) {
+                float dx = sin((root + tip) / 2), dy = cos((root + tip) / 2), l = 4.6f + open;
+                poly(flight, x + back, y + 1, ex, ey, hx, hy, hx + l * sin(tip), hy + l * cos(tip) * 0.8f, ex + l * dx, ey + l * dy);
+                poly(covert, x + back, y + 0.6f, ex, ey, hx, hy, hx + l * 0.45f * sin(tip), hy + l * 0.4f * cos(tip), ex + l * 0.55f * dx, ey + l * 0.55f * dy);
+                return;
+            }
+            for (int layer = 0; layer < 2; layer++) {
+                int n = rich() ? 8 - layer : 5;
+                for (int i = 0; i < n; i++) {
+                    int j = open > 0.4f ? i : n - 1 - i; // hanging, those nearest the body lie on top
+                    float t = (j + 0.5f) / n, u = t * 2, fx = (u < 1 ? x + (ex - x) * u : ex + (hx - ex) * (u - 1)) + back * (layer == 0 ? 1.3f : 0.8f), fy = u < 1 ? y + (ey - y) * u : ey + (hy - ey) * (u - 1);
+                    float a = root + (tip - root) * (float) Math.pow(t, 1.25), l = layer == 0 ? 3.7f + (1.4f + 2.1f * open) * t : 2 + 0.9f * t + 0.3f * open, r = (layer == 0 ? 0.72f + 0.12f * open : 0.66f) * (rich() ? 1 : 1.35f);
+                    if (layer == 0) l *= 1 - 0.22f * (1 - open) * (1 - t);
+                    int rgb = layer == 0 ? flight : covert;
+                    if (layer == 0 && w[MARK] == MUSTACHE && j > 1 && j < 5) rgb = far ? shade(WHITE) : WHITE; // a jay's white panel
+                    if (rich()) feather(shade(rgb), fx, fy, a, l, r);
+                    else if (j % 2 == 1) rgb = mix(rgb, shade(rgb), 0.4f);
+                    feather(j % 2 == 0 ? rgb : mix(rgb, bright(rgb), 0.3f), fx - 0.1f, fy, a, l * 0.95f, r * 0.8f);
+                    if (fine && layer == 1 && barred(w)) {
+                        bars(far ? shade(w[ACCENT]) : w[ACCENT], fx, fy, a, l, r * 0.68f, 3, 0.35f, 0.78f);
+                        if (w[MARK] == COLLAR) feather(far ? shade(WHITE) : WHITE, fx + l * 0.82f * sin(a), fy + l * 0.82f * cos(a), a, 0.5f, r * 0.62f);
+                    } else if (fine && layer == 0 && open > 0.2f) line(shade(rgb), fx + 0.4f * l * sin(a), fy + 0.4f * l * cos(a), fx + 0.93f * l * sin(a), fy + 0.93f * l * cos(a), 0.1f);
+                }
+            }
+        }
+
+        /** the arm itself, where no sleeve covers it */
+        static int arm(Look k, boolean fore) { return fore ? mix(k.wing[SHOULDER], k.wing[COVERT], 0.55f) : k.wing[SHOULDER]; }
+
+        static void hand(Look k, float x, float y, boolean far) {
+            int rgb = far ? shade(k.wing[FEET]) : k.wing[FEET], claw = shade(shade(k.wing[FEET]));
+            float out = far ? -1 : 1;
+            disc(rgb, x, y + 0.2f, 0.62f);
+            if (plain) return;
+            limb(rgb, x, y + 0.1f, 0.3f, x + out * 0.95f, y + 0.55f, 0.24f);
+            poly(claw, x + out * 0.8f, y + 0.4f, x + out * 1.1f, y + 0.6f, x + out * 1.15f, y + 1.25f);
+            for (int i = -1; i <= 1; i++) {
+                limb(rgb, x + 0.32f * i, y + 0.35f, 0.3f, x + 0.5f * i, y + 1.25f, 0.24f);
+                poly(claw, x + 0.5f * i - 0.22f, y + 1.3f, x + 0.5f * i + 0.22f, y + 1.3f, x + 0.55f * i - out * 0.08f, y + 1.95f);
+            }
+        }
+
+        /** hip, knee, hock, ankle: a feathered thigh on a thin, scaly shank */
+        static void leg(Look k, float[] f, boolean far, boolean cloth, boolean half, int legs, float w) {
+            int skin = far ? shade(k.skin) : k.skin, feet = far ? shade(k.wing[FEET]) : k.wing[FEET], claw = shade(shade(feet));
+            float mx = f[2] + (f[4] - f[2]) * 0.5f, my = f[3] + (f[5] - f[3]) * 0.5f;
+            limb(feet, f[2], f[3], 0.6f, f[4], f[5], 0.5f);
+            limb(feet, f[4], f[5], 0.52f, f[6], f[7], 0.44f);
+            if (cloth) limb(legs, f[2], f[3], 1.05f * w, f[4], f[5], 0.8f * w);
+            else {
+                limb(skin, f[2], f[3], 1.08f * w, mx, my, 0.66f * w);
+                if (!plain) for (int i = -1; i <= 1; i++) feather(i < 1 ? skin : shade(skin), mx + 0.4f * i * w, my - 0.2f, 8 * i, 1.25f, 0.34f);
+            }
+            limb(cloth || half ? legs : skin, f[0], f[1], 1.5f * w, f[2], f[3], (cloth || half ? 1.1f : 1.2f) * w);
+            if (fine) for (int i = 0; i < 3; i++) line(claw, f[4] + (f[6] - f[4]) * 0.3f * i - 0.32f, f[5] + (f[7] - f[5]) * 0.3f * i, f[4] + (f[6] - f[4]) * 0.3f * i + 0.3f, f[5] + (f[7] - f[5]) * 0.3f * i, 0.12f);
+            float x = f[6], y = f[7];
+            if (plain) { poly(feet, x - 1, y + 0.55f, x, y - 0.3f, x + 2.3f, y + 0.55f); return; }
+            bone(feet, x, y, 0.4f, x - 1, y + 0.3f, 0.22f);
+            poly(claw, x - 0.9f, y + 0.1f, x - 1.65f, y + 0.55f, x - 0.9f, y + 0.5f);
+            for (int i = 0; i < 3; i++) {
+                float tx = x + (i == 0 ? 1.7f : i == 1 ? 1.95f : 1.2f), ty = y + (i == 0 ? 0.02f : i == 1 ? 0.24f : 0.42f);
+                int toe = i == 0 ? shade(feet) : feet;
+                bone(toe, x + 0.1f, y, 0.4f, tx, ty, 0.25f);
+                poly(claw, tx + 0.05f, ty - 0.22f, tx + 0.8f, ty + 0.24f, tx + 0.05f, ty + 0.2f);
+            }
+        }
+
+        static void tail(Look k, float sway, float walk) {
+            int[] w = k.wing;
+            float len = w[TAIL] / 10f, x = -1.3f * k.wide, y = -8.2f;
+            if (plain) { feather(w[TAILS], x, y, -58 + 2 * sway, len, 0.9f); return; }
+            for (int i = 0; i < 6; i++) { // the longest in the middle, on top
+                int o = i < 2 ? i * 5 : i < 4 ? 1 + (i - 2) * 3 : 2 + (i - 4);
+                float a = -58 + (o - 2.5f) * 5.2f + (1.6f + 0.3f * o) * sway + 3 * walk * sway, l = len * (1 - 0.045f * Math.abs(o - 2.5f) * Math.abs(o - 2.5f)), r = 0.68f;
+                int rgb = o == 0 || o == 5 ? mix(w[TAILS], w[FLIGHT], 0.45f) : w[TAILS];
+                if (o == 0 && (w[MARK] == COLLAR || w[MARK] == SCALLOP)) rgb = WHITE;
+                if (o == 0 && k.sub == JAY && w[MARK] == NONE) rgb = w[ACCENT];
+                if (rich()) feather(shade(rgb), x, y, a, l, r);
+                else if (o % 2 == 0) rgb = mix(rgb, shade(rgb), 0.4f);
+                feather(rgb, x, y - 0.08f, a, l * 0.96f, r * (rich() ? 0.76f : 1));
+                if (w[MARK] == BAND) { // a broad band of color, or a jay's thin bars
+                    if (k.sub == JAY) { if (fine) bars(w[ACCENT], x, y, a, l, r * 0.6f, 6, 0.35f, 0.9f); }
+                    else feather(w[ACCENT], x + l * 0.45f * sin(a), y + l * 0.45f * cos(a), a, l * 0.34f, r * 0.72f);
+                } else if (w[MARK] == COLLAR && fine) bars(w[ACCENT], x, y, a, l, r * 0.6f, 6, 0.35f, 0.9f);
+                else if (fine) line(shade(rgb), x + l * 0.3f * sin(a), y + l * 0.3f * cos(a), x + l * 0.92f * sin(a), y + l * 0.92f * cos(a), 0.12f);
+            }
+        }
+
+        /** feathers on a bare chest */
+        static void chest(Look k, float w, float t) {
+            if (!rich() && !(fine && k.wing[MARK] == SCALLOP)) return;
+            boolean scallop = k.wing[MARK] == SCALLOP;
+            for (int r = 0; r < 5; r++) for (int i = 0; i < 4; i++) {
+                float x = (-0.95f + 0.72f * i + (r % 2) * 0.34f) * w, y = t + 1.9f + 1.12f * r;
+                if (rich()) arc(mix(k.belly, shade(k.belly), 0.6f), x, y, 0.36f * w, 0.42f, 0.13f, 10, 160);
+            }
+            if (fine) for (int r = 0; r < 4; r++) for (int i = 0; i < 2; i++) arc(scallop ? k.wing[ACCENT] : shade(k.skin), (-2.15f + 0.6f * i) * w, t + 1.6f + 1.15f * r + 0.5f * i, 0.32f, 0.42f, scallop ? 0.26f : 0.14f, 10, 160);
+        }
+
+        // -------------------------------------------------------- heads
+
+        private static void crest(Look k, float time) {
+            int[] w = k.wing;
+            float up = 1 - 0.28f * k.style + 0.05f * (float) Math.sin(time * 1.1f + k.beat); // how high it is held
+            switch (w[CREST]) {
+                case 1, 2 -> { // a jay's and a cardinal's
+                    float h = w[CREST] == 2 ? 5.7f : 5.1f, bx = -3.1f + 1.1f * up, by = -h * (0.72f + 0.28f * up);
+                    blob(shade(w[CROWN]), 1.9f, -1.5f, 1, -2.9f, -0.5f, -3.9f, bx, by, -2.3f, -3.1f, -2.6f, -1, -1, -0.8f);
+                    blob(w[CROWN], 1.5f, -1.6f, 0.6f, -2.8f, -0.7f, -3.7f, bx + 0.1f, by + 0.15f, -2, -3, -2.3f, -1.1f, -1, -0.9f);
+                    if (fine) for (int i = 0; i < 3; i++) line(shade(w[CROWN]), 0.6f - 0.7f * i, -2.2f + 0.1f * i, bx + 1.3f - 0.25f * i, by + 1.3f + 0.35f * i, 0.16f);
+                }
+                case 3 -> { // the pink cockatoo's sunrise
+                    for (int i = 0; i < 8; i++) {
+                        float a = 232 - (12 + 15.5f * up) * (i - 1.2f) * 0.8f, l = (5.4f - 0.17f * Math.abs(i - 3)) * (0.86f + 0.14f * up), x = 0.95f - 0.3f * i, y = -1.35f - 0.16f * Math.min(i, 7 - i);
+                        a = 180 - 24 * up + (i * (8 + 6.5f * up)); // from the brow to the back of the head
+                        a = 360 - a;
+                        int[] band = {w[CROWN], w[ACCENT], 0xFAD050, w[ACCENT]};
+                        float[] to = {1, 0.76f, 0.56f, 0.38f};
+                        for (int j = 0; j < 4; j++) {
+                            if (j > 0 && plain) break;
+                            if (j == 0) feather(shade(band[0]), x, y, a, l * 1.02f, 0.72f);
+                            feather(band[j], x, y, a, l * to[j], 0.6f);
+                        }
+                        if (plain) feather(w[ACCENT], x, y, a, l * 0.7f, 0.6f);
+                    }
+                }
+                case 4 -> { // long plumes that curl forward
+                    int rgb = k.sub == COCKATOO && w[MARK] == BAND ? w[CROWN] : w[ACCENT];
+                    for (int i = 0; i < 6; i++) {
+                        float a = 214 + 14 * i * (0.5f + 0.5f * up) + 16 * (1 - up), l = 4.9f - 0.3f * Math.abs(i - 2), x = 0.6f - 0.42f * i, y = -1.7f, mx = x + l * 0.6f * sin(a), my = y + l * 0.6f * cos(a);
+                        limb(i % 2 == 0 ? rgb : mix(rgb, shade(rgb), 0.35f), x, y, 0.5f, mx, my, 0.42f);
+                        limb(i % 2 == 0 ? rgb : mix(rgb, shade(rgb), 0.35f), mx, my, 0.42f, mx + l * 0.4f * sin(a - 34), my + l * 0.4f * cos(a - 34), 0.12f);
+                    }
+                }
+                case 5 -> { // a soft cap
+                    for (int i = 0; i < 5; i++) feather(i % 2 == 0 ? w[CROWN] : mix(w[CROWN], shade(w[CROWN]), 0.35f), 0.9f - 0.6f * i, -1.6f, 200 + 13 * i, 1.9f + 0.5f * up, 0.62f);
+                }
+                case 6 -> { // a few thin wisps
+                    for (int i = 0; i < 4; i++) {
+                        float a = 204 + (8 + 5 * up) * i, l = 4.8f - 0.5f * i, x = 0.4f - 0.35f * i, mx = x + l * 0.55f * sin(a), my = -1.8f + l * 0.55f * cos(a);
+                        limb(i % 2 == 0 ? w[CROWN] : shade(w[CROWN]), x, -1.8f, 0.34f, mx, my, 0.26f);
+                        limb(i % 2 == 0 ? w[CROWN] : shade(w[CROWN]), mx, my, 0.26f, mx + l * 0.45f * sin(a + 26), my + l * 0.45f * cos(a + 26), 0.09f);
+                    }
+                }
+                default -> { }
+            }
+        }
+
+        static void head(Look k, float time) {
+            int[] w = k.wing;
+            int crown = w[CROWN], low = shade(crown), face = w[FACE], throat = w[THROAT];
+            int hood = w[MARK] == NAPE ? w[ACCENT] : crown;
+            boolean corvid = k.sub == CORVID;
+            // hackles round the neck, longest on ravens
+            float shag = corvid ? 1 + 0.12f * k.style : 0.84f;
+            if (plain) oval(throat, 0, 2.1f, 2.4f, 1.3f);
+            else for (int layer = 0; layer < 2; layer++) for (int i = 0; i < 8 - layer; i++) { // two rows of narrow, pointed ones
+                int n = 8 - layer, o = i % 2 == 0 ? i / 2 : n - 1 - i / 2; // from the sides to the middle
+                float e = o - (n - 1) / 2f, a = 15 * e * (1 - 0.1f * layer), l = (layer == 0 ? 3.7f - 0.2f * Math.abs(e) : 2.7f - 0.14f * Math.abs(e)) * shag, x = 0.05f + 0.52f * e, y = 0.95f - 0.09f * Math.abs(e);
+                int rgb = Math.abs(e) > 2.6f ? mix(throat, k.skin, 0.6f) : throat;
+                if (layer == 0) rgb = mix(rgb, shade(rgb), 0.45f);
+                else if (o % 2 == 0) rgb = mix(rgb, bright(rgb), 0.3f);
+                if (rich()) hackle(mix(rgb, shade(rgb), 0.75f), x, y, a, l, 0.62f);
+                hackle(rgb, x - 0.06f, y, a, l * 0.93f, rich() ? 0.47f : 0.62f);
+            }
+            if (corvid && k.style == 2 && !plain) for (int i = 0; i < 4; i++) { // plumes that fall like hair
+                feather(shade(hood), -1.5f - 0.3f * i, -1.2f + 0.5f * i, -16 - 7 * i, 5.4f - 0.55f * i, 0.72f);
+                feather(i % 2 == 0 ? hood : mix(hood, w[ACCENT], 0.25f), -1.55f - 0.3f * i, -1.2f + 0.5f * i, -16 - 7 * i, 5.1f - 0.55f * i, 0.54f);
+            }
+            crest(k, time);
+            blob(low, -2.7f, -0.2f, -1.8f, -2.1f, 0.2f, -2.6f, 2, -1.9f, 2.65f, -0.2f, 2.1f, 1.4f, 0.6f, 2.2f, -1.4f, 2, -2.6f, 1);
+            blob(hood, -2.65f, -0.2f, -1.8f, -2.05f, 0.1f, -2.55f, 1.7f, -1.85f, 2.3f, -0.2f, 1.7f, 1.2f, 0.4f, 1.95f, -1.4f, 1.8f, -2.5f, 0.9f);
+            if (w[MARK] == NAPE) blob(crown, -0.9f, -0.4f, -0.9f, -1.9f, 0.3f, -2.5f, 1.7f, -1.85f, 2.35f, -0.2f, 1.7f, 1.3f, 0.4f, 2, -0.6f, 1.5f);
+            if (corvid && fine) { arc(mix(crown, w[ACCENT], 0.6f), -0.3f, -0.2f, 2, 1.85f, 0.3f, 205, 62); arc(mix(crown, w[ACCENT], 0.4f), -0.3f, 0, 1.7f, 1.4f, 0.22f, 190, 50); }
+            // the face
+            if (!plain || face != crown) {
+                blob(face, -1.55f, 0.7f, -1.45f, -0.6f, -0.5f, -1.35f, 0.5f, -1.05f, 1.5f, -1.4f, 2.35f, -0.4f, 2.1f, 0.9f, 1.2f, 1.7f, -0.2f, 1.9f, -1.2f, 1.6f);
+                if (fine && face != crown) for (int i = 0; i < 4; i++) poly(face, -1.3f + 0.05f * i, 0.1f + 0.4f * i, -2 + 0.14f * i, 0.6f + 0.42f * i, -1.2f + 0.1f * i, 0.65f + 0.4f * i);
+            }
+            if (!plain) marks(k, face);
+            eyes(k, time);
+            beak(k, time);
+            if (k.hat > 0 && w[CREST] == 0) PeopleArt.hat(k);
+        }
+
+        private static void marks(Look k, int face) {
+            int[] w = k.wing;
+            int ink = w[ACCENT];
+            switch (w[MARK]) {
+                case COLLAR -> { // a black line round the cheek, and through the eyes
+                    arc(ink, -0.05f, 0.1f, 2.4f, 2.1f, 0.46f, 72, 118);
+                    line(ink, -1.6f, -0.65f, -0.3f, -0.4f, 0.36f);
+                    poly(ink, 0.05f, -0.5f, 0.45f, -1.05f, 1.15f, -0.95f, 1.2f, 0.2f, 0.1f, 0.2f);
+                    line(ink, 1.5f, -0.4f, 2.35f, -0.65f, 0.3f);
+                }
+                case MUSTACHE -> {
+                    limb(ink, 0.3f, 1.2f, 0.42f, -0.5f, 2.2f, 0.34f);
+                    if (fine) for (int i = 0; i < 5; i++) { line(WHITE, -1.2f + 0.6f * i, -2.2f - (i == 2 || i == 3 ? 0.35f : 0), -1.05f + 0.55f * i, -1.4f, 0.24f); line(ink, -0.95f + 0.6f * i, -2.2f - (i == 2 ? 0.3f : 0.1f), -0.85f + 0.55f * i, -1.5f, 0.14f); }
+                }
+                case MACAW -> { // bare cheeks, with fine lines of feathers
+                    if (fine) for (int i = 0; i < 4; i++) arc(mix(face, w[BREAST], 0.55f), -0.7f, -0.2f, 0.95f + 0.2f * i, 0.95f + 0.28f * i, 0.11f, 60, 95);
+                    if (k.coat == 1 && k.sub == PARROT) arc(0x2A2830, -0.05f, 0.3f, 1.75f, 1.75f, 0.55f, 50, 125);
+                    if (k.coat == 1 && k.sub == PARROT) blob(w[ACCENT], 0, -1.35f, 0.4f, -2.2f, 1.6f, -1.9f, 1.8f, -1.35f, 0.9f, -0.9f);
+                }
+                case BROW -> blob(w[ACCENT], -0.35f, -1.05f, -0.2f, -2.2f, 0.8f, -2.4f, 1.9f, -1.75f, 2, -1.15f, 1.4f, -0.6f, 0.8f, 0.4f, 0.3f, -0.5f);
+                case SCALLOP -> { if (fine) for (int i = 0; i < 6; i++) arc(ink, -2.1f + 0.4f * (i % 3), -0.4f + 0.75f * (i / 3) - 0.35f * (i % 3), 0.28f, 0.32f, 0.2f, 20, 150); }
+                case SPOTS -> {
+                    if (k.sub == COCKATOO) { disc(w[ACCENT], -1.25f, 0.95f, 0.66f); return; }
+                    if (k.sub == PARROT) {
+                        if (fine) for (int i = 0; i < 4; i++) arc(0x34343C, -0.4f, -0.1f, 1.7f + 0.2f * i, 1.7f + 0.2f * i, 0.13f, 185, 75);
+                        oval(w[ACCENT], -0.95f, 1.35f, 0.5f, 0.34f);
+                        for (int i = 0; i < 3; i++) disc(0x2A2A34, -0.5f + 0.75f * i, 2.1f + (i == 1 ? 0.2f : 0), 0.22f);
+                    } else disc(w[ACCENT], -1.3f, 0.9f, 0.55f);
+                }
+                case MASK -> blob(ink, -0.25f, 0, 0.3f, -0.8f, 1, -0.55f, 1.6f, -0.85f, 2.3f, -0.1f, 2.2f, 1.4f, 1.1f, 2.9f, -0.5f, 1.7f);
+                default -> { }
+            }
+        }
+
+        private static void eyes(Look k, float time) {
+            int[] w = k.wing;
+            float x0 = -0.72f, x1 = 1.72f, y = -0.45f, r = 0.66f;
+            int around = w[MARK] == MASK ? w[ACCENT] : w[FACE];
+            boolean dim = far(around, INK) < 230;
+            if (!fine) { for (int i = 0; i < 2; i++) { if (dim) disc(mix(around, WHITE, 0.6f), i == 0 ? x0 : x1, y, r * 1.1f); disc(INK, i == 0 ? x0 : x1, y, r * 0.8f); } return; }
+            boolean shut = blinks(k, time);
+            for (int i = 0; i < 2 && !shut; i++) { // a pale rim, so dark eyes show in dark feathers
+                int rim = w[MARK] == RINGS ? w[ACCENT] : dim ? mix(around, WHITE, 0.24f) : mix(around, shade(around), 0.5f);
+                float wide = w[MARK] == RINGS ? 1.4f : 1.27f;
+                oval(rim, i == 0 ? x0 : x1, y, r * wide * (i == 0 ? 1 : 0.86f), r * wide);
+            }
+            if (shut) { if (w[MARK] == MASK) around = w[FACE]; for (int i = 0; i < 2; i++) { oval(around, i == 0 ? x0 : x1, y, r * (i == 0 ? 1.1f : 0.95f), r * 1.1f); line(shade(shade(around)), (i == 0 ? x0 : x1) - r, y + 0.1f, (i == 0 ? x0 : x1) + r, y + 0.1f, 0.2f); } return; }
+            PeopleArt.eyes(k, x0, x1, y, r, time, false);
+            if (k.sub == CORVID || k.sub == JAY) { // a knowing brow
+                int lid = mix(around, shade(around), 0.4f);
+                poly(lid, x0 - 0.95f, y - 0.75f, x0 + 0.85f, y - 0.42f, x0 + 0.75f, y - 0.95f, x0 - 0.5f, y - 1.2f);
+                poly(lid, x1 - 0.65f, y - 0.42f, x1 + 0.75f, y - 0.72f, x1 + 0.4f, y - 1.1f, x1 - 0.55f, y - 0.95f);
+            }
+        }
+
+        private static void beak(Look k, float time) {
+            int[] w = k.wing;
+            int top = w[BILL], low = shade(top), under = w[BILL2], lit = mix(top, WHITE, 0.22f), slit = shade(shade(low));
+            float say = 0.35f * Math.max(0, (float) Math.sin(time * 1.3f + k.beat * 2) - 0.86f) / 0.14f; // now and then it opens
+            switch (w[BEAK]) {
+                case 4, 5 -> { // a parrot's: the ridge rises between the eyes and hooks down over the lower half
+                    c.save();
+                    if (w[BEAK] == 5) c.scale(0.76f, 0.76f, 1.05f, 0.1f);
+                    blob(shade(under), -0.1f, 1.5f + say, 1, 1.2f + say, 2.1f, 1.5f + say, 1.9f, 2.5f + say, 1.1f, 2.95f + say, 0.1f, 2.5f + say);
+                    blob(under, -0.05f, 1.45f + say, 0.9f, 1.2f + say, 1.7f, 1.5f + say, 1.5f, 2.3f + say, 0.9f, 2.7f + say, 0.15f, 2.3f + say);
+                    blob(low, -0.5f, 0.6f, 0, -0.55f, 1.1f, -1, 2.3f, -0.45f, 2.95f, 0.8f, 2.8f, 2, 2.1f, 3.2f, 1.75f, 2.1f, 0.6f, 1.75f, -0.35f, 1.5f);
+                    blob(top, -0.45f, 0.6f, 0, -0.5f, 1, -0.95f, 1.95f, -0.45f, 2.45f, 0.7f, 2.4f, 1.8f, 2.02f, 2.9f, 1.55f, 1.85f, 0.5f, 1.55f, -0.3f, 1.35f);
+                    if (!plain) {
+                        blob(mix(w[FACE], low, 0.35f), -0.05f, -0.3f, 0.3f, -0.85f, 1.05f, -1.1f, 1.85f, -0.75f, 2.15f, -0.3f, 1.1f, -0.45f); // the cere
+                        for (int v = 0; v < 2; v++) disc(slit, 0.6f + 0.95f * v, -0.66f, 0.15f);
+                        if (fine) arc(lit, 0.9f, 0.9f, 1.05f, 1.45f, 0.22f, 285, 60);
+                        if (fine && k.sub == PARROT && far(top, under) > 200) blob(under, 2.36f, 1.75f, 2.72f, 1.6f, 2.6f, 2.35f, 2.1f, 3.2f, 1.8f, 2.4f); // a dark tip
+                    }
+                    c.restore();
+                }
+                case 6 -> { // a cone for cracking seeds
+                    blob(shade(under), 0.2f, 1 + say, 1.6f, 1 + say, 3, 1.25f + say, 1.9f, 2 + say, 0.7f, 1.95f + say);
+                    blob(low, -0.05f, 0.7f, 0.5f, -0.35f, 1.4f, -0.6f, 2.5f, 0.1f, 3.6f, 1.25f, 2.4f, 1.35f, 1.1f, 1.5f, 0.1f, 1.25f);
+                    blob(top, 0, 0.7f, 0.5f, -0.3f, 1.3f, -0.55f, 2.2f, 0.05f, 3.3f, 1.1f, 2.2f, 1.1f, 1, 1.2f, 0.15f, 1.05f);
+                    if (fine) { line(slit, 0.2f, 1.32f, 1.1f, 1.45f, 0.14f); line(slit, 1.1f, 1.45f, 3.4f, 1.25f, 0.14f); line(lit, 1.1f, -0.2f, 2.2f, 0.5f, 0.24f); }
+                }
+                default -> { // a crow's, straight and strong
+                    float l = w[BEAK] == 0 ? 5.5f : w[BEAK] == 1 ? 4.9f : w[BEAK] == 2 ? 3.9f : 5.2f, h = w[BEAK] == 0 ? 1.12f : w[BEAK] == 1 ? 1 : w[BEAK] == 2 ? 0.86f : 0.66f, bend = w[BEAK] == 3 ? 1.1f : w[BEAK] == 0 ? 0.5f : 0.2f, y = 0.75f;
+                    blob(shade(under), 0.2f, y + 0.4f + say, 1.6f, y + 0.55f * h + say, l * 0.88f, y + 0.55f + bend * 0.75f + say * 1.6f, l * 0.6f, y + 1 * h + bend * 0.35f + say, 1, y + 1.2f * h + say, 0.2f, y + 1 * h + say);
+                    blob(low, -0.15f, y + 0.1f, 0.4f, y - 0.85f * h, 1.4f, y - 1.05f * h, l * 0.62f, y - 0.62f * h + bend * 0.12f, l * 0.92f, y + 0.12f + bend * 0.6f, l, y + 0.7f + bend, l * 0.82f, y + 0.55f + bend * 0.62f, l * 0.5f, y + 0.55f * h + bend * 0.15f, 1, y + 0.65f * h, 0, y + 0.55f * h);
+                    blob(top, -0.1f, y + 0.05f, 0.4f, y - 0.8f * h, 1.3f, y - 1 * h, l * 0.6f, y - 0.55f * h + bend * 0.12f, l * 0.88f, y + 0.12f + bend * 0.55f, l * 0.94f, y + 0.45f + bend * 0.85f, l * 0.74f, y + 0.3f + bend * 0.5f, l * 0.45f, y + 0.25f * h + bend * 0.1f, 1, y + 0.35f * h, 0, y + 0.35f * h);
+                    if (!plain) {
+                        if (w[MARK] == ROOK) blob(mix(top, w[FACE], 0.25f), -0.45f, y + 0.3f, 0, y - 0.9f, 1, y - 1.25f, 1.9f, y - 0.75f, 1.5f, y + 0.3f, 1.2f, y + 1.1f, 0.1f, y + 1.1f); // no feathers there
+                        else if (w[BEAK] != 3) for (int i = 0; i < 3; i++) feather(i == 1 ? w[MARK] == COLLAR ? w[ACCENT] : mix(w[FACE], shade(w[FACE]), 0.3f) : w[MARK] == COLLAR ? w[ACCENT] : w[FACE], 0.35f + 0.35f * i, y - 1.05f * h + 0.05f, 52 + 8 * i, w[BEAK] == 0 ? 1.9f : 1.4f, 0.26f); // bristles over the nostrils
+                        if (fine) { line(lit, 1.8f, y - 0.62f * h, l * 0.72f, y - 0.22f * h + bend * 0.2f, 0.2f); disc(slit, 1.75f, y - 0.1f, 0.13f); }
+                    }
+                }
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- the Astrolynx
 
     /** this many worlds for each one that belongs to the Astrolynx */
     static final int RARE_PEOPLE = 10000;
 
-    /** which people a world has: nearly always one of the six common kinds, once in a great while the Astrolynx */
+    /** which people a world has: nearly always one of the seven common kinds, once in a great while the Astrolynx */
     static int species(long world) {
         seed(world * 0x5851F42DL + 0x41535452);
-        return roll(RARE_PEOPLE) == 0 ? ASTRO : roll(ASTRO);
+        if (roll(RARE_PEOPLE) == 0) return ASTRO;
+        int kind = roll(7);
+        return kind == ASTRO ? AVIAN : kind;
     }
 
     /** Violet: lilac fur, purple armor lit with cyan, a round black visor and a staff with an orb at each end */

@@ -491,6 +491,7 @@ final class PeopleCreator {
                 tint("Paint", k.accent, BRIGHT, v -> k.accent = v);
             }
             case PeopleArt.INSECT -> insect();
+            case PeopleArt.AVIAN -> bird();
             default -> lynx();
         }
     }
@@ -586,6 +587,25 @@ final class PeopleCreator {
         tint("Eyes", k.eye, EYE, v -> k.eye = v);
     }
 
+    private void bird() {
+        int[] w = k.wing;
+        pick("Kind", PeopleArt.BirdArt.NAMES[k.sub], k.coat, i -> { PeopleArt.seed(random.nextLong()); PeopleArt.BirdArt.dress(k, i); if (k.wing[PeopleArt.BirdArt.CREST] > 0) k.hat = 0; });
+        pick("Wings", new String[]{"At rest", "Half open", "Open"}, k.spread <= 0 ? 0 : Math.round(k.spread * 2), i -> k.spread = i == 0 ? -1 : i / 2f);
+        if (k.spread > 0 && k.item != 0 && !k.child) note("The arm that carries something stays down");
+        pick("Beak", PeopleArt.BirdArt.BEAKS, w[PeopleArt.BirdArt.BEAK], i -> w[PeopleArt.BirdArt.BEAK] = i);
+        pick("Crest", PeopleArt.BirdArt.CRESTS, w[PeopleArt.BirdArt.CREST], i -> { w[PeopleArt.BirdArt.CREST] = i; if (i > 0) k.hat = 0; });
+        if (w[PeopleArt.BirdArt.CREST] > 0) pick("Held", new String[]{"High", "Halfway", "Low"}, k.style, i -> k.style = i);
+        else if (k.sub == PeopleArt.BirdArt.CORVID) pick("Neck", new String[]{"Sleek", "Shaggy", "Long plumes"}, k.style, i -> k.style = i);
+        slide("Tail", w[PeopleArt.BirdArt.TAIL], 40, 120, v -> w[PeopleArt.BirdArt.TAIL] = Math.round(v));
+        pick("Markings", PeopleArt.BirdArt.MARKS, w[PeopleArt.BirdArt.MARK], i -> w[PeopleArt.BirdArt.MARK] = i);
+        head("Feathers");
+        String[] n = {"Head", "Back", "Face", "Throat", "Breast", "Shoulders", "Wings", "Long feathers", "Tail color", "Beak color", "Lower beak", "Feet", "Mark color", "Eyes"};
+        for (int i = 0; i < n.length; i++) {
+            int at = PeopleArt.BirdArt.CROWN + i;
+            tint(n[i], w[at], at == PeopleArt.BirdArt.EYE ? EYE : BRIGHT, v -> { w[at] = v; PeopleArt.BirdArt.settle(k); });
+        }
+    }
+
     private void lynx() {
         pick("Fur", PeopleArt.LynxArt.FUR_NAMES, k.coat, i -> { int[] f = PeopleArt.LynxArt.FURS[i]; k.coat = i; k.skin = f[0]; k.belly = f[1]; k.mark = f[2]; });
         pick("Pattern", new String[]{"Plain", "Spots", "Dark points", "Mask and socks", "Stripes"}, k.pattern, i -> k.pattern = i);
@@ -634,7 +654,7 @@ final class PeopleCreator {
         tint("Bottom color", k.legs, BRIGHT, v -> k.legs = v);
         if (k.kind == PeopleArt.HUMAN) flag("Shoes", k.shoes, v -> k.shoes = v);
         if (k.kind == PeopleArt.HUMAN && !k.child) pick("Hat", k.age > 6 ? new String[]{"None", "Headband", "Cap"} : new String[]{"None", "Headband", "Straw hat", "Hood"}, k.age > 6 ? Math.min(2, k.hat) : k.hat, i -> { k.hat = i; if (i > 1 && tallHair()) k.style = 0; });
-        if (k.kind == PeopleArt.ANIMAL || k.kind == PeopleArt.INSECT) flag("Headband", k.hat > 0, v -> k.hat = v ? 1 : 0);
+        if (k.kind == PeopleArt.ANIMAL || k.kind == PeopleArt.INSECT || k.kind == PeopleArt.AVIAN && k.wing[PeopleArt.BirdArt.CREST] == 0) flag("Headband", k.hat > 0, v -> k.hat = v ? 1 : 0);
         head("Details");
         chips();
         tint("Trim", k.trim, BRIGHT, v -> k.trim = v);
