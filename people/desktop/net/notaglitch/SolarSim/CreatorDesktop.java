@@ -70,7 +70,7 @@ public final class CreatorDesktop {
     private static void open() {
         try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); } catch (Exception ignored) { }
         String app = System.getenv("APPDATA"), user = System.getProperty("user.home");
-        Files2 host = new Files2(Path.of(app != null ? app : user, "SolarSimPeople"), Path.of(user, "Pictures", "SolarSim People"));
+        Files2 host = new Files2(Path.of(app != null ? app : user, "SolarSimPeople"), Path.of(user, "Pictures", "People Creator"));
         PeopleCreator creator = new PeopleCreator(host, System.nanoTime());
         long start = System.nanoTime();
         long[] touched = {start};
@@ -106,7 +106,7 @@ public final class CreatorDesktop {
         view.addMouseMotionListener(mouse);
         view.addMouseWheelListener(mouse);
         view.setPreferredSize(new Dimension(1100, 720));
-        JFrame f = new JFrame("SolarSim People");
+        JFrame f = new JFrame("People Creator");
         host.frame = f;
         try {
             java.util.List<java.awt.Image> icons = new java.util.ArrayList<>();

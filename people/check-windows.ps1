@@ -1,13 +1,13 @@
 # Starts the finished exe, waits for its window, and checks that it and the app it unpacks are signed.
 param([switch]$Unsigned)
 $ErrorActionPreference = 'Stop'
-$exe = Join-Path $PSScriptRoot 'out/SolarSim People.exe'
+$exe = Join-Path $PSScriptRoot 'out/People Creator.exe'
 $start = Get-Date
 $null = Start-Process -FilePath $exe -PassThru
 $app = $null
 foreach ($i in 1..240) {
   Start-Sleep -Milliseconds 250
-  $app = Get-Process 'SolarSim People' -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $start -and $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -eq 'SolarSim People' } | Select-Object -First 1
+  $app = Get-Process 'People Creator' -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $start -and $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -eq 'People Creator' } | Select-Object -First 1
   if ($app) { break }
 }
 if (-not $app) { throw 'No window within a minute' }

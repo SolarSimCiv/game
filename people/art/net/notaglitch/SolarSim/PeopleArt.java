@@ -371,7 +371,7 @@ final class PeopleArt {
         k.skin = 0xF8F5F0;
         k.belly = 0xFFFFFF;
         k.mark = k.hair = 0x66656E;
-        k.eye = k.eye2 = 0xF0CC44;
+        k.eye = k.eye2 = 0xA39448;
         k.wide = 1.1f;
         k.tall = 0.97f;
         k.beat = 1.6f;

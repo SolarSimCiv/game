@@ -6,8 +6,8 @@ using System.IO.Compression;
 using System.Reflection;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("SolarSim People")]
-[assembly: AssemblyProduct("SolarSim People")]
+[assembly: AssemblyTitle("People Creator")]
+[assembly: AssemblyProduct("People Creator")]
 [assembly: AssemblyCompany("Not a Glitch Studios")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
@@ -17,7 +17,7 @@ static class Single {
             Assembly me = Assembly.GetExecutingAssembly();
             string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SolarSimPeople");
             string app = Path.Combine(root, "app-" + me.ManifestModule.ModuleVersionId.ToString("N"));
-            string exe = Path.Combine(app, "SolarSim People", "SolarSim People.exe");
+            string exe = Path.Combine(app, "People Creator", "People Creator.exe");
             if (!File.Exists(exe)) {
                 Directory.CreateDirectory(root);
                 string part = Path.Combine(root, "part-" + Guid.NewGuid().ToString("N"));
@@ -29,7 +29,7 @@ static class Single {
             Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) });
             return 0;
         } catch (Exception e) {
-            MessageBox.Show("SolarSim People could not start:\n" + e.Message, "SolarSim People");
+            MessageBox.Show("People Creator could not start:\n" + e.Message, "People Creator");
             return 1;
         }
     }
