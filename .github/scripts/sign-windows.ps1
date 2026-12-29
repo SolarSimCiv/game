@@ -17,7 +17,7 @@ foreach ($path in $Paths) {
   if ($file.IsReadOnly) { $file.IsReadOnly = $false }   # jpackage marks its launchers read-only
   $signed = $false
   foreach ($ts in $timestampServers) {
-    & $env:SIGNTOOL sign /f $env:SIGN_PFX /p $env:SIGN_PFX_PASSWORD /fd SHA256 /tr $ts /td SHA256 /d 'SolarSim Civ' $file.FullName
+    & $env:SIGNTOOL sign /f $env:SIGN_PFX /p $env:SIGN_PFX_PASSWORD /fd SHA256 /tr $ts /td SHA256 /d ($env:SIGN_NAME ? $env:SIGN_NAME : 'SolarSim Civ') $file.FullName
     if ($LASTEXITCODE -eq 0) { $signed = $true; break }
     Write-Warning "Signing $($file.Name) with timestamp server $ts failed; trying the next one"
     Start-Sleep -Seconds 5
