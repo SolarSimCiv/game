@@ -103,14 +103,32 @@ jobs:
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: bash people/build-android.sh
 
+      - name: Bundle for Google Play
+        env:
+          BUNDLETOOL: ${{ runner.temp }}/bundletool.jar
+          SIGNING_STORE_FILE: ${{ runner.temp }}/release.jks
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          curl -fsSL -o "$BUNDLETOOL" https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          echo "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  $BUNDLETOOL" | sha256sum -c
+          bash people/build-bundle.sh
+
       - name: Remove the keystore
         if: always()
         run: rm -f "$RUNNER_TEMP/release.jks"
 
-      - run: mv "people/out/People Creator.apk" "people/out/People-Creator-$VERSION-Android.apk"
+      - run: mv "people/out/People Creator.apk" "people/out/People-Creator-$VERSION-Android.apk" && mv "people/out/People Creator.aab" "people/out/People-Creator-$VERSION-GooglePlay.aab"
 
       - uses: actions/upload-artifact@v4
         with:
           name: People-Creator-Android
           path: people/out/*.apk
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: People-Creator-GooglePlay
+          path: people/out/*.aab
           if-no-files-found: error
