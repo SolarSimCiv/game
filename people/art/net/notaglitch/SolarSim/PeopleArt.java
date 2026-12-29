@@ -641,6 +641,24 @@ final class PeopleArt {
         c.drawCircle(x1, y1, r1, p);
     }
 
+    /** a limb down to the foot at x1,y1, its round end kept inside the foot instead of below the sole */
+    private static void shank(int rgb, float x0, float y0, float r0, float x1, float y1, float r1) {
+        float dx = x1 - x0, dy = y1 - y0, l = Math.max(0.001f, (float) Math.sqrt(dx * dx + dy * dy)), u = 1 - Math.min(0.9f, Math.max(0, r1 - 0.42f) / l);
+        limb(rgb, x0, y0, r0, x0 + dx * u, y0 + dy * u, r1);
+    }
+
+    /** a trouser leg, cut off straight a little above x1,y1 */
+    private static void trouser(int rgb, float x0, float y0, float r0, float x1, float y1, float r1, float above) {
+        float dx = x1 - x0, dy = y1 - y0, l = Math.max(0.001f, (float) Math.sqrt(dx * dx + dy * dy)), u = Math.max(0.1f, 1 - above / l), nx = -dy / l, ny = dx / l;
+        x1 = x0 + dx * u;
+        y1 = y0 + dy * u;
+        poly(fine ? shade(rgb) : rgb, x0 + nx * r0, y0 + ny * r0, x1 + nx * r1, y1 + ny * r1, x1 - nx * r1, y1 - ny * r1, x0 - nx * r0, y0 - ny * r0);
+        c.drawCircle(x0, y0, r0, p);
+        if (!fine) return;
+        poly(rgb, x0 + nx * r0, y0 + ny * r0, x1 + nx * r1, y1 + ny * r1, x1 - nx * r1 * 0.6f, y1 - ny * r1 * 0.6f, x0 - nx * r0 * 0.6f, y0 - ny * r0 * 0.6f);
+        c.drawCircle(x0 - r0 * 0.2f, y0, r0 * 0.8f, p);
+    }
+
     private static float sin(float degrees) { return (float) Math.sin(Math.toRadians(degrees)); }
     private static float cos(float degrees) { return (float) Math.cos(Math.toRadians(degrees)); }
 
@@ -762,8 +780,8 @@ final class PeopleArt {
         if (k.digit) {
             limb(cloth || half ? legs : skin, f[0], f[1], 1.45f * w, f[2], f[3], 1.1f * w);
             limb(cloth ? legs : skin, f[2], f[3], 1.05f * w, f[4], f[5], 0.72f * w);
-            int low = cat(k) ? far ? shade(catPaw(k)) : catPaw(k) : skin;
-            limb(low, f[4], f[5], 0.68f * w, f[6], f[7], 0.62f * w);
+            int low = cloth && k.shoes && k.age > 3 ? legs : cat(k) ? far ? shade(catPaw(k)) : catPaw(k) : skin;
+            shank(low, f[4], f[5], 0.68f * w, f[6], f[7], 0.62f * w);
             if (k.molly && !cloth && !plain) { // gray haunches
                 int ink = far ? shade(k.mark) : k.mark;
                 if (!half) limb(ink, f[0], f[1], 1.45f * w, f[2], f[3], 1.1f * w);
@@ -777,14 +795,17 @@ final class PeopleArt {
             if (cat(k) && !cloth && fine) bars(k, f[2], f[3], f[4], f[5], 0.8f * w, far);
         } else {
             limb(cloth || half ? legs : skin, f[0], f[1], 1.35f * w, f[2], f[3], 1.02f * w);
-            limb(cloth ? legs : skin, f[2], f[3], (cloth ? 1.08f : 1) * w, f[4], f[5], (cloth ? 0.95f : end) * w);
+            if (cloth) {
+                if (!k.shoes) shank(skin, f[2], f[3], 0.6f * w, f[4], f[5], 0.62f * w); // the ankle
+                trouser(legs, f[2], f[3], 1.08f * w, f[4], f[5], 0.95f * w, k.shoes && k.age > 3 ? 1.1f : 0.35f);
+            } else shank(skin, f[2], f[3], w, f[4], f[5], end * w);
         }
         if (k.kind == ASTRO && k.pattern == 1 && !cloth && !plain) for (int i = 0; i < 4; i++) disc(far ? shade(k.mark) : k.mark, f[2] - 0.45f + 0.7f * (i % 2), f[3] - 1.7f + 0.95f * i, 0.24f);
         if (fine && k.scaly && !cloth) for (int i = 0; i < 3; i++) disc(far ? shade(k.mark) : k.mark, f[2] + (f[4] - f[2]) * (0.2f + 0.3f * i) - 0.1f, f[3] + (f[5] - f[3]) * (0.2f + 0.3f * i), 0.24f);
         float x = f[6], y = f[7];
         if (k.shoes) { // boots by most times, sandals before
             int boot = far ? shade(k.leather) : k.leather;
-            if (k.age > 3) limb(boot, x, y - 1.3f, 0.92f * w, x, y, 0.82f * w);
+            if (k.age > 3) limb(boot, x, y - 1.3f, 0.92f * w, x, y - Math.max(0, 0.82f * w - 0.5f), 0.82f * w);
             blob(boot, x - 0.85f, y - 0.55f, x + 0.5f, y - 0.6f, x + 1.9f, y + 0.05f, x + 1.8f, y + 0.55f, x - 0.8f, y + 0.55f);
         } else if (k.kind == AQUATIC) { // broad webbed feet
             poly(skin, x - 0.8f, y - 0.4f, x + 0.5f, y - 0.5f, x + 2.9f, y + 0.1f, x + 2.5f, y + 0.3f, x + 2.8f, y + 0.55f, x - 0.9f, y + 0.55f);

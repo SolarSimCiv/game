@@ -18,7 +18,7 @@ Invoke-Tool java '-Djava.awt.headless=true' -cp "$b/test;$b/app" net.notaglitch.
 
 Invoke-Tool jar --create --file "$b/in/people.jar" --main-class net.notaglitch.SolarSim.CreatorDesktop -C "$b/app" .
 Invoke-Tool jpackage --type app-image --name 'People Creator' --input "$b/in" --main-jar people.jar --main-class net.notaglitch.SolarSim.CreatorDesktop `
-  --icon "$here/icons/icon.ico" --app-version 1.2.0 --vendor 'Not a Glitch Studios' --add-modules 'java.base,java.desktop' `
+  --icon "$here/icons/icon.ico" --app-version 1.2.1 --vendor 'Not a Glitch Studios' --add-modules 'java.base,java.desktop' `
   --jlink-options '--strip-debug --no-header-files --no-man-pages --compress zip-0 --strip-native-commands' --java-options '-Xmx512m' --dest "$b/image"
 $env:SIGN_NAME = 'People Creator'
 & $sign "$b/image/People Creator/People Creator.exe" # before it is packed away
