@@ -27,10 +27,14 @@ final class CreatorTry {
     public static void main(String[] a) throws Exception {
         Memory host = new Memory();
         PeopleCreator m = new PeopleCreator(host, 7);
-        host.type = "Violet";
         Bitmap tiny = Bitmap.createBitmap(1100, 720, Bitmap.Config.ARGB_8888);
         m.draw(new Canvas(tiny), 1100, 720, 1, 1);
-        m.down(60, 25); m.up(60, 25);
+        for (String who : new String[]{"Oli", "molly ", "Alu", "Violet"}) { // old friends answer to their names
+            host.type = who;
+            m.down(30, 25); m.up(30, 25);
+            if (!m.name.equals(who.trim()) || m.k.oli != who.equals("Oli") || m.k.molly != who.equals("molly ") || m.k.alu != who.equals("Alu")) throw new AssertionError("naming " + who);
+            shot(m, 1100, 720, 1, 1, a[0] + "/name-" + who.trim() + ".png");
+        }
         if (!m.name.equals("Violet") || m.k.kind != PeopleArt.ASTRO) throw new AssertionError("naming");
         for (int t = 0; t < 5; t++) { m.tab = t; shot(m, 1100, 720, 1, 2, a[0] + "/wide" + t + ".png"); shot(m, 1080, 2280, 2.75f, 2, a[0] + "/tall" + t + ".png"); }
         for (int kind = 0; kind < 6; kind++) { m.k = PeopleArt.look(kind, kind == 1 ? 0 : -1, 40 + kind, 9 + kind, 5); m.name = ""; m.place = 1 + kind % 5; m.night = kind == 4 ? 1 : 0; m.tab = 1; shot(m, 1100, 720, 1, 3, a[0] + "/kind" + kind + ".png"); }
@@ -49,7 +53,7 @@ final class CreatorTry {
             int w = wide ? 700 : 400, h = wide ? 420 : 700;
             m.draw(c, w, h, 1, time += 0.03f);
             seen[m.k.kind]++;
-            if (i % 40 == 0) { m.tab = r.nextInt(5); host.type = new String[]{"Oli", "Alu", "Violet", "a|b\nc", ""}[r.nextInt(5)]; }
+            if (i % 40 == 0) { m.tab = r.nextInt(5); host.type = new String[]{"Oli", "Molly", "Alu", "Violet", "a|b\nc", ""}[r.nextInt(6)]; }
             float x = r.nextInt(w), y = r.nextInt(h);
             switch (r.nextInt(12)) {
                 case 0 -> m.wheel(x, y, r.nextInt(9) - 4);

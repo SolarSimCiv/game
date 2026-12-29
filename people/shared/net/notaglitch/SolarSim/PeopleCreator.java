@@ -240,6 +240,7 @@ final class PeopleCreator {
             if (name.length() > 24) name = name.substring(0, 24);
             String is = name.toLowerCase(java.util.Locale.ROOT); // old friends answer to their names
             if (is.equals("oli")) k = PeopleArt.oli(k.age);
+            else if (is.equals("molly")) k = PeopleArt.molly(k.age);
             else if (is.equals("alu")) k = PeopleArt.alu(k.age);
             else if (is.equals("violet")) { k = PeopleArt.violet(8); talks = true; }
         });
