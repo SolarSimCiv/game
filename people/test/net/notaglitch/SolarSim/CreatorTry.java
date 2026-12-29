@@ -22,7 +22,60 @@ final class CreatorTry {
         javax.imageio.ImageIO.write(b.getImage(), "png", new File(f));
     }
 
+    static void drag(PeopleCreator m, float x, float y, float x2, float y2) { m.down(x, y); m.move((x + x2) / 2, (y + y2) / 2); m.move(x2, y2); m.up(x2, y2); }
+    static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
+    static boolean near(int a, int b, int by) { return Math.abs((a >> 16 & 255) - (b >> 16 & 255)) <= by && Math.abs((a >> 8 & 255) - (b >> 8 & 255)) <= by && Math.abs((a & 255) - (b & 255)) <= by; }
+
+    /** the color picker: the wheel gives the color under the finger, all of its parts agree, Cancel and undo bring the old one back */
+    static void colors(String to) throws Exception {
+        PeopleCreator m = new PeopleCreator(new Memory(), 5);
+        m.k = PeopleArt.look(1, 0, 4, 5, 5);
+        m.tab = 1;
+        for (int size = 0; size < 6; size++) {
+            int w = new int[]{1100, 1080, 640, 330, 891, 1920}[size], h = new int[]{720, 2280, 330, 560, 411, 1080}[size];
+            float u = size == 1 ? 2.75f : size == 5 ? 1.4f : 1;
+            String was = PeopleCreator.encode(m.k);
+            int skin = m.k.skin;
+            m.openPicker(skin, new int[]{0xD85450, 0x3C6EB4}, v -> m.k.skin = v);
+            Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            m.draw(new Canvas(b), w, h, u, 2);
+            check(m.pickDone.bottom <= h && m.pickDone.right <= w, "the picker fits " + w + "x" + h + ": " + m.pickDone.bottom);
+            float cx = m.wheel.centerX(), cy = m.wheel.centerY(), rad = m.wheel.width() / 2;
+            m.down(m.tracks[5].right, m.tracks[5].centerY()); m.up(m.tracks[5].right, m.tracks[5].centerY()); // brightest
+            for (int i = 0; i < 24; i++) {
+                float far = rad * (0.35f + 0.1f * (i % 6)), x = Math.round(cx + far * (float) Math.cos(i * 0.7)), y = Math.round(cy + far * (float) Math.sin(i * 0.7));
+                drag(m, cx, cy, x, y);
+                check(m.k.skin == m.picked, "worn at once");
+                drag(m, x, y, x, y);
+                int is = m.picked;
+                m.down(m.wheel.left + 1, cy); m.up(m.wheel.left + 1, cy); // the handle out of the way
+                m.draw(new Canvas(b), w, h, u, 2);
+                if (Math.hypot(x - m.wheel.left, y - cy) > 14 * u) check(near(b.getImage().getRGB((int) x, (int) y), is, 9), "wheel at " + i + ": " + Integer.toHexString(b.getImage().getRGB((int) x, (int) y)) + " is not " + Integer.toHexString(is));
+            }
+            for (int i = 0; i < 3; i++) drag(m, m.tracks[i].left, m.tracks[i].centerY(), i == 1 ? m.tracks[i].left - 5 : m.tracks[i].right + 5, m.tracks[i].centerY());
+            check(m.picked == 0xFF00FF, "red and blue up, green down: " + Integer.toHexString(m.picked));
+            drag(m, m.tracks[3].left, m.tracks[3].centerY(), m.tracks[3].left + m.tracks[3].width() / 3, m.tracks[3].centerY());
+            check(near(m.picked, 0x00FF00, 2), "hue 120 is green: " + Integer.toHexString(m.picked));
+            drag(m, m.tracks[4].left, m.tracks[4].centerY(), m.tracks[4].left - 3, m.tracks[4].centerY());
+            check(m.picked == 0xFFFFFF, "no saturation is white");
+            drag(m, m.tracks[4].left, m.tracks[4].centerY(), m.tracks[4].right, m.tracks[4].centerY());
+            check(near(m.picked, 0x00FF00, 2), "and green comes back");
+            m.down(m.pickHex.centerX(), m.pickHex.centerY()); m.up(m.pickHex.centerX(), m.pickHex.centerY());
+            m.prompt.insert(size % 2 == 0 ? " 8a5cc0" : "#8A5CC0"); m.prompt.ok();
+            check(m.picked == 0x8A5CC0 && m.k.skin == 0x8A5CC0, "typed");
+            m.draw(new Canvas(b), w, h, u, 2);
+            javax.imageio.ImageIO.write(b.getImage(), "png", new File(to + "/colors" + size + ".png"));
+            if (size % 2 == 0) { m.down(m.pickCancel.centerX(), m.pickCancel.centerY()); m.up(m.pickCancel.centerX(), m.pickCancel.centerY()); }
+            else { m.down(m.pickDone.centerX(), m.pickDone.centerY()); m.up(m.pickDone.centerX(), m.pickDone.centerY()); check(m.k.skin == 0x8A5CC0, "Done keeps it"); m.undoKey(); }
+            check(m.picking == null && PeopleCreator.encode(m.k).equals(was), "the old color is back, in one step");
+        }
+        for (int rgb = 0; rgb < 0x1000000; rgb += 4099) { int v = rgb; m.openPicker(v, new int[0], x -> { }); m.draw(new Canvas(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)), 640, 330, 1, 2); m.down(m.tracks[4].left + m.tracks[4].width() * m.part(4) / 100, m.tracks[4].centerY()); check(near(m.picked, v, 2), "to hue and back: " + Integer.toHexString(v) + " " + Integer.toHexString(m.picked)); m.back(); m.cancel(); }
+        check(PeopleCreator.parseHex("#fff") == 0xFFFFFF && PeopleCreator.parseHex("12345") < 0 && PeopleCreator.parseHex("#GG0000") < 0, "codes");
+        System.out.println("the color picker is fine");
+    }
+
     public static void main(String[] a) throws Exception {
+        colors(a[0]);
         Memory host = new Memory();
         PeopleCreator m = new PeopleCreator(host, 7);
         Bitmap tiny = Bitmap.createBitmap(1100, 720, Bitmap.Config.ARGB_8888);
@@ -58,6 +111,7 @@ final class CreatorTry {
             m.draw(c, w, h, 1, time += 0.03f);
             seen[m.k.kind]++;
             if (i % 40 == 0) { m.tab = r.nextInt(5); if (m.prompt != null) m.prompt.insert(new String[]{"Oli", "Molly", "Alu", "Violet", "a|b\nc", ""}[r.nextInt(6)]); }
+            if (i % 90 == 0 && m.prompt == null && m.picking == null) { PeopleCreator on = m; m.openPicker(m.k.skin, new int[]{0xD85450}, v -> on.k.skin = v); }
             float x = r.nextInt(w), y = r.nextInt(h);
             switch (r.nextInt(12)) {
                 case 0 -> m.wheel(x, y, r.nextInt(9) - 4);

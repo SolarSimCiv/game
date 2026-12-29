@@ -112,6 +112,7 @@ public final class CreatorDesktop {
                 touched[0] = System.nanoTime();
                 if (creator.prompt != null) promptKey(creator.prompt, e);
                 else if (e.getKeyCode() == KeyEvent.VK_ESCAPE) creator.back();
+                else if (e.getKeyCode() == KeyEvent.VK_ENTER) creator.donePicking();
                 else if (e.getKeyCode() == KeyEvent.VK_Z && e.isControlDown()) creator.undoKey();
             }
 

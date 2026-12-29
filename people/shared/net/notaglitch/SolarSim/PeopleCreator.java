@@ -2,9 +2,13 @@ package net.notaglitch.SolarSim;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RadialGradient;
 import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.SweepGradient;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
@@ -30,6 +34,7 @@ final class PeopleCreator {
     }
 
     interface Slide { void set(float value); }
+    interface Pad { void set(float x, float y); }
     private interface Tile { void draw(int i, float x, float y, float size); }
 
     private static final int BACK = 0x0B1020, PANEL = 0x141A30, CARD = 0x1E2644, CARD_ON = 0x3C4C8C, NAME = 0xE4E9F9, NOTE = 0x9EABCF, GLOW = 0x8CB4FF;
@@ -68,8 +73,14 @@ final class PeopleCreator {
     private String said = "";
     private float saidAt = -9, hopAt = -9, stepT, stepAt;
     private boolean removing;
-    private IntConsumer picking;
-    private int picked;
+    /** where the open color picker's color goes, or null; the color, its hue 0-360, saturation and value 0-1, and what it was on opening */
+    IntConsumer picking;
+    int picked, unpicked;
+    private final float[] hsv = new float[3];
+    private String pickedFrom;
+    private int[] basics;
+    final RectF wheel = new RectF(), pickDone = new RectF(), pickCancel = new RectF(), pickHex = new RectF();
+    final RectF[] tracks = {new RectF(), new RectF(), new RectF(), new RectF(), new RectF(), new RectF()}; // R G B H S V
 
     PeopleCreator(Host host, long seed) {
         this.host = host;
@@ -279,8 +290,8 @@ final class PeopleCreator {
         stage(sl, st, sr, sb, wide);
         c.restore();
         fill(PANEL, pl, pt, pr, pb);
-        panel(pl + (wide ? 0 : padL), pt + (wide ? padT : 0), pr - padR, pb - padB);
-        if (picking != null) picker();
+        if (picking != null) picker(pl + (wide ? 0 : padL), pt + (wide ? padT : 0), pr - padR, pb - padB);
+        else panel(pl + (wide ? 0 : padL), pt + (wide ? padT : 0), pr - padR, pb - padB);
         if (prompt != null) prompt.draw(c, w, h, u, padT);
         if (!pressed && Math.abs(fling) > 1) { scrollBy(fling * step); fling *= (float) Math.exp(-4 * step); }
     }
@@ -792,7 +803,7 @@ final class PeopleCreator {
             round(is, 1, x, t, x + s * 1.6f, t + s, 7 * u);
             outline(0xFFFFFF, x, t, x + s * 1.6f, t + s, 7 * u);
             int now = is;
-            zone(x - 3 * u, y, x + s * 1.6f + 3 * u, y + 42 * u, () -> { picked = now; picking = to; });
+            zone(x - 3 * u, y, x + s * 1.6f + 3 * u, y + 42 * u, () -> openPicker(now, ready, to));
             x += s * 1.6f + 9 * u;
             int n = Math.min(ready.length, (int) ((inR - x - s + g) / (s + g)));
             for (int i = 0; i < n; i++) {
@@ -809,7 +820,7 @@ final class PeopleCreator {
             }
             int[] more = {0xE86058, 0xF0C24C, 0x5CC07C, 0x5C8CE8}; // any color
             for (int i = 0; i < 4; i++) { p.setColor(0xFF000000 | more[i]); rect.set(x + u, t + u, x + s - u, t + s - u); c.drawArc(rect, 90 * i, 90, true, p); }
-            zone(x - g / 2, y, inR, y + 42 * u, () -> { picked = now; picking = to; });
+            zone(x - g / 2, y, inR, y + 42 * u, () -> openPicker(now, ready, to));
         }
         y += 44 * u;
     }
@@ -858,26 +869,184 @@ final class PeopleCreator {
         }
     }
 
-    /** any color: hues across, light to dark down, and a column of grays */
-    private void picker() {
+    /** any color, tried on the person at once: a wheel, red, green and blue, hue, saturation and value, and the base colors */
+    void openPicker(int now, int[] ready, IntConsumer to) {
+        pickedFrom = now();
+        unpicked = now & 0xFFFFFF;
+        List<Integer> all = new ArrayList<>();
+        for (int[] some : new int[][]{ready, BRIGHT, SHINE}) for (int rgb : some) if (all.size() < 24 && !all.contains(rgb)) all.add(rgb);
+        basics = new int[all.size()];
+        for (int i = 0; i < basics.length; i++) basics[i] = all.get(i);
+        hsv[0] = hsv[1] = 0;
+        picked = unpicked;
+        toHsv(picked);
+        picking = to;
+        fling = 0;
+    }
+
+    void donePicking() {
+        if (picking == null) return;
+        picking = null;
+        changed(pickedFrom);
+    }
+
+    private void cancelPicking() {
+        IntConsumer to = picking;
+        picking = null;
+        to.accept(unpicked); // what is not part of the person
+        become(pickedFrom);
+        keepAll();
+    }
+
+    private void tryOn(int rgb) { picked = rgb; toHsv(rgb); picking.accept(rgb); }
+
+    private void tryHsv(int part, float to) {
+        hsv[part] = to;
+        picked = hue(hsv[0], hsv[1], hsv[2]);
+        picking.accept(picked);
+    }
+
+    /** grays keep the hue, and black the saturation too, that they were mixed from */
+    private void toHsv(int rgb) {
+        int r = rgb >> 16 & 255, g = rgb >> 8 & 255, b = rgb & 255, max = Math.max(r, Math.max(g, b)), d = max - Math.min(r, Math.min(g, b));
+        hsv[2] = max / 255f;
+        if (max > 0) hsv[1] = d / (float) max;
+        if (d > 0) hsv[0] = 60 * (max == r ? ((g - b) / (float) d + 6) % 6 : max == g ? (b - r) / (float) d + 2 : (r - g) / (float) d + 4);
+    }
+
+    private static String hex(int rgb) { return String.format(java.util.Locale.ROOT, "#%06X", rgb & 0xFFFFFF); }
+
+    /** a color code as people write it: #D85450, d85450 or #fff; -1 if it is none */
+    static int parseHex(String s) {
+        s = s.trim();
+        if (s.startsWith("#")) s = s.substring(1);
+        if (s.matches("[0-9a-fA-F]{3}")) s = s.replaceAll("(.)", "$1$1");
+        return s.matches("[0-9a-fA-F]{6}") ? Integer.parseInt(s, 16) : -1;
+    }
+
+    private void ask(String title, String now, Consumer<String> done) {
+        prompt = new NamePrompt(title, now, host.ime(), done, () -> prompt = null);
+        prompt.show();
+    }
+
+    private void askHex() {
+        ask("Color code", hex(picked), s -> {
+            int rgb = parseHex(s);
+            if (rgb < 0) say("A color code looks like #D85450");
+            else if (picking != null) { tryOn(rgb); keepAll(); }
+        });
+    }
+
+    private static final String[] PART = {"Red", "Green", "Blue", "Hue", "Saturation", "Value"};
+    private static final int[] MOST = {255, 255, 255, 360, 100, 100};
+
+    float part(int i) { return i < 3 ? picked >> 16 - 8 * i & 255 : i == 3 ? hsv[0] : 100 * hsv[i - 3]; }
+
+    private void setPart(int i, float to) {
+        to = Math.max(0, Math.min(MOST[i], to));
+        if (i < 3) tryOn(picked & ~(255 << 16 - 8 * i) | Math.round(to) << 16 - 8 * i);
+        else tryHsv(i - 3, i == 3 ? to : to / 100);
+    }
+
+    private void picker(float l, float t, float r, float b) {
         zones.clear();
-        zone(0, 0, w, h, () -> picking = null);
-        p.setColor(alpha(0x05070F, 0.6f));
-        c.drawRect(0, 0, w, h, p);
-        int across = 13, down = 8;
-        float cell = Math.min(36 * u, Math.min((w - padL - padR - 40 * u) / across, (h - padT - padB - 100 * u) / down)), pw = cell * across, ph = cell * down;
-        float l = (w - pw) / 2, t = (h - ph) / 2 - 10 * u;
-        round(PANEL, 1, l - 14 * u, t - 14 * u, l + pw + 14 * u, t + ph + 58 * u, 14 * u);
-        zone(l - 14 * u, t - 14 * u, l + pw + 14 * u, t + ph + 58 * u, () -> { });
-        for (int i = 0; i < across; i++) for (int j = 0; j < down; j++) {
-            float f = j / (down - 1f);
-            int rgb = i == across - 1 ? mix(0xFFFFFF, 0x101218, f) : hue(i * 360f / (across - 1), j < 4 ? 0.22f + 0.2f * j : 0.86f - 0.04f * (j - 4), j < 4 ? 1 - 0.03f * j : 0.86f - 0.19f * (j - 4));
-            round(rgb, 1, l + cell * i + u, t + cell * j + u, l + cell * (i + 1) - u, t + cell * (j + 1) - u, 4 * u);
-            zone(l + cell * i, t + cell * j, l + cell * (i + 1), t + cell * (j + 1), () -> { IntConsumer to = picking; picking = null; change(() -> to.accept(rgb)); });
+        zone(0, 0, w, h, this::donePicking);
+        zone(l, t, w, h, () -> { });
+        l += 14 * u;
+        r -= 14 * u;
+        boolean tight = b - t < 350 * u;
+        float row = (tight ? 31 : 38) * u, gap = (tight ? 7 : 12) * u, foot = 36 * u, y = t + gap;
+        // what it was and what it is, and its code
+        float half = Math.min(56 * u, (r - l) * 0.2f), sb = y + 32 * u;
+        round(unpicked, 1, l, y, l + half + 10 * u, sb, 8 * u);
+        round(picked, 1, l + 2 * half - half, y, l + 2 * half, sb, 8 * u);
+        fill(picked, l + half, y, l + half + 9 * u, sb);
+        outline(0xFFFFFF, l, y, l + 2 * half, sb, 8 * u);
+        zone(l, y, l + half, sb, () -> { tryOn(unpicked); keepAll(); });
+        pickHex.set(l + 2 * half + 10 * u, y, r, sb);
+        round(CARD, 1, pickHex.left, y, r, sb, 9 * u);
+        text(hex(picked), pickHex.centerX(), y + 21.5f * u, 16, NAME, 0, pickHex.width() - 16 * u);
+        zone(pickHex.left, y, r, sb, this::askHex);
+        y = sb + gap;
+
+        float size = Math.max(60 * u, Math.min(230 * u, Math.min((r - l) * 0.52f, b - y - 3 * row - foot - 3 * gap)));
+        wheel.set(l, y, l + size, y + size);
+        float cx = wheel.centerX(), cy = wheel.centerY(), rad = size / 2;
+        int[] round = new int[7];
+        for (int i = 0; i < 7; i++) round[i] = 0xFF000000 | hue(60 * i, 1, 1);
+        p.setColor(0xFFFFFFFF);
+        p.setShader(new SweepGradient(cx, cy, round, null));
+        c.drawCircle(cx, cy, rad, p);
+        p.setShader(new RadialGradient(cx, cy, rad, 0xFFFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+        c.drawCircle(cx, cy, rad, p);
+        p.setShader(null);
+        p.setColor(alpha(0, Math.min(0.85f, 1 - hsv[2])));
+        c.drawCircle(cx, cy, rad, p);
+        double turn = Math.toRadians(hsv[0]);
+        knob(cx + rad * hsv[1] * (float) Math.cos(turn), cy + rad * hsv[1] * (float) Math.sin(turn), 9 * u);
+        zone(l, y, l + size, y + size, null).pad = (px, py) -> {
+            float dx = px - cx, dy = py - cy;
+            hsv[1] = Math.min(1, (float) Math.hypot(dx, dy) / rad);
+            if (hsv[2] < 0.05f) hsv[2] = 1; // from black, nothing would show
+            tryHsv(0, (float) (Math.toDegrees(Math.atan2(dy, dx)) + 360) % 360);
+        };
+
+        // the base colors, as large as fit beside it
+        float bl = l + size + 14 * u, cell = 0;
+        int cols = 1;
+        for (int n = 2; n <= 12; n++) {
+            float is = Math.min((r - bl) / n, size / ((basics.length + n - 1) / n));
+            if (is > cell) { cell = is; cols = n; }
         }
-        round(picked, 1, l, t + ph + 12 * u, l + 60 * u, t + ph + 44 * u, 8 * u);
-        text("Now", l + 70 * u, t + ph + 33 * u, 14, NOTE, -1, 60 * u);
-        button("Cancel", l + pw - 100 * u, t + ph + 10 * u, l + pw, t + ph + 46 * u, false, () -> picking = null);
+        cell = Math.min(cell, 44 * u);
+        for (int i = 0; i < basics.length; i++) {
+            int rgb = basics[i];
+            float x = bl + (r - bl - cols * cell) / 2 + cell * (i % cols), top = y + (size - cell * ((basics.length + cols - 1) / cols)) / 2 + cell * (i / cols), q = cell * 0.09f;
+            round(rgb, 1, x + q, top + q, x + cell - q, top + cell - q, cell * 0.24f);
+            if (rgb == picked) outline(0xFFFFFF, x + q, top + q, x + cell - q, top + cell - q, cell * 0.24f);
+            zone(x, top, x + cell, top + cell, () -> { tryOn(rgb); keepAll(); });
+        }
+        y += size + gap;
+
+        float wide = (r - l - 16 * u) / 2;
+        for (int i = 0; i < 6; i++) {
+            int me = i;
+            float x = l + (i < 3 ? 0 : wide + 16 * u), m = y + row * (i % 3 + 0.5f), from = x + 22 * u, to = x + wide - 40 * u;
+            text(PART[i].substring(0, 1), x + 6 * u, m + 5 * u, 15, i < 3 ? new int[]{0xF08078, 0x7CD094, 0x84A8F4}[i] : NOTE, 0, 14 * u);
+            int n = i == 3 ? 7 : 2;
+            int[] shade = new int[n];
+            for (int j = 0; j < n; j++) shade[j] = 0xFF000000 | (i < 3 ? picked & ~(255 << 16 - 8 * i) | 255 * j << 16 - 8 * i : i == 3 ? hue(60 * j, 1, 1) : i == 4 ? hue(hsv[0], j, hsv[2]) : hue(hsv[0], hsv[1], j));
+            p.setColor(0xFFFFFFFF);
+            p.setShader(new LinearGradient(from, 0, to, 0, shade, null, Shader.TileMode.CLAMP));
+            rect.set(from - 5 * u, m - 5 * u, to + 5 * u, m + 5 * u);
+            c.drawRoundRect(rect, 5 * u, 5 * u, p);
+            p.setShader(null);
+            tracks[i].set(from, m - row / 2, to, m + row / 2);
+            knob(from + (to - from) * part(i) / MOST[i], m, 8 * u);
+            zone(x, m - row / 2, to + 9 * u, m + row / 2, null).pad = (px, py) -> setPart(me, MOST[me] * (px - from) / (to - from));
+            String is = String.valueOf(Math.round(part(i)));
+            text(is, x + wide - 14 * u, m + 5 * u, 14, NAME, 0, 28 * u);
+            zone(to + 9 * u, m - row / 2, x + wide, m + row / 2, () -> ask(PART[me] + ", 0 to " + MOST[me], is, s -> {
+                try { if (picking != null) { setPart(me, Integer.parseInt(s.trim())); keepAll(); } }
+                catch (NumberFormatException e) { say("Type a number from 0 to " + MOST[me]); }
+            }));
+        }
+        y += 3 * row + gap;
+        float mid = (l + r) / 2;
+        pickCancel.set(l, y, mid - 5 * u, y + foot);
+        pickDone.set(mid + 5 * u, y, r, y + foot);
+        button("Cancel", l, y, mid - 5 * u, y + foot, false, this::cancelPicking);
+        button("Done", mid + 5 * u, y, r, y + foot, true, this::donePicking);
+    }
+
+    /** a handle in the color it stands for */
+    private void knob(float x, float y, float size) {
+        p.setColor(0xFF0B1020);
+        c.drawCircle(x, y, size + u, p);
+        p.setColor(0xFFFFFFFF);
+        c.drawCircle(x, y, size, p);
+        p.setColor(0xFF000000 | picked);
+        c.drawCircle(x, y, size - 2.5f * u, p);
     }
 
     // ---------------------------------------------------------------- drawing
@@ -953,6 +1122,8 @@ final class PeopleCreator {
         float l, t, r, b;
         Runnable tap;
         Slide drag;
+        /** follows the finger both ways, from the first touch */
+        Pad pad;
         boolean inside;
     }
 
@@ -985,8 +1156,7 @@ final class PeopleCreator {
     NamePrompt prompt;
 
     private void askName() {
-        prompt = new NamePrompt("What are they called?", name, host.ime(), this::named, () -> prompt = null);
-        prompt.show();
+        ask("What are they called?", name, this::named);
     }
 
     void down(float x, float y) {
@@ -999,6 +1169,7 @@ final class PeopleCreator {
         stepAt = time;
         held = at(x, y);
         before = now();
+        if (held != null && held.pad != null) { moved = sliding = true; held.pad.set(x, y); }
     }
 
     void move(float x, float y) {
@@ -1011,7 +1182,7 @@ final class PeopleCreator {
             scrolling = !sliding && onPanel(downX, downY);
             if (!sliding && !scrolling && picking == null && Math.abs(dx) > Math.abs(dy)) left = dx < 0; // turn them round
         }
-        if (sliding) held.drag.set(x);
+        if (sliding && held.pad != null) { if (picking != null) held.pad.set(x, y); } else if (sliding) held.drag.set(x);
         if (scrolling) {
             scrollBy(lastY - y);
             if (time > stepAt) { fling = 0.5f * fling + 0.5f * (lastY - y) / (time - stepAt); stepAt = time; }
@@ -1025,24 +1196,27 @@ final class PeopleCreator {
         pressed = false;
         Zone z = held;
         held = null;
-        if (sliding) { changed(before); return; }
+        if (sliding) { slid(); return; }
         if (moved) { if (time - stepAt > 0.12f) fling = 0; if (!scrolling) keepAll(); return; }
         if (z == null) return;
         if (z.drag != null) { z.drag.set(x); changed(before); }
         else if (z.tap != null) z.tap.run();
     }
 
-    void cancel() { if (prompt != null) prompt.release(); if (sliding) changed(before); pressed = false; held = null; fling = 0; }
+    /** the picker is one change, however often it is dragged */
+    private void slid() { if (picking == null) changed(before); else keepAll(); }
+
+    void cancel() { if (prompt != null) prompt.release(); if (sliding) slid(); sliding = false; pressed = false; held = null; fling = 0; }
 
     void wheel(float x, float y, float by) { if (prompt == null && onPanel(x, y)) { fling = 0; scrollBy(by * 60 * u); } }
 
     /** the back button or Escape: true if there was something to close */
     boolean back() {
         if (prompt != null) { prompt.cancel(); return true; }
-        if (picking != null) { picking = null; return true; }
+        if (picking != null) { cancelPicking(); return true; }
         if (removing) { removing = false; return true; }
         return false;
     }
 
-    void undoKey() { if (prompt == null) undo(); }
+    void undoKey() { if (prompt == null && picking == null) undo(); }
 }
