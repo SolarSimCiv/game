@@ -48,8 +48,8 @@ android {
         applicationId = "net.notaglitch.SolarSim"
         minSdk = 21
         targetSdk = 36
-        versionCode = 270101100 // Alpha 0.9.0c1 (proto 87), synchronized between Android and Windows
-        versionName = "0.9.0c1"
+        versionCode = 270101200 // Alpha 0.9.0c2 (proto 87), synchronized between Android and Windows
+        versionName = "0.9.0c2"
     }
 
     // Each distribution is a build type; Combined is exactly one selectable variant.
