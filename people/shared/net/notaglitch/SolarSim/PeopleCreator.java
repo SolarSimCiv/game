@@ -16,6 +16,7 @@ import java.util.Random;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import net.notaglitch.SolarSim.PeopleArt.Look;
+import net.notaglitch.SolarSim.PeopleArt.MixArt;
 
 /**
  * A little character creator for the people of PeopleArt. The whole screen is drawn and handled here, with only the
@@ -97,15 +98,18 @@ final class PeopleCreator {
 
     private static final Field[] FIELDS = Look.class.getDeclaredFields();
 
-    /** every part of a look that is not at its default, as name=value */
+    private static final Look DEFAULT = new Look();
+
+    /** every part of a look, as name=value; and what a mixed one is made of as of0 to of6, each with only what is not at its default, as name:value+ */
     static String encode(Look k) {
         StringBuilder b = new StringBuilder();
+        if (k.of != null) for (int i = 0; i < k.of.length; i++) if (k.of[i] != null) b.append("of").append(i).append('=').append(short_(k.of[i])).append(';');
         try {
             for (Field f : FIELDS) {
                 if (f.isSynthetic() || java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
                 f.setAccessible(true);
                 Object v = f.get(k);
-                if (v == null) continue;
+                if (v == null || v instanceof Look[]) continue;
                 b.append(f.getName()).append('=');
                 if (v instanceof int[]) { int[] a = (int[]) v; for (int i = 0; i < a.length; i++) b.append(i > 0 ? "," : "").append(a[i]); }
                 else b.append(v);
@@ -115,6 +119,19 @@ final class PeopleCreator {
         return b.toString();
     }
 
+    private static String short_(Look k) {
+        StringBuilder b = new StringBuilder();
+        java.util.Set<String> not = new java.util.HashSet<>(java.util.Arrays.asList(encode(DEFAULT).split(";")));
+        for (String part : encode(k).split(";")) if (!not.contains(part) || part.startsWith("kind=")) { int at = part.indexOf('='); b.append(b.length() > 0 ? "+" : "").append(part, 0, at).append(':').append(part.substring(at + 1)); }
+        return b.toString();
+    }
+
+    private static Look long_(String s) {
+        StringBuilder b = new StringBuilder();
+        for (String part : s.split("\\+")) { int at = part.indexOf(':'); if (at > 0) b.append(part, 0, at).append('=').append(part.substring(at + 1)).append(';'); }
+        return decode(b.toString());
+    }
+
     static Look decode(String s) {
         Look k = new Look();
         try {
@@ -122,12 +139,18 @@ final class PeopleCreator {
                 int at = part.indexOf('=');
                 if (at < 0) continue;
                 String v = part.substring(at + 1);
+                if (at == 3 && part.startsWith("of") && part.charAt(2) >= '0' && part.charAt(2) < '0' + MixArt.REGIONS.length) {
+                    if (k.of == null) k.of = new Look[MixArt.REGIONS.length];
+                    k.of[part.charAt(2) - '0'] = long_(v);
+                    continue;
+                }
                 for (Field f : FIELDS) if (f.getName().equals(part.substring(0, at))) {
                     f.setAccessible(true);
                     Class<?> t = f.getType();
                     if (t == int.class) f.setInt(k, Integer.parseInt(v));
                     else if (t == float.class) f.setFloat(k, Float.parseFloat(v));
                     else if (t == boolean.class) f.setBoolean(k, Boolean.parseBoolean(v));
+                    else if (t == String.class) f.set(k, v);
                     else if (t == int[].class) {
                         String[] n = v.split(",");
                         int[] a = new int[n.length];
@@ -140,7 +163,12 @@ final class PeopleCreator {
         return k;
     }
 
-    private String now() { return name.replace('\n', ' ').replace('|', ' ') + "|" + encode(k); }
+    private String now() {
+        if (whole != null) { whole.of[region] = k; return words(whole); }
+        return words(k);
+    }
+
+    private String words(Look k) { return name.replace('\n', ' ').replace('|', ' ') + "|" + encode(k); }
 
     private void become(String s) {
         int at = s.indexOf('|');
@@ -149,14 +177,15 @@ final class PeopleCreator {
             PeopleArt.LynxArt.born(to);
             if (s.substring(0, at).trim().equalsIgnoreCase("violet")) { to.tail = PeopleArt.LynxArt.THICK; to.tailWide = to.tailLong = 1; to.tailFur = false; }
         }
-        if (to.kind < 0 || to.kind >= PeopleArt.SUBS.length || to.sub < 0 || to.sub >= PeopleArt.SUBS[to.kind].length || to.age < 0 || to.age > 8) throw new IllegalArgumentException("no such person");
+        if (to.kind == PeopleArt.CUSTOM) sound(to);
+        else if (to.of != null || to.stuck != null || to.kind < 0 || to.kind >= PeopleArt.SUBS.length || to.sub < 0 || to.sub >= PeopleArt.SUBS[to.kind].length || to.age < 0 || to.age > 8) throw new IllegalArgumentException("no such person");
         // a damaged file must not be able to stop the app: draw it once out of sight first
         PeopleArt.person(new Canvas(Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)), new Paint(), copy(to), 4, 8, 60, false, 0, 0, 0, 1);
         name = s.substring(0, at);
         k = to;
     }
 
-    private static Look copy(Look k) { return decode(encode(k)); }
+    private static Look copy(Look k) { return k.copy(); }
 
     private void keepAll() {
         StringBuilder b = new StringBuilder(now());
@@ -202,6 +231,7 @@ final class PeopleCreator {
     private void undo() {
         if (past.isEmpty()) { say("Nothing to undo"); return; }
         become(past.remove(past.size() - 1));
+        if (sel >= parts()) sel = -1;
         keepAll();
     }
 
@@ -210,21 +240,24 @@ final class PeopleCreator {
     // ---------------------------------------------------------------- who
 
     private void anyone() {
-        int kind = random.nextInt(PeopleArt.KINDS.length);
-        make(kind, -1, random.nextInt(9));
+        int kind = random.nextInt(PeopleArt.KINDS.length + 1);
+        if (kind == CRYSTAL) k = ModPeople.crystalline(random.nextInt(), random.nextInt(9)); else make(kind, -1, random.nextInt(9));
         name = "";
     }
 
     private void make(int kind, int sub, int age) {
+        if (kind == PeopleArt.CUSTOM) { k = mixture(age); sel = -1; return; }
         k = PeopleArt.look(kind, sub, random.nextLong(), random.nextLong(), age);
         if (kind == PeopleArt.ASTRO && random.nextBoolean()) k.face = -1;
     }
 
     /** another species in the same clothes */
     private void species(int kind, int sub) {
-        if (k.kind == kind && k.sub == sub) return;
+        if (who(k) == kind && (k.sub == sub || kind >= CRYSTAL)) return;
         Look was = k;
-        make(kind, sub, was.age);
+        if (kind == MIXED) { k = mixed(was); sel = -1; build = 1; return; }
+        if (kind == CRYSTAL) k = ModPeople.crystalline(random.nextInt(), was.age); else make(kind, sub, was.age);
+        if (was.kind == PeopleArt.CUSTOM && was.of[MixArt.BODY].kind == PeopleArt.ROBOT) return;
         k.child = was.child;
         if (kind == PeopleArt.ROBOT || was.kind == PeopleArt.ROBOT || kind == PeopleArt.ASTRO && k.style == PeopleArt.LynxArt.SOLDIER || was.bodice == PeopleArt.LynxArt.ARMOR) return;
         k.top = was.top; k.legs = was.legs; k.trim = was.trim; k.leather = was.leather;
@@ -305,16 +338,16 @@ final class PeopleCreator {
         round(0x0B1020, 0.45f, x, top, x + tw, top + 34 * u, 17 * u);
         text(title, x + 12 * u, top + 23.5f * u, 19, name.isEmpty() ? NOTE : NAME, -1, tw - 24 * u);
         zone(x, top, x + tw, top + 34 * u, this::askName);
-        String what = PeopleArt.SUBS[k.kind].length > 1 ? PeopleArt.SUBS[k.kind][k.sub] : PeopleArt.KINDS[k.kind];
-        what = k.alu ? "Voidmoth" : what;
+        String what = what(k);
         round(0x0B1020, 0.45f, x, top + 38 * u, x + width(what, 13) + 24 * u, top + 60 * u, 11 * u);
         text(what, x + 12 * u, top + 53.5f * u, 13, NAME, -1, r - x);
         String[] label = {"Anyone", "Restyle", "Undo", "Keep", "Picture"};
-        Runnable[] does = {() -> change(this::anyone), () -> change(() -> { String was = name; int f = k.sub; make(k.kind, f, k.age); name = was; }), this::undo, this::keep, this::picture};
+        Runnable[] does = {() -> change(this::anyone), () -> change(() -> { if (who(k) == CRYSTAL) k = ModPeople.crystalline(random.nextInt(), k.age); else make(k.kind, k.sub, k.age); }), this::undo, this::keep, this::picture};
         float gap = 6 * u, bl = l + (wide ? padL : padL) + 10 * u, br = r - (wide ? 0 : padR) - 10 * u, bw = Math.min(110 * u, (br - bl - 4 * gap) / 5), by = foot + 4 * u;
         bl = (bl + br - 5 * bw - 4 * gap) / 2;
         for (int i = 0; i < 5; i++) button(label[i], bl + i * (bw + gap), by, bl + i * (bw + gap) + bw, by + bar - 4 * u, i == 0, does[i]);
-        zone(l, top + 62 * u, r, foot, () -> { hopAt = time; if (k.kind == PeopleArt.ASTRO) talks = !talks; });
+        ground = zone(l, top + 62 * u, r, foot, () -> { hopAt = time; sel = -1; if (visor()) talks = !talks; });
+        ring();
         float age = time - saidAt;
         if (age < 3.4f) {
             float a = Math.min(1, (3.4f - age) * 2), sw = Math.min(r - l - 24 * u, width(said, 14) + 28 * u), m = (l + r) / 2;
@@ -337,9 +370,10 @@ final class PeopleCreator {
             feet = t + head / 2 + sh * (zoom == 1 ? 0.36f : 0.53f) + tallest * (k.child ? 0.9f : 0.85f);
         }
         float hop = time - hopAt, up = !picture && hop < 0.45f ? (float) Math.sin(hop / 0.45f * Math.PI) * size * 0.07f : 0;
-        k.talks = talks && k.kind == PeopleArt.ASTRO;
+        k.talks = talks && visor();
         PeopleArt.person(c, p, k.child ? copy(k) : k, l + sw / 2, feet - up, size, left, walks ? 1 : 0, time, d, 1);
         k.talks = false;
+        if (!picture) MixArt.hold();
         reset();
     }
 
@@ -396,7 +430,7 @@ final class PeopleCreator {
     }
 
     private void picture() {
-        String n = name.isEmpty() ? PeopleArt.SUBS[k.kind][k.sub] : name;
+        String n = name.isEmpty() ? what(k) : name;
         n = n.replaceAll("[^\\p{L}\\p{N} _-]", "").trim();
         say(host.savePicture(portrait(1500, 1800), n.isEmpty() ? "Someone" : n));
     }
@@ -404,7 +438,7 @@ final class PeopleCreator {
     // ---------------------------------------------------------------- the panel
 
     private void panel(float l, float t, float r, float b) {
-        String[] tabs = {"Who", "Looks", k.kind == PeopleArt.ROBOT ? "Parts" : "Clothes", "Scene", "Kept"};
+        String[] tabs = {"Who", k.kind == PeopleArt.CUSTOM ? "Build" : "Looks", k.kind == PeopleArt.ROBOT ? "Parts" : "Clothes", "Scene", "Kept"};
         float bar = 44 * u, tw = (r - l) / 5;
         for (int i = 0; i < 5; i++) {
             int to = i;
@@ -424,8 +458,8 @@ final class PeopleCreator {
         float from = y;
         switch (tab) {
             case 0 -> who();
-            case 1 -> looks();
-            case 2 -> { if (k.kind == PeopleArt.ROBOT) parts(); else clothes(); }
+            case 1 -> { if (k.kind == PeopleArt.CUSTOM) build(); else looks(); }
+            case 2 -> { if (k.kind == PeopleArt.ROBOT) machine(); else clothes(); }
             case 3 -> scenes();
             default -> gallery();
         }
@@ -450,15 +484,20 @@ final class PeopleCreator {
         return faces[kind][sub];
     }
 
-    private void bust(Look of, float x, float y, float size) {
-        float px = size * 1.9f, tall = px * of.tall * (of.child ? 0.58f : 1);
-        PeopleArt.person(c, p, of.child ? copy(of) : of, x + size * 0.48f, y + size * 0.56f + tall * 0.85f, px, false, 0, 0.5f, 0, 1);
+    private void bust(Look of, float x, float y, float size) { bust(of, x, y, size, 1.9f, 0.56f); }
+
+    /** big: how large they are, face: how far down */
+    private void bust(Look of, float x, float y, float size, float big, float face) {
+        float px = size * big, tall = px * of.tall * (of.child ? 0.58f : 1);
+        PeopleArt.person(c, p, of.child ? copy(of) : of, x + size * 0.48f, y + size * face + tall * 0.85f, px, false, 0, 0.5f, 0, 1);
         reset();
     }
 
     private void who() {
-        tiles(PeopleArt.KINDS, k.kind, 84, (i, x, t, s) -> bust(example(i, 0), x, t, s), i -> change(() -> species(i, i == PeopleArt.ANIMAL || PeopleArt.SUBS[i].length > 1 ? random.nextInt(PeopleArt.SUBS[i].length) : 0)));
-        if (PeopleArt.SUBS[k.kind].length > 1) {
+        tiles(WHO, who(k), 84, (i, x, t, s) -> bust(i < CRYSTAL ? example(i, 0) : i == CRYSTAL ? CRYSTAL_FACE : MIXED_FACE, x, t, s, i < CRYSTAL ? 1.9f : 1.3f, i < CRYSTAL ? 0.56f : 0.68f),
+                i -> change(() -> species(i, i < CRYSTAL && PeopleArt.SUBS[i].length > 1 ? random.nextInt(PeopleArt.SUBS[i].length) : 0)));
+        if (k.kind == PeopleArt.CUSTOM) note("Mix and match under Build: a head, body, arms, legs, tail and back from anyone, and parts to stick on wherever you like.");
+        else if (PeopleArt.SUBS[k.kind].length > 1) {
             head("Which");
             int kind = k.kind;
             tiles(PeopleArt.SUBS[kind], k.sub, 84, (i, x, t, s) -> bust(example(kind, i), x, t, s), i -> change(() -> species(kind, i)));
@@ -473,14 +512,15 @@ final class PeopleCreator {
 
     private void looks() {
         switch (k.kind) {
-            case PeopleArt.HUMAN -> human();
+            case PeopleArt.HUMAN -> { if (k.people != null) crystal(); else human(); }
+            case PeopleArt.CUSTOM -> body("Skin", "Pale parts", "Markings");
             case PeopleArt.ANIMAL -> animal();
             case PeopleArt.REPTILE -> {
                 sets("Ready set", new String[]{"Green", "Teal", "Olive", "Rust", "Blue", "Stone", "Violet", "Gold", "Forest"}, PeopleArt.SCALE);
-                if (k.sub == PeopleArt.SNAKE) flag("Hood", k.style < 2, v -> k.style = v ? 0 : 2);
-                if (k.sub == PeopleArt.GECKO) flag("Eye stripe", k.pattern > 1, v -> k.pattern = v ? 2 : 0);
+                if (on(MixArt.HEAD) && k.sub == PeopleArt.SNAKE) flag("Hood", k.style < 2, v -> k.style = v ? 0 : 2);
+                if (on(MixArt.HEAD) && k.sub == PeopleArt.GECKO) flag("Eye stripe", k.pattern > 1, v -> k.pattern = v ? 2 : 0);
                 body("Scales", "Belly", "Markings");
-                if (k.sub != PeopleArt.FROG && k.sub != PeopleArt.TURTLE && k.sub != PeopleArt.CROC) {
+                if (on(MixArt.TAIL) && k.sub != PeopleArt.TURTLE && k.sub != PeopleArt.CROC) {
                     int[] can = {0, PeopleArt.LANTERN, PeopleArt.JAR, PeopleArt.FRUIT, PeopleArt.FLOWER, PeopleArt.BOOK, PeopleArt.BASKET};
                     pickOf("Tail holds", ITEMS, can, k.tailItem, i -> k.tailItem = i);
                 }
@@ -492,10 +532,11 @@ final class PeopleCreator {
                 body("Skin", "Belly", "Markings");
             }
             case PeopleArt.ROBOT -> {
-                pick("Head", count("Head", PeopleArt.R_HEADS), k.head, i -> k.head = i);
-                pick("Eyes", new String[]{"Visor", "One lens", "Two lenses", "Three lenses", "Square", "Rings", "Scanner", "Mismatched"}, k.eyes, i -> k.eyes = i);
-                pick("On top", new String[]{"Nothing", "Antenna", "Two antennae", "Dish", "Crest", "Ear caps", "Beacon", "Horns"}, k.crown, i -> k.crown = i);
-                slide("Head size", k.skull, 0.7f, 1.5f, v -> k.skull = v);
+                if (region > 0) machine();
+                if (on(MixArt.HEAD)) pick("Head", count("Head", PeopleArt.R_HEADS), k.head, i -> k.head = i);
+                if (on(MixArt.HEAD)) pick("Eyes", new String[]{"Visor", "One lens", "Two lenses", "Three lenses", "Square", "Rings", "Scanner", "Mismatched"}, k.eyes, i -> k.eyes = i);
+                if (on(MixArt.HEAD)) pick("On top", new String[]{"Nothing", "Antenna", "Two antennae", "Dish", "Crest", "Ear caps", "Beacon", "Horns"}, k.crown, i -> k.crown = i);
+                if (on(MixArt.HEAD)) slide("Head size", k.skull, 0.7f, 1.5f, v -> k.skull = v);
                 tint("Eye light", k.glow, SHINE, v -> k.glow = v);
                 tint("Plates", k.metal, PeopleArt.METAL, v -> k.metal = v);
                 tint("Joints", k.metal2, PeopleArt.METAL, v -> k.metal2 = v);
@@ -507,11 +548,533 @@ final class PeopleCreator {
         }
     }
 
+    // ---------------------------------------------------------------- the Crystalline, and those mixed from anyone
+
+    static final int CRYSTAL = PeopleArt.KINDS.length, MIXED = CRYSTAL + 1;
+    private static final String[] WHO = java.util.Arrays.copyOf(PeopleArt.KINDS, MIXED + 1);
+    static { WHO[CRYSTAL] = "Crystalline"; WHO[MIXED] = "Custom"; }
+    private static final Look CRYSTAL_FACE = ModPeople.crystalline(12, 8);
+    private static final Look MIXED_FACE = face();
+
+    /** the tile of the species they belong to */
+    static int who(Look k) { return k.kind == PeopleArt.CUSTOM ? MIXED : k.people != null ? CRYSTAL : k.kind; }
+
+    private static String what(Look k) {
+        return k.kind == PeopleArt.CUSTOM || k.people != null ? WHO[who(k)] : k.alu ? "Voidmoth" : PeopleArt.SUBS[k.kind].length > 1 ? PeopleArt.SUBS[k.kind][k.sub] : PeopleArt.KINDS[k.kind];
+    }
+
+    /** someone with an Astrolynx's visor, which shows a face in conversation */
+    private boolean visor() { return (k.of == null ? k : k.of[MixArt.HEAD]).kind == PeopleArt.ASTRO; }
+
+    private void crystal() {
+        if (on(MixArt.HEAD)) {
+            head("Crown");
+            tiles(ModPeople.CROWNS, ModPeople.crown(k), 84, (i, x, t, s) -> {
+                Look one = k.copy();
+                ModPeople.crown(one, i);
+                bust(one, x, t, s, 1.25f, 0.7f);
+            }, i -> change(() -> ModPeople.crown(k, i)));
+        }
+        int is = -1;
+        for (int i = 0; i < ModPeople.PALETTES.length; i++) if (ModPeople.PALETTES[i][0] == k.skin && ModPeople.PALETTES[i][5] == k.glow) is = i;
+        pick("Ready set", ModPeople.COLORS, is, i -> { ModPeople.paint(k, ModPeople.PALETTES[i]);});
+        tint("Crystal", k.skin, FURRY, v -> k.skin = v);
+        tint("Pale parts", k.belly, FURRY, v -> k.belly = v);
+        tint("Dark parts", k.mark, FURRY, v -> k.mark = v);
+        if (on(MixArt.HEAD)) {
+            tint("Crown", k.hair, FURRY, v -> k.hair = v);
+            tint("Eyes", k.eye, SHINE, v -> k.eye = k.eye2 = v);
+        }
+        tint("Glow", k.glow, SHINE, v -> k.glow = v);
+    }
+
+    /** while one region of a mixed person is laid out or changed, k is that region's look and whole is the person */
+    private int region = -1;
+    private Look whole;
+
+    private void within(int r, Runnable does) {
+        if (r < 0 || k.of == null || k.of[r] == null) { if (r < 0) does.run(); return; }
+        Look all = whole = k;
+        region = r;
+        k = all.of[r];
+        String was = colors(k);
+        try { does.run(); } finally { if (!was.equals(colors(k))) k.natural = true; all.of[r] = k; k = all; whole = null; region = -1; }
+    }
+
+    private static String colors(Look d) { return d.skin + " " + d.belly + " " + d.mark + " " + d.hair + " " + d.eye + " " + d.glow + " " + d.metal + " " + d.metal2 + " " + d.accent; }
+
+    /** whether an option belongs on the page: always for ordinary people, and for a mixed one's region if it is one of these */
+    private boolean on(int... regions) {
+        if (region < 0) return true;
+        for (int r : regions) if (r == region) return true;
+        return false;
+    }
+
+    /** where a region can come from: kind (or CRYSTAL), sub, and for machines and Astrolynx tails which one; null for none */
+    private static final int[][][] FROM = from();
+
+    private static int[][][] from() {
+        final int A = PeopleArt.ANIMAL, R = PeopleArt.REPTILE, Q = PeopleArt.AQUATIC, M = PeopleArt.ROBOT, I = PeopleArt.INSECT, L = PeopleArt.ASTRO, V = PeopleArt.AVIAN;
+        List<int[]> heads = new ArrayList<>();
+        for (int kind = 0; kind < PeopleArt.KINDS.length; kind++) if (kind != M) for (int sub = 0; sub < PeopleArt.SUBS[kind].length; sub++) heads.add(new int[]{kind, sub, 0});
+        heads.add(new int[]{CRYSTAL, 0, 0});
+        heads.addAll(row(M, PeopleArt.R_HEADS));
+        for (int i = 0; i < MixArt.PLAIN.length; i++) heads.add(new int[]{PeopleArt.CUSTOM, i, 0});
+        List<int[]> bodies = list(new int[][]{{0, 0}, {A, PeopleArt.DOG}, {A, PeopleArt.CAT}, {A, PeopleArt.SNOW}, {A, PeopleArt.HAMSTER}, {R, PeopleArt.GECKO}, {R, PeopleArt.FROG}, {Q, PeopleArt.REEF}, {Q, PeopleArt.SEAL}, {I, 0}, {L, 0}, {V, 1}, {V, 2}, {CRYSTAL, 0}});
+        bodies.addAll(row(M, PeopleArt.R_BODIES));
+        List<int[]> arms = list(new int[][]{{0, 0}, {A, PeopleArt.DOG}, {A, PeopleArt.CAT}, {A, PeopleArt.SNOW}, {A, PeopleArt.HAMSTER}, {R, PeopleArt.GECKO}, {R, PeopleArt.FROG}, {Q, PeopleArt.REEF}, {Q, PeopleArt.SEAL}, {I, 0}, {L, 0}, {V, 0}, {V, 1}, {V, 2}, {CRYSTAL, 0}});
+        arms.addAll(row(M, PeopleArt.R_ARMS));
+        arms.add(null);
+        List<int[]> legs = list(new int[][]{{0, 0}, {A, PeopleArt.DOG}, {A, PeopleArt.BEAR}, {A, PeopleArt.DEER}, {A, PeopleArt.CAT}, {A, PeopleArt.SNOW}, {A, PeopleArt.HAMSTER}, {R, PeopleArt.GECKO}, {R, PeopleArt.TURTLE}, {Q, PeopleArt.REEF}, {I, 0}, {L, 0}, {V, 0}, {V, 2}, {CRYSTAL, 0}});
+        legs.addAll(row(M, PeopleArt.R_LEGS));
+        List<int[]> tails = new ArrayList<>();
+        tails.add(null);
+        tails.addAll(list(new int[][]{{A, PeopleArt.CAT}, {A, PeopleArt.DOG}, {A, PeopleArt.FOX}, {A, PeopleArt.WOLF}, {A, PeopleArt.RACCOON}, {A, PeopleArt.PANDA}, {A, PeopleArt.SNOW}, {A, PeopleArt.LION}, {A, PeopleArt.MOUSE}, {A, PeopleArt.RABBIT}, {A, PeopleArt.HAMSTER},
+                {R, PeopleArt.GECKO}, {R, PeopleArt.CROC}, {R, PeopleArt.CHAMELEON}, {R, PeopleArt.TURTLE}, {Q, PeopleArt.REEF}, {Q, PeopleArt.ORCA}, {I, 0}, {I, 1}, {V, 0}, {V, 1}, {V, 2}, {V, 4}}));
+        tails.addAll(row(L, PeopleArt.LynxArt.TAILS.length));
+        List<int[]> backs = new ArrayList<>();
+        backs.add(null);
+        backs.addAll(list(new int[][]{{I, 0}, {I, 1}, {R, PeopleArt.TURTLE}, {Q, PeopleArt.SHARK}, {CRYSTAL, 0}}));
+        for (int i = 1; i < PeopleArt.R_PACKS; i++) backs.add(new int[]{M, 0, i});
+        List<List<int[]>> all = List.of(heads, bodies, arms, arms, legs, tails, backs);
+        int[][][] out = new int[all.size()][][];
+        for (int i = 0; i < out.length; i++) out[i] = all.get(i).toArray(new int[0][]);
+        return out;
+    }
+
+    private static List<int[]> list(int[][] of) { List<int[]> l = new ArrayList<>(); for (int[] o : of) l.add(new int[]{o[0], o[1], 0}); return l; }
+    private static List<int[]> row(int kind, int n) { List<int[]> l = new ArrayList<>(); for (int i = 0; i < n; i++) l.add(new int[]{kind, 0, i}); return l; }
+
+    private static final String[] R_BODY = {"Boxy", "Barrel", "Wide", "Core", "Bare frame", "Ball", "Layers", "Narrow"}, R_LEG = {"Pistons", "Heavy boots", "Springy", "One wheel", "Treads", "Hover", "Thin", "Coils"},
+            R_PACK = {"Nothing", "Backpack", "Exhausts", "Cape", "Solar panels"};
+
+    private static String called(int r, int[] f) {
+        if (f == null) return "None";
+        if (f[0] == CRYSTAL) return r == MixArt.BACK ? "Shards" : "Crystalline";
+        if (f[0] == PeopleArt.CUSTOM) return MixArt.PLAIN[f[1]];
+        if (f[0] == PeopleArt.ROBOT) return r == MixArt.BODY ? R_BODY[f[2]] : r == MixArt.LEGS ? R_LEG[f[2]] : r == MixArt.BACK ? R_PACK[f[2]] : "Machine " + (f[2] + 1);
+        if (f[0] == PeopleArt.ASTRO) return r == MixArt.TAIL ? PeopleArt.LynxArt.TAILS[f[2]] : "Astrolynx";
+        if (r == MixArt.BACK) return f[0] == PeopleArt.INSECT ? PeopleArt.SUBS[f[0]][f[1]] + " wings" : f[0] == PeopleArt.REPTILE ? "Shell" : "Fin";
+        if (f[0] == PeopleArt.HUMAN) return "Human-like";
+        return PeopleArt.SUBS[f[0]][f[1]];
+    }
+
+    private static int which(int r, Look d) {
+        return switch (r) { case MixArt.HEAD -> d.head; case MixArt.BODY -> d.body; case MixArt.LEGS -> d.legKind; case MixArt.TAIL -> d.tail; case MixArt.BACK -> d.pack; default -> d.armA; };
+    }
+
+    private static boolean from(int r, int[] f, Look d) {
+        if (f == null || d == null) return f == null && d == null;
+        if (f[0] == CRYSTAL) return d.people != null;
+        return d.people == null && f[0] == d.kind && f[1] == d.sub && (f[0] != PeopleArt.ROBOT && (f[0] != PeopleArt.ASTRO || r != MixArt.TAIL) || f[2] == which(r, d));
+    }
+
+    /** one region from someone, in the person's own colors */
+    private static Look take(Look k, int r, int[] f, long seed) {
+        if (f == null) return null;
+        Look d;
+        if (f[0] == CRYSTAL) d = ModPeople.crystalline(seed, k.age);
+        else if (f[0] == PeopleArt.CUSTOM) { d = new Look(); d.kind = PeopleArt.CUSTOM; d.sub = f[1]; }
+        else d = PeopleArt.look(f[0], f[1], seed, seed * 31 + 7, k.age);
+        if (f[0] == PeopleArt.ROBOT) { d.head = d.body = d.legKind = d.pack = d.armA = f[2] % (r == MixArt.NEAR || r == MixArt.FAR ? PeopleArt.R_ARMS : 99); if (r != MixArt.HEAD) d.head = 0; if (r != MixArt.BODY) d.body = 0; if (r != MixArt.LEGS) d.legKind = 0; if (r != MixArt.BACK) d.pack = 0; if (r != MixArt.NEAR && r != MixArt.FAR) d.armA = 0; }
+        if (f[0] == PeopleArt.ASTRO) { if (r == MixArt.TAIL) d.tail = f[2]; d.metal = 0x6A2490; }
+        d.hat = 0;
+        d.oli = d.molly = d.alu = false;
+        paint(k, d);
+        return d;
+    }
+
+    private static void paint(Look k, Look d) { if (d != null && !d.natural) ModPeople.paint(d, new int[]{k.skin, k.belly, k.mark, k.hair, k.eye, k.glow}); }
+    private void paintAll() { for (Look d : k.of) paint(k, d); }
+
+    /** the same person, ready to be taken apart */
+    static Look mixed(Look was) {
+        Look k = was.copy();
+        int machine = was.kind;
+        k.kind = PeopleArt.CUSTOM;
+        k.sub = 0;
+        k.people = k.variants = null;
+        k.oli = k.molly = k.alu = false;
+        k.wing = null;
+        k.hem = was.kind == PeopleArt.ROBOT ? PeopleArt.TROUSERS : was.hem;
+        if (machine == PeopleArt.ROBOT) { k.skin = was.metal; k.belly = was.metal2; k.mark = k.hair = was.accent; k.eye = was.glow; k.top = was.metal2; k.legs = was.accent; k.trim = was.accent; k.leather = 0x4A3428; k.bodice = PeopleArt.SLEEVELESS; }
+        if (k.bodice > PeopleArt.LONG) k.bodice = PeopleArt.LONG;
+        k.arms = was.kind == PeopleArt.INSECT;
+        k.of = new Look[MixArt.REGIONS.length];
+        for (int i = 0; i < k.of.length; i++) k.of[i] = was.copy();
+        if (machine == PeopleArt.ROBOT) { k.of[MixArt.FAR].armA = was.armB; k.of[MixArt.FAR].handA = was.handB; }
+        if (was.people != null || was.kind == PeopleArt.HUMAN || was.kind == PeopleArt.ROBOT || was.kind == PeopleArt.REPTILE && was.sub == PeopleArt.FROG) k.of[MixArt.TAIL] = null;
+        boolean back = was.people != null || was.kind == PeopleArt.INSECT || was.kind == PeopleArt.REPTILE && was.sub == PeopleArt.TURTLE || was.kind == PeopleArt.ROBOT && was.pack > 0
+                || was.kind == PeopleArt.AQUATIC && (was.sub == PeopleArt.SHARK || was.sub == PeopleArt.ORCA || was.sub == PeopleArt.DOLPHIN);
+        if (!back) k.of[MixArt.BACK] = null;
+        MixArt.settle(k);
+        return k;
+    }
+
+    /** a surprise */
+    Look mixture(int age) {
+        Look k = mixed(PeopleArt.look(random.nextInt(4), -1, random.nextLong(), random.nextLong(), age));
+        for (int r = 0; r < k.of.length; r++) {
+            int[][] f = FROM[r];
+            int i = random.nextInt(f.length);
+            if (r == MixArt.HEAD) i = random.nextInt(f.length - MixArt.PLAIN.length); // these have no face yet
+            if (r == MixArt.FAR && random.nextInt(4) > 0) k.of[r] = k.of[MixArt.NEAR] == null ? null : k.of[MixArt.NEAR].copy();
+            else k.of[r] = take(k, r, f[f[i] == null && r < MixArt.TAIL ? 0 : i], random.nextInt());
+        }
+        k.arms = random.nextInt(8) == 0;
+        for (int n = random.nextInt(4); n > 0; n--) { int p; do p = random.nextInt(MixArt.NAMES.length); while (MixArt.GROUP[p] < 2); k.stuck = with(k.stuck, MixArt.fresh(p)); }
+        MixArt.settle(k);
+        return k;
+    }
+
+    /** the one on Custom's tile */
+    private static Look face() {
+        Look k = mixed(PeopleArt.look(PeopleArt.ANIMAL, PeopleArt.FOX, 3, 24, 8));
+        k.of[MixArt.BACK] = take(k, MixArt.BACK, new int[]{PeopleArt.INSECT, 1, 0}, 4);
+        k.of[MixArt.FAR] = take(k, MixArt.FAR, new int[]{PeopleArt.ROBOT, 0, 1}, 4);
+        k.stuck = with(with(null, MixArt.fresh(29)), MixArt.fresh(58));
+        return k;
+    }
+
+    /** throws if a mixed person read from text can't be */
+    private static void sound(Look k) {
+        boolean ok = k.of != null && k.sub == 0 && k.age >= 0 && k.age <= 8 && k.of[MixArt.HEAD] != null && k.of[MixArt.BODY] != null && k.of[MixArt.LEGS] != null;
+        if (ok) for (int i = 0; i < k.of.length; i++) {
+            Look d = k.of[i];
+            if (d == null) continue;
+            boolean plain = i == MixArt.HEAD && d.kind == PeopleArt.CUSTOM;
+            ok &= d.of == null && d.stuck == null && (plain ? d.sub >= 0 && d.sub < MixArt.PLAIN.length : d.kind >= 0 && d.kind < PeopleArt.SUBS.length && d.sub >= 0 && d.sub < PeopleArt.SUBS[d.kind].length);
+        }
+        int[] s = k.stuck;
+        if (ok && s != null) {
+            ok = s.length % MixArt.EACH == 0 && s.length <= MixArt.MOST * MixArt.EACH;
+            for (int i = 0; ok && i < s.length; i += MixArt.EACH) ok = s[i] >= 0 && s[i] < MixArt.NAMES.length && s[i + MixArt.PLACE] >= 0 && s[i + MixArt.PLACE] < MixArt.PLACES.length && Math.abs(s[i + MixArt.X]) <= 3000 && Math.abs(s[i + MixArt.Y]) <= 3000
+                    && s[i + MixArt.SIZE] >= 10 && s[i + MixArt.SIZE] <= 600 && s[i + MixArt.COLOR] >= -6;
+        }
+        if (!ok) throw new IllegalArgumentException("no such person");
+    }
+
+    // ---------------------------------------------------------------- building
+
+    private static final String[] PAGES = {"Parts", "Head", "Body", "Near arm", "Far arm", "Legs", "Tail", "Back", "Colors"};
+    /** the open page of PAGES, the open group of parts, and the chosen part or -1 */
+    int build = 1, group, sel = -1;
+    /** a region's page shows its options instead of whose it could be */
+    boolean adjust;
+    /** 1: a part is being dragged, 2: its ring; mirror: it is the other of the pair that is held */
+    private int grab;
+    private boolean mirror;
+    private float grabX, grabY;
+    private Zone ground;
+
+    private int parts() { return k.stuck == null ? 0 : k.stuck.length / MixArt.EACH; }
+
+    static int[] with(int[] all, int[] one) {
+        int n = all == null ? 0 : all.length;
+        int[] out = n == 0 ? new int[one.length] : java.util.Arrays.copyOf(all, n + one.length);
+        System.arraycopy(one, 0, out, n, one.length);
+        return out;
+    }
+
+    private int its(int what) { return k.stuck[sel * MixArt.EACH + what]; }
+    private void its(int what, int to) { k.stuck[sel * MixArt.EACH + what] = to; }
+    private void bit(int bit, boolean on) { its(MixArt.FLAGS, on ? its(MixArt.FLAGS) | bit : its(MixArt.FLAGS) & ~bit); }
+
+    private void add(int[] one) {
+        if (parts() >= MixArt.MOST) { say("That is as many parts as fit"); return; }
+        k.stuck = with(k.stuck, one);
+        sel = parts() - 1;
+    }
+
+    private void remove() {
+        int at = sel * MixArt.EACH;
+        int[] out = new int[k.stuck.length - MixArt.EACH];
+        System.arraycopy(k.stuck, 0, out, 0, at);
+        System.arraycopy(k.stuck, at + MixArt.EACH, out, at, out.length - at);
+        k.stuck = out.length == 0 ? null : out;
+        sel = -1;
+    }
+
+    /** nearer the front or the back */
+    private void raise(int by) {
+        int to = sel + by;
+        if (to < 0 || to >= parts()) return;
+        for (int i = 0; i < MixArt.EACH; i++) { int a = sel * MixArt.EACH + i, b = to * MixArt.EACH + i, was = k.stuck[a]; k.stuck[a] = k.stuck[b]; k.stuck[b] = was; }
+        sel = to;
+    }
+
+    private void choices(String[] names, int is, IntConsumer to) {
+        float x = inL, hh = 34 * u;
+        for (int i = 0; i < names.length; i++) {
+            int me = i;
+            float cw = width(names[i], 14) + 22 * u;
+            if (x + cw > inR && x > inL) { x = inL; y += hh + 6 * u; }
+            if (seen(hh)) {
+                round(i == is ? 0x4C68D0 : CARD, 1, x, y, x + cw, y + hh, 17 * u);
+                text(names[i], x + cw / 2, y + 22 * u, 14, i == is ? 0xFFFFFF : NAME, 0, cw - 10 * u);
+                zone(x, y, x + cw, y + hh, () -> to.accept(me));
+            }
+            x += cw + 6 * u;
+        }
+        y += hh + 10 * u;
+    }
+
+    private void build() {
+        choices(PAGES, build, i -> { build = i; sel = -1; scroll[tab] = 0; });
+        if (build == 0) { stickers(); return; }
+        if (build == PAGES.length - 1) { shared(); return; }
+        int r = build - 1;
+        int[][] f = FROM[r];
+        String[] names = new String[f.length];
+        int is = -1;
+        for (int i = 0; i < f.length; i++) { names[i] = called(r, f[i]); if (is < 0 && from(r, f[i], k.of[r])) is = i; }
+        if (is < 0 && k.of[r] != null) { // another of its kind, which has the same shape
+            Look d = k.of[r];
+            for (int i = 0; i < f.length && is < 0; i++) if (f[i] != null && f[i][0] == d.kind && d.people == null && r != MixArt.HEAD && r != MixArt.TAIL && d.kind != PeopleArt.ANIMAL && d.kind != PeopleArt.ROBOT) is = i;
+        }
+        if (k.of[r] != null) {
+            float half = (inR - inL - 6 * u) / 2;
+            if (seen(36 * u)) for (int i = 0; i < 2; i++) { boolean to = i == 1; button(i == 0 ? "Swap" : "Adjust", inL + i * (half + 6 * u), y, inL + i * (half + 6 * u) + half, y + 36 * u, adjust == to, () -> { adjust = to; scroll[tab] = 0; }); }
+            y += 46 * u;
+        }
+        if (r == MixArt.NEAR || r == MixArt.FAR) {
+            int other = MixArt.NEAR + MixArt.FAR - r;
+            action(r == MixArt.NEAR ? "Same on the far side" : "Same on the near side", () -> k.of[other] = k.of[r] == null ? null : k.of[r].copy());
+            flag("A second pair", k.arms, v -> k.arms = v);
+        }
+        if (k.of[r] != null && adjust) {
+            boolean own = k.of[r].natural;
+            flag("Colors of its own", own, v -> { k.of[r].natural = v; if (v) natural(r); else paint(k, k.of[r]); });
+            Look d = k.of[r];
+            head(is >= 0 ? names[is] : what(d));
+            if (d.kind == PeopleArt.CUSTOM) within(r, () -> body("Skin", "Pale parts", "Markings")); else within(r, this::looks);
+            return;
+        }
+        tiles(names, is, 84, (i, x, t, s) -> preview(r, f[i], i, x, t, s), i -> change(() -> {
+            k.of[r] = take(k, r, f[i], 40 + i);
+            if (r == MixArt.HEAD && f[i][0] == PeopleArt.CUSTOM && !hasEyes()) { // so that somebody looks back
+                k.stuck = with(with(k.stuck, MixArt.fresh(0)), MixArt.fresh(12));
+                sel = -1;
+            }
+        }));
+    }
+
+    private boolean hasEyes() {
+        for (int i = 0; i < parts(); i++) if (k.stuck[i * MixArt.EACH + MixArt.PLACE] == 0 && MixArt.GROUP[k.stuck[i * MixArt.EACH]] == 0) return true;
+        return false;
+    }
+
+    /** the colors that kind is born with */
+    private void natural(int r) {
+        for (int i = 0; i < FROM[r].length; i++) if (FROM[r][i] != null && from(r, FROM[r][i], k.of[r])) {
+            Look born = FROM[r][i][0] == CRYSTAL ? ModPeople.crystalline(40 + i, k.age) : FROM[r][i][0] == PeopleArt.CUSTOM ? k : PeopleArt.look(FROM[r][i][0], FROM[r][i][1], 40 + i, (40 + i) * 31L + 7, k.age);
+            Look d = k.of[r];
+            d.skin = born.skin; d.belly = born.belly; d.mark = born.mark; d.hair = born.hair; d.eye = born.eye; d.eye2 = born.eye2; d.glow = born.glow;
+            d.metal = born.metal; d.metal2 = born.metal2; d.accent = born.accent; d.coat = born.coat;
+            if (born.wing != null) d.wing = born.wing.clone();
+            return;
+        }
+    }
+
+    /** where the middle of each region is, up from the feet, sideways, and how large it is shown */
+    private static final float[][] LOOK_AT = {{17.6f, 0.4f, 1.3f}, {10.8f, 0, 1.7f}, {10.6f, -1.6f, 2}, {10.6f, 1.8f, 2}, {4.2f, 0, 1.9f}, {8, -3, 1.35f}, {12, -1.2f, 1.15f}};
+
+    /** the person with that region instead */
+    private void preview(int r, int[] f, int i, float x, float y, float size) {
+        Look d = k.copy();
+        d.of[r] = take(d, r, f, 40 + i);
+        d.child = false;
+        d.tall = 1;
+        d.item = 0;
+        if (r != MixArt.HEAD) d.bodice = PeopleArt.BARE; // nothing in the way
+        if (r == MixArt.LEGS || r == MixArt.BODY) d.hem = PeopleArt.LOIN;
+        if (r > 0) d.extra = 0;
+        if (r != MixArt.HEAD) d.stuck = null;
+        float[] at = LOOK_AT[r];
+        float px = size * at[2], s = px / 20;
+        PeopleArt.person(c, p, d, x + size / 2 - at[1] * s, y + size / 2 + at[0] * s, px, false, 0, 0.5f, 0, 1);
+        reset();
+    }
+
+    private void shared() {
+        note("These go for everything that has no colors of its own.");
+        pick("Ready set", new String[]{"Green", "Teal", "Olive", "Rust", "Blue", "Stone", "Violet", "Gold", "Forest"}, -1, i -> { int[] s = PeopleArt.SCALE[i]; k.skin = s[0]; k.belly = s[1]; k.mark = s[2]; paintAll(); });
+        tint("Skin", k.skin, FURRY, v -> { k.skin = v; paintAll(); });
+        tint("Pale parts", k.belly, FURRY, v -> { k.belly = v; paintAll(); });
+        tint("Markings", k.mark, FURRY, v -> { k.mark = v; paintAll(); });
+        tint("Hair", k.hair, FURRY, v -> { k.hair = v; paintAll(); });
+        tint("Eyes", k.eye, EYE, v -> { k.eye = k.eye2 = v; paintAll(); });
+        tint("Glow", k.glow, SHINE, v -> { k.glow = v; paintAll(); });
+        action("Everything in these colors", () -> { for (Look d : k.of) if (d != null) d.natural = false; paintAll(); });
+    }
+
+    private void stickers() {
+        if (sel >= parts()) sel = -1;
+        if (sel >= 0) {
+            head(MixArt.NAMES[its(MixArt.PART)]);
+            float g = 6 * u, bw = (inR - inL - 3 * g) / 4;
+            String[] label = {"Copy", "To front", "To back", "Remove"};
+            Runnable[] does = {() -> { int[] one = java.util.Arrays.copyOfRange(k.stuck, sel * MixArt.EACH, (sel + 1) * MixArt.EACH); one[MixArt.X] -= 80; one[MixArt.Y] += 80; add(one); }, () -> raise(1), () -> raise(-1), this::remove};
+            if (seen(40 * u)) for (int i = 0; i < 4; i++) { int me = i; button(label[i], inL + i * (bw + g), y, inL + i * (bw + g) + bw, y + 36 * u, false, () -> change(does[me])); }
+            y += 44 * u;
+            slide("Size", its(MixArt.SIZE) / 100f, 0.3f, 3, v -> its(MixArt.SIZE, Math.round(v * 100)));
+            slide("Turn", its(MixArt.TURN), -180, 180, v -> its(MixArt.TURN, Math.round(v)));
+            pick("Color of", MixArt.TONES, its(MixArt.COLOR) < 0 ? -its(MixArt.COLOR) - 1 : -1, i -> its(MixArt.COLOR, -i - 1));
+            tint("Color", MixArt.tone(k, its(MixArt.COLOR)), BRIGHT, v -> { if (sel >= 0) its(MixArt.COLOR, v); });
+            flag("One on each side", (its(MixArt.FLAGS) & MixArt.PAIR) != 0, v -> bit(MixArt.PAIR, v));
+            flag("Mirrored", (its(MixArt.FLAGS) & MixArt.FLIP) != 0, v -> bit(MixArt.FLIP, v));
+            if (its(MixArt.PLACE) < 2) flag("Behind", (its(MixArt.FLAGS) & MixArt.BEHIND) != 0, v -> bit(MixArt.BEHIND, v));
+            pick("Sits on", MixArt.PLACES, its(MixArt.PLACE), this::move);
+            head("Add another");
+        } else note(parts() == 0 ? "Tap a part to stick it on, then drag it anywhere on the person." : "Tap a part on the person to change it, or drag it somewhere else.");
+        choices(MixArt.GROUPS, group, i -> group = i);
+        List<Integer> of = new ArrayList<>();
+        for (int i = 0; i < MixArt.NAMES.length; i++) if (MixArt.GROUP[i] == group) of.add(i);
+        String[] names = new String[of.size()];
+        for (int i = 0; i < names.length; i++) names[i] = MixArt.NAMES[of.get(i)];
+        tiles(names, -1, 76, (i, x, t, s) -> { round(0x5A6496, 1, x + 6 * u, t + 6 * u, x + s - 6 * u, t + s, 8 * u); MixArt.sample(c, p, k, of.get(i), x + s / 2, t + s / 2, s * 0.68f, MixArt.tone(k, MixArt.fresh(of.get(i))[MixArt.COLOR]), 1.2f); reset(); }, i -> change(() -> add(MixArt.fresh(of.get(i)))));
+        if (parts() > 0) action("Take all parts off", () -> { k.stuck = null; sel = -1; });
+    }
+
+    /** on another part of the body, in the same place on the screen */
+    private void move(int place) {
+        int was = its(MixArt.PLACE);
+        if (was == place) return;
+        float[] at = MixArt.toScreen(was, its(MixArt.X) / 100f, its(MixArt.Y) / 100f), to = MixArt.toPlace(place, at[0], at[1]);
+        its(MixArt.PLACE, place);
+        put(to[0], to[1]);
+        its(MixArt.SIZE, Math.max(25, Math.min(400, Math.round(its(MixArt.SIZE) * MixArt.unit(was) / MixArt.unit(place)))));
+        its(MixArt.TURN, turn(its(MixArt.TURN) + MixArt.turn(was) - MixArt.turn(place)));
+        if (place > 1) bit(MixArt.BEHIND, false);
+    }
+
+    private void put(float x, float y) {
+        its(MixArt.X, Math.round(100 * Math.max(-18, Math.min(18, x))));
+        its(MixArt.Y, Math.round(100 * Math.max(-26, Math.min(18, y))));
+    }
+
+    private static int turn(float a) { return Math.floorMod(Math.round(a) + 180, 360) - 180; }
+
+    /** the middle of a part, in its place; other: of the second of a pair */
+    private float[] middle(int i, boolean other) {
+        int at = i * MixArt.EACH, place = k.stuck[at + MixArt.PLACE];
+        float[] o = off(i);
+        float x = k.stuck[at + MixArt.X] / 100f + o[0], y = k.stuck[at + MixArt.Y] / 100f + o[1];
+        return new float[]{other ? 2 * MixArt.axis(place) - x : x, y};
+    }
+
+    /** from where a part sits to its middle */
+    private float[] off(int i) {
+        int at = i * MixArt.EACH;
+        float size = k.stuck[at + MixArt.SIZE] / 100f, n = MixArt.across(k.stuck[at]) * ((k.stuck[at + MixArt.FLAGS] & MixArt.FLIP) != 0 ? -size : size), m = MixArt.middle(k.stuck[at]) * size;
+        float s = (float) Math.sin(Math.toRadians(k.stuck[at + MixArt.TURN])), o = (float) Math.cos(Math.toRadians(k.stuck[at + MixArt.TURN]));
+        return new float[]{n * o - m * s, n * s + m * o};
+    }
+
+    private float reach(int i) { return Math.max(0.7f, MixArt.radius(k.stuck[i * MixArt.EACH]) * k.stuck[i * MixArt.EACH + MixArt.SIZE] / 100f); }
+
+    private boolean sticking() { return k.kind == PeopleArt.CUSTOM && tab == 1 && build == 0 && picking == null; }
+
+    /** at: 0 the handle that turns and sizes, 1 the cross that removes; where on the screen */
+    private float[] handle(int at) {
+        int place = its(MixArt.PLACE);
+        float[] m = middle(sel, false);
+        float a = (float) Math.toRadians(its(MixArt.TURN) + (at == 0 ? -45 : 135)), far = Math.max(reach(sel) * 1.25f, 24 * u / MixArt.unit(place));
+        return MixArt.toScreen(place, m[0] + far * (float) Math.cos(a), m[1] + far * (float) Math.sin(a));
+    }
+
+    private void ring() {
+        if (!sticking() || sel < 0 || sel >= parts()) return;
+        int place = its(MixArt.PLACE);
+        float[] m = middle(sel, false), at = MixArt.toScreen(place, m[0], m[1]);
+        float far = Math.max(reach(sel) * 1.25f, 24 * u / MixArt.unit(place)) * MixArt.unit(place);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.8f * u);
+        p.setColor(0xD0FFFFFF);
+        c.drawCircle(at[0], at[1], far, p);
+        p.setStyle(Paint.Style.FILL);
+        float[] a = handle(0), b = handle(1);
+        p.setColor(0xFF5C7CE0); c.drawCircle(a[0], a[1], 11 * u, p);
+        p.setColor(0xFFC8505C); c.drawCircle(b[0], b[1], 11 * u, p);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2.2f * u);
+        p.setColor(0xFFFFFFFF);
+        rect.set(a[0] - 5 * u, a[1] - 5 * u, a[0] + 5 * u, a[1] + 5 * u);
+        c.drawArc(rect, -60, 270, false, p);
+        c.drawLine(b[0] - 4 * u, b[1] - 4 * u, b[0] + 4 * u, b[1] + 4 * u, p);
+        c.drawLine(b[0] - 4 * u, b[1] + 4 * u, b[0] + 4 * u, b[1] - 4 * u, p);
+        p.setStyle(Paint.Style.FILL);
+    }
+
+    /** a finger on the person: whether it takes hold of a part */
+    private boolean take(float x, float y) {
+        if (!sticking()) return false;
+        if (sel >= 0 && sel < parts()) for (int i = 0; i < 2; i++) {
+            float[] h = handle(i);
+            if (Math.hypot(x - h[0], y - h[1]) > 20 * u) continue;
+            if (i == 0) { grab = 2; mirror = false; return true; }
+            pressed = false;
+            held = null;
+            change(this::remove);
+            return true;
+        }
+        for (int i = parts() - 1; i >= -1; i--) { // the chosen one first
+            int n = i == parts() - 1 && sel >= 0 && sel < parts() ? sel : i;
+            if (n < 0) break;
+            for (int other = 0; other < ((k.stuck[n * MixArt.EACH + MixArt.FLAGS] & MixArt.PAIR) != 0 ? 2 : 1); other++) if (hit(n, other == 1, x, y)) return hold(n, other == 1, x, y);
+            if (n != i) for (int other = 0; other < ((k.stuck[i * MixArt.EACH + MixArt.FLAGS] & MixArt.PAIR) != 0 ? 2 : 1); other++) if (hit(i, other == 1, x, y)) return hold(i, other == 1, x, y);
+        }
+        return false;
+    }
+
+    float[] seenAt(int i, boolean other) { float[] m = middle(i, other); return MixArt.toScreen(k.stuck[i * MixArt.EACH + MixArt.PLACE], m[0], m[1]); }
+
+    private boolean hit(int i, boolean other, float x, float y) {
+        float[] at = seenAt(i, other);
+        return Math.hypot(x - at[0], y - at[1]) < Math.max(13 * u, reach(i) * 0.9f * MixArt.unit(k.stuck[i * MixArt.EACH + MixArt.PLACE]));
+    }
+
+    private boolean hold(int i, boolean other, float x, float y) {
+        float[] at = seenAt(i, other);
+        sel = i;
+        grab = 1;
+        mirror = other;
+        grabX = x - at[0];
+        grabY = y - at[1];
+        return true;
+    }
+
+    /** where the finger has taken it */
+    private void drop(float x, float y) {
+        int place = its(MixArt.PLACE);
+        if (grab == 2) {
+            float[] m = middle(sel, false), f = MixArt.toPlace(place, x, y);
+            float dx = f[0] - m[0], dy = f[1] - m[1], x0 = m[0], y0 = m[1];
+            its(MixArt.SIZE, Math.max(25, Math.min(400, Math.round(100 * (float) Math.hypot(dx, dy) / 1.25f / MixArt.radius(its(MixArt.PART))))));
+            its(MixArt.TURN, turn((float) Math.toDegrees(Math.atan2(dy, dx)) + 45));
+            centre(x0, y0);
+            return;
+        }
+        if (Math.abs(x - downX) + Math.abs(y - downY) < 5 * u && !moved) return;
+        moved = true;
+        int on = MixArt.under(x - grabX, y - grabY);
+        if (on >= 0 && on != place && !mirror) { move(on); place = on; }
+        float[] at = MixArt.toPlace(place, x - grabX, y - grabY);
+        centre(mirror ? 2 * MixArt.axis(place) - at[0] : at[0], at[1]);
+    }
+
+    /** puts the chosen part's middle there */
+    private void centre(float x, float y) {
+        float[] o = off(sel);
+        put(x - o[0], y - o[1]);
+    }
+
+
     private void body(String skin, String belly, String mark) {
         tint(skin, k.skin, FURRY, v -> k.skin = v);
         tint(belly, k.belly, FURRY, v -> k.belly = v);
         tint(mark, k.mark, FURRY, v -> k.mark = v);
-        tint("Eyes", k.eye, EYE, v -> k.eye = k.eye2 = v);
+        if (on(MixArt.HEAD)) tint("Eyes", k.eye, EYE, v -> k.eye = k.eye2 = v);
     }
 
     /** ready sets of skin, belly and markings */
@@ -522,10 +1085,11 @@ final class PeopleCreator {
     }
 
     private void human() {
+        if (region > 0) { tint("Skin", k.skin, FURRY, v -> k.skin = v); return; }
         int[] skins = new int[20];
         for (int i = 0; i < 20; i++) skins[i] = PeopleArt.SKIN[i < 8 ? i / 4 : 2 + (i - 8) % 7][i < 8 ? i % 4 : 1 + (i - 8) / 7];
         tint("Skin", k.skin, skins, v -> { k.skin = v; k.belly = mix(v, 0xD0605C, 0.35f); });
-        pick("Hair", new String[]{"Short", "Long", "Top knot", "Ponytail", "Curly", "Mohawk", "Bald", "Braid", "Bob", "Spiky", "High ponytail", "Wavy"}, k.style, i -> { k.style = i; if (k.hat > 1 && tallHair()) k.hat = 0; });
+        pick("Hair", new String[]{"Short", "Long", "Top knot", "Ponytail", "Curly", "Mohawk", "Bald", "Braid", "Bob", "Spiky", "High ponytail", "Wavy"}, k.style, i -> { k.style = i; if (tallHair(k)) { if (k.hat > 1) k.hat = 0; if (whole != null && whole.hat > 1) whole.hat = 0; } });
         int[] hair = new int[PeopleArt.HAIR.length + PeopleArt.ODD_HAIR.length];
         System.arraycopy(PeopleArt.HAIR, 0, hair, 0, PeopleArt.HAIR.length);
         System.arraycopy(PeopleArt.ODD_HAIR, 0, hair, PeopleArt.HAIR.length, PeopleArt.ODD_HAIR.length);
@@ -535,10 +1099,10 @@ final class PeopleCreator {
         pick("Marks", new String[]{"None", "Brow dots", "Cheek stripes", "Freckles", "Brow mark"}, k.pattern, i -> k.pattern = i);
         tint("Mark color", k.mark, BRIGHT, v -> k.mark = v);
         tint("Lips", k.belly, new int[]{0xE8A498, 0xC87068, 0x9A4844, 0x6E3436, 0xD85470, 0x7E54B8}, v -> k.belly = v);
-        tint("Eyes", k.eye, EYE, v -> k.eye = v);
+        if (on(MixArt.HEAD)) tint("Eyes", k.eye, EYE, v -> k.eye = v);
     }
 
-    private boolean tallHair() { return k.style == 2 || k.style == 4 || k.style == 5 || k.style == 9 || k.style == 10; }
+    private static boolean tallHair(Look k) { return k.style == 2 || k.style == 4 || k.style == 5 || k.style == 9 || k.style == 10; }
 
     private void animal() {
         int s = k.sub, eye = k.eye, eye2 = k.eye2;
@@ -556,7 +1120,7 @@ final class PeopleCreator {
             if (k.eye != k.eye2) is = 9;
             pick("Eyes", PeopleArt.CAT_EYES, is, i -> { k.eye = PeopleArt.CAT_IRIS[i == 9 ? 7 : i]; k.eye2 = i == 9 ? PeopleArt.CAT_IRIS[1] : k.eye; });
         }
-        switch (s) {
+        if (on(MixArt.HEAD)) switch (s) {
             case PeopleArt.FENNEC -> pick("Style", new String[]{"Sleek", "Fluffy cheeks", "One floppy ear"}, k.style, i -> k.style = i);
             case PeopleArt.SNOW -> flag("Winter ruff", k.style == 1, v -> k.style = v ? 1 : 0);
             case PeopleArt.HAMSTER -> pick("Style", new String[]{"Full cheeks", "Long fur", "Sleek"}, Math.min(2, k.style), i -> k.style = i);
@@ -565,7 +1129,8 @@ final class PeopleCreator {
             case PeopleArt.RABBIT -> flag("One ear down", k.style == 0, v -> k.style = v ? 0 : 1);
             default -> { }
         }
-        if (s == PeopleArt.DOG) pick("Marks", new String[]{"Eye patch", "Patch, dark socks", "Light socks", "Plain"}, k.pattern, i -> k.pattern = i);
+        if (!on(MixArt.HEAD, MixArt.LEGS, MixArt.NEAR, MixArt.FAR)) { }
+        else if (s == PeopleArt.DOG) pick("Marks", new String[]{"Eye patch", "Patch, dark socks", "Light socks", "Plain"}, k.pattern, i -> k.pattern = i);
         else if (s == PeopleArt.WOLF || s == PeopleArt.RABBIT || s == PeopleArt.BEAR || s == PeopleArt.MOUSE || s == PeopleArt.DEER || s == PeopleArt.GOAT || s == PeopleArt.LION)
             pickOf("Socks", new String[]{"", "Dark", "Light", "None"}, new int[]{3, 1, 2}, k.pattern == 0 ? 3 : k.pattern, i -> k.pattern = i);
         tint("Fur color", k.skin, FURRY, v -> k.skin = k.hair = v);
@@ -579,35 +1144,37 @@ final class PeopleCreator {
         boolean fly = k.sub == 1;
         pick("Kind", fly ? PeopleArt.MothArt.FLIES : PeopleArt.MothArt.NAMES, k.alu ? -1 : k.coat, i -> { PeopleArt.seed(random.nextLong()); PeopleArt.MothArt.dress(k, i); });
         if (!k.alu) {
-            pick("Forewings", count("Shape", 6), k.wing[0], i -> k.wing[0] = i);
-            pick("Hindwings", count("Shape", 7), k.wing[1], i -> k.wing[1] = i);
+            if (on(MixArt.BACK)) pick("Forewings", count("Shape", 6), k.wing[0], i -> k.wing[0] = i);
+            if (on(MixArt.BACK)) pick("Hindwings", count("Shape", 7), k.wing[1], i -> k.wing[1] = i);
             int first = fly ? 20 : 0;
-            pick("Pattern", count("Pattern", fly ? 14 : 16), k.wing[2] - first, i -> k.wing[2] = first + i);
-            pick("Antennae", new String[]{"Feathery", "Small feathers", "Plain", "Knobbed"}, k.wing[3], i -> k.wing[3] = i);
+            if (on(MixArt.BACK)) pick("Pattern", count("Pattern", fly ? 14 : 16), k.wing[2] - first, i -> k.wing[2] = first + i);
+            if (on(MixArt.HEAD)) pick("Antennae", new String[]{"Feathery", "Small feathers", "Plain", "Knobbed"}, k.wing[3], i -> k.wing[3] = i);
         }
-        pick("Wings", new String[]{"As they like", "Folded", "Half open", "Open"}, k.spread < 0 ? 0 : 1 + Math.round(k.spread * 2), i -> k.spread = i == 0 ? -1 : (i - 1) / 2f);
-        if (fly) pick("Face", new String[]{"Dots", "Stripe", "Plain"}, k.style, i -> k.style = i);
+        if (on(MixArt.BACK)) pick("Wings", new String[]{"As they like", "Folded", "Half open", "Open"}, k.spread < 0 ? 0 : 1 + Math.round(k.spread * 2), i -> k.spread = i == 0 ? -1 : (i - 1) / 2f);
+        if (!on(MixArt.HEAD)) { }
+        else if (fly) pick("Face", new String[]{"Dots", "Stripe", "Plain"}, k.style, i -> k.style = i);
         else pick("Ruff", new String[]{"First", "Second", "Third"}, k.style, i -> k.style = i);
         tint("Fur", k.skin, FURRY, v -> k.skin = k.wing[4] = v);
         tint("Belly", k.belly, FURRY, v -> k.belly = k.wing[5] = v);
         String[] n = {"Wings", "Edges", "Pale marks", "Bright marks", "Dark marks"};
-        for (int i = 0; i < 5; i++) {
+        if (on(MixArt.BACK)) for (int i = 0; i < 5; i++) {
             int at = 6 + i;
             tint(n[i] + (i == 0 ? " color" : ""), k.wing[at], BRIGHT, v -> { k.wing[at] = v; if (at == 9) k.hair = v; if (at == 10) k.mark = v; });
         }
-        tint("Eyes", k.eye, EYE, v -> k.eye = v);
+        if (on(MixArt.HEAD)) tint("Eyes", k.eye, EYE, v -> k.eye = v);
     }
 
     private void bird() {
         int[] w = k.wing;
         pick("Kind", PeopleArt.BirdArt.NAMES[k.sub], k.coat, i -> { PeopleArt.seed(random.nextLong()); PeopleArt.BirdArt.dress(k, i); if (k.wing[PeopleArt.BirdArt.CREST] > 0) k.hat = 0; });
-        pick("Wings", new String[]{"At rest", "Half open", "Open"}, k.spread <= 0 ? 0 : Math.round(k.spread * 2), i -> k.spread = i == 0 ? -1 : i / 2f);
+        if (on(MixArt.NEAR, MixArt.FAR)) pick("Wings", new String[]{"At rest", "Half open", "Open"}, k.spread <= 0 ? 0 : Math.round(k.spread * 2), i -> k.spread = i == 0 ? -1 : i / 2f);
         if (k.spread > 0 && k.item != 0 && !k.child) note("The arm that carries something stays down");
-        pick("Beak", PeopleArt.BirdArt.BEAKS, w[PeopleArt.BirdArt.BEAK], i -> w[PeopleArt.BirdArt.BEAK] = i);
-        pick("Crest", PeopleArt.BirdArt.CRESTS, w[PeopleArt.BirdArt.CREST], i -> { w[PeopleArt.BirdArt.CREST] = i; if (i > 0) k.hat = 0; });
-        if (w[PeopleArt.BirdArt.CREST] > 0) pick("Held", new String[]{"High", "Halfway", "Low"}, k.style, i -> k.style = i);
+        if (on(MixArt.HEAD)) pick("Beak", PeopleArt.BirdArt.BEAKS, w[PeopleArt.BirdArt.BEAK], i -> w[PeopleArt.BirdArt.BEAK] = i);
+        if (on(MixArt.HEAD)) pick("Crest", PeopleArt.BirdArt.CRESTS, w[PeopleArt.BirdArt.CREST], i -> { w[PeopleArt.BirdArt.CREST] = i; if (i > 0) k.hat = 0; });
+        if (!on(MixArt.HEAD)) { }
+        else if (w[PeopleArt.BirdArt.CREST] > 0) pick("Held", new String[]{"High", "Halfway", "Low"}, k.style, i -> k.style = i);
         else if (k.sub == PeopleArt.BirdArt.CORVID) pick("Neck", new String[]{"Sleek", "Shaggy", "Long plumes"}, k.style, i -> k.style = i);
-        slide("Tail", w[PeopleArt.BirdArt.TAIL], 40, 120, v -> w[PeopleArt.BirdArt.TAIL] = Math.round(v));
+        if (on(MixArt.TAIL)) slide("Tail", w[PeopleArt.BirdArt.TAIL], 40, 120, v -> w[PeopleArt.BirdArt.TAIL] = Math.round(v));
         pick("Markings", PeopleArt.BirdArt.MARKS, w[PeopleArt.BirdArt.MARK], i -> w[PeopleArt.BirdArt.MARK] = i);
         head("Feathers");
         String[] n = {"Head", "Back", "Face", "Throat", "Breast", "Shoulders", "Wings", "Long feathers", "Tail color", "Beak color", "Lower beak", "Feet", "Mark color", "Eyes"};
@@ -620,14 +1187,17 @@ final class PeopleCreator {
     private void lynx() {
         pick("Fur", PeopleArt.LynxArt.FUR_NAMES, k.coat, i -> { int[] f = PeopleArt.LynxArt.FURS[i]; k.coat = i; k.skin = f[0]; k.belly = f[1]; k.mark = f[2]; });
         pick("Pattern", new String[]{"Plain", "Spots", "Dark points", "Mask and socks", "Stripes"}, k.pattern, i -> k.pattern = i);
-        flag("Ear tufts", k.ears == 1, v -> k.ears = v ? 1 : 0);
-        flag("Long cheeks", k.beard == 1, v -> k.beard = v ? 1 : 0);
+        if (on(MixArt.HEAD)) flag("Ear tufts", k.ears == 1, v -> k.ears = v ? 1 : 0);
+        if (on(MixArt.HEAD)) flag("Long cheeks", k.beard == 1, v -> k.beard = v ? 1 : 0);
         body("Fur and belly", "Pale parts", "Dark parts");
+        if (on(MixArt.TAIL)) {
         head("Tail");
         pick("Shape", PeopleArt.LynxArt.TAILS, k.tail, i -> k.tail = i);
         slide("Thickness", k.tailWide, 0.6f, 1.4f, v -> k.tailWide = v);
         slide("Length", k.tailLong, 0.6f, 1.3f, v -> k.tailLong = v);
         flag("See-through", !k.tailFur, v -> k.tailFur = !v);
+        }
+        if (!on(MixArt.HEAD)) return;
         head("Visor");
         pick("Visor", new String[]{"None", "Medieval", "Early Modern", "Modern", "Space"}, k.head, i -> k.head = i);
         if (k.head > 0) {
@@ -641,15 +1211,15 @@ final class PeopleCreator {
         tint("Lights", k.accent, SHINE, v -> k.accent = v);
     }
 
-    private void parts() {
-        pick("Body", new String[]{"Boxy", "Barrel", "Wide", "Core", "Bare frame", "Ball", "Layers", "Narrow"}, k.body, i -> k.body = i);
-        pick("Chest", new String[]{"Lamp", "Racing stripes", "Control panel", "Rust", "Hazard stripes", "Vents"}, k.finish, i -> k.finish = i);
-        pick("Near arm", count("Arm", PeopleArt.R_ARMS), k.armA, i -> k.armA = i);
-        pick("Near hand", count("Hand", PeopleArt.R_HANDS), k.handA, i -> k.handA = i);
-        pick("Far arm", count("Arm", PeopleArt.R_ARMS), k.armB, i -> k.armB = i);
-        pick("Far hand", count("Hand", PeopleArt.R_HANDS), k.handB, i -> k.handB = i);
-        pick("Legs", new String[]{"Pistons", "Heavy boots", "Springy", "One wheel", "Treads", "Hover", "Thin", "Coils"}, k.legKind, i -> k.legKind = i);
-        pick("Back", new String[]{"Nothing", "Backpack", "Exhausts", "Cape", "Solar panels"}, k.pack, i -> k.pack = i);
+    private void machine() {
+        if (on(MixArt.BODY)) pick("Body", new String[]{"Boxy", "Barrel", "Wide", "Core", "Bare frame", "Ball", "Layers", "Narrow"}, k.body, i -> k.body = i);
+        if (on(MixArt.BODY)) pick("Chest", new String[]{"Lamp", "Racing stripes", "Control panel", "Rust", "Hazard stripes", "Vents"}, k.finish, i -> k.finish = i);
+        if (on(MixArt.NEAR, MixArt.FAR)) pick(region < 0 ? "Near arm" : "Arm", count("Arm", PeopleArt.R_ARMS), k.armA, i -> k.armA = i);
+        if (on(MixArt.NEAR, MixArt.FAR)) pick(region < 0 ? "Near hand" : "Hand", count("Hand", PeopleArt.R_HANDS), k.handA, i -> k.handA = i);
+        if (region < 0) pick("Far arm", count("Arm", PeopleArt.R_ARMS), k.armB, i -> k.armB = i);
+        if (region < 0) pick("Far hand", count("Hand", PeopleArt.R_HANDS), k.handB, i -> k.handB = i);
+        if (on(MixArt.LEGS)) pick("Legs", new String[]{"Pistons", "Heavy boots", "Springy", "One wheel", "Treads", "Hover", "Thin", "Coils"}, k.legKind, i -> k.legKind = i);
+        if (on(MixArt.BACK)) pick("Back", new String[]{"Nothing", "Backpack", "Exhausts", "Cape", "Solar panels"}, k.pack, i -> k.pack = i);
     }
 
     private void clothes() {
@@ -663,9 +1233,11 @@ final class PeopleCreator {
         else tint("Top color", k.top, BRIGHT, v -> k.top = v);
         pickOf("Bottom", astro ? new String[]{"Nothing", "Skirt", "", "", "Trousers"} : BOTTOMS, astro ? new int[]{0, 1, 4} : new int[]{0, 1, 2, 3, 4}, k.hem, i -> k.hem = i);
         tint("Bottom color", k.legs, BRIGHT, v -> k.legs = v);
-        if (k.kind == PeopleArt.HUMAN) flag("Shoes", k.shoes, v -> k.shoes = v);
-        if (k.kind == PeopleArt.HUMAN && !k.child) pick("Hat", k.age > 6 ? new String[]{"None", "Headband", "Cap"} : new String[]{"None", "Headband", "Straw hat", "Hood"}, k.age > 6 ? Math.min(2, k.hat) : k.hat, i -> { k.hat = i; if (i > 1 && tallHair()) k.style = 0; });
-        if (k.kind == PeopleArt.ANIMAL || k.kind == PeopleArt.INSECT || k.kind == PeopleArt.AVIAN && k.wing[PeopleArt.BirdArt.CREST] == 0) flag("Headband", k.hat > 0, v -> k.hat = v ? 1 : 0);
+        Look foot = k.of == null ? k : k.of[MixArt.LEGS], top = k.of == null ? k : k.of[MixArt.HEAD];
+        if (k.of != null && k.of[MixArt.BODY].kind == PeopleArt.ROBOT) note("A metal body wears no top, but trousers, cloaks and scarves fit");
+        if (foot.kind == PeopleArt.HUMAN && foot.people == null) flag("Shoes", k.shoes, v -> k.shoes = v);
+        if (top.kind == PeopleArt.HUMAN && top.people == null && !k.child) pick("Hat", k.age > 6 ? new String[]{"None", "Headband", "Cap"} : new String[]{"None", "Headband", "Straw hat", "Hood"}, k.age > 6 ? Math.min(2, k.hat) : k.hat, i -> { k.hat = i; Look on = k.of == null ? k : k.of[MixArt.HEAD]; if (i > 1 && tallHair(on)) on.style = 0; });
+        if (top.kind == PeopleArt.ANIMAL || top.kind == PeopleArt.INSECT || top.kind == PeopleArt.AVIAN && top.wing[PeopleArt.BirdArt.CREST] == 0) flag("Headband", k.hat > 0, v -> k.hat = v ? 1 : 0);
         head("Details");
         chips();
         tint("Trim", k.trim, BRIGHT, v -> k.trim = v);
@@ -686,7 +1258,7 @@ final class PeopleCreator {
         now("View", new String[]{"Whole", "Closer", "Face"}, zoom, i -> zoom = i);
         now("Walking", walks, v -> walks = v);
         now("Facing left", left, v -> left = v);
-        if (k.kind == PeopleArt.ASTRO) now("Talking", talks, v -> talks = v);
+        if (visor()) now("Talking", talks, v -> talks = v);
         head("Picture");
         now("No background", clear, v -> clear = v);
         note("The Picture button saves what you see as a picture, 1500 by 1800 pixels.");
@@ -796,7 +1368,8 @@ final class PeopleCreator {
         y += 44 * u;
     }
 
-    private void tint(String label, int is, int[] ready, IntConsumer to) {
+    private void tint(String label, int is, int[] ready, IntConsumer set) {
+        IntConsumer to = set;
         if (seen(44 * u)) {
             float x = label(label), t = y + 6 * u, s = 28 * u, g = 5 * u;
             is &= 0xFFFFFF;
@@ -880,7 +1453,8 @@ final class PeopleCreator {
         hsv[0] = hsv[1] = 0;
         picked = unpicked;
         toHsv(picked);
-        picking = to;
+        int in = region;
+        picking = in < 0 ? to : v -> within(in, () -> to.accept(v));
         fling = 0;
     }
 
@@ -1125,6 +1699,8 @@ final class PeopleCreator {
         /** follows the finger both ways, from the first touch */
         Pad pad;
         boolean inside;
+        /** which region of a mixed person it changes, or -1 */
+        int region = -1;
     }
 
     private final List<Zone> zones = new ArrayList<>();
@@ -1138,6 +1714,7 @@ final class PeopleCreator {
         z.l = l; z.t = t; z.r = r; z.b = b;
         z.tap = tap;
         z.inside = inside;
+        z.region = region;
         zones.add(z);
         return z;
     }
@@ -1169,12 +1746,14 @@ final class PeopleCreator {
         stepAt = time;
         held = at(x, y);
         before = now();
+        if (held == ground && held != null && take(x, y)) return;
         if (held != null && held.pad != null) { moved = sliding = true; held.pad.set(x, y); }
     }
 
     void move(float x, float y) {
         if (prompt != null) { prompt.drag(x); return; }
         if (!pressed) return;
+        if (grab > 0) { drop(x, y); return; }
         float dx = x - downX, dy = y - downY;
         if (!moved && Math.max(Math.abs(dx), Math.abs(dy)) > 8 * u) {
             moved = true;
@@ -1182,7 +1761,7 @@ final class PeopleCreator {
             scrolling = !sliding && onPanel(downX, downY);
             if (!sliding && !scrolling && picking == null && Math.abs(dx) > Math.abs(dy)) left = dx < 0; // turn them round
         }
-        if (sliding && held.pad != null) { if (picking != null) held.pad.set(x, y); } else if (sliding) held.drag.set(x);
+        if (sliding && held.pad != null) { if (picking != null) held.pad.set(x, y); } else if (sliding) { Zone z = held; within(z.region, () -> z.drag.set(x)); }
         if (scrolling) {
             scrollBy(lastY - y);
             if (time > stepAt) { fling = 0.5f * fling + 0.5f * (lastY - y) / (time - stepAt); stepAt = time; }
@@ -1194,19 +1773,20 @@ final class PeopleCreator {
         if (prompt != null) { prompt.up(x, y); return; }
         if (!pressed) return;
         pressed = false;
+        if (grab > 0) { grab = 0; held = null; changed(before); return; }
         Zone z = held;
         held = null;
         if (sliding) { slid(); return; }
         if (moved) { if (time - stepAt > 0.12f) fling = 0; if (!scrolling) keepAll(); return; }
         if (z == null) return;
-        if (z.drag != null) { z.drag.set(x); changed(before); }
-        else if (z.tap != null) z.tap.run();
+        if (z.drag != null) { within(z.region, () -> z.drag.set(x)); changed(before); }
+        else if (z.tap != null) within(z.region, z.tap);
     }
 
     /** the picker is one change, however often it is dragged */
     private void slid() { if (picking == null) changed(before); else keepAll(); }
 
-    void cancel() { if (prompt != null) prompt.release(); if (sliding) slid(); sliding = false; pressed = false; held = null; fling = 0; }
+    void cancel() { if (prompt != null) prompt.release(); if (sliding) slid(); if (grab > 0) { grab = 0; changed(before); } sliding = false; pressed = false; held = null; fling = 0; }
 
     void wheel(float x, float y, float by) { if (prompt == null && onPanel(x, y)) { fling = 0; scrollBy(by * 60 * u); } }
 
@@ -1215,6 +1795,7 @@ final class PeopleCreator {
         if (prompt != null) { prompt.cancel(); return true; }
         if (picking != null) { cancelPicking(); return true; }
         if (removing) { removing = false; return true; }
+        if (sel >= 0) { sel = -1; return true; }
         return false;
     }
 

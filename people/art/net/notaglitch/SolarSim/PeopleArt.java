@@ -9,19 +9,23 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 
 /**
- * PROTOTYPE of the people who live on planets, all worked out from plain shapes at the size they are shown, as the
- * ships, buildings and icons are. Only drawing calls that Android, the desktop and the console shims share.
+ * The people who live on planets, all worked out from plain shapes at the size they are shown, as the ships, buildings
+ * and icons are. Only drawing calls that Android, the desktop and the console shims share.
  *
  * Two numbers make a person: the world's seed settles what its people have in common (which animal, which skin tones,
  * whether they lay eggs), and the person's own seed settles the rest (coat, hair, build, clothes). The same two numbers
  * always give the same person, so nothing has to be saved. Robots share only their lights and paint.
  *
  * People stand on (0, 0), are about 20 units tall and look towards +x. Time is in seconds.
+ *
+ * Who is related to whom is in {@link Kin}, a look as text in {@link Looks}, and what mods add in {@link ModPeople}.
  */
 final class PeopleArt {
     private PeopleArt() {}
 
     static final int HUMAN = 0, ANIMAL = 1, REPTILE = 2, AQUATIC = 3, ROBOT = 4, INSECT = 5, ASTRO = 6, AVIAN = 7;
+    /** put together from any of the others, see MixArt; not one that worlds have */
+    static final int CUSTOM = 8;
     static final String[] KINDS = {"Human-like", "Animal-like", "Reptile-like", "Aquatic", "Robotic", "Insect-like", "Astrolynx", "Avian"};
     static final String[][] SUBS = {
             {"Human-like"},
@@ -46,7 +50,7 @@ final class PeopleArt {
     private static final int INK = 0x161C2A, WHITE = 0xF4F6FC, STEEL = 0xC4CEDF, MID = 0x7E8AA3, DARK = 0x3A4458, WOOD = 0x8A5C38, GOLD = 0xE8B84C, FIRE = 0xFF9A48;
 
     /** how one person looks */
-    static final class Look {
+    static final class Look implements Cloneable {
         int kind, sub, age;
         int skin, belly, mark, hair, eye, top, legs, trim, leather;
         int style, beard, ears, pattern, bodice, hem, extra, hat, item, tailItem;
@@ -79,6 +83,29 @@ final class PeopleArt {
         int[] wing;
         /** how far its wings are held open, 0 to 1, or -1 to leave it to them */
         float spread = -1;
+        /** a second, smaller pair of arms on someone who isn't an insect */
+        boolean arms;
+        /** the people of a mod this one belongs to (a PersonDef's id), or null; and which of its characters with a name it is, from 1, or 0 */
+        String people;
+        /** which of the versions their people has of some parts, as "crown.crest,tail.long", or null */
+        String variants;
+        int visitor;
+        /** CUSTOM: whose head, body, arms, legs, tail and back these are, as MixArt's regions; null for none */
+        Look[] of;
+        /** CUSTOM: the parts stuck on, MixArt.EACH numbers for each */
+        int[] stuck;
+        /** one of those regions that keeps colors of its own */
+        boolean natural;
+
+        /** another just like it, down to its regions */
+        Look copy() {
+            Look k;
+            try { k = (Look) clone(); } catch (CloneNotSupportedException e) { throw new IllegalStateException(e); }
+            if (wing != null) k.wing = wing.clone();
+            if (stuck != null) k.stuck = stuck.clone();
+            if (of != null) { k.of = new Look[of.length]; for (int i = 0; i < of.length; i++) if (of[i] != null) k.of[i] = of[i].copy(); }
+            return k;
+        }
     }
 
     // ---------------------------------------------------------------- chance
@@ -173,7 +200,7 @@ final class PeopleArt {
             {0xE4E9F4, 0x4A5A7C, 0x2C3448, 0x38A0B8, 0xD86A4C, 0x6C5CB0}};
 
     /** the person with a seed of their own on a world with its seed; sub -1: the world decides. Age 0 to 7 as Natives.AGES, 8 in space */
-    static Look look(int kind, int sub, long world, long self, int age) {
+    static synchronized Look look(int kind, int sub, long world, long self, int age) {
         Look k = new Look();
         k.kind = kind;
         k.age = age;
@@ -295,6 +322,7 @@ final class PeopleArt {
         if (kind == INSECT) k.extra &= ~(CLOAK | COATTAIL); // their wings are in the way
         if (kind == INSECT && k.sub == 0 && roll(ALU) == 0) beAlu(k); // the rarest visitor of all; rolled last, so nobody else changes
         if (k.kind == ANIMAL && k.sub == HAMSTER && chance(0.4f)) k.item = SEED;
+        if (kind == REPTILE) k.eye2 = k.eye;
         return k;
     }
 
@@ -683,9 +711,139 @@ final class PeopleArt {
         rect.set(-4.2f * k.wide, -0.7f, 4.4f * k.wide, 0.9f);
         c.drawOval(rect, p);
         float beat = time * 5.6f + k.beat;
-        if (k.kind == ROBOT) RobotArt.robot(k, walk, beat, time);
+        folk = k.people == null ? null : ModPeople.folk(k.people);
+        if (folk != null) { most = folk.parts(k); more = folk.extra(k.visitor); }
+        if (k.kind == CUSTOM) { MixArt.stand(x, y, s, left); MixArt.body(k, walk, beat, time); }
+        else if (k.kind == ROBOT) RobotArt.robot(k, walk, beat, time);
+        else if (suit) SuitArt.body(k, walk, beat, time);
         else body(k, walk, beat, time);
         c.restore();
+    }
+
+    /** they can't go out where there is no air as they are: machines can, and so can an Astrolynx with its visor on */
+    static boolean needsSuit(Look k) { return k.kind != ROBOT && !(k.kind == ASTRO && k.head > 0 && !k.child); }
+
+    /** the same person out where there is no air to breathe: in a space suit, if they need one */
+    static void suited(Canvas canvas, Paint paint, Look k, float x, float y, float pixels, boolean left, float walk, float time, float night, float alpha) {
+        suit = needsSuit(k);
+        person(canvas, paint, k, x, y, pixels, left, walk, time, night, alpha);
+        suit = false;
+    }
+    private static boolean suit;
+
+    /** shapes of a mod that belong to nobody: what stands in a room */
+    static void forms(Canvas canvas, Paint paint, ModPeople.Form[] all, float night) {
+        c = canvas;
+        p = paint;
+        dark = night;
+        fade = 1;
+        fine = true;
+        plain = false;
+        p.setShader(null);
+        p.setStyle(Paint.Style.FILL);
+        for (ModPeople.Form f : all) shape(NOBODY, f, false);
+    }
+    private static final Look NOBODY = new Look();
+    static {
+        NOBODY.leather = 0x6A4630;
+        NOBODY.trim = NOBODY.glow = NOBODY.eye = 0xFFD890;
+        NOBODY.accent = 0xE8B83C;
+    }
+
+    /** what a mod adds to the one being drawn, or null */
+    private static ModPeople.Folk folk;
+    /** the shapes this one has of it */
+    private static ModPeople.Piece[] most = {};
+    /** and what it adds to this one character with a name */
+    private static ModPeople.Piece[] more = {};
+
+    /** the mod draws this part of them instead of the game */
+    private static boolean own(int slot) { return folk != null && (folk.bare || ModPeople.replaces(most, slot) || ModPeople.replaces(more, slot)); }
+
+    /** the mod's shapes for one part of the body, in the place it has now */
+    private static void parts(Look k, int slot, float time, boolean far) {
+        if (folk == null) return;
+        parts(k, most, slot, time, far);
+        parts(k, more, slot, time, far);
+    }
+
+    private static void parts(Look k, ModPeople.Piece[] all, int slot, float time, boolean far) {
+        for (ModPeople.Piece m : all) {
+            if (m.slot != slot || m.detail == 1 && plain || m.detail == 2 && !fine) continue;
+            c.save();
+            if (m.sway != 0) {
+                float x = slot == ModPeople.TAIL ? -1.2f : 0, y = slot == ModPeople.TAIL ? -8 : slot == ModPeople.BEHIND || slot == ModPeople.TORSO ? -13.5f : 0;
+                c.rotate(m.sway * (float) Math.sin(time * 1.7f + k.beat), x, y);
+            }
+            for (ModPeople.Form f : m.forms) shape(k, f, far);
+            c.restore();
+        }
+    }
+
+    private static void shape(Look k, ModPeople.Form f, boolean far) {
+        int rgb = f.token < 0 ? f.rgb : token(k, f.token);
+        if (far) rgb = shade(rgb);
+        float[] a = f.at;
+        float night = dark, seen = fade;
+        if (f.unlit) dark = 0;
+        fade *= f.alpha;
+        switch (f.form) {
+            case ModPeople.DISC -> disc(rgb, a[0], a[1], a[2]);
+            case ModPeople.OVAL -> oval(rgb, a[0], a[1], a[2], a[3]);
+            case ModPeople.POLYGON -> poly(rgb, a);
+            case ModPeople.BLOB -> blob(rgb, a);
+            case ModPeople.LINE -> { line(rgb, a[0], a[1], a[2], a[3], f.width); c.drawCircle(a[0], a[1], f.width / 2, p); c.drawCircle(a[2], a[3], f.width / 2, p); }
+            case ModPeople.ARC -> arc(rgb, a[0], a[1], a[2], a[3], f.width, f.from, f.sweep);
+            case ModPeople.LIMB -> limb(rgb, a[0], a[1], a[2], a[3], a[4], a[5]);
+            default -> glow(dark > 0 ? mix(rgb, 0x080C1C, 0.62f * dark) : rgb, a[0], a[1], a[2], 1);
+        }
+        dark = night;
+        fade = seen;
+    }
+
+    /** a color a mod asks for by name: the one this person has there */
+    private static int token(Look k, int t) {
+        boolean robot = k.kind == ROBOT;
+        int skin = robot ? k.metal : k.skin, belly = robot ? k.metal2 : k.belly, mark = robot ? k.accent : k.mark, hair = robot ? k.accent : k.hair;
+        return switch (t) {
+            case 0 -> skin;
+            case 1 -> shade(skin);
+            case 2 -> bright(skin);
+            case 3 -> belly;
+            case 4 -> shade(belly);
+            case 5 -> mark;
+            case 6 -> shade(mark);
+            case 7 -> hair;
+            case 8 -> shade(hair);
+            case 9 -> bright(hair);
+            case 10 -> robot ? k.glow : k.eye;
+            case 11 -> k.glow;
+            case 12 -> robot ? k.accent : k.top;
+            case 13 -> robot ? k.metal2 : k.legs;
+            case 14 -> robot ? k.accent : k.trim;
+            case 15 -> robot ? DARK : k.leather;
+            case 16 -> robot || k.metal != 0 ? k.metal : STEEL;
+            case 17 -> robot || k.metal2 != 0 ? k.metal2 : MID;
+            case 18 -> robot || k.accent != 0 ? k.accent : k.trim;
+            case 19 -> INK;
+            default -> WHITE;
+        };
+    }
+
+    /** a mod's shapes round a joint: (0, 0) is where it is and +y goes along the limb */
+    private static void joint(Look k, int slot, float x, float y, float turn, float time, boolean far) {
+        if (folk == null) return;
+        c.save();
+        c.translate(x, y);
+        c.rotate(-turn);
+        parts(k, slot, time, far);
+        c.restore();
+    }
+
+    /** a mod's shapes in the places of the head, whose middle is (0, 0) now */
+    private static void crowned(Look k, float time) {
+        parts(k, ModPeople.HEAD, time, false);
+        parts(k, ModPeople.HAT, time, false);
     }
 
     private static final float[] footA = new float[8], footB = new float[8];
@@ -713,15 +871,18 @@ final class PeopleArt {
         float breath = 0.07f * (float) Math.sin(time * 1.7f + k.beat);
         c.save();
         c.translate(0, down);
-        if ((k.extra & CLOAK) != 0) {
-            c.save();
-            if (hamster(k)) c.scale(1.06f, 0.79f, 0, -13.8f);
-            cloak(k, swing, time);
-            c.restore();
+        if (!own(ModPeople.BEHIND)) {
+            if ((k.extra & CLOAK) != 0) {
+                c.save();
+                if (hamster(k)) c.scale(1.06f, 0.79f, 0, -13.8f);
+                cloak(k, swing, time);
+                c.restore();
+            }
+            if (k.kind == REPTILE && k.sub == TURTLE) shell(k);
+            if (k.kind == INSECT) MothArt.wings(k, walk, time);
         }
-        if (k.kind == REPTILE && k.sub == TURTLE) shell(k);
-        if (k.kind == INSECT) MothArt.wings(k, walk, time);
-        if (k.kind != ASTRO) tail(k, time, walk);
+        parts(k, ModPeople.BEHIND, time, false);
+        if (k.kind != ASTRO) anyTail(k, time, walk);
         // the far arm, with what it carries
         float sh = -13.5f - breath, sx = 2.45f * w;
         boolean holds = k.item != 0 && !k.child;
@@ -729,36 +890,48 @@ final class PeopleArt {
         float open = k.kind == AVIAN ? Math.max(0, k.spread) : 0; // wings held out wide
         if (open > 0 && !holds) { a1 += (98 + 4 * breath - a1) * open; a2 += (116 + 40 * breath - a2) * open; }
         arm(k, sx, sh, a1, a2, true, holds ? k.item : 0, time);
-        if (k.kind == INSECT) lowArm(k, sx * 0.8f, sh + 2.7f, 26 + 8 * swing, 64 + 8 * swing, true, time);
+        if ((k.kind == INSECT || k.arms) && !own(ModPeople.FAR_ARM)) lowArm(k, sx * 0.8f, sh + 2.7f, 26 + 8 * swing, 64 + 8 * swing, true, time);
         leg(k, footB, true);
         leg(k, footA, false);
-        if (k.kind == ASTRO) tail(k, time, walk); // over the hip, for the belly goes on into it
-        if (k.kind == HUMAN) {
+        if (k.kind == ASTRO) anyTail(k, time, walk); // over the hip, for the belly goes on into it
+        if (k.kind == HUMAN || folk != null) {
             headAt(k, breath);
-            hairBehind(k);
+            if (k.kind == HUMAN && !own(ModPeople.HEAD_BEHIND) && !own(ModPeople.HEAD)) hairBehind(k);
+            parts(k, ModPeople.HEAD_BEHIND, time, false);
             c.restore();
         }
-        if (k.kind == AQUATIC && (k.sub == SHARK || k.sub == ORCA || k.sub == DOLPHIN)) { // the fin on their back
+        if (k.kind == AQUATIC && (k.sub == SHARK || k.sub == ORCA || k.sub == DOLPHIN) && !own(ModPeople.BEHIND)) { // the fin on their back
             poly(shade(k.skin), -1.6f * w, -13.8f, -3.4f * w, -13.3f, -6 * w, -13.9f, -4.7f * w, -11.6f, -4.4f * w, -9.4f, -1.6f * w, -9.4f);
             poly(k.skin, -1.6f * w, -13.6f, -3.4f * w, -13.1f, -5.7f * w, -13.7f, -4.1f * w, -11.6f, -3.6f * w, -10, -1.6f * w, -10);
         }
-        if (k.kind == ASTRO) LynxArt.torso(k, w, breath, swing, time);
+        if (own(ModPeople.TORSO)) { }
+        else if (k.kind == ASTRO) LynxArt.torso(k, w, breath, swing, time);
         else torso(k, w, breath, swing);
-        if (k.kind == INSECT) lowArm(k, -sx * 0.62f, sh + 2.9f, 14 - 10 * swing, 74 - 8 * swing, false, time);
+        parts(k, ModPeople.TORSO, time, false);
+        if ((k.kind == INSECT || k.arms) && !own(ModPeople.NEAR_ARM)) lowArm(k, -sx * 0.62f, sh + 2.9f, 14 - 10 * swing, 74 - 8 * swing, false, time);
         float b1 = -13 - 24 * swing, b2 = -7 - 16 * swing;
         if (open > 0) { b1 += (-98 - 4 * breath - b1) * open; b2 += (-116 - 40 * breath - b2) * open; }
         arm(k, -sx, sh, b1, b2, false, 0, time);
         headAt(k, breath);
-        head(k, time);
+        if (!own(ModPeople.HEAD)) head(k, time);
+        crowned(k, time);
         c.restore();
         c.restore();
+    }
+
+    private static void anyTail(Look k, float time, float walk) {
+        if (!own(ModPeople.TAIL)) tail(k, time, walk);
+        parts(k, ModPeople.TAIL, time, false);
     }
 
     /** insects have a second, smaller pair of arms */
     private static void lowArm(Look k, float x, float y, float a1, float a2, boolean far, float time) {
         c.save();
         c.scale(0.76f, 0.76f, x, y);
+        ModPeople.Folk was = folk;
+        folk = null; // a mod's arms are the upper ones
         arm(k, x, y, a1, a2, far, 0, time);
+        folk = was;
         c.restore();
     }
 
@@ -773,6 +946,12 @@ final class PeopleArt {
     }
 
     private static void leg(Look k, float[] f, boolean far) {
+        limbs(k, f, far);
+        joint(k, ModPeople.FEET, f[6], f[7], 0, 0, far);
+    }
+
+    private static void limbs(Look k, float[] f, boolean far) {
+        if (folk != null && folk.bare) return;
         boolean cloth = k.hem == TROUSERS, half = k.hem == SHORTS;
         int skin = far ? shade(k.skin) : k.skin, legs = far ? shade(k.legs) : k.legs;
         float w = 0.55f + 0.45f * k.wide, end = k.kind == HUMAN ? 0.72f : 0.8f;
@@ -803,6 +982,7 @@ final class PeopleArt {
         if (k.kind == ASTRO && k.pattern == 1 && !cloth && !plain) for (int i = 0; i < 4; i++) disc(far ? shade(k.mark) : k.mark, f[2] - 0.45f + 0.7f * (i % 2), f[3] - 1.7f + 0.95f * i, 0.24f);
         if (fine && k.scaly && !cloth) for (int i = 0; i < 3; i++) disc(far ? shade(k.mark) : k.mark, f[2] + (f[4] - f[2]) * (0.2f + 0.3f * i) - 0.1f, f[3] + (f[5] - f[3]) * (0.2f + 0.3f * i), 0.24f);
         float x = f[6], y = f[7];
+        if (own(ModPeople.FEET)) return;
         if (k.shoes) { // boots by most times, sandals before
             int boot = far ? shade(k.leather) : k.leather;
             if (k.age > 3) limb(boot, x, y - 1.3f, 0.92f * w, x, y - Math.max(0, 0.82f * w - 0.5f), 0.82f * w);
@@ -834,6 +1014,16 @@ final class PeopleArt {
     }
 
     private static void arm(Look k, float x, float y, float a1, float a2, boolean far, int item, float time) {
+        int slot = far ? ModPeople.FAR_ARM : ModPeople.NEAR_ARM;
+        if (own(slot)) {
+            if (item != 0) carried(k, item, x + 3.1f * sin(a1) + 2.9f * sin(a2) + 0.2f, y + 3.1f * cos(a1) + 2.9f * cos(a2), time);
+        } else bent(k, x, y, a1, a2, far, item, time);
+        if (folk == null) return;
+        joint(k, slot, x, y, a1, time, far);
+        joint(k, ModPeople.HAND, x + 3.1f * sin(a1) + 2.9f * sin(a2), y + 3.1f * cos(a1) + 2.9f * cos(a2), a2, time, far);
+    }
+
+    private static void bent(Look k, float x, float y, float a1, float a2, boolean far, int item, float time) {
         float w = 0.5f + 0.5f * k.wide, ex = x + 3.1f * sin(a1), ey = y + 3.1f * cos(a1), hx = ex + 2.9f * sin(a2), hy = ey + 2.9f * cos(a2);
         int fur = hamster(k) ? armFur(k, far) : cat(k) ? catArm(k, far) : k.skin, skin = far ? shade(fur) : fur, top = far ? shade(k.top) : k.top;
         int low = skin; // the forearm
@@ -866,6 +1056,7 @@ final class PeopleArt {
         else if (k.bodice == SLEEVELESS || (k.bodice == ONE_SHOULDER && !far)) disc(top, x + (far ? -0.35f : 0.35f), y + 0.05f, 0.86f * w);
         if (fine && k.scaly && k.bodice != LONG) for (int i = 0; i < 3; i++) disc(far ? shade(k.mark) : k.mark, ex + (hx - ex) * 0.32f * i - 0.15f, ey + (hy - ey) * 0.32f * i, 0.2f);
         if (fine && k.bodice == LONG && (k.extra & STRIPES) != 0) line(k.trim, hx - 0.7f, hy - 0.75f, hx + 0.7f, hy - 0.75f, 0.4f);
+        if (own(ModPeople.HAND)) return;
         if (k.kind == AVIAN) { BirdArt.hand(k, hx, hy, far); return; }
         int hand = k.kind == ANIMAL && (k.pattern == 1 || k.sub == FOX || k.sub == RACCOON || k.sub == PANDA) ? k.mark : k.kind == ANIMAL && k.pattern == 2 ? k.belly : k.skin;
         if (hamster(k)) hand = PAW;
@@ -1247,15 +1438,15 @@ final class PeopleArt {
     }
 
     private static void hat(Look k) {
-        if (k.hat == 0) return;
+        if (k.hat == 0 || own(ModPeople.HAT)) return;
         if (k.hat == 1 || k.kind != HUMAN) { // a headband
             line(k.trim, -2.7f, -1.2f, 2.4f, -1.45f, 0.62f);
             if (k.age < 2) { if (fine) for (int i = 0; i < 4; i++) disc(i % 2 == 0 ? 0xEDE2C8 : 0xB4583C, -1.5f + 1.05f * i, -1.3f, 0.27f); }
             else if (fine) disc(GOLD, 0.7f, -1.4f, 0.4f);
-        } else if (k.age > 6) { // a cap
+        } else if (k.hat < 4 ? k.age > 6 : k.hat == 4) { // a cap. 4 to 6: a cap, straw or a hood in any age, as mods ask for
             blob(k.trim, -2.8f, -1.1f, -2.4f, -3, 0, -3.7f, 2.1f, -2.8f, 2.4f, -1.4f);
             poly(shade(k.trim), 1.2f, -1.9f, 4.4f, -1.2f, 4.2f, -0.8f, 1.2f, -1.1f);
-        } else if (k.hat == 2) { // straw
+        } else if (k.hat == 2 || k.hat == 5) { // straw
             oval(0xB08C48, 0, -1.7f, 4.4f, 0.8f);
             oval(0xE0C070, -0.2f, -1.9f, 4.1f, 0.65f);
             blob(0xE0C070, -2.1f, -1.9f, -1.5f, -4, 1.5f, -4, 2, -1.9f);
@@ -1920,7 +2111,6 @@ final class PeopleArt {
             if (s == TURTLE) for (int i = 0; i < 3; i++) line(mix(k.skin, k.belly, 0.6f), -2.2f + 0.1f * i, 0.4f + 0.42f * i, -0.9f, 0.55f + 0.38f * i, 0.17f);
         }
         if (s == GECKO && k.pattern > 1 && !plain) line(k.mark, -2.6f, 0.1f, -1.7f, -0.35f, 0.42f);
-        k.eye2 = k.eye;
         if (s == CHAMELEON) for (int v = 1; v >= 0; v--) { // two turrets, each looking where it likes
             float x = v == 0 ? -0.75f : 2, r = v == 0 ? 1.18f : 0.98f, a = time * (v == 0 ? 0.9f : 1.3f) + k.beat * (1 + v), gx = 0.32f * (float) Math.sin(a), gy = 0.24f * (float) Math.cos(a * 0.7f);
             disc(v == 0 ? low : edge, x, -0.6f, r);
@@ -2063,6 +2253,588 @@ final class PeopleArt {
         c.restore();
     }
 
+    // ---------------------------------------------------------------- space suits
+
+    /** one suit for every kind of body: a sleeve for the tail, wings folded into the pack, and a helmet that leaves room for ears, horns and feelers */
+    static final class SuitArt {
+        private static final int CLOTH = 0xE2E7F0, RING = 0x8791A6, PACK = 0xB4BDCD, BOOT = 0x5A6478;
+        /** how far heads go back, forward and up, by kind and sub, from the middle of the head */
+        private static final float[][][] HEADS = {
+                {{4.2f, 3.4f, 5}},
+                {{3.8f, 3.7f, 5.5f}, {3.5f, 2.8f, 4.3f}, {3.3f, 2.8f, 5.2f}, {3.3f, 2.8f, 5.2f}, {3.7f, 5.2f, 7.7f}, {3.5f, 3, 3.3f}, {4.8f, 4, 4.5f}, {4.8f, 4.2f, 6.8f}, {3.5f, 3, 3.3f}, {5, 4.2f, 5.3f},
+                        {4.7f, 4, 4.5f}, {3.5f, 3, 3.3f}, {4.2f, 3.8f, 3.5f}, {3.8f, 4, 3}, {5.8f, 4.7f, 7.3f}},
+                {{3, 3, 2.5f}, {3.8f, 2.5f, 3.8f}, {4, 4.2f, 2.5f}, {3, 3.2f, 3.2f}, {2.8f, 5, 2.8f}, {3.2f, 2.8f, 4.8f}, {2.7f, 2.3f, 2.7f}, {3.7f, 3.7f, 4}, {4.8f, 4.8f, 4.5f}, {3, 3.2f, 2.2f}},
+                {{4, 2.5f, 5}, {2.8f, 4, 2.7f}, {4.5f, 4.2f, 3}, {3, 4.8f, 6}, {2.8f, 3.5f, 2.7f}, {2.8f, 2.8f, 2.7f}, {2.8f, 4.2f, 2.7f}, {2.8f, 3.5f, 2.7f}},
+                {{3, 3, 4}},
+                {{5.3f, 5.3f, 6.7f}, {5.2f, 5.2f, 8.2f}},
+                {{3.8f, 4, 5}},
+                {{4.8f, 5.3f, 2.7f}, {3.8f, 3.8f, 5.8f}, {3.7f, 3.5f, 2.7f}, {5.5f, 3.5f, 7.2f}, {3.7f, 3.5f, 5.8f}}};
+        private static final float CHIN = 3.1f;
+
+        private static int tint(int rgb, boolean far) { return far ? shade(rgb) : rgb; }
+
+        static void body(Look k, float walk, float beat, float time) {
+            float swing = walk * (float) Math.sin(beat), lift = walk * (float) Math.cos(beat), w = k.wide, length = hamster(k) ? 0.64f : 1;
+            stride(footA, -1.25f * w, 22 * swing, 30 * Math.max(0, lift), false, length);
+            stride(footB, 1.25f * w, -22 * swing, 30 * Math.max(0, -lift), false, length);
+            float breath = 0.07f * (float) Math.sin(time * 1.7f + k.beat);
+            int mine = mix(k.top, 0xF08A3C, k.kind == ASTRO ? 0 : 0.15f); // the stripes are in the color they like to wear
+            c.save();
+            c.translate(0, -0.55f - Math.max(footA[7], footB[7]));
+            sleeve(k, (float) Math.sin(time * (1.5f + walk) + k.beat));
+            boolean wings = k.kind == INSECT || k.kind == AVIAN;
+            soft(shade(PACK), -5.1f * w, wings ? -16.2f : -14.6f, -1.2f, -7.4f, 1.1f);
+            soft(PACK, -4.8f * w, wings ? -15.9f : -14.3f, -1.4f, -8, 0.9f);
+            if (!plain) {
+                box(mine, -4.8f * w, -11.6f, -1.4f, -10.9f);
+                disc(0x7CF08A, -4 * w, -9.6f, 0.32f);
+            }
+            float sh = -13.4f - breath, sx = 2.5f * w;
+            arm(w, sx, sh, 12 + 22 * swing, 20 + 26 * swing, mine, true);
+            leg(w, footB, mine, true);
+            leg(w, footA, mine, false);
+            blob(shade(CLOTH), -2.4f * w, -14.7f, -3.3f * w, -12.6f, -2.9f * w, -9.6f, -3 * w, -7.2f, 0, -6.6f, 3 * w, -7.2f, 3 * w, -9.6f, 3.4f * w, -12.6f, 2.4f * w, -14.7f);
+            blob(CLOTH, -2.4f * w, -14.5f, -3.2f * w, -12.6f, -2.8f * w, -9.6f, -2.8f * w, -7.5f, -0.3f, -7, 2.2f * w, -7.5f, 2.1f * w, -9.6f, 2.6f * w, -12.6f, 2.1f * w, -14.5f);
+            box(RING, -2.85f * w, -8.9f, 2.75f * w, -8.2f);
+            if (!plain) {
+                soft(PACK, -0.3f, -12.6f, 2.3f, -10.4f, 0.4f); // the panel on the chest
+                disc(mine, 0.4f, -11.9f, 0.34f);
+                light(0x7CE0F8, 0.95f);
+                c.drawRect(1, -12.2f, 1.9f, -11.6f, p);
+                box(DARK, 0.1f, -11.1f, 1.9f, -10.8f);
+            }
+            arm(w, -sx, sh, -12 - 22 * swing, -6 - 15 * swing, mine, false);
+            head(k, breath, mine, time);
+            c.restore();
+        }
+
+        private static void sleeve(Look k, float sway) {
+            if (own(ModPeople.TAIL)) return;
+            int bands = fine ? RING : 0;
+            switch (k.kind) {
+                case REPTILE -> { if (k.sub != FROG && k.sub != TURTLE) spine(k, -0.6f, -7.8f, 158, 1.02f, 9 + 3 * sway, 11, 1.7f, 0.5f, CLOTH, bands); }
+                case AQUATIC -> spine(k, -0.4f, -8, 160, 1, 6 + 4 * sway, 9, 1.9f * (0.5f + 0.5f * k.wide), 0.9f, CLOTH, bands);
+                case INSECT -> spine(k, -1.2f, -8.4f, 142, 0.7f, -3 + 2 * sway, 8, 2.2f, 0.8f, CLOTH, bands);
+                case ASTRO -> spine(k, -1.2f, -8, 185, 1, 9 + 3 * sway, 11, 1.3f, 0.8f, CLOTH, bands);
+                case ANIMAL -> {
+                    boolean bushy = k.sub == FOX || k.sub == WOLF || k.sub == RACCOON || k.sub == PANDA || k.sub == FENNEC || k.sub == SNOW;
+                    if (bushy || k.sub == CAT || k.sub == LION || k.sub == MOUSE || k.sub == DOG) spine(k, -1.2f, -8, 188, 0.9f, 8 + 3 * sway, 9, bushy ? 1.2f : 0.75f, bushy ? 1.5f : 0.55f, CLOTH, bands);
+                }
+                default -> { }
+            }
+        }
+
+        private static void arm(float wide, float x, float y, float a1, float a2, int mine, boolean far) {
+            float w = 0.55f + 0.5f * wide, ex = x + 3.1f * sin(a1), ey = y + 3.1f * cos(a1), hx = ex + 2.7f * sin(a2), hy = ey + 2.7f * cos(a2);
+            limb(tint(CLOTH, far), ex, ey, 0.98f * w, hx, hy, 0.86f * w);
+            limb(tint(CLOTH, far), x, y, 1.2f * w, ex, ey, w);
+            if (!plain) {
+                line(tint(RING, far), ex - 0.9f * w, ey, ex + 0.9f * w, ey, 0.4f);
+                line(tint(mine, far), x + 1.5f * sin(a1) - w, y + 1.5f * cos(a1), x + 1.5f * sin(a1) + w, y + 1.5f * cos(a1), 0.55f);
+            }
+            disc(tint(BOOT, far), hx, hy + 0.35f, 0.95f * w);
+        }
+
+        private static void leg(float wide, float[] f, int mine, boolean far) {
+            float w = 0.55f + 0.45f * wide, x = f[6], y = f[7];
+            limb(tint(CLOTH, far), f[0], f[1], 1.5f * w, f[2], f[3], 1.2f * w);
+            shank(tint(CLOTH, far), f[2], f[3], 1.2f * w, f[4], f[5], 1.05f * w);
+            if (!plain) line(tint(RING, far), f[2] - 1.1f * w, f[3], f[2] + 1.1f * w, f[3], 0.4f);
+            limb(tint(BOOT, far), x, y - 1.2f, 1.1f * w, x, y - Math.max(0, w - 0.5f), w);
+            blob(tint(BOOT, far), x - 1.1f, y - 0.6f, x + 0.5f, y - 0.8f, x + 2.1f, y - 0.05f, x + 2.1f, y + 0.55f, x - 1, y + 0.55f);
+            if (!plain) line(tint(mine, far), x - 1.05f * w, y - 1.9f, x + 1.05f * w, y - 1.9f, 0.4f);
+        }
+
+        private static void head(Look k, float breath, int mine, float time) {
+            boolean made = own(ModPeople.HEAD);
+            float[] of = made ? new float[]{5, 5, 6} : HEADS[k.kind][Math.min(k.sub, HEADS[k.kind].length - 1)];
+            headAt(k, breath);
+            float less = Math.min(1, Math.min(9.6f / (of[0] + of[1]), 9 / (of[2] + CHIN))); // long ears and wide feelers: a little smaller, not a balloon
+            c.scale(less, less, 0, CHIN);
+            float l = -of[0] - 0.6f, r = of[1] + 0.6f, t = -of[2] - 0.7f, round = Math.min((r - l) / 2, (CHIN - t) / 2);
+            light(mix(0x9CD0F0, 0x2A4468, Math.min(1, dark)), 0.38f);
+            rect.set(l, t, r, CHIN + 0.4f);
+            c.drawRoundRect(rect, round, round, p);
+            c.save();
+            c.clipRect(l, t, r, CHIN); // a beard stays in there
+            int hat = k.hat;
+            k.hat = 0;
+            if (k.kind == HUMAN && !own(ModPeople.HEAD_BEHIND) && !made) hairBehind(k);
+            parts(k, ModPeople.HEAD_BEHIND, time, false);
+            if (!made) PeopleArt.head(k, time);
+            parts(k, ModPeople.HEAD, time, false);
+            k.hat = hat;
+            c.restore();
+            light(0xCDE8FA, 0.14f);
+            rect.set(l, t, r, CHIN + 0.4f);
+            c.drawRoundRect(rect, round, round, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(plain ? 0.6f : 0.4f);
+            light(0xE4F2FC, 0.85f);
+            c.drawRoundRect(rect, round, round, p);
+            if (!plain) { // light on the glass
+                p.setStrokeWidth(0.55f);
+                light(0xFFFFFF, 0.7f);
+                rect.set(l + 0.9f, t + 0.9f, l + 0.9f + 2 * round, t + 0.9f + 2 * round);
+                c.drawArc(rect, 190, 55, false, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+            soft(shade(RING), -3, CHIN - 0.5f, 3, CHIN + 1, 0.6f);
+            soft(mine, -2.8f, CHIN - 0.4f, 2.8f, CHIN + 0.3f, 0.4f);
+            c.restore();
+        }
+    }
+
+    // ---------------------------------------------------------------- mixed from any of them
+
+    /**
+     * Someone put together from anyone: each region of the body is another person's (Look.of), and parts are stuck on
+     * wherever they were dropped (Look.stuck). The clothes, the build and the age are the whole person's own.
+     */
+    static final class MixArt {
+        static final int HEAD = 0, BODY = 1, NEAR = 2, FAR = 3, LEGS = 4, TAIL = 5, BACK = 6;
+        static final String[] REGIONS = {"Head", "Body", "Near arm", "Far arm", "Legs", "Tail", "Back"};
+        /** heads with no face of their own, to build one on; a head's kind is then CUSTOM and this its sub */
+        static final String[] PLAIN = {"Round", "Egg", "Tall", "Square", "Bean", "Wedge", "Wide"};
+
+        /** how the numbers of each stuck part lie in Look.stuck. Places and sizes are in hundredths */
+        static final int PART = 0, PLACE = 1, X = 2, Y = 3, SIZE = 4, TURN = 5, COLOR = 6, FLAGS = 7, EACH = 8, MOST = 40;
+        static final int PAIR = 1, BEHIND = 2, FLIP = 4;
+        /** where parts can be: on the head, the body, a forearm or a shin */
+        static final String[] PLACES = {"Head", "Body", "Near arm", "Far arm", "Near leg", "Far leg"};
+        /** the line a pair is mirrored at: people are seen a little from the side */
+        private static final float[] AXIS = {0.55f, 0.2f, 0, 0, 0, 0};
+        /** colors below 0 follow the person's own */
+        static final String[] TONES = {"Skin", "Pale parts", "Markings", "Hair", "Eyes", "Glow"};
+
+        static boolean has(Look k, int region) { return k.of != null && k.of[region] != null; }
+
+        static int tone(Look k, int color) {
+            return switch (color) { case -1 -> k.skin; case -2 -> k.belly; case -3 -> k.mark; case -4 -> k.hair; case -5 -> k.eye; case -6 -> k.glow; default -> color & 0xFFFFFF; };
+        }
+
+        /** everything they are made of wears the same clothes at the same age */
+        static void settle(Look k) {
+            for (int i = 0; i < k.of.length; i++) {
+                Look d = k.of[i];
+                if (d == null) continue;
+                d.age = k.age; d.child = k.child; d.wide = k.wide; d.tall = 1; d.beat = k.beat;
+                d.top = k.top; d.legs = k.legs; d.trim = k.trim; d.leather = k.leather;
+                d.bodice = k.bodice == LynxArt.ARMOR && d.kind != ASTRO ? LONG : k.bodice;
+                d.hem = d.kind == ASTRO && i == BODY && (k.hem == ROBE || k.hem == SHORTS) ? TROUSERS : k.hem;
+                d.extra = k.extra;
+                d.item = 0;
+                d.shoes = k.shoes && i == LEGS;
+                d.hat = i == HEAD ? k.hat : 0;
+            }
+        }
+
+        private static void enter(Look d) {
+            folk = d == null || d.people == null ? null : ModPeople.folk(d.people);
+            if (folk != null) { most = folk.parts(d); more = folk.extra(d.visitor); }
+        }
+
+        static void body(Look k, float walk, float beat, float time) {
+            settle(k);
+            Look[] o = k.of;
+            Look legs = o[LEGS], body = o[BODY], head = o[HEAD];
+            float swing = walk * (float) Math.sin(beat), lift = walk * (float) Math.cos(beat), w = k.wide, down;
+            boolean machine = legs.kind == ROBOT, digit = machine ? legs.legKind == 2 : legs.digit;
+            float hip = machine ? 1.4f : legs.kind == ASTRO ? 1.75f : 1.15f, stride = machine ? 22 : 25, bend = machine ? 30 : 34, length = hamster(legs) ? 0.64f : 1;
+            stride(footA, -hip * w, stride * swing, bend * Math.max(0, lift), digit, length);
+            stride(footB, hip * w, -stride * swing, bend * Math.max(0, -lift), digit, length);
+            if (machine && (legs.legKind == 3 || legs.legKind == 4)) down = 0.05f * (float) Math.sin(beat * 3) * walk;
+            else if (machine && legs.legKind == 5) down = -0.9f + 0.35f * (float) Math.sin(time * 2.4f + k.beat);
+            else down = -0.55f - Math.max(footA[7], footB[7]);
+            float breath = 0.07f * (float) Math.sin(time * 1.7f + k.beat);
+            c.save();
+            c.translate(0, down);
+            frame(1, 0, down, 1, 0);
+            stuck(k, 1, true, time);
+            if ((k.extra & CLOAK) != 0) cloak(k, swing, time);
+            Look b = o[BACK];
+            enter(b);
+            if (b != null) {
+                if (b.kind == ROBOT) RobotArt.pack(b, time);
+                else if (b.kind == INSECT) MothArt.wings(b, walk, time);
+                else if (b.kind == REPTILE) shell(b);
+                else if (folk != null) parts(b, ModPeople.BEHIND, time, false);
+            }
+            enter(null);
+            Look t = o[TAIL];
+            if (t != null && t.kind != ASTRO) tail(t, time, walk);
+            boolean metal = body.kind == ROBOT;
+            float sh = -13.5f - breath, sx = metal ? (body.body == 4 ? 2.2f : body.body == 2 ? 3.3f : 2.9f) * w : 2.45f * w;
+            boolean holds = k.item != 0 && !k.child && o[FAR] != null;
+            float a1 = holds ? 14 + 5 * swing : 12 + 24 * swing, a2 = holds ? 62 + 5 * swing : 18 + 28 * swing;
+            float open = o[FAR] != null && o[FAR].kind == AVIAN ? Math.max(0, o[FAR].spread) : 0;
+            if (open > 0 && !holds) { a1 += (98 + 4 * breath - a1) * open; a2 += (116 + 40 * breath - a2) * open; }
+            reach(k, o[FAR], sx, sh, a1, a2, true, holds ? k.item : 0, time, down);
+            if (k.arms) low(o[FAR], sx * 0.8f, sh + 2.7f, 26 + 8 * swing, 64 + 8 * swing, true, time);
+            enter(legs);
+            if (machine) RobotArt.legs(legs, walk, time);
+            else { leg(legs, footB, true); leg(legs, footA, false); }
+            enter(null);
+            for (int i = 1; i >= 0; i--) {
+                float[] f = i == 1 ? footB : footA;
+                float turn = (float) Math.toDegrees(Math.atan2(f[4] - f[2], f[5] - f[3]));
+                on(k, 4 + i, f[2], f[3], turn, time, down);
+            }
+            if (t != null && t.kind == ASTRO) tail(t, time, walk); // over the hip
+            enter(head);
+            headOn(head, breath);
+            if (head.kind == HUMAN && folk == null) hairBehind(head);
+            parts(head, ModPeople.HEAD_BEHIND, time, false);
+            enter(null);
+            frame(0, headX, down + headY, headBig, 0);
+            stuck(k, 0, true, time);
+            c.restore();
+            if (b != null && b.kind == AQUATIC) { // the fin on their back
+                poly(shade(b.skin), -1.6f * w, -13.8f, -3.4f * w, -13.3f, -6 * w, -13.9f, -4.7f * w, -11.6f, -4.4f * w, -9.4f, -1.6f * w, -9.4f);
+                poly(b.skin, -1.6f * w, -13.6f, -3.4f * w, -13.1f, -5.7f * w, -13.7f, -4.1f * w, -11.6f, -3.6f * w, -10, -1.6f * w, -10);
+            }
+            enter(body);
+            if (metal) { limb(body.metal2, 0.1f, -13.4f, 1, 0.3f, -15.4f, 0.95f); RobotArt.trunk(body, w, 0, time); over(k, w, -14.2f - breath, 2.75f * w); }
+            else if (body.kind == ASTRO) LynxArt.torso(body, w, breath, swing, time);
+            else torso(body, w, breath, swing);
+            parts(body, ModPeople.TORSO, time, false);
+            enter(null);
+            stuck(k, 1, false, time);
+            if (k.arms) low(o[NEAR], -sx * 0.62f, sh + 2.9f, 14 - 10 * swing, 74 - 8 * swing, false, time);
+            float b1 = -13 - 24 * swing, b2 = -7 - 16 * swing;
+            open = o[NEAR] != null && o[NEAR].kind == AVIAN ? Math.max(0, o[NEAR].spread) : 0;
+            if (open > 0) { b1 += (-98 - 4 * breath - b1) * open; b2 += (-116 - 40 * breath - b2) * open; }
+            reach(k, o[NEAR], -sx, sh, b1, b2, false, 0, time, down);
+            enter(head);
+            headOn(head, breath);
+            if (head.kind == CUSTOM) blank(head);
+            else if (head.kind == ROBOT) RobotArt.head(head, time);
+            else {
+                head.talks = k.talks;
+                if (!own(ModPeople.HEAD)) PeopleArt.head(head, time);
+                head.talks = false;
+            }
+            crowned(head, time);
+            enter(null);
+            stuck(k, 0, false, time);
+            c.restore();
+            c.restore();
+        }
+
+        private static float headX, headY, headBig;
+
+        /** as headAt and a robot's middle, and remembers where that is */
+        private static void headOn(Look d, float breath) {
+            boolean robot = d.kind == ROBOT;
+            float up = (d.kind == REPTILE && d.sub == SNAKE ? 0.9f : 0) + (d.child ? 0.7f : 0) * 1.42f;
+            headBig = robot ? d.skull * (d.child ? 1.3f : 1) : (d.child ? 1.42f : 1.08f) * (hamster(d) ? 1.2f : fennec(d) ? 1.14f : 1);
+            headX = robot ? 0.2f : 0.35f;
+            headY = robot ? -14.6f - breath - 2.1f * headBig : -16.9f - breath - up - (hamster(d) ? 0.3f * headBig : 0);
+            c.save();
+            c.translate(headX, headY);
+            c.scale(headBig, headBig);
+        }
+
+        private static void reach(Look k, Look d, float x, float y, float a1, float a2, boolean far, int item, float time, float down) {
+            float ex = x + 3.1f * sin(a1), ey = y + 3.1f * cos(a1);
+            if (d != null) {
+                enter(d);
+                if (d.kind == ROBOT) {
+                    if (item != 0) carried(k, item, ex + 2.9f * sin(a2) + 0.2f, ey + 2.9f * cos(a2), time);
+                    RobotArt.arm(d, d.armA, d.handA, x, y, a1, a2, far, time);
+                } else {
+                    if (item == ORBS) d.metal2 = k.metal2;
+                    arm(d, x, y, a1, a2, far, item, time);
+                }
+                enter(null);
+            }
+            on(k, far ? 3 : 2, ex, ey, a2, time, down);
+        }
+
+        private static void low(Look d, float x, float y, float a1, float a2, boolean far, float time) {
+            if (d == null) return;
+            c.save();
+            c.scale(0.76f, 0.76f, x, y);
+            enter(d);
+            if (d.kind == ROBOT) RobotArt.arm(d, d.armA, d.handA, x, y, a1, a2, far, time); else arm(d, x, y, a1, a2, far, 0, time);
+            enter(null);
+            c.restore();
+        }
+
+        /** the parts on a limb: (0, 0) is its joint and +y goes along it */
+        private static void on(Look k, int place, float x, float y, float turn, float time, float down) {
+            frame(place, x, y + down, 1, -turn);
+            c.save();
+            c.translate(x, y);
+            c.rotate(-turn);
+            stuck(k, place, true, time);
+            stuck(k, place, false, time);
+            c.restore();
+        }
+
+        // where each place was when it was last drawn, so that parts can be picked up on the screen
+
+        private static final float[][] made = new float[6][4], frames = new float[6][4];
+        private static float madeX, madeY, madeS, standX, standY, standS;
+        private static boolean madeLeft, standLeft;
+
+        /** the one just drawn is the one on the screen; small pictures drawn after it don't count */
+        static void hold() {
+            for (int i = 0; i < made.length; i++) System.arraycopy(made[i], 0, frames[i], 0, 4);
+            standX = madeX; standY = madeY; standS = madeS; standLeft = madeLeft;
+        }
+
+        static void stand(float x, float y, float s, boolean left) { madeX = x; madeY = y; madeS = s; madeLeft = left; }
+        private static void frame(int place, float x, float y, float big, float turn) { float[] f = made[place]; f[0] = x; f[1] = y; f[2] = big; f[3] = turn; }
+        static float unit(int place) { return standS * frames[place][2]; }
+        static float turn(int place) { return frames[place][3]; }
+        static float axis(int place) { return AXIS[place]; }
+
+        static float[] toScreen(int place, float x, float y) {
+            float[] f = frames[place];
+            float bx = f[0] + f[2] * (x * cos(f[3]) - y * sin(f[3])), by = f[1] + f[2] * (x * sin(f[3]) + y * cos(f[3]));
+            return new float[]{standX + (standLeft ? -standS : standS) * bx, standY + standS * by};
+        }
+
+        static float[] toPlace(int place, float sx, float sy) {
+            float[] f = frames[place];
+            float bx = ((sx - standX) / (standLeft ? -standS : standS) - f[0]) / f[2], by = ((sy - standY) / standS - f[1]) / f[2];
+            return new float[]{bx * cos(f[3]) + by * sin(f[3]), -bx * sin(f[3]) + by * cos(f[3])};
+        }
+
+        /** the place that is under a spot of the screen, or -1: the head before the arms, the legs last */
+        static int under(float sx, float sy) {
+            for (int place : new int[]{0, 2, 1, 3, 4, 5}) {
+                float[] at = toPlace(place, sx, sy);
+                float x = at[0], y = at[1];
+                if (place == 0 ? Math.hypot(x, y) < 3.6 : place == 1 ? Math.abs(x) < 2.8 && y > -15 && y < -6.5 : Math.abs(x) < 1.3 && y > -1 && y < 4.4) return place;
+            }
+            return -1;
+        }
+
+        private static void stuck(Look k, int place, boolean behind, float time) {
+            int[] s = k.stuck;
+            if (s == null) return;
+            for (int i = 0; i + EACH <= s.length; i += EACH) {
+                if (s[i + PLACE] != place || ((s[i + FLAGS] & BEHIND) != 0) != behind) continue;
+                float x = s[i + X] / 100f, y = s[i + Y] / 100f, size = s[i + SIZE] / 100f;
+                boolean flip = (s[i + FLAGS] & FLIP) != 0;
+                int rgb = tone(k, s[i + COLOR]);
+                if (place == 3 || place == 5) rgb = shade(rgb);
+                if ((s[i + FLAGS] & PAIR) != 0) one(k, s[i + PART], 2 * AXIS[place] - x, y, size * 0.88f, -s[i + TURN], !flip, place == 0 || place == 1 ? mix(rgb, 0x1A1838, 0.12f) : rgb, time);
+                one(k, s[i + PART], x, y, size, s[i + TURN], flip, rgb, time);
+            }
+        }
+
+        private static void one(Look k, int part, float x, float y, float size, float turn, boolean flip, int rgb, float time) {
+            c.save();
+            c.translate(x, y);
+            c.rotate(turn);
+            c.scale(flip ? -size : size, size);
+            draw(part, rgb, k, time);
+            c.restore();
+        }
+
+        /** a part by itself on a tile whose middle is (x, y) */
+        static void sample(Canvas canvas, Paint paint, Look k, int part, float x, float y, float room, int rgb, float time) {
+            c = canvas;
+            p = paint;
+            dark = 0;
+            fade = 1;
+            fine = true;
+            plain = false;
+            p.setShader(null);
+            p.setStyle(Paint.Style.FILL);
+            float s = room / (2 * RADIUS[part]);
+            c.save();
+            c.translate(x - across(part) * s, y - MIDDLE[part] * s);
+            c.scale(s, s);
+            draw(part, rgb, k, time);
+            c.restore();
+        }
+
+        /** a head without a face */
+        private static void blank(Look d) {
+            int s = d.skin, l = shade(s), h = bright(s);
+            switch (d.sub) {
+                case 1 -> { oval(l, 0.1f, -0.2f, 2.5f, 3); oval(s, -0.2f, -0.35f, 2.15f, 2.7f); }
+                case 2 -> { blob(l, -2, 1.8f, -2.1f, -2.6f, -1, -4.2f, 1.1f, -4.2f, 2.2f, -2.6f, 2.1f, 1.8f, 0, 2.7f); blob(s, -1.9f, 1.6f, -2, -2.6f, -1, -4, 0.6f, -4, 1.4f, -2.6f, 1.3f, 1.7f, -0.3f, 2.5f); }
+                case 3 -> { soft(l, -2.5f, -2.6f, 2.7f, 2.3f, 0.9f); soft(s, -2.5f, -2.6f, 1.8f, 2.1f, 0.8f); }
+                case 4 -> { blob(l, -2.4f, 1, -2.8f, -1.6f, -1, -3.3f, 0.9f, -2.6f, 2, -1, 3.5f, 0.4f, 3, 1.9f, 0.6f, 2.4f); blob(s, -2.3f, 0.8f, -2.6f, -1.6f, -1, -3.1f, 0.6f, -2.4f, 1.4f, -0.8f, 2.7f, 0.4f, 2.3f, 1.5f, 0.3f, 2); }
+                case 5 -> { blob(l, -3, -2.5f, 0, -3, 3.1f, -2.5f, 2.2f, 0.4f, 0.4f, 2.8f, -0.4f, 2.8f, -2.1f, 0.4f); blob(s, -2.9f, -2.4f, -0.4f, -2.85f, 2, -2.5f, 1.3f, 0.2f, 0, 2.5f, -0.4f, 2.6f, -2, 0.3f); }
+                case 6 -> { oval(l, 0.1f, 0, 3.5f, 2.3f); oval(s, -0.3f, -0.15f, 3, 2); }
+                default -> { disc(l, 0.1f, -0.2f, 2.75f); disc(s, -0.2f, -0.4f, 2.35f); }
+            }
+            if (!plain) oval(h, -1.1f, d.sub == 2 ? -3 : -1.7f, 0.7f, 0.4f);
+        }
+
+        // ------------------------------------------------------------ the parts
+
+        static final String[] GROUPS = {"Eyes", "Mouths", "Ears", "Horns", "Feelers", "Fins and wings", "Fur and feathers", "Spikes and gems", "Machine", "Marks"};
+        /** group, name; where it is dropped: x, y; whether it comes as a pair; its color; how far it reaches from the middle, and where that is */
+        private static final Object[][] LIST = {
+                {0, "Round eye", 1.65f, -0.35f, 1, -5, 0.8f, 0f}, {0, "Slit eye", 1.65f, -0.35f, 1, -5, 0.8f, 0f}, {0, "Sleepy eye", 1.65f, -0.35f, 1, -5, 0.8f, 0f}, {0, "Angry eye", 1.65f, -0.35f, 1, -5, 0.85f, 0f},
+                {0, "Happy eye", 1.65f, -0.3f, 1, 0x161C2A, 0.8f, -0.1f}, {0, "Button eye", 1.65f, -0.35f, 1, 0x161C2A, 0.8f, 0f}, {0, "Big sparkle", 1.7f, -0.3f, 1, -5, 1.1f, 0f}, {0, "Many facets", 1.7f, -0.4f, 1, -5, 1.1f, 0f},
+                {0, "Lamp eye", 1.65f, -0.35f, 1, -6, 1f, 0f}, {0, "Square pupil", 1.65f, -0.35f, 1, -5, 0.8f, 0f}, {0, "Star eye", 1.65f, -0.35f, 1, 0xF6D03C, 0.9f, 0f}, {0, "Eye on a stalk", 1.5f, -2, 1, -5, 1.9f, -1.4f},
+                {1, "Smile", 0.7f, 1.2f, 0, 0x161C2A, 1f, 0.2f}, {1, "Open laugh", 0.7f, 1, 0, 0x5C2030, 1.1f, 0.4f}, {1, "Fangs", 0.7f, 1.1f, 0, 0x161C2A, 1.1f, 0.4f}, {1, "Toothy grin", 0.7f, 1.1f, 0, 0x161C2A, 1.2f, 0.2f},
+                {1, "Beak", 1.9f, 0.7f, 0, 0xF0A83C, 1.5f, 0.2f}, {1, "Snout", 1, 1, 0, -2, 1.4f, 0f}, {1, "Tongue", 0.8f, 1.2f, 0, 0xE8788C, 1.1f, 0.6f}, {1, "Tusks", 1.6f, 1.2f, 1, 0xF4EEDC, 0.9f, -0.5f},
+                {1, "Mandibles", 1.3f, 1.3f, 1, -3, 1.2f, 0.7f}, {1, "Trunk", 1.2f, 0.7f, 0, -1, 2.6f, 2f},
+                {2, "Pointed ear", 2.1f, -1.6f, 1, -1, 1.8f, -0.8f}, {2, "Round ear", 2.1f, -1.7f, 1, -1, 1.3f, -0.8f}, {2, "Long ear", 1.6f, -2, 1, -1, 2.6f, -2.3f}, {2, "Floppy ear", 2.3f, -1.4f, 1, -1, 1.8f, 1.2f},
+                {2, "Elf ear", 2.6f, 0, 1, -1, 1.4f, -0.4f}, {2, "Fin ear", 2.5f, -0.2f, 1, -3, 1.6f, 0f},
+                {3, "Horn", 1.6f, -2, 1, 0xE8DCC0, 1.5f, -1.2f}, {3, "Curved horn", 1.7f, -1.9f, 1, 0xD8C8A4, 1.9f, -1.4f}, {3, "Ram's horn", 2.2f, -0.9f, 1, 0xC8B48C, 1.6f, 0f}, {3, "Antler", 1.4f, -2.1f, 1, 0xB08C5C, 2.4f, -2f},
+                {3, "Spiral horn", 0.7f, -2.4f, 0, 0xF4E8F4, 1.9f, -1.6f}, {3, "Nub", 1.5f, -2.1f, 1, -3, 0.9f, -0.5f},
+                {4, "Bulb feeler", 1.2f, -2.3f, 1, -3, 2.1f, -1.8f}, {4, "Feathery feeler", 1.2f, -2.2f, 1, -3, 2.3f, -2f}, {4, "Tentacle", 0, 1.5f, 0, -1, 2.5f, 2.2f}, {4, "Lure", 0.4f, -2.4f, 0, -6, 2.4f, -1.6f},
+                {4, "Whiskers", 1.6f, 0.8f, 1, 0xF4F6FC, 1.6f, 0f}, {4, "Catfish barbel", 1.3f, 1.3f, 1, -3, 1.5f, 1.2f},
+                {5, "Fin", -0.4f, -2.2f, 0, -3, 1.7f, -1.1f}, {5, "Sail", -3.4f, -11.4f, 0, -3, 2.8f, 0f}, {5, "Bat wing", 2, -12.6f, 1, -3, 4f, -1f}, {5, "Feathered wing", 2, -12.6f, 1, -2, 4f, 0f}, {5, "Dragonfly wing", 1.6f, -12.8f, 1, -6, 4.2f, -0.6f}, {5, "Leaf", 0.6f, -2.6f, 0, 0x5EA052, 1.5f, -1.2f},
+                {6, "Tuft", 0.4f, -2.5f, 0, -4, 1.4f, -0.8f}, {6, "Mohawk", 0, -1.9f, 0, -4, 2.8f, -1f}, {6, "Beard", 0.7f, 2, 0, -4, 1.9f, 1f}, {6, "Mustache", 0.8f, 0.9f, 0, -4, 1.4f, 0.1f}, {6, "Plume", 0, -2.4f, 0, -4, 2.4f, -1.9f}, {6, "Fluff", 0.2f, -13.4f, 0, -2, 2.2f, 0f}, {6, "Bangs", 0.4f, -1.9f, 0, -4, 2.4f, 0.1f},
+                {7, "Spike", -3.5f, -12, 0, -3, 1.3f, -0.9f}, {7, "Row of spikes", -3.5f, -11.2f, 0, -3, 3f, 0f}, {7, "Plate", -1, -11.5f, 0, -3, 1.3f, 0f}, {7, "Shard", -1.6f, -2.2f, 0, -6, 2f, -1.6f}, {7, "Shards", 0, -2.2f, 0, -6, 2.6f, -1.6f}, {7, "Gem", 0.4f, -11.6f, 0, -6, 1.1f, 0f}, {7, "Pearl", 0.6f, -1.8f, 0, 0xF6F0FF, 0.7f, 0f},
+                {8, "Bolt", 2.6f, 0.4f, 1, 0x8490A4, 0.8f, 0f}, {8, "Gear", 0.3f, -11, 0, 0xC89A54, 1.4f, 0f}, {8, "Antenna", 1.2f, -2.4f, 0, -6, 2f, -1.6f}, {8, "Lens", 1.7f, -0.4f, 0, -6, 1.2f, 0f}, {8, "Vents", 0.3f, -10.6f, 0, 0x3A4458, 1.3f, 0f}, {8, "Buttons", 0.3f, -11.4f, 0, 0x3A4458, 1.4f, 0f}, {8, "Thruster", -3.8f, -11.2f, 0, 0x8490A4, 2.2f, 0.7f},
+                {9, "Spot", -0.8f, -1.6f, 0, -3, 0.8f, 0f}, {9, "Spots", -0.6f, -11, 0, -3, 1.6f, 0f}, {9, "Stripes", -0.6f, -11, 0, -3, 1.6f, 0f}, {9, "Star", 0.5f, -1.8f, 0, 0xF6D03C, 1.1f, 0f}, {9, "Heart", 0.5f, -11.4f, 0, 0xE8586C, 1.1f, 0f}, {9, "Moon", 0.5f, -1.8f, 0, -6, 1.1f, 0f}, {9, "Swirl", 1.9f, 0.8f, 0, -3, 1f, 0f}, {9, "Blush", 1.9f, 0.7f, 1, 0xF08CA0, 0.9f, 0f}, {9, "Scar", 1.6f, 0, 0, 0xB05058, 1.1f, 0f}, {9, "Glow", 0.4f, -11.4f, 0, -6, 1.8f, 0f}};
+        static final String[] NAMES = new String[LIST.length];
+        static final int[] GROUP = new int[LIST.length];
+        private static final float[] RADIUS = new float[LIST.length], MIDDLE = new float[LIST.length];
+        static {
+            for (int i = 0; i < LIST.length; i++) { NAMES[i] = (String) LIST[i][1]; GROUP[i] = (Integer) LIST[i][0]; RADIUS[i] = ((Number) LIST[i][6]).floatValue(); MIDDLE[i] = ((Number) LIST[i][7]).floatValue(); }
+        }
+        static float radius(int part) { return RADIUS[part]; }
+        static float middle(int part) { return MIDDLE[part]; }
+        /** and sideways, for those that grow away from where they sit */
+        static float across(int part) { return switch (part) { case 25, 27 -> 0.5f; case 26 -> 0.6f; case 38 -> 1.2f; case 42, 43 -> 3.1f; case 44 -> 3; case 37 -> 0.9f; default -> 0; }; }
+
+        /** a new part where that kind usually is */
+        static int[] fresh(int part) {
+            Object[] l = LIST[part];
+            float x = ((Number) l[2]).floatValue(), y = ((Number) l[3]).floatValue();
+            boolean back = GROUP[part] == 5 && part != 45 || part == 53 || part == 54 || part == 66;
+            return new int[]{part, y < -5 ? 1 : 0, Math.round(x * 100), Math.round(y * 100), 100, part == 41 || part == 53 || part == 54 ? -90 : part == 36 ? 40 : 0, (Integer) l[5], ((Integer) l[4] == 1 ? PAIR : 0) | (back || GROUP[part] == 2 && part != 25 || part == 34 || part == 35 ? BEHIND : 0)};
+        }
+
+        private static void eye(int rgb, float r) {
+            disc(INK, 0, 0, r + 0.14f);
+            disc(WHITE, 0, 0, r);
+            disc(rgb, 0.1f, 0.02f, r * 0.74f);
+        }
+
+        private static void shine(float r) { disc(WHITE, -0.12f, -r * 0.42f, r * 0.24f); }
+
+        private static void lid(int rgb, float from, float to) {
+            float[] at = new float[18];
+            for (int i = 0; i < 9; i++) { float a = from + (to - from) * i / 8; at[2 * i] = 0.78f * cos(a); at[2 * i + 1] = 0.78f * sin(a); }
+            poly(rgb, at);
+        }
+
+        /** a flat shard, one side lit */
+        private static void shard(int rgb, float x, float y, float wide, float tall, float lean) {
+            poly(shade(rgb), x - wide, y, x - wide * 0.9f + lean * 0.6f, y - tall * 0.7f, x + lean, y - tall, x + wide * 0.9f + lean * 0.6f, y - tall * 0.65f, x + wide, y);
+            poly(rgb, x - wide, y, x - wide * 0.9f + lean * 0.6f, y - tall * 0.7f, x + lean, y - tall, x + wide * 0.1f, y);
+            if (!plain) line(bright(rgb), x + wide * 0.1f, y, x + lean, y - tall, 0.1f);
+        }
+
+        private static void draw(int part, int rgb, Look k, float time) {
+            int low = shade(rgb), high = bright(rgb);
+            float sway = (float) Math.sin(time * 1.9f + k.beat);
+            boolean shut = blinks(k, time);
+            if (part < 11 && part != 4 && part != 8 && shut) { line(INK, -0.55f, 0.1f, 0.6f, 0.1f, 0.2f); return; }
+            switch (part) {
+                // eyes
+                case 0 -> { eye(rgb, 0.62f); disc(INK, 0.12f, 0.02f, 0.26f); shine(0.62f); }
+                case 1 -> { eye(rgb, 0.64f); oval(INK, 0.1f, 0, 0.12f, 0.44f); shine(0.6f); }
+                case 2 -> { eye(rgb, 0.62f); disc(INK, 0.12f, 0.1f, 0.26f); lid(k.skin, 180, 360); line(INK, -0.74f, 0, 0.76f, 0, 0.16f); }
+                case 3 -> { eye(rgb, 0.62f); disc(INK, 0.12f, 0.08f, 0.26f); lid(k.skin, 177, 331); line(INK, 0.8f, -0.45f, -0.8f, 0.04f, 0.2f); }
+                case 4 -> arc(rgb, 0, 0.2f, 0.6f, 0.6f, 0.26f, 190, 160);
+                case 5 -> { disc(rgb, 0, 0, 0.62f); disc(WHITE, -0.18f, -0.2f, 0.19f); }
+                case 6 -> { disc(INK, 0, 0, 1.02f); disc(rgb, 0.04f, 0.04f, 0.86f); disc(INK, 0.06f, 0.02f, 0.5f); disc(high, 0.1f, 0.5f, 0.26f); disc(WHITE, -0.3f, -0.36f, 0.28f); disc(WHITE, 0.34f, 0.18f, 0.14f); }
+                case 7 -> { oval(INK, 0, 0, 0.92f, 1.06f); oval(rgb, 0, 0, 0.8f, 0.94f); if (fine) for (int i = 0; i < 7; i++) disc(i == 0 ? high : i % 2 == 0 ? low : mix(rgb, WHITE, 0.14f), i == 0 ? 0 : 0.46f * cos(60 * i), i == 0 ? 0 : 0.54f * sin(60 * i), 0.2f); disc(WHITE, -0.3f, -0.45f, 0.16f); }
+                case 8 -> { disc(INK, 0, 0, 0.72f); glow(rgb, 0, 0, 1.3f + 0.12f * sway, 0.5f); light(rgb, 1); c.drawCircle(0, 0, 0.5f, p); light(mix(rgb, WHITE, 0.7f), 1); c.drawCircle(0, 0, 0.26f, p); }
+                case 9 -> { eye(rgb, 0.62f); box(INK, -0.28f, -0.12f, 0.46f, 0.14f); shine(0.62f); }
+                case 10 -> { disc(INK, 0, 0, 0.78f); star(rgb, 0, 0, 0.66f); }
+                case 11 -> { bone(low, 0, 0, 0.34f, 0.3f + 0.12f * sway, -2.1f, 0.26f); c.save(); c.translate(0.3f + 0.12f * sway, -2.4f); eye(rgb, 0.66f); disc(INK, 0.12f, 0, 0.28f); shine(0.62f); c.restore(); }
+                // mouths
+                case 12 -> arc(rgb, 0, -0.1f, 0.85f, 0.6f, 0.2f, 20, 140);
+                case 13 -> { blob(INK, -1, -0.2f, 1, -0.2f, 0.7f, 0.9f, 0, 1.25f, -0.7f, 0.9f); blob(rgb, -0.85f, -0.08f, 0.85f, -0.08f, 0.58f, 0.8f, 0, 1.1f, -0.58f, 0.8f); oval(0xE8788C, 0, 0.82f, 0.42f, 0.24f); box(WHITE, -0.6f, -0.1f, 0.6f, 0.16f); }
+                case 14 -> { line(rgb, -0.9f, 0, 0.95f, -0.08f, 0.2f); for (int i = -1; i <= 1; i += 2) poly(WHITE, i * 0.55f - 0.2f, 0, i * 0.55f + 0.2f, 0, i * 0.55f, 0.85f); }
+                case 15 -> { soft(rgb, -1.1f, -0.35f, 1.1f, 0.6f, 0.45f); for (int i = 0; i < 5; i++) poly(WHITE, -0.9f + 0.36f * i, -0.2f, -0.54f + 0.36f * i, -0.2f, -0.72f + 0.36f * i, 0.4f); }
+                case 16 -> { blob(low, -0.9f, -0.3f, 0.2f, -0.6f, 1.7f, 0.3f, 1.5f, 0.75f, 0.1f, 0.95f, -0.9f, 0.7f); blob(rgb, -0.9f, -0.3f, 0.2f, -0.55f, 1.65f, 0.3f, 0.2f, 0.32f, -0.9f, 0.3f); line(shade(low), -0.8f, 0.3f, 1.5f, 0.36f, 0.12f); disc(shade(low), 0.1f, -0.1f, 0.12f); }
+                case 17 -> { oval(low, 0.1f, 0.05f, 1.35f, 1); oval(rgb, 0, -0.05f, 1.2f, 0.86f); oval(INK, 0.35f, -0.42f, 0.42f, 0.28f); line(INK, 0.35f, -0.2f, 0.3f, 0.2f, 0.13f); arc(INK, 0.3f, 0.12f, 0.5f, 0.34f, 0.14f, 20, 140); }
+                case 18 -> { line(INK, -0.8f, 0, 0.8f, 0, 0.2f); blob(low, -0.42f, 0.05f, 0.42f, 0.05f, 0.44f, 1, 0, 1.4f, -0.44f, 1); blob(rgb, -0.34f, 0.05f, 0.34f, 0.05f, 0.34f, 0.95f, 0, 1.28f, -0.34f, 0.95f); line(low, 0, 0.1f, 0, 0.85f, 0.1f); }
+                case 19 -> { blob(low, -0.34f, 0.15f, 0.34f, 0.15f, 0.5f, -0.7f, 0.42f, -1.4f, 0.05f, -0.8f); blob(rgb, -0.3f, 0.12f, 0.2f, 0.12f, 0.34f, -0.7f, 0.4f, -1.3f, 0, -0.75f); }
+                case 20 -> { float o = 0.12f * sway; blob(low, -0.3f, 0, 0.4f, -0.1f, 0.75f + o, 0.8f, -0.1f, 1.7f, 0.15f, 0.9f); blob(rgb, -0.24f, 0, 0.25f, -0.05f, 0.58f + o, 0.8f, -0.05f, 1.55f, 0.05f, 0.85f); }
+                case 21 -> { float x = 0, y = 0, a = 18; for (int i = 0; i < 8; i++) { float x1 = x + 0.62f * sin(a), y1 = y + 0.62f * cos(a), r = 0.85f - 0.06f * i; bone(i % 2 == 0 ? rgb : mix(rgb, low, 0.35f), x, y, r, x1, y1, r - 0.06f); x = x1; y = y1; a += -9 + 13 * i / 4f + 4 * sway; } }
+                // ears
+                case 22 -> ear(rgb, k.belly, 0, 0, 14, 2.7f, 1.8f, 1);
+                case 23 -> { disc(low, 0.05f, -0.8f, 1.2f); disc(rgb, -0.06f, -0.86f, 1.08f); disc(mix(k.belly, 0xF0A0A0, 0.35f), 0.02f, -0.72f, 0.66f); }
+                case 24 -> ear(rgb, k.belly, 0, 0, 8 + 2 * sway, 4.9f, 1.5f, 0.35f);
+                case 25 -> { blob(low, -0.5f, -0.3f, 0.5f, -0.6f, 1.5f, 0.8f, 1.35f, 2.6f, 0.7f, 2.8f, 0.2f, 1.4f); blob(rgb, -0.45f, -0.25f, 0.4f, -0.5f, 1.25f, 0.8f, 1.1f, 2.4f, 0.65f, 2.5f, 0.15f, 1.3f); }
+                case 26 -> { blob(low, -0.5f, 0.5f, -0.3f, -0.4f, 1.8f, -1.6f, 0.9f, 0.2f, 0.2f, 0.9f); blob(rgb, -0.4f, 0.42f, -0.2f, -0.3f, 1.55f, -1.4f, 0.7f, 0.15f, 0.15f, 0.7f); line(low, 0, 0.3f, 0.9f, -0.7f, 0.12f); }
+                case 27 -> { poly(low, -0.3f, 0.7f, -0.3f, -0.7f, 1.4f, -1.6f, 1.1f, -0.6f, 1.7f, -0.2f, 1.1f, 0.3f, 1.3f, 1.3f); poly(mix(rgb, WHITE, 0.2f), -0.3f, 0.5f, -0.3f, -0.5f, 1.2f, -1.3f, 0.9f, -0.5f, 1.4f, -0.2f, 0.9f, 0.2f, 1.05f, 1); for (int i = -1; i <= 1; i++) line(low, -0.2f, 0.3f * i, 1.1f, 0.95f * i - 0.15f, 0.12f); }
+                // horns
+                case 28 -> { poly(low, -0.6f, 0.2f, 0.6f, 0.2f, 0.35f, -2.6f); poly(rgb, -0.6f, 0.2f, 0.12f, 0.2f, 0.35f, -2.6f); }
+                case 29 -> { float x = 0, y = 0, a = 40; for (int i = 0; i < 7; i++) { float x1 = x + 0.55f * sin(a), y1 = y - 0.55f * cos(a), r = 0.58f - 0.075f * i; bone(i % 2 == 0 ? rgb : mix(rgb, low, 0.3f), x, y, r, x1, y1, r - 0.07f); x = x1; y = y1; a -= 14; } }
+                case 30 -> { float a = 200; for (int i = 0; i < 11; i++) { float r0 = 0.95f - 0.045f * i, r1 = 0.95f - 0.045f * (i + 1), t = 0.55f - 0.04f * i; bone(i % 2 == 0 ? rgb : mix(rgb, low, 0.35f), 0.2f + r0 * cos(a), r0 * sin(a), t, 0.2f + r1 * cos(a + 34), r1 * sin(a + 34), t - 0.04f); a += 34; } }
+                case 31 -> { line(low, 0, 0.1f, 0.7f, -2, 0.42f); line(rgb, 0, 0.1f, 0.6f, -2, 0.3f); line(rgb, 0.7f, -2, 0.4f, -4.1f, 0.28f); line(rgb, 0.68f, -1.9f, 1.8f, -3.3f, 0.26f); line(rgb, 0.32f, -1, 1.5f, -1.7f, 0.24f); line(rgb, 0.56f, -2.9f, -0.3f, -3.6f, 0.2f); }
+                case 32 -> { poly(low, -0.5f, 0.2f, 0.5f, 0.2f, 0.2f, -3.4f); poly(rgb, -0.5f, 0.2f, 0.1f, 0.2f, 0.2f, -3.4f); for (int i = 0; i < 5; i++) line(low, -0.46f + 0.11f * i, -0.05f - 0.62f * i, 0.42f - 0.05f * i, -0.4f - 0.62f * i, 0.13f); }
+                case 33 -> { disc(low, 0.04f, -0.1f, 0.56f); limb(rgb, 0, 0, 0.5f, 0, -0.7f, 0.5f); disc(high, -0.14f, -0.9f, 0.16f); }
+                // feelers
+                case 34 -> { float x = 0.9f + 0.25f * sway; line(low, 0, 0, 0.3f, -1.6f, 0.28f); line(low, 0.3f, -1.6f, x, -3.2f, 0.22f); disc(low, x, -3.3f, 0.5f); disc(rgb, x - 0.06f, -3.36f, 0.42f); disc(high, x - 0.16f, -3.5f, 0.14f); }
+                case 35 -> { float x = 0, y = 0, a = 12; for (int i = 0; i < 9; i++) { float x1 = x + 0.46f * sin(a), y1 = y - 0.46f * cos(a), l = 0.35f + 0.75f * sin(20 + 17 * i); line(rgb, x1, y1, x1 + l * cos(a - 30), y1 + l * sin(a - 30), 0.14f); line(rgb, x1, y1, x1 - l * cos(a + 30), y1 - l * sin(a + 30), 0.14f); line(low, x, y, x1, y1, 0.2f); x = x1; y = y1; a += 5 + 1.6f * sway; } }
+                case 36 -> { float x = 0, y = 0, a = 0; for (int i = 0; i < 10; i++) { float x1 = x + 0.5f * sin(a), y1 = y + 0.5f * cos(a), r = 0.6f - 0.05f * i; bone(rgb, x, y, r, x1, y1, r - 0.05f); if (fine && i % 2 == 1) disc(k.belly, x + r * 0.35f, y, r * 0.35f); x = x1; y = y1; a += 9 * (float) Math.sin(time * 1.6f + k.beat + i * 0.7f) + 4; } }
+                case 37 -> { float x = 1.9f, y = -2.4f + 0.2f * sway; line(low, 0, 0, 0.3f, -2.2f, 0.24f); line(low, 0.3f, -2.2f, 1, -3.1f, 0.2f); line(low, 1, -3.1f, x, y - 0.2f, 0.16f); glow(rgb, x, y, 1.5f, 0.6f); light(mix(rgb, WHITE, 0.4f), 1); c.drawCircle(x, y, 0.42f, p); }
+                case 38 -> { for (int i = -1; i <= 1; i++) line(rgb, 0, 0.22f * i, 2.4f, 0.65f * i - 0.1f + 0.1f * sway, 0.1f); }
+                case 39 -> { line(rgb, 0, 0, 0.7f + 0.1f * sway, 1.2f, 0.3f); line(rgb, 0.7f + 0.1f * sway, 1.2f, 0.5f + 0.35f * sway, 2.4f, 0.2f); }
+                // fins and wings
+                case 40 -> { poly(low, -1.2f, 0.3f, -1.4f, -1.4f, -0.4f, -2.6f, 1.3f, 0.3f); poly(rgb, -1.1f, 0.2f, -1.3f, -1.3f, -0.4f, -2.4f, 0.4f, 0.2f); }
+                case 41 -> { for (int i = -3; i < 3; i++) poly(i % 2 == 0 ? rgb : mix(rgb, low, 0.4f), 0.8f * i, 0.2f, 0.8f * (i + 1), 0.2f, 0.88f * (i + 1), -2.5f + 0.26f * (i + 1) * (i + 1), 0.88f * i, -2.5f + 0.26f * i * i); for (int i = -3; i <= 3; i++) line(low, 0.8f * i, 0.2f, 0.88f * i, -2.6f + 0.26f * i * i, 0.18f); }
+                case 42 -> { c.save(); c.rotate(6 * sway); poly(low, 0, 0.6f, 0.4f, -0.4f, 3, -4.4f, 5.6f, -2.6f, 6.4f, 1.4f, 4.6f, 0.4f, 3.8f, 2.4f, 2.5f, 0.9f, 1.2f, 2.2f); poly(rgb, 0.3f, 0.4f, 3, -4.1f, 3.9f, -0.1f, 3.6f, 1.8f, 2.4f, 0.6f, 1.2f, 1.7f); line(shade(low), 0, 0, 3, -4.4f, 0.34f); line(shade(low), 3, -4.4f, 5.4f, -2.5f, 0.22f); line(shade(low), 3, -4.4f, 6.2f, 1.2f, 0.16f); line(shade(low), 3, -4.4f, 3.8f, 2.2f, 0.16f); c.restore(); }
+                case 43 -> { c.save(); c.rotate(5 * sway); for (int i = 0; i < 7; i++) { float a = -44 + 20 * i, l = 6.1f - 0.55f * i; bone(i % 2 == 0 ? low : mix(rgb, low, 0.55f), 0.6f, 0, 0.75f, 0.6f + l * cos(a), l * sin(a), 0.42f); } for (int i = 0; i < 5; i++) { float a = -40 + 22 * i, l = 3.8f - 0.35f * i; bone(rgb, 0.3f, 0, 0.7f, 0.3f + l * cos(a), l * sin(a), 0.5f); } disc(high, 0.3f, -0.1f, 0.8f); c.restore(); }
+                case 44 -> { c.save(); c.rotate(5 * (float) Math.sin(time * 9)); float f = fade; fade *= 0.62f; oval(rgb, 0, 0, 0.3f, 0.3f); c.save(); c.rotate(-24); oval(mix(rgb, WHITE, 0.35f), 3.1f, 0, 3.1f, 0.85f); c.restore(); c.save(); c.rotate(8); oval(mix(rgb, WHITE, 0.25f), 2.7f, 0.1f, 2.6f, 0.78f); c.restore(); fade = f; c.save(); c.rotate(-24); line(low, 0, 0, 5.9f, 0, 0.13f); c.restore(); c.save(); c.rotate(8); line(low, 0, 0, 5, 0.1f, 0.13f); c.restore(); c.restore(); }
+                case 45 -> { c.save(); c.rotate(4 * sway); blob(low, 0, 0.1f, -1, -1.1f, 0.2f, -2.7f, 1.1f, -1.2f); blob(rgb, 0, 0, -0.9f, -1.1f, 0.15f, -2.5f, 0.2f, -1.1f); line(low, 0, 0.2f, 0.15f, -2.2f, 0.12f); c.restore(); }
+                // fur and feathers
+                case 46 -> { for (int i = -2; i <= 2; i++) { float d = i * 0.62f; poly(i % 2 == 0 ? low : rgb, d * 0.7f - 0.45f, 0.4f, d * 0.7f + 0.45f, 0.4f, d * 1.3f, -2.1f + 0.28f * i * i); } }
+                case 47 -> { for (int i = 0; i < 7; i++) { float a = -168 + 25 * i, x = 2.1f * cos(a), y = 1.3f + 2 * sin(a); poly(i % 2 == 0 ? rgb : low, x - 0.75f, y + 0.4f, x + 0.75f, y + 0.3f, x + 1.4f * cos(a - 14), y + 1.8f * sin(a - 14)); } }
+                case 48 -> { blob(low, -1.6f, -0.5f, 0, -0.2f, 1.6f, -0.5f, 1.3f, 1.1f, 0.2f, 2.8f, -1.2f, 1.2f); blob(rgb, -1.45f, -0.4f, 0, -0.1f, 1, -0.3f, 0.7f, 1, 0, 2.4f, -1, 1.1f); if (fine) for (int i = -1; i <= 1; i++) line(low, 0.45f * i, 0.3f, 0.25f * i, 1.7f, 0.12f); }
+                case 49 -> { for (int i = -1; i <= 1; i += 2) blob(i < 0 ? rgb : low, 0, -0.2f, i * 0.7f, -0.35f, i * 1.35f, -0.4f, i * 0.8f, 0.42f, 0, 0.3f); }
+                case 50 -> { for (int i = 2; i >= 0; i--) { c.save(); c.rotate(-34 + 26 * i + 3 * sway); line(low, 0, 0.2f, 0, -3.4f, 0.16f); oval(i == 1 ? rgb : mix(rgb, low, 0.4f), 0, -3.1f, 0.62f, 1.15f); disc(high, 0, -3.4f, 0.26f); c.restore(); } }
+                case 51 -> { for (int i = 0; i < 6; i++) disc(low, 1.5f * cos(60 * i), 0.95f * sin(60 * i) + 0.1f, 0.85f); for (int i = 0; i < 6; i++) disc(rgb, 1.4f * cos(60 * i) - 0.1f, 0.85f * sin(60 * i) - 0.05f, 0.75f); disc(rgb, 0, 0, 1.3f); disc(high, -0.6f, -0.5f, 0.3f); }
+                case 52 -> { blob(low, -2.4f, 0.3f, -2, -1.2f, 0, -1.7f, 2.1f, -1.1f, 2.3f, 0.5f); for (int i = 0; i < 5; i++) poly(i % 2 == 0 ? rgb : mix(rgb, low, 0.4f), -2.2f + 0.85f * i, -0.9f + 0.05f * i, -1.25f + 0.85f * i, -1, -1.9f + 0.95f * i, 1.4f - 0.12f * Math.abs(i - 1)); }
+                // spikes and gems
+                case 53 -> { poly(low, -0.7f, 0.2f, 0.7f, 0.2f, 0, -2.1f); poly(rgb, -0.7f, 0.2f, 0.1f, 0.2f, 0, -2.1f); }
+                case 54 -> { for (int i = -2; i <= 2; i++) { float h = 1.9f - 0.22f * i * i; poly(low, 1.1f * i - 0.6f, 0.2f, 1.1f * i + 0.6f, 0.2f, 1.1f * i, -h); poly(rgb, 1.1f * i - 0.6f, 0.2f, 1.1f * i + 0.1f, 0.2f, 1.1f * i, -h); } }
+                case 55 -> { poly(low, 0, -1.2f, 1.1f, -0.5f, 1.1f, 0.6f, 0, 1.2f, -1.1f, 0.6f, -1.1f, -0.5f); poly(rgb, 0, -1, 0.5f, -0.4f, 0.4f, 0.6f, 0, 1, -0.95f, 0.5f, -0.95f, -0.45f); line(high, -0.8f, -0.4f, 0, -0.85f, 0.14f); }
+                case 56 -> shard(rgb, 0, 0.3f, 0.6f, 3.6f, 0.3f);
+                case 57 -> { shard(low, -1.2f, 0.3f, 0.5f, 2.5f, -0.9f); shard(low, 1.3f, 0.3f, 0.5f, 2.7f, 0.9f); shard(rgb, 0, 0.4f, 0.65f, 4, 0.1f); shard(rgb, 0.75f, 0.4f, 0.35f, 1.6f, 0.4f); }
+                case 58 -> { glow(rgb, 0, 0, 1.7f, 0.35f + 0.1f * sway); poly(low, 0, -1, 0.75f, 0, 0, 1.05f, -0.75f, 0); poly(rgb, 0, -1, 0.75f, 0, 0, 0.2f, -0.75f, 0); poly(mix(rgb, WHITE, 0.6f), 0, -0.75f, 0.25f, -0.15f, -0.4f, -0.1f); }
+                case 59 -> { disc(low, 0.04f, 0.05f, 0.56f); disc(rgb, 0, 0, 0.5f); disc(WHITE, -0.16f, -0.18f, 0.17f); }
+                // machine
+                case 60 -> { poly(low, 0.62f, 0, 0.31f, 0.54f, -0.31f, 0.54f, -0.62f, 0, -0.31f, -0.54f, 0.31f, -0.54f); disc(rgb, 0, 0, 0.42f); line(DARK, -0.26f, 0.14f, 0.26f, -0.14f, 0.15f); }
+                case 61 -> { c.save(); c.rotate(time * 24); for (int i = 0; i < 8; i++) { c.save(); c.rotate(45 * i); box(low, -0.24f, -1.25f, 0.24f, -0.7f); c.restore(); } disc(low, 0, 0, 0.98f); disc(rgb, 0, 0, 0.84f); disc(DARK, 0, 0, 0.34f); c.restore(); }
+                case 62 -> { line(MID, 0, 0.2f, 0, -3, 0.28f); line(MID, -0.45f, -1.6f, 0.45f, -1.6f, 0.2f); boolean on = ((time * 0.7f + k.beat) % 1) < 0.5f; glow(rgb, 0, -3.2f, 1.2f, on ? 0.6f : 0.15f); light(rgb, on ? 1 : 0.5f); c.drawCircle(0, -3.2f, 0.42f, p); }
+                case 63 -> { disc(DARK, 0, 0, 1.05f); disc(STEEL, 0, 0, 0.88f); disc(INK, 0, 0, 0.7f); light(rgb, 1); c.drawCircle(0.1f * sway, 0, 0.42f, p); light(WHITE, 1); c.drawCircle(-0.2f, -0.22f, 0.15f, p); }
+                case 64 -> { soft(rgb, -1.1f, -0.9f, 1.1f, 0.9f, 0.3f); for (int i = 0; i < 4; i++) line(high, -0.75f, -0.54f + 0.36f * i, 0.75f, -0.54f + 0.36f * i, 0.16f); }
+                case 65 -> { soft(rgb, -1.3f, -0.8f, 1.3f, 0.8f, 0.3f); for (int i = 0; i < 6; i++) { light(i % 3 == 0 ? 0xFF6A5C : i % 3 == 1 ? 0x7CF08A : 0xFFD666, ((time * (0.6f + 0.17f * i) + k.beat) % 1) < 0.55f ? 1 : 0.3f); c.drawCircle(-0.75f + 0.75f * (i % 3), -0.35f + 0.7f * (i / 3), 0.23f, p); } }
+                case 66 -> { soft(low, -0.8f, -1.4f, 0.8f, 1, 0.5f); soft(rgb, -0.8f, -1.4f, 0.3f, 0.9f, 0.5f); poly(DARK, -0.55f, 1, 0.55f, 1, 0.8f, 1.6f, -0.8f, 1.6f); float l = 1 + 0.2f * (float) Math.sin(time * 23); glow(0xFF9A48, 0, 2.1f, 1.3f, 0.6f); light(0xFFC45C, 0.9f); path.reset(); path.moveTo(-0.5f, 1.6f); path.lineTo(0.5f, 1.6f); path.lineTo(0, 1.6f + 1.2f * l); path.close(); c.drawPath(path, p); }
+                // marks
+                case 67 -> disc(rgb, 0, 0, 0.62f);
+                case 68 -> { disc(rgb, -0.8f, -0.6f, 0.5f); disc(rgb, 0.5f, -0.9f, 0.36f); disc(rgb, 0.1f, 0.3f, 0.58f); disc(rgb, -0.9f, 0.9f, 0.32f); disc(rgb, 1, 0.9f, 0.42f); }
+                case 69 -> { for (int i = 0; i < 3; i++) poly(rgb, -1.4f, -0.95f + 0.8f * i, 0.4f, -1.15f + 0.8f * i, 1.3f, -0.8f + 0.8f * i, 0.4f, -0.72f + 0.8f * i, -1.4f, -0.55f + 0.8f * i); }
+                case 70 -> star(rgb, 0, 0, 1);
+                case 71 -> { disc(rgb, -0.42f, -0.3f, 0.5f); disc(rgb, 0.42f, -0.3f, 0.5f); poly(rgb, -0.88f, -0.1f, 0.88f, -0.1f, 0, 1); }
+                case 72 -> { path.reset(); for (int i = 0; i <= 10; i++) { float a = 50 + 26 * i; if (i == 0) path.moveTo(0.95f * cos(a), 0.95f * sin(a)); else path.lineTo(0.95f * cos(a), 0.95f * sin(a)); } for (int i = 10; i >= 0; i--) { float a = 62 + 23.6f * i; path.lineTo(0.42f + 0.72f * cos(a), 0.72f * sin(a)); } path.close(); paint(rgb); c.drawPath(path, p); }
+                case 73 -> { float px = 0, py = 0; for (int i = 1; i <= 16; i++) { float r = 0.055f * i, x = r * cos(48 * i), y = r * sin(48 * i); line(rgb, px, py, x, y, 0.2f); px = x; py = y; } }
+                case 74 -> { float f = fade; fade *= 0.55f; oval(rgb, 0, 0, 0.75f, 0.42f); fade = f; }
+                case 75 -> { line(rgb, -0.35f, -0.9f, 0.35f, 0.9f, 0.2f); for (int i = -1; i <= 1; i++) line(rgb, -0.3f + 0.2f * i, 0.5f * i + 0.08f, 0.3f + 0.2f * i, 0.5f * i - 0.08f, 0.13f); }
+                default -> { glow(rgb, 0, 0, 1.8f, 0.6f + 0.15f * sway); glow(mix(rgb, WHITE, 0.6f), 0, 0, 0.7f, 0.9f); }
+            }
+        }
+
+        private static void star(int rgb, float x, float y, float r) {
+            paint(rgb);
+            path.reset();
+            for (int i = 0; i < 10; i++) { float a = -90 + 36 * i, q = i % 2 == 0 ? r : r * 0.45f; if (i == 0) path.moveTo(x + q * cos(a), y + q * sin(a)); else path.lineTo(x + q * cos(a), y + q * sin(a)); }
+            path.close();
+            c.drawPath(path, p);
+        }
+    }
+
     // ---------------------------------------------------------------- robots
 
     /** robots are put together from parts that all fit each other */
@@ -2086,19 +2858,35 @@ final class PeopleArt {
             }
             c.save();
             c.translate(0, down);
-            pack(k, time);
+            if (!own(ModPeople.BEHIND)) pack(k, time);
+            parts(k, ModPeople.BEHIND, time, false);
+            parts(k, ModPeople.TAIL, time, false);
             float sh = -13.2f - hum, sx = (k.body == 4 ? 2.2f : k.body == 2 ? 3.3f : 2.9f) * w;
             arm(k, k.armB, k.handB, sx, sh, 13 + 20 * swing, 24 + 24 * swing, true, time);
             legs(k, walk, time);
-            trunk(k, w, hum, time);
+            if (folk != null) {
+                boolean walks = k.legKind < 3 || k.legKind > 5;
+                for (int i = 0; i < 2; i++) joint(k, ModPeople.FEET, walks ? (i == 0 ? footB : footA)[6] : i == 0 ? 1.4f * w : -1.4f * w, walks ? (i == 0 ? footB : footA)[7] : -0.6f, 0, time, i == 0);
+                middle(k, hum);
+                parts(k, ModPeople.HEAD_BEHIND, time, false);
+                c.restore();
+            }
+            if (!own(ModPeople.TORSO)) trunk(k, w, hum, time);
+            parts(k, ModPeople.TORSO, time, false);
             arm(k, k.armA, k.handA, -sx, sh, -14 - 20 * swing, -6 - 14 * swing, false, time);
+            middle(k, hum);
+            if (!own(ModPeople.HEAD)) head(k, time);
+            crowned(k, time);
+            c.restore();
+            c.restore();
+        }
+
+        /** (0, 0) in the middle of its head */
+        private static void middle(Look k, float hum) {
             c.save();
             c.translate(0.2f, -14.6f - hum * 2);
             c.scale(k.skull, k.skull);
             c.translate(0, -2.1f);
-            head(k, time);
-            c.restore();
-            c.restore();
         }
 
         static void legs(Look k, float walk, float time) {
@@ -2152,6 +2940,14 @@ final class PeopleArt {
         }
 
         static void arm(Look k, int kind, int hand, float x, float y, float a1, float a2, boolean far, float time) {
+            int slot = far ? ModPeople.FAR_ARM : ModPeople.NEAR_ARM;
+            if (!own(slot)) bent(k, kind, hand, x, y, a1, a2, far, time);
+            if (folk == null) return;
+            joint(k, slot, x, y, a1, time, far);
+            joint(k, ModPeople.HAND, x + 3.1f * sin(a1) + 2.8f * sin(a2), y + 3.1f * cos(a1) + 2.8f * cos(a2), a2, time, far);
+        }
+
+        private static void bent(Look k, int kind, int hand, float x, float y, float a1, float a2, boolean far, float time) {
             float ex = x + 3.1f * sin(a1), ey = y + 3.1f * cos(a1), hx = ex + 2.8f * sin(a2), hy = ey + 2.8f * cos(a2);
             int m = far ? shade(k.metal) : k.metal, d = far ? shade(k.metal2) : k.metal2;
             switch (kind) {
@@ -2164,6 +2960,7 @@ final class PeopleArt {
             // shoulders
             if (k.finish == 1 || k.finish == 4) { blob(shade(k.accent), x - 1.5f, y + 0.7f, x - 1.1f, y - 1.2f, x + 1.1f, y - 1.2f, x + 1.5f, y + 0.7f); if (!plain) blob(far ? shade(k.accent) : k.accent, x - 1.4f, y + 0.5f, x - 1, y - 1.1f, x + 0.5f, y - 1.1f, x + 0.6f, y + 0.5f); }
             else disc(d, x, y, 0.95f);
+            if (own(ModPeople.HAND)) return;
             hy += 0.4f;
             int steel = far ? MID : STEEL;
             switch (hand) {
@@ -3318,6 +4115,7 @@ final class PeopleArt {
             }
             limb(cloth || half ? legs : skin, f[0], f[1], 1.5f * w, f[2], f[3], (cloth || half ? 1.1f : 1.2f) * w);
             if (fine) for (int i = 0; i < 3; i++) line(claw, f[4] + (f[6] - f[4]) * 0.3f * i - 0.32f, f[5] + (f[7] - f[5]) * 0.3f * i, f[4] + (f[6] - f[4]) * 0.3f * i + 0.3f, f[5] + (f[7] - f[5]) * 0.3f * i, 0.12f);
+            if (own(ModPeople.FEET)) return;
             float x = f[6], y = f[7];
             if (plain) { poly(feet, x - 1, y + 0.55f, x, y - 0.3f, x + 2.3f, y + 0.55f); return; }
             bone(feet, x, y, 0.4f, x - 1, y + 0.3f, 0.22f);
@@ -3587,6 +4385,9 @@ final class PeopleArt {
         k.tailFur = false;
         return k;
     }
+
+    /** Violet's fur with Violet's eyes: nobody else has both */
+    static boolean violet(Look k) { return k.kind == ASTRO && k.coat == 0 && k.eye == LynxArt.PURPLE; }
 
     /**
      * The Astrolynx: cats with a clear, soft belly. Under the chest their fur melts into it, and what drifts inside,
