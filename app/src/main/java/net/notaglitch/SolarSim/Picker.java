@@ -979,7 +979,7 @@ final class Picker {
         Paint p = v.paint;
         p.setStyle(Paint.Style.FILL);
         p.setColor(0x99000000);
-        c.drawRect(0, 0, w, h, p);
+        v.fillScreen(c, p);
         v.btn(0, 4, 0, null, false, 0, 0, w, h); // swallows taps outside the sheet
         float cw = Math.min(w - 16 * dp, 600 * dp);
         float ch = Math.min(h - 60 * dp, 760 * dp);

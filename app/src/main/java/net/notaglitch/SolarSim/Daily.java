@@ -35,7 +35,8 @@ final class Daily {
     interface Seen { boolean sees(Lot l); }
 
     private final long seed;
-    private final int all, kind;
+    private int all;
+    private final int kind;
     private final HashMap<Integer, Person> known = new HashMap<>();
     private final ArrayList<Person> order = new ArrayList<>();
     private final ArrayList<Lot> lots = new ArrayList<>();
@@ -80,6 +81,32 @@ final class Daily {
                 boss = false;
             } else if (j.role == Rooms.WORK && g < grown.size()) person(grown.get(g++)).job = j;
             else if (j.role == Rooms.STUDY && y < young.size()) person(young.get(y++)).job = j;
+        }
+    }
+
+    /** there are more or fewer people now: newcomers get the beds and work that are free, and those gone leave theirs */
+    void count(int n) {
+        if (n == all) return;
+        for (int i = order.size() - 1; i >= 0; i--) if (order.get(i).id > n) {
+            int id = order.remove(i).id;
+            free(id);
+            known.remove(id);
+        }
+        ArrayList<Integer> guests = new ArrayList<>(in.keySet());
+        for (int id : guests) if (id > n) free(id);
+        leaving.removeIf(l -> l.id > n);
+        all = n;
+        HashSet<Spot> taken = new HashSet<>();
+        for (Person p : order) { taken.add(p.bed); taken.add(p.job); }
+        for (Lot l : lots) for (Spot s : Rooms.spots(l)) if (!taken.contains(s) && (s.role == Rooms.SLEEP || s.role == Rooms.WORK || s.role == Rooms.STUDY)) {
+            boolean bed = s.role == Rooms.SLEEP, young = bed ? s.child : s.role == Rooms.STUDY;
+            for (int id = 1; id <= all; id++) {
+                Person p = known.get(id);
+                if (child(seed, id) != young || p != null && (bed ? p.bed : p.job) != null) continue;
+                if (p == null) p = person(id);
+                if (bed) { p.bed = s; p.home = l; } else p.job = s;
+                break;
+            }
         }
     }
 
@@ -194,7 +221,7 @@ final class Daily {
 
     /** someone who may come in now and then: not a neighbor who should be elsewhere */
     private int guest(boolean child) {
-        for (int i = 0; i < 14; i++) {
+        for (int i = 0; i < 14 && all > 0; i++) {
             int id = dice.nextInt(all) + 1;
             if (child(seed, id) == child && !street.contains(id) && !busy(id)) return id;
         }
@@ -265,6 +292,7 @@ final class Daily {
 
     /** someone passes a door: the place there is for them inside, or null */
     Spot door(int id, Lot l) {
+        if (id > all) return null; // a visitor
         Person p = known.get(id);
         if (p != null && p.goal != null) return p.goal.room.lot == l && p.goal.who < 0 ? p.goal : null;
         if (p != null && p.home == l && p.wants == OUT && dice.nextFloat() < 0.3f) return null;
