@@ -1,0 +1,8 @@
+build/
+.gradle/
+gen/
+gen-parity/
+build-parity/
+# copied from ../app by prepare.mjs
+web/assets/
+web/assets.json

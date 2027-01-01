@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>SolarSim Civ</title><meta name="description" content="Play SolarSim Civ in your browser."><meta name="theme-color" content="#05070d">
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="apple-icon.png"><link rel="preload" as="font" crossorigin href="assets/fonts/SSTTypwBd.TTF">
+<style>html,body{margin:0;height:100%;background:#05070d;overflow:hidden}
+#stage{position:fixed;inset:var(--top,0) 0 0 0;background:#05070d;overflow:hidden;font:15px system-ui,sans-serif;color:#dce8f5}.wide #stage,#stage:fullscreen{inset:0;z-index:2000}
+/* always landscape, like the installed game: a phone held upright is asked to turn (and the game already lies that way, for a phone that is kept from turning), a wide picture in a tall window. The typing box stays upright, as the keyboard does */
+#stage{container-type:size}#turn{position:absolute;inset:0}@container (max-aspect-ratio:4/3){#turn{inset:calc((100cqh - 75cqw)/2) 0}}
+@media(pointer:coarse){@container (max-aspect-ratio:4/3){#turn{inset:0}}@container (orientation:portrait){#turn{inset:100cqh auto auto 0;width:100cqh;height:100cqw;transform-origin:0 0;transform:rotate(-90deg)}.flip #turn{inset:0 auto auto 100cqw;transform:rotate(90deg)}#stage:not(.sideways) #rotate{display:flex}}}
+#rotate{display:none;position:absolute;inset:0;align-items:center;justify-content:center;background:#05070dd9;text-align:center;font-family:SolarSim,ui-monospace,monospace}#rotate div{background:#101a2b;border:1px solid #2c4464;border-radius:18px;padding:28px 24px;width:min(300px,82%);box-sizing:border-box}
+#rotate img{width:112px;height:112px;animation:turn 2.4s ease-in-out infinite}#rotate p{font-size:21px;font-weight:700;line-height:1.35;margin:20px 0}#rotate button{font:inherit;padding:10px 18px;border-radius:10px;border:1px solid #3d6fa3;background:#142740;color:#b9d4ef;cursor:pointer}
+#homehelp{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#05070dd9;font-family:SolarSim,ui-monospace,monospace;z-index:3}#homehelp[hidden]{display:none}#homehelp div{background:#101a2b;border:1px solid #2c4464;border-radius:18px;padding:16px 22px;width:min(560px,92%);max-height:94%;overflow:auto;box-sizing:border-box;font-size:14px;line-height:1.4}
+#homehelp h2{font-size:18px;margin:0 0 6px}#homehelp p{margin:0 0 6px;color:#b9d4ef}#homehelp ol{margin:0 0 8px;padding-left:24px}#homehelp button{font:inherit;font-weight:700;padding:9px 16px;margin:4px 8px 0 0;border-radius:10px;border:1px solid #3d6fa3;background:#142740;color:#b9d4ef;cursor:pointer}#homehelp button[value=ok]{background:#ff9f1c;border-color:#ff9f1c;color:#14100a}
+@keyframes turn{0%,35%{transform:none}65%,85%{transform:rotate(12deg)}}@media(prefers-reduced-motion:reduce){#rotate img{animation:none}}
+#game{display:block;width:100%;height:100%;touch-action:none;outline:none}
+@font-face{font-family:SolarSim;src:url(assets/fonts/SSTTypwBd.TTF);font-weight:700}@font-face{font-family:SolarSim;src:url(assets/fonts/SSTTypwRg.TTF);font-weight:400}
+#load{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;font-family:SolarSim,ui-monospace,monospace;transition:opacity .5s;background:radial-gradient(ellipse at 50% 45%,#0d1830 0,#05070d 62%)}
+#load::before{content:"";position:absolute;inset:0;background:radial-gradient(1px 1px at 20px 30px,#fff,#0000),radial-gradient(1.5px 1.5px at 130px 80px,#9cc8ff,#0000),radial-gradient(1px 1px at 210px 190px,#ffd9a8,#0000),radial-gradient(1px 1px at 70px 220px,#fff,#0000),radial-gradient(1px 1px at 270px 130px,#cfe2ff,#0000);background-size:310px 270px;opacity:.55}
+#load>*{position:relative}#load.out{opacity:0;pointer-events:none}#load h1{font-size:clamp(38px,9vw,76px);letter-spacing:.04em;margin:0;line-height:1;text-shadow:0 4px 0 #1b3557}#load p{margin:0;color:#8fb3d9;font-size:clamp(13px,2.4vw,17px)}
+#bar{width:min(340px,70vw);height:6px;border-radius:3px;background:#16233a;overflow:hidden;margin-top:18px}#bar i{display:block;height:100%;width:4%;border-radius:3px;background:#4fc3f7;transition:width .25s}
+#say{min-height:1.4em;white-space:pre-wrap;max-width:620px;line-height:1.5}#load.bad #bar{display:none}#load.bad #say{color:#ffd9a8}#again{display:none;font:inherit;padding:11px 26px;border-radius:10px;border:1px solid #3d6fa3;background:#142740;color:inherit;cursor:pointer}#load.bad #again{display:block}
+#load details{font-size:12px;color:#7f93ad;max-width:90vw;overflow:auto;max-height:30vh;text-align:left;white-space:pre-wrap}@media(prefers-reduced-motion:reduce){#load,#bar i{transition:none}}
+#ime{font-family:SolarSim,ui-monospace,monospace;position:absolute;left:50%;top:22%;transform:translateX(-50%);background:#101a2b;border:1px solid #2c4464;border-radius:12px;padding:16px;width:min(420px,86vw);box-sizing:border-box}
+#ime[hidden]{display:none}#ime label{display:block;margin-bottom:10px}#ime input{width:100%;box-sizing:border-box;font:inherit;padding:9px;border-radius:8px;border:1px solid #2c4464;background:#070d18;color:inherit}
+#ime div{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}#ime button{font:inherit;padding:8px 18px;border-radius:8px;border:0;background:#24405f;color:inherit;cursor:pointer}
+#fps{position:absolute;left:6px;bottom:4px;font:11px ui-monospace,monospace;opacity:.6;pointer-events:none}</style></head>
+<body><!--site--><div id="stage"><div id="turn"><canvas id="game" tabindex="0"></canvas>
+<div id="fps"></div><div id="load" role="status"><h1>SOLARSIM</h1><p>Build worlds. Break stars. Explore the galaxy.</p><div id="bar"><i></i></div><p id="say">Loading…</p><button id="again" type="button" onclick="location.reload()">Reload</button></div></div>
+<div id="rotate" role="alertdialog" aria-labelledby="turnsay"><div><img src="rotate.png" alt=""><p id="turnsay">Rotate your screen to play!</p><button type="button">My screen won't rotate</button></div></div>
+<div id="homehelp" role="dialog" aria-modal="true" aria-labelledby="homesay" hidden><div><h2 id="homesay">Play in true fullscreen</h2><p>iPhones only hide the browser's bars for games opened from the Home Screen.</p>
+<ol><li>Tap the browser's Share button</li><li>Choose “Add to Home Screen”</li><li>Open SolarSim Civ from your Home Screen</li></ol><p>It keeps its own saves. To bring a galaxy along, put it in your cloud saves first.</p><button type="button" value="ok">Got it</button><button type="button" value="bar"></button></div></div>
+<form id="ime" hidden><label></label><input autocomplete="off"><div><button type="button">Cancel</button><button type="submit">OK</button></div></form></div>
+<script src="hal.js"></script>
+<script>
+(async () => { // ?wasm: the WebAssembly build instead of the JavaScript one. ?scale=0.75: fewer pixels. ?seed=63730: always that galaxy
+  const q = new URLSearchParams(location.search), load = document.getElementById('load'), add = s => new Promise((ok, no) => { const e = document.createElement('script'); e.src = s; e.onload = ok; e.onerror = () => no(new Error(s)); document.body.append(e); });
+  const say = document.getElementById('say'), bar = document.querySelector('#bar i'), to = x => { bar.style.width = x * 100 + '%'; }, stop = (t, more) => { load.classList.add('bad'); say.textContent = t; if (more) { const d = document.createElement('details'); d.innerHTML = '<summary>Details</summary>'; d.append(more); load.append(d); } };
+  const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(u + ' ' + r.status); const all = r.headers.get('content-encoding') ? 0 : +r.headers.get('content-length'), d = r.body.getReader(); let n = 0; for (;;) { const x = await d.read(); if (x.done) break; n += x.value.length; to(.05 + .7 * (all ? n / all : 1 - Math.exp(-n / 3e6))); } };
+  try {
+    if (!CanvasRenderingContext2D.prototype.roundRect || !window.CompressionStream) return stop('This browser is too old for SolarSim Civ.\nPlease update it, or use a current Chrome, Edge, Firefox or Safari.');
+    // one tab at a time: two would overwrite each other's galaxies. The wait is for a page that is just being reloaded
+    if (navigator.locks && !await new Promise(ok => navigator.locks.request('solarsim', { signal: AbortSignal.timeout(2000) }, () => { ok(true); return new Promise(() => {}); }).catch(() => ok(false)))) return stop('SolarSim Civ is already open in another tab.\nClose it there, then reload this page.');
+    HB.pixels = +q.get('scale') || 1;
+    await Promise.all([HB.ready(), get(q.has('wasm') ? 'wasm-gc/solarsim.wasm' : 'js/solarsim.js')]); to(.85); say.textContent = 'Starting…'; await new Promise(ok => setTimeout(ok, 30)); const t = performance.now();
+    if (q.has('wasm')) { await add('wasm-gc/solarsim.wasm-runtime.js'); const m = await TeaVM.wasmGC.load('wasm-gc/solarsim.wasm'); HB.boot = performance.now() - t; m.exports.main([]); }
+    else { await add('js/solarsim.js'); HB.boot = performance.now() - t; main([]); }
+    HB.start = performance.now() - t; to(1); load.classList.add('out'); setTimeout(() => load.remove(), 600);
+    if (q.has('fps')) setInterval(() => { const s = HB.stats(); document.getElementById('fps').textContent = `${s.fps} FPS · game ${s.workMid} ms, slowest ${s.workMax} ms`; }, 1000);
+  } catch (e) { console.error(e); stop('SolarSim Civ could not start. Check your connection, then reload.\nYour saved galaxies are safe.', String(e && e.stack || e)); }
+})();
+</script></body></html>
