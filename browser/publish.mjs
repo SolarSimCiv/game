@@ -24,6 +24,7 @@ page = swap(page, '<title>SolarSim Civ</title><meta name="description" content="
 <meta property="og:image:alt" content="SolarSim Civ — real orbits, living worlds, rival peoples.">
 <meta property="og:locale" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@JustNotaGlitch">
 <meta name="twitter:title" content="Play SolarSim Civ in your browser">
 <meta name="twitter:description" content="Nothing to install. Real orbits, living worlds and rival civilisations, solo or with friends, on a computer, phone or tablet.">
 <meta name="twitter:image" content="https://solarsim.fun/images/og-solarsim-civ.png?v=2">
