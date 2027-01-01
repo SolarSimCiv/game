@@ -29,6 +29,36 @@ final class WorldFiles {
         return id;
     }
 
+    /** the other way round: this galaxy as a file */
+    static byte[] pack(SaveFolders saves, int id, SimView.SlotInfo s) throws IOException {
+        Map<String, byte[]> files = saves.files(id);
+        if (s == null || files.isEmpty()) throw new IOException("There's no such galaxy");
+        String folder = SaveFolders.folderName(s.name) + "/";
+        // for people and tools; the game reads the others
+        try {
+            org.json.JSONObject about = new org.json.JSONObject();
+            about.put("format", 1);
+            about.put("game", BuildConfig.VERSION_NAME);
+            about.put("name", s.name);
+            about.put("seed", "" + s.seed);
+            about.put("stars", s.n);
+            about.put("creative", s.creative);
+            about.put("savedAt", s.savedAt);
+            files.put("world.json", about.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception e) { // org.json declares one on Android only
+            throw new IOException("It can't be described");
+        }
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(out)) {
+            for (Map.Entry<String, byte[]> f : files.entrySet()) {
+                zip.putNextEntry(new ZipEntry(folder + f.getKey()));
+                zip.write(f.getValue());
+                zip.closeEntry();
+            }
+        }
+        return out.toByteArray();
+    }
+
     static Map<String, String> read(byte[] zip) throws IOException {
         LinkedHashMap<String, LinkedHashMap<String, String>> folders = new LinkedHashMap<>();
         int left = MAX_BYTES, entries = 0;

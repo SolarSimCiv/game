@@ -50,7 +50,7 @@ public final class SaveFolders implements SharedPreferences {
     /** the buttons of the list are numbered by galaxy */
     static final int MAX_ID = 99_999;
     private static final Set<String> SINGLE = new HashSet<>(Arrays.asList(SLOT, "state", "gstate", "worldgen", "civ", "civ.mods", "orbit.rate",
-            "guide", "syslist", "mods.slot", "civ.backup", "state.backup"));
+            "guide", "syslist", "mods.slot", "mods.versions", "civ.backup", "state.backup"));
 
     private static final ArrayList<SaveFolders> OPEN = new ArrayList<>();
 
@@ -290,6 +290,23 @@ public final class SaveFolders implements SharedPreferences {
             if (k != null && !galaxies.contains(k[0])) e.remove(key);
         }
         e.commit();
+    }
+
+    /** a galaxy's files as they are in its folder, but without its number, which means nothing elsewhere; empty if there is none */
+    Map<String, byte[]> files(int id) {
+        LinkedHashMap<String, String> values;
+        synchronized (lock) {
+            World w = worlds.get(id);
+            if (w == null) return new LinkedHashMap<>();
+            values = new LinkedHashMap<>(w.values);
+        }
+        values.remove(ID);
+        LinkedHashMap<String, byte[]> out = new LinkedHashMap<>();
+        for (String f : FILES) {
+            byte[] text = text(values, f);
+            if (text.length > 0) out.put(f, text);
+        }
+        return out;
     }
 
     static boolean isFile(String name) { return Arrays.asList(FILES).contains(name); }

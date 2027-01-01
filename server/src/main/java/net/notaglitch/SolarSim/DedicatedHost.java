@@ -142,6 +142,8 @@ public final class DedicatedHost {
         sim.refreshSlots();
         if (!opt.newGalaxy && slot >= 0 && sim.slotById(slot) != null) {
             sim.loadSlot(slot);
+            // never a new galaxy in its place
+            if (sim.modsMissingFor != null) throw new java.io.IOException(("The galaxy " + sim.modsMissingFor).trim() + " needs its mods: " + String.join("; ", sim.modsMissing));
         }
         net.notaglitch.solarsim.api.registry.GameModeDef mode = null;
         boolean fresh = false;

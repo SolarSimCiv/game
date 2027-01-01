@@ -673,6 +673,7 @@ public class SimView extends View {
     /** opens a saved galaxy from a menu; then: what follows once it's open, or null */
     void openSlot(int id, Runnable then) {
         SlotInfo s = slotById(id);
+        if (s != null && modsInTheWay(s)) return;
         if (!loadingScreens || s == null || s.old) {
             loadSlot(id);
             if (then != null) then.run();
@@ -4234,7 +4235,7 @@ public class SimView extends View {
 
     /** the SDK's name for what is showing. SUBMENU: something no mod may cover */
     private String modCurrent() {
-        if (worldLoad != null || modsUi.open || commanderView.open || bench.running || bench.showingResults() || nativeMessagesOpen || socialMenu || vsSetup || upgradeSlot >= 0)
+        if (worldLoad != null || modsUi.open || commanderView.open || bench.running || bench.showingResults() || nativeMessagesOpen || socialMenu || vsSetup || upgradeSlot >= 0 || modsMissingFor != null)
             return "SUBMENU";
         switch (this.screen) {
             case 1: return newChoice || singleMenu || multiMenu || hostMenu || serverMenu || relayMenu || addressMenu || rosterMenu ? "SUBMENU" : "TITLE";
@@ -4450,6 +4451,7 @@ public class SimView extends View {
             this.playFrame++;
         }
         this.playReal = real;
+        cloud.poll();
         if (this.coop != null) this.coop.poll();
         if (this.running) {
             music.update(musicHere());
@@ -6841,6 +6843,7 @@ public class SimView extends View {
             case 15:
             case 16:
             case ST_COMMANDER:
+            case ST_NOTE:
             case ST_PANEL:
                 drawScreenBtn(canvas, btn, z);
                 break;
@@ -10094,6 +10097,8 @@ public class SimView extends View {
                 } else {
                     prefs().edit().remove("civ." + this.currentSlot).apply();
                 }
+                net.notaglitch.SolarSim.mods.ModManager mm = net.notaglitch.SolarSim.mods.ModManager.get();
+                if (mm != null) mm.noteVersions(this.currentSlot);
                 listSlots();
             } catch (RuntimeException e) {
             }
@@ -10910,8 +10915,42 @@ public class SimView extends View {
         openSlot(i, null);
     }
 
+    /** the galaxy whose mods aren't all here, or null, and what is wrong with them */
+    String modsMissingFor;
+    static final int ST_NOTE = 97;
+    java.util.List<String> modsMissing = new ArrayList<>();
+    static final int U_MISSING_MODS = 12910, U_MISSING_CLOSE = 12911;
+
+    /** a galaxy made with mods only opens with them: without, what they brought would be lost at the next save */
+    private boolean modsInTheWay(SlotInfo s) {
+        net.notaglitch.SolarSim.mods.ModManager mm = net.notaglitch.SolarSim.mods.ModManager.get();
+        java.util.List<String> why = mm != null ? mm.problemsForSlot(s.id) : new ArrayList<>();
+        if (mm == null && !prefs().getString("mods.slot." + s.id, "").isEmpty()) why.add("It was made with mods, which can't be used here");
+        modsMissing = why;
+        modsMissingFor = why.isEmpty() ? null : s.name;
+        return modsMissingFor != null;
+    }
+
+    private void drawMissingMods(Canvas canvas) {
+        uiN = 0;
+        int n = Math.min(5, modsMissing.size());
+        float wide = Math.min(getWidth() - 24 * dp, 620 * dp), x = (getWidth() - wide) / 2, high = (132 + 34 * n) * dp, y = (getHeight() - high) / 2;
+        btn(0, ST_PANEL, 0, null, false, x, y, x + wide, y + high);
+        btn(0, ST_NOTE, 0, (modsMissingFor.trim().isEmpty() ? "This galaxy" : "\u201c" + modsMissingFor + "\u201d") + " needs its mods", false, x + 8 * dp, y + 8 * dp, x + wide - 8 * dp, y + 52 * dp);
+        for (int k = 0; k < n; k++) {
+            String line = k == 4 && modsMissing.size() > 5 ? "and " + (modsMissing.size() - 4) + " more" : modsMissing.get(k);
+            btn(0, ST_NOTE, 0, line, false, x + 8 * dp, y + (52 + 34 * k) * dp, x + wide - 8 * dp, y + (86 + 34 * k) * dp);
+        }
+        float top = y + high - 68 * dp;
+        boolean mods = net.notaglitch.SolarSim.mods.ModManager.get() != null;
+        if (mods) btn(U_MISSING_MODS, 11, 2, "Mods", true, x + 8 * dp, top, x + wide / 2 - 4 * dp, top + 56 * dp);
+        btn(U_MISSING_CLOSE, 11, U_GAL_BACK, "Close", false, mods ? x + wide / 2 + 4 * dp : x + 8 * dp, top, x + wide - 8 * dp, top + 56 * dp);
+        for (int k = 0; k < uiN; k++) drawBtn(canvas, ui.get(k));
+    }
+
     void loadSlot(int i) {
         SlotInfo slotInfoSlotById = slotById(i);
+        if (slotInfoSlotById != null && modsInTheWay(slotInfoSlotById)) return;
         if (slotInfoSlotById != null && slotInfoSlotById.old) {
             if (!Civ.canUpgrade(prefs().getString("civ." + i, null))) {
                 toast("This save format is not supported for conversion");
@@ -11495,6 +11534,7 @@ public class SimView extends View {
             else closeGamePauseMenu();
             return true;
         }
+        if (modsMissingFor != null) { modsMissingFor = null; return true; }
         if (upgradeSlot >= 0) { upgradeSlot = -1; return true; }
         if (this.screen == 0) {
             if (ModScreen.back()) return true;
@@ -11573,6 +11613,7 @@ public class SimView extends View {
             }
             return false;
         }
+        if (this.screen == 3 && cloud.back()) return true;
         if (this.screen == SCREEN_GUIDE) {
             this.screen = 0;
             return true;
@@ -13406,9 +13447,15 @@ public class SimView extends View {
         return y + h;
     }
 
+    final CloudSaves cloud = new CloudSaves(this);
+
     void buildSavesUi() {
         this.uiN = 0;
-        topBack("Saved Games");
+        topBack(cloud.open ? "Cloud Saves" : "Saved Games");
+        if (cloud.open) {
+            cloud.build();
+            return;
+        }
         float width = getWidth();
         float height = getHeight();
         float f = 12.0f * this.dp;
@@ -13418,11 +13465,14 @@ public class SimView extends View {
         this.listRect.set(f2, this.topBarH + (6.0f * this.dp), f3, height - f);
         if (this.slots.isEmpty()) {
             btn(U_T_NEW, 11, U_GEN_SHAPE_NEXT, "Create a galaxy", true, f2, (60.0f * this.dp) + this.listRect.top, f3, (116.0f * this.dp) + this.listRect.top).sub = "Your galaxies are saved automatically";
+            btn(CloudSaves.U_OPEN, 11, 16, "Cloud saves", false, f2, (124.0f * this.dp) + this.listRect.top, f3, (176.0f * this.dp) + this.listRect.top);
             return;
         }
         float f4 = 88.0f * this.dp;
         float f5 = 8.0f * this.dp;
         float f6 = this.listRect.top - this.listScroll;
+        if (f6 + 52.0f * this.dp > this.listRect.top) btn(CloudSaves.U_OPEN, 11, 16, "Cloud saves", false, f2, f6, f3, f6 + 52.0f * this.dp);
+        f6 += 60.0f * this.dp;
         long jCurrentTimeMillis = System.currentTimeMillis();
         boolean z = jCurrentTimeMillis - this.deleteArmedAt < 4000;
         int i = 0;
@@ -13459,6 +13509,7 @@ public class SimView extends View {
     }
 
     void onScreenUi(int i) {
+        if (this.screen == 3 && cloud.onUi(i)) return;
         if (this.controls.onUi(i)) return;
         if (i >= U_MOD_MENU && i < U_MOD_MENU + MAX_MOD_MENU) {
             pressModEntry(this.screen == 1 ? "TITLE" : "OPTIONS", i - U_MOD_MENU);
@@ -13534,6 +13585,11 @@ public class SimView extends View {
         }
         if (i == U_GJ_WEB) {
             platformHooks.services().openStoreAchievementsWeb();
+            return;
+        }
+        if (modsMissingFor != null) {
+            if (i == U_MISSING_MODS || i == U_MISSING_CLOSE) modsMissingFor = null;
+            if (i == U_MISSING_MODS) openMods();
             return;
         }
         if (upgradeSlot >= 0) { if (i == U_UPGRADE_YES) confirmUpgrade(); else if (i == U_UPGRADE_NO) upgradeSlot = -1; return; }
@@ -14730,6 +14786,10 @@ public class SimView extends View {
             drawVsSetup(canvas);
             return;
         }
+        if (modsMissingFor != null) {
+            drawMissingMods(canvas);
+            return;
+        }
         if (upgradeSlot >= 0) {
             uiN = 0;
             float w = Math.min(width - 24 * dp, 540 * dp), x = (width - w) / 2, y = height / 2 - 90 * dp;
@@ -14754,7 +14814,7 @@ public class SimView extends View {
             case 3:
             default:
                 buildSavesUi();
-                drawScreenTop(canvas, "Saved Games");
+                drawScreenTop(canvas, cloud.open ? "Cloud Saves" : "Saved Games");
                 break;
             case SCREEN_GUIDE:
                 buildGuideUi();
@@ -15100,6 +15160,12 @@ public class SimView extends View {
                 this.text.setTextSize(10.0f * this.dp);
                 this.text.setColor(SolarSimTheme.SOLAR);
                 canvas.drawText("EDIT", rectF.right - (10.0f * this.dp), (4.0f * this.dp) + fCenterY, this.text);
+                break;
+            case ST_NOTE: // a line to read
+                this.text.setTextAlign(Paint.Align.LEFT);
+                fitText(btn.label, rectF.width() - 4.0f * this.dp, 14.0f * this.dp);
+                this.text.setColor(0xFFDCE6F2);
+                canvas.drawText(btn.label, rectF.left + 2.0f * this.dp, fCenterY + 5.0f * this.dp, this.text);
                 break;
             case ST_PANEL:
                 panel(canvas, rectF, 14.0f * this.dp, SolarSimTheme.CARD);
