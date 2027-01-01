@@ -4,6 +4,12 @@ import android.app.Activity;
 import android.os.Bundle;
 
 public class MainActivity extends Activity implements SimView.Host {
+    /** writes saves beside the game, which would stand still for it */
+    private static final java.util.concurrent.Executor SAVING = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "saving");
+        t.setDaemon(true);
+        return t;
+    });
     private SimView sim;
     private AndroidDiscordSocial discordSocial;
     private NagController nag;
@@ -69,6 +75,8 @@ public class MainActivity extends Activity implements SimView.Host {
         super.onCreate(bundle);
         SolarSimLog.install(new java.io.File(getFilesDir(),"logs"),"SolarSim Android client");
         SolarSimLog.log("Client","INFO","Starting Android Alpha "+BuildConfig.VERSION_NAME);
+        SaveFolders.writer = SAVING;
+        SaveFolders.sync = out -> out.getFD().sync();
         CrashReport.install(getApplicationContext()); // before any game code: a crash is kept and shown on the next launch
         java.io.File benchDir = getExternalFilesDir(null); // Android/data/<app>/files: reachable over USB
         Benchmark.outputDir = new java.io.File(benchDir != null ? benchDir : getFilesDir(), "benchmarks");
@@ -178,6 +186,7 @@ public class MainActivity extends Activity implements SimView.Host {
         super.onPause();
         this.started = false;
         if (this.sim != null) this.sim.setRunning(false);
+        SaveFolders.flushAll(); // the app may be closed any time from now on
     }
 
     @Override // android.app.Activity
@@ -384,8 +393,36 @@ public class MainActivity extends Activity implements SimView.Host {
         } catch (RuntimeException ignored) { return false; }
     }
 
+    /** a ".ssworld" opened with the game: read beside it, as it may come from the internet */
+    private boolean openWorld(android.content.Intent intent) {
+        android.net.Uri from = intent.getData();
+        if (from == null || !android.content.Intent.ACTION_VIEW.equals(intent.getAction())
+                || !"content".equals(from.getScheme()) && !"file".equals(from.getScheme())) return false;
+        if ("file".equals(from.getScheme()) && String.valueOf(from.getPath()).startsWith(getFilesDir().getParent())) return true; // another app has no business there
+        intent.setData(null);
+        new Thread(() -> {
+            byte[] file = null;
+            try (java.io.InputStream in = getContentResolver().openInputStream(from)) {
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                for (int n; (n = in.read(buf)) > 0 && out.size() <= WorldFiles.MAX_BYTES; ) out.write(buf, 0, n);
+                if (out.size() <= WorldFiles.MAX_BYTES) file = out.toByteArray();
+            } catch (java.io.IOException | RuntimeException e) {
+                SolarSimLog.log("Client", "WARN", "Could not read a world file: " + e.getClass().getSimpleName());
+            }
+            byte[] read = file;
+            runOnUiThread(() -> {
+                if (sim == null) return;
+                if (read == null) sim.toast("This world can't be read");
+                else sim.openWorldFile(read);
+            });
+        }, "world-file").start();
+        return true;
+    }
+
     private void handleDiscordIntent(android.content.Intent intent) {
         if (intent == null) return;
+        if (sim != null && openWorld(intent)) return;
         android.net.Uri url = intent.getData();
         if (url != null && NagApi.CALLBACK.equals(url.getScheme() + ":" + url.getEncodedSchemeSpecificPart().split("\\?")[0])) {
             if (nag != null) nag.callback(url.toString());

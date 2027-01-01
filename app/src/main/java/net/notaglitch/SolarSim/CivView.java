@@ -558,8 +558,11 @@ final class CivView {
         return out;
     }
 
-    /** older saves: put the homeworld's moons back on safe circular orbits (and bring back any it lost) */
+    private static final String SETTLED = "moons:settled", SISTER = "sister:";
+
+    /** puts the moons of a homeworld on safe circular orbits, once: what happens to them later is the game's, so a lost moon stays lost */
     void settleHomeMoonsLive(Galaxy.StarSys sys) {
+        if (!civ.surveyed.add(SETTLED)) return;
         Galaxy.Planet hp = null;
         for (Galaxy.Planet p : sys.planets) if (p.name.equals(civ.homeBody)) hp = p;
         Body home = find(civ.homeBody);
@@ -584,21 +587,12 @@ final class CivView {
         for (int i = 0; i < hp.moons.size() && i < band.length; i++) {
             Galaxy.Moon gm = hp.moons.get(i);
             Body m = find(gm.name);
+            if (m == null) continue; // destroyed
             double d = band[i];
-            if (m != null) {
-                double cur = Math.hypot(m.x - home.x, m.y - home.y);
-                Body h = hostOf(m);
-                if (h == home && cur > d * 0.8 && cur < d * 1.25) continue; // already fine
-            }
-            double ang = m != null ? Math.atan2(m.y - home.y, m.x - home.x) : new Random(sys.seed + i).nextDouble() * Math.PI * 2;
+            double cur = Math.hypot(m.x - home.x, m.y - home.y);
+            if (hostOf(m) == home && cur > d * 0.8 && cur < d * 1.25) continue; // already fine
+            double ang = Math.atan2(m.y - home.y, m.x - home.x);
             double vc = SimView.circularSpeed(home.m + gm.m, d);
-            if (m == null) {
-                m = new Body(gm.name, 0, 0, 0, 0, gm.m, gm.color, false).type(gm.type);
-                m.seed = Body.worldSeed(sys.seed, gm.name);
-                m.moon = true;
-                m.updateRadius();
-                v.bodies.add(m);
-            }
             m.x = home.x + Math.cos(ang) * d;
             m.y = home.y + Math.sin(ang) * d;
             m.vx = home.vx - Math.sin(ang) * vc;
@@ -716,7 +710,9 @@ final class CivView {
         Galaxy.Planet sp = sisterOf(sys);
         if (sp == null) return;
         Body b = find(sp.name);
+        boolean had = !civ.surveyed.add(SISTER + sp.name);
         if (b == null) {
+            if (had) return; // destroyed; only saves from before sister worlds get one
             double M = 0, cx = 0, cy = 0, cvx = 0, cvy = 0;
             for (Body s : v.bodies) {
                 if (!s.star || !s.alive) continue;
@@ -2573,7 +2569,7 @@ final class CivView {
             }
             pl.moons.clear();
         }
-        v.forgetSystem(st);
+        if (!v.savedRemnant(st)) v.forgetSystem(st); // after a load it is saved as it was left since the blast
     }
 
     /** how settler-friendly a star is, for panels; null for your home star */
@@ -2963,7 +2959,10 @@ final class CivView {
         b.mergedInto = a.index;
         b.x = a.x;
         b.y = a.y;
-        if (live) lastFlung = flingWorlds(a, b, new HashSet<String>());
+        if (live) {
+            v.noteGoneMoons(a, a);
+            lastFlung = flingWorlds(a, b, new HashSet<String>());
+        }
         a.m1 += 0.7 * (b.m1 + b.m2); // much of the gas is blown off
         if (a.kind <= 1) a.kind++;    // the merged star burns hotter
         a.color = Galaxy.kindColor(a);
@@ -2972,9 +2971,9 @@ final class CivView {
         if (v.gSel == b) v.gSel = a;
         Galaxy.StarSys cur = v.currentSystem;
         if (cur == a && live) intruder(a, b); // watched: the star comes in for real
-        else if (cur != a) v.forgetSystem(a); // regenerated around the new star next visit
+        else if (cur != a && live) v.forgetSystem(a); // regenerated around the new star next visit; after a load it already was
         if (cur == b) collMove = a;
-        v.forgetSystem(b);
+        if (live) v.forgetSystem(b);
     }
 
     final float[] missTmp = new float[2];
@@ -3129,6 +3128,10 @@ final class CivView {
     void applyCapture(Galaxy.StarSys a, Galaxy.StarSys b, boolean live) {
         double cd = captureDist(a);
         HashSet<String> kept = keptWorlds(a, b);
+        if (live) {
+            v.noteGoneMoons(a, a);
+            v.noteGoneMoons(b, a); // b's close worlds are a's from now on
+        }
         Galaxy.Planet comp = new Galaxy.Planet();
         comp.name = b.name;
         comp.a = cd;
@@ -3152,9 +3155,9 @@ final class CivView {
         if (v.gSel == b) v.gSel = a;
         Galaxy.StarSys cur = v.currentSystem;
         if (cur == a && live) captured(a, b, cd, kept);
-        else if (cur != a) v.forgetSystem(a);
+        else if (cur != a && live) v.forgetSystem(a);
         if (cur == b) collMove = a;
-        v.forgetSystem(b);
+        if (live) v.forgetSystem(b);
     }
 
     // the star coming in, while you watch: 0 plunges and merges, 1 is captured into orbit, 2 flies past
@@ -3952,7 +3955,7 @@ final class CivView {
                 t.dwell -= days;
                 if (t.dwell > 0) continue;
                 if (t.offer == 1 || t.offer == 2) {
-                    civ.events.add("The " + t.name + " has finished its business and is leaving");
+                    civ.events.add("The " + bareName(t.name) + " has finished its business and is leaving");
                     if (tradeOpen == t && overlay == O_TRADER) overlay = O_NONE;
                 }
                 if (dist == null) dist = distToOwned();
@@ -4053,17 +4056,22 @@ final class CivView {
             "Half the crew has gone looking for a decent meal.",
             "They swear the dents are from asteroids, not customs officers."};
 
+    /** a ship's name to put after "the": some names begin with it themselves */
+    static String bareName(String ship) {
+        return ship.regionMatches(true, 0, "the ", 0, 4) ? ship.substring(4) : ship;
+    }
+
     String flavor(Civ.Trader t, Civ.Colony land) {
         Random r = new Random(t.seed ^ (long) (civ.day * 1000));
         String sysName = sysAt(t.sys) != null ? sysAt(t.sys).name : "";
-        String ship = "the " + t.name;
+        String ship = bareName(t.name); // the openers have their own "the"
         int o = r.nextInt(OPENERS.length);
         String open;
         switch (o) {
-            case 0: open = String.format(Locale.US, OPENERS[0], "The " + t.name, t.seenName[1].length() > 0 ? t.seenName[1] : "outer"); break;
-            case 1: open = String.format(Locale.US, OPENERS[1], t.name, land.body); break;
-            case 2: open = String.format(Locale.US, OPENERS[2], t.name, land.body); break;
-            case 3: open = String.format(Locale.US, OPENERS[3], t.name, land.body); break;
+            case 0: open = String.format(Locale.US, OPENERS[0], "The " + ship, t.seenName[1].length() > 0 ? t.seenName[1] : "outer"); break;
+            case 1: open = String.format(Locale.US, OPENERS[1], ship, land.body); break;
+            case 2: open = String.format(Locale.US, OPENERS[2], ship, land.body); break;
+            case 3: open = String.format(Locale.US, OPENERS[3], ship, land.body); break;
             default: open = String.format(Locale.US, OPENERS[4], land.body, ship); break;
         }
         String b = civ.resNames()[t.bargain].toLowerCase(Locale.US), wv = civ.resNames()[t.wanted].toLowerCase(Locale.US);
@@ -4104,7 +4112,8 @@ final class CivView {
 
     String fillLine(String s, Civ.Trader t, Civ.Colony land, String sysName) {
         String from = t.seenName[1] != null && t.seenName[1].length() > 0 ? t.seenName[1] : "the outer lanes";
-        return s.replace("{captain}", t.captain).replace("{ship}", t.name).replace("{world}", land.body).replace("{system}", sysName)
+        return s.replace("the {ship}", "the " + bareName(t.name)).replace("The {ship}", "The " + bareName(t.name))
+                .replace("{captain}", t.captain).replace("{ship}", t.name).replace("{world}", land.body).replace("{system}", sysName)
                 .replace("{selling}", civ.resNames()[t.bargain].toLowerCase(Locale.US)).replace("{wanted}", civ.resNames()[t.wanted].toLowerCase(Locale.US))
                 .replace("{from}", from);
     }
@@ -4202,7 +4211,7 @@ final class CivView {
                 if (d <= landR + 1.5) {
                     f.phase = 1;
                     f.landAng = Math.atan2(f.y - target.y, f.x - target.x);
-                    v.toast("The " + f.t.name + " has landed on " + target.name);
+                    v.toast("The " + bareName(f.t.name) + " has landed on " + target.name);
                     continue;
                 }
                 double want = Math.min(f.vmax, Math.sqrt(2 * f.amax * 0.7 * Math.max(0, d - landR)) + 2);

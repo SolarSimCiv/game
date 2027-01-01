@@ -182,8 +182,8 @@ public class SimView extends View {
     static final int U_SCENE = 6;
     static final int U_SHOW = 10;
     static final int U_SHRINK = 16;
-    static final int U_SLOT = 600;
-    static final int U_SLOT_DEL = 800;
+    static final int U_SLOT = 1_000_000;
+    static final int U_SLOT_DEL = 2_000_000; // further apart than galaxies are numbered: 200 apart, galaxy 203 was the delete button of 3
     static final int U_SLOWER = 2;
     static final int U_S_BACK = 506;
     static final int U_TRAILS = 7;
@@ -8631,8 +8631,28 @@ public class SimView extends View {
         }
         if (starSys.mag >= 0) toast(Magnetars.TEXT[starSys.mag][0] + ": " + Magnetars.TEXT[starSys.mag][1]);
         civView.civ = this.civ;
+        if (this.civ != null && starSys.index == this.civ.homeSys) this.civ.surveyed.remove("moons:settled"); // made anew
         civView.onSystemLoaded();
         if (this.coop != null && !this.startingCoop) this.coop.onEnterSystem(starSys.index);
+    }
+
+    /** a moon that was destroyed, for systems that are made anew (a star joined them): kept with the civilization's surveys */
+    private static String goneKey(int sys, String moon) { return "gone:" + Civ.key(sys, moon); }
+
+    /** before {@code from} is made anew as part of {@code to}: remembers which of its moons no longer exist */
+    void noteGoneMoons(Galaxy.StarSys from, Galaxy.StarSys to) {
+        java.util.List<Body> left = this.currentSystem == from ? this.bodies : from.saved == null ? null : parseBodies(from.saved);
+        if (this.civ == null || left == null || left.isEmpty()) return; // as it was made
+        java.util.HashSet<String> names = new java.util.HashSet<>();
+        for (Body b : left) if (b.alive) names.add(b.name);
+        for (Galaxy.Planet p : from.planets) for (Galaxy.Moon m : p.moons) if (!names.contains(m.name)) this.civ.surveyed.add(goneKey(to.index, m.name));
+    }
+
+    /** whether the system was saved after its star exploded */
+    boolean savedRemnant(Galaxy.StarSys st) {
+        java.util.List<Body> was = st.saved == null ? null : parseBodies(st.saved);
+        if (was != null) for (Body b : was) if (b.star && b.stype == 2) return true;
+        return false;
     }
 
     /**
@@ -8835,6 +8855,7 @@ public class SimView extends View {
             for (int mi = 0; mi < planet2.moons.size(); mi++) {
                 Galaxy.Moon moon = planet2.moons.get(mi);
                 if (Double.isNaN(md[mi])) continue; // no room (Galaxy.fitMoons drops these from the data first)
+                if (this.civ != null && this.civ.surveyed.contains(goneKey(starSys.index, moon.name))) continue;
                 Body mb = moon(bodyType, moon.name, md[mi], moon.m, moon.color, false).type(moon.type);
                 mb.seed = Body.worldSeed(starSys.seed, moon.name);
                 moonFloor(mb, bodyType);
@@ -9892,8 +9913,12 @@ public class SimView extends View {
         }
     }
 
-    SharedPreferences prefs() {
-        return getContext().getSharedPreferences("solarsim", 0);
+    private SaveFolders saves;
+
+    /** the settings, and every saved galaxy in a folder of its own */
+    SaveFolders prefs() {
+        if (this.saves == null) this.saves = SaveFolders.of(getContext());
+        return this.saves;
     }
 
     void setBaseDp(float base) {
@@ -9965,7 +9990,30 @@ public class SimView extends View {
         return str == null ? "" : str.replace('\t', ' ').replace('\n', ' ');
     }
 
+    /** a ".ssworld" the player opened: it gets a folder of its own, and the list of galaxies shows it */
+    void openWorldFile(byte[] file) {
+        int id;
+        try {
+            id = WorldFiles.add(prefs(), file);
+        } catch (java.io.IOException e) {
+            toast("This world can't be added. " + e.getMessage() + ".");
+            return;
+        }
+        refreshSlots();
+        SlotInfo added = slotById(id);
+        if (this.screen == 1 || this.screen == 3) {
+            this.listScroll = 0.0f;
+            this.screen = 3;
+        }
+        toast("\u201c" + (added == null ? "The world" : added.name) + "\u201d is in your saved galaxies");
+    }
+
     void refreshSlots() {
+        prefs().rescan(); // galaxies can be put in the folder by hand
+        listSlots();
+    }
+
+    private void listSlots() {
         this.slots.clear();
         for (String str : prefs().getString("slots", "").split(",")) {
             if (str.length() != 0) {
@@ -10002,17 +10050,6 @@ public class SimView extends View {
                 return Long.compare(slotInfo3.savedAt, slotInfo2.savedAt);
             }
         });
-    }
-
-    void writeSlotList() {
-        StringBuilder sb = new StringBuilder();
-        for (SlotInfo slotInfo : this.slots) {
-            if (sb.length() > 0) {
-                sb.append(',');
-            }
-            sb.append(slotInfo.id);
-        }
-        prefs().edit().putString("slots", sb.toString()).apply();
     }
 
     SlotInfo slotById(int i) {
@@ -10057,25 +10094,7 @@ public class SimView extends View {
                 } else {
                     prefs().edit().remove("civ." + this.currentSlot).apply();
                 }
-                String string = prefs().getString("slots", "");
-                boolean z2 = false;
-                for (String str : string.split(",")) {
-                    if (str.equals("" + this.currentSlot)) {
-                        z2 = true;
-                    }
-                }
-                if (!z2) {
-                    prefs().edit().putString("slots", string.length() == 0 ? "" + this.currentSlot : this.currentSlot + "," + string).apply();
-                }
-                refreshSlots();
-                while (this.slots.size() > 12) {
-                    SlotInfo slotInfo = this.slots.get(this.slots.size() - 1);
-                    if (slotInfo.id != this.currentSlot) {
-                        deleteSlot(slotInfo.id);
-                    } else {
-                        return;
-                    }
-                }
+                listSlots();
             } catch (RuntimeException e) {
             }
         }
@@ -10727,21 +10746,12 @@ public class SimView extends View {
     }
 
     void deleteSlot(int i) {
-        for (String str : prefs().getString("syslist." + i, "").split(",")) {
-            if (str.length() > 0) {
-                prefs().edit().remove("sys." + i + "." + str).apply();
-            }
-        }
-        prefs().edit().remove("syslist." + i).apply();
-        prefs().edit().remove("slot." + i).remove("state." + i).remove("gstate." + i).remove("worldgen." + i)
-                .remove("civ." + i).remove("civ.backup." + i).remove("state.backup." + i)
-                .remove("orbit.rate." + i).apply();
+        prefs().delete(i);
         for (int size = this.slots.size() - 1; size >= 0; size--) {
             if (this.slots.get(size).id == i) {
                 this.slots.remove(size);
             }
         }
-        writeSlotList();
         if (this.currentSlot == i) {
             this.currentSlot = -1;
         }
@@ -13901,7 +13911,7 @@ public class SimView extends View {
             case 529:
             default:
                 if (i >= U_SLOT_DEL) {
-                    int i3 = i - 800;
+                    int i3 = i - U_SLOT_DEL;
                     long jCurrentTimeMillis = System.currentTimeMillis();
                     if (this.deleteArmed == i3 && jCurrentTimeMillis - this.deleteArmedAt < 4000) {
                         SlotInfo slotInfoSlotById = slotById(i3);
@@ -13916,7 +13926,7 @@ public class SimView extends View {
                         toast("Tap ✕ again to delete");
                     }
                 } else if (i >= U_SLOT) {
-                    openSlot(i - 600, null);
+                    openSlot(i - U_SLOT, null);
                 }
                 break;
             case U_C_NAME /* 510 */:

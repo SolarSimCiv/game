@@ -58,6 +58,16 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="net.notaglitch.solarsim" android:path="/oauth/callback" />
             </intent-filter>
+            <!-- A ".ssworld": apps rarely pass the file's name on, so unknown files can be opened with the game too. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/x-solarsim-world" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
             <!-- Discord activity invites use this deep link after app-link verification. -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
