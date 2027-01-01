@@ -40,6 +40,7 @@ public final class ConsoleMain implements SimView.Host {
 
     static void start() {
         ConsoleNative.platformInit();
+        SaveFolders.plainNames = true;
         TitleGalaxy.reroll();
         instance = new ConsoleMain();
         Net.frames = ConsoleMain::frame; // joining and looking for games go on drawing while they wait

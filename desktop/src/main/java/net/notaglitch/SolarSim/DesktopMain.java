@@ -71,7 +71,8 @@ public final class DesktopMain implements SimView.Host {
         // made the galaxy map hitch whenever one of its layers was renewed
         if (System.getProperty("sun.java2d.accthreshold") == null) System.setProperty("sun.java2d.accthreshold", "0");
         DesktopPlatform.Target target = DesktopPlatform.current();
-        java.nio.file.Path logs = DesktopPlatform.logsDir("logs");
+        DesktopPlatform.moveOldFolders();
+        java.nio.file.Path logs = DesktopPlatform.gameLogsDir();
         SolarSimLog.install(logs.toFile(), "SolarSim " + target.displayName() + " client");
         System.setProperty("sun.awt.noerasebackground", "true");
         if (target.os() == DesktopPlatform.Os.WINDOWS && System.getProperty("sun.java2d.d3d") == null) {

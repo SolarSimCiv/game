@@ -10,7 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import net.notaglitch.SolarSim.ConsoleNative;
 
-public final class FileSharedPreferences implements SharedPreferences {
+public final class FileSharedPreferences implements SharedPreferences, net.notaglitch.SolarSim.SaveFolders.Placed {
     private static final HashMap<String, FileSharedPreferences> CACHE = new HashMap<>();
 
     private final File file;
@@ -32,6 +32,16 @@ public final class FileSharedPreferences implements SharedPreferences {
         }
         return p;
     }
+
+    @Override public File settingsFile() { return file; }
+
+    /** the galaxies kept with these settings: in "saves" for the game's own */
+    @Override public File savesFolder() {
+        String name = file.getName().substring(0, file.getName().lastIndexOf('.'));
+        return new File(ConsoleNative.homeDir(), name.equals("solarsim") ? "saves" : "saves-" + name);
+    }
+
+    @Override public Map<String, ?> getAll() { return new LinkedHashMap<>(values); }
 
     private void load() {
         values.clear();

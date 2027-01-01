@@ -8,6 +8,7 @@ public interface SharedPreferences {
         Editor putFloat(String key, float value);
         Editor putBoolean(String key, boolean value);
         Editor remove(String key);
+        default Editor putStringSet(String key, java.util.Set<String> value) { throw new UnsupportedOperationException(); }
         Editor clear();
         boolean commit();
         void apply();
@@ -19,5 +20,11 @@ public interface SharedPreferences {
     float getFloat(String key, float defValue);
     boolean getBoolean(String key, boolean defValue);
     boolean contains(String key);
+    /** every value, as text here */
+    default java.util.Map<String, ?> getAll() { return new java.util.HashMap<String, Object>(); }
+    default java.util.Set<String> getStringSet(String key, java.util.Set<String> defValue) { return defValue; }
+    interface OnSharedPreferenceChangeListener { void onSharedPreferenceChanged(SharedPreferences prefs, String key); }
+    default void registerOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener l) { }
+    default void unregisterOnSharedPreferenceChangeListener(OnSharedPreferenceChangeListener l) { }
     Editor edit();
 }

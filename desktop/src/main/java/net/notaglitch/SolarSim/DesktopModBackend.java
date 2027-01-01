@@ -21,7 +21,7 @@ final class DesktopModBackend {
 
     static ModManager install(SimView sim, String[] args) {
         JvmArchiveReader.install();
-        File modsDir = DesktopPlatform.localStateDir().resolve("mods").toFile();
+        File modsDir = DesktopPlatform.modsDir().toFile();
         File cacheDir = DesktopPlatform.localStateDir().resolve("cache/server-mods").toFile();
         List<File> devDirs = new ArrayList<>();
         if (args != null) {

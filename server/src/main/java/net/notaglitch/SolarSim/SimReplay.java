@@ -41,6 +41,7 @@ public final class SimReplay {
         try (var in = Files.newBufferedReader(save.toPath(), StandardCharsets.UTF_8)) { all.load(in); }
         SimReplay r = new SimReplay();
         r.slot = slot < 0 ? Integer.parseInt(all.getProperty("server.slot", "-1")) : slot;
+        for (var e : SaveFolders.peek(new File(save.getAbsoluteFile().getParentFile(), "saves"), r.slot).entrySet()) all.setProperty(e.getKey(), e.getValue());
         // only this galaxy's own part of the save: never passwords, codes or accounts
         for (String k : all.stringPropertyNames()) if (k.matches("[A-Za-z.]+\\." + r.slot + "(\\.\\d+)?") && !k.startsWith("server.")) r.start.put(k, all.getProperty(k));
         if (!r.start.containsKey("civ." + r.slot)) throw new IOException("There's no saved galaxy there");
