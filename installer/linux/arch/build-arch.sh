@@ -21,6 +21,7 @@ mkdir -p "${WORK}/src/app-image"
 cp -a "${APP_IMAGE}/." "${WORK}/src/app-image/"
 cp "${LINUX_DIR}/solarsim-launcher.desktop" "${WORK}/src/"
 cp "${LINUX_DIR}/net.notaglitch.SolarSimCivLauncher.metainfo.xml" "${WORK}/src/"
+cp "${LINUX_DIR}/net.notaglitch.SolarSimCivLauncher.xml" "${WORK}/src/"
 cp "${ASSETS_DIR}/solarsim-launcher-icon.svg" "${WORK}/src/"
 cp "${ASSETS_DIR}/solarsim-launcher-icon.png" "${WORK}/src/"
 
@@ -44,6 +45,7 @@ else
            "${PKG_STAGE}/usr/bin" \
            "${PKG_STAGE}/usr/share/applications" \
            "${PKG_STAGE}/usr/share/metainfo" \
+           "${PKG_STAGE}/usr/share/mime/packages" \
            "${PKG_STAGE}/usr/share/icons/hicolor/scalable/apps" \
            "${PKG_STAGE}/usr/share/icons/hicolor/256x256/apps"
   cp -a "${WORK}/src/app-image/." "${PKG_STAGE}/opt/solarsim-launcher/"
@@ -55,6 +57,7 @@ else
   ln -s /opt/solarsim-launcher/bin/SolarSimCivLauncher "${PKG_STAGE}/usr/bin/solarsim-launcher"
   cp "${WORK}/src/solarsim-launcher.desktop" "${PKG_STAGE}/usr/share/applications/net.notaglitch.SolarSimCivLauncher.desktop"
   cp "${WORK}/src/net.notaglitch.SolarSimCivLauncher.metainfo.xml" "${PKG_STAGE}/usr/share/metainfo/"
+  cp "${WORK}/src/net.notaglitch.SolarSimCivLauncher.xml" "${PKG_STAGE}/usr/share/mime/packages/"
   cp "${WORK}/src/solarsim-launcher-icon.svg" "${PKG_STAGE}/usr/share/icons/hicolor/scalable/apps/solarsim-launcher.svg"
   cp "${WORK}/src/solarsim-launcher-icon.png" "${PKG_STAGE}/usr/share/icons/hicolor/256x256/apps/solarsim-launcher.png"
   SIZE_BYTES="$(du -sb "${PKG_STAGE}/opt" "${PKG_STAGE}/usr" | awk '{s+=$1} END{print s}')"

@@ -251,6 +251,52 @@ public final class DesktopPlatform {
         return Path.of(home, ".local", "share", "SolarSimCiv").toAbsolutePath().normalize();
     }
 
+    /** the mods, beside the saves since 0.9.0c1 */
+    public static Path modsDir() { return dataDir().resolve("mods"); }
+
+    /** the game's own logs, beside the saves since 0.9.0c1; the launcher's stay where they were */
+    public static Path gameLogsDir() { return dataDir().resolve("logs"); }
+
+    /** the ".ssworld" the program was asked to open, as a path or a file: address; null if there is none */
+    public static Path worldFile(String... args) {
+        for (String a : args) {
+            if (a == null || a.startsWith("--") || !a.toLowerCase(Locale.ROOT).endsWith(".ssworld")) continue;
+            try {
+                Path p = (a.startsWith("file:") ? Path.of(URI.create(a)) : Path.of(a)).toAbsolutePath().normalize();
+                if (Files.isRegularFile(p)) return p;
+            } catch (RuntimeException notAPath) { }
+        }
+        return null;
+    }
+
+    /** brings the mods and logs of older versions to the saves folder */
+    public static void moveOldFolders() {
+        String own = System.getProperty("solarsim.data.dir");
+        if (own != null && !own.isBlank()) return; // somebody else's folder: the player's mods don't belong there
+        moveInto(localStateDir().resolve("mods"), modsDir());
+        moveInto(logsDir("logs"), gameLogsDir());
+    }
+
+    /** moves what is in a folder; what the new one already has, or what is in use, stays behind */
+    static void moveInto(Path from, Path to) {
+        from = from.toAbsolutePath().normalize();
+        to = to.toAbsolutePath().normalize();
+        if (from.equals(to) || Files.isSymbolicLink(from) || !Files.isDirectory(from)) return;
+        java.util.List<Path> all = new java.util.ArrayList<>();
+        try (var in = Files.list(from)) { in.forEach(all::add); } catch (IOException e) { return; }
+        for (Path p : all) {
+            Path there = to.resolve(p.getFileName());
+            try {
+                Files.createDirectories(to);
+                if (!Files.exists(there)) Files.move(p, there);
+                else if (Files.isRegularFile(p) && Files.isRegularFile(there) && Files.mismatch(p, there) < 0) Files.delete(p);
+            } catch (IOException | RuntimeException e) {
+                System.err.println("Could not move " + p.getFileName() + " to the saves folder: " + e.getClass().getSimpleName());
+            }
+        }
+        try { Files.delete(from); } catch (IOException notEmpty) { }
+    }
+
     public static Path logsDir(String subDirName) {
         String safe = (subDirName == null || subDirName.isBlank()) ? "logs" : subDirName;
         if (current().os() == Os.MACOS) {

@@ -18,7 +18,7 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "${WORK}"' EXIT
 
 APPDIR="${WORK}/SolarSimCivLauncher.AppDir"
-mkdir -p "${APPDIR}/usr" "${APPDIR}/usr/share/metainfo"
+mkdir -p "${APPDIR}/usr" "${APPDIR}/usr/share/metainfo" "${APPDIR}/usr/share/mime/packages"
 cp -a "${APP_IMAGE}/." "${APPDIR}/usr/"
 chmod 0755 "${APPDIR}/usr/bin/SolarSimCivLauncher"
 
@@ -38,6 +38,7 @@ cp "${LINUX_DIR}/solarsim-launcher.desktop" "${APPDIR}/net.notaglitch.SolarSimCi
 sed -i 's|^Exec=.*|Exec=AppRun %u|' "${APPDIR}/net.notaglitch.SolarSimCivLauncher.desktop"
 cp "${LINUX_DIR}/net.notaglitch.SolarSimCivLauncher.metainfo.xml" \
   "${APPDIR}/usr/share/metainfo/net.notaglitch.SolarSimCivLauncher.metainfo.xml"
+cp "${LINUX_DIR}/net.notaglitch.SolarSimCivLauncher.xml" "${APPDIR}/usr/share/mime/packages/"
 cp "${ASSETS_DIR}/solarsim-launcher-icon.png" "${APPDIR}/solarsim-launcher.png"
 ln -s solarsim-launcher.png "${APPDIR}/.DirIcon"
 

@@ -24,6 +24,7 @@ mkdir -p %{buildroot}/opt/solarsim-launcher \
          %{buildroot}/usr/bin \
          %{buildroot}/usr/share/applications \
          %{buildroot}/usr/share/metainfo \
+         %{buildroot}/usr/share/mime/packages \
          %{buildroot}/usr/share/icons/hicolor/scalable/apps \
          %{buildroot}/usr/share/icons/hicolor/256x256/apps
 
@@ -35,6 +36,7 @@ fi
 ln -s /opt/solarsim-launcher/bin/SolarSimCivLauncher %{buildroot}/usr/bin/solarsim-launcher
 cp %{_linux_dir}/solarsim-launcher.desktop %{buildroot}/usr/share/applications/net.notaglitch.SolarSimCivLauncher.desktop
 cp %{_linux_dir}/net.notaglitch.SolarSimCivLauncher.metainfo.xml %{buildroot}/usr/share/metainfo/
+cp %{_linux_dir}/net.notaglitch.SolarSimCivLauncher.xml %{buildroot}/usr/share/mime/packages/
 cp %{_assets_dir}/solarsim-launcher-icon.svg %{buildroot}/usr/share/icons/hicolor/scalable/apps/solarsim-launcher.svg
 cp %{_assets_dir}/solarsim-launcher-icon.png %{buildroot}/usr/share/icons/hicolor/256x256/apps/solarsim-launcher.png
 
@@ -43,5 +45,6 @@ cp %{_assets_dir}/solarsim-launcher-icon.png %{buildroot}/usr/share/icons/hicolo
 /usr/bin/solarsim-launcher
 /usr/share/applications/net.notaglitch.SolarSimCivLauncher.desktop
 /usr/share/metainfo/net.notaglitch.SolarSimCivLauncher.metainfo.xml
+/usr/share/mime/packages/net.notaglitch.SolarSimCivLauncher.xml
 /usr/share/icons/hicolor/scalable/apps/solarsim-launcher.svg
 /usr/share/icons/hicolor/256x256/apps/solarsim-launcher.png

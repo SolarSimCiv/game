@@ -24,7 +24,10 @@ final class GameLaunch {
 
     private GameLaunch() {}
 
-    static ProcessBuilder process(LauncherSettings s, DesktopPlatform.Target target) throws IOException {
+    static ProcessBuilder process(LauncherSettings s, DesktopPlatform.Target target) throws IOException { return process(s, target, null); }
+
+    /** {@code world}: a ".ssworld" for the game to open, or null; versions before 0.9.0c1 ignore it */
+    static ProcessBuilder process(LauncherSettings s, DesktopPlatform.Target target, Path world) throws IOException {
         Path exe = s.installDir.resolve(target.gameExecutableRelativePath()).toAbsolutePath().normalize();
         List<String> command = new ArrayList<>();
         List<String> extra = splitArgs(s.jvmArgs);
@@ -39,6 +42,7 @@ final class GameLaunch {
             command.addAll(javaCommand(Path.of(s.javaPath), startupFile(s.installDir, target), extra));
         }
         command.addAll(gameArgs(s));
+        if (world != null) command.add(world.toString());
         process.directory(s.installDir.toFile());
         process.environment().put("SOLARSIM_CDN_LAUNCHER", "1");
         if ("gamejolt".equals(DesktopPlatform.flavor())) {

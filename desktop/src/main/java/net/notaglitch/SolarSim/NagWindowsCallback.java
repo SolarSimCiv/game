@@ -78,7 +78,11 @@ public final class NagWindowsCallback {
                         serveBrowserRedirect(listening, socket, reader, request, controller);
                     } else {
                         // The legacy Windows protocol handler forwards this single line.
-                        boolean accepted = request.length() < 1024
+                        java.util.function.Consumer<java.nio.file.Path> opener = worldOpener;
+                        java.nio.file.Path world = opener != null && request.startsWith(WORLD)
+                                ? DesktopPlatform.worldFile(java.net.URLDecoder.decode(request.substring(WORLD.length()), StandardCharsets.UTF_8)) : null;
+                        if (world != null) opener.accept(world);
+                        boolean accepted = world != null || request.length() < 1024
                                 && request.startsWith(NagApi.CALLBACK)
                                 && controller.callback(request);
                         OutputStreamWriter response = new OutputStreamWriter(
@@ -148,10 +152,24 @@ public final class NagWindowsCallback {
     }
 
     /** Fallback for previously issued custom-scheme approvals. */
+    private static final String WORLD = "WORLD ";
+    /** set by the game: takes a ".ssworld" that was opened while it runs */
+    public static volatile java.util.function.Consumer<java.nio.file.Path> worldOpener;
+
+    /** false when no game is running that could open it */
+    public static boolean openInRunningGame(java.nio.file.Path world) {
+        String line = WORLD + java.net.URLEncoder.encode(world.toString(), StandardCharsets.UTF_8);
+        return line.length() <= 4096 && deliver(line);
+    }
+
     public static boolean deliverToRunningGame(String url) {
         if (url == null || !url.startsWith(NagApi.CALLBACK) || url.length() > 1024
                 || url.indexOf('\n') >= 0 || url.indexOf('\r') >= 0)
             return false;
+        return deliver(url);
+    }
+
+    private static boolean deliver(String url) {
         for (int port = FIRST_PORT; port <= LAST_PORT; port++) {
             try (Socket socket = new Socket()) {
                 socket.connect(new InetSocketAddress(LOOPBACK, port), 300);

@@ -45,6 +45,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 #endif
 MinVersion=10.0
 CloseApplications=yes
+ChangesAssociations=yes
 RestartApplications=no
 ShowLanguageDialog=no
 VersionInfoCompany={#MyAppPublisher}
@@ -65,6 +66,13 @@ Source: "assets\solarsim-launcher-icon.ico"; DestDir: "{app}"; Flags: ignorevers
 [Icons]
 Name: "{group}\SolarSim Civ Launcher"; Filename: "{app}\SolarSimCivLauncher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\solarsim-launcher-icon.ico"
 Name: "{autodesktop}\SolarSim Civ Launcher"; Filename: "{app}\SolarSimCivLauncher.exe"; WorkingDir: "{app}"; IconFilename: "{app}\solarsim-launcher-icon.ico"; Tasks: desktopicon
+
+[Registry]
+; Opening a .ssworld adds the galaxy in it to the game
+Root: HKA; Subkey: "Software\Classes\.ssworld"; ValueType: string; ValueData: "SolarSimCiv.World"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\SolarSimCiv.World"; ValueType: string; ValueData: "SolarSim world"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SolarSimCiv.World\DefaultIcon"; ValueType: string; ValueData: """{app}\SolarSimCivLauncher.exe"",0"
+Root: HKA; Subkey: "Software\Classes\SolarSimCiv.World\shell\open\command"; ValueType: string; ValueData: """{app}\SolarSimCivLauncher.exe"" ""%1"""
 
 [Run]
 Filename: "{app}\SolarSimCivLauncher.exe"; Description: "Launch SolarSim Civ Launcher"; Flags: postinstall nowait skipifsilent runasoriginaluser

@@ -7,5 +7,5 @@ Icon=solarsim-launcher
 Terminal=false
 Categories=Game;Simulation;
 StartupWMClass=net-notaglitch-launcher-LauncherMain
-MimeType=x-scheme-handler/net.notaglitch.solarsim;
+MimeType=x-scheme-handler/net.notaglitch.solarsim;application/x-solarsim-world;
 Keywords=space;simulation;civilization;solarsim;

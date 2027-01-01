@@ -7,6 +7,12 @@ import android.os.Bundle;
 import android.widget.EditText;
 
 public class MainActivity extends Activity implements SimView.Host {
+    /** writes saves beside the game, which would stand still for it */
+    private static final java.util.concurrent.Executor SAVING = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "saving");
+        t.setDaemon(true);
+        return t;
+    });
     private SimView sim;
 
     @Override // android.app.Activity
@@ -14,6 +20,8 @@ public class MainActivity extends Activity implements SimView.Host {
         super.onCreate(bundle);
         SolarSimLog.install(new java.io.File(getFilesDir(),"logs"),"SolarSim Android client");
         SolarSimLog.log("Client","INFO","Starting Android Alpha "+BuildConfig.VERSION_NAME);
+        SaveFolders.writer = SAVING;
+        SaveFolders.sync = out -> out.getFD().sync();
         CrashReport.install(getApplicationContext()); // before any game code: a crash is kept and shown on the next launch
         getWindow().addFlags(128);
         String crash = CrashReport.pending(this);
@@ -77,6 +85,7 @@ public class MainActivity extends Activity implements SimView.Host {
         super.onPause();
         this.started = false;
         if (this.sim != null) this.sim.setRunning(false);
+        SaveFolders.flushAll(); // the app may be closed any time from now on
     }
 
     @Override // android.app.Activity

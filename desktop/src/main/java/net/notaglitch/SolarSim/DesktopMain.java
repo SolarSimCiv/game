@@ -72,7 +72,11 @@ public final class DesktopMain implements SimView.Host {
         // made the galaxy map hitch whenever one of its layers was renewed
         if (System.getProperty("sun.java2d.accthreshold") == null) System.setProperty("sun.java2d.accthreshold", "0");
         DesktopPlatform.Target target = DesktopPlatform.current();
-        java.nio.file.Path logs = DesktopPlatform.logsDir("logs");
+        java.nio.file.Path opened = DesktopPlatform.worldFile(args);
+        if (opened != null && NagWindowsCallback.openInRunningGame(opened)) return; // before the log is opened, which is the running game's
+        worldToOpen = opened;
+        DesktopPlatform.moveOldFolders();
+        java.nio.file.Path logs = DesktopPlatform.gameLogsDir();
         SolarSimLog.install(logs.toFile(), "SolarSim " + target.displayName() + " client");
         System.setProperty("sun.awt.noerasebackground", "true");
         if (target.os() == DesktopPlatform.Os.WINDOWS && System.getProperty("sun.java2d.d3d") == null) {
@@ -92,6 +96,10 @@ public final class DesktopMain implements SimView.Host {
                 System.err.println("No running SolarSim instance is expecting a NAG OAuth callback");
             return;
         }
+        if (target.os() == DesktopPlatform.Os.MACOS) {
+            try { java.awt.Desktop.getDesktop().setOpenFileHandler(e -> e.getFiles().forEach(f -> openWorld(f.toPath()))); }
+            catch (RuntimeException e) { System.err.println("World files can't be opened from Finder: " + e); }
+        }
         if (DesktopPlatformServicesFactory.preLaunchCheck(args)) {
             return;
         }
@@ -109,7 +117,7 @@ public final class DesktopMain implements SimView.Host {
             catch(Throwable ignored){}
             // The separate, CDN-managed game launcher (or store-managed build: Steam / Game Jolt)
             // already handles updates. Do not show a second obsolete update splash.
-            if ("1".equals(System.getenv("SOLARSIM_CDN_LAUNCHER"))
+            if (worldToOpen != null || "1".equals(System.getenv("SOLARSIM_CDN_LAUNCHER"))
                     || !DesktopPlatformServicesFactory.useStandaloneUpdateSplash()) {
                 new DesktopMain().start();
                 return;
@@ -195,6 +203,7 @@ public final class DesktopMain implements SimView.Host {
         // Keep the Windows URL protocol pointing at the currently launched C3 binary.
         // This repairs old installations and works when several game instances are open.
         NagWindowsProtocol.registerCurrentLauncher();
+        if (!"1".equals(System.getenv("SOLARSIM_CDN_LAUNCHER"))) NagWindowsProtocol.registerWorldFiles(); // the launcher's setup links them to the launcher
     }
 
     private String loadInstallationId() {
@@ -250,6 +259,37 @@ public final class DesktopMain implements SimView.Host {
         });
         timer.setCoalesce(true);
         timer.start();
+        ready = true;
+        NagWindowsCallback.worldOpener = DesktopMain::openWorld;
+        java.nio.file.Path first = worldToOpen;
+        worldToOpen = null;
+        if (first != null) SwingUtilities.invokeLater(() -> openWorld(first));
+    }
+
+    private static volatile java.nio.file.Path worldToOpen;
+    private static volatile boolean ready;
+
+    /** adds the galaxy in a ".ssworld", or remembers it until the game is open */
+    private static void openWorld(java.nio.file.Path file) {
+        if (DesktopPlatform.worldFile(file.toString()) == null) return;
+        DesktopMain game = activeInstance;
+        if (!ready || game == null) {
+            worldToOpen = file;
+            return;
+        }
+        byte[] data;
+        try {
+            data = java.nio.file.Files.size(file) > WorldFiles.MAX_BYTES ? null : java.nio.file.Files.readAllBytes(file);
+        } catch (java.io.IOException e) { data = null; }
+        byte[] read = data;
+        SwingUtilities.invokeLater(() -> {
+            if (game.frame != null) {
+                game.frame.setExtendedState(game.frame.getExtendedState() & ~Frame.ICONIFIED);
+                game.frame.toFront();
+            }
+            if (read == null) game.sim.toast("This world can't be read");
+            else game.sim.openWorldFile(read);
+        });
     }
 
     /** --benchmark [report file]: open the game, run the benchmark once it has a size, then print, save and quit */

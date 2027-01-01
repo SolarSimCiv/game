@@ -17,7 +17,7 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
-public final class FileSharedPreferences implements SharedPreferences {
+public final class FileSharedPreferences implements SharedPreferences, net.notaglitch.SolarSim.SaveFolders.Placed {
     private static final ConcurrentHashMap<String, FileSharedPreferences> CACHE = new ConcurrentHashMap<>();
 
     private final File file;
@@ -44,6 +44,20 @@ public final class FileSharedPreferences implements SharedPreferences {
         String safe = (name == null || name.isBlank()) ? "solarsim" : name.replaceAll("[^A-Za-z0-9._-]", "_");
         File f = new File(getDataDir(), safe + ".properties");
         return CACHE.computeIfAbsent(f.getAbsolutePath(), k -> new FileSharedPreferences(f));
+    }
+
+    @Override public File settingsFile() { return file; }
+
+    /** the galaxies kept with these settings: in "saves" for the game's own */
+    @Override public File savesFolder() {
+        String name = file.getName().substring(0, file.getName().lastIndexOf('.'));
+        return new File(file.getParentFile(), name.equals("solarsim") ? "saves" : "saves-" + name);
+    }
+
+    @Override public synchronized Map<String, ?> getAll() {
+        Map<String, String> all = new HashMap<>();
+        for (String k : props.stringPropertyNames()) all.put(k, props.getProperty(k));
+        return all;
     }
 
     private synchronized void load() {

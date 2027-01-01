@@ -16,17 +16,46 @@ final class NagWindowsProtocol {
     private static final String KEY = "HKCU\\Software\\Classes\\net.notaglitch.solarsim";
     private NagWindowsProtocol() {}
 
-    static boolean registerCurrentLauncher() {
+    /** links ".ssworld" files to this game, where no launcher or setup has done it: for copies from a zip or a store */
+    static boolean registerWorldFiles() {
+        Path path = packagedGame();
+        if (path == null) return false;
+        String classes = "HKCU\\Software\\Classes\\", type = classes + "SolarSimCiv.World", open = type + "\\shell\\open\\command";
+        try {
+            java.util.regex.Matcher was = java.util.regex.Pattern.compile("REG_SZ\\s+\"([^\"]+)\"").matcher(ask(open));
+            if (was.find() && Files.isRegularFile(Path.of(was.group(1)))) return true; // the one linked already is still there
+            return reg("add", type, "/ve", "/t", "REG_SZ", "/d", "SolarSim world", "/f")
+                && reg("add", type + "\\DefaultIcon", "/ve", "/t", "REG_SZ", "/d", "\"" + path + "\",0", "/f")
+                && reg("add", open, "/ve", "/t", "REG_SZ", "/d", "\"" + path + "\" \"%1\"", "/f")
+                && reg("add", classes + ".ssworld", "/ve", "/t", "REG_SZ", "/d", "SolarSimCiv.World", "/f");
+        } catch (Exception ignored) { return false; }
+    }
+
+    private static String ask(String key) throws IOException, InterruptedException {
+        Process p = new ProcessBuilder("reg.exe", "query", key, "/ve").redirectErrorStream(true).start();
+        String said = new String(p.getInputStream().readAllBytes(), java.nio.charset.Charset.defaultCharset());
+        p.waitFor(6, TimeUnit.SECONDS);
+        return said;
+    }
+
+    /** the packaged game this is, or null */
+    private static Path packagedGame() {
         if (!System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).contains("win"))
-            return false;
+            return null;
         String executable = ProcessHandle.current().info().command().orElse("");
         Path path;
         try { path = Path.of(executable).toAbsolutePath().normalize(); }
-        catch (RuntimeException ignored) { return false; }
+        catch (RuntimeException ignored) { return null; }
         if (path.getFileName() == null
                 || !path.getFileName().toString().equalsIgnoreCase("SolarSimCiv.exe")
                 || !Files.isRegularFile(path))
-            return false;
+            return null;
+        return path;
+    }
+
+    static boolean registerCurrentLauncher() {
+        Path path = packagedGame();
+        if (path == null) return false;
         String target = "\"" + path + "\" \"%1\"";
         try {
             return reg("add", KEY, "/ve", "/t", "REG_SZ",

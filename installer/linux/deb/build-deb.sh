@@ -25,6 +25,7 @@ mkdir -p "${PKG_ROOT}/DEBIAN" \
   "${PKG_ROOT}/usr/bin" \
   "${PKG_ROOT}/usr/share/applications" \
   "${PKG_ROOT}/usr/share/metainfo" \
+  "${PKG_ROOT}/usr/share/mime/packages" \
   "${PKG_ROOT}/usr/share/icons/hicolor/scalable/apps" \
   "${PKG_ROOT}/usr/share/icons/hicolor/256x256/apps"
 
@@ -40,6 +41,7 @@ fi
 ln -s /opt/solarsim-launcher/bin/SolarSimCivLauncher "${PKG_ROOT}/usr/bin/solarsim-launcher"
 cp "${LINUX_DIR}/solarsim-launcher.desktop" "${PKG_ROOT}/usr/share/applications/net.notaglitch.SolarSimCivLauncher.desktop"
 cp "${LINUX_DIR}/net.notaglitch.SolarSimCivLauncher.metainfo.xml" "${PKG_ROOT}/usr/share/metainfo/"
+cp "${LINUX_DIR}/net.notaglitch.SolarSimCivLauncher.xml" "${PKG_ROOT}/usr/share/mime/packages/"
 cp "${ASSETS_DIR}/solarsim-launcher-icon.svg" "${PKG_ROOT}/usr/share/icons/hicolor/scalable/apps/solarsim-launcher.svg"
 if command -v python3 >/dev/null 2>&1 && python3 -c "import PIL" 2>/dev/null; then
   python3 -c "from PIL import Image; Image.open('${ASSETS_DIR}/solarsim-launcher-icon.png').resize((256,256)).save('${PKG_ROOT}/usr/share/icons/hicolor/256x256/apps/solarsim-launcher.png')"

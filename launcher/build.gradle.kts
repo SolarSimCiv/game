@@ -213,7 +213,16 @@ val packageDesktop = tasks.register("packageDesktop") {
             val minimumMacos = Regex("(<key>LSMinimumSystemVersion</key>\\s*<string>)[^<]*(</string>)")
             val xml = plist.readText()
             check(minimumMacos.containsMatchIn(xml)) { "No minimum macOS version to correct in $plist" }
-            plist.writeText(xml
+            val worldFiles = "<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>SolarSim world</string>" +
+                "<key>CFBundleTypeRole</key><string>Editor</string><key>LSHandlerRank</key><string>Owner</string>" +
+                "<key>LSItemContentTypes</key><array><string>net.notaglitch.solarsim.world</string></array></dict></array>" +
+                "<key>UTExportedTypeDeclarations</key><array><dict><key>UTTypeIdentifier</key><string>net.notaglitch.solarsim.world</string>" +
+                "<key>UTTypeDescription</key><string>SolarSim world</string>" +
+                "<key>UTTypeConformsTo</key><array><string>public.data</string></array>" + // not as a zip: Finder would unpack it
+                "<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>ssworld</string></array>" +
+                "<key>public.mime-type</key><string>application/x-solarsim-world</string></dict></dict></array>\n"
+            val end = xml.lastIndexOf("</dict>")
+            plist.writeText((xml.substring(0, end) + worldFiles + xml.substring(end))
                 .replace(Regex("(<key>CFBundleShortVersionString</key>\\s*<string>)[^<]*(</string>)"), "$1$displayVersion$2")
                 .replace(Regex("(<key>CFBundleVersion</key>\\s*<string>)[^<]*(</string>)"), "$1$versionParts$2")
                 .replace(minimumMacos) { it.groupValues[1] + "12.0" + it.groupValues[2] })

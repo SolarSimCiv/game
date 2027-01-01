@@ -31,6 +31,7 @@ import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
 import net.notaglitch.SolarSim.DesktopPlatform;
+import net.notaglitch.SolarSim.NagWindowsCallback;
 
 /**
  * Separate, CDN-first SolarSim Civ launcher. The game process is never running
@@ -85,13 +86,39 @@ public final class LauncherMain {
         if (target.os() == DesktopPlatform.Os.MACOS && System.getProperty("apple.awt.application.name") == null) {
             System.setProperty("apple.awt.application.name", "SolarSim Civ Launcher");
         }
+        Path opened = DesktopPlatform.worldFile(args);
+        if (opened != null && NagWindowsCallback.openInRunningGame(opened)) return;
+        if (target.os() == DesktopPlatform.Os.MACOS) {
+            try {
+                java.awt.Desktop.getDesktop().setOpenFileHandler(e -> e.getFiles().forEach(f -> {
+                    Path file = DesktopPlatform.worldFile(f.getPath());
+                    if (file == null || NagWindowsCallback.openInRunningGame(file)) return;
+                    SwingUtilities.invokeLater(() -> {
+                        world = file;
+                        if (active != null) active.openWorld();
+                    });
+                }));
+            } catch (RuntimeException e) { System.err.println("World files can't be opened from Finder: " + e); }
+        }
         SwingUtilities.invokeLater(() -> {
             try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()); }
             catch (Exception ignored) {}
             LauncherMain app = new LauncherMain();
             app.show();
-            app.checkUpdates();
+            active = app;
+            if (opened != null) world = opened;
+            if (world == null || !app.installed()) app.checkUpdates();
+            else app.openWorld();
         });
+    }
+
+    /** a ".ssworld" for the game to open when it starts; only on the window's thread */
+    private static Path world;
+    private static LauncherMain active;
+
+    /** starts the game with it; while the game still has to be installed, it waits for that */
+    private void openWorld() {
+        if (installed()) launchGame();
     }
 
     private static Path configPath() {
@@ -424,7 +451,8 @@ public final class LauncherMain {
         try {
             boolean custom = !settings.javaPath.isBlank() || !settings.jvmArgs.isBlank();
             long started = System.nanoTime();
-            game = GameLaunch.process(settings, DesktopPlatform.current()).start();
+            game = GameLaunch.process(settings, DesktopPlatform.current(), world).start();
+            world = null;
             setStatus("Game is running", "The launcher will return when SolarSim Civ closes.");
             frame.setVisible(false);
             updateControls();

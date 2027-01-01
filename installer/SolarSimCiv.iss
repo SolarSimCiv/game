@@ -54,6 +54,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 #endif
 MinVersion=10.0
 CloseApplications=yes
+ChangesAssociations=yes
 RestartApplications=no
 ShowLanguageDialog=no
 VersionInfoCompany={#MyAppPublisher}
@@ -77,6 +78,13 @@ Source: "..\desktop\build\jpackage\SolarSimCiv\*"; DestDir: "{app}"; Flags: igno
 Name: "{group}\SolarSim Civ"; Filename: "{app}\SolarSimCiv.exe"; WorkingDir: "{app}"
 Name: "{group}\SolarSim Civ Website"; Filename: "https://solarsim.fun/"
 Name: "{autodesktop}\SolarSim Civ"; Filename: "{app}\SolarSimCiv.exe"; WorkingDir: "{app}"; Tasks: desktopicon
+
+[Registry]
+; Opening a .ssworld adds the galaxy in it to the game
+Root: HKA; Subkey: "Software\Classes\.ssworld"; ValueType: string; ValueData: "SolarSimCiv.World"; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\SolarSimCiv.World"; ValueType: string; ValueData: "SolarSim world"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\SolarSimCiv.World\DefaultIcon"; ValueType: string; ValueData: """{app}\SolarSimCiv.exe"",0"
+Root: HKA; Subkey: "Software\Classes\SolarSimCiv.World\shell\open\command"; ValueType: string; ValueData: """{app}\SolarSimCiv.exe"" ""%1"""
 
 [Run]
 Filename: "{app}\SolarSimCiv.exe"; Description: "Launch SolarSim Civ"; Flags: postinstall nowait skipifsilent runasoriginaluser
