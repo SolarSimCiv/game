@@ -14,5 +14,5 @@ tool validate --bundle="$B/app.aab" > /dev/null
 jarsigner -keystore "$SIGNING_STORE_FILE" -storepass:env SIGNING_STORE_PASSWORD -keypass:env SIGNING_KEY_PASSWORD -sigalg SHA256withRSA -digestalg SHA-256 \
   -signedjar "out/People Creator.aab" "$B/app.aab" "$SIGNING_KEY_ALIAS" > /dev/null
 jarsigner -verify "out/People Creator.aab" | grep "jar verified"
-keytool -printcert -jarfile "out/People Creator.aab" | tr -d ':' | tr 'A-F' 'a-f' | grep -q "$WANT" || { echo "::error::The bundle is not signed with the game's key"; exit 1; }
+keytool -printcert -jarfile "out/People Creator.aab" | tr -d ':' | tr 'A-F' 'a-f' | grep "$WANT" > /dev/null || { echo "::error::The bundle is not signed with the game's key"; exit 1; }
 tool dump manifest --bundle="out/People Creator.aab" | grep -oE '(package|android:(versionCode|versionName|minSdkVersion|targetSdkVersion))="[^"]*"'
