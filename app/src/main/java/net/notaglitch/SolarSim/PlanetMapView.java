@@ -48,6 +48,18 @@ final class PlanetMapView {
     final CityView inside;
 
     private float W, H, dp, top, bottom;
+    /** The screen's real edges, which everything but the controls reaches, and its size round the middle of the view. Without a safe area 0, 0, W, H and W, H. */
+    private float eL, eT, eR, eB, eW, eH;
+    private void size(float w, float h) {
+        W = w;
+        H = h;
+        eL = view.v.edgeL();
+        eT = view.v.edgeT();
+        eR = view.v.edgeR();
+        eB = view.v.edgeB();
+        eW = 2 * Math.max(w / 2 - eL, eR - w / 2);
+        eH = 2 * Math.max(h / 2 - eT, eB - h / 2);
+    }
     private final ArrayList<Runnable> acts = new ArrayList<>();
     private Canvas cv;
 
@@ -187,7 +199,7 @@ final class PlanetMapView {
     }
 
     // ---- the view ----
-    private double least() { return Math.max(H / Math.PI, W / (2 * Math.PI)); }
+    private double least() { return Math.max(eH / Math.PI, eW / (2 * Math.PI)); }
     float x(double l) { return (float) (W / 2 + PlanetMap.east(lon, l) * ppr); }
     float y(double l) { return (float) (H / 2 + (l - lat) * ppr); }
     double lonAt(float x) { return PlanetMap.wrap(lon + (x - W / 2) / ppr); }
@@ -215,7 +227,7 @@ final class PlanetMapView {
             sx = x(lo);
             sy = y(la);
         }
-        return sx > -beside && sx < W + beside && sy > -beside && sy < H + beside;
+        return sx > eL - beside && sx < eR + beside && sy > eT - beside && sy < eB + beside;
     }
 
     /** things fade as the globe carries them round its edge */
@@ -244,7 +256,7 @@ final class PlanetMapView {
         }
         if (W <= 0 || H <= 0 || ppr <= 0) return; // not drawn yet
         ppr = Math.max(least(), Math.min(least() * 14, ppr));
-        double half = H / 2 / ppr;
+        double half = eH / 2 / ppr;
         lat = Math.max(-Math.PI / 2 + half, Math.min(Math.PI / 2 - half, lat));
         lon = PlanetMap.wrap(lon);
     }
@@ -361,7 +373,7 @@ final class PlanetMapView {
         p.setStyle(Paint.Style.FILL);
         int[] of = inside.airOf(body, owned() ? view.civ.aquatic() : view.waterCities(body) && view.civ.aquatic());
         if (of[1] != 0) for (int i = 0; i < 22; i++) { // they come from the middle and go by
-            float at = (t * 1.5f + hash(i, 3, 1)) % 1, a = i * 2.4f, far = at * at * 0.85f * (W + H) / 2, r = Math.min(W, H) * (0.06f + 0.4f * at);
+            float at = (t * 1.5f + hash(i, 3, 1)) % 1, a = i * 2.4f, far = at * at * 0.85f * (eW + eH) / 2, r = Math.min(W, H) * (0.06f + 0.4f * at);
             float x = W / 2 + (float) Math.cos(a) * far, y = H / 2 + (float) Math.sin(a) * far, show = Math.min(1, Math.min(t, 1 - t) * 6) * Math.min(1, at * 3);
             p.setColor((int) (105 * show) << 24 | of[1]);
             cloud.reset();
@@ -372,7 +384,7 @@ final class PlanetMapView {
             c.drawPath(cloud, p);
         }
         p.setColor((int) (255 * thick * thick * (3 - 2 * thick)) << 24 | of[0]);
-        c.drawRect(0, 0, W, H, p);
+        c.drawRect(eL, eT, eR, eB, p);
     }
 
     /** as close as it gets to a city: then into it */
@@ -489,8 +501,8 @@ final class PlanetMapView {
         if (world == null || world.key != key) world = paint(world, TW, TH, 0, 2 * Math.PI, -Math.PI / 2, Math.PI, key);
         boolean fits = sharp != null && sharp.key == key;
         if (!fits && (sharp == null || still > 0) || fits && still >= 3 && (now - lastMoveMs >= 140) && !exact()) {
-            double padX = Math.min(0.12, (2 * Math.PI * ppr / W - 1) / 2), wide = W * (1 + 2 * padX) / ppr;
-            double t = Math.max(-Math.PI / 2, lat - H * 0.6 / ppr), b = Math.min(Math.PI / 2, lat + H * 0.6 / ppr);
+            double padX = Math.min(0.12, (2 * Math.PI * ppr / eW - 1) / 2), wide = eW * (1 + 2 * padX) / ppr;
+            double t = Math.max(-Math.PI / 2, lat - eH * 0.6 / ppr), b = Math.min(Math.PI / 2, lat + eH * 0.6 / ppr);
             double effC = effCoarse(wide, b - t);
             int w = Math.max(16, (int) (wide * ppr / effC)), h = Math.max(16, (int) ((b - t) * ppr / effC));
             sharp = paint(sharp, w, h, lon - wide / 2, wide, t, b - t, key);
@@ -505,8 +517,8 @@ final class PlanetMapView {
     }
 
     private boolean exact() {
-        double padX = Math.min(0.12, (2 * Math.PI * ppr / W - 1) / 2), wide = W * (1 + 2 * padX) / ppr;
-        double t = Math.max(-Math.PI / 2, lat - H * 0.6 / ppr), b = Math.min(Math.PI / 2, lat + H * 0.6 / ppr);
+        double padX = Math.min(0.12, (2 * Math.PI * ppr / eW - 1) / 2), wide = eW * (1 + 2 * padX) / ppr;
+        double t = Math.max(-Math.PI / 2, lat - eH * 0.6 / ppr), b = Math.min(Math.PI / 2, lat + eH * 0.6 / ppr);
         double effC = effCoarse(wide, b - t);
         return covers() && Math.abs(sharp.dLon * ppr / sharp.bmp.getWidth() / effC - 1) < 0.03;
     }
@@ -514,9 +526,9 @@ final class PlanetMapView {
     private boolean covers() {
         boolean fullLon = sharp.dLon >= 2 * Math.PI - 1e-5;
         double off = PlanetMap.east(sharp.lon0 + sharp.dLon / 2, lon);
-        return (fullLon || Math.abs(off) + W / 2 / ppr <= sharp.dLon / 2 + 1e-6)
-                && lat - H / 2 / ppr >= sharp.lat0 - 1e-6
-                && lat + H / 2 / ppr <= sharp.lat0 + sharp.dLat + 1e-6;
+        return (fullLon || Math.abs(off) + eW / 2 / ppr <= sharp.dLon / 2 + 1e-6)
+                && lat - eH / 2 / ppr >= sharp.lat0 - 1e-6
+                && lat + eH / 2 / ppr <= sharp.lat0 + sharp.dLat + 1e-6;
     }
 
     private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
@@ -525,8 +537,8 @@ final class PlanetMapView {
     private void lay(Canvas c, Ground g) {
         float w = (float) (g.dLon * ppr), t = y(g.lat0), h = (float) (g.dLat * ppr), round = (float) (2 * Math.PI * ppr);
         float l = (float) (W / 2 + PlanetMap.east(lon, g.lon0 + g.dLon / 2) * ppr) - w / 2;
-        for (float x = l - round; x < W; x += round) {
-            if (x + w <= 0) continue;
+        for (float x = l - round; x < eR; x += round) {
+            if (x + w <= eL) continue;
             to.set(x, t, x + w + 0.5f, t + h);
             c.drawBitmap(g.bmp, null, to, smooth);
         }
@@ -750,8 +762,7 @@ final class PlanetMapView {
     void draw(Canvas c, float w, float h) {
         SimView v = view.v;
         cv = c;
-        W = w;
-        H = h;
+        size(w, h);
         dp = v.dp;
         acts.clear();
         if (!ready()) {
@@ -776,7 +787,7 @@ final class PlanetMapView {
         p.setShader(null);
         p.setStyle(Paint.Style.FILL);
         p.setColor(0xFF05070F);
-        c.drawRect(0, 0, w, h, p);
+        c.drawRect(eL, eT, eR, eB, p);
         cities();
         if (globe) globe(c);
         else ground(c);
@@ -801,8 +812,7 @@ final class PlanetMapView {
     /** the map behind the pages, still */
     void backdrop(Canvas c, float w, float h) {
         if (ppr == 0 || !ready()) return;
-        W = w;
-        H = h;
+        size(w, h);
         dp = view.v.dp;
         keep();
         if (globe) globe(c);
@@ -1559,7 +1569,7 @@ final class PlanetMapView {
         SimView v = view.v;
         Paint p = v.paint;
         p.setColor(0xD90B1020);
-        c.drawRect(0, 0, W, 48 * dp, p);
+        v.drawFullWidthHeader(c, 48 * dp, p);
         v.btn(0, 4, 0, null, false, 0, 0, W, 48 * dp);
         v.text.setTextAlign(Paint.Align.LEFT);
         v.text.setFakeBoldText(true);
@@ -1825,10 +1835,10 @@ final class PlanetMapView {
         p.setShader(null);
         p.setStyle(Paint.Style.FILL);
         p.setColor(0xFF03040A);
-        c.drawRect(0, 0, W, H, p);
+        c.drawRect(eL, eT, eR, eB, p);
         double R = radius();
-        if (R < Math.hypot(W, H) / 2) for (int i = 0; i < 160; i++) {
-            float x = W * hash(i, 1, 1), y = H * hash(i, 2, 5);
+        if (R < Math.hypot(eW, eH) / 2) for (int i = 0; i < 160; i++) {
+            float x = eL + (eR - eL) * hash(i, 1, 1), y = eT + (eB - eT) * hash(i, 2, 5);
             if (Math.hypot(x - W / 2, y - H / 2) < R) continue;
             p.setColor(((int) (60 + 160 * hash(i, 3, 9)) << 24) | 0xFFFFFF);
             c.drawCircle(x, y, dp * (0.5f + 0.8f * hash(i, 7, 2)), p);
@@ -1836,7 +1846,10 @@ final class PlanetMapView {
         int quality = Math.max(0, Math.min(2, v.quality));
         ball.world(v.renderer, body, map, quality);
         claims();
-        ball.draw(c, p, W / 2, H / 2, R, lon, lat, W, H, dp, quality);
+        c.save();
+        c.translate(eL, eT); // its picture begins at the screen's corner
+        ball.draw(c, p, W / 2 - eL, H / 2 - eT, R, lon, lat, eR - eL, eB - eT, dp, quality);
+        c.restore();
         p.setStyle(Paint.Style.FILL);
     }
 

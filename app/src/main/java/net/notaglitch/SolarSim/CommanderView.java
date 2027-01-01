@@ -317,7 +317,7 @@ final class CommanderView {
         float room = Math.min((w - padL - padR) / (wide ? 640 : 330), (h - padT - padB) / (wide ? 330 : 560));
         u = Math.min(unit, room);
         zones.clear();
-        fill(back, 0, 0, w, h);
+        fill(back, edge(0, 0), edge(0, 1), edge(w, 2), edge(h, 3));
         float sl = 0, st = 0, sr, sb, pl, pt, pr = w, pb = h;
         if (wide) {
             float side = Math.max(300 * u, Math.min(480 * u, (w - padL - padR) * 0.46f)) + padR;
@@ -330,13 +330,18 @@ final class CommanderView {
             sb = pt = padT + (h - padT - padB) * 0.46f;
         }
         c.save();
-        c.clipRect(sl, st, sr, sb);
+        c.clipRect(edge(sl, 0), edge(st, 1), edge(sr, 2), edge(sb, 3));
         stage(sl, st, sr, sb, wide);
         c.restore();
-        fill(panel, pl, pt, pr, pb);
+        fill(panel, edge(pl, 0), edge(pt, 1), edge(pr, 2), edge(pb, 3));
         if (picking != null) picker(pl + (wide ? 0 : padL), pt + (wide ? padT : 0), pr - padR, pb - padB);
         else panel(pl + (wide ? 0 : padL), pt + (wide ? padT : 0), pr - padR, pb - padB);
         if (!pressed && Math.abs(fling) > 1) { scrollBy(fling * step); fling *= (float) Math.exp(-4 * step); }
+    }
+
+    /** a side of a picture that ends where the view does goes on to the screen's real edge, 0 to 3 for left, top, right and bottom */
+    private float edge(float at, int side) {
+        return side == 0 ? at == 0 ? v.edgeL() : at : side == 1 ? at == 0 ? v.edgeT() : at : side == 2 ? at == w ? v.edgeR() : at : at == h ? v.edgeB() : at;
     }
 
     private void stage(float l, float t, float r, float b, boolean wide) {
@@ -377,7 +382,7 @@ final class CommanderView {
     /** the backdrop, with the person on it; end: how far down the ground goes */
     private void scene(float l, float t, float r, float b, float end) {
         float sw = r - l, sh = b - t, head = 30 * u, d = night;
-        backdrop(l, t, r, end, t + sh * 0.84f, d);
+        backdrop(edge(l, 0), edge(t, 1), edge(r, 2), edge(end, 3), t + sh * 0.84f, d);
         float grown = Math.min((sh - head) * 0.62f, sw * 0.62f), size = k.child ? grown * 1.25f : grown, feet = t + sh * 0.93f;
         if (zoom > 0) {
             size *= zoom == 1 ? 1.75f : 3;

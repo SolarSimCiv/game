@@ -53,9 +53,9 @@ final class HomeView {
         p.setShader(null);
         p.setStyle(Paint.Style.FILL);
         p.setColor(0xE00B1020);
-        c.drawRect(0, 0, W, bar, p);
+        v.drawFullWidthHeader(c, bar, p);
         p.setColor(age == null ? GOLD : age.accent());
-        c.drawRect(0, bar, W, bar + 2 * dp, p);
+        c.drawRect(v.edgeL(), bar, v.edgeR(), bar + 2 * dp, p);
         v.btn(0, 4, 0, null, false, 0, 0, W, bar + 2 * dp);
 
         float x = W - 6 * dp;

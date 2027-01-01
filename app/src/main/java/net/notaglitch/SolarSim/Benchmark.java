@@ -657,7 +657,7 @@ final class Benchmark {
         RectF r = new RectF((w - cardW) / 2, (hgt - hTot) / 2, (w + cardW) / 2, (hgt + hTot) / 2);
         v.paint.setStyle(Paint.Style.FILL);
         v.paint.setColor(0x99000000);
-        c.drawRect(0, 0, w, hgt, v.paint);
+        v.fillScreen(c, v.paint);
         v.paint.setColor(0xF2142034);
         c.drawRoundRect(r, 16 * dp, 16 * dp, v.paint);
         float y = r.top + pad;

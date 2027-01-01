@@ -299,7 +299,7 @@ public final class ModUiBridge implements ModScreen.Provider {
         float pw = Math.min(w - 32f * d, 460f * d), ph = Math.min(h - 64f * d, 360f * d + TITLE_DP * d);
         float px = (w - pw) * 0.5f, py = (h - ph) * 0.5f, bar = TITLE_DP * d;
         ModCanvasBridge mc = screens.pen(canvas);
-        mc.drawRect(0, 0, w, h, 0x88000000, true, 0);
+        mc.fillScreen(0x88000000);
         mc.drawRoundRect(px, py, px + pw, py + ph, 16f * d, 0xF50B1020, true, 0);
         mc.drawRoundRect(px, py, px + pw, py + ph, 16f * d, 0x4466C8FF, false, 1.2f * d);
         String[] title = {""};
