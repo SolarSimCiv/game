@@ -119,6 +119,7 @@ public class GroundworkMapTest {
     @Test public void flatMapZoomOutAndPanAvoidRedundantRepaints() {
         SimView v = newGame(1920, 1080, Civ.SP_TERRESTRIAL, 2026);
         PlanetMapView map = v.civView.map;
+        map.globe = false;
         // Two warmup frames so HomeView.draw() auto-assigns map.placing before measuring zoom-out paints
         draw(v, 1920, 1080);
         draw(v, 1920, 1080);

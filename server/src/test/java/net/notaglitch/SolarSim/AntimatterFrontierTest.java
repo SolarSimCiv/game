@@ -300,6 +300,53 @@ public class AntimatterFrontierTest {
         assertTrue(r.revokeServerOverride(p.key()));assertEquals(30,r.effectiveNumeric("building",id,"creditsPerLevel",a,30),0);
     }
 
+    /** what a mod adds to a whole colony stands in its first city, with rooms that fit what it makes */
+    @Test public void itsBuildingsOpenInTheCity() throws Exception {
+        File dev=tmp.newFolder();
+        try(var in=getClass().getResourceAsStream("/antimatter_frontier.ssmod")){ Files.copy(in,dev.toPath().resolve("antimatter_frontier.ssmod")); }
+        try(var zip=new java.util.zip.ZipOutputStream(Files.newOutputStream(dev.toPath().resolve("plants.ssmod")))){
+            String[][] files={{"mod.json","{'id':'plants','name':'Plants','version':'1.0.0','apiVersion':'0.2.0','side':'universal','platforms':['desktop','server']}"},
+                {"data/buildings/ring.json","{'id':'ring','name':'Containment Ring','costs':{'solarsim:credits':1},'dailyProduction':{'antimatter_frontier:antimatter':0.6}}"},
+                {"data/buildings/burner.json","{'id':'burner','name':'Annihilation Plant','costs':{'solarsim:credits':1},'upkeep':{'antimatter_frontier:antimatter':0.8},'dailyProduction':{'solarsim:credits':14,'solarsim:science':1},'maxLevel':3}"},
+                {"data/buildings/archive.json","{'id':'archive','name':'Archive','costs':{'solarsim:credits':1},'dailyProduction':{'solarsim:science':1}}"}};
+            for(String[] f:files){ zip.putNextEntry(new java.util.zip.ZipEntry(f[0])); zip.write(f[1].replace('\'','"').getBytes(java.nio.charset.StandardCharsets.UTF_8)); zip.closeEntry(); }
+        }
+        ModManager old=ModManager.get();
+        ModManager mm=new ModManager(new JvmModBackend(ModPlatform.DESKTOP,tmp.newFolder(),tmp.newFolder(),List.of(dev),null,null));
+        ModManager.install(mm);
+        SimView v=null;
+        try {
+            mm.scanInstalledMods();
+            v=new SimView(new android.content.Context());
+            v.desktopSetSize(1280,720);
+            v.screen=1;
+            v.openCreate();
+            v.cSpecies=Civ.SP_TERRESTRIAL;
+            v.cStars=150;
+            v.cSeed=61;
+            v.cDirty=true;
+            v.createGalaxy();
+            var c=v.civ;
+            var here=new java.util.LinkedHashMap<String,Integer>();
+            here.put("plants:ring",1);here.put("plants:burner",2);
+            c.modState.buildings.put(ModBuildings.place(c.homeColony()),here);
+            Object[][] want={{"plants:ring",CityArt.FACTORY,"Containment Ring"},{"plants:burner",CityArt.FACTORY,"Annihilation Plant"}};
+            for(Object[] w:want){
+                assertTrue((String)w[0],v.civView.map.visit(null,"",(String)w[0]));
+                Street.Lot l=v.civView.map.inside.chosen;
+                assertEquals(w[0],l.extra.id);
+                assertEquals(w[1],l.spec.kit);
+                assertEquals(w[2],l.extra.name);
+                assertTrue("it opens",CityView.opens(l));
+            }
+            assertTrue(v.civView.map.inside.chosen.extra.note.startsWith("Level 2"));
+            assertFalse("not built",v.civView.map.visit(null,"","plants:archive"));
+            here.put("plants:archive",1);
+            assertTrue(v.civView.map.visit(null,"","plants:archive"));
+            assertEquals(CityArt.LAB,v.civView.map.inside.chosen.spec.kit);
+        } finally { if(v!=null&&v.civ!=null)SimHooks.leave(v.civ); ModManager.install(old); }
+    }
+
     @Test public void foreignNamespaceCannotOverwriteVanilla() throws Exception {
         var registry=new GameContentRegistry();
         byte[] data=ModRulesTest.mod("data/resources/ore.json","{\"id\":\"solarsim:credits\",\"name\":\"Hijacked\"}");

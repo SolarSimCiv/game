@@ -577,14 +577,14 @@ final class VsGame {
         return mm == null || !ModId.isValid(id) ? null : mm.registries().species().get(ModId.of(id)).orElse(null);
     }
 
-    /** the species mods offer a new player, a line each: id, name, description */
+    /** the species mods offer a new player, a line each: id, name, description, whose looks they have */
     String modSpecies() {
         ModManager mm = ModManager.get();
         var mode = GameModes.of(v.civ);
         if (mm == null || mode != null && mode.setup().speciesId() != null) return "";
         StringBuilder out = new StringBuilder();
         for (var d : mm.registries().species().all()) if (!"solarsim".equals(d.id().namespace()))
-            out.append('\n').append(d.id()).append('\t').append(Net.clean(d.name())).append('\t').append(Net.clean(d.description()));
+            out.append('\n').append(d.id()).append('\t').append(Net.clean(d.name())).append('\t').append(Net.clean(d.description())).append('\t').append(d.people() == null ? "" : d.people().toString());
         return out.toString();
     }
 
@@ -612,6 +612,8 @@ final class VsGame {
         if (p == null) {
             Civ civ = found(peer.species, peer.modSpecies, peer.spawnNearName);
             if (civ == null) return null;
+            civ.commander = Commander.checked(peer.commander, civ.species, civ.customSpecies()); // one who doesn't fit is chosen again later
+            if (Homeland.on(civ) && !civ.commander.isEmpty()) civ.commander = Looks.write(Commander.named(civ), Kin.dressed(Looks.read(civ.commander), 0, civ.homeSys));
             p = new Profile(peer.token, civ, peer.name);
             p.fresh = true;
             profiles.put(peer.token, p);
@@ -692,6 +694,7 @@ final class VsGame {
         // Civilization names are host-authoritative. VS_STATE is not a rename API:
         // never accept a forged name in a client-controlled economy snapshot.
         incoming.civName=p.civ.civName;
+        incoming.commander = p.civ.commander; // the same goes for who leads it
         ModCivState was = p.civ.modState;
         String result = was.modeResult;
         p.civ = incoming;
@@ -830,6 +833,17 @@ final class VsGame {
         publishCivilizationNames();
         shareTerritory();
         return true;
+    }
+
+    /** a player whose civilization has no commander yet has chosen one. What it is from now on */
+    String commander(Net.Peer peer, String proposed) {
+        Profile player = forPeer(peer);
+        if (player == null) return "";
+        if (Commander.open(player.civ)) {
+            player.civ.commander = Commander.checked(proposed, player.civ.species, player.civ.customSpecies());
+            if (!Commander.open(player.civ)) persist();
+        }
+        return player.civ.commander;
     }
 
     String civilizationRoster() {

@@ -66,29 +66,38 @@ public class VsMenusTest {
             SimView v = view("", size[0], size[1]);
             v.multiMenu = true;
             v.openVsSetup("Setup Galaxy");
-            for (int k = 0; k < Civ.NSPECIES; k++) {
-                v.onScreenUi(SimView.U_T_VS_SPECIES + k);
-                assertEquals(k, v.vsSpecies());
-                assertTrue(button(v, SimView.U_T_VS_SPECIES + k).on);
+            for (int kind : new int[]{PeopleArt.AQUATIC, PeopleArt.ROBOT, PeopleArt.HUMAN}) { // the commander's body is the species
+                v.onScreenUi(SimView.U_T_VS_SPECIES);
+                assertTrue(v.commanderView.open);
+                v.commanderView.k = PeopleArt.look(kind, 0, 1, kind, 8);
+                assertTrue(v.commanderView.pressOkay());
+                assertEquals(Commander.species(kind), v.vsSpecies());
+                assertEquals(kind, Looks.read(v.vsCommander()).kind);
             }
+            assertFalse(v.commanderView.open);
             v.onScreenUi(SimView.U_T_VS_SPAWN_FRIEND);
             assertEquals("Vega", v.vsSpawnFriend);
             boolean allow = v.allowVsNearbySpawns();
             v.onScreenUi(SimView.U_T_VS_SPAWN_ALLOW);
             assertEquals(!allow, v.allowVsNearbySpawns());
             fits(v);
-            assertEquals("a controller reaches every button, and nothing behind them", 7, v.pad.spots().size());
+            assertEquals("a controller reaches every button, and nothing behind them", 5, v.pad.spots().size());
             shot(v, "vs-setup-" + size[0]);
             // the host's mods bring species of their own
-            v.openVsSetup("Setup Galaxy\nrocks:stone\tStonefolk\tSlow and sure, at home on barren worlds.\nbad id\tNobody\t-\nrocks:glass\tGlassborn\tThey sing.");
+            v.openVsSetup("Setup Galaxy\nrocks:stone\tStonefolk\tSlow and sure, at home on barren worlds.\t\nbad id\tNobody\t-\nrocks:glass\tGlassborn\tThey sing.\trocks:glassfolk");
             v.onScreenUi(SimView.U_T_VS_MOD_SPECIES);
+            assertEquals("rocks:glass", v.vsModSpecies.get(v.vsModSpeciesAt)[0]);
+            assertEquals("nobody here knows what they look like, so it is chosen there", "", v.vsCommander());
+            v.onScreenUi(SimView.U_T_VS_SPECIES);
+            assertFalse(v.commanderView.open);
             v.onScreenUi(SimView.U_T_VS_MOD_SPECIES);
             assertEquals("rocks:stone", v.vsModSpecies.get(v.vsModSpeciesAt)[0]);
+            assertFalse("these can have any body", v.vsCommander().isEmpty());
             fits(v);
             shot(v, "vs-setup-mods-" + size[0]);
-            assertEquals(8, v.pad.spots().size());
-            v.onScreenUi(SimView.U_T_VS_SPECIES);
-            assertEquals("one of the game's own again", -1, v.vsModSpeciesAt);
+            assertEquals(6, v.pad.spots().size());
+            v.onScreenUi(SimView.U_T_VS_MOD_SPECIES);
+            assertEquals("the commander's own again", -1, v.vsModSpeciesAt);
             v.onScreenUi(SimView.U_T_NEW_BACK);
             assertFalse(v.vsSetup);
             assertTrue("back where they were", v.multiMenu);

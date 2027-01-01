@@ -61,6 +61,9 @@ final class BodyRenderer {
         final boolean[] land = new boolean[160];
         /** land features that are bare rock and minerals (mountains, highlands, mineral plains) */
         final boolean[] rock = new boolean[160];
+        /** the drawn numbers of the next feature, one after another: C leaves the order of random draws inside one call open, and every device must get the same land */
+        float q0, q1, q2, q3;
+        int qc;
         /** zone of an all-land surface outside its features: Z_LAND (sand, soil) or Z_ROCK */
         int bare = 2;
         /** polar ice colour (0: none) and where the caps begin, in latitude */
@@ -134,7 +137,11 @@ final class BodyRenderer {
             case 0:
                 int iNextInt = random.nextInt(5) + 5;
                 for (int i4 = 0; i4 < iNextInt; i4++) {
-                    feat(look, lon(random), f(random, -1.1f, 1.1f), f(random, 0.18f, 0.42f), f(random, 0.6f, 1.0f), a(darkenTo(i3, 0.7f), 96), 0);
+                    look.q0 = lon(random);
+                    look.q1 = f(random, -1.1f, 1.1f);
+                    look.q2 = f(random, 0.18f, 0.42f);
+                    look.q3 = f(random, 0.6f, 1.0f);
+                    feat(look, look.q0, look.q1, look.q2, look.q3, a(darkenTo(i3, 0.7f), 96), 0);
                 }
                 int iNextInt2 = random.nextInt(10) + 12;
                 for (int i5 = 0; i5 < iNextInt2; i5++) {
@@ -150,7 +157,11 @@ final class BodyRenderer {
                 while (true) {
                     int i7 = i6;
                     if (i7 < 14) {
-                        feat(look, lon(random), f(random, -1.2f, 1.2f), f(random, 0.22f, 0.5f), f(random, 0.3f, 0.6f), (i7 & 1) == 0 ? a(lighten(i3), 48) : a(darkenTo(i3, 0.72f), 72), 0);
+                        look.q0 = lon(random);
+                        look.q1 = f(random, -1.2f, 1.2f);
+                        look.q2 = f(random, 0.22f, 0.5f);
+                        look.q3 = f(random, 0.3f, 0.6f);
+                        feat(look, look.q0, look.q1, look.q2, look.q3, (i7 & 1) == 0 ? a(lighten(i3), 48) : a(darkenTo(i3, 0.72f), 72), 0);
                         i6 = i7 + 1;
                     } else {
                         int i8 = 0;
@@ -168,13 +179,20 @@ final class BodyRenderer {
                                         look.atmo = 16763024;
                                         break;
 } else {
-                                        feat(look, lon(random), f(random, -1.2f, 1.2f), f(random, 0.04f, 0.09f), 1.0f, a(darkenTo(i3, 0.55f), 112), 0);
+                                        look.q0 = lon(random);
+                                        look.q1 = f(random, -1.2f, 1.2f);
+                                        look.q2 = f(random, 0.04f, 0.09f);
+                                        feat(look, look.q0, look.q1, look.q2, 1.0f, a(darkenTo(i3, 0.55f), 112), 0);
                                         i10 = i11 + 1;
                                     }
                                 }
                                 break;
 } else {
-                                feat(look, lon(random), f(random, -0.8f, 0.8f), f(random, 0.3f, 0.5f), f(random, 0.05f, 0.08f), a(darkenTo(i3, 0.42f), 144), 0);
+                                look.q0 = lon(random);
+                                look.q1 = f(random, -0.8f, 0.8f);
+                                look.q2 = f(random, 0.3f, 0.5f);
+                                look.q3 = f(random, 0.05f, 0.08f);
+                                feat(look, look.q0, look.q1, look.q2, look.q3, a(darkenTo(i3, 0.42f), 144), 0);
                                 i8 = i9 + 1;
                             }
                         }
@@ -196,7 +214,11 @@ final class BodyRenderer {
                             while (true) {
                                 int i16 = i15;
                                 if (i16 < 3) {
-                                    feat(look, f(random, -0.08f, 0.08f) + fLon2, f(random, -0.08f, 0.08f) + f3, f(random, 0.04f, 0.09f), 1.0f, random.nextBoolean() ? -11564482 : -3624838, 0);
+                                    look.q0 = f(random, -0.08f, 0.08f) + fLon2;
+                                    look.q1 = f(random, -0.08f, 0.08f) + f3;
+                                    look.q2 = f(random, 0.04f, 0.09f);
+                                    look.qc = random.nextBoolean() ? -11564482 : -3624838;
+                                    feat(look, look.q0, look.q1, look.q2, 1.0f, look.qc, 0);
                                     i15 = i16 + 1;
                                 } else { break; }
                             }
@@ -210,13 +232,22 @@ final class BodyRenderer {
                                 look.atmo = 8374527;
                                 break;
 } else {
-                                cloud(look, lon(random), f(random, -1.2f, 1.2f), f(random, 0.1f, 0.26f), f(random, 0.3f, 0.7f), a(16777215, random.nextInt(64) + 144));
+                                look.q0 = lon(random);
+                                look.q1 = f(random, -1.2f, 1.2f);
+                                look.q2 = f(random, 0.1f, 0.26f);
+                                look.q3 = f(random, 0.3f, 0.7f);
+                                look.qc = a(16777215, random.nextInt(64) + 144);
+                                cloud(look, look.q0, look.q1, look.q2, look.q3, look.qc);
                                 i17 = i18 + 1;
                             }
                         }
                         break;
 } else {
-                        feat(look, lon(random), f(random, -1.0f, 1.0f), f(random, 0.2f, 0.4f), f(random, 0.6f, 1.0f), a(lighten(i3), 40), 0);
+                        look.q0 = lon(random);
+                        look.q1 = f(random, -1.0f, 1.0f);
+                        look.q2 = f(random, 0.2f, 0.4f);
+                        look.q3 = f(random, 0.6f, 1.0f);
+                        feat(look, look.q0, look.q1, look.q2, look.q3, a(lighten(i3), 40), 0);
                         i12 = i13 + 1;
                     }
                     
@@ -233,14 +264,21 @@ final class BodyRenderer {
                     while (true) {
                         int i21 = i20;
                         if (i21 < iNextInt5) {
-                            feat(look, f(random, -0.7f, 0.7f) + fLon3, f(random, -0.5f, 0.5f) + f4, f(random, 0.25f, 0.5f), f(random, 0.6f, 1.0f), iArr[random.nextInt(iArr.length)], 0);
+                            look.q0 = f(random, -0.7f, 0.7f) + fLon3;
+                            look.q1 = f(random, -0.5f, 0.5f) + f4;
+                            look.q2 = f(random, 0.25f, 0.5f);
+                            look.q3 = f(random, 0.6f, 1.0f);
+                            look.qc = iArr[random.nextInt(iArr.length)];
+                            feat(look, look.q0, look.q1, look.q2, look.q3, look.qc, 0);
                             i20 = i21 + 1;
                         } else {
                             int i22 = 0;
                             while (true) {
                                 int i23 = i22;
                                 if (i23 < 5) {
-                                    feat(look, f(random, -0.3f, 0.3f) + fLon3, f(random, -0.2f, 0.2f) + f4, 0.018f, 1.0f, -10096, 2);
+                                    look.q0 = f(random, -0.3f, 0.3f) + fLon3;
+                                    look.q1 = f(random, -0.2f, 0.2f) + f4;
+                                    feat(look, look.q0, look.q1, 0.018f, 1.0f, -10096, 2);
                                     i22 = i23 + 1;
                                 } else { break; }
                             }
@@ -257,7 +295,12 @@ final class BodyRenderer {
                         look.atmo = 8370431;
                         break;
 } else {
-                        cloud(look, lon(random), f(random, -1.25f, 1.25f), f(random, 0.08f, 0.24f), f(random, 0.25f, 0.6f), a(16777215, random.nextInt(80) + 144));
+                        look.q0 = lon(random);
+                        look.q1 = f(random, -1.25f, 1.25f);
+                        look.q2 = f(random, 0.08f, 0.24f);
+                        look.q3 = f(random, 0.25f, 0.6f);
+                        look.qc = a(16777215, random.nextInt(80) + 144);
+                        cloud(look, look.q0, look.q1, look.q2, look.q3, look.qc);
                         i24 = i25 + 1;
                     }
                     
@@ -275,13 +318,21 @@ final class BodyRenderer {
                                 feat(look, 0.0f, 1.45f, 0.5f, 1.0f, -520093697, 0);
                                 break;
 } else {
-                                feat(look, lon(random), f(random, -1.1f, 1.1f), f(random, 0.3f, 0.6f), f(random, 0.03f, 0.06f), a(4876952, 144), 0);
+                                look.q0 = lon(random);
+                                look.q1 = f(random, -1.1f, 1.1f);
+                                look.q2 = f(random, 0.3f, 0.6f);
+                                look.q3 = f(random, 0.03f, 0.06f);
+                                feat(look, look.q0, look.q1, look.q2, look.q3, a(4876952, 144), 0);
                                 i28 = i29 + 1;
                             }
                         }
                         break;
 } else {
-                        feat(look, lon(random), f(random, -1.2f, 1.2f), f(random, 0.15f, 0.35f), f(random, 0.5f, 1.0f), a(6982320, 56), 0);
+                        look.q0 = lon(random);
+                        look.q1 = f(random, -1.2f, 1.2f);
+                        look.q2 = f(random, 0.15f, 0.35f);
+                        look.q3 = f(random, 0.5f, 1.0f);
+                        feat(look, look.q0, look.q1, look.q2, look.q3, a(6982320, 56), 0);
                         i26 = i27 + 1;
                     }
                     
@@ -304,19 +355,31 @@ final class BodyRenderer {
                                         look.atmo = 16734752;
                                         break;
 } else {
-                                        feat(look, lon(random), f(random, -1.2f, 1.2f), f(random, 0.03f, 0.08f), 1.0f, random.nextBoolean() ? -16320 : -40944, 1);
+                                        look.q0 = lon(random);
+                                        look.q1 = f(random, -1.2f, 1.2f);
+                                        look.q2 = f(random, 0.03f, 0.08f);
+                                        look.qc = random.nextBoolean() ? -16320 : -40944;
+                                        feat(look, look.q0, look.q1, look.q2, 1.0f, look.qc, 1);
                                         i34 = i35 + 1;
                                     }
                                 }
                                 break;
 } else {
-                                feat(look, lon(random), f(random, -1.1f, 1.1f), f(random, 0.2f, 0.5f), f(random, 0.07f, 0.14f), -34272, 1);
+                                look.q0 = lon(random);
+                                look.q1 = f(random, -1.1f, 1.1f);
+                                look.q2 = f(random, 0.2f, 0.5f);
+                                look.q3 = f(random, 0.07f, 0.14f);
+                                feat(look, look.q0, look.q1, look.q2, look.q3, -34272, 1);
                                 i32 = i33 + 1;
                             }
                         }
                         break;
 } else {
-                        feat(look, lon(random), f(random, -1.2f, 1.2f), f(random, 0.2f, 0.4f), f(random, 0.5f, 1.0f), 1880098824, 0);
+                        look.q0 = lon(random);
+                        look.q1 = f(random, -1.2f, 1.2f);
+                        look.q2 = f(random, 0.2f, 0.4f);
+                        look.q3 = f(random, 0.5f, 1.0f);
+                        feat(look, look.q0, look.q1, look.q2, look.q3, 1880098824, 0);
                         i30 = i31 + 1;
                     }
                     
@@ -327,7 +390,11 @@ final class BodyRenderer {
                 while (true) {
                     int i37 = i36;
                     if (i37 < 18) {
-                        feat(look, lon(random), f(random, -1.2f, 1.2f), f(random, 0.3f, 0.6f), f(random, 0.18f, 0.35f), (i37 & 1) == 0 ? a(lighten(i3), 69) : a(darkenTo(i3, 0.7f), 80), 0);
+                        look.q0 = lon(random);
+                        look.q1 = f(random, -1.2f, 1.2f);
+                        look.q2 = f(random, 0.3f, 0.6f);
+                        look.q3 = f(random, 0.18f, 0.35f);
+                        feat(look, look.q0, look.q1, look.q2, look.q3, (i37 & 1) == 0 ? a(lighten(i3), 69) : a(darkenTo(i3, 0.7f), 80), 0);
                         i36 = i37 + 1;
                     } else {
                         int i38 = 0;
@@ -337,7 +404,11 @@ final class BodyRenderer {
                                 look.atmo = 0xD4F06A; // a sickly green-yellow haze, not a desert's warm one
                                 break;
 } else {
-                                cloud(look, lon(random), f(random, -1.2f, 1.2f), f(random, 0.2f, 0.4f), f(random, 0.25f, 0.5f), a(16774344, 80));
+                                look.q0 = lon(random);
+                                look.q1 = f(random, -1.2f, 1.2f);
+                                look.q2 = f(random, 0.2f, 0.4f);
+                                look.q3 = f(random, 0.25f, 0.5f);
+                                cloud(look, look.q0, look.q1, look.q2, look.q3, a(16774344, 80));
                                 i38 = i39 + 1;
                             }
                         }
@@ -373,15 +444,15 @@ final class BodyRenderer {
                 int i41 = 0;
                 while (i41 < iNextInt6) {
                     boolean z2 = i41 == 0;
-                    float fLon4 = lon(random);
-                    float f8 = f(random, -0.7f, 0.7f);
-                    float f9 = z2 ? f(random, 0.14f, 0.22f) : f(random, 0.05f, 0.1f);
+                    look.q0 = lon(random);
+                    look.q1 = f(random, -0.7f, 0.7f);
+                    look.q2 = z2 ? f(random, 0.14f, 0.22f) : f(random, 0.05f, 0.1f);
                     if (z) {
                         iA = a(darkenTo(i3, 0.5f), 112);
                     } else {
                         iA = (z2 && random.nextBoolean()) ? -1599059408 : a(lighten(i3), 160);
                     }
-                    feat(look, fLon4, f8, f9, 0.55f, iA, 0);
+                    feat(look, look.q0, look.q1, look.q2, 0.55f, iA, 0);
                     i41++;
                 }
                 look.atmo = z ? 10481919 : lighten(i3) & 16777215;
@@ -392,7 +463,10 @@ final class BodyRenderer {
                 while (true) {
                     int i43 = i42;
                     if (i43 < 5) {
-                        feat(look, lon(random), f(random, -1.0f, 1.0f), f(random, 0.2f, 0.4f), 1.0f, a(darkenTo(i3, 0.6f), 128), 0);
+                        look.q0 = lon(random);
+                        look.q1 = f(random, -1.0f, 1.0f);
+                        look.q2 = f(random, 0.2f, 0.4f);
+                        feat(look, look.q0, look.q1, look.q2, 1.0f, a(darkenTo(i3, 0.6f), 128), 0);
                         i42 = i43 + 1;
                     } else { break; }
                     
@@ -413,21 +487,35 @@ final class BodyRenderer {
                     if (i45 < 26) {
                         // continents: living worlds are mostly land. An aquatic homeworld is a sea world dotted with islands, a robotic one is dry
                         float lo = body.surf == 1 ? 0.21f : body.surf == 2 ? 0.55f : 0.38f, hi = body.surf == 1 ? 0.38f : body.surf == 2 ? 0.85f : 0.64f;
-                        feat(look, lon(random), f(random, -1.25f, 1.25f), f(random, lo, hi), f(random, 0.5f, 1.0f), a(iArr3[random.nextInt(iArr3.length)], random.nextInt(48) + 208), 0);
+                        look.q0 = lon(random);
+                        look.q1 = f(random, -1.25f, 1.25f);
+                        look.q2 = f(random, lo, hi);
+                        look.q3 = f(random, 0.5f, 1.0f);
+                        look.qc = iArr3[random.nextInt(iArr3.length)];
+                        look.qc = a(look.qc, random.nextInt(48) + 208);
+                        feat(look, look.q0, look.q1, look.q2, look.q3, look.qc, 0);
                         i44 = i45 + 1;
                     } else {
                         // mountain ranges and mineral plains: the rock zone (a robotic homeworld is half stone)
                         int nm = body.surf == 2 ? 14 : body.surf == 1 ? 2 : 5;
                         for (int q = 0; q < nm; q++) {
                             int mc = body.surf == 2 ? (q % 3 == 0 ? 0xFF9A6A48 : 0xFF8A8478) : 0xFF7A6E60;
-                            feat(look, lon(random), f(random, -1.1f, 1.1f), body.surf == 2 ? f(random, 0.4f, 0.65f) : f(random, 0.1f, 0.2f), f(random, 0.4f, 0.9f), a(mc, 230), 0);
+                            look.q0 = lon(random);
+                            look.q1 = f(random, -1.1f, 1.1f);
+                            look.q2 = body.surf == 2 ? f(random, 0.4f, 0.65f) : f(random, 0.1f, 0.2f);
+                            look.q3 = f(random, 0.4f, 0.9f);
+                            feat(look, look.q0, look.q1, look.q2, look.q3, a(mc, 230), 0);
                             look.rock[look.n - 1] = true;
                         }
                         int i46 = 0;
                         while (true) {
                             int i47 = i46;
                             if (i47 < 14) {
-                                feat(look, lon(random), f(random, -1.1f, 1.1f), f(random, 0.03f, 0.07f), 1.0f, a(lighten(iArr3[random.nextInt(iArr3.length)]), 144), 0);
+                                look.q0 = lon(random);
+                                look.q1 = f(random, -1.1f, 1.1f);
+                                look.q2 = f(random, 0.03f, 0.07f);
+                                look.qc = a(lighten(iArr3[random.nextInt(iArr3.length)]), 144);
+                                feat(look, look.q0, look.q1, look.q2, 1.0f, look.qc, 0);
                                 i46 = i47 + 1;
                             } else {
                                 if (iNextInt7 == 0) {
@@ -443,7 +531,12 @@ final class BodyRenderer {
                                         while (true) {
                                             int i51 = i50;
                                             if (i51 < 18) {
-                                                cloud(look, lon(random), f(random, -1.2f, 1.2f), f(random, 0.08f, 0.22f), f(random, 0.25f, 0.6f), a(iNextInt7 == 1 ? -1517313 : -1507344, random.nextInt(80) + 112));
+                                                look.q0 = lon(random);
+                                                look.q1 = f(random, -1.2f, 1.2f);
+                                                look.q2 = f(random, 0.08f, 0.22f);
+                                                look.q3 = f(random, 0.25f, 0.6f);
+                                                look.qc = a(iNextInt7 == 1 ? -1517313 : -1507344, random.nextInt(80) + 112);
+                                                cloud(look, look.q0, look.q1, look.q2, look.q3, look.qc);
                                                 i50 = i51 + 1;
                                             } else {
                                                 look.atmo = iNextInt7 == 0 ? 8454064 : iNextInt7 == 1 ? 13668607 : 7401696;
@@ -452,7 +545,10 @@ final class BodyRenderer {
                                         }
                                         break;
 } else {
-                                        feat(look, lon(random), f(random, -1.2f, 1.2f), f(random, 0.012f, 0.03f), 1.0f, i2, 3);
+                                        look.q0 = lon(random);
+                                        look.q1 = f(random, -1.2f, 1.2f);
+                                        look.q2 = f(random, 0.012f, 0.03f);
+                                        feat(look, look.q0, look.q1, look.q2, 1.0f, i2, 3);
                                         i48 = i49 + 1;
                                     }
                                 }

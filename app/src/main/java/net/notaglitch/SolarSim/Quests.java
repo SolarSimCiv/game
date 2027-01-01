@@ -86,12 +86,47 @@ final class Quests {
         else if (late) over(c, g, d, q, s, s.late(), s.onLate());
     }
 
+    /** space has been reached: stories that wait for something only the ages before it had are over, without a word */
+    static void leave(Civ c) {
+        for (var e : c.modState.quests.entrySet()) {
+            ModCivState.Quest q = e.getValue();
+            QuestDef d = ended(q) ? null : def(e.getKey());
+            QuestDef.Stage s = d == null ? null : d.stage(q.stage);
+            if (s == null || !s.choices().isEmpty() || s.days() > 0) continue;
+            for (GameModeDef.Condition x : s.goals()) if (old(x) && !GameModes.met(c, x)) {
+                q.stage = QuestDef.FAILED;
+                break;
+            }
+        }
+    }
+
+    /** something that can only be done before space travel */
+    private static boolean old(GameModeDef.Condition x) {
+        switch (x.type()) {
+            case "people": case "regions": case "stability": case "health": case "age": case "choice": case "country_war":
+            case "tribe_met": case "tribe_unmet": case "tribe_behind":
+            case "generation": case "heirs": case "partner": case "no_partner": case "partner_tribe": case "partner_country": return true;
+            case "tech": return aged(x.target());
+            case "building": {
+                var b = PlanetMap.def(x.target().toString());
+                return b != null && b.requiredTech() != null && aged(b.requiredTech());
+            }
+            default: return false;
+        }
+    }
+
+    private static boolean aged(ModId tech) {
+        GameContentRegistry reg = GameModes.registry();
+        var t = reg == null || tech == null ? null : reg.techs().get(tech).orElse(null);
+        return t != null && t.age() != null;
+    }
+
     static boolean start(Civ c, Galaxy g, QuestDef d) {
         ModCivState.Quest q = c.modState.quests.get(d.id().toString());
         if (q != null && !ended(q)) return false;
         q = new ModCivState.Quest();
         c.modState.quests.put(d.id().toString(), q);
-        c.events.add(d.title() + " begins: see " + Homeland.page(c));
+        c.events.add(Homeland.told(c, d.title()) + " begins: see " + Homeland.page(c));
         go(c, g, d, q, d.stages().get(0).id());
         return true;
     }
@@ -119,7 +154,7 @@ final class Quests {
             c.hooks.quest(d.id(), next);
             if (q.moves != moves) return;
             if (ended(q)) {
-                c.events.add(d.title() + (next.equals(QuestDef.DONE) ? " is complete" : " has failed"));
+                c.events.add(Homeland.told(c, d.title()) + (next.equals(QuestDef.DONE) ? " is complete" : " has failed"));
                 return;
             }
             QuestDef.Stage s = d.stage(next);
@@ -140,7 +175,7 @@ final class Quests {
         if (reg == null || g == null) return;
         c.modState.vanilla = c.res;
         if (Homeland.apply(c, e)) {
-            if (!e.text().isEmpty()) c.events.add(e.text());
+            if (!e.text().isEmpty()) c.events.add(Homeland.told(c, e.text()));
             return;
         }
         Civ.Rival r = e.target() == null ? null : Roles.from(c, e.target());
@@ -196,6 +231,6 @@ final class Quests {
             }
             default: // message
         }
-        if (!e.text().isEmpty()) c.events.add(e.text());
+        if (!e.text().isEmpty()) c.events.add(Homeland.told(c, e.text()));
     }
 }

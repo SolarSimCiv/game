@@ -31,7 +31,8 @@ reldir() {
   echo "$CDN/releases/$1"
 }
 SV="${2:-$(basename "$(readlink -f "$CDN/server/latest")")}"
-[[ "$SV" =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?(-[0-9]+)?$ ]] || { echo "bad server version: $SV"; exit 2; }
+[[ "$SV" =~ ^([0-9]+\.[0-9]+\.[0-9]+)c0(-[0-9]+)?$ ]] && SV="${BASH_REMATCH[1]}${BASH_REMATCH[2]:-}" # how servers are told of a version without a c part
+[[ "$SV" =~ ^[0-9]+\.[0-9]+\.[0-9]+(c[0-9]+(\.[0-9]+)?)?(-[0-9]+)?$ ]] || { echo "bad server version: $SV"; exit 2; }
 # installed servers and launchers up to 1.0.2 look for every alpha at releases/<version>: keep a link there
 for p in "$CDN"/releases/alpha/*/ "$CDN"/releases/alpha/snapshots/*/; do
   v=$(basename "$p"); [ "$v" != snapshots ] && [ ! -e "$CDN/releases/$v" ] || continue

@@ -1031,7 +1031,11 @@ public class DedicatedServerTest {
 
             a.sim.joinRelayAt(RELAY, host.code(), "", null);
             assertTrue("asked again", pump(ps, 30000, () -> a.sim.vsSetup));
-            press(a.sim, SimView.U_T_VS_SPECIES + Civ.SP_ROBOTIC);
+            press(a.sim, SimView.U_T_VS_SPECIES);
+            assertTrue("the commander is made here", a.sim.commanderView.open);
+            a.sim.commanderView.back();
+            String bolt = Looks.write("Bolt", PeopleArt.look(PeopleArt.ROBOT, 0, 1, 2, 8));
+            a.sim.prefs().edit().putString("vs.commander", bolt).putInt("vsSpecies", Civ.SP_ROBOTIC).commit(); // and their body is the species
             a.sim.loadingScreens = true; // as in the apps
             press(a.sim, SimView.U_T_VS_START);
             assertNotNull("the loading screen takes over at once", a.sim.worldLoad);
@@ -1043,6 +1047,8 @@ public class DedicatedServerTest {
             assertNull("and goes once the galaxy is open", a.sim.worldLoad);
             assertTrue("it waited for the server's galaxy: " + stages, stages.size() >= 2);
             assertEquals(Civ.SP_ROBOTIC, a.sim.civ.species);
+            assertEquals(bolt, a.sim.civ.commander);
+            assertEquals("the server has them too", bolt, vs.bySeat(a.sim.coop.net.myId).civ.commander);
             int home = a.sim.civ.homeSys;
             assertEquals(home, a.sim.currentSystem.index);
             assertEquals(host.sim.galaxy.systems.get(home).name, a.sim.currentSystem.name);
@@ -1070,6 +1076,17 @@ public class DedicatedServerTest {
             assertTrue("rejoined without the menu", pump(ps, 30000, a::joined));
             assertEquals(Civ.SP_ROBOTIC, a.sim.civ.species);
             assertEquals(home, a.sim.civ.homeSys);
+            assertEquals("and the same commander", bolt, a.sim.civ.commander);
+            // from a galaxy older than commanders: chosen once, and the server's word counts
+            assertFalse(a.sim.canChooseCommander());
+            a.sim.civ.commander = "";
+            vs.bySeat(a.sim.coop.net.myId).civ.commander = "";
+            a.sim.coop.net.send("COMMANDER", Looks.write("Wrong", PeopleArt.look(PeopleArt.HUMAN, 0, 1, 2, 8)));
+            a.sim.coop.net.send("COMMANDER", bolt);
+            assertTrue("kept", pump(ps, 8000, () -> bolt.equals(a.sim.civ.commander)));
+            a.sim.coop.net.send("COMMANDER", Looks.write("Late", PeopleArt.look(PeopleArt.ROBOT, 0, 3, 4, 8)));
+            pump(ps, 1500, () -> !bolt.equals(a.sim.civ.commander));
+            assertEquals("only once", bolt, vs.bySeat(a.sim.coop.net.myId).civ.commander);
             assertEquals(home, a.sim.currentSystem.index);
             assertEquals(host.sim.galaxy.systems.get(home).name, a.sim.currentSystem.name);
             assertNotNull("homeworld selected on reconnect", a.sim.selected);

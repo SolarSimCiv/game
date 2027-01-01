@@ -287,6 +287,7 @@ public class AgesTest {
             SimView v = galaxy(size[0], size[1], Civ.SP_TERRESTRIAL, "dawn:dawn");
             shot(v, "begin");
             PlanetMapView map = v.civView.map;
+            map.globe = false;
             assertNotNull(map.placing);
             map.find();
             double lon = map.atLon, lat = map.atLat;

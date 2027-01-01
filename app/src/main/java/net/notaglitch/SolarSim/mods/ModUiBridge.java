@@ -215,6 +215,10 @@ public final class ModUiBridge implements ModScreen.Provider {
             @Override public GameScreen currentGameScreen() { return screens.screen(); }
             @Override public boolean openGameScreen(GameScreen s) { return screens.go(modId, s); }
             @Override public boolean openPlanetMap(String body) { ModScreen.View v = view; return v != null && v.map(body); }
+            private boolean visit(String body, String city, String building) { ModScreen.View v = view; return v != null && v.visit(body, city, building); }
+            @Override public boolean openGlobe(String body) { return visit(body, null, null); }
+            @Override public boolean openCity(String body, String city) { return visit(body, city == null ? "" : city, null); }
+            @Override public boolean openBuilding(String body, String city, ModId building) { return building != null && visit(body, city == null ? "" : city, building.toString()); }
             @Override public void showDialog(ModDialog d) { screens.dialog(modId, own(modId, d.id()), d); }
             @Override public void closeDialog(ModId id) { screens.closeDialog(modId, id); }
             @Override public void setTheme(ModTheme t) { screens.theme(modId, t == null ? null : own(modId, t.id()), t); }

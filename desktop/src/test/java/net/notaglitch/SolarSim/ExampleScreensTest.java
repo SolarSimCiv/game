@@ -34,8 +34,8 @@ public class ExampleScreensTest {
             if (mods == null || !out.isEmpty()) continue;
             for (File m : mods) for (File f : new File(m, "build/libs").listFiles((d, n) -> n.endsWith("-1.0.0.ssmod"))) out.put(f.getName().replace("-1.0.0.ssmod", ""), f);
         }
-        if (set != null) assertEquals("in " + set, 10, out.size());
-        Assume.assumeTrue("the SDK's examples aren't built", out.size() == 10);
+        if (set != null) assertEquals("in " + set, 11, out.size());
+        Assume.assumeTrue("the SDK's examples aren't built", out.size() == 11);
         return out;
     }
 
@@ -142,6 +142,50 @@ public class ExampleScreensTest {
             assertFalse("still in age " + c.modState.home.age + " with " + c.modState.unlockedTechs + " and " + c.modState.home.people + " people", Homeland.on(c));
             System.out.println("two ages took " + t / 60 + " minutes for species " + species);
             assertEquals(1.02, c.modState.modifiers.get("example_ages:legacy").get("STRUCTURALS_INCOME_MULT"), 1e-9);
+        }
+    }
+
+    /** the family example's screen, and the city and the mill it leads to */
+    @Test public void theRiverPeopleShowTheWay() throws Exception {
+        open("example_family");
+        v.openCreate();
+        v.cStars = 120;
+        v.cSeed = 11;
+        v.cDirty = true;
+        if (v.cMode.isEmpty()) v.cycleCreateMode(1);
+        assertEquals("example_family:river_people", v.cMode);
+        v.createGalaxy();
+        Civ c = v.civ;
+        PlanetMap m = PlanetMap.of(v.renderer, v.civView.find(c.homeBody));
+        Homeland.look(m);
+        assertNull(place("example_family:holt"));
+        for (int t = 0; t < 1500 && PlanetMap.placed(c, c.modState.home.place).size() < 2; t++) {
+            Homeland.step(c, v.galaxy, m);
+            c.modState.pendingEventId = "";
+            for (var x : ModGameplay.techs(c)) if (ModGameplay.researchBlock(c, x) == null) ModGameplay.research(c, x);
+            if (t % 20 == 0) place("example_family:mill");
+        }
+        assertEquals(2, PlanetMap.placed(c, c.modState.home.place).size());
+        String town = Homeland.settlements(c).get(0).name;
+        for (String to : new String[]{"Go to " + town, "Look into a mill"}) {
+            v.civView.overlay = CivView.O_NONE;
+            frame(null);
+            v.openGamePauseMenu();
+            frame(to.startsWith("Go") ? "example-family-pause" : null);
+            assertEquals("River family", SimView.modEntries("PAUSE").get(0).label());
+            SimView.pressModEntry("PAUSE", 0);
+            frame(null);
+            assertTrue(ModScreen.surface());
+            frame(to.startsWith("Go") ? "example-family-screen" : null);
+            var all = ModScreen.targets(); // the screen's rows, then its close button
+            tap(all.get(all.size() - (to.startsWith("Go") ? 3 : 2)));
+            for (int i = 0; i < 90; i++) { frame(null); if (i % 3 == 0) Thread.sleep(16); }
+            assertFalse("nothing lies over it", ModScreen.surface() || v.gamePauseMenu);
+            assertEquals(CivView.O_MAP, v.civView.overlay);
+            assertEquals(town, v.civView.map.inside.name());
+            if (to.startsWith("Go")) assertNull(v.civView.map.inside.chosen);
+            else assertEquals("example_family:mill", v.civView.map.inside.chosen.extra.id);
+            frame(to.startsWith("Go") ? "example-family-city" : "example-family-mill");
         }
     }
 

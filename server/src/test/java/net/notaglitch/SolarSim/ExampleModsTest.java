@@ -31,8 +31,8 @@ public class ExampleModsTest {
             if (mods == null || !out.isEmpty()) continue;
             for (File m : mods) for (File f : new File(m, "build/libs").listFiles((d, n) -> n.endsWith("-1.0.0.ssmod"))) out.put(f.getName().replace("-1.0.0.ssmod", ""), f);
         }
-        if (set != null) assertEquals("in " + set, 10, out.size());
-        Assume.assumeTrue("the SDK's examples aren't built", out.size() == 10);
+        if (set != null) assertEquals("in " + set, 11, out.size());
+        Assume.assumeTrue("the SDK's examples aren't built", out.size() == 11);
         return out;
     }
 
@@ -226,6 +226,85 @@ public class ExampleModsTest {
             assertTrue(GameModes.victory(civ));
         } finally {
             v.deleteSlot(slot);
+        }
+    }
+
+    /** the family example: its people, its family, its mill and its script, from the first camp to space */
+    @Test public void theRiverPeopleReachSpace() throws Exception {
+        manager(ModPlatform.DESKTOP, List.of(archives().get("example_family")));
+        v = new SimView(new Context());
+        v.desktopSetSize(1280, 720);
+        v.screen = 1;
+        v.openCreate();
+        if (v.cMode.isEmpty()) v.cycleCreateMode(1);
+        assertEquals("example_family:river_people", v.cMode);
+        v.cSeed = 4242;
+        v.cStars = 120;
+        v.cDirty = true;
+        v.createGalaxy();
+        civ = v.civ;
+        try {
+            var empire = SimulationHost.Current.empire();
+            tick();
+            empire = SimulationHost.Current.empire();
+            var family = empire.orElseThrow().family();
+            assertEquals("example_family:riverfolk", empire.get().speciesId().toString());
+            assertEquals(Optional.of(ModId.of("example_family:riverfolk")), empire.get().commander().orElseThrow().people());
+            Galaxy.StarSys home = v.galaxy.systems.get(civ.homeSys);
+            String at = home.index + "|" + civ.homeBody;
+            Body b = v.bodyOf(home.index, civ.homeBody);
+            var holt = PlanetMap.def("example_family:holt");
+            var mill = PlanetMap.def("example_family:mill");
+            double[] s = PlanetMap.of(v.renderer, b).findSpot(civ, holt, at, v.renderer, b, 1, 0.3, Math.PI);
+            assertNull(v.civView.placeBuilding(holt, at, b, s[0], s[1]));
+            v.speedIdx = 6;
+            Set<String> told = new TreeSet<>();
+            boolean youngest = false, planned = false;
+            PlanetMap map = PlanetMap.of(v.renderer, b);
+            Homeland.look(map);
+            for (int i = 0; i < 5400 && Homeland.on(civ); i++) { // a second each
+                Homeland.step(civ, v.galaxy, map);
+                tick();
+                told.addAll(v.toastText);
+                v.toastText.clear();
+                v.toastTime.clear();
+                if (i % 20 != 0) continue;
+                for (var t : ModGameplay.techs()) if (ModGameplay.researchBlock(civ, t) == null) ModGameplay.research(civ, t);
+                var e = ModGameplay.pendingEvent(civ);
+                if (e != null) ModGameplay.chooseEvent(civ, e, e.choices().get(i / 20 % e.choices().size()));
+                if (PlanetMap.placed(civ, at).size() == 1 && ModBuildings.mapBlock(civ, mill, at) == null) {
+                    double[] m = PlanetMap.of(v.renderer, b).findSpot(civ, mill, at, v.renderer, b, s[0], s[1], Math.PI);
+                    if (m != null) v.civView.placeBuilding(mill, at, b, m[0], m[1]);
+                }
+                if (!Homeland.on(civ)) break;
+                family = empire.get().family();
+                if (family.isEmpty()) continue; // it begins with the first camp
+                assertTrue(family.get().leads());
+                var kids = family.get().children();
+                youngest |= kids.size() == 2 && family.get().heir().orElseThrow().equals(kids.get(1));
+                if (civ.modState.home.age == 1) planned |= empire.get().cities().get(0).districts().subList(0, 2).equals(List.of("homes", "farming"));
+            }
+            for (ModContainer c : mm.activeMods()) assertNull(mm.isolator().lastError(c.id()));
+            assertFalse("still at home: " + civ.modState.home.age + " " + civ.modState.unlockedTechs, Homeland.on(civ));
+            assertTrue("the youngest is to follow", youngest);
+            assertTrue("the script planned the first town", planned);
+            assertTrue("" + told, told.stream().anyMatch(x -> x.contains("will lead one day")));
+            assertFalse(family.get().leads());
+            assertTrue(family.get().generation() >= 5);
+            assertFalse("nothing more happens", family.get().letFamilyChoose().done());
+            assertEquals("the last of them is the commander", family.get().heads().get(family.get().generation() - 1).name(), empire.get().commander().orElseThrow().name());
+            for (var p : family.get().heads()) assertEquals(Optional.of(ModId.of("example_family:riverfolk")), p.people());
+            tick();
+            civ.res[Civ.CR] = civ.res[Civ.METAL] = 1000;
+            var colony = empire.get().colonies().get(0);
+            var spot = colony.findCityPlace(new net.notaglitch.solarsim.api.sim.MapPoint(120, -10)).orElseThrow();
+            var done = colony.foundCity(spot);
+            assertTrue(done.message(), done.done());
+            var city = colony.cities().get(colony.cities().size() - 1);
+            assertTrue(city.founded());
+            assertEquals("the script zoned it", "homes", city.districts().get(0));
+        } finally {
+            v.deleteSlot(v.currentSlot);
         }
     }
 

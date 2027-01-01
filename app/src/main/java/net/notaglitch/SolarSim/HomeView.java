@@ -13,8 +13,8 @@ import net.notaglitch.solarsim.api.registry.ChoiceDef;
 
 /** What is on screen before space travel: the bars round the planet map, and the pages for building, people and countries. */
 final class HomeView {
-    static final int BUILD = 0, PEOPLE = 1, COUNTRIES = 2, STORY = 3;
-    static final String[] TABS = {"Build", "People", "Countries", "Story"};
+    static final int BUILD = 0, PEOPLE = 1, COUNTRIES = 2, STORY = 3, FAMILY = 4;
+    static final String[] TABS = {"Build", "People", "Countries", "Story", "Family"};
     static final int C_TAB = 71000;
 
     private final CivView view;
@@ -122,7 +122,9 @@ final class HomeView {
         float zx = W - 8 * dp, zy = gy;
         v.btn(map.act(() -> map.zoomAt(1.4f, W / 2, H / 2)), 1, Icons.PLUS, null, false, zx - 38 * dp, zy, zx, zy + 38 * dp);
         v.btn(map.act(() -> map.zoomAt(1 / 1.4f, W / 2, H / 2)), 1, Icons.MINUS, null, false, zx - 38 * dp, zy + 42 * dp, zx, zy + 80 * dp);
-        v.btn(map.act(() -> map.globe = true), 1, Icons.PLANET, null, false, zx - 38 * dp, zy + 84 * dp, zx, zy + 122 * dp);
+        map.turnButton(zx, zy + 84 * dp);
+
+        leader(c, gy + (34 + 16 * age.goals().size()) * dp);
 
         if (map.chosen != null || map.region >= 0) {
             map.infoCard(c, 0, W);
@@ -164,6 +166,46 @@ final class HomeView {
         }
     }
 
+    /** who leads them, in a round window under what the age asks for: the way to their family. A mark shows that somebody would like to join it */
+    private void leader(Canvas c, float y) {
+        Civ civ = view.civ;
+        if (!Lineage.on(civ)) return;
+        float dp = v().dp, r = 24 * dp, x = 8 * dp + r + 2 * dp;
+        y += r + 2 * dp;
+        Paint p = v().paint;
+        p.setColor(0xD0141A30);
+        c.drawCircle(x, y, r + 2 * dp, p);
+        c.save();
+        clip.reset();
+        clip.addCircle(x, y, r, android.graphics.Path.Direction.CW);
+        c.clipPath(clip);
+        CommanderView.portrait(c, p, bare(Commander.of(civ)), x - r, y - r, 2 * r, SimView.commanderTime());
+        c.restore();
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(2 * dp);
+        p.setColor(asks(civ) ? GOLD : 0x80FFFFFF);
+        c.drawCircle(x, y, r + dp, p);
+        p.setStyle(Paint.Style.FILL);
+        if (asks(civ)) {
+            p.setColor(GOLD);
+            c.drawCircle(x + r * 0.75f, y - r * 0.75f, 8 * dp, p);
+            text(c, "!", x + r * 0.75f, y - r * 0.75f + 4.5f * dp, 13, 0xFF141A30, true, Paint.Align.CENTER, 14 * dp);
+        }
+        String name = Commander.name(civ);
+        v().text.setTextSize(12 * dp);
+        v().text.setFakeBoldText(true);
+        float w = Math.min(130 * dp, v().text.measureText(name) + 18 * dp);
+        p.setColor(0xB80B1020);
+        c.drawRoundRect(new RectF(x + r + 5 * dp, y - 12 * dp, x + r + 5 * dp + w, y + 12 * dp), 12 * dp, 12 * dp, p);
+        text(c, name, x + r + 14 * dp, y + 4.5f * dp, 12, 0xFFFFFFFF, true, Paint.Align.LEFT, w - 16 * dp);
+        v().btn(view.map.act(() -> open(FAMILY)), 4, 0, null, false, x - r, y - r, x + r + 5 * dp + w, y + r);
+    }
+
+    private final android.graphics.Path clip = new android.graphics.Path();
+
+    /** somebody would like to be the partner of the one who leads */
+    private static boolean asks(Civ c) { return Lineage.on(c) && !Lineage.of(c).suitors.isEmpty(); }
+
     private void banner(Canvas c, float W, float y, String s) {
         float dp = v().dp, w = Math.min(W - 20 * dp, 620 * dp);
         v().text.setTextSize(12.5f * dp);
@@ -197,7 +239,11 @@ final class HomeView {
         view.openOverlay(CivView.O_HOME);
     }
 
-    private int[] tabs() { return alone(home()) ? new int[]{BUILD, PEOPLE, STORY} : new int[]{BUILD, PEOPLE, COUNTRIES, STORY}; }
+    private int[] tabs() {
+        boolean family = Lineage.on(view.civ);
+        if (alone(home())) return family ? new int[]{BUILD, PEOPLE, FAMILY, STORY} : new int[]{BUILD, PEOPLE, STORY};
+        return family ? new int[]{BUILD, PEOPLE, FAMILY, COUNTRIES, STORY} : new int[]{BUILD, PEOPLE, COUNTRIES, STORY};
+    }
 
     void strip(Canvas c, float left, float right, float y) {
         float dp = v().dp;
@@ -228,6 +274,7 @@ final class HomeView {
             case PEOPLE: people(); break;
             case COUNTRIES: countries(); break;
             case STORY: story(); break;
+            case FAMILY: family(); break;
             default: build();
         }
     }
@@ -333,6 +380,7 @@ final class HomeView {
         HomeState h = home();
         float dp = v().dp;
         Homeland.Sums s = Homeland.sums(civ);
+        view.commanderCard();
         view.text(Civ.fmt(h.people) + " people in " + Homeland.settlements(civ).size() + " of " + Homeland.settlementLimit(h) + " settlements, with room for " + Civ.fmt(s.room), 13, 0xFFFFFFFF, true);
         view.text(s.needed > s.workers ? "Your buildings need " + Civ.fmt(s.needed) + " workers and have " + Civ.fmt(s.workers) + ", so they make " + num(s.staffed * 100) + "%"
                 : Civ.fmt(s.workers - s.needed) + " of " + Civ.fmt(s.workers) + " workers are free: they gather food and materials", 11.5f, s.needed > s.workers ? 0xFFFFCA80 : SOFT, false);
@@ -406,6 +454,7 @@ final class HomeView {
             HomeState.Country k = h.countries.get(i);
             view.heading(k.name + (k.gone ? " · gone" : k.war ? " · at war" : k.trade ? " · trading" : ""));
             if (k.gone) continue;
+            crowd(Lineage.country(k));
             boolean beside = Homeland.borders(view.map.map, h, i + 1, 0);
             view.text("Strength " + Civ.fmt(k.power) + " · " + Homeland.regions(h, i + 1) + (Homeland.regions(h, i + 1) == 1 ? " region · " : " regions · ") + (k.attitude > 30 ? "Friendly" : k.attitude > -10 ? "Neutral" : k.attitude > -40 ? "Wary" : "Hostile") + (beside ? " · shares a border with you" : ""),
                     11.5f, k.war ? BAD : SOFT, false);
@@ -430,11 +479,39 @@ final class HomeView {
             final int n = i;
             int col = CivView.nativeColor(t.status);
             RectF row = view.rowCard(78 * dp, (col & 0xFFFFFF) | 0x1C000000);
-            view.rowText(row, "The " + t.name, 14 * dp, 22 * dp, 14, col, true, row.width() - 130 * dp);
-            view.rowText(row, Homeland.ageName(view.civ, t) + (t.shares ? " · learning with you" : "") + where(t), 14 * dp, 41 * dp, 11, SOFT, false, row.width() - 130 * dp);
-            view.rowText(row, Natives.STATUS[t.status] + " · " + Civ.moodName(t.mood).toLowerCase(Locale.US), 14 * dp, 60 * dp, 10.5f, 0x99FFFFFF, false, row.width() - 130 * dp);
+            float x = portrait(row, Lineage.folk(view.civ, Lineage.tribe(t)), 6 * dp, 64 * dp), w = row.width() - x - 116 * dp;
+            view.rowText(row, "The " + t.name, x, 22 * dp, 14, col, true, w);
+            view.rowText(row, Homeland.ageName(view.civ, t) + (t.shares ? " · learning with you" : "") + where(t), x, 41 * dp, 11, SOFT, false, w);
+            view.rowText(row, Natives.STATUS[t.status] + " · " + Civ.moodName(t.mood).toLowerCase(Locale.US), x, 60 * dp, 10.5f, 0x99FFFFFF, false, w);
             view.obtn(view.modAction(() -> talk = n), "Talk", Icons.FLAG, false, true, row.right - 112 * dp, row.top + 18 * dp, row.right - 10 * dp, row.bottom - 18 * dp);
         }
+    }
+
+    /** some of the people of a tribe or a country, side by side */
+    private void crowd(String from) {
+        float dp = v().dp;
+        RectF r = view.rowCard(74 * dp, 0x14FFFFFF);
+        if (r.bottom < view.content.top || r.top > view.content.bottom) return;
+        PeopleArt.Look elder = Lineage.folk(view.civ, from);
+        int n = Math.max(3, Math.min(9, (int) (r.width() / (46 * dp)))), age = Commander.age(view.civ);
+        for (int i = 0; i < n; i++) {
+            PeopleArt.Look k = i == n / 2 ? elder : one(from, elder, i, age);
+            PeopleArt.person(view.oc, v().paint, k, r.left + 10 * dp + (r.width() - 20 * dp) * (i + 0.5f) / n, r.bottom - 8 * dp, 46 * dp, i > n / 2, 0, SimView.commanderTime() + i * 1.7f, 0, 1);
+        }
+        v().paint.setShader(null);
+        v().paint.setStyle(Paint.Style.FILL);
+        v().paint.setAlpha(255);
+    }
+
+    private final java.util.LinkedHashMap<String, PeopleArt.Look> faces = new java.util.LinkedHashMap<>();
+    /** one of a tribe or country, always the same for the same number */
+    PeopleArt.Look one(String from, PeopleArt.Look elder, int i, int age) {
+        if (faces.size() > 160) faces.clear();
+        return faces.computeIfAbsent(view.civ.homeSys + from + "|" + i + "|" + age + "|" + elder.kind + "|" + elder.skin, x -> {
+            PeopleArt.Look k = Kin.kin(elder, from.hashCode() * 31L + i, age);
+            k.child = i % 4 == 3 && k.kind != PeopleArt.ROBOT;
+            return k;
+        });
     }
 
     private String where(HomeState.Tribe t) {
@@ -449,6 +526,7 @@ final class HomeView {
         float dp = v().dp, x = view.content.left + 4 * dp;
         view.obtn(view.modAction(() -> talk = -1), "All neighbors", Icons.LEFT, false, true, x, view.oy, x + 196 * dp, view.oy + 36 * dp);
         view.oy += 44 * dp;
+        crowd(Lineage.tribe(t));
         view.text("The " + t.name, 17, CivView.nativeColor(t.status), true);
         view.text(Homeland.ageName(civ, t) + where(t) + (t.shares ? ". They go through the ages with you." : "."), 11.5f, SOFT, false);
         view.text(Natives.STATUS[t.status] + String.format(Locale.US, " · Attitude: %s (%+.0f)", Civ.moodName(t.mood), t.mood), 12.5f, 0xFFFFFFFF, true);
@@ -458,6 +536,112 @@ final class HomeView {
         if (!t.shares) row("Share your age", "They learn what you know, and go through the ages with you", Homeland.shareBlock(civ, t), "Teach", "tribe", i, "share");
         row("Send gifts", "Costs " + Civ.fmt(Homeland.tribeGift(h)) + " food." + (t.gift > 0 ? " They had gifts not long ago, so these mean less" : " They will like you better"), Homeland.tribeGiftBlock(civ, t), "Give", "tribe", i, "gift");
     }
+
+    // ---- the family ----
+
+    /** a row with someone's picture; the text begins at the returned place */
+    private float portrait(RectF r, PeopleArt.Look k, float x, float size) {
+        float dp = v().dp, y = r.centerY() - size / 2;
+        if (r.bottom > view.content.top && r.top < view.content.bottom) {
+            v().paint.setColor(0x26FFFFFF);
+            view.oc.drawRoundRect(new RectF(r.left + x, y, r.left + x + size, y + size), 10 * dp, 10 * dp, v().paint);
+            CommanderView.portrait(view.oc, v().paint, bare(k), r.left + x, y, size, SimView.commanderTime());
+        }
+        return x + size + 10 * dp;
+    }
+
+    private final java.util.HashMap<PeopleArt.Look, PeopleArt.Look> faced = new java.util.HashMap<>();
+    /** in a picture nobody wears a visor: it is about their face */
+    private PeopleArt.Look bare(PeopleArt.Look k) {
+        PeopleArt.Look face = k.of == null ? k : k.of[PeopleArt.MixArt.HEAD];
+        if (face.kind != PeopleArt.ASTRO || face.head == 0) return k;
+        if (faced.size() > 160) faced.clear();
+        return faced.computeIfAbsent(k, x -> {
+            PeopleArt.Look to = Looks.copy(x);
+            (to.of == null ? to : to.of[PeopleArt.MixArt.HEAD]).head = 0;
+            return to;
+        });
+    }
+
+    private void family() {
+        Civ civ = view.civ;
+        HomeState.Family f = Lineage.of(civ);
+        if (!Lineage.on(civ)) {
+            view.text("Your story has just begun.", 12, SOFT, false);
+            return;
+        }
+        float dp = v().dp;
+        HomeState.Family.Head h = f.head();
+        int n = f.heads.size();
+        double gone = Lineage.gone(civ);
+        RectF r = view.rowCard(92 * dp, 0x24F2C14E);
+        float x = portrait(r, Commander.of(civ), 8 * dp, 76 * dp), w = r.width() - x - 12 * dp;
+        if (h.with != null) w -= 84 * dp;
+        view.rowText(r, h.name, x, 26 * dp, 17, 0xFFFFFFFF, true, w);
+        view.rowText(r, (n == 1 ? "Founder of the family" : ordinal(n) + " of the family") + (h.with == null ? "" : ", with " + h.with.name), x, 45 * dp, 11.5f, SOFT, false, w);
+        view.rowText(r, "Leads since " + Homeland.date(h.year) + (gone < 0.25 ? " · young" : gone < Lineage.OLD ? "" : gone < 0.85 ? " · growing old" : " · very old"), x, 62 * dp, 11, DIM, false, w);
+        Paint p = v().paint;
+        RectF b = new RectF(r.left + x, r.top + 73 * dp, r.left + x + w, r.top + 78 * dp);
+        p.setColor(0x33FFFFFF);
+        view.oc.drawRoundRect(b, 2.5f * dp, 2.5f * dp, p);
+        b.right = b.left + b.width() * (float) Math.max(0.01, gone);
+        p.setColor(GOLD);
+        view.oc.drawRoundRect(b, 2.5f * dp, 2.5f * dp, p);
+        if (h.with != null) portrait(r, Lineage.look(civ, n - 1, true), r.width() - 84 * dp, 76 * dp);
+
+        if (h.with == null) {
+            view.heading("A partner for " + h.name);
+            if (f.suitors.isEmpty()) view.text("Nobody has asked yet. Three people soon will.", 12, SOFT, false);
+            else view.text("Their children will take after both of them. If you don't choose, the family will.", 12, SOFT, false);
+            for (HomeState.Family.Kin k : f.suitors) {
+                RectF s = view.rowCard(74 * dp, 0x1A66C8FF);
+                float sx = portrait(s, Lineage.suitor(civ, k), 6 * dp, 62 * dp);
+                view.rowText(s, k.name, sx, 31 * dp, 14, 0xFFFFFFFF, true, s.width() - sx - 120 * dp);
+                view.rowText(s, cap(Lineage.from(k.from)), sx, 50 * dp, 11, SOFT, false, s.width() - sx - 120 * dp);
+                view.obtn(view.modAction(() -> view.order("family", "partner", k.seed)), "Choose", Icons.PICK, false, true, s.right - 112 * dp, s.top + 18 * dp, s.right - 8 * dp, s.bottom - 18 * dp);
+            }
+            if (!f.suitors.isEmpty()) row("Let the family choose", "They know each other well", null, "Leave it", "family", "any");
+        } else {
+            view.heading(f.children.size() == 1 ? "Their child" : "Their children");
+            if (f.children.isEmpty()) view.text(civ.robotic() ? "The plans for the first of them are being drawn." : "None yet.", 12, SOFT, false);
+            for (int i = 0; i < f.children.size(); i++) {
+                HomeState.Family.Kin k = f.children.get(i);
+                boolean heir = i == f.heir, grown = Lineage.grown(civ, k);
+                RectF s = view.rowCard(74 * dp, heir ? 0x24F2C14E : 0x14FFFFFF);
+                float sx = portrait(s, Lineage.child(civ, k), 6 * dp, 62 * dp);
+                view.rowText(s, k.name, sx, 31 * dp, 14, 0xFFFFFFFF, true, s.width() - sx - 120 * dp);
+                view.rowText(s, heir ? "Will lead after " + h.name : grown ? "Grown up" : "A child", sx, 50 * dp, 11, heir ? GOLD : SOFT, false, s.width() - sx - 120 * dp);
+                if (f.children.size() > 1) view.obtn(view.modAction(() -> view.order("family", "heir", k.seed)), heir ? "Heir" : "Make heir", Icons.PICK, heir, !heir, s.right - 112 * dp, s.top + 18 * dp, s.right - 8 * dp, s.bottom - 18 * dp);
+            }
+        }
+        if (n > 1) tree();
+    }
+
+    /** all who led them, back to the founder. In the space ages too */
+    void tree() {
+        Civ civ = view.civ;
+        HomeState.Family f = Lineage.of(civ);
+        float dp = v().dp;
+        boolean home = Homeland.on(civ);
+        view.heading(home ? "Those who came before" : "The family that led your people here");
+        Paint p = v().paint;
+        for (int i = f.heads.size() - (home ? 2 : 1); i >= 0; i--) {
+            HomeState.Family.Head h = f.heads.get(i);
+            RectF r = view.rowCard(62 * dp, 0x10FFFFFF);
+            if (r.bottom < view.content.top || r.top > view.content.bottom) continue;
+            float size = 50 * dp;
+            if (i > 0) { // to the one before
+                p.setColor(0x80F2C14E);
+                view.oc.drawRect(r.left + 30 * dp, r.bottom - 6 * dp, r.left + 32 * dp, r.bottom + 12 * dp, p);
+            }
+            float x = portrait(r, Lineage.look(civ, i, false), 6 * dp, size);
+            if (h.with != null) x = portrait(r, Lineage.look(civ, i, true), x - 6 * dp, size);
+            view.rowText(r, h.with == null ? h.name : h.name + " and " + h.with.name, x, 25 * dp, 13, 0xFFFFFFFF, true, r.width() - x - 10 * dp);
+            view.rowText(r, (i == 0 ? "Founder · " : "") + "from " + Homeland.date(h.year) + (h.with == null || h.with.from.isEmpty() ? "" : " · " + h.with.name + " came " + Lineage.from(h.with.from)), x, 43 * dp, 10.5f, SOFT, false, r.width() - x - 10 * dp);
+        }
+    }
+
+    private static String ordinal(int n) { return n + (n % 100 / 10 == 1 ? "th" : n % 10 == 1 ? "st" : n % 10 == 2 ? "nd" : n % 10 == 3 ? "rd" : "th"); }
 
     private void story() {
         AgeDef age = Ages.now(view.civ);

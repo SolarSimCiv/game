@@ -29,6 +29,7 @@ final class Icons {
     static final int SHIELD = 53;
     static final int MEDIC = 54;
     static final int CHIP = 55;
+    static final int PENCIL = 56;
     static final int CLOSE = 25;
     static final int COMET = 5;
     static final int DETONATE = 8;
@@ -73,7 +74,7 @@ final class Icons {
     }
 
     /** the interface's icons as mods know them: solarsim:ui/ and the name */
-    private static final String[] NAMES = {"none", "fling", "planet", "moon", "star", "comet", "well", "shock", "detonate", "stabilize", "pause", "play", "slower", "faster", "follow", "reset", "scene", "trails", "help", "hide", "show", "plus", "minus", "left", "right", "close", "grow", "shrink", "supernova", "nova", "wind", "menu", "bio", "galaxy", "rocket", "flask", "dome", "coins", "flag", "drop", "burn", "station", "home", "orbit", "pick", "port", "chart", "farm", "brake", "note", "book", "regions", "gear", "shield", "medic", "chip"};
+    private static final String[] NAMES = {"none", "fling", "planet", "moon", "star", "comet", "well", "shock", "detonate", "stabilize", "pause", "play", "slower", "faster", "follow", "reset", "scene", "trails", "help", "hide", "show", "plus", "minus", "left", "right", "close", "grow", "shrink", "supernova", "nova", "wind", "menu", "bio", "galaxy", "rocket", "flask", "dome", "coins", "flag", "drop", "burn", "station", "home", "orbit", "pick", "port", "chart", "farm", "brake", "note", "book", "regions", "gear", "shield", "medic", "chip", "pencil"};
     private static final net.notaglitch.solarsim.api.ModId[] IDS = new net.notaglitch.solarsim.api.ModId[NAMES.length];
 
     private static boolean modded(Canvas canvas, int i, float x, float y, float half, int alpha) {
@@ -522,6 +523,18 @@ final class Icons {
                 canvas.drawLine(f - (0.3f * f3), (0.55f * f3) + f2, f - (0.3f * f3), f2 - (0.65f * f3), this.p);
                 canvas.drawLine((0.75f * f3) + f, (0.4f * f3) + f2, (0.75f * f3) + f, f2 - (0.8f * f3), this.p);
                 canvas.drawLine(f - (0.3f * f3), f2 - (0.65f * f3), (0.75f * f3) + f, f2 - (0.8f * f3), this.p);
+                break;
+            case PENCIL:
+                stroke();
+                this.path.reset();
+                this.path.moveTo(f - (0.75f * f3), (0.75f * f3) + f2);
+                this.path.lineTo(f - (0.6f * f3), (0.2f * f3) + f2);
+                this.path.lineTo((0.35f * f3) + f, f2 - (0.75f * f3));
+                this.path.lineTo((0.75f * f3) + f, f2 - (0.35f * f3));
+                this.path.lineTo(f - (0.2f * f3), (0.6f * f3) + f2);
+                this.path.close();
+                canvas.drawPath(this.path, this.p);
+                canvas.drawLine((0.1f * f3) + f, f2 - (0.5f * f3), (0.5f * f3) + f, f2 - (0.1f * f3), this.p);
                 break;
             case BRAKE:
                 // flame pointing forward + backward arrow: a retro burn

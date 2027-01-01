@@ -50,9 +50,9 @@ final class Civ {
 
     /** text as your species would put it: robots speak of energy, power plants and blackouts instead of food, farms and famine */
     String say(String s) {
-        if (s == null || !robotic()) return s;
+        if (s == null || !robotic()) return names.in(s);
         for (int i = 0; i < ROBOT_PATS.length; i++) s = ROBOT_PATS[i].matcher(s).replaceAll(ROBOT_WORDS[i][1]);
-        return s;
+        return names.in(s);
     }
 
     // ---- save format: bump whenever saves change shape (old saves are refused, not converted) ----
@@ -1053,6 +1053,8 @@ final class Civ {
         double pol;
         /** people of other civilizations on this world (millions; rivals arrive in step 3). The world's output is shared by population */
         transient double otherPop;
+        /** what the zones of its cities change (Cities.zoned), or null */
+        transient double[] zoned;
 
         /** this civ's share of what the world produces: its share of the world's population */
         double share() {
@@ -1472,6 +1474,14 @@ final class Civ {
     String homeBody;
     /** Civilization display name; never an account identity or login username. */
     String civName = "";
+    /** who leads it, as Looks writes them; empty until a player has decided (see Commander) */
+    String commander = "";
+    /** the cities a player founded: the others grow by themselves (Cities) */
+    final ArrayList<Cities.Town> towns = new ArrayList<>();
+    /** what the player calls their worlds, stations and cities */
+    final Names names = new Names();
+    /** the cities a player zoned: the others are balanced, which changes nothing */
+    final ArrayList<Cities.Plan> plans = new ArrayList<>();
     double day;
     boolean inDebt;
     boolean won;
@@ -3801,6 +3811,7 @@ final class Civ {
             }
             double[] cp = new double[NRES];
             double[] cu = new double[NRES];
+            double[] zoned = c.zoned = Cities.zoned(this, c);
             // population
             c.cap = 0;
             // another civilization on this world: the zones are split and the output is shared by population
@@ -3835,6 +3846,7 @@ final class Civ {
                 }
                 c.cap = cap * capMul * speciesCap(c.ptype) * Wilds.cap(wildKind(c.sys)) * terra * starHab(c.sys) * (stationOver(c) != null ? 1 + STATION_BUFF : 1);
                 if (!robotic() && (c.ptype == 3 || c.ptype == Body.P_BIO)) c.cap *= 1 - VanillaContent.trait(this, species, "pollutionCapacityLoss", POL_HEALTH) * c.pol; // smog on a living world: fewer healthy people
+                if (zoned != null) c.cap *= 1 + zoned[Zones.HOMES];
                 c.cap = hooks.capacity(c, c.cap);
                 double p = c.pop / 100.0;
                 // the world produces as a whole (everyone living there works it); this civ's share is taken below
@@ -3919,6 +3931,13 @@ final class Civ {
             // restless people work less, but farmers keep farming (and robots keep their power plants and ore lines running)
             if (unrest > 0) for (int i = 0; i < NRES; i++) if (i != FOOD && !(i == METAL && robotic())) cp[i] *= unrestMul();
             for (int i = 0; i < NRES; i++) cp[i] *= colonyOutput[i];
+            if (zoned != null) {
+                cp[CR] *= 1 + zoned[Zones.TRADE];
+                cp[METAL] *= 1 + zoned[Zones.INDUSTRY];
+                cp[FUEL] *= 1 + zoned[Zones.INDUSTRY];
+                cp[FOOD] *= 1 + zoned[Zones.FARMING];
+                cp[SCI] *= 1 + zoned[Zones.LEARNING];
+            }
             WorldGen.output(galaxyRef, c.sys, c.body, cp);
             hooks.output(c, cp);
             for (int i = 0; i < NRES; i++) c.net[i] = cp[i] - cu[i];
@@ -4067,7 +4086,7 @@ final class Civ {
                 double surplus = c.linked ? growGlobal : Math.max(0, Math.min(1, c.net[FOOD] / Math.max(1e-6, 0.05 * foodPerPop() * c.pop / 100.0)));
                 gf = Math.min(gf, surplus);
                 c.foodLimited = gf < 0.35 && c.pop < c.cap * 0.97;
-                c.pop += hooks.growth(c, 0.015 * growMul * Wilds.grow(wildKind(c.sys)) * (pocketKind(c.sys) == Galaxy.PK_GARDEN ? 1.25 : 1) * (c.pop < c.cap / 3 ? Doctrine.youngGrow(this) : 1.0) * c.pop * (1 - c.pop / Math.max(1, c.cap)) * gf) * dt;
+                c.pop += hooks.growth(c, 0.015 * growMul * (c.zoned == null ? 1 : 1 + c.zoned[Zones.PARKS]) * Wilds.grow(wildKind(c.sys)) * (pocketKind(c.sys) == Galaxy.PK_GARDEN ? 1.25 : 1) * (c.pop < c.cap / 3 ? Doctrine.youngGrow(this) : 1.0) * c.pop * (1 - c.pop / Math.max(1, c.cap)) * gf) * dt;
                 // space pressure: a world past 90% full has families who want room it doesn't have
                 double fill = c.pop / Math.max(1, c.cap);
                 if (fill > CROWD_FILL && crowdOn()) {
@@ -4444,6 +4463,10 @@ final class Civ {
         sb.append("species\t").append(species).append('\n');
         if (homeType != Body.P_BIO) sb.append("hometype\t").append(homeType).append('\n');
         sb.append("civname\t").append(esc(CivName.safe(civName))).append('\n');
+        if (!commander.isEmpty()) sb.append("commander\t").append(esc(commander)).append('\n');
+        for (Cities.Town t : towns) sb.append(t.line()).append('\n');
+        for (Cities.Plan p : plans) sb.append(p.line()).append('\n');
+        names.write(sb);
         sb.append("res");
         for (double v : res) sb.append('\t').append(v);
         sb.append('\n').append("price");
@@ -4671,6 +4694,21 @@ final class Civ {
                     }
                     case "civname":
                         c.civName = f.length > 1 ? CivName.safe(f[1]) : "";
+                        break;
+                    case "commander":
+                        c.commander = f.length > 1 ? Commander.clean(f[1]) : "";
+                        break;
+                    case "town":
+                        Cities.read(c, f);
+                        break;
+                    case "called":
+                        c.names.read(f);
+                        break;
+                    case "zones":
+                        Cities.readPlan(c, f);
+                        break;
+                    case "streets":
+                        Cities.readOwn(c, f);
                         break;
                     case "res":
                         for (int i = 0; i < NRES && i + 1 < f.length; i++) c.res[i] = Double.parseDouble(f[i + 1]);

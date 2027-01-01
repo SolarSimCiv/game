@@ -399,12 +399,13 @@ public class SimView extends View {
     static final int U_T_DIP_CHARTS = 12134, U_T_DIP_COHAB = 12135, U_T_DIP_RECON = 12136;
     int diplomacyTarget = -1;
     boolean rosterMenu;
-    static final int U_T_VS_SPECIES = 12106; // 12106..12108
+    static final int U_T_VS_SPECIES = 12106; // the commander, who settles the species
+    static final int U_C_COMMANDER = 12107;
     static final int U_T_VS_START = 12109;
     /** the first time in a VS galaxy: the menu that chooses the species and where to start. The server waits for the answer */
     boolean vsSetup;
     String vsSetupGalaxy = "";
-    /** the species the host's mods add {id, name, description}, and the one chosen, or -1 for one of the game's own */
+    /** the species the host's mods add {id, name, description, how they look or ""}, and the one chosen, or -1 for one of the game's own */
     final java.util.ArrayList<String[]> vsModSpecies = new java.util.ArrayList<>();
     int vsModSpeciesAt = -1;
     /** the friend to start near, chosen for this galaxy only ("" = anywhere) */
@@ -424,6 +425,9 @@ public class SimView extends View {
         cWorldGens = mm == null ? java.util.List.of() : mm.previewWorldGensForSlot(prefs().getInt("nextSlot", 1));
         cWorldGen = "";
         if (selectedCustomSpecies() == null) cCustomSpecies = "";
+        ModPeople.coming(mm == null ? null : mm.previewPeopleForSlot(prefs().getInt("nextSlot", 1)));
+        cCommander = Commander.clean(prefs().getString("commander.last", ""));
+        if (cCustomSpecies.isEmpty() && !cCommander.isEmpty()) cSpecies = Commander.species(Looks.read(cCommander));
     }
     /** the game mode of a new galaxy ("" = the usual game), and those the chosen mods offer */
     String cMode = "";
@@ -457,6 +461,7 @@ public class SimView extends View {
         cMode = at == 0 ? "" : cModes.get(at - 1).id().toString();
         var d = createMode();
         if (d != null) GameModes.setup(this, d);
+        else if (selectedCustomSpecies() == null && !cCommander.isEmpty()) cSpecies = Commander.species(Looks.read(cCommander));
         regenPreview();
         toast(d == null ? "The usual game" : (d.name() + ": " + d.description() + " " + GameModes.goal(d)
                 + (d.rules().overrides() ? " Choosing it lets its mod change the game's own numbers and calculations." : "")).trim());
@@ -477,12 +482,15 @@ public class SimView extends View {
         return def == null ? Civ.SPECIES_NAMES[cSpecies] : def.name();
     }
     void cycleCreateSpecies(int delta) {
-        int index = cSpecies;
+        int index = 0; // the commander's own, then those of mods
         for (int n=0;n<cModSpecies.size();n++)
-            if(cModSpecies.get(n).id().toString().equals(cCustomSpecies)) index=Civ.NSPECIES+n;
-        index=Math.floorMod(index+delta,Civ.NSPECIES+cModSpecies.size());
-        if(index<Civ.NSPECIES){cSpecies=index;cCustomSpecies="";}
-        else {cSpecies=Civ.SP_TERRESTRIAL;cCustomSpecies=cModSpecies.get(index-Civ.NSPECIES).id().toString();}
+            if(cModSpecies.get(n).id().toString().equals(cCustomSpecies)) index=1+n;
+        index=Math.floorMod(index+delta,1+cModSpecies.size());
+        if(index==0){
+            cCustomSpecies="";
+            cSpecies=cCommander.isEmpty()?Civ.SP_TERRESTRIAL:Commander.species(Looks.read(cCommander));
+        }
+        else {cSpecies=Civ.SP_TERRESTRIAL;cCustomSpecies=cModSpecies.get(index-1).id().toString();}
         var def=selectedCustomSpecies();
         toast(createSpeciesName()+": "+(def==null?Civ.SPECIES_DESC[cSpecies]:def.description()));
     }
@@ -724,7 +732,7 @@ public class SimView extends View {
         vsModSpecies.clear();
         for (int i = 1; i < lines.length && i <= 64; i++) {
             String[] f = lines[i].split("\t", -1);
-            if (f.length == 3 && net.notaglitch.solarsim.api.ModId.isValid(f[0])) vsModSpecies.add(new String[]{f[0], Net.clean(f[1]), Net.clean(f[2])});
+            if (f.length == 4 && net.notaglitch.solarsim.api.ModId.isValid(f[0])) vsModSpecies.add(new String[]{f[0], Net.clean(f[1]), Net.clean(f[2]), net.notaglitch.solarsim.api.ModId.isValid(f[3]) ? f[3] : ""});
         }
         vsModSpecies.sort((a, b) -> a[1].compareTo(b[1]));
         vsModSpeciesAt = -1;
@@ -736,7 +744,7 @@ public class SimView extends View {
         if (!vsSetup || coop == null) return;
         vsSetup = false;
         coop.net.send("VS_SETUP", vsSpecies() + "\t" + vsSpawnFriend + "\t" + (allowVsNearbySpawns() ? 1 : 0)
-                + (vsModSpeciesAt < 0 ? "" : "\t" + vsModSpecies.get(vsModSpeciesAt)[0]));
+                + "\t" + (vsModSpeciesAt < 0 ? "" : vsModSpecies.get(vsModSpeciesAt)[0]) + "\t" + vsCommander());
         if (loadingScreens) worldLoad = WorldLoad.join(vsSetupGalaxy);
         else toast("Founding your civilization...");
     }
@@ -767,6 +775,106 @@ public class SimView extends View {
                 prefs().edit().putString("multiplayerName", clean.substring(0, Math.min(32, clean.length()))).apply();
             }
         });
+    }
+
+    // ---- commanders: who leads a civilization that is about to start, or an old one that has none yet
+
+    final CommanderView commanderView = new CommanderView(this);
+    /** made by the player for the next galaxy, as Looks writes them, or "" */
+    String cCommander = "";
+    /** by what is asked of them: someone who fits where the player's own doesn't, the same until another is asked for */
+    private final java.util.HashMap<String, String> fitting = new java.util.HashMap<>();
+
+    private String commanderFor(String made, int species, net.notaglitch.solarsim.api.registry.SpeciesDef custom, String people, int age) {
+        PeopleArt.Look k = Looks.read(made);
+        if (k != null && (people != null ? people.equals(k.people) : custom != null || Commander.species(k) == species)) return made;
+        return fitting.computeIfAbsent(species + "|" + people + "|" + age, x -> Looks.write("", Commander.born(species, people, new Random().nextLong(), age)));
+    }
+
+    /** who will lead the galaxy being set up */
+    String createCommander() {
+        var custom = selectedCustomSpecies();
+        return commanderFor(cCommander, cSpecies, custom, Commander.people(custom), createAge());
+    }
+
+    /** the age a new civilization starts in: 0 on its homeworld in the Stone Age, 8 in space */
+    private int createAge() {
+        var d = createCreative ? null : createMode();
+        return d != null && d.home() != null ? 0 : 8;
+    }
+
+    private void editCreateCommander() {
+        var custom = selectedCustomSpecies();
+        var mode = createCreative ? null : createMode();
+        boolean fixed = mode != null && mode.setup().speciesId() != null; // the mode has decided the species, so only those bodies
+        commanderView.open(createCommander(), fixed && custom == null ? cSpecies : -1, Commander.people(custom), createAge(), "Done", false, made -> {
+            cCommander = made;
+            prefs().edit().putString("commander.last", made).apply();
+            if (selectedCustomSpecies() == null) cSpecies = Commander.species(Looks.read(made));
+        });
+    }
+
+    /** who the player will lead a VS galaxy with: "" if that has to wait until the host's mods are here */
+    String vsCommander() {
+        String people = vsPeople();
+        if (people != null && ModPeople.def(people) == null) return "";
+        return commanderFor(prefs().getString("vs.commander", ""), vsSpecies(), null, people, 8);
+    }
+
+    /** the only people the chosen species of a mod can have, or null */
+    private String vsPeople() {
+        String s = vsModSpeciesAt < 0 ? "" : vsModSpecies.get(vsModSpeciesAt)[3];
+        return s.isEmpty() ? null : s;
+    }
+
+    private void editVsCommander() {
+        String people = vsPeople();
+        if (people != null && ModPeople.def(people) == null) {
+            toast("This species comes with the host's mods. You can choose your commander once you're there");
+            return;
+        }
+        commanderView.open(vsCommander(), -1, people, 8, "Done", false, made ->
+                prefs().edit().putString("vs.commander", made).putInt("vsSpecies", Commander.species(Looks.read(made))).apply());
+    }
+
+    private Galaxy commanderOffered;
+
+    /** a galaxy from before there were commanders asks for one each time it is opened, until someone is kept */
+    private void offerCommander() {
+        if (this.screen != 0 || this.host == null || this.galaxy == null || this.commanderOffered == this.galaxy || !canChooseCommander() || this.prompt != null || modsUi.open || commanderView.open
+                || gamePauseMenu || socialMenu || nativeMessagesOpen || bench.running || coop != null && coop.net != null && coop.net.dedicated) return;
+        this.commanderOffered = this.galaxy;
+        chooseCommander();
+        toast(Homeland.on(this.civ) ? "Choose who founded your family" : "Choose who leads your civilization");
+    }
+
+    /** an older civilization's own commander, chosen once */
+    boolean canChooseCommander() {
+        return civ != null && Commander.open(civ) && (coop == null || coop.host() || coop.vsMode() || coop.net != null && coop.net.remoteDedicated);
+    }
+
+    void chooseCommander() {
+        if (!canChooseCommander()) return;
+        var custom = civ.customSpecies();
+        String people = Commander.people(custom);
+        commanderView.open(Looks.write("", Commander.of(civ)), custom == null ? civ.species : -1, ModPeople.def(people) == null ? null : people, Commander.age(civ), "Keep them", true, made -> {
+            if (civ == null || !Commander.open(civ)) return;
+            if (coop != null && coop.vsMode() && !coop.host()) { // the host has the last word
+                coop.net.send("COMMANDER", made);
+                return;
+            }
+            civ.commander = Commander.checked(made, civ.species, civ.customSpecies());
+            if (coop != null && coop.vsMode() && coop.vsGame != null) {
+                VsGame.Profile p = coop.vsGame.bySeat(0);
+                if (p != null) p.civ.commander = civ.commander;
+                coop.vsGame.persist();
+            }
+            saveGame();
+        });
+        if (coop == null && !paused) { // nothing goes on without them
+            paused = true;
+            commanderView.closed = () -> paused = false;
+        }
     }
 
     int vsSpecies() {
@@ -3452,7 +3560,11 @@ public class SimView extends View {
         }
     }
 
+    /** a text of the galaxy that is played, with the names the player gave */
+    String called(String s) { return civView != null && civView.civ != null && civActive() ? civView.civ.names.in(s) : s; }
+
     void toast(String str) {
+        str = called(str);
         long now = System.currentTimeMillis();
         for (int i = this.toastText.size() - 1; i >= 0; i--) {
             if (str.equals(this.toastText.get(i))) {
@@ -4028,6 +4140,7 @@ public class SimView extends View {
         net.notaglitch.SolarSim.mods.ModManager mm = net.notaglitch.SolarSim.mods.ModManager.get();
         if (mm == null || this.civ == null) return;
         boolean vs = this.coop != null && this.coop.vsMode(), act = modsAct();
+        ModPeople.coming(null); // the galaxy's own mods say it from here
         mm.visiting = vs && !this.coop.host();
         this.modsActed = act;
         if (vs && !act) {
@@ -4088,6 +4201,13 @@ public class SimView extends View {
         @Override public String current() { return modCurrent(); }
         @Override public boolean go(String screen) { return modGo(screen); }
         @Override public boolean map(String body) { return SimView.this.screen == 0 && civActive() && civView.map.open(body); }
+        @Override public boolean visit(String body, String city, String building) {
+            if (SimView.this.screen != 0 || !civActive() || worldLoad != null || commanderView.open || socialMenu || gamePausePlayers) return false;
+            if (!civView.map.visit(body, city, building)) return false;
+            closeGamePauseMenu(); // it would lie over the place
+            SimView.this.galaxyOpen = false;
+            return true;
+        }
         @Override public boolean press(String item) { return modPress(item); }
         @Override public void back() { onBack(); }
         @Override public void prompt(String title, String initial, java.util.function.Consumer<String> done) {
@@ -4113,7 +4233,7 @@ public class SimView extends View {
 
     /** the SDK's name for what is showing. SUBMENU: something no mod may cover */
     private String modCurrent() {
-        if (worldLoad != null || modsUi.open || bench.running || bench.showingResults() || nativeMessagesOpen || socialMenu || vsSetup || upgradeSlot >= 0)
+        if (worldLoad != null || modsUi.open || commanderView.open || bench.running || bench.showingResults() || nativeMessagesOpen || socialMenu || vsSetup || upgradeSlot >= 0)
             return "SUBMENU";
         switch (this.screen) {
             case 1: return newChoice || singleMenu || multiMenu || hostMenu || serverMenu || relayMenu || addressMenu || rosterMenu ? "SUBMENU" : "TITLE";
@@ -4345,6 +4465,7 @@ public class SimView extends View {
             this.worldLoad.tick(this);
             if (this.worldLoad != null) return this.frameKind = FRAME_SCREEN;
         }
+        offerCommander();
         if (this.screen != 0) {
             if (hasLiveCoop() && civActive() && Homeland.on(this.civ)) homeFrame();
             else if (hasLiveCoop()) {
@@ -4486,6 +4607,7 @@ public class SimView extends View {
             drawScreen(canvas);
             drawModSurface(canvas);
             if (modsUi.open) modsUi.draw(canvas, getWidth(), getHeight(), this.dp);
+            if (commanderView.open) commanderView.draw(canvas, getWidth(), getHeight(), this.dp);
             return;
         }
         if (this.frameKind == FRAME_GALAXY) {
@@ -4494,6 +4616,7 @@ public class SimView extends View {
             else if(gamePauseMenu) drawGamePauseMenu(canvas);
             drawModSurface(canvas);
             if (modsUi.open) modsUi.draw(canvas, getWidth(), getHeight(), this.dp);
+            if (commanderView.open) commanderView.draw(canvas, getWidth(), getHeight(), this.dp);
             return; // drawGalaxy() already drew the map's own panels
         }
         if (civActive() && !this.menuOpen) {
@@ -4508,6 +4631,7 @@ public class SimView extends View {
         else if (gamePauseMenu) drawGamePauseMenu(canvas);
         drawModSurface(canvas);
         if (modsUi.open) modsUi.draw(canvas, getWidth(), getHeight(), this.dp);
+        if (commanderView.open) commanderView.draw(canvas, getWidth(), getHeight(), this.dp);
     }
 
     /** a mod's screen or dialog over the game's, with the messages it would hide on top again */
@@ -4912,13 +5036,13 @@ public class SimView extends View {
                     }
                     this.paint.setStyle(Paint.Style.FILL);
                 }
-                if (this.showLabels && !body3.debris && labelHere(body3, fScreenRadius) && labelRoom(body3.name, fWx2 + fScreenRadius + (4.0f * this.dp), (fWy2 - fScreenRadius) - (2.0f * this.dp), (body3.moon ? 9 : 10) * this.dp)) {
+                if (this.showLabels && !body3.debris && labelHere(body3, fScreenRadius) && labelRoom(called(body3.name), fWx2 + fScreenRadius + (4.0f * this.dp), (fWy2 - fScreenRadius) - (2.0f * this.dp), (body3.moon ? 9 : 10) * this.dp)) {
                     this.text.setTextAlign(Paint.Align.LEFT);
                     this.text.setTextSize((body3.moon ? 9 : 10) * this.dp);
                     this.text.setColor(-1442840576);
-                    canvas.drawText(body3.name, fWx2 + fScreenRadius + (4.0f * this.dp) + 1.0f, ((fWy2 - fScreenRadius) - (2.0f * this.dp)) + 1.0f, this.text);
+                    canvas.drawText(called(body3.name), fWx2 + fScreenRadius + (4.0f * this.dp) + 1.0f, ((fWy2 - fScreenRadius) - (2.0f * this.dp)) + 1.0f, this.text);
                     this.text.setColor(body3.moon ? -1996488705 : -1140850689);
-                    canvas.drawText(body3.name, fWx2 + fScreenRadius + (4.0f * this.dp), (fWy2 - fScreenRadius) - (2.0f * this.dp), this.text);
+                    canvas.drawText(called(body3.name), fWx2 + fScreenRadius + (4.0f * this.dp), (fWy2 - fScreenRadius) - (2.0f * this.dp), this.text);
                 }
             }
         }
@@ -5229,6 +5353,7 @@ public class SimView extends View {
             if (motionEvent.getActionMasked() == MotionEvent.ACTION_DOWN && (civView == null || civView.hub == null
                     || civView.hub.chatHit(motionEvent.getX(), motionEvent.getY()) == 0)) prompt.cancel();
         }
+        if (commanderView.open) return commanderView.touch(motionEvent);
         if (worldLoad != null) return true;
         if (nativeMessagesOpen) return nativeMessagesTouch(motionEvent);
         if (ModScreen.surfaceTouch(motionEvent.getActionMasked(), motionEvent.getX(), motionEvent.getY())) {
@@ -6712,6 +6837,7 @@ public class SimView extends View {
             case 14:
             case 15:
             case 16:
+            case ST_COMMANDER:
             case ST_PANEL:
                 drawScreenBtn(canvas, btn, z);
                 break;
@@ -11348,6 +11474,7 @@ public class SimView extends View {
         if (bench.running) { bench.cancel(this); return true; }
         if (bench.showingResults()) { bench.dismiss(); return true; }
         if (prompt != null) { prompt.cancel(); return true; }
+        if (commanderView.open) { commanderView.back(); return true; }
         if(nativeMessagesOpen) {closeNativeMessages();return true;}
         if (ModScreen.surfaceBack()) return true;
         if (screen == 0 && gamePauseMenu) {
@@ -11554,6 +11681,9 @@ public class SimView extends View {
         this.civ.nativesOn = this.cNatives;
         this.civ.seen.add(homeSys.index);
         if (selected != null) this.civ.modState.customSpeciesId = cCustomSpecies;
+        this.civ.commander = Commander.checked(createCommander(), this.civ.species, selected);
+        ModPeople.coming(null); // its mods run now
+        fitting.clear();
         if (_mmNew != null && !cMode.isEmpty()) {
             var mode = _mmNew.registries().gameModes().get(net.notaglitch.solarsim.api.ModId.of(cMode)).orElse(null);
             if (mode != null) GameModes.begin(this.civ, this.galaxy, mode);
@@ -11575,7 +11705,7 @@ public class SimView extends View {
         saveGame();
         if (Homeland.on(this.civ)) {
             civView.map.place = "";
-            civView.map.open(null);
+            civView.map.enter(null);
         } else toast("Your people await on " + this.civ.homeBody + ". Launch a station to begin");
         modsLoaded(true); // after the messages above: only the last few are kept
         if (this.hostNext) {
@@ -11602,15 +11732,12 @@ public class SimView extends View {
         float all = vsSetupHeight();
         float k = Math.min(1, (h - 16 * dp) / (all * dp)), gap = 10 * dp * k, row = 54 * dp * k;
         float y = (h - all * dp * k) / 2 + 92 * dp * k;
-        float third = (W - 2 * gap) / 3;
-        for (int s = 0; s < Civ.NSPECIES; s++) {
-            float l = x + s * (third + gap);
-            btn(U_T_VS_SPECIES + s, 0, 0, Civ.SPECIES_NAMES[s], vsModSpeciesAt < 0 && s == vsSpecies(), l, y, l + third, y + row);
-        }
+        String who = vsCommander();
+        btn(U_T_VS_SPECIES, ST_COMMANDER, 0, who.isEmpty() ? "Your commander" : commanderLabel(who), false, x, y, x + W, y + row).sub = who.isEmpty() ? "Chosen once you're there" : "Your commander · " + Civ.SPECIES_NAMES[vsSpecies()];
         if (!vsModSpecies.isEmpty()) {
             y += row + gap;
-            btn(U_T_VS_MOD_SPECIES, 0, 0, vsModSpeciesAt < 0 ? "Species from mods" : vsModSpecies.get(vsModSpeciesAt)[1], vsModSpeciesAt >= 0, x, y, x + W, y + row)
-                    .sub = vsModSpeciesAt < 0 ? vsModSpecies.size() + " to choose from" : (vsModSpeciesAt + 1) + " of " + vsModSpecies.size() + " from mods";
+            btn(U_T_VS_MOD_SPECIES, 0, 0, vsModSpeciesAt < 0 ? "Species: as your commander" : vsModSpecies.get(vsModSpeciesAt)[1], vsModSpeciesAt >= 0, x, y, x + W, y + row)
+                    .sub = vsModSpeciesAt < 0 ? vsModSpecies.size() + " more from mods" : (vsModSpeciesAt + 1) + " of " + vsModSpecies.size() + " from mods";
         }
         y += row + 46 * dp * k;
         btn(U_T_VS_SPAWN_FRIEND, 0, 0, "Start: " + (vsSpawnFriend.isEmpty() ? "Anywhere" : "Near " + vsSpawnFriend), false, x, y, x + W, y + row)
@@ -11623,6 +11750,28 @@ public class SimView extends View {
         btn(U_T_VS_START, 0, 0, "Start civilization", true, x, y, x + half, y + row);
         btn(U_T_NEW_BACK, 0, 0, "Cancel", false, x + half + gap, y, x + W, y + row);
     }
+
+    private static final int ST_COMMANDER = 9107;
+
+    private String commanderLabel(String who) {
+        String name = Looks.nameOf(who);
+        if (!name.isEmpty()) return name;
+        PeopleArt.Look k = shownCommander(who);
+        if (k == null) return "Choose";
+        var folk = ModPeople.def(k.people);
+        return k.of != null ? "Custom" : folk != null ? folk.name() : PeopleArt.SUBS[k.kind].length > 1 ? PeopleArt.SUBS[k.kind][k.sub] : PeopleArt.KINDS[k.kind];
+    }
+
+    private String shownText;
+    private PeopleArt.Look shown;
+
+    /** read once, not for every frame */
+    private PeopleArt.Look shownCommander(String who) {
+        if (!who.equals(shownText)) { shown = Looks.read(who); shownText = who; }
+        return shown;
+    }
+
+    static float commanderTime() { return System.nanoTime() / 1000000 % 3600000 / 1000f; }
 
     private float vsSetupHeight() { return vsModSpecies.isEmpty() ? 382 : 446; }
 
@@ -11640,7 +11789,7 @@ public class SimView extends View {
         fitText(vsSetupGalaxy, W, 15 * dp * k);
         canvas.drawText(vsSetupGalaxy, cx, top + 50 * dp * k, text);
         text.setColor(SolarSimTheme.MUTED_TEXT);
-        String once = "Your species can't be changed later in this galaxy";
+        String once = "Your commander and species can't be changed later in this galaxy";
         fitText(once, W, 12 * dp * k);
         canvas.drawText(once, cx, top + 78 * dp * k, text);
         for (int i = 0; i < uiN; i++) {
@@ -11658,6 +11807,12 @@ public class SimView extends View {
                 paint.setStyle(Paint.Style.FILL);
             }
             float room = b.r.width() - 16 * dp, mid = b.r.centerY();
+            if (b.id == U_T_VS_SPECIES) {
+                PeopleArt.Look look = shownCommander(vsCommander());
+                float size = b.r.height() - 6 * dp;
+                if (look != null) CommanderView.portrait(canvas, paint, look, b.r.left + 8 * dp, b.r.top + 3 * dp, size, commanderTime());
+                room -= 2 * size;
+            }
             text.setColor(b.on ? SolarSimTheme.NAVY : SolarSimTheme.TEXT);
             text.setFakeBoldText(true);
             fitText(b.label, room, 15 * dp * k);
@@ -11672,7 +11827,7 @@ public class SimView extends View {
         text.setColor(SolarSimTheme.SECONDARY_TEXT);
         String about = vsModSpeciesAt < 0 ? Civ.SPECIES_DESC[vsSpecies()] : vsModSpecies.get(vsModSpeciesAt)[2];
         fitText(about, W, 13 * dp * k);
-        canvas.drawText(about, cx, this.ui.get(vsModSpecies.isEmpty() ? 0 : Civ.NSPECIES).r.bottom + 27 * dp * k, text);
+        canvas.drawText(about, cx, this.ui.get(vsModSpecies.isEmpty() ? 0 : 1).r.bottom + 27 * dp * k, text);
     }
 
     void buildTitleUi() {
@@ -12509,7 +12664,8 @@ public class SimView extends View {
         float f7 = 6.0f * this.dp;
         boolean z2 = width > height * 1.15f;
         boolean modes = !this.createCreative && !this.cModes.isEmpty(), gens = !this.createCreative && !this.cWorldGens.isEmpty(); // GAME MODE and GENERATION, only with mods that have some
-        int rows = this.createCreative ? 7 : (this.hostNext && discordJoin ? 12 : 11) + (modes ? 1 : 0) + (gens ? 1 : 0); // civilisations get SPECIES, MAP, OTHER CIVS and NATIVE PEOPLES rows (+ DISCORD JOIN when hosting)
+        boolean modded = !this.createCreative && !this.cModSpecies.isEmpty(); // SPECIES, only to pick a mod's: otherwise the commander's body decides it
+        int rows = this.createCreative ? 7 : (this.hostNext && discordJoin ? 12 : 11) + (modes ? 1 : 0) + (gens ? 1 : 0) + (modded ? 1 : 0); // civilisations get COMMANDER, MAP, OTHER CIVS and NATIVE PEOPLES rows (+ DISCORD JOIN when hosting)
         float fMax2 = Math.max(this.dp * 38.0f, Math.min(this.dp * 54.0f, ((((f5 - f4) - f6) - (2.0f * f7)) - (z2 ? 0.0f : (120.0f * this.dp) + (2.0f * f7))) / rows));
         float f8 = (z2 || (((rows * fMax2) + f6) + (4.0f * f7)) + (110.0f * this.dp) <= f5 - f4) ? f6 : 50.0f * this.dp;
         if (rows * fMax2 + f7 + f8 > f5 - f4) { // no room, and the page doesn't scroll: lower rows, so the last button stays on it
@@ -12537,7 +12693,7 @@ public class SimView extends View {
         }
         float fMin2 = Math.min(104.0f * this.dp, (f2 - f) * 0.3f);
         float f12 = f + fMin2 + (6.0f * this.dp);
-        float f13 = 40.0f * this.dp;
+        float f13 = Math.min(40.0f * this.dp, fMax2); // the dice stay in their rows
         String[] strArr = {"NAME", "SHAPE", "STARS", "LIFE", "HYPERLANES", "SEED"};
         String[] strArr2 = {null, null, "" + this.cStars, this.cHab + "%", null, null};
         float f14 = fMax;
@@ -12584,9 +12740,14 @@ public class SimView extends View {
             f14 += fMax2;
         }
         if (!this.createCreative) {
-            btn(0, 14, 0, "SPECIES", false, f, f14, f + fMin2, f14 + fMax2).sub = selectedCustomSpecies() != null ? "modded species" : this.cSpecies == Civ.SP_AQUATIC ? "ocean dwellers" : this.cSpecies == Civ.SP_ROBOTIC ? "rock dwellers" : "land dwellers";
-            selector(U_C_SPEC_PREV, U_C_SPEC_NEXT, createSpeciesName(), null, f12, f14, f2, f14 + fMax2);
+            btn(0, 14, 0, "COMMANDER", false, f, f14, f + fMin2, f14 + fMax2).sub = selectedCustomSpecies() != null ? "modded species" : this.cSpecies == Civ.SP_AQUATIC ? "ocean dwellers" : this.cSpecies == Civ.SP_ROBOTIC ? "rock dwellers" : "land dwellers";
+            btn(U_C_COMMANDER, ST_COMMANDER, 0, commanderLabel(createCommander()), false, f12, f14 + 2.0f * this.dp, f2, f14 + fMax2 - 2.0f * this.dp).sub = createSpeciesName();
             f14 += fMax2;
+            if (modded) {
+                btn(0, 14, 0, "SPECIES", false, f, f14, f + fMin2, f14 + fMax2).sub = selectedCustomSpecies() != null ? "from a mod" : "as the commander";
+                selector(U_C_SPEC_PREV, U_C_SPEC_NEXT, createSpeciesName(), null, f12, f14, f2, f14 + fMax2);
+                f14 += fMax2;
+            }
             btn(0, 14, 0, "MAP", false, f, f14, f + fMin2, f14 + fMax2).sub = this.cReveal ? "all known" : "fog of war";
             selector(U_C_MAP_PREV, U_C_MAP_NEXT, this.cReveal ? "Reveal whole map" : "Explore", null, f12, f14, f2, f14 + fMax2);
             f14 += fMax2;
@@ -13586,13 +13747,10 @@ public class SimView extends View {
                 toast("Host game mode: " + ("vs".equals(hostGameMode()) ? "VS." : "Co-op"));
                 break;
             case U_T_VS_SPECIES:
-            case U_T_VS_SPECIES + 1:
-            case U_T_VS_SPECIES + 2:
-                prefs().edit().putInt("vsSpecies", i - U_T_VS_SPECIES).apply();
-                vsModSpeciesAt = -1;
+                editVsCommander();
                 break;
-            case U_T_VS_MOD_SPECIES:
-                if (!vsModSpecies.isEmpty()) vsModSpeciesAt = (vsModSpeciesAt + 1) % vsModSpecies.size();
+            case U_T_VS_MOD_SPECIES: // each of them in turn, then the commander's own again
+                vsModSpeciesAt = vsModSpeciesAt + 1 >= vsModSpecies.size() ? -1 : vsModSpeciesAt + 1;
                 break;
             case U_T_VS_START:
                 startVsCivilization();
@@ -13833,6 +13991,9 @@ public class SimView extends View {
             case U_C_GEN_PREV:
             case U_C_GEN_NEXT:
                 if (!modeDecides(net.notaglitch.solarsim.api.registry.GameModeDef.Setup::worldgen)) cycleCreateWorldGen(i == U_C_GEN_NEXT ? 1 : -1);
+                break;
+            case U_C_COMMANDER:
+                editCreateCommander();
                 break;
             case U_C_SPEC_PREV:
             case U_C_SPEC_NEXT:
@@ -14878,6 +15039,36 @@ public class SimView extends View {
                 canvas.drawCircle(f8, fCenterY, 10.0f * this.dp, this.paint);
                 this.paint.setStyle(Paint.Style.FILL);
                 break;
+            case ST_COMMANDER: {
+                float q = 10.0f * this.dp, size = rectF.height() - 2 * this.dp, at = rectF.left + size + 12 * this.dp, room = rectF.right - at - 46 * this.dp;
+                this.paint.setStyle(Paint.Style.FILL);
+                this.paint.setColor(z ? 822083583 : 419430399);
+                canvas.drawRoundRect(rectF, q, q, this.paint);
+                this.paint.setStyle(Paint.Style.STROKE);
+                this.paint.setStrokeWidth(1.0f * this.dp);
+                this.paint.setColor(1358954495);
+                canvas.drawRoundRect(rectF, q, q, this.paint);
+                this.paint.setStyle(Paint.Style.FILL);
+                PeopleArt.Look look = shownCommander(createCommander());
+                if (look != null) CommanderView.portrait(canvas, this.paint, look, rectF.left + 5 * this.dp, rectF.top + this.dp, size, commanderTime());
+                boolean two = rectF.height() > 30 * this.dp;
+                this.text.setTextAlign(Paint.Align.LEFT);
+                this.text.setFakeBoldText(true);
+                fitText(btn.label, room, 14.0f * this.dp);
+                this.text.setColor(SolarSimTheme.TEXT);
+                canvas.drawText(btn.label, at, fCenterY + (two ? -1 : 5) * this.dp, this.text);
+                this.text.setFakeBoldText(false);
+                if (two) {
+                    fitText(btn.sub, room, 10.5f * this.dp);
+                    this.text.setColor(SolarSimTheme.SECONDARY_TEXT);
+                    canvas.drawText(btn.sub, at, fCenterY + 12 * this.dp, this.text);
+                }
+                this.text.setTextAlign(Paint.Align.RIGHT);
+                this.text.setTextSize(10.0f * this.dp);
+                this.text.setColor(SolarSimTheme.SOLAR);
+                canvas.drawText("EDIT", rectF.right - (10.0f * this.dp), (4.0f * this.dp) + fCenterY, this.text);
+                break;
+            }
             case 13:
                 float f9 = this.dp * 10.0f;
                 this.paint.setStyle(Paint.Style.FILL);

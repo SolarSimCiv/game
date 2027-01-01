@@ -75,7 +75,11 @@ public class Paint {
 
     public Paint(int flags) {
         this.antiAlias = (flags & ANTI_ALIAS_FLAG) != 0;
+        this.rough = flags == 0;
     }
+
+    /** made with no flags at all: pictures drawn larger or smaller are not smoothed, which is much faster */
+    boolean rough;
 
     public void setAntiAlias(boolean aa) {
         this.antiAlias = aa;

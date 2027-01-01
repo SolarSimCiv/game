@@ -120,9 +120,9 @@ public final class DesktopMain implements SimView.Host {
             splash.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
             javax.swing.JPanel area=new javax.swing.JPanel(new java.awt.BorderLayout(10,10));
             area.setBorder(javax.swing.BorderFactory.createEmptyBorder(22,28,22,28));
-            javax.swing.JLabel headline=new javax.swing.JLabel("SolarSim Civ Â· "+BuildConfig.VERSION_NAME);
+            javax.swing.JLabel headline=new javax.swing.JLabel("SolarSim Civ · "+BuildConfig.VERSION_NAME);
             headline.setFont(headline.getFont().deriveFont(java.awt.Font.BOLD,18f));
-            javax.swing.JLabel status=new javax.swing.JLabel("Checking for updatesâ€¦");
+            javax.swing.JLabel status=new javax.swing.JLabel("Checking for updates…");
             javax.swing.JButton play=new javax.swing.JButton("Play now");
             play.addActionListener(ev->{splash.dispose();new DesktopMain().start();});
             area.add(headline,java.awt.BorderLayout.NORTH);
@@ -144,7 +144,7 @@ public final class DesktopMain implements SimView.Host {
                         controls.add(play);controls.add(update);
                         area.add(controls,java.awt.BorderLayout.SOUTH);area.revalidate();
                     }else status.setText(available==null?
-                        "Update service unavailable Â· You can play offline":"You're up to date");
+                        "Update service unavailable · You can play offline":"You're up to date");
                 });
             },"solarsim-launcher-update");
             check.setDaemon(true);check.start();

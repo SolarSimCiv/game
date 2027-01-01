@@ -110,6 +110,7 @@ public class TribesTest {
         CivView w = v.civView;
         w.homeFrame();
         var t = h.tribes.get(0);
+        w.map.globe = false;
         w.map.zoomAt(2, 640, 360);
         w.map.show(m.lon[t.seat], m.lat[t.seat], 0);
         int[] before = picture();

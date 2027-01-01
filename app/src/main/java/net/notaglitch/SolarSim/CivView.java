@@ -26,7 +26,7 @@ final class CivView {
     // ---- button ids (all >= 2000 so they never clash with SimView's) ----
     static final int C_LAUNCH = 2001, C_RESEARCH = 2002, C_COLONIES = 2003, C_MARKET = 2004, C_GOALS = 2005, C_ECON = 2006,
             C_HOME = 2007, C_CLOSE = 2008, C_KIND_PREV = 2010, C_KIND_NEXT = 2011, C_SITE_PREV = 2012, C_SITE_NEXT = 2013,
-            C_BURN = 2020, C_CIRC = 2021, C_DROP = 2022, C_REFUEL = 2023, C_SCRAP = 2024, C_UPGRADE = 2025, C_LAUNCH_HERE = 2026,
+            C_BURN = 2020, C_CIRC = 2021, C_DROP = 2022, C_REFUEL = 2023, C_SCRAP = 2024, C_UPGRADE = 2025, C_LAUNCH_HERE = 2026, C_GLOBE = 32796,
             C_DESELECT = 2027, C_FOLLOW = 2028, C_CANCEL = 2029, C_FARM = 2030, C_BRAKE = 2031, C_TGT_PREV = 2032, C_TGT_NEXT = 2033, C_AUTO = 2034, C_TUT_SKIP = 2035, C_TUT_NEXT = 2036, C_TAB = 2040, C_DOC = 2100, C_TECH = 10000, C_GO = 2200, C_TRADE = 2400,
             C_DROPT = 20000, C_COOP = 2150, C_SEND = 2600, C_CONTINUE = 2610, C_SCRAP_YES = 2611, C_FREIGHT = 3000;
     static final int M_NONE = 0, M_LAUNCH = 1, M_BURN = 2;
@@ -384,7 +384,7 @@ final class CivView {
     void homeFrame() {
         if (civ == null) return;
         Ages.speak(civ);
-        if (overlay == O_NONE && (v.coop == null || !v.coop.net.dedicated)) map.open(null);
+        if (overlay == O_NONE && (v.coop == null || !v.coop.net.dedicated)) map.enter(null);
         while (!civ.events.isEmpty()) {
             String ev = civ.say(civ.events.remove(0));
             eventSound(ev);
@@ -1994,6 +1994,7 @@ final class CivView {
     static final int C_INFO = 32800, C_DETAIL = 32799;
     // Not in C_INFO's range (32800..32899): a click there would be read as an info row and never rename.
     static final int C_RENAME_CIV = 32798;
+    static final int C_COMMANDER = 32797, C_RENAME = 32795;
     static final long HOLD_MS = 450;
     /** what holding a button shows, {title, text}, filled as the frame is drawn */
     final java.util.HashMap<Integer, String[]> holdInfo = new java.util.HashMap<>();
@@ -2176,6 +2177,8 @@ final class CivView {
         if (v.coop != null && v.coop.host() && v.coop.muted == 0) {
             v.coop.shared("news\t" + nsys + "\t\t" + Net.clean(title) + "\t" + Net.clean(body));
         }
+        title = v.called(title);
+        body = v.called(body);
         hub.news(title, body, nsys);
         newsQ.add(new String[]{title, body});
         Sfx.play(Sfx.NEWS);
@@ -9580,6 +9583,32 @@ final class CivView {
     private boolean canActOnMods(){return civ!=null && (v.coop==null || v.coop.modsReady());}
     /** what mods may override is for whoever runs the galaxy to say */
     private boolean canApprove(){return civ!=null && (v.coop==null || v.coop.host()&&!v.coop.vsMode());}
+    /** a ship, satellite or station, as often as the player likes */
+    void renameCraft(String name) { rename(false, name, civ.names.in(name), "call", "craft", name); }
+
+    /** the button for it in a list, 34 dp wide from x */
+    void renameButton(String name, float x, float y0, float y1) {
+        int id = modAction(() -> renameCraft(name));
+        obtn(id, null, Icons.PENCIL, false, true, x, y0, x + 34 * v.dp, y1);
+        hold(id, "Rename", "Gives it another name, as often as you like.");
+    }
+
+    /** asks what something is to be called, and orders it. What can be renamed once asks again; for the rest an empty name brings back the first one */
+    void rename(boolean once, String was, String now, Object... order) {
+        v.host.editText("What should it be called? Up to " + Names.LONGEST + " letters. " + (once ? "You can do this once" : "Leave it empty for " + was), now, text -> {
+            String name = CivName.place(text);
+            if (name == null || once && name.isEmpty()) {
+                v.toast(Names.RULE);
+                return;
+            }
+            if (name.equals(now)) return;
+            Object[] all = java.util.Arrays.copyOf(order, order.length + 1);
+            all[order.length] = name;
+            if (once) v.showConfirm("Call it " + name + "?", now + " can be renamed only once. This can't be changed later.", "Rename", "Not yet", () -> order(all), null);
+            else order(all);
+        });
+    }
+
     /** does something with what mods add, or asks the host to (ModOrders) */
     void order(Object... parts){
         String line=ModOrders.line(parts);
@@ -9676,6 +9705,12 @@ final class CivView {
             case C_GOALS: openOverlay(O_GOALS); return;
             case C_ECON: openOverlay(O_ECON); return;
             case C_RENAME_CIV: v.askCivilizationName(); return;
+            case C_RENAME:
+                if (sel == null || v.currentSystem == null) return;
+                if (sel.craft != 0) renameCraft(sel.name);
+                else rename(true, sel.name, civ.names.in(sel.name), "call", "world", v.currentSystem.index, sel.name);
+                return;
+            case C_COMMANDER: v.chooseCommander(); return;
             case C_MATBACK: matKey = -1; scroll = 0; return;
             case C_COOP: if (v.coop != null) v.toast(v.coop.details()); return;
             case C_CLOSE: overlay = O_NONE; return;
@@ -9855,6 +9890,9 @@ final class CivView {
                         }
                     }
                 }
+                return;
+            case C_GLOBE:
+                if (sel != null) map.enter(sel.name);
                 return;
             case C_LAUNCH_HERE:
                 if (sel != null) {
@@ -10626,10 +10664,23 @@ final class CivView {
         if (col != null && col.settled) {
             // civilisation: cities on the land (or out on the sea for water cities), turning with the world;
             // lights on the night side under a soft glow, the built-up patches faintly by day
-            int n = (int) Math.min(60, 5 + 12 * Math.log10(1 + col.pop / 10));
+            int n = Cities.lights(col.pop);
             boolean water = waterCities(b);
-            sites = citySites(b, n, water);
+            java.util.List<Cities.Town> towns = Cities.towns(civ, col.sys, col.body); // those a player founded come after the others
             cities = Math.max(1, (n + CITY_LIGHTS - 1) / CITY_LIGHTS);
+            int grown = cities;
+            if (!towns.isEmpty()) n = cities * CITY_LIGHTS;
+            sites = citySites(b, n, water);
+            if (!towns.isEmpty()) {
+                sites = java.util.Arrays.copyOf(sites, 2 * CITY_LIGHTS * (cities + towns.size()));
+                for (int i = 0; i < towns.size(); i++) for (int j = 0; j < CITY_LIGHTS; j++) {
+                    int at = 2 * ((cities + i) * CITY_LIGHTS + j);
+                    double a = 1.6 * j + 5 * lightJit(i * 7 + 3), d = 0.012 + 0.02 * lightJit(i * 11 + j);
+                    sites[at] = (float) (towns.get(i).lon + Math.cos(a) * d / Math.max(0.2, Math.cos(towns.get(i).lat)));
+                    sites[at + 1] = (float) (towns.get(i).lat + Math.sin(a) * d);
+                }
+                cities += towns.size();
+            }
             cityLon = new float[cities];
             cityLat = new float[cities];
             int[] cn = new int[cities];
@@ -10643,7 +10694,8 @@ final class CivView {
             // and all of them swell as the population climbs (radius in radians of the world's surface)
             float grow = (float) Math.log10(1 + col.pop / 10); // ~0.7 at 50M, ~3.5 at 30B
             float[] cityR = new float[cities];
-            for (int k = 0; k < cities; k++) cityR[k] = (0.022f + 0.014f * grow) / (1 + 0.22f * k);
+            for (int k = 0; k < cities; k++) cityR[k] = (0.022f + 0.014f * grow) / (1 + 0.22f * Math.min(k, grown));
+            for (int k = grown; k < cities; k++) cityR[k] *= 0.25f + 0.75f * (float) Math.max(0, Math.min(1, (civ.day - towns.get(k - grown).day) / Cities.GROWS));
             int glowRgb = water ? 0x7FE6FF : 0xFFB347;
             p.setStyle(Paint.Style.FILL);
             for (int k = 0; k < cities; k++) { // the glow over each city at night
@@ -13221,6 +13273,9 @@ final class CivView {
         c.drawCircle(tmp.left + 16 * dp, tmp.top + 16 * dp, 5 * dp, p);
         v.text.setTextAlign(Paint.Align.LEFT);
         v.text.setFakeBoldText(true);
+        l1 = v.called(l1);
+        l2 = v.called(l2);
+        l3 = v.called(l3);
         v.fitText(l1, tmp.width() - 44 * dp, 13 * dp);
         v.text.setColor(col);
         c.drawText(l1, tmp.left + 28 * dp, tmp.top + 20 * dp, v.text);
@@ -14403,7 +14458,7 @@ final class CivView {
         Body b = v.selected;
         lines.clear();
         lineCols.clear();
-        String title = b.name, subtitle;
+        String title = v.called(b.name), subtitle;
         ArrayList<int[]> acts = new ArrayList<>(); // {id, icon, enabled}
         ArrayList<String> actNames = new ArrayList<>();
         int cur = v.currentSystem.index;
@@ -14498,6 +14553,8 @@ final class CivView {
             actNames.add("Refuel");
             acts.add(new int[]{C_SCRAP, Icons.CLOSE, 1});
             actNames.add("Scrap");
+            acts.add(new int[]{C_RENAME, Icons.PENCIL, 1});
+            actNames.add("Rename");
         } else {
             subtitle = b.typeName();
             if (b.impactor != 0) visitorLines(b);
@@ -14609,6 +14666,10 @@ final class CivView {
                     acts.add(new int[]{C_LAUNCH_HERE, Icons.ROCKET, 1});
                     actNames.add("Launch from here");
                 }
+                if (col.settled && PlanetMap.of(v.renderer, b) != null) {
+                    acts.add(new int[]{C_GLOBE, Icons.PLANET, 1});
+                    actNames.add("Look at the globe");
+                }
                 if (col.port && civ.tech[Civ.T_JUMP]) {
                     Logistics.Dock dk = Logistics.dockAt(civ, col.sys, col.body);
                     if (dk != null) line((dk.orbit ? "Orbital dockyard" : "Dockyard") + " Lv" + dk.level + " · " + Logistics.DOCK_CAP[dk.level] + " ships in flight" + (dk.orbit ? " · cheap departures" : " · departures climb out of the gravity well"), 0xFF66C8FF);
@@ -14640,6 +14701,10 @@ final class CivView {
                 line("Star · mass " + Civ.fmt(b.m) + (civ.tech[Civ.T_DYSON] ? " · Dyson collectors can orbit here" : ""), 0x99FFFFFF);
                 if (civ.tech[Civ.T_DYSON] && v.currentSystem != null) for (String s : civ.swarmCard(v.currentSystem.index)) line(s, 0x99FFFFFF);
             }
+        }
+        if (b.craft == 0 && !b.star && Names.mayRename(civ, cur, b.name)) {
+            acts.add(new int[]{C_RENAME, Icons.PENCIL, 1});
+            actNames.add("Rename");
         }
         if (armsKnown() && b.craft == 0 && !b.debris && b.impactor == 0 && !b.blackHole) {
             acts.add(new int[]{C_ARMS_OPEN, Icons.DETONATE, 1});
@@ -15796,6 +15861,7 @@ final class CivView {
     // ---- overlay primitives ----
 
     void heading(String s) {
+        s = v.called(s);
         float dp = v.dp;
         oy += 10 * dp;
         v.text.setTextAlign(Paint.Align.LEFT);
@@ -15808,6 +15874,7 @@ final class CivView {
     }
 
     void text(String s, float size, int color, boolean bold) {
+        s = v.called(s);
         float dp = v.dp;
         v.text.setTextAlign(Paint.Align.LEFT);
         v.text.setFakeBoldText(bold);
@@ -15834,6 +15901,7 @@ final class CivView {
 
     void obtn(int id, String label, int icon, boolean on, boolean enabled, float x0, float y0, float x1, float y1) {
         if (y1 < content.top || y0 > content.bottom) return;
+        label = v.called(label);
         // clip hit rect to visible content
         // Long disabled-state explanations must never collide with adjacent
         // buttons. Compact phrasing preserves the reason in narrow rows.
@@ -15855,6 +15923,7 @@ final class CivView {
     }
 
     void rowText(RectF r, String s, float dx, float dy, float size, int col, boolean bold, float maxW) {
+        s = v.called(s);
         v.text.setTextAlign(Paint.Align.LEFT);
         v.text.setFakeBoldText(bold);
         v.fitText(s, maxW, size * v.dp);
@@ -17168,8 +17237,8 @@ final class CivView {
         for(var quest:Quests.all(civ)){
             var stage=Quests.stage(civ,quest);if(stage==null)continue;
             float dp=v.dp;
-            heading(quest.title());
-            if(!stage.text().isEmpty())text(stage.text(),12,0xCCFFFFFF,false);
+            heading(Homeland.told(civ,quest.title()));
+            if(!stage.text().isEmpty())text(Homeland.told(civ,stage.text()),12,0xCCFFFFFF,false);
             for(var goal:stage.goals()){
                 boolean met=GameModes.met(civ,goal);
                 String t=GameModes.text(goal);
@@ -17180,7 +17249,7 @@ final class CivView {
             for(int i=0;i<stage.choices().size();i++){
                 final int n=i;
                 RectF row=rowCard(44*dp,0x1A66C8FF);
-                obtn(modAction(()->order("quest",quest.id(),stage.id(),n)),stage.choices().get(i).label(),Icons.PICK,false,canActOnMods(),row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
+                obtn(modAction(()->order("quest",quest.id(),stage.id(),n)),Homeland.told(civ,stage.choices().get(i).label()),Icons.PICK,false,canActOnMods(),row.left+5*dp,row.top+4*dp,row.right-5*dp,row.bottom-4*dp);
             }
         }
     }
@@ -17335,6 +17404,7 @@ final class CivView {
     }
 
     ArrayList<String> wrapW(String s, float w, float size) {
+        s = v.called(s);
         v.text.setTextSize(size);
         return v.wrap(s, w);
     }
@@ -17362,6 +17432,8 @@ final class CivView {
         obtn(C_RENAME_CIV,"Rename",Icons.PICK,false,true,
                 identity.right-142*dp,identity.top+12*dp,
                 identity.right-10*dp,identity.bottom-10*dp);
+        commanderCard();
+        if (ancestors && !Homeland.on(civ) && Lineage.of(civ) != null) home.tree();
         boolean hungry = civ.famine || (civ.unrest > 0.02 && civ.crowdUnrest() < 0.02 && War.unrest(civ) < 0.02); // unrest from hunger, not crowding or war
         if (hungry && civ.robotic()) text(String.format(Locale.US, "Blackout and unrest: your worlds get %.0f%% of the power they need. Units power down to wait it out, and the rest work less, so everything except energy is down %.0f%%. Dormant units wake once there's power to spare. Buy energy at the Market for now, and build or upgrade Power plants for good.", civ.foodSupply * 100, Civ.UNREST_HIT * civ.unrest * 100), 12, RED, false);
         else if (hungry) text(String.format(Locale.US, "Famine and unrest: your worlds get %.0f%% of the food they need. Starving people work less, so everything except food is down %.0f%%. The population shrinks until the harvest feeds it. Buy food at the Market for now, and build or upgrade Farms for good.", civ.foodSupply * 100, Civ.UNREST_HIT * civ.unrest * 100), 12, RED, false);
@@ -17395,6 +17467,24 @@ final class CivView {
         infoRow("Food and upkeep rules", food + " " + civ.say("Daily upkeep: farms " + Civ.fmt(civ.farmUpkeep()) + " cr per level, mines 0.5 cr and 0.2 food per level, spaceports 1 cr, each settlement beyond the homeworld 1 cr."));
     }
 
+    /** the family tree is open in the Empire panel */
+    private boolean ancestors;
+    /** who leads it. In an older galaxy nobody has been chosen yet, and the player can do that once */
+    void commanderCard() {
+        float dp = v.dp, size = 62 * dp;
+        boolean open = v.canChooseCommander();
+        RectF r = rowCard(68 * dp, 0x1AFFFFFF);
+        PeopleArt.Look k = Commander.of(civ);
+        if (r.bottom > content.top && r.top < content.bottom) CommanderView.portrait(oc, v.paint, k, r.left + 8 * dp, r.top + 3 * dp, size, SimView.commanderTime());
+        String name = Commander.name(civ);
+        float x = size + 18 * dp, room = r.width() - x - (open || !Homeland.on(civ) && Lineage.of(civ) != null ? 118 : 14) * dp;
+        rowText(r, name.isEmpty() ? "Your commander" : name, x, 28 * dp, 15, 0xFFFFFFFF, true, room);
+        rowText(r, open ? "You can choose once" : name.isEmpty() ? civ.speciesName() : "Commander · " + civ.speciesName(), x, 48 * dp, 11, 0xFFB9C2D6, false, room);
+        boolean family = !open && !Homeland.on(civ) && Lineage.of(civ) != null;
+        if (family) obtn(modAction(() -> ancestors = !ancestors), ancestors ? "Hide" : "Family", Icons.BOOK, ancestors, true, r.right - 110 * dp, r.top + 12 * dp, r.right - 10 * dp, r.bottom - 12 * dp);
+        if (open) obtn(C_COMMANDER, "Choose", Icons.PICK, false, true, r.right - 110 * dp, r.top + 12 * dp, r.right - 10 * dp, r.bottom - 12 * dp);
+    }
+
     // ---- colonies ----
 
     /** Phase U: the Fleet tab: dockyards and ships first, then spacecraft and starships in transit */
@@ -17405,7 +17495,9 @@ final class CivView {
         if (!civ.transit.isEmpty()) {
             heading("Starships in transit");
             for (Civ.Starship s : civ.transit) {
-                text(s.name + " → " + s.toName + " · " + Math.max(1, Math.round(s.eta)) + " days", 12, 0xFFFF8F5A, false);
+                RectF r = rowCard(42 * v.dp, 0x18FFFFFF);
+                rowText(r, s.name + " → " + s.toName + " · " + Math.max(1, Math.round(s.eta)) + " days", 12 * v.dp, 26 * v.dp, 12, 0xFFFF8F5A, false, r.width() - 64 * v.dp);
+                renameButton(s.name, r.right - 42 * v.dp, r.top + 4 * v.dp, r.bottom - 4 * v.dp);
             }
         }
     }
@@ -18191,7 +18283,7 @@ final class CivView {
             v.text.setTextAlign(Paint.Align.CENTER);
             v.text.setTextSize(9 * dp);
             v.text.setColor(0x88FFC98A);
-            c.drawText("→ " + o.name, bx + ux * 46 * dp, by + uy * 46 * dp - 4 * dp, v.text);
+            c.drawText("→ " + v.called(o.name), bx + ux * 46 * dp, by + uy * 46 * dp - 4 * dp, v.text);
         }
     }
 
@@ -19320,7 +19412,7 @@ final class CivView {
             v.text.setTextAlign(Paint.Align.CENTER);
             v.text.setTextSize(9.5f * dp);
             v.text.setColor(0xFFFF8A80);
-            c.drawText(String.format(Locale.US, "war · %s %.0f%%", r.frontBody, r.siege * 100), x, y + pulse + 12 * dp, v.text);
+            c.drawText(String.format(Locale.US, "war · %s %.0f%%", v.called(r.frontBody), r.siege * 100), x, y + pulse + 12 * dp, v.text);
         }
     }
 

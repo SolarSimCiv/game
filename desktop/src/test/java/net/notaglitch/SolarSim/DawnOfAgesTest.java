@@ -264,6 +264,7 @@ public class DawnOfAgesTest {
                 w.homeFrame();
                 var town = Homeland.settlements(p.c).get(0);
                 shot(p.v, when + "map");
+                w.map.globe = false;
                 w.map.zoomAt(2.2f, 640, 360);
                 w.map.show(town.lon, town.lat, 0);
                 shot(p.v, when + "near");
@@ -290,6 +291,24 @@ public class DawnOfAgesTest {
                 shot(p.v, when + "tree-all");
             }
         }
+    }
+
+    /** a people that zones every town the same way gets to space, neither much sooner nor much later */
+    @Test public void zoningDoesNotDecideTheGame() {
+        double[] minutes = new double[Zones.MANY + 1];
+        for (int z = -1; z < Zones.MANY; z++) for (int seed = 0; seed < 2; seed++) {
+            Player p = new Player(seed, 500 + seed, 15, 1);
+            for (int until = 300; until <= 10 * 3600 && Homeland.on(p.c); until += 300) {
+                p.play(until);
+                if (z >= 0 && Homeland.zoning(p.c)) for (var s : Homeland.settlements(p.c)) assertNull(Homeland.zone(p.c, s, String.valueOf(Zones.LETTERS.charAt(z)).repeat(10)));
+            }
+            assertFalse("reached space with " + z, Homeland.on(p.c));
+            minutes[z + 1] += p.c.modState.home.time / 120;
+        }
+        StringBuilder s = new StringBuilder("minutes: balanced " + Math.round(minutes[0]));
+        for (int z = 0; z < Zones.MANY; z++) s.append(", ").append(Zones.NAMES[z]).append(' ').append(Math.round(minutes[z + 1]));
+        System.out.println(s);
+        for (double m : minutes) assertEquals(s.toString(), minutes[0], m, minutes[0] * 0.2);
     }
 
     @Test public void everyKindOfPlayerReachesSpace() {
