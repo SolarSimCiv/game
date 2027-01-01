@@ -253,6 +253,72 @@ public class CityScreenTest {
         }
     }
 
+    /** everyone to be found in a street and its houses; each only once */
+    private static java.util.Set<Integer> everyone(CityView k) {
+        java.util.Set<Integer> all = new java.util.HashSet<>(k.daily.in.keySet());
+        for (var w : k.fire) assertTrue(w.id + " is in two places", all.add(w.id));
+        for (var lane : k.people) for (var w : lane) assertTrue(w.id + " is in two places", all.add(w.id));
+        for (int id : k.drivers()) assertTrue(id + " is in two places", all.add(id));
+        for (var l : k.daily.leaving) all.add(l.id);
+        return all;
+    }
+
+    private static long shown(SimView v, ModCivState.Placed s) { return Math.round(Homeland.people(v.civ, s)); }
+
+    @Test public void nobodyIsThereWhoDoesNotLiveThere() throws Exception {
+        for (int[] of : new int[][]{{0, 4}, {0, 2}, {1, 9}, {3, 26}, {6, 40}, {7, 12}}) {
+            SimView v = galaxy(new int[]{1280, 720, 1}, Civ.SP_TERRESTRIAL, 21 + of[0], true);
+            frame(v);
+            PlanetMapView m = v.civView.map;
+            m.placing = null;
+            press(v, "Find a spot");
+            press(v, "Build");
+            HomeState h = v.civ.modState.home;
+            h.age = of[0];
+            h.people = of[1];
+            ModCivState.Placed s = Homeland.settlements(v.civ).get(0);
+            s.level = Math.min(5, 1 + of[0] * 2 / 3);
+            s.state = 1;
+            m.goIn(s);
+            CityView k = m.inside;
+            k.down(true);
+            frame(v);
+            java.util.Set<Integer> met = new java.util.TreeSet<>();
+            for (int t = 0; t < 4800; t++) {
+                k.advance(0.1f);
+                java.util.Set<Integer> now = everyone(k);
+                assertTrue(now.size() + " of " + of[1], now.size() <= shown(v, s));
+                met.addAll(now);
+            }
+            System.out.println("PEOPLE age " + of[0] + ": met " + met.size() + " of " + of[1]);
+            assertTrue("nobody else ever comes: " + met, met.size() <= shown(v, s));
+            assertTrue("they are seen: " + met, met.size() >= Math.min(of[1], 8) * 0.7f);
+            shot(v, "count-" + of[0] + "-" + of[1]);
+            // three are born and one trades with them
+            h.people += 3;
+            HomeState.Country n = new HomeState.Country();
+            n.name = "Traders";
+            n.trade = true;
+            h.countries.add(n);
+            k.hour = 9;
+            frame(v);
+            met.clear();
+            for (int t = 0; t < 2400; t++) {
+                k.hour = 8 + t / 400f;
+                k.advance(0.1f);
+                met.addAll(everyone(k));
+            }
+            assertTrue("the visitor came: " + met, met.contains(1000000));
+            assertTrue(met.size() + " of " + (of[1] + 4), met.size() <= shown(v, s) + 1);
+            shot(v, "count-visitor-" + of[0]);
+            h.people = 1;
+            n.trade = false;
+            k.leaveTheStreet();
+            for (int t = 0; t < 200; t++) { if (t % 50 == 0) frame(v); k.advance(0.1f); }
+            assertTrue("only two are left", everyone(k).size() <= 2);
+        }
+    }
+
     @Test public void groundworkInEveryAge() throws Exception {
         for (int age = 0; age < 8; age++) {
             SimView v = galaxy(age % 3 == 1 ? new int[]{1080, 2400, 3} : new int[]{1280, 720, 1}, age == 6 ? Civ.SP_AQUATIC : Civ.SP_TERRESTRIAL, 21 + age, true);

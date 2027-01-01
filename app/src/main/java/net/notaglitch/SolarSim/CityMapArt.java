@@ -209,6 +209,9 @@ final class CityMapArt {
 
     private Canvas c;
     private Paint p;
+    /** the left and top edge of what is seen: a screen's can lie beyond its safe area */
+    float L, T;
+    /** and the right and bottom one */
     private float W, H, u, cx, cy, turn, tilt, straight = 1, co = 1, si;
     /** where on the screen the middle or the front line is, how far the ground is foreshortened behind it and before it, and how high things rise */
     private float sx, sy, back = 1, fore = 1, rise;
@@ -316,7 +319,7 @@ final class CityMapArt {
     private boolean seen(float x, float y, float m) {
         at(x, y);
         float k = m * u * S;
-        return X > -k && X < W + k && Y > -k && Y < H + k + 60 * u * rise * S;
+        return X > L - k && X < W + k && Y > T - k && Y < H + k + 60 * u * rise * S;
     }
 
     private final Path path = new Path();
@@ -417,7 +420,7 @@ final class CityMapArt {
     private void base() {
         boolean sea = plots.place == CityArt.SEA, dome = plots.place == CityArt.AIRLESS;
         float far = reach * 4 + 900;
-        CityArt.box(soil, 0, 0, W, H);
+        CityArt.box(soil, L, T, W, H);
         if (!afloat) for (int i = 0; i < (few ? 60 : 170); i++) { // it isn't the same everywhere
             float x = (CityArt.hash(g.seed, i) - 0.5f) * (reach * 6 + 300), y = (CityArt.hash(g.seed, 500 + i) - 0.5f) * (reach * 5 + 240), k = 16 + 70 * CityArt.hash(g.seed, 900 + i);
             if (!seen(x, y, k)) continue;
@@ -638,7 +641,10 @@ final class CityMapArt {
     }
 
     /** cars go the whole length of a road */
+    /** how many live there: nobody else drives about */
+    double people = 1e9;
     void cars() {
+        float busy = (float) Math.min(1, people / (3 * Math.max(1, g.every().length))) * (plots.size < Street.CITY ? 0.3f : 0.62f);
         float flat = (1 - smooth(0.35f, 0.62f, tilt)) * shown(u, 1.3f);
         if (u < 1.3f || flat < 0.02f || plots.age < 6 && plots.place == CityArt.LAND || plots.size == Street.CAMP) return;
         for (int r : g.every()) if (near(r)) {
@@ -651,7 +657,7 @@ final class CityMapArt {
                 double f = (n * 0.5 + 0.35 * CityArt.hash(l * 2 + way, 5) + way * time * 0.09) % 1;
                 if (f < 0) f++;
                 long name = l * 97L + way * 7 + n + 13L * ((way > 0 ? i + j : -i - j) - (long) Math.floor(n * 0.5 + 0.35 * CityArt.hash(l * 2 + way, 5) + way * time * 0.09) * way);
-                if (CityArt.hash(name, 2) > (plots.size < Street.CITY ? 0.3f : 0.62f)) continue;
+                if (CityArt.hash(name, 2) >= busy) continue;
                 float at = a + (b - a) * (float) f, off = y + way * (k == 0 ? 1 : -1) * half(l) * 0.5f;
                 if (g.glass()) {
                     boolean air = g.drawn.contains(r);
@@ -677,21 +683,21 @@ final class CityMapArt {
     private void sky() {
         if (tilt < 0.05f) return;
         boolean dome = plots.place == CityArt.AIRLESS; // the glass is close, and behind it is the sky
-        float y = sy - back * Street.DEPTH / tilt * u, a = smooth(0.3f, 0.9f, tilt), top = Math.max(-40, y);
+        float y = sy - back * Street.DEPTH / tilt * u, a = smooth(0.3f, 0.9f, tilt), top = Math.max(T - 40, y);
         for (int i = 0; i < 20; i++) {
             float t = top + (sy - top) * i / 20, k = (t - y) / (sy - y);
             CityArt.light(skyLow, dome ? a * smooth(1, 0.45f, k) : 0.75f * a * (1 - k) * (1 - k));
-            c.drawRect(0, t, W, t + (sy - top) / 20 + 0.5f, p);
+            c.drawRect(L, t, W, t + (sy - top) / 20 + 0.5f, p);
         }
-        if (y < 0) return;
+        if (y < T) return;
         p.setColor(0xFFFFFFFF);
-        p.setShader(new android.graphics.LinearGradient(0, 0, 0, y, 0xFF000000 | skyTop, 0xFF000000 | skyLow, android.graphics.Shader.TileMode.CLAMP));
-        c.drawRect(0, 0, W, y + 1, p);
+        p.setShader(new android.graphics.LinearGradient(0, T, 0, y, 0xFF000000 | skyTop, 0xFF000000 | skyLow, android.graphics.Shader.TileMode.CLAMP));
+        c.drawRect(L, T, W, y + 1, p);
         p.setShader(null);
         for (int k = 0; k < 2; k++) {
             path.reset();
-            path.moveTo(0, y + 1);
-            for (int i = 0; i <= 48; i++) path.lineTo(W * i / 48, y - (k == 0 ? 0.13f : 0.07f) * Math.min(W, H) * a * (0.55f + 0.27f * (float) Math.sin(i * 0.17f + k * 2) + 0.18f * (float) Math.sin(i * 0.41f + k)));
+            path.moveTo(L, y + 1);
+            for (int i = 0; i <= 48; i++) path.lineTo(L + (W - L) * i / 48, y - (k == 0 ? 0.13f : 0.07f) * Math.min(W - L, H - T) * a * (0.55f + 0.27f * (float) Math.sin(i * 0.17f + k * 2) + 0.18f * (float) Math.sin(i * 0.41f + k)));
             path.lineTo(W, y + 1);
             path.close();
             p.setColor(0xFF000000 | CityArt.mix(CityArt.mix(land[2 - k], skyLow, 0.3f), 0x0A1024, 0.7f * night));
@@ -712,11 +718,35 @@ final class CityMapArt {
             if (a < 0.01f) continue;
             float h = Math.min(18, CityArt.walls(q.what.spec) * 0.4f), hw = (q.side > 1 ? q.d : q.w) / 2, hh = (q.side > 1 ? q.w : q.d) / 2, x = q.x, y = q.y;
             CityArt.light(0x101828, a);
+            CityArt.Spec is = q.what.spec;
+            if (is.age == 0 && is.place == CityArt.LAND && is.kit == CityArt.TEMPLE) {
+                for (int i = 0; i < 5; i++) {
+                    float[] m = stone(is, i, q.w / 2);
+                    int t = quarter(q);
+                    float px = x + across(m[0], m[1], t), py = y + along(m[0], m[1], t), z = m[2] * 0.4f;
+                    c.drawPath(ground(px - 0.5f, py + 0.3f, px + 0.5f, py - 0.3f, px + 0.5f + z, py - 0.3f + z * 0.8f, px - 0.5f + z, py + 0.3f + z * 0.8f), p);
+                }
+                continue;
+            }
+            if (rounded(is)) { // round as well
+                boolean tent = is.place == CityArt.LAND;
+                float rx = tent ? q.w / 2 : is.place == CityArt.AIRLESS ? Math.min(hw, q.side > 1 ? hw : 6.4f) : hw, ry = tent ? rx : hh, to = tent ? 0.85f : 1;
+                if (!tent && is.place == CityArt.AIRLESS && q.side > 1) ry = Math.min(hh, 6.4f);
+                float[] at = new float[40];
+                for (int i = 0; i < 20; i++) { // half of it round its foot, half round its top
+                    double w = Math.PI * (i < 10 ? i / 9.0 : 1 + (i - 10) / 9.0) + 0.675 + Math.PI / 2;
+                    boolean foot = i < 10;
+                    at[i * 2] = x + (foot ? 0 : h) + rx * (foot ? 1 : to) * (float) Math.cos(w);
+                    at[i * 2 + 1] = y + (foot ? 0 : h * 0.8f) + ry * (foot ? 1 : to) * (float) Math.sin(w);
+                }
+                c.drawPath(ground(at), p);
+                continue;
+            }
             c.drawPath(ground(x + hw, y - hh, x + hw + h, y - hh + h * 0.8f, x + hw + h, y + hh + h * 0.8f, x - hw + h, y + hh + h * 0.8f, x - hw, y + hh, x + hw, y + hh), p);
         }
     }
 
-    private void house(CityPlots.Plot l) {
+    void house(CityPlots.Plot l) {
         Street.Lot w = l.what;
         if (w.spec == null && (w.what == Street.PARK || w.what == Street.PLOT || w.what == Street.FIELD)) { if (w.what == Street.PARK) grove(l); return; }
         if (!seen(l.x, l.y, 26)) return;
@@ -733,7 +763,8 @@ final class CityMapArt {
             c.rotate((float) Math.toDegrees(ang) + (l.side == CityGrid.LOW ? 0 : l.side == CityGrid.UP ? 180 : l.side == CityGrid.RIGHT ? -90 : 90));
             c.scale(u, u);
             fade = show;
-            roof(l, l.w, l.d, 1, 0, u);
+            if (tent(w)) hides(w.spec, l.w / 2, l.w / 2, l.d / 2, 0, quarter(l), 1, 0, 0);
+            else roof(l, l.w, l.d, 1, 0, u);
             c.restore();
             return;
         }
@@ -745,32 +776,175 @@ final class CityMapArt {
         c.translate(sx + (x - sx) / s0 * s, low);
         c.scale(u * s, u * s);
         fade = show;
-        c.save();
-        c.scale(wide / w.spec.w, Math.max(0.02f, rise));
-        float full = d < -3 ? 0 : smooth(5 * detail, 6.5f * detail, u * s); // those that fade out stay simple all the way
-        if (full > 0) {
-            if (w.site) CityArt.site(w.spec);
-            else CityArt.outside(w.spec);
+        float depth = (low - high) / (u * s), top = 1 - smooth(0.72f, 0.97f, rise), flat = Math.max(0.04f, depth / deep);
+        int q = Math.floorMod(Math.round((float) Math.toDegrees(ang) / 90) + quarter(l), 4);
+        boolean tent = tent(w), round = !w.site && rounded(w.spec), thin = tent && !round;
+        float r0 = tent ? l.w / 2 : w.spec.place == CityArt.AIRLESS && round ? Math.min(l.w / 2, 6.4f) / l.w * wide : wide / 2; // as wide as it is from above
+        float r = r0 + (wide / 2 - r0) * (1 - top);
+        float back = tent ? -depth / 2 * (1 - smooth(0.9f, 1, rise)) : 0; // the street shows a tent as if cut through its middle
+        boolean drum = round && !tent && top > 0.01f;
+        if (drum) { // round walls under the round roof
+            float up = CityArt.walls(w.spec) * rise + depth / 2, in = r * (w.spec.place == CityArt.SEA ? 1 - 0.24f * rise : 1);
+            int rgb = CityArt.shade(wall(w.spec), -0.14f);
+            fade = show * top;
+            oval(rgb, -r, -depth, r, 0);
+            poly(rgb, -r, -depth / 2, -in, -up, in, -up, r, -depth / 2);
+            fade = show;
         }
-        fade = show * (1 - full);
-        if (full < 1) front(w.spec, w.site, u * s);
-        c.restore();
-        float depth = (low - high) / (u * s), top = 1 - smooth(0.72f, 0.97f, rise);
+        if (!tent || top < 0.99f) {
+            boolean layer = thin && top > 0.01f; // one can see between its stones or poles: it comes as the other goes
+            if (layer) c.saveLayerAlpha(-wide, -7 * rise + back, wide, 1, (int) (255 * (1 - top)));
+            c.save();
+            if (drum) { // the front goes round with them
+                path.reset();
+                path.moveTo(-wide, -99);
+                path.lineTo(wide * 1.5f, -99);
+                path.lineTo(wide * 1.5f, -depth / 2 * top);
+                for (int i = 0; i <= 12; i++) path.lineTo(r * (float) Math.cos(Math.PI * i / 12), depth / 2 * top * ((float) Math.sin(Math.PI * i / 12) - 1) + 0.4f * (1 - top));
+                path.lineTo(-wide, -depth / 2 * top);
+                path.close();
+                c.clipPath(path);
+            }
+            c.translate(0, back);
+            c.scale(r * 2 / w.spec.w, Math.max(0.02f, rise));
+            float full = d < -3 ? 0 : smooth(5 * detail, 6.5f * detail, u * s); // those that fade out stay simple all the way
+            if (full > 0) {
+                if (w.site) CityArt.site(w.spec);
+                else CityArt.outside(w.spec);
+            }
+            fade = show * (1 - full);
+            if (full < 1) front(w.spec, w.site, u * s);
+            c.restore();
+            if (layer) c.restore();
+        }
         if (top > 0.01f) { // the same roof as from straight above, only flatter: nothing on it turns round
             fade = show * top;
-            float flat = Math.max(0.04f, depth / deep);
-            int q = Math.floorMod(Math.round((float) Math.toDegrees(ang) / 90) + (l.side == CityGrid.LOW ? 0 : l.side == CityGrid.UP ? 2 : l.side == CityGrid.RIGHT ? 3 : 1), 4);
-            c.translate(0, -CityArt.walls(w.spec) * rise - depth / 2);
-            c.scale(1, flat);
-            c.rotate(q * 90);
-            liftX = (q == 1 ? -1 : q == 3 ? 1 : 0) * rise / flat;
-            liftY = (q == 0 ? -1 : q == 2 ? 1 : 0) * rise / flat;
-            roof(l, l.w, l.d, 1, rise, u * s);
-            liftX = liftY = 0;
+            if (tent) hides(w.spec, r, l.w / 2, l.d / 2, q, quarter(l), flat, rise, -depth / 2);
+            else {
+                c.translate(0, -CityArt.walls(w.spec) * rise - depth / 2);
+                c.scale(1, flat);
+                if (w.spec.place == CityArt.SEA && !w.site) c.scale(1 - 0.24f * rise, 1 - 0.24f * rise); // shells close toward the top
+                c.rotate(q * 90);
+                liftX = (q == 1 ? -1 : q == 3 ? 1 : 0) * rise / flat;
+                liftY = (q == 0 ? -1 : q == 2 ? 1 : 0) * rise / flat;
+                roof(l, l.w, l.d, 1, rise, u * s);
+                liftX = liftY = 0;
+            }
         }
         fade = 1;
         c.restore();
     }
+
+    /** quarter turns from facing down on the map to where it faces */
+    private static int quarter(CityPlots.Plot l) { return l.side == CityGrid.LOW ? 0 : l.side == CityGrid.UP ? 2 : l.side == CityGrid.RIGHT ? 3 : 1; }
+    private static float across(float x, float y, int q) { return q == 0 ? x : q == 1 ? -y : q == 2 ? -x : y; }
+    private static float along(float x, float y, int q) { return q == 0 ? y : q == 1 ? x : q == 2 ? -y : -x; }
+
+    /** a camp's: no walls and a roof on them, but hides or stones from the ground up */
+    private static boolean tent(Street.Lot w) { return !w.site && w.spec.age == 0 && w.spec.place == CityArt.LAND; }
+    private static boolean open(CityArt.Spec s) { return s.kit == CityArt.TEMPLE || s.kit == CityArt.WORKSHOP || s.kit == CityArt.STORE || s.kit == CityArt.MARKET; }
+    /** it stands on a round floor */
+    private static boolean rounded(CityArt.Spec s) {
+        if (s.place == CityArt.SEA) return true;
+        if (s.place == CityArt.AIRLESS) { int k = podKind(s); return k == 0 || k == 4; }
+        return s.age == 0 && !open(s);
+    }
+
+    /** the standing stones: where one is before the middle, and how high, in the order and sizes of the street */
+    private static float[] stone(CityArt.Spec s, int i, float w) {
+        float x = -w + w * 2 * (i + 0.5f) / 5, y = (float) Math.sqrt(Math.max(0, w * w * 0.75f - x * x)) * (i % 2 == 0 ? 0.8f : -0.8f);
+        return new float[]{x, y, 2.7f * (0.8f + 0.5f * CityArt.hash(s.seed, i))};
+    }
+
+    private float hx, hy, hFlat, hRise, hMid, hWide;
+    private int hTurn;
+    /** a point x, y from the middle of the house as it faces, z over the ground, to hx, hy */
+    private void spot(float x, float y, float z) {
+        hx = across(x, y, hTurn) * hWide;
+        hy = hMid + along(x, y, hTurn) * hFlat - z * hRise;
+    }
+    private void spot(float[] to, int i, float x, float y, float z) { spot(x, y, z); to[i * 2] = hx; to[i * 2 + 1] = hy; }
+
+    /** how far out and how high the side of a tent is, from the ground to the top: the curve of the street's */
+    private static final float[] OUT = {1, 0.872f, 0.675f, 0.426f, 0.17f, 0}, HIGH = {0, 0.28f, 0.59f, 0.833f, 0.96f, 1};
+
+    /** a tent, stones or a roof on poles, whole at any tilt: seen is how wide half of it looks now, turn and faces its quarters on the screen and on the map, mid its middle on the screen */
+    private void hides(CityArt.Spec s, float seen, float w, float d, int turn, int faces, float flat, float up, float mid) {
+        hTurn = turn;
+        hFlat = flat;
+        hRise = up;
+        hMid = mid;
+        hWide = seen / w;
+        int hide = CityArt.pick(CityArt.WALLS[0], s.seed, 0);
+        float h = CityArt.walls(s);
+        if (s.kit == CityArt.TEMPLE) {
+            float[][] m = new float[5][];
+            Integer[] by = {0, 1, 2, 3, 4};
+            for (int i = 0; i < 5; i++) m[i] = stone(s, i, w);
+            java.util.Arrays.sort(by, (a, b) -> Float.compare(along(m[a][0], m[a][1], turn), along(m[b][0], m[b][1], turn)));
+            for (int i : by) {
+                spot(m[i][0], m[i][1], 0);
+                float x = hx, y = hy, z = m[i][2] * up, in = 0.62f * flat;
+                int rgb = i % 2 == 0 ? 0x9A98A0 : 0x828490;
+                poly(rgb, x - 0.5f, y, x - 0.42f, y - z * 0.96f, x + 0.1f, y - z * 1.07f, x + 0.48f, y - z * 0.93f, x + 0.52f, y);
+                poly(CityArt.shade(rgb, 0.2f), x - 0.42f, y - z * 0.96f, x + 0.1f, y - z * 1.07f, x + 0.48f, y - z * 0.93f, x + 0.44f, y - z * 0.93f - in, x + 0.08f, y - z * 1.07f - in, x - 0.38f, y - z * 0.96f - in);
+            }
+            return;
+        }
+        if (open(s)) {
+            float e = d * 0.85f;
+            if (up > 0.05f) for (int j = -1; j <= 1; j += 2) for (int i = -1; i <= 1; i++) { // the poles
+                spot(i * w * 0.85f, j * e * 0.9f, 0);
+                float x = hx, y = hy;
+                spot(i * w * 0.85f, j * e * 0.9f, i == 0 ? 3.2f : 2.5f);
+                box(0x6A4830, x - 0.08f, Math.min(hy, y), x + 0.08f, y);
+            }
+            float[] side = new float[8];
+            for (int i = -1; i <= 1; i += 2) {
+                spot(side, 0, i * w, -e, 2.4f);
+                spot(side, 1, 0, -e, 3.4f);
+                spot(side, 2, 0, e, 3.4f);
+                spot(side, 3, i * w, e, 2.4f);
+                poly(CityArt.shade(hide, i * (faces == 0 || faces == 3 ? -1 : 1) * 0.1f), side);
+            }
+            return;
+        }
+        for (int i = -1; i <= 1; i++) { // the poles that stick out
+            spot(0, 0, h - 0.5f);
+            float x = hx + i * 0.16f, y = hy, far = hx + i * 0.75f;
+            spot(0, 0, h + 0.7f);
+            float y2 = hy + i * 0.5f * flat;
+            poly(0x6A4830, x - 0.06f, y, far - 0.06f, y2, far + 0.06f, y2, x + 0.06f, y);
+        }
+        int n = 12, steps = OUT.length;
+        float[] side = new float[steps * 4];
+        for (int k = 0; k < n; k++) { // those at the back first
+            int at = k % 2 == 0 ? k / 2 : -(k + 1) / 2;
+            double mid0 = -Math.PI / 2 + (at + 0.5) * Math.PI * 2 / n - turn * Math.PI / 2, map = mid0 + faces * Math.PI / 2;
+            for (int e = 0; e < 2; e++) {
+                double a = mid0 + (e == 0 ? -1 : 1) * (Math.PI / n + 0.015);
+                float co = (float) Math.cos(a) * w, si = (float) Math.sin(a) * w;
+                for (int i = 0; i < steps; i++) spot(side, e == 0 ? i : steps * 2 - 1 - i, co * OUT[i], si * OUT[i], h * HIGH[i]);
+            }
+            int rgb = CityArt.shade(hide, -0.17f * (float) Math.cos(map - 0.675) + (Math.floorMod(at, 2) == 0 ? 0.02f : -0.02f));
+            if (up < 0.1f || k > 5) poly(rgb, side);
+            else for (int i = 0; i < steps - 1; i++) { // the back bulges up behind the top: in bands
+                int j = i * 2, o = (steps * 2 - 1 - i) * 2;
+                poly(rgb, side[j], side[j + 1], side[j + 2], side[j + 3], side[o - 2], side[o - 1], side[o], side[o + 1]);
+            }
+        }
+        if (turn == 0) { // the way in
+            float[] in = new float[6];
+            spot(in, 0, -0.85f, w, 0);
+            spot(in, 1, -0.1f, w * 0.62f, 2.15f);
+            spot(in, 2, 0.8f, w, 0);
+            poly(0x2E2018, in);
+        }
+        spot(0, 0, h);
+        float o = 0.34f * (1 - up);
+        if (o > 0.02f) oval(0x3A2C24, hx - o, hy - o * flat, hx + o, hy + o * flat);
+    }
+
     /** pixels in a point of the screen: from which size on a front is worth all its windows */
     float detail = 1;
     private float fade = 1;
@@ -785,7 +959,7 @@ final class CityMapArt {
     private void poly(int rgb, float... at) { ink(rgb); c.drawPath(CityArt.shape(at), p); }
 
     static int wall(CityArt.Spec s) {
-        if (s.place == CityArt.SEA) return CityArt.pick(CityArt.CORAL, s.seed, 0);
+        if (s.place == CityArt.SEA) { int rgb = CityArt.pick(CityArt.CORAL, s.seed, 0); return s.age > 6 ? CityArt.mix(rgb, 0xE6F0F4, 0.5f) : rgb; }
         if (s.place == CityArt.AIRLESS) return CityArt.pick(POD, s.seed, 9);
         return CityArt.pick(CityArt.WALLS[s.age], s.seed, 0);
     }
@@ -794,7 +968,12 @@ final class CityMapArt {
     private void front(CityArt.Spec s, boolean site, float px) {
         float h = CityArt.walls(s), w = s.w / 2;
         int wall = site ? 0xB89868 : wall(s);
-        if (s.age == 0 && s.place == CityArt.LAND) { poly(wall, -w, 0, 0, -h, w, 0); return; }
+        if (s.age == 0 && s.place == CityArt.LAND) {
+            if (!open(s)) poly(wall, -w, 0, -w * 0.872f, -h * 0.28f, -w * 0.426f, -h * 0.833f, 0, -h, w * 0.426f, -h * 0.833f, w * 0.872f, -h * 0.28f, w, 0);
+            else if (s.kit != CityArt.TEMPLE) poly(wall, -w, -2.4f, 0, -3.4f, w, -2.5f, 0, -2.8f);
+            else for (int i = 0; i < 5; i++) { float[] m = stone(s, i, w); box(0x8E8E98, m[0] - 0.5f, -m[2], m[0] + 0.5f, 0); }
+            return;
+        }
         if (s.place == CityArt.SEA) soft(wall, -w, -h, w, 0, Math.min(w, h * 0.4f));
         else box(wall, -w, -h, w, 0);
         if (site || px <= 1.5f) return;
@@ -843,36 +1022,9 @@ final class CityMapArt {
             oval(CityArt.shade(wall, 0.3f), -x * 0.45f, -y * 0.5f, x * 0.05f, 0);
             oval(CityArt.shade(wall, -0.4f), -x * 0.16f, -y * 0.16f, x * 0.16f, y * 0.16f);
         } else if (s.place == CityArt.AIRLESS) pod(s, x, y, w, d, wall, px);
-        else if (s.age == 0) { // a tent
-            float rad = Math.min(x, l.w / 2);
-            oval(CityArt.shade(wall, -0.18f), -rad, -rad * k, rad, rad * k);
-            poly(wall, -rad * 0.98f, -rad * 0.2f * k, -rad * 0.6f, -rad * 0.8f * k, rad * 0.2f, -rad * 0.97f * k, 0, 0);
-            poly(CityArt.shade(wall, 0.14f), -rad * 0.98f, -rad * 0.2f * k, -rad * 0.8f, rad * 0.55f * k, -rad * 0.2f, rad * 0.95f * k, 0, 0);
-            poly(CityArt.shade(wall, -0.45f), -rad * 0.2f, rad * 0.98f * k, 0, rad * 0.3f * k, rad * 0.2f, rad * 0.98f * k);
-            oval(0x3A2C24, -0.5f, -0.5f * k, 0.5f, 0.5f * k);
-        } else if (s.age < 3) { // flat, of mud, with a rim and what people keep there
-            box(CityArt.shade(wall, -0.2f), -x, -y, x, y);
-            box(CityArt.shade(wall, 0.1f), -x + 0.6f, -y + 0.6f * k, x - 0.6f, y - 0.6f * k);
-            if (px > 2.5f) {
-                fade *= shown(px, 2.5f);
-                box(0x5A4030, x * 0.3f, -y * 0.5f, x * 0.55f, -y * 0.1f);
-                for (int i = 0; i < 3; i++) if (CityArt.hash(s.seed, 30 + i) < 0.6f) box(CityArt.pick(new int[]{0xC85C40, 0x5C8CA8, 0xD8A848}, s.seed, i), -x * 0.7f + i * x * 0.36f, y * 0.1f, -x * 0.7f + i * x * 0.36f + x * 0.26f, y * 0.55f);
-            }
-        } else if (s.age < 7) { // slopes
-            int rgb = winter ? 0xE4ECF2 : CityArt.pick(s.age == 6 ? CityArt.SLATE : s.age == 5 ? CityArt.STEEP : CityArt.TILES, s.seed, 1);
-            float rx = 2.6f * liftX, ry = 2.6f * liftY, in = Math.min(w * 0.22f, 2.4f), l1 = -x - 0.4f, r1 = x + 0.4f, t = -y - 0.4f * k, b = y + 0.4f * k;
-            poly(CityArt.shade(rgb, -0.16f), l1, t, r1, t, r1 - in + rx, ry, l1 + in + rx, ry);
-            poly(CityArt.shade(rgb, 0.12f), l1, b, r1, b, r1 - in + rx, ry, l1 + in + rx, ry);
-            {
-                poly(CityArt.shade(rgb, 0.02f), l1, t, l1 + in + rx, ry, l1, b);
-                poly(CityArt.shade(rgb, -0.3f), r1, t, r1 - in + rx, ry, r1, b);
-            }
-            if (s.age == 6 && px > 2) {
-                fade *= shown(px, 2);
-                float hx = 1.2f * liftX, hy = 1.2f * liftY;
-                for (int i = -1; i <= 1; i += 2) box(0x94604C, i * x * 0.5f - 0.55f + rx + Math.min(0, hx), ry - 1.3f + Math.min(0, hy), i * x * 0.5f + 0.55f + rx + Math.max(0, hx), ry - 0.2f + Math.max(0, hy));
-            }
-        } else {
+        else if (s.age < 3) mud(s, x, y, w, wall, px);
+        else if (s.age < 7) slopes(s, x, y, w, wall, px);
+        else {
             boolean garden = s.age == 8 && CityArt.hash(s.seed, 8) < 0.5f;
             float round = s.age == 8 ? Math.min(2.4f, y) : 0.2f, m = 0.7f;
             int top = winter ? 0xE4ECF2 : CityArt.mix(CityArt.shade(wall, -0.08f), 0x9A9EA6, 0.3f);
@@ -887,12 +1039,13 @@ final class CityMapArt {
                     box(0xBCD4E0, z + (w - 2 * m) / 8, -y + m * k, z + (w - 2 * m) / 4 - 0.15f, y - m * k);
                 } else {
                     if (CityArt.hash(s.seed, 41) < 0.4f) for (int i = 0; i < 3; i++) for (int j = 0; j < 2; j++) box(0x3C5A84, -x + 1.4f + i * 1.7f, (-0.2f + j * 0.42f) * d * 0.7f, -x + 2.8f + i * 1.7f, (0.1f + j * 0.42f) * d * 0.7f);
-                    box(CityArt.shade(wall, -0.32f), x * 0.12f, -y * 0.52f, x * 0.62f, y * 0.12f);
-                    box(CityArt.shade(wall, 0.18f), x * 0.12f + 0.6f * liftX, -y * 0.6f + 0.6f * liftY, x * 0.62f + 0.6f * liftX, y * 0.02f + 0.6f * liftY);
+                    if (s.age == 7) block(CityArt.shade(wall, 0.1f), CityArt.shade(wall, -0.25f), -w * 0.32f, -1.2f, -w * 0.32f + 1.9f, 1.2f, 0, 1.7f);
+                    else block(CityArt.shade(wall, 0.18f), CityArt.shade(wall, -0.25f), x * 0.12f, -y * 0.6f, x * 0.62f, y * 0.02f, 0, 0.6f);
                 }
             }
         }
         fade = was;
+        if (s.place == CityArt.LAND && px > 1.4f) { fade = was * shown(px, 1.4f); sign(s, x, y, w, wall); fade = was; }
         if (s.kit == CityArt.CLINIC && s.age > 2 && px > 1.4f) {
             fade = was * shown(px, 1.4f);
             box(0xF4F6F4, -1.9f, -1.9f * k, 1.9f, 1.9f * k);
@@ -908,10 +1061,166 @@ final class CityMapArt {
         }
     }
 
+    /** what has corners x, y, z from the middle of the roof, z above the walls: also as far as the view is tilted */
+    private void face(int rgb, float... at) {
+        float[] o = new float[at.length / 3 * 2];
+        for (int i = 0; i < o.length / 2; i++) {
+            o[i * 2] = at[i * 3] + at[i * 3 + 2] * liftX;
+            o[i * 2 + 1] = at[i * 3 + 1] + at[i * 3 + 2] * liftY;
+        }
+        poly(rgb, o);
+    }
+
+    /** its top, and the side that can be seen */
+    private void block(int rgb, int side, float l, float t, float r, float b, float from, float to) {
+        if (liftY != 0) { float y = liftY < 0 ? b : t; face(side, l, y, from, r, y, from, r, y, to, l, y, to); }
+        if (liftX != 0) { float x = liftX < 0 ? r : l; face(side, x, t, from, x, b, from, x, b, to, x, t, to); }
+        face(rgb, l, t, to, r, t, to, r, b, to, l, b, to);
+    }
+
+    /** four slopes to a point, those at the back first */
+    private void point(int rgb, float x, float y, float k, float from, float to) {
+        for (int pass = 1; pass >= -1; pass--) for (int i = 0; i < 4; i++) {
+            float a = i == 0 ? -1 : i == 1 ? 1 : 0, b = i == 2 ? -1 : i == 3 ? 1 : 0;
+            if (Math.signum(a * liftX + b * liftY) != pass) continue;
+            face(CityArt.shade(rgb, i == 0 ? 0.04f : i == 1 ? -0.28f : i == 2 ? -0.14f : 0.12f), x + k * (a - b), y + k * (a + b), from, x + k * (a + b), y + k * (b - a), from, x, y, to);
+        }
+    }
+
+    /** two slopes whose gable is the front, as in the street */
+    private void gable(int rgb, int wall, float x, float y, float over, float from, float to) {
+        if (liftY != 0) { float e = liftY < 0 ? y : -y; face(wall, -x, e, from, 0, e, from + (to - from) * 0.94f, x, e, from); }
+        for (int n = 0; n < 2; n++) {
+            int i = (n == 0) == (liftX > 0) ? 1 : -1;
+            face(CityArt.shade(rgb, i < 0 ? 0.08f : -0.2f), i * (x + over), -y - over, from, 0, -y - over, to, 0, y + over, to, i * (x + over), y + over, from);
+        }
+    }
+
+    /** flat roofs with a rim, smaller with every floor, and the stepped towers */
+    private void mud(CityArt.Spec s, float x, float y, float w, int wall, float px) {
+        float was = fade, all = CityArt.walls(s);
+        if (s.kit == CityArt.TEMPLE) {
+            int n = 3 + s.floors;
+            for (int i = 0; i < n; i++) {
+                float in = i * w * 0.09f, b = Math.max(1.5f, y - in);
+                int rgb = CityArt.shade(wall, i % 2 == 0 ? 0.1f : 0);
+                block(rgb, CityArt.shade(wall, i % 2 == 0 ? 0 : -0.1f), -x + in, -b, x - in, b, i * 1.7f - all, (i + 1) * 1.7f - all);
+            }
+            float top = n * 1.7f - all;
+            if (liftX == 0) for (int i = 0; i < n; i++) { // the stair
+                float in = i * w * 0.09f, b = Math.max(1.5f, y - in), k = 0.9f - 0.4f * i / n;
+                face(CityArt.shade(wall, 0.24f), -k, b + 0.5f, i * 1.7f - all, k, b + 0.5f, i * 1.7f - all, k, b - 0.3f, (i + 1) * 1.7f - all, -k, b - 0.3f, (i + 1) * 1.7f - all);
+            }
+            block(0xE8C060, 0x4F7FB0, -1.3f, -1.3f, 1.3f, 1.3f, top, top + 1.8f);
+            return;
+        }
+        float in = 0;
+        for (int f = 0; f < s.floors; f++) {
+            in = f * w * 0.09f;
+            block(CityArt.shade(wall, 0.16f), CityArt.shade(wall, -0.1f), -x + in, -y + in, x - in, y - in, f * CityArt.F - all, (f + 1) * CityArt.F - all);
+            box(CityArt.shade(wall, 0.02f), -x + in + 0.5f + ((f + 1) * CityArt.F - all) * liftX, -y + in + 0.5f + ((f + 1) * CityArt.F - all) * liftY, x - in - 0.5f + ((f + 1) * CityArt.F - all) * liftX, y - in - 0.5f + ((f + 1) * CityArt.F - all) * liftY);
+        }
+        if (px <= 2.5f) return;
+        fade *= shown(px, 2.5f);
+        x -= in;
+        y -= in;
+        box(0x5A4030, x * 0.3f, -y * 0.5f, x * 0.55f, -y * 0.1f);
+        for (int i = 0; i < 3; i++) if (CityArt.hash(s.seed, 30 + i) < 0.6f) box(CityArt.pick(new int[]{0xC85C40, 0x5C8CA8, 0xD8A848}, s.seed, i), -x * 0.7f + i * x * 0.36f, y * 0.1f, -x * 0.7f + i * x * 0.36f + x * 0.26f, y * 0.55f);
+        fade = was;
+    }
+
+    /** tiles, thatch and slate, from the first cities to the factories */
+    private void slopes(CityArt.Spec s, float x, float y, float w, int wall, float px) {
+        int rgb = winter ? 0xE4ECF2 : CityArt.pick(s.age == 6 ? CityArt.SLATE : s.age == 5 ? CityArt.STEEP : CityArt.TILES, s.seed, 1);
+        float was = fade;
+        if (s.age < 5) {
+            if (CityArt.grand(s)) {
+                block(CityArt.shade(wall, 0.25f), CityArt.shade(wall, 0.1f), -x - 0.3f, -y - 0.3f, x + 0.3f, y + 0.3f, -0.1f, 1.15f);
+                gable(rgb, CityArt.shade(wall, 0.1f), x, y, 0.6f, 1.15f, 1.15f + w * 0.2f);
+            } else hip(rgb, x + 0.55f, y + 0.55f, 1.5f, 1.5f, 0);
+        } else if (s.age == 5 && (s.kit == CityArt.HALL || s.kit == CityArt.TEMPLE)) { // of stone, with a tower
+            int rock = 0xA8A49C;
+            float tx = w * 0.36f, up = w * 0.42f + 2.4f, ty = y - 1.35f;
+            gable(rgb, rock, x, y, 0.5f, 0, w * 0.42f);
+            block(CityArt.shade(rock, 0.16f), CityArt.shade(rock, -0.06f), tx - 1.35f, ty - 1.35f, tx + 1.35f, ty + 1.35f, 0, up);
+            if (s.kit == CityArt.TEMPLE) point(rgb, tx, ty, 1.7f, up, up + 4.6f);
+            else {
+                float l = up * liftX, t = up * liftY;
+                box(CityArt.shade(rock, -0.25f), tx - 0.9f + l, ty - 0.9f + t, tx + 0.9f + l, ty + 0.9f + t);
+            }
+        } else if (s.age == 5) {
+            float o = 0.28f * (s.floors - 1);
+            gable(rgb, wall, x + o, y, 0.5f, 0, Math.min(6.5f, w * 0.62f));
+        } else {
+            float top = 0.35f;
+            if (s.kit == CityArt.FACTORY) { // like the teeth of a saw, steep and of glass on the left
+                int n = Math.max(2, Math.round(w / 4));
+                for (int j = 0; j < n; j++) {
+                    int i = liftX > 0 ? n - 1 - j : j;
+                    float l = -x + w * i / n, r = l + w / n;
+                    if (liftX > 0) face(0x9CB8C8, l, -y, top, l, y, top, l, y, top + 2.1f, l, -y, top + 2.1f);
+                    if (liftY != 0) { float e = liftY < 0 ? y : -y; face(CityArt.shade(rgb, -0.1f), l, e, top, l, e, top + 2.1f, r, e, top); }
+                    face(CityArt.shade(rgb, 0.1f), l, -y, top + 2.1f, r, -y, top, r, y, top, l, y, top + 2.1f);
+                    face(0x9CB8C8, l, -y, top + 2.1f, l + 0.35f, -y, top + 1.95f, l + 0.35f, y, top + 1.95f, l, y, top + 2.1f);
+                }
+                return;
+            }
+            if (s.floors > 1) { // steep, and flat on top
+                hip(rgb, x + 0.1f, y + 0.1f, 2.3f, 0.8f, top);
+                top += 2.3f;
+            } else {
+                gable(rgb, wall, x, y, 0.4f, top, top + w * 0.3f);
+                top += w * 0.12f;
+            }
+            if (px > 2) {
+                fade *= shown(px, 2);
+                for (int i = -1; i <= 1; i += 2) block(0xB86848, CityArt.shade(wall, -0.15f), i * w * 0.36f - 0.4f, -0.5f, i * w * 0.36f + 0.4f, 0.5f, top - 0.6f, top + 1.3f);
+            }
+        }
+        fade = was;
+    }
+
+    /** slopes on all sides, as high and as far inward: what is left in the middle is flat, or only a ridge */
+    private void hip(int rgb, float x, float y, float high, float in, float from) {
+        float a = Math.max(0, x - in), b = Math.max(0, y - in), to = from + high;
+        if (a == 0 && b == 0) b = 0.01f;
+        for (int pass = 1; pass >= -1; pass--) {
+            if (Math.signum(-liftY) == pass) face(CityArt.shade(rgb, -0.16f), -x, -y, from, x, -y, from, a, -b, to, -a, -b, to);
+            if (Math.signum(liftY) == pass) face(CityArt.shade(rgb, 0.12f), -x, y, from, x, y, from, a, b, to, -a, b, to);
+            if (Math.signum(-liftX) == pass) face(CityArt.shade(rgb, 0.02f), -x, -y, from, -a, -b, to, -a, b, to, -x, y, from);
+            if (Math.signum(liftX) == pass) face(CityArt.shade(rgb, -0.3f), x, -y, from, a, -b, to, a, b, to, x, y, from);
+        }
+        if (b > 0.05f) face(CityArt.shade(rgb, 0.05f), -a, -b, to, a, -b, to, a, b, to, -a, b, to);
+    }
+
+    /** the bell, the dome, the chimney that tell what is done there: as in the street, over the same walls */
+    private void sign(CityArt.Spec s, float x, float y, float w, int wall) {
+        float top = s.age < 3 ? 0 : s.age < 5 ? 1.5f : s.age == 5 ? Math.min(6.5f, w * 0.62f) * 0.5f : s.age == 6 ? s.floors > 1 ? 2.65f : 0.35f + w * 0.12f : 0.6f;
+        if (s.age < 5 && s.age > 2 && CityArt.grand(s) || s.age == 5 && (s.kit == CityArt.HALL || s.kit == CityArt.TEMPLE)) return; // these have no more
+        switch (s.kit) {
+            case CityArt.SCHOOL -> {
+                block(CityArt.shade(wall, 0.15f), CityArt.shade(wall, -0.05f), -0.85f, -0.85f, 0.85f, 0.85f, top - 0.3f, top + 1.7f);
+                point(0x4F6E94, 0, 0, 1.2f, top + 1.7f, top + 2.9f);
+            }
+            case CityArt.LAB -> {
+                float l = top * liftX, t = top * liftY, h = 0.9f;
+                oval(0xB4C0CE, -2.1f + l, -2.1f + t, 2.1f + l, 2.1f + t);
+                oval(0xDCE4EE, -1.9f + l + h * liftX, -1.9f + t + h * liftY, 1.9f + l + h * liftX, 1.9f + t + h * liftY);
+                box(0x3A4458, -0.32f + l + h * liftX, -1.7f + t + h * liftY, 0.32f + l + h * liftX, 0.2f + t + h * liftY);
+            }
+            case CityArt.WORKSHOP -> { if (s.age < 7) block(0x4A3C38, CityArt.shade(wall, -0.3f), w * 0.24f, -0.45f, w * 0.24f + 0.9f, 0.45f, top - 0.8f, top + 1.4f); }
+            case CityArt.FACTORY -> block(s.age < 7 ? 0x4A3430 : 0x6A747E, s.age < 7 ? 0x8A4A3C : 0xB8C2CC, x - 0.05f, -0.6f, x + 1.15f, 0.6f, -CityArt.walls(s), (s.age == 6 ? 0.35f : top) + 5);
+            case CityArt.TEMPLE -> { if (s.age > 6) { float z = top + 1.6f; oval(0xF0D080, -0.7f + z * liftX, -0.7f + z * liftY, 0.7f + z * liftX, 0.7f + z * liftY); } }
+            default -> { }
+        }
+    }
+
+    private static int podKind(CityArt.Spec s) { return s.kit == CityArt.FACTORY || s.kit == CityArt.WORKSHOP ? 3 : s.kit == CityArt.LAB || s.kit == CityArt.SCHOOL ? 4 : s.kit == CityArt.MARKET || s.kit == CityArt.STORE || s.kit == CityArt.HALL ? 2 : (int) (CityArt.hash(s.seed, 15) * 2.99f) % 3 == 2 ? 5 : (int) (CityArt.hash(s.seed, 15) * 2); }
+
     /** houses under glass: six shapes, by what they are for and by chance */
     private void pod(CityArt.Spec s, float x, float y, float w, float d, int wall, float px) {
         float k = d / 11;
-        int trim = CityArt.pick(TRIM, s.seed, 14), kind = s.kit == CityArt.FACTORY || s.kit == CityArt.WORKSHOP ? 3 : s.kit == CityArt.LAB || s.kit == CityArt.SCHOOL ? 4 : s.kit == CityArt.MARKET || s.kit == CityArt.STORE || s.kit == CityArt.HALL ? 2 : (int) (CityArt.hash(s.seed, 15) * 2.99f) % 3 == 2 ? 5 : (int) (CityArt.hash(s.seed, 15) * 2);
+        int trim = CityArt.pick(TRIM, s.seed, 14), kind = podKind(s);
         if (kind == 0 || kind == 4) { // round
             float r = Math.min(x, 6.4f);
             oval(CityArt.shade(wall, -0.25f), -r, -y, r, y);
@@ -1124,7 +1433,7 @@ final class CityMapArt {
         float show = 1 - smooth(0.5f, 0.97f, tilt);
         if (show < 0.02f) return;
         CityArt.light(0x1880C4, 0.34f * show);
-        c.drawRect(0, 0, W, H, p);
+        c.drawRect(L, T, W, H, p);
         p.setStyle(Paint.Style.STROKE);
         for (int i = 0; i < 150; i++) { // light from the surface plays on the ground
             float x = (CityArt.hash(91, i) - 0.5f) * reach * 4, y = (CityArt.hash(92, i) - 0.5f) * reach * 3.4f, k = 14 + 30 * CityArt.hash(93, i);

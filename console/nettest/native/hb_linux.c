@@ -158,3 +158,11 @@ int32_t hb_audio_sfx_load(const void* name) { return sound_there("sound", (const
 void hb_audio_sfx_unload(int32_t id) { if (getenv("HB_AUDIO")) fprintf(stderr, "unload sound %d\n", id); }
 void hb_audio_sfx_play(int32_t id, float l, float r) { if (getenv("HB_AUDIO")) fprintf(stderr, "play sound %d %.2f %.2f\n", id, l, r); }
 void hb_audio_music_play(const void* name, float vol, int32_t loop) { (void) vol; (void) loop; sound_there("music", (const char*) name); }
+
+/* HB_SAFE=left,top,right,bottom in pixels: what an iPhone or a television covers */
+void hb_screen_safe_insets(void* out4) {
+    float* o = out4;
+    o[0] = o[1] = o[2] = o[3] = 0;
+    const char* e = getenv("HB_SAFE");
+    if (e) sscanf(e, "%f,%f,%f,%f", o, o + 1, o + 2, o + 3);
+}

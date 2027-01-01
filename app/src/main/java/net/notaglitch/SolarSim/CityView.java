@@ -63,6 +63,10 @@ final class CityView {
     Daily daily;
 
     private float W, H, dp, u, ground;
+    /** The screen's real edges, which everything but the controls reaches. Without a safe area 0, 0, W, H, by which the view is laid out. */
+    private float eL, eT, eR, eB;
+    /** from the middle to the farther side */
+    private float half() { return Math.max(W / 2 - eL, eR - W / 2); }
     private Canvas c;
     private Paint p;
 
@@ -226,6 +230,8 @@ final class CityView {
             is.append(own.text());
             for (CityGrid.Painted q : own.lots.values()) is.append(quarter(q.since, now0, takes));
         }
+        count();
+        art.people = living;
         zoneable = plan != null;
         if (!zoneable) zones.close();
         this.plan = plan == null ? "" : plan;
@@ -506,6 +512,7 @@ final class CityView {
     private static final class Car {
         float x;
         long seed;
+        int who;
     }
     private final ArrayList<Car> cars = new ArrayList<>();
     private float nextCar = 8;
@@ -536,6 +543,11 @@ final class CityView {
         if (k != null) return k;
         if (looks.size() > 220) looks.remove(looks.keySet().iterator().next());
         Civ civ = civ();
+        if (id >= VISITOR && id - VISITOR < visitors.size()) {
+            String from = visitors.get(id - VISITOR);
+            k = Kin.kin(Lineage.folk(civ, from), from.hashCode() * 31L + 100 + id, Commander.age(civ));
+            k.child = false;
+        }
         if (id == 0) k = Looks.read(Looks.write("", Commander.of(civ))); // the commander goes for a walk now and then
         if (k == null) {
             k = Commander.person(civ, street.seed * 50 + id);
@@ -547,15 +559,51 @@ final class CityView {
         return k;
     }
 
-    private int all() { return new int[]{14, 60, 180, 500, 900}[street.size]; }
+    /** how many live here, as the line at the top says */
+    private double living = 0;
+    private static final int CROWD = 900;
+    private int head() { return (int) Math.min(CROWD, Math.round(living)); }
+    /** those with a number from 1: everyone but the commander, who lives in the capital. A great city has far more than can be told apart */
+    private int all() {
+        return Math.max(0, head() - (capital() ? 1 : 0));
+    }
+
+    /** numbers from here on are visitors: one from each tribe and country that trades with the capital by day, two from allies */
+    private static final int VISITOR = 1000000;
+    private List<String> visitors = new ArrayList<>();
+    private List<String> visiting() {
+        List<String> from = new ArrayList<>();
+        if (settlement == null || !capital()) return from;
+        HomeState h = civ().modState.home;
+        if (h.plague > 0) return from;
+        for (HomeState.Country n : h.countries) if (n.trade && !n.war && !n.gone) from.add(n.name);
+        for (HomeState.Tribe t : h.tribes) if (t.met && t.status >= Natives.TRADE) {
+            from.add(t.name);
+            if (t.status == Natives.ALLY) from.add(t.name);
+        }
+        return from;
+    }
+    private int visitorsNow() { return hour >= 7 && hour < 20 ? visitors.size() : 0; }
+
+    /** people are born, die, come and go while the city is open */
+    private void count() {
+        living = settlement != null ? Homeland.people(civ(), settlement) : Math.max(0, city.people) * 1e6;
+        List<String> now = visiting();
+        if (!now.equals(visitors)) {
+            visitors = now;
+            for (ArrayList<Walker> lane : people) for (int i = lane.size() - 1; i >= 0; i--) if (lane.get(i).id >= VISITOR) leave(lane, i);
+            for (int i = fire.size() - 1; i >= 0; i--) if (fire.get(i).id >= VISITOR) there.remove(fire.remove(i).id);
+            looks.keySet().removeIf(id -> id >= VISITOR);
+        }
+        if (daily != null) daily.count(all());
+    }
     private boolean capital() { return settlement == null ? city != null && city.capital : settlement == Homeland.settlements(civ()).get(0); }
 
     private Walker someone(int lane) {
-        int all = all(), id = lane == 0 ? daily.coming() : -1;
-        boolean capital = capital();
-        for (int i = 0; i < 16 && id < 0; i++) {
-            int n = dice.nextInt(all) + 1;
-            if (capital && dice.nextInt(all) == 0) n = 0;
+        int all = all(), id = lane == 0 ? daily.coming() : -1, first = capital() ? 0 : 1, guests = visitorsNow(), many = all + 1 - first + guests;
+        for (int i = 0, from = many > 0 ? dice.nextInt(many) : 0; i < Math.min(many, 64) && id < 0; i++) {
+            int n = first + (from + i * (many > 64 ? 1 + dice.nextInt(7) : 1)) % many;
+            if (n > all) n += VISITOR - all - 1;
             if (!there.contains(n) && !daily.busy(n)) id = n;
         }
         return id < 0 ? null : walker(id, lane);
@@ -643,7 +691,7 @@ final class CityView {
     /** the family round the fire, and guards on the walls */
     private void gather() {
         fire.clear();
-        for (int i = 0; i < 5 && hearth(); i++) join(i, 1);
+        for (int i = 0; i < seats() && hearth(); i++) join(i, 1);
         for (Street.Lot l : street.rows[0].lots) if (l.what == Street.WALL) for (int i = -1; i <= 1; i += 2) {
             Walker w = someone(0);
             if (w == null) continue;
@@ -660,6 +708,9 @@ final class CityView {
 
     /** people sit round a fire in the middle instead of walking there */
     private boolean hearth() { return camp() && street.main && street.place != CityArt.AIRLESS; }
+
+    /** in a small camp some are left to walk about */
+    private int seats() { return Math.min(5, (head() + 1) / 2); }
 
     /** someone comes to one of the five places round the fire */
     private void join(int slot, float show) {
@@ -684,22 +735,22 @@ final class CityView {
         if ((glance += dt) < 1) return;
         glance = 0;
         for (int i = fire.size() - 1; i >= 0; i--) if (daily.busy(fire.get(i).id)) there.remove(fire.remove(i).id);
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < seats(); i++) {
             boolean taken = false;
             for (Walker w : fire) taken |= w.slot == i;
             if (!taken) { join(i, 0); return; }
         }
     }
 
-    private boolean sees(Street.Lot l) { return u > 0 && Math.abs(l.x - cam) < W / 2 / u - 1; }
+    private boolean sees(Street.Lot l) { return u > 0 && Math.abs(l.x - cam) < half() / u - 1; }
 
     private void live(float dt) {
         daily.live(dt, hour, this::sees);
         sit(dt);
-        float a = cam - W / 2 / u - 5, b = cam + W / 2 / u + 5;
+        float a = cam - half() / u - 5, b = cam + half() / u + 5;
         int lanes = lanes();
         while (people.size() < 3) people.add(new ArrayList<>());
-        boolean fresh = seenTo <= seenFrom || a > seenTo || b < seenFrom || people.get(0).isEmpty() && people.get(1).isEmpty();
+        boolean fresh = seenTo <= seenFrom || a > seenTo || b < seenFrom;
         for (int lane = 0; lane < 3; lane++) {
             ArrayList<Walker> in = people.get(lane);
             outdoors = lane > 0 && street.place == CityArt.AIRLESS ? 0.5f : 1;
@@ -811,19 +862,19 @@ final class CityView {
 
     private void drive(float dt, float a, float b, boolean fresh) {
         if (!street.cars()) {
-            cars.clear();
+            while (!cars.isEmpty()) park(0);
             return;
         }
         a -= 5;
         b += 5;
         float busy = Math.max(0.25f, Math.min(1, crowd() * 5));
         if (fresh) {
-            cars.clear();
+            while (!cars.isEmpty()) park(0);
             for (float x = b - 5 - 9 * dice.nextFloat(); x > a; x -= (11 + 10 * dice.nextFloat()) / busy) car(x);
         }
         for (int i = cars.size() - 1; i >= 0; i--) {
             cars.get(i).x += 6 * dt;
-            if (cars.get(i).x > Math.min(b, far()) + 6 || cars.get(i).x < a - 60) cars.remove(i);
+            if (cars.get(i).x > Math.min(b, far()) + 6 || cars.get(i).x < a - 60) park(i);
         }
         float back = 1e6f;
         for (Car k : cars) back = Math.min(back, k.x);
@@ -834,9 +885,29 @@ final class CityView {
         }
     }
 
+    /** those out there go (tests) */
+    void leaveTheStreet() {
+        for (ArrayList<Walker> lane : people) lane.clear();
+        cars.clear();
+        fire.clear();
+        there.clear();
+    }
+    /** who sits in the cars (tests) */
+    List<Integer> drivers() {
+        List<Integer> ids = new ArrayList<>();
+        for (Car k : cars) ids.add(k.who);
+        return ids;
+    }
+
+    private void park(int i) { there.remove(cars.remove(i).who); }
+
     private void car(float x) {
         if (Math.abs(x) > far()) return;
+        Walker w = someone(1); // one of the people drives it
+        if (w == null || w.k.child) return;
+        there.add(w.id);
         Car k = new Car();
+        k.who = w.id;
         k.x = x;
         k.seed = dice.nextInt(100000);
         cars.add(k);
@@ -1078,7 +1149,7 @@ final class CityView {
 
     private void row(int row, float line, float night) {
         Street.Row r = street.rows[row];
-        float fu = u * r.scale, x0 = cam - W / 2 / fu, x1 = cam + W / 2 / fu;
+        float fu = u * r.scale, x0 = cam - half() / fu, x1 = cam + half() / fu;
         if (MapLayer.direct) {
             c.save();
             paintRow(c, r, row, fu, x0, x1, line, night, null);
@@ -1130,7 +1201,7 @@ final class CityView {
                 // exactly up to the next one: what is half clear, like shadows, would show twice
                 float top = k == 1 ? Math.round(line) - t.high : line - t.high * k;
                 c.save();
-                c.clipRect(x, top, next, H);
+                c.clipRect(x, top, next, eB);
                 if (k == 1) c.drawBitmap(bmp, x, top, image);
                 else {
                     rect.set(x, top, x + bmp.getWidth() * k, top + bmp.getHeight() * k);
@@ -1162,6 +1233,10 @@ final class CityView {
     private void measure(float w, float h) {
         W = w;
         H = h;
+        eL = view.v.edgeL();
+        eT = view.v.edgeT();
+        eR = view.v.edgeR();
+        eB = view.v.edgeB();
         dp = view.v.dp;
         p = view.v.paint;
         float[] tall = {17, 20, 26, 32, 33}, wide = {19, 21, 24, 27, 28};
@@ -1265,7 +1340,7 @@ final class CityView {
         if (wide <= 0) return;
         float x = W / 2 + (l.x - cam) * u, lit = Math.round(night / DARK * 4) / 4f * DARK;
         c.save();
-        c.clipRect(x - wide * u, 0, x + wide * u, ground + 0.3f * u); // it opens from the middle
+        c.clipRect(x - wide * u, eT, x + wide * u, ground + 0.3f * u); // it opens from the middle
         if (MapLayer.direct) {
             c.translate(x, ground);
             c.scale(u, u);
@@ -1310,7 +1385,7 @@ final class CityView {
 
     /** who works in the fields and in the yards, where everybody can see them */
     private void outdoors(float night) {
-        for (Street.Lot l : street.rows[0].lots) if (!l.rooms.isEmpty() && l.rooms.get(0).open() && Math.abs(l.x - cam) < W / 2 / u + l.w / 2) {
+        for (Street.Lot l : street.rows[0].lots) if (!l.rooms.isEmpty() && l.rooms.get(0).open() && Math.abs(l.x - cam) < half() / u + l.w / 2) {
             c.save();
             c.translate(W / 2 + (l.x - cam) * u, ground);
             c.scale(u, u);
@@ -1356,7 +1431,7 @@ final class CityView {
         }
         if (down > SEEN) {
             float show = smooth(SEEN, 1, down);
-            if (show < 0.995f) c.saveLayerAlpha(0, 0, W, H, (int) (255 * show));
+            if (show < 0.995f) c.saveLayerAlpha(eL, eT, eR, eB, (int) (255 * show));
             scene();
             if (show < 0.995f) c.restore();
         }
@@ -1454,15 +1529,22 @@ final class CityView {
         if (down <= 0) {
             float k = mu * rush, dark = Math.round(night() / DARK * 6) / 6f * DARK;
             matrix.setScale(k, k);
-            matrix.postTranslate(W / 2 - mx * k, middleY() - my * k);
+            matrix.postTranslate(W / 2 - mx * k - eL, middleY() - my * k - eT);
             MapLayer.beginFrame();
             layer.kept = few;
-            layer.draw(c, (int) Math.ceil(W), (int) Math.ceil(H), matrix, plots, version + "|" + dark, 0, 0, art.steps(), (to, m, step, scale, soft) -> {
+            c.save();
+            c.translate(eL, eT); // its picture begins at the screen's corner
+            float wide = eR - eL, high = eB - eT;
+            art.L = art.T = 0;
+            layer.draw(c, (int) Math.ceil(wide), (int) Math.ceil(high), matrix, plots, version + "|" + dark, 0, 0, art.steps(), (to, m, step, scale, soft) -> {
                 art.night = dark;
-                art.step(to, p, m, step, to == c ? W : W * 2, to == c ? H : H * 2);
+                art.step(to, p, m, step, to == c ? wide : wide * 2, to == c ? high : high * 2);
                 art.night = night();
             });
-            art.above(c, p, W, H, k, mx, my, W / 2, middleY());
+            c.restore();
+            art.L = eL;
+            art.T = eT;
+            art.above(c, p, eR, eB, k, mx, my, W / 2, middleY());
             art.cars();
             return;
         }
@@ -1471,13 +1553,15 @@ final class CityView {
         float bx = x + art.bendX(x, y) * (1 - even), by = y + art.bendY(x, y) * (1 - even);
         float angle = (way == 0 ? turned ? 180 : 0 : turned ? -90 : 90) * (float) Math.PI / 180;
         float k = (float) Math.exp(Math.log(mu) + (Math.log(u) - Math.log(mu)) * smooth(0, 0.97f, down));
-        art.look(c, p, W, H, k, mx + (bx - mx) * go, my + (by - my) * go, W / 2, middleY() + (ground - middleY()) * smooth(0.35f, 1, down), angle * turn, even, tilt);
+        art.L = eL;
+        art.T = eT;
+        art.look(c, p, eR, eB, k, mx + (bx - mx) * go, my + (by - my) * go, W / 2, middleY() + (ground - middleY()) * smooth(0.35f, 1, down), angle * turn, even, tilt);
         art.all();
     }
 
     /** to the road that was tapped or zoomed in on */
     private boolean choose(float px, float py) {
-        art.above(c, p, W, H, mu, mx, my, W / 2, middleY());
+        art.above(c, p, eR, eB, mu, mx, my, W / 2, middleY());
         float[] m = art.under(px, py);
         CityGrid g = plots.grid;
         CityGrid.Lot in = null;
@@ -1590,8 +1674,8 @@ final class CityView {
 
     private void fade(int top, int low, float to) {
         p.setColor(0xFFFFFFFF);
-        p.setShader(new LinearGradient(0, 0, 0, to, 0xFF000000 | top, 0xFF000000 | low, Shader.TileMode.CLAMP));
-        c.drawRect(0, 0, W, to, p);
+        p.setShader(new LinearGradient(0, eT, 0, to, 0xFF000000 | top, 0xFF000000 | low, Shader.TileMode.CLAMP));
+        c.drawRect(eL, eT, eR, to, p);
         p.setShader(null);
     }
 
@@ -1630,7 +1714,7 @@ final class CityView {
         for (Street.Thing t : r.things) {
             if (t.what != Street.CROSS && t.what != Street.WATER) continue;
             float x = W / 2 + (t.x - cam) * k, x2 = W / 2 + (t.x - cam) * k2, w = t.size * k, w2 = t.size * k2;
-            if (Math.max(x + w, x2 + w2) < 0 || Math.min(x - w, x2 - w2) > W) continue;
+            if (Math.max(x + w, x2 + w2) < eL || Math.min(x - w, x2 - w2) > eR) continue;
             int rgb = CityArt.mix(t.what == Street.WATER ? winter ? 0x7CA4BC : 0x4688AC : roadOf(g), hazeOf(0), row == 0 ? 0.05f : 0.2f);
             CityArt.poly(rgb, x - w, line, x2 - w2, to, x2 + w2, to, x + w, line);
         }
@@ -1655,12 +1739,12 @@ final class CityView {
         float skyHigh = ground, big = Math.min(W, H);
         if (!sea && (bare || q > 0.2f)) for (int i = 0; i < 150; i++) {
             CityArt.light(0xFFFFFF, (bare ? 1 : (q - 0.2f) * 1.25f) * (0.2f + 0.7f * CityArt.hash(9, i)));
-            c.drawCircle(CityArt.hash(7, i) * W, CityArt.hash(8, i) * skyHigh, (0.5f + CityArt.hash(6, i) * 0.8f) * dp, p);
+            c.drawCircle(eL + CityArt.hash(7, i) * (eR - eL), eT + CityArt.hash(8, i) * (skyHigh - eT), (0.5f + CityArt.hash(6, i) * 0.8f) * dp, p);
         }
         if (sea) for (int i = 0; i < 7; i++) { // light from the surface
             CityArt.light(0xD8F8FF, 0.09f - 0.06f * q);
-            float x = W * (0.02f + 0.17f * i) + 14 * dp * (float) Math.sin(time * 0.2f + i), k = big * 0.08f;
-            c.drawPath(CityArt.shape(x, 0, x + k, 0, x - k * 0.9f, skyHigh, x - 3 * k, skyHigh), p);
+            float x = eL + (eR - eL) * (0.02f + 0.17f * i) + 14 * dp * (float) Math.sin(time * 0.2f + i), k = big * 0.08f;
+            c.drawPath(CityArt.shape(x, eT, x + k, eT, x - k * 0.9f, skyHigh, x - 3 * k, skyHigh), p);
         }
         else heavens(q, red, bare, big);
         hills(CityArt.mix(CityArt.mix(g[2], low, 0.25f), 0x0A1024, q * 0.72f), 0.27f * ground, 0.06f, street.seed & 63);
@@ -1677,7 +1761,7 @@ final class CityView {
         floor(g);
         row(0, ground, night);
         CityArt.begin(c, p, night, time);
-        for (Street.Lot l : street.rows[0].lots) if (l.door > 0 && (l != within || peek < 0.5f) && Math.abs(l.x - cam) < W / 2 / u + 2 && CityArt.hinged(l.spec)) {
+        for (Street.Lot l : street.rows[0].lots) if (l.door > 0 && (l != within || peek < 0.5f) && Math.abs(l.x - cam) < half() / u + 2 && CityArt.hinged(l.spec)) {
             c.save();
             c.translate(W / 2 + (l.x - cam) * u, ground);
             c.scale(u, u);
@@ -1690,8 +1774,8 @@ final class CityView {
         crowds(night);
         if (street.place == CityArt.AIRLESS) {
             CityArt.dark = night;
-            for (Street.Air d : street.rows[0].airs) if (Math.abs(d.x - cam) < d.r + W / 2 / u + 1) dome(c, d, W / 2 + (d.x - cam) * u, ground, u, true);
-            passages(c, street.rows[0], cam - W / 2 / u, cam + W / 2 / u, ground, u, true);
+            for (Street.Air d : street.rows[0].airs) if (Math.abs(d.x - cam) < d.r + half() / u + 1) dome(c, d, W / 2 + (d.x - cam) * u, ground, u, true);
+            passages(c, street.rows[0], cam - half() / u, cam + half() / u, ground, u, true);
             CityArt.glaze(0xBFE0F6, 0.16f); // the glass comes down on this side of the pavement
             float l = W / 2 + (3 - street.domesEnd() - cam) * u, r = W / 2 + (street.domesEnd() - 3 - cam) * u;
             c.drawRect(l, ground, r, ground + 0.95f * u, p);
@@ -1717,7 +1801,7 @@ final class CityView {
         }
         if (bare || view.v.quality <= 0) return;
         for (int i = 0; i < 5; i++) {
-            float k = big * 0.05f, x = ((CityArt.hash(street.seed, 70 + i) * 1.4f + time * 0.0012f * (1 + i % 3)) % 1.4f - 0.2f) * W, y = ground * (0.08f + 0.09f * (i * 3 % 5));
+            float k = big * 0.05f, x = ((CityArt.hash(street.seed, 70 + i) * 1.4f + time * 0.0012f * (1 + i % 3)) % 1.4f - 0.2f) * (eR - eL) + eL, y = ground * (0.08f + 0.09f * (i * 3 % 5));
             CityArt.light(CityArt.mix(winter ? 0xEEF2F6 : 0xFFFFFF, 0x4A5878, q), 0.4f - 0.27f * q);
             path.reset();
             for (int j = 0; j < 4; j++) {
@@ -1732,13 +1816,13 @@ final class CityView {
 
     private void hills(int rgb, float high, float moves, long seed) {
         path.reset();
-        path.moveTo(0, ground);
+        path.moveTo(eL, ground);
         float at = cam * u * moves / Math.max(1, Math.min(W, H));
         for (int i = 0; i <= 48; i++) {
-            float t = (W * i / 48f / Math.min(W, H) + at) * 5;
-            path.lineTo(W * i / 48f, ground - high * (0.55f + 0.27f * (float) Math.sin(t * 0.9f + seed) + 0.18f * (float) Math.sin(t * 2.1f + seed * 2)));
+            float x = eL + (eR - eL) * i / 48f, t = (x / Math.min(W, H) + at) * 5;
+            path.lineTo(x, ground - high * (0.55f + 0.27f * (float) Math.sin(t * 0.9f + seed) + 0.18f * (float) Math.sin(t * 2.1f + seed * 2)));
         }
-        path.lineTo(W, ground);
+        path.lineTo(eR, ground);
         path.close();
         p.setColor(0xFF000000 | rgb);
         c.drawPath(path, p);
@@ -1748,29 +1832,29 @@ final class CityView {
     private void water(int low, float q) {
         float line = ground - 0.13f * ground;
         p.setColor(0xFF000000 | CityArt.mix(CityArt.mix(0x3E86A8, low, 0.3f), 0x0C1C34, q * 0.8f));
-        c.drawRect(0, line, W, H, p);
+        c.drawRect(eL, line, eR, eB, p);
         waves(line, ground, q);
     }
 
     private void waves(float from, float to, float q) {
         for (int i = 0; i < 46; i++) {
-            float k = CityArt.hash(51, i), y = from + (to - from) * k, w = W * 0.05f * (0.4f + k), x = CityArt.hash(52, i) * W + 8 * dp * (float) Math.sin(time * 0.7f + i);
+            float k = CityArt.hash(51, i), y = from + (to - from) * k, w = W * 0.05f * (0.4f + k), x = eL + CityArt.hash(52, i) * (eR - eL) + 8 * dp * (float) Math.sin(time * 0.7f + i);
             CityArt.light(0xD8F0FA, (0.16f + 0.14f * (float) Math.sin(time + i * 2)) * (1 - 0.6f * q));
             c.drawRect(x, y, x + w, y + Math.max(1, dp), p);
         }
     }
 
     /** x of the city's ends on the screen, where it has any */
-    private float left() { return ends() ? Math.max(0, W / 2 + (-far() - cam) * u) : 0; }
-    private float right() { return ends() ? Math.min(W, W / 2 + (far() - cam) * u) : W; }
+    private float left() { return ends() ? Math.max(eL, W / 2 + (-far() - cam) * u) : eL; }
+    private float right() { return ends() ? Math.min(eR, W / 2 + (far() - cam) * u) : eR; }
 
     /** the ground a street in the back stands on */
     private void strip(int row, int[] g, float from, float to) {
         boolean paved = street.age > 5 || street.place == CityArt.AIRLESS;
         int rgb = street.place == CityArt.SEA ? 0xA8A07C : winter ? g[0] : afloat ? 0x8C949C : paved && !street.bare ? CityArt.mix(g[0], 0x8C949C, 0.6f) : CityArt.mix(g[0], g[1], 0.45f);
         rgb = CityArt.mix(rgb, hazeOf(0), row == 1 ? 0.14f : 0.28f);
-        if (street.place == CityArt.AIRLESS) CityArt.box(g[0], 0, from, W, to);
-        float l = ends() ? Math.max(0, W / 2 + (-far() - cam) * u * street.rows[row].scale) : 0, r = ends() ? Math.min(W, W / 2 + (far() - cam) * u * street.rows[row].scale) : W;
+        if (street.place == CityArt.AIRLESS) CityArt.box(g[0], eL, from, eR, to);
+        float l = ends() ? Math.max(eL, W / 2 + (-far() - cam) * u * street.rows[row].scale) : eL, r = ends() ? Math.min(eR, W / 2 + (far() - cam) * u * street.rows[row].scale) : eR;
         if (r > l) CityArt.box(rgb, l, from, r, to);
     }
 
@@ -1784,30 +1868,30 @@ final class CityView {
         float bottom = ground + (laneY(lanes() - 1) + 1.2f) * u;
         if (afloat) { // the sea before it
             p.setColor(0xFF000000 | CityArt.mix(0x2E6E90, 0x0A1830, CityArt.dark));
-            c.drawRect(0, ground, W, H, p);
-            waves(ground, H, CityArt.dark / DARK);
+            c.drawRect(eL, ground, eR, eB, p);
+            waves(ground, eB, CityArt.dark / DARK);
             CityArt.box(0x5E6874, l, ground, r, bottom + 0.9f * u);
-        } else CityArt.box(g[0], 0, ground - 0.2f * u, W, H);
+        } else CityArt.box(g[0], eL, ground - 0.2f * u, eR, eB);
         if (r <= l) return;
         CityArt.box(soil, l, ground - 0.2f * u, r, bottom);
         CityArt.box(road, l, ground + lane * u, r, ground + end * u);
         for (Street.Thing t : street.rows[0].things) if (t.what == Street.CROSS) { // a road goes off
             float x = W / 2 + (t.x - cam) * u, k = t.size * u;
-            if (x + k > 0 && x - k < W) CityArt.box(road, x - k, ground - 0.2f * u, x + k, ground + lane * u);
+            if (x + k > eL && x - k < eR) CityArt.box(road, x - k, ground - 0.2f * u, x + k, ground + lane * u);
         }
         float span = 40; // marks on the ground, which go by as the view does
         for (int i = 0; i < 110; i++) {
             float at = CityArt.hash(31, i) * span * 3, x = W / 2 + (at - cam - span * 1.5f - (float) Math.floor((at - cam) / (span * 3)) * span * 3) * u, y = ground + (lane + 0.15f + (end - lane - 0.3f) * CityArt.hash(32, i)) * u;
-            if (x < l || x + u * 0.8f > r || x > W) continue;
+            if (x < l || x + u * 0.8f > r || x > eR) continue;
             CityArt.box(CityArt.shade(road, i % 2 == 0 ? 0.08f : -0.07f), x, y, x + (age < 5 || sea ? 0.14f : 0.7f) * u, y + 0.08f * u);
         }
         if (cars) {
             CityArt.box(0xB8BCC4, l, ground + 1.16f * u, r, ground + 1.32f * u);
             CityArt.box(0xB8BCC4, l, ground + (4.36f + more) * u, r, ground + (4.5f + more) * u);
         }
-        if (H > bottom + u) { // a strip of green, or what grows there, before the street
-            float y = Math.min(H - 0.2f * u, bottom + 2.4f * u);
-            if (!street.bare && !afloat) for (int i = (int) Math.floor((cam - W / 2 / u) / 5) - 1; i <= (cam + W / 2 / u) / 5 + 1; i++) {
+        if (eB > bottom + u) { // a strip of green, or what grows there, before the street
+            float y = Math.min(eB - 0.2f * u, bottom + 2.4f * u);
+            if (!street.bare && !afloat) for (int i = (int) Math.floor((cam - half() / u) / 5) - 1; i <= (cam + half() / u) / 5 + 1; i++) {
                 float x = W / 2 + (i * 5 + 3 * CityArt.hash(street.seed, 90 + i) - cam) * u;
                 c.save();
                 c.translate(x, y + 1.5f * u * CityArt.hash(street.seed, 190 + i));
@@ -1830,7 +1914,7 @@ final class CityView {
         c.save();
         c.translate(W / 2 - cam * u, ground);
         c.scale(u, u);
-        float a = cam - W / 2 / u - 4, b = cam + W / 2 / u + 4;
+        float a = cam - half() / u - 4, b = cam + half() / u + 4;
         for (Street.Thing t : street.rows[0].things) {
             if (t.x < a || t.x > b) continue;
             if (t.what == Street.TREE) CityArt.tree(t.x, t.kind, t.size, t.seed);
@@ -1865,7 +1949,7 @@ final class CityView {
                 float y = ground + (3.7f + roadMore()) * u;
                 for (Car k : cars) {
                     float x = W / 2 + (k.x - cam) * u;
-                    if (x < -5 * u || x > W + 5 * u || ends() && Math.abs(k.x) > far() - 3) continue;
+                    if (x < eL - 5 * u || x > eR + 5 * u || ends() && Math.abs(k.x) > far() - 3) continue;
                     c.save();
                     c.translate(x, y);
                     c.scale(u, u);
@@ -1886,7 +1970,7 @@ final class CityView {
             }
             for (Walker w : people.get(lane)) {
                 float x = W / 2 + (w.x - cam) * u;
-                if (x < -6 * u || x > W + 6 * u) continue;
+                if (x < eL - 6 * u || x > eR + 6 * u) continue;
                 boolean toLeft = dir(lane) < 0;
                 if (w.cart) {
                     CityArt.begin(c, p, night, time);
@@ -1910,7 +1994,7 @@ final class CityView {
     private void weather(boolean sea, float q) {
         if (sea) {
             for (int i = 0; i < 40; i++) { // bubbles
-                float k = (CityArt.hash(42, i) + time * (0.02f + 0.02f * CityArt.hash(44, i))) % 1, x = CityArt.hash(41, i) * W + 5 * dp * (float) Math.sin(time + i);
+                float k = (CityArt.hash(42, i) + time * (0.02f + 0.02f * CityArt.hash(44, i))) % 1, x = eL + CityArt.hash(41, i) * (eR - eL) + 5 * dp * (float) Math.sin(time + i);
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(dp);
                 CityArt.light(0xE0FAFF, 0.5f - 0.2f * q);
@@ -1919,18 +2003,18 @@ final class CityView {
             }
             for (int i = 0; i < 32; i++) { // small fish, a few to a school
                 int of = i % 4;
-                float span = W + 120 * dp, way = of % 2 == 0 ? 1 : -1, at = (CityArt.hash(45, of) * span + time * way * (9 + 4 * of) * dp) % span;
+                float span = eR - eL + 120 * dp, way = of % 2 == 0 ? 1 : -1, at = (CityArt.hash(45, of) * span + time * way * (9 + 4 * of) * dp) % span;
                 if (at < 0) at += span;
-                float x = at - 60 * dp + (CityArt.hash(46, i) - 0.5f) * 90 * dp, y = ground * (0.12f + 0.13f * of) + (CityArt.hash(47, i) - 0.5f) * 36 * dp + 2 * dp * (float) Math.sin(time * 2 + i), k = 5 * dp;
+                float x = eL + at - 60 * dp + (CityArt.hash(46, i) - 0.5f) * 90 * dp, y = ground * (0.12f + 0.13f * of) + (CityArt.hash(47, i) - 0.5f) * 36 * dp + 2 * dp * (float) Math.sin(time * 2 + i), k = 5 * dp;
                 CityArt.light(new int[]{0xF6C85C, 0xF08860, 0xBFE8F8, 0xF0A0C0}[of], 0.95f - 0.5f * q);
                 rect.set(x - k, y - k * 0.45f, x + k, y + k * 0.45f);
                 c.drawOval(rect, p);
                 c.drawPath(CityArt.shape(x - way * k * 0.7f, y, x - way * k * 1.6f, y - k * 0.6f, x - way * k * 1.6f, y + k * 0.6f), p);
             }
         } else if (winter) for (int i = 0; i < 110; i++) {
-            float k = (CityArt.hash(61, i) + time * (0.06f + 0.05f * CityArt.hash(62, i))) % 1, x = (CityArt.hash(63, i) + 0.03f * (float) Math.sin(time * 0.6f + i)) * W;
+            float k = (CityArt.hash(61, i) + time * (0.06f + 0.05f * CityArt.hash(62, i))) % 1, x = (CityArt.hash(63, i) + 0.03f * (float) Math.sin(time * 0.6f + i)) * (eR - eL) + eL;
             CityArt.light(0xFFFFFF, 0.8f - 0.3f * q);
-            c.drawCircle(x, k * H, (0.9f + 1.5f * CityArt.hash(64, i)) * dp, p);
+            c.drawCircle(x, eT + k * (eB - eT), (0.9f + 1.5f * CityArt.hash(64, i)) * dp, p);
         }
     }
 
@@ -1944,7 +2028,7 @@ final class CityView {
         p.setShader(null);
         p.setStyle(Paint.Style.FILL);
         p.setColor(0xD90B1020);
-        c.drawRect(0, 0, W, 48 * dp, p);
+        v.drawFullWidthHeader(c, 48 * dp, p);
         v.btn(0, 4, 0, null, false, 0, 0, W, 48 * dp);
         float x = W - 8 * dp;
         v.btn(map.act(map::leave), 1, Icons.CLOSE, null, false, x - 38 * dp, 5 * dp, x, 43 * dp);
@@ -1960,7 +2044,9 @@ final class CityView {
     private String about() {
         if (city != null) return Cities.people(city.people) + " people" + (city.capital ? " · capital" : "");
         HomeState h = civ().modState.home;
-        return Civ.fmt(Homeland.people(civ(), settlement)) + " people · " + Ages.stage(settlement.level) + (h.plague > 0 ? " · plague" : h.revolt ? " · revolt" : "");
+        int guests = visitorsNow();
+        long n = Math.round(living);
+        return (n < 1000 ? "" + n : Civ.fmt(n)) + (n == 1 ? " person" : " people") + (guests == 0 ? "" : guests == 1 ? " + 1 visitor" : " + " + guests + " visitors") + " · " + Ages.stage(settlement.level) + (h.plague > 0 ? " · plague" : h.revolt ? " · revolt" : "");
     }
 
     /** on to the evening, or to the next morning */
@@ -2002,13 +2088,13 @@ final class CityView {
 
     /** the place of the map under a point of the screen, while it is seen from above */
     float[] under(float px, float py) {
-        art.above(c, p, W, H, mu, mx, my, W / 2, middleY());
+        art.above(c, p, eR, eB, mu, mx, my, W / 2, middleY());
         return art.under(px, py);
     }
 
     /** where a place of the map is on the screen */
     float[] over(float x, float y) {
-        art.above(c, p, W, H, mu, mx, my, W / 2, middleY());
+        art.above(c, p, eR, eB, mu, mx, my, W / 2, middleY());
         art.at(x, y);
         return new float[]{art.X, art.Y};
     }

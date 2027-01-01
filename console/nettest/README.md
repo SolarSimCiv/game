@@ -15,6 +15,7 @@ Generate again without `-PnetCheck` before building for a console.
 - `HB_ACCOUNTS=http://localhost:49700`: the account service to use instead of the real one, for account-only games. Start
   the stand-in with `python3 console/nettest/accounts.py`, then `link; accounts; new; host coop` hosts one.
 - `HB_CLOUD=http://localhost:3996/api/cloud-saves`: the website to use for cloud saves, with the same stand-in for accounts.
+- `HB_SAFE=177,0,177,63`: pixels to keep clear at the left, top, right and bottom, as an iPhone asks for.
 - `HB_FAST=1`: as many frames as it can, instead of 60 a second.
 - `HB_CFLAGS=-fsanitize=address` (or `thread`) when building: checks the socket code.
 

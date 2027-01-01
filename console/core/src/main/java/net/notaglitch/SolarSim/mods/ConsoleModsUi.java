@@ -136,7 +136,7 @@ public final class ConsoleModsUi {
         paint.setTypeface(Typeface.DEFAULT);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xE6060C18);
-        c.drawRect(0, 0, w, h, paint);
+        c.drawRect(ModCanvasBridge.edgeL, ModCanvasBridge.edgeT, ModCanvasBridge.edgeR, ModCanvasBridge.edgeB, paint);
 
         float cw = Math.min(w - 28 * d, 620 * d), ch = Math.min(h - 28 * d, 440 * d);
         float x = (w - cw) / 2, y = (h - ch) / 2, in = x + 16 * d, iw = cw - 32 * d, bottom = y + ch;

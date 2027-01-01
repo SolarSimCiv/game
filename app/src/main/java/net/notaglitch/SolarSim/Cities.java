@@ -83,7 +83,7 @@ final class Cities {
     }
 
     /** how many people, as text: a young town has less than a million */
-    static String people(double millions) { return millions < 1 ? Civ.fmt(Math.max(0, millions) * 1e6) : Civ.fmtPop(millions); }
+    static String people(double millions) { return millions < 0.001 ? "" + Math.round(Math.max(0, millions) * 1e6) : millions < 1 ? Civ.fmt(millions * 1e6) : Civ.fmtPop(millions); }
 
     /** the ground people build on: under water for sea peoples */
     static boolean fits(PlanetMap m, int region, boolean wet) { return m.zone[region] == Civ.Z_OCEAN == wet; }
