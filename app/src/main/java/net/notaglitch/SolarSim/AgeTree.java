@@ -1165,7 +1165,7 @@ final class AgeTree {
     private void bar(Canvas c, TechTreeMap m) {
         float dp = density, w = width;
         fill(p, 0xFF101527);
-        c.drawRect(0, 0, w, header, p);
+        view.v.drawFullWidthHeader(c, header, p);
         boolean one = w >= 560 * dp, home = Homeland.on(view.civ);
         String left = home ? Civ.fmt(view.civ.res[Homeland.KNOW]) + " knowledge" : Civ.fmt(view.civ.res[Civ.SCI]) + " science";
         m.labelLeft(c, m.fitted(def.name(), (one ? w - 420 * dp : w - 110 * dp), 18), 16 * dp, 25 * dp, 18, 0xFFFFFFFF, true);

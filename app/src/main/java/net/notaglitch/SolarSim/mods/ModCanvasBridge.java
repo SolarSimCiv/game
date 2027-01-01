@@ -41,6 +41,10 @@ public final class ModCanvasBridge implements ModCanvas {
         }
     }
 
+    /** the screen's real edges, which what lies behind a page reaches; the page itself keeps to the safe area. Set before each frame */
+    public static float edgeL, edgeT, edgeR, edgeB;
+    void fillScreen(int argb) { drawRect(edgeL, edgeT, edgeR, edgeB, argb, true, 0); }
+
     private int saves;
     @Override public void save() { canvas.save(); saves++; }
     /** a mod can only undo its own saves */

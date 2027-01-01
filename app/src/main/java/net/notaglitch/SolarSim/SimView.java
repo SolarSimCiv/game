@@ -4379,6 +4379,13 @@ public class SimView extends View {
         float usable=Math.max(1f,getHeight()-consoleHudTop-consoleHudBottom);
         return consoleHudTop+(usable-getHeight()*consoleHudScale())*0.5f;
     }
+    /** The screen's real edges as the HUD counts, which the scenery and backdrops of its pages reach: 0, 0, width, height without a safe area. */
+    float edgeL() { return consoleHudHasSafeArea() ? -consoleHudOffsetX() / consoleHudScale() : 0; }
+    float edgeT() { return consoleHudHasSafeArea() ? -consoleHudOffsetY() / consoleHudScale() : 0; }
+    float edgeR() { return consoleHudHasSafeArea() ? (getWidth() - consoleHudOffsetX()) / consoleHudScale() : getWidth(); }
+    float edgeB() { return consoleHudHasSafeArea() ? (getHeight() - consoleHudOffsetY()) / consoleHudScale() : getHeight(); }
+    /** What lies behind a page or dialog covers the whole screen; only the controls keep to the safe area. */
+    void fillScreen(Canvas c, Paint p) { c.drawRect(edgeL(), edgeT(), edgeR(), edgeB(), p); }
     /** Decorative headers extend through unsafe corners; controls remain inset. */
     void drawFullWidthHeader(Canvas c,float height,Paint p) {
         float sc=consoleHudScale();
@@ -4690,6 +4697,10 @@ public class SimView extends View {
     private long modFrameAt;
 
     private void renderMenus(Canvas canvas) {
+        net.notaglitch.SolarSim.mods.ModCanvasBridge.edgeL = edgeL();
+        net.notaglitch.SolarSim.mods.ModCanvasBridge.edgeT = edgeT();
+        net.notaglitch.SolarSim.mods.ModCanvasBridge.edgeR = edgeR();
+        net.notaglitch.SolarSim.mods.ModCanvasBridge.edgeB = edgeB();
         if (this.frameKind == FRAME_SCREEN) {
             drawScreen(canvas);
             drawModSurface(canvas);
@@ -7067,7 +7078,7 @@ public class SimView extends View {
         float height = getHeight();
         this.paint.setStyle(Paint.Style.FILL);
         this.paint.setColor(-872415232);
-        canvas.drawRect(0.0f, 0.0f, width, height, this.paint);
+        fillScreen(canvas, this.paint);
         float fMin = Math.min(width - (24.0f * this.dp), 460.0f * this.dp);
         float f2 = (width - fMin) / 2.0f;
         ArrayList arrayList = new ArrayList();
@@ -8134,7 +8145,7 @@ public class SimView extends View {
         float height = getHeight();
         this.paint.setStyle(Paint.Style.FILL);
         this.paint.setColor(-1342177280);
-        canvas.drawRect(0.0f, 0.0f, width, height, this.paint);
+        fillScreen(canvas, this.paint);
         panel(canvas, this.menuSheet, 22.0f * this.dp, -234155998);
         this.text.setTextAlign(Paint.Align.LEFT);
         this.text.setFakeBoldText(true);
@@ -11332,7 +11343,7 @@ public class SimView extends View {
         paint.setShader(null);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xBD04050F);
-        canvas.drawRect(0,0,getWidth(),getHeight(),paint);
+        fillScreen(canvas, paint);
         if(gamePausePlayers) {
             drawGamePausePlayers(canvas);
             return;
@@ -14218,7 +14229,7 @@ public class SimView extends View {
         RectF panelRect=new RectF(left,top,left+w,bottom);
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(0xDB080C19);
-        canvas.drawRect(0,0,ww,hh,paint);
+        fillScreen(canvas, paint);
         panel(canvas,panelRect,14*dp,SolarSimTheme.SURFACE);
         uiN=0;
         float bx=left+12*dp,bw=w-24*dp,rowH=Math.min(42*dp,

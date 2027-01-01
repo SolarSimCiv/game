@@ -240,7 +240,7 @@ final class TextPrompt {
         fill.setShader(null);
         fill.setStyle(Paint.Style.FILL);
         fill.setColor(0xBD04050F);
-        c.drawRect(0, 0, w, h, fill);
+        v.fillScreen(c, fill);
 
         float bw = Math.min(w - 32 * dp, 460 * dp), pad = 20 * dp;
         ink.setFakeBoldText(true);

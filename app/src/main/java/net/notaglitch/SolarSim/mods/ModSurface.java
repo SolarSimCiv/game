@@ -91,21 +91,21 @@ final class ModSurface {
             owner.build(c);
             contentH = c.y;
             float bh = Math.min(room, contentH + bar + pad), bx = il + (w - il - ir - bw) / 2, by = it + (h - it - ib - bh) / 2;
-            pen.drawRect(0, 0, w, h, 0xB0000000, true, 0);
+            pen.fillScreen(0xB0000000);
             pen.drawRoundRect(bx, by, bx + bw, by + bh, 16 * d, colors[1], true, 0);
             pen.drawRoundRect(bx, by, bx + bw, by + bh, 16 * d, colors[2], false, 1.2f * d);
             place(bx + pad, by + bar, bw - 2 * pad, bh - bar - pad);
             frame(bx, by, bw, bar);
         } else {
-            pen.drawRect(0, 0, w, h, colors[0], true, 0);
-            pen.inside(() -> owner.background(pen, 0, 0, w, h, d));
+            pen.fillScreen(colors[0]);
+            pen.inside(() -> owner.background(pen, ModCanvasBridge.edgeL, ModCanvasBridge.edgeT, ModCanvasBridge.edgeR - ModCanvasBridge.edgeL, ModCanvasBridge.edgeB - ModCanvasBridge.edgeT, d));
             float cw = Math.min(w - il - ir - 2 * pad, 760 * d);
             Column c = new Column(0, cw);
             owner.build(c);
             contentH = c.y + pad;
             place(il + (w - il - ir - cw) / 2, it + bar + 8 * d, cw, h - it - ib - bar - 8 * d);
-            pen.drawRect(0, 0, w, it + bar, colors[1], true, 0);
-            pen.drawRect(0, it + bar - Math.max(1, d), w, it + bar, colors[2], true, 0);
+            pen.drawRect(ModCanvasBridge.edgeL, ModCanvasBridge.edgeT, ModCanvasBridge.edgeR, it + bar, colors[1], true, 0);
+            pen.drawRect(ModCanvasBridge.edgeL, it + bar - Math.max(1, d), ModCanvasBridge.edgeR, it + bar, colors[2], true, 0);
             frame(il, it, w - il - ir, bar);
         }
         scroll = Math.max(0, Math.min(scroll, maxScroll()));

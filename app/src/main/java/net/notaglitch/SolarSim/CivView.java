@@ -2127,7 +2127,7 @@ final class CivView {
         Paint p = v.paint;
         p.setStyle(Paint.Style.FILL);
         p.setColor(0x88000000);
-        c.drawRect(0, 0, w, h, p);
+        v.fillScreen(c, p);
         v.btn(C_DETAIL, 4, 0, null, false, 0, 0, w, h);
         float cw = Math.min(w - 32 * dp, 520 * dp);
         v.text.setFakeBoldText(false);
@@ -15787,7 +15787,7 @@ final class CivView {
         Paint p = v.paint;
         p.setStyle(Paint.Style.FILL);
         p.setColor(0xB3000000);
-        c.drawRect(0, 0, w, h, p);
+        v.fillScreen(c, p);
         v.btn(0, 4, 0, null, false, 0, 0, w, h);
         float cw = Math.min(w - 20 * dp, 620 * dp);
         card.set((w - cw) / 2, 30 * dp, (w + cw) / 2, h - 16 * dp);

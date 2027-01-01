@@ -243,7 +243,7 @@ final class CityArt {
     /** whether its way in can be opened: tents have a flap and the houses in the sea an arch, both always open */
     static boolean hinged(Spec s) { return s.place == AIRLESS || s.place == LAND && s.age > 0 && !((s.age == 3 || s.age == 4) && grand(s)); }
 
-    private static boolean grand(Spec s) { return s.kit == TEMPLE || s.kit == HALL || s.kit == SCHOOL && s.floors == 1; }
+    static boolean grand(Spec s) { return s.kit == TEMPLE || s.kit == HALL || s.kit == SCHOOL && s.floors == 1; }
 
     /** its door, open that far (0 to 1), over the closed one: wings swing inward, from concrete on they slide aside */
     static void opened(Spec s, float open) {
