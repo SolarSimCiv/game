@@ -2043,7 +2043,7 @@ final class CityView {
 
     void zoomAt(float f, float fx) { zoomAt(f, fx, middleY()); }
     void zoomAt(float f, float fx, float fy) {
-        if (u <= 0 || street == null || f <= 0) return;
+        if (u <= 0 || street == null || f <= 0 || f == 1) return; // no movement loses nothing of what was zoomed so far
         if (within != null) {
             if (closer < 1.001f && f < 1) { // away from it closes it
                 if ((out += 1 - f) > 0.12f) shut();
