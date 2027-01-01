@@ -280,6 +280,103 @@ final class Homeland {
         return out;
     }
 
+    /** the age has come from which settlements can be zoned */
+    static boolean zoning(Civ c) {
+        GameModeDef.Home r = on(c) ? Ages.rules(c) : null;
+        if (r == null || r.zones() == null) return false;
+        AgeDef from = GameModes.registry().ages().get(r.zones()).orElse(null);
+        int at = from == null ? -1 : Ages.all(c).indexOf(from);
+        return at >= 0 && at <= c.modState.home.age;
+    }
+
+    /** what the zones of all settlements change, as Zones.effects says it; each counts by the room it has */
+    static double[] zoned(Civ c) {
+        double[] sum = null;
+        double all = 0;
+        List<Placed> towns = settlements(c);
+        for (Placed p : towns) if (!p.zones.isEmpty() || !p.streets.isEmpty()) sum = new double[Zones.MANY];
+        if (sum == null || !zoning(c)) return null;
+        for (Placed p : towns) all += room(p);
+        for (Placed p : towns) if ((!p.zones.isEmpty() || !p.streets.isEmpty()) && all > 0)
+            CityGrid.add(sum, p.zones, p.zoned, CityGrid.of(p.streets), false, size(p), c.modState.home.time, Zones.SECONDS, room(p) / all);
+        return Zones.effects(sum);
+    }
+
+    /** what parks are good for, in points of 100 */
+    static final double CALM = 30, FRESH = 60;
+
+    static double room(Placed p) { return ROOM[Math.min(ROOM.length, p.level) - 1] * p.state; }
+
+    /** zones a settlement; why not, or null */
+    static String zone(Civ c, Placed p, String wanted) {
+        if (!Zones.valid(wanted)) return "Not possible here";
+        if (!zoning(c)) return "Your people don't plan their towns yet";
+        Object[] to = Zones.change(p.zones, p.zoned, wanted, false, c.modState.home.time);
+        CityGrid.Own own = p.streets.isEmpty() ? null : CityGrid.Own.read(p.streets);
+        if (own != null) CityGrid.forget(own, wanted);
+        p.streets = own == null || own.empty() ? "" : own.text();
+        p.zones = (String) to[0];
+        p.zoned = (double[]) to[1];
+        return null;
+    }
+
+    /** how many live in a settlement, not in millions */
+    static double people(Civ c, Placed p) {
+        double room = 0;
+        for (Placed s : settlements(c)) room += ROOM[Math.min(ROOM.length, s.level) - 1] * s.state;
+        return room <= 0 ? 0 : c.modState.home.people * ROOM[Math.min(ROOM.length, p.level) - 1] * p.state / room;
+    }
+
+    /** which of Street's sizes a settlement has */
+    static int size(Placed p) { return Math.max(0, Math.min(ROOM.length, p.level) - 1); }
+
+    static long seed(Placed p) { return Math.round(p.lon * 1e4) * 31 + Math.round(p.lat * 1e4); }
+
+    /** its lots and roads, to change them */
+    static CityGrid.Own own(SimView v, Civ c, Placed p) {
+        if (!p.streets.isEmpty()) return CityGrid.Own.read(p.streets);
+        String at = c.modState.home.place;
+        Body b = v.bodyOf(Integer.parseInt(at.substring(0, at.indexOf('|'))), at.substring(at.indexOf('|') + 1));
+        return b == null ? null : Cities.own(null, seed(p), Cities.shape(v.civView, c, b, p.lon, p.lat, seed(p)));
+    }
+
+    /** zones single lots of a settlement; why not, or null */
+    static String paint(SimView v, Civ c, Placed p, String lots) {
+        java.util.TreeMap<Integer, Integer> wanted = CityGrid.wanted(lots);
+        CityGrid.Own own = wanted == null ? null : own(v, c, p);
+        if (own == null) return "Not possible here";
+        if (!zoning(c)) return "Your people don't plan their towns yet";
+        String no = CityGrid.paint(own, p.zones, false, size(p), wanted, c.modState.home.time);
+        if (no != null) return no;
+        Object[] to = CityGrid.gather(own, p.zones, p.zoned, size(p));
+        if (to != null) {
+            p.zones = (String) to[0];
+            p.zoned = (double[]) to[1];
+        }
+        p.streets = own.empty() ? "" : own.text();
+        return null;
+    }
+
+    /** materials for so many pieces of road */
+    static double roadCost(int pieces) { return 5 * pieces; }
+
+    /** draws roads and takes others away; why not, or null */
+    static String roads(SimView v, Civ c, Placed p, String add, String take) {
+        List<Integer> more = CityGrid.keys(add, 3), less = CityGrid.keys(take, 3);
+        if (more.isEmpty() && less.isEmpty() || new java.util.HashSet<>(more).size() != more.size()) return "Not possible here";
+        CityGrid.Own own = own(v, c, p);
+        if (own == null) return "Not possible here";
+        if (!zoning(c)) return "Your people don't plan their towns yet";
+        int pieces = 0;
+        for (int r : more) pieces += own.grid(size(p)).worth(r);
+        if (c.res[MAT] < roadCost(pieces)) return "Needs " + Civ.fmt(roadCost(pieces)) + " materials";
+        String no = CityGrid.draw(own, size(p), more, less);
+        if (no != null) return no;
+        c.res[MAT] -= roadCost(pieces);
+        p.streets = own.empty() ? "" : own.text();
+        return null;
+    }
+
     static Sums sums(Civ c) {
         HomeState h = c.modState.home;
         Sums s = new Sums();
@@ -296,6 +393,8 @@ final class Homeland {
             works.add(p);
             defs.add(d);
         }
+        double[] zoned = zoned(c);
+        if (zoned != null) s.room *= 1 + zoned[Zones.HOMES];
         s.workers = h.people * 0.6;
         s.staffed = s.needed <= s.workers || s.needed <= 0 ? 1 : s.workers / s.needed;
         for (int i = 0; i < works.size(); i++) {
@@ -330,6 +429,14 @@ final class Homeland {
         if (c.res[FOOD] <= 0 && s.food < s.eaten) s.stability -= 30;
         if (c.res[WEALTH] <= 0 && s.wealth < 0) s.stability -= 12;
         s.health = 50 + s.share("health") + s.made("health") - crowd - h.age * 3 - Math.max(0, h.age - 3) * 6;
+        if (zoned != null) {
+            s.food *= 1 + zoned[Zones.FARMING];
+            s.materials *= 1 + zoned[Zones.INDUSTRY];
+            if (s.wealth > 0) s.wealth *= 1 + zoned[Zones.TRADE];
+            s.knowledge *= 1 + zoned[Zones.LEARNING];
+            s.stability += CALM * zoned[Zones.PARKS];
+            s.health += FRESH * zoned[Zones.PARKS];
+        }
         s.power = (h.army * (1 + s.share("defense") / 100) + s.made("defense") + h.people * 0.05) * (0.6 + 0.4 * Math.min(1, h.stability / 60));
         s.grow = 1 + s.share("growth") + s.made("growth");
         return s;
@@ -383,6 +490,7 @@ final class Homeland {
         countries(c, m, h, s);
         h.time++;
         h.inAge++;
+        Lineage.tend(c, g);
         Quests.day(c, g, (int) h.time);
         boolean over = !age.goals().isEmpty();
         for (var x : age.goals()) over &= GameModes.met(c, x);
@@ -622,6 +730,10 @@ final class Homeland {
         if (!on(c) || e.spawn() == null) return;
         HomeState h = c.modState.home;
         h.speaker = -1;
+        for (var x : e.spawn().conditions()) if (x.type().equals("partner_tribe")) {
+            for (int i = 0; i < h.tribes.size(); i++) if (Lineage.tribe(h.tribes.get(i)).equals(Lineage.partnerFrom(c))) h.speaker = i;
+            return;
+        }
         for (var x : e.spawn().conditions()) if (x.type().startsWith("tribe_")) {
             boolean ask = x.type().equals("tribe_behind");
             int n = h.tribes.size(), from = x.type().equals("tribe_unmet") || n == 0 ? 0 : (int) h.time % n;
@@ -636,6 +748,7 @@ final class Homeland {
 
     /** what an event says, with the name of the tribe it is about */
     static String told(Civ c, String text) {
+        text = Lineage.told(c, text);
         if (!text.contains("{tribe}")) return text;
         HomeState h = c.modState.home;
         return text.replace("{tribe}", h != null && h.speaker >= 0 && h.speaker < h.tribes.size() ? h.tribes.get(h.speaker).name : "strangers");
@@ -906,7 +1019,8 @@ final class Homeland {
     static boolean apply(Civ c, net.notaglitch.solarsim.api.registry.Effect e) {
         switch (e.type()) {
             case "people": case "stability": case "health": case "plague": case "revolution": case "country_war": case "country_attitude": case "choose":
-            case "meet_tribe": case "tribe_attitude": case "share_ages": case "tech_hint": break;
+            case "meet_tribe": case "tribe_attitude": case "share_ages": case "tech_hint":
+            case "heir": case "suitor": case "wedding": case "change_heir": case "succession": break;
             default: return false;
         }
         if (!on(c)) return true;
@@ -930,6 +1044,7 @@ final class Homeland {
                 break;
             }
             case "tech_hint": hint(c, e); break;
+            case "heir": case "suitor": case "wedding": case "change_heir": case "succession": Lineage.apply(c, e.type()); break;
             default: {
                 GameContentRegistry reg = GameModes.registry();
                 ChoiceDef d = reg == null ? null : reg.choices().get(e.target()).orElse(null);
@@ -956,7 +1071,7 @@ final class Homeland {
     /** from when to when an age lasts */
     static String span(AgeDef a) { return date(a.from()) + " to " + date(a.to()); }
 
-    private static String date(double y) {
+    static String date(double y) {
         long n = Math.round(Math.abs(y) >= 10000 ? Math.round(y / 100) * 100 : Math.abs(y) >= 2000 && y < 0 ? Math.round(y / 10) * 10 : y);
         if (n == 0) n = 1;
         return n < 0 ? String.format(java.util.Locale.US, "%,d BCE", -n) : n < 1000 ? n + " CE" : Long.toString(n);
@@ -974,6 +1089,8 @@ final class Homeland {
         h.settle = 0;
         c.events.add("The " + all.get(h.age).name() + " begins");
         for (Tribe t : h.tribes) if (t.met && t.shares) c.events.add("The " + t.name + " enter it with you");
+        GameModeDef.Home r = Ages.rules(c);
+        if (r != null && all.get(h.age).id().equals(r.zones())) c.events.add("Your people plan their towns now: visit one to zone it");
         c.hooks.age(all.get(h.age).id());
     }
 
@@ -999,9 +1116,11 @@ final class Homeland {
         }
         for (int i = 0; i < h.start.length && i < c.res.length; i++) c.res[i] = h.start[i];
         double t = h.time;
+        Lineage.last(c);
         h.title = great == null ? "" : "Builders of the " + great;
         if (h.title.length() > 80) h.title = h.title.substring(0, 80);
         h.done = true;
+        Quests.leave(c);
         for (ModCivState.Quest q : c.modState.quests.values()) q.since += c.day - t; // they go by days from here on: from day 0, or in Versus from the day it is
         for (var e : c.modState.eventDays.entrySet()) e.setValue(e.getValue() + c.day - t);
         c.modState.pendingEventId = "";

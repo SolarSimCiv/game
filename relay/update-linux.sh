@@ -52,7 +52,7 @@ done
 [[ $kind == dedicated || $kind == relay ]] || {
   echo "Invalid --kind: expected dedicated or relay" >&2; exit 2;
 }
-[[ $version == latest || $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?(-[0-9]+)?$ ]] || {
+[[ $version == latest || $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(c[0-9]+(\.[0-9]+)?)?(-[0-9]+)?$ ]] || {
   echo "Invalid --version" >&2; exit 2;
 }
 if [[ $check == true && $dry_run == true ]]; then
@@ -137,10 +137,12 @@ if [[ $version == latest ]]; then
   # from different versions when /cdn/latest/ changes.
   version=$(curl --fail --show-error --silent --location --retry 3 \
     --connect-timeout 15 --max-time 30 "$cdn/server/latest/RELEASE")
-  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?(-[0-9]+)?$ ]] || {
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(c[0-9]+(\.[0-9]+)?)?(-[0-9]+)?$ ]] || {
     echo "Invalid CDN release identifier" >&2; exit 1;
   }
 fi
+# A version without a c part, such as 0.9.0, is announced as 0.9.0c0, because servers up to 0.8.8c8.8 need one.
+if [[ $version =~ ^([0-9]+\.[0-9]+\.[0-9]+)c0(-[0-9]+)?$ ]]; then version=${BASH_REMATCH[1]}${BASH_REMATCH[2]:-}; fi
 case $version in 0.*) base="$cdn/releases/alpha/$version";; *) base="$cdn/releases/$version";; esac
 tmp=$(mktemp -d)
 

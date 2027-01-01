@@ -70,10 +70,12 @@ if ! fetch "$channel/RELEASE" "$temp/RELEASE"; then
   exit 0
 fi
 version=$(tr -d '\r\n' < "$temp/RELEASE")
-if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?(-[0-9]+)?$ ]]; then
+if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(c[0-9]+(\.[0-9]+)?)?(-[0-9]+)?$ ]]; then
   say WARN "The update information is damaged. Starting the installed version."
   exit 0
 fi
+# A version without a c part, such as 0.9.0, is announced as 0.9.0c0, because servers up to 0.8.8c8.8 need one.
+if [[ $version =~ ^([0-9]+\.[0-9]+\.[0-9]+)c0(-[0-9]+)?$ ]]; then version=${BASH_REMATCH[1]}${BASH_REMATCH[2]:-}; fi
 # A snapshot is newer than the last release. Keep it until a release passes it. (~ sorts before the finished version)
 installed=$(cat "$state/installed-version" 2>/dev/null || true)
 if [[ $installed == *-snapshot* && $(printf '%s\n' "${installed/-snapshot/~snapshot}" "$version" | sort -V | tail -n1) != "$version" ]]; then

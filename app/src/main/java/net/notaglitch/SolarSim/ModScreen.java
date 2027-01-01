@@ -28,6 +28,8 @@ public final class ModScreen {
         boolean go(String screen);
         /** opens the map of a world here, or of the homeworld for null */
         boolean map(String body);
+        /** opens a world (the homeworld for null) as a globe, one of its cities, or a building there. "" for a city: the one that fits. False if there is no such thing */
+        boolean visit(String body, String city, String building);
         /** presses a GameMenuItem; false if it isn't there to be pressed */
         boolean press(String item);
         /** what the Back button does, past any mod's screen */

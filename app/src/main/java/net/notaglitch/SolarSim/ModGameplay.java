@@ -97,12 +97,14 @@ final class ModGameplay {
         return true;
     }
     /** events that come up by the day, one at a time */
-    static void daily(Civ c,Galaxy g,int day) {
+    static void daily(Civ c,Galaxy g,int day) { offer(c,g,"day",day); }
+    /** one of the events that come up on this, unless one is waiting */
+    static void offer(Civ c,Galaxy g,String on,int day) {
         var mm=ModManager.get();
         if(mm==null||pendingEvent(c)!=null)return;
         var defs=new java.util.ArrayList<>(mm.registries().events().all());
         defs.sort(java.util.Comparator.comparing(e->e.id().toString()));
-        for(var e:defs)if(e.spawn()!=null&&eligible(c,e,"day",day)&&Quests.roll(g,e.id().toString(),day)<e.spawn().chance()){
+        for(var e:defs)if(e.spawn()!=null&&eligible(c,e,on,day)&&Quests.roll(g,e.id().toString(),day)<e.spawn().chance()){
             c.modState.pendingEventId=e.id().toString();
             Homeland.speaks(c,e);
             c.events.add(Homeland.told(c,e.title())+": see "+Homeland.page(c)+" for choices");

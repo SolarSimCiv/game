@@ -243,6 +243,12 @@ final class PlanetMap {
 
     // ---- putting things on it ----
 
+    /** a building on the map that is a settlement itself, or isn't known any more */
+    static boolean settles(String type) {
+        BuildingDef d = def(type);
+        return d == null || d.map() == null || d.map().settlement();
+    }
+
     static List<ModCivState.Placed> placed(Civ c, String place) {
         List<ModCivState.Placed> all = c.modState.placed.get(place);
         return all == null ? List.of() : all;

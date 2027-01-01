@@ -149,11 +149,31 @@ class VersionTest(unittest.TestCase):
         return {str(p.relative_to(self.data)): p.read_text() for p in self.data.rglob("*") if p.is_file()}
 
     def test_versions_sort_with_snapshots_before_and_fixes_after(self):
-        wanted = ["0.8.8c6.3", "0.8.8c6.3-4", "0.8.8c7", "0.8.8c8.6", "0.8.8c8.7-snapshot1", "0.8.8c8.7-snapshot2", "0.8.8c8.7", "0.8.8c8.7-1", "0.8.8c8.10"]
+        wanted = ["0.8.8c6.3", "0.8.8c6.3-4", "0.8.8c7", "0.8.8c8.6", "0.8.8c8.7-snapshot1", "0.8.8c8.7-snapshot2", "0.8.8c8.7", "0.8.8c8.7-1", "0.8.8c8.10", "0.9.0", "0.9.0-1", "0.9.1"]
         self.assertEqual(sorted(reversed(wanted), key=agent.version_key), wanted)
-        for bad in ("", "latest", "0.8.8", "0.8.8c8.6;id", "../0.8.8c8.6", "0.8.8c8.6\n"):
+        for bad in ("", "latest", "0.8", "0.8.8c8.6;id", "../0.8.8c8.6", "0.8.8c8.6\n"):
             with self.assertRaises(agent.SwitchError):
                 agent.version_key(bad)
+
+    def test_a_version_announced_with_c0_is_the_plain_one(self):
+        self.assertEqual([agent.plain(v) for v in ("0.9.0c0", "0.9.0c0-2", "0.9.0", "0.8.8c8.8", "0.9.0c0.1", "0.9.0c01")],
+                         ["0.9.0", "0.9.0-2", "0.9.0", "0.8.8c8.8", "0.9.0c0.1", "0.9.0c01"])
+        self.assertEqual(agent.version_key("0.9.0c0"), agent.version_key("0.9.0"))
+        with mock.patch.object(agent, "latest_version", lambda: "0.9.0"):
+            ok, text = agent.choose("0.9.0c0", False)  # how the website asks, which older agents understand as well
+            self.assertTrue(ok, text)
+            self.assertEqual(self.fetched, "0.9.0")
+            self.assertEqual(agent.installed_version(), "0.9.0")
+            self.assertIsNone(agent.pinned_version())
+        # the note a start-up updater from before 0.9.0 leaves
+        agent.write_state("installed-version", "0.9.0c0-1")
+        self.assertEqual(agent.installed_version(), "0.9.0-1")
+
+    def test_the_newest_version_is_read_without_c0(self):
+        self.doCleanups()
+        with mock.patch.object(agent, "download", lambda *a, **k: b"0.9.0c0\n"):
+            self.assertEqual(agent.latest_version(), "0.9.0")
+        self.setUp()
 
     def test_older_needs_a_reset_and_changes_nothing_without_one(self):
         before = self.files()

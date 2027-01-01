@@ -57,6 +57,9 @@ final class MapLayer {
     /** no image: every step straight to the screen, each frame (where drawing into an image is slower than that) */
     static boolean direct;
 
+    /** this one keeps its image even so: a thousand houses take longer still */
+    boolean kept;
+
     private static long budget = BUDGET_NS;
     private static boolean swapped;
     private static final ArrayList<Img> spares = new ArrayList<>();
@@ -113,7 +116,7 @@ final class MapLayer {
      */
     void draw(Canvas c, int W, int H, Matrix m, Object world, Object key, int soft, int softSlack, int steps, Painter painter) {
         if (W <= 0 || H <= 0) return;
-        if (direct) {
+        if (direct && !kept) {
             m.getValues(vals);
             for (int i = 0; i < steps; i++) painter.paint(c, m, i, (float) Math.hypot(vals[0], vals[3]), soft);
             return;
@@ -135,6 +138,14 @@ final class MapLayer {
             if (next != null && (next.world != world || !key.equals(next.key) || !sized(next, W, H, pw, ph))) drop();
             if (want || next != null) advance(W, H, pw, ph, m, world, key, soft, still ? 1f : movingScale, steps, painter);
             covers(cur, m, W, H, pw, ph); // d, for the image now shown
+        } else if (direct) { // painting all of it at once would hold the game up: straight to the screen until the image is ready
+            if (next != null && (next.world != world || !key.equals(next.key) || !sized(next, W, H, pw, ph))) drop();
+            advance(W, H, pw, ph, m, world, key, soft, movingScale, steps, painter);
+            if (cur == null || cur.world != world || !key.equals(cur.key) || !covers(cur, m, W, H, pw, ph)) {
+                m.getValues(vals);
+                for (int i = 0; i < steps; i++) painter.paint(c, m, i, (float) Math.hypot(vals[0], vals[3]), soft);
+                return;
+            }
         } else {
             drop();
             if (cur != null) spares.add(cur);

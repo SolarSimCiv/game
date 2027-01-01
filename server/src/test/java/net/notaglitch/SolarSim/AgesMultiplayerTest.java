@@ -27,7 +27,7 @@ public class AgesMultiplayerTest {
         {"mod.json", "{'id':'dawn','name':'Dawn','version':'1.0.0','apiVersion':'0.2.0','side':'universal','platforms':['desktop','server']}"},
         {"data/ages/first.json", "{'id':'first','name':'First Age','from':-9000,'to':-3000,'minutes':2,'goals':[{'type':'tech','target':'dawn:fire'}]}"},
         {"data/ages/second.json", "{'id':'second','name':'Second Age','from':-3000,'to':500,'minutes':2,'goals':[{'type':'choice','target':'dawn:council'}]}"},
-        {"data/gamemodes/dawn.json", "{'id':'dawn','name':'Dawn','setup':{'stars':80},'home':{'ages':['first','second'],'people':4,'food':60,'materials':60}}"},
+        {"data/gamemodes/dawn.json", "{'id':'dawn','name':'Dawn','setup':{'stars':80},'home':{'ages':['first','second'],'people':4,'food':60,'materials':60,'family':{'heirsPerAge':2,'names':{'land':['Aru','Bren','Ciro','Dova','Esk','Fen','Garan']}}}}"},
         {"data/gamemodes/plain.json", "{'id':'plain','name':'Plain','setup':{'stars':80}}"},
         {"data/techs/fire.json", "{'id':'fire','name':'Fire','scienceCost':1,'age':'first'}"},
         {"data/techs/drive.json", "{'id':'drive','name':'Drive','scienceCost':5,'unlocksCraft':['probe']}"},
@@ -157,6 +157,7 @@ public class AgesMultiplayerTest {
             assertTrue(pump(all, 60000, () -> ModGameplay.researchBlock(b.sim.civ, tech("dawn:fire")) == null));
             b.sim.civView.order("research", "dawn:fire");
             assertTrue("the next age", pump(all, 20000, () -> a.sim.civ.modState.home.age == 1 && b.sim.civ.modState.home.age == 1));
+            assertTrue("the same family", Lineage.on(a.sim.civ) && Lineage.of(b.sim.civ).founder.equals(Lineage.of(a.sim.civ).founder));
             a.sim.civView.order("choose", "dawn:council");
             assertTrue("both are in space", pump(all, 20000, () -> !Homeland.on(a.sim.civ) && !Homeland.on(b.sim.civ) && a.sim.civ.day > 0 && b.sim.civ.day > 0));
             assertEquals("the map is gone", CivView.O_NONE, a.sim.civView.overlay);
@@ -183,6 +184,18 @@ public class AgesMultiplayerTest {
             settle(b);
             assertTrue(pump(all, 60000, () -> ModGameplay.researchBlock(a.sim.civ, tech("dawn:fire")) == null));
             assertTrue("the galaxy waits", on(() -> host.sim.civ.day) == 0);
+            // the family: a chooses a partner, and the server and a agree on everyone
+            assertTrue("suitors", pump(all, 30000, () -> Lineage.on(a.sim.civ) && (Lineage.of(a.sim.civ).suitors.size() == 3 || Lineage.head(a.sim.civ).with != null)));
+            if (Lineage.head(a.sim.civ).with == null) {
+                var chosen = Lineage.of(a.sim.civ).suitors.get(1);
+                a.sim.civView.order("family", "partner", chosen.seed + 1);
+                a.sim.civView.order("family", "partner", chosen.seed);
+                assertTrue("a's choice", pump(all, 15000, () -> Lineage.head(a.sim.civ).with != null));
+                assertEquals(chosen.seed, Lineage.head(a.sim.civ).with.seed);
+            }
+            var partner = Lineage.head(a.sim.civ).with;
+            assertEquals(partner.name, on(() -> Lineage.of(profile(a).civ).heads.get(0).with.name));
+            assertEquals(Looks.write(Lineage.look(a.sim.civ, 0, true)), on(() -> Looks.write(Lineage.look(profile(a).civ, 0, true))));
             // a changed game: it says a's people know and own everything. The server doesn't care
             a.sim.civ.res[Civ.CR] = 9e9;
             a.sim.civ.modState.unlockedTechs.add("dawn:fire");
@@ -196,6 +209,10 @@ public class AgesMultiplayerTest {
             assertEquals("b's people are where they were", 0, b.sim.civ.modState.home.age);
             a.sim.civView.order("choose", "dawn:council");
             assertTrue("a is in space", pump(all, 20000, () -> !Homeland.on(a.sim.civ) && a.sim.civ.day > 0.5));
+            var last = Lineage.head(a.sim.civ);
+            assertEquals("the family's last leads them", last.name, Commander.name(a.sim.civ));
+            assertEquals(a.sim.civ.commander, on(() -> profile(a).civ.commander));
+            assertEquals(8, Commander.of(a.sim.civ).age);
             assertTrue("with a usual start", a.sim.civ.res[Civ.CR] > 0);
             assertEquals("and a small gift from the past", 1.05, a.sim.civ.fx.of(ModEffects.FOOD), 1e-6);
             assertTrue("b isn't", Homeland.on(b.sim.civ));

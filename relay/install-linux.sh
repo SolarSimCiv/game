@@ -12,7 +12,9 @@ trap 'rm -rf "$tmp"' EXIT
 base=https://solarsim.fun/cdn/server/latest
 # Resolve a versioned release, verify its checksum manifest, and stage all CLI tools.
 version=$(curl --fail --silent --show-error --location --retry 3 "$base/RELEASE")
-[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?(-[0-9]+)?$ ]] || { echo 'Invalid server release identifier' >&2; exit 1; }
+[[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(c[0-9]+(\.[0-9]+)?)?(-[0-9]+)?$ ]] || { echo 'Invalid server release identifier' >&2; exit 1; }
+# A version without a c part, such as 0.9.0, is announced as 0.9.0c0, because servers up to 0.8.8c8.8 need one.
+if [[ $version =~ ^([0-9]+\.[0-9]+\.[0-9]+)c0(-[0-9]+)?$ ]]; then version=${BASH_REMATCH[1]}${BASH_REMATCH[2]:-}; fi
 case $version in 0.*) base="https://solarsim.fun/cdn/releases/alpha/$version";; *) base="https://solarsim.fun/cdn/releases/$version";; esac
 curl --fail --location --retry 3 "$base/SHA256SUMS" -o "$tmp/SHA256SUMS"
 for file in SolarSimServer.jar solarsim-install.sh solarsim update-linux.sh auto-update-on-start.sh; do

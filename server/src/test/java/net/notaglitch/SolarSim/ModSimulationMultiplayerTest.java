@@ -41,6 +41,17 @@ public class ModSimulationMultiplayerTest {
                     sim.replace(SimulationSystems.RESEARCH_SPEED, "Instant research", (in, vanilla) -> 100.0);
                     ctx.commands().register("co_log", "", c -> { c.reply("[" + String.join(",", log) + "]"); log.clear(); });
                     ctx.commands().register("co_days", "", c -> c.reply("" + days));
+                    ctx.events().subscribe(CityFoundedEvent.class, e -> log.add("city " + e.city.founded()));
+                    ctx.commands().register("co_zone", "", c -> {
+                        CityHandle city = sim.empire().orElseThrow().cities().get(0);
+                        OrderResult r = city.zoneDistricts(List.of("industry", "", "parks"));
+                        c.reply(r.done() + " " + r.message() + " " + String.join(",", city.districts().subList(0, 3)) + " " + sim.empire().get().commander().orElseThrow().name());
+                    });
+                    ctx.commands().register("co_found", "", c -> {
+                        ColonyHandle home = sim.empire().orElseThrow().colonies().get(0);
+                        OrderResult r = home.foundCity(home.findCityPlace(new MapPoint(100, 10)).orElseThrow());
+                        c.reply(r.done() + " " + r.message() + " " + home.cities().get(home.cities().size() - 1).founded());
+                    });
                     ctx.commands().register("co_give", "", c -> {
                         if (sim.empire().isEmpty()) { c.reply("no empire " + sim.galaxy().isPresent() + " " + sim.authoritative()); return; }
                         EmpireHandle me = sim.empire().get();
@@ -527,6 +538,53 @@ public class ModSimulationMultiplayerTest {
         a.await("as it was", "mods=1 asked=true hooks=true fast=true rich=true home=Harbor");
     }
 
+    private static void plans(Client c, String wanted) throws Exception {
+        String now = c.ask("plans");
+        for (int i = 0; i < 200 && !now.equals(wanted); i++) { Thread.sleep(50); now = c.ask("plans"); }
+        assertEquals(wanted, now);
+    }
+
+    /** a city zoned and one founded by a mod: the host's in co-op, everyone's own in Versus */
+    @Test(timeout = 300000) public void citiesInCoop() throws Exception {
+        start("coop");
+        Client a = join("a"), b = join("b");
+        a.ask("accept");
+        b.ask("accept");
+        both(a, b, "the mod runs", "mods=1");
+        Thread.sleep(500);
+        String no = a.ask("run co_zone");
+        assertTrue("a guest's mod can't: " + no, no.startsWith("false "));
+        server("co_give");
+        String done = server("co_zone");
+        assertTrue(done, done.startsWith("true ") && done.contains("industry,homes,parks"));
+        done = server("co_found");
+        assertTrue(done, done.startsWith("true ") && done.endsWith("true"));
+        for (Client c : List.of(a, b)) plans(c, "1 I-P");
+        String heard = server("co_log");
+        for (int i = 0; i < 100 && !heard.contains("city true"); i++) { Thread.sleep(50); heard += server("co_log"); }
+        assertTrue(heard, heard.contains("city true"));
+    }
+
+    @Test(timeout = 300000) public void citiesInVersus() throws Exception {
+        start("vs");
+        Client a = join("a"), b = join("b");
+        a.ask("accept");
+        b.ask("accept");
+        both(a, b, "the mod runs in everyone's own game", "mods=1 asked=true hooks=true");
+        Thread.sleep(2500); // the server has their first own state now
+        a.ask("run co_give");
+        String done = a.ask("run co_zone");
+        assertTrue(done, done.startsWith("true ") && done.contains("industry,homes,parks"));
+        done = a.ask("run co_found");
+        assertTrue(done, done.startsWith("true ") && done.endsWith("true"));
+        plans(a, "1 I-P");
+        for (int i = 0; i < 200 && vs().stream().noneMatch(p -> p.civ.plans.size() == 1 && p.civ.towns.size() == 1); i++) Thread.sleep(50);
+        assertEquals("the server has it", 1, vs().stream().filter(p -> p.civ.plans.size() == 1 && p.civ.plans.get(0).blocks.equals("I-P") && p.civ.towns.size() == 1).count());
+        Thread.sleep(2500);
+        assertEquals("which stays", "1 I-P", a.ask("plans"));
+        assertEquals("b's are as they were", "0 ", b.ask("plans"));
+    }
+
     private List<VsGame.Profile> vs() { return new ArrayList<>(host.sim.coop.vsGame.profiles.values()); }
 
     /** one player: relay, room code, name, data folder; told what to do on stdin */
@@ -568,6 +626,7 @@ public class ModSimulationMultiplayerTest {
                             v.civ.colonies.get(0).port = true;
                             v.civ.tech[FIRST] = true;
                         }
+                        case "plans" -> answer = v.civ.towns.size() + " " + (v.civ.plans.isEmpty() ? "" : v.civ.plans.get(0).blocks);
                         case "credits" -> answer = "" + v.civ.res[Civ.CR];
                         case "ship", "scrap" -> {
                             v.civ.tech[Civ.T_WARSHIP] = true;

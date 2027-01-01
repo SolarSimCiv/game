@@ -37,7 +37,7 @@ SERVICE_USER = "solarsim-java"
 BACKUPS = Path("/var/backups")
 MANAGED_BY = Path("/usr/share/solarsim-server/managed-by")
 STARTUP_UPDATES = Path("/etc/systemd/system/solarsim-relay.service.d/auto-update.conf")
-VERSION_RE = re.compile(r"([0-9]+)\.([0-9]+)\.([0-9]+)c([0-9]+)(?:\.([0-9]+))?(?:-(snapshot)?([0-9]+))?")
+VERSION_RE = re.compile(r"([0-9]+)\.([0-9]+)\.([0-9]+)(?:c([0-9]+)(?:\.([0-9]+))?)?(?:-(snapshot)?([0-9]+))?")
 # What a new galaxy replaces. Accounts, operators, mods, backups and the panel link are not part of the world.
 WORLD = ("solarsim.properties", "solarsim.properties.tmp", "galaxy", "chat-history.jsonl", "private-conversations.json", "cache")
 SET_ASIDE = "#newer# "  # a setting the installed version doesn't know, kept for when a newer one is installed
@@ -168,6 +168,11 @@ class SwitchError(Exception):
     """Why a version can't be installed, in words for the server's owner."""
 
 
+def plain(version: str) -> str:
+    """The real name of a version: 0.9.0 is announced as 0.9.0c0, because servers up to 0.8.8c8.8 need a c part."""
+    return re.sub(r"^([0-9]+\.[0-9]+\.[0-9]+)c0(?=-[0-9]+$|$)", r"\1", version)
+
+
 def version_key(version: str) -> tuple:
     """Orders versions: 0.8.8c8.7-snapshot2, then 0.8.8c8.7, then its fix 0.8.8c8.7-1."""
     match = VERSION_RE.fullmatch(version)
@@ -187,7 +192,7 @@ def read_version(path: Path) -> str | None:
         text = path.read_text(encoding="utf-8").strip()
     except OSError:
         return None
-    return text if VERSION_RE.fullmatch(text) else None
+    return plain(text) if VERSION_RE.fullmatch(text) else None
 
 
 def pinned_version() -> str | None:
@@ -205,7 +210,7 @@ def jar_version(jar: Path) -> str | None:
             data = archive.read("net/notaglitch/SolarSim/BuildConfig.class")
     except (OSError, KeyError, zipfile.BadZipFile):
         return None
-    for found in re.finditer(rb"\x01(..)([0-9]+\.[0-9]+\.[0-9]+c)", data, re.DOTALL):
+    for found in re.finditer(rb"\x01(..)([0-9]+\.[0-9]+\.[0-9]+)", data, re.DOTALL):
         length = int.from_bytes(found.group(1), "big")
         text = data[found.start(2):found.start(2) + length].decode("utf-8", "replace")
         if VERSION_RE.fullmatch(text):
@@ -254,7 +259,7 @@ def download(url: str, target: Path | None = None, limit: int = 1 << 20) -> byte
 def latest_version() -> str:
     version = download(CDN + "/server/latest/RELEASE", limit=64).decode("ascii", "replace").strip()
     version_key(version)
-    return version
+    return plain(version)
 
 
 def fetch_server(version: str, target: Path) -> None:
@@ -380,6 +385,7 @@ def switch_version(wanted: str, reset: bool) -> str:
     if not can_choose():
         raise SwitchError("This server was installed by a package manager, which decides its version." if MANAGED_BY.exists()
                           else "Update this server once before choosing a version.")
+    wanted = plain(wanted)
     newest = latest_version()
     current = installed_version()
     if not current:

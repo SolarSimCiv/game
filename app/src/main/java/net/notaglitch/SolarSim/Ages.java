@@ -45,15 +45,17 @@ final class Ages {
     /** from now on, names are those of this civilization */
     static void speak(Civ c) {
         GameModeDef.Home h = rules(c);
-        java.util.Map<String, String> own = null;
-        if (h != null && !h.words().isEmpty()) {
-            own = h.words().get(ModWatch.speciesId(c));
-            if (own == null) {
-                double sea = c.speciesZoneFit(Civ.Z_OCEAN), land = c.speciesZoneFit(Civ.Z_LAND), rock = c.speciesZoneFit(Civ.Z_ROCK);
-                own = h.words().get(sea > land && sea > rock ? "ocean" : rock > land ? "rock" : "land");
-            }
-        }
+        java.util.Map<String, String> own = h == null ? null : own(c, h.words());
         words = own == null ? java.util.Map.of() : own;
+    }
+
+    /** what belongs to these people of something told by species, or by ocean, land and rock; or null */
+    static <T> T own(Civ c, java.util.Map<String, T> all) {
+        if (all.isEmpty()) return null;
+        T mine = all.get(ModWatch.speciesId(c));
+        if (mine != null) return mine;
+        double sea = c.speciesZoneFit(Civ.Z_OCEAN), land = c.speciesZoneFit(Civ.Z_LAND), rock = c.speciesZoneFit(Civ.Z_ROCK);
+        return all.get(sea > land && sea > rock ? "ocean" : rock > land ? "rock" : "land");
     }
 
     static String word(ModId id, String usual) { return words.getOrDefault(id.toString(), usual); }

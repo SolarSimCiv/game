@@ -5,7 +5,7 @@ import net.notaglitch.SolarSim.mods.ModCivState;
 import net.notaglitch.SolarSim.mods.ModManager;
 
 /**
- * Everything a player can do with what mods add, as short lines of text. Whoever runs the galaxy carries them out: the
+ * Everything a player can do with what mods add, and what is built on the globe, as short lines of text. Whoever runs the galaxy carries them out: the
  * player's own game, or in multiplayer the host, who checks every one of them against its own copy of the civilization.
  */
 final class ModOrders {
@@ -34,7 +34,7 @@ final class ModOrders {
         try {
             String[] f = order.split("\t", -1);
             c.modState.vanilla = c.res;
-            return Homeland.on(c) ? atHome(c, v.galaxy, f) : inSpace(v, c, f);
+            return Homeland.on(c) ? atHome(v, c, v.galaxy, f) : inSpace(v, c, f);
         } catch (IllegalArgumentException | IndexOutOfBoundsException bad) { // not something this game sends
             return no("Not possible here");
         }
@@ -44,6 +44,24 @@ final class ModOrders {
 
     private static Answer common(Civ c, Galaxy g, String[] f) {
         switch (f[0]) {
+            case "call": { // a settlement: its name is its own
+                if (!f[1].equals("settlement")) return no("Not possible here");
+                String n = CivName.place(f[5]);
+                if (n == null || n.isEmpty()) return no(Names.RULE);
+                ModCivState.Placed is = null;
+                for (var p : c.modState.placed.getOrDefault(f[2], java.util.List.of())) {
+                    var d = PlanetMap.def(p.type);
+                    if (d == null || d.map() == null || !d.map().settlement()) continue;
+                    if (p.lon == Double.parseDouble(f[3]) && p.lat == Double.parseDouble(f[4])) is = p;
+                    else if (p.name.equalsIgnoreCase(n)) return no("Another settlement is called " + n);
+                }
+                if (is == null) return no("It is gone");
+                if (is.renamed) return no(Names.ONCE);
+                if (is.name.equals(n)) return no("It is called that already");
+                is.name = n;
+                is.renamed = true;
+                return yes("Renamed to " + n);
+            }
             case "event": {
                 var e = ModGameplay.pendingEvent(c);
                 if (e == null || !e.id().toString().equals(f[1])) return no("That has been decided already");
@@ -72,7 +90,7 @@ final class ModOrders {
 
     // ---------------------------------------------------------------- before space travel
 
-    private static Answer atHome(Civ c, Galaxy g, String[] f) {
+    private static Answer atHome(SimView v, Civ c, Galaxy g, String[] f) {
         HomeState h = c.modState.home;
         switch (f[0]) {
             case "choose": {
@@ -119,6 +137,18 @@ final class ModOrders {
                 }
                 return yes("");
             }
+            case "family": {
+                String no = Lineage.order(c, f[1], f.length > 2 ? f[2] : "");
+                return no == null ? yes("") : no(no);
+            }
+            case "zone": case "paint": case "road": {
+                for (var p : Homeland.settlements(c)) if (p.lon == Double.parseDouble(f[1]) && p.lat == Double.parseDouble(f[2])) {
+                    boolean road = f[0].equals("road");
+                    String no = road ? Homeland.roads(v, c, p, f[3], f[4]) : f[0].equals("paint") ? Homeland.paint(v, c, p, f[3]) : Homeland.zone(c, p, f[3]);
+                    return no == null ? yes(p.name + (road ? " has new roads" : " has new zones")) : no(no);
+                }
+                return no("It is gone");
+            }
             default: return common(c, g, f);
         }
     }
@@ -156,6 +186,33 @@ final class ModOrders {
                     return no(c.refused != null ? c.refused : ModBuildings.buildBlock(c, d, col));
                 }
                 return no("Not possible here");
+            }
+            case "call": {
+                String no, now;
+                switch (f[1]) {
+                    case "world": no = Names.world(c, Integer.parseInt(f[2]), f[3], f[4]); now = c.names.in(f[3]); break;
+                    case "craft": no = Names.craft(c, f[2], f[3]); now = c.names.in(f[2]); break;
+                    case "city": no = Names.town(v.civView, c, Integer.parseInt(f[2]), f[3], f[4], f[5]); now = c.names.city(Integer.parseInt(f[2]), f[3], f[4]); break;
+                    default: return common(c, v.galaxy, f);
+                }
+                return no == null ? yes("Renamed to " + now) : no(no);
+            }
+            case "city": { // founds one on the globe
+                int sys = Integer.parseInt(f[1]);
+                Civ.Colony k = c.colony(sys, f[2]);
+                String no = k == null ? "Not possible here" : Cities.found(v.civView, c, k, v.bodyOf(sys, f[2]), Double.parseDouble(f[3]), Double.parseDouble(f[4]));
+                return no == null ? yes(c.towns.get(c.towns.size() - 1).name + " founded on " + k.body) : no(no);
+            }
+            case "zone": {
+                int sys = Integer.parseInt(f[1]);
+                String no = Cities.zone(v.civView, c, c.colony(sys, f[2]), v.bodyOf(sys, f[2]), f[3], f[4]);
+                return no == null ? yes(c.names.city(sys, f[2], f[3]) + " has new zones") : no(no);
+            }
+            case "paint": case "road": { // lots and roads of a city
+                int sys = Integer.parseInt(f[1]);
+                boolean road = f[0].equals("road");
+                String no = road ? Cities.roads(v.civView, c, c.colony(sys, f[2]), v.bodyOf(sys, f[2]), f[3], f[4], f[5]) : Cities.paint(v.civView, c, c.colony(sys, f[2]), v.bodyOf(sys, f[2]), f[3], f[4]);
+                return no == null ? yes(c.names.city(sys, f[2], f[3]) + (road ? " has new roads" : " has new zones")) : no(no);
             }
             case "buy": case "sell": {
                 boolean buy = f[0].equals("buy");

@@ -1,0 +1,906 @@
+{
+ "id": "antimatter_frontier:crystalline",
+ "name": "Crystalline",
+ "kind": "human",
+ "body": {
+  "tallMin": 0.98,
+  "tallMax": 1.16,
+  "wideMin": 0.84,
+  "wideMax": 1.06,
+  "digitigrade": false,
+  "scaly": false,
+  "shoes": false
+ },
+ "palettes": [
+  {
+   "skin": "#5FCBE0",
+   "belly": "#D8F8FF",
+   "mark": "#2A86B8",
+   "hair": "#38B4DC",
+   "eye": "#8CF6FF",
+   "glow": "#00E5FF"
+  },
+  {
+   "skin": "#A78BE0",
+   "belly": "#ECE0FF",
+   "mark": "#6A48B4",
+   "hair": "#8E5CD8",
+   "eye": "#F0B4FF",
+   "glow": "#D85AF4"
+  },
+  {
+   "skin": "#E89AB8",
+   "belly": "#FFE4EE",
+   "mark": "#B44E80",
+   "hair": "#D8649A",
+   "eye": "#FFD0E4",
+   "glow": "#FF78B4"
+  },
+  {
+   "skin": "#62C89A",
+   "belly": "#DCFFEC",
+   "mark": "#2A8A64",
+   "hair": "#34B080",
+   "eye": "#B4FFD8",
+   "glow": "#3CFFB0"
+  },
+  {
+   "skin": "#E8B868",
+   "belly": "#FFF2CC",
+   "mark": "#B07828",
+   "hair": "#E09A38",
+   "eye": "#FFF0A8",
+   "glow": "#FFC848"
+  },
+  {
+   "skin": "#C8D4E4",
+   "belly": "#FFFFFF",
+   "mark": "#8494B0",
+   "hair": "#A8BCD8",
+   "eye": "#A8E8FF",
+   "glow": "#B8ECFF"
+  },
+  {
+   "skin": "#5C74D0",
+   "belly": "#CCD8FF",
+   "mark": "#30449C",
+   "hair": "#4860D0",
+   "eye": "#A8C4FF",
+   "glow": "#5C8CFF"
+  },
+  {
+   "skin": "#D8685C",
+   "belly": "#FFD8C8",
+   "mark": "#94302C",
+   "hair": "#C84438",
+   "eye": "#FFCC94",
+   "glow": "#FF7840"
+  }
+ ],
+ "clothes": {
+  "default": {
+   "tops": [
+    "bare",
+    "one_shoulder",
+    "sleeveless"
+   ],
+   "bottoms": [
+    "robe",
+    "skirt",
+    "loincloth"
+   ],
+   "extras": [
+    "beads",
+    "belt",
+    "belt"
+   ],
+   "items": [
+    "none",
+    "none",
+    "staff",
+    "basket"
+   ],
+   "hats": [
+    "none"
+   ],
+   "colors": [
+    "#2C3A58",
+    "#4A3A60",
+    "#5A6478",
+    "#3A5458"
+   ],
+   "trimColors": [
+    "#C8E8F0",
+    "#E8C878",
+    "#B8A0E8"
+   ]
+  },
+  "space": {
+   "tops": [
+    "sleeveless",
+    "long",
+    "one_shoulder"
+   ],
+   "bottoms": [
+    "robe",
+    "skirt",
+    "trousers"
+   ],
+   "extras": [
+    "stripes",
+    "belt",
+    "cloak"
+   ],
+   "items": [
+    "none",
+    "none",
+    "tablet",
+    "staff"
+   ],
+   "hats": [
+    "none"
+   ],
+   "colors": [
+    "#1E2A48",
+    "#2E2450",
+    "#24404C",
+    "#3C4660"
+   ],
+   "trimColors": [
+    "#00E5FF",
+    "#D85AF4",
+    "#E8D49C"
+   ]
+  }
+ },
+ "variants": [
+  {
+   "id": "crown",
+   "name": "Crown",
+   "options": [
+    {
+     "id": "crest",
+     "name": "Crest"
+    },
+    {
+     "id": "spire",
+     "name": "Spire"
+    },
+    {
+     "id": "horns",
+     "name": "Horns"
+    },
+    {
+     "id": "halo",
+     "name": "Halo"
+    },
+    {
+     "id": "geode",
+     "name": "Geode"
+    },
+    {
+     "id": "swept",
+     "name": "Swept"
+    },
+    {
+     "id": "broken",
+     "name": "Broken"
+    },
+    {
+     "id": "orbit",
+     "name": "Orbit"
+    }
+   ]
+  }
+ ],
+ "parts": [
+  {
+   "slot": "behind",
+   "detail": "normal",
+   "shapes": [
+    {
+     "glow": [-4.9, -13, 2.7],
+     "color": "glow",
+     "alpha": 0.3,
+     "unlit": true
+    }
+   ]
+  },
+  {
+   "slot": "behind",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-4.9, -15.5, -4.28, -13.66, -4.9, -11.36, -5.52, -13.66],
+     "color": "mark"
+    },
+    {
+     "polygon": [-4.9, -15.04, -4.78, -13.66, -4.9, -11.93, -5.3, -13.66],
+     "color": "glow",
+     "unlit": true,
+     "alpha": 0.85
+    },
+    {
+     "polygon": [-5.6, -11.9, -5.14, -10.54, -5.6, -8.84, -6.06, -10.54],
+     "color": "mark"
+    },
+    {
+     "polygon": [-5.6, -11.56, -5.51, -10.54, -5.6, -9.26, -5.9, -10.54],
+     "color": "glow",
+     "unlit": true,
+     "alpha": 0.85
+    },
+    {
+     "polygon": [-4.0, -17.9, -3.58, -16.62, -4.0, -15.02, -4.42, -16.62],
+     "color": "mark"
+    },
+    {
+     "polygon": [-4.0, -17.58, -3.92, -16.62, -4.0, -15.42, -4.27, -16.62],
+     "color": "glow",
+     "unlit": true,
+     "alpha": 0.85
+    }
+   ],
+   "sway": 3
+  },
+  {
+   "slot": "head_behind",
+   "variant": "crown.crest",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-2.5, -0.6, -4.08, -2.98, -4.2, -3.9, -3.08, -2.98, -1.5, -0.6],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-2.5, -0.6, -4.08, -2.98, -4.2, -3.9, -3.51, -2.84, -1.93, -0.6],
+     "color": "hair"
+    },
+    {
+     "polygon": [-2.1, -1.5, -3.47, -4.6, -3.4, -5.8, -2.27, -4.6, -0.9, -1.5],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-2.1, -1.5, -3.47, -4.6, -3.4, -5.8, -2.78, -4.42, -1.41, -1.5],
+     "color": "hair"
+    },
+    {
+     "polygon": [-1.15, -2.0, -1.51, -4.88, -1.1, -6.0, -0.41, -4.88, -0.05, -2.0],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-1.15, -2.0, -1.51, -4.88, -1.1, -6.0, -0.88, -4.72, -0.52, -2.0],
+     "color": "hair"
+    }
+   ]
+  },
+  {
+   "slot": "head_behind",
+   "variant": "crown.spire",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-2.0, -1.6, -2.65, -3.18, -2.4, -3.8, -1.65, -3.18, -1.0, -1.6],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-2.0, -1.6, -2.65, -3.18, -2.4, -3.8, -2.07, -3.1, -1.43, -1.6],
+     "color": "hair"
+    },
+    {
+     "polygon": [-1.25, -2.1, -1.68, -6.42, -0.9, -8.1, 0.22, -6.42, 0.65, -2.1],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-1.25, -2.1, -1.68, -6.42, -0.9, -8.1, -0.59, -6.18, -0.16, -2.1],
+     "color": "hair"
+    }
+   ]
+  },
+  {
+   "slot": "head_behind",
+   "variant": "crown.horns",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-2.12, -1.7, -3.56, -5.44, -3.5, -6.9, -2.32, -5.44, -0.88, -1.7],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-2.12, -1.7, -3.56, -5.44, -3.5, -6.9, -2.85, -5.24, -1.41, -1.7],
+     "color": "hair"
+    },
+    {
+     "polygon": [0.62, -2.0, 1.77, -5.46, 2.8, -6.8, 2.93, -5.46, 1.78, -2.0],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [0.62, -2.0, 1.77, -5.46, 2.8, -6.8, 2.44, -5.26, 1.29, -2.0],
+     "color": "hair"
+    }
+   ]
+  },
+  {
+   "slot": "head_behind",
+   "variant": "crown.halo",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-2.4, -0.3, -4.27, -2.32, -4.6, -3.1, -3.47, -2.32, -1.6, -0.3],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-2.4, -0.3, -4.27, -2.32, -4.6, -3.1, -3.81, -2.2, -1.94, -0.3],
+     "color": "hair"
+    },
+    {
+     "polygon": [-2.24, -1.1, -3.75, -3.55, -3.9, -4.5, -2.87, -3.55, -1.36, -1.1],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-2.24, -1.1, -3.75, -3.55, -3.9, -4.5, -3.25, -3.41, -1.73, -1.1],
+     "color": "hair"
+    },
+    {
+     "polygon": [-1.68, -1.8, -2.54, -4.46, -2.4, -5.5, -1.58, -4.46, -0.72, -1.8],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-1.68, -1.8, -2.54, -4.46, -2.4, -5.5, -1.99, -4.32, -1.13, -1.8],
+     "color": "hair"
+    },
+    {
+     "polygon": [-0.8, -2.2, -0.94, -5.01, -0.5, -6.1, 0.06, -5.01, 0.2, -2.2],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-0.8, -2.2, -0.94, -5.01, -0.5, -6.1, -0.37, -4.85, -0.22, -2.2],
+     "color": "hair"
+    },
+    {
+     "polygon": [0.14, -2.3, 0.72, -4.89, 1.4, -5.9, 1.64, -4.89, 1.06, -2.3],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [0.14, -2.3, 0.72, -4.89, 1.4, -5.9, 1.24, -4.75, 0.67, -2.3],
+     "color": "hair"
+    },
+    {
+     "polygon": [1.0, -2.0, 2.08, -4.16, 2.9, -5.0, 2.88, -4.16, 1.8, -2.0],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [1.0, -2.0, 2.08, -4.16, 2.9, -5.0, 2.54, -4.04, 1.46, -2.0],
+     "color": "hair"
+    }
+   ]
+  },
+  {
+   "slot": "head_behind",
+   "variant": "crown.geode",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-2.7, -0.4, -3.42, -1.62, -3.1, -2.1, -2.22, -1.62, -1.5, -0.4],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-2.7, -0.4, -3.42, -1.62, -3.1, -2.1, -2.73, -1.56, -2.01, -0.4],
+     "color": "hair"
+    },
+    {
+     "polygon": [-2.25, -1.4, -2.9, -2.84, -2.5, -3.4, -1.6, -2.84, -0.95, -1.4],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-2.25, -1.4, -2.9, -2.84, -2.5, -3.4, -2.15, -2.76, -1.5, -1.4],
+     "color": "hair"
+    },
+    {
+     "polygon": [-1.2, -2.2, -1.42, -3.86, -0.8, -4.5, -0.02, -3.86, 0.2, -2.2],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-1.2, -2.2, -1.42, -3.86, -0.8, -4.5, -0.61, -3.76, -0.4, -2.2],
+     "color": "hair"
+    },
+    {
+     "polygon": [0.1, -2.4, 0.32, -3.84, 1.0, -4.4, 1.52, -3.84, 1.3, -2.4],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [0.1, -2.4, 0.32, -3.84, 1.0, -4.4, 1.01, -3.76, 0.79, -2.4],
+     "color": "hair"
+    }
+   ]
+  },
+  {
+   "slot": "head_behind",
+   "variant": "crown.swept",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-2.4, 0.9, -4.56, -0.25, -4.9, -0.7, -3.56, -0.25, -1.4, 0.9],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-2.4, 0.9, -4.56, -0.25, -4.9, -0.7, -3.99, -0.19, -1.82, 0.9],
+     "color": "hair"
+    },
+    {
+     "polygon": [-2.55, 0, -5.43, -1.66, -6.0, -2.3, -4.33, -1.66, -1.45, 0],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-2.55, 0, -5.43, -1.66, -6.0, -2.3, -4.8, -1.56, -1.92, 0],
+     "color": "hair"
+    },
+    {
+     "polygon": [-2.3, -1.0, -5.4, -2.94, -6.0, -3.7, -4.2, -2.94, -1.1, -1.0],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-2.3, -1.0, -5.4, -2.94, -6.0, -3.7, -4.71, -2.84, -1.61, -1.0],
+     "color": "hair"
+    },
+    {
+     "polygon": [-1.68, -1.9, -4.42, -3.77, -4.9, -4.5, -3.26, -3.77, -0.52, -1.9],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-1.68, -1.9, -4.42, -3.77, -4.9, -4.5, -3.75, -3.67, -1.01, -1.9],
+     "color": "hair"
+    }
+   ]
+  },
+  {
+   "slot": "head_behind",
+   "variant": "crown.broken",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-2.4, -1.3, -3.55, -5.19, -3.3, -6.7, -2.15, -5.19, -1.0, -1.3],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-2.4, -1.3, -3.55, -5.19, -3.3, -6.7, -2.75, -4.97, -1.59, -1.3],
+     "color": "hair"
+    },
+    {
+     "polygon": [-0.7, -2, -0.75, -4.1, -0.2, -3.7, 0.1, -4.5, 0.5, -2.2],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-0.7, -2, -0.75, -4.1, -0.2, -3.7, -0.1, -2.1],
+     "color": "hair"
+    }
+   ]
+  },
+  {
+   "slot": "head_behind",
+   "variant": "crown.orbit",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-1.85, -1.8, -2.28, -2.88, -2.0, -3.3, -1.38, -2.88, -0.95, -1.8],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-1.85, -1.8, -2.28, -2.88, -2.0, -3.3, -1.76, -2.82, -1.33, -1.8],
+     "color": "hair"
+    },
+    {
+     "polygon": [0.9, -2.1, 1.26, -3.04, 1.8, -3.4, 2.06, -3.04, 1.7, -2.1],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [0.9, -2.1, 1.26, -3.04, 1.8, -3.4, 1.72, -2.98, 1.36, -2.1],
+     "color": "hair"
+    }
+   ]
+  },
+  {
+   "slot": "head",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-2.5, -0.7, -1.5, -2.6, 0.6, -3.1, 2.1, -2, 2.5, -0.3, 2.0, 1.5, 0.7, 2.9, -1, 2.3, -2.2, 0.9],
+     "color": "skin_shade"
+    },
+    {
+     "polygon": [-2.5, -0.7, -1.5, -2.6, 0.6, -3.1, 0.75, -1.2, 0.45, 1.3, 0.7, 2.9, -1, 2.3, -2.2, 0.9],
+     "color": "skin"
+    },
+    {
+     "polygon": [-1.5, -2.6, 0.6, -3.1, 0.75, -1.2, -0.9, -1.1],
+     "color": "skin_bright"
+    },
+    {
+     "polygon": [0.6, -3.1, 2.1, -2, 0.75, -1.2],
+     "color": "skin"
+    },
+    {
+     "polygon": [-2.2, 0.9, -1, 2.3, -0.5, 1.2, -1.3, 0.2],
+     "color": "skin_shade"
+    },
+    {
+     "polygon": [0.45, 1.3, 1.6, 1.35, 0.7, 2.9],
+     "color": "belly_shade"
+    },
+    {
+     "polygon": [-1.05, 0.1, -0.65, -0.72, -0.02, -0.72, 0.32, 0.1, -0.05, 0.78, -0.7, 0.78],
+     "color": "ink"
+    },
+    {
+     "polygon": [0.88, 0.1, 1.12, -0.7, 1.68, -0.7, 2.05, 0.05, 1.72, 0.72, 1.15, 0.75],
+     "color": "ink"
+    }
+   ],
+   "replace": true
+  },
+  {
+   "slot": "head",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-0.84, 0.08, -0.55, -0.52, -0.12, -0.52, 0.12, 0.08, -0.15, 0.58, -0.6, 0.58],
+     "color": "eye",
+     "unlit": true
+    },
+    {
+     "polygon": [1.05, 0.08, 1.22, -0.5, 1.6, -0.5, 1.85, 0.05, 1.62, 0.53, 1.24, 0.55],
+     "color": "eye",
+     "unlit": true
+    }
+   ]
+  },
+  {
+   "slot": "head",
+   "variant": "crown.crest",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-0.22, -2.4, 0.03, -4.27, 0.55, -5.0, 0.87, -4.27, 0.62, -2.4],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-0.22, -2.4, 0.03, -4.27, 0.55, -5.0, 0.52, -4.17, 0.26, -2.4],
+     "color": "hair"
+    },
+    {
+     "polygon": [0.98, -2.1, 1.41, -3.32, 1.9, -3.8, 2.05, -3.32, 1.62, -2.1],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [0.98, -2.1, 1.41, -3.32, 1.9, -3.8, 1.78, -3.26, 1.35, -2.1],
+     "color": "hair"
+    }
+   ]
+  },
+  {
+   "slot": "head",
+   "variant": "crown.spire",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [0.33, -2.5, 0.58, -4.16, 1.1, -4.8, 1.42, -4.16, 1.17, -2.5],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [0.33, -2.5, 0.58, -4.16, 1.1, -4.8, 1.06, -4.06, 0.81, -2.5],
+     "color": "hair"
+    },
+    {
+     "polygon": [-1.36, -2.1, -1.72, -3.18, -1.5, -3.6, -1.0, -3.18, -0.64, -2.1],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-1.36, -2.1, -1.72, -3.18, -1.5, -3.6, -1.31, -3.12, -0.95, -2.1],
+     "color": "hair"
+    }
+   ]
+  },
+  {
+   "slot": "head",
+   "variant": "crown.horns",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-0.5, -2.5, -0.5, -3.44, -0.1, -3.8, 0.3, -3.44, 0.3, -2.5],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-0.5, -2.5, -0.5, -3.44, -0.1, -3.8, -0.04, -3.38, -0.04, -2.5],
+     "color": "hair"
+    }
+   ]
+  },
+  {
+   "slot": "head",
+   "variant": "crown.geode",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-1.8, -2.1, -2.09, -3.04, -1.7, -3.4, -1.09, -3.04, -0.8, -2.1],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-1.8, -2.1, -2.09, -3.04, -1.7, -3.4, -1.51, -2.98, -1.23, -2.1],
+     "color": "hair"
+    },
+    {
+     "polygon": [-0.4, -2.6, -0.33, -3.68, 0.2, -4.1, 0.67, -3.68, 0.6, -2.6],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-0.4, -2.6, -0.33, -3.68, 0.2, -4.1, 0.25, -3.62, 0.17, -2.6],
+     "color": "hair"
+    },
+    {
+     "polygon": [0.78, -2.2, 1.07, -3.06, 1.6, -3.4, 1.91, -3.06, 1.62, -2.2],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [0.78, -2.2, 1.07, -3.06, 1.6, -3.4, 1.55, -3.02, 1.26, -2.2],
+     "color": "hair"
+    }
+   ]
+  },
+  {
+   "slot": "head",
+   "variant": "crown.swept",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-0.6, -2.5, -1.9, -3.51, -2.0, -3.9, -1.1, -3.51, 0.2, -2.5],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-0.6, -2.5, -1.9, -3.51, -2.0, -3.9, -1.44, -3.45, -0.14, -2.5],
+     "color": "hair"
+    }
+   ]
+  },
+  {
+   "slot": "head",
+   "variant": "crown.broken",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [0.7, -2.3, 0.92, -3.09, 1.4, -3.4, 1.72, -3.09, 1.5, -2.3],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [0.7, -2.3, 0.92, -3.09, 1.4, -3.4, 1.38, -3.05, 1.16, -2.3],
+     "color": "hair"
+    }
+   ]
+  },
+  {
+   "slot": "head",
+   "variant": "crown.orbit",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-0.52, -2.6, -0.52, -3.75, -0.1, -4.2, 0.32, -3.75, 0.32, -2.6],
+     "color": "hair_shade"
+    },
+    {
+     "polygon": [-0.52, -2.6, -0.52, -3.75, -0.1, -4.2, -0.04, -3.69, -0.04, -2.6],
+     "color": "hair"
+    },
+    {
+     "polygon": [-0.1, -7.25, 0.52, -6.0, -0.1, -4.75, -0.72, -6.0],
+     "color": "mark"
+    },
+    {
+     "polygon": [-0.1, -6.94, 0.05, -6.0, -0.1, -5.12, -0.5, -6.0],
+     "color": "glow",
+     "unlit": true
+    },
+    {
+     "polygon": [-2.2, -5.7, -1.8, -4.9, -2.2, -4.1, -2.6, -4.9],
+     "color": "mark"
+    },
+    {
+     "polygon": [-2.2, -5.5, -2.1, -4.9, -2.2, -4.34, -2.46, -4.9],
+     "color": "glow",
+     "unlit": true
+    },
+    {
+     "polygon": [1.9, -5.7, 2.3, -4.9, 1.9, -4.1, 1.5, -4.9],
+     "color": "mark"
+    },
+    {
+     "polygon": [1.9, -5.5, 2.0, -4.9, 1.9, -4.34, 1.64, -4.9],
+     "color": "glow",
+     "unlit": true
+    }
+   ]
+  },
+  {
+   "slot": "head",
+   "detail": "fine",
+   "shapes": [
+    {
+     "disc": [-0.45, -0.2, 0.17],
+     "color": "white",
+     "unlit": true
+    },
+    {
+     "disc": [1.32, -0.2, 0.15],
+     "color": "white",
+     "unlit": true
+    },
+    {
+     "line": [0.25, 1.55, 0.7, 1.8],
+     "width": 0.2,
+     "color": "mark_shade"
+    },
+    {
+     "line": [0.7, 1.8, 1.3, 1.5],
+     "width": 0.2,
+     "color": "mark_shade"
+    },
+    {
+     "line": [-1.5, -2.6, -0.9, -1.1],
+     "width": 0.1,
+     "color": "belly",
+     "alpha": 0.6
+    },
+    {
+     "line": [0.6, -3.1, 0.75, -1.2],
+     "width": 0.12,
+     "color": "belly",
+     "alpha": 0.6
+    },
+    {
+     "polygon": [0.55, -2.45, 0.98, -1.9, 0.62, -1.4, 0.25, -1.9],
+     "color": "glow",
+     "unlit": true
+    }
+   ]
+  },
+  {
+   "slot": "torso",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [0.5, -13.3, 1.45, -12.1, 0.5, -10.7, -0.45, -12.1],
+     "color": "mark_shade"
+    },
+    {
+     "polygon": [0.5, -12.95, 1.1, -12.1, 0.5, -11.1, -0.1, -12.1],
+     "color": "glow",
+     "unlit": true
+    }
+   ]
+  },
+  {
+   "slot": "torso",
+   "detail": "normal",
+   "shapes": [
+    {
+     "glow": [0.5, -12.1, 2.1],
+     "color": "glow",
+     "alpha": 0.4,
+     "unlit": true
+    },
+    {
+     "polygon": [0.5, -12.7, 0.75, -12.2, 0.5, -11.9, 0.2, -12.2],
+     "color": "white",
+     "unlit": true,
+     "alpha": 0.8
+    }
+   ]
+  },
+  {
+   "slot": "far_arm",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-1.2, 0.6, -1.15, -0.7, -0.5, -2.3, 0.35, -1.1, 1.15, -0.5, 1.0, 0.8],
+     "color": "mark_shade"
+    },
+    {
+     "polygon": [-1.2, 0.6, -1.15, -0.7, -0.5, -2.3, -0.25, -0.7, -0.1, 0.75],
+     "color": "mark"
+    },
+    {
+     "polygon": [-0.5, -2.3, 0.35, -1.1, -0.25, -0.7],
+     "color": "skin_bright"
+    }
+   ]
+  },
+  {
+   "slot": "near_arm",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-1.2, 0.6, -1.15, -0.7, -0.5, -2.3, 0.35, -1.1, 1.15, -0.5, 1.0, 0.8],
+     "color": "mark_shade"
+    },
+    {
+     "polygon": [-1.2, 0.6, -1.15, -0.7, -0.5, -2.3, -0.25, -0.7, -0.1, 0.75],
+     "color": "mark"
+    },
+    {
+     "polygon": [-0.5, -2.3, 0.35, -1.1, -0.25, -0.7],
+     "color": "skin_bright"
+    }
+   ]
+  },
+  {
+   "slot": "hand",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-0.79, 0.75, -0.31, 0.75, -0.69, 1.85],
+     "color": "mark"
+    },
+    {
+     "polygon": [-0.24, 0.75, 0.24, 0.75, 0.0, 1.85],
+     "color": "mark"
+    },
+    {
+     "polygon": [0.31, 0.75, 0.79, 0.75, 0.69, 1.85],
+     "color": "mark"
+    },
+    {
+     "polygon": [-0.75, -0.35, 0.75, -0.35, 0.95, 0.55, 0.55, 1.0, -0.55, 1.0, -0.95, 0.55],
+     "color": "skin_shade"
+    },
+    {
+     "polygon": [-0.75, -0.35, 0.1, -0.35, 0.1, 1.0, -0.55, 1.0, -0.95, 0.55],
+     "color": "skin"
+    }
+   ],
+   "replace": true
+  },
+  {
+   "slot": "feet",
+   "detail": "always",
+   "shapes": [
+    {
+     "polygon": [-0.85, -0.75, 0.7, -0.75, 1.95, 0.2, 2.1, 0.55, -0.95, 0.55],
+     "color": "skin_shade"
+    },
+    {
+     "polygon": [-0.85, -0.75, 0.7, -0.75, 0.55, 0.15, -0.95, 0.55],
+     "color": "skin"
+    },
+    {
+     "polygon": [1.0, -0.35, 2.45, 0.55, 1.0, 0.55],
+     "color": "mark"
+    }
+   ],
+   "replace": true
+  }
+ ],
+ "named": [
+  {
+   "name": "Opal",
+   "oneIn": 600,
+   "palette": {
+    "skin": "#F0ECFF",
+    "belly": "#FFFFFF",
+    "mark": "#7CE0D8",
+    "hair": "#FF9CC8",
+    "eye": "#FFE08C",
+    "glow": "#A0F4FF"
+   }
+  },
+  {
+   "name": "Hollow",
+   "oneIn": 1500,
+   "palette": {
+    "skin": "#2A2440",
+    "belly": "#5A4888",
+    "mark": "#7A1E9C",
+    "hair": "#401C64",
+    "eye": "#FF5CF0",
+    "glow": "#D85AF4"
+   }
+  }
+ ]
+}

@@ -36,6 +36,20 @@ final class CivName {
         int length=name.codePointCount(0,name.length());
         if(length<3 || length>32 || !Character.isLetterOrDigit(name.codePointAt(0)))
             return false;
+        return decent(name);
+    }
+
+    /** what a world, a station or a city may be called: "" for none, null for what can't be */
+    static String place(String proposed) {
+        if(proposed==null)return "";
+        String name=safe(proposed);
+        if(!Normalizer.normalize(proposed.trim(),Normalizer.Form.NFKC).equals(name))return null;
+        if(name.isEmpty())return "";
+        int length=name.codePointCount(0,name.length());
+        return length>=2 && length<=Names.LONGEST && Character.isLetterOrDigit(name.codePointAt(0)) && decent(name) ? name : null;
+    }
+
+    private static boolean decent(String name) {
         String token=name.toLowerCase(Locale.ROOT)
                 .replaceAll("[^\\p{L}\\p{N}]","");
         // Basic abuse guard, not a substitute for provider-side moderation.

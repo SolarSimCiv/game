@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
 final class StandaloneUpdate {
     private static final String CDN="https://solarsim.fun/cdn/";
     private static final String MANIFEST=CDN+"android/latest/MANIFEST";
-    private static final Pattern VERSION=Pattern.compile("^(\\d+)\\.(\\d+)\\.(\\d+)c(\\d+)(?:\\.(\\d+))?(?:-(\\d+))?$");
+    private static final Pattern VERSION=Pattern.compile("^(\\d+)\\.(\\d+)\\.(\\d+)(?:c(\\d+)(?:\\.(\\d+))?)?(?:-(\\d+))?$");
     private static final Pattern HASH=Pattern.compile("^[0-9a-f]{64}$");
     private static final Pattern APK=Pattern.compile("^SolarSimCiv-v[0-9A-Za-z.\\-]+-[0-9]+\\.apk$");
     private static final Handler UI=new Handler(Looper.getMainLooper());
@@ -42,6 +42,8 @@ final class StandaloneUpdate {
         Release(String version,int versionCode,String sha,String filename) {
             this.version=version;this.versionCode=versionCode;this.sha=sha;this.filename=filename;
         }
+        /** what the player reads. 0.9.0 is announced as 0.9.0c0, as older apps only understand versions with a c part */
+        String shown(){return StandaloneUpdate.shown(version);}
         String url(){return CDN+"releases/"+version+"/"+filename;}
     }
 
@@ -56,8 +58,8 @@ final class StandaloneUpdate {
                     UI.post(()->{
                         if(activity.isFinishing()||activity.isDestroyed())return;
                         listener.onUpdateStatus("Launcher + game update available",
-                            "Alpha "+latest.version+" is available (APK update).",true);
-                        ThemedDialog.show(activity,"SolarSim Civ Alpha "+latest.version,
+                            "Alpha "+latest.shown()+" is available (APK update).",true);
+                        ThemedDialog.show(activity,"SolarSim Civ Alpha "+latest.shown(),
                             "Update the standalone launcher and game together from the SolarSim CDN? Android will ask you to approve the APK installation. Your existing game data will be kept.",
                             "Download update",()->install(activity,latest,listener),"Later",null);
                     });
@@ -68,10 +70,10 @@ final class StandaloneUpdate {
                         if(activity.isFinishing()||activity.isDestroyed())return;
                         boolean ahead=compare(latest.version,current)<0;
                         listener.onUpdateStatus("Ready to play",
-                            ahead?"Local test build Alpha "+current+" is newer than published Alpha "+latest.version:
+                            ahead?"Local test build Alpha "+current+" is newer than published Alpha "+latest.shown():
                                 "Launcher and packaged game are current: Alpha "+current,false);
                         if(manual)ThemedDialog.message(activity,ahead?"Test build":"Up to date",
-                            ahead?"Installed test build Alpha "+current+" is newer than the published Alpha "+latest.version+".":
+                            ahead?"Installed test build Alpha "+current+" is newer than the published Alpha "+latest.shown()+".":
                                 "The standalone launcher and packaged game are up to date (Alpha "+current+").");
                     });
                 }
@@ -127,6 +129,8 @@ final class StandaloneUpdate {
         }
     }
 
+    static String shown(String version){return version.replaceFirst("^(\\d+\\.\\d+\\.\\d+)c0(?=-|$)","$1");}
+
     static int compare(String a,String b) {
         String left = a == null ? "" : a.trim().replaceFirst("(?i)^Alpha\\s+", "");
         String right = b == null ? "" : b.trim().replaceFirst("(?i)^Alpha\\s+", "");
@@ -181,7 +185,7 @@ final class StandaloneUpdate {
                         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                         activity.startActivity(intent);
                         listener.onUpdateStatus("Approve update in Android",
-                            "Verified Alpha "+release.version+" APK is ready to install.",true);
+                            "Verified Alpha "+release.shown()+" APK is ready to install.",true);
                     }catch(Exception error){
                         listener.onUpdateStatus("Could not open installer",error.toString(),true);
                     }

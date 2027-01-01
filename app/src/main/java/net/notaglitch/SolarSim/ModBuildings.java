@@ -68,6 +68,7 @@ final class ModBuildings {
         if(d.map().settlement())p.name=settlementName(c,place,m.name[p.region]);
         c.modState.placed.computeIfAbsent(place,k->new ArrayList<>()).add(p);
         Homeland.placed(c,d,p);
+        if(d.map().settlement())c.hooks.cityFounded(Integer.parseInt(place.substring(0,place.indexOf('|'))),place.substring(place.indexOf('|')+1),p.name);
         return null;
     }
     /** a region's name, or something close to it once a settlement there is called that */

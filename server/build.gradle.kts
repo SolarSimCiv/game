@@ -13,7 +13,7 @@ java {
 fun parseAppVersionName(): String {
     val override = providers.gradleProperty("serverVersion").orNull
     if (override != null) {
-        require(override.matches(Regex("""[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(?:\.[0-9]+)?-[0-9]+"""))) {
+        require(override.matches(Regex("""[0-9]+\.[0-9]+\.[0-9]+(?:c[0-9]+(?:\.[0-9]+)?)?-[0-9]+"""))) {
             "Only server-only maintenance versions are allowed"
         }
         return override
@@ -77,8 +77,8 @@ sourceSets {
 dependencies {
     implementation("org.jcraft:jorbis:0.0.17")
     implementation("org.json:json:20240303")
-    implementation("net.notaglitch.solarsim:solarsim-api:0.2.0-0.8.8c8.7")
-    implementation("net.notaglitch.solarsim:solarsim-sandbox:0.2.0-0.8.8c8.7")
+    implementation("net.notaglitch.solarsim:solarsim-api:0.3.0-0.9.0")
+    implementation("net.notaglitch.solarsim:solarsim-sandbox:0.3.0-0.9.0")
     testImplementation(libs.junit)
 }
 
