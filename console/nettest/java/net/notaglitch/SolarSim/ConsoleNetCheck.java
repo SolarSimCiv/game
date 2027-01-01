@@ -346,6 +346,25 @@ public final class ConsoleNetCheck {
                     say("map open " + map.inside.open + " down " + map.inside.down + ", " + g.lots.size() + " lots " + where.toString().hashCode() + ", " + (System.nanoTime() - begun) / 1000000 / drawn + " ms a frame");
                     break;
                 }
+                case "camp": { // after family: into the first settlement, so far down to its street, with that many people, and that much closer
+                    var map = sim.civView.map;
+                    if (!map.inside.open) {
+                        if (sim.civView.overlay != 0) sim.civView.openOverlay(0);
+                        map.enter(null);
+                        frames(300);
+                        map.goIn(Homeland.settlements(sim.civ).get(0));
+                        frames(2500);
+                    }
+                    if (a.length > 2) sim.civ.modState.home.people = Double.parseDouble(a[2]);
+                    map.inside.at(Float.parseFloat(a[1]));
+                    if (a.length > 3) map.inside.zoomAt(Float.parseFloat(a[3]), sim.getWidth() / 2f);
+                    frames(3000);
+                    java.util.Set<Integer> who = new java.util.TreeSet<>(map.inside.daily.in.keySet());
+                    for (var w : map.inside.fire) who.add(w.id);
+                    for (var lane : map.inside.people) for (var w : lane) who.add(w.id);
+                    say("camp open " + map.inside.open + " down " + map.inside.down + ", " + who.size() + " seen of " + Math.round(Homeland.people(sim.civ, Homeland.settlements(sim.civ).get(0))));
+                    break;
+                }
                 case "speed": { // how long a frame takes of whatever is shown now; with "turn", "pan" or "zoom" while it moves
                     String way = a.length > 1 ? a[1] : "";
                     var map = sim.civView.map;
