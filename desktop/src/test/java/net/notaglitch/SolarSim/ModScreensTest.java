@@ -437,13 +437,29 @@ public class ModScreensTest {
         assertTrue(v.gamePauseMenu);
     }
 
+    /** Puts the screen in front before the start or past the end of its transition, however slowly this computer draws. */
+    private void transition(boolean over) throws Exception {
+        Object screens = field(mm.ui(), "screens"), front = field(screens, "lastFront");
+        var since = front.getClass().getDeclaredField("since");
+        since.setAccessible(true);
+        since.setLong(front, over ? 0 : System.currentTimeMillis() + 60_000);
+    }
+
+    private static Object field(Object of, String name) throws Exception {
+        var f = of.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(of);
+    }
+
     @Test public void transitionsContrastAndABrokenStart() throws Exception {
         int accent = 0xFFFF9817, yellow = 0xFFFFE600;
         v.reduceMotion = false;
         run("open");
+        frame(null);
+        transition(false);
         frame("mod-screen-fading");
         int early = count(accent);
-        Thread.sleep(250);
+        transition(true);
         frame(null);
         assertTrue("fades in: " + early + " then " + count(accent), early < 500 && count(accent) > 10000);
         v.highContrast = true;
@@ -454,9 +470,10 @@ public class ModScreensTest {
         v.onBack();
         run("replace");
         frame(null); // it slides in from the right
+        transition(false);
         frame("mod-screen-sliding");
         assertTrue(ModScreen.surface());
-        Thread.sleep(250);
+        transition(true);
         frame(null);
         // a start that never finished: the mods are left out once, and tried again after that
         var prefs = new android.content.Context().getSharedPreferences("mod-start-test", 0);
