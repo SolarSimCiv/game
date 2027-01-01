@@ -74,7 +74,7 @@ public final class DesktopMain implements SimView.Host {
         DesktopPlatform.Target target = DesktopPlatform.current();
         java.nio.file.Path opened = DesktopPlatform.worldFile(args);
         if (opened != null && NagWindowsCallback.openInRunningGame(opened)) return; // before the log is opened, which is the running game's
-        worldToOpen = opened;
+        worldToOpen = opened != null ? opened : DesktopPlatform.takeRemembered();
         DesktopPlatform.moveOldFolders();
         java.nio.file.Path logs = DesktopPlatform.gameLogsDir();
         SolarSimLog.install(logs.toFile(), "SolarSim " + target.displayName() + " client");
@@ -100,7 +100,8 @@ public final class DesktopMain implements SimView.Host {
             try { java.awt.Desktop.getDesktop().setOpenFileHandler(e -> e.getFiles().forEach(f -> openWorld(f.toPath()))); }
             catch (RuntimeException e) { System.err.println("World files can't be opened from Finder: " + e); }
         }
-        if (DesktopPlatformServicesFactory.preLaunchCheck(args)) {
+        if (DesktopPlatformServicesFactory.preLaunchCheck(args)) { // the store starts the game again, without what it was asked to open
+            if (worldToOpen != null) DesktopPlatform.remember(worldToOpen);
             return;
         }
         Benchmark.outputDir = DesktopPlatform.localStateDir().resolve("benchmarks").toFile();
@@ -203,7 +204,7 @@ public final class DesktopMain implements SimView.Host {
         // Keep the Windows URL protocol pointing at the currently launched C3 binary.
         // This repairs old installations and works when several game instances are open.
         NagWindowsProtocol.registerCurrentLauncher();
-        if (!"1".equals(System.getenv("SOLARSIM_CDN_LAUNCHER"))) NagWindowsProtocol.registerWorldFiles(); // the launcher's setup links them to the launcher
+        if (!"1".equals(System.getenv("SOLARSIM_CDN_LAUNCHER"))) WorldFileLink.register("SolarSimCiv.exe"); // else they are the launcher's
     }
 
     private String loadInstallationId() {

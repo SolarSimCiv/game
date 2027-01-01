@@ -36,6 +36,7 @@ sourceSets {
             include("net/notaglitch/SolarSim/SocialFriend.java")
             include("net/notaglitch/SolarSim/NagWindowsStore.java")
             include("net/notaglitch/SolarSim/NagWindowsCallback.java")
+            include("net/notaglitch/SolarSim/WorldFileLink.java")
             include("net/notaglitch/SolarSim/discord/DiscordBackend.java")
             include("net/notaglitch/SolarSim/discord/SocialSdkBackend.java")
             include("net/notaglitch/SolarSim/discord/PresenceSnapshot.java")

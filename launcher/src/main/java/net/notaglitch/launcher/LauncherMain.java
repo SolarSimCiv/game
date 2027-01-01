@@ -106,6 +106,7 @@ public final class LauncherMain {
             LauncherMain app = new LauncherMain();
             app.show();
             active = app;
+            net.notaglitch.SolarSim.WorldFileLink.register("SolarSimCivLauncher.exe"); // for a launcher from the zip, which has no setup
             if (opened != null) world = opened;
             if (world == null || !app.installed()) app.checkUpdates();
             else app.openWorld();

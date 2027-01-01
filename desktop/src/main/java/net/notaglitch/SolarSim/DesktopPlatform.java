@@ -269,6 +269,25 @@ public final class DesktopPlatform {
         return null;
     }
 
+    /** keeps a world file for the next start, which must be soon */
+    static void remember(Path world) {
+        try {
+            Files.createDirectories(dataDir());
+            Files.writeString(dataDir().resolve("open-next.txt"), world.toString());
+        } catch (IOException e) { System.err.println("Could not remember the world file: " + e.getClass().getSimpleName()); }
+    }
+
+    static Path takeRemembered() {
+        Path note = dataDir().resolve("open-next.txt");
+        try {
+            if (!Files.isRegularFile(note)) return null;
+            boolean fresh = System.currentTimeMillis() - Files.getLastModifiedTime(note).toMillis() < 120_000;
+            String world = Files.readString(note);
+            Files.delete(note);
+            return fresh ? worldFile(world) : null;
+        } catch (IOException | RuntimeException e) { return null; }
+    }
+
     /** brings the mods and logs of older versions to the saves folder */
     public static void moveOldFolders() {
         String own = System.getProperty("solarsim.data.dir");
