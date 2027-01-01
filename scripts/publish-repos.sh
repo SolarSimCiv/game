@@ -127,7 +127,8 @@ docker run --rm -v "$SW/rpmbuild:/b" "$(img fedora fedora:41)" sh -c \
 cp "$SW"/rpmbuild/RPMS/noarch/solarsim-server-*.noarch.rpm "$SW/out/"
 # pacman
 srvroot pacman; install -d "$SW/arch"; mv "$SW/pacman" "$SW/arch/root"
-sed -e "s/@VERSION@/$SBASE/" -e "s/@RELEASE@/$SREL/" "$PKGDIR/PKGBUILD" > "$SW/arch/PKGBUILD"
+# pacman counts 0.9.0c1 as older than 0.9.0, but 0.9.0.c1 as newer
+sed -e "s/@VERSION@/${SBASE/c/.c}/" -e "s/@RELEASE@/$SREL/" "$PKGDIR/PKGBUILD" > "$SW/arch/PKGBUILD"
 cp "$PKGDIR/solarsim-server.install" "$SW/arch/"
 docker run --rm -v "$SW/arch:/b" "$(img arch archlinux:latest)" sh -c \
   'command -v fakeroot >/dev/null || pacman -Sy --noconfirm --needed base-devel >/dev/null
