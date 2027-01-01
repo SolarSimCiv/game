@@ -263,7 +263,7 @@ public class WorldPadTest {
         v.pad.axis(1, PadInput.AXIS_LT, 1);
         for (int i = 0; i < 1500 && m.inside.open; i++) { Thread.sleep(8); v.pad.tick(); if (i % 4 == 0) frame(v); }
         v.pad.axis(1, PadInput.AXIS_LT, 0);
-        assertFalse("and the other one back to the globe", m.inside.open);
+        assertFalse("and the other one back to the globe: inside down " + m.inside.down + " mu " + m.inside.mu + " of " + m.inside.least() + " travels " + m.inside.travels() + " dives " + m.dives() + " loading " + m.inside.loading + " where " + v.pad.where() + " mode " + v.controls.mode + " screen " + v.screen, m.inside.open);
     }
 
     /** on a screen that draws very often every step is tiny */
