@@ -14,6 +14,7 @@ Generate again without `-PnetCheck` before building for a console.
 - `HB_HOME`: the player's folder, one for each player.
 - `HB_ACCOUNTS=http://localhost:49700`: the account service to use instead of the real one, for account-only games. Start
   the stand-in with `python3 console/nettest/accounts.py`, then `link; accounts; new; host coop` hosts one.
+- `HB_CLOUD=http://localhost:3996/api/cloud-saves`: the website to use for cloud saves, with the same stand-in for accounts.
 - `HB_FAST=1`: as many frames as it can, instead of 60 a second.
 - `HB_CFLAGS=-fsanitize=address` (or `thread`) when building: checks the socket code.
 
@@ -21,6 +22,8 @@ Commands, separated by `;`: `name N`, `relay ADDRESS`, `species N`, `frames SECO
 `list RELAY`, `private SERVER`, `servers` (the list in the game), `pick N` (joins one of them), `directory`,
 `code CODE [PASSWORD]`, `type TEXT` (answers the box asking for text), `found` (starts in VS), `new` (a new galaxy),
 `host coop|vs [PASSWORD]`, `shop` (changes a resource), `chat TEXT`, `stall SECONDS` (freezes the game), `leave`, `state`.
+Cloud saves, after `link`: `cloud put|get|swap|delete N` with the newest galaxy, `galaxies` (what is in each), `title`, `forget`
+(deletes the newest), `open`.
 
 A server to play on: `java -jar SolarSimServer.jar --config settings.yml`; a relay:
 `java relay/SolarSimRelay.java 49620 --no-browser --no-upnp`.

@@ -71,6 +71,7 @@ val syncSharedJava = tasks.register<Sync>("syncSharedJava") {
         exclude("**/Net.java")
         exclude("**/Online.java")
         exclude("**/NagApi.java")
+        exclude("**/CloudHttp.java")
         exclude("**/NagController.java")
         exclude("**/RelayDirectory.java")
         exclude("**/MultiplayerAccountCrypto.java")

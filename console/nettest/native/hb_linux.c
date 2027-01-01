@@ -96,33 +96,49 @@ void hb_log_line(const void* s) {
 int32_t hb_check_script(void* out, int32_t cap) { return copy(env("HB_SCRIPT", ""), out, cap); }
 
 /* HTTPS through the curl program. Only public pages are asked for, unless HB_ACCOUNTS names a stand-in for the account
- * service (console/nettest/accounts.py): the real one is never signed in to from here. */
+ * service (console/nettest/accounts.py) and HB_CLOUD one for cloud saves: the real ones are never signed in to from here. */
 void hb_http_complete(int32_t slot, int32_t status, const char* body, int32_t len);
-typedef struct Job { int32_t slot; char cmd[2400]; } Job;
+typedef struct Job { int32_t slot; char file[40]; char cmd[1400]; } Job;
 static void* fetch(void* arg) {
     Job* j = (Job*) arg;
-    char* body = (char*) calloc(1, 70000);
+    size_t cap = 65536, len = 0, n;
+    char* body = (char*) malloc(cap);
     FILE* f = popen(j->cmd, "r");
-    int32_t n = f ? (int32_t) fread(body, 1, 69999, f) : 0;
-    int ok = f && pclose(f) == 0 && n >= 3; /* the status code is the last thing it says */
-    hb_http_complete(j->slot, ok ? atoi(body + n - 3) : -1, body, ok ? n - 3 : 0);
+    while (f && body && (n = fread(body + len, 1, cap - len - 1, f)) > 0) {
+        if ((len += n) + 1 == cap) body = (char*) realloc(body, cap *= 2);
+    }
+    if (body) body[len] = 0;
+    int ok = f && pclose(f) == 0 && body && len >= 3; /* the status code is the last thing it says */
+    hb_http_complete(j->slot, ok ? atoi(body + len - 3) : -1, body, ok ? (int32_t) len - 3 : 0);
+    if (j->file[0]) unlink(j->file);
     free(body);
     free(j);
     return NULL;
 }
 void hb_http_platform_start(int32_t slot, const char* method, const char* url, const char* bearer, const char* json) {
-    static const char real[] = "https://accounts.notaglitch.net";
-    const char* standIn = env("HB_ACCOUNTS", "");
-    int accounts = !strncmp(url, real, sizeof(real) - 1);
-    if (accounts && *standIn) url += sizeof(real) - 1;
-    else if (strcmp(method, "GET") || (bearer && *bearer) || json) { hb_http_complete(slot, -1, "", 0); return; }
-    if (strchr(url, '\'') || (bearer && strchr(bearer, '\'')) || (json && strchr(json, '\''))) { hb_http_complete(slot, -1, "", 0); return; }
+    static const struct { const char *real, *env; } services[] = {{"https://accounts.notaglitch.net", "HB_ACCOUNTS"}, {"https://solarsim.fun/api/cloud-saves", "HB_CLOUD"}};
+    const char* standIn = "";
+    for (int i = 0; i < 2; i++) {
+        size_t n = strlen(services[i].real);
+        if (strncmp(url, services[i].real, n) || !*env(services[i].env, "")) continue;
+        standIn = env(services[i].env, "");
+        url += n;
+    }
+    if (!*standIn && (strcmp(method, "GET") || (bearer && *bearer) || json)) { hb_http_complete(slot, -1, "", 0); return; }
+    if (strchr(url, '\'') || (bearer && strchr(bearer, '\''))) { hb_http_complete(slot, -1, "", 0); return; }
     Job* j = (Job*) calloc(1, sizeof(Job));
     j->slot = slot;
-    snprintf(j->cmd, sizeof(j->cmd), "curl -sS -m 10 -w '%%{http_code}' -X %s %s%s%s %s%s%s '%s%s'", method,
+    if (json) { /* a whole galaxy is too long for a command */
+        strcpy(j->file, "/tmp/hb_body_XXXXXX");
+        int d = mkstemp(j->file);
+        FILE* f = d < 0 ? NULL : fdopen(d, "w");
+        if (!f) { free(j); hb_http_complete(slot, -1, "", 0); return; }
+        fputs(json, f);
+        fclose(f);
+    }
+    snprintf(j->cmd, sizeof(j->cmd), "curl -sS -m 30 -w '%%{http_code}' -X %s %s%s%s %s '%s%s' %s%s", method,
              bearer && *bearer ? "-H 'Authorization: Bearer " : "", bearer ? bearer : "", bearer && *bearer ? "'" : "",
-             json ? "-H 'Content-Type: application/json' -d '" : "", json ? json : "", json ? "'" : "",
-             accounts ? standIn : "", url);
+             json ? "-H 'Content-Type: application/json' --data-binary @-" : "", standIn, url, json ? "< " : "< /dev/null", j->file);
     pthread_t t;
     pthread_create(&t, NULL, fetch, j);
     pthread_detach(t);

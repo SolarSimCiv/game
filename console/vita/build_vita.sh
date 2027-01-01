@@ -29,7 +29,9 @@ if [ ! -f "$OUT/all.o" ] || [ -n "$(find "$SRC_C" -newer "$OUT/all.o" -name '*.[
     echo "[Vita] Compiling TeaVM C (SolarSimCiv ~71k LOC)..."
     # Java whole numbers wrap around when they overflow; without these flags the compiler assumes they never do
     # (numbers then turn into the wrong text, in saves and online play)
-    arm-vita-eabi-gcc $COMMON -Os -fwrapv -ffp-contract=off -fno-strict-aliasing -w -include "$HAL_INC/hb_hal.h" -iquote "$SRC_C" -c "$OUT/all_patched.c" -o "$OUT/all.o"
+    # GCC 15 and later drop the end of the function that prepares Java's CRC32 table, so the game crashes as it starts
+    nocrc=-fno-optimize-crc; arm-vita-eabi-gcc $nocrc -E -x c /dev/null >/dev/null 2>&1 || nocrc=
+    arm-vita-eabi-gcc $COMMON -Os -fwrapv $nocrc -ffp-contract=off -fno-strict-aliasing -w -include "$HAL_INC/hb_hal.h" -iquote "$SRC_C" -c "$OUT/all_patched.c" -o "$OUT/all.o"
 else
     echo "[Vita] Reusing cached all.o"
 fi

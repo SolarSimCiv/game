@@ -79,6 +79,8 @@ public final class ModManager {
                 return isolator.lastError(id);
             }
             active.add(id);
+            if (mod.side() == net.notaglitch.solarsim.api.ModSide.UNIVERSAL) content.add(id);
+            else content.remove(id);
             if (mod.entrypointFor(true) != null) inJava.add(id);
             else inJava.remove(id);
             activeArchives.put(id, bytes);
@@ -204,6 +206,43 @@ public final class ModManager {
     public Set<String> savedModsForSlot(int slot) {
         return slot < 0 ? new LinkedHashSet<>() : stored(worldPrefs, "mods.slot." + slot);
     }
+
+    /** why this galaxy can't be opened with the mods that are installed, a line for each; empty when it can */
+    public synchronized List<String> problemsForSlot(int slot) {
+        Set<String> wanted = savedModsForSlot(slot);
+        if (wanted.isEmpty()) return new ArrayList<>();
+        if (console != null) console.scanInstalled(false);
+        List<String> out = SavedMods.problems(wanted, worldPrefs.getString(SavedMods.key(slot), ""), here);
+        if (console != null && out.isEmpty()) console.inOrder(wanted, out); // and what they need themselves
+        return out;
+    }
+
+    /** remembers the versions this galaxy is played with */
+    public synchronized void noteVersions(int slot) {
+        if (worldPrefs == null || slot < 0) return;
+        Set<String> with = savedModsForSlot(slot), everywhere = globalEnabledClientMods();
+        // a mod with content that is on for every galaxy has become part of this one
+        boolean more = false;
+        for (String id : active) if (content.contains(id) && everywhere.contains(id)) more |= with.add(id);
+        if (more) worldPrefs.edit().putString("mods.slot." + slot, String.join(",", with)).apply();
+        String before = worldPrefs.getString(SavedMods.key(slot), ""), now = SavedMods.note(with, before, here);
+        if (now.equals(before)) return;
+        if (now.isEmpty()) worldPrefs.edit().remove(SavedMods.key(slot)).apply();
+        else worldPrefs.edit().putString(SavedMods.key(slot), now).apply();
+    }
+
+    /** those of the active mods that are more than looks */
+    private final Set<String> content = new LinkedHashSet<>();
+
+    private final SavedMods.Installed here = new SavedMods.Installed() {
+        private ConsoleModArchive of(String id) {
+            if (console != null) for (ConsoleModManager.InstalledEntry e : console.installedList()) if (id.equals(e.archive.id)) return e.archive;
+            return null;
+        }
+        @Override public String version(String id) { ConsoleModArchive m = of(id); return m == null ? null : m.version == null ? "" : m.version; }
+        @Override public String name(String id) { ConsoleModArchive m = of(id); return m == null ? null : m.name; }
+        @Override public String refused(String id) { ConsoleModArchive m = of(id); return m == null || m.usable() ? null : m.statusMessage; }
+    };
 
     public void initializeCustomResources(ModCivState state) {
         if (state == null) return;

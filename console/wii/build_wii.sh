@@ -35,7 +35,9 @@ if [ ! -f "$OUT/all.o" ] || [ -n "$(find "$SRC_C" -newer "$OUT/all.o" -name '*.[
     echo "[Wii] Compiling TeaVM C (SolarSimCiv ~71k LOC)..."
     # Java whole numbers wrap around when they overflow; without these flags the compiler assumes they never do
     # (numbers then turn into the wrong text, in saves and online play)
-    powerpc-eabi-gcc $COMMON -Os -fwrapv -ffp-contract=off -fno-strict-aliasing -w -std=gnu11 -include "$HAL_INC/hb_hal.h" -iquote "$SRC_C" -c "$OUT/all_patched.c" -o "$OUT/all.o"
+    # GCC 15 and later drop the end of the function that prepares Java's CRC32 table, so the game crashes as it starts
+    nocrc=-fno-optimize-crc; powerpc-eabi-gcc $nocrc -E -x c /dev/null >/dev/null 2>&1 || nocrc=
+    powerpc-eabi-gcc $COMMON -Os -fwrapv $nocrc -ffp-contract=off -fno-strict-aliasing -w -std=gnu11 -include "$HAL_INC/hb_hal.h" -iquote "$SRC_C" -c "$OUT/all_patched.c" -o "$OUT/all.o"
 else
     echo "[Wii] Reusing cached all.o"
 fi

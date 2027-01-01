@@ -291,6 +291,46 @@ public final class ModManager {
         return out;
     }
 
+    private final SavedMods.Installed here = new SavedMods.Installed() {
+        private ModContainer of(String id) {
+            ModContainer c = discovered.get(id);
+            return c == null || c.manifest == null ? null : c;
+        }
+        @Override public String version(String id) { ModContainer c = of(id); return c == null ? null : c.manifest.version(); }
+        @Override public String name(String id) { ModContainer c = of(id); return c == null ? null : c.manifest.name(); }
+        @Override public String refused(String id) {
+            ModContainer c = of(id);
+            if (c == null || usable(c)) return null;
+            return c.statusMessage == null || c.statusMessage.isEmpty() ? "It can't be used here" : c.statusMessage;
+        }
+    };
+
+    /** why this galaxy can't be opened with the mods that are installed, a line for each; empty when it can */
+    public synchronized List<String> problemsForSlot(int slot) {
+        Set<String> wanted = savedModsForSlot(slot);
+        if (wanted.isEmpty()) return new ArrayList<>();
+        List<String> out = SavedMods.problems(wanted, worldPrefs.getString(SavedMods.key(slot), ""), here);
+        Map<ModContainer, String> lacks = new LinkedHashMap<>();
+        inOrder(wanted, lacks);
+        lacks.forEach((c, why) -> { if (wanted.contains(c.id())) out.add(c.manifest.name() + ": " + why); });
+        return out;
+    }
+
+    /** remembers the versions this galaxy is played with */
+    public synchronized void noteVersions(int slot) {
+        if (worldPrefs == null || slot < 0) return;
+        Set<String> with = savedModsForSlot(slot), everywhere = globalEnabledClientMods();
+        // a mod with content that is on for every galaxy has become part of this one
+        boolean more = false;
+        for (ModContainer c : activeMods())
+            if (c.manifest.side() == ModSide.UNIVERSAL && everywhere.contains(c.id())) more |= with.add(c.id());
+        if (more) worldPrefs.edit().putString("mods.slot." + slot, String.join(",", with)).apply();
+        String before = worldPrefs.getString(SavedMods.key(slot), ""), now = SavedMods.note(with, before, here);
+        if (now.equals(before)) return;
+        if (now.isEmpty()) worldPrefs.edit().remove(SavedMods.key(slot)).apply();
+        else worldPrefs.edit().putString(SavedMods.key(slot), now).apply();
+    }
+
     public void setSavedModsForSlot(int slot, Collection<String> modIds) {
         if (worldPrefs == null || slot < 0) return;
         if (modIds == null || modIds.isEmpty()) {

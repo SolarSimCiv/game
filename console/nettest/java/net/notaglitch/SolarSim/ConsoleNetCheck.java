@@ -109,6 +109,39 @@ public final class ConsoleNetCheck {
                     say(bad + " numbers went wrong, random check " + r.nextLong() + " " + "wrap around".repeat(9).hashCode());
                     break;
                 }
+                case "cloud": { // cloud put|get|swap|delete N, with the newest galaxy here
+                    sim.screen = 3;
+                    sim.refreshSlots();
+                    if (!sim.cloud.open) press(sim, CloudSaves.U_OPEN);
+                    while (sim.cloud.at > 0) sim.onBack();
+                    press(sim, CloudSaves.U_ENTRY + Integer.parseInt(a[2]));
+                    if (!a[1].equals("put")) press(sim, a[1].equals("get") ? CloudSaves.U_GET : a[1].equals("swap") ? CloudSaves.U_SWAP : CloudSaves.U_DELETE);
+                    if (a[1].equals("put") || a[1].equals("swap")) press(sim, CloudSaves.U_LOCAL + sim.slots.get(0).id);
+                    if (sim.prompt != null) { say("asked: " + sim.prompt.title); sim.prompt.ok(); calm(sim); }
+                    say("problem '" + sim.cloud.problem + "'");
+                    for (CloudSaves.Entry e : sim.cloud.entries) say("  cloud '" + e.name + "' revision " + e.revision + ", " + e.size + " bytes, " + e.version);
+                    break;
+                }
+                case "galaxies": { // each one here, and a number for what is in its files
+                    sim.refreshSlots();
+                    for (SimView.SlotInfo s : sim.slots) {
+                        StringBuilder b = new StringBuilder("  galaxy '" + s.name + "'");
+                        for (java.util.Map.Entry<String, byte[]> f : new java.util.TreeMap<>(sim.prefs().files(s.id)).entrySet())
+                            b.append(", ").append(f.getKey()).append(' ').append(f.getValue().length).append(' ').append(java.util.Arrays.hashCode(f.getValue()));
+                        say(b.toString());
+                    }
+                    say(sim.slots.size() + " galaxies");
+                    break;
+                }
+                case "forget": sim.refreshSlots(); sim.deleteSlot(sim.slots.get(0).id); break;
+                case "title": sim.toTitle(); sim.refreshSlots(); break;
+                case "open": // the newest galaxy, as from the list
+                    sim.refreshSlots();
+                    sim.cloud.open = false;
+                    sim.openSlot(sim.slots.get(0).id, null);
+                    frames(3000);
+                    say("open: " + (sim.civ != null && sim.galaxy != null && sim.screen == 0) + ", mods missing " + sim.modsMissing);
+                    break;
                 case "stall": { // a game busy with something else for that long
                     long end = System.currentTimeMillis() + Integer.parseInt(a[1]) * 1000L;
                     while (System.currentTimeMillis() < end) { }
@@ -465,6 +498,14 @@ public final class ConsoleNetCheck {
             for (Galaxy.Planet p : s.planets) hash = 31 * (31 * hash + p.name.hashCode()) + p.type * 9 + p.moons.size();
         }
         return hash;
+    }
+
+    private static void press(SimView sim, int id) { sim.onScreenUi(id); calm(sim); }
+
+    /** until cloud saves have their answer */
+    private static void calm(SimView sim) {
+        long end = System.currentTimeMillis() + 40000;
+        while (!sim.cloud.busy.isEmpty() && System.currentTimeMillis() < end) frames(50);
     }
 
     private static void frames(long ms) {
