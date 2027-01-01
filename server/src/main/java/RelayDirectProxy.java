@@ -12,10 +12,12 @@ import java.util.concurrent.Semaphore;
 final class RelayDirectProxy {
     private final String relayHost;
     private final int relayPort;
-    private final int localPort;
+    private final int localPort, panelPort;
     private final Semaphore clients=new Semaphore(280);
-    RelayDirectProxy(String external,int port){
+    /** panelPort 0 = no panel */
+    RelayDirectProxy(String external,int port,int panelPort){
         this.localPort=port;
+        this.panelPort=panelPort;
         String host=external;
         int target=47620;
         int at=external.lastIndexOf(':');
@@ -31,7 +33,7 @@ final class RelayDirectProxy {
             listener.setReuseAddress(true);
             listener.bind(new InetSocketAddress(localPort));
             SolarSimRelay.port=localPort;
-            SolarSimRelay.panelPort=localPort+1;
+            SolarSimRelay.panelPort=panelPort;
             SolarSimRelay.startPanel(); // existing administration UI remains loopback-only
             System.out.println("Direct-connect-only gateway on "+localPort+"; dedicated galaxy hosted via "+relayHost+":"+relayPort);
             while(!Thread.currentThread().isInterrupted()){

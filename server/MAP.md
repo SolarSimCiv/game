@@ -12,7 +12,7 @@ For the default `server.port: 47620`:
 | 47620 | Multiplayer relay and game | `server-ip:47620` |
 | 47621 | Loopback-only administration panel | `http://localhost:47621/` |
 
-The map uses the configured relay port **minus one**. With a custom relay port N, the map runs on N-1 and the panel on N+1. Disable the map by setting `map.enabled: false` in `settings.yml`. The map cannot access the admin console.
+By default the map uses the configured relay port **minus one**, and the panel the port plus one. With a custom relay port N, the map runs on N-1 and the panel on N+1. To choose them yourself, set `map.port` and `relay.panel_port` in `settings.yml` (`relay.panel_port: off` turns the panel off). Disable the map by setting `map.enabled: false` in `settings.yml`. The map cannot access the admin console.
 
 The map serves:
 

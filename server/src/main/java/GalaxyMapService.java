@@ -49,21 +49,20 @@ final class GalaxyMapService implements AutoCloseable {
         }
     }
 
-    GalaxyMapService(int relayPort,Path dataDir)throws IOException {
-        this(relayPort,dataDir,true,null);
+    GalaxyMapService(int port,Path dataDir)throws IOException {
+        this(port,dataDir,true,null);
     }
 
-    GalaxyMapService(int relayPort,Path dataDir,boolean publicAccess)throws IOException {
-        this(relayPort,dataDir,publicAccess,null);
+    GalaxyMapService(int port,Path dataDir,boolean publicAccess)throws IOException {
+        this(port,dataDir,publicAccess,null);
     }
 
     // Package-private loopback injection for integration tests; production uses HTTPS.
-    GalaxyMapService(int relayPort,Path dataDir,String localBroker)throws IOException {
-        this(relayPort,dataDir,true,localBroker);
+    GalaxyMapService(int port,Path dataDir,String localBroker)throws IOException {
+        this(port,dataDir,true,localBroker);
     }
 
-    GalaxyMapService(int relayPort,Path dataDir,boolean publicAccess,String localBroker)throws IOException {
-        int port=relayPort-1;
+    GalaxyMapService(int port,Path dataDir,boolean publicAccess,String localBroker)throws IOException {
         if(port<1024)throw new IllegalArgumentException("Map port must be >= 1024");
         Properties registered=new Properties();
         Path credentialPath=dataDir.resolve(".server-panel.properties");

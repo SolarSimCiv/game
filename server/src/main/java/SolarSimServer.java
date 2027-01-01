@@ -178,8 +178,10 @@ public final class SolarSimServer {
             throw new IllegalArgumentException("max players must be 1..256");
         if (!opts.gameMode.equals("coop") && !opts.gameMode.equals("vs"))
             throw new IllegalArgumentException("game mode must be coop or vs");
-        if (port < (config.mapEnabled ? 1025 : 1024) || port > 65534)
-            throw new IllegalArgumentException("port must be 1024..65534");
+        config.checkPorts(port);
+        final int mapPort = config.mapPortFor(port), panelPort = config.panelPortFor(port);
+        relayArgs.add("--panel-port");
+        relayArgs.add(Integer.toString(panelPort));
         relayArgs.add(0, Integer.toString(port));
         if (System.getenv("SOLARSIM_SERVER_PASSWORD") != null && opts.password.isEmpty()) opts.password = System.getenv("SOLARSIM_SERVER_PASSWORD");
         System.setProperty("solarsim.data.dir", new java.io.File(data).getAbsolutePath());
@@ -200,7 +202,7 @@ public final class SolarSimServer {
         final int directPort = port;
         Thread relay = new Thread(() -> {
             try {
-                if(externalHosting) new RelayDirectProxy(configuredRelay,directPort).serve();
+                if(externalHosting) new RelayDirectProxy(configuredRelay,directPort,panelPort).serve();
                 else SolarSimRelay.main(ra);
             } catch (IOException e) {
                 System.err.println("Local relay/direct gateway stopped: " + e.getMessage());
@@ -210,9 +212,14 @@ public final class SolarSimServer {
         relay.start();
         waitForPort(port);
         publicMapAllowed = config.mapEnabled && config.mapPublic;
-        final GalaxyMapService map = config.mapEnabled ? new GalaxyMapService(port,java.nio.file.Path.of(data),config.mapPublic) : null;
-        if (map != null) {
-            Runtime.getRuntime().addShutdownHook(new Thread(map::close));
+        if (config.mapEnabled) {
+            try {
+                GalaxyMapService map = new GalaxyMapService(mapPort,java.nio.file.Path.of(data),config.mapPublic);
+                Runtime.getRuntime().addShutdownHook(new Thread(map::close));
+            } catch (java.net.BindException taken) { // the galaxy is worth more than its web page
+                System.err.println("[galaxy-map] The map couldn't start on port " + mapPort + " (" + taken.getMessage()
+                        + "). The server runs without it; set map.port in settings.yml to another port");
+            }
             // solarsim.fun shows a public server's galaxy, and asks for it through the game port: the map's own port is
             // often closed to the internet
             SolarSimRelay.mapJson = publicMapAllowed ? SolarSimServer::publicMap : null;

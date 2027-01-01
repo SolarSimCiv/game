@@ -64,7 +64,7 @@ public class GalaxyMapBrokerTest {
             .followRedirects(HttpClient.Redirect.NEVER)
             .connectTimeout(Duration.ofSeconds(3)).build();
         String base="http://127.0.0.1:"+mapPort;
-        try(GalaxyMapService map=new GalaxyMapService(mapPort+1,dir,
+        try(GalaxyMapService map=new GalaxyMapService(mapPort,dir,
                 "http://127.0.0.1:"+mock.getAddress().getPort()+"/api/map-auth/")){
             JSONObject guest=new JSONObject(request(client,base+"/api/me","GET",null).body());
             assertTrue(guest.getBoolean("loginAvailable"));

@@ -24,7 +24,10 @@ final class ServerConfig {
     boolean listed = true; // server.visibility: private keeps it out of every server list; join with the code
     String dataDir = "solarsim-server-data";
     int port = 47620;
-    boolean mapEnabled = true; // read-only galaxy web server on port - 1
+    boolean mapEnabled = true; // read-only galaxy web server
+    static final int AUTO = -1;
+    int mapPort = AUTO; // AUTO = the port below the server's
+    int panelPort = AUTO; // this computer's panel: AUTO = the port above the server's, 0 = no panel
     boolean mapPublic = true; // preserve existing externally reachable default
     int maxPlayers = 256;
     boolean pauseWhenEmpty = false;
@@ -118,6 +121,7 @@ final class ServerConfig {
                     case "server.data_dir": c.dataDir = v; break;
                     case "server.port": c.port = Integer.parseInt(v); break;
                     case "map.enabled": c.mapEnabled = bool(v, k); break;
+                    case "map.port": c.mapPort = v.equals("auto") ? AUTO : port(v, k); break;
                     case "map.public": c.mapPublic = bool(v, k); break;
                     case "server.max_players": c.maxPlayers = Integer.parseInt(v); break;
                     case "server.speed_index": c.speedIndex = Integer.parseInt(v); break;
@@ -136,6 +140,7 @@ final class ServerConfig {
                     case "galaxy.native_peoples": c.galaxyNatives = bool(v, k); break;
                     case "galaxy.scenario": c.galaxyScenario = v; break;
                     case "galaxy.worldgen": c.galaxyWorldGen = v; break;
+                    case "relay.panel_port": c.panelPort = v.equals("auto") ? AUTO : v.equals("off") || v.equals("0") ? 0 : port(v, k); break;
                     case "relay.no_browser": c.noBrowser = bool(v, k); break;
                     case "relay.no_upnp": c.noUpnp = bool(v, k); break;
                     case "relay.connections_per_ip": c.connectionsPerIp = Integer.parseInt(v); break;
@@ -166,7 +171,7 @@ final class ServerConfig {
             throw new IOException("server.relay_address must be a host or host:port, without a scheme");
         if (!c.gameMode.equals("coop") && !c.gameMode.equals("vs"))
             throw new IOException("server.game_mode must be coop or vs");
-        if (c.port < (c.mapEnabled ? 1025 : 1024) || c.port > 65534) throw new IOException("server.port must be " + (c.mapEnabled ? "1025" : "1024") + "..65534");
+        c.checkPort(c.port);
         if (c.maxPlayers < 1 || c.maxPlayers > 256) throw new IOException("server.max_players must be 1..256");
         if (c.connectionsPerIp < 8 || c.connectionsPerIp > 1024)
             throw new IOException("relay.connections_per_ip must be 8..1024");
@@ -190,6 +195,33 @@ final class ServerConfig {
         if (c.name.isBlank() || c.name.length() > 80) throw new IOException("server.name must be 1..80 characters");
         if (c.dataDir.isBlank()) throw new IOException("server.data_dir must not be empty");
         return c;
+    }
+
+    private static int port(String v, String key) throws IOException {
+        int n = Integer.parseInt(v);
+        if (n < 1024 || n > 65535) throw new IOException(key + " must be 1024..65535");
+        return n;
+    }
+
+    /** the lowest and highest server port that leave room for the map and the panel next to it */
+    void checkPort(int server) throws IOException {
+        int low = mapEnabled && mapPort == AUTO ? 1025 : 1024, high = panelPort == AUTO ? 65534 : 65535;
+        if (server < low || server > high) throw new IOException("server.port must be " + low + ".." + high);
+    }
+
+    /** the map's port next to this server port, or 0 without a map */
+    int mapPortFor(int server) { return !mapEnabled ? 0 : mapPort == AUTO ? server - 1 : mapPort; }
+
+    /** the panel's port next to this server port, or 0 without a panel */
+    int panelPortFor(int server) { return panelPort == AUTO ? server + 1 : panelPort; }
+
+    /** The server port can also come from the command line, so this runs once it is known. */
+    void checkPorts(int server) throws IOException {
+        checkPort(server);
+        int map = mapPortFor(server), panel = panelPortFor(server);
+        if (map == server) throw new IOException("map.port and the server port are both " + server + "; choose another map.port");
+        if (panel == server) throw new IOException("relay.panel_port and the server port are both " + server + "; choose another relay.panel_port");
+        if (map != 0 && map == panel) throw new IOException("map.port and relay.panel_port are both " + map + "; choose another one");
     }
 
     static int index(String value, String[] options, String key) throws IOException {

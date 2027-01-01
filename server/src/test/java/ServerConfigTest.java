@@ -64,6 +64,8 @@ public class ServerConfigTest {
                 "map:\n  public: yes\n",
                 "map:\n  enabled: yes\n",
                 "map:\n  unknown: true\n",
+                "map:\n  port: 1023\n", "map:\n  port: 65536\n", "map:\n  port: off\n",
+                "relay:\n  panel_port: 80\n", "relay:\n  panel_port: none\n",
                 "server:\n  port: 1024\n",
                 "relay:\n  connections_per_ip: 7\n",
                 "relay:\n  connections_per_ip: 1025\n",
@@ -78,6 +80,33 @@ public class ServerConfigTest {
                 } catch (java.io.IOException expected) { }
             }
         } finally { Files.deleteIfExists(f); }
+    }
+
+    private static ServerConfig read(String yaml) throws Exception {
+        Path f=Files.createTempFile("solarsim-ports", ".yml");
+        try { Files.writeString(f,yaml); return ServerConfig.load(f); }
+        finally { Files.deleteIfExists(f); }
+    }
+
+    @Test public void mapAndPanelPorts() throws Exception {
+        for (String old: new String[]{"map:\n  enabled: true\n","map:\n  port: auto\nrelay:\n  panel_port: auto\n"}) {
+            ServerConfig c=read(old);
+            c.checkPorts(47620);
+            assertEquals("next to the server port, as before",47619,c.mapPortFor(47620));
+            assertEquals(47621,c.panelPortFor(47620));
+            assertEquals("follows a port from the command line",47709,c.mapPortFor(47710));
+        }
+        ServerConfig own=read("map:\n  port: 50000\nrelay:\n  panel_port: 50001\n");
+        own.checkPorts(47710);
+        assertEquals(50000,own.mapPortFor(47710));
+        assertEquals(50001,own.panelPortFor(47710));
+        own.checkPorts(1024); own.checkPorts(65535); // nothing has to fit next to it
+        assertEquals(0,read("map:\n  enabled: false\n  port: 50000\n").mapPortFor(47620));
+        for (String off: new String[]{"off","0"}) assertEquals(0,read("relay:\n  panel_port: "+off+"\n").panelPortFor(47620));
+        for (String clash: new String[]{"map:\n  port: 47620\n","map:\n  port: 47621\n","relay:\n  panel_port: 47620\n","relay:\n  panel_port: 47619\n"}) {
+            ServerConfig c=read(clash);
+            try { c.checkPorts(47620); fail(clash); } catch (java.io.IOException expected) { }
+        }
     }
 
     @Test public void modRules() throws Exception {

@@ -83,6 +83,8 @@ Settings are parsed as a restricted, safe YAML subset: two-space-indented scalar
 | `mods.max_tasks` | 1–100000 | Scheduled tasks one mod can have waiting. |
 | `mods.max_tick_ms` | 0–1000 | A mod that takes longer of each tick, on average over 100 ticks, is stopped. 0: no limit. |
 | `map.enabled`, `map.public` | Boolean | A read-only web map on the port below the server's, and whether other computers can open it. |
+| `map.port` | `auto`, 1024–65535 | The map's port. `auto`: the port below the server's. |
+| `relay.panel_port` | `auto`, `off`, 1024–65535 | The panel's port on this computer. `auto`: the port above the server's. `off`: no panel. |
 | `relay.no_browser`, `relay.no_upnp` | Boolean | Don't open the panel in a browser, and don't ask the router to open the port. |
 | `relay.connections_per_ip` | 8–1024 | Relay connection limit for clients sharing a public NAT address. This is **not** room capacity. |
 

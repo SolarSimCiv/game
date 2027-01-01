@@ -65,14 +65,18 @@ mods:
   # A mod that takes longer than this of each tick (there are 60 a second), on average over 100 ticks, is stopped. 0 = no limit.
   max_tick_ms: 0
 map:
-  # Read-only interactive galaxy map, server port minus one (47619 by default).
+  # Read-only interactive galaxy map.
   # A public server also shows its public map on solarsim.fun/servers/map/<code>, through the server port itself.
   enabled: true
   # true exposes the HTTP map port to the network; false binds only to localhost.
   public: true
+  # auto = the port below the server's (47619 by default), or a port of your own.
+  port: auto
 relay:
   # Enable public room discovery (LIST) on this relay. Explicit opt-in.
   public: true
   connections_per_ip: 256
   no_browser: true
   no_upnp: true
+  # The panel, which only this computer can open. auto = the port above the server's, off = no panel, or a port of your own.
+  panel_port: auto

@@ -24,7 +24,7 @@ public class RelayDirectProxyTest {
     @Test public void externalRelayLocalAddressRejectsHostingAndOnlyListsOwnGalaxy() throws Exception {
         int port;
         try(ServerSocket reserve=new ServerSocket(0)){port=reserve.getLocalPort();}
-        RelayDirectProxy proxy=new RelayDirectProxy("remote.example.net:47620",port);
+        RelayDirectProxy proxy=new RelayDirectProxy("remote.example.net:47620",port,0);
         Thread thread=new Thread(()->{
             try{proxy.serve();}catch(IOException ignored){}
         },"proxy-test");

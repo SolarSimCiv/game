@@ -37,7 +37,7 @@ import java.util.regex.Pattern;
  *
  *   java SolarSimRelay.java              relay on port 47620, panel on http://localhost:47621
  *   java SolarSimRelay.java 47620        choose the relay port (the panel is the next port up)
- *   options: --no-browser  --no-upnp
+ *   options: --no-browser  --no-upnp  --panel-port 47700 (0 = no panel)
  *
  * The panel only answers on this computer (localhost). It shows the address to type into the app, whether your
  * router let the relay through, every game running, and a log.
@@ -137,6 +137,7 @@ public final class SolarSimRelay {
 
     public static void main(String[] args) throws IOException {
         boolean browser = true, upnp = true;
+        int panel = -1;
         for (int i = 0; i < args.length; i++) {
             String a = args[i];
             if (a.equals("--no-browser")) browser = false;
@@ -148,11 +149,16 @@ public final class SolarSimRelay {
                 catch (NumberFormatException ex) { throw new IOException("Invalid --max-per-ip value", ex); }
                 if (connectionsPerIp < 8 || connectionsPerIp > 1024)
                     throw new IOException("--max-per-ip must be 8..1024");
+            } else if (a.equals("--panel-port")) {
+                if (++i >= args.length) throw new IOException("--panel-port requires a number (0 = no panel)");
+                try { panel = Integer.parseInt(args[i]); }
+                catch (NumberFormatException ex) { throw new IOException("Invalid --panel-port value", ex); }
+                if (panel != 0 && (panel < 1024 || panel > 65535)) throw new IOException("--panel-port must be 0 or 1024..65535");
             } else if (a.matches("[0-9]+")) {
                 port = Integer.parseInt(a);
-                panelPort = port + 1;
             }
         }
+        panelPort = panel >= 0 ? panel : port + 1;
         ServerSocket ss = new ServerSocket();
         ss.setReuseAddress(true);
         try {
@@ -167,7 +173,7 @@ public final class SolarSimRelay {
         else net.status = "Router check skipped (--no-upnp)";
         thread(SolarSimRelay::pingLoop);
         Runtime.getRuntime().addShutdownHook(new Thread(SolarSimRelay::unmap));
-        if (browser) openBrowser("http://localhost:" + panelPort);
+        if (browser && panelPort != 0) openBrowser("http://localhost:" + panelPort);
         while (true) {
             Socket s = ss.accept();
             String ip = s.getInetAddress().getHostAddress();
@@ -662,6 +668,10 @@ public final class SolarSimRelay {
     static volatile java.util.function.Consumer<HttpServer> panelHook;
 
     static void startPanel() {
+        if (panelPort == 0) { // turned off
+            log("The panel is off");
+            return;
+        }
         try {
             HttpServer h = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), panelPort), 16);
             java.util.function.Consumer<HttpServer> hook = panelHook;
