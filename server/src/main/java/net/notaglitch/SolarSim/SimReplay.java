@@ -81,6 +81,7 @@ public final class SimReplay {
             mm.scanInstalledMods();
             v.refreshSlots();
             v.loadSlot(slot);
+            if (v.modsMissingFor != null) throw new IOException("This galaxy needs its mods: " + String.join("; ", v.modsMissing));
             if (v.civ == null || v.galaxy == null) throw new IOException("This galaxy was saved by another version of the game");
             for (var c : mm.activeMods()) with.put(c.id(), c.manifest.version());
             v.civ.craftTag = "";
