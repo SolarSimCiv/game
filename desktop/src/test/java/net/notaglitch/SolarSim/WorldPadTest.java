@@ -557,7 +557,7 @@ public class WorldPadTest {
 
     /** a galaxy from before there were commanders asks for one when it is opened, and waits */
     @Test public void olderGalaxiesAskForACommander() throws Exception {
-        for (boolean groundwork : new boolean[]{false, true}) {
+        for (boolean groundwork : Files.isDirectory(MOD.resolve("data")) ? new boolean[]{false, true} : new boolean[]{false}) {
             SimView v = galaxy(SIZES[0], groundwork);
             String name = groundwork ? "groundwork" : "base";
             v.host = (SimView.Host) java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{SimView.Host.class}, (p, m, x) -> m.getReturnType() == boolean.class ? (Object) false : m.getReturnType() == int.class ? (Object) 0 : null);

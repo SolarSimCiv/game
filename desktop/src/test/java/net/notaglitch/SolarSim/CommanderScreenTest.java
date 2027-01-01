@@ -288,10 +288,10 @@ public class CommanderScreenTest {
         int[] was = c.k.stuck.clone();
         boolean moved = false;
         for (int i = 0; i < 6; i++) { pad(v, Controls.RIGHT); shot(v, null); }
-        for (int i = 0; i < 80 && !moved; i++) {
-            pad(v, Controls.DOWN);
-            shot(v, null);
-            pad(v, Controls.RIGHT);
+        // down the page, trying right at every stop and going back left if that only led elsewhere
+        int[] keys = {Controls.DOWN, Controls.RIGHT, Controls.LEFT};
+        for (int i = 0; i < 240 && !moved; i++) {
+            pad(v, keys[i % 3]);
             shot(v, null);
             moved = c.k.stuck != null && (c.k.stuck[PeopleArt.MixArt.X] != was[PeopleArt.MixArt.X] || c.k.stuck[PeopleArt.MixArt.Y] != was[PeopleArt.MixArt.Y]);
         }

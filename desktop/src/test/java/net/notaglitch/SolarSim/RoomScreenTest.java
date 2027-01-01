@@ -40,6 +40,7 @@ public class RoomScreenTest {
 
     private SimView galaxy(int[] size, int species, long seed, boolean groundwork) throws Exception {
         Path dev = tmp.newFolder().toPath(), source = Path.of(folder);
+        if (groundwork && coming) Assume.assumeTrue("the mod is not here", Files.isDirectory(source.resolve("data")));
         if (groundwork && coming) try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(dev.resolve("mod.ssmod"))); var all = Files.walk(source)) {
             zip.putNextEntry(new java.util.zip.ZipEntry("mod.json"));
 zip.write(("{\"id\":\"" + mod + "\",\"name\":\"Test\",\"version\":\"0.1.4\",\"apiVersion\":\"0.2.0\",\"side\":\"universal\",\"platforms\":[\"desktop\",\"server\"]}").getBytes());
