@@ -39,6 +39,10 @@ final class PcInput {
     boolean wheel(float x, float y, float d) {
         if (v.bench.running || v.bench.showingResults()) return true;
         if (v.prompt != null && !v.prompt.inline) return true; // the text prompt is modal
+        if (v.commanderView.open) {
+            v.commanderView.wheel(x, y, -d);
+            return true;
+        }
         float step = 60 * v.dp * d;
         if (ModScreen.surface()) {
             ModScreen.surfaceWheel(x, y, step);
@@ -189,7 +193,7 @@ final class PcInput {
             return true;
         }
         Controls.Act a = v.controls.keyAct(code);
-        if (v.worldLoad != null || v.vsSetup || ModHooks.isUiOpen()) { // only going back means anything there
+        if (v.worldLoad != null || v.vsSetup || ModHooks.isUiOpen() || v.commanderView.open) { // only going back means anything there
             if (pressed && !repeat && a == Controls.Act.BACK) v.onBack();
             return true;
         }
@@ -219,7 +223,7 @@ final class PcInput {
                 return true;
             case ZOOM_IN: case ZOOM_OUT:
                 if (v.screen != 0) return false;
-                zoomAt(a == Controls.Act.ZOOM_IN ? 1.15f : 1 / 1.15f, v.getWidth() / 2f, v.getHeight() / 2f);
+                zoomAt(a == Controls.Act.ZOOM_IN ? 1.15f : 1 / 1.15f, v.getWidth() / 2f, onMap() ? v.pad.centerY() : v.getHeight() / 2f);
                 return true;
         }
         if (repeat || v.screen != 0) return false;

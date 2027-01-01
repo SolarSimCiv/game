@@ -38,7 +38,11 @@ static void flatten_cubic(HbVec2* outPts, int32_t* count, int32_t maxPts,
     float d1 = fabsf(x0 - 2.0f * c1x + c2x) + fabsf(y0 - 2.0f * c1y + c2y);
     float d2 = fabsf(c1x - 2.0f * c2x + x1) + fabsf(c1y - 2.0f * c2y + y1);
     int steps = (int) (sqrtf((d1 > d2 ? d1 : d2) * g_px) * 1.3f);
-    if (steps < 4) steps = 4;
+    if (steps < 4) { /* tiny curves: never more than a sixth of a pixel off */
+        steps = 1 + (int) (sqrtf((d1 > d2 ? d1 : d2) * g_px) * 2.2f);
+        if (steps < 2) steps = 2;
+        if (steps > 4) steps = 4;
+    }
     if (steps > 24) steps = 24;
     for (int i = 1; i <= steps; i++) {
         float t = (float) i / (float) steps;
@@ -126,13 +130,33 @@ int32_t hb_path_flatten_at(float pxPerUnit, const uint8_t* ops, int32_t opCount,
 typedef struct FillEdge { float x0, y0, x1, y1, k, at; int32_t dir; } FillEdge;
 typedef struct FillSpan { int32_t l, r; float y; } FillSpan;
 
-static int by_top(const void* a, const void* b) {
-    float d = ((const FillEdge*) a)->y0 - ((const FillEdge*) b)->y0;
-    return d < 0 ? -1 : d > 0;
-}
-static int by_value(const void* a, const void* b) {
-    float d = *(const float*) a - *(const float*) b;
-    return d < 0 ? -1 : d > 0;
+/* An outline goes down and up again, so its points come in a few long runs that are in order already (or the other way
+ * round): those are found and merged, which is several times quicker than qsort. Equal ones keep their order. */
+typedef struct FillKey { float y; int32_t of; } FillKey;
+static FillKey* sorted(FillKey* a, FillKey* b, int32_t n) {
+    int32_t runs = 0;
+    for (int32_t i = 0; i < n; runs++) {
+        int32_t s = i++;
+        if (i < n && a[i].y < a[s].y) {
+            while (i < n && a[i].y < a[i - 1].y) i++;
+            for (int32_t l = s, r = i - 1; l < r; l++, r--) { FillKey t = a[l]; a[l] = a[r]; a[r] = t; }
+        } else while (i < n && a[i].y >= a[i - 1].y) i++;
+    }
+    while (runs > 1) {
+        runs = 0;
+        for (int32_t i = 0; i < n; runs++) {
+            int32_t l = i, m = l + 1;
+            while (m < n && a[m].y >= a[m - 1].y) m++;
+            int32_t r = m, e = m;
+            if (e < n) { e++; while (e < n && a[e].y >= a[e - 1].y) e++; }
+            int32_t lt = m;
+            while (l < lt && r < e) b[i++] = a[r].y < a[l].y ? a[r++] : a[l++];
+            while (l < lt) b[i++] = a[l++];
+            while (r < e) b[i++] = a[r++];
+        }
+        FillKey* t = a; a = b; b = t;
+    }
+    return a;
 }
 static float edge_x(const FillEdge* e, float y) { return y <= e->y0 ? e->x0 : y >= e->y1 ? e->x1 : e->x0 + (y - e->y0) * e->k; }
 static int32_t put_span(const FillEdge* e, FillSpan s, float y, HbVec2* out, int32_t n, int32_t max) {
@@ -160,7 +184,7 @@ static int convex(const HbVec2* p, int32_t n) {
 int32_t hb_path_fill(const HbVec2* pts, const int32_t* starts, const int32_t* lens, int32_t contours, int32_t evenOdd,
                      HbVec2* out, int32_t maxOut) {
     static FillEdge* e;
-    static float* ys;
+    static FillKey* keys; /* the sides by their upper ends, then the heights, then room for sorting */
     static int32_t* live;
     static FillSpan* spans;
     static int32_t cap;
@@ -174,45 +198,52 @@ int32_t hb_path_fill(const HbVec2* pts, const int32_t* starts, const int32_t* le
         return n;
     }
     if (total > cap) {
-        free(e); free(ys); free(live); free(spans);
+        free(e); free(keys); free(live); free(spans);
         cap = total + total / 2 + 64;
         e = (FillEdge*) malloc((size_t) cap * sizeof(*e));
-        ys = (float*) malloc((size_t) cap * 2 * sizeof(*ys));
+        keys = (FillKey*) malloc((size_t) cap * 5 * sizeof(*keys));
         live = (int32_t*) malloc((size_t) cap * sizeof(*live));
         spans = (FillSpan*) malloc((size_t) cap * 2 * sizeof(*spans));
-        if (!e || !ys || !live || !spans) {
-            free(e); free(ys); free(live); free(spans);
-            e = NULL; ys = NULL; live = NULL; spans = NULL; cap = 0;
+        if (!e || !keys || !live || !spans) {
+            free(e); free(keys); free(live); free(spans);
+            e = NULL; keys = NULL; live = NULL; spans = NULL; cap = 0;
             return 0;
         }
     }
     int32_t ne = 0, ny = 0, nl = 0, next = 0;
+    FillKey *ord = keys, *ys = keys + cap, *room = keys + 3 * cap;
     for (int32_t c = 0; c < contours; c++) {
         if (lens[c] < 3) continue;
+        int32_t end = -1; /* the point the last height is from */
         for (int32_t i = 0; i < lens[c]; i++) {
             HbVec2 a = pts[starts[c] + i], b = pts[starts[c] + (i + 1) % lens[c]];
             if (a.y == b.y || !isfinite(a.x + a.y + b.x + b.y)) continue;
-            FillEdge* d = &e[ne++];
+            if (end != i) ys[ny++].y = a.y;
+            ys[ny++].y = b.y;
+            end = i + 1;
+            FillEdge* d = &e[ne];
             d->dir = a.y < b.y ? 1 : -1;
             if (d->dir < 0) { HbVec2 t = a; a = b; b = t; }
             d->x0 = a.x; d->y0 = a.y; d->x1 = b.x; d->y1 = b.y;
             d->k = (b.x - a.x) / (b.y - a.y);
-            ys[ny++] = a.y; ys[ny++] = b.y;
+            ord[ne].y = a.y; ord[ne].of = ne;
+            ne++;
         }
     }
     if (!ne) return 0;
-    qsort(e, (size_t) ne, sizeof(*e), by_top);
-    qsort(ys, (size_t) ny, sizeof(*ys), by_value);
+    ys = sorted(ys, room, ny);
+    FillKey* other = ys == room ? keys + cap : room;
+    ord = sorted(ord, other, ne);
     int32_t u = 1;
-    for (int32_t i = 1; i < ny; i++) if (ys[i] > ys[u - 1]) ys[u++] = ys[i];
+    for (int32_t i = 1; i < ny; i++) if (ys[i].y > ys[u - 1].y) ys[u++].y = ys[i].y;
     FillSpan *was = spans, *now = spans + cap;
     int32_t nw = 0;
     for (int32_t k = 0; k + 1 < u; k++) {
-        float ya = ys[k], yb = ys[k + 1], mid = ya + (yb - ya) * 0.5f;
+        float ya = ys[k].y, yb = ys[k + 1].y, mid = ya + (yb - ya) * 0.5f;
         int32_t o = 0;
         for (int32_t i = 0; i < nl; i++) if (e[live[i]].y1 > ya) live[o++] = live[i];
         nl = o;
-        while (next < ne && e[next].y0 <= ya) live[nl++] = next++;
+        while (next < ne && ord[next].y <= ya) live[nl++] = ord[next++].of;
         for (int32_t i = 0; i < nl; i++) { /* left to right; nearly in order already */
             int32_t v = live[i], j = i;
             e[v].at = edge_x(&e[v], mid);
@@ -236,7 +267,7 @@ int32_t hb_path_fill(const HbVec2* pts, const int32_t* starts, const int32_t* le
         FillSpan* t = was; was = now; now = t;
         nw = nn;
     }
-    for (int32_t i = 0; i < nw; i++) n = put_span(e, was[i], ys[u - 1], out, n, maxOut);
+    for (int32_t i = 0; i < nw; i++) n = put_span(e, was[i], ys[u - 1].y, out, n, maxOut);
     return n;
 }
 

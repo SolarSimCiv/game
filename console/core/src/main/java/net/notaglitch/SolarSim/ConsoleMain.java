@@ -92,6 +92,8 @@ public final class ConsoleMain implements SimView.Host {
         sim.consoleSetSafeInsets(safeInsets[0], safeInsets[1], safeInsets[2], safeInsets[3]);
         this.pads = new ConsolePads(this.sim, this.osk, this.nag);
 
+        Globe.lean = true;
+        CityView.few = small || vita;
         MapLayer.direct = true; // pictures are drawn by the processor here (hb_draw.c): the map's layers go straight to the screen
         if (plat == ConsoleNative.PLAT_WII) {
             if (!ctx.getSharedPreferences("solarsim", 0).contains("quality")) {

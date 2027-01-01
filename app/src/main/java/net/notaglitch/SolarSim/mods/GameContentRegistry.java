@@ -95,6 +95,8 @@ public final class GameContentRegistry implements ContentRegistries {
     @Override public Registry<net.notaglitch.solarsim.api.registry.AgeDef> ages() { return ages; }
     private final SimpleRegistry<net.notaglitch.solarsim.api.registry.ChoiceDef> choices = new SimpleRegistry<>();
     @Override public Registry<net.notaglitch.solarsim.api.registry.ChoiceDef> choices() { return choices; }
+    private final SimpleRegistry<net.notaglitch.solarsim.api.registry.PersonDef> people = new SimpleRegistry<>();
+    @Override public Registry<net.notaglitch.solarsim.api.registry.PersonDef> people() { return people; }
     /** by mod: how the atlas shows its technologies */
     private final Map<String, net.notaglitch.solarsim.api.registry.AtlasDef> atlases = new java.util.concurrent.ConcurrentHashMap<>();
     public net.notaglitch.solarsim.api.registry.AtlasDef atlas(String modId) { return atlases.get(modId); }
@@ -425,6 +427,12 @@ public final class GameContentRegistry implements ContentRegistries {
                     var d = RegistryJsonLoader.parseChoice(json, modId);
                     if (!modId.equals(d.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + d.id());
                     choices.register(d.id(), d);
+                } else if (name.startsWith("data/people/")) {
+                    var d = RegistryJsonLoader.parsePerson(json, modId);
+                    if (!modId.equals(d.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + d.id());
+                    for (var one : d.named()) if (one.look() != null && (!net.notaglitch.SolarSim.Looks.valid(one.look()) || net.notaglitch.SolarSim.Looks.mixed(one.look())))
+                        throw new IllegalArgumentException("The look of " + one.name() + " can't be read: " + d.id());
+                    people.register(d.id(), d);
                 } else if (name.startsWith("data/atlas/")) {
                     var d = RegistryJsonLoader.parseAtlas(json, modId);
                     if (!modId.equals(d.id().namespace())) throw new IllegalArgumentException("Foreign namespace: " + d.id());
@@ -439,10 +447,19 @@ public final class GameContentRegistry implements ContentRegistries {
                     quests.register(d.id(), d);
                 }
             }
+            // whose looks a species or a native people has: read after all of them, in whatever order the files come
+            for (SpeciesDef d : species.all()) if (modId.equals(d.id().namespace())) checkPeople(modId, d.people(), d.id());
+            for (var d : natives.all()) if (modId.equals(d.id().namespace())) checkPeople(modId, d.people(), d.id());
         } catch (Exception failure) {
             removeMod(modId);
-            throw new IllegalArgumentException("Invalid declarative data in " + modId, failure);
+            throw new IllegalArgumentException("Invalid declarative data in " + modId + (failure.getMessage() == null ? "" : ": " + failure.getMessage()), failure);
         }
+    }
+
+    /** looks from the same mod must be there. Those of another mod may be missing: then they look like the game's own */
+    private void checkPeople(String modId, ModId look, ModId of) {
+        if (look != null && modId.equals(look.namespace()) && !people.contains(look))
+            throw new IllegalArgumentException("No people " + look + " in data/people, which " + of + " asks for");
     }
 
     public void removeMod(String modId) {
@@ -467,6 +484,7 @@ public final class GameContentRegistry implements ContentRegistries {
         quests.clearMod(modId);
         ages.clearMod(modId);
         choices.clearMod(modId);
+        people.clearMod(modId);
         atlases.remove(modId);
         researchGalaxies.remove(modId);
         removeVisuals(modId);
@@ -492,6 +510,7 @@ public final class GameContentRegistry implements ContentRegistries {
         quests.map.clear();
         ages.map.clear();
         choices.map.clear();
+        people.map.clear();
         atlases.clear();
         researchGalaxies.clear();
         visuals.clear();
@@ -534,6 +553,7 @@ public final class GameContentRegistry implements ContentRegistries {
             public Registry<net.notaglitch.solarsim.api.registry.RoleDef> roles(){return scopedRegistry(owner,roles,net.notaglitch.solarsim.api.registry.RoleDef::id);}
             public Registry<net.notaglitch.solarsim.api.registry.CivilizationDef> civilizations(){return scopedRegistry(owner,civilizations,net.notaglitch.solarsim.api.registry.CivilizationDef::id);}
             public Registry<net.notaglitch.solarsim.api.registry.NativeDef> natives(){return scopedRegistry(owner,natives,net.notaglitch.solarsim.api.registry.NativeDef::id);}
+            public Registry<net.notaglitch.solarsim.api.registry.PersonDef> people(){return scopedRegistry(owner,people,net.notaglitch.solarsim.api.registry.PersonDef::id);}
             public Registry<net.notaglitch.solarsim.api.registry.QuestDef> quests(){return scopedRegistry(owner,quests,net.notaglitch.solarsim.api.registry.QuestDef::id);}
         };
     }

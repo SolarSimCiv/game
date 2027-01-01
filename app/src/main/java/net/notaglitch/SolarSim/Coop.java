@@ -772,6 +772,7 @@ final class Coop {
                 p.spawnNearName = Net.spawnName(f.length > 1 ? f[1] : "");
                 p.allowNearbySpawns = f.length > 2 && "1".equals(f[2].trim());
                 p.modSpecies = f.length > 3 ? f[3].trim() : "";
+                p.commander = f.length > 4 ? f[4] : "";
                 admitPlayer(p);
                 break;
             }
@@ -871,6 +872,9 @@ final class Coop {
                 }
                 break;
             }
+            case "COMMANDER": // someone from an older galaxy decides who leads them, once
+                if (vsGame != null && p != null) p.send("COMMANDER", vsGame.commander(p, m.body));
+                break;
             case "CIV_RENAME":
                 if(vsGame!=null && p!=null) {
                     boolean accepted=vsGame.renameCiv(p,m.body);
@@ -1315,6 +1319,12 @@ final class Coop {
                 break;
             case "CIV_NAMES":
                 if(vsMode())v.receiveCivilizationNames(m.body);
+                break;
+            case "COMMANDER":
+                if (vsMode() && v.civ != null && !m.body.isEmpty()) {
+                    v.civ.commander = Commander.clean(m.body);
+                    v.saveGame();
+                }
                 break;
             case "CIV_RENAME_RESULT":
                 if(m.body.startsWith("OK\t")) {
@@ -1991,6 +2001,12 @@ final class Coop {
                 return "trader\t" + f[1];
             case "rival":
                 return "rival\t" + f[1];
+            case "town":
+                return "town\t" + f[1] + "\t" + f[2] + "\t" + f[6];
+            case "called": // one for each thing that was renamed
+                return "called" + line.substring(line.indexOf('\t', 7));
+            case "zones": case "streets": // one per city
+                return f[0] + "\t" + f[1] + "\t" + f[2] + "\t" + f[3];
             case "native": // their worlds never move: one line each
                 return "native\t" + f[1];
             case "rcol":
@@ -2241,6 +2257,12 @@ final class Coop {
         dst.flyDaySum = src.flyDaySum;
         dst.flySci = src.flySci;
         if (src.civName != null && !src.civName.isEmpty()) dst.civName = src.civName;
+        dst.commander = src.commander;
+        dst.towns.clear();
+        dst.towns.addAll(src.towns);
+        dst.plans.clear();
+        dst.plans.addAll(src.plans);
+        dst.names.set(src.names);
         dst.infamy = src.infamy;
         dst.slugIn = src.slugIn;
         dst.atrocities = src.atrocities;

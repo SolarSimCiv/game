@@ -14,6 +14,8 @@ import java.util.TreeMap;
 import java.util.function.Supplier;
 import net.notaglitch.SolarSim.mods.CrashIsolator;
 import net.notaglitch.SolarSim.mods.GameContentRegistry;
+import net.notaglitch.SolarSim.mods.HomeState;
+import net.notaglitch.SolarSim.mods.ModCivState;
 import net.notaglitch.SolarSim.mods.ModManager;
 import net.notaglitch.SolarSim.mods.SimulationHost;
 import net.notaglitch.solarsim.api.ModId;
@@ -22,6 +24,8 @@ import net.notaglitch.solarsim.api.event.Event;
 import net.notaglitch.solarsim.api.event.SimulationEvents;
 import net.notaglitch.solarsim.api.contract.StateMigration;
 import net.notaglitch.solarsim.api.json.ModJson;
+import net.notaglitch.solarsim.api.registry.MapRules;
+import net.notaglitch.solarsim.api.registry.PersonDef;
 import net.notaglitch.solarsim.api.registry.VanillaIds;
 import net.notaglitch.solarsim.api.sim.*;
 
@@ -82,6 +86,7 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
     private final boolean act;
     private final Empire empire = new Empire();
     private final Gal galaxy = new Gal();
+    private final Fam family = new Fam();
 
     /** the replacements in use, by system */
     private Map<String, GameContentRegistry.SystemProposal> systems = Map.of();
@@ -378,6 +383,17 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
 
     @Override void age(ModId id) {
         if (act && heard(SimulationEvents.AgeBeganEvent.class)) tell(new SimulationEvents.AgeBeganEvent(empire, id));
+    }
+
+    @Override void cityFounded(int sys, String body, String name) {
+        if (act && heard(SimulationEvents.CityFoundedEvent.class)) tell(new SimulationEvents.CityFoundedEvent(empire, new Town(sys, body, name)));
+    }
+
+    @Override void family(int change, HomeState.Family.Kin who) {
+        if (!act || !heard(SimulationEvents.FamilyChangedEvent.class)) return;
+        List<Person> heads = family.heads();
+        tell(new SimulationEvents.FamilyChangedEvent(empire, family, SimulationEvents.FamilyChangedEvent.Change.values()[change],
+                change == NEW_HEAD ? heads.get(heads.size() - 1) : person(who, change == BIRTH ? Lineage.child(civ, who) : Lineage.look(civ, heads.size() - 1, true))));
     }
 
     @Override void appeared(Civ.Rival r) {
@@ -1033,6 +1049,32 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
             if (rate == 0) here.remove(k); else here.put(k, rate);
             if (here.isEmpty()) civ.modState.colonyRates.remove(at);
         }
+        @Override public List<CityHandle> cities() {
+            look();
+            List<CityHandle> out = new ArrayList<>();
+            for (Cities.City k : citiesOf(c)) out.add(new Town(c.sys, c.body, k.name));
+            return List.copyOf(out);
+        }
+        @Override public Map<ModId, Double> cityCost() {
+            look();
+            double[] cost = Cities.cost(civ, c.sys, c.body);
+            Map<ModId, Double> out = new LinkedHashMap<>();
+            for (int i = 0; i < GOODS.length; i++) if (cost[i] > 0) out.put(GOODS[i], cost[i]);
+            return java.util.Collections.unmodifiableMap(out);
+        }
+        @Override public Optional<MapPoint> findCityPlace(MapPoint near) {
+            finite(near.longitude());
+            finite(near.latitude());
+            if (citiesOf(c).isEmpty()) return Optional.empty();
+            Body b = v.bodyOf(c.sys, c.body);
+            double[] at = theirs(() -> Cities.findSpot(v.civView, civ, c, b, PlanetMap.wrap(Math.toRadians(near.longitude())), -Math.toRadians(near.latitude())));
+            return at == null ? Optional.empty() : Optional.of(point(at[0], at[1]));
+        }
+        @Override public OrderResult foundCity(MapPoint place) {
+            finite(place.longitude());
+            finite(place.latitude());
+            return order("city", c.sys, c.body, PlanetMap.wrap(Math.toRadians(place.longitude())), -Math.toRadians(place.latitude()));
+        }
         @Override public boolean isSettled() { return c.settled; }
         @Override public boolean isSupplied() { return c.linked; }
         @Override public double localStock(ModId id) { look(); return c.stock[good(id)]; }
@@ -1089,6 +1131,265 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         }
     }
 
+    // ---------------------------------------------------------------- people, families and cities
+
+    private static Person person(int id, String name, String from, PeopleArt.Look k) {
+        var d = ModPeople.def(k.people);
+        String kind = d != null ? d.kind() : PersonDef.KINDS.get(k.kind);
+        List<String> subs = PersonDef.SUBS_BY_KIND.getOrDefault(kind, List.of());
+        return new Person(id, name, kind, k.sub >= 0 && k.sub < subs.size() ? subs.get(k.sub) : "", d == null ? Optional.empty() : Optional.of(d.id()), from.substring(from.indexOf(':') + 1));
+    }
+
+    private static Person person(HomeState.Family.Kin k, PeopleArt.Look look) { return person(k.seed, k.name, k.from, look); }
+
+    /** what a player could order as well, under the same rules */
+    private OrderResult order(Object... parts) {
+        if (!change()) return new OrderResult(false, "Whoever runs the galaxy decides that");
+        ModOrders.Answer a = theirs(() -> ModOrders.give(v, civ, ModOrders.line(parts)));
+        if (a.done) {
+            civ.refreshMods();
+            if (whose == null) {
+                v.modStateDue = true;
+                if (v.coop != null) v.coop.stateChanged();
+            }
+        }
+        return new OrderResult(a.done, a.text);
+    }
+
+    /** the view asks who lives there: on a host it is somebody else's civilization for that long */
+    private <T> T theirs(Supplier<T> work) {
+        Civ was = v.civView.civ;
+        if (was == civ) return work.get();
+        v.civView.civ = civ;
+        Ages.speak(civ);
+        try {
+            return work.get();
+        } finally {
+            v.civView.civ = was;
+            Ages.speak(was);
+        }
+    }
+
+    private int homeSystem() { String at = civ.modState.home.place; return Integer.parseInt(at.substring(0, at.indexOf('|'))); }
+    private String homeWorld() { String at = civ.modState.home.place; return at.substring(at.indexOf('|') + 1); }
+
+    private static MapPoint point(double lon, double lat) { return new MapPoint(Math.toDegrees(lon), -Math.toDegrees(lat)); }
+
+    private List<Cities.City> citiesOf(Civ.Colony k) {
+        if (k == null || !k.settled || Homeland.on(civ)) return List.of();
+        Body b = v.bodyOf(k.sys, k.body);
+        if (b == null || b.star || b.blackHole || !Civ.solid(b.ptype)) return List.of();
+        boolean home = civ.homeSys == k.sys && k.body.equals(civ.homeBody);
+        return theirs(() -> Cities.of(v.civView, civ, k, b, home ? PlanetMap.of(v.renderer, b) : null)); // only countries need the map
+    }
+
+    private static final String[] SIZES = {"camp", "village", "town", "city", "great_city"}, SIDES = {"south", "north", "east", "west"};
+
+    private static char letter(String zone) {
+        int z = MapRules.DISTRICTS.indexOf(zone);
+        if (z < 0) throw new IllegalArgumentException("There is no zone " + zone + ": " + String.join(", ", MapRules.DISTRICTS));
+        return Zones.LETTERS.charAt(z);
+    }
+
+    /** a city, or a settlement before space travel. It is looked up by name each time: others can replace the whole civilization */
+    private final class Town implements CityHandle {
+        private final int sys;
+        private final String body, name;
+        Town(int sys, String body, String name) {
+            this.sys = sys;
+            this.body = body;
+            this.name = name;
+        }
+
+        private ModCivState.Placed settlement() {
+            if (Homeland.on(civ) && civ.modState.home.place.equals(key(sys, body))) for (ModCivState.Placed p : Homeland.settlements(civ)) if (p.name.equals(name)) return p;
+            return null;
+        }
+        private Cities.City city() {
+            for (Cities.City c : citiesOf(civ.colony(sys, body))) if (c.name.equals(name)) return c;
+            return null;
+        }
+
+        @Override public String name() { return name; }
+        @Override public int systemId() { return sys; }
+        @Override public String bodyName() { return body; }
+        @Override public MapPoint place() {
+            look();
+            ModCivState.Placed p = settlement();
+            Cities.City c = p == null ? city() : null;
+            return p != null ? point(p.lon, p.lat) : c != null ? point(c.lon, c.lat) : new MapPoint(0, 0);
+        }
+        @Override public String country() {
+            look();
+            if (Homeland.on(civ)) return civ.civName == null ? "" : civ.civName;
+            Cities.City c = city();
+            if (c == null || c.country < 0) return "";
+            Body b = v.bodyOf(sys, body);
+            return theirs(() -> Cities.land(civ, b, PlanetMap.of(v.renderer, b), v.civView.waterCities(b)).countries.get(c.country).name);
+        }
+        @Override public boolean capital() {
+            look();
+            ModCivState.Placed p = settlement();
+            Cities.City c = p == null ? city() : null;
+            return p != null ? p == Homeland.settlements(civ).get(0) : c != null && c.capital;
+        }
+        @Override public boolean founded() {
+            look();
+            Cities.City c = Homeland.on(civ) ? null : city();
+            return settlement() != null || c != null && c.town != null;
+        }
+        @Override public double population() {
+            look();
+            ModCivState.Placed p = settlement();
+            Cities.City c = p == null ? city() : null;
+            return p != null ? Homeland.people(civ, p) / 1e6 : c != null ? c.people : 0;
+        }
+        @Override public String size() { look(); return SIZES[new Plan().size]; }
+        @Override public boolean canBeZoned() { look(); return Homeland.on(civ) ? settlement() != null && Homeland.zoning(civ) : city() != null; }
+
+        /** all that is known about its zones now */
+        private final class Plan {
+            int size;
+            String letters = "";
+            double[] since = {};
+            CityGrid.Own own;
+            /** it waits for its zones */
+            boolean founded, there;
+            double now, takes = 1;
+            Plan() {
+                ModCivState.Placed p = settlement();
+                Cities.City c = p == null ? city() : null;
+                there = p != null || c != null;
+                if (p != null) {
+                    size = Homeland.size(p);
+                    letters = p.zones;
+                    since = p.zoned;
+                    own = theirs(() -> Homeland.own(v, civ, p));
+                    now = civ.modState.home.time;
+                    takes = Zones.SECONDS;
+                } else if (c != null) {
+                    size = Zones.size(c.people);
+                    Cities.Plan of = Cities.plan(civ, sys, body, name);
+                    if (of != null) {
+                        letters = of.blocks;
+                        since = of.since;
+                    }
+                    Body b = v.bodyOf(sys, body);
+                    long seed = Cities.seed(b, name);
+                    own = theirs(() -> Cities.own(of == null ? null : of.own, seed, Cities.shape(v.civView, civ, b, c.lon, c.lat, seed)));
+                    founded = c.town != null;
+                    now = civ.day;
+                    takes = Zones.DAYS;
+                }
+            }
+        }
+
+        private OrderResult give(String what, Object... more) {
+            ModCivState.Placed p = settlement();
+            List<Object> all = new ArrayList<>();
+            all.add(what);
+            java.util.Collections.addAll(all, p != null ? new Object[]{p.lon, p.lat} : new Object[]{sys, body, name});
+            java.util.Collections.addAll(all, more);
+            return order(all.toArray());
+        }
+
+        @Override public List<String> districts() {
+            look();
+            Plan p = new Plan();
+            List<String> out = new ArrayList<>();
+            if (p.there) for (int i = 0; i < Zones.blocks(p.size); i++) {
+                int z = Zones.zone(p.letters, p.founded, i);
+                out.add(z < 0 ? "" : MapRules.DISTRICTS.get(z));
+            }
+            return List.copyOf(out);
+        }
+        @Override public OrderResult zoneDistricts(List<String> zones) {
+            if (zones.size() > Zones.PATTERN.length()) throw new IllegalArgumentException("A city has at most " + Zones.PATTERN.length() + " districts");
+            StringBuilder s = new StringBuilder();
+            for (String z : zones) s.append(z.isEmpty() ? '-' : letter(z));
+            return give("zone", s);
+        }
+        @Override public OrderResult balance() {
+            Plan p = new Plan();
+            OrderResult r = give("zone", Zones.PATTERN);
+            if (!r.done() || p.own == null) return r;
+            StringBuilder own = new StringBuilder(); // and what lies beyond the city decides for itself again
+            for (Map.Entry<Integer, CityGrid.Painted> e : p.own.lots.entrySet()) {
+                CityGrid.Lot l = p.own.grid(p.size).find(e.getKey());
+                if (l != null && l.district < 0 && e.getValue().zone != CityGrid.ITSELF) own.append(CityGrid.pack(e.getKey(), 4));
+            }
+            return own.length() == 0 ? r : give("paint", "B:" + own);
+        }
+        @Override public List<CityLot> lots() {
+            look();
+            Plan p = new Plan();
+            List<CityLot> out = new ArrayList<>();
+            if (p.own != null) for (CityGrid.Lot l : p.own.grid(p.size).lots) {
+                int z = CityGrid.zone(l, p.letters, p.founded, p.own);
+                out.add(new CityLot(l.key, l.i, l.j, SIDES[l.side], l.district, z < 0 ? "" : z == CityGrid.ITSELF ? "any" : MapRules.DISTRICTS.get(z), CityGrid.built(l, p.letters, p.since, p.own, p.now, p.takes)));
+            }
+            return List.copyOf(out);
+        }
+        @Override public OrderResult zoneLots(String zone, java.util.Collection<Integer> lots) {
+            char z = zone.equals("any") ? 'B' : letter(zone);
+            StringBuilder s = new StringBuilder();
+            for (int id : lots) {
+                if (id < 0 || id >= 1 << 18) return new OrderResult(false, "There is no lot " + id);
+                s.append(CityGrid.pack(id, 4));
+            }
+            return give("paint", z + ":" + s);
+        }
+        @Override public List<CityRoad> drawnRoads() {
+            look();
+            Plan p = new Plan();
+            List<CityRoad> out = new ArrayList<>();
+            if (p.own != null) for (int r : p.own.grid(p.size).drawn) out.add(new CityRoad(CityGrid.kOf(r) == 0, CityGrid.iOf(r), CityGrid.jOf(r)));
+            return List.copyOf(out);
+        }
+        @Override public int roadLimit() { look(); Plan p = new Plan(); return p.own == null ? 0 : p.own.grid(p.size).most(); }
+        private String keys(List<CityRoad> roads) {
+            StringBuilder s = new StringBuilder();
+            for (CityRoad r : roads) {
+                if (Math.abs(r.column()) > CityGrid.FAR || Math.abs(r.row()) > CityGrid.FAR) return null;
+                s.append(CityGrid.pack(CityGrid.road(r.across() ? 0 : 1, r.column(), r.row()), 3));
+            }
+            return s.toString();
+        }
+        private static final OrderResult FAR = new OrderResult(false, "Too far out");
+        @Override public OrderResult drawRoads(List<CityRoad> roads) { String s = keys(roads); return s == null ? FAR : give("road", s, ""); }
+        @Override public OrderResult removeRoads(List<CityRoad> roads) { String s = keys(roads); return s == null ? FAR : give("road", "", s); }
+    }
+
+    private final class Fam implements FamilyHandle {
+        private HomeState.Family of() { look(); return Lineage.of(civ); }
+        private List<Person> all(List<HomeState.Family.Kin> of, java.util.function.Function<HomeState.Family.Kin, PeopleArt.Look> look) {
+            List<Person> out = new ArrayList<>();
+            for (HomeState.Family.Kin k : of) out.add(person(k, look.apply(k)));
+            return List.copyOf(out);
+        }
+        @Override public boolean leads() { look(); return Lineage.on(civ); }
+        @Override public int generation() { return of() == null ? 0 : of().heads.size(); }
+        @Override public List<Person> heads() {
+            List<Person> out = new ArrayList<>();
+            if (of() != null) for (int i = 0; i < of().heads.size(); i++) out.add(person(of().heads.get(i).seed, of().heads.get(i).name, "", Lineage.look(civ, i, false)));
+            return List.copyOf(out);
+        }
+        @Override public Optional<Person> partner() {
+            HomeState.Family f = of();
+            return f == null || f.head().with == null ? Optional.empty() : Optional.of(person(f.head().with, Lineage.look(civ, f.heads.size() - 1, true)));
+        }
+        @Override public List<Person> children() { return of() == null ? List.of() : all(of().children, k -> Lineage.child(civ, k)); }
+        @Override public Optional<Person> heir() {
+            List<Person> all = children();
+            return all.isEmpty() ? Optional.empty() : Optional.of(all.get(Math.min(of().heir, all.size() - 1)));
+        }
+        @Override public List<Person> suitors() { return of() == null ? List.of() : all(of().suitors, k -> Lineage.suitor(civ, k)); }
+        @Override public double timeGone() { return leads() ? Lineage.gone(civ) : 1; }
+        @Override public OrderResult choosePartner(int suitor) { return order("family", "partner", suitor); }
+        @Override public OrderResult letFamilyChoose() { return order("family", "any", ""); }
+        @Override public OrderResult chooseHeir(int child) { return order("family", "heir", child); }
+    }
+
     /** a world of another civilization: only to read */
     private final class RivalCol implements ColonyHandle {
         private final Civ.RCol c;
@@ -1111,6 +1412,10 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         @Override public int buildingLevel(ModId id) { return 0; }
         @Override public void setBuildingLevel(ModId id, int level) {}
         @Override public int maxBuildingLevel(ModId id) { return 0; }
+        @Override public List<CityHandle> cities() { return List.of(); }
+        @Override public Map<ModId, Double> cityCost() { return Map.of(); }
+        @Override public Optional<MapPoint> findCityPlace(MapPoint near) { return Optional.empty(); }
+        @Override public OrderResult foundCity(MapPoint place) { return new OrderResult(false, "Not possible here"); }
     }
 
     private final class Nat implements NativeHandle {
@@ -1393,6 +1698,18 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         }
         @Override public double gateProgress() { look(); return civ.goals[9] ? 1 : Math.max(0, Math.min(1, civ.gateFed / Math.max(1e-9, civ.gateNeed()))); }
         @Override public void declareVictory() { if (change()) civ.won = true; }
+        @Override public Optional<Person> commander() {
+            look();
+            return Optional.of(person(Lineage.on(civ) ? Lineage.head(civ).seed : 0, Commander.name(civ), "", Commander.of(civ)));
+        }
+        @Override public Optional<FamilyHandle> family() { look(); return Lineage.of(civ) == null ? Optional.empty() : Optional.of(family); }
+        @Override public List<CityHandle> cities() {
+            look();
+            List<CityHandle> out = new ArrayList<>();
+            if (Homeland.on(civ)) for (ModCivState.Placed p : Homeland.settlements(civ)) out.add(new Town(homeSystem(), homeWorld(), p.name));
+            else for (Civ.Colony c : civ.colonies) out.addAll(new Col(c).cities());
+            return List.copyOf(out);
+        }
         private void own(ModId source) {
             if (!caller().equals(source.namespace())) throw new IllegalArgumentException("A modifier's source must be in the mod's own namespace, not " + source);
         }
@@ -1449,5 +1766,8 @@ public final class ModSimulation extends SimHooks implements SimulationHost {
         @Override public Set<Integer> completedGoals() { return Set.of(); }
         @Override public double gateProgress() { return 0; }
         @Override public void declareVictory() {}
+        @Override public Optional<Person> commander() { return Optional.empty(); }
+        @Override public Optional<FamilyHandle> family() { return Optional.empty(); }
+        @Override public List<CityHandle> cities() { return List.of(); }
     }
 }

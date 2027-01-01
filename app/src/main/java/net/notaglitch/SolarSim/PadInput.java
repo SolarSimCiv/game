@@ -153,7 +153,7 @@ final class PadInput {
     }
 
     int where() {
-        if (v.worldLoad != null || v.bench.running || v.bench.showingResults() || v.prompt != null || v.nativeMessagesOpen || v.screen != 0
+        if (v.worldLoad != null || v.bench.running || v.bench.showingResults() || v.prompt != null || v.commanderView.open || v.nativeMessagesOpen || v.screen != 0
                 || ModScreen.surface() || v.gamePauseMenu || v.socialMenu) return Controls.IN_MENU;
         CivView c = v.civActive() ? v.civView : null;
         if (v.galaxyOpen) return c != null && c.picker.open() ? Controls.IN_MENU : Controls.IN_MAP;
@@ -219,6 +219,7 @@ final class PadInput {
                 if (focused && spot() != null) confirm(input);
                 else if (a == Controls.Act.FIRE) fire();
                 else if (onChosenStar()) v.onGalaxyUi(SimView.U_GAL_TRAVEL);
+                else if (zoning()) { cancelPress(); pressBy = input; planning = true; carrying = grabbed = false; }
                 else beginPress(input, centerX(), centerY(), true);
                 break;
             case BACK: back(); break;
@@ -232,7 +233,7 @@ final class PadInput {
 
     private void back() {
         CivView c = v.civActive() ? v.civView : null;
-        if (v.bench.running || v.bench.showingResults() || v.prompt != null || ModHooks.isUiOpen() || ModScreen.surface()) {
+        if (v.bench.running || v.bench.showingResults() || v.prompt != null || ModHooks.isUiOpen() || v.commanderView.open || ModScreen.surface()) {
             v.onBack();
             return;
         }
@@ -261,6 +262,10 @@ final class PadInput {
 
     /** the tabs or pages of whatever is open */
     private void tab(int d) {
+        if (v.commanderView.open) {
+            if (v.prompt == null) v.commanderView.turnTab(d);
+            return;
+        }
         if (ModScreen.surface()) return;
         if (v.pc.turnPage(d)) return;
         if (v.screen == 3 || v.screen == 4 || v.screen == SimView.SCREEN_GUIDE) {
@@ -276,6 +281,15 @@ final class PadInput {
     private int pressBy = 0;
     private float pressX, pressY;
     private boolean pressMoves;
+    /** the press is on the map of a city that is being zoned: a short one paints where the marker is, and holding it paints or draws along the way */
+    private boolean planning, carrying, grabbed;
+
+    private CityView city() { return v.pc.onMap() && v.civView.map.inside.open ? v.civView.map.inside : null; }
+
+    private boolean zoning() {
+        CityView k = city();
+        return k != null && k.zones.open && k.down == 0;
+    }
 
     private void touch(int action, float x, float y) {
         long now = android.os.SystemClock.uptimeMillis();
@@ -297,6 +311,11 @@ final class PadInput {
     private void endPress() {
         if (pressBy == 0) return;
         pressBy = 0;
+        if (planning) {
+            planning = false;
+            if (!carrying && zoning()) city().zones.tap(centerX(), centerY());
+            return;
+        }
         touch(MotionEvent.ACTION_UP, pressX, pressY);
         if (!focused || v.screen != 0 || v.gamePauseMenu || !v.civActive()) return;
         if (atlas() && v.civView.techTree.cardOf(focusId)) v.civView.techTree.revealSelected();
@@ -328,6 +347,10 @@ final class PadInput {
     private void cancelPress() {
         if (pressBy == 0) return;
         pressBy = 0;
+        if (planning) {
+            planning = false;
+            return;
+        }
         touch(MotionEvent.ACTION_CANCEL, pressX, pressY);
     }
 
@@ -353,9 +376,13 @@ final class PadInput {
 
     boolean focused;
     private int focusId;
+    private String focusFace = "";
     private float focusX, focusY; // where it was last, to find it again after a scroll or a new layout
     private int layer;
     private final HashMap<Integer, Integer> remembered = new HashMap<>(); // the last highlight on each menu
+
+    /** what a button looks like: on a world's map the numbers of buttons change with what is shown */
+    private static String face(Spot s) { return s.btn == null ? "" : s.btn.label + "|" + s.btn.icon; }
 
     private void focus(Spot s) {
         focused = s != null;
@@ -364,6 +391,7 @@ final class PadInput {
         focusId = s.id;
         focusX = s.r.centerX();
         focusY = s.r.centerY();
+        focusFace = face(s);
         remembered.put(layer, focusId);
     }
 
@@ -409,6 +437,13 @@ final class PadInput {
         if (ModHooks.isUiOpen()) {
             int i = 1;
             for (RectF r : ModHooks.uiTargets()) add(out, i++, r, r.centerX(), r.centerY(), null);
+            return out;
+        }
+        if (v.commanderView.open) { // all by one number: they come and go as the page scrolls, so the place tells them apart
+            for (float[] z : v.commanderView.targets()) {
+                RectF r = new RectF(z[0], z[1], z[2], z[3]);
+                add(out, 1, r, z[4], z[5], null);
+            }
             return out;
         }
         if (ModScreen.surface()) {
@@ -457,6 +492,8 @@ final class PadInput {
     private int layerNow() {
         int h = v.screen + 31 * ModScreen.layer();
         h = mix(h, v.prompt != null);
+        h = mix(h, v.commanderView.open);
+        h = mix(h, v.commanderView.open && v.commanderView.picking != null);
         h = mix(h, v.worldLoad != null);
         h = mix(h, v.nativeMessagesOpen);
         h = mix(h, v.gamePauseMenu);
@@ -508,9 +545,10 @@ final class PadInput {
         ArrayList<Spot> all = spots();
         Spot best = null;
         float bd = Float.MAX_VALUE;
+        boolean map = !menu && v.pc.onMap();
         if (focused) for (Spot s : all) {
-            if (s.id != focusId) continue;
             float d = (float) Math.hypot(s.r.centerX() - focusX, s.r.centerY() - focusY);
+            if (map ? !face(s).equals(focusFace) && (s.id != focusId || d > 2) : s.id != focusId) continue;
             if (d < bd) {
                 bd = d;
                 best = s;
@@ -655,6 +693,7 @@ final class PadInput {
             return;
         }
         if (at != null && dir >= 2 && ModScreen.surface() && ModScreen.nudge(at.id - U_MOD_SPOT, dir == 2 ? -1 : 1)) return;
+        if (at != null && dir >= 2 && v.commanderView.open && v.prompt == null && v.commanderView.nudge(at.x, at.y, dir == 2 ? -1 : 1)) return;
         RectF from = new RectF();
         if (at != null) from.set(at.r);
         else from.set(centerX(), centerY(), centerX(), centerY());
@@ -666,6 +705,11 @@ final class PadInput {
         }
         if (to != null) focus(to);
         if (where() != Controls.IN_MENU) return;
+        if (v.commanderView.open && v.prompt == null) {
+            if (to != null) focusY -= v.commanderView.follow(to.r.centerX(), to.r.centerY());
+            v.invalidate();
+            return;
+        }
         if (atlas()) {
             if (to != null) v.civView.techTree.show(to.id);
         } else if (dir < 2 && !paged()) {
@@ -736,11 +780,12 @@ final class PadInput {
     private long lastTick;
 
     float centerX() {
-        return v.getWidth() / 2f + (v.galaxyOpen ? 0 : v.viewShiftX);
+        return v.getWidth() / 2f + (v.galaxyOpen || city() != null ? 0 : v.viewShiftX);
     }
 
     float centerY() {
-        return v.getHeight() / 2f;
+        CityView k = city();
+        return k != null ? k.aim() : v.getHeight() / 2f;
     }
 
     void tick() {
@@ -761,6 +806,13 @@ final class PadInput {
                 pressX = (float) SimView.clamp(pressX + x * px, 0, v.getWidth());
                 pressY = (float) SimView.clamp(pressY + y * px, 0, v.getHeight());
                 touch(MotionEvent.ACTION_MOVE, pressX, pressY);
+            } else if (pressBy != 0 && planning && zoning()) { // the map moves along under the marker
+                if (!carrying) {
+                    carrying = true;
+                    grabbed = city().grab(centerX(), centerY());
+                }
+                v.pc.pan(x * px * 0.55f, y * px * 0.55f);
+                if (grabbed) city().zones.drag(centerX(), centerY());
             } else {
                 focused = false;
                 v.pc.pan(x * px, y * px);
@@ -867,7 +919,7 @@ final class PadInput {
         if (where == Controls.IN_MENU) {
             boolean again = chose(s);
             hint(Controls.Act.CONFIRM, v.helpOpen ? "Close" : !again ? "Select" : !atlas() ? "Confirm" : v.civView.techTree.canStart() ? "Start research" : "Select");
-            if (v.screen != 1 || v.newChoice || v.singleMenu || v.multiMenu || v.vsSetup || v.socialMenu || ModScreen.surface()) hint(Controls.Act.BACK, "Back");
+            if (v.screen != 1 || v.newChoice || v.singleMenu || v.multiMenu || v.vsSetup || v.socialMenu || v.commanderView.open || ModScreen.surface()) hint(Controls.Act.BACK, "Back");
             if (v.screen == 4 && v.showKeys && v.controls.padAct(Controls.IN_MENU, Controls.X) == null) {
                 hintIn.add(new int[]{Controls.X, 0});
                 hintText.add("Leave empty");
@@ -882,10 +934,13 @@ final class PadInput {
             hint(Controls.Act.BACK, "Cancel");
         } else {
             boolean ground = v.pc.onMap();
-            hint(Controls.Act.SELECT, ground ? s == null && v.civView.map.placing != null ? "Build here" : "Select" : !onChosenStar() ? "Select" : v.gSel == v.currentSystem ? "Return here" : v.civ == null ? "Travel here" : "View system");
+            CityView k = city();
+            hint(Controls.Act.SELECT, s == null && zoning() ? k.zones.roads ? "Draw (hold and move)" : "Paint (hold and move)" : s == null && k != null && k.down == 0 ? "Go to the street" : s == null && k == null && ground && v.civView.map.visits(centerX(), centerY()) ? "Visit" : ground ? s == null && (v.civView.map.placing != null || v.civView.map.founding) ? "Build here" : "Select" : !onChosenStar() ? "Select" : v.gSel == v.currentSystem ? "Return here" : v.civ == null ? "Travel here" : "View system");
+            if (ground) hint(Controls.Act.ZOOM_OUT, Controls.Act.ZOOM_IN, "Zoom");
             hint(Controls.Act.PAUSE, v.paused ? "Resume" : "Pause");
             if (!ground) hint(Controls.Act.GALAXY, v.galaxyOpen ? "System" : "Galaxy");
-            else if (v.civView.map.placing != null) hint(Controls.Act.BACK, "Cancel");
+            else if (v.civView.map.inside.open) hint(Controls.Act.BACK, v.civView.map.inside.zones.open || v.civView.map.inside.within != null ? "Close" : v.civView.map.inside.down > 0 ? "City map" : "Leave");
+            else if (v.civView.map.placing != null || v.civView.map.founding) hint(Controls.Act.BACK, "Cancel");
             hint(Controls.Act.SLOWER, Controls.Act.FASTER, "Time");
             hint(Controls.Act.FOCUS, "Buttons");
             hint(Controls.Act.GAME_MENU, "Menu");

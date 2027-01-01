@@ -29,6 +29,20 @@ final class CivName {
         String name = safe(proposed);
         int length = name.codePointCount(0, name.length());
         if (length < 3 || length > 32 || !Character.isLetterOrDigit(name.codePointAt(0))) return false;
+        return decent(name);
+    }
+
+    /** what a world, a station or a city may be called: "" for none, null for what can't be */
+    static String place(String proposed) {
+        if (proposed == null) return "";
+        String name = safe(proposed);
+        if (!proposed.trim().equals(name)) return null;
+        if (name.isEmpty()) return "";
+        int length = name.codePointCount(0, name.length());
+        return length >= 2 && length <= Names.LONGEST && Character.isLetterOrDigit(name.codePointAt(0)) && decent(name) ? name : null;
+    }
+
+    private static boolean decent(String name) {
         String lower = name.toLowerCase(Locale.ROOT);
         StringBuilder tokenSb = new StringBuilder();
         for (int i = 0; i < lower.length(); i++) {

@@ -236,9 +236,171 @@ public final class ConsoleNetCheck {
                     break;
                 }
                 case "people": sim.cCustomSpecies = a[1]; break; // a mod's species, for create
+                case "mixed": { // people put together from anyone and their relatives: the same number everywhere
+                    long from = System.nanoTime();
+                    say("mixed " + mixed() + ", " + (System.nanoTime() - from) / 1000000 + " ms");
+                    break;
+                }
+                case "commander": { // the creator, with that body on that page; and what comes back is what was written
+                    if (sim.screen != 2) sim.openCreate();
+                    int body = Integer.parseInt(a[1]);
+                    PeopleArt.Look k = body == PeopleArt.CUSTOM ? Mixed.surprise(new java.util.Random(41), 8, -1) : PeopleArt.look(body, -1, 3, 41, 8);
+                    String text = Looks.write("Vega", k);
+                    say("commander " + text.length() + " letters, same " + text.equals(Looks.write("Vega", Looks.read(text))) + " " + text.hashCode());
+                    sim.cCommander = text;
+                    sim.cSpecies = Commander.species(k);
+                    if (a.length > 2) {
+                        sim.onScreenUi(SimView.U_C_COMMANDER);
+                        sim.commanderView.tab = Integer.parseInt(a[2]);
+                    } else while (sim.commanderView.open) sim.onBack();
+                    frames(200);
+                    break;
+                }
+                case "globe": { // the homeworld as a globe, that much closer; with "found", a new city as well
+                    var map = sim.civView.map;
+                    if (map.placing == null && !map.globe && !map.enter(null)) say("globe: no");
+                    map.globe = true;
+                    frames(400);
+                    if (a.length > 1) map.zoomAt(Float.parseFloat(a[1]), sim.getWidth() / 2f, sim.getHeight() / 2f);
+                    if (a.length > 2) {
+                        sim.civ.res[Civ.CR] = sim.civ.res[Civ.METAL] = 5000;
+                        map.startFounding();
+                        map.find();
+                        map.build();
+                    }
+                    frames(6000);
+                    StringBuilder all = new StringBuilder();
+                    for (Cities.City k : map.cities()) all.append(k.name).append(String.format(java.util.Locale.US, " %.4f %.4f %d;", k.lon, k.lat, k.country));
+                    say("globe " + map.near + " " + map.ball.fine + " cities " + map.cities().size() + " " + all.toString().hashCode() + " " + all);
+                    break;
+                }
+                case "city": { // into the capital at that hour, that much closer; how many people, and how long a frame takes there
+                    var map = sim.civView.map;
+                    if (!map.inside.open) {
+                        if (map.body == null && !map.enter(null)) say("city: no");
+                        map.goIn(map.cities().get(0));
+                        frames(2500);
+                    }
+                    map.inside.down(true);
+                    frames(300);
+                    map.inside.hour = Float.parseFloat(a[1]);
+                    if (a.length > 2) map.inside.zoomAt(Float.parseFloat(a[2]), sim.getWidth() / 2f);
+                    long begun = System.nanoTime();
+                    int drawn = 0;
+                    for (; System.nanoTime() - begun < 3000000000L; drawn++) frames(1);
+                    int n = 0, lots = 0;
+                    for (var lane : map.inside.people) n += lane.size();
+                    StringBuilder where = new StringBuilder();
+                    for (Street.Row r : map.inside.street.rows) for (Street.Lot l : r.lots) { lots++; where.append(Math.round(l.x * 10)).append(','); }
+                    say("city open " + map.inside.open + " " + lots + " buildings " + where.toString().hashCode() + ", " + n + " people, " + (System.nanoTime() - begun) / 1000000 / drawn + " ms a frame");
+                    break;
+                }
+                case "map": { // the capital from above, or so far down to its street, and that much closer; how long a frame takes there
+                    var map = sim.civView.map;
+                    if (!map.inside.open) {
+                        if (map.body == null && !map.enter(null)) say("map: no");
+                        map.goIn(map.cities().get(0));
+                        frames(2500);
+                    }
+                    map.inside.at(Float.parseFloat(a[1]));
+                    if (a.length > 2) map.inside.zoomAt(Float.parseFloat(a[2]), sim.getWidth() / 2f);
+                    long begun = System.nanoTime();
+                    int drawn = 0;
+                    for (; System.nanoTime() - begun < 3000000000L; drawn++) frames(1);
+                    CityGrid g = map.inside.plots.grid;
+                    StringBuilder where = new StringBuilder();
+                    for (CityGrid.Lot l : g.lots) where.append(l.key).append(' ').append(Math.round(l.x * 10)).append(',');
+                    say("map open " + map.inside.open + " down " + map.inside.down + ", " + g.lots.size() + " lots " + where.toString().hashCode() + ", " + (System.nanoTime() - begun) / 1000000 / drawn + " ms a frame");
+                    break;
+                }
+                case "speed": { // how long a frame takes of whatever is shown now; with "turn", "pan" or "zoom" while it moves
+                    String way = a.length > 1 ? a[1] : "";
+                    var map = sim.civView.map;
+                    long begun = System.nanoTime(), worst = 0;
+                    int drawn = 0;
+                    for (; System.nanoTime() - begun < 2500000000L; drawn++) {
+                        long one = System.nanoTime();
+                        if (way.equals("turn")) map.pan(6, 2);
+                        if (way.equals("pan")) map.inside.pan(drawn / 40 % 2 == 0 ? 6 : -6, 0);
+                        if (way.equals("zoom")) map.inside.zoomAt(drawn / 30 % 2 == 0 ? 1.02f : 1 / 1.02f, sim.getWidth() / 2f, sim.getHeight() / 2f);
+                        frames(1);
+                        worst = Math.max(worst, System.nanoTime() - one);
+                    }
+                    say(String.format(java.util.Locale.US, "speed %s %.1f ms, worst %.1f", a.length > 2 ? a[2] : way, (System.nanoTime() - begun) / 1e6 / drawn, worst / 1e6));
+                    break;
+                }
+                case "road": { // draws the first piece of road that the capital can take
+                    var in = sim.civView.map.inside;
+                    if (!in.zones.open) in.zones.open();
+                    in.zones.roads = true;
+                    sim.civ.res[Civ.CR] = sim.civ.res[Civ.METAL] = 1000;
+                    for (int n = 0; n < 2 * 4096 && in.zones.add.isEmpty(); n++) {
+                        in.zones.toggle(n);
+                        if (in.zones.add.isEmpty() || in.zones.why() != null) { in.zones.add.clear(); in.zones.take.clear(); }
+                    }
+                    int had = in.plots.grid.lots.size();
+                    in.zones.decide();
+                    frames(1000);
+                    say("road " + in.plots.grid.drawn + ", " + (in.plots.grid.lots.size() - had) + " new lots, saved " + Civ.load(sim.civ.save()).plans.get(0).own.roads);
+                    break;
+                }
+                case "airless": { // the homeworld without its air, so that its cities stand under domes
+                    for (Galaxy.Planet h : sim.galaxy.systems.get(sim.civ.homeSys).planets) if (h.name.equals(sim.civ.homeBody)) h.type = Body.P_ROCKY;
+                    sim.civView.find(sim.civ.homeBody).ptype = Body.P_ROCKY;
+                    say("airless " + sim.civ.needsDomes(Body.P_ROCKY));
+                    break;
+                }
+                case "zones": { // the open city's panel; with letters, as in Zones, it is zoned that way; "built" lets it be finished
+                    var in = sim.civView.map.inside;
+                    if (a.length == 1) { in.zones.open(); frames(500); say("zones shown " + in.zones.open + " " + in.plots.grid.lots.size() + " lots: " + in.zones.promise()); break; }
+                    if (a[1].equals("built")) { sim.civ.day += Zones.DAYS; frames(1500); say("zones built"); break; }
+                    if (!in.zones.open) in.zones.open();
+                    for (CityGrid.Lot l : in.plots.grid.lots) if (l.district >= 0 && l.district < a[1].length()) {
+                        in.zones.brush = Zones.LETTERS.indexOf(a[1].charAt(l.district));
+                        in.zones.paint(l);
+                    }
+                    say("zones promise " + in.zones.promise());
+                    in.zones.decide();
+                    frames(1000);
+                    int sites = 0;
+                    for (Street.Lot l : in.street.rows[0].lots) if (l.site) sites++;
+                    say("zones " + (sim.civ.plans.isEmpty() ? "none" : sim.civ.plans.get(0).blocks) + ", " + sites + " building sites, saved " + Civ.load(sim.civ.save()).plans.size());
+                    break;
+                }
+                case "inside": { // the front of the building open that is so many from the left; without a number it closes
+                    var in = sim.civView.map.inside;
+                    if (a.length == 1) { in.shut(); frames(2000); say("inside closed " + (in.within == null)); break; }
+                    int left = Integer.parseInt(a[1]);
+                    for (Street.Lot l : in.street.rows[0].lots) if (CityView.opens(l) && left-- == 0) { in.look(l); break; }
+                    frames(1500);
+                    long begun = System.nanoTime();
+                    int drawn = 0;
+                    for (; System.nanoTime() - begun < 2000000000L; drawn++) frames(1);
+                    say("inside " + in.within.inside + " open " + in.peek + ", " + in.within.rooms.size() + " rooms, " + in.daily.inside(in.within) + " people, " + (System.nanoTime() - begun) / 1000000 / drawn + " ms a frame");
+                    break;
+                }
                 case "home": {
                     for (Galaxy.Planet h : sim.galaxy.systems.get(sim.civ.homeSys).planets) if (h.name.equals(sim.civ.homeBody))
                         say("home " + sim.civ.speciesName() + ": type " + h.type + ", colony " + sim.civ.colonies.get(0).ptype + ", farms up to " + sim.civ.maxFarm(sim.civ.colonies.get(0)) + ", living " + h.living());
+                    break;
+                }
+                case "mode": sim.cMode = a[1]; break; // a mod's game mode, for create
+                case "family": { // before space travel: settled, that many seconds later, and the family's page scrolled that far
+                    PlanetMap map = PlanetMap.of(sim.renderer, sim.civView.find(sim.civ.homeBody));
+                    if (Homeland.settlements(sim.civ).isEmpty()) {
+                        var camp = PlanetMap.def("groundwork:camp");
+                        double[] at = map.findSpot(sim.civ, camp, sim.civ.modState.home.place, sim.renderer, sim.civView.find(sim.civ.homeBody), 1, 0.3, Math.PI);
+                        say("settled " + sim.civView.placeBuilding(camp, sim.civ.modState.home.place, sim.civView.find(sim.civ.homeBody), at[0], at[1]));
+                    }
+                    long from = System.nanoTime();
+                    for (int i = Integer.parseInt(a[1]); i > 0; i--) Homeland.step(sim.civ, sim.galaxy, map);
+                    int looks = 0;
+                    for (int i = 0; i < Lineage.of(sim.civ).heads.size(); i++) looks = looks * 31 + Looks.write(Lineage.look(sim.civ, i, false)).hashCode();
+                    say("family " + Lineage.of(sim.civ).heads.size() + " heads, now " + Commander.name(sim.civ) + ", looks " + looks + ", " + (System.nanoTime() - from) / 1000000 + " ms");
+                    sim.civView.home.open(HomeView.FAMILY);
+                    frames(300);
+                    if (a.length > 2) sim.civView.scroll = Float.parseFloat(a[2]);
+                    frames(300);
                     break;
                 }
                 case "atlas": { // the Technology Atlas, zoomed that much at a mod's technologies
@@ -353,4 +515,21 @@ public final class ConsoleNetCheck {
     }
 
     private static void say(String s) { ConsoleNative.logLine("[check] " + s); }
+
+    static int mixed() {
+        java.util.Random r = new java.util.Random(7);
+        int all = 0;
+        PeopleArt.Look last = Mixed.face();
+        for (int i = 0; i < 300; i++) {
+            PeopleArt.Look k = Mixed.surprise(r, i % 9, i % 4 - 1);
+            String text = Looks.write(k);
+            if (!text.equals(Looks.write(Looks.read(text)))) return -i;
+            all = all * 31 + text.hashCode();
+            all = all * 31 + Looks.write(Kin.kin(k, i, 5)).hashCode();
+            all = all * 31 + Looks.write(Kin.child(k, last, i, 5)).hashCode();
+            all = all * 31 + Looks.write(Kin.aged(k, 0.7f)).hashCode();
+            last = k;
+        }
+        return all;
+    }
 }

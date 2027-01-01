@@ -423,6 +423,59 @@ public class ControllerTest {
         assertEquals(at, v.pad.spot().id);
     }
 
+    /** a city zoned with the D-pad, A and B alone */
+    @Test public void aCityIsZonedWithoutATouch() {
+        SimView v = game();
+        float diving = PlanetMapView.diving;
+        PlanetMapView.diving = 0;
+        try {
+            PlanetMapView m = v.civView.map;
+            assertTrue(m.enter(null));
+            draw(v);
+            m.goIn(m.cities().get(0));
+            draw(v);
+            tap(v, Controls.RS);
+            to(v, "Zones");
+            tap(v, Controls.A);
+            CityView k = m.inside;
+            assertTrue(k.zones.open);
+            to(v, "Learning", true);
+            tap(v, Controls.A);
+            assertEquals(Zones.LEARNING, k.zones.brush);
+            tap(v, Controls.B); // from the buttons to the map
+            assertTrue(k.zones.open);
+            tap(v, Controls.A); // the road in its middle
+            assertFalse(k.zones.lots.isEmpty());
+            tap(v, Controls.RS);
+            to(v, "Build it");
+            tap(v, Controls.A);
+            assertEquals(1, v.civ.plans.size());
+            assertFalse(k.zones.open);
+            to(v, "Zones");
+            tap(v, Controls.A);
+            tap(v, Controls.B); // from the buttons to the street
+            tap(v, Controls.B);
+            assertFalse("Back closes the panel first", k.zones.open);
+            assertTrue(k.open);
+        } finally { PlanetMapView.diving = diving; }
+    }
+
+    private static void to(SimView v, String label) { to(v, label, true); }
+
+    /** walks the highlight to a button with the D-pad; last: the lowest of that name */
+    private static void to(SimView v, String label, boolean last) {
+        for (int step = 0; step < 40; step++) {
+            SimView.Btn b = null;
+            for (int i = 0; i < v.uiN; i++) if (label.equals(v.ui.get(i).label) && (last || b == null)) b = v.ui.get(i);
+            assertNotNull(label, b);
+            PadInput.Spot at = v.pad.spot();
+            if (at != null && at.id == b.id) return;
+            float dx = at == null ? 0 : b.r.centerX() - at.x, dy = at == null ? 1 : b.r.centerY() - at.y;
+            tap(v, Math.abs(dy) > 12 ? dy < 0 ? Controls.UP : Controls.DOWN : dx < 0 ? Controls.LEFT : Controls.RIGHT);
+        }
+        fail("never reached " + label);
+    }
+
     /** walks the highlight to a technology that isn't researched yet, with everything it needs or without */
     private static Civ.Tech onTechnology(SimView v, boolean ready) {
         Civ civ = v.civView.civ;

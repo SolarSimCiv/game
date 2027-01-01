@@ -102,7 +102,7 @@ final class ModWatch {
         out.put(kind, n == null ? 1 : n + 1);
     }
 
-    static String speciesId(Civ civ) { return speciesId(civ.species); }
+    static String speciesId(Civ civ) { var def=civ.customSpecies(); return def==null?speciesId(civ.species):def.id().toString(); }
 
     static String speciesId(int species) {
         return "solarsim:" + (species == Civ.SP_AQUATIC ? "aquatic" : species == Civ.SP_ROBOTIC ? "robotic" : "terrestrial");

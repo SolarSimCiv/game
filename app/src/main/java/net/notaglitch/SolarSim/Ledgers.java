@@ -248,7 +248,7 @@ final class Ledgers {
         ArrayList<Integer> rows = new ArrayList<>();
         for (int i = 0; i < civ.vessels.size() && i < 400; i++) rows.add(i);
         sort(rows, SHIPS,
-                Comparator.comparing((Integer i) -> civ.vessels.get(i).name),
+                Comparator.comparing((Integer i) -> civ.names.in(civ.vessels.get(i).name)),
                 Comparator.comparingInt((Integer i) -> civ.vessels.get(i).kind),
                 Comparator.comparing((Integer i) -> civ.vessels.get(i).to < 0 ? "￿" : cv.sysName(civ.vessels.get(i).to)),
                 Comparator.comparingInt((Integer i) -> shipLevel(civ.vessels.get(i))));
@@ -265,10 +265,12 @@ final class Ledgers {
             dot(r, 12 * dp, 18 * dp, lv == 2 ? WARN : lv == 1 ? BUSY : lv == 0 ? OK : IDLE);
             String parts = Logistics.V_NAME[s.kind] + " · " + Hull.SHORT[Hull.of(s)].toLowerCase(Locale.US) + (Weapon.of(s) != Weapon.NONE ? ", " + Weapon.SHORT[Weapon.of(s)].toLowerCase(Locale.US) : "")
                     + " · " + (s.drive < 0 ? "auto drive" : Drive.SHORT[s.drive].toLowerCase(Locale.US)) + (s.trips > 0 ? " · " + s.trips + (s.trips == 1 ? " run" : " runs") : "");
-            cv.rowText(r, s.name, 24 * dp, 22 * dp, 13, 0xFFFFFFFF, true, r.width() * 0.36f);
-            cv.rowText(r, parts, r.width() * 0.38f, 22 * dp, 10.5f, 0xBBFFFFFF, false, r.width() * 0.6f);
+            boolean narrow = r.width() < 460 * dp; // a phone upright: the name has the first line to itself
+            cv.rowText(r, s.name, 24 * dp, 22 * dp, 13, 0xFFFFFFFF, true, narrow ? r.width() - 72 * dp : r.width() * 0.38f - 30 * dp);
+            if (!narrow) cv.rowText(r, parts, r.width() * 0.38f, 22 * dp, 10.5f, 0xBBFFFFFF, false, r.width() * 0.62f - 50 * dp);
+            cv.renameButton(s.name, r.right - 42 * dp, r.top + 6 * dp, r.top + 44 * dp);
             String st = s.refit > 0 ? "Refitting · back in " + Math.max(1, Math.round(s.refit)) + " days" : Logistics.status(civ, v.galaxy, s);
-            cv.rowText(r, st, 24 * dp, 41 * dp, 10.5f, lv == 2 ? WARN : 0x99FFFFFF, false, r.width() - 36 * dp);
+            cv.rowText(r, narrow ? st + " · " + parts : st, 24 * dp, 41 * dp, 10.5f, lv == 2 ? WARN : 0x99FFFFFF, false, r.width() - 72 * dp);
             float g = 5 * dp, bw = (r.width() - 16 * dp - 4 * g) / 5, y0 = r.top + 50 * dp, y1 = r.bottom - 6 * dp, x = r.left + 8 * dp;
             String to = s.to < 0 ? "Route" : cv.sysName(s.to);
             cv.obtn(CivView.C_VROUTE + i, to, -1, s.to >= 0, true, x, y0, x + bw, y1);
@@ -302,7 +304,7 @@ final class Ledgers {
         ArrayList<Integer> rows = new ArrayList<>();
         for (int i = 0; i < civ.crafts.size() && i < 300; i++) rows.add(i);
         sort(rows, CRAFT,
-                Comparator.comparing((Integer i) -> civ.crafts.get(i).name),
+                Comparator.comparing((Integer i) -> civ.names.in(civ.crafts.get(i).name)),
                 Comparator.comparingInt((Integer i) -> civ.crafts.get(i).kind),
                 Comparator.comparing((Integer i) -> cv.sysName(civ.crafts.get(i).sys) + "\u0000" + (civ.crafts.get(i).host == null ? "" : civ.crafts.get(i).host)),
                 Comparator.comparingInt((Integer i) -> civ.crafts.get(i).orbit ? 0 : 1));
@@ -310,12 +312,14 @@ final class Ledgers {
             Civ.CraftRec k = civ.crafts.get(i);
             RectF r = cv.rowCard(54 * dp, 0x18FFFFFF);
             dot(r, 12 * dp, 18 * dp, k.orbit ? OK : BUSY);
-            cv.rowText(r, k.name, 24 * dp, 22 * dp, 12.5f, (CivView.KIND_COLOR[k.kind] & 0xFFFFFF) | 0xFF000000, true, r.width() * 0.42f);
-            cv.rowText(r, Civ.KIND_NAMES[k.kind] + " · " + cv.sysName(k.sys) + (k.orbit ? " · orbiting " + k.host : " · in flight"), 24 * dp, 41 * dp, 10.5f, 0x99FFFFFF, false, r.width() * 0.52f);
-            float bw = Math.min(74 * dp, r.width() * 0.17f), g = 5 * dp, y0 = r.top + 10 * dp, y1 = r.bottom - 10 * dp, x = r.right - 8 * dp - bw;
+            float bw = Math.min(74 * dp, r.width() * 0.17f), g = 5 * dp, room = r.width() - 2 * (bw + g) - 72 * dp; // up to the three buttons
+            cv.rowText(r, k.name, 24 * dp, 22 * dp, 12.5f, (CivView.KIND_COLOR[k.kind] & 0xFFFFFF) | 0xFF000000, true, room);
+            cv.rowText(r, Civ.KIND_NAMES[k.kind] + (k.orbit && k.host != null && k.host.startsWith(cv.sysName(k.sys)) ? "" : " · " + cv.sysName(k.sys)) + (k.orbit ? " · orbiting " + k.host : " · in flight"), 24 * dp, 41 * dp, 10.5f, 0x99FFFFFF, false, room);
+            float y0 = r.top + 10 * dp, y1 = r.bottom - 10 * dp, x = r.right - 8 * dp - bw;
             cv.obtn(C_C_GO + i, "Go", -1, false, true, x, y0, x + bw, y1);
             x -= bw + g;
             cv.obtn(C_C_DROP + i, "Drop", -1, false, canDrop(k), x, y0, x + bw, y1);
+            cv.renameButton(k.name, x - g - 34 * dp, y0, y1);
         }
     }
 

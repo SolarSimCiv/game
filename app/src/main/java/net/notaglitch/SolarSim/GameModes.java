@@ -226,6 +226,7 @@ final class GameModes {
             case "choice": return c.modState.home != null && (c.modState.home.choices.containsValue(x.target().toString())
                     || choice(x.target()) == null && c.modState.home.choices.containsKey(x.target().path()));
             case "tribe_met": case "tribe_unmet": case "tribe_behind": return Homeland.on(c) && Homeland.met(c.modState.home, x.type(), x.amount());
+            case "generation": case "heirs": case "partner": case "no_partner": case "partner_tribe": case "partner_country": return Lineage.met(c, x.type(), x.amount());
             case "country_war": {
                 if (Homeland.on(c)) for (var k : c.modState.home.countries) if (k.war && !k.gone) return true;
                 return false;
@@ -250,6 +251,8 @@ final class GameModes {
         GameContentRegistry reg = registry();
         return reg == null ? null : reg.choices().get(id).orElse(null);
     }
+
+    private static String a(String thing) { return ("aeiou".indexOf(thing.charAt(0)) >= 0 ? "an " : "a ") + thing; }
 
     /** what the player is after, in a line */
     static String text(GameModeDef.Condition x) {
@@ -283,14 +286,20 @@ final class GameModes {
             case "tribe_met": return x.amount() > 1 ? "meet " + n + " other tribes" : "meet another tribe";
             case "tribe_unmet": return "a tribe you haven't met";
             case "tribe_behind": return "a tribe that could learn from you";
+            case "generation": return x.amount() <= 1 ? "a family that leads" : count(x.amount() - 1) + (x.amount() == 2 ? " heir has led your people" : " heirs have led your people");
+            case "heirs": return x.amount() > 1 ? count(x.amount()) + " children in the family that leads" : "a child in the family that leads";
+            case "partner": return "a partner for the one who leads";
+            case "no_partner": return "nobody beside the one who leads";
+            case "partner_tribe": return "a partner from another tribe";
+            case "partner_country": return "a partner from another country";
             case "building": {
                 var d = PlanetMap.def(x.target().toString());
-                String b = d == null ? "a " + x.target().path().replace('_', ' ') : Ages.word(d);
+                String b = d == null ? a(x.target().path().replace('_', ' ')) : Ages.word(d);
                 return "build " + (x.amount() > 1 ? count(x.amount()) + " × " + b : b);
             }
             case "choice": {
                 var d = choice(x.target());
-                return "choose " + (d == null ? "a " + x.target().path().replace('_', ' ') : Ages.word(d.id(), d.name()));
+                return "choose " + (d == null ? a(x.target().path().replace('_', ' ')) : Ages.word(d.id(), d.name()));
             }
             default: return x.type();
         }

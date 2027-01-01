@@ -80,8 +80,26 @@ void vita_gfx_shutdown(void) {
     vita2d_fini();
 }
 
+/* Shapes drawn one after the other go to the chip together: starting it for each of the thousands in a city takes too long */
+static vita2d_color_vertex* g_run;
+static int32_t g_runN;
+static void run_out(void) {
+    if (g_runN) vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES, g_run, (size_t) g_runN);
+    g_runN = 0;
+}
+/* room for n more corners, which are drawn with those before them if they follow right behind them in memory */
+static vita2d_color_vertex* run_more(int32_t n) {
+    if (g_runN + n > 30000) run_out();
+    vita2d_color_vertex* o = (vita2d_color_vertex*) vita2d_pool_memalign((unsigned int) ((size_t) n * sizeof(*o)), sizeof(*o));
+    if (!o) return NULL;
+    if (g_runN && o == g_run + g_runN) g_runN += n;
+    else { run_out(); g_run = o; g_runN = n; }
+    return o;
+}
+
 static void stencil(SceGxmStencilFunc func, int32_t ref, SceGxmStencilOp fail, SceGxmStencilOp pass) {
     SceGxmContext* ctx = vita2d_get_context();
+    run_out();
     sceGxmSetFrontStencilRef(ctx, (unsigned int) ref);
     sceGxmSetFrontStencilFunc(ctx, func, fail, SCE_GXM_STENCIL_OP_KEEP, pass, 0xFF, 0xFF);
 }
@@ -106,10 +124,9 @@ void hb_gfx_end_frame(void) {
 static void flat(const HbVec2* p, int32_t n, uint32_t col) {
     while (n > 0) {
         int32_t k = n > 3072 ? 3072 : n;
-        vita2d_color_vertex* o = (vita2d_color_vertex*) vita2d_pool_memalign((unsigned int) ((size_t) k * sizeof(*o)), sizeof(*o));
+        vita2d_color_vertex* o = run_more(k);
         if (!o) return;
         for (int32_t i = 0; i < k; i++) { o[i].x = p[i].x; o[i].y = p[i].y; o[i].z = 0.5f; o[i].color = col; }
-        vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES, o, (size_t) k);
         p += k;
         n -= k;
     }
@@ -146,15 +163,15 @@ void hb_be_tris(int32_t tex, const HbDrawVert* v, int32_t n, uint32_t argb) {
     vita2d_texture* t = tex == HB_TEX_ATLAS ? g_atlas : tex > 0 && tex < MAX_TEX ? g_tex[tex].tex : NULL;
     if (tex && !t) return;
     if (!t) {
-        vita2d_color_vertex* o = (vita2d_color_vertex*) vita2d_pool_memalign((unsigned int) ((size_t) n * sizeof(*o)), sizeof(*o));
+        vita2d_color_vertex* o = run_more(n);
         if (!o) return;
         for (int32_t i = 0; i < n; i++) { o[i].x = v[i].x; o[i].y = v[i].y; o[i].z = 0.5f; o[i].color = col; }
-        vita2d_draw_array(SCE_GXM_PRIMITIVE_TRIANGLES, o, (size_t) n);
         return;
     }
     vita2d_texture_vertex* o = (vita2d_texture_vertex*) vita2d_pool_memalign((unsigned int) ((size_t) n * sizeof(*o)), sizeof(*o));
     if (!o) return;
     for (int32_t i = 0; i < n; i++) { o[i].x = v[i].x; o[i].y = v[i].y; o[i].z = 0.5f; o[i].u = v[i].u; o[i].v = v[i].v; }
+    run_out();
     vita2d_draw_array_textured(t, SCE_GXM_PRIMITIVE_TRIANGLES, o, (size_t) n, col);
 }
 

@@ -987,6 +987,10 @@ final class Picker {
         v.panel(c, card, 18 * dp, 0xF7101830);
         v.text.setTextAlign(Paint.Align.LEFT);
         v.text.setFakeBoldText(true);
+        sh.title = v.called(sh.title);
+        sh.sub = v.called(sh.sub);
+        sh.total = v.called(sh.total);
+        sh.block = v.called(sh.block);
         v.fitText(sh.title, cw - 80 * dp, 17 * dp);
         v.text.setColor(0xFFFFFFFF);
         c.drawText(sh.title, card.left + 16 * dp, card.top + 28 * dp, v.text);
@@ -1115,6 +1119,7 @@ final class Picker {
         float tw = x1 - x0 - 16 * dp;
         v.text.setTextAlign(Paint.Align.LEFT);
         v.text.setFakeBoldText(true);
+        o.name = v.called(o.name);
         v.fitText(o.name, tw - (o.now ? 30 * dp : 0), 12.5f * dp);
         v.text.setColor(o.why != null ? 0x66FFFFFF : 0xFFFFFFFF);
         c.drawText(o.name, x0 + 8 * dp, y0 + 18 * dp, v.text);

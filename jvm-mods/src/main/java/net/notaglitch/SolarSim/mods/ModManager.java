@@ -455,6 +455,11 @@ public final class ModManager {
         return List.copyOf(out);
     }
 
+    /** how their peoples look */
+    public synchronized List<net.notaglitch.solarsim.api.registry.PersonDef> previewPeopleForSlot(int slot) {
+        return List.copyOf(previewForSlot(slot).people().all());
+    }
+
     /** the game modes those mods offer */
     public synchronized List<net.notaglitch.solarsim.api.registry.GameModeDef> previewModesForSlot(int slot) {
         List<net.notaglitch.solarsim.api.registry.GameModeDef> out = new ArrayList<>(previewForSlot(slot).gameModes().all());

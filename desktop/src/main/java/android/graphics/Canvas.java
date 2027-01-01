@@ -249,8 +249,12 @@ public class Canvas {
         ex = Math.max(0,Math.min(image.getWidth(),ex)); ey = Math.max(0,Math.min(image.getHeight(),ey));
         if (sx >= ex || sy >= ey) return;
         Object old = g.getRenderingHint(RenderingHints.KEY_INTERPOLATION);
-        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, paint != null && paint.rough ? RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR : RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        java.awt.Composite was = g.getComposite();
+        boolean clear = paint != null && (paint.getColor() >>> 24) < 255; // as on Android
+        if (clear) g.setComposite(java.awt.AlphaComposite.getInstance(java.awt.AlphaComposite.SRC_OVER, (paint.getColor() >>> 24) / 255f));
         g.drawImage(image, Math.round(dst.left),Math.round(dst.top),Math.round(dst.right),Math.round(dst.bottom),sx,sy,ex,ey,null);
+        if (clear) g.setComposite(was);
         if (old != null) g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, old);
     }
 

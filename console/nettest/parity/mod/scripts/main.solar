@@ -30,12 +30,32 @@ on day(e) {
     if e.day == 12 { empire.unlockTech("lattice") }
     if e.day == 14 { empire.setModifier("boost", "CREDITS_INCOME_MULT", 1.25) }
     if e.day % 20 == 0 { note("crystal " + empire.resource("crystal") + ", seen " + load("seen") + ", half " + random()) }
+    if e.day == 16 { towns() }
     if e.day == 30 { print(1 / (e.day - 30)) } // a mistake: the rest goes on
 }
 
 on researched(e) { note("researched " + e.tech + ", income x" + empire.modifier("CREDITS_INCOME_MULT")) }
 on quest(e) { note("quest " + e.quest + " " + e.stage) }
 on war(e) { e.cancel("Parity keeps the peace") }
+
+// Cities and who leads: places are rounded, as the last digits of an angle are the device's own
+fn towns() {
+    let home = empire.colonies[0]
+    let c = empire.commander
+    note("led by " + c.kind + " " + c.sub + ", family " + empire.family)
+    for t in home.cities { note(t.name + " in " + t.country + ", " + t.size + " of " + round(t.population * 1000) + " at " + round(t.longitude) + " " + round(t.latitude) + ", " + t.districts + ", lots " + t.lots.size) }
+    let first = home.cities[0]
+    note("zoned " + first.zoneDistricts(["industry", "", "parks"]) + " " + first.districts)
+    let there = home.findCityPlace(first.longitude + 60, first.latitude)
+    note("cost " + home.cityCost + ", near " + home.foundCity(first.longitude, first.latitude) + ", there " + home.foundCity(there.longitude, there.latitude))
+    let drawn = 0
+    for i in range(0, 12) {
+        if drawn == 0 and first.drawRoads([{across: true, column: i, row: 0}]).done { drawn = first.roads }
+    }
+    note("roads " + drawn + " of " + first.roadLimit + ", balanced " + first.balance().done + " " + first.districts)
+}
+
+on city_founded(e) { note("founded " + e.city.name + ", " + e.city.size + ", " + e.city.districts) }
 
 task tax(day) {
     empire.spend("crystal", 0.5)

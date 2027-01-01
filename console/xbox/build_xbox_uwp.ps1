@@ -156,7 +156,7 @@ $publisherXml = [System.Security.SecurityElement]::Escape($publisher)
 
 # Windows only installs a package over an older one if its number is higher: 0.8.8c8.5 becomes 0.8.8.805
 $appGradle = Get-Content (Join-Path $Root "app\build.gradle.kts") -Raw
-if ($appGradle -notmatch 'versionName\s*=\s*"(\d+\.\d+\.\d+)c(\d+)(?:\.(\d+))?') { throw "No version like 0.8.8c8.5 in app\build.gradle.kts" }
+if ($appGradle -notmatch 'versionName\s*=\s*"(\d+\.\d+\.\d+)(?:c(\d+)(?:\.(\d+))?)?"') { throw "No version like 0.9.0 or 0.8.8c8.5 in app\build.gradle.kts" }
 $packageVersion = "$($Matches[1]).$([int]$Matches[2] * 100 + [int]$Matches[3])"
 Write-Host "Package version $packageVersion"
 

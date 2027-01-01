@@ -9,10 +9,22 @@
 [Mod:parity] {parity:first: done} 10: tax on 10 two
 [Mod:parity] {parity:first: done} 13: researched parity:lattice, income x1
 [parity] 15 upkeep 5.0 kept {parity|seen={"days":14,"dice":[62,81]}} streams {parity|script=1208622504264856835} techs [parity:lattice]
+[Mod:parity] {parity:first: done} 16: led by avian cardinal, family null
+[Mod:parity] {parity:first: done} 16: Halvale in Ilia, great_city of 142679 at 46 27, [trade, homes, farming, homes, industry, learning, parks, homes, trade, homes], lots 946
+[Mod:parity] {parity:first: done} 16: Pelwyn in Fenun, great_city of 116950 at 292 -1, [trade, homes, farming, homes, industry, learning, parks, homes, trade, homes], lots 958
+[Mod:parity] {parity:first: done} 16: Halensha in Pelenvale, great_city of 99083 at 151 33, [trade, homes, farming, homes, industry, learning, parks, homes, trade, homes], lots 930
+[Mod:parity] {parity:first: done} 16: Ilra in Fenun, great_city of 85951 at 158 -2, [trade, homes, farming, homes, industry, learning, parks, homes, trade, homes], lots 926
+[Mod:parity] {parity:first: done} 16: Dalnor in Ilia, great_city of 75893 at 68 35, [trade, homes, farming, homes, industry, learning, parks, homes, trade, homes], lots 918
+[Mod:parity] {parity:first: done} 16: Dalra in Fenun, great_city of 67943 at 143 -30, [trade, homes, farming, homes, industry, learning, parks, homes, trade, homes], lots 946
+[Mod:parity] {parity:first: done} 16: Coreth in Ilia, great_city of 61500 at 78 30, [trade, homes, farming, homes, industry, learning, parks, homes, trade, homes], lots 954
+[Mod:parity] {parity:first: done} 16: zoned {done: true, message: Halvale has new zones} [industry, homes, parks, homes, industry, learning, parks, homes, trade, homes]
+[Mod:parity] {parity:first: done} 16: founded New Wensha, town, [, , , , , ]
+[Mod:parity] {parity:first: done} 16: cost {solarsim:credits: 200, solarsim:structurals: 120}, near {done: false, message: Too close to Halvale}, there {done: true, message: New Wensha founded on Riulce b}
+[Mod:parity] {parity:first: done} 16: roads [{across: true, column: 6, row: 0}] of 32, balanced true [trade, homes, farming, homes, industry, learning, parks, homes, trade, homes]
 [Mod:parity] {parity:first: done} 17: tax on 17 three
 [Mod:parity] {parity:first: done} 20: crystal 10.833333, seen {days: 19, dice: [62, 81, 24]}, half 0.193076
 [Mod:parity] {parity:first: done} 24: tax on 24 one
-[Mod:parity] event:DayElapsedEvent: scripts/main.solar:33: This comes to no number: too large, or a division by 0
+[Mod:parity] event:DayElapsedEvent: scripts/main.solar:34: This comes to no number: too large, or a division by 0
 [parity] 30 upkeep 5.0 kept {parity|seen={"days":29,"dice":[62,81,24,62,46]}} streams {parity|script=-8528750439571004073} techs [parity:lattice]
 [Mod:parity] {parity:first: done} 40: crystal 20, seen {days: 39, dice: [62, 81, 24, 62, 46, 55]}, half 0.21786
 [parity] 45 upkeep 5.0 kept {parity|seen={"days":44,"dice":[62,81,24,62,46,55,37]}} streams {parity|script=7226649944689039766} techs [parity:lattice]

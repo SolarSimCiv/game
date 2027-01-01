@@ -25,7 +25,8 @@ V="${1:?usage: $0 <version>}"
 
 CDN=/srv/solarsim-cdn
 SV="${2:-$(basename "$(readlink -f "$CDN/server/latest")")}"
-[[ "$SV" =~ ^[0-9]+\.[0-9]+\.[0-9]+c[0-9]+(\.[0-9]+)?(-[0-9]+)?$ ]] || { echo "bad server version: $SV"; exit 2; }
+[[ "$SV" =~ ^([0-9]+\.[0-9]+\.[0-9]+)c0(-[0-9]+)?$ ]] && SV="${BASH_REMATCH[1]}${BASH_REMATCH[2]:-}" # how servers are told of a version without a c part
+[[ "$SV" =~ ^[0-9]+\.[0-9]+\.[0-9]+(c[0-9]+(\.[0-9]+)?)?(-[0-9]+)?$ ]] || { echo "bad server version: $SV"; exit 2; }
 SSRC=$CDN/releases/$SV
 [ -f "$SSRC/SolarSimServer.jar" ] || { echo "no server release in $SSRC"; exit 2; }
 PKGDIR=/usr/local/lib/solarsim/server-package

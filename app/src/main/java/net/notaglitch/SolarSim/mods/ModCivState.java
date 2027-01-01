@@ -36,6 +36,8 @@ public final class ModCivState {
         public String type="";
         /** what it is called, or "" */
         public String name="";
+        /** the player gave it that name, which they can do once */
+        public boolean renamed;
         /** radians, as the surface is painted: 0 to 2 pi eastward, and -pi/2 at the top of the map to pi/2 */
         public double lon,lat;
         /** the ground and the region it stands on, as they were found when it was built */
@@ -43,6 +45,11 @@ public final class ModCivState {
         public int level=1;
         /** how it is doing: 1 is well, 0 is in ruins */
         public double state=1;
+        /** how a settlement is zoned, as in Zones, and when each block was begun; "" when nobody decided */
+        public String zones="";
+        public double[] zoned={};
+        /** its streets: single lots that were zoned and roads that were drawn (CityGrid.Own as text); "" when there are none */
+        public String streets="";
     }
     /** what stands on the planet map, by world ("system|body"), in the order it was built */
     public final Map<String, java.util.List<Placed>> placed = new LinkedHashMap<>();
@@ -187,7 +194,13 @@ public final class ModCivState {
                 var o=new LinkedHashMap<String,Object>();
                 o.put("type",p.type);o.put("lon",p.lon);o.put("lat",p.lat);o.put("zone",p.zone);o.put("region",p.region);o.put("level",p.level);
                 if(!p.name.isEmpty())o.put("name",p.name);
+                if(p.renamed)o.put("renamed",true);
                 if(p.state!=1)o.put("state",p.state);
+                if(!p.zones.isEmpty()){
+                    var at=new java.util.ArrayList<Object>();for(double d:p.zoned)at.add(d);
+                    o.put("zones",p.zones);o.put("zoned",at);
+                }
+                if(!p.streets.isEmpty())o.put("streets",p.streets);
                 here.add(o);
             }
             if(!here.isEmpty())worlds.put(e.getKey(),here);
@@ -207,8 +220,16 @@ public final class ModCivState {
                 p.zone=ModJson.getInt(o,"zone",0);p.region=ModJson.getInt(o,"region",0);p.level=ModJson.getInt(o,"level",1);
                 p.state=ModJson.getDouble(o,"state",1);
                 String n=ModJson.getString(o,"name","");p.name=n.length()<=40?n:"";
+                p.renamed=ModJson.getBoolean(o,"renamed",false);
                 if(!(p.lon>=0&&p.lon<=6.2832&&Math.abs(p.lat)<=1.5708)||p.zone<0||p.zone>2||p.region<0||p.region>=1000||p.level<1||p.level>20
                     ||!(p.state>=0&&p.state<=1))continue;
+                String z=ModJson.getString(o,"zones","");
+                if(z.matches("[HTIFLP-]{1,10}")){
+                    var at=ModJson.getArray(o,"zoned");p.zones=z;p.zoned=new double[z.length()];
+                    for(int i=0;i<p.zoned.length&&i<at.size();i++)if(at.get(i) instanceof Number d&&Double.isFinite(d.doubleValue()))p.zoned[i]=d.doubleValue();
+                }
+                String s=ModJson.getString(o,"streets","");
+                if(!s.isEmpty()&&net.notaglitch.SolarSim.CityGrid.valid(s))p.streets=s;
                 here.add(p);
             }
             if(!here.isEmpty())st.placed.put(e.getKey(),here);

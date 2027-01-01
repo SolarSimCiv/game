@@ -87,6 +87,11 @@ class SimHooks {
 
     void quest(net.notaglitch.solarsim.api.ModId id, String stage) {}
     void appeared(Civ.Rival r) {}
+    /** a player founded one, or before space travel a settlement */
+    void cityFounded(int sys, String body, String name) {}
+    /** {@code who}: the child, the partner, or whoever leads now */
+    void family(int change, net.notaglitch.SolarSim.mods.HomeState.Family.Kin who) {}
+    static final int BIRTH = 0, WEDDING = 1, NEW_HEAD = 2;
 
     // ---- calculations a mod may replace
     double researchSpeed(double vanilla) { return vanilla; }
