@@ -28,6 +28,7 @@ page = swap(page, '<title>SolarSim Civ</title><meta name="description" content="
 <meta name="twitter:description" content="Nothing to install. Real orbits, living worlds and rival civilisations, solo or with friends, on a computer, phone or tablet.">
 <meta name="twitter:image" content="https://solarsim.fun/images/og-solarsim-civ.png?v=2">
 <meta name="twitter:image:alt" content="SolarSim Civ — real orbits, living worlds, rival peoples.">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": ["VideoGame", "WebApplication"], "name": "SolarSim Civ", "url": "https://solarsim.fun/play/", "description": "Play SolarSim Civ in your browser, with nothing to install: solar systems with real orbits, a galaxy of rival peoples, co-op and mods.", "image": "https://solarsim.fun/images/og-solarsim-civ.png?v=2", "inLanguage": "en", "genre": ["Strategy", "Simulation", "Sandbox"], "playMode": ["SinglePlayer", "CoOp", "MultiPlayer"], "gamePlatform": "Web browser", "applicationCategory": "GameApplication", "operatingSystem": "Any", "browserRequirements": "Requires JavaScript", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "publisher": {"@type": "Organization", "name": "Not a Glitch Studios", "url": "https://www.notaglitch.net/"}}</script>
 ${use(/<link rel="stylesheet" href="\/styles\.css[^>]*>/)}${use(/<script src="\/nav\.js[^>]*><\/script>/)}`);
 // the website's bar on top, the game in all the room below it
 page = swap(page, '</style></head>', `
