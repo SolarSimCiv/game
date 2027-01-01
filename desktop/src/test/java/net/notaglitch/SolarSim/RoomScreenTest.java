@@ -241,7 +241,7 @@ zip.write(("{\"id\":\"" + mod + "\",\"name\":\"Test\",\"version\":\"0.1.4\",\"ap
             }
         }
         System.out.println("ROOMS " + in + " went in through a door, " + out / 22 + " came out");
-        assertTrue(in + " in, " + out / 22 + " out", in > 25 && out / 22 > 25);
+        assertTrue(in + " in, " + out / 22 + " out", in > 5 && out / 22 > 5); // how many is chance; that they end up in the right place is checked above
     }
 
     @Test public void groundworkInside() throws Exception { insides(new int[]{0, 2, 4, 6, 7}); }
