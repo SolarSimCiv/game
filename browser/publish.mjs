@@ -12,7 +12,22 @@ page = swap(page, '<html lang="en">', '<html lang="en" data-theme="solarsim" dat
 page = swap(page, '<head>', `<head><base href="/play/${id}/">`);
 page = swap(page, '<title>SolarSim Civ</title><meta name="description" content="Play SolarSim Civ in your browser.">', `<title>Play in your browser | SolarSim Civ</title><meta name="description" content="Play SolarSim Civ in your browser, with nothing to install: solar systems with real orbits, a galaxy of rival peoples, co-op and mods.">
 <link rel="manifest" href="/play/app.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="SolarSim Civ"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="canonical" href="https://solarsim.fun/play/"><meta property="og:title" content="Play SolarSim Civ in your browser"><meta property="og:url" content="https://solarsim.fun/play/"><meta property="og:image" content="https://solarsim.fun/images/og-solarsim-civ.png?v=2"><meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://solarsim.fun/play/"><meta property="og:type" content="website">
+<meta property="og:site_name" content="SolarSim Civ">
+<meta property="og:title" content="Play SolarSim Civ in your browser">
+<meta property="og:description" content="Nothing to install. Real orbits, living worlds and rival civilisations, solo or with friends, on a computer, phone or tablet.">
+<meta property="og:url" content="https://solarsim.fun/play/">
+<meta property="og:image" content="https://solarsim.fun/images/og-solarsim-civ.png?v=2">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="SolarSim Civ — real orbits, living worlds, rival peoples.">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Play SolarSim Civ in your browser">
+<meta name="twitter:description" content="Nothing to install. Real orbits, living worlds and rival civilisations, solo or with friends, on a computer, phone or tablet.">
+<meta name="twitter:image" content="https://solarsim.fun/images/og-solarsim-civ.png?v=2">
+<meta name="twitter:image:alt" content="SolarSim Civ — real orbits, living worlds, rival peoples.">
 ${use(/<link rel="stylesheet" href="\/styles\.css[^>]*>/)}${use(/<script src="\/nav\.js[^>]*><\/script>/)}`);
 // the website's bar on top, the game in all the room below it
 page = swap(page, '</style></head>', `
