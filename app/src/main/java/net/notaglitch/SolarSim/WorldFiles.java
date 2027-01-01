@@ -38,7 +38,7 @@ final class WorldFiles {
         try {
             org.json.JSONObject about = new org.json.JSONObject();
             about.put("format", 1);
-            about.put("game", BuildConfig.VERSION_NAME);
+            about.put("game", BuildConfig.VERSION_NAME.replace("Alpha ", "")); // Android's name has it
             about.put("name", s.name);
             about.put("seed", "" + s.seed);
             about.put("stars", s.n);
