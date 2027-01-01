@@ -20,7 +20,8 @@ html[data-theme]{--top:var(--nav-height)}html.wide{--top:0px}.wide .custom-navba
 #full{display:flex;align-items:center;gap:8px;margin-left:10px;flex-shrink:0;font:700 .9rem system-ui,sans-serif;padding:9px 13px;border-radius:10px;border:1px solid var(--border-color);background:rgba(255,255,255,.08);color:var(--text-primary);cursor:pointer}#full:hover,#full:focus-visible{border-color:var(--accent-color);color:var(--accent-color)}#full svg{width:17px;height:17px}
 @media(max-width:1180px){#full{margin:0 18px 0 auto}}@media(max-width:1440px){#full span{display:none}}</style></head>`);
 page = swap(page, '<!--site-->', `<div id="site-nav"></div>${use(/<script src="\/js\/chrome\.js[^>]*><\/script>/)}
-<script>(() => { const b = document.createElement('button'); b.id = 'full'; b.type = 'button'; b.title = 'Fullscreen'; b.setAttribute('aria-label', 'Fullscreen'); b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span>Fullscreen</span>';
+<script>if (/iPhone|iPad|iPod/.test(navigator.userAgent) || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) document.title = 'SolarSim Civ'; // Chrome there names a Home Screen icon after the page, not the app
+(() => { const b = document.createElement('button'); b.id = 'full'; b.type = 'button'; b.title = 'Fullscreen'; b.setAttribute('aria-label', 'Fullscreen'); b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg><span>Fullscreen</span>';
   b.onclick = () => { HB.fullscreen(); document.getElementById('game').focus(); }; document.querySelector('.nav-toggle').before(b); })();</script>
 `);
 // to be added to a Home Screen: opens without the browser around it
